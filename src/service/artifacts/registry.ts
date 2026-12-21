@@ -43,7 +43,21 @@ export type CheckAdapter = {
    * keeps `artboards` empty and lists `board.pictures`, AD-26). Absent: the artboards as drawn.
    */
   record?: (drawn: readonly { part: LookPart; artboard: ArtboardCheck }[]) => Pick<NonNullable<CheckReport['render']>, 'artboards' | 'board'>;
+  /**
+   * Optional, after a run that drew (Data AD-D24): the static and render findings once the parts are measured, so a
+   * measured finding can replace the estimate the static pass made for the same view and width. Absent: both kept.
+   */
+  reconcile?: (input: { static: readonly CheckFindingData[]; render: readonly CheckFindingData[]; drawn: readonly { part: LookPart; artboard: ArtboardCheck }[] }) => {
+    static: CheckFindingData[];
+    render: CheckFindingData[];
+  };
 };
+
+/**
+ * A trusted render: the document, its size in CSS px, and optionally the device pixels per CSS px (1 or 2; absent 1)
+ * and the colour scheme the browser emulates (absent light). Data AD-D24 draws beside-chat pictures at scale 2.
+ */
+export type TrustedRender = { html: string; width: number; height: number; scale?: 1 | 2; scheme?: 'light' | 'dark' };
 
 /** One `artifact-json` type's service side (§A.4). Every read is bounded; nothing here may follow a link out. */
 export type ArtifactAdapter = {
@@ -65,7 +79,7 @@ export type ArtifactAdapter = {
    * Trusted render for thumbnails, check pictures and `dc look`: no agent markup and no script; pictures, media
    * and fonts only as `data:` URLs. Served with `TRUSTED_DOCUMENT_CSP`, unchanged. Width and height in CSS px.
    */
-  renderTrusted?: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
+  renderTrusted?: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<TrustedRender>;
   /** What `dc look` can name for this type (playbook PB-0). */
   lookParts?: (dir: string, signal: AbortSignal) => Promise<LookPart[]>;
   /** A whiteboard's boxes by id, for the targets of `dc look` (whiteboard technical AD-26, playbook PB-4a). */

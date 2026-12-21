@@ -262,6 +262,12 @@ export type ViewBody = {
   viewport?: string | null;
   mode?: 'edit' | 'play' | null;
   selection?: { selector: string; text: string } | null;
+  /**
+   * Phase 4 Data (AD-D24 item 3): the scheme the window shows and the host theme's chrome tokens (only the names in
+   * `VIEW_THEME_TOKEN_NAMES`, strings, ≤ 2 KiB), so `dc check` can draw a data page in the user's theme. Sent with
+   * any slug, null included; the service keeps the last set per scheme.
+   */
+  theme?: { scheme: 'light' | 'dark'; tokens: Record<string, string> } | null;
 };
 
 export type MarkSentBody = { ids: string[]; version: number | null };

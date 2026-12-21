@@ -1,6 +1,6 @@
 // The data page's service adapter (documentation/specs/phase-4-data-technical.md AD-D1, AD-D3, AD-D20; the type
 // contract §A.4): what a new data page's folder starts with, the facts its card shows, which files are the agent's
-// drop box, and the check hook.
+// drop box, and the check (`check-adapter.ts`: the offline check, the trusted render and the views `dc look` names).
 //
 // This build lists `data` with `shipped: false`, so the production registry holds no adapter (`PRODUCTION_ADAPTERS`
 // stays empty) and every data page folder is the newer-type card. The adapter is registered in the commit that flips
@@ -14,13 +14,15 @@ import { DATA_JSON_SCHEMA, type DataJson } from '../../shared/data/types.ts';
 import { designFileClass, INCOMING_DIR, type DesignFileClass } from '../../shared/design-files.ts';
 import { ARTIFACT_SUMMARY_READ_BYTES } from '../../shared/limits.ts';
 import type { ArtifactAdapter } from '../artifacts/registry.ts';
-import { createDataCheck } from './check.ts';
+import { createDataCheckAdapter, type DataCheckDeps } from './check-adapter.ts';
 import { readPlainBytes } from './files.ts';
 import { DATA_JSON_FILE, dataJsonText } from './page.ts';
 
 export type DataAdapterDeps = {
   /** The registry's types; default this build's. A test passes a copy with `data` flipped to shipped. */
   types?: readonly Readonly<ArtifactTypeSpec>[];
+  /** The check's view.json, engine and clock (WP-D1g); tests point view.json at a scratch file or null. */
+  check?: DataCheckDeps;
 };
 
 /** data.json of a new page: no datasets and no parts yet, the agent's first turn fills them. */
@@ -70,12 +72,15 @@ export const summarizeData = async (dir: string): Promise<ArtifactFacts> => {
 export const createDataAdapter = (deps: DataAdapterDeps = {}): ArtifactAdapter => {
   const spec = artifactTypeOf('data', deps.types ?? ARTIFACT_TYPES);
   if (spec === undefined) throw new Error('The type registry has no data type.');
+  const data = createDataCheckAdapter(deps.check);
   return {
     spec,
     fileClass: dataFileClass,
     summarize: (dir) => summarizeData(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); data.json follows.
     scaffold: () => [{ rel: DATA_JSON_FILE, bytes: new TextEncoder().encode(scaffoldDataText()) }],
-    check: createDataCheck(),
+    check: data.check,
+    renderTrusted: data.renderTrusted,
+    lookParts: data.lookParts,
   };
 };

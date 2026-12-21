@@ -4,7 +4,6 @@
 // data check codes to `CheckCode`, maps these issues to findings, and builds the visual plan. Until then the check
 // adapter answers no findings and no pictures, so `dc check` on a data page runs and says nothing wrong.
 
-import type { CheckAdapter } from '../artifacts/registry.ts';
 import type { DataJson, Part } from '../../shared/data/types.ts';
 import type { DesignWarning } from '../../shared/types.ts';
 import { readPage } from './page.ts';
@@ -69,9 +68,3 @@ export const readDataIssues = async (slug: string, dir: string): Promise<DataIss
   const page = await readPage(slug, dir);
   return dataStaticIssues(page.definition, page.parsed.warnings);
 };
-
-/** The check adapter (`checks: 'type'`): no findings and no pictures until WP-D1g. */
-export const createDataCheck = (): CheckAdapter => ({
-  static: async () => ({ findings: [] }),
-  plan: async () => ({ parts: [], skipped: 0, notes: [] }),
-});

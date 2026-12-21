@@ -7,7 +7,7 @@ import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { ARTIFACT_JSON_MAX_BYTES, CHECK_ARTBOARDS_MAX, CHECK_STATIC_BUDGET_MS } from '../../shared/limits.ts';
+import { ARTIFACT_JSON_MAX_BYTES, CHECK_ARTBOARDS_MAX, CHECK_STATIC_BUDGET_MS, VIEWPORT_ID_PATTERN } from '../../shared/limits.ts';
 import type { ArtboardCheck, CheckBrowser, CheckFindingData, CheckReport, CheckReportKind, DesignJson, RenderCheckState, Viewport } from '../../shared/types.ts';
 import { ARTIFACT_JSON_FILE, type ArtifactTypeId, type LookPart } from '../../shared/artifact-types.ts';
 import { readPlainBounded } from '../root.ts';
@@ -462,7 +462,15 @@ export const runTypeCheck = async (input: RunTypeCheckInput): Promise<RunTypeChe
       const file = partFile(index);
       documents.set(file, drawn.html);
       partOf.set(file, part);
-      plan.push({ file, screen: file, viewport: { id: 'part', label: part.label, width, height } });
+      // A part may name its viewport (a data view's `full` or `beside-chat`); the PNG names carry it. Else `part`.
+      const viewportId = typeof part.viewport === 'string' && VIEWPORT_ID_PATTERN.test(part.viewport) ? part.viewport : 'part';
+      plan.push({
+        file,
+        screen: file,
+        viewport: { id: viewportId, label: part.label, width, height },
+        ...(drawn.scale === 2 ? { scale: 2 } : {}),
+        ...(drawn.scheme === 'dark' ? { scheme: 'dark' as const } : {}),
+      });
     } catch (error) {
       if (signal.aborted) throw new CheckInterrupted();
       findings.push({ code: 'render-failed', file: null, screen: partFile(index), viewport: null, detail: error instanceof Error ? error.message.slice(0, 200) : 'The part could not be drawn.' });
@@ -514,8 +522,10 @@ export const runTypeCheck = async (input: RunTypeCheckInput): Promise<RunTypeChe
       return part === undefined ? [] : [{ part, artboard }];
     });
     const recorded = adapter.check.record === undefined ? { artboards: outcome.artboards } : adapter.check.record(drawn);
-    const render: NonNullable<CheckReport['render']> = { state, browser: browserClassOf(browserPath), keys, skipped, findings, ...recorded };
-    const report: CheckReport = { ...base, render };
+    // A type that measures what its static pass estimated settles the two lists once the parts are drawn.
+    const settled = adapter.check.reconcile !== undefined && !outcome.unavailable ? adapter.check.reconcile({ static: base.static.findings, render: findings, drawn }) : { static: base.static.findings, render: findings };
+    const render: NonNullable<CheckReport['render']> = { state, browser: browserClassOf(browserPath), keys, skipped, findings: settled.render, ...recorded };
+    const report: CheckReport = { ...base, static: { findings: settled.static }, render };
     const reportPath = await writeCheckReport(dir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(pngRels, input.now().getTime());

@@ -839,10 +839,11 @@ and service routes, and the CLI has neither by design (no token). Instead both d
    `data:`, no font file (system sans, like the window's estimator).
 3. **Chrome colours without the window.** `view.json` (written by `PUT /view`, `src/service/routes/view.ts:1-40`) gains
    `themes?: { light?: ChromeTokens; dark?: ChromeTokens }`: the guest adds the current scheme's tokens to its view
-   report when the theme changes (the route's existing write gap applies). `ChromeTokens` is a closed list of 14
-   names (`background`, `elevated`, `foreground`, `muted`, `border`, `primary`, `success-text`, `warning-text`,
-   `error-text`, `info-text`, `focus`, `font-size`, `radius`, `syntax-base`), each value parsed by `parseCssColor`
-   (`src/shared/color.ts:41`) or a px number, ≤ 2 KiB in all; anything else drops that token. Missing scheme: a
+   report when the theme changes (the route's existing write gap applies). `ChromeTokens` is a closed list of 17
+   colours (`background`, `elevated`, `elevatedForeground`, `foreground`, `muted`, `mutedSurface`, `border`, `hover`,
+   `primary`, and the `info`, `success`, `warning` and `error` tones with their text colours), 7 optional syntax
+   colours, a font size and a radius (no focus colour and no font face), each colour parsed by `parseCssColor`
+   (`src/shared/color.ts:41`) and each size a px number, ≤ 2 KiB in all; anything else drops that token. Missing scheme: a
    built-in stand-in set (`DATA_CHECK_STAND_IN_TOKENS`, our own neutral values) and the note finding
    `data-theme-stand-in` "Drawn with a stand-in theme; open Design Chamber once in <scheme> mode to use yours."
 4. **Rows without the service.** The CLI reads the page files itself through the data adapter's check (contract

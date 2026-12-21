@@ -674,7 +674,27 @@ export type CheckCode =
   | 'board-media-type'
   | 'board-media-cap'
   | 'board-fonts-missing'
-  | 'board-pictures-partial';
+  | 'board-pictures-partial'
+  // Phase 4 Data AD-D20, AD-D24: findings on a data page (sentences in src/shared/checks.ts, the CLI's lines in
+  // src/service/check/report-text.ts). On a data finding `screen` is the view (`dashboard`, `step-<n>`), `viewport`
+  // the width (`full`, `beside-chat`), `params.part` the part id and `detail` the part's title (untrusted).
+  | 'data-definition'
+  | 'data-missing-dataset'
+  | 'data-missing-column'
+  | 'data-no-explain'
+  | 'data-stale'
+  | 'data-part-error'
+  | 'data-chart-empty'
+  | 'data-axis-unreadable'
+  | 'data-table-clipped'
+  | 'data-number-clipped'
+  | 'data-legend-crowded'
+  | 'data-label-cut'
+  | 'data-text-clipped'
+  | 'data-part-tall'
+  | 'data-plan-mismatch'
+  | 'data-check-partial'
+  | 'data-theme-stand-in';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';
 
@@ -844,6 +864,11 @@ export type ArtboardCheck = {
    * (`dashboard`, `step:<n>`) and `viewport` is `full` or `beside-chat`. Absent on design artboards.
    */
   scheme?: 'light' | 'dark';
+  /**
+   * Phase 4 Data (AD-D24): the fingerprint (16 hex, `planFingerprint`) of the view plan the picture was drawn from,
+   * the same plan the window draws for the same page, width and results. Absent on design artboards.
+   */
+  plan?: string;
 };
 
 /** What a check report is about: a design kind, or a Phase 4 type that has its own check. */

@@ -10,7 +10,9 @@ import { clip, oneLine } from '../../shared/agent/context.ts';
 import { mentionUrlOf } from '../../shared/agent/mention.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
 import type { SourceKind } from '../../shared/data/types.ts';
-import { HAND_EDIT_QUOTE_MAX } from '../../shared/limits.ts';
+import { countFindings, parseCheckReportText, sortFindings, withMessage } from '../../shared/checks.ts';
+import { CHECK_FILE_MAX_BYTES, HAND_EDIT_QUOTE_MAX } from '../../shared/limits.ts';
+import { readPlainBounded } from '../root.ts';
 import { dataStaticIssues } from './check.ts';
 import { statPlain } from './files.ts';
 import { isShippedKind, readPage, sourceFileName, type PageFiles } from './page.ts';
@@ -37,13 +39,21 @@ export type DataReadSection = {
   parts: number;
   issues: string[];
   moreIssues: number;
+  /**
+   * The last check (`.chamber/check.json`, WP-D1g): its counts, its pictures and its first errors and warnings as
+   * code, part id and sentence (no title, no value: the sentences come from the codes). `none` when there is none.
+   */
+  check: { state: 'none' } | { state: 'report'; at: string; errors: number; warnings: number; notes: number; pictures: number; findings: { code: string; part: string | null; sentence: string }[]; moreFindings: number };
 };
+
+/** Errors and warnings of the last check listed before a count of the rest. */
+export const DATA_READ_FINDINGS_MAX = 5;
 
 export const readDataSection = async (slug: string, dir: string): Promise<DataReadSection> => sectionOf(await readPage(slug, dir));
 
 const sectionOf = async (page: PageFiles): Promise<DataReadSection> => {
   const dir = page.dir;
-  const section: DataReadSection = { state: 'ok', problem: null, datasets: [], moreDatasets: 0, parts: 0, issues: [], moreIssues: 0 };
+  const section: DataReadSection = { state: 'ok', problem: null, datasets: [], moreDatasets: 0, parts: 0, issues: [], moreIssues: 0, check: await lastCheckOf(dir) };
   if (page.parsed.definition === null) {
     section.state = page.data.kind === 'missing' ? 'missing' : 'unreadable';
     section.problem = page.parsed.warnings[0]?.message ?? null;
@@ -71,6 +81,26 @@ const sectionOf = async (page: PageFiles): Promise<DataReadSection> => {
   section.issues = issues.slice(0, DATA_READ_ISSUES_MAX);
   section.moreIssues = Math.max(0, issues.length - DATA_READ_ISSUES_MAX);
   return section;
+};
+
+/** The last check's summary from `.chamber/check.json` (bounded, no link followed; an unreadable report is none). */
+const lastCheckOf = async (dir: string): Promise<DataReadSection['check']> => {
+  const read = await readPlainBounded(dir, ['.chamber', 'check.json'], CHECK_FILE_MAX_BYTES).catch(() => ({ kind: 'refused' as const }));
+  const report = read.kind === 'ok' ? parseCheckReportText(read.text) : null;
+  if (report === null || report.kind !== 'data') return { state: 'none' };
+  const findings = sortFindings([...report.static.findings, ...(report.render?.findings ?? [])].map((finding) => withMessage(finding, [])));
+  const counts = countFindings(findings);
+  const serious = findings.filter((finding) => finding.severity !== 'info' && finding.params?.field !== 'more');
+  return {
+    state: 'report',
+    at: report.createdAt,
+    errors: counts.errors,
+    warnings: counts.warnings,
+    notes: counts.notes,
+    pictures: (report.render?.artboards ?? []).reduce((sum, artboard) => sum + artboard.pngs.length, 0),
+    findings: serious.slice(0, DATA_READ_FINDINGS_MAX).map((finding) => ({ code: finding.code, part: finding.params?.part ?? null, sentence: finding.message })),
+    moreFindings: Math.max(0, serious.length - DATA_READ_FINDINGS_MAX),
+  };
 };
 
 /** Text from the files as it is printed: one line, no display control or zero-width character, clipped, in quotes it cannot close. */
@@ -103,7 +133,14 @@ export const formatDataSection = (section: DataReadSection, slug: string): strin
     for (const issue of section.issues) lines.push(`- ${q(issue)}`);
     if (section.moreIssues > 0) lines.push(`- and ${section.moreIssues} more`);
   }
-  lines.push(`Run dc check ${slug} after changing data.json.`);
+  const check = section.check;
+  if (check.state === 'none') lines.push(`Last check: none. Run dc check ${slug} after changing data.json.`);
+  else {
+    lines.push(`Last check: ${n(check.errors, 'error', 'errors')}, ${n(check.warnings, 'warning', 'warnings')}, ${n(check.notes, 'note', 'notes')}, ${n(check.pictures, 'picture', 'pictures')} (${check.at}).`);
+    for (const finding of check.findings) lines.push(`- ${finding.code}${finding.part === null ? '' : ` part ${finding.part}`}: ${finding.sentence}`);
+    if (check.moreFindings > 0) lines.push(`- and ${check.moreFindings} more in the report`);
+    lines.push(`Run dc check ${slug} again after changing data.json.`);
+  }
   return lines;
 };
 

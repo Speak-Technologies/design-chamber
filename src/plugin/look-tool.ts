@@ -48,10 +48,10 @@ export const LOOK_TOOL_INPUT = {
       type: 'array',
       items: { type: 'string' },
       description:
-        'Up to 4 targets. A page: page or open. A canvas: a screen id, row:<name>, flow:<name>, wall (the default) or open. A design system: foundations, components, patterns, brand, <area>/<entry id> or screen:<id>. A whiteboard: page:<id>, section:<id>, item:<id>, items:<id>,<id>, region:<page id>:<x>,<y>,<w>,<h> (the first board page by default)',
+        'Up to 4 targets. A page: page or open. A canvas: a screen id, row:<name>, flow:<name>, wall (the default) or open. A design system: foundations, components, patterns, brand, <area>/<entry id> or screen:<id>. A whiteboard: page:<id>, section:<id>, item:<id>, items:<id>,<id>, region:<page id>:<x>,<y>,<w>,<h> (the first board page by default). A data page: dashboard (the default), story, step:<n> or part:<id>',
     },
     size: { type: 'string', description: 'One viewport id from design.json, such as phone' },
-    width: { type: ['number', 'string'], description: 'A page or screen: a width from 320 to 1920 that replaces the viewport width. A design system: wide or narrow' },
+    width: { type: ['number', 'string'], description: 'A page or screen: a width from 320 to 1920 that replaces the viewport width. A design system: wide or narrow. A data page: 1400, 400 or 390' },
     from: { type: 'number', description: 'Start the pictures this far down the page, in px, to see further down' },
     element: { type: 'string', description: 'A CSS selector: picture the first element it matches, close up' },
     frames: { type: 'array', items: { type: 'number' }, description: 'Up to 6 times in ms (0 to 10000): pause every CSS and Web Animation at each and picture it' },

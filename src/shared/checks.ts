@@ -14,6 +14,7 @@ import {
   CHECK_FINDINGS_MAX,
   CHECK_RUN_BUDGET_MS,
   CHECK_SELECTOR_MAX,
+  DATA_ID_PATTERN,
   SCREEN_ID_PATTERN,
   SHA256_PATTERN,
   SLUG_PATTERN,
@@ -56,6 +57,22 @@ type CodeRule = { severity: CheckSeverity; sentence: (f: CheckFindingData, where
 
 const num = (value: number | undefined, digits = 0): string => (value === undefined ? '?' : digits === 0 ? String(Math.round(value)) : value.toFixed(digits));
 const fileOf = (f: CheckFindingData): string => f.file ?? 'This design';
+
+/** The width a data finding's `viewport` names (AD-D24): the full page, beside the chat, or a phone. */
+const DATA_WIDTH_WORDS: Readonly<Record<string, string>> = { full: '1,400 px', 'beside-chat': '400 px', phone: '390 px' };
+const DATA_STEP_SCREEN = /^step-([1-9][0-9]?)$/;
+
+/**
+ * Where a data finding is, starting its sentence: "At 400 px, a", "In story step 2 at 1,400 px, a", or the bare
+ * article when neither is known. Built from the closed `viewport` words and a step number only.
+ */
+const dataAt = (f: CheckFindingData, article: 'A' | 'The'): string => {
+  const width = f.viewport !== null && Object.hasOwn(DATA_WIDTH_WORDS, f.viewport) ? DATA_WIDTH_WORDS[f.viewport] : undefined;
+  const step = f.screen === null ? null : DATA_STEP_SCREEN.exec(f.screen);
+  const lower = article.toLowerCase();
+  if (step !== null) return `In story step ${step[1] ?? ''}${width === undefined ? '' : ` at ${width}`}, ${lower}`;
+  return width === undefined ? article : `At ${width}, ${lower}`;
+};
 
 /** Why artboards were left out, in the reason's own words; the limit case says how to check the rest. */
 const skippedSentence = (f: CheckFindingData): string => {
@@ -702,6 +719,65 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
         : `${num(f.params.count)} ${f.params.count === 1 ? "part of the board wasn't" : "parts of the board weren't"} pictured. Look at one with dc look.`,
   },
   // ---- end Phase 4 whiteboard ----
+  // ---- Phase 4 Data (AD-D20, AD-D24): from the code and params only; the part's title travels in `detail` ----
+  'data-definition': { severity: 'warning', sentence: () => "Part of data.json was skipped or can't be read. Fix data.json, then check again." },
+  'data-missing-dataset': { severity: 'error', sentence: () => "Something on the page uses a dataset that isn't in data.json. Add it, or point it at one that is." },
+  'data-missing-column': { severity: 'error', sentence: () => "A part uses a column its dataset doesn't have. Use a column the dataset lists." },
+  'data-no-explain': { severity: 'warning', sentence: () => 'A formula has no plain words saying what it works out. Add them in its explain.' },
+  'data-stale': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.field === 'stale'
+        ? 'A dataset is older than its cache age, so the pictures show it as Stale.'
+        : 'A dataset has no rows yet, so the parts that use it are empty. Fix its source, then check again.',
+  },
+  'data-part-error': { severity: 'warning', sentence: (f) => `${dataAt(f, 'A')} part can't be drawn and shows a message instead. Fix what it says, then check again.` },
+  'data-chart-empty': { severity: 'warning', sentence: () => 'A part draws nothing: no rows after the default filters, or every value is n/a. Check its dataset and the filters.' },
+  'data-axis-unreadable': {
+    severity: 'warning',
+    sentence: (f) => `${dataAt(f, 'A')} chart's axis labels overlap, are cut short or are under 10 px. Use a coarser bucket, shorter labels or fewer ticks.`,
+  },
+  'data-table-clipped': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.count !== undefined && f.params.max !== undefined
+        ? `${dataAt(f, 'A')} table shows ${num(f.params.count)} of ${num(f.params.max)} columns; the rest are behind a sideways scroll. Show fewer columns or give it a wider span.`
+        : `${dataAt(f, 'A')} table is wider than its card. Show fewer columns or give it a wider span.`,
+  },
+  'data-number-clipped': { severity: 'warning', sentence: (f) => `${dataAt(f, 'A')} headline value doesn't fit its card. Use the compact format or a wider span.` },
+  'data-legend-crowded': {
+    severity: 'info',
+    sentence: (f) =>
+      `${dataAt(f, 'A')} chart has ${num(f.params?.count)} series and its legend takes ${num(f.params?.max)} ${f.params?.max === 1 ? 'line' : 'lines'}. Group the smaller series.`,
+  },
+  'data-label-cut': { severity: 'info', sentence: (f) => `${dataAt(f, 'A')} part's title is cut short. Shorten it.` },
+  'data-text-clipped': { severity: 'info', sentence: (f) => `${dataAt(f, 'A')} text part has more words than its box shows. Shorten it or split it in two.` },
+  'data-part-tall': {
+    severity: 'info',
+    sentence: (f) => `${dataAt(f, 'A')} row is ${num(f.params?.px)} px tall, taller than one picture, so only its top is pictured. Look at the part alone with dc look and part:<id>.`,
+  },
+  'data-plan-mismatch': {
+    severity: 'error',
+    sentence: (f) => `${dataAt(f, 'The')} picture wasn't drawn from the layout the page uses, so it was not kept. The page may have changed during the check: run it again.`,
+  },
+  'data-check-partial': {
+    severity: 'info',
+    sentence: (f) => {
+      const count = num(f.params?.count);
+      const max = num(f.params?.max);
+      if (f.params?.field === 'steps') return `Pictured ${count} of ${max} views and sections. Run dc look with step:${num(f.params.min)} to see the rest of the story.`;
+      if (f.params?.field === 'sections') return `${dataAt(f, 'The')} page is taller than ${max} pictures, so ${count} more ${f.params.count === 1 ? 'section was' : 'sections were'} not pictured. Look at one part at a time with dc look and part:<id>.`;
+      return `The check ran out of time after ${count} of ${max} views. Run it again, or look at one view with dc look.`;
+    },
+  },
+  'data-theme-stand-in': {
+    severity: 'info',
+    sentence: (f) => {
+      const scheme = f.params?.scheme === 'dark' ? 'dark' : 'light';
+      return `Drawn with a stand-in ${scheme} theme; open Design Chamber once in ${scheme} mode to use yours.`;
+    },
+  },
+  // ---- end Phase 4 Data ----
 };
 
 export const CHECK_CODES: readonly CheckCode[] = Object.freeze(Object.keys(RULES) as CheckCode[]);
@@ -723,6 +799,8 @@ export const severityOf = (code: CheckCode, params?: CheckParams): CheckSeverity
   if (code === 'design-json-flow' && (params?.flow === 'split' || params?.flow === 'paused')) return 'info';
   // Row marks (§8): split, paused and an unusable rowColumns are notes; the other row problems warn.
   if (code === 'design-json-row' && (params?.row === 'split' || params?.row === 'paused' || params?.row === 'columns')) return 'info';
+  // Data AD-D24: a dataset that is only older than its cache age is a note; one with no rows warns.
+  if (code === 'data-stale' && params?.field === 'stale') return 'info';
   return RULES[code].severity;
 };
 
@@ -968,6 +1046,9 @@ const parseBoardWhere = (value: unknown): CheckFindingData['board'] => {
 };
 
 const isBoardCode = (code: CheckCode): boolean => code.startsWith('board-');
+const isDataCode = (code: CheckCode): boolean => code.startsWith('data-');
+/** A data view plan's fingerprint (`planFingerprint`): 16 hex. */
+const PLAN_FINGERPRINT_PATTERN = /^[0-9a-f]{16}$/;
 
 /** One stored finding, or `null` when its code, file, screen or viewport is not valid. */
 export const parseFindingData = (value: unknown): CheckFindingData | null => {
@@ -994,6 +1075,14 @@ export const parseFindingData = (value: unknown): CheckFindingData | null => {
   if (isBoardCode(finding.code)) {
     const where = parseBoardWhere(value.board);
     if (where !== undefined) finding.board = where;
+  }
+  // Data AD-D24: on a data finding `part` is the part's id (`DATA_ID_PATTERN`), never a proposal part name.
+  if (isDataCode(finding.code)) {
+    const { part: _proposal, ...rest } = finding.params ?? {};
+    const raw = isRec(value.params) ? value.params.part : undefined;
+    const params: CheckParams = typeof raw === 'string' && DATA_ID_PATTERN.test(raw) ? { ...rest, part: raw } : rest;
+    if (Object.keys(params).length > 0) finding.params = params;
+    else delete finding.params;
   }
   return finding;
 };
@@ -1040,7 +1129,11 @@ const parseArtboard = (value: unknown): ArtboardCheck | null => {
   const ms = boundedInt(value.ms);
   if (width === null || height === null || docHeight === null || ms === null || typeof value.ok !== 'boolean') return null;
   const pngs = Array.isArray(value.pngs) ? value.pngs.filter((png): png is string => typeof png === 'string' && PNG_PATTERN.test(png)).slice(0, PNGS_MAX) : [];
-  return { screen, viewport: value.viewport, width, height, docHeight, pngs, ok: value.ok, ms };
+  const artboard: ArtboardCheck = { screen, viewport: value.viewport, width, height, docHeight, pngs, ok: value.ok, ms };
+  // Data AD-D24: the scheme a view was drawn in and the fingerprint of its plan; anything else is dropped.
+  if (value.scheme === 'light' || value.scheme === 'dark') artboard.scheme = value.scheme;
+  if (typeof value.plan === 'string' && PLAN_FINGERPRINT_PATTERN.test(value.plan)) artboard.plan = value.plan;
+  return artboard;
 };
 
 const RENDER_STATES: ReadonlySet<unknown> = new Set<RenderCheckState>(['done', 'partial', 'unavailable', 'failed']);

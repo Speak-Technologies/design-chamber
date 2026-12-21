@@ -1,0 +1,441 @@
+// The data page's check (documentation/specs/phase-4-data-technical.md AD-D20, AD-D24; build plan WP-D1g): the static
+// findings and the layout estimated at both widths, the pictures in the table's order, plan equality with the window,
+// the document gate, caps before drawing, hostile text that never breaks out or reaches a finding as markup, the same
+// report and pictures on a rerun, nothing written outside `<slug>/.chamber/`, and `.chamber` refused when it is a link,
+// a dangling link or a pipe.
+// Mutations that must turn it red: skip the plan comparison in inspect; drop the CSP meta check in the document gate;
+// accept any part id in `checkDataPart`; drop the 12-step cap; reorder the planned views; write outside `.chamber`;
+// let a document with a URL through; keep `<` in a detail.
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readdir, readFile, symlink } from 'node:fs/promises';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+
+import type { LookPart } from '../../../src/shared/artifact-types.ts';
+import { parseCheckReportText } from '../../../src/shared/checks.ts';
+import { DATA_CHECK_STAND_IN_TOKENS } from '../../../src/shared/data/chrome-tokens.ts';
+import { planDataView, planFingerprint } from '../../../src/shared/data/view-plan.ts';
+import { DATA_CHECK_PNGS_MAX, DATA_CHECK_RENDER_BUDGET_MS, DATA_STORY_STEPS_MAX, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
+import type { CheckFindingData } from '../../../src/shared/types.ts';
+import { CheckOutputError } from '../../../src/service/check/output.ts';
+import { runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
+import {
+  assertTrustedDataDocument,
+  capDataFindings,
+  checkDataPart,
+  createDataCheckAdapter,
+  cutSections,
+  dataDetail,
+  dataLookPart,
+  dataViewsRefusal,
+  UNTRUSTED_DATA_DOCUMENT,
+} from '../../../src/service/data/check-adapter.ts';
+import { createDataEngine } from '../../../src/service/data/engine.ts';
+import { readPage, pageDatasets } from '../../../src/service/data/page.ts';
+import { setImmediateYield } from '../../../src/service/data/store.ts';
+import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
+import { probeSource } from '../../helpers/probe-source.ts';
+import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { definitionWith, SALES_CSV } from './data-fixtures.ts';
+
+const SIGNAL = new AbortController().signal;
+const ARTIFACT = { schema: 'design-chamber/artifact@1', type: 'data', title: 'Sales' };
+const HOSTILE = '</style><script>alert(1)</script>‮evil<b>x</b>"\'';
+const ZONE = 'UTC';
+
+const withStory = (steps: number) => ({
+  ...definitionWith(),
+  story: Array.from({ length: steps }, (_, i) => ({ id: `s${i + 1}`, text: `Step ${i + 1}`, parts: ['revenue'] })),
+});
+
+const writePage = (tmp: TmpRoot, definition: unknown = withStory(1), csv = SALES_CSV, slug = 'sales'): Promise<string> =>
+  tmp.writeDesign(slug, { 'artifact.json': ARTIFACT, 'data.json': definition as object, 'sources/sales.csv': csv });
+
+const adapter = (viewFile: string | null = null) => createDataCheckAdapter({ viewFile, timeZone: ZONE });
+
+/** Every file outside `.chamber/` with its hash: proof that the check wrote nothing else. */
+const filesOutsideChamber = async (dir: string): Promise<string[]> => {
+  const out: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
+    const full = path.join(entry.parentPath, entry.name);
+    const rel = path.relative(dir, full).split(path.sep).join('/');
+    // `<slug>/.chamber/` and anything under it is the check's own.
+    if (rel.split('/')[1] === '.chamber') continue;
+    out.push(entry.isFile() ? `${rel}:${createHash('sha256').update(await readFile(full)).digest('hex')}` : `${rel}/`);
+  }
+  return out.sort();
+};
+
+const engineInput = (dir: string): Omit<RunTypeCheckInput, 'browserPath' | 'probeSource' | 'adapter'> => ({
+  dir,
+  slug: path.basename(dir),
+  type: 'data',
+  only: null,
+  tool: 'cli',
+  platform: process.platform,
+  isRoot: process.getuid?.() === 0,
+  now: () => new Date('2026-12-20T10:00:00.000Z'),
+});
+
+/** The window's plan for the dashboard (`src/ui/data/data-view.ts`): the route's query, then `planDataView` as it calls it. */
+const windowPlan = async (dir: string, width: number): Promise<string> => {
+  const page = await readPage(path.basename(dir), dir);
+  const engine = createDataEngine({ yieldNow: setImmediateYield, timeZone: ZONE, locale: 'en-US' });
+  const answer = await engine.query({ definition: page.definition, datasets: await pageDatasets(page), body: { filters: {}, view: 'dashboard' } });
+  return planFingerprint(planDataView({ slug: path.basename(dir), title: page.title, definition: page.definition, results: [...answer.results], width, locale: 'en-US', timeZone: ZONE }));
+};
+
+describe('the document gate', () => {
+  test('a view the adapter draws passes; a script, a link, a handler, a url() or a missing CSP meta is refused', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp);
+    const drawn = await adapter().renderTrusted(dir, SIGNAL);
+    assert.doesNotThrow(() => assertTrustedDataDocument(drawn.html));
+    const head = drawn.html.indexOf('</head>');
+    const bad = [
+      drawn.html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''),
+      drawn.html.slice(0, head) + '<script>alert(1)</script>' + drawn.html.slice(head),
+      drawn.html.replace('<body', '<body onload="x()"'),
+      drawn.html.replace('</body>', '<img src="https://example.com/x.png"></body>'),
+      drawn.html.replace('</style>', 'body{background:url(https://example.com/x)}</style>'),
+      drawn.html.replace('</body>', '<a href="https://example.com">x</a></body>'),
+      // Tags the document does use, carrying an address: refused by the attribute rule, not the tag list.
+      drawn.html.replace('<body', '<body background="https://example.com/x.png"'),
+      drawn.html.replace('<svg', '<svg data="https://example.com/x"'),
+      drawn.html.replace('<rect', '<rect xlink:href="https://example.com/x"'),
+    ];
+    for (const html of bad) assert.notEqual(html, drawn.html, 'each case changes the document');
+    for (const html of bad) assert.throws(() => assertTrustedDataDocument(html), new Error(UNTRUSTED_DATA_DOCUMENT));
+  });
+
+  test('the document names no address and runs no script: the check needs no network', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp);
+    const drawn = await adapter().renderTrusted(dir, SIGNAL);
+    assert.ok(!/<script/i.test(drawn.html));
+    assert.ok(!/https?:\/\//i.test(drawn.html.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no address but the SVG namespace');
+    assert.match(drawn.html.slice(0, 1_000), /default-src &#39;none&#39;|default-src &apos;none&apos;/);
+  });
+});
+
+describe('parts handed back by the engine', () => {
+  test('only the fixed fields, checked one by one', () => {
+    const good = dataLookPart({ view: 'part', part: 'by-region', width: 400, scheme: 'dark', sections: 2, measure: false, plan: '' });
+    assert.equal(checkDataPart(good)?.part, 'by-region');
+    assert.equal(checkDataPart(good)?.scale, 2);
+    const off = (patch: Record<string, unknown>): LookPart => ({ ...good, ...patch }) as LookPart;
+    assert.equal(checkDataPart(off({ part: '../x' })), null);
+    assert.equal(checkDataPart(off({ part: 'By Region' })), null);
+    assert.equal(checkDataPart(off({ width: 1000 })), null);
+    assert.equal(checkDataPart(off({ scheme: 'blue' })), null);
+    assert.equal(checkDataPart(off({ type: 'whiteboard' })), null);
+    assert.equal(checkDataPart(off({ view: 'step', step: 0 })), null);
+    assert.equal(checkDataPart(off({ view: 'step', step: DATA_STORY_STEPS_MAX + 1 })), null);
+    assert.equal(checkDataPart(off({ name: '../../x' }))?.name, 'part-dark', 'an odd name falls back to the fixed one');
+    assert.equal(checkDataPart(off({ sections: 99 }))?.sections, 1);
+  });
+});
+
+describe('sections', () => {
+  test('cut between rows, a tall row shows its top and is named, at most `max`, the rest counted', () => {
+    const rows = [
+      { top: 60, bottom: 380 },
+      { top: 396, bottom: 716.4 },
+      { top: 732, bottom: 2900 },
+      { top: 2916, bottom: 3236 },
+    ];
+    const cut = cutSections(rows, 3300, 800, 4);
+    // Rows 1 and 2 fit one section (0 to 717); the tall row is its top 800 px; the last row and the padding close it.
+    assert.deepEqual(cut.sections, [
+      { y: 0, height: 732 },
+      { y: 732, height: 800 },
+      { y: 2916, height: 384 },
+    ]);
+    assert.deepEqual(cut.tall, [{ row: 2, height: 2168 }]);
+    assert.equal(cut.left, 0);
+    const capped = cutSections(Array.from({ length: 10 }, (_, i) => ({ top: i * 700, bottom: i * 700 + 650 })), 7000, 800, 4);
+    assert.equal(capped.sections.length, 4);
+    assert.equal(capped.left, 6);
+    for (const one of capped.sections) assert.ok(one.height <= 800 && Number.isInteger(one.y) && Number.isInteger(one.height));
+  });
+});
+
+describe('details', () => {
+  test('a title reaches a finding with no markup and no bidi control', () => {
+    const detail = dataDetail(HOSTILE);
+    assert.ok(!/[<>‪-‮⁦-⁩]/.test(detail), detail);
+    assert.ok(detail.includes('‹script›'));
+  });
+});
+
+describe('static', () => {
+  test("a missing column, data.json's own problems, a part that can't be drawn and the layout at both widths", async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = definitionWith();
+    definition.parts.push({ id: 'ghost', kind: 'table', title: 'Ghost', dataset: 'orders', columns: [{ column: 'nope' }, { column: 'revenue' }] });
+    (definition.formulas[0] as { explain?: string }).explain = '';
+    // Long enough to be cut beside the chat, short enough to be kept (120 characters).
+    definition.parts[1] = { ...definition.parts[1], title: 'Revenue by region for every store in the northern and the southern territories, before returns' } as (typeof definition.parts)[number];
+    const dir = await writePage(tmp, definition);
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const missing = findings.find((one) => one.code === 'data-missing-column');
+    assert.equal(missing?.params?.part, 'ghost');
+    assert.equal(missing?.file, 'data.json');
+    assert.ok(findings.some((one) => one.code === 'data-definition' && one.detail?.includes('explain')));
+    assert.deepEqual(findings.filter((one) => one.code === 'data-part-error').map((one) => one.params?.part), ['revenue', 'ghost']);
+    const cut = findings.filter((one) => one.code === 'data-label-cut');
+    assert.deepEqual(cut.map((one) => [one.screen, one.viewport, one.params?.part]), [['dashboard', 'beside-chat', 'by-region']]);
+  });
+
+  test('a dataset with no rows warns; one past its cache age is only a note', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = definitionWith('sources/missing.csv');
+    const dir = await writePage(tmp, definition);
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const stale = findings.find((one) => one.code === 'data-stale');
+    assert.equal(stale?.params?.field, 'failed');
+    assert.ok(stale?.detail?.startsWith('Orders'));
+  });
+
+  test('more than five of one code at one view and width: five and an "and N more" at that same place', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = definitionWith();
+    for (let i = 0; i < 9; i += 1) definition.parts.push({ id: `t${i}`, kind: 'table', title: `Table ${i}`, dataset: 'orders', columns: [{ column: 'nope' }] });
+    const dir = await writePage(tmp, definition);
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const missing = findings.filter((one) => one.code === 'data-missing-column');
+    assert.equal(missing.length, 6);
+    assert.deepEqual(missing.at(-1)?.params, { count: 4, field: 'more' });
+  });
+});
+
+describe('caps and the measured views', () => {
+  const at = (viewport: string, part: string): CheckFindingData => ({ code: 'data-axis-unreadable', file: null, screen: 'dashboard', viewport, params: { part } });
+
+  test('five of a code at each view and width, then "and N more" at that same place', () => {
+    const findings = [...['a', 'b', 'c', 'd'].map((id) => at('full', id)), ...['e', 'f', 'g', 'h', 'i', 'j', 'k'].map((id) => at('beside-chat', id))];
+    const capped = capDataFindings(findings);
+    assert.equal(capped.filter((one) => one.viewport === 'full').length, 4, 'four at full width, all kept');
+    assert.deepEqual(capped.filter((one) => one.params?.field === 'more'), [{ code: 'data-axis-unreadable', file: null, screen: 'dashboard', viewport: 'beside-chat', params: { count: 2, field: 'more' } }]);
+  });
+
+  test("a measured view's estimates and their count go; another view's stay", () => {
+    const data = adapter();
+    const reconcile = data.check.reconcile;
+    assert.ok(reconcile !== undefined);
+    const estimates = capDataFindings([...['a', 'b'].map((id) => at('full', id)), ...['e', 'f', 'g', 'h', 'i', 'j', 'k'].map((id) => at('beside-chat', id))]);
+    const drawn = [{ part: dataLookPart({ view: 'dashboard', width: 400, scheme: 'light', sections: 4, measure: true, plan: '0123456789abcdef' }), artboard: { screen: 'part-1', viewport: 'beside-chat', width: 400, height: 800, docHeight: 900, pngs: ['x.png'], ok: true, ms: 1 } }];
+    const settled = reconcile({ static: estimates, render: [], drawn });
+    assert.deepEqual(settled.static.map((one) => one.viewport), ['full', 'full']);
+  });
+});
+
+describe('plan', () => {
+  const order = (parts: readonly LookPart[]): string[] => parts.map((part) => `${String(part.screen)}|${String(part.viewport)}|${String(part.scheme)}`);
+
+  test("the table's order: dashboard full and beside the chat in the page's scheme, full in the other, then each step", async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp, withStory(2));
+    const planned = await adapter().check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in planned));
+    assert.deepEqual(order(planned.parts), ['dashboard|full|light', 'dashboard|beside-chat|light', 'dashboard|full|dark', 'step-1|full|light', 'step-2|full|light']);
+    const dark = await writePage(tmp, { ...withStory(1), appearance: 'dark' }, SALES_CSV, 'dark-page');
+    const darkPlan = await adapter().check.plan(dark, SIGNAL, null);
+    assert.ok(!('refused' in darkPlan));
+    assert.deepEqual(order(darkPlan.parts), ['dashboard|full|dark', 'dashboard|beside-chat|dark', 'dashboard|full|light', 'step-1|full|dark']);
+  });
+
+  test('every planned view carries the fingerprint of the plan the window draws', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp);
+    const planned = await adapter().check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in planned));
+    assert.equal(planned.parts[0]?.plan, await windowPlan(dir, 1400));
+    assert.equal(planned.parts[1]?.plan, await windowPlan(dir, 400));
+  });
+
+  test('past 12 steps: 12 pictured and a note naming the first step left out', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp, withStory(14));
+    const planned = await adapter().check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in planned));
+    assert.equal(planned.parts.length, 15);
+    assert.equal(planned.skipped, 2);
+    assert.deepEqual(planned.notes.find((one) => one.code === 'data-check-partial')?.params, { field: 'steps', count: 15, max: 17, min: 13 });
+  });
+
+  test('only: dashboard, story or step:<n>; anything else is refused with its sentence', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp, withStory(3));
+    const one = await adapter().check.plan(dir, SIGNAL, ['step:2']);
+    assert.ok(!('refused' in one));
+    assert.deepEqual(order(one.parts), ['step-2|full|light']);
+    for (const bad of [['home'], ['step:4'], ['dashboard', 'part:revenue'], ['step:0']]) {
+      assert.deepEqual(await adapter().check.plan(dir, SIGNAL, bad), { refused: dataViewsRefusal(3) }, bad.join(' '));
+    }
+    assert.equal(dataViewsRefusal(6), "Those aren't views of this data page. Use dashboard, story or step:1 to step:6.");
+  });
+
+  test('a scheme with no saved theme is drawn with a stand-in and says so; a saved one is used', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp);
+    const none = await adapter().check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in none));
+    assert.deepEqual(none.notes.filter((one) => one.code === 'data-theme-stand-in').map((one) => one.params?.scheme), ['light', 'dark']);
+    const light = { ...DATA_CHECK_STAND_IN_TOKENS.light, background: '#123456' };
+    const viewFile = await tmp.write('app/view.json', { v: 1, themes: { light, last: 'light' } });
+    const saved = adapter(viewFile);
+    const planned = await saved.check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in planned));
+    assert.deepEqual(planned.notes.filter((one) => one.code === 'data-theme-stand-in').map((one) => one.params?.scheme), ['dark']);
+    assert.ok((await saved.renderTrusted(dir, SIGNAL)).html.includes('#123456'));
+  });
+});
+
+describe('renderTrusted', () => {
+  test('the view, width and scheme asked; beside the chat at scale 2; hostile text escaped', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = definitionWith();
+    definition.parts[1] = { ...definition.parts[1], title: HOSTILE } as (typeof definition.parts)[number];
+    const dir = await writePage(tmp, definition);
+    const drawn = await adapter().renderTrusted(dir, SIGNAL, dataLookPart({ view: 'dashboard', width: 400, scheme: 'dark', sections: 1, measure: false, plan: '' }));
+    assert.equal(drawn.width, 400);
+    assert.equal(drawn.scale, 2);
+    assert.equal(drawn.scheme, 'dark');
+    assert.ok(drawn.height <= LOOK_SIDE_MAX / 2);
+    assert.ok(!drawn.html.includes('<script>alert'));
+    assert.ok(drawn.html.includes('&lt;/style&gt;&lt;script&gt;'));
+    await assert.rejects(adapter().renderTrusted(dir, SIGNAL, { type: 'data', label: 'x', view: 'part', part: '../../etc' }), /can't be pictured/);
+  });
+});
+
+describe('.chamber is never a link or a pipe', () => {
+  const kinds: [string, (tmp: TmpRoot, dir: string) => Promise<void>][] = [
+    ['a link out of the page', async (tmp, dir) => symlink(tmp.at('elsewhere'), path.join(dir, '.chamber'))],
+    ['a dangling link', async (_tmp, dir) => symlink(path.join(dir, 'nothing-here'), path.join(dir, '.chamber'))],
+    ['a link for .chamber/check', async (tmp, dir) => {
+      await tmp.write(`${path.basename(dir)}/.chamber/keep`, '');
+      await symlink(tmp.at('elsewhere'), path.join(dir, '.chamber', 'check'));
+    }],
+  ];
+  if (process.platform !== 'win32') kinds.push(['a pipe', async (_tmp, dir) => void execFileSync('mkfifo', [path.join(dir, '.chamber')])]);
+  for (const [name, make] of kinds) {
+    test(`${name}: refused with its sentence, nothing written anywhere`, { skip: process.platform === 'win32' && name.includes('link') ? 'links need admin rights on Windows' : false }, async (t) => {
+      const tmp = await useTmpRoot(t, 'dc-data-check-');
+      await tmp.write('elsewhere/keep', '');
+      const dir = await writePage(tmp);
+      await make(tmp, dir);
+      const before = await filesOutsideChamber(tmp.root);
+      const data = adapter();
+      // A browser path that isn't there: the run folder is made before the browser starts, so the refusal comes first.
+      await assert.rejects(runTypeCheck({ ...engineInput(dir), browserPath: tmp.at('no-browser'), probeSource: '', adapter: { check: data.check, renderTrusted: data.renderTrusted } }), (error: unknown) => {
+        assert.ok(error instanceof CheckOutputError);
+        assert.match(error.message, /is not a normal folder, so Design Chamber cannot save the check there\. Remove it and run the check again\./);
+        return true;
+      });
+      assert.deepEqual(await filesOutsideChamber(tmp.root), before);
+      assert.deepEqual(await readdir(tmp.at('elsewhere')), ['keep']);
+    });
+  }
+});
+
+describe('through the engine, in Chrome', () => {
+  const run = async (dir: string, browserPath: string, check = adapter()) =>
+    runTypeCheck({ ...engineInput(dir), browserPath, probeSource: await probeSource(), adapter: { check: check.check, renderTrusted: check.renderTrusted } });
+
+  test('pictures in table order with their plan, sizes and scheme; check.json reads back; nothing else written; a rerun is the same', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp, withStory(1));
+    const before = await filesOutsideChamber(tmp.root);
+    const first = await run(dir, browserPath);
+    assert.equal(first.report.render?.state, 'done');
+    const artboards = first.report.render?.artboards ?? [];
+    assert.deepEqual(artboards.map((one) => `${one.screen}|${one.viewport}|${one.scheme}`), ['dashboard|full|light', 'dashboard|beside-chat|light', 'dashboard|full|dark', 'step-1|full|light']);
+    assert.equal(artboards[0]?.plan, await windowPlan(dir, 1400));
+    assert.equal(artboards[1]?.plan, await windowPlan(dir, 400));
+    assert.ok(first.pngs.length <= DATA_CHECK_PNGS_MAX);
+    for (const png of first.pngs) {
+      assert.ok(path.relative(path.join(dir, '.chamber', 'check'), png).split(path.sep)[0]?.startsWith('r-'), png);
+      const bytes = await readFile(png);
+      const width = bytes.readUInt32BE(16);
+      const height = bytes.readUInt32BE(20);
+      assert.ok(width === 1400 || width === 800, `${png} ${width}`);
+      assert.ok(height <= LOOK_SIDE_MAX, `${png} ${height}`);
+    }
+    // Every render finding is the data page's own: no blocked request, no script error, no browser trouble.
+    for (const finding of first.report.render?.findings ?? []) assert.ok(finding.code.startsWith('data-'), JSON.stringify(finding));
+    const text = await readFile(first.reportPath ?? '', 'utf8');
+    const read = parseCheckReportText(text);
+    assert.deepEqual(read?.render?.artboards.map((one) => [one.scheme, one.plan]), artboards.map((one) => [one.scheme, one.plan]));
+    assert.deepEqual(await filesOutsideChamber(tmp.root), before, 'data.json, sources and everything else untouched');
+
+    const second = await run(dir, browserPath);
+    const strip = (value: string): string => value.replace(/r-\d{14}-[0-9a-f]{6}/g, 'RUN').replace(/"ms":\s*\d+/g, '"ms":0');
+    assert.equal(strip(await readFile(second.reportPath ?? '', 'utf8')), strip(text), 'the same report');
+    const hashes = async (pngs: readonly string[]): Promise<string[]> => Promise.all(pngs.map(async (png) => `${path.basename(png)}:${createHash('sha256').update(await readFile(png)).digest('hex')}`));
+    assert.deepEqual(await hashes(second.pngs), await hashes(first.pngs), 'the same pictures');
+  });
+
+  test('a picture not drawn from the planned layout is a finding and is not kept', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const dir = await writePage(tmp, withStory(0));
+    const data = adapter();
+    const plan: typeof data.check.plan = async (folder, signal, only) => {
+      const planned = await data.check.plan(folder, signal, only);
+      return 'refused' in planned ? planned : { ...planned, parts: planned.parts.map((part) => ({ ...part, plan: '0123456789abcdef' })) };
+    };
+    const result = await runTypeCheck({ ...engineInput(dir), browserPath, probeSource: await probeSource(), adapter: { check: { ...data.check, plan }, renderTrusted: data.renderTrusted } });
+    const mismatches = (result.report.render?.findings ?? []).filter((one) => one.code === 'data-plan-mismatch');
+    assert.equal(mismatches.length, 3);
+    assert.deepEqual(result.pngs, []);
+  });
+
+  test('hostile text in a title, a column label, a cell and a text part: drawn as text, never markup in a finding', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    // A loose copy: hostile values go where the typed fixture can't take them.
+    const definition = JSON.parse(JSON.stringify(definitionWith())) as { datasets: Record<string, unknown>[]; parts: Record<string, unknown>[] };
+    definition.datasets = definition.datasets.map((dataset) => ({ ...dataset, title: HOSTILE }));
+    definition.parts = definition.parts.map((part) => ({ ...part, title: HOSTILE }));
+    definition.parts[2] = { ...definition.parts[2], columns: [{ column: 'region', label: HOSTILE }, { column: 'revenue' }] };
+    definition.parts.push({ id: 'note', kind: 'text', title: HOSTILE, text: `${HOSTILE.repeat(3)}${'y'.repeat(3000)}` });
+    let csv = `region,month,revenue\n"${'z'.repeat(1_000_000)}",2024-01-01,1\n`;
+    for (let i = 0; i < 12; i += 1) csv += `"${HOSTILE.replace(/"/g, '""')}${i}",2024-01-01,${i}\n`;
+    const dir = await writePage(tmp, definition, csv);
+    const result = await run(dir, browserPath);
+    assert.equal(result.report.render?.state, 'done');
+    assert.ok(result.pngs.length >= 3);
+    const findings: CheckFindingData[] = [...result.report.static.findings, ...(result.report.render?.findings ?? [])];
+    assert.ok(findings.some((one) => one.detail !== undefined), 'some finding carries a title');
+    for (const one of findings) assert.ok(!/[<>‪-‮]/.test(one.detail ?? ''), JSON.stringify(one));
+    assert.ok(!(await readFile(result.reportPath ?? '', 'utf8')).includes('<script'));
+  });
+
+  test('50,000 rows, 40 parts and 14 steps: within the budget, at most 24 pictures, and says what was left out', async (t) => {
+    const browserPath = chromeOrSkip(t);
+    if (browserPath === null) return;
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = withStory(14);
+    for (let p = 0; p < 37; p += 1) definition.parts.push({ id: `bar-${p}`, kind: 'bar', title: `Bar ${p}`, dataset: 'orders', x: { column: 'region' }, y: [{ measure: { expr: 'sum(revenue)' } }], summary: 'Revenue' });
+    const lines = ['region,month,revenue'];
+    for (let i = 0; i < 50_000; i += 1) lines.push(`R${i % 37},2024-${String((i % 12) + 1).padStart(2, '0')}-01,${i}`);
+    const dir = await writePage(tmp, definition, `${lines.join('\n')}\n`);
+    const started = Date.now();
+    const result = await run(dir, browserPath);
+    const ms = Date.now() - started;
+    assert.ok(ms < DATA_CHECK_RENDER_BUDGET_MS, `${ms} ms`);
+    assert.ok(result.pngs.length <= DATA_CHECK_PNGS_MAX, `${result.pngs.length} pictures`);
+    const notes = (result.report.render?.findings ?? []).filter((one) => one.code === 'data-check-partial');
+    assert.ok(notes.some((one) => one.params?.field === 'steps'));
+    assert.ok(notes.some((one) => one.params?.field === 'sections'));
+    t.diagnostic(`50,000 rows, 40 parts, 14 steps: ${ms} ms, ${result.pngs.length} pictures`);
+  });
+});

@@ -193,7 +193,12 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **Live updates.** Adding, replacing or removing a source sends a `files` event; saving settings sends a `data` event
   that says only `settings`.
 - **`dc read` and `@` mentions.** Both give each dataset's id, title, kind, columns and file (and whether the file is
-  there), the number of parts and the page's problems, in quotes as data. Never a row or a value.
+  there), the number of parts and the page's problems, in quotes as data, then the last check's counts and its first
+  errors and warnings (code, part id and sentence). Never a row or a value.
+- **`dc check` and `dc look` (WP-D1g, PB-4b).** The check pictures the dashboard at 1,400 and 400 px and each story
+  step, in the user's theme, with no window open, and lists what is wrong with data.json and the layout; `dc look`
+  shows the dashboard, the story, one step or one part at 1,400, 400 or 390 px. Both write only under `.chamber/`.
+  The whole story: `features/design-checks.md`, "A data page".
 
 ### Edge cases
 
@@ -204,6 +209,6 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 ### Where it lives
 
 `src/service/routes/data.ts`, `src/service/data/` (`service.ts`, `page.ts`, `sources.ts`, `live.ts`, `key.ts`,
-`files.ts`, `part-picture.ts`, `check.ts`, `adapter.ts`, `data-read.ts`), `src/service/staged-uploads.ts`,
+`files.ts`, `part-picture.ts`, `check.ts`, `check-adapter.ts`, `adapter.ts`, `data-read.ts`), `src/service/staged-uploads.ts`,
 `src/shared/data/sniff.ts`, `src/shared/data/source-names.ts`, `src/shared/data/part-picture-svg.ts`, and the guest
 fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/` and `test/guest/fake-data.test.ts`.

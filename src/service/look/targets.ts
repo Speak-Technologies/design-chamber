@@ -9,6 +9,8 @@ import {
   BOARD_ANCHOR_IDS_MAX,
   BOARD_COORD_MAX,
   BOARD_ID_PATTERN,
+  DATA_ID_PATTERN,
+  DATA_STORY_STEPS_MAX,
   FLOW_NAME_MAX,
   LOOK_FRAME_AT_MAX_MS,
   LOOK_FRAMES_MAX,
@@ -124,7 +126,38 @@ export type DesignWhat =
   | { kind: 'wall' }
   | { kind: 'open' }
   /** A whiteboard target (`page:<id>`, `section:<id>`, `item:<id>`, `items:<id>,<id>`, `region:<page id>:<x>,<y>,<w>,<h>`). */
-  | { kind: 'board'; what: BoardWhat };
+  | { kind: 'board'; what: BoardWhat }
+  /** A data page target that only a data page has (`step:<n>`, `part:<id>`); `dashboard` and `story` arrive as screen ids. */
+  | { kind: 'data'; what: DataWhat };
+
+// ---- data page targets (playbook C.3, PB-4b; data technical AD-D24) ----
+
+/** The four data page targets: the dashboard, the whole story, one story step, one part. Ids checked, steps in range. */
+export type DataWhat = { kind: 'dashboard' } | { kind: 'story' } | { kind: 'step'; step: number } | { kind: 'part'; id: string };
+
+export const LOOK_DATA_TARGETS = 'Use dashboard, story, step:<n> or part:<id>.';
+export const LOOK_DATA_OPTIONS = '--size, --from, --element and --frames are for a page or a canvas. A data page takes --width 1400, 400 or 390 and --scheme light or dark.';
+export const LOOK_DATA_WIDTH = 'A data page is pictured at --width 1400 (the full page), 400 (beside the chat) or 390 (a phone).';
+const DATA_WORD = /^(?:step|part):/;
+const STEP_TEXT = /^[1-9][0-9]?$/;
+
+/** A data target written by the agent; any other text answers a sentence, never a throw. */
+export const parseDataWhat = (text: string): DataWhat | { error: string } => {
+  if (text === 'dashboard') return { kind: 'dashboard' };
+  if (text === 'story') return { kind: 'story' };
+  if (text.startsWith('step:')) {
+    const step = text.slice('step:'.length);
+    return STEP_TEXT.test(step) && Number(step) <= DATA_STORY_STEPS_MAX ? { kind: 'step', step: Number(step) } : { error: `step: needs a story step number from 1 to ${DATA_STORY_STEPS_MAX}, such as step:2.` };
+  }
+  if (text.startsWith('part:')) {
+    const id = text.slice('part:'.length);
+    return DATA_ID_PATTERN.test(id) ? { kind: 'part', id } : { error: `${plainEcho(text)} isn't a data page look target. A part id is small letters, digits and -, up to 48 characters, starting with a letter.` };
+  }
+  return { error: `${plainEcho(text)} isn't a data page look target. ${LOOK_DATA_TARGETS}` };
+};
+
+/** A data target as the agent writes it, for file names and the words of a picture. */
+export const dataWhatText = (what: DataWhat): string => (what.kind === 'step' ? `step:${what.step}` : what.kind === 'part' ? `part:${what.id}` : what.kind);
 
 // ---- whiteboard targets (playbook C.3, whiteboard technical AD-26 "Close-ups and areas") ----
 
@@ -214,6 +247,10 @@ export const parseDesignWhat = (text: string): DesignWhat | { error: string } =>
   if (BOARD_WORD.test(text)) {
     const board = parseBoardWhat(text);
     return 'error' in board ? board : { kind: 'board', what: board };
+  }
+  if (DATA_WORD.test(text)) {
+    const data = parseDataWhat(text);
+    return 'error' in data ? data : { kind: 'data', what: data };
   }
   for (const mark of ['row', 'flow'] as const) {
     if (!text.startsWith(`${mark}:`)) continue;
@@ -368,6 +405,9 @@ export const planDesignLook = (input: { slug: string; design: DesignJson; target
     switch (what.kind) {
       case 'board':
         refusal = `${plainEcho(boardWhatText(what.what))} is for a whiteboard, and this is a ${isPage ? 'page' : 'canvas'}. ${isPage ? 'Use page or open.' : 'Use a screen id, row:<name>, flow:<name>, wall or open.'}`;
+        break;
+      case 'data':
+        refusal = `${plainEcho(dataWhatText(what.what))} is for a data page, and this is a ${isPage ? 'page' : 'canvas'}. ${isPage ? 'Use page or open.' : 'Use a screen id, row:<name>, flow:<name>, wall or open.'}`;
         break;
       case 'page':
         // On a canvas `page` is a screen id like any other.
