@@ -464,3 +464,53 @@ no screen: the tools in `src/ui/whiteboard/tools/` call them. Code: `src/shared/
 - A pen that reports 0 or 0.5 for every point is treated as having no pressure.
 - A very long drag is sampled before it is thinned, so a runaway pen cannot stall the page: simplifying and smoothing a
   5,000-point stroke takes about 5 ms.
+
+# Whiteboard: finding, links and board pages (the model, W5)
+
+The rules behind Find and Replace, links between things on a board, and nested board pages. They are plain functions
+with no screen: the find bar, the page menu and the link picker call them. Code: `src/shared/board/find.ts`,
+`links.ts` and `pages.ts`.
+
+## What it does
+- **Find** looks at the words in stickies, text, shapes, mind-map topics, table cells, connector labels, section titles
+  and picture descriptions, on one board page or on all of them. It ignores capital letters and accents ("cafe" finds
+  "Café", "ÉCOLE" finds "école"). **Match case** keeps capitals and still ignores accents. **Whole word** wants a
+  non-letter, non-digit on both sides.
+- **Order** is reading order: board pages in menu order (a page, then the pages inside it), and on a page each section
+  followed by what it holds, top to bottom and then left to right. Items with no place yet come last. What a hidden
+  section holds is left out, because it is not on screen.
+- **Results** carry the item, the board page, which words (text, title, label, description, table cell or mind-map
+  topic) and where in them, so the screen can draw the highlight and zoom to it. Next and Previous wrap around. A search
+  returns at most 500 matches and says when there are more.
+- **Replace all** swaps every match in one step (one Undo). Locked items, and anything in a locked section or group, are
+  skipped and counted, and so are `@` page chips (their words are the page's name) and text that would get too long.
+  **Replace** on one match changes only that match. Bold, italic and links on the words stay as they were.
+- **Links.** An item, a piece of text or an `@` chip can point at a board page, an item, a section or a web address. A
+  link is found by its id every time, so renaming a page or retitling a section changes nothing, and moving an item to
+  another page is followed. A deleted page or item makes the link read "This page was deleted." or "This item was
+  deleted." instead of failing, and Undo brings the link back. Following a link is one step: it never follows the
+  target's own links, so two things that link to each other are fine.
+- **Go to** answers the board page, the item (or the mind map and topic), and the hidden section to open first, so the
+  jump shows what it points at.
+- **Board pages** nest up to three levels and a board holds up to 50. The model gives the menu order, the trail of names
+  above a page ("Plan › Q3 › Risks"), how many items sit on a page, and the changes: add (last in its parent), move
+  inside another page or back to the top, move up, down, first or last among its siblings, delete (never the last page;
+  pages inside move to the top). **Move items to another page** takes a section with everything in it and the
+  connectors between the things that move, leaves locked items where they are and says how many, and is one Undo.
+
+## Rules it enforces
+- **Plain text only.** The search words are never read as a pattern. A search with a line break finds nothing, and a
+  replacement with a line break is refused ("A replacement can't contain a line break.").
+- **The board file is untrusted.** Every function answers a plain value for missing pages, items that are not objects,
+  parents that loop, mentions of nothing and text of the wrong shape. None throws, and none reads without a cap (the
+  text a search reads and the links collected are both bounded).
+- **Everything goes through the normal ops** (`set`, `topic-set`, `cells`, `page-add`, `page-move`, `page-remove`,
+  `move-to-page`), so validation, the merge with the agent and Undo are the board's own.
+- **Only safe links count.** `#page:`, `#item:` and `http(s)` addresses; `javascript:`, `data:`, `file:` and the rest
+  stay plain text.
+
+## Edge cases
+- A page that is its own ancestor (a hand-edited file) is read as a top-level page; the same page is cut every time.
+- A section that is hidden still matches on its own title.
+- A match always includes the accent marks that follow it, so a highlight never cuts an accent off its letter.
+- Searching 3,000 items takes about 5 ms.
