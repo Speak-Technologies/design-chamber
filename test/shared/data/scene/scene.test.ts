@@ -340,3 +340,29 @@ describe('purity', () => {
     }
   });
 });
+
+describe('small numbers', () => {
+  const o = { locale: 'en-US', timeZone: 'UTC' };
+  test('a value under 0.01 keeps its digits instead of writing 0', () => {
+    assert.equal(formatValue(0.004, { type: 'number' }, o), '0.004');
+    assert.equal(formatValue(0.0042, { type: 'money', currency: 'USD' }, o), '$0.0042');
+    assert.equal(formatValue(0.000123456, { type: 'number' }, o), '0.00012');
+    assert.equal(formatValue(0.00004, { type: 'percent' }, o), '0.004%');
+    assert.equal(formatValue(0.004, { type: 'number', unit: 'kg' }, o), '0.004 kg');
+    assert.equal(formatValue(1.234e-9, { type: 'number' }, o), '1.23E-9');
+    assert.equal(formatValue(5e-324, { type: 'money', currency: 'USD' }, o).length < 16, true);
+  });
+  test('zero never carries a minus sign, and a small negative keeps its sign and digits', () => {
+    assert.equal(formatValue(-0, { type: 'number' }, o), '0');
+    assert.equal(formatValue(-0.004, { type: 'number' }, o), '-0.004');
+    assert.equal(formatValue(-0, { type: 'money', currency: 'USD' }, o), '$0.00');
+    assert.equal(formatValue(-0, { type: 'percent' }, o), '0%');
+    assert.equal(formatValue(-12.5, { type: 'number' }, o), '-12.5');
+  });
+  test('values from 0.01 up are written as before', () => {
+    assert.equal(formatValue(0.01, { type: 'number' }, o), '0.01');
+    assert.equal(formatValue(0.019, { type: 'number' }, o), '0.02');
+    assert.equal(formatValue(0.019, { type: 'money', currency: 'USD' }, o), '$0.02');
+    assert.equal(formatValue(0.0004, { type: 'percent' }, o), '0%');
+  });
+});

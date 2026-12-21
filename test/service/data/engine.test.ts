@@ -328,3 +328,41 @@ describe('the dataset store', () => {
     assert.match(loaded.ok ? '' : loaded.message, /\.$/);
   });
 });
+
+describe('the store keeps a table by how it was read too', () => {
+  const bytes = new TextEncoder().encode('a;b\n1,5;x\n2,5;y\n');
+  const dataset = (columns: Dataset['columns'] = []): Dataset => ({ id: 'a', title: 'A', source: { kind: 'file', path: 'sources/a.csv' }, columns });
+  const source = (more: Partial<DatasetSource & { kind: 'file' }> = {}): DatasetSource => ({ kind: 'file', key: 'pages/p/sources/a.csv\u000017\u00001000', dataset: dataset(), name: 'a.csv', size: bytes.length, open: () => [bytes], ...more });
+  const first = async (store: ReturnType<typeof createDataStore>, one: DatasetSource): Promise<{ value: unknown; hash: string }> => {
+    const got = await store.load(one);
+    assert.ok(got.ok);
+    return { value: got.table.store.row(0)[0], hash: got.table.hash };
+  };
+
+  test('one file and key read with another decimal mark, date order or column type is another table', async () => {
+    const store = createDataStore();
+    const point = await first(store, source({ read: { decimal: '.' } }));
+    const comma = await first(store, source({ read: { decimal: ',' } }));
+    assert.equal(comma.value, 1.5);
+    assert.notEqual(point.value, 1.5);
+    assert.notEqual(point.hash, comma.hash, 'what was worked out from one must not answer for the other');
+    const asText = await first(store, source({ read: { decimal: ',' }, dataset: dataset([{ name: 'a', type: 'text' }]) }));
+    assert.equal(asText.value, '1,5');
+    assert.notEqual(asText.hash, comma.hash);
+    assert.equal(store.stats().entries, 3);
+    const again = await first(store, source({ read: { decimal: ',' } }));
+    assert.deepEqual(again, comma);
+    assert.equal(store.stats().entries, 3);
+    store.drop('pages/p/');
+    assert.equal(store.stats().entries, 0);
+  });
+
+  test('the date order of the computer is part of it', async () => {
+    const dates = new TextEncoder().encode('d\n01/02/2026\n03/04/2026\n');
+    const store = createDataStore();
+    const of = (localeDateOrder: 'dmy' | 'mdy'): DatasetSource => ({ kind: 'file', key: 'k', dataset: dataset(), name: 'd.csv', size: dates.length, open: () => [dates], localeDateOrder });
+    const dmy = await first(store, of('dmy'));
+    const mdy = await first(store, of('mdy'));
+    assert.notEqual(dmy.value, mdy.value);
+  });
+});

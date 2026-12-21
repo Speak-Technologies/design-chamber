@@ -145,6 +145,10 @@ test('file source paths: sources/ and one plain name with a known extension, not
   ]) {
     assert.equal(isSourcePath(bad), false, JSON.stringify(bad));
   }
+  // Windows also reads COM and LPT followed by a superscript 1, 2 or 3 as a device.
+  for (const bad of ['sources/COM\u00b9.csv', 'sources/com\u00b2.csv', 'sources/LPT\u00b3.json', 'sources/lpt\u00b9.x.csv']) {
+    assert.equal(isSourcePath(bad), false, JSON.stringify(bad));
+  }
   const value = page();
   (value.datasets as Record<string, unknown>[])[0] = { id: 'sales', title: 'Sales', columns: [], source: { kind: 'file', path: 'sources/../../etc/passwd' } };
   assert.deepEqual(parse(value).definition?.datasets.map((dataset) => dataset.id), ['targets', 'by-region']);

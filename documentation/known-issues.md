@@ -470,3 +470,65 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by QA round 2 of the PR 3 fixes; the closing save made it possible, and the fix needs the opening view to look at the taken draft again before it merges
 **Fix prompt:**
 > In `src/guest/whiteboard/doc.ts`, let a view notice that a draft it took in at open was written again afterwards. `adopted` already keeps each taken draft's key and text. Before `merge` rebases the queue (and in `restoreDrafts`' callers when a read brings a new sha), read the adopted keys again; when one differs from the text taken, drop the transactions that came from it and restore from the newer value with `restoreDrafts`' own steps (base rebuilt from its `was`, `rebase` onto the file now, so the landed prefix is found). Also send the closing save only after `draftChain` has settled, so the newer draft is in storage before that save can land. Keep the rule that the draft is cleared only when the save landed holding every change. Test in `test/guest/whiteboard/sync.test.ts` beside "closing the board with unsaved changes": a draft store whose `set` is held, a change, `dispose`, a second view opened before the write is let go, then the write let go: the file is what the first view showed (one copy of an added and edited item, a deleted new item stays gone) and no agent notice, whether the closing save lands, lands unanswered or never arrives. Mutation: skip the second read of the adopted keys and the test goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/guest/whiteboard/**/*.test.ts"`, then the open-board property test at `DC_TWO_WRITER_SEEDS=2000`.
+### KI-93: A big JSON data file is read in one stretch
+🟣 Minor · found 2026-12-21 · `src/shared/data/read/json.ts` (`JSON.parse`, `jsonValueToRows`) · owner: backend-developer
+**What:** a JSON data file is parsed and turned into rows without a pause, so a 19 MB file holds the service for about 300 ms. CSV files are read a piece at a time.
+**Who:** someone whose data page reads a very large JSON file · **Seen:** other panels wait a moment while it loads
+**Happens:** JSON files of 10 MB and more · uncommon · **Effect:** a short pause, once per change of the file; the numbers are right
+**Why not fixed now:** found by QA of PR 4; `JSON.parse` can't be paused, so the fix is a reader of its own
+**Fix prompt:**
+> In `src/shared/data/read/json.ts`, call `yieldBetweenChunks` every 8,192 rows inside `jsonValueToRows` (it is already passed to the CSV reader the same way), and for files over 4 MB parse off the loop: either a streaming tokenizer built on the existing pre-scan, or a worker thread in `src/service/data/store.ts` that returns the rows. Test in `test/service/data/engine.test.ts` beside the 1,000,000 row test: a 20 MB JSON file never holds the loop for 50 ms. Mutation: remove the yield and it goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts" "test/service/data/*.test.ts"`.
+
+### KI-94: `first` and `last` step over missing periods
+🟣 Minor · found 2026-12-21 · `src/shared/data/formula/evaluate.ts` (the window functions) · owner: backend-developer
+**What:** the window functions walk the groups that exist. When a month has no rows there is no group for it, so "vs last month" compares with the month before the gap.
+**Who:** someone reading a change chip on data with empty periods · **Seen:** a change worked out against an older month than the label says
+**Happens:** only when a period in the middle has no rows at all · uncommon · **Effect:** a misleading comparison on that one point
+**Why not fixed now:** found by QA of PR 4; filling gaps changes what every bucketed chart draws and needs a product decision
+**Fix prompt:**
+> In `src/shared/data/query/group.ts`, when a part groups by a date bucket, add an empty group for each missing period between the first and the last (capped by `DATA_CHART_POINTS_MAX`), so the window functions in `src/shared/data/formula/evaluate.ts` see a blank where the period is. A blank previous period gives n/a with the reason "There's nothing in the period before." Test in `test/shared/data/query.test.ts`: January and March with rows, February without: March's `pctChange` is n/a, not March against January. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts"`.
+
+### KI-95: The change chip and `pctChange` disagree when the base is negative
+🟣 Minor · found 2026-12-21 · `src/shared/data/scene/format.ts` (`formatChange`) and `src/shared/data/formula/evaluate.ts` (`pctChange`) · owner: backend-developer
+**What:** the chip divides by the size of the base, the formula by the base itself, so from -100 to -50 the chip says +50% and `pctChange` says -50%.
+**Who:** someone comparing a headline number's chip with a formula on the same page · **Seen:** two different signs for one change
+**Happens:** only when the earlier value is below zero · uncommon · **Effect:** one of the two reads the wrong way round
+**Why not fixed now:** found by QA of PR 4; which of the two is right is a product decision
+**Fix prompt:**
+> Make `pctChange` in `src/shared/data/formula/evaluate.ts` divide by `Math.abs(base)` like `formatChange` in `src/shared/data/scene/format.ts` (an improvement from -100 to -50 reads +50%), and say so in `documentation/features/data-pages.md`. Update the naive reference in `test/shared/data/formula-fuzz.test.ts` and add a case to `test/shared/data/formula.test.ts`: base -100, value -50 gives 0.5 from both. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts"`.
+
+### KI-96: Chart series 9 to 12 reuse the colours of series 1 to 4
+🟣 Minor · found 2026-12-21 · `src/shared/data/scene/palette.ts` · owner: ui-ux-developer
+**What:** a chart draws up to 12 series but the palette holds 8 colours, so the last four repeat the first four.
+**Who:** someone reading a chart with more than 8 series · **Seen:** two lines of the same colour
+**Happens:** charts with 9 to 12 series · uncommon · **Effect:** the legend can't tell those pairs apart by colour
+**Why not fixed now:** found by QA of PR 4; needs four more colours that work in every host theme, or a dash pattern
+**Fix prompt:**
+> In `src/shared/data/scene/palette.ts`, give series 9 to 12 a dash pattern (lines) or a lighter tint of their colour (bars), set as its own paint so the legend swatch shows it too. Extend `test/shared/data/scene/palette.test.ts`: 12 series give 12 different paint and dash pairs. Update the golden pictures on purpose and say so. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/scene/*.test.ts"`.
+
+### KI-97: Axis labels repeat when the values differ by a hair
+🟣 Minor · found 2026-12-21 · `src/shared/data/scene/ticks.ts` (`niceTicks`) · owner: backend-developer
+**What:** when a chart's highest and lowest values differ by about a trillionth of their size, the ticks are so close that their labels are all the same.
+**Who:** someone charting values that are all but equal · **Seen:** the same number written on every tick
+**Happens:** only with that spread · rare · **Effect:** an axis that tells nothing; the points are right
+**Why not fixed now:** found by QA of PR 4; no real data seen with it
+**Fix prompt:**
+> In `src/shared/data/scene/ticks.ts` `niceTicks`, when the range is under 1e-9 of the largest value, widen it to that before choosing the step, so the labels differ. Test in `test/shared/data/scene/scene.test.ts`: values 1 and 1 + 1e-12 give ticks whose labels are all different. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/scene/*.test.ts"`.
+
+### KI-98: Years 1 to 99 are read as 1900 and later in time zone maths
+🟣 Minor · found 2026-12-21 · `src/shared/data/formula/zone.ts` · owner: backend-developer
+**What:** the time zone helper builds a date with `Date.UTC(year, ...)`, which reads the years 0 to 99 as 1900 to 1999.
+**Who:** someone with dates and times in the first century · **Seen:** a day that is off
+**Happens:** only for those years · very rare · **Effect:** a wrong day bucket for such a value
+**Why not fixed now:** found by QA of PR 4; no real data seen with it
+**Fix prompt:**
+> In `src/shared/data/formula/zone.ts`, after `Date.UTC(...)` for a year under 100, set the year with `setUTCFullYear` on a `Date` (as `daysFromCivil` in `src/shared/data/read/values.ts` avoids the problem). Test in `test/shared/data/formula.test.ts`: `dayOfInstant` of 0050-06-01T12:00Z in UTC is that day. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/*.test.ts"`.
+
+### KI-99: The shared Windows device name checks miss COM and LPT with a superscript digit
+🟣 Minor · found 2026-12-21 · `src/service/paths.ts` (`isWindowsReservedName`), `src/shared/system-json.ts`, `src/shared/export-names.ts`, `src/service/references/types.ts` (`DEVICE_STEM`) · owner: backend-developer
+**What:** Windows also treats `COM¹`, `COM²`, `COM³` and the same for `LPT` as devices. A data source path now refuses them (`isSourcePath` in `src/shared/data/data-json.ts`); the four older checks still know only the digits 0 to 9.
+**Who:** someone on Windows whose agent names a file that way · **Seen:** a file that can't be written or opened
+**Happens:** only with those names on Windows · very rare · **Effect:** that one write fails with the system's own message
+**Why not fixed now:** found by QA of PR 4; `src/service/paths.ts` is a risk-surface file that changes through the main agent
+**Fix prompt:**
+> Put one `WINDOWS_DEVICE_STEM = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i` in `src/shared/path-compare.ts` and use it in `src/service/paths.ts`, `src/shared/system-json.ts`, `src/shared/export-names.ts`, `src/service/references/types.ts` and `src/shared/data/data-json.ts`. Add `COM¹` and `lpt³.txt` to each one's rejecting test. Mutation: drop the superscripts and each goes red. Gates: `npm run check`.

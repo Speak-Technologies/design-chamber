@@ -110,18 +110,28 @@ export type FormatOptions = { locale: string; timeZone?: string; compact?: boole
 
 /** Past this size a number is written in scientific notation (1.2E18): compact names run out at trillions. */
 const HUGE = 1e15;
+/** Under this size (0.01, or 0.01% for a percent) two decimals would write 0. */
+const SMALL = 0.01;
+const TINY = 1e-6;
 
 const writeNumber = (n: number, format: ValueFormat, opts: FormatOptions): string => {
   const style = styleOf(format);
   const compact = opts.compact === true || style === 'compact';
   const short: Intl.NumberFormatOptions = Math.abs(n) >= HUGE ? { notation: 'scientific', maximumFractionDigits: 2 } : compact ? { notation: 'compact', maximumFractionDigits: 1 } : {};
-  if (style === 'percent') return numberFormat(opts.locale, { style: 'percent', maximumFractionDigits: 1, ...short }).format(n);
+  // Zero never carries a minus sign (a stored -0, or a value that rounds to it).
+  // ('negative' is ES2023: Node 22 and the host's Chromium have it, this project's TypeScript lib does not name it.)
+  const sign = { signDisplay: 'negative' } as unknown as Intl.NumberFormatOptions;
+  // A value too small for the usual decimals keeps two digits that mean something, instead of writing 0.
+  const size = style === 'percent' ? Math.abs(n) * 100 : Math.abs(n);
+  // Past six zeros it is written as 1.2E-9, so the text stays short.
+  const small: Intl.NumberFormatOptions = size > 0 && size < TINY ? { notation: 'scientific', maximumFractionDigits: 2 } : size > 0 && size < SMALL ? { maximumSignificantDigits: 2 } : {};
+  if (style === 'percent') return numberFormat(opts.locale, { style: 'percent', maximumFractionDigits: 1, ...sign, ...short, ...small }).format(n);
   if (style === 'money') {
     const code = typeof format.currency === 'string' && CURRENCY.test(format.currency) ? format.currency : null;
-    if (code !== null) return numberFormat(opts.locale, { style: 'currency', currency: code, ...short }).format(n);
+    if (code !== null) return numberFormat(opts.locale, { style: 'currency', currency: code, ...sign, ...short, ...small }).format(n);
   }
   const unit = format.type === 'number' || format.type === 'money' ? cleanText(format.unit ?? '', 12) : '';
-  const text = numberFormat(opts.locale, { maximumFractionDigits: 2, ...short }).format(n);
+  const text = numberFormat(opts.locale, { maximumFractionDigits: 2, ...sign, ...short, ...small }).format(n);
   return unit === '' ? text : `${text} ${unit}`;
 };
 

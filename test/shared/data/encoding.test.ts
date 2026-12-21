@@ -99,3 +99,10 @@ test("the user's or the agent's encoding wins over detection", async () => {
   assert.equal(table.encoding, 'windows-1252');
   assert.equal(rowsOf(table)[0]?.[0], 'CafÃ©');
 });
+
+test('a UTF-8 BOM before a quoted first header is skipped: the name is read as a quoted field', async () => {
+  // With the BOM left in, the first field starts with U+FEFF and not a quote, so its quotes stay in the name.
+  const table = await readOk('a.csv', new Uint8Array([0xef, 0xbb, 0xbf, ...utf8('"name, full","v"\n"x",1\n')]));
+  assert.deepEqual(table.columns.map((column) => column.name), ['name, full', 'v']);
+  assert.deepEqual(rowsOf(table), [['x', 1]]);
+});

@@ -101,6 +101,21 @@ The numbers come from Design Chamber's own service (`src/service/data/engine.ts`
 - **Tracing.** Where a number comes from is worked out again with a record of the rows it read: the rows used out of
   the rows after filters, the first 500 of those rows, the columns, the filters and the formula as written. A running
   total traces every group up to its point, and a share every group.
+- **Formulas that use each other.** A formula may use another by name, and a formula used many times is worked out
+  once. Written out in full, one measure may hold 2,000 parts; past that it says "These formulas use each other too
+  many times: written out, this one holds more than 2,000 parts", before anything is worked out.
+- **Dates and times with no time zone.** A date and time written without an offset (`2026-03-01 23:30:00`) is a wall
+  time: it falls on the day it says and is written as it is, on every computer. One written with an offset or a `Z`
+  is an instant, and falls on the day it is in the computer's time zone.
+- **A bare number among percents.** When a column is read as a percent because its values say `%`, a value with no
+  `%` (a `5` among `12%`) is a bad value: blank and counted, never 500%. A percent column the agent named, and a
+  number in a JSON file, is taken as the fraction (0.05 is 5%).
+- **How a file is read is part of what is remembered.** Changing the decimal mark, the date order or a column's type
+  reads the file again.
+- **Small numbers.** A value under 0.01 keeps two digits that mean something ("0.0042", "$0.0042") instead of "0",
+  and zero is never written "-0".
+- **Series with the same name.** Two series whose names read the same get a number ("EU", "EU (2)"), so each traces
+  to its own rows.
 
 ## Adding data (WP-D1e E2)
 

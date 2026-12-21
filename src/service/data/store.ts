@@ -77,6 +77,16 @@ const hashing = (source: ByteSource, hash: ReturnType<typeof createHash>): Async
   },
 });
 
+/**
+ * How a file is read: its read options, JSON path, the computer's date order and the column types asked for. Two
+ * reads of the same bytes that differ in any of these give different tables, so it is part of the cache key and of
+ * the table's hash (AD-D4 step 7).
+ */
+const howRead = (source: DatasetSource & { kind: 'file' }): string =>
+  createHash('sha256')
+    .update(JSON.stringify([source.read ?? null, source.jsonPath ?? null, source.localeDateOrder ?? null, source.name, source.dataset.columns.map((column) => [column.name, column.type, column.currency ?? null])]))
+    .digest('hex');
+
 const readFile = async (source: DatasetSource & { kind: 'file' }, yieldNow: () => Promise<void>): Promise<StoreLoad> => {
   const hash = createHash('sha256');
   const columns: ColumnHint[] = source.dataset.columns.map((column) => ({ name: column.name, type: column.type, ...(column.currency === undefined ? {} : { currency: column.currency }) }));
@@ -90,6 +100,7 @@ const readFile = async (source: DatasetSource & { kind: 'file' }, yieldNow: () =
     ...(source.localeDateOrder === undefined ? {} : { localeDateOrder: source.localeDateOrder }),
   });
   if (!result.ok) return { ok: false, message: result.refusal.message };
+  hash.update(howRead(source));
   return { ok: true, table: tableFromRead(source.dataset, result.table, `sha256:${hash.digest('hex')}`) };
 };
 
@@ -109,7 +120,7 @@ export const createDataStore = (options: DataStoreOptions = {}): DataStore => {
   };
 
   const load = async (source: DatasetSource): Promise<StoreLoad> => {
-    const id = `${source.kind}\u0000${source.dataset.id}\u0000${source.key}`;
+    const id = `${source.kind}\u0000${source.dataset.id}\u0000${source.key}\u0000${source.kind === 'file' ? howRead(source) : ''}`;
     const hit = kept.get(id);
     if (hit !== undefined) {
       kept.delete(id);

@@ -146,3 +146,20 @@ test("the agent's column types win over inference; a value that does not fit is 
   const strict = await readOk('b.csv', 'price\n€5\n$6\n7\n', { columns: [{ name: 'price', type: 'money', currency: 'EUR' }] });
   assert.deepEqual(rowsOf(strict).map((row) => row[0]), [5, null, 7], 'another currency does not fit');
 });
+
+test('a bare number in a percent column read off the text is a bad value, never 500%', async () => {
+  const lines = ['rate', ...Array.from({ length: 19 }, (_, n) => `${n + 1}%`), '5'];
+  const table = await readOk('a.csv', `${lines.join('\n')}\n`);
+  assert.equal(table.columns[0]?.type, 'percent');
+  assert.equal(table.store.row(18)[0], 0.19);
+  assert.equal(table.store.row(19)[0], null, 'the bare 5 is blank');
+  assert.equal(table.columns[0]?.bad, 1);
+});
+
+test('a percent column the agent named keeps plain numbers as fractions, and so do JSON numbers', async () => {
+  const hinted = await readOk('a.csv', 'rate\n12%\n0.05\n', { columns: [{ name: 'rate', type: 'percent' }] });
+  assert.deepEqual([hinted.store.row(0)[0], hinted.store.row(1)[0], hinted.columns[0]?.bad], [0.12, 0.05, 0]);
+  const json = await readOk('a.json', JSON.stringify([...Array.from({ length: 19 }, (_, n) => ({ rate: `${n + 1}%` })), { rate: 0.05 }]));
+  assert.equal(json.columns[0]?.type, 'percent');
+  assert.deepEqual([json.store.row(19)[0], json.columns[0]?.bad], [0.05, 0]);
+});

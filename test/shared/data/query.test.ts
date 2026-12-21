@@ -529,3 +529,23 @@ describe('instants in a zone with daylight saving (Europe/London, clocks forward
     assert.deepEqual(data.x.values.map((x) => isoOfDay(x as number)), ['2026-03-16', '2026-03-23', '2026-10-19']);
   });
 });
+
+describe('series whose names read the same', () => {
+  test('each gets its own name, and a point traces to its own rows', async () => {
+    const table = makeTable('t', [{ name: 'a', type: 'number' }, { name: 's', type: 'text' }, { name: 'x', type: 'text' }], [[1, 'EU', 'q1'], [2, 'EU​', 'q1'], [10, 'EU\t', 'q1'], [100, 'EU\n', 'q1']], { title: 'T' });
+    const page = def({
+      datasets: [{ id: 't', title: 'T', source: { kind: 'file', path: 'sources/t.csv' }, columns: [{ name: 'a', type: 'number' }, { name: 's', type: 'text' }, { name: 'x', type: 'text' }] }],
+      parts: [{ id: 'c', kind: 'bar', title: 'C', dataset: 't', x: { column: 'x' }, y: [{ measure: { expr: 'sum(a)' } }], series: { column: 's' }, summary: 'S.' }],
+    });
+    const run = runOf(page, { t: loaded(table) });
+    const data = (await runAll(run)).get('c')?.data as SeriesResult;
+    const names = data.series.map((one) => one.name);
+    assert.equal(new Set(names).size, 4, JSON.stringify(names));
+    assert.ok(names.every((name) => name.startsWith('EU')), JSON.stringify(names));
+    for (const one of data.series) {
+      const traced = await run.trace({ part: 'c', slot: 'point', key: { x: 'q1', series: one.name } });
+      assert.equal(traced?.raw, one.values[0], one.name);
+      assert.equal(traced?.rowsUsed, 1);
+    }
+  });
+});

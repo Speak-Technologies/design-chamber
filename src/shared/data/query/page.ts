@@ -590,6 +590,18 @@ export class PageRun {
         lines.push({ name: cleanText(name, 120), measure: m, s, values: points, total });
       }
     }
+    // Two series whose names read the same (they differ only by characters nobody sees, or two measures share a
+    // label) get a number, so the legend tells them apart and a point traces to its own series.
+    const taken = new Set<string>();
+    for (const line of lines) {
+      let name = line.name;
+      for (let n = 2; taken.has(name); n += 1) {
+        const suffix = ` (${n})`;
+        name = `${line.name.slice(0, 120 - suffix.length)}${suffix}`;
+      }
+      taken.add(name);
+      line.name = name;
+    }
     const notes: string[] = [];
     let kept = lines;
     if (series !== null && seriesList.length > DATA_SERIES_MAX) {

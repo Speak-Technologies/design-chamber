@@ -164,8 +164,8 @@ const httpAddress = (value: unknown, field: string): void => {
   if (typeof value !== 'string' || value.length > DATA_URL_MAX || !/^https?:\/\/[^\s]+$/i.test(value)) fail(field, `is not an http or https address of at most ${DATA_URL_MAX} characters`);
 };
 
-/** Windows device names, with or without an extension (`con.csv` is the console). */
-const DEVICE_STEM = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+/** Windows device names, with or without an extension (`con.csv` is the console); COM and LPT also take a superscript 1, 2 or 3. */
+const DEVICE_STEM = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
 const NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>:"/\\|?*]/;
 
 /**
