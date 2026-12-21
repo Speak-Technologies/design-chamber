@@ -267,7 +267,9 @@ its parts (`query`), say where a number comes from (`trace`), page through rows 
 A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as the file wrote it ("10.00", "20/12/2026"),
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
-Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages. Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). Hand edits, saved-row editing, filters and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21).
+Hand edits, saved rows and their Undo (routes 20 to 22) are built in the service and have no screens yet:
+`features/saved-rows.md`. Approvals, refresh runs and duplicate answer "Not built yet." until their packages. Approvals
+and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters and XLSX import.
 
 ### Rules it keeps
 
@@ -295,16 +297,19 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **Live updates.** Adding, replacing or removing a source sends a `files` event; saving settings sends a `data` event
   that says only `settings`.
 - **`dc read` and `@` mentions.** Both give each dataset's id, title, kind, columns and file (and whether the file is
-  there), the number of parts and the page's problems, in quotes as data, then the last check's counts and its first
-  errors and warnings (code, part id and sentence). Never a row or a value.
+  there), for saved rows the row count and how many saved values no longer fit their column, the number of parts and
+  the page's problems, in quotes as data, then the last check's counts and its first errors and warnings (code, part
+  id and sentence). `dc read` also lists the user's hand edits waiting for the next message. Never a row or a value.
 - **The chat.** A page an agent made links to its chat by itself ([Which chat a design belongs to](design-checks.md#which-chat-a-design-belongs-to)). Continue in chat opens the page's linked chat, or starts a new one and links it (also when the linked
   chat is gone). Its first message names the page by title and folder name, gives the same outline as `dc read` and
   asks the agent where the page stands without changing anything. Ask the agent (and the first ask after Start) sends
   the user's words whole with that outline; the Checks badge's ask sends the outline with the last check's findings,
   or says "There is nothing to fix." The outline is cut at a whole line when it is long ("run dc read for the rest").
   Titles, names and problems are printed as one line in quotes with no invisible marks; the folder's full path is
-  only on the attached chip. Comments and the page-only asks (offline, restyle, a design system update) answer a plain
-  sentence. In a build that doesn't ship data pages, the chat answers as before.
+  only on the attached chip. Send comments sends each open comment with its part, point and the value it shows now
+  (`features/saved-rows.md`). Every message that asks for work starts with the user's hand edits since the last one.
+  The page-only asks (offline, restyle, a design system update) answer a plain sentence. In a build that doesn't ship
+  data pages, the chat answers as before.
 - **`dc check` and `dc look` (WP-D1g, PB-4b).** The check pictures the dashboard at 1,400 and 400 px and each story
   step, in the user's theme and the window's locale (the one the window last reported; en-US with a note when there
   is none), with no window open, and lists what is wrong with data.json and the layout; `dc look`
@@ -392,6 +397,7 @@ a part or page that is gone shows one sentence and no buttons. Details: [Chat bl
 
 `src/service/routes/data.ts`, `src/service/data/` (`service.ts`, `page.ts`, `sources.ts`, `live.ts`, `key.ts`,
 `files.ts`, `part-picture.ts`, `check.ts`, `check-adapter.ts`, `adapter.ts`, `data-read.ts`, and the ways out in
-`export-kinds.ts`, `export-view.ts`, `export-zip.ts`, `system-copy.ts`), `src/shared/data/csv-write.ts`, `src/service/staged-uploads.ts`,
+`export-kinds.ts`, `export-view.ts`, `export-zip.ts`, `system-copy.ts`, `saved.ts`, `edits.ts`), `src/shared/data/csv-write.ts`, `src/service/staged-uploads.ts`,
 `src/shared/data/sniff.ts`, `src/shared/data/source-names.ts`, `src/shared/data/part-picture-svg.ts`, and the guest
-fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/` and `test/guest/fake-data.test.ts`.
+fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/`, `test/guest/fake-data.test.ts` and
+`test/guest/fake-data-parity.test.ts`.
