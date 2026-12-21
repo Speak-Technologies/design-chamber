@@ -24,7 +24,7 @@ import { readChromeTheme, type ChromeTheme } from '../render/chrome-theme.ts';
 import { GRID_STEP } from '../render/grid.ts';
 import { onBoard } from '../input/pointer-input.ts';
 import { createTextEditor, type CloseReason, type KeptWords, type TextEditor } from '../text-editor/text-editor.ts';
-import { createMindMap, type MindMapController } from '../mindmap/controller.ts';
+import { createMindMap, type MindMapController, type MindMapDeps } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
 import type { AfterMake, ToolHost } from './tool-host.ts';
@@ -50,6 +50,8 @@ export type BoardToolsDeps = {
   announce?: (text: string) => void;
   /** The text editor closed (`removed`: its item went away while it was open; `kept` holds what was typed). */
   onEditorClose?: (id: string | null, reason: CloseReason, kept?: KeptWords) => void;
+  /** The agent removed the mind map topic being typed in (the map stays): its words and where it was. */
+  onTopicGone?: MindMapDeps['onTopicGone'];
 };
 
 export type BoardTools = {
@@ -206,6 +208,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     ask: (prompt) => deps.onAsk?.(prompt),
     deleteItems,
     done,
+    ...(deps.onTopicGone ? { onTopicGone: deps.onTopicGone } : {}),
   });
 
   const tools: Record<'sticky' | 'text' | 'shape' | 'section' | 'connector' | 'mindmap', BoardTool> = {

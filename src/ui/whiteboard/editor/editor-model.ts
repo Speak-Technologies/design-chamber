@@ -7,16 +7,17 @@
 
 import type { BoardAskTarget } from '../../../shared/api.ts';
 import type { Surface } from '../../../shared/artifact-types.ts';
-import { applyOps, freeId } from '../../../shared/board/ops.ts';
-import type { BoardFile, BoardId, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
+import { addChild, newTopicId } from '../../../shared/board/mindmap/tree.ts';
+import { applyOps, findItem, findTopic, freeId } from '../../../shared/board/ops.ts';
+import type { BoardFile, BoardId, BoardItem, BoardOp, BoardPage, RichText } from '../../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import type { JsonObject } from '../../../shared/types.ts';
-import { BOARD_ASK_IDS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX } from '../../../shared/limits.ts';
+import { BOARD_ASK_IDS_MAX, BOARD_ITEMS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX } from '../../../shared/limits.ts';
 import type { Device } from '../../model/device-model.ts';
 import { remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import type { StylePatch } from '../../model/board/tools/style.ts';
 import { typeName } from '../chrome/format-model.ts';
-import type { BoardLayout, ChromeMode, PageEntry } from '../chrome/port.ts';
+import type { BoardLayout, ChromeMode, ChromeNotice, PageEntry } from '../chrome/port.ts';
 
 // ---------------------------------------------------------------- layout and mode
 
@@ -186,23 +187,46 @@ export const removedItemLabel = (type: string | undefined): string => (type === 
 export type RemovedWas = { page: BoardId; item: BoardItem; index: number };
 
 /**
- * How Put it back lands. `moved`: its page is gone, so it goes on `page` (the one on show, else the first). `copied`:
- * the agent has since added an item with its id, so it comes back under `id`, a free one, and the agent's item is left
- * as it is.
+ * How Put it back lands. `moved`: its page is gone, so it goes on `page` (the one on show, else the first); for a
+ * topic, its parent is gone, so it goes on the map's main topic. `copied`: the agent has since added an item with its
+ * id, so it comes back under `id`, a free one, and the agent's item is left as it is. `id` is the item to select (a
+ * topic's map). A plan that cannot land carries the sentence to say; the notice and the words stay.
  */
-export type PutBackPlan = { ok: true; ops: BoardOp[]; page: BoardId; id: BoardId; moved: boolean; copied: boolean } | { ok: false };
+export type PutBackPlan = { ok: true; ops: BoardOp[]; page: BoardId; id: BoardId; moved: boolean; copied: boolean; topic?: true } | { ok: false; message: string };
+
+/** How many items and mind map topics the board holds (they share the cap of `BOARD_ITEMS_MAX`). */
+const boardCount = (board: BoardFile): number => {
+  let count = 0;
+  for (const page of board.pages) {
+    for (const item of page.items) {
+      count += 1;
+      if (item.type === 'mindmap') count += topicCount(item.root);
+    }
+  }
+  return count;
+};
+
+const topicCount = (root: unknown): number => {
+  const ids = new Set<string>();
+  collectTopicIds(root, ids);
+  return ids.size;
+};
 
 /**
  * Put it back for an item the agent removed while the user typed in it: the item as it was with what was typed
  * (`kept`) written into it, as one add (one undo step). It never writes over anything the agent has done since: a page
  * that is gone puts it on the page on show, on top; an id the board uses again gives it a free one (a mind map's
- * topics too). `ok: false` when the board has no page to put it on.
+ * topics too). It fails with a sentence when the board has no page to put it on or no room for it.
  */
 export const putBackPlan = (board: BoardFile | null, shown: BoardId | null, was: RemovedWas, kept: ((item: BoardItem) => BoardOp[]) | undefined): PutBackPlan => {
-  if (board === null) return { ok: false };
+  const label = removedItemLabel(was.item.type);
+  if (board === null) return { ok: false, message: putBackFailedSentence(label) };
   const moved = !board.pages.some((each) => each.id === was.page);
   const page = moved ? pickPage(board, shown) : was.page;
-  if (page === null) return { ok: false };
+  if (page === null) return { ok: false, message: putBackFailedSentence(label) };
+  // An add past the cap is skipped without a word, so the room is checked here and said.
+  const needs = 1 + (was.item.type === 'mindmap' ? topicCount(was.item.root) : 0);
+  if (boardCount(board) + needs > BOARD_ITEMS_MAX) return { ok: false, message: putBackFullSentence(label) };
   // The typed words go into a copy of the item first (on a board of its own), so they land with it whatever its id.
   // Safe: a board item is plain JSON read from board.json.
   const copy = JSON.parse(JSON.stringify(was.item)) as BoardItem;
@@ -230,8 +254,38 @@ const mapTopicsTaken = (root: unknown, taken: (id: string) => boolean): boolean 
   return [...ids].some(taken);
 };
 
+/** A topic the agent removed while the user typed in it (its map is still on the board): where it was and the words. */
+export type TopicWas = { map: BoardId; id: BoardId; parent: BoardId; index: number; text: RichText };
+
+/**
+ * Put it back for a topic the agent removed while the user typed in it: a new topic with the typed words under its
+ * old parent at its old place, or on the map's main topic when the parent is gone too (or is now too deep), as one
+ * op. An id the board uses again gives it a free one. It fails with a sentence when the map is gone or has no room.
+ */
+export const putBackTopicPlan = (board: BoardFile | null, was: TopicWas): PutBackPlan => {
+  const found = board === null ? null : findItem(board, was.map);
+  if (board === null || found === null || found.item.type !== 'mindmap') return { ok: false, message: TOPIC_MAP_GONE_SENTENCE };
+  const root = found.item.root as { id?: unknown } | null | undefined;
+  const rootId = typeof root === 'object' && root !== null && typeof root.id === 'string' ? root.id : null;
+  if (rootId === null) return { ok: false, message: TOPIC_MAP_GONE_SENTENCE };
+  if (boardCount(board) + 1 > BOARD_ITEMS_MAX) return { ok: false, message: putBackFullSentence('topic') };
+  const taken = boardTaken(board);
+  const id = taken(was.id) ? newTopicId(taken) : was.id;
+  const ref = { id: was.map, root: found.item.root };
+  const under = findTopic(found.item.root, was.parent) !== null ? addChild(ref, was.parent, id, was.text) : null;
+  const moved = under === null || !under.ok;
+  const edit = under !== null && under.ok ? under : addChild(ref, rootId, id, was.text);
+  if (!edit.ok) return { ok: false, message: `${edit.message} The notice stays with what you typed.` };
+  // Under its old parent it goes back to its old place (a collapsed parent opens, so the topic is seen).
+  const ops = edit.ops.map((op) => (op.op === 'topic-add' && !moved ? { ...op, index: Math.max(0, was.index) } : op));
+  return { ok: true, ops, page: found.page.id, id: was.map, moved, copied: false, topic: true };
+};
+
+const TOPIC_MAP_GONE_SENTENCE = 'Its mind map is gone, so the topic can’t be put back. The notice stays with what you typed.';
+
 /** What the notices band says once Put it back landed somewhere else than it was; null when it is back as it was. */
 export const putBackSentence = (label: string, plan: Extract<PutBackPlan, { ok: true }>, pageTitle: string): string | null => {
+  if (plan.topic === true) return plan.moved ? 'Its parent topic is gone, so the topic is back on the map’s main topic.' : null;
   if (plan.copied) return `The agent has added its own ${label} in its place, so yours is back as a copy.`;
   const title = stripDisplayControls(pageTitle).trim();
   if (plan.moved) return `Its page is gone, so the ${label} is back on ${title === '' ? 'this page' : cut(title, 60)}.`;
@@ -240,6 +294,55 @@ export const putBackSentence = (label: string, plan: Extract<PutBackPlan, { ok: 
 
 /** Put it back could not land: the notice (and the words it keeps) stays. */
 export const putBackFailedSentence = (label: string): string => `The ${label} couldn’t be put back. The notice stays so you can try again.`;
+
+/** Put it back on a board that holds the most it can. */
+export const putBackFullSentence = (label: string): string =>
+  `This board is full (it holds up to ${BOARD_ITEMS_MAX.toLocaleString('en-US')} items and topics), so the ${label} can’t be put back yet. Delete something, then try again. The notice stays.`;
+
+// ---------------------------------------------------------------- the editor's own notices
+
+/** How many passing sentences of the editor's own show at once. */
+export const SAID_MAX = 2;
+/** How many "removed while you were editing" notices wait at once; one more and the oldest is put back for the user. */
+export const REMOVED_NOTICES_MAX = 20;
+
+/**
+ * The editor's notices with one more passing sentence: only the newest `SAID_MAX` sentences stay, and a sentence
+ * with the id of one already there takes its place (a repeated failure is said once). A `removed-editing` notice
+ * holds words the user typed, so a sentence never pushes one out.
+ */
+export const withSentence = (said: readonly ChromeNotice[], notice: ChromeNotice): ChromeNotice[] => {
+  const next = [...said.filter((each) => each.id !== notice.id), notice];
+  const sentences = next.filter((each) => each.kind === 'info');
+  const drop = new Set(sentences.slice(0, Math.max(0, sentences.length - SAID_MAX)).map((each) => each.id));
+  return next.filter((each) => !drop.has(each.id));
+};
+
+/**
+ * The editor's notices with one more `removed-editing` notice. Nothing leaves on its own: `over` is the oldest such
+ * notice when there are now more than `REMOVED_NOTICES_MAX`, for the editor to put back (or, failing that, to let go
+ * with a sentence).
+ */
+export const withRemoved = (said: readonly ChromeNotice[], notice: ChromeNotice): { said: ChromeNotice[]; over: string | null } => {
+  const next = [...said, notice];
+  const removed = next.filter((each) => each.kind === 'removed-editing');
+  return { said: next, over: removed.length > REMOVED_NOTICES_MAX ? (removed[0]?.id ?? null) : null };
+};
+
+export const withoutNotice = (said: readonly ChromeNotice[], id: string): ChromeNotice[] => said.filter((each) => each.id !== id);
+
+/** The oldest waiting item went back on its own because too many were waiting. */
+export const PUT_BACK_OVERFLOW_SENTENCE = 'Lots of removed items were waiting, so the oldest was put back with what you typed.';
+
+/** Too many were waiting and the oldest could not go back. */
+export const putBackDroppedSentence = (label: string): string => `Too many removed items were waiting and the oldest ${label} couldn’t be put back, so what you typed in it is gone.`;
+
+/** Leaving the board: the items still waiting went back so their words are not lost. */
+export const putBackOnLeaveSentence = (count: number): string =>
+  count === 1 ? 'The item the agent removed while you typed in it was put back, so your words are kept.' : `The ${count} items the agent removed while you typed in them were put back, so your words are kept.`;
+
+/** Leaving the board with words that could not be put back: said once, and the board stays open that once. */
+export const LEAVE_WORDS_SENTENCE = 'What you typed can’t be put back yet, and leaving the board loses it. Make room and put it back, or leave again to go without it.';
 
 /** Leaving while the last save has not landed: what happens to it. */
 export const LEAVE_UNSAVED_SENTENCE = 'Your last changes to the board aren’t saved yet. They’re kept on this computer and saved when you open the board again.';

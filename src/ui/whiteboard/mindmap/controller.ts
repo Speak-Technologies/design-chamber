@@ -18,7 +18,7 @@ import { toOutline } from '../../../shared/board/mindmap/outline.ts';
 import { addChild, addSibling, deleteTopic, flattenTopics, newTopicId, outdentTopic, reorderTopic, setCollapsed, setTopicText, type MapRef, type TopicEdit } from '../../../shared/board/mindmap/tree.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { SceneLook } from '../../../shared/board/scene/build.ts';
-import { freeId } from '../../../shared/board/ops.ts';
+import { findTopic, freeId } from '../../../shared/board/ops.ts';
 import type { BoardItem, BoardOp, BoardPage, RichText } from '../../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import { openMenu, type MenuEntry } from '../../components/kit.ts';
@@ -61,6 +61,11 @@ export type MindMapDeps = {
   deleteItems: (ids: readonly string[]) => void;
   /** The Mind map tool made its map: back to Select. */
   done: () => void;
+  /**
+   * The agent removed the topic being typed in (its map is still there): the words and where the topic was, for the
+   * editor's Put it back. Without it the words are dropped with a sentence.
+   */
+  onTopicGone?: (was: { map: string; id: string; parent: string; index: number; text: RichText }) => void;
 };
 
 export type MindMapController = {
@@ -348,6 +353,8 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     if (item === undefined || topic === undefined || item.lock === true) return;
     mapDraw.setEditing(map, id);
     view.refresh?.([map]);
+    // Where the topic is now, in case the agent removes it while it is typed in.
+    const place = findTopic(item.root, id);
     deps.editor.open(
       {
         kind: 'topic',
@@ -360,7 +367,10 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
           if (now === undefined) return { ops: [], label: '' };
           const edit = setTopicText(refOf(now), id, value);
           if (!edit.ok) {
-            say(edit.message);
+            // The agent removed this topic while it was typed in: the words wait in a notice with Put it back.
+            const words = runsToPlain(value).trim();
+            if (deps.onTopicGone !== undefined && findTopic(now.root, id) === null && words !== '') deps.onTopicGone({ map, id, parent: place?.parent?.id ?? '', index: place?.index ?? 0, text: value });
+            else say(edit.message);
             return { ops: [], label: '' };
           }
           return { ops: edit.ops, label: 'Edit topic' };

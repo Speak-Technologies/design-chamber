@@ -421,6 +421,133 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(JSON.stringify((await fileItem(p, slug, 'p_risks', 'st_ship'))?.text ?? null).includes('Shipped and typed'), `${tag}: page gone: it is saved on Risks with the words`);
       await p.shot(`${tag}-04-page-gone`);
       await p.close();
+
+      // ---- the notice with the typed words never leaves on its own (a fresh board)
+      const q = await open('page', 1400, 900, theme, `${tag}-kept`);
+      await openBoard(q, slug);
+      await center(q, 660, 230, 1);
+      const removedCount = () => q.guest('return doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"]").length');
+      const sentences = () => q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"info\\"]")].map((n) => n.querySelector(".dc-wb-notice-text")?.textContent ?? "")');
+      // The agent's own notices and passing sentences are closed so the band shows the ones under test (it shows 3).
+      const closeOthers = async () => {
+        await q.guest('for (const b of doc.querySelectorAll(".dc-wb-notice .dc-wb-notice-close")) b.click(); return true');
+        await sleep(150);
+      };
+      const press = async (label) => {
+        const ok = await q.guest(`const b = [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"] button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (b) b.click(); return !!b`);
+        await sleep(200);
+        return ok;
+      };
+      const agentWrite = async (edit) => {
+        const next = await fileBoard(q, slug);
+        edit(next);
+        await q.host(`${ITEM}.agentWrite(${JSON.stringify(slug)}, ${JSON.stringify(JSON.stringify(next))}); true`);
+      };
+      const typeIn = async (id, words) => {
+        await q.guest(`${ED}.view.setSelection([${JSON.stringify(id)}]); return true`);
+        await q.key('Enter', { focus: '.dc-wb-surface' });
+        await checkSoon(() => q.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: kept: ${id} opens for typing`);
+        await q.guest(`const i = ${ED}.tools.editor.input(); i.select(); return true`);
+        await typeText(q, words);
+      };
+      const boardHas = (words) => q.guest(`return ${ED}.doc.state().board.pages.some((pg) => pg.items.some((i) => JSON.stringify(i).includes(${JSON.stringify(words)})))`);
+      const sayOne = async () => {
+        // A passing sentence of the editor's own: Enter with the Comment tool and nothing selected.
+        await q.guest(`${ED}.view.setSelection([]); ${ED}.tools.setTool('comment'); return true`);
+        await q.key('Enter', { focus: '.dc-wb-surface' });
+        await q.guest(`${ED}.tools.setTool('select'); return true`);
+        await sleep(80);
+      };
+
+      // Three items removed while typed in, with sentences in between: three notices, all three come back.
+      const three = [['st_docs', 'WORDS_A'], ['st_pair', 'WORDS_B'], ['st_ship', 'WORDS_C']];
+      for (const [id, words] of three) {
+        await typeIn(id, words);
+        await agentWrite((f) => {
+          const pg = f.pages.find((each) => each.id === 'p_ideas');
+          pg.items = pg.items.filter((i) => i.id !== id);
+        });
+        await checkSoon(async () => !(await q.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: kept: the field of ${id} closed with it`);
+        await sayOne();
+        await sayOne();
+        await sayOne();
+        await closeOthers();
+      }
+      check((await removedCount()) === 3, `${tag}: kept: three removed items give three notices, sentences in between (${await removedCount()})`);
+      check(await q.guest('return !doc.querySelector(".dc-wb-notice[data-kind=\\"removed-editing\\"] .dc-wb-notice-close")'), `${tag}: kept: a notice that holds typed words has no ×`);
+      check(await q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"]")].every((n) => [...n.querySelectorAll("button")].some((b) => b.textContent.trim() === "Discard what I typed"))'), `${tag}: kept: letting the words go is its own named button`);
+      await q.shot(`${tag}-05-three-notices`);
+      for (let n = 0; n < 3; n += 1) await press('Put it back');
+      check((await boardHas('WORDS_A')) && (await boardHas('WORDS_B')) && (await boardHas('WORDS_C')), `${tag}: kept: all three come back with their words`);
+      check((await removedCount()) === 0, `${tag}: kept: the notices go once the items are back`);
+      await closeOthers();
+
+      // A mind map topic removed while it is typed in (the map stays): its words wait in a notice too.
+      await q.click('.dc-wb-tab', { text: 'Risks' });
+      await checkSoon(() => q.guest(`return ${ED}.view.page()?.id === 'p_risks'`), `${tag}: topic: the Risks page`);
+      await q.guest(`${ED}.tools.mindmap.editTopic('map_launch', 't_price'); return true`);
+      await checkSoon(() => q.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: topic: the topic opens for typing`);
+      await q.guest(`const i = ${ED}.tools.editor.input(); i.select(); return true`);
+      await typeText(q, 'TOPIC_WORDS');
+      await agentWrite((f) => {
+        const map = f.pages.find((each) => each.id === 'p_risks').items.find((i) => i.id === 'map_launch');
+        map.root.children = map.root.children.filter((c) => c.id !== 't_price');
+      });
+      await checkSoon(() => q.guest(`return !JSON.stringify(${ED}.view.item('map_launch')?.root ?? null).includes('"t_price"')`), `${tag}: topic: the agent's map has no such topic`);
+      await q.guest(`${ED}.tools.editor.close(); return true`);
+      await closeOthers();
+      await checkSoon(() => q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"]")].some((n) => n.textContent.includes("The agent removed the topic you were editing."))'), `${tag}: topic: the notice names the topic and keeps the words`);
+      await q.shot(`${tag}-06-topic-notice`);
+      check(await press('Put it back'), `${tag}: topic: Put it back is offered`);
+      await checkSoon(() => q.guest(`const m = ${ED}.view.item('map_launch'); return (m?.root?.children ?? []).some((c) => JSON.stringify(c.text ?? null).includes('TOPIC_WORDS'))`), `${tag}: topic: the topic is back on the map with the typed words`);
+      check((await removedCount()) === 0, `${tag}: topic: the notice goes once it is back`);
+      await q.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
+      await checkSoon(async () => !(await boardHas('TOPIC_WORDS')), `${tag}: topic: one Ctrl+Z takes it away again`);
+      await q.click('.dc-wb-tab', { text: 'Ideas' });
+      await checkSoon(() => q.guest(`return ${ED}.view.page()?.id === 'p_ideas'`), `${tag}: back on Ideas`);
+      await savedAll(q, `${tag}: before the full board`);
+
+      // A full board: Put it back fails again and again, the notice and its button stay, and it lands once there is room.
+      const topicsIn = (root) => (root && typeof root === 'object' ? 1 + (root.children ?? []).reduce((sum, child) => sum + topicsIn(child), 0) : 0);
+      await typeIn('st_docs', 'WORDS_CAP');
+      await agentWrite((f) => {
+        const pg = f.pages.find((each) => each.id === 'p_ideas');
+        pg.items = pg.items.filter((i) => i.id !== 'st_docs');
+        const count = f.pages.reduce((sum, each) => sum + each.items.reduce((c, i) => c + 1 + (i.type === 'mindmap' ? topicsIn(i.root) : 0), 0), 0);
+        const risks = f.pages.find((each) => each.id === 'p_risks');
+        for (let k = 0; k < 3000 - count; k += 1) risks.items.push({ id: `f_${k}`, type: 'sticky', x: 3000 + (k % 60) * 30, y: 3000 + Math.floor(k / 60) * 30, w: 20, h: 20, text: '' });
+      });
+      await checkSoon(async () => (await removedCount()) === 1, `${tag}: full: the notice is up`, 20000);
+      await closeOthers();
+      for (let n = 1; n <= 3; n += 1) {
+        check(await press('Put it back'), `${tag}: full: press ${n} finds the button`);
+        const said = await sentences();
+        check((await removedCount()) === 1 && said.length === 1 && /^This board is full \(it holds up to 3,000 items and topics\), so the sticky note can’t be put back yet\./.test(said[0]), `${tag}: full: press ${n} keeps the notice and says once that the board is full (${said.length} sentence${said.length === 1 ? '' : 's'})`);
+      }
+      check(!(await boardHas('WORDS_CAP')), `${tag}: full: nothing landed yet`);
+      await q.shot(`${tag}-07-full`);
+      await agentWrite((f) => {
+        const risks = f.pages.find((each) => each.id === 'p_risks');
+        risks.items = risks.items.filter((i) => !i.id.startsWith('f_'));
+      });
+      await checkSoon(() => q.guest(`return ${ED}.doc.state().board.pages.find((pg) => pg.id === 'p_risks').items.length < 100`), `${tag}: full: the agent made room`, 20000);
+      check(await press('Put it back'), `${tag}: full: the button is still there once there is room`);
+      await checkSoon(() => boardHas('WORDS_CAP'), `${tag}: full: it lands with the words once the board has room`);
+      check((await removedCount()) === 0 && !(await sentences()).some((text) => /board is full/.test(text)), `${tag}: full: the notice and its failure sentence go`);
+      await savedAll(q, `${tag}: full put back`);
+      check(JSON.stringify((await fileItem(q, slug, 'p_ideas', 'st_docs'))?.text ?? null).includes('WORDS_CAP'), `${tag}: full: saved with the words`);
+
+      // Leaving with a notice still waiting: the item goes back on its own, so the words are in the file.
+      await closeOthers();
+      await typeIn('st_pair', 'WORDS_LEAVE');
+      await agentWrite((f) => {
+        const pg = f.pages.find((each) => each.id === 'p_ideas');
+        pg.items = pg.items.filter((i) => i.id !== 'st_pair');
+      });
+      await checkSoon(async () => (await removedCount()) === 1, `${tag}: leave: the notice is waiting`);
+      await back(q);
+      await checkSoon(async () => JSON.stringify(await fileBoard(q, slug)).includes('WORDS_LEAVE'), `${tag}: leave: Library puts the waiting item back first, saved with the words`);
+      await q.close();
     }
 
     // ------------------------------------------------------------ save

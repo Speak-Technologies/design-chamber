@@ -15,7 +15,7 @@ const NAME_MAX = 40;
 const REASON_MAX = 160;
 
 export type NoticeTone = 'info' | 'warning' | 'error';
-export type NoticeActionId = 'show' | 'undo' | 'use-mine' | 'try-again' | 'ask-to-fix' | 'restore-last-good' | 'put-back' | 'restore-before-agent';
+export type NoticeActionId = 'show' | 'undo' | 'use-mine' | 'try-again' | 'ask-to-fix' | 'restore-last-good' | 'put-back' | 'discard-typed' | 'restore-before-agent';
 
 export type NoticeAction = { id: NoticeActionId; label: string; /** What a screen reader hears when the label alone is not enough. */ describe?: string };
 
@@ -116,7 +116,7 @@ export const noticeView = (notice: ChromeNotice): NoticeView => {
     case 'removed-editing': {
       const label = shortText(notice.label, NAME_MAX) || 'item';
       const text = `The agent removed the ${label} you were editing.`;
-      return { id: notice.id, tone: 'warning', text, detail: 'What you typed is kept.', actions: [{ id: 'put-back', label: 'Put it back' }], clashes: [], announce: text };
+      return { id: notice.id, tone: 'warning', text, detail: 'What you typed is kept.', actions: [{ id: 'put-back', label: 'Put it back' }, { id: 'discard-typed', label: 'Discard what I typed' }], clashes: [], announce: text };
     }
     case 'newer-schema': {
       const text = 'This board was made by a newer Design Chamber. You can look at it here, but not change it.';

@@ -56,9 +56,19 @@ import {
   pageById,
   pageEntries,
   pickPage,
+  LEAVE_WORDS_SENTENCE,
+  PUT_BACK_OVERFLOW_SENTENCE,
+  putBackDroppedSentence,
   putBackFailedSentence,
+  putBackOnLeaveSentence,
   putBackPlan,
   putBackSentence,
+  putBackTopicPlan,
+  withoutNotice,
+  withRemoved,
+  withSentence,
+  type PutBackPlan,
+  type TopicWas,
   removedItemLabel,
   renamePageOps,
   stateScreenOf,
@@ -75,7 +85,6 @@ const LEAVE_WAIT_MS = 4000;
 const SAY_MS = 8000;
 /** How long the camera rests before the screen-reader mirror follows it. */
 const CAMERA_REST_MS = 160;
-const SAID_MAX = 2;
 
 const OP_WORDS: Readonly<Record<BoardOpLabel, string>> = { move: 'Move', resize: 'Resize', rotate: 'Rotate', nudge: 'Move' };
 
@@ -142,29 +151,82 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let comments: BoardComments | null = null;
   /** The item open in the text editor, as the board last had it (the agent may remove it while the user types). */
   let editingWas: { page: string; item: BoardItem; index: number } | null = null;
-  /** The notices of items the agent removed while they were typed in, and how to put each back. */
-  const putBacks = new Map<string, { page: string; item: BoardItem; index: number; kept: KeptWords | undefined }>();
+  /**
+   * The notices of items (and mind map topics) the agent removed while they were typed in, and how to put each back.
+   * An entry holds words the user typed: it leaves only when it is put back or the user discards it.
+   */
+  type Waiting = { kind: 'item'; page: string; item: BoardItem; index: number; kept: KeptWords | undefined } | { kind: 'topic'; was: TopicWas };
+  const putBacks = new Map<string, Waiting>();
+  /** The timers of the passing sentences, by notice id (a sentence said again starts its time again). */
+  const sayTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Leaving was held once for words that could not be put back; the next leave goes. */
+  let leaveHeld = false;
 
   const readOnlyIn = (state: BoardDocState): boolean => mode === 'view' || state.phase !== 'ready' || state.readOnlyReason !== null;
 
-  /** One sentence of the editor's own in the notices band, gone after a while or when dismissed. */
-  const say = (text: string, tone: 'info' | 'warning'): void => {
+  /**
+   * One sentence of the editor's own in the notices band, gone after a while or when dismissed. `key`: a sentence
+   * said again under the same key takes the place of the last one (a failure that repeats is said once).
+   */
+  const say = (text: string, tone: 'info' | 'warning', key?: string): void => {
     saidSerial += 1;
-    const notice: ChromeNotice = { kind: 'info', id: `editor-${saidSerial}`, text, tone };
-    said = [...said, notice].slice(-SAID_MAX);
-    for (const id of putBacks.keys()) if (!said.some((entry) => entry.id === id)) putBacks.delete(id);
+    const notice: ChromeNotice = { kind: 'info', id: key ?? `editor-${saidSerial}`, text, tone };
+    said = withSentence(said, notice);
+    const before = sayTimers.get(notice.id);
+    if (before !== undefined) {
+      clearTimeout(before);
+      timers.delete(before);
+    }
     const timer = setTimeout(() => {
       timers.delete(timer);
-      said = said.filter((entry) => entry.id !== notice.id);
+      if (sayTimers.get(notice.id) === timer) sayTimers.delete(notice.id);
+      said = withoutNotice(said, notice.id);
       paintChrome();
     }, SAY_MS);
     timers.add(timer);
+    sayTimers.set(notice.id, timer);
     paintChrome();
   };
 
   const forgetSaid = (id: string): void => {
-    said = said.filter((notice) => notice.id !== id);
+    said = withoutNotice(said, id);
     putBacks.delete(id);
+    if (putBacks.size === 0) leaveHeld = false;
+    paintChrome();
+  };
+
+  const waitingLabel = (entry: Waiting): string => (entry.kind === 'topic' ? 'topic' : removedItemLabel(entry.item.type));
+
+  /**
+   * Put a waiting item or topic back with what was typed in it, as one undo step; never over what the agent has done
+   * since. A failure carries its sentence, and the entry is left as it is.
+   */
+  const tryPutBack = (entry: Waiting): { ok: true; plan: Extract<PutBackPlan, { ok: true }>; board: BoardFile | null } | { ok: false; message: string } => {
+    const label = waitingLabel(entry);
+    if (readOnlyIn(doc.state())) return { ok: false, message: putBackFailedSentence(label) };
+    const board = doc.state().board;
+    const plan = entry.kind === 'topic' ? putBackTopicPlan(board, entry.was) : putBackPlan(board, pageId, entry, entry.kept);
+    if (!plan.ok) return { ok: false, message: plan.message };
+    const outcome = doc.apply(plan.ops, 'Put it back');
+    if (!outcome.ok) return { ok: false, message: outcome.message };
+    // An op that cannot land is skipped, and the change is ok with nothing changed: that is a failure too.
+    if (!outcome.changed) return { ok: false, message: putBackFailedSentence(label) };
+    return { ok: true, plan, board };
+  };
+
+  /** A new "removed while you were editing" notice. Past the cap the oldest is put back for the user, or let go with a sentence. */
+  const waitFor = (entry: Waiting): void => {
+    saidSerial += 1;
+    const noticeId = `editor-${saidSerial}`;
+    putBacks.set(noticeId, entry);
+    const next = withRemoved(said, { kind: 'removed-editing', id: noticeId, label: waitingLabel(entry) });
+    said = next.said;
+    const oldest = next.over === null ? undefined : putBacks.get(next.over);
+    if (next.over !== null && oldest !== undefined) {
+      const back = tryPutBack(oldest);
+      forgetSaid(next.over);
+      say(back.ok ? PUT_BACK_OVERFLOW_SENTENCE : putBackDroppedSentence(waitingLabel(oldest)), back.ok ? 'info' : 'warning', 'editor-put-back-overflow');
+    }
     paintChrome();
   };
 
@@ -234,11 +296,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         say('The agent removed the item you were editing.', 'warning');
         return;
       }
-      saidSerial += 1;
-      const noticeId = `editor-${saidSerial}`;
-      putBacks.set(noticeId, { ...was, kept });
-      said = [...said, { kind: 'removed-editing' as const, id: noticeId, label: removedItemLabel(was.item.type) }].slice(-SAID_MAX);
-      paintChrome();
+      waitFor({ kind: 'item', ...was, kept });
+    },
+    onTopicGone: (was) => {
+      if (live()) waitFor({ kind: 'topic', was });
     },
   });
 
@@ -334,21 +395,19 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         report(doc.putBack(id));
         return;
       }
-      // The item as it was, with what was typed in it, as one undo step; never over what the agent has done since.
-      const label = removedItemLabel(entry.item.type);
-      const board = doc.state().board;
-      const plan = putBackPlan(board, pageId, entry, entry.kept);
-      const outcome = plan.ok ? doc.apply(plan.ops, 'Put it back') : null;
-      // An add that cannot land is skipped, and the change is ok with nothing changed: that is a failure too.
-      if (!plan.ok || outcome === null || !outcome.ok || !outcome.changed) {
-        say(outcome !== null && !outcome.ok ? outcome.message : putBackFailedSentence(label), 'warning');
+      const back = tryPutBack(entry);
+      if (!back.ok) {
+        // The notice and its words stay; the same failure again is said once.
+        say(back.message, 'warning', `${id}-failed`);
         return;
       }
       forgetSaid(id);
-      const where = putBackSentence(label, plan, pageById(board, plan.page)?.title ?? '');
+      said = withoutNotice(said, `${id}-failed`);
+      const where = putBackSentence(waitingLabel(entry), back.plan, pageById(back.board, back.plan.page)?.title ?? '');
       if (where !== null) say(where, 'info');
-      selectPage(plan.page);
-      view.setSelection([plan.id]);
+      else paintChrome();
+      selectPage(back.plan.page);
+      view.setSelection([back.plan.id]);
     },
     askToFix: (id) => {
       const notice = noticeOf(id);
@@ -358,8 +417,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     // The version before the agent's change is in Versions (a version is saved before each agent turn).
     restoreBeforeAgent: () => openVersions(),
     dismissNotice: (id) => {
-      if (said.some((notice) => notice.id === id)) forgetSaid(id);
-      else doc.dismissNotice(id);
+      // For a removed-editing notice this is Discard what I typed: the user's own choice to let the words go.
+      if (said.some((notice) => notice.id === id)) {
+        said = withoutNotice(said, `${id}-failed`);
+        forgetSaid(id);
+      } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
   };
@@ -779,6 +841,22 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   return {
     parts: { view, tools, doc },
     beforeLeave: async () => {
+      // Words typed into items the agent removed live only in this view: they go back on the board before it closes.
+      if (mode === 'edit' && putBacks.size > 0) {
+        let back = 0;
+        for (const [id, entry] of [...putBacks]) {
+          if (!tryPutBack(entry).ok) continue;
+          forgetSaid(id);
+          back += 1;
+        }
+        if (back > 0) toast('info', putBackOnLeaveSentence(back));
+        // What still can't go back: the board stays open once, with a sentence, so the words are not lost unseen.
+        if (putBacks.size > 0 && !leaveHeld) {
+          leaveHeld = true;
+          say(LEAVE_WORDS_SENTENCE, 'warning', 'editor-leave-words');
+          return false;
+        }
+      }
       if (mode !== 'edit' || doc.state().pending === 0) return true;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const waited = new Promise<boolean>((resolve) => {

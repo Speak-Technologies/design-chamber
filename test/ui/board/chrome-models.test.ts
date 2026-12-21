@@ -198,7 +198,7 @@ test('a failed save keeps the edit and says so; the other notices have their sen
   assert.match(failed.detail ?? '', /still on the board/);
   assert.deepEqual(failed.actions.map((a) => a.label), ['Try again']);
   assert.equal(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky' }).text, 'The agent removed the sticky you were editing.');
-  assert.deepEqual(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky' }).actions.map((a) => a.label), ['Put it back']);
+  assert.deepEqual(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky' }).actions.map((a) => a.label), ['Put it back', 'Discard what I typed']);
   assert.deepEqual(noticeView({ kind: 'agent-undone', id: 'u', count: 3 }).actions.map((a) => a.label), ['Undo']);
   assert.equal(saveText({ kind: 'saving' }), 'Saving…');
   assert.equal(saveText({ kind: 'waiting' }), 'Saving… waiting for the agent to finish');

@@ -18,7 +18,8 @@ export type NoticesBandHandle = {
 const TONE_ICON: Record<NoticeView['tone'], IconName> = { info: 'info', warning: 'alert', error: 'alert' };
 
 /** A notice the user can wave away. The ones that describe a state of the board stay until it is fixed. */
-const dismissible = (notice: ChromeNotice): boolean => notice.kind !== 'broken-file' && notice.kind !== 'newer-schema' && notice.kind !== 'save-failed';
+// A removed-editing notice holds words the user typed: it has no ×, only Put it back and Discard what I typed.
+const dismissible = (notice: ChromeNotice): boolean => notice.kind !== 'broken-file' && notice.kind !== 'newer-schema' && notice.kind !== 'save-failed' && notice.kind !== 'removed-editing';
 
 /** The save that failed is not in the list the editor sends: the band adds it, so the edit is never silently lost. */
 export const withSaveNotice = (state: Pick<ChromeState, 'notices' | 'save'>): readonly ChromeNotice[] =>
@@ -52,6 +53,9 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
         break;
       case 'put-back':
         actions.putBack(notice.id);
+        break;
+      case 'discard-typed':
+        actions.dismissNotice(notice.id);
         break;
       case 'restore-before-agent':
         actions.restoreBeforeAgent(notice.id);

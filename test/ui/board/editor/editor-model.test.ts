@@ -8,8 +8,9 @@ import { test } from 'node:test';
 
 import type { BoardFile, BoardItem, BoardOp, BoardPage } from '../../../../src/shared/board/schema.ts';
 import { applyOps } from '../../../../src/shared/board/ops.ts';
-import { BOARD_ASK_IDS_MAX, BOARD_PAGES_MAX } from '../../../../src/shared/limits.ts';
+import { BOARD_ASK_IDS_MAX, BOARD_ITEMS_MAX, BOARD_PAGES_MAX } from '../../../../src/shared/limits.ts';
 import { noticeView } from '../../../../src/ui/whiteboard/chrome/notice-model.ts';
+import type { ChromeNotice } from '../../../../src/ui/whiteboard/chrome/port.ts';
 import {
   addPageOps,
   boardAskChip,
@@ -24,7 +25,16 @@ import {
   pageAfterDelete,
   pageEntries,
   pickPage,
+  PUT_BACK_OVERFLOW_SENTENCE,
+  putBackDroppedSentence,
   putBackFailedSentence,
+  putBackFullSentence,
+  putBackTopicPlan,
+  REMOVED_NOTICES_MAX,
+  SAID_MAX,
+  withRemoved,
+  withSentence,
+  withoutNotice,
   putBackPlan,
   putBackSentence,
   removedItemLabel,
@@ -331,8 +341,118 @@ test('Put it back of a mind map whose topic ids the board now uses: the copy tak
 
 test('Put it back with no page to land on fails with a sentence that keeps the notice', () => {
   const was = item('st_a', 'sticky');
-  assert.equal(putBackPlan(null, null, { page: 'p1', item: was, index: 0 }, undefined).ok, false);
+  assert.deepEqual(putBackPlan(null, null, { page: 'p1', item: was, index: 0 }, undefined), { ok: false, message: putBackFailedSentence('sticky note') });
   assert.equal(putBackFailedSentence('sticky note'), 'The sticky note couldn’t be put back. The notice stays so you can try again.');
+});
+
+test('Put it back on a full board says the board is full, and lands once there is room', () => {
+  const was = item('st_a', 'sticky', { text: 'Before' });
+  const filler = (count: number): BoardItem[] => Array.from({ length: count }, (_, n) => item(`f_${n}`, 'sticky'));
+  // A mind map and its topics count too: 2,997 stickies, one map and its 2 topics are 3,000.
+  const map = item('mm', 'mindmap', { root: { id: 't_1', text: 'A', children: [{ id: 't_2', text: 'B', children: [] }] } });
+  const full = boardOf(page('p1', 'One', {}, [...filler(BOARD_ITEMS_MAX - 3), map]));
+  const refused = putBackPlan(full, 'p1', { page: 'p1', item: was, index: 0 }, typedInto('My words'));
+  assert.deepEqual(refused, { ok: false, message: putBackFullSentence('sticky note') });
+  assert.equal(putBackFullSentence('sticky note'), 'This board is full (it holds up to 3,000 items and topics), so the sticky note can’t be put back yet. Delete something, then try again. The notice stays.');
+  // A map being put back needs room for its topics as well.
+  const nearly = boardOf(page('p1', 'One', {}, filler(BOARD_ITEMS_MAX - 2)));
+  assert.equal(putBackPlan(nearly, 'p1', { page: 'p1', item: map, index: 0 }, undefined).ok, false);
+  // One item fewer: it lands, with the words.
+  const room = boardOf(page('p1', 'One', {}, [...filler(BOARD_ITEMS_MAX - 4), map]));
+  const plan = putBackPlan(room, 'p1', { page: 'p1', item: was, index: 0 }, typedInto('My words'));
+  assert.ok(plan.ok);
+  assert.equal(textOn(landed(room, plan.ops), 'st_a'), 'My words');
+});
+
+// ---------------------------------------------------------------- the editor's own notices
+
+const removedNotice = (id: string): ChromeNotice => ({ kind: 'removed-editing', id, label: 'sticky note' });
+const sentence = (id: string, text = id): ChromeNotice => ({ kind: 'info', id, text, tone: 'warning' });
+const idsOf = (said: readonly ChromeNotice[]): string[] => said.map((each) => each.id);
+
+test('a Put it back that fails again and again keeps its notice: the failure sentence is replaced, never stacked', () => {
+  let said = withRemoved([], removedNotice('r1')).said;
+  for (let press = 1; press <= 3; press += 1) {
+    said = withSentence(said, sentence('r1-failed', `failed ${press}`));
+    assert.deepEqual(idsOf(said), ['r1', 'r1-failed'], `press ${press}: the notice and one sentence`);
+  }
+  assert.equal((said[1] as { text: string }).text, 'failed 3', 'the newest wording');
+  // It lands: the notice goes, by its id only.
+  assert.deepEqual(idsOf(withoutNotice(said, 'r1')), ['r1-failed']);
+});
+
+test('three items removed while typed in give three notices, whatever sentences come between', () => {
+  let said: ChromeNotice[] = [];
+  said = withRemoved(said, removedNotice('r1')).said;
+  said = withSentence(said, sentence('s1'));
+  said = withRemoved(said, removedNotice('r2')).said;
+  said = withSentence(said, sentence('s2'));
+  said = withSentence(said, sentence('s3'));
+  const third = withRemoved(said, removedNotice('r3'));
+  assert.equal(third.over, null);
+  said = third.said;
+  for (let n = 4; n < 12; n += 1) said = withSentence(said, sentence(`s${n}`));
+  assert.deepEqual(idsOf(said).filter((id) => id.startsWith('r')), ['r1', 'r2', 'r3'], 'every removed notice is still there');
+  assert.deepEqual(idsOf(said).filter((id) => id.startsWith('s')), ['s10', 's11'], `only the newest ${SAID_MAX} sentences`);
+  assert.equal(SAID_MAX, 2);
+});
+
+test('the removed notices have a hard cap: one more names the oldest, which stays in the list until it is dealt with', () => {
+  let said: ChromeNotice[] = [sentence('s1')];
+  for (let n = 1; n <= REMOVED_NOTICES_MAX; n += 1) {
+    const next = withRemoved(said, removedNotice(`r${n}`));
+    assert.equal(next.over, null, `notice ${n} fits`);
+    said = next.said;
+  }
+  const over = withRemoved(said, removedNotice('r_last'));
+  assert.equal(over.over, 'r1', 'the oldest is the one to put back or let go');
+  assert.equal(over.said.filter((each) => each.kind === 'removed-editing').length, REMOVED_NOTICES_MAX + 1, 'nothing leaves on its own');
+  assert.equal(withRemoved(withoutNotice(over.said, 'r1'), removedNotice('r_more')).over, 'r2');
+  assert.equal(REMOVED_NOTICES_MAX, 20);
+  assert.equal(PUT_BACK_OVERFLOW_SENTENCE, 'Lots of removed items were waiting, so the oldest was put back with what you typed.');
+  assert.equal(putBackDroppedSentence('sticky note'), 'Too many removed items were waiting and the oldest sticky note couldn’t be put back, so what you typed in it is gone.');
+});
+
+test('the removed notice offers Put it back and Discard what I typed, by name', () => {
+  assert.deepEqual(noticeView(removedNotice('n')).actions.map((a) => [a.id, a.label]), [['put-back', 'Put it back'], ['discard-typed', 'Discard what I typed']]);
+});
+
+// ---------------------------------------------------------------- a topic removed while it was typed in
+
+const mapBoard = (root: unknown, extra: BoardItem[] = []): BoardFile => boardOf(page('p1', 'One'), page('p2', 'Two', {}, [item('mm', 'mindmap', { root }), ...extra]));
+const topicsOf = (board: BoardFile): { id: string; text: string; children: { id: string; text: string }[] }[] => {
+  const map = board.pages.flatMap((each) => each.items).find((each) => each.id === 'mm') as unknown as { root: { id: string; text: string; children: { id: string; text: string; children: { id: string; text: string }[] }[] } };
+  return [{ id: map.root.id, text: map.root.text, children: map.root.children }, ...map.root.children.map((child) => ({ id: child.id, text: child.text, children: child.children ?? [] }))];
+};
+
+test('Put it back for a topic the agent removed: under its old parent, at its old place, with the typed words, as one op', () => {
+  const board = mapBoard({ id: 't_1', text: 'Centre', children: [{ id: 't_a', text: 'A', children: [{ id: 't_x', text: 'X', children: [] }] }, { id: 't_b', text: 'B', children: [] }] });
+  const plan = putBackTopicPlan(board, { map: 'mm', id: 't_gone', parent: 't_a', index: 0, text: 'Typed topic' });
+  assert.ok(plan.ok);
+  assert.equal(plan.ops.length, 1, 'one undo step');
+  assert.deepEqual([plan.page, plan.id, plan.moved, plan.copied], ['p2', 'mm', false, false]);
+  const a = topicsOf(landed(board, plan.ops)).find((each) => each.id === 't_a');
+  assert.deepEqual(a?.children.map((each) => [each.id, each.text]), [['t_gone', 'Typed topic'], ['t_x', 'X']]);
+});
+
+test('Put it back for a topic whose parent is gone too, or whose id is used again: on the main topic, under a free id', () => {
+  const board = mapBoard({ id: 't_1', text: 'Centre', children: [{ id: 't_gone', text: 'Agent’s own', children: [] }] });
+  const plan = putBackTopicPlan(board, { map: 'mm', id: 't_gone', parent: 't_nowhere', index: 3, text: 'Typed topic' });
+  assert.ok(plan.ok);
+  assert.equal(plan.moved, true);
+  const after = topicsOf(landed(board, plan.ops))[0];
+  assert.equal(after?.children.length, 2);
+  assert.equal(after?.children[0]?.text, 'Agent’s own', 'the agent’s topic is untouched');
+  assert.equal(after?.children[1]?.text, 'Typed topic');
+  assert.notEqual(after?.children[1]?.id, 't_gone');
+  assert.equal(putBackSentence('topic', plan, 'Two'), 'Its parent topic is gone, so the topic is back on the map’s main topic.');
+});
+
+test('Put it back for a topic fails with a sentence when its map is gone or the board is full', () => {
+  const gone = putBackTopicPlan(boardOf(page('p1', 'One')), { map: 'mm', id: 't_gone', parent: 't_1', index: 0, text: 'Typed' });
+  assert.deepEqual(gone, { ok: false, message: 'Its mind map is gone, so the topic can’t be put back. The notice stays with what you typed.' });
+  const full = mapBoard({ id: 't_1', text: 'Centre', children: [] }, Array.from({ length: BOARD_ITEMS_MAX - 2 }, (_, n) => item(`f_${n}`, 'sticky')));
+  assert.deepEqual(putBackTopicPlan(full, { map: 'mm', id: 't_gone', parent: 't_1', index: 0, text: 'Typed' }), { ok: false, message: putBackFullSentence('topic') });
 });
 
 test('the notice reads as a sentence for every kind of item that can be typed in', () => {
@@ -343,5 +463,6 @@ test('the notice reads as a sentence for every kind of item that can be typed in
   assert.equal(said('section'), 'The agent removed the section you were editing.');
   assert.equal(said('connector'), 'The agent removed the connector you were editing.');
   assert.equal(said('mindmap'), 'The agent removed the mind map you were editing.');
-  assert.deepEqual(noticeView({ kind: 'removed-editing', id: 'n', label: 'sticky note' }).actions.map((a) => a.label), ['Put it back']);
+  assert.equal(said('topic'), 'The agent removed the item you were editing.', 'an unknown kind reads as an item');
+  assert.equal(noticeView({ kind: 'removed-editing', id: 'n', label: 'topic' }).text, 'The agent removed the topic you were editing.');
 });
