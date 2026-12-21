@@ -152,6 +152,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, root }) =>
         await p.settle(450);
         await p.shot(`${t}-02-broken-and-failed`);
         check(await p.guest('return doc.querySelector(".dc-wb-notice[data-kind=broken-file]")?.getAttribute("role") === "alert"'), `${t}: a broken file is announced at once`);
+        // Each notice is its own live region (status or alert); nothing around it is one too, so none is read twice.
+        const regions = await p.guest('const ns = [...doc.querySelectorAll(".dc-wb-notice")]; const outer = (n) => { const out = []; for (let a = n.parentElement; a; a = a.parentElement) if (a.hasAttribute("aria-live") || ["status", "alert", "log"].includes(a.getAttribute("role"))) out.push(a.className); return out; }; return { roles: ns.map((n) => n.getAttribute("role")), outer: [...new Set(ns.flatMap(outer))] }');
+        check(regions.roles.length >= 2 && regions.roles.every((r) => r === 'status' || r === 'alert') && regions.outer.length === 0, `${t}: each notice is one live region, with none around it (${JSON.stringify(regions)})`);
         check(await p.guest('return !doc.querySelector(".dc-wb-notice[data-kind=broken-file] .dc-wb-notice-close")'), `${t}: a broken file has no dismiss, it stays until fixed`);
         check(await p.guest('return doc.querySelector(".dc-wb-notice[data-kind=save-failed] .dc-wb-notice-text")?.textContent === "Not saved: The disk is full."'), `${t}: a failed save says so`);
         check(await p.guest('return !!doc.querySelector(".dc-wb-save[data-state=failed]")'), `${t}: the save status says Not saved`);

@@ -28,7 +28,9 @@ export const withSaveNotice = (state: Pick<ChromeState, 'notices' | 'save'>): re
   state.save.kind === 'failed' && !state.notices.some((notice) => notice.kind === 'save-failed') ? [...state.notices, { kind: 'save-failed', id: 'save-failed', reason: state.save.reason }] : state.notices;
 
 export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): NoticesBandHandle => {
-  const el = h('div', { class: 'dc-wb-notices', 'aria-live': 'polite', 'aria-relevant': 'additions text' });
+  // Each notice is its own live region (`status`, or `alert` when urgent): the band around them is not one too, so a
+  // notice is read once.
+  const el = h('div', { class: 'dc-wb-notices' });
   const nodes = new Map<string, { node: HTMLElement; key: string }>();
   const openLists = new Set<string>();
   // An open list's fade follows its size too (the rail resized while it is open), not only its scroll.
