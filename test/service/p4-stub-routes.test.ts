@@ -4,6 +4,7 @@
 // BUILT below and keeps the refusals.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -30,6 +31,7 @@ import { beforeBoardRegistry, beforeDataRegistry, fakeRegistry } from './artifac
 import { createFakeContext } from '../helpers/fake-context.ts';
 import { useServiceProcess } from '../helpers/service-process.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
+import { png } from '../helpers/media-bytes.ts';
 
 const TOKEN = 'p4-stub-routes-token-0123456789';
 const P4L = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L');
@@ -116,8 +118,9 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 // file is read or written, so design.json and the screen stay byte for byte as they were. `layout` is built
 // (WP-C1a, test/service/core/edits-layout.test.ts), so are `wall` (WP-C3, edits-walls.test.ts) and `size`
 // (WP-C4, edits-sizes.test.ts; below it is only refused for a wrong token and a bad body).
-// `css` is built (WP-C5b, edits-css.test.ts; below it is only refused for a wrong token and a bad body).
-const NEW_OPS = ['media', 'goto', 'replace-text'] as const;
+// `css` and `media` are built (WP-C5b, edits-css.test.ts and edits-media.test.ts; below each is refused for a wrong
+// token and a bad body, and a Replace runs once end to end through the real upload store).
+const NEW_OPS = ['goto', 'replace-text'] as const;
 
 test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
@@ -173,6 +176,34 @@ test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a
   }
   assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css&screen=home')).status, 400);
   await rm(path.join(root, 'demo', 'css'), { recursive: true });
+
+  // Op `media` (WP-C5b): behind the token, and a Replace through the real upload store (base64, taken once).
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'media', screen: 'home' }, token: 'wrong' })).status, 401, 'media wrong token');
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'media', screen: 'home' } })).status, 400, 'media bad body');
+  const pictureHtml = '<!doctype html><html><body><img src="old.png" alt="Beans"></body></html>';
+  await writeFile(path.join(root, 'demo', 'screens', 'home.html'), pictureHtml);
+  const picture = Buffer.from(png(3, 2));
+  const created = (await (await service.request('/uploads', { method: 'POST', body: { total: picture.toString('base64').length, encoding: 'base64' } })).json()) as { uploadId: string };
+  assert.equal((await service.request(`/uploads/${created.uploadId}/0`, { method: 'PUT', body: { data: picture.toString('base64') } })).status, 200);
+  const mediaBody = {
+    op: 'media',
+    screen: 'home',
+    base: createHash('sha256').update(pictureHtml).digest('hex'),
+    target: { steps: [{ tag: 'img', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: '' },
+    upload: { uploadId: created.uploadId, name: 'Beans.JPG' },
+  };
+  const replaced = await service.request('/designs/demo/edits', { method: 'POST', body: mediaBody });
+  assert.equal(replaced.status, 200, await replaced.clone().text());
+  assert.deepEqual(await readFile(path.join(root, 'demo', 'assets', 'Beans.png')), picture);
+  assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), pictureHtml.replace('src="old.png"', 'src="../assets/Beans.png"'));
+  // The upload was taken once: the same id again is the plain "didn't finish" sentence, and nothing more is written.
+  const again = await service.request('/designs/demo/edits', { method: 'POST', body: { ...mediaBody, base: createHash('sha256').update(await readFile(path.join(root, 'demo', 'screens', 'home.html'))).digest('hex') } });
+  assert.equal(again.status, 404);
+  assert.equal(((await again.json()) as { message: string }).message, "The file didn't finish uploading. Try again.");
+  await rm(path.join(root, 'demo', 'assets'), { recursive: true });
+  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
+  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
   assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
   assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
   assert.doesNotMatch(service.output(), new RegExp(service.token), 'the token never reaches the log');

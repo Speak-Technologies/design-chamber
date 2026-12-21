@@ -69,6 +69,7 @@ import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
 import { planFakeCss } from './fakes/css.ts';
+import { planFakeMedia } from './fakes/media.ts';
 import { planFakeElement } from './fakes/element.ts';
 import { planFakeStyle } from './fakes/style.ts';
 import { planFakeSize } from './fakes/sizes.ts';
@@ -773,6 +774,25 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           ...planFakeStyle(entry, body, fakeHash, (code, message) => {
             throw new FakeHttpError(code, message);
           }),
+          reason: 'user-edit',
+        };
+      // WP-C5b: Replace and Crop, with the service's sniffer and tag planner (src/guest/fakes/media.ts).
+      case 'media':
+        return {
+          ...planFakeMedia(
+            entry,
+            body,
+            (uploadId) => {
+              const upload = uploads.get(uploadId);
+              if (upload === undefined || upload.parts.join('').length !== upload.total) return null;
+              uploads.delete(uploadId);
+              return upload.parts.join('');
+            },
+            fakeHash,
+            (code, message) => {
+              throw new FakeHttpError(code, message);
+            },
+          ),
           reason: 'user-edit',
         };
       // WP-C5b: the Code panel's Save, with the service's shared rules (src/guest/fakes/css.ts).

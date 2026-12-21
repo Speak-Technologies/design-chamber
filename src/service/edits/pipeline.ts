@@ -28,6 +28,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, LayoutEditRequest, LayoutReason, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
 import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
+import { isMediaAssetRel } from '../../shared/media-sniff.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE } from '../../shared/design-json.ts';
 import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, utf8Length, type CheckedOp } from '../../shared/layout-json.ts';
 import type { JsonObject, JsonValue } from '../../shared/types.ts';
@@ -57,10 +58,10 @@ import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEdit
 import { readLayoutFile } from '../layout-file.ts';
 import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
 import { cssOp, parseCssRequest } from './ops-css.ts';
+import { ensureAssetsFolder, mediaOp, parseMediaRequest } from './ops-media.ts';
 import { elementOp, parseElementRequest } from './ops-element.ts';
 import { gotoOp } from './ops-goto.ts';
 import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
-import { mediaOp } from './ops-media.ts';
 import { replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
 import { parseSizeRequest, sizeOp } from './ops-sizes.ts';
@@ -275,7 +276,9 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // WP-C5b: the Code panel's Save (AD-H4).
     case 'css':
       return parseCssRequest(body, parseWhere);
+    // WP-C5b: Replace and Crop (AD-H6).
     case 'media':
+      return parseMediaRequest(body);
     case 'goto':
     case 'replace-text':
       throw new ApiError('internal', NOT_BUILT_MESSAGE);
@@ -303,11 +306,13 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
       if (op === 'layout' || op === 'wall') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
       // A shared rule (WP-C5b, T7): one of the design's own stylesheets, never system/ or tokens.css.
       if ((op === 'style' || op === 'css') && isDesignStylesheetRel(step.rel)) return true;
-      // Text, style and element edits only ever write the artboard's own file (AD-H2, T7).
-      if (op === 'text' || op === 'style' || op === 'css' || op === 'element') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
+      // Text, style, element and media edits only ever write the artboard's own file (AD-H2, AD-H6, T7).
+      if (op === 'text' || op === 'style' || op === 'css' || op === 'element' || op === 'media') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
       if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
+      // A Replace adds one new file under assets/ (AD-H6, T8): a cleaned name, a media extension, never a replace.
+      if (op === 'media') return isMediaAssetRel(step.rel);
       // A wall op creates layout.json when there is none yet; a wall duplicate also creates its copies' screen files.
       if (op === 'wall' && record.design.kind === 'canvas' && isLayoutRel(step.rel)) return true;
       return (op === 'duplicate' || op === 'wall') && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
@@ -354,6 +359,8 @@ export type EditServiceDeps = {
   readTokens?: (record: DesignRecord, dir: string) => Promise<TokensResponse>;
   /** Pause before a busy retry (40/80/120 ms outside tests). */
   pause?: (ms: number) => Promise<void>;
+  /** A finished file upload's bytes, once (op `media`): `ctx.uploads.takeBytes` in the service. */
+  takeUpload?: (uploadId: string) => Buffer;
 };
 
 /** `e_` + 20 hex characters (inside `EDIT_ID_PATTERN`). */
@@ -435,7 +442,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       if (!isOwnTrashPlace(place, slug)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
       return { abs: await resolvePlainTarget(await trashDir(), [place.slice(TRASH_PREFIX.length)], { allowAbsent }), rel: null };
     }
-    if (!isEditableRel(place) && !isLayoutRel(place) && !isDesignStylesheetRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
+    if (!isEditableRel(place) && !isLayoutRel(place) && !isDesignStylesheetRel(place) && !isMediaAssetRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
     return { abs: await resolvePlainTarget(dir, place.split('/'), { allowAbsent }), rel: place };
   };
 
@@ -445,7 +452,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
     if (rel === null) return;
     run.written.push([rel, bytes]);
     run.files.add(rel);
-    if (bytes !== null) {
+    // A media file added under assets/ (op `media`) is not the file the page edits, so it never sets a stamp.
+    if (bytes !== null && !isMediaAssetRel(rel)) {
       if (rel === 'tokens.css') run.stamps.tokens = sha256(bytes);
       else run.stamps.file = sha256(bytes);
     }
@@ -464,6 +472,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return step.undo;
       }
       case 'create': {
+        // A media file's folder is made on first use, contained, never through a link (op `media`, AD-H6).
+        if (isMediaAssetRel(step.rel)) await ensureAssetsFolder(run.dir);
         await exec.createFile(run, step.rel, step.bytes);
         return step.undo;
       }
@@ -531,6 +541,9 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       }
       case 'layout':
         return reverseLayout(run, step);
+      // The media file stays (ops-media.ts): the splice the same undo reverses stops naming it.
+      case 'asset':
+        return;
       case 'comments': {
         // The reverse of each pair that moved, limited to the comment ids that moved: a comment
         // that was already on the destination before the edit stays there.
@@ -582,6 +595,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
           virtual.set(step.file, null);
           break;
         case 'comments':
+        case 'asset':
           break;
         case 'layout':
           // Per path (AD-C3): what this edit wrote must still be there; anything else in the file may have moved on.
@@ -706,7 +720,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
             // Read again inside the chain: an edit queued behind another sees what that one left.
             const record = await recordOf(slug);
             const run = newRun(slug, record.path, STALE_MESSAGES[op]);
-            const plan = await planOf({ slug, record, dir: record.path, store, trashDir: run.trashDir, now }, request).catch(async (error: unknown) => {
+            const plan = await planOf({ slug, record, dir: record.path, store, trashDir: run.trashDir, now, ...(deps.takeUpload ? { takeUpload: deps.takeUpload } : {}) }, request).catch(async (error: unknown) => {
               throw await asUserError(slug, record.path, op, error);
             });
             if (!plan.steps.every((step) => stepAllowed(op, record, slug, step))) {
@@ -825,6 +839,7 @@ export const ensureEditService = (ctx: ServiceContext): EditService => {
     selfWrites: ctx.selfWrites,
     settings: ctx.settings,
     log: ctx.log,
+    takeUpload: (uploadId) => ctx.uploads.takeBytes(uploadId),
   });
   instances.set(ctx, created);
   return created;

@@ -106,6 +106,27 @@ describe('parseUndoStep: an undo can only name this design editable files and it
     assert.equal(parseUndoStep({ kind: 'screens', before: 'not a list', afterStamp: SHA_A }, 'demo'), null);
     assert.equal(parseUndoStep({ kind: 'comments', moves: [{ id: 'x', from: 'home', to: 'b' }] }, 'demo'), null);
   });
+
+  // WP-C5b: a shared rule edit splices a design stylesheet; a Replace records the media file it added.
+  test('a design stylesheet splice and a media asset are kept; anything else under their names is refused', () => {
+    assert.ok(parseUndoStep({ kind: 'splice', file: 'css/site.css', start: 0, inserted: 0, removed: '', afterSha: SHA_A, beforeSha: SHA_B }, 'demo'));
+    assert.deepEqual(parseUndoStep({ kind: 'asset', file: 'assets/hero-2.png', sha: SHA_A }, 'demo'), { kind: 'asset', file: 'assets/hero-2.png', sha: SHA_A });
+    for (const file of ['system/base.css', 'tokens.css.bak', '../x.css']) {
+      assert.equal(parseUndoStep({ kind: 'splice', file, start: 0, inserted: 0, removed: '', afterSha: SHA_A, beforeSha: SHA_B }, 'demo'), null, file);
+    }
+    for (const file of ['assets/../x.png', 'assets/a.html', 'screens/home.html', 'assets/con.png']) {
+      assert.equal(parseUndoStep({ kind: 'asset', file, sha: SHA_A }, 'demo'), null, file);
+    }
+    assert.equal(parseUndoStep({ kind: 'asset', file: 'assets/a.png', sha: 'x' }, 'demo'), null);
+  });
+});
+
+describe('parseHandEdit media (WP-C5b)', () => {
+  test('a Replace names its new file under assets/, nothing else', () => {
+    const base = { seq: 1, at: AT, editId: 'e_abcdefgh', kind: 'media', screen: 'Home', element: 'img' };
+    assert.deepEqual(parseHandEdit({ ...base, file: 'assets/hero.png' }), { ...base, file: 'assets/hero.png' });
+    for (const file of ['../x.png', 'screens/home.html', 'assets/x.exe', 7]) assert.equal(parseHandEdit({ ...base, file }), null, String(file));
+  });
 });
 
 describe('parseEditsFile', () => {

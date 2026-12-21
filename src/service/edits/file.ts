@@ -16,6 +16,7 @@
 // system's ledger, Phase 2.5 §5.3).
 
 import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
+import { isMediaAssetRel } from '../../shared/media-sniff.ts';
 import { checkPatch, LAYOUT_FILE, patchOf, type PatchOp } from '../../shared/layout-json.ts';
 import {
   BOARDS_MAX,
@@ -60,6 +61,11 @@ export type UndoStep =
   | { kind: 'move'; from: string; to: string; sha: string }
   /** A file the edit created; undo moves it to the trash (never a hard delete) while it still hashes to `sha`. */
   | { kind: 'create'; file: string; sha: string }
+  /**
+   * A media file op `media` added under `assets/` (WP-C5b, AD-H6): undo leaves it where it is (the person's file; the
+   * tag the same undo puts back no longer names it). Kept so the record says what the edit made.
+   */
+  | { kind: 'asset'; file: string; sha: string }
   | { kind: 'comments'; moves: { id: string; from: string; to: string }[] }
   /**
    * A layout.json patch (Phase 4 AD-C3): `inverse` puts back the previous value of every path the edit
@@ -239,6 +245,13 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       if (!(action === 'move' || action === 'resize' || action === 'group' || action === 'ungroup' || action === 'delete' || action === 'lock' || action === 'unlock')) return null;
       return { ...base, kind: 'element', screen, element, action };
     }
+    // Phase 4 WP-C5b (AD-H6): a Replace names the new file under assets/.
+    case 'media': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      if ((value.screen !== null && screen === null) || element === null || typeof value.file !== 'string' || !isMediaAssetRel(value.file)) return null;
+      return { ...base, kind: 'media', screen, element, file: value.file };
+    }
     // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
     // which tells the agent nothing, reports itself) adds no entry.
     case 'wall': {
@@ -308,6 +321,11 @@ export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => 
       const { file, sha } = value;
       if (typeof file !== 'string' || screenIdOfFile(file) === null || !isSha(sha)) return null;
       return { kind: 'create', file, sha };
+    }
+    case 'asset': {
+      const { file, sha } = value;
+      if (typeof file !== 'string' || !isMediaAssetRel(file) || !isSha(sha)) return null;
+      return { kind: 'asset', file, sha };
     }
     case 'comments': {
       if (!Array.isArray(value.moves) || value.moves.length > COMMENTS_MAX) return null;
