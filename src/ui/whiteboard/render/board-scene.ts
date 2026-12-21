@@ -14,6 +14,7 @@ import { sampleCubic } from '../../../shared/board/scene/shapes.ts';
 import { placeMissing } from '../../../shared/board/placement.ts';
 import type { BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import { unionBox, type Box, type Point } from '../../model/board/geometry.ts';
+import { mapGeometry } from '../../model/board/mindmap/geometry.ts';
 import type { HitShape } from '../../model/board/view-items.ts';
 import { buildMapItem } from '../mindmap/map-scene.ts';
 import type { ItemScene, SceneContext, ScenePort } from './scene-port.ts';
@@ -149,7 +150,8 @@ export const createBoardScene = (): BoardScene => {
 
   const route = (): ItemContext['route'] => {
     if (placed === null) return undefined;
-    router ??= createRouter(placed);
+    // A map's stored place is its central topic; lines go to, and around, the box it is drawn in (as the exports draw it).
+    router ??= createRouter({ ...placed, items: placed.items.map((item) => (item.type === 'mindmap' ? { ...item, ...mapGeometry(item).bounds } : item)) });
     return router;
   };
 

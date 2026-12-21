@@ -76,6 +76,17 @@ describe('the board scene behind the canvas (WB AD-2)', () => {
     assert.equal(placedItem(item, undefined), item);
   });
 
+  test('a line to a mind map ends at the edge of the drawn map, not at the box its file holds', () => {
+    const map = { id: 'm', type: 'mindmap', x: 0, y: 0, layout: 'right', root: { id: 'r', text: 'Main', children: [{ id: 'c1', text: 'Child one' }, { id: 'c2', text: 'Child two' }] } };
+    const items = [map, { id: 'n', type: 'sticky', x: 1_500, y: 0, w: 200, h: 200, text: 'n' }, { id: 'line', type: 'connector', route: 'straight', from: { item: 'n', side: 'left' }, to: { item: 'm', side: 'right' }, heads: { end: 'none' } }] as unknown as BoardItem[];
+    const built = buildPage({ id: 'p', title: 'p', items });
+    const frame = built.get('m')?.frame;
+    const line = built.get('line');
+    assert.ok(frame !== undefined && line !== undefined && line.hit.kind === 'line');
+    const leftmost = Math.min(...line.hit.points.map((point) => point.x));
+    assert.ok(Math.abs(leftmost - (frame.x + frame.w)) < 12, `the line ends at ${leftmost}, the map ends at ${frame.x + frame.w}`);
+  });
+
   test('a group draws nothing and is hit by nothing; its frame is the box around its members', () => {
     const built = buildPage(demoPage());
     const members = [built.get('st_1'), built.get('st_2')].filter((s): s is ItemScene => s !== undefined);
