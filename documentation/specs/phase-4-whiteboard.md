@@ -267,7 +267,7 @@ colours or connectors.
 - Pictures: PNG, JPEG, WebP, GIF (animated GIFs play), AVIF, SVG (always shown as a picture, never inline, so its
   scripts never run). Crop (double-click), alt text (notes), rotate, flip, round corners, a frame (none, thin line,
   shadow), lock aspect.
-- Video: MP4 (H.264 or AV1) and WebM **(architect verifies which codecs the host plays on Windows, macOS and Linux)**.
+- Video: MP4 (H.264, AV1 or VP9, the last what Chrome's own recorder writes for MP4) and WebM **(architect verifies which codecs the host plays on Windows, macOS and Linux)**.
   Shows its first frame (or a chosen frame) with a play button; plays in place on click; starts muted, with a sound
   button; loop on or off; a start and end trim (beyond); a progress bar. Videos scrolled off screen pause. At most 4
   videos play at once; starting a fifth pauses the oldest.
