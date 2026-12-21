@@ -829,8 +829,8 @@ export const mount: FeatureMount = (ctx) => {
   // The Layers button: the page's toolbar (after References), or the rail's second header row.
   const layersButton = btn({ label: LAYERS_COPY.title, variant: 'outline', size: ctx.surface === 'page' ? 'sm' : 'xs', icon: 'layers', pressed: false, onClick: () => ctx.drawers.toggle('layers') });
   // The full-screen page: the toolbar. A canvas on the rail: the Wall row (the tools row has no room at 320 px). A single-page design
-  // on the rail has no Wall row and no zoom controls, so its tools row has the room.
-  (ctx.surface === 'page' ? ctx.slots.referencesSlot : ctx.isPage ? ctx.slots.railTools : ctx.slots.railRowSlot).append(layersButton.el);
+  // on the rail has no Wall row and no zoom controls, so its tools row has the room; a phone's Wall row shows only with several walls, so it uses the tools row too.
+  (ctx.surface === 'page' ? ctx.slots.referencesSlot : ctx.isPage || phone ? ctx.slots.railTools : ctx.slots.railRowSlot).append(layersButton.el);
   const offDrawer = ctx.drawers.onChange(() => layersButton.set({ pressed: isOpen() }));
 
   seams.set(wall, {
