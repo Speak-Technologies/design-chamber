@@ -212,7 +212,9 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   sticky to its right.
 - The text stays where the board draws it, in the same size, font and colour, and moves and zooms with the board.
   A sticky’s text gets smaller to fit as you type; past the smallest size the sticky grows taller.
-- Clicking anywhere else on the board, or leaving the field, saves (one undo step). Escape leaves without saving.
+- Clicking anywhere else on the board, leaving the field, or Escape saves (one undo step): what you typed is never lost
+  to a key pressed to get out. A sticky you have just made and leave with nothing typed goes again, as if it was never
+  made (Redo brings it back).
   Ctrl or Cmd+Z inside the field undoes typing.
 - A bar above the item has Bold, Italic, Underline, Strikethrough, Code, Link, and bulleted, numbered and check
   lists, each with its key (Ctrl or Cmd+B, I, U, Shift+X, E, K). Typing "- ", "1. " or "[] " at the start of a line

@@ -358,6 +358,15 @@ export const withoutNotice = (said: readonly ChromeNotice[], id: string): Chrome
 /** The oldest waiting item went back on its own because too many were waiting. */
 export const PUT_BACK_OVERFLOW_SENTENCE = 'Lots of removed items were waiting, so the oldest was put back with what you typed.';
 
+/**
+ * Whether the newest undo step made item `id` and nothing else: a sticky the user just made and closed with nothing
+ * typed is taken back by undoing that step, never any other.
+ */
+export const madeOnly = (ops: readonly BoardOp[], id: BoardId): boolean => {
+  const [only] = ops;
+  return ops.length === 1 && only !== undefined && only.op === 'add' && only.item.id === id;
+};
+
 /** Put all back: how many went back, and how many still wait (their failure is said on its own). */
 export const putBackAllSentence = (back: number, left: number): string | null => {
   if (back === 0) return null;

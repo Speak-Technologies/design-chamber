@@ -18,6 +18,8 @@ export type UndoStack = {
   push(entry: UndoEntry): void;
   /** The newest step to undo, taken off the stack, or null. */
   takeUndo(): UndoEntry | null;
+  /** The newest step to undo, left where it is, or null. */
+  peekUndo(): UndoEntry | null;
   /** The next step to redo, taken off the list, or null. */
   takeRedo(): UndoEntry | null;
   /** After an undo ran: the step that redoes it. */
@@ -74,6 +76,7 @@ export const createUndoStack = (): UndoStack => {
       trim();
     },
     takeUndo: () => undo.pop() ?? null,
+    peekUndo: () => undo[undo.length - 1] ?? null,
     takeRedo: () => redo.pop() ?? null,
     pushRedo: (entry) => {
       redo.push(entry);

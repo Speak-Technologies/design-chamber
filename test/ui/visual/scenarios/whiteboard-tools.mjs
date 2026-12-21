@@ -3,7 +3,7 @@
 // at work (a sticky being typed with its formatting bar, a shape drawn with snap guides, a connector's target and
 // anchors, a text being typed, a new section's title) at rail 320 and 480 and the 1400 page, dark and light; and on
 // the page, the checks: each tool makes one item in one undo step, the letters pick the tools, typing and undo,
-// Escape cancels, IME composition (CDP Input.imeSetComposition) is left alone by Enter and Escape, hostile and 20 KB
+// Escape saves like leaving the field, IME composition (CDP Input.imeSetComposition) is left alone by Enter and Escape, hostile and 20 KB
 // pastes are plain text within the limit and say so, the editor follows pan and zoom, connectors snap to items and
 // follow them, delete and duplicate.
 
@@ -247,7 +247,7 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
     const frameAfter = await p.guest(`return { ...win.__wbt.view.itemFrame(${JSON.stringify(conn?.id)}) }`);
     check(JSON.stringify(frameBefore) !== JSON.stringify(frameAfter), `${tag}: the connector follows the item it is attached to`);
 
-    // Typing into a sticky: one step on commit, undo puts the words back; Escape cancels.
+    // Typing into a sticky: one step on commit, undo puts the words back; Escape saves as leaving the field does.
     await click(p, await at(p, 'st_2'));
     await dblclick(p, await at(p, 'st_2'));
     await checkSoon(() => editorOpen(p), `${tag}: a double-click opens the sticky for typing`);
@@ -263,7 +263,9 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
     await typeText(p, ' and more');
     const cancelSteps = await steps(p);
     await p.key('Escape');
-    check(!(await editorOpen(p)) && (await steps(p)) === cancelSteps && plain((await item(p, 'st_3'))?.text) === 'Ask five customers about churn', `${tag}: Escape cancels without a step`);
+    check(!(await editorOpen(p)) && (await steps(p)) === cancelSteps + 1 && plain((await item(p, 'st_3'))?.text) === 'Ask five customers about churn and more', `${tag}: Escape keeps what was typed, in one step`);
+    await p.guest('win.__wbt.undo(); return true');
+    check(plain((await item(p, 'st_3'))?.text) === 'Ask five customers about churn', `${tag}: one undo takes it back`);
 
     // IME: Enter and Escape during a composition belong to the IME; the settled text is kept.
     await dblclick(p, await at(p, 'sh_ell'));

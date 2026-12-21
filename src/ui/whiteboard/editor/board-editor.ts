@@ -62,6 +62,7 @@ import {
   PUT_BACK_OVERFLOW_SENTENCE,
   capRefusal,
   putBackAllSentence,
+  madeOnly,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackOnLeaveSentence,
@@ -346,6 +347,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         return;
       }
       waitFor({ kind: 'item', ...was, kept, words: words ?? '' });
+    },
+    // A sticky just made and left with nothing typed goes again, as if it was never made (Redo brings it back).
+    onBlankMade: (id) => {
+      const last = doc.lastStep();
+      if (last !== null && madeOnly(last.ops, id)) doc.undo();
     },
     onTopicGone: (was) => {
       if (live()) waitFor({ kind: 'topic', was });

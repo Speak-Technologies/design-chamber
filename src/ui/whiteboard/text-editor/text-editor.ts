@@ -6,7 +6,7 @@
 // read as one replaced range and applied to the run model (model/board/text/edit-text.ts), which cleans the text and
 // holds it to the caps.
 //
-// Keys: Escape cancels, Ctrl/Cmd+Enter finishes, leaving the field finishes (one transaction, one undo step), Enter
+// Keys: Escape, Ctrl/Cmd+Enter and leaving the field all finish (one transaction, one undo step), Enter
 // adds a line (or finishes a title or a label), Ctrl/Cmd+B, I, U, Shift+X, E and K set marks, Tab indents a list, and
 // Ctrl/Cmd+Z undoes typing inside the field. None of them act while an IME is composing. On a phone the board moves
 // so the field sits above the keyboard, and the formatting bar sits on top of the keyboard.
@@ -55,6 +55,8 @@ export type EditTarget =
 export type OpenOptions = {
   /** Where the caret starts: at the end (default), the whole text selected, or a text offset. */
   caret?: 'end' | 'all' | number;
+  /** Runs once the field has closed with no words in it (a sticky just made and left empty goes again). */
+  whenBlank?: () => void;
 };
 
 export type CloseReason = 'commit' | 'cancel' | 'removed';
@@ -158,6 +160,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     /** The field's size when it was last brought into the clear (`revealField`). */
     revealed: string;
     cleanup: Array<() => void>;
+    whenBlank: (() => void) | undefined;
     measured: { w: number; h: number };
     linkField: HTMLElement | null;
     /** Text layouts kept between keystrokes. */
@@ -593,10 +596,11 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     if (s.target.kind === 'topic' && s.target.key?.(e) === true) return;
     const mac = /Mac|iPhone|iPad/i.test(win.navigator.platform);
     const command = mac ? e.metaKey : e.ctrlKey;
+    // Escape keeps what was typed, as clicking away does: nothing typed is lost to a key pressed to get out.
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      finish('cancel');
+      finish('commit');
       return;
     }
     if (e.key === 'Enter') {
@@ -744,6 +748,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       lifted: 0,
       revealed: '',
       cleanup: [],
+      whenBlank: options.whenBlank,
       measured: { w: edit.box.w, h: edit.box.h },
       linkField: null,
       cache,
@@ -903,6 +908,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     deps.onTyping?.(false);
     if (refocus && view.element.isConnected) view.element.focus({ preventScroll: true });
     deps.onClose?.(s.id, reason, reason === 'removed' ? keptOf(s) : undefined, reason === 'removed' ? plainOf(s.value as RichText) : undefined);
+    if (reason === 'commit' && s.whenBlank !== undefined && isBlank(capText(s.value).text)) s.whenBlank();
   };
 
   /** What was typed, as ops that write it into the item once it is back (`removed`). Read now: the session ends. */

@@ -27,6 +27,7 @@ import {
   pickPage,
   PUT_BACK_OVERFLOW_SENTENCE,
   putBackAllSentence,
+  madeOnly,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackFullSentence,
@@ -496,4 +497,14 @@ test('Put all back says how many went back, and what is still waiting', () => {
   assert.equal(putBackAllSentence(1, 0), 'Put 1 item back with what you typed.');
   assert.equal(putBackAllSentence(2, 1), 'Put 2 items back with what you typed. 1 item is still waiting.');
   assert.equal(putBackAllSentence(0, 2), null, 'nothing went back: the failure says why');
+});
+
+test('a sticky closed with nothing typed is taken back only when the newest step made just it', () => {
+  const add = (id: string): BoardOp => ({ op: 'add', page: 'p', item: { id, type: 'sticky', x: 0, y: 0, w: 200, h: 200 } });
+  assert.equal(madeOnly([add('st_new')], 'st_new'), true);
+  // Mutation: return true always: a colour change made after the sticky would be undone instead.
+  assert.equal(madeOnly([{ op: 'set', id: 'st_new', props: { color: 'pink' } }], 'st_new'), false, 'the newest step is something else');
+  assert.equal(madeOnly([add('st_other')], 'st_new'), false);
+  assert.equal(madeOnly([add('st_new'), add('st_other')], 'st_new'), false, 'it made more than the sticky');
+  assert.equal(madeOnly([], 'st_new'), false);
 });

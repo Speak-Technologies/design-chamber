@@ -51,6 +51,8 @@ export type BoardToolsDeps = {
   announce?: (text: string) => void;
   /** The text editor closed (`removed`: its item went away while it was open; `kept` holds what was typed). */
   onEditorClose?: (id: string | null, reason: CloseReason, kept?: KeptWords, words?: string) => void;
+  /** A sticky just made closed with nothing typed in it: the editor takes it back if making it was the last step. */
+  onBlankMade?: (id: string) => void;
   /** The agent removed the mind map topic being typed in (the map stays): its words and where it was. */
   onTopicGone?: MindMapDeps['onTopicGone'];
   /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
@@ -167,7 +169,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       if (disposed) return;
       if (view.item(id) !== undefined && view.itemFrame(id) !== undefined) {
         view.setSelection([id]);
-        if (then !== 'select') edit(id, then === 'edit-all' ? 'all' : 'end');
+        if (then !== 'select') edit(id, then === 'edit-all' ? 'all' : 'end', then === 'edit' ? () => deps.onBlankMade?.(id) : undefined);
         return;
       }
       if (win.performance.now() < until) {
@@ -246,7 +248,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     return true;
   };
 
-  const edit = (id: string, caret: 'end' | 'all' = 'end'): void => {
+  const edit = (id: string, caret: 'end' | 'all' = 'end', whenBlank?: () => void): void => {
     if (readOnly()) return;
     const item = view.item(id);
     if (item === undefined || item.lock === true || !EDITABLE.has(item.type)) return;
@@ -256,7 +258,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       editor.open({ kind: 'label', id, at: centerOf(frame) }, { caret });
       return;
     }
-    editor.open({ kind: 'item', id }, { caret: item.type === 'section' ? 'all' : caret });
+    editor.open({ kind: 'item', id }, { caret: item.type === 'section' ? 'all' : caret, ...(whenBlank ? { whenBlank } : {}) });
   };
 
   /** Ctrl/Cmd+Enter on one sticky: a new one to its right, the same colour, ready for typing (requirement spec). */

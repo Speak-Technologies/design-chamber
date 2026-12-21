@@ -1230,6 +1230,20 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.guest(`${ED}.view.setCamera({ ...${ED}.view.camera(), x: ${ED}.view.camera().x + 300 }); return true`);
     await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
     await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'sticky').length === 2, `${tag}: and Enter there makes the next sticky`);
+    await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: the next sticky is ready for typing`);
+    // Escape with nothing typed: the new sticky goes again, as if never made. Redo brings it back.
+    await p.key('Escape', { focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'sticky').length === 1, `${tag}: Escape on a new sticky with nothing typed takes it away`);
+    check((await viewItems(p)).some((i) => JSON.stringify(i.text ?? null).includes('By keys')), `${tag}: and only that one`);
+    // Escape after typing keeps the words, as clicking away does.
+    await p.guest(`${ED}.view.setSelection([${ED}.view.page().items.find((i) => i.type === "sticky").id]); return true`);
+    await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
+    await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: Enter opens the selected sticky`);
+    await p.guest(`const i = ${ED}.tools.editor.input(); i.select(); return true`);
+    await typeText(p, 'Kept by Escape');
+    await p.key('Escape', { focus: '.dc-wb-editor-input' });
+    await checkSoon(async () => (await viewItems(p)).some((i) => JSON.stringify(i.text ?? null).includes('Kept by Escape')), `${tag}: Escape keeps what was typed`);
+    check(!(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: and closes the field`);
     await p.close();
   }
 

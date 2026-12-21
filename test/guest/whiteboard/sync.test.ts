@@ -187,6 +187,21 @@ describe('saving', () => {
   });
 });
 
+describe('the newest undo step', () => {
+  test('lastStep tells the newest step to undo without taking it', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    assert.equal(doc.lastStep(), null);
+    doc.apply([setText('st_1', 'One')], 'Edit text');
+    doc.apply([setText('st_2', 'Two')], 'Edit text 2');
+    assert.deepEqual(doc.lastStep(), { label: 'Edit text 2', ops: [setText('st_2', 'Two')] });
+    assert.deepEqual(doc.lastStep()?.label, 'Edit text 2', 'reading it again takes nothing');
+    doc.undo();
+    assert.equal(doc.lastStep()?.label, 'Edit text');
+    doc.dispose();
+  });
+});
+
 describe('the agent removes a page', () => {
   test('the notice names the page that went, not a page that is left, and has nothing to show', async () => {
     const two: BoardFile = { ...START, pages: [...START.pages, { id: 'pg_2', title: 'Risks', items: [{ id: 'st_9', type: 'sticky', x: 0, y: 0, w: 200, h: 200, text: 'Owner' }] as BoardItem[] }] };
