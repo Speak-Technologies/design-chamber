@@ -36,6 +36,7 @@ import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
 import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
+import { createVideoControls } from './video-controls.ts';
 
 type FrameMessageBody = FrameToPageMessage extends infer M ? (M extends unknown ? Omit<M, 'dc' | 'artboardId' | 'nonce'> : never) : never;
 
@@ -97,6 +98,10 @@ const start = (init: BridgeInit): void => {
   if (init.tokens) setTokens(init.tokens);
 
   if (!framed) return;
+
+  // ---- Videos: the player's controls while the frame plays, never in Edit and never in the file ----
+  const videoControls = createVideoControls(document);
+  videoControls.set(mode !== 'edit');
 
   const docSize = (): { docWidth: number; docHeight: number } => {
     const root = document.documentElement;
@@ -233,6 +238,7 @@ const start = (init: BridgeInit): void => {
       case 'set-mode':
         mode = message.mode;
         keys = message.mode === 'present' ? message.keys : undefined;
+        videoControls.set(mode !== 'edit');
         return;
       case 'hit-test': {
         const element = usableAt(message.x, message.y);
