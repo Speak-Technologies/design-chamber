@@ -91,7 +91,7 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await attr(`${TOOLBAR} [data-action=edit]`, 'aria-disabled')) === null && !(await p.guest(`return doc.querySelector('${TOOLBAR} [data-action=edit]').disabled`)), `${tag}: Edit text becomes usable once the frame and the file answered`);
     check(await visible('.dc-composer'), `${tag}: the comment box opens as before`);
     check(await inside(TOOLBAR), `${tag}: the toolbar stays inside the viewer`);
-    check((await p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`)) === 'Edit text|Properties|Code|Comment|Ask agent', `${tag}: Edit text, Properties, Code, Comment and Ask agent`);
+    check((await p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`)) === 'Edit text|Properties|Code|Link to…|Comment|Ask agent', `${tag}: Edit text, Properties, Code, Link to…, Comment and Ask agent`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);
     await p.shot(`${tag}-1-select`);
 
