@@ -177,6 +177,18 @@ test('the agent notice says who changed how many items where, and offers Show an
   assert.deepEqual(noticeView({ kind: 'agent-change', id: 'n', count: 2, pageId: 'p', pageTitle: 'Ideas', clashes: [], undoable: false, prunedUndo: false }).actions.map((a) => a.label), ['Show'], 'no Undo once it ran');
 });
 
+test('when the agent removed the page its change was on, the notice names the removed page and has no Show', () => {
+  const notice: ChromeNotice = { kind: 'agent-change', id: 'n', count: 7, pageId: 'p_risks', pageTitle: 'Risks', clashes: [], undoable: true, prunedUndo: false };
+  const pages = [{ id: 'p_ideas', title: 'Ideas', depth: 0 }];
+  const view = noticeView(notice, pages);
+  assert.equal(view.text, 'The agent removed the page Risks');
+  assert.deepEqual(view.actions.map((a) => a.label), ['Undo'], 'nothing is left there to show');
+  // The page is still there: as before.
+  assert.equal(noticeView(notice, [...pages, { id: 'p_risks', title: 'Risks', depth: 0 }]).text, 'The agent changed 7 items on Risks');
+  assert.equal(noticeView(notice).text, 'The agent changed 7 items on Risks', 'no pages given: as before');
+  assert.equal(noticeView({ ...notice, pageTitle: '' }, pages).text, 'The agent removed a page');
+});
+
 test('clashes are listed one by one, each with Use mine, plus one for all', () => {
   const view = noticeView({ kind: 'agent-change', id: 'n1', count: 5, pageId: 'p1', pageTitle: 'Ideas', clashes: [clash('a', ['position', 'text']), clash('b', ['removed'], 'Old note')], undoable: true, prunedUndo: true });
   assert.equal(view.tone, 'warning');

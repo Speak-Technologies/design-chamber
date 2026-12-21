@@ -5,7 +5,7 @@
 
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import { plural } from '../../model/format.ts';
-import type { ChromeNotice, ClashEntry, ClashField, SaveState } from './port.ts';
+import type { ChromeNotice, ClashEntry, ClashField, PageEntry, SaveState } from './port.ts';
 
 /** How many notices show at once; older ones wait behind them until the newer ones are dismissed. */
 export const NOTICES_VISIBLE_MAX = 3;
@@ -80,9 +80,17 @@ export const otherViewSentence = (count: number): string => `${plural(count, 'it
 
 export const PRUNED_SENTENCE = 'Some earlier steps can’t be undone because the agent changed those items.';
 
-export const noticeView = (notice: ChromeNotice): NoticeView => {
+/** `pages`: the board's pages now; an agent change on a page that is gone says the page was removed. */
+export const noticeView = (notice: ChromeNotice, pages?: readonly PageEntry[]): NoticeView => {
   switch (notice.kind) {
     case 'agent-change': {
+      if (pages !== undefined && !pages.some((page) => page.id === notice.pageId)) {
+        // The page went with the change: nothing is left there to show, so there is no Show.
+        const name = shortText(notice.pageTitle);
+        const text = name === '' ? 'The agent removed a page' : `The agent removed the page ${name}`;
+        const actions: NoticeAction[] = notice.undoable ? [{ id: 'undo', label: 'Undo', describe: 'Undo the agent’s changes' }] : [];
+        return { id: notice.id, tone: 'info', text, detail: notice.prunedUndo ? PRUNED_SENTENCE : null, actions, clashes: [], announce: text };
+      }
       const title = shortText(notice.pageTitle) || 'this board';
       const text = `The agent changed ${plural(notice.count, 'item')} on ${title}`;
       const actions: NoticeAction[] = [{ id: 'show', label: 'Show', describe: 'Show the items the agent changed' }];

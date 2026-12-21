@@ -188,6 +188,8 @@ type AgentRecord = {
   id: string;
   /** Changed ids per board page, over every change that joined this notice. */
   pages: Map<string, Set<string>>;
+  /** Each changed page's title before the change: a page the agent removed is still named by it. */
+  titles: Map<string, string>;
   pageChanges: number;
   /** Ops that take the agent's changes back, the newest change's first. */
   inverse: BoardOp[];
@@ -298,15 +300,24 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     return page === undefined ? null : { id: page.id, title: typeof page.title === 'string' ? page.title : '' };
   };
 
-  const agentPlace = (record: AgentRecord): { pageId: string; ids: string[]; count: number } => {
+  /**
+   * Where the agent's change is: the page that is still there with the most of it. When every page it touched is gone
+   * (the agent removed the page), that page, named by its old title (`gone`), with nothing to show.
+   */
+  const agentPlace = (record: AgentRecord): { pageId: string; ids: string[]; count: number; gone: string | null } => {
     const ids = new Set<string>();
     let best: { pageId: string; ids: string[] } | null = null;
+    let removed: { pageId: string; size: number } | null = null;
     for (const [pageId, set] of record.pages) {
       for (const id of set) ids.add(id);
-      if (pageOf(pageId) !== null && (best === null || set.size > best.ids.length)) best = { pageId, ids: [...set] };
+      if (pageOf(pageId) !== null) {
+        if (best === null || set.size > best.ids.length) best = { pageId, ids: [...set] };
+      } else if (record.titles.has(pageId) && (removed === null || set.size > removed.size)) removed = { pageId, size: set.size };
     }
+    const count = ids.size > 0 ? ids.size : record.pageChanges;
+    if (best === null && removed !== null) return { pageId: removed.pageId, ids: [], count, gone: record.titles.get(removed.pageId) ?? '' };
     const first = current?.pages[0]?.id ?? '';
-    return { pageId: best?.pageId ?? first, ids: best?.ids ?? [], count: ids.size > 0 ? ids.size : record.pageChanges };
+    return { pageId: best?.pageId ?? first, ids: best?.ids ?? [], count, gone: null };
   };
 
   const noticeOf = (record: NoticeRecord): DocNotice => {
@@ -319,7 +330,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       id: record.id,
       count: place.count,
       pageId: place.pageId,
-      pageTitle: pageOf(place.pageId)?.title ?? '',
+      pageTitle: place.gone ?? pageOf(place.pageId)?.title ?? '',
       clashes: clashEntries(record.clashes, record.mine, now),
       undoable: record.inverse.length > 0 && editable(),
       prunedUndo: record.prunedUndo,
@@ -534,13 +545,17 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       const inverse = invertDiff(before, board);
       let record = records.find((entry): entry is AgentRecord => entry.kind === 'agent');
       if (record === undefined) {
-        record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false };
+        record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), titles: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false };
         addNotice(record);
       }
       for (const entry of summary.pages) {
         const set = record.pages.get(entry.page) ?? new Set<string>();
         for (const id of entry.ids) set.add(id);
         record.pages.set(entry.page, set);
+        if (!record.titles.has(entry.page)) {
+          const was = before.pages.find((page) => page.id === entry.page);
+          if (was !== undefined) record.titles.set(entry.page, typeof was.title === 'string' ? was.title : '');
+        }
       }
       record.pageChanges += summary.pageChanges;
       record.inverse = record.undoGone ? [] : [...inverse, ...record.inverse];
@@ -601,7 +616,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         pages.set(page, (pages.get(page) ?? new Set<string>()).add(clash.id));
       }
       // Whose change it was is not known after a reload; what is taken back here is taken back with Use mine.
-      addNotice({ kind: 'agent', id: nextNoticeId(), pages, pageChanges: 0, inverse: [], clashes, mine: mine ?? file, prunedUndo: false, undoGone: true });
+      addNotice({ kind: 'agent', id: nextNoticeId(), pages, titles: new Map(), pageChanges: 0, inverse: [], clashes, mine: mine ?? file, prunedUndo: false, undoGone: true });
     }
     if (tooBig) info(DRAFT_TOO_BIG, 'warning');
     if (left > 0 || !whole || clashes.length > 0) info(DRAFT_PARTLY, 'warning');
@@ -1060,7 +1075,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       const record = records.find((entry): entry is AgentRecord => entry.kind === 'agent' && entry.id === noticeId);
       if (record === undefined) return null;
       const place = agentPlace(record);
-      return place.pageId === '' ? null : { pageId: place.pageId, ids: place.ids };
+      return place.pageId === '' || place.gone !== null ? null : { pageId: place.pageId, ids: place.ids };
     },
     dismissNotice: (noticeId) => {
       const before = records.length;

@@ -8,7 +8,7 @@ import { describe, test } from 'node:test';
 import { BOARD_BUSY_RETRIES, BOARD_STALE_WAIT_MS } from '../../../src/guest/whiteboard/doc.ts';
 import type { DocNotice, DocSaveState } from '../../../src/guest/whiteboard/notices.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
-import type { BoardItem, BoardOp } from '../../../src/shared/board/schema.ts';
+import type { BoardFile, BoardItem, BoardOp } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { BOARD_PATCH_INLINE_CHARS_MAX, BOARD_REBASE_ATTEMPTS, BOARD_SAVE_DEBOUNCE_MS, BOARD_SAVE_MAX_WAIT_MS } from '../../../src/shared/limits.ts';
 import type { ChromeNotice, SaveState } from '../../../src/ui/whiteboard/chrome/port.ts';
@@ -183,6 +183,22 @@ describe('saving', () => {
     assert.equal(itemOf(rig.file(), 'st_1')?.text, 'b2999');
     assert.deepEqual(doc.apply(Array.from({ length: 5_001 }, (_, n) => setText('st_1', `v${n}`)), 'Replace all'), { ok: false, message: 'One save holds up to 5,000 changes.' });
     assert.equal(doc.state().pending, 0);
+    doc.dispose();
+  });
+});
+
+describe('the agent removes a page', () => {
+  test('the notice names the page that went, not a page that is left, and has nothing to show', async () => {
+    const two: BoardFile = { ...START, pages: [...START.pages, { id: 'pg_2', title: 'Risks', items: [{ id: 'st_9', type: 'sticky', x: 0, y: 0, w: 200, h: 200, text: 'Owner' }] as BoardItem[] }] };
+    const rig = createRig(two);
+    const doc = await rig.open();
+    rig.agent(serializeBoard({ ...two, pages: two.pages.filter((page) => page.id !== 'pg_1') }));
+    await rig.deliver();
+    const notice = doc.state().notices.find((entry) => entry.kind === 'agent-change');
+    assert.ok(notice?.kind === 'agent-change');
+    // Mutation: fall back to the first page left (the old rule): pageId 'pg_2', pageTitle 'Risks'.
+    assert.deepEqual([notice.pageId, notice.pageTitle], ['pg_1', 'Ideas']);
+    assert.equal(doc.noticeChange(notice.id), null, 'the page is gone: nothing to show');
     doc.dispose();
   });
 });

@@ -109,6 +109,8 @@ row in full when the window has room for it, above or below the button; with les
 
 ### Notices
 
+- **The agent removed the page <page>.** When the page the change was on is gone, the notice names it and has Undo
+  and Dismiss only (there is nothing left there to show); the board shows a page that is left.
 - **The agent changed N items on <page>.** Show (selects them), Undo, Dismiss. If some were items you were editing:
   "The agent changed 2 items you were editing. Showing the agent’s version.", a list with **Use mine** per item and
   **Use mine for all**. If earlier undo steps had to be dropped it says so.

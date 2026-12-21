@@ -339,6 +339,18 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(await p.guest(`return !${ED}.view.page().items.some((i) => i.id === 'st_agent1')`), `${tag}: Undo takes the agent's change back item by item`);
       await savedAll(p, `${tag}: undo agent change`);
       await p.shot(`${tag}-02-undone`);
+      // The agent removes the page on show: the notice names that page (not one that is left) and has no Show.
+      await p.guest('for (const b of doc.querySelectorAll(".dc-wb-notice-close")) b.click(); return true');
+      const shownPage = await p.guest(`return ${ED}.view.page().id`);
+      const without = await fileBoard(p, 'sprint-retro');
+      const goneTitle = without.pages.find((pg) => pg.id === shownPage).title;
+      without.pages = without.pages.filter((pg) => pg.id !== shownPage);
+      await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(without, null, 2))}); true`);
+      await checkSoon(() => p.guest(`return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes(${JSON.stringify(`The agent removed the page ${goneTitle}`)}))`), `${tag}: the notice says the agent removed the page ${goneTitle}`);
+      const gone = await p.guest('const n = [...doc.querySelectorAll(".dc-wb-notice")].find((x) => x.textContent.includes("removed the page")); return [...n.querySelectorAll("button")].map((b) => b.textContent.trim()).filter(Boolean)');
+      check(!gone.includes('Show'), `${tag}: with nothing left there to show, no Show (${gone.join(', ')})`);
+      check(await p.guest(`return ${ED}.view.page()?.id !== ${JSON.stringify(shownPage)} && !!${ED}.view.page()`), `${tag}: the board shows a page that is left`);
+      await p.shot(`${tag}-03-page-removed`);
       await p.close();
     }
 

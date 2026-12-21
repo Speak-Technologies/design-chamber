@@ -113,9 +113,9 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
     const keep = new Set<string>();
     const ordered: HTMLElement[] = [];
     for (const notice of shown) {
-      const view = noticeView(notice);
+      const view = noticeView(notice, state.pages);
       keep.add(view.id);
-      const key = JSON.stringify([notice, layout]);
+      const key = JSON.stringify([notice, layout, view.text]);
       const known = nodes.get(view.id);
       if (known && known.key === key) {
         ordered.push(known.node);
