@@ -7,12 +7,15 @@
 // - A cell shows its text on one line, cut at the cell's edge; a number sits at the right, text at the left, unless the
 //   column says otherwise (`cols[c].align`). A header row (and column) is bold on the placeholder tint.
 // - A heat row or column colours its number cells low to high (table/heat.ts); cells that are not numbers stay plain.
+// - A cell's own colour (`fill`, a block colour: table/fill.ts) is drawn over the heat colour and the header tint, its
+//   words in the ink the palette picks for that colour (as on a sticky). A name off the list draws nothing.
 // Nothing is evaluated: a cell starting with `=` is drawn as the text it is.
 
 import type { FaceId } from '../fonts/faces.ts';
 import type { TextLayout, LayoutStyle } from '../fonts/layout.ts';
 import type { BoardCell, BoardItem } from '../schema.ts';
 import { cellText } from '../table/copy.ts';
+import { cellFill } from '../table/fill.ts';
 import { numberOfCell, tableHeat, textOnHeat } from '../table/heat.ts';
 import type { Box, Paint, ScenePrim, SceneLook, SceneText } from './build.ts';
 
@@ -141,6 +144,17 @@ export const tablePrims = (item: TableLike, frame: Box, look: SceneLook, layout:
         if (color !== null) prims.push({ kind: 'rect', ...cellBox(geo, r, c), fill: color });
       }
   }
+  // A cell's own colour (table/fill.ts) over the heat colour and the header tint, from the closed block palette only;
+  // in forced colours the system's colours win, as for heat.
+  const fillOf = (r: number, c: number): Paint | null => {
+    const name = look.edge === undefined ? cellFill(rows[r]?.[c]) : null;
+    return name === null ? null : look.paint(name, 'sticky');
+  };
+  for (let r = 0; r < geo.rows; r += 1)
+    for (let c = 0; c < geo.cols; c += 1) {
+      const fill = fillOf(r, c);
+      if (fill !== null) prims.push({ kind: 'rect', ...cellBox(geo, r, c), fill });
+    }
   const grid: [string, number, number][] = [];
   for (let c = 1; c < geo.cols; c += 1) grid.push(['M', geo.xs[c] ?? 0, frame.y], ['L', geo.xs[c] ?? 0, frame.y + frame.h]);
   for (let r = 1; r < geo.rows; r += 1) grid.push(['M', frame.x, geo.ys[r] ?? 0], ['L', frame.x + frame.w, geo.ys[r] ?? 0]);
@@ -162,7 +176,9 @@ export const tablePrims = (item: TableLike, frame: Box, look: SceneLook, layout:
       const one: TextLayout = laid.lines.length > 1 ? { ...laid, lines: laid.lines.slice(0, 1), height: laid.lineHeight } : laid;
       for (const face of one.faces) faces.add(face);
       const heatColor = heatOf(r, c);
-      const paint = heatColor !== null ? (textOnHeat(heatColor) === 'dark' ? '#1c1b1a' : '#ffffff') : ink;
+      const fill = fillOf(r, c);
+      // On a cell's colour the palette's own ink for it (the stickies' rule), else the heat colour's, else the board's.
+      const paint = fill !== null ? look.inkOn(fill) : heatColor !== null ? (textOnHeat(heatColor) === 'dark' ? '#1c1b1a' : '#ffffff') : ink;
       const textPrim: SceneText = { kind: 'text', x: box.x + TABLE_CELL_PAD, y: box.y + Math.max(0, (box.h - one.height) / 2), layout: one, paint, linkPaint: look.link };
       prims.push({ kind: 'group-clip', x: box.x + 1, y: box.y, w: Math.max(0, box.w - 2), h: box.h, prims: [textPrim] });
     }

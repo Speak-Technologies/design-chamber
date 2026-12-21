@@ -7,11 +7,13 @@
 // - Rows and columns in and out (the table grows or shrinks by one row’s height or one column’s width, so the others
 //   keep their size), a column’s width, the header row, a column’s alignment and heat colours.
 // - A cell’s new value: a plain number is stored as a number, everything else as text (a header cell stays text).
+//   Typing, Delete and paste keep the cell’s colour (shared/board/table/fill.ts).
 
-import { applyOps, freeId } from '../../../../shared/board/ops.ts';
+import { applyOps, freeId, jsonEqual } from '../../../../shared/board/ops.ts';
 import { storedColWidths, tableGeometry, tableHeader, tableRows, tableSize, TABLE_COL_MAX, TABLE_COL_MIN, TABLE_COL_W, TABLE_ROW_H } from '../../../../shared/board/scene/table.ts';
 import type { BoardCell, BoardItem, BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
-import { pasteOps, tableFromGrid, toSafeTsv } from '../../../../shared/board/table/copy.ts';
+import { cellText, pasteOps, tableFromGrid, toSafeTsv } from '../../../../shared/board/table/copy.ts';
+import { cellFill, withCellContent } from '../../../../shared/board/table/fill.ts';
 import { cellOfText, type TableGrid } from '../../../../shared/board/table/tsv.ts';
 import { BOARD_COORD_MAX, BOARD_TABLE_CELL_CHARS_MAX, BOARD_TABLE_CELLS_MAX, BOARD_TABLE_COLS_MAX, BOARD_TABLE_ROWS_MAX } from '../../../../shared/limits.ts';
 import type { JsonObject, JsonValue } from '../../../../shared/types.ts';
@@ -96,23 +98,25 @@ export const cellValue = (item: BoardItem, cell: Cell, text: string): { value: J
   return { value: isHeader ? kept : cellOfText(kept), cut };
 };
 
-/** One cell’s new value; empty when it is already that. */
+/** One cell’s new value, keeping the cell’s colour; empty when it is already that. */
 export const setCellOps = (item: BoardItem, cell: Cell, text: string): BoardOp[] => {
   const rows = tableRows(item);
-  const { value } = cellValue(item, cell, text);
   const now = rows[cell.r]?.[cell.c];
-  if (now === value || (now === undefined && value === '')) return [];
+  const value = withCellContent(now, cellValue(item, cell, text).value);
+  if (jsonEqual(now, value) || (now === undefined && value === '')) return [];
   return [{ op: 'cells', id: item.id, cells: [{ r: cell.r, c: cell.c, value }] }];
 };
 
-/** Every cell of the range emptied (Delete or Backspace); empty when they already are. */
+/** Every cell of the range emptied (Delete or Backspace), each keeping its colour; empty when they already are. */
 export const clearOps = (item: BoardItem, range: CellRange): BoardOp[] => {
   const rows = tableRows(item);
   const cells: { r: number; c: number; value: JsonValue }[] = [];
   for (let r = range.r0; r <= range.r1; r += 1)
     for (let c = range.c0; c <= range.c1; c += 1) {
       const now = rows[r]?.[c];
-      if (now !== undefined && now !== null && now !== '') cells.push({ r, c, value: '' });
+      if (now === undefined || now === null || now === '') continue;
+      const value = withCellContent(now, '');
+      if (!jsonEqual(now, value)) cells.push({ r, c, value });
     }
   return cells.length === 0 ? [] : [{ op: 'cells', id: item.id, cells }];
 };
@@ -345,11 +349,12 @@ export const tableLabel = (item: BoardItem): string => {
   return `Table, ${rows} ${rows === 1 ? 'row' : 'rows'} and ${cols} ${cols === 1 ? 'column' : 'columns'}`;
 };
 
-/** A cell’s name for a screen reader: "Row 2, column 3: 40". */
+/** A cell’s name for a screen reader: "Row 2, column 3: 40", then its colour: "Row 2, column 3: 40, green". */
 export const cellLabel = (item: BoardItem, cell: Cell): string => {
   const value = tableRows(item)[cell.r]?.[cell.c];
-  const text = value === null || value === undefined ? '' : typeof value === 'object' ? '' : String(value);
-  return `Row ${cell.r + 1}, column ${cell.c + 1}${text === '' ? ', empty' : `: ${text.slice(0, 120)}`}`;
+  const text = cellText(value);
+  const fill = cellFill(value);
+  return `Row ${cell.r + 1}, column ${cell.c + 1}${text === '' ? ', empty' : `: ${text.slice(0, 120)}`}${fill === null ? '' : `, ${fill}`}`;
 };
 
 /**

@@ -14,6 +14,8 @@ import { BOARD_TABLE_CELLS_MAX, BOARD_TABLE_COLS_MAX, BOARD_TABLE_ROWS_MAX } fro
 import type { JsonValue } from '../../types.ts';
 import { runsToPlain } from '../rich-text.ts';
 import type { BoardCell, BoardOp, TableItem } from '../schema.ts';
+import { jsonEqual } from '../ops.ts';
+import { withCellContent } from './fill.ts';
 import { cellOfText, type TableGrid } from './tsv.ts';
 
 /** What a cell shows as plain text. */
@@ -97,9 +99,10 @@ export const pasteOps = (table: Pick<TableItem, 'id' | 'rows'>, at: { r: number;
   for (let dr = 0; r + dr < wantRows && dr < grid.rows.length; dr += 1) {
     const line = grid.rows[dr] ?? [];
     for (let dc = 0; c + dc < wantCols && dc < line.length; dc += 1) {
-      const value = cellOfText(line[dc] ?? '');
       const current = table.rows[r + dr]?.[c + dc];
-      if (current === value) continue;
+      // Pasted words bring no colour, and the cell they land on keeps its own (table/fill.ts).
+      const value = withCellContent(current, cellOfText(line[dc] ?? ''));
+      if (jsonEqual(current, value)) continue;
       cells.push({ r: r + dr, c: c + dc, value });
     }
   }
