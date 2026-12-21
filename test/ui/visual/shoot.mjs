@@ -150,7 +150,12 @@ const server = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
-  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
+  // ?frames=no-blob: the frame's own page forbids `blob:` and `data:` child frames, as the Android app's WebView does in
+  // effect (issue #54): such a frame fires `load` and never runs its script. A srcdoc frame is not a `frame-src` matter.
+  const noBlob = url.pathname === '/panel/index.html' && url.searchParams.get('frames') === 'no-blob';
+  response
+    .writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', ...(noBlob ? { 'content-security-policy': "frame-src 'self'" } : {}) })
+    .end(body);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;

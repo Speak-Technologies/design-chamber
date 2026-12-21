@@ -2,6 +2,7 @@
 // zoomed out to the floor, on a 390 x 844 phone page and on the 1400 px desktop page, dark and light. Every board's
 // placeholder (Paused, Loading) stays inside its board and never wraps a word one letter per line. On the phone, the ask
 // bar of a design with no chat starts one with a chip url OpenChamber 2.10 and newer take.
+// A frame that never starts names the step it stopped at; a device that starts no blob frame still shows every screen.
 
 const SLUG = 'coffee-subscription';
 const q = JSON.stringify;
@@ -116,6 +117,56 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
     check(said.includes('The frame loaded but has not answered.') && said.includes('Copy details'), `${tag}: the stalled page names the step it stopped at (${said})`);
     await p.shot(`${tag}-1-stalled`);
     await copiedReport(p, tag, check, checkSoon);
+    await p.close();
+  }
+
+  // The device starts no blob frame (the cause of issue #54: the frame fires `load`, its script never runs). The harness
+  // makes that real with a `frame-src` policy on the page that forbids `blob:` and `data:` frames. The first frame is fed
+  // again as srcdoc and starts; after that every frame starts as srcdoc at once.
+  for (const theme of ['dark', 'light']) {
+    const PAGE = 'invoice-template';
+    const tag = `android-zoom-phone-390-${theme}-no-blob`;
+    const p = await openPage({ ...PHONE, surface: 'page', theme, label: tag, query: '&frames=no-blob' });
+    console.log(tag);
+    await listReady(p);
+    const opened = Date.now();
+    await p.click(`.dc-row[data-slug="${PAGE}"] .dc-row-main`);
+    await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-board[data-state=\\"ready\\"]").length > 0'), `${tag}: the page starts where blob frames are blocked`, 10000);
+    const took = Date.now() - opened;
+    check(took < 6000, `${tag}: it starts well before the 12 s stall (${took} ms)`);
+    const fed = await p.guest('const f = doc.querySelector(".dc-board[data-state=\\"ready\\"] iframe.dc-frame"); return { src: f.getAttribute("src"), base: (f.getAttribute("srcdoc") ?? "").includes("<base href=\\"about:srcdoc\\">"), sandbox: f.getAttribute("sandbox") }');
+    check(fed.src === null && fed.base === true, `${tag}: the frame holds a srcdoc document with the base, and no blob address (${JSON.stringify(fed)})`);
+    check(fed.sandbox === 'allow-scripts', `${tag}: the frame is still allow-scripts only (${fed.sandbox})`);
+    check(await p.guest('return !doc.querySelector(".dc-board[data-state=\\"error\\"]")'), `${tag}: no "This didn't load"`);
+    await p.settle(600);
+    await p.shot(`${tag}-1-page`);
+    await p.close();
+  }
+  {
+    const tag = 'android-zoom-page-1400-dark-no-blob';
+    const p = await openPage({ width: 1400, height: 860, surface: 'page', theme: 'dark', label: tag, query: '&frames=no-blob' });
+    console.log(tag);
+    await listReady(p);
+    // A live thumbnail (a design with no picture yet) runs no script, so it cannot say that it did not start: it is always srcdoc.
+    await checkSoon(() => p.guest('return !!doc.querySelector(".dc-thumb[data-state=\\"ready\\"] iframe.dc-thumb-frame")'), `${tag}: a live thumbnail is shown`, 10000);
+    const thumb = await p.guest('const f = doc.querySelector(".dc-thumb[data-state=\\"ready\\"] iframe.dc-thumb-frame"); return { src: f.getAttribute("src"), base: (f.getAttribute("srcdoc") ?? "").includes("<base href=\\"about:srcdoc\\">"), sandbox: f.getAttribute("sandbox") }');
+    check(thumb.src === null && thumb.base === true && thumb.sandbox === '', `${tag}: the live thumbnail is a srcdoc frame that runs no script (${JSON.stringify(thumb)})`);
+    await p.shot(`${tag}-0-list`);
+    await p.click(`.dc-card[data-slug="${SLUG}"]`);
+    await wallReady(p, 1);
+    await checkSoon(() => p.guest('const b = [...doc.querySelectorAll(".dc-board")].filter((x) => x.dataset.state === "loading" || x.dataset.state === "ready"); return b.length > 1 && b.every((x) => x.dataset.state === "ready")'), `${tag}: every live screen of the wall starts`, 15000);
+    const frames = await p.guest('return [...doc.querySelectorAll(".dc-board[data-state=\\"ready\\"] iframe.dc-frame")].map((f) => (f.getAttribute("src") === null && f.hasAttribute("srcdoc") && f.getAttribute("sandbox") === "allow-scripts"))');
+    check(frames.length > 1 && frames.every(Boolean), `${tag}: ${frames.length} screens, each a srcdoc frame that is allow-scripts only`);
+    check(await p.guest('return !doc.querySelector(".dc-board[data-state=\\"error\\"]")'), `${tag}: no screen gave up`);
+    await p.shot(`${tag}-1-wall`);
+    // A screen loaded after the page learned (the agent wrote a file): it starts as srcdoc at once, with no blob try first.
+    await p.guest('win.__dcFeedSeen = []; new MutationObserver((list) => { for (const m of list) { const f = m.target; if (f.matches?.("iframe.dc-frame")) win.__dcFeedSeen.push(m.attributeName + ":" + (f.getAttribute(m.attributeName) ?? "").slice(0, 5)); } }).observe(doc.body, { subtree: true, attributes: true, attributeFilter: ["src", "srcdoc"] })');
+    await p.guest(`win.__dcFake.writeFile(${q(SLUG)}, 'screens/checkout.html')`);
+    await checkSoon(() => p.guest('return win.__dcFeedSeen.some((x) => x.startsWith("srcdoc:<"))'), `${tag}: a rewritten screen loads again`, 10000);
+    await p.settle(1500);
+    const seen = await p.guest('return win.__dcFeedSeen');
+    check(!seen.some((x) => x.startsWith('src:blob')), `${tag}: no blob frame is tried once the page knows (${seen.join(' ')})`);
+    check(await p.guest('return !doc.querySelector(".dc-board[data-state=\\"error\\"]") && doc.querySelectorAll(".dc-board[data-state=\\"ready\\"]").length > 1'), `${tag}: the screens are back`);
     await p.close();
   }
 

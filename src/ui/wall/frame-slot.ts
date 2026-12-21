@@ -1,13 +1,14 @@
 // One sandboxed design frame: loads a rendered document through the guest, wraps it in a blob
-// document with the bridge (`frame-doc.ts`), and talks to it through a validated frame channel
-// (`frame-channel.ts`). The frame is `sandbox="allow-scripts"` — never `allow-same-origin` — so
+// document with the bridge (`frame-doc.ts`; a srcdoc one where a blob frame does not start,
+// `frame-feed.ts`), and talks to it through a validated frame channel (`frame-channel.ts`). The frame is `sandbox="allow-scripts"` — never `allow-same-origin` — so
 // the design cannot reach this page.
 //
 // `channel` is stable across reloads: it forwards to the current document's channel, so a pin
 // tracker (`trackPins`) built on it keeps working when the document is replaced.
 
-import { createFrameChannel, type FrameChannel, type PageMessageBody } from '../../guest/frame-channel.ts';
-import { ARTBOARD_SANDBOX, createFrameDocument, type FrameDocument } from '../../guest/frame-doc.ts';
+import type { FrameChannel, PageMessageBody } from '../../guest/frame-channel.ts';
+import { ARTBOARD_SANDBOX } from '../../guest/frame-doc.ts';
+import { startFrameFeed, type FrameFeedHandle } from '../../guest/frame-feed.ts';
 import { createFrameTracer, lastStep, probeFrameKinds, type FrameTrace, type FrameTracer } from '../../guest/frame-trace.ts';
 import type { RenderMeta } from '../../shared/api.ts';
 import type { BridgeMode, FrameToPageMessage, PresentKeys } from '../../shared/bridge-protocol.ts';
@@ -70,8 +71,8 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   let state: SlotState = 'idle';
   let meta: RenderMeta | null = null;
   let error: string | null = null;
-  let doc: FrameDocument | null = null;
-  let current: FrameChannel | null = null;
+  /** The document in the frame and its channel; a blob one that does not start is fed again as srcdoc (`frame-feed.ts`). */
+  let current: FrameFeedHandle | null = null;
   let token = 0;
   let readyTimer: ReturnType<typeof setTimeout> | null = null;
   /** The current load's steps, from the render request to the first size report (`frame-trace.ts`). */
@@ -83,8 +84,10 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   let refreshStall: (() => void) | null = null;
   // Every `load` the frame fires counts for the current load's trace (an error page fires one too, so the count is told).
   iframe.addEventListener('load', () => {
-    if (iframe.getAttribute('src') === null) return;
+    // An emptied frame (no `src`, no `srcdoc`) fires one too: not this document's.
+    if (iframe.getAttribute('src') === null && iframe.getAttribute('srcdoc') === null) return;
     tracer?.load();
+    current?.loaded();
     refreshStall?.();
   });
   const listeners = new Set<(message: FrameToPageMessage) => void>();
@@ -101,11 +104,10 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
 
   const drop = (): void => {
     stopReadyTimer();
-    current?.dispose();
+    current?.stop();
     current = null;
-    doc?.revoke();
-    doc = null;
     iframe.removeAttribute('src');
+    iframe.removeAttribute('srcdoc');
   };
 
   const channel: FrameChannel = {
@@ -176,27 +178,29 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         drop();
         const tokens = [...slotTokens(options.slug)];
         const storage = saved?.init();
-        doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) });
-        // The channel exists before the document loads, so the bridge's first `ready` is answered.
-        const next = createFrameChannel({ artboardId: options.artboardId, nonce: doc.init.nonce, frame: iframe });
-        next.subscribe((message) => {
-          if (message.type === 'ready') trace.mark('answered');
-          if (message.type === 'size' && trace.get().at.answered !== undefined) trace.mark('sized');
-          // The slot turns `ready` when the bridge reports `ready`; until then the frame is still painting.
-          if (message.type === 'ready') {
-            // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
-            for (const reply of onReadyMessages(options.slug)) next.send(reply);
-          }
-          if (message.type === 'ready' && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
-            stopReadyTimer();
-            stalled = false;
-            error = null;
-            setState('ready');
-          }
-          for (const listener of [...listeners]) listener(message);
+        // The feed makes the document and its channel before the document loads, so the bridge's first `ready` is answered.
+        current = startFrameFeed({
+          frame: iframe,
+          html: rendered.html,
+          init: { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) },
+          onAttempt: (attempt) => trace.feed(attempt.feed, attempt.fallback),
+          onMessage: (message, send) => {
+            if (message.type === 'ready') trace.mark('answered');
+            if (message.type === 'size' && trace.get().at.answered !== undefined) trace.mark('sized');
+            // The slot turns `ready` when the bridge reports `ready`; until then the frame is still painting.
+            if (message.type === 'ready') {
+              // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
+              for (const reply of onReadyMessages(options.slug)) send(reply);
+            }
+            if (message.type === 'ready' && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
+              stopReadyTimer();
+              stalled = false;
+              error = null;
+              setState('ready');
+            }
+            for (const listener of [...listeners]) listener(message);
+          },
         });
-        current = next;
-        iframe.src = doc.url;
         trace.mark('created');
         refreshStall();
         if (!stalled) arm('document');
