@@ -684,6 +684,38 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
         await savedAll(p, `${tag}: undo`);
         check((await fileItems(p, 'sprint-retro', 'p_ideas')).length === before, `${tag}: Ctrl+Z twice takes the words and the sticky away again`);
+        // Typing starts in the clear: at 50% or closer, the whole field between the page strip and the tool bar.
+        const inClear = () =>
+          p.guest(`const e = doc.querySelector(".dc-wb-editor"); if (!e) return null; const v = ${ED}.view.element.getBoundingClientRect(); const r = e.getBoundingClientRect(); const top = Math.max(...[...doc.querySelectorAll(".dc-wb-top > *")].map((x) => x.getBoundingClientRect().bottom)); const tb = doc.querySelector(".dc-wb-toolbar").getBoundingClientRect().top; return { ok: r.left >= v.left - 1 && r.right <= v.right + 1 && r.top >= top - 1 && r.bottom <= tb + 1, scale: ${ED}.view.camera().scale, field: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], top: Math.round(top), toolbar: Math.round(tb), formatShown: getComputedStyle(doc.querySelector(".dc-wb-format")).visibility !== "hidden" && !doc.querySelector(".dc-wb-format").hidden }`);
+        await p.guest(`const f = ${ED}.view.itemFrame("st_docs"); const r = ${ED}.view.element.getBoundingClientRect(); ${ED}.view.setCamera({ x: r.width / 2 - (f.x + f.w / 2) * 0.2, y: r.height - 30 - (f.y + f.h / 2) * 0.2, scale: 0.2 }); ${ED}.view.setSelection(["st_docs"]); return true`);
+        await sleep(200);
+        await p.guest(`${ED}.tools.edit("st_docs"); return true`);
+        let typing = null;
+        await checkSoon(async () => {
+          typing = await inClear();
+          return typing?.ok === true && typing.scale >= 0.5;
+        }, `${tag}: a sticky under the tool bar at 20% opens at 50%, whole and in the clear`);
+        if (!(typing?.ok === true)) console.log(`  (the field: ${JSON.stringify(typing)})`);
+        check(typing?.formatShown === false, `${tag}: while typing, the selection's own formatting row steps back (the field has its bar) (${JSON.stringify(typing)})`);
+        await p.shot(`${tag}-02b-typing-in-clear`);
+        await p.key('Escape', { focus: '.dc-wb-editor-input' });
+        await sleep(200);
+        // A topic added past the right edge (a child of the rightmost one): the camera follows it, not only the arrow keys.
+        await p.click('.dc-wb-tab', { text: 'Risks' });
+        await checkSoon(() => p.guest(`return ${ED}.view.page()?.id === 'p_risks'`), `${tag}: the Risks page`);
+        await p.guest(`const f = ${ED}.view.itemFrame("map_launch"); const r = ${ED}.view.element.getBoundingClientRect(); ${ED}.view.setCamera({ x: r.width - 20 - (f.x + f.w) * 0.6, y: r.height / 2 - (f.y + f.h / 2) * 0.6, scale: 0.6 }); ${ED}.view.setSelection(["map_launch"]); ${ED}.tools.mindmap.setFocus({ map: "map_launch", topic: "t_onb" }); ${ED}.view.element.focus(); return true`);
+        await sleep(300);
+        await p.key('Tab', { code: 'Tab', focus: '.dc-wb-surface' });
+        await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: Tab adds a topic, open for typing`);
+        await checkSoon(async () => (await inClear())?.ok === true, `${tag}: the new topic is shown whole, clear of the bars`);
+        await typeText(p, 'Student discount');
+        await sleep(200);
+        check((await inClear())?.ok === true, `${tag}: and stays in the clear while typing (${JSON.stringify(await inClear())})`);
+        await p.shot(`${tag}-02c-topic-in-clear`);
+        await p.key('Escape', { focus: '.dc-wb-editor-input' });
+        await sleep(200);
+        await p.click('.dc-wb-tab', { text: 'Ideas' });
+        await sleep(200);
         // Unsaved changes go to this view's own draft key, so the page open beside it keeps its own.
         await p.route('POST /whiteboards/:slug/board/patch', { status: 500, body: { error: 'internal', message: 'The disk is full.' } });
         await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'st_docs', props: { color: 'orange' } }], 'Change colour'); return true`);

@@ -413,6 +413,12 @@
   display: inline;
 }
 
+/* While a field is open on the rail or the phone, the formatting row and the zoom step back: the field's own bar has
+   the formatting, and fewer layers float over the words being typed. */
+.dc-wb-chrome[data-typing='true']:not([data-layout='page']) :is(.dc-wb-format, .dc-wb-zoom) {
+  visibility: hidden;
+}
+
 /* Formatting row */
 .dc-wb-format {
   display: flex;

@@ -5,7 +5,7 @@ import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../../src/shared/limits.t
 import { runsToPlain, toBlocks } from '../../../../src/shared/board/rich-text.ts';
 import type { BoardItem, RichText } from '../../../../src/shared/board/schema.ts';
 import { lightLook, darkLook } from '../../../../src/shared/board/scene/look.ts';
-import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox } from '../../../../src/ui/model/board/text/edit-box.ts';
+import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, revealCamera } from '../../../../src/ui/model/board/text/edit-box.ts';
 import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksAt, marksOver, replaceRange, safeAt } from '../../../../src/ui/model/board/text/edit-text.ts';
 import { hasMarkers, mirrorBlocks } from '../../../../src/ui/model/board/text/mirror.ts';
 
@@ -184,6 +184,30 @@ describe('where the editor sits (edit-box, from the scene)', () => {
   test('the formatting bar sits above the item clear of the rotate handle, else below it, inside the layer', () => {
     assert.deepEqual(barPlace({ top: 200, bottom: 400, left: 100 }, { w: 300, h: 40 }, { w: 1000, h: 800 }, 36), { x: 100, y: 124 });
     assert.deepEqual(barPlace({ top: 20, bottom: 300, left: 900 }, { w: 300, h: 40 }, { w: 1000, h: 800 }, 36), { x: 696, y: 308 });
+  });
+
+  test('a field that starts typing is shown whole, clear of the bars over the board, zoomed in enough to read', () => {
+    const area = { w: 320, h: 600, top: 60, right: 0, bottom: 140, left: 0 };
+    // Already in the clear at a readable zoom: nothing moves.
+    assert.equal(revealCamera({ x: 0, y: 0, scale: 1 }, { x: 40, y: 200, w: 200, h: 80 }, area, 0.5, 0), null);
+    // Off the right edge (a new topic to the right of its parent): moved left just enough, plus the margin.
+    assert.deepEqual(revealCamera({ x: 0, y: 0, scale: 1 }, { x: 250, y: 200, w: 160, h: 40 }, area, 0.5, 0), { x: -98, y: 0, scale: 1 });
+    // Under the tool bar: moved up. Behind the page strip, with room for the formatting bar: moved down.
+    assert.deepEqual(revealCamera({ x: 0, y: 0, scale: 1 }, { x: 40, y: 440, w: 100, h: 60 }, area, 0.5, 0), { x: 0, y: -48, scale: 1 });
+    assert.deepEqual(revealCamera({ x: 0, y: 0, scale: 1 }, { x: 40, y: 70, w: 100, h: 60 }, area, 0.5, 50), { x: 0, y: 48, scale: 1 });
+    // At 20%: zoomed to 50% about the field, which then has to fit too.
+    const zoomed = revealCamera({ x: 0, y: 0, scale: 0.2 }, { x: 200, y: 1000, w: 200, h: 200 }, area, 0.5, 0);
+    assert.equal(zoomed?.scale, 0.5);
+    const shown = { x: 200 * 0.5 + (zoomed?.x ?? 0), y: 1000 * 0.5 + (zoomed?.y ?? 0) };
+    assert.ok(shown.x >= 8 && shown.x + 100 <= 312 && shown.y >= 68 && shown.y + 100 <= 452, JSON.stringify(shown));
+    // Wider than the room: centred. Taller: its top shows (where typing starts).
+    const wide = revealCamera({ x: 0, y: 0, scale: 1 }, { x: 0, y: 200, w: 400, h: 40 }, area, 0.5, 0);
+    assert.equal((wide?.x ?? 0) + 200, 160);
+    const tall = revealCamera({ x: 0, y: 0, scale: 1 }, { x: 40, y: 0, w: 100, h: 900 }, area, 0.5, 0);
+    assert.equal(tall?.y, 68);
+    // Never zoomed out, and a page without a least zoom keeps its zoom.
+    assert.equal(revealCamera({ x: 0, y: 0, scale: 2 }, { x: 40, y: 200, w: 50, h: 20 }, area, 0.5, 0), null);
+    assert.equal(revealCamera({ x: 0, y: 0, scale: 0.2 }, { x: 40, y: 1000, w: 50, h: 20 }, area, 0, 0), null);
   });
 
   test('on a phone the board moves up just enough to clear the keyboard', () => {

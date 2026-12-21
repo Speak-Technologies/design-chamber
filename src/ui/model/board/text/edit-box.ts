@@ -9,6 +9,7 @@ import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../../shared/limits.ts';
 import { LINE_HEIGHT, type TextLayout } from '../../../../shared/board/fonts/layout.ts';
 import { itemTextBox, type Paint, type SceneLook } from '../../../../shared/board/scene/build.ts';
 import { BOARD_FONTS, type BoardFont, type BoardItem, type BoardTextSize, type RichText } from '../../../../shared/board/schema.ts';
+import type { Camera } from '../camera.ts';
 import { centerOf, type Box, type Frame, type Point } from '../geometry.ts';
 
 export type EditKind = 'sticky' | 'text' | 'shape' | 'section' | 'label' | 'topic';
@@ -135,6 +136,37 @@ export const keyboardLift = (bottom: number, viewport: number, keyboard: number,
   if (keyboard <= 0) return 0;
   const room = viewport - keyboard - margin;
   return bottom > room ? bottom - room : 0;
+};
+
+/** The board as the user can see it: its size and what the bars floating over it cover on each side, px. */
+export type RevealArea = { w: number; h: number; top: number; right: number; bottom: number; left: number };
+
+/** How far a revealed field stays from the edge of the clear area, px. */
+const REVEAL_MARGIN = 8;
+
+/**
+ * The camera that shows a field that starts typing (`box`, world) whole: zoomed in to at least `minScale` about the
+ * field, then moved just enough to sit inside the area the floating bars leave clear, with `room` px above it for the
+ * formatting bar. A field wider than the room is centred; a taller one shows its top, where typing starts. Never
+ * zooms out. null: it is already in the clear.
+ */
+export const revealCamera = (camera: Camera, box: Box, area: RevealArea, minScale: number, room: number): Camera | null => {
+  const scale = Math.max(camera.scale, minScale);
+  const c = centerOf(box);
+  const onScreen = { x: c.x * camera.scale + camera.x, y: c.y * camera.scale + camera.y };
+  const next = { x: onScreen.x - c.x * scale, y: onScreen.y - c.y * scale, scale };
+  const shift = (start: number, end: number, low: number, high: number, tall: 'centre' | 'start'): number => {
+    if (end - start > high - low) return tall === 'centre' ? (low + high) / 2 - (start + end) / 2 : low - start;
+    if (start < low) return low - start;
+    if (end > high) return high - end;
+    return 0;
+  };
+  const left = box.x * scale + next.x;
+  const top = box.y * scale + next.y;
+  const dx = shift(left, left + box.w * scale, area.left + REVEAL_MARGIN, area.w - area.right - REVEAL_MARGIN, 'centre');
+  const dy = shift(top, top + box.h * scale, area.top + room + REVEAL_MARGIN, area.h - area.bottom - REVEAL_MARGIN, 'start');
+  if (scale === camera.scale && dx === 0 && dy === 0) return null;
+  return { x: next.x + dx, y: next.y + dy, scale };
 };
 
 /**

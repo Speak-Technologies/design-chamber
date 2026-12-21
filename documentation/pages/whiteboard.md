@@ -203,6 +203,11 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   the item says so. Anything typed or pasted is kept as plain words: markup never becomes part of the page, and
   hidden direction and control characters are removed.
 - On a phone the board moves so the text sits above the keyboard, and the bar sits on top of the keyboard.
+- When typing starts, the board moves so the whole field shows clear of the bars floating over it (the page strip,
+  the notices, the tool bar), with room for the formatting bar above it, and it keeps the field in the clear as it
+  grows: a new mind map topic past the edge, or a long line, comes into view. On the rail and the phone typing starts
+  at 50% zoom or closer, eased (at once under reduced motion), and the selection's formatting row and the zoom step
+  back while the field is open, since the field's own bar has the formatting.
 
 ## Mind maps
 

@@ -85,6 +85,9 @@ export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promis
 const LEAVE_WAIT_MS = 4000;
 /** A sentence of the editor's own (a refused paste, a cap) stays this long. */
 const SAY_MS = 8000;
+
+/** On the rail and the phone, typing starts at this zoom or closer (50%), so the words can be read. */
+const TYPING_SCALE_MIN = 0.5;
 /** How long the camera rests before the screen-reader mirror follows it. */
 const CAMERA_REST_MS = 160;
 
@@ -232,6 +235,26 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     paintChrome();
   };
 
+  /**
+   * What of the board shows past the bars floating over it, for a field that starts typing: the bars above the middle
+   * cover the top, the ones below it the bottom. On the rail and the phone typing starts at 50% or closer.
+   */
+  const revealArea = (): { area: { w: number; h: number; top: number; right: number; bottom: number; left: number }; minScale: number } | null => {
+    const host = view.element.getBoundingClientRect();
+    if (host.width === 0 || host.height === 0) return null;
+    const middle = host.top + host.height / 2;
+    let top = 0;
+    let bottom = 0;
+    for (const el of stage.querySelectorAll<HTMLElement>('.dc-wb-top > *, .dc-wb-notices, .dc-wb-bottom > *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || r.right <= host.left || r.left >= host.right) continue;
+      if (getComputedStyle(el).visibility === 'hidden') continue;
+      if (r.bottom <= middle) top = Math.max(top, r.bottom - host.top);
+      else if (r.top >= middle) bottom = Math.max(bottom, host.bottom - r.top);
+    }
+    return { area: { w: host.width, h: host.height, top, right: 0, bottom, left: 0 }, minScale: compact ? TYPING_SCALE_MIN : 0 };
+  };
+
   /** Every edit of the user's goes here: an add past the board's cap is refused with the limit named, nothing changed. */
   const commit = (ops: BoardOp[], label: string): void => {
     if (ops.length === 0) return;
@@ -295,6 +318,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (!live()) return;
       if (prompt !== undefined) askBar.setText(prompt);
       askBar.focus();
+    },
+    reveal: () => revealArea(),
+    onTyping: (on) => {
+      if (live()) chrome.el.dataset.typing = String(on);
     },
     onEditorClose: (id, reason, kept) => {
       const was = editingWas;

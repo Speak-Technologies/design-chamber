@@ -23,7 +23,7 @@ import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import { readChromeTheme, type ChromeTheme } from '../render/chrome-theme.ts';
 import { GRID_STEP } from '../render/grid.ts';
 import { onBoard } from '../input/pointer-input.ts';
-import { createTextEditor, type CloseReason, type KeptWords, type TextEditor } from '../text-editor/text-editor.ts';
+import { createTextEditor, type CloseReason, type KeptWords, type TextEditor, type TextEditorDeps } from '../text-editor/text-editor.ts';
 import { createMindMap, type MindMapController, type MindMapDeps } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
@@ -52,6 +52,9 @@ export type BoardToolsDeps = {
   onEditorClose?: (id: string | null, reason: CloseReason, kept?: KeptWords) => void;
   /** The agent removed the mind map topic being typed in (the map stays): its words and where it was. */
   onTopicGone?: MindMapDeps['onTopicGone'];
+  /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
+  reveal?: TextEditorDeps['reveal'];
+  onTyping?: TextEditorDeps['onTyping'];
 };
 
 export type BoardTools = {
@@ -128,6 +131,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     look: () => sceneLook(),
     ...(deps.announce ? { announce: deps.announce } : {}),
     onClose: (id, reason, kept) => deps.onEditorClose?.(id, reason, kept),
+    ...(deps.reveal ? { reveal: deps.reveal } : {}),
+    ...(deps.onTyping ? { onTyping: deps.onTyping } : {}),
   });
 
   const setTool = (tool: ToolId, option?: ShapeChoice | ConnectorChoice): void => {

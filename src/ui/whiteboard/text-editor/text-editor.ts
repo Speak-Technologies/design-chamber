@@ -21,7 +21,7 @@ import type { BoardFont, BoardItem, BoardOp, BoardProps, BoardRichBlockType, Boa
 import type { JsonValue } from '../../../shared/types.ts';
 import type { Box, Point } from '../../model/board/geometry.ts';
 import { roundUnit } from '../../model/board/geometry.ts';
-import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, type EditBox, type LayoutCache } from '../../model/board/text/edit-box.ts';
+import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, revealCamera, type EditBox, type LayoutCache, type RevealArea } from '../../model/board/text/edit-box.ts';
 import { ROTATE_OFFSET_PX } from '../../model/board/transform.ts';
 import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksOver, type Marks } from '../../model/board/text/edit-text.ts';
 import { hasMarkers, mirrorBlocks } from '../../model/board/text/mirror.ts';
@@ -78,6 +78,13 @@ export type TextEditorDeps = {
    * holds what was typed, to go back in with the item.
    */
   onClose?: (id: string | null, reason: CloseReason, kept?: KeptWords) => void;
+  /**
+   * What of the board can be seen past the bars floating over it (px in the view), and the least zoom to type at.
+   * When typing starts the camera moves so the whole field shows there. Absent or null: the camera stays.
+   */
+  reveal?: () => { area: RevealArea; minScale: number } | null;
+  /** Typing started (true) or ended: the chrome can step back while the field is open. */
+  onTyping?: (on: boolean) => void;
 };
 
 export type TextEditor = {
@@ -148,6 +155,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     lastPlace: string;
     /** The camera moved up for the phone keyboard: put back on close. */
     lifted: number;
+    /** The field's size when it was last brought into the clear (`revealField`). */
+    revealed: string;
     cleanup: Array<() => void>;
     measured: { w: number; h: number };
     linkField: HTMLElement | null;
@@ -319,6 +328,31 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     return keyboardHeight(rootPx(doc, '--dc-keyboard'), win.innerHeight, vv ? { height: vv.height, offsetTop: vv.offsetTop } : null);
   };
 
+  /**
+   * Typing starts: move the camera so the whole field shows clear of the bars over the board (and the keyboard with
+   * the formatting bar on it), zoomed in to a readable size on the rail and the phone. Eased, cut under reduced
+   * motion. True when the camera moved.
+   */
+  const revealField = (s: Session): boolean => {
+    const ask = deps.reveal?.() ?? null;
+    if (ask === null) return false;
+    const keyboard = keyboardNow();
+    const barH = s.bar ? s.bar.offsetHeight : 0;
+    const host = view.element.getBoundingClientRect();
+    // Docked on the keyboard, the bar and the keyboard cover the bottom; floating, the bar needs room above the field.
+    const covered = keyboard > 0 ? keyboard + barH - (win.innerHeight - host.bottom) : 0;
+    const area = { ...ask.area, bottom: Math.max(ask.area.bottom, covered) };
+    const room = keyboard > 0 || s.bar === null ? 0 : barH + ROTATE_OFFSET_PX + 14;
+    // What is typed can make the field wider or taller than its box (auto width, a topic): the field as it is now.
+    const box = { ...s.edit.box, w: Math.max(s.edit.box.w, s.measured.w), h: Math.max(s.edit.box.h, s.measured.h) };
+    s.revealed = `${box.w},${box.h}`;
+    const next = revealCamera(view.camera(), box, area, ask.minScale, room);
+    if (next === null) return false;
+    view.setCamera(next, { animate: keyboard <= 0 });
+    place(s, true);
+    return true;
+  };
+
   /** On a phone, move the board up so the field clears the keyboard (and the bar on it). */
   const clearKeyboard = (s: Session): void => {
     const keyboard = keyboardNow();
@@ -362,6 +396,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     refreshBox(s);
     fit(s);
     place(s);
+    // The field grew with what was typed (a topic grows to the right): keep all of it in the clear.
+    if (s.revealed !== `${Math.max(s.edit.box.w, s.measured.w)},${Math.max(s.edit.box.h, s.measured.h)}`) revealField(s);
   };
 
   const showNote = (s: Session, text: string, tone: 'info' | 'warning'): void => {
@@ -705,6 +741,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       raf: 0,
       lastPlace: '',
       lifted: 0,
+      revealed: '',
       cleanup: [],
       measured: { w: edit.box.w, h: edit.box.h },
       linkField: null,
@@ -802,7 +839,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     }
     updateBar(s);
     s.raf = win.requestAnimationFrame(loop);
-    clearKeyboard(s);
+    deps.onTyping?.(true);
+    if (!revealField(s)) clearKeyboard(s);
   };
 
   /** The operations that save what was typed, or none when nothing changed. */
@@ -861,6 +899,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     s.bar?.remove();
     if (s.id !== null && s.target.kind !== 'topic') view.setEditing(null);
     if (s.target.kind === 'topic') s.target.closed?.();
+    deps.onTyping?.(false);
     if (refocus && view.element.isConnected) view.element.focus({ preventScroll: true });
     deps.onClose?.(s.id, reason, reason === 'removed' ? keptOf(s) : undefined);
   };
