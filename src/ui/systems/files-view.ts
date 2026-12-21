@@ -311,6 +311,7 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     if (move === null || undoing) return;
     if (!undoOpen(move, Date.now())) {
       recentProblem = FILES_UNDO_GONE;
+      say(FILES_UNDO_GONE);
       paintStrip();
       return;
     }
@@ -326,7 +327,10 @@ export const mountFilesView = (host: FilesHost): FilesView => {
         host.reload();
       } else {
         recentProblem = failure.gone ? FILES_UNDO_GONE : `${FILES_UNDO_FAILED} ${failure.sentence}`;
-        if (failure.gone) recent = { ...move, at: Date.now() - 31 * 60 * 1000 };
+        if (failure.gone) {
+          recent = { ...move, at: Date.now() - 31 * 60 * 1000 };
+          say(FILES_UNDO_GONE);
+        }
       }
       paintStrip();
     });
@@ -382,7 +386,7 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     more.dataset.focusKey = `fv:more:${row.path}`;
     more.tabIndex = active ? 0 : -1;
     box.addEventListener('change', () => pick(row.path, box.checked));
-    li.append(canPick ? box : h('span', { class: 'dc-fv-nobox', 'aria-hidden': 'true' }, icon('lock', 14)), h('span', { class: 'dc-fv-kind', 'aria-hidden': 'true' }, icon(KIND_ICON[row.kind], 16)), main, more);
+    li.append(canPick ? h('label', { class: 'dc-fv-pickwrap' }, box) : h('span', { class: 'dc-fv-nobox', 'aria-hidden': 'true' }, icon('lock', 14)), h('span', { class: 'dc-fv-kind', 'aria-hidden': 'true' }, icon(KIND_ICON[row.kind], 16)), main, more);
     if (!canPick) {
       li.setAttribute('role', 'group');
       li.setAttribute('aria-label', rowLabel(row, input.locale));
@@ -575,8 +579,8 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     strip.dataset.open = open ? 'true' : 'false';
     const text = h('div', { class: 'dc-fv-recent-text' }, h('p', { class: 'dc-fv-recent-line' }, recentMoveLine(move, now)));
     if (open) text.append(h('p', { class: 'dc-fv-recent-note dc-muted' }, UNDO_LASTS));
-    if (move.detail !== '') text.append(h('p', { class: 'dc-fv-recent-notice', 'data-testid': 'files-version-notice' }, move.detail));
-    if (recentProblem !== null) text.append(h('p', { class: 'dc-fv-recent-problem', role: 'alert' }, recentProblem));
+    if (move.detail !== '' && open) text.append(h('p', { class: 'dc-fv-recent-notice', 'data-testid': 'files-version-notice' }, move.detail));
+    if (recentProblem !== null && recentProblem !== FILES_UNDO_GONE) text.append(h('p', { class: 'dc-fv-recent-problem', role: 'alert' }, recentProblem));
     const actions = h('div', { class: 'dc-fv-recent-actions' });
     if (open) {
       const undo = btn({ label: 'Undo', variant: 'outline', size: 'xs', icon: 'undo', loading: undoing, onClick: () => undoLast() });

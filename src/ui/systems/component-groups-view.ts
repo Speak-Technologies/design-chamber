@@ -143,7 +143,8 @@ export const mountComponentGroups = (host: ComponentGroupsHost): ComponentGroups
     if (disposed) return;
     if (failure !== null) {
       // The text stays in the box; the sentence says what happened.
-      problem = failure.sentence;
+      // A refusal reads next to the box; a changed system reads once, with its way out.
+      problem = failure.stale ? null : failure.sentence;
       notice = failure.stale ? failure : null;
       pendingFocus = 'cg:input';
       paint();

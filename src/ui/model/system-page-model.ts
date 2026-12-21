@@ -456,8 +456,8 @@ export const railHint = (detail: Pick<SystemDetail, 'home' | 'name'>, phone = fa
   detail.home.kind === 'repo'
     ? `${detail.name} lives in ${detail.home.label}. Change the values there, or ask the agent here.`
     : phone
-      ? 'To edit values, open Design Chamber on your computer.'
-      : 'To edit values, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.';
+      ? 'To edit values, groups and files, open Design Chamber on your computer.'
+      : 'To edit values, groups and files, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.';
 
 /**
  * The pointer over the board as the board's own variable (`BOARD_POINTER_VAR` in the board document): frame px, whole, "x y".

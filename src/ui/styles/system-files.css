@@ -182,7 +182,7 @@
   overflow-wrap: anywhere;
 }
 .dc-fv-recent {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: flex-start;
   background: var(--oc-muted-surface);
 }
@@ -194,7 +194,7 @@
   margin-top: 2px;
 }
 .dc-fv-recent-text {
-  flex: 1 1 auto;
+  flex: 1 1 10rem;
   min-width: 0;
 }
 .dc-fv-recent-text p {
@@ -209,10 +209,11 @@
 }
 .dc-fv-recent-actions {
   display: flex;
-  flex: none;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--dc-s1);
+  margin-inline-start: auto;
 }
 .dc-fv-problem {
   margin: 0;
@@ -285,6 +286,7 @@
   list-style: none;
   border: 1px solid var(--dc-hair);
   border-radius: var(--dc-r);
+  contain: layout paint;
 }
 .dc-fv-row {
   display: flex;
@@ -293,8 +295,8 @@
   padding: var(--dc-s2) var(--dc-s3);
   border-bottom: 1px solid var(--dc-hair);
   content-visibility: auto;
-  contain-intrinsic-size: auto 4.5rem;
-  transition: background 120ms ease-out;
+  contain-intrinsic-size: auto 4.85rem;
+  contain: layout style paint;
 }
 .dc-fv-row:last-child {
   border-bottom: 0;
@@ -306,9 +308,15 @@
 .dc-fv-row[data-movable='false'] .dc-fv-name {
   color: var(--oc-muted-fg);
 }
-.dc-fv-row > .dc-fv-check,
+.dc-fv-pickwrap,
 .dc-fv-nobox {
   margin-top: 3px;
+}
+.dc-fv-pickwrap {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
 }
 .dc-fv-nobox {
   display: inline-flex;
@@ -394,6 +402,7 @@
   height: 1.5rem;
 }
 [data-dc-pointer='coarse'] .dc-fv-allbox,
+[data-dc-pointer='coarse'] .dc-fv-pickwrap,
 [data-dc-pointer='coarse'] .dc-fv-nobox {
   min-width: var(--dc-touch);
   min-height: var(--dc-touch);
@@ -403,10 +412,12 @@
   align-items: center;
   contain-intrinsic-size: auto 5.5rem;
 }
-[data-dc-pointer='coarse'] .dc-fv-row > .dc-fv-check {
-  margin: 0;
-  padding: calc((var(--dc-touch) - 1.5rem) / 2);
-  box-sizing: content-box;
+[data-dc-pointer='coarse'] .dc-fv-pickwrap {
+  margin-top: 0;
+}
+[data-dc-pointer='coarse'] .dc-fv-select .oc-sdk-trigger,
+[data-dc-pointer='coarse'] .dc-fv-search input {
+  min-height: var(--dc-touch);
 }
 [data-dc-pointer='coarse'] .dc-fv-usedby {
   min-height: var(--dc-touch);
@@ -585,8 +596,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-fv-fill,
-  .dc-fv-row {
+  .dc-fv-fill {
     transition: none;
   }
 }

@@ -120,10 +120,10 @@ test('the Components row says how many components and groups', () => {
 
 test('the ask line is About a name in the system, with display controls out and a cap', () => {
   assert.equal(askAboutText('mark.svg', 'Acme'), 'About mark.svg in Acme: ');
-  assert.equal(askAboutText('a‮b', 'Ac​me'), 'About ab in Acme: ');
+  assert.equal(askAboutText('a\u202Eb', 'Ac\u200Bme'), 'About ab in Acme: ');
   const long = askAboutText('x'.repeat(100_000), 'y'.repeat(100_000));
   assert.ok(long.length < 140);
-  assert.equal(askAboutText('​', 'Acme'), 'About this in Acme: ');
+  assert.equal(askAboutText('\u200B', 'Acme'), 'About this in Acme: ');
 });
 
 test('the ask line keeps what the user already typed', () => {

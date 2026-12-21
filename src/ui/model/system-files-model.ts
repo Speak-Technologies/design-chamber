@@ -331,4 +331,4 @@ export const undoOpen = (move: RecentMove, now: number): boolean => now - move.a
 export const undoRemaining = (move: RecentMove, now: number): number => move.at + FILES_UNDO_MS - now;
 
 /** "Moved mark.svg to the trash." with how long Undo lasts, or the plain sentence once it is gone. */
-export const recentMoveLine = (move: RecentMove, now: number): string => (undoOpen(move, now) ? `${move.label}. Undo lasts 30 minutes.` : `${move.label}. ${FILES_UNDO_GONE}`);
+export const recentMoveLine = (move: RecentMove, now: number): string => (undoOpen(move, now) ? `${move.label}.` : `${move.label}. ${FILES_UNDO_GONE}`);

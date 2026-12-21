@@ -15,8 +15,6 @@ export const ASK_ABOUT_LABEL = 'Ask about this';
 export const ASK_SUBJECT_MAX = 60;
 export const ASK_SYSTEM_MAX = 40;
 
-/** What the toast says when the system has no chat yet: sending starts one. */
-export const NO_CHAT_YET = 'No chat is linked to this design system yet. Sending your message starts one.';
 /** Asking is off while an old version is on show: the agent edits the current files. */
 export const ASK_OFF_VIEWING = 'You’re viewing an old version. Go back to the current one to ask about it.';
 

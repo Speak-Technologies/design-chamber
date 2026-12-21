@@ -21,6 +21,8 @@ export type FakeFiles = {
   hooks: {
     /** The rows a system answers from now on. */
     seed: (id: string, files: SystemFileRow[], more?: { cut?: boolean; readOnly?: boolean }) => void;
+    /** Make a system's list read only, as a repo's system answers it. */
+    readOnly: (id: string, on: boolean) => void;
     /** `n` generated files (a thousand for the lazy render and scroll checks); a few are used, a few can't be moved. */
     seedMany: (id: string, n: number) => void;
     /** The list answers a failure until `false`. */
@@ -132,6 +134,7 @@ export const createFakeFiles = (): FakeFiles => {
     },
     hooks: {
       seed: (id, files, more = {}) => void views.set(id, { files, cut: more.cut ?? false, readOnly: more.readOnly ?? false }),
+      readOnly: (id, on) => void (viewOf(id).readOnly = on),
       seedMany: (id, n) => {
         const kinds = ['assets/media/', 'assets/logos/', 'assets/icons/', 'sources/references/', 'assets/fonts/'];
         const files = Array.from({ length: n }, (_, i) => {

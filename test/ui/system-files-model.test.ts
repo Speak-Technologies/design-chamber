@@ -42,8 +42,8 @@ const rows = (): SystemFileRow[] => [
 ];
 
 test('a name is drawn without display controls, bidi marks or line breaks, and never empty', () => {
-  assert.equal(fileName('assets/media/a‮b\u0000c.png'), 'abc.png');
-  assert.equal(fileName('assets/media/​‎.png'.replace('.png', '')), 'Unnamed file');
+  assert.equal(fileName('assets/media/a\u202Eb\u0000c.png'), 'abc.png');
+  assert.equal(fileName('assets/media/\u200B\u200E.png'.replace('.png', '')), 'Unnamed file');
   assert.equal(fileName('assets/media/two\nlines.png'), 'two lines.png');
 });
 
@@ -173,6 +173,6 @@ test('Undo lasts 30 minutes, then the page says it is gone', () => {
   const move = { editId: 'e1', label: 'Moved mark.svg to the trash', detail: '', at: 1_000 };
   assert.equal(undoOpen(move, 1_000 + FILES_UNDO_MS - 1), true);
   assert.equal(undoOpen(move, 1_000 + FILES_UNDO_MS), false);
-  assert.match(recentMoveLine(move, 2_000), /Undo lasts 30 minutes/);
+  assert.equal(recentMoveLine(move, 2_000), 'Moved mark.svg to the trash.');
   assert.match(recentMoveLine(move, 1_000 + FILES_UNDO_MS + 5), /Undo is no longer available/);
 });

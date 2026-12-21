@@ -91,7 +91,7 @@ import { mountFilesView, type FilesHost } from './files-view.ts';
 import { renderCover } from './system-cover.ts';
 import { NO_SYSTEM_FILES, groupsOf } from '../model/asset-groups-model.ts';
 import { coverView } from '../model/cover-model.ts';
-import { ASK_ABOUT_LABEL, ASK_OFF_VIEWING, NO_CHAT_YET, askAboutText, mergedAsk, sectionSubject } from '../model/ask-about-model.ts';
+import { ASK_ABOUT_LABEL, ASK_OFF_VIEWING, askAboutText, mergedAsk, sectionSubject } from '../model/ask-about-model.ts';
 import { GROUPS_NEED_FILES, groupsOf as componentGroupsOf } from '../model/component-groups-model.ts';
 import { readOnlyFilesLine } from '../model/system-files-model.ts';
 import { mountSystemScreens, type ScreensHandle } from './system-screens.ts';
@@ -202,8 +202,6 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   let filesLoad: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
   let filesFailure = '';
   let filesTicket = 0;
-  /** Said once per page: Ask about this with no chat yet starts a new one. */
-  let toldNoChat = false;
 
   // ------------------------------------------------------------ the parts
   const notices = createNotices();
@@ -991,10 +989,6 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
     askBar.focus();
     askBar.el.scrollIntoView({ block: 'nearest' });
-    if (detail.sessionId === null && !toldNoChat) {
-      toldNoChat = true;
-      toast('info', NO_CHAT_YET);
-    }
   }
 
   const reset = (): void => {
