@@ -1,12 +1,12 @@
-# Dev build 3 (version 0.11.0-dev.3)
+# Dev build 4 (version 0.11.0-dev.4)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: dev-merge-p4-4-mobile at f14b35e6c1455e30d6171090d82472e3ff8da661
+- Source: dev-merge-p4-4-mobile at 03054c0e98bad22bdaa3a38cd25ba0b1fa436e7a
 - Merged on top: nothing
-- Built: 2026-12-21T10:06:08.815Z
+- Built: 2026-12-21T10:20:31.475Z
 - Node: v26.13.0
-- CI when it was built: PR 63 (feat/p4-4-data) CI was running again at build time; PR 64 (fix/mobile-designs-load) CI was green on Ubuntu, Windows and Fedora. Source is a local merge of the two: its docs conflicts took PR 63's side and board-set.ts kept both imports (documentation is not in the install tree). A test build only
+- CI when it was built: PR 63 (feat/p4-4-data at 404d839d): Ubuntu and Fedora green, Windows pending at build time. PR 64 (fix/mobile-designs-load at d5d280d9): CI on its second push pending at build time. Source is a local merge of the two (its docs conflicts took PR 63's side and board-set.ts kept both imports; documentation is not in the install tree). This supersedes build 3. A test build only
 
 ## Go back to the release
 
@@ -18,7 +18,7 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
-f14b35e6 Merge origin/fix/mobile-designs-load into feat/p4-4-data (dev build only: docs conflicts take p4-4's side, board-set.ts imports keep both)
+03054c0e Merge origin/fix/mobile-designs-load into feat/p4-4-data (dev build only: docs conflicts take p4-4's side, board-set.ts imports keep both)
 404d839d ci: Fedora installs nodejs-full-i18n (its nodejs has English locale data only); the label layout test allows twice its 50 ms budget on a CI runner, still failing the old quadratic cut, and names every layout over budget
 35cac786 fix(p4d): a staged upload refuses a taken name before the open and checks the name is its own file after it: Windows has no O_NOFOLLOW, and its O_EXCL follows a dangling link to make the file it points at
 9defb81e fix(p4d): view.json is read when the settings folder is reached through a link (Fedora Silverblue's /home, Windows' 8.3 TEMP); the file itself being a link is still refused. Before, the window's locale was dropped there and slash dates ignored it
