@@ -157,6 +157,21 @@ export const parseDataWhat = (text: string): DataWhat | { error: string } => {
 };
 
 /** A data target as the agent writes it, for file names and the words of a picture. */
+/**
+ * A `dc check --screen` or `design_check` `screens` value (AD-D24): a screen id, or a data page's story step written
+ * `step:<n>` as the check and look name it (n from 1 to `DATA_STORY_STEPS_MAX`, no leading zero). Null when it is
+ * fine; else the sentence to answer: the step sentence for a bad `step:` number, `sentence` for anything else. Only a
+ * data page takes a step (`isDataStepScreen`); every other type refuses one with its own sentence, as before.
+ */
+export const checkScreenRefusal = (text: string, sentence: string): string | null => {
+  if (!isDataStepScreen(text)) return SCREEN_ID_PATTERN.test(text) ? null : sentence;
+  const parsed = parseDataWhat(text);
+  return 'error' in parsed ? parsed.error : null;
+};
+
+/** A `--screen` value in the data step form, `step:...`, good or not. */
+export const isDataStepScreen = (text: string): boolean => text.startsWith('step:');
+
 export const dataWhatText = (what: DataWhat): string => (what.kind === 'step' ? `step:${what.step}` : what.kind === 'part' ? `part:${what.id}` : what.kind);
 
 // ---- whiteboard targets (playbook C.3, whiteboard technical AD-26 "Close-ups and areas") ----

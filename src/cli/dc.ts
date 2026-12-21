@@ -18,6 +18,7 @@ import { CheckInterrupted, CheckUsageError, runCheck, runTypeCheck } from '../se
 import {
   allFindings,
   boardJsonOutput,
+  checkScreensRefusal,
   dataJsonOutput,
   exitCodeOf,
   formatBoardCheckText,
@@ -467,6 +468,8 @@ const main = async (): Promise<number> => {
   if (!target.ok) return fail(target.message);
   if (command.kind === 'look') return lookDesign({ registry, command, target, chromePath });
   if (command.kind === 'board') return boardRead({ registry, command, target });
+  const screensRefused = checkScreensRefusal(command.screens, target.folder);
+  if (screensRefused !== null) return fail(screensRefused);
   if (target.folder !== undefined && target.folder.as !== 'design') {
     return checkItem({ registry, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
   }

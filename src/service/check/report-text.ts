@@ -24,10 +24,13 @@ import {
   SYSTEM_ENTRY_ID_PATTERN,
   SYSTEM_ID_PATTERN,
 } from '../../shared/limits.ts';
+import type { FolderClass } from '../../shared/artifact-types.ts';
 import type { ArtboardCheck, BoardPictureRecord, CheckFinding, CheckFindingData, CheckReport, DesignJson, SystemArea } from '../../shared/types.ts';
 import { BOARD_PASSES } from './board-analyze.ts';
 import type { SystemBoardShot, SystemCheckReport } from './system-static.ts';
 import {
+  checkScreenRefusal,
+  isDataStepScreen,
   LOOK_ELEMENT_SENTENCE,
   LOOK_FRAMES_SENTENCE,
   LOOK_FROM_SENTENCE,
@@ -136,6 +139,16 @@ const verbOf = (argv: readonly string[]): string | null => {
   return null;
 };
 
+/** `--screen` with no screen id; a data page's `step:<n>` is the other form it takes (`checkScreenRefusal`). */
+export const CHECK_SCREEN_SENTENCE = '--screen needs a screen id such as home or sign-up.';
+
+/**
+ * `--screen step:<n>` names a data page's story step (AD-D24): `parseArgs` takes it for any design, and this refuses
+ * it, with the sentence `--screen` gave before, for every folder that is not a data page. Null when the screens are fine.
+ */
+export const checkScreensRefusal = (screens: readonly string[], folder: FolderClass | undefined): string | null =>
+  screens.some(isDataStepScreen) && !(folder?.as === 'artifact' && folder.type === 'data') ? CHECK_SCREEN_SENTENCE : null;
+
 export const parseArgs = (argv: readonly string[]): CliCommand => {
   const asksHelp = argv.some((arg) => arg === '--help' || arg === '-h' || arg === '--version' || arg === '-v');
   if (verbOf(argv) === 'look' && !asksHelp) return parseLookArgs(argv);
@@ -166,7 +179,9 @@ export const parseArgs = (argv: readonly string[]): CliCommand => {
       root = value;
     } else if (arg === '--screen' || arg.startsWith('--screen=')) {
       const value = takeValue('--screen');
-      if (value === null || !SCREEN_ID_PATTERN.test(value)) return { kind: 'error', message: '--screen needs a screen id such as home or sign-up.' };
+      if (value === null) return { kind: 'error', message: CHECK_SCREEN_SENTENCE };
+      const refusal = checkScreenRefusal(value, CHECK_SCREEN_SENTENCE);
+      if (refusal !== null) return { kind: 'error', message: refusal };
       screens.push(value);
     } else if (arg === '--from-screen' || arg.startsWith('--from-screen=')) {
       if (fromScreen !== null) return { kind: 'error', message: 'Give --from-screen only once.' };
