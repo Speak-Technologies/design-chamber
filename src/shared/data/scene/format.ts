@@ -147,7 +147,9 @@ const writeNumber = (n: number, format: ValueFormat, opts: FormatOptions): strin
   const compact = opts.compact === true || style === 'compact';
   const digits = digitsOf(opts);
   const huge = Math.abs(n) >= HUGE;
-  const short: Intl.NumberFormatOptions = huge ? { notation: 'scientific', maximumFractionDigits: digits ?? 2 } : compact ? { notation: 'compact', maximumFractionDigits: digits ?? 1 } : {};
+  // Compact names its minimum: Node 22's Intl takes a currency's two decimals as the floor ($30.0) where newer engines
+  // and the spec's compact default take none ($30), so the same value reads the same everywhere.
+  const short: Intl.NumberFormatOptions = huge ? { notation: 'scientific', maximumFractionDigits: digits ?? 2 } : compact ? { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: digits ?? 1 } : {};
   // Zero never carries a minus sign (a stored -0, or a value that rounds to it).
   // ('negative' is ES2023: Node 22 and the host's Chromium have it, this project's TypeScript lib does not name it.)
   const sign = { signDisplay: 'negative' } as unknown as Intl.NumberFormatOptions;
