@@ -225,6 +225,22 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
     const after = await p.host(`${DATA}.log()`);
     check(after.creates.length === 1, `${tag}: Try again does not make a second page (${after.creates.length})`);
     await p.close();
+
+    // A refused add, then another file instead: it goes to the page already made, never a second one.
+    const q = await open({ surface: 'page', width: 1400, theme: 'dark', label: `${tag}-other-file` });
+    await openNew(q, 'page');
+    await choose(q, '.dc-data-new-sheet', 'returns.csv', salesCsv(200));
+    await previewReady(q);
+    await q.host(`${DATA}.failAdds(1, 'The file changed while it was read.'); true`);
+    await q.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
+    await checkSoon(() => q.guest('const f = doc.querySelector(".dc-data-upload-failure"); return !f.hidden && /wasn’t added yet/.test(f.textContent)'), `${tag}: the add is refused`);
+    await choose(q, '.dc-data-new-sheet', 'returns-fixed.csv', salesCsv(300));
+    await previewReady(q);
+    await q.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
+    await q.waitFor('return !!doc.querySelector(".dc-data-view[data-slug=returns]")', 'the page after a new file', 15000);
+    const other = await q.host(`${DATA}.log()`);
+    check(other.creates.length === 1 && other.adds.at(-1)?.name === 'returns-fixed.csv' && other.adds.at(-1)?.slug === 'returns', `${tag}: a new file after a refused add goes to the page already made, not a second page (${other.creates.length} made)`);
+    await q.close();
   }
 
   // ------------------------------------------------------------ closing a sheet stops what it started (review item 1, KI-112)

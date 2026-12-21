@@ -158,7 +158,8 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
     format = accepted.format;
     // The old file's staged copy, if an earlier Start sent it and it never became a source, isn't needed now.
     if (!made.added && made.uploadId !== null) void freeUpload(made.uploadId);
-    made = { uploadId: null, slug: null, title: null, added: false };
+    // A page already made (its add was refused) stays the one Start fills: a new file never makes a second page.
+    made = { uploadId: null, slug: made.slug, title: made.title, added: false };
     start.set({ label: 'Start' });
     fileName.textContent = shownName(next.name);
     fileName.title = shownName(next.name);
