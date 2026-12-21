@@ -3,6 +3,7 @@
 // engine can read (every file resolved inside the page and opened without following a link), and the dataset views
 // the Sources panel shows. Reads only; nothing here writes or throws for a bad file.
 
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import type { DataPageResponse, DatasetStatus, DatasetView } from '../../shared/api.ts';
@@ -158,7 +159,10 @@ export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'm
         continue;
       }
       const file = parsed?.file ?? { schema: DATA_SAVED_SCHEMA, dataset: dataset.id, rows: [] };
-      const sha = read.kind === 'ok' ? read.sha : 'none';
+      // The rows are typed by the dataset's columns, so a type changed in data.json (the file untouched) is another
+      // table: the columns are part of its key and its hash, which the engine and a calc dataset key their memos by.
+      const shape = createHash('sha256').update(JSON.stringify(dataset.columns.map((column) => [column.name, column.type, column.currency ?? null]))).digest('hex').slice(0, 16);
+      const sha = `${read.kind === 'ok' ? read.sha : 'none'}:${shape}`;
       out.push({
         id: dataset.id,
         dataset,

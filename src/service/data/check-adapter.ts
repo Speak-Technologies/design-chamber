@@ -597,9 +597,11 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   const load = async (dir: string): Promise<Loaded> => {
     const slug = path.basename(dir);
     const page = await readPage(slug, dir);
-    // Slash dates no value decides are read in the window's order, as the window reads them.
-    const datasets = await pageDatasets(page, deps.locale !== undefined ? (localeDateOrderOf(deps.locale) ?? undefined) : await windowDateOrder(viewFile));
-    const key = JSON.stringify([page.sha, datasets.map((one) => (one.source === null ? `x:${one.failed ?? ''}` : one.source.key))]);
+    // Slash dates no value decides are read in the window's order, as the window reads them. The order changes the
+    // results without changing a file, so it is part of the key.
+    const order = deps.locale !== undefined ? (localeDateOrderOf(deps.locale) ?? undefined) : await windowDateOrder(viewFile);
+    const datasets = await pageDatasets(page, order);
+    const key = JSON.stringify([page.sha, order ?? null, datasets.map((one) => (one.source === null ? `x:${one.failed ?? ''}` : one.source.key))]);
     return { key, slug, page, datasets };
   };
 

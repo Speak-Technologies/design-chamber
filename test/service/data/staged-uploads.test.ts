@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { DATA_UPLOAD_FILE_MAX } from '../../../src/shared/limits.ts';
-import { base64CharsFor, createStagedUploads, STAGED_BUSY, STAGED_CHANGED, STAGED_GONE, STAGING_FOLDER_REFUSED } from '../../../src/service/staged-uploads.ts';
+import { base64CharsFor, createStagedUploads, STAGED_BUSY, STAGED_CHANGED, STAGED_GONE, STAGED_QUIET_MS, STAGING_FOLDER_REFUSED } from '../../../src/service/staged-uploads.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
@@ -62,6 +62,63 @@ test('staged uploads: the cap and one open upload per purpose (mutation: drop th
   await staged.discard(first);
   assert.deepEqual(await readdir(folder), []);
   await staged.create(8, 'data-file');
+});
+
+test('staged uploads: an upload gone quiet (its frame closed mid-file) gives its slot to a new one; an active one never does (mutation: replace regardless of progress, or never)', async (t) => {
+  let now = 1_000_000;
+  const { staged, folder } = await rig(t, { now: () => now });
+  const data = b64('abcdefgh');
+  const old = await staged.create(data.length, 'data-file');
+  await staged.put(old, 0, data.slice(0, 4));
+  // Progress keeps it: a chunk every 15 s for a minute, and a new upload is refused each time with what to do.
+  for (let step = 0; step < 4; step += 1) {
+    now += STAGED_QUIET_MS - 1;
+    await assert.rejects(staged.create(8, 'data-file'), refusedWith('conflict', STAGED_BUSY));
+    assert.equal(STAGED_BUSY, 'Another data file is still uploading. Wait a moment and try again.');
+    if (step === 0) await staged.put(old, 1, data.slice(4)); // complete now, waiting for its Add
+    else await staged.peek(old, 'data-file'); // a preview of it counts as its frame being alive
+  }
+  // Then nothing for 20 s: the next upload replaces it, and its file is removed.
+  now += STAGED_QUIET_MS;
+  const next = await staged.create(8, 'data-file');
+  assert.equal(staged.openCount(), 1);
+  assert.deepEqual(await readdir(folder), [`${next}.part`]);
+  // The replaced upload's late chunks and its Add answer that it is gone, and write nothing.
+  await assert.rejects(staged.put(old, 2, 'QUJD'), refusedWith('not-found', STAGED_GONE));
+  await assert.rejects(staged.claim(old, 'data-file'), refusedWith('not-found', STAGED_GONE));
+  await staged.discard(old);
+  assert.deepEqual(await readdir(folder), [`${next}.part`]);
+  // A just-made upload with no bytes yet is active too.
+  now += STAGED_QUIET_MS - 1;
+  await assert.rejects(staged.create(8, 'data-file'), refusedWith('conflict', STAGED_BUSY));
+});
+
+test('staged uploads: a chunk still being written keeps its upload, however long it takes (mutation: drop the in-flight count)', async (t) => {
+  let now = 1_000_000;
+  const { staged } = await rig(t, { now: () => now });
+  const data = b64('abcdefgh');
+  const id = await staged.create(data.length, 'data-file');
+  const writing = staged.put(id, 0, data.slice(0, 4));
+  now += STAGED_QUIET_MS * 3;
+  await assert.rejects(staged.create(8, 'data-file'), refusedWith('conflict', STAGED_BUSY));
+  await writing;
+  assert.equal(staged.has(id), true);
+});
+
+test('staged uploads: a flood of uploads at once takes one slot, also when a quiet one is replaced (mutation: count the slot after the awaits)', async (t) => {
+  let now = 1_000_000;
+  const { staged, folder } = await rig(t, { now: () => now });
+  const flood = async (): Promise<number> => {
+    const settled = await Promise.allSettled(Array.from({ length: 12 }, () => staged.create(8, 'data-file')));
+    for (const one of settled) if (one.status === 'rejected') refusedWith('conflict', STAGED_BUSY)(one.reason);
+    return settled.filter((one) => one.status === 'fulfilled').length;
+  };
+  assert.equal(await flood(), 1);
+  assert.equal(staged.openCount(), 1);
+  now += STAGED_QUIET_MS;
+  assert.equal(await flood(), 1);
+  assert.equal(staged.openCount(), 1);
+  assert.equal((await readdir(folder)).length, 1, 'no orphan .part');
 });
 
 test('staged uploads: more than announced, or a chunk that is not base64, drops the upload and its file', async (t) => {

@@ -162,3 +162,24 @@ describe('the check in the reported locale', () => {
     assert.equal(path.basename(dir), 'sales');
   });
 });
+
+describe("the window's date order in the check", () => {
+  test('slash dates no value decides follow view.json in a long-lived adapter, as in a fresh one (mutation: leave the order out of the memo key)', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-check-order-');
+    const definition = definitionWith();
+    definition.parts[2] = { ...definition.parts[2], columns: [{ column: 'month' }, { column: 'revenue' }] } as (typeof definition.parts)[number];
+    const dir = await tmp.writeDesign('sales', { 'artifact.json': ARTIFACT, 'data.json': definition, 'sources/sales.csv': 'region,month,revenue\nEU,01/02/2024,100\nUS,03/04/2024,200\n' });
+    const view = (locale: string) => ({ v: 1, at: new Date(0).toISOString(), surface: 'page', slug: null, locale });
+    const viewFile = await writeView(tmp, view('en-US'));
+    const words = async (adapter: ReturnType<typeof createDataCheckAdapter>): Promise<string[]> => sceneText((await adapter.renderTrusted(dir, SIGNAL)).html);
+    const kept = createDataCheckAdapter({ viewFile, timeZone: 'UTC' });
+    const usFirst = await words(kept);
+    assert.deepEqual(usFirst, await words(createDataCheckAdapter({ viewFile, timeZone: 'UTC' })));
+    await writeView(tmp, view('en-GB'));
+    const gbFresh = await words(createDataCheckAdapter({ viewFile, timeZone: 'UTC' }));
+    assert.deepEqual(await words(kept), gbFresh, 'the same adapter reads the file again in the new order');
+    // And the two orders are different days (2 January month first, 1 February day first).
+    assert.ok(gbFresh.some((word) => /Feb/.test(word)), gbFresh.join(' | '));
+    assert.ok(usFirst.some((word) => /Jan/.test(word)) && !usFirst.some((word) => /Feb/.test(word)), usFirst.join(' | '));
+  });
+});
