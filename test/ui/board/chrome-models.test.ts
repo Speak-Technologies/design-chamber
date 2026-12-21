@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import { itemLabel, labelContext, mirrorIds, readingOrder, stepOrder, A11Y_NODES_MAX, textOf } from '../../../src/ui/whiteboard/a11y-model.ts';
 import { formatControls, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel } from '../../../src/ui/whiteboard/chrome/format-model.ts';
-import { agentClashSentence, clashWhat, noticeView, otherViewSentence, saveText, shortText, visibleNotices, NOTICES_VISIBLE_MAX, PRUNED_SENTENCE } from '../../../src/ui/whiteboard/chrome/notice-model.ts';
+import { agentClashSentence, clashWhat, noticeView, noticesMax, otherViewSentence, saveText, shortText, visibleNotices, NOTICES_VISIBLE_MAX, PRUNED_SENTENCE, REMOVED_GROUP_ID } from '../../../src/ui/whiteboard/chrome/notice-model.ts';
 import { LAST_PAGE_SENTENCE, checkPageName, pageMenuState, tabLabel } from '../../../src/ui/whiteboard/chrome/page-model.ts';
 import type { ChromeNotice, PageEntry, PinHost } from '../../../src/ui/whiteboard/chrome/port.ts';
 import { boardAnchorOf, boardPinGlyph, boardPinNumbers, foldPins, planPins } from '../../../src/ui/whiteboard/chrome/pins-model.ts';
@@ -237,6 +237,59 @@ test('only the newest notices show; the rest wait and are counted', () => {
   assert.equal(shown.length, NOTICES_VISIBLE_MAX);
   assert.equal(waiting, 2);
   assert.equal(shown[shown.length - 1]?.id, `i${list.length - 1}`);
+});
+
+test('a waiting notice names what was typed, and its buttons say which item they act on', () => {
+  const view = noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky note', words: 'Pricing tiers for the\nlaunch' });
+  assert.equal(view.text, 'The agent removed the sticky note you were editing.');
+  assert.equal(view.detail, 'What you typed is kept: “Pricing tiers for the launch”');
+  assert.deepEqual(view.actions.map((a) => a.describe), ['Put it back: sticky note “Pricing tiers for the launch”', 'Discard what I typed: sticky note “Pricing tiers for the launch”']);
+  // Each spoken name holds the words on the button (label in name).
+  for (const action of view.actions) assert.ok(action.describe?.startsWith(action.label));
+  assert.equal(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky note' }).detail, 'What you typed is kept.');
+  assert.equal(noticeView({ kind: 'removed-editing', id: 'r', label: 'sticky note', words: '  ' }).actions[0]?.describe, 'Put it back: sticky note');
+});
+
+const removed = (n: number): ChromeNotice[] => Array.from({ length: n }, (_, i) => ({ kind: 'removed-editing', id: `r${i}`, label: 'sticky note', words: `W${i}` }));
+
+test('two or more waiting notices fold into one, with Put all back, Discard all and a row for each', () => {
+  const { shown, waiting } = visibleNotices(removed(2));
+  assert.equal(waiting, 0);
+  assert.equal(shown.length, 1);
+  const group = shown[0];
+  assert.ok(group?.kind === 'removed-editing-all' && group.id === REMOVED_GROUP_ID);
+  const view = noticeView(group);
+  assert.equal(view.text, 'The agent removed 2 items you were editing.');
+  assert.equal(view.detail, 'What you typed in each is kept.');
+  assert.deepEqual(view.actions.map((a) => a.label), ['Put all back', 'Discard all']);
+  for (const action of view.actions) assert.ok(action.describe?.startsWith(action.label));
+  assert.deepEqual(view.clashes.map((row) => [row.id, row.label]), [['r0', 'Sticky note “W0”'], ['r1', 'Sticky note “W1”']]);
+  assert.deepEqual(view.clashes.map((row) => [row.action.label, row.extra?.label]), [['Put back', 'Discard'], ['Put back', 'Discard']]);
+  assert.equal(view.clashes[0]?.action.describe, 'Put back: Sticky note “W0”');
+  assert.equal(view.clashes[0]?.extra?.describe, 'Discard what I typed: Sticky note “W0”');
+  // One alone is not folded.
+  assert.equal(visibleNotices(removed(1)).shown[0]?.kind, 'removed-editing');
+});
+
+test('waiting words never hide the agent notice, and a file that cannot be read is always in view (KI-96)', () => {
+  const agent: ChromeNotice = { kind: 'agent-change', id: 'a', count: 2, pageId: 'p', pageTitle: 'Ideas', clashes: [], undoable: true, prunedUndo: false };
+  // Mutation: keep the last three of the list as they are: the agent notice is not in view.
+  const { shown, waiting } = visibleNotices([agent, ...removed(5)]);
+  assert.deepEqual(shown.map((n) => n.kind), ['agent-change', 'removed-editing-all']);
+  assert.equal(waiting, 0);
+  const broken: ChromeNotice = { kind: 'broken-file', id: 'b', reason: 'x', line: null, hasLastGood: true, canRestore: true };
+  const infos: ChromeNotice[] = Array.from({ length: 6 }, (_, i) => ({ kind: 'info', id: `i${i}`, text: `n${i}`, tone: 'info' }));
+  const many = visibleNotices([broken, ...removed(3), ...infos]);
+  assert.deepEqual(many.shown.map((n) => n.id), ['b', REMOVED_GROUP_ID, 'i5']);
+  assert.equal(many.waiting, 5);
+});
+
+test('the rail and the phone show two notices at once, the page three', () => {
+  assert.equal(noticesMax('page'), NOTICES_VISIBLE_MAX);
+  assert.equal(noticesMax('rail'), 2);
+  assert.equal(noticesMax('phone'), 2);
+  const infos: ChromeNotice[] = Array.from({ length: 4 }, (_, i) => ({ kind: 'info', id: `i${i}`, text: `n${i}`, tone: 'info' }));
+  assert.deepEqual(visibleNotices(infos, noticesMax('rail')).shown.map((n) => n.id), ['i2', 'i3']);
 });
 
 // ---------------------------------------------------------------- pins

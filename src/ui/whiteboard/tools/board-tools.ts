@@ -50,7 +50,7 @@ export type BoardToolsDeps = {
   /** A sentence for screen readers (the editor's limits, what a key did). */
   announce?: (text: string) => void;
   /** The text editor closed (`removed`: its item went away while it was open; `kept` holds what was typed). */
-  onEditorClose?: (id: string | null, reason: CloseReason, kept?: KeptWords) => void;
+  onEditorClose?: (id: string | null, reason: CloseReason, kept?: KeptWords, words?: string) => void;
   /** The agent removed the mind map topic being typed in (the map stays): its words and where it was. */
   onTopicGone?: MindMapDeps['onTopicGone'];
   /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
@@ -139,7 +139,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     commit: (ops, label) => deps.commit(ops, label),
     look: () => sceneLook(),
     ...(deps.announce ? { announce: deps.announce } : {}),
-    onClose: (id, reason, kept) => deps.onEditorClose?.(id, reason, kept),
+    onClose: (id, reason, kept, words) => deps.onEditorClose?.(id, reason, kept, words),
     ...(deps.reveal ? { reveal: deps.reveal } : {}),
     ...(deps.onTyping ? { onTyping: deps.onTyping } : {}),
   });

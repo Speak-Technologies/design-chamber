@@ -75,9 +75,9 @@ export type TextEditorDeps = {
   announce?: (text: string) => void;
   /**
    * The editor closed. `removed`: the item went away while it was open (the editor's notices say so); `kept` then
-   * holds what was typed, to go back in with the item.
+   * holds what was typed, to go back in with the item, and `words` it as plain text (for the notice).
    */
-  onClose?: (id: string | null, reason: CloseReason, kept?: KeptWords) => void;
+  onClose?: (id: string | null, reason: CloseReason, kept?: KeptWords, words?: string) => void;
   /**
    * What of the board can be seen past the bars floating over it (px in the view), and the least zoom to type at.
    * When typing starts the camera moves so the whole field shows there. Absent or null: the camera stays.
@@ -902,7 +902,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     if (s.target.kind === 'topic') s.target.closed?.();
     deps.onTyping?.(false);
     if (refocus && view.element.isConnected) view.element.focus({ preventScroll: true });
-    deps.onClose?.(s.id, reason, reason === 'removed' ? keptOf(s) : undefined);
+    deps.onClose?.(s.id, reason, reason === 'removed' ? keptOf(s) : undefined, reason === 'removed' ? plainOf(s.value as RichText) : undefined);
   };
 
   /** What was typed, as ops that write it into the item once it is back (`removed`). Read now: the session ends. */

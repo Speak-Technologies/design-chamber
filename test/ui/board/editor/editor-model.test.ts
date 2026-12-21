@@ -26,6 +26,7 @@ import {
   pageEntries,
   pickPage,
   PUT_BACK_OVERFLOW_SENTENCE,
+  putBackAllSentence,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackFullSentence,
@@ -488,4 +489,11 @@ test('the notice reads as a sentence for every kind of item that can be typed in
   assert.equal(said('mindmap'), 'The agent removed the mind map you were editing.');
   assert.equal(said('topic'), 'The agent removed the item you were editing.', 'an unknown kind reads as an item');
   assert.equal(noticeView({ kind: 'removed-editing', id: 'n', label: 'topic' }).text, 'The agent removed the topic you were editing.');
+});
+
+test('Put all back says how many went back, and what is still waiting', () => {
+  assert.equal(putBackAllSentence(3, 0), 'Put 3 items back with what you typed.');
+  assert.equal(putBackAllSentence(1, 0), 'Put 1 item back with what you typed.');
+  assert.equal(putBackAllSentence(2, 1), 'Put 2 items back with what you typed. 1 item is still waiting.');
+  assert.equal(putBackAllSentence(0, 2), null, 'nothing went back: the failure says why');
 });

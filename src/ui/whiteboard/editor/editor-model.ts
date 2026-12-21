@@ -358,6 +358,13 @@ export const withoutNotice = (said: readonly ChromeNotice[], id: string): Chrome
 /** The oldest waiting item went back on its own because too many were waiting. */
 export const PUT_BACK_OVERFLOW_SENTENCE = 'Lots of removed items were waiting, so the oldest was put back with what you typed.';
 
+/** Put all back: how many went back, and how many still wait (their failure is said on its own). */
+export const putBackAllSentence = (back: number, left: number): string | null => {
+  if (back === 0) return null;
+  const done = `Put ${back} ${back === 1 ? 'item' : 'items'} back with what you typed.`;
+  return left === 0 ? done : `${done} ${left} ${left === 1 ? 'item is' : 'items are'} still waiting.`;
+};
+
 /** Too many were waiting and the oldest could not go back. */
 export const putBackDroppedSentence = (label: string): string => `Too many removed items were waiting and the oldest ${label} couldn’t be put back, so what you typed in it is gone.`;
 

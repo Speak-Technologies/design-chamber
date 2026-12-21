@@ -5,21 +5,28 @@
 
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import { plural } from '../../model/format.ts';
-import type { ChromeNotice, ClashEntry, ClashField, PageEntry, SaveState } from './port.ts';
+import type { BoardLayout, ChromeNotice, ClashEntry, ClashField, PageEntry, SaveState } from './port.ts';
 
-/** How many notices show at once; older ones wait behind them until the newer ones are dismissed. */
+/** How many notices show at once on the page; older ones wait behind them until the newer ones are dismissed. */
 export const NOTICES_VISIBLE_MAX = 3;
+/** On the rail and the phone the band keeps to about a third of the board: two notices. */
+const NOTICES_COMPACT_MAX = 2;
+/** The one notice that holds every waiting "removed while you were editing" notice once two or more wait. */
+export const REMOVED_GROUP_ID = 'removed-editing-all';
+/** The start of the typed words in a waiting notice. */
+const WORDS_MAX = 32;
 /** A page title or item label inside a sentence. */
 const NAME_MAX = 40;
 /** A reason from the service or the parser. */
 const REASON_MAX = 160;
 
 export type NoticeTone = 'info' | 'warning' | 'error';
-export type NoticeActionId = 'show' | 'undo' | 'use-mine' | 'try-again' | 'ask-to-fix' | 'restore-last-good' | 'put-back' | 'discard-typed' | 'restore-before-agent';
+export type NoticeActionId = 'show' | 'undo' | 'use-mine' | 'try-again' | 'ask-to-fix' | 'restore-last-good' | 'put-back' | 'discard-typed' | 'put-all-back' | 'discard-all' | 'restore-before-agent';
 
 export type NoticeAction = { id: NoticeActionId; label: string; /** What a screen reader hears when the label alone is not enough. */ describe?: string };
 
-export type ClashRow = { id: string; label: string; what: string; action: NoticeAction };
+/** One row of a notice's list: a clash with Use mine, or a waiting item with Put back and Discard (`extra`). */
+export type ClashRow = { id: string; label: string; what: string; action: NoticeAction; extra?: NoticeAction };
 
 export type NoticeView = {
   id: string;
@@ -80,8 +87,24 @@ export const otherViewSentence = (count: number): string => `${plural(count, 'it
 
 export const PRUNED_SENTENCE = 'Some earlier steps can’t be undone because the agent changed those items.';
 
+/** Two or more waiting "removed while you were editing" notices, folded into one by `visibleNotices`. */
+export type RemovedGroup = { kind: 'removed-editing-all'; id: string; entries: ReadonlyArray<{ id: string; label: string; words?: string }> };
+/** A notice as the band draws it. */
+export type BandNotice = ChromeNotice | RemovedGroup;
+
+/** “Pricing tiers for the…”, or '' when nothing but spaces was typed. */
+const quoted = (words: string | undefined): string => {
+  const start = shortText(words ?? '', WORDS_MAX);
+  return start === '' ? '' : `“${start}”`;
+};
+
+/** "sticky note “Pricing tiers”": which waiting item a button acts on. */
+const waitingName = (label: string, words: string | undefined): string => [label, quoted(words)].filter(Boolean).join(' ');
+
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** `pages`: the board's pages now; an agent change on a page that is gone says the page was removed. */
-export const noticeView = (notice: ChromeNotice, pages?: readonly PageEntry[]): NoticeView => {
+export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): NoticeView => {
   switch (notice.kind) {
     case 'agent-change': {
       if (pages !== undefined && !pages.some((page) => page.id === notice.pageId)) {
@@ -124,7 +147,25 @@ export const noticeView = (notice: ChromeNotice, pages?: readonly PageEntry[]): 
     case 'removed-editing': {
       const label = shortText(notice.label, NAME_MAX) || 'item';
       const text = `The agent removed the ${label} you were editing.`;
-      return { id: notice.id, tone: 'warning', text, detail: 'What you typed is kept.', actions: [{ id: 'put-back', label: 'Put it back' }, { id: 'discard-typed', label: 'Discard what I typed' }], clashes: [], announce: text };
+      const words = quoted(notice.words);
+      const name = waitingName(label, notice.words);
+      const actions: NoticeAction[] = [
+        { id: 'put-back', label: 'Put it back', describe: `Put it back: ${name}` },
+        { id: 'discard-typed', label: 'Discard what I typed', describe: `Discard what I typed: ${name}` },
+      ];
+      return { id: notice.id, tone: 'warning', text, detail: words === '' ? 'What you typed is kept.' : `What you typed is kept: ${words}`, actions, clashes: [], announce: text };
+    }
+    case 'removed-editing-all': {
+      const text = `The agent removed ${plural(notice.entries.length, 'item')} you were editing.`;
+      const actions: NoticeAction[] = [
+        { id: 'put-all-back', label: 'Put all back', describe: `Put all back: ${plural(notice.entries.length, 'item')} with what you typed` },
+        { id: 'discard-all', label: 'Discard all', describe: `Discard all you typed in ${plural(notice.entries.length, 'item')}` },
+      ];
+      const rows: ClashRow[] = notice.entries.map((entry) => {
+        const name = capitalised(waitingName(shortText(entry.label, NAME_MAX) || 'item', entry.words));
+        return { id: entry.id, label: name, what: '', action: { id: 'put-back', label: 'Put back', describe: `Put back: ${name}` }, extra: { id: 'discard-typed', label: 'Discard', describe: `Discard what I typed: ${name}` } };
+      });
+      return { id: notice.id, tone: 'warning', text, detail: 'What you typed in each is kept.', actions, clashes: rows, announce: text };
     }
     case 'newer-schema': {
       const text = 'This board was made by a newer Design Chamber. You can look at it here, but not change it.';
@@ -135,10 +176,32 @@ export const noticeView = (notice: ChromeNotice, pages?: readonly PageEntry[]): 
   }
 };
 
-/** The notices in view: the newest few, newest last; the rest wait. `waiting` is how many are hidden. */
-export const visibleNotices = (notices: readonly ChromeNotice[]): { shown: readonly ChromeNotice[]; waiting: number } => {
-  const shown = notices.slice(-NOTICES_VISIBLE_MAX);
-  return { shown, waiting: notices.length - shown.length };
+export const noticesMax = (layout: BoardLayout): number => (layout === 'page' ? NOTICES_VISIBLE_MAX : NOTICES_COMPACT_MAX);
+
+/** A notice that stays in view however many come after it: words that wait, a save that failed, a file that can't be read. */
+const pinned = (notice: BandNotice): boolean =>
+  notice.kind === 'removed-editing' || notice.kind === 'removed-editing-all' || notice.kind === 'broken-file' || notice.kind === 'save-failed';
+
+/**
+ * The notices in view, oldest first; the rest wait and `waiting` counts them. Two or more waiting "removed while you
+ * were editing" notices fold into one (at the place of the newest), so they take one slot. The pinned ones stay in
+ * view; the slots left go to the newest of the rest, so a new agent notice is always drawn (KI-96).
+ */
+export const visibleNotices = (notices: readonly ChromeNotice[], max = NOTICES_VISIBLE_MAX): { shown: readonly BandNotice[]; waiting: number } => {
+  const removed = notices.filter((notice): notice is Extract<ChromeNotice, { kind: 'removed-editing' }> => notice.kind === 'removed-editing');
+  let list: readonly BandNotice[] = notices;
+  if (removed.length > 1) {
+    const newest = removed[removed.length - 1];
+    const group: RemovedGroup = { kind: 'removed-editing-all', id: REMOVED_GROUP_ID, entries: removed.map(({ id, label, words }) => ({ id, label, ...(words === undefined ? {} : { words }) })) };
+    list = notices.flatMap((notice): BandNotice[] => (notice.kind !== 'removed-editing' ? [notice] : notice === newest ? [group] : []));
+  }
+  const keep = new Set(list.filter(pinned).slice(-max));
+  for (let index = list.length - 1; index >= 0 && keep.size < max; index -= 1) {
+    const notice = list[index];
+    if (notice !== undefined) keep.add(notice);
+  }
+  const shown = list.filter((notice) => keep.has(notice));
+  return { shown, waiting: list.length - shown.length };
 };
 
 /** The save state's words for the quiet status next to the controls (requirement spec "Top bar shows Saved or Saving…"). */

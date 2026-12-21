@@ -438,7 +438,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const q = await open('page', 1400, 900, theme, `${tag}-kept`);
       await openBoard(q, slug);
       await center(q, 660, 230, 1);
-      const removedCount = () => q.guest('return doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"]").length');
+      // Waiting items: a notice each, or a row each in the one notice they fold into once two or more wait.
+      const removedCount = () => q.guest('return doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"]").length + doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing-all\\"] .dc-wb-clash").length');
+      const removedNotices = () => q.guest('return doc.querySelectorAll(".dc-wb-notice[data-kind^=\\"removed-editing\\"]").length');
+      const focusOnBoard = () => q.guest('return doc.activeElement?.classList.contains("dc-wb-surface") ?? false');
       const sentences = () => q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"info\\"]")].map((n) => n.querySelector(".dc-wb-notice-text")?.textContent ?? "")');
       // The agent's own notices and passing sentences are closed so the band shows the ones under test (it shows 3).
       const closeOthers = async () => {
@@ -446,7 +449,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await sleep(150);
       };
       const press = async (label) => {
-        const ok = await q.guest(`const b = [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"] button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (b) b.click(); return !!b`);
+        // Focused first, as a keyboard press would leave it: the board gets the keyboard back after (KI-97).
+        const ok = await q.guest(`const b = [...doc.querySelectorAll(".dc-wb-notice[data-kind^=\\"removed-editing\\"] button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)}); if (b) { b.focus(); b.click(); } return !!b`);
         await sleep(200);
         return ok;
       };
@@ -485,13 +489,48 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await sayOne();
         await closeOthers();
       }
-      check((await removedCount()) === 3, `${tag}: kept: three removed items give three notices, sentences in between (${await removedCount()})`);
-      check(await q.guest('return !doc.querySelector(".dc-wb-notice[data-kind=\\"removed-editing\\"] .dc-wb-notice-close")'), `${tag}: kept: a notice that holds typed words has no ×`);
-      check(await q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"]")].every((n) => [...n.querySelectorAll("button")].some((b) => b.textContent.trim() === "Discard what I typed"))'), `${tag}: kept: letting the words go is its own named button`);
+      check((await removedCount()) === 3 && (await removedNotices()) === 1, `${tag}: kept: three removed items wait in one notice with a row each, sentences in between (${await removedCount()} in ${await removedNotices()})`);
+      check(await q.guest('return !doc.querySelector(".dc-wb-notice[data-kind^=\\"removed-editing\\"] .dc-wb-notice-close")'), `${tag}: kept: a notice that holds typed words has no ×`);
+      const groupButtons = await q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing-all\\"] .dc-wb-notice-actions button")].map((b) => b.textContent.trim())');
+      check(groupButtons.includes('Put all back') && groupButtons.includes('Discard all'), `${tag}: kept: Put all back and Discard all (${groupButtons.join(', ')})`);
+      const rows = await q.guest('return [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing-all\\"] .dc-wb-clash")].map((r) => [r.querySelector(".dc-wb-clash-label").textContent, [...r.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))])');
+      check(rows.length === 3 && rows.every(([label]) => /^Sticky note “WORDS_[ABC]”$/.test(label)), `${tag}: kept: each row names the item and the words typed (${rows.map(([l]) => l).join(' | ')})`);
+      check(rows.every(([label, names]) => names.length === 2 && names.every((name) => name.endsWith(label))), `${tag}: kept: each row's buttons say which item they act on`);
       await q.shot(`${tag}-05-three-notices`);
-      for (let n = 0; n < 3; n += 1) await press('Put it back');
-      check((await boardHas('WORDS_A')) && (await boardHas('WORDS_B')) && (await boardHas('WORDS_C')), `${tag}: kept: all three come back with their words`);
-      check((await removedCount()) === 0, `${tag}: kept: the notices go once the items are back`);
+      // One row's own Put back.
+      check(await q.guest('const r = [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing-all\\"] .dc-wb-clash")].find((x) => x.textContent.includes("WORDS_A")); const b = r?.querySelector("button"); if (b) { b.focus(); b.click(); } return !!b'), `${tag}: kept: a row has its own Put back`);
+      await checkSoon(async () => (await boardHas('WORDS_A')) && (await removedCount()) === 2, `${tag}: kept: that one comes back alone`);
+      check(await focusOnBoard(), `${tag}: kept: the keyboard is back on the board after a row's Put back`);
+      check(await press('Put all back'), `${tag}: kept: Put all back`);
+      await checkSoon(async () => (await boardHas('WORDS_B')) && (await boardHas('WORDS_C')) && (await removedCount()) === 0, `${tag}: kept: the rest come back with their words`);
+      check(await focusOnBoard(), `${tag}: kept: the keyboard is back on the board after Put all back (KI-97)`);
+      check((await sentences()).some((text) => text === 'Put 2 items back with what you typed.'), `${tag}: kept: it says how many went back`);
+      await closeOthers();
+
+      // Discard what I typed on one, and Discard all on two: the words go, and the keyboard is back on the board.
+      await typeIn('sh_demo', 'WORDS_GONE1');
+      await agentWrite((f) => {
+        const pg = f.pages.find((each) => each.id === 'p_ideas');
+        pg.items = pg.items.filter((i) => i.id !== 'sh_demo');
+      });
+      await checkSoon(async () => (await removedCount()) === 1 && (await removedNotices()) === 1, `${tag}: discard: one notice`);
+      check(await q.guest('const b = [...doc.querySelectorAll(".dc-wb-notice[data-kind=\\"removed-editing\\"] button")].find((x) => x.textContent.trim() === "Put it back"); return b?.getAttribute("aria-label") ?? ""') === 'Put it back: shape “WORDS_GONE1”', `${tag}: discard: the button says which item`);
+      check(await q.guest('return doc.querySelector(".dc-wb-notice[data-kind=\\"removed-editing\\"] .dc-wb-notice-detail")?.textContent ?? ""') === 'What you typed is kept: “WORDS_GONE1”', `${tag}: discard: the notice shows the words typed`);
+      check(await press('Discard what I typed'), `${tag}: discard: Discard what I typed`);
+      check((await removedCount()) === 0 && !(await boardHas('WORDS_GONE1')), `${tag}: discard: the words go`);
+      check(await focusOnBoard(), `${tag}: discard: the keyboard is back on the board (KI-97)`);
+      for (const [id, words] of [['sh_next', 'WORDS_GONE2'], ['tx_title', 'WORDS_GONE3']]) {
+        await typeIn(id, words);
+        await agentWrite((f) => {
+          const pg = f.pages.find((each) => each.id === 'p_ideas');
+          pg.items = pg.items.filter((i) => i.id !== id);
+        });
+        await checkSoon(async () => !(await q.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: discard: the field of ${id} closed with it`);
+      }
+      await checkSoon(async () => (await removedCount()) === 2, `${tag}: discard: two wait`);
+      check(await press('Discard all'), `${tag}: discard: Discard all`);
+      check((await removedCount()) === 0 && (await removedNotices()) === 0, `${tag}: discard: every waiting notice goes`);
+      check(await focusOnBoard(), `${tag}: discard: the keyboard is back on the board after Discard all`);
       await closeOthers();
 
       // A mind map topic removed while it is typed in (the map stays): its words wait in a notice too.
@@ -582,8 +621,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         risks.items = risks.items.filter((i) => !i.id.startsWith('f_'));
       });
       await checkSoon(() => q.guest(`return ${ED}.doc.state().board.pages.find((pg) => pg.id === 'p_risks').items.length < 100`), `${tag}: full: the agent made room`, 20000);
-      check(await press('Put it back'), `${tag}: full: the button is still there once there is room`);
-      check(await press('Put it back'), `${tag}: full: and the second one's`);
+      check(await press('Put all back'), `${tag}: full: Put all back is still there once there is room`);
       await checkSoon(() => boardHas('WORDS_CAP'), `${tag}: full: it lands with the words once the board has room`);
       await checkSoon(() => boardHas('WORDS_HELD'), `${tag}: full: the second lands with its words too`);
       check((await removedCount()) === 0 && !(await sentences()).some((text) => /board is full/.test(text)), `${tag}: full: the notice and its failure sentence go`);
@@ -678,6 +716,35 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     }
 
     // ------------------------------------------------------------ rail
+    // ------------------------------------------------------------ the band on the rail and the phone
+    if (part('band')) {
+      // Three items removed while typed in, and the agent's change: the band keeps to about a third of the board.
+      for (const [surface, width, height, extra, name] of [['panel', 320, 800, {}, 'rail-320'], ['panel', PHONE.width, PHONE.height, { device: PHONE.device }, 'phone-390']]) {
+        const tag = `${name}-${theme}-wb-editor-band`;
+        console.log(tag);
+        const p = await open(surface, width, height, theme, tag, extra);
+        await openBoard(p, 'sprint-retro');
+        for (const [id, words] of [['st_ship', 'Shipped early and told'], ['st_pair', 'Pair on billing'], ['st_docs', 'Docs first again']]) {
+          await p.guest(`${ED}.view.setSelection([${JSON.stringify(id)}]); return true`);
+          await p.key('Enter', { focus: '.dc-wb-surface' });
+          await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: ${id} opens for typing`);
+          await p.guest(`const i = ${ED}.tools.editor.input(); i.select(); return true`);
+          await typeText(p, words);
+          const next = await fileBoard(p, 'sprint-retro');
+          const pg = next.pages.find((each) => each.id === 'p_ideas');
+          pg.items = pg.items.filter((i) => i.id !== id);
+          await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(next))}); true`);
+          await checkSoon(async () => !(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: the field of ${id} closed with it`);
+        }
+        await sleep(400);
+        const band = await p.guest('const b = doc.querySelector(".dc-wb-notices").getBoundingClientRect(); const f = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); return { band: Math.round(b.height), board: Math.round(f.height), notices: doc.querySelectorAll(".dc-wb-notice").length, kinds: [...doc.querySelectorAll(".dc-wb-notice")].map((n) => n.dataset.kind) }');
+        check(band.notices <= 2 && band.kinds.includes('removed-editing-all'), `${tag}: two notices at most, the waiting ones folded into one (${band.kinds.join(', ')})`);
+        check(band.band <= band.board / 3 + 8, `${tag}: the band covers about a third of the board at most (${band.band} of ${band.board} px)`);
+        await p.shot(`${tag}-01-three-waiting`);
+        await p.close();
+      }
+    }
+
     if (part('rail')) {
       // A touch screen's rail: 44 px tools, the row still fits its box with its padding, at both widths.
       for (const width of [320, 480]) {

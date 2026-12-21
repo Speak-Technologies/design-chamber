@@ -591,9 +591,10 @@
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
+  /* The × spans the text and the buttons, so a 44 px touch × does not make the first line tall. */
   grid-template-areas:
     'icon body close'
-    'icon actions actions'
+    'icon actions close'
     'list list list';
   align-items: start;
   gap: var(--dc-s1) var(--dc-s2);

@@ -10,6 +10,7 @@
 
 import type { KnownArtifactSummary } from '../../../shared/api.ts';
 import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
+import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
 import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
@@ -60,6 +61,7 @@ import {
   LEAVE_WORDS_SENTENCE,
   PUT_BACK_OVERFLOW_SENTENCE,
   capRefusal,
+  putBackAllSentence,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackOnLeaveSentence,
@@ -160,7 +162,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
    * The notices of items (and mind map topics) the agent removed while they were typed in, and how to put each back.
    * An entry holds words the user typed: it leaves only when it is put back or the user discards it.
    */
-  type Waiting = { kind: 'item'; page: string; item: BoardItem; index: number; kept: KeptWords | undefined } | { kind: 'topic'; was: TopicWas };
+  type Waiting = { kind: 'item'; page: string; item: BoardItem; index: number; kept: KeptWords | undefined; words: string } | { kind: 'topic'; was: TopicWas };
   const putBacks = new Map<string, Waiting>();
   /** The timers of the passing sentences, by notice id (a sentence said again starts its time again). */
   const sayTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -200,6 +202,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     paintChrome();
   };
 
+  /**
+   * The button pressed in a notice went with it: the keyboard goes back to the board, not to the page body (KI-97).
+   * Never taken from somewhere else (the ask bar, an open field).
+   */
+  const settleFocus = (): void => {
+    const active = view.element.ownerDocument.activeElement;
+    if (active === null || active === view.element.ownerDocument.body || !active.isConnected) view.element.focus({ preventScroll: true });
+  };
+
   const waitingLabel = (entry: Waiting): string => (entry.kind === 'topic' ? 'topic' : removedItemLabel(entry.item.type));
 
   /**
@@ -226,7 +237,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     putBacks.set(noticeId, entry);
     // New words: a leave is held once for them too, even if one was held before.
     leaveHeld = false;
-    const next = withRemoved(said, { kind: 'removed-editing', id: noticeId, label: waitingLabel(entry) });
+    const words = entry.kind === 'topic' ? runsToPlain(entry.was.text) : entry.words;
+    const next = withRemoved(said, { kind: 'removed-editing', id: noticeId, label: waitingLabel(entry), words });
     said = next.said;
     const oldest = next.over === null ? undefined : putBacks.get(next.over);
     if (next.over !== null && oldest !== undefined) {
@@ -325,7 +337,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onTyping: (on) => {
       if (live()) chrome.el.dataset.typing = String(on);
     },
-    onEditorClose: (id, reason, kept) => {
+    onEditorClose: (id, reason, kept, words) => {
       const was = editingWas;
       editingWas = null;
       if (reason !== 'removed' || id === null || !live()) return;
@@ -333,7 +345,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         say('The agent removed the item you were editing.', 'warning');
         return;
       }
-      waitFor({ kind: 'item', ...was, kept });
+      waitFor({ kind: 'item', ...was, kept, words: words ?? '' });
     },
     onTopicGone: (was) => {
       if (live()) waitFor({ kind: 'topic', was });
@@ -445,6 +457,44 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       else paintChrome();
       selectPage(back.plan.page);
       view.setSelection([back.plan.id]);
+      settleFocus();
+    },
+    putBackAll: () => {
+      let back = 0;
+      let last: { page: string; id: string } | null = null;
+      let failed: string | null = null;
+      for (const [id, entry] of [...putBacks]) {
+        const outcome = tryPutBack(entry);
+        if (!outcome.ok) {
+          failed ??= outcome.message;
+          continue;
+        }
+        forgetSaid(id);
+        said = withoutNotice(said, `${id}-failed`);
+        back += 1;
+        last = { page: outcome.plan.page, id: outcome.plan.id };
+      }
+      // One sentence for what went back, one for why the rest could not (said once, like a single Put it back).
+      const done = putBackAllSentence(back, putBacks.size);
+      if (done !== null) say(done, 'info');
+      if (failed !== null) say(failed, 'warning', 'editor-put-back-all-failed');
+      else said = withoutNotice(said, 'editor-put-back-all-failed');
+      paintChrome();
+      if (last !== null) {
+        selectPage(last.page);
+        view.setSelection([last.id]);
+      }
+      settleFocus();
+    },
+    discardAllTyped: () => {
+      // The user's own choice to let every waiting word go, as Discard what I typed is for one.
+      for (const id of [...putBacks.keys()]) {
+        said = withoutNotice(said, `${id}-failed`);
+        forgetSaid(id);
+      }
+      said = withoutNotice(said, 'editor-put-back-all-failed');
+      paintChrome();
+      settleFocus();
     },
     askToFix: (id) => {
       const notice = noticeOf(id);
@@ -468,6 +518,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (said.some((notice) => notice.id === id)) {
         said = withoutNotice(said, `${id}-failed`);
         forgetSaid(id);
+        settleFocus();
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),

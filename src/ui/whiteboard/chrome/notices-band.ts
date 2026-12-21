@@ -6,7 +6,7 @@
 import { plural } from '../../model/format.ts';
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
-import { noticeView, visibleNotices, type NoticeAction, type NoticeView } from './notice-model.ts';
+import { noticesMax, noticeView, visibleNotices, type BandNotice, type NoticeAction, type NoticeView } from './notice-model.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from './port.ts';
 
 export type NoticesBandHandle = {
@@ -19,7 +19,8 @@ const TONE_ICON: Record<NoticeView['tone'], IconName> = { info: 'info', warning:
 
 /** A notice the user can wave away. The ones that describe a state of the board stay until it is fixed. */
 // A removed-editing notice holds words the user typed: it has no ×, only Put it back and Discard what I typed.
-const dismissible = (notice: ChromeNotice): boolean => notice.kind !== 'broken-file' && notice.kind !== 'newer-schema' && notice.kind !== 'save-failed' && notice.kind !== 'removed-editing';
+const dismissible = (notice: BandNotice): boolean =>
+  notice.kind !== 'broken-file' && notice.kind !== 'newer-schema' && notice.kind !== 'save-failed' && notice.kind !== 'removed-editing' && notice.kind !== 'removed-editing-all';
 
 /** The save that failed is not in the list the editor sends: the band adds it, so the edit is never silently lost. */
 export const withSaveNotice = (state: Pick<ChromeState, 'notices' | 'save'>): readonly ChromeNotice[] =>
@@ -51,11 +52,18 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
       case 'restore-last-good':
         actions.restoreLastGood(notice.id);
         break;
+      // A row of the folded notice acts on its own waiting item (`itemId`).
       case 'put-back':
-        actions.putBack(notice.id);
+        actions.putBack(itemId ?? notice.id);
         break;
       case 'discard-typed':
-        actions.dismissNotice(notice.id);
+        actions.dismissNotice(itemId ?? notice.id);
+        break;
+      case 'put-all-back':
+        actions.putBackAll();
+        break;
+      case 'discard-all':
+        actions.discardAllTyped();
         break;
       case 'restore-before-agent':
         actions.restoreBeforeAgent(notice.id);
@@ -69,21 +77,23 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
     return b;
   };
 
-  const build = (notice: ChromeNotice, view: NoticeView): HTMLElement => {
+  const build = (notice: BandNotice, view: NoticeView): HTMLElement => {
     const urgent = notice.kind === 'broken-file' || notice.kind === 'save-failed';
     const node = h('div', { class: 'dc-wb-notice', 'data-tone': view.tone, 'data-kind': notice.kind, 'data-notice': view.id, role: urgent ? 'alert' : 'status' });
     const body = h('div', { class: 'dc-wb-notice-body' }, h('p', { class: 'dc-wb-notice-text' }, view.text));
     if (view.detail !== null) body.append(h('p', { class: 'dc-wb-notice-detail' }, view.detail));
     const actionsRow = h('div', { class: 'dc-wb-notice-actions' });
-    for (const action of view.actions) actionsRow.append(button(action, view, null, action.id === 'use-mine' || action.id === 'try-again' || action.id === 'ask-to-fix' ? 'dc-wb-notice-btn-main' : ''));
+    for (const action of view.actions) actionsRow.append(button(action, view, null, action.id === 'use-mine' || action.id === 'try-again' || action.id === 'ask-to-fix' || action.id === 'put-all-back' ? 'dc-wb-notice-btn-main' : ''));
     let list: HTMLElement | null = null;
     if (view.clashes.length > 0) {
       const listId = `dc-wb-clash-${view.id.replace(/[^A-Za-z0-9_-]/g, '')}`;
       const open = openLists.has(view.id) || layout === 'page';
-      list = h('ul', { class: 'dc-wb-clashes', id: listId, hidden: !open, 'aria-label': 'Items that changed' });
+      list = h('ul', { class: 'dc-wb-clashes', id: listId, hidden: !open, 'aria-label': notice.kind === 'removed-editing-all' ? 'Items you were editing' : 'Items that changed' });
       for (const clash of view.clashes) {
-        const row = h('li', { class: 'dc-wb-clash' }, h('span', { class: 'dc-wb-clash-label' }, clash.label), h('span', { class: 'dc-wb-clash-what' }, clash.what));
+        const row = h('li', { class: 'dc-wb-clash' }, h('span', { class: 'dc-wb-clash-label' }, clash.label));
+        if (clash.what !== '') row.append(h('span', { class: 'dc-wb-clash-what' }, clash.what));
         row.append(button(clash.action, view, clash.id, 'dc-wb-clash-btn'));
+        if (clash.extra !== undefined) row.append(button(clash.extra, view, clash.id, 'dc-wb-clash-btn'));
         list.append(row);
       }
       const toggle = h('button', { type: 'button', class: 'oc-sdk dc-wb-notice-btn dc-wb-clash-toggle', 'aria-expanded': String(open), 'aria-controls': listId }, `${open ? 'Hide' : 'Show'} ${plural(view.clashes.length, 'item')}`);
@@ -109,7 +119,7 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
 
   const update = (state: ChromeState): void => {
     layout = state.layout;
-    const { shown, waiting } = visibleNotices(withSaveNotice(state));
+    const { shown, waiting } = visibleNotices(withSaveNotice(state), noticesMax(layout));
     const keep = new Set<string>();
     const ordered: HTMLElement[] = [];
     for (const notice of shown) {

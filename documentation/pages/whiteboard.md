@@ -119,12 +119,20 @@ row in full when the window has room for it, above or below the button; with les
   read only meanwhile.
 - **Not saved: <reason>.** Your changes stay on the board; **Try again**.
 - **The agent removed the sticky note you were editing.** (or the text, shape, section, connector, mind map or
-  topic) "What you typed is kept." with **Put it back** and **Discard what I typed**. Put it back returns the item as
+  topic) "What you typed is kept: “the first words you typed”" with **Put it back** and **Discard what I typed**
+  (a screen reader hears which item each button is for). Put it back returns the item as
   it was, in its old place, with the words you typed, as one undo step. It never writes over what the agent did since:
   if the agent deleted the item's page, the item goes on the page on show ("Its page is gone, so the sticky note is
   back on Risks."); if the agent added an item with the same id again, yours comes back as a copy and the agent's is
   left alone ("The agent has added its own sticky note in its place, so yours is back as a copy."). A topic goes back
-  under its old parent at its old place, or on the map's main topic when the parent is gone too.
+  under its old parent at its old place, or on the map's main topic when the parent is gone too. A topic that had
+  topics under it comes back alone: the ones under it stay as the agent left them. If the agent removed the topic and
+  then the whole map, Put it back returns the map with the topic and your words in it.
+  - **Two or more waiting fold into one notice**: "The agent removed 3 items you were editing. What you typed in each
+    is kept." with **Put all back**, **Discard all** and a list (open on the page, behind Show 3 items on the rail and
+    the phone) with a row per item, named with the first words typed ("Sticky note “Pair on billing”"), each with its
+    own Put back and Discard. Put all back says "Put 3 items back with what you typed." and, if some can't land, why.
+  - After any of these buttons the keyboard is back on the board, so Ctrl+Z and the arrows work at once.
   - **The notice holds your words, so it never leaves on its own.** It has no ×, it is not timed, and no other
     sentence pushes it out (only the newest two passing sentences show; these notices are counted apart). It goes when
     the item is back or when you press Discard what I typed, which lets the words go.
@@ -137,11 +145,13 @@ row in full when the window has room for it, above or below the button; with les
   - **Leaving the board** (Library, or opening another item) puts every waiting item back first, so the words are
     saved with the board, and a toast says so. If one can't go back, the board stays open that once and says "What you
     typed can’t be put back yet, and leaving the board loses it. Make room and put it back, or leave again to go
-    without it." Words removed after that hold the next leave once more. The waiting words live only in the open view: they are not in the draft, so closing the app or a
-    reload of the view loses them.
+    without it." Words removed after that hold the next leave once more. The waiting words live only in the open
+    view: they are not in the draft, so closing the app or a reload of the view loses them.
 - Also: the agent’s change was undone (**Undo**), and a clash with your other Design Chamber view.
 
-At most three notices show; the rest are counted. A notice slides in with a short fade and move (off with reduced
+At most three notices show on the page and two on the rail and the phone, so the band keeps to about a third of the
+board; the rest are counted. Waiting words, a failed save and a file that can't be read always stay in view, and the
+newest of the rest fill the other places, so a new agent notice is never hidden behind waiting words. A notice slides in with a short fade and move (off with reduced
 motion). Agent-written names are cut to 40 characters, flattened to one line and shown as text only.
 
 ### Phone and view mode

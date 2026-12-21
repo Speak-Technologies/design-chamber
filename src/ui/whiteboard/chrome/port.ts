@@ -51,7 +51,8 @@ export type ChromeNotice =
   | { kind: 'save-failed'; id: string; reason: string }
   /** The file does not parse or breaks the rules (AD-9). `line` is 1-based or null. */
   | { kind: 'broken-file'; id: string; reason: string; line: number | null; hasLastGood: boolean; canRestore: boolean }
-  | { kind: 'removed-editing'; id: string; label: string }
+  /** An item (or topic) the agent removed while it was typed in: `label` is what it was, `words` the start of what was typed. */
+  | { kind: 'removed-editing'; id: string; label: string; words?: string }
   | { kind: 'newer-schema'; id: string }
   | { kind: 'info'; id: string; text: string; tone: 'info' | 'warning' };
 
@@ -124,6 +125,9 @@ export type ChromeActions = {
   askToFix: (noticeId: string) => void;
   restoreLastGood: (noticeId: string) => void;
   putBack: (noticeId: string) => void;
+  /** Every waiting "removed while you were editing" item back with its words, then Discard all for the words. */
+  putBackAll: () => void;
+  discardAllTyped: () => void;
   restoreBeforeAgent: (noticeId: string) => void;
   dismissNotice: (noticeId: string) => void;
   /** The selection bar on a touch screen: Duplicate and Delete what is selected, each one undo step. */
