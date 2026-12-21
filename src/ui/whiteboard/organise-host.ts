@@ -1,0 +1,51 @@
+// What the organising parts of the whiteboard (minimap, find, item links, nested pages, align and tidy; WP-W5) are
+// given by the board editor. One small port, so each part is tested and built without the editor: it can read the
+// board and the view, make one undo step, say a sentence in the notices band and move the camera. Nothing here is
+// markup. Page titles, item text and links are agent-written data: they reach the DOM through `textContent` only.
+
+import type { GoTo } from '../../shared/board/links.ts';
+import type { BoardFile, BoardId, BoardOp } from '../../shared/board/schema.ts';
+import type { BoardLayout } from './chrome/port.ts';
+import type { BoardView } from './render/board-view-types.ts';
+
+export type OrganiseHost = {
+  view: BoardView;
+  /** The board's stage: a part that draws over the board mounts its element here (it is `position: relative`). */
+  stage: HTMLElement;
+  layout: BoardLayout;
+  /** A coarse pointer: 44 px targets and taps, not keys, in what a part says. */
+  coarse: boolean;
+  /** The board as the doc has it now (null while it loads or when it can't be read). */
+  board: () => BoardFile | null;
+  /** The page on show. */
+  pageId: () => BoardId | null;
+  selectPage: (id: BoardId) => void;
+  /** The board can't be changed right now (a view mount, a broken file, an old version). */
+  readOnly: () => boolean;
+  /**
+   * One undo step. A change the board refuses (a cap, read only) is said in the notices band and `false` comes back.
+   * `true`: it landed (or there was nothing to change).
+   */
+  commit: (ops: BoardOp[], label: string) => boolean;
+  /** A passing sentence of the editor's own in the notices band. A repeat under the same `key` takes the place of the last. */
+  say: (text: string, tone: 'info' | 'warning', key?: string) => void;
+  /** Said through the screen reader's live region (not shown). */
+  announce: (text: string) => void;
+  /** Where popovers, menus and dialogs mount. */
+  popupHost: () => HTMLElement;
+  /** The keyboard goes back to the board. */
+  focusBoard: () => void;
+  /** A web address: ask first, then open it in the user's browser (the same path every other link takes). Never `javascript:`. */
+  openExternal: (url: string) => void;
+  /** Show a link target: switch page, show a hidden section, select the item and move the camera there (smooth, instant under reduced motion). */
+  goTo: (target: GoTo) => void;
+  /** The items selected now. */
+  selection: () => readonly BoardId[];
+};
+
+/** What a mounted part gives back. `update` is called when the board, the page or the selection changed; `follow` when the camera moved. */
+export type OrganisePart = {
+  update: () => void;
+  follow?: () => void;
+  dispose: () => void;
+};

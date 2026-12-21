@@ -21,6 +21,7 @@ import { launchMap } from '../board/mindmap/fixtures.ts';
 import { ServiceError } from './service-error.ts';
 import { registerBoardComments } from '../../../src/ui/whiteboard/editor/board-comments-port.ts';
 import { createFakeBoardComments, type FakeBoardCommentsHooks } from './fake-board-comments.ts';
+import { alignBoard, findBoard, linksBoard, manyBoard, pagesBoard } from './fake-organise-boards.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
 type Handler = (req: Req) => unknown;
@@ -47,6 +48,8 @@ export type FakeWhiteboardHooks = WhiteboardFakes & {
   comments: FakeBoardCommentsHooks;
   /** List the media boards (W2): pictures, a missing one and a table; 200 pictures; a table board. */
   seedMedia: () => void;
+  /** List the organising boards (W5): align-board, find-board, links-board, pages-board and many-board (600 notes). */
+  seedOrganise: () => void;
   /** Every upload part fails with this sentence until set back to null (the Retry path). */
   failUploads: (message: string | null) => void;
   /** The next restore answers that these pictures or videos did not come back. */
@@ -403,6 +406,14 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       add('pictures-board', '200 pictures', picturesBoard());
       for (let n = 1; n <= PICTURES_200; n += 1) fakes.media.agentAdd('pictures-board', `assets/photo-${n}.png`, pngBytes(400, 300, (n * 37) % 360, `Photo ${n}`));
       add('table-board', 'Quarterly numbers', tableBoard());
+    },
+    seedOrganise: () => {
+      if (summaries.has('find-board')) return;
+      add('align-board', 'Scattered notes', alignBoard());
+      add('find-board', 'Launch plan', findBoard());
+      add('links-board', 'Linked board', linksBoard());
+      add('pages-board', 'Nested pages', pagesBoard());
+      add('many-board', 'Many notes', manyBoard());
     },
     failUploads: (message) => {
       uploadFailure = message;
