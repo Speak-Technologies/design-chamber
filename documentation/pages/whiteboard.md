@@ -643,7 +643,7 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
   page, is refused in a sentence and changes nothing. On a touch screen only the grip drags.
 - **Move to page** is a button in the toolbar of any selection: it lists the other pages (indented) and moves the
   selected items, a section with what it holds and the connectors between moved things. Locked items stay and are
-  counted ("2 items moved. 1 locked item stayed."). One case is not counted yet: a section moved with a locked item inside it (KI-132). One Undo step.
+  counted ("2 items moved. 1 locked item stayed."). One case is not counted yet: a section moved with a locked item inside it (KI-306). One Undo step.
 - **Delete page** asks first, naming the page, its item count and the pages inside it ("Delete "Plan" and its 4 items? The
   2 pages inside it move to the top level. You can undo this."), and is one Undo step; the last page can't be deleted.
 - Not available: copied-link text for an item on another board, and duplicating a page. There is no screen for either.

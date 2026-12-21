@@ -79,7 +79,7 @@ describe('placing a sticker', () => {
   });
 });
 
-test('the four arrows carry a light halo under their ink, so they read on a dark board too (KI-126)', () => {
+test('the four arrows carry a light halo under their ink, so they read on a dark board too (KI-300)', () => {
   for (const name of ['arrow-right', 'arrow-left', 'arrow-up', 'arrow-down']) {
     const layers = stickerLayers(name, { x: 0, y: 0, w: 100, h: 100 });
     assert.ok(layers !== null, name);

@@ -560,7 +560,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
 
-### KI-127: Finger drawing is on only when no pen has been seen, and there is no switch for a pen user who also wants to draw with a finger
+### KI-301: Finger drawing is on only when no pen has been seen, and there is no switch for a pen user who also wants to draw with a finger
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/input/pointer-input.ts` (`downRoute` input) · owner: ui-ux-developer, with a product decision first
 **What:** after a pen touches the board, a finger only pans for half a second, then draws again. There is no setting to make a finger always pan or always draw.
 **Who:** a tablet user with a pen · **Seen:** a finger draws when they meant to scroll once the pen has been idle
@@ -569,7 +569,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Ask the owner whether the Draw options row should have a "Pen only" switch. If yes: add a `penOnly` flag to `DrawState`, a toggle button in `chrome/tool-options.ts`, and pass it to the input layer so a touch becomes a pan whenever it is on and a pen has been seen this session. Test in `test/ui/model/board/draw-model.test.ts` and extend the `draw` part of `test/ui/visual/scenarios/whiteboard-draw.mjs`.
 
-### KI-128: Undo of Arrange snaps back instead of sliding
+### KI-302: Undo of Arrange snaps back instead of sliding
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/arrange.ts` · owner: ui-ux-developer
 **What:** Align, Distribute and Tidy up slide the items to their new spots, but Undo (and Redo) put them back at once with no slide.
 **Who:** anyone arranging a selection · **Seen:** the items jump on Undo
@@ -578,7 +578,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/ui/whiteboard/editor/board-editor.ts`, when an Undo or Redo changes only the positions of items that are in view, hand the old and new frames to the same slide the arrange part uses (skip it under reduced motion and over 200 items). Extend the `arrange` part of `test/ui/visual/scenarios/whiteboard-organise.mjs` with a frame at 100 ms after Undo.
 
-### KI-129: Tidy up chooses its column count by a simple rule and can lay a mixed selection out in a way the user did not expect
+### KI-303: Tidy up chooses its column count by a simple rule and can lay a mixed selection out in a way the user did not expect
 🟣 Minor · found 2026-12-21 · `src/ui/model/board/tidy.ts` · owner: ui-ux-developer
 **What:** Tidy up picks the number of columns from the selection's overall shape. A selection of very different sizes (a wide banner among notes) can end up in a grid that is correct but not what the user pictured. Undo restores it.
 **Who:** anyone tidying a mixed selection · **Seen:** one wide item making a column wider than the rest
@@ -587,7 +587,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Collect five real mixed selections from the owner's boards, add them as cases in `test/ui/board/align-tidy.test.ts`, and try grouping by size class before choosing columns in `src/ui/model/board/tidy.ts`. Keep the existing cases green.
 
-### KI-130: The minimap draws the items layer again when the contents change while the view is panned away from every item
+### KI-304: The minimap draws the items layer again when the contents change while the view is panned away from every item
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/minimap.ts` (`drawBase`) · owner: ui-ux-developer
 **What:** the items layer is redrawn on any change to the page's contents, including a change (the agent's write, a remote edit) that lands off the visible area. On a 3,000-item board a burst of such changes redraws the whole layer each time.
 **Who:** someone with a very large board open while the agent edits it · **Seen:** none in the harness at 3,000 items (one redraw takes a few milliseconds)
@@ -596,7 +596,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/ui/whiteboard/minimap.ts`, coalesce `drawBase` to one call per animation frame and skip it when the changed items' boxes are all inside the already drawn marks. Measure with the `perf` part of `test/ui/visual/scenarios/whiteboard-organise.mjs` plus a loop of 50 remote changes.
 
-### KI-131: The Tidy up notice covers the top of a large selection
+### KI-305: The Tidy up notice covers the top of a large selection
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/arrange.ts` (the notice goes through `host.say`) · owner: ui-ux-developer
 **What:** "Already lined up. Nothing moved." and the other Arrange notices appear at the top centre of the board, over the top handles of a selection that reaches that high.
 **Who:** anyone arranging a large selection · **Seen:** the notice over the rotate handle
@@ -605,7 +605,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Move the board notice below the top row when the selection's top edge is within 60 px of it, in the notice host in `src/ui/whiteboard/chrome/chrome.ts`, or let the notice be dismissed by a click on the board. Check at 320, 480 and 1400 px in the `arrange` part of `test/ui/visual/scenarios/whiteboard-organise.mjs`.
 
-### KI-132: Moving a section that holds a locked item leaves that item pointing at the moved section, and the notice does not say it stayed
+### KI-306: Moving a section that holds a locked item leaves that item pointing at the moved section, and the notice does not say it stayed
 🟣 Minor · found 2026-12-21 · `src/shared/board/pages.ts` (`moveItemsToPageOps`, about lines 285 to 311) · owner: backend-developer
 **What:** when a section moves to another page and one of the items inside it is locked, the locked item stays on the old page but its `in` still names the moved section. `skippedLocked` stays 0, so the notice ("N items moved.") does not say a locked item stayed, and `parseBoard` reports a non-fatal `board-missing-ref`.
 **Who:** anyone moving a section that holds a locked item · **Seen:** a quiet notice and a board warning
@@ -614,7 +614,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `moveItemsToPageOps` count a locked member of a moved section in `skippedLocked` and clear its `in` (a `set` op with `in` removed). Add a case to `test/shared/board/pages.test.ts`: the board parses with no `board-missing-ref` and `skippedLocked` is 1. Gates: `npm run typecheck`, `node --test test/shared/board/pages.test.ts`.
 
-### KI-133: A search that runs out of its text budget with no match says "No matches."
+### KI-307: A search that runs out of its text budget with no match says "No matches."
 🟣 Minor · found 2026-12-21 · `src/ui/model/board/find-model.ts` (`countView`, about lines 61 to 64) · owner: ui-ux-developer
 **What:** the search reads at most 4,000,000 characters. If that runs out with no match, `findText` returns `more: true` but the bar says "No matches.", as if the whole board had been read.
 **Who:** someone searching a board near the 5 MB size cap · **Seen:** "No matches." for a word that is further down
@@ -623,7 +623,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `countView`, when `more` is true and there are zero matches, say the search stopped early (for example "Stopped searching early. Narrow the search or search one page."). Add a test in `test/ui/board/find-model.test.ts`. Gates: `npm run typecheck`, `node --test test/ui/board/find-model.test.ts`.
 
-### KI-134: The eraser rebuilds every stroke before any box test, once per coalesced point
+### KI-308: The eraser rebuilds every stroke before any box test, once per coalesced point
 🟣 Minor · found 2026-12-21 · `src/shared/board/ink/` (`eraseTargets`, which calls `readStroke` on each stroke) · owner: backend-developer
 **What:** while the eraser drags, each coalesced pointer point makes `eraseTargets` rebuild every stroke on the page (`readStroke`) before it tests the stroke's stored box. With 1,500 strokes a frame costs about 43 ms, with 3,000 about 87 ms.
 **Who:** someone erasing on a page with more than about a thousand strokes · **Seen:** the eraser lags behind the pointer
@@ -632,7 +632,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `eraseTargets`, test the stored `x`, `y`, `w`, `h` of each stroke against the eraser's box before calling `readStroke`, or cache the rebuilt strokes for the length of one eraser drag. Add a test with 3,000 strokes that counts `readStroke` calls (only the strokes near the eraser) and extend the perf part of `test/ui/visual/scenarios/whiteboard-draw.mjs`.
 
-### KI-135: A drawing the board refused stays painted for up to 3 seconds, and the eraser says "Erased N drawings." without knowing it worked
+### KI-309: A drawing the board refused stays painted for up to 3 seconds, and the eraser says "Erased N drawings." without knowing it worked
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/draw.ts` (settling) and `src/ui/whiteboard/tools/eraser.ts` · owner: ui-ux-developer
 **What:** `ToolHost.commit` does not say whether the editor accepted the change. When a drawing is refused (a full board, a failed apply) the settled line is still painted for up to 3 seconds and then vanishes, and the eraser announces "Erased N drawings." even when nothing was removed.
 **Who:** someone drawing or erasing on a full board, or when saving fails · **Seen:** a line that disappears, or an announcement that is wrong
@@ -641,7 +641,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Make `ToolHost.commit` return the editor's boolean. In `draw.ts` drop the settling line at once when it is false (the editor already says why). In `tools/eraser.ts` announce only when it is true. Test both with a fake host in `test/ui/board/` and add a full-board case to the draw scenario.
 
-### KI-136: 1,000 elbow connectors take about 900 ms to route each time the region is rebuilt
+### KI-310: 1,000 elbow connectors take about 900 ms to route each time the region is rebuilt
 🟣 Minor · found 2026-12-21 · `src/shared/board/route.ts` · owner: backend-developer
 **What:** elbow connectors are routed again for every region rebuild. With 1,000 of them that is about 900 ms, so a board full of elbow connectors stalls on load and on a big move.
 **Who:** someone with hundreds of elbow connectors on one page · **Seen:** a pause when opening or moving
@@ -650,7 +650,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/route.ts` cache the route per connector, keyed by both ends' boxes and the connector's style, and drop an entry when either end moves. Test that a second build of 1,000 connectors makes no route calls and that moving one end routes only that connector. Measure with the page of 1,000 connectors in `test/shared/board/`.
 
-### KI-137: The emoji picker's group tabs scroll sideways at 320 px and nothing shows there are more
+### KI-311: The emoji picker's group tabs scroll sideways at 320 px and nothing shows there are more
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/emoji-picker.ts`, `src/ui/styles/whiteboard-emoji.css` · owner: ui-ux-developer
 **What:** at 320 px (and the 390 px phone) six of the ten group tabs fit across; the rest scroll sideways with no fade or arrow.
 **Who:** someone on the narrow rail · **Seen:** Search still finds everything, so no emoji is out of reach
@@ -659,7 +659,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `.dc-wb-emoji-tabs` add the edge fade other scroll strips use (see the pages strip in `whiteboard-organise-pages.css`), toggled from a scroll listener in `emoji-picker.ts`. Add a check to `whiteboard-emoji.mjs` rail part that a fade shows at 320 px and is gone at 480 px.
 
-### KI-138: The Recently used tab with only a few emoji leaves a tall empty grid
+### KI-312: The Recently used tab with only a few emoji leaves a tall empty grid
 🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-emoji.css` · owner: ui-ux-developer
 **What:** the grid box is six rows tall whatever it holds, so Recently used with two emoji shows a large blank area under them.
 **Who:** anyone with few recent emoji · **Seen:** the picker looks half empty
@@ -669,7 +669,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 > When Recently used holds fewer than 2 rows, show a muted line under them ("Emoji you place show up here.") in `emoji-picker.ts`, using the empty-state classes already in `whiteboard-emoji.css`. Cover it in the `emoji` part of `whiteboard-emoji.mjs`.
 
 
-### KI-139: Pasting an emoji into the emoji picker search finds nothing
+### KI-313: Pasting an emoji into the emoji picker search finds nothing
 🟡 Nit · found 2026-12-21 · `src/ui/model/board/emoji-model.ts:151` (`searchEmoji`) · owner: ui-ux-developer
 **What:** the picker's search matches words in an emoji's name and keywords, never the emoji character itself, so pasting an emoji into the search box gives no results.
 **Who:** someone pasting an emoji instead of typing its name · **Seen:** visible: **No emoji match "😃"**
