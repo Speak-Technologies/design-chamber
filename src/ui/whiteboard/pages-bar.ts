@@ -8,6 +8,7 @@
 import { addPageOps, moveItemsToPageOps, pageTree, removePageOps } from '../../shared/board/pages.ts';
 import { freeId } from '../../shared/board/ops.ts';
 import type { BoardId, BoardItem } from '../../shared/board/schema.ts';
+import { trackBottomSheet } from '../components/bottom-sheet.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { btn, confirmDialog, openMenu, openPopover, openSheet, type MenuEntry } from '../components/kit.ts';
@@ -336,11 +337,14 @@ export const mountPages = (host: OrganiseHost): PagesPart => {
     };
 
     body.append(empty, treeView.el);
+    let stopSheet: (() => void) | null = null;
     const onClose = (): void => {
       closeMenu?.();
       closeMenu = null;
       panel = null;
       panelTree = null;
+      stopSheet?.();
+      stopSheet = null;
       trigger.setAttribute('aria-expanded', 'false');
       treeView.dispose();
     };
@@ -349,6 +353,9 @@ export const mountPages = (host: OrganiseHost): PagesPart => {
       const sheet = openSheet(host.popupHost(), { title: 'Pages', variant: 'bottom', onClose });
       sheet.body.append(body);
       sheet.foot.append(foot);
+      // The sheet sits in the auto-height app wrapper, where a percentage max-height never resolves: track the host
+      // like the rail's other bottom sheet so the panel stays under the screen top, its header and list in reach.
+      stopSheet = trackBottomSheet(host.popupHost(), sheet, () => undefined);
       closer = (restore = true) => {
         sheet.close();
         if (restore) trigger.focus();

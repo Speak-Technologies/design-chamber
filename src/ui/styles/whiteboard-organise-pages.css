@@ -150,6 +150,11 @@
   gap: var(--dc-s2);
   min-width: 0;
 }
+/* On the phone the tree lives in a bottom sheet: its body is the list's scroller and keeps its scroll off the board behind. */
+.dc-sheet[data-variant='bottom'] .dc-sheet-body:has(> .dc-pg-panel) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .dc-pg-note {
   margin: 0;
   padding: var(--dc-s2) var(--dc-s3);
