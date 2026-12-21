@@ -61,6 +61,9 @@ import type { PictureView } from './system-pictures.ts';
 import { startMediaUpload, type UploadJob } from './media-upload.ts';
 
 /** What the page lends the view: the one save, a way to read the system again, and the pictures. */
+/** Files that land between two reads of the system while a long batch is added. */
+const BATCH_RELOAD_EVERY = 10;
+
 export type AssetGroupsHost = {
   /** The system the files go to. */
   id: string;
@@ -243,6 +246,7 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
   const startNext = async (): Promise<void> => {
     if (pumping) return;
     pumping = true;
+    let sinceReload = 0;
     for (;;) {
       const next = uploads.find((upload) => upload.state === 'queued');
       if (next === undefined || disposed) break;
@@ -267,7 +271,12 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
         }, 2400);
         const target = outcome.group === null ? 'Other' : nameOf(outcome.group);
         say(`Added ${shownName(next.file.name)} to ${target}.`);
-        await host.added().catch(() => undefined);
+        // One read of the system when the batch is done, and one every 10 files on the way so the pictures appear as they land.
+        sinceReload += 1;
+        if (sinceReload >= BATCH_RELOAD_EVERY || !uploads.some((upload) => upload.state === 'queued')) {
+          sinceReload = 0;
+          await host.added().catch(() => undefined);
+        }
       } else if (outcome.cancelled) {
         uploads = uploads.filter((upload) => upload !== next);
         say(`Cancelled ${shownName(next.file.name)}. Nothing was added.`);
@@ -428,7 +437,7 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
     const isCover = state.cover === item.file;
     if (item.kind === 'picture') {
       const blocked = coverBlock(current());
-      entries.push(isCover ? { id: 'cover', label: 'Use as cover', disabled: true, reason: 'It is the cover now.' } : blocked === null ? { id: 'cover', label: 'Use as cover' } : { id: 'cover', label: 'Use as cover', disabled: true, reason: blocked });
+      entries.push(isCover ? { id: 'cover', label: 'Use as cover', disabled: true, reason: 'It’s the cover now.' } : blocked === null ? { id: 'cover', label: 'Use as cover' } : { id: 'cover', label: 'Use as cover', disabled: true, reason: blocked });
     }
     const savedGroup = group.id !== OTHER_GROUP_ID;
     if (savedGroup) {
@@ -682,7 +691,12 @@ export const mountAssetGroups = (host: AssetGroupsHost): AssetGroupsView => {
     body.replaceChildren(...parts.filter((part): part is HTMLElement => part !== null));
     if (scroller !== null) scroller.scrollTop = scrollTop;
     if (focused !== null) {
-      const target = el.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`) ?? (focused.startsWith('ag:tile:') ? el.querySelector<HTMLElement>('.dc-ag-tile-main') : null);
+      // What had the keyboard is gone (a deleted group's ⋯, a moved tile): the next best thing, never the page behind.
+      const target =
+        el.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`) ??
+        (focused.startsWith('ag:tile:') ? el.querySelector<HTMLElement>('.dc-ag-tile-main') : null) ??
+        el.querySelector<HTMLElement>('[data-focus-key="ag:new"]:not(:disabled)') ??
+        el.querySelector<HTMLElement>('.dc-ag-tile-main, .dc-ag-more-btn');
       if (target !== null) {
         if (target.classList.contains('dc-ag-tile-main')) for (const tile of target.closest('.dc-ag-tiles')?.querySelectorAll<HTMLElement>('.dc-ag-tile-main') ?? []) tile.tabIndex = tile === target ? 0 : -1;
         target.focus({ preventScroll: true });

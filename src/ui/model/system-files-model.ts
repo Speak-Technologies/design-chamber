@@ -52,6 +52,18 @@ export const shownText = (raw: string, max: number = NAME_SHOWN_MAX): string => 
 export const baseOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 export const folderOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
+/**
+ * A sentence the service built about these files (the used-file question, the "Moved ..." line, a refusal): each file's own
+ * name in it is swapped for the cleaned and cut name the rows show, and the rest has its display controls taken out, so a
+ * name with a direction override can't turn the question around and a 500-character name can't fill the page.
+ */
+export const cleanFileSentence = (sentence: string, paths: readonly string[]): string => {
+  const names = [...new Set(paths.map(baseOf))].filter((name) => name !== '').sort((a, b) => b.length - a.length);
+  let out = sentence;
+  for (const name of names) out = out.split(name).join(fileName(`x/${name}`));
+  return shownText(out, 600);
+};
+
 /** The file's own name, as drawn. Never empty: a name of nothing but hidden characters reads "Unnamed file". */
 export const fileName = (path: string): string => {
   const shown = shownText(baseOf(path));

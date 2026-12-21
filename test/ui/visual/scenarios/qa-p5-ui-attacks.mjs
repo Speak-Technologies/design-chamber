@@ -175,6 +175,8 @@ const uploadsFlow = async (h, theme) => {
   h.check(await p.guest('return !doc.querySelector(".dc-ag img[src=x]")'), `${tag}: an HTML name stays text`);
   await p.shot(`${tag}-1-refused`);
   for (let n = 0; n < 2; n += 1) await p.guest('const b = [...doc.querySelectorAll(".dc-ag-up[data-state=failed] .oc-sdk-btn")].find((x) => x.textContent.trim() === "Dismiss"); b?.click(); return !!b').catch(() => null);
+  // the valid file of that drop (the one with the HTML name) is let finish first, so the service goes away on a quiet queue
+  await h.checkSoon(() => p.guest('return !doc.querySelector(".dc-ag-up[data-state=sending], .dc-ag-up[data-state=queued]")'), `${tag}: the earlier drop has finished`);
   // the service goes away mid-upload: the row says so with Try again, and Try again lands it
   await p.route('PUT /uploads/:id/:index', { throws: 'Failed to fetch' });
   await drop(p, 'social', [{ name: 'clip.mp4', bytes: 120_000, type: 'video/mp4' }]);
@@ -240,7 +242,8 @@ const staleFlow = async (h, theme) => {
   await showSection(h, p, 'colours');
   // the agent adds a file and the system changes (the feed tells the page)
   await seedFiles(p, [row('assets/media/hero.png', 812_400), row('assets/media/new-from-agent.png', 5000)]);
-  await p.host(`${FAKE}.systems.patchDetail('tidepool', {}); true`);
+  // the watcher's own event for this system (patchDetail only nudges the list, not an open system page)
+  await p.host(`${FAKE}.systems.redrawScreens('tidepool'); true`);
   await p.settle(1200);
   await showSection(h, p, 'assets');
   await p.settle(1200);

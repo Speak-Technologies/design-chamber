@@ -49,7 +49,7 @@ export type BoardHtmlOptions = {
    */
   eager?: boolean;
   /**
-   * `false`: play no video, so every video card says `VIDEO_OVER_BUDGET_SENTENCE` (KI-134). The board draws this way once more
+   * `false`: play no video, so every video card says `VIDEO_OVER_BUDGET_SENTENCE`. The board draws this way once more
    * when its videos take the whole document past `RENDER_DOC_MAX_BYTES` next to its fonts and logos.
    */
   playVideos?: boolean;

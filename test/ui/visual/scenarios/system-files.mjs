@@ -39,7 +39,7 @@ const openSystem = async (h, p, surface, tag) => {
 const showSection = async (h, p, section, tag) => {
   const folded = await p.guest(`return doc.querySelector(${JSON.stringify(ROW(section))})?.offsetParent === null`);
   if (folded) {
-    const area = section === 'assets' ? 'brand' : 'components';
+    const area = section === 'assets' ? 'brand' : section === 'colours' ? 'foundations' : 'components';
     await p.guest(`const head = doc.querySelector('.dc-syspg-area[data-area="${area}"] .dc-syspg-area-head'); head?.click(); return !!head`);
     await p.settle(200);
   }
@@ -180,7 +180,7 @@ const filesFlow = async (h, theme) => {
   h.check(await p.guest(`return doc.querySelector(${JSON.stringify(pickBox('intro.mp4'))})?.checked === true`), `${tag}: and the pick survives the reload`);
 
   // ---- no version could be kept: the notice shows
-  await p.host(`${FAKE}.systemFiles.noVersionNotice('This design system is too large to keep a version, so Undo is the way back for 30 minutes. After that, the files stay in the trash in your Designs folder.'); true`);
+  await p.host(`${FAKE}.systemFiles.noVersionNotice('This design system is too large to keep a version, so Undo covers the latest move for 30 minutes. After that, the files stay in the trash in your Designs folder.'); true`);
   await p.click('.dc-fv-bar .oc-sdk-btn', { text: 'Move 1 file to trash' });
   await h.checkSoon(() => p.guest('return !!doc.querySelector("[data-testid=files-version-notice]")'), `${tag}: the no version notice shows`);
   h.check((await text(p, '[data-testid=files-version-notice]')).includes('too large to keep a version'), `${tag}: with the service's words`);
@@ -245,6 +245,77 @@ const askFlow = async (h, theme) => {
   await p.click('.dc-syspg-sectionask');
   await h.checkSoon(async () => (await p.guest('return doc.activeElement?.value')) === 'About the Assets section in Tidepool: ', `${tag}: the section head asks about the whole section (${JSON.stringify(await p.guest('return doc.activeElement?.value'))})`);
 
+  await p.close();
+};
+
+
+// ---------------------------------------------------------------------------------------------- one chip per entry
+const chipsFlow = async (h, theme) => {
+  const tag = `files-chips-page-1400-${theme}`;
+  const p = await h.openPage({ width: 1400, height: 1000, surface: 'page', theme, label: tag });
+  console.log(tag);
+  await h.listReady(p);
+  await openSystem(h, p, 'page', tag);
+  await showSection(h, p, 'colours', tag);
+  const keys = JSON.parse(await p.guest('return JSON.stringify([...doc.querySelectorAll(".dc-sp-entry[data-entry^=\\"token:\\"]")].slice(0, 3).map((n) => n.dataset.entry))'));
+  h.check(keys.length === 3, `${tag}: three token rows to ask about (${keys.join(', ')})`);
+  const entry = (key) => `.dc-sp-entry[data-entry="${key}"]`;
+  const chips = () => p.guest('return doc.querySelectorAll(".dc-ask-chip:not([hidden])").length');
+  const asksBefore = (await pageLog(p)).asks.length;
+
+  // ---- ask about a row: 2 steps (its menu, Ask about this), and the chip names the entry
+  let steps = 0;
+  await press(p, `${entry(keys[0])} .dc-sp-more`);
+  steps += 1;
+  await p.waitFor('return !!doc.querySelector("[role=menuitem]")', 'the row menu');
+  await p.shot(`${tag}-1-row-menu`);
+  await p.click('[role=menuitem]', { text: 'Ask about this' });
+  steps += 1;
+  await h.checkSoon(async () => (await chips()) === 1, `${tag}: one chip for the first row`);
+  h.check(steps === 2, `${tag}: asking about a row takes 2 steps`);
+  h.check((await text(p, '.dc-ask-chip .dc-chip-code')) === '<token>', `${tag}: the chip says what it is (${await text(p, '.dc-ask-chip .dc-chip-code')})`);
+  h.check((await p.guest('return doc.activeElement?.tagName')) === 'TEXTAREA', `${tag}: the keyboard is in the ask box`);
+  h.check((await p.guest('return doc.querySelector(".dc-ask-input").value')) === '', `${tag}: no line is typed for the user (the chip is the subject)`);
+
+  // ---- a second row, then a third by Alt+Enter: a chip each
+  await press(p, `${entry(keys[1])} .dc-sp-more`);
+  await p.click('[role=menuitem]', { text: 'Ask about this' });
+  await h.checkSoon(async () => (await chips()) === 2, `${tag}: a second row, a second chip`);
+  await inView(p, `${entry(keys[2])} .dc-sp-more`);
+  await p.key('Enter', { alt: true, focus: `${entry(keys[2])} .dc-sp-more` });
+  await h.checkSoon(async () => (await chips()) === 3, `${tag}: Alt+Enter on a third row, a third chip (${await chips()})`);
+  await p.key('Enter', { alt: true, focus: `${entry(keys[2])} .dc-sp-more` });
+  await p.settle(200);
+  h.check((await chips()) === 3, `${tag}: the same row again adds nothing`);
+  h.check((await pageLog(p)).asks.length === asksBefore, `${tag}: nothing is sent until the user sends`);
+  await p.guest('doc.querySelector(".dc-ask")?.scrollIntoView({ block: "end" }); return true');
+  await p.shot(`${tag}-2-three-chips`);
+
+  // ---- one × takes one chip off; the others stay
+  await p.click('.dc-ask-extra .dc-iconbtn');
+  await h.checkSoon(async () => (await chips()) === 2, `${tag}: the × of a chip removes that one`);
+  await press(p, `${entry(keys[1])} .dc-sp-more`);
+  await p.click('[role=menuitem]', { text: 'Ask about this' });
+  await h.checkSoon(async () => (await chips()) === 3, `${tag}: and it can be added again`);
+
+  // ---- Send: the first entry is the route's entry, every other key rides in the message
+  await p.guest('const a = doc.querySelector(".dc-ask-input"); a.value = "Make these warmer"; a.dispatchEvent(new win.Event("input", { bubbles: true })); return true');
+  await p.click('.dc-ask .oc-sdk-btn', { text: 'Send' });
+  await h.checkSoon(async () => (await pageLog(p)).asks.length === asksBefore + 1, `${tag}: it is sent once`);
+  const sent = (await pageLog(p)).asks.at(-1);
+  h.check(sent.entry === keys[0], `${tag}: the agent gets the first entry's key (${sent.entry})`);
+  h.check((sent.text ?? '').startsWith('Make these warmer') && (sent.text ?? '').includes(`Also about these entries: ${keys[2]}, ${keys[1]}`), `${tag}: and the others by key (${JSON.stringify(sent.text)})`);
+  await h.checkSoon(async () => (await chips()) === 0, `${tag}: the chips go with the message`);
+
+  // ---- Escape in the box clears every chip
+  await press(p, `${entry(keys[0])} .dc-sp-more`);
+  await p.click('[role=menuitem]', { text: 'Ask about this' });
+  await press(p, `${entry(keys[1])} .dc-sp-more`);
+  await p.click('[role=menuitem]', { text: 'Ask about this' });
+  await h.checkSoon(async () => (await chips()) === 2, `${tag}: two chips again`);
+  await p.key('Escape', { focus: '.dc-ask-input' });
+  await h.checkSoon(async () => (await chips()) === 0, `${tag}: Escape clears every chip`);
+  h.check(await noOverflow(p), `${tag}: nothing scrolls sideways`);
   await p.close();
 };
 
@@ -639,6 +710,7 @@ export const run = async (h) => {
   for (const theme of ['light', 'dark']) {
     await go(`files-${theme}`, () => filesFlow(h, theme));
     await go(`ask-${theme}`, () => askFlow(h, theme));
+    await go(`chips-${theme}`, () => chipsFlow(h, theme));
     await go(`groups-${theme}`, () => groupsFlow(h, theme));
     await go(`manage-${theme}`, () => manageFlow(h, theme));
     for (const width of [320, 480]) await go(`rail-${width}-${theme}`, () => railFlow(h, 'panel', width, theme));

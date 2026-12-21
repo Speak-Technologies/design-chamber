@@ -10,6 +10,7 @@ import {
   FILES_UNDO_MS,
   NO_FILTER,
   canPickMore,
+  cleanFileSentence,
   countLimitNote,
   designsAmong,
   fileName,
@@ -175,4 +176,28 @@ test('Undo lasts 30 minutes, then the page says it is gone', () => {
   assert.equal(undoOpen(move, 1_000 + FILES_UNDO_MS), false);
   assert.equal(recentMoveLine(move, 2_000), 'Moved mark.svg to the trash.');
   assert.match(recentMoveLine(move, 1_000 + FILES_UNDO_MS + 5), /Undo is no longer available/);
+});
+
+test('a sentence built from a file name swaps the raw name for the one the rows show', () => {
+  const raw = `mark\u202Egnp.svg`;
+  const question = cleanFileSentence(`${raw} is the Logos group's first item. Remove it anyway?`, [`assets/logos/${raw}`]);
+  assert.equal(question, 'markgnp.svg is the Logos group\'s first item. Remove it anyway?');
+  assert.doesNotMatch(question, /[\u202A-\u202E\u2066-\u2069]/);
+});
+
+test('a very long name is cut in the sentence and the question still ends the sentence', () => {
+  const long = `${'x'.repeat(480)}.png`;
+  const line = cleanFileSentence(`Moved ${long} to the trash`, [`assets/media/${long}`]);
+  assert.ok(line.length < 200, `${line.length}`);
+  assert.match(line, /^Moved x+… to the trash$/);
+  const question = cleanFileSentence(`${long} is the Logos group's first item. Remove it anyway?`, [`assets/media/${long}`]);
+  assert.ok(question.endsWith('Remove it anyway?'));
+});
+
+test('a name of nothing but hidden characters reads Unnamed file in the sentence', () => {
+  assert.equal(cleanFileSentence('Moved \u200B\u200B to the trash', ['assets/media/\u200B\u200B']), 'Moved Unnamed file to the trash');
+});
+
+test('a sentence about several files keeps its words and loses its controls', () => {
+  assert.equal(cleanFileSentence('Moved 3 files to the trash\u202E', ['a/x.png', 'a/y.png', 'a/z.png']), 'Moved 3 files to the trash');
 });

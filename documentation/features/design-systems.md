@@ -301,10 +301,11 @@ the screen is in [the page doc](../pages/design-systems.md#files-phase-4)).
   "A file changed or moved while you were looking. Nothing was moved. Reload and try again."
 - **A system too large to keep a version** (more than 1,000 files or 100 MB in all, while a system may hold 256 MB)
   still moves files: no version is taken, and the answer says "This design system is too large to keep a version, so
-  Undo is the way back for 30 minutes. After that, the files stay in the trash in your Designs folder." Undo puts back
+  Undo covers the latest move for 30 minutes. After that, the files stay in the trash in your Designs folder." Undo puts back
   the files and `system.json` as usual, also with no version while the system is still over the limit (only the Undo of
-  a move does this; any other Undo there is still refused). A system keeps Undo for its 10 most recent changes, so an
-  11th change within the 30 minutes drops the oldest one (KI-168). If `system.json` is also too long to keep in Undo (over 262,144 characters), it
+  a move does this; any other Undo there is still refused). A system keeps Undo for its 10 most recent changes, and drops older ones sooner when the
+  file that holds them passes 1 MiB, so only the latest move can be counted on (KI-168). The panel offers Undo for the
+  latest move. If `system.json` is also too long to keep in Undo (over 262,144 characters), it
   is left as it is and the answer adds that it still lists the files and the agent will be asked to take them out.
   Every other change to such a system is still refused without a version, as before.
 - **A used file asks first.** The first try answers with the question and moves nothing: "mark.svg is the Logos
@@ -322,11 +323,14 @@ the screen is in [the page doc](../pages/design-systems.md#files-phase-4)).
 - **A system kept in a project repo** lists read only and refuses Move to trash with its usual sentence.
 
 ## Ask about this (Phase 4)
-Every file row, tile, asset group, component, component group and section head can start a question about itself:
-one line, "About mark.svg in Acme: ", lands in the page's ask bar for the user to finish and send through the same
-send-to-chat route as any ask (no new route). Existing text in the bar is kept. The names are cleaned of display and
-invisible characters and capped, because the line goes to the agent as the user's own words. No linked chat: the bar
-says it starts a new one. Off while an old version is on show.
+Every row of the panel that is an entry on the board (colour, type, component, note, pattern, brand, font, logo, icon)
+puts a chip for itself in the page's ask bar from its ⋯ or Alt+Enter: up to 10 chips, one per entry, each with its own ×.
+Sending uses the same send-to-chat route as any ask (no new route): the first chip is the route's `entry`, and the keys of
+the others go as a last line of the message, "Also about these entries: token:--a, type:body" (KI-169). A file row, tile,
+asset group, component group or section head has no board entry, so it puts one line, "About mark.svg in Acme: ", in the
+box for the user to finish; existing text in the box is kept (KI-170). Names are cleaned of display and invisible
+characters and cut, because they reach the agent as the user's own words. No linked chat: the bar says it starts a new
+one. Off while an old version is on show.
 
 ## Component groups (Phase 4)
 Components can sit in named groups ("Actions", "Inputs", "Feedback") on the board and in the panel.

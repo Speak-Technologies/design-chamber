@@ -33,6 +33,7 @@ import {
   setTile,
   shownName,
   stagedTotal,
+  savedSentence,
   useAsCover,
   videosOnBoard,
 } from '../../src/ui/model/asset-groups-model.ts';
@@ -153,6 +154,10 @@ test('"Use as cover" puts the picture first in Logos, which is what the service 
   const next = ok(useAsCover(LIST, 'assets/media/a.png'));
   assert.deepEqual(next.find((group) => group.id === 'logos')?.items, ['assets/media/a.png', 'assets/logos/mark.svg']);
   assert.equal(next.find((group) => group.id === 'photos')?.items.includes('assets/media/a.png'), false);
+});
+
+test('the notice for a new cover says the picture moved to the front of Logos', () => {
+  assert.equal(savedSentence('cover', 'hero.png'), 'Moved hero.png to the front of Logos. It\u2019s the cover now.');
 });
 
 test('with no Logos group the cover makes one; a group called Logos under another id blocks it, with a reason', () => {

@@ -165,12 +165,17 @@ The sections below describe an **internal** system (kept in the Designs folder).
 - **Where.** The rail and a phone show the Assets count; the list is on the page ([KI-141](../known-issues.md)).
 
 ### Ask about this (Phase 4)
-A file row, a tile, an asset group, a component, a component group and the head of every section have **Ask about this**
-(in the **⋯** menu; the section head has a button; Alt+Enter on a focused row). It puts one line in the ask bar, for
-example "About mark.svg in Tidepool: ", with the keyboard in the box. You finish it and send it like any message; what
-you had typed stays above it. With no chat linked yet the bar already says "Starts a new chat". On a phone the page
-switches to the board so the bar is on screen. While an old version is on show it is off and says why. Names in the
-line have invisible and direction characters taken out and are cut when long.
+Every row of the panel (a colour, type style, component, note, pattern, brand entry, font, logo or icon) has a **⋯**
+with **Ask about this**, and Alt+Enter does the same from a focused row. It puts a chip in the ask bar that names the entry
+("<token> --brand"), the same chip a click on the board makes. Ask about more rows and each adds its own chip, up to 10
+(an eleventh says so and waits for the first message to go). Each chip has its own **×**; Escape in the box clears them
+all. Nothing is sent until you press Send; the agent gets the first entry's key with the message and the others' keys on
+a last line ("Also about these entries: ..."). A file row, a tile, an asset group, a component group and the head of
+every section have **Ask about this** too, and those put one line in the box instead ("About mark.svg in Tidepool: "),
+because they have no entry on the board; what you had typed stays above it. With no chat linked yet the bar says
+"Starts a new chat". On a phone the page switches to the board so the bar is on screen. While an old version is on show it
+is off and says why. Names in a chip or a line have invisible and direction characters taken out and are cut when long.
+Asking about a row takes 2 steps (its ⋯, Ask about this).
 
 ### Component groups (Phase 4)
 Under **Components** on the full-screen page, **New group** opens a name box (Enter creates, Escape cancels). With groups,
@@ -181,7 +186,7 @@ with a version and **Undo** in the notice. A name that is empty, taken or "Other
 stays; if the system changed meanwhile the page says so once with **Reload and try again** and the text stays. A system
 holds up to 24 groups and the button's sentence says so when it is full. Steps: new group 2 (New group, name and
 Enter), move a component 2 (its menu, Move to). A repo-backed system, an old version or unsaved edits show the reason
-and no controls; the groups are still shown. The rail and a phone show "12 components, 3 groups" in the Components row
+and no controls; the groups are still shown, and a component's ⋯ then offers only Ask about this, never a move. The rail and a phone show "12 components, 3 groups" in the Components row
 and say groups are managed on the full page.
 
 ### Rail panel

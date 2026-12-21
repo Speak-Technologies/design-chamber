@@ -9,7 +9,9 @@ import { entryKeyOf } from '../../shared/system-board.ts';
 import { SYSTEM_NOTE_MAX, SYSTEM_USAGE_NOTE_MAX } from '../../shared/limits.ts';
 import type { TypeField } from '../../shared/token-edit.ts';
 import { h } from '../components/dom.ts';
-import { btn, iconBtn } from '../components/kit.ts';
+import { btn, iconBtn, openMenu } from '../components/kit.ts';
+import { ASK_ABOUT_LABEL, ASK_SUBJECT_MAX as ROW_NAME_MAX } from '../model/ask-about-model.ts';
+import { shownText } from '../model/system-files-model.ts';
 import { plural } from '../model/format.ts';
 import {
   checkValue,
@@ -41,6 +43,8 @@ export type SectionContext = {
   /** Remove a token from the system now (no confirm; the notice offers Undo). */
   removeToken: (name: string) => void;
   selectEntry: (entry: string) => void;
+  /** Ask about this: puts the entry in the ask bar as a chip (Phase 4 S3). `subject` is the row's own name. Null: no asking here (the rail). */
+  ask: ((entry: string, subject: string) => void) | null;
   /** The icon pictures for the Assets section (loads them when first asked). */
   icons: () => IconView;
   retryIcons: () => void;
@@ -193,6 +197,20 @@ const noteField = (ctx: SectionContext, path: 'tokens' | 'components' | 'pattern
 
 const wrapRow = (ctx: SectionContext, entry: string | null, children: Array<HTMLElement | null>): HTMLElement => {
   const row = h('li', { class: 'dc-sp-entry', 'data-entry': entry ?? null, 'aria-current': entry !== null && ctx.selectedEntry === entry ? 'true' : null }, ...children);
+  const head = row.querySelector('.dc-sp-entry-head');
+  const ask = ctx.ask;
+  if (entry !== null && ask !== null && head !== null) {
+    // The row's own name, as drawn: the page cleans and cuts it before it goes anywhere.
+    const name = (): string => row.querySelector('.dc-sp-name')?.textContent ?? '';
+    const more = iconBtn({
+      icon: 'more',
+      label: `Actions for ${shownText(name(), ROW_NAME_MAX)}`,
+      size: 'sm',
+      onClick: () => openMenu(more, [{ id: 'ask', label: ASK_ABOUT_LABEL }], () => ask(entry, name())),
+    });
+    more.classList.add('dc-sp-more');
+    head.append(more);
+  }
   if (entry !== null) {
     row.addEventListener('click', (event) => {
       if (event.target instanceof Element && event.target.closest('button, input, textarea, a')) return;

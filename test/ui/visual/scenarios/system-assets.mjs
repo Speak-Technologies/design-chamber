@@ -305,23 +305,28 @@ const manyFlow = async (h, theme) => {
   h.check(Date.now() - started < 6000, `${tag}: 1,000 assets open without a long wait (${Date.now() - started} ms)`);
   h.check((await p.guest('return doc.querySelectorAll(".dc-ag-tile").length')) === 1000, `${tag}: all 1,000 tiles are in the list`);
   h.check((await p.guest('return doc.querySelectorAll(".dc-ag-picture").length')) < 400, `${tag}: only the tiles near the screen load their picture (${await p.guest('return doc.querySelectorAll(".dc-ag-picture").length')})`);
+  // Three passes of 60 frames, each further down the list than the last so every pass meets tiles it has not drawn yet (scrolling back over loaded pictures costs more: KI-173). The frame interval is noisy on a shared machine: the median pass counts.
   await p.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  const frames = await p.guest(`return (async () => {
-    const scroller = doc.querySelector('.dc-syspg-scroll');
-    const times = [];
-    let last = performance.now();
-    for (let i = 0; i < 60; i += 1) {
-      scroller.scrollTop += 220;
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const now = performance.now();
-      times.push(now - last);
-      last = now;
-    }
-    return times;
-  })()`);
+  const passes = [];
+  for (let pass = 0; pass < 3; pass += 1) {
+    const frames = await p.guest(`return (async () => {
+      const scroller = doc.querySelector('.dc-syspg-scroll');
+      const times = [];
+      let last = performance.now();
+      for (let i = 0; i < 60; i += 1) {
+        scroller.scrollTop += 220;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const now = performance.now();
+        times.push(now - last);
+        last = now;
+      }
+      return times;
+    })()`);
+    passes.push(p95(frames));
+  }
   await p.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-  const worst = p95(frames);
-  console.log(`  frame interval p95 ${worst.toFixed(1)} ms over ${frames.length} frames at CPU x4`);
+  const worst = [...passes].sort((x, y) => x - y)[1];
+  console.log(`  frame interval p95 ${worst.toFixed(1)} ms (median of 3 passes: ${passes.map((n) => n.toFixed(1)).join(', ')}) over 60 frames each at CPU x4`);
   h.check(worst < 20, `${tag}: scrolling 1,000 assets at CPU x4 keeps the frame interval p95 under 20 ms (${worst.toFixed(1)} ms)`);
   await p.shot(`${tag}-1-scrolled`);
   await p.close();

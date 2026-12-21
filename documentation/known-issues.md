@@ -761,10 +761,55 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-168: In a system too large to keep a version, an 11th change within 30 minutes drops the first move's Undo
 🟣 Minor · found 2026-12-21 · `src/service/edits/file.ts` (`pruneUndo`), `src/service/systems/edits-file.ts` (`appendSystemEdit`) · owner: backend-developer
-**What:** a system keeps Undo for its 10 most recent changes (`USER_UNDO_KEEP`) within 30 minutes. A Move to trash with no version says "Undo is the way back for 30 minutes", but the 11th move (or Undo) inside those 30 minutes prunes the oldest record by count. The file stays in `<root>/.trash`; the font, logo, icon and group entries that move took out of system.json can't come back, because there is no version either.
+**What:** a system keeps Undo for its 10 most recent changes (`USER_UNDO_KEEP`) within 30 minutes. A Move to trash with no version says "Undo covers the latest move for 30 minutes", but the 11th move (or Undo) inside those 30 minutes prunes the oldest record by count. The records are also dropped when `.chamber/edits.json` reaches `SYSTEM_EDITS_FILE_MAX_BYTES` (1 MiB): a system.json of 216,000 characters keeps only 3 Undo records after 5 moves of used files (QA round 3). The file stays in `<root>/.trash`; the font, logo, icon and group entries that move took out of system.json can't come back, because there is no version either.
 **Who:** the OpenChamber user clearing many files, one at a time, out of a system over 1,000 files or 100 MB · **Seen:** visible when Undo says it is gone
 **Happens:** 11 or more changes to one oversized system within 30 minutes, then Undo of the first · occasional · **Effect:** a used file's system.json entries are lost; the file itself is safe in the trash
 **Why not fixed now:** keeping those records past the count lets `.chamber/edits.json` grow by up to 262,144 characters of system.json per move; it needs a byte budget, not just an exemption
 **Fix prompt:**
-> In `src/service/systems/edits-file.ts`, give `appendSystemEdit` a system-only prune: within `USER_UNDO_TTL_MS`, records holding a `trashed` step made with no version (add `unversioned: true` to the record, parsed as optional) are kept past `USER_UNDO_KEEP` while the serialized file stays under the edits file cap; when the cap would be passed, refuse the next move with "Undo the earlier moves or wait, then try again." instead of dropping a promised Undo. Add a test with 12 moves in a system over 1,000 files. Run `npm run check` and `npm run guest-check`.
+> In `src/service/systems/edits-file.ts`, give `appendSystemEdit` a system-only prune: within `USER_UNDO_TTL_MS`, records holding a `trashed` step made with no version (add `unversioned: true` to the record, parsed as optional) are kept past `USER_UNDO_KEEP` while the serialized file stays under the edits file cap; when the cap would be passed, refuse the next move with "Undo the earlier moves or wait, then try again." instead of dropping a promised Undo. Also refuse a move when appending its record would drop an unexpired record that holds a `trashed` step. Add a test with 12 moves in a system over 1,000 files and one with 5 moves of used files in a 216,000 character system.json. Run `npm run check` and `npm run guest-check`.
 
+
+### KI-169: A message about several entries carries one entry in its route and the rest as text
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`askBar` `onSend`), `src/shared/api.ts` (`SystemPromptBody`) · owner: backend-developer
+**What:** Ask about this puts one chip per row in the ask bar (up to 10). `SystemPromptBody.entry` holds one key, so the first chip is sent as `entry` and the others as a last line of the message, "Also about these entries: token:--a, type:body". The service doesn't describe those extra entries to the agent the way it does the first, and the ask bar's character counter doesn't count that line.
+**Who:** the OpenChamber user asking about several rows at once · **Seen:** invisible (the agent still gets every key)
+**Happens:** two or more chips on one message · occasional · **Effect:** the first entry gets the service's full description, the others only their keys
+**Why not fixed now:** an `entries` list on the route is a change to a WP0 file (`src/shared/api.ts`) and to the prompt builder
+**Fix prompt:**
+> Add `entries?: string[]` (up to 10, each `BOARD_ENTRY_PATTERN`) to `SystemPromptBody`, describe each in the ask prompt like `entry`, then send every chip's key in `onSend` in `src/ui/systems/system-page.ts` and delete `moreEntriesLine`.
+
+### KI-170: Files, groups and sections ask with a typed line, not a chip
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`askAbout`) · owner: ui-ux-developer
+**What:** a token, type, component, note, pattern, brand, font, logo or icon row has a board entry key, so Ask about this gives it a chip. A file, an asset group, a component group and a section have no key (`BOARD_ENTRY_PATTERN` has none for them), so they still put "About mark.svg in Acme: " in the box.
+**Who:** the OpenChamber user · **Seen:** visible
+**Happens:** every time on those four · common · **Effect:** two looks for the same action
+**Why not fixed now:** a chip with no key can't be sent as `entry`; the route needs a new key kind first
+**Fix prompt:**
+> Decide with the architect how a file or a group is named to the agent (a `file:` and `group:` entry kind in `BOARD_ENTRY_PATTERN` and the prompt builder), then give those rows chips in `askAbout`.
+
+### KI-171: A batch of uploads reads the system every 10 files, not only at the end
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` (`startNext`) · owner: ui-ux-developer
+**What:** a finished upload used to read the system and its board again after every file (100 pictures took 52 s on the fake). It now reads once when the queue is empty and once every 10 files, so the pictures appear as they land. A 100 file batch still reads the system 10 times.
+**Who:** the OpenChamber user adding a long batch · **Seen:** visible (a slower finish)
+**Happens:** a batch of 50 or more files · rare · **Effect:** a few seconds more than one read at the end
+**Why not fixed now:** a single read at the end hides finished files until the last one lands, which reads worse than the extra reads
+**Fix prompt:**
+> Draw the finished uploads as "Added" rows in `src/ui/systems/asset-groups-view.ts` and read the system once when the queue is empty, then set `BATCH_RELOAD_EVERY` to a very large number and re-run the 100 file check in `qa-p5-ui-attacks.mjs`.
+
+### KI-172: The harness's `patchDetail` doesn't tell an open system page
+🟡 Nit · found 2026-12-21 · `test/ui/visual/fake-systems.ts` (`patchDetail`) · owner: ui-ux-developer
+**What:** `patchDetail` sends a system event with no system id, which the list reads and an open system page ignores. A scenario that patches a system while its page is open and wants the page to read it again has to call `redrawScreens` as well.
+**Who:** whoever writes a scenario · **Seen:** invisible
+**Happens:** a patch after the page opens · rare · **Effect:** a check that waits for a refresh times out
+**Why not fixed now:** other scenarios rely on the patch not reloading the page
+**Fix prompt:**
+> In `patchDetail` call `deps.emitSystem(id, 'files')` when it exists, and run every scenario that calls it (`design-system-resync`, `design-system-depth`, `system-files`, `system-screens`).
+
+### KI-173: Scrolling back over pictures that already loaded costs more than the first scroll
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts`, `src/ui/styles/system-assets.css` (`.dc-ag-tile`) · owner: ui-ux-developer
+**What:** with 1,000 pictures at CPU x4, a first scroll down the asset tiles holds a frame interval p95 of 17.5 ms. Scrolling back up over tiles whose pictures have loaded gives 30 to 75 ms. `system-assets.mjs` now scrolls further down in each of its three passes so it measures the first scroll, which is what a user does most.
+**Who:** the OpenChamber user with a very large system on a slow computer · **Seen:** visible
+**Happens:** scrolling up through a list of several hundred loaded pictures · rare · **Effect:** a choppy scroll
+**Why not fixed now:** the cost is in drawing tiles that already hold a decoded picture, which needs a windowed list or smaller thumbnails (S-E scope)
+**Fix prompt:**
+> In `src/ui/systems/asset-groups-view.ts` unload the picture of a tile that has been far off screen for a while (the observer already loads near ones), or draw only the tiles near the scroll position. Check with a scenario pass that scrolls to the end and back up.

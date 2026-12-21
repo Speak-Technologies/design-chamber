@@ -11,6 +11,7 @@ import type { SystemComponentGroup } from '../../shared/types.ts';
 import { h, nextId } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { btn, iconBtn, openMenu, type MenuEntry } from '../components/kit.ts';
+import { entryKeyOf } from '../../shared/system-board.ts';
 import { ASK_ABOUT_LABEL, groupSubject } from '../model/ask-about-model.ts';
 import {
   COMPONENT_GROUPS_FULL,
@@ -44,7 +45,8 @@ export type ComponentGroupsHost = {
   /** The system changed elsewhere: read it again. */
   reload: () => void;
   /** Put "About the Actions group in Acme:" in the ask bar. */
-  ask: (subject: string) => void;
+  /** Ask about this: `entry` is the component's board entry key, so the chip names it for the agent. */
+  ask: (subject: string, entry?: string) => void;
 };
 
 export type ComponentGroupsInput = {
@@ -82,7 +84,7 @@ export const mountComponentGroups = (host: ComponentGroupsHost): ComponentGroups
   // ------------------------------------------------------------ changes
   /** Send one change. A refused change shows its sentence and leaves the list as it was. */
   const apply = async (change: Change, saved: string, focus: string | null): Promise<boolean> => {
-    if (saving) return false;
+    if (saving || state.locked !== null) return false;
     const checked = change.ok ? preCheck(change.groups, state.components.map((one) => one.id)) : change;
     if (!checked.ok) {
       notice = { sentence: checked.sentence, stale: checked.stale === true };
@@ -229,8 +231,18 @@ export const mountComponentGroups = (host: ComponentGroupsHost): ComponentGroups
     else if (choice === 'delete') void apply(deleteGroup(list, group.id), savedSentence('delete', name, deleteConsequence(group.components.length)), 'cg:new');
   };
 
+  const componentEntry = (id: string): string | undefined => {
+    try {
+      return entryKeyOf('component', id);
+    } catch {
+      return undefined;
+    }
+  };
+
   const componentMenu = (id: string, inGroup: string | null): MenuEntry[] => {
     const entries: MenuEntry[] = [{ id: 'ask', label: ASK_ABOUT_LABEL }];
+    // An old version or a repo's system: the page says why, and nothing here may save to the current system.
+    if (state.locked !== null) return entries;
     const targets = savedGroups(state.groups).filter((group) => group.id !== inGroup);
     if (targets.length > 0 || (inGroup !== null && inGroup !== OTHER_GROUP_ID)) entries.push({ separator: true });
     for (const target of targets) entries.push({ id: `move:${target.id}`, label: `Move to ${shownName(target.name)}` });
@@ -241,8 +253,8 @@ export const mountComponentGroups = (host: ComponentGroupsHost): ComponentGroups
 
   const runComponentAction = (id: string, name: string, choice: string): void => {
     const focus = `cg:more:${id}`;
-    if (choice === 'ask') host.ask(name);
-    else if (choice.startsWith('move:')) {
+    if (choice === 'ask') host.ask(name, componentEntry(id));
+    else if (choice.startsWith('move:') && state.locked === null) {
       const to = choice.slice(5);
       void apply(moveComponent(current(), id, to), savedSentence('move-component', shownName(name), to === OTHER_GROUP_ID ? 'Other' : nameOf(to)), focus);
     }
@@ -256,6 +268,8 @@ export const mountComponentGroups = (host: ComponentGroupsHost): ComponentGroups
     const name = state.components.find((one) => one.id === id)?.name ?? id;
     row.dataset.askAbout = shownName(name);
     const head = row.querySelector('.dc-sp-entry-head');
+    // The page's own row has the ⋯ for Ask about this: this one has that and the moves.
+    head?.querySelector('.dc-sp-more')?.remove();
     if (head !== null) {
       const more = iconBtn({
         icon: 'more',

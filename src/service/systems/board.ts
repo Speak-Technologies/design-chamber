@@ -172,7 +172,7 @@ export const createBoardService = (deps: BoardDeps): BoardService => {
 
       // Examples bundled one by one, fonts and logos checked, the document written (shared with the check).
       const first = await assembleBoardHtml(detail, source, options.scheme);
-      // Keyed by the first draw: a board drawn again without its videos (KI-134) is found under the same key next time.
+      // Keyed by the first draw: a board drawn again without its videos is found under the same key next time.
       const key = sha256(
         JSON.stringify({ g: BOARD_GENERATOR_VERSION, id, v: options.version ?? null, p: proposed === null ? null : [options.proposal, proposed.sha], s: options.scheme, html: sha256(first.html), assets: first.assetKeys.sort() }),
       );

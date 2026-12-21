@@ -34,7 +34,7 @@ export const SYSTEM_FILES_STALE_SENTENCE = 'A file changed or moved while you we
  * system may hold 256 MB): the move goes ahead with no version, and Undo is the way back.
  */
 export const SYSTEM_FILES_NO_VERSION_NOTICE =
-  'This design system is too large to keep a version, so Undo is the way back for 30 minutes. After that, the files stay in the trash in your Designs folder.';
+  'This design system is too large to keep a version, so Undo covers the latest move for 30 minutes. After that, the files stay in the trash in your Designs folder.';
 /** The same, when system.json is also too long to change with Undo, so it was left as it was. */
 export const SYSTEM_FILES_NO_VERSION_JSON_KEPT_NOTICE = `${SYSTEM_FILES_NO_VERSION_NOTICE} system.json still lists them because it is too long to change with Undo. The agent will be asked to take them out.`;
 /** The same, when the Undo record itself couldn't be saved: the trash is the only way back. */

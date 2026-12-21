@@ -19,6 +19,7 @@ import { currentDevice, menuOnThisDevice } from '../components/device.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { attachMenu, banner, bannerWithActions, btn, iconBtn, loadingRow, openSheet, type BtnHandle } from '../components/kit.ts';
 import { createAskBar, type AskBarHandle } from '../components/ask-bar.ts';
+import { isBoardEntryKey } from '../../shared/system-board.ts';
 import { createNotices } from '../components/notices.ts';
 import { openNewDialog } from '../components/new-dialog.ts';
 import { systems } from '../components/systems-store.ts';
@@ -91,9 +92,9 @@ import { mountFilesView, type FilesHost } from './files-view.ts';
 import { renderCover } from './system-cover.ts';
 import { NO_SYSTEM_FILES, groupsOf } from '../model/asset-groups-model.ts';
 import { coverView } from '../model/cover-model.ts';
-import { ASK_ABOUT_LABEL, ASK_OFF_VIEWING, askAboutText, mergedAsk, sectionSubject } from '../model/ask-about-model.ts';
+import { ASK_ABOUT_LABEL, ASK_CHIPS_FULL, ASK_SUBJECT_MAX, ASK_OFF_VIEWING, askAboutText, mergedAsk, moreEntriesLine, sectionSubject } from '../model/ask-about-model.ts';
 import { GROUPS_NEED_FILES, groupsOf as componentGroupsOf } from '../model/component-groups-model.ts';
-import { readOnlyFilesLine } from '../model/system-files-model.ts';
+import { readOnlyFilesLine, shownText } from '../model/system-files-model.ts';
 import { mountSystemScreens, type ScreensHandle } from './system-screens.ts';
 import { mountSystemBuild, type SystemBuildHandle } from './system-build.ts';
 import { renderSection, type SectionContext } from './section-panel.ts';
@@ -200,6 +201,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   /** The Files view's list (Phase 4 S2): read when the Assets section is on show, and again after every move. */
   let filesData: SystemFilesView | null = null;
   let filesLoad: 'idle' | 'loading' | 'ready' | 'error' = 'idle';
+  /** The system changed while another section was on show: the list is read again on the next visit to Assets. */
+  let filesStale = false;
   let filesFailure = '';
   let filesTicket = 0;
 
@@ -219,7 +222,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     const subject = row.dataset.askAbout ?? row.querySelector('.dc-sp-name')?.textContent ?? '';
     if (subject.trim() === '') return;
     event.preventDefault();
-    askAbout(subject);
+    askAbout(subject, row.dataset.entry);
   });
   const mobile = h('div', { class: 'dc-syspg-mobile oc-segmented', role: 'group', 'aria-label': 'Show' });
   const el = h('div', { class: 'dc-syspg', 'data-surface': surface, 'data-phone-view': phoneView, 'data-state': 'loading' }, header, notices.el, body, compact ? null : mobile);
@@ -266,7 +269,9 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
 
   const askBar: AskBarHandle = createAskBar({
     surface: compact ? 'panel' : 'page',
-    onSend: async (text, selection) => afterSend(await sendSystemMessage(id, { sessionId: detail?.sessionId ?? null }, { purpose: 'ask', text, ...(selection ? { entry: selection.key } : {}) })),
+    // The route carries one entry. The others ride in the message as their keys, so the agent gets every one.
+    onSend: async (text, selection, more) =>
+      afterSend(await sendSystemMessage(id, { sessionId: detail?.sessionId ?? null }, { purpose: 'ask', text: more.length === 0 ? text : `${text}\n\n${moreEntriesLine(more.map((one) => one.key))}`, ...(selection ? { entry: selection.key } : {}) })),
     onChipRemoved: () => {
       selectedEntry = null;
       board.focusEntry(null);
@@ -409,6 +414,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     build.relink();
     applyWanted();
     if (!compact && section === 'assets' && load === 'ready') void loadFiles();
+    else if (!compact && filesLoad !== 'idle') filesStale = true;
     if (detail !== null && detail.revision !== outOfDateAt) void loadOutOfDate();
     if (detail !== null && detail.revision !== codeAt) void loadCodeChanged(codeAt !== -1);
   };
@@ -477,25 +483,28 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   };
 
   // ------------------------------------------------------------ selecting
+  /** The ask bar's chip for one entry. The entry's own words are agent written: display controls out, one line, cut. */
+  const entrySelection = (from: SystemDetail, entry: string, where: SystemSection): WallSelection => {
+    const label = entryLabel(from, entry);
+    const text = shownText(label.text, ASK_SUBJECT_MAX);
+    return {
+      key: entry,
+      element: { screen: null, viewport: 'board', anchor: { selector: entrySelector(entry), text, html: '', rect: { x: 0, y: 0, w: 0, h: 0 }, point: { x: 0, y: 0 } } },
+      tag: label.tag,
+      where: sectionLabel(where),
+    };
+  };
+
   function select(next: SystemSection, entry?: string): void {
     if (!detail) return;
     section = next;
     expanded.add(AREA_OF_SECTION[next]);
     selectedEntry = entry ?? firstEntryOf(detail, next);
     board.focusEntry(selectedEntry);
-    if (entry !== undefined) {
-      const label = entryLabel(detail, entry);
-      const selection: WallSelection = {
-        key: entry,
-        element: { screen: null, viewport: 'board', anchor: { selector: entrySelector(entry), text: label.text, html: '', rect: { x: 0, y: 0, w: 0, h: 0 }, point: { x: 0, y: 0 } } },
-        tag: label.tag,
-        where: sectionLabel(next),
-      };
-      askBar.setSelection(selection);
-    }
+    if (entry !== undefined) askBar.setSelection(entrySelection(detail, entry, next));
     askingNote = false;
     paintPanel();
-    if (!compact && next === 'assets' && filesLoad === 'idle') void loadFiles();
+    if (!compact && next === 'assets' && (filesLoad === 'idle' || filesStale)) void loadFiles();
     panelScroll.querySelector<HTMLElement>('[aria-current="true"][data-entry]')?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -884,7 +893,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   const componentsView = mountComponentGroups({
     save: saveComponentGroups,
     reload: () => void reload().then(() => reloadStage()),
-    ask: (subject) => askAbout(subject),
+    ask: (subject, entry) => askAbout(subject, entry),
   });
 
   // ------------------------------------------------------------ files (Phase 4 S2)
@@ -900,6 +909,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   const loadFiles = async (): Promise<void> => {
     if (compact || disposed) return;
     filesTicket += 1;
+    filesStale = false;
     const mine = filesTicket;
     if (filesData === null) filesLoad = 'loading';
     paintFiles();
@@ -974,13 +984,18 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
 
   // ------------------------------------------------------------ Ask about this (Phase 4 S3)
   /** One line in the ask bar, "About mark.svg in Acme: ", for the user to finish and send. What they had typed stays. */
-  function askAbout(subject: string): void {
+  function askAbout(subject: string, entry?: string): void {
     if (!detail || disposed) return;
     if (viewing) {
       toast('info', ASK_OFF_VIEWING);
       return;
     }
-    askBar.setText(mergedAsk(askBar.text(), askAboutText(subject, detail.name)));
+    if (entry !== undefined && isBoardEntryKey(entry)) {
+      // A row of the system is a named entry on the board: one chip each, up to ten, and the agent gets the entry's key.
+      if (askBar.addSelection(entrySelection(detail, entry, section)) === 'full') toast('info', ASK_CHIPS_FULL);
+    } else {
+      askBar.setText(mergedAsk(askBar.text(), askAboutText(subject, detail.name)));
+    }
     // A phone shows the board or the sections, not both: the ask bar lives with the board.
     if (!compact && phoneView !== 'board') {
       phoneView = 'board';
@@ -1407,6 +1422,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     propose,
     removeToken,
     selectEntry: (entry) => select(section, entry),
+    ask: (entry, subject) => askAbout(subject, entry),
     icons: () => icons.view((current.icons ?? []).map((icon) => icon.file)),
     retryIcons: () => icons.retry(),
     groups: assetsView.el,

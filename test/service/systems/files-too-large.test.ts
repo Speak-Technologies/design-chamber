@@ -1,6 +1,6 @@
 // QA S-F finding 1: Move to trash in a design system too large to keep a version (more than 1,000 tracked files or
 // 100 MB, while the system itself may hold 256 MB). The move still happens, with no version, and the answer's
-// `edit.detail` says Undo is the way back for 30 minutes. At exactly 1,000 files and exactly 100 MB a version is still
+// `edit.detail` says Undo covers the latest move for 30 minutes. At exactly 1,000 files and exactly 100 MB a version is still
 // taken. With system.json also over the Undo text cap, system.json is left as it is so every change keeps its Undo.
 // Every other system edit is still refused when no version can be kept.
 

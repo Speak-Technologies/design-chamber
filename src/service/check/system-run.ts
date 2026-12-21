@@ -639,7 +639,7 @@ export const runSystemCheck = async (
     for (const scheme of boardRuns ? schemes : []) {
       // Every section laid out now (eager), so the areas measure their real height and every tile paints.
       const first = await assembleBoardHtml(drawDetail, drawSource, scheme, { eager: true });
-      // Over 60 MB with its videos, the board is drawn once more playing none (KI-134).
+      // Over 60 MB with its videos, the board is drawn once more playing none.
       const { assembled, result } = await bundleBoard(drawDetail, drawSource, scheme, first, { eager: true, mode: 'export' });
       remote.push(...[...assembled.components, ...assembled.patterns, ...assembled.brand].flatMap((entry) => entry.example?.remote ?? []));
       documents.set(scheme === 'dark' ? DARK_BOARD_FILE : BOARD_FILE, result.html);

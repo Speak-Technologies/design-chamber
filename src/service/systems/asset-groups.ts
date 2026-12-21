@@ -40,7 +40,7 @@ export const listAssetFiles = async (systemDir: string): Promise<Map<string, num
 
 /**
  * Page counts by a key naming the content (its hash, or its path, size and time), so a PDF is read once per content.
- * As many as a system may hold files (KI-135: a smaller cap missed on every file of a system with more PDFs than it), and
+ * As many as a system may hold files (a smaller cap would miss on every file of a system with more PDFs than it), and
  * least recently used first out: a read moves its entry to the end.
  */
 const PAGE_CACHE_MAX = SYSTEM_FILES_MAX;

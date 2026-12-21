@@ -38,6 +38,7 @@ import {
   SELECT_CAPPED,
   SYSTEM_FILES_TRASH_MAX,
   canPickMore,
+  cleanFileSentence,
   countLimitNote,
   designsAmong,
   fileFolder,
@@ -285,25 +286,55 @@ export const mountFilesView = (host: FilesHost): FilesView => {
       const gone = new Set(rows.map((row) => row.path));
       picked = new Set([...picked].filter((path) => !gone.has(path)));
       // The rows leave the list now; the fresh read that follows confirms it.
+      const before = shown.map((row) => row.path);
       if (input.view !== null) input = { ...input, view: withoutFiles(input.view, gone) };
-      recent = { editId: answer.answer.edit.id, label: answer.answer.edit.label, detail: answer.answer.edit.detail ?? '', at: Date.now() };
-      say(`${answer.answer.edit.label}.`);
-      host.moved(answer.answer);
+      const label = cleanFileSentence(answer.answer.edit.label, paths);
+      recent = { editId: answer.answer.edit.id, label, detail: answer.answer.edit.detail ?? '', at: Date.now() };
+      say(`${label}.`);
+      host.moved({ ...answer.answer, edit: { ...answer.answer.edit, label } });
       host.reload();
       paintAll();
+      settleFocus(before, gone);
       return;
     }
     const failure = trashFailure(answer.code, answer.message);
+    const sentence = cleanFileSentence(failure.sentence, paths);
     if (failure.kind === 'ask' && !confirmUsed) {
-      question = { sentence: failure.sentence, paths: rows.map((row) => row.path) };
+      question = { sentence, paths: rows.map((row) => row.path) };
       paintAll();
       askBox.querySelector<HTMLElement>('[data-focus-key="fv:cancel"]')?.focus();
       askBox.scrollIntoView({ block: 'nearest' });
       return;
     }
     question = null;
-    notice = { sentence: failure.sentence, stale: failure.kind === 'stale' };
+    notice = { sentence, stale: failure.kind === 'stale' };
     paintAll();
+  };
+
+  /**
+   * After rows leave the list the keyboard must not fall to the page: the row that now sits where the first one was, else
+   * the one before it, else the search box (or the empty state when there is no list at all).
+   */
+  const settleFocus = (before: readonly string[], gone: ReadonlySet<string>): void => {
+    const now = document.activeElement;
+    if (now instanceof HTMLElement && now !== document.body && el.contains(now) && now.closest('[hidden]') === null && !(now instanceof HTMLButtonElement && now.disabled)) return;
+    const first = before.findIndex((path) => gone.has(path));
+    const live = (path: string): boolean => !gone.has(path) && rowEls.has(path);
+    const target = before.slice(first + 1).find(live) ?? before.slice(0, Math.max(0, first)).reverse().find(live);
+    if (target !== undefined) {
+      setActive(target);
+      const li = rowEls.get(target);
+      li?.scrollIntoView({ block: 'nearest' });
+      // A protected file has no tick: its first control that works takes the keyboard.
+      (li?.querySelector<HTMLElement>('[data-ctl="pick"]:not(:disabled)') ?? li?.querySelector<HTMLElement>('.dc-fv-ctl:not(:disabled), .dc-iconbtn:not(:disabled)'))?.focus();
+      return;
+    }
+    const field = searchHost.querySelector<HTMLElement>('input');
+    if (field !== null && !ready.hidden) field.focus();
+    else {
+      message.tabIndex = -1;
+      message.focus();
+    }
   };
 
   const undoLast = (): void => {

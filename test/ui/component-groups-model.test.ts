@@ -22,7 +22,7 @@ import {
   preCheck,
   renameGroup,
 } from '../../src/ui/model/component-groups-model.ts';
-import { ASK_SUBJECT_MAX, askAboutText, mergedAsk } from '../../src/ui/model/ask-about-model.ts';
+import { ASK_CHIPS_FULL, ASK_SUBJECT_MAX, askAboutText, mergedAsk, moreEntriesLine } from '../../src/ui/model/ask-about-model.ts';
 
 const ids = ['button', 'card', 'input', 'modal'];
 const groups = (): ComponentGroupInput[] => [
@@ -133,4 +133,13 @@ test('the ask line keeps what the user already typed', () => {
   assert.equal(mergedAsk('Make it bolder', line), `Make it bolder\n${line}`);
   assert.equal(mergedAsk(`${line}why is it blue`, line), `${line}why is it blue`);
   assert.ok(ASK_SUBJECT_MAX > 0);
+});
+
+test('a message about several entries names every one after the first by its key', () => {
+  assert.equal(moreEntriesLine(['token:--brand', 'type:body']), 'Also about these entries: token:--brand, type:body');
+});
+
+test('the full sentence says what to do next, in plain words', () => {
+  assert.match(ASK_CHIPS_FULL, /up to 10 entries/);
+  assert.doesNotMatch(ASK_CHIPS_FULL, /\u2014/);
 });

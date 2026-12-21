@@ -631,3 +631,30 @@
     outline-color: Highlight;
   }
 }
+
+/* ---------------------------------------------------------------- more than one entry in the ask bar */
+/* The first entry's chip is the ask bar's own; the rest sit under it, and scroll when ten are attached. */
+.dc-ask-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--dc-s1);
+  max-height: 6rem;
+  overflow-y: auto;
+}
+.dc-ask-extra[hidden] {
+  display: none;
+}
+.dc-ask-extra .dc-ask-chip {
+  max-width: 100%;
+}
+
+/* ---------------------------------------------------------------- a panel row's ⋯ (Ask about this) */
+.dc-sp-entry-head .dc-sp-more {
+  margin-left: auto;
+  flex: none;
+}
+[data-dc-pointer='coarse'] .dc-sp-entry-head .dc-sp-more {
+  min-width: var(--dc-touch);
+  min-height: var(--dc-touch);
+}

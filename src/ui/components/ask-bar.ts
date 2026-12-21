@@ -11,6 +11,7 @@ import {
   askResultText,
   askSendState,
   askTarget,
+  chipAddition,
   chipLabel,
   type AskKey,
 } from '../model/ask-bar-model.ts';
@@ -29,7 +30,7 @@ export type AskLink = { sessionId: string | null; selectedId: string | null; sel
 export type AskBarOptions = {
   surface: 'panel' | 'page';
   /** Send the message (and the attached element, if any). Rejects with a sentence for the user. */
-  onSend: (text: string, selection: WallSelection | null) => Promise<AskOutcome>;
+  onSend: (text: string, selection: WallSelection | null, more: WallSelection[]) => Promise<AskOutcome>;
   /** The chip is gone (removed, or its message went out): the wall can forget the selected element. */
   onChipRemoved: () => void;
   /** Escape with nothing to remove: hand the keyboard back to the wall. */
@@ -41,6 +42,14 @@ export type AskBarHandle = {
   /** Show or remove the chip. Does not call `onChipRemoved`: the caller is reacting to the wall. */
   setSelection: (selection: WallSelection | null) => void;
   selection: () => WallSelection | null;
+  /**
+   * Add one more entry chip (Ask about this on a design system row): the first chip stays the one `selection` returns, the
+   * rest follow it, up to `ASK_CHIPS_MAX`. `present` when that entry is already attached, `full` when there is no room.
+   * `setSelection` starts over with one.
+   */
+  addSelection: (next: WallSelection) => 'added' | 'present' | 'full';
+  /** Every attached entry, the first chip first. */
+  selections: () => WallSelection[];
   /**
    * A chip that names something other than a wall element (a whiteboard's selection, or what is on show): its words
    * only. Removing it calls `onChipRemoved`; the caller keeps what the chip stands for. An element chip outranks it.
@@ -72,6 +81,8 @@ const keyOf = (event: KeyboardEvent): AskKey => ({
 export const createAskBar = (options: AskBarOptions): AskBarHandle => {
   const ids = { target: nextId('dc-ask-target'), hint: nextId('dc-ask-hint') };
   let selection: WallSelection | null = null;
+  /** Chips after the first. Only a design system's Ask about this adds them. */
+  let extras: WallSelection[] = [];
   let custom: { tag: string; text: string; where: string } | null = null;
   let link: AskLink = { sessionId: null, selectedId: null, selectedTitle: null };
   let viewing = false;
@@ -90,6 +101,7 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
   const chipWhere = h('span', { class: 'dc-ask-chip-where' });
   const removeChip = iconBtn({ icon: 'close', label: 'Remove the attached element', size: 'sm', onClick: () => clearChip() });
   const chip = h('div', { class: 'dc-ask-chip', role: 'group', 'aria-label': 'Attached element', hidden: true }, chipTag, chipText, chipWhere, removeChip);
+  const extraChips = h('div', { class: 'dc-ask-extra', role: 'group', 'aria-label': 'More attached entries', hidden: true });
   const failure = h('p', { class: 'dc-form-error dc-ask-msg', role: 'alert', hidden: true });
   const status = h('span', { class: 'dc-ask-status', role: 'status', 'aria-live': 'polite' });
   const target = h('span', { class: 'dc-ask-target', id: ids.target });
@@ -100,7 +112,7 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
   const el = h(
     'form',
     { class: 'dc-ask', 'data-surface': options.surface, 'aria-label': 'Ask the agent', novalidate: true },
-    h('div', { class: 'dc-ask-box' }, chip, area, failure, h('div', { class: 'dc-ask-foot' }, target, status, counter, send.el), hint),
+    h('div', { class: 'dc-ask-box' }, chip, extraChips, area, failure, h('div', { class: 'dc-ask-foot' }, target, status, counter, send.el), hint),
   );
   el.addEventListener('submit', (event) => event.preventDefault());
 
@@ -146,6 +158,16 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
       chipWhere.textContent = label.where;
     }
     chip.hidden = label === null;
+    extraChips.replaceChildren(
+      ...extras.map((one) => {
+        const words = chipLabel(one);
+        const name = `Remove ${words.tag} ${words.text}`.trim();
+        const gone = iconBtn({ icon: 'close', label: name, size: 'sm', onClick: () => removeExtra(one.key) });
+        gone.disabled = sending;
+        return h('div', { class: 'dc-ask-chip', role: 'group', 'aria-label': `${words.tag} ${words.text}`.trim() }, h('code', { class: 'dc-chip-code' }, words.tag), h('span', { class: 'dc-ask-chip-text' }, words.text), gone);
+      }),
+    );
+    extraChips.hidden = extras.length === 0;
     // A chip of the caller's own ("What I’m looking at on Ideas") names what the × removes.
     const own = label !== null && label === custom && label.text !== '' ? label.text : null;
     const removeName = own === null ? 'Remove the attached element' : `Remove ${own.charAt(0).toLowerCase()}${own.slice(1)}`;
@@ -167,31 +189,48 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     failure.textContent = text ?? '';
   };
 
-  const clearChip = (): void => {
+  /** The first chip's ×: the next one takes its place, and the wall hears about it only when none is left. */
+  const clearChip = (all = false): void => {
     if (selection === null && custom === null) return;
+    if (selection !== null && !all && extras.length > 0) {
+      selection = extras.shift() ?? null;
+      paint();
+      return;
+    }
+    extras = [];
     if (selection !== null) selection = null;
     else custom = null;
     paint();
     options.onChipRemoved();
   };
 
+  function removeExtra(key: string): void {
+    extras = extras.filter((one) => one.key !== key);
+    paint();
+    area.focus();
+  }
+
   const submit = async (): Promise<void> => {
     if (sending || !askSendState({ text: area.value, sending, viewingVersion: viewing }).enabled) return;
     const text = area.value.trim();
     const sent = selection;
+    const sentMore = extras.slice();
     sending = true;
     showFailure(null);
     showStatus('');
     paint();
     try {
-      const outcome = await options.onSend(text, sent);
+      const outcome = await options.onSend(text, sent, sentMore);
       sending = false;
       area.value = '';
       fit();
       // The chip goes with the message, unless the user picked another element while it was on its way:
       // that element's comment card is theirs, and is left alone.
       const pickedAnother = selection !== null && selection.key !== sent?.key;
-      if (!pickedAnother) selection = null;
+      if (!pickedAnother) {
+        selection = null;
+        extras = [];
+      }
       paint();
       if (sent !== null && !pickedAnother) options.onChipRemoved();
       showStatus(askResultText(outcome));
@@ -220,7 +259,7 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     } else if (action === 'clear-chip') {
       event.preventDefault();
       event.stopPropagation();
-      clearChip();
+      clearChip(true);
     } else if (action === 'leave') {
       event.preventDefault();
       event.stopPropagation();
@@ -234,9 +273,20 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     el,
     setSelection: (next) => {
       selection = next;
+      extras = [];
       paint();
     },
     selection: () => selection,
+    selections: () => (selection === null ? [] : [selection, ...extras]),
+    addSelection: (next) => {
+      const attached = selection === null ? [] : [selection.key, ...extras.map((one) => one.key)];
+      const answer = chipAddition(attached, next.key);
+      if (answer !== 'added') return answer;
+      if (selection === null) selection = next;
+      else extras = [...extras, next];
+      paint();
+      return 'added';
+    },
     setChipLabel: (label) => {
       custom = label;
       paint();

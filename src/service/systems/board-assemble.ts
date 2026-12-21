@@ -177,7 +177,7 @@ export type AssembledBoard = { html: string; components: SystemComponent[]; patt
 
 /**
  * Bundles an assembled board (`first`, from `assembleBoardHtml` with videos played). The videos ride inside the one
- * document next to fonts and logos (KI-134), so when that document is past `RENDER_DOC_MAX_BYTES` and the board plays
+ * document next to fonts and logos, so when that document is past `RENDER_DOC_MAX_BYTES` and the board plays
  * a video, it is assembled once more playing none (each video card then says why) and bundled again. Still too large,
  * or no video to leave out: `BundleTooLarge` as before. `assembled` is the board that was bundled.
  */

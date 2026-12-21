@@ -90,7 +90,7 @@ const serve = async (t: TestContext) => {
 };
 
 
-const NOTICE = 'This design system is too large to keep a version, so Undo is the way back for 30 minutes. After that, the files stay in the trash in your Designs folder.';
+const NOTICE = 'This design system is too large to keep a version, so Undo covers the latest move for 30 minutes. After that, the files stay in the trash in your Designs folder.';
 
 test('the notice, word for word, with no em dash', () => {
   assert.equal(SYSTEM_FILES_NO_VERSION_NOTICE, NOTICE);

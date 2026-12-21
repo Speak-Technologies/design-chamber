@@ -38,3 +38,9 @@ export const mergedAsk = (current: string, line: string): string => {
   if (current.startsWith(line)) return current;
   return `${current.replace(/\s+$/, '')}\n${line}`;
 };
+
+/** Said when an eleventh entry is added: one message carries ten. */
+export const ASK_CHIPS_FULL = 'One message can carry up to 10 entries. Send this one first, then ask about the rest.';
+
+/** The last line of a message about several entries: the first goes in the route's entry, the rest are named here by key. */
+export const moreEntriesLine = (keys: readonly string[]): string => `Also about these entries: ${keys.join(', ')}`;

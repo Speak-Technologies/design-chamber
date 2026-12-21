@@ -227,7 +227,7 @@ export const savedSentence = (kind: 'add' | 'rename' | 'delete' | 'tile' | 'move
     case 'move-item':
       return `Moved ${name} to ${extra}.`;
     case 'cover':
-      return `${name} is the cover now.`;
+      return `Moved ${name} to the front of Logos. It’s the cover now.`;
     case 'order':
       return `Moved ${name}.`;
   }
