@@ -214,9 +214,11 @@ Decisions:
 - **One visible bundle** for panel and page (`ready.surface` switches layout); a separate tiny
   background bundle answers slash commands fast (F15, F23).
 - **Rendering = service inlines every local reference as `data:`** (F4), guest wraps the HTML
-  in a `blob:` document for a nested sandboxed frame (F3). `blob:` (not `srcdoc`) because a
+  in a `blob:` document for a nested sandboxed frame (F3). `blob:` first (not `srcdoc`) because a
   `srcdoc` document's base URL is the guest package path, so any un-inlined relative URL would hit
   our own package (`'self'` is allowed for scripts) — a blob document's relative URLs fail closed.
+  Since issue #54: blob first, `srcdoc` fallback with `<base href="about:srcdoc">` where a blob frame
+  does not start (`src/guest/frame-feed.ts`; see `documentation/pages/full-screen-page.md`).
 - **Change delivery = long-poll** `GET /changes?since&wait` (no streaming exists, F8).
 - **Vanilla TypeScript + `@openchamber/sdk/ui` kit**, no framework (kit is plain DOM; native
   fidelity; small bundle).
@@ -1216,7 +1218,7 @@ inputs; the guest caches thumbnails by key in memory.
   `src/shared/bridge-protocol.ts`; the service bundler emits it in render mode) is replaced in place by
   `injectBridge` with the bridge `<script>` (built separately, §12; slice, not `String.replace`, so `$`
   stays verbatim), falling back to a `<head>` search; plus `window.__DC={artboardId, file, mode, scroll, nonce}` at the start of `<head>` (creates
-  `<head>` if absent), returns blob URL; revokes on unload.
+  `<head>` if absent), returns blob URL (or the `srcdoc` text for the fallback feed, `frame-feed.ts`); revokes on unload.
 - `frame-channel.ts` — page side of the bridge: accepts only `event.source === contentWindow` with
   the document nonce and validates message shapes.
 - `bridge/` — the injected script (§8.3) and its pure helpers (`selector.ts`, `anchor.ts`,
@@ -4053,7 +4055,7 @@ untrusted and validated where read; the agent never reaches the service and its 
   moves never overwrite (`moveNoReplace`); stale stamps refuse before any byte is written; the version is
   taken first; two windows serialize on the per-slug chain and the second is refused as stale.
 - **Frame boundary.** Sandbox, CSP and feed unchanged: `ARTBOARD_SANDBOX = 'allow-scripts'` (never
-  `allow-same-origin`), the host's guest CSP, service-bundled HTML in a `blob:` URL. New messages are
+  `allow-same-origin`), the host's guest CSP, service-bundled HTML in a `blob:` URL (since issue #54 a `srcdoc` fallback where blob does not start, same sandbox). New messages are
   validated on both ends (§8.3); `storage-batch` is accepted only from a live board of the open design and
   changes that design's data and nothing else. The check render keeps its sandbox CSP and gains only the
   stand-in script.

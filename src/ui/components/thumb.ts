@@ -2,7 +2,7 @@
 // first screen when it has not (no browser installed, or the capture failed), and a kind
 // glyph while the agent has not written anything yet. Live previews are lazy and capped.
 
-import { createFrameDocument, type FrameDocument } from '../../guest/frame-doc.ts';
+import { applyFrameDocument, createFrameDocument, type FrameDocument } from '../../guest/frame-doc.ts';
 import { client } from '../guest.ts';
 import type { DesignSummary } from '../../shared/types.ts';
 import { h } from './dom.ts';
@@ -91,8 +91,11 @@ export const mountThumb = (summary: DesignSummary, aspect: 'rail' | 'card' = 'ra
         client.loadRender(current.slug, null, null).then(
           ({ html }) => {
             if (disposed || mine !== token) return;
-            doc = createFrameDocument(html, { artboardId: 'thumb', file: current.kind === 'page' ? 'index.html' : 'thumb', mode: 'play' });
-            const frame = h('iframe', { class: 'dc-thumb-frame', sandbox: '', tabindex: '-1', title: '', src: doc.url, loading: 'eager' });
+            // Fed as srcdoc: a thumbnail frame runs no script, so it cannot tell us that a blob document did not start
+            // (issue #54, the Android app), and a srcdoc one starts everywhere. Its relative URLs fail closed (`SRCDOC_BASE`).
+            doc = createFrameDocument(html, { artboardId: 'thumb', file: current.kind === 'page' ? 'index.html' : 'thumb', mode: 'play' }, undefined, 'srcdoc');
+            const frame = h('iframe', { class: 'dc-thumb-frame', sandbox: '', tabindex: '-1', title: '', loading: 'eager' });
+            applyFrameDocument(frame, doc);
             frame.style.width = `${vp.width}px`;
             frame.style.height = `${vp.height}px`;
             const fit = (): void => {
