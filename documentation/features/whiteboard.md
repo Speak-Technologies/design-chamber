@@ -210,8 +210,9 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   "Some earlier steps can't be undone because the agent changed those items."
 - **A paste is never trusted.** It is checked by the file's rules, every pasted item gets an id
   the board does not use yet, links that are not web addresses or board links are dropped, and a
-  paste that would go over 3,000 items is refused with that number. HTML on the clipboard is never
-  read.
+  paste that would go over 3,000 items is refused with that number. HTML on the clipboard is read
+  only for a spreadsheet's table, and only when files come with it (W2): a small scanner takes the words of its cells,
+  never markup, and the cells win over the picture of them (`src/ui/model/board/media/paste-plan.ts`).
 - **A full board says so.** A board holds 3,000 items and mind map topics together. Any add past
   that (a tool, Ctrl+D or Alt-drag, a paste, a new topic, Ctrl+Enter's next sticky) changes
   nothing and says "This board has 3,000 items and topics, the most a board can hold. Delete
@@ -276,7 +277,10 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   not count towards the eight drafts one open reads.
 - **A connector pasted without the item it was attached to** is left out, unless that item is on
   the page it is pasted to.
-- **Media in a paste from another board** is named for copying, which arrives with media (W2).
+- **Media in a paste from another board (W2).** A copy names each picture and video file once with its fingerprint.
+  The paste calls the media copy route first, points the items at the files it brought (a name this board already
+  uses gets a new one), and applies everything as one undo step. A file that could not come keeps a name no file of
+  this board has, so it shows as missing, never as another file, and one sentence names it.
 
 # Whiteboard: the editor (the UI side)
 
@@ -347,10 +351,14 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   decoded at one of three sizes (512 px, 2048 px or the file itself) by how big it shows, at most 4 reads and 2 decodes
   at once, the nearest asked first. Decoded pictures are kept within 384 MB (128 MB on a phone), the least recently
   drawn let go first; the bytes stay in the media cache while a picture holds them. A 200-picture board pans and zooms
-  at frame p95 16.7 ms at CPU x4 (`whiteboard-media` scenario).
+  with a frame interval p95 at or under 20 ms at CPU x4, the rule the `whiteboard-media` scenario checks (about 17 ms
+  when last measured).
 - **Uploads added together are one undo step (W2),** written once none of the batch is still going; a cancelled or
-  refused file is left out. Leaving the board cancels uploads still going and says how many.
-- **Only one video plays at a time (W2),** never by itself, and it pauses off screen, when the board is hidden and
+  refused file is left out. A file refused before any upload (empty, over its size cap) keeps a tile with its sentence
+  and Remove: the queue forgets finished uploads only once no tile needs them and no batch is being handed to it.
+- **A forgotten picture's pixels are never counted (W2).** A picture replaced or removed while it decodes closes the
+  decoded level at once, so the 384 MB budget can't shrink for good. Leaving the board cancels uploads still going and says how many.
+- **Only one video plays at a time (W2),** muted until the user turns the sound on, never by itself, and it pauses off screen, when the board is hidden and
   on leaving. The player is a DOM layer placed from the camera, clipped to the board and under the chrome.
 - **A table's cell edit is one undo step (W2),** and works on top of the agent's edits: if the agent removes the
   table while a cell is typed in, the words go to the "removed while you were editing" notice with Put it back.

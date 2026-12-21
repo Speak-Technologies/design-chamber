@@ -333,7 +333,13 @@ and the `whiteboard-media` scenario.
 - **Drag files onto the board**: the board shows a ring while they are over it, and they land under the pointer.
   Steps: drop: 1.
 - **Paste** a screenshot or copied files: they land under the pointer when it is over the board, else in the middle
-  of the view.
+  of the view. Cells copied from a spreadsheet come with a picture of them on the clipboard: the cells win and make a
+  table, and no picture is uploaded. One copied cell is pasted as words (a sticky note).
+- **Paste pictures from another board**: copy them on one board, paste on another, and their files are copied into
+  this board first. A file named like one this board already has gets a new name, so it never shows the other file.
+  A file that could not come (it is gone from the first board) shows as missing, and the board says which: "gone.png
+  couldn’t be brought from the other board, so it shows as missing." The paste is one undo step.
+- **Replace file** on a phone photo uses the photo as it shows: one taken upright stays upright, never squashed.
 - Each file keeps its shape inside 480 by 480 and never grows past its own size. Several files land in rows of up to
   four around the point. A CSV or TSV file becomes a table instead (see [Tables](#tables)).
 - Files added together are **one undo step**, once all of them have finished.
@@ -348,12 +354,14 @@ While a file uploads, a tile sits where it will land and moves with the board, s
 | Waiting | "Waiting for the other uploads" (at most 4 go at once) | Cancel |
 | Uploading | "Uploading, 40%" and a bar (a screen reader hears "Upload progress 40 percent") | Cancel |
 | Checking | "Checking the file" | Cancel |
-| Refused | The service's sentence: what is wrong with the file and how to fix it | Remove |
+| Refused | What is wrong with the file, such as "huge.png is too large. Pictures can be up to 20 MB." (also for an empty file, or a video over 100 MB, refused before any upload) | Remove |
 | Failed | The service's sentence, such as "The disk is full. Free some space and try again." | Retry, Remove |
 
 Cancel adds nothing and the tile goes. A tile small on screen shows only its bar and an icon button, with the words
 kept for screen readers. Leaving the board stops uploads still going and a toast says so: "2 uploads were stopped
-because you left the board. Add the files again to finish them." On a touch screen the buttons are 44 px.
+because you left the board. Add the files again to finish them." On a touch screen the buttons are 44 px. On an empty
+board the empty hint and its Ask the agent button step aside while tiles show, and come back once they are gone. A
+file name is shown without hidden direction marks, so it can't appear spelled backwards.
 
 ### Pictures on the board
 
@@ -365,14 +373,16 @@ because you left the board. Add the files again to finish them." On a touch scre
   screen reader names a picture "Picture: sunset.png, alt text Sunset over the bay", and says when it has none or its
   file is missing.
 - **Replace file** swaps the file and keeps the item's width and middle. A picture takes a picture, a video a video.
-- A 200-picture board pans and zooms at about 60 frames a second on a slow machine (frame p95 16.7 ms at CPU x4).
+- A 200-picture board pans and zooms smoothly on a slow machine: the `whiteboard-media` scenario holds the frame
+  interval p95 at or under 20 ms at CPU x4 (about 17 ms when last measured).
 
 ### Video
 
 - A video shows its poster (the first frame) with a play button. Nothing plays by itself.
 - A click on the play button, or Enter or Space on a selected video, plays it in place. **Only one video plays at a
   time**: starting another stops the first.
-- The player has Play or Pause, Mute and a position slider (44 px on a touch screen). It sits over the video, clipped
+- A video starts **muted**. The player has Play or Pause, Turn sound on (Mute once the sound is on) and a position
+  slider (44 px on a touch screen). It sits over the video, clipped
   to the board, under the tool bar and the bars.
 - A video pauses when it leaves the view, when the board is hidden and when you leave the board. Escape stops it.
 - A video this device can't play says so in the player: "This device can't play this kind of video. Ask the agent
@@ -406,6 +416,9 @@ What tables do (WP-W2). Code: `src/ui/whiteboard/tools/table.ts`, the pure rules
 - A cell that holds just a number is kept as a number and sits right; everything else is words and sits left. Header
   cells stay words.
 - Each cell typed is **one undo step**.
+- With an input method (Japanese, Chinese, Korean) the first key on a picked cell starts typing in it, as a letter
+  does; it never runs a board shortcut.
+- On a touch screen each column edge is a 44 px target; the line it shows stays the header row's height.
 - Paste in the cells fills from the picked cell and grows the table when it needs room. Ctrl+C copies the range as
   tab-separated text a spreadsheet takes; a cell starting with =, +, - or @ is copied with a ' in front so no formula
   runs. Delete or Backspace empties the range.
@@ -420,8 +433,9 @@ What tables do (WP-W2). Code: `src/ui/whiteboard/tools/table.ts`, the pure rules
 - **Column width**: drag a column's right edge in the header row, or Alt+Shift+Left and Right in 20-unit steps. The
   table grows or shrinks with it.
 - On a touch screen a tap opens a cell, and the options button and the column edges are bigger.
-- If the agent removes a table while you type in a cell, the notice says "The agent removed the table you were
-  editing." with what you typed, and **Put it back** returns the table with your words.
+- If the agent removes a table while you type in a cell, the cell closes and a notice says "The agent removed the
+  table you were editing." with "What you typed is kept: “…”" under it. **Put it back** returns the table with your
+  words in that cell; **Discard what I typed** lets the words go.
 
 ## States
 
