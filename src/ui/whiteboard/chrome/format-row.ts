@@ -6,7 +6,7 @@
 import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
 import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
-import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, formatControls, formatLabel, formatOps, formatValues, hasFormatControls, selectionLabel, type Align, type FormatControls } from './format-model.ts';
+import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, formatControls, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
 import { effectiveMode } from './toolbar.ts';
 import type { BoardFont } from '../../../shared/board/schema.ts';
 import type { ChromeActions, ChromeState, FormatChange, Swatch } from './port.ts';
@@ -15,7 +15,8 @@ export type FormatRowHandle = { el: HTMLElement; update: (state: ChromeState) =>
 
 const ALIGNS: readonly Align[] = ['left', 'center', 'right'];
 
-export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElement, initial: ChromeState): FormatRowHandle => {
+/** `coarse`: a touch screen, where the row also has Duplicate and Delete (no Delete key or Ctrl+D there). */
+export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElement, initial: ChromeState, coarse = false): FormatRowHandle => {
   let state = initial;
   let popover: PopoverHandle | null = null;
   let closeMenu: (() => void) | null = null;
@@ -73,7 +74,8 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
   const render = (): void => {
     const items = state.selection.items;
     const controls = formatControls(items);
-    const show = effectiveMode(state) === 'edit' && items.length > 0 && hasFormatControls(controls);
+    const touch = selectionActions(items, coarse || state.layout === 'phone');
+    const show = effectiveMode(state) === 'edit' && items.length > 0 && (hasFormatControls(controls) || touch.length > 0);
     el.hidden = !show;
     if (!show) {
       popover?.close(false);
@@ -101,6 +103,17 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         button.addEventListener('click', () => change({ control: 'align', value: align }));
         group.append(button);
       }
+      nodes.push(group);
+    }
+    if (touch.length > 0) {
+      const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Selection' });
+      for (const action of touch) {
+        const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt dc-wb-fmt-icon', 'data-action': action.id, 'aria-label': action.aria, title: action.label }, icon(action.id === 'delete' ? 'trash' : 'copy', 16));
+        button.addEventListener('click', () => (action.id === 'delete' ? actions.deleteSelection() : actions.duplicateSelection()));
+        group.append(button);
+      }
+      // With nothing to format, the group starts the row: no divider before it.
+      if (nodes.length === 0) group.classList.add('dc-wb-fmt-group-first');
       nodes.push(group);
     }
     // Roving focus: one tab stop at the first control.
@@ -142,7 +155,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
 
 /** What the row draws from: the selected items' formatting, the palettes and whether editing is on. */
 const signature = (state: ChromeState): string =>
-  JSON.stringify([effectiveMode(state), state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null]), paletteKey(state)]);
+  JSON.stringify([effectiveMode(state), state.layout, state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null]), paletteKey(state)]);
 
 /** The swatches' names and colours: a light or dark switch changes the colours, so the row draws again. */
 const paletteKey = (state: ChromeState): string => [...state.palettes.block, ...state.palettes.ink].map((swatch) => `${swatch.name}:${swatch.css}`).join(',');

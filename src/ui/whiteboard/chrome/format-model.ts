@@ -168,6 +168,23 @@ export const formatLabel = (change: FormatChange): string => {
   }
 };
 
+export type SelectionAction = { id: 'duplicate' | 'delete'; label: string; aria: string };
+
+/**
+ * Duplicate and Delete for the selection bar on a touch screen, where there is no Delete key or Ctrl+D. Each names
+ * what it acts on ("Delete 2 sticky notes"); a locked item is left out, and with only locked items there are none.
+ */
+export const selectionActions = (items: readonly BoardItem[], touch: boolean): SelectionAction[] => {
+  const free = changeable(items);
+  if (!touch || free.length === 0) return [];
+  const types = new Set(free.map((item) => item.type));
+  const what = free.length === 1 ? `the ${typeName(free[0]?.type ?? '').toLowerCase()}` : `${free.length} ${types.size === 1 ? typeName(free[0]?.type ?? '', true) : 'items'}`;
+  return [
+    { id: 'duplicate', label: 'Duplicate', aria: `Duplicate ${what}` },
+    { id: 'delete', label: 'Delete', aria: `Delete ${what}` },
+  ];
+};
+
 /** "3 stickies selected", "1 text selected": what the row is about, read aloud by the row's label. */
 export const selectionLabel = (items: readonly BoardItem[]): string => {
   if (items.length === 0) return 'Nothing selected';

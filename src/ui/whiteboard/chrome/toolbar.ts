@@ -6,6 +6,7 @@
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
 import { openMenu, type MenuEntry } from '../../components/kit.ts';
+import { selectionActions } from './format-model.ts';
 import type { ChromeActions, ChromeState, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
 import { ASK, CONNECTORS, SHAPES, connectorDef, hintOf, shapeDef, toolDef, toolbarPlan, type ToolbarPlan } from './toolbar-model.ts';
 
@@ -17,7 +18,8 @@ export type ToolbarHandle = {
 
 type Buttons = Map<string, HTMLButtonElement>;
 
-export const mountToolbar = (actions: ChromeActions, initial: ChromeState): ToolbarHandle => {
+/** `coarse`: a touch screen, where More tools also lists Duplicate and Delete while something is selected. */
+export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coarse = false): ToolbarHandle => {
   let state = initial;
   let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial));
   let planKey = '';
@@ -93,7 +95,11 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState): Tool
         else if (id === 'connector') for (const entry of CONNECTORS) entries.push({ id: `connector:${entry.id}`, label: entry.label, hint: entry.key });
         else entries.push({ id, label: toolDef(id).label, hint: toolDef(id).key });
       }
+      // The selection's own actions last, Delete at the very end (apart, as the destructive one).
+      if (effectiveMode(state) === 'edit') for (const action of selectionActions(state.selection.items, coarse || state.layout === 'phone')) entries.push({ id: `selection:${action.id}`, label: action.aria, ...(action.id === 'delete' ? { destructive: true } : {}) });
       closeMenu = openMenu(button, entries, (choice) => {
+        if (choice === 'selection:duplicate') return actions.duplicateSelection();
+        if (choice === 'selection:delete') return actions.deleteSelection();
         const [tool, option] = choice.split(':');
         if (tool === 'shape' || tool === 'connector') pick(tool, option as ShapeChoice | ConnectorChoice);
         else pick(choice as ToolId);

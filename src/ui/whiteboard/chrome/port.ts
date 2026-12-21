@@ -126,6 +126,9 @@ export type ChromeActions = {
   putBack: (noticeId: string) => void;
   restoreBeforeAgent: (noticeId: string) => void;
   dismissNotice: (noticeId: string) => void;
+  /** The selection bar on a touch screen: Duplicate and Delete what is selected, each one undo step. */
+  duplicateSelection: () => void;
+  deleteSelection: () => void;
   /** The rail's read-only board: open the full-screen page on this board. Absent where there is no such page. */
   openInPage?: () => void;
 };

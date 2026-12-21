@@ -68,8 +68,8 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
   const notices = mountNoticesBand(options.actions, state);
   const hint = mountEmptyHint(options.actions, options.coarse, state);
   const veil = mountLoadingVeil(state);
-  const format = mountFormatRow(options.actions, popupHost, state);
-  const toolbar = mountToolbar(options.actions, state);
+  const format = mountFormatRow(options.actions, popupHost, state, options.coarse);
+  const toolbar = mountToolbar(options.actions, state, options.coarse);
   const pins = options.pinLayer ? mountPinsLayer(options.actions, options.pinHost, state) : null;
   if (pins && options.pinLayer) options.pinLayer.append(pins.el);
 

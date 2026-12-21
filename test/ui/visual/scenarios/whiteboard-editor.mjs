@@ -709,6 +709,31 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const small = await p.guest(`const out = []; for (const b of doc.querySelectorAll('.dc-wb-chrome button')) { const r = b.getBoundingClientRect(); if (r.width === 0 || r.height === 0) continue; if (Math.min(r.width, r.height) < 44) out.push((b.getAttribute('aria-label') || b.textContent.trim()) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)); } return out`);
       check(small.length === 0, `${tag}: every board control is at least 44 px (${small.join(', ')})`);
       check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
+      // A tap selects; the selection bar has Duplicate and Delete (no Delete key or Ctrl+D on a phone), each one undo step.
+      const touch = (type, pts) => p.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((q, i) => ({ x: q.x, y: q.y, id: i + 1, radiusX: 8, radiusY: 8, force: 1 })) });
+      const tap = async (pt) => {
+        await touch('touchStart', [pt]);
+        await sleep(40);
+        await touch('touchEnd', []);
+        await sleep(250);
+      };
+      await tap(await at(p, 'st_ship'));
+      const bar = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button[data-action]")].map((b) => { const r = b.getBoundingClientRect(); return { label: b.getAttribute("aria-label"), w: Math.round(r.width), h: Math.round(r.height) }; })');
+      check(same(bar.map((b) => b.label), ['Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
+      await p.shot(`${tag}-02-selection-bar`);
+      const count0 = (await viewItems(p)).length;
+      await p.click('.dc-wb-format button[data-action="duplicate"]');
+      await checkSoon(async () => (await viewItems(p)).length === count0 + 1, `${tag}: Duplicate adds a copy`);
+      await p.click('.dc-wb-history button[aria-label^="Undo"], .dc-wb-chrome button[aria-label^="Undo"]');
+      await checkSoon(async () => (await viewItems(p)).length === count0, `${tag}: one Undo takes the copy away`);
+      await p.guest(`${ED}.view.setSelection(["st_ship"]); return true`);
+      await sleep(150);
+      await p.click('.dc-wb-toolbar button[data-tool="more"]');
+      const more = await p.guest('return [...doc.querySelectorAll("[role=menu] [role=menuitem]")].map((b) => b.textContent.trim())');
+      check(more.some((t) => t.startsWith('Duplicate the sticky note')) && more.some((t) => t.startsWith('Delete the sticky note')), `${tag}: More tools lists Duplicate and Delete too (${more.join(', ')})`);
+      await p.key('Escape');
+      await p.click('.dc-wb-format button[data-action="delete"]');
+      await checkSoon(async () => !(await viewItems(p)).some((i) => i.id === 'st_ship'), `${tag}: Delete takes the sticky away`);
       await p.close();
     }
 

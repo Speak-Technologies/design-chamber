@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import { itemLabel, labelContext, mirrorIds, readingOrder, stepOrder, A11Y_NODES_MAX, textOf } from '../../../src/ui/whiteboard/a11y-model.ts';
-import { formatControls, formatOps, formatValues, hasFormatControls, selectionLabel } from '../../../src/ui/whiteboard/chrome/format-model.ts';
+import { formatControls, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel } from '../../../src/ui/whiteboard/chrome/format-model.ts';
 import { agentClashSentence, clashWhat, noticeView, otherViewSentence, saveText, shortText, visibleNotices, NOTICES_VISIBLE_MAX, PRUNED_SENTENCE } from '../../../src/ui/whiteboard/chrome/notice-model.ts';
 import { LAST_PAGE_SENTENCE, checkPageName, pageMenuState, tabLabel } from '../../../src/ui/whiteboard/chrome/page-model.ts';
 import type { ChromeNotice, PageEntry, PinHost } from '../../../src/ui/whiteboard/chrome/port.ts';
@@ -92,6 +92,20 @@ test('a locked item is never formatted and does not count towards the controls',
   assert.equal(hasFormatControls(formatControls([sticky('a', { lock: true })])), false);
   const ops = formatOps([sticky('a', { lock: true }), sticky('b')], { control: 'color', value: 'pink' });
   assert.deepEqual(ops, [{ op: 'set', id: 'b', props: { color: 'pink' } }]);
+});
+
+test('on touch the selection bar has Duplicate and Delete, named for what is selected', () => {
+  assert.deepEqual(selectionActions([sticky('a')], false), [], 'with a mouse and keys: Delete and Ctrl+D');
+  assert.deepEqual(selectionActions([], true), []);
+  assert.deepEqual(selectionActions([sticky('a')], true), [
+    { id: 'duplicate', label: 'Duplicate', aria: 'Duplicate the sticky note' },
+    { id: 'delete', label: 'Delete', aria: 'Delete the sticky note' },
+  ]);
+  assert.deepEqual(selectionActions([sticky('a'), sticky('b')], true).map((a) => a.aria), ['Duplicate 2 sticky notes', 'Delete 2 sticky notes']);
+  assert.deepEqual(selectionActions([sticky('a'), text('t')], true).map((a) => a.aria), ['Duplicate 2 items', 'Delete 2 items']);
+  // A locked item can't be deleted or copied by a tap: only what can change counts.
+  assert.deepEqual(selectionActions([sticky('a', { lock: true })], true), []);
+  assert.deepEqual(selectionActions([sticky('a', { lock: true }), sticky('b')], true).map((a) => a.aria), ['Duplicate the sticky note', 'Delete the sticky note']);
 });
 
 test('a change makes one set per item that takes it, and none for an item that already has it', () => {

@@ -212,6 +212,8 @@ const harness: Harness = {
       askToFix: (id) => record(harness.log, 'askToFix', id),
       restoreLastGood: (id) => record(harness.log, 'restoreLastGood', id),
       putBack: (id) => record(harness.log, 'putBack', id),
+      duplicateSelection: () => record(harness.log, 'duplicateSelection'),
+      deleteSelection: () => record(harness.log, 'deleteSelection'),
       restoreBeforeAgent: (id) => record(harness.log, 'restoreBeforeAgent', id),
       dismissNotice: (id) => {
         record(harness.log, 'dismissNotice', id);

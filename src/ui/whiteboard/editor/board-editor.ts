@@ -27,6 +27,7 @@ import { askResultText } from '../../model/ask-bar-model.ts';
 import { isMacPlatform } from '../../model/board/keys.ts';
 import { mountA11yTree } from '../a11y-tree.ts';
 import { initialChromeState, mountBoardChrome } from '../chrome/chrome.ts';
+import { changeable } from '../chrome/format-model.ts';
 import { palettesFor } from '../chrome/palettes.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from '../chrome/port.ts';
 import { viewActions, viewPinHost } from '../chrome/view-adapter.ts';
@@ -423,6 +424,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     restoreLastGood: () => restoreLastGood(),
     // The version before the agent's change is in Versions (a version is saved before each agent turn).
     restoreBeforeAgent: () => openVersions(),
+    // Touch: what Ctrl+D and the Delete key do, for the selection's items that can change.
+    duplicateSelection: () => {
+      const ids = changeable(selectedItems()).map((item) => item.id);
+      if (ids.length > 0) tools.duplicateItems(ids, { dx: BOARD_DUPLICATE_OFFSET, dy: BOARD_DUPLICATE_OFFSET });
+    },
+    deleteSelection: () => {
+      const ids = changeable(selectedItems()).map((item) => item.id);
+      if (ids.length > 0) tools.deleteItems(ids);
+    },
     dismissNotice: (id) => {
       // For a removed-editing notice this is Discard what I typed: the user's own choice to let the words go.
       if (said.some((notice) => notice.id === id)) {
