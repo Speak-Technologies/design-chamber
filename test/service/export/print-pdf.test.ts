@@ -4,7 +4,7 @@
 // before it allocates anything; the export sheet's plan counts the printed pages.
 
 import assert from 'node:assert/strict';
-import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +12,8 @@ import { test, type TestContext } from 'node:test';
 
 import type { ExportJobResponse, ExportJobView, ExportPlanResponse } from '../../../src/shared/api.ts';
 import { PDF_PAGES_MAX, PRINT_EXPORT_PAGES_MAX } from '../../../src/shared/limits.ts';
+import { normalizeDesign } from '../../../src/shared/design-json.ts';
+import { docHeightKey, PDF_PAGES_SENTENCE, planExport } from '../../../src/service/export/plan.ts';
 import type { Viewport } from '../../../src/shared/types.ts';
 import type { InspectPage, PlannedArtboard, renderArtboards } from '../../../src/service/check/render.ts';
 import { capturePrintPages, printExportPages, type PageSink } from '../../../src/service/export/capture.ts';
@@ -148,7 +150,7 @@ const fakeRender =
     return { artboards: [], findings: [], notRendered: 0, stoppedBy: null, unavailable: false };
   };
 
-const startJobs = async (t: TestContext, heights: Record<string, number>, seen: PlannedArtboard[]) => {
+const startJobs = async (t: TestContext, heights: Record<string, number>, seen: PlannedArtboard[], pdfPagesMax?: number) => {
   const tmp: TmpRoot = await useTmpRoot(t);
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
@@ -158,6 +160,7 @@ const startJobs = async (t: TestContext, heights: Record<string, number>, seen: 
     exportProbe: () => null,
     launch: async () => ({ openBrowser: () => Promise.reject(new Error('The fake render never opens a browser.')), close: async () => undefined }),
     render: fakeRender(heights, seen),
+    ...(pdfPagesMax !== undefined ? { pdfPagesMax } : {}),
   });
   const router = createRouter({ token: TOKEN, log: ctx.log });
   registerExportJobRoutes(router, ctx);
@@ -235,8 +238,15 @@ test(`a print screen past ${PRINT_EXPORT_PAGES_MAX} pages: the PDF has the first
   await seedPrint(h.tmp);
   const job = await h.run({ kind: 'pdf', slug: 'flyers', options: { what: { scope: 'all' }, viewports: ['letter'], length: 'full', includeComments: false } });
   assert.equal(job.state, 'done', JSON.stringify(job));
-  assert.deepEqual(job.result?.notes, ['Flyer runs to 52 pages, so the PDF has the first 40 and leaves out 12.']);
+  assert.deepEqual(job.result?.notes, ['Flyer has 52 pages. The PDF has the first 40; the last 12 are left out.']);
   assert.equal(pdfPageSizes((await readFile(job.result?.path ?? '')).toString('latin1')).length, PRINT_EXPORT_PAGES_MAX);
+});
+
+test('one page past the cap: the note names the one page left out', { timeout: 180_000 }, async (t) => {
+  const h = await startJobs(t, { 'screens/flyer.html': (PRINT_EXPORT_PAGES_MAX + 1) * 1056 }, []);
+  await seedPrint(h.tmp);
+  const job = await h.run({ kind: 'pdf', slug: 'flyers', options: { what: { scope: 'all' }, viewports: ['letter'], length: 'full', includeComments: false } });
+  assert.deepEqual(job.result?.notes, ['Flyer has 41 pages. The PDF has the first 40; the last page is left out.']);
 });
 
 test('the export plan counts the printed pages; "visible" is one page each', { timeout: 60_000 }, async (t) => {
@@ -249,4 +259,75 @@ test('the export plan counts the printed pages; "visible" is one page each', { t
   };
   assert.equal((await plan('visible')).pages, 2);
   assert.ok((await plan('full')).pages > 2, 'an unmeasured print artboard is estimated at more than one page');
+});
+
+// ---- the 4,000-page cap before anything renders (QA P1) ----
+
+/** `count` print screens on a tiny paper-less print size, so thousands of pages stay cheap to fake. */
+const TINY: Viewport = { id: 'tiny', label: 'Tiny', width: 200, height: 200, kind: 'print' };
+const manyPrint = (count: number) =>
+  normalizeDesign(
+    { kind: 'canvas', title: 'Book', viewports: [TINY], screens: Array.from({ length: count }, (_, index) => ({ id: `p${index + 1}`, title: `P${index + 1}`, viewports: ['tiny'] })) },
+    { fallbackTitle: 'Book', fallbackTime: '2026-01-01T00:00:00.000Z' },
+  ).design;
+
+test(`the export plan refuses a PDF past ${PDF_PAGES_MAX.toLocaleString('en-US')} pages before anything renders; at the cap it goes`, () => {
+  const plan = (count: number, pages: number) => {
+    const design = manyPrint(count);
+    return planExport({
+      design,
+      exists: () => true,
+      kind: 'pdf',
+      what: { scope: 'all' },
+      viewports: ['tiny'],
+      length: 'full',
+      scale: 1,
+      browser: 'ready',
+      docHeights: new Map(design.screens.map((screen) => [docHeightKey(screen.id, 'tiny'), pages * 200])),
+    }).response;
+  };
+  const over = plan(101, PRINT_EXPORT_PAGES_MAX);
+  assert.equal(over.pages, 101 * PRINT_EXPORT_PAGES_MAX);
+  assert.deepEqual(over.refusal, { reason: 'too-many', message: PDF_PAGES_SENTENCE });
+  assert.equal(plan(100, PRINT_EXPORT_PAGES_MAX).refusal, null, 'exactly 4,000 pages');
+});
+
+const seedBook = (tmp: TmpRoot, count: number) => {
+  const files: Record<string, string | object> = {
+    'design.json': {
+      version: 1,
+      kind: 'canvas',
+      title: 'Book',
+      created: '2026-11-01T10:00:00.000Z',
+      updated: '2026-11-01T10:00:00.000Z',
+      viewports: [TINY],
+      screens: Array.from({ length: count }, (_, index) => ({ id: `p${index + 1}`, title: `P${index + 1}`, file: `screens/p${index + 1}.html` })),
+      comments: [],
+    },
+  };
+  for (let index = 1; index <= count; index += 1) files[`screens/p${index}.html`] = `<!doctype html><title>P${index}</title><p>P${index}</p>`;
+  return tmp.writeDesign('book', files);
+};
+
+test('a job that finds more pages than the plan guessed stops at the cap, before rendering the rest, with the plain sentence', async (t) => {
+  // The job's cap is 30 here (the seam) so the test stays quick; the service's is PDF_PAGES_MAX.
+  // No check has measured the screens, so the plan guesses a few pages each and lets the job start.
+  const seen: PlannedArtboard[] = [];
+  const heights = Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`screens/p${index + 1}.html`, 10 * 200]));
+  const h = await startJobs(t, heights, seen, 30);
+  await seedBook(h.tmp, 6);
+  const job = await h.run({ kind: 'pdf', slug: 'book', options: { what: { scope: 'all' }, viewports: ['tiny'], length: 'full', includeComments: false } });
+  assert.equal(job.state, 'failed', JSON.stringify(job).slice(0, 400));
+  assert.equal(job.error, PDF_PAGES_SENTENCE);
+  assert.equal(seen.length, 4, 'ten pages each: it stops on the fourth, which passes 30, and renders none after it');
+  assert.deepEqual(await readdir(path.join(h.tmp.root, '.downloads')).catch(() => []), [], 'no PDF is written');
+});
+
+test('a job at exactly the cap writes its PDF', async (t) => {
+  const seen: PlannedArtboard[] = [];
+  const heights = Object.fromEntries(Array.from({ length: 3 }, (_, index) => [`screens/p${index + 1}.html`, 10 * 200]));
+  const h = await startJobs(t, heights, seen, 30);
+  await seedBook(h.tmp, 3);
+  const job = await h.run({ kind: 'pdf', slug: 'book', options: { what: { scope: 'all' }, viewports: ['tiny'], length: 'full', includeComments: false } });
+  assert.equal(job.state, 'done', JSON.stringify(job).slice(0, 400));
 });

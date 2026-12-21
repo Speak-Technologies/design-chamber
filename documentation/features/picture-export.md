@@ -44,9 +44,10 @@ nothing selected says to select one on the wall or use a screen's ⋯ menu.
   check has measured it. On real designs it reads about 1 to 5 times the real file, rarely a little under.
 - **Print sizes** (Phase 4, Letter or A4): a PDF has one page per printed page, each the paper size, drawn with the
   design's print styles (only for that size). Full length takes up to 40 pages of one screen; past that the result
-  says "Flyer runs to 52 pages, so the PDF has the first 40 and leaves out 12." Visible area is the first page.
+  says "Flyer has 52 pages. The PDF has the first 40; the last 12 are left out." Visible area is the first page.
   The summary line counts the printed pages. A PDF holds up to 4,000 pages: "This PDF would have more than 4,000
-  pages. Export fewer screens or one wall at a time."
+  pages. Export fewer screens or one wall at a time." The export is refused before anything is drawn when the
+  plan already counts more, and a job that finds more pages while drawing stops at the page that passes the cap.
 - Choices are remembered per design (`export:<slug>` in host storage), except This screen and Include comments (every PDF export starts with it off). New sizes start ticked.
 
 ## Slides (PPTX)

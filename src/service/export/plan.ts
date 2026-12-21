@@ -5,7 +5,7 @@
 // and the file always agree.
 
 import type { ExportLength, ExportPlanResponse, ExportWhat } from '../../shared/api.ts';
-import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX } from '../../shared/limits.ts';
+import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX, PDF_PAGES_MAX } from '../../shared/limits.ts';
 import type { DesignJson, Screen, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
@@ -29,6 +29,8 @@ export const UNMEASURED_LENGTH_FACTOR = 3;
 
 export const NO_BROWSER_SENTENCE = 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.';
 export const TOO_LARGE_SENTENCE = 'This export would be over 500 MB. Export fewer screens or use 1x.';
+/** A PDF whose print sizes run to more pages than one file holds (WP-C4): said by the plan, and by the job when it finds more. */
+export const PDF_PAGES_SENTENCE = `This PDF would have more than ${PDF_PAGES_MAX.toLocaleString('en-US')} pages. Export fewer screens or one wall at a time.`;
 export const TOO_MANY_SENTENCE = `This export would make more than ${EXPORT_ARTBOARDS_MAX} pictures. Export fewer screens or sizes.`;
 export const NO_SCREENS_SENTENCE = 'This canvas has no screens yet.';
 export const NOTHING_WRITTEN_SENTENCE = "None of these screens is written yet, so there's nothing to export.";
@@ -195,7 +197,9 @@ export const planExport = (input: PlanInput): ExportPlan => {
       ? refusal('no-browser', NO_BROWSER_SENTENCE)
       : artboards.length > EXPORT_ARTBOARDS_MAX
         ? refusal('too-many', TOO_MANY_SENTENCE)
-        : estimate > EXPORT_FILE_BYTES_MAX
+        : input.kind === 'pdf' && pdfPages > PDF_PAGES_MAX
+          ? refusal('too-many', PDF_PAGES_SENTENCE)
+          : estimate > EXPORT_FILE_BYTES_MAX
           ? refusal('too-large', TOO_LARGE_SENTENCE)
           : null;
 

@@ -48,7 +48,7 @@ import type { PdfLink, PdfMarker, WallBoardFill } from './contracts.ts';
 import { DeliveryError, saveFailedSentence, type Delivery } from './deliver.ts';
 import { JobFailed, NOTHING_RENDERED_SENTENCE, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from './jobs.ts';
 import { createPdfWriter } from './pdf-writer.ts';
-import { docHeightKey, NO_BROWSER_SENTENCE, NO_SCREENS_SENTENCE, NOTHING_WRITTEN_SENTENCE, pictureBytes, planExport, pngBytesPerPixel, TOO_LARGE_SENTENCE, type ExportArtboard, type ExportPlan } from './plan.ts';
+import { docHeightKey, NO_BROWSER_SENTENCE, NO_SCREENS_SENTENCE, NOTHING_WRITTEN_SENTENCE, PDF_PAGES_SENTENCE, pictureBytes, planExport, pngBytesPerPixel, TOO_LARGE_SENTENCE, type ExportArtboard, type ExportPlan } from './plan.ts';
 import { createPngWriter, PictureTooLarge, PngStreamError, readEncodedRows, type PngWriter } from './png-stream.ts';
 import { clampRect, sanitizeExportProbe } from './probe-sanitize.ts';
 import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pptx-writer.ts';
@@ -80,6 +80,8 @@ export type PictureKindsDeps = {
   launch?: (browserPath: string, designDir: string) => Promise<BrowserLaunch>;
   render?: typeof renderArtboards;
   artboardTimeoutMs?: number;
+  /** The pages one PDF holds while the job renders; default `PDF_PAGES_MAX`. Test seam (the plan always uses the limit). */
+  pdfPagesMax?: number;
   clock?: () => number;
   platform?: NodeJS.Platform;
   isRoot?: () => boolean;
@@ -263,6 +265,8 @@ export const renderItems = async (
     counted: number;
     /** Stop the job (`PictureTooLarge`) as soon as the staged pictures together pass this many bytes. */
     bytesMax?: number;
+    /** Stop the job (`PDF_PAGES_SENTENCE`) before a print page past this many is captured (WP-C4: the PDF's page cap less its other pages). */
+    printPagesMax?: number;
   },
 ): Promise<RenderRun> => {
   const { src, items, job, delivery } = input;
@@ -283,6 +287,7 @@ export const renderItems = async (
   let cached: { file: string; html: string } | null = null;
   let started = 0;
   let written = 0;
+  let printPages = 0;
 
   const loadDocument = async (file: string): Promise<LoadedDocument> => {
     const shown = Math.min(started, input.counted);
@@ -313,6 +318,9 @@ export const renderItems = async (
     const current: { file: string | null; handle: Awaited<ReturnType<typeof open>> | null; writer: PngWriter | null } = { file: null, handle: null, writer: null };
     try {
       const result = await capturePrintPages(page, spec, async (at, size) => {
+        // Counted before the page's file is opened, so the PDF never grows past its cap.
+        printPages += 1;
+        if (input.printPagesMax !== undefined && printPages > input.printPagesMax) throw new JobFailed('too-large', PDF_PAGES_SENTENCE);
         const file = await delivery.staged(`${stem}-${at + 1}.png`);
         current.file = file;
         const handle = await open(file, 'wx');
@@ -593,10 +601,6 @@ export const pinMarkers = (
     return rect === null ? [] : [{ x: rect.x, y: rect.y, number: item.number }];
   });
 
-
-/** A PDF whose print sizes run to more pages than one file holds (WP-C4). */
-export const PDF_PAGES_SENTENCE = `This PDF would have more than ${PDF_PAGES_MAX.toLocaleString('en-US')} pages. Export fewer screens or one wall at a time.`;
-
 type PdfPagePlan = { kind: 'board'; artboard: number; item: number } | { kind: 'comments'; artboard: number; item: number };
 
 /**
@@ -629,7 +633,10 @@ const writePrintPages = async (
     });
   const markers = pinMarkers(entries, probe.anchors, width, height);
   const onPage = (y: number): number => Math.min(made.length - 1, Math.max(0, Math.floor(y / pageHeight)));
-  if (made.length < total) notes.push(`${nameOf(artboard)} runs to ${total.toLocaleString('en-US')} pages, so the PDF has the first ${made.length} and leaves out ${(total - made.length).toLocaleString('en-US')}.`);
+  if (made.length < total) {
+    const left = total - made.length;
+    notes.push(`${nameOf(artboard)} has ${total.toLocaleString('en-US')} pages. The PDF has the first ${made.length}; ${left === 1 ? 'the last page is' : `the last ${left.toLocaleString('en-US')} are`} left out.`);
+  }
   for (const [index, page] of made.entries()) {
     const top = index * pageHeight;
     const pageLinks = links
@@ -680,6 +687,8 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
       });
     });
 
+    // Every other item is one PDF page; the print pages share what is left of the cap, checked as they are captured.
+    const otherPages = items.filter((item) => item.output.kind !== 'file' || item.output.spec.mode !== 'print').length;
     const run = await renderItems(deps, {
       src,
       items,
@@ -687,6 +696,8 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
       delivery,
       browserPath,
       counted: items.length,
+      bytesMax: EXPORT_FILE_BYTES_MAX,
+      printPagesMax: Math.max(0, (deps.pdfPagesMax ?? PDF_PAGES_MAX) - otherPages),
       progressLabel: (done, total) => `Exporting ${Math.min(done + 1, total)} of ${total} ${total === 1 ? 'page' : 'pages'}`,
     });
     if (job.signal.aborted) throw new JobFailed('aborted', 'The export was stopped.');
