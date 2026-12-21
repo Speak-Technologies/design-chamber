@@ -37,7 +37,7 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
 ]);
 
 /** Insert is not a tool: it opens a menu with Picture or video (the file picker), Table and Emoji (the emoji picker). */
-export const INSERT = Object.freeze({ label: 'Insert', icon: 'image' as IconName, picture: 'Picture or video…', emoji: 'Emoji…' });
+export const INSERT = Object.freeze({ label: 'Insert', icon: 'image' as IconName, picture: 'Picture or video…', emoji: 'Emoji…', template: 'Template…' });
 
 /** Ask the agent is not a tool: it opens the ask bar. */
 export const ASK = Object.freeze({ label: 'Ask the agent', key: 'A', icon: 'sparkle' as IconName });

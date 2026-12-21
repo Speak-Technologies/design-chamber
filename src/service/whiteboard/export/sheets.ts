@@ -12,7 +12,7 @@ import type { BoardExportWhat } from '../../../shared/api.ts';
 import { fitScale } from '../../../shared/board/fit-scale.ts';
 import type { Rect } from '../../../shared/types.ts';
 import { isBoardMediaRel } from '../../../shared/board/media-rel.ts';
-import { EMPTY_PAGE_REGION, PAGE_MARGIN } from '../../../shared/board/picture-plan.ts';
+import { EMPTY_PAGE_REGION, PAGE_MARGIN, SELECTION_MARGIN } from '../../../shared/board/picture-plan.ts';
 import { placedPage, presentStepsOf } from '../../../shared/board/present.ts';
 import { createRouter } from '../../../shared/board/route.ts';
 import { boxesMeet, buildItem, buildScene, rotatedBounds, type Scene, type SceneItem, type SceneLook } from '../../../shared/board/scene/build.ts';
@@ -49,8 +49,6 @@ export const GONE = {
   selection: "Those items aren't on this board any more.",
 } as const;
 
-/** Space kept around a selection. */
-export const SELECTION_MARGIN = 40;
 /** A badge and a line's curve reach a little past a map's topics (the editor's own allowance). */
 const MAP_REACH = 6;
 /** Holders walked up from an item: a loop of `in` ends here. */

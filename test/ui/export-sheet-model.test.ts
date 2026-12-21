@@ -360,6 +360,8 @@ describe('the notice', () => {
     assert.equal(noticeOf(tracked({}, { cancelling: true })).step, null);
     // Each kind counts its own thing, and a count past the total never overruns it.
     assert.equal(noticeOf(tracked({ kind: 'wall', progress: { done: 1, total: 6, label: '' } })).step, 'Screen 2 of 6');
+    // A whiteboard's job counts its own steps too, so its title is not said twice.
+    assert.equal(noticeOf(tracked({ kind: 'board-pdf', progress: { done: 1, total: 3, label: '' } })).step, 'Page 2 of 3');
     assert.equal(noticeOf(tracked({ kind: 'pdf', progress: { done: 3, total: 3, label: '' } })).step, 'Page 3 of 3');
     assert.equal(noticeOf(tracked({ kind: 'pptx', progress: { done: 0, total: 4, label: '' } })).title, 'Exporting slides…');
     assert.equal(noticeOf(tracked({ progress: { done: 0, total: 0, label: '' } })).step, null);

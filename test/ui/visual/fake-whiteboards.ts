@@ -40,6 +40,8 @@ export type FakeWhiteboardHooks = WhiteboardFakes & {
   seed: () => void;
   /** The board as the fake holds it now, parsed (null when not written or not JSON). */
   board: (slug: string) => BoardFile | null;
+  /** The board's name in the library (its folder name when it has none). */
+  title: (slug: string) => string;
   /** How many board patches were answered (a scenario that waits for a save). */
   patches: () => number;
   /** The last ask the board's chat got (purpose, text and board target). */
@@ -390,6 +392,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       add('huge-board', 'Huge board', `{"schema":"design-chamber/board@1","pages":[{"id":"p_1","title":"Big","items":[]}],"pad":"${'x'.repeat(BOARD_FILE_BYTES_MAX + 10)}"}`);
       add('reference-board', 'Reference board', board([referencePage(3000, 7)]));
     },
+    title: (slug) => summaries.get(slug)?.title ?? slug,
     board: (slug) => {
       try {
         const text = textOf(slug);

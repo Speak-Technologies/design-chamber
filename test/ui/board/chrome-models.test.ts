@@ -511,6 +511,9 @@ test('the empty hint names what works, and a thumbnail is only a blob or an imag
   assert.equal(emptyHintText(false, true), 'Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board.');
   assert.equal(emptyHintText(true, true), 'Tap Sticky note, then tap the board. Or ask the agent to fill it.');
   assert.equal(emptyHintText(false, false), 'This board is empty.');
+  assert.equal(emptyHintText(false, true, true), 'Pick a template, add a sticky with S, or ask the agent.');
+  assert.equal(emptyHintText(true, true, true), 'Pick a template, add a sticky note, or ask the agent.');
+  assert.equal(emptyHintText(false, false, true), 'This board is empty.');
   assert.equal(safeThumbnail('blob:https://x/1'), 'blob:https://x/1');
   assert.equal(safeThumbnail('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
   for (const bad of ['https://evil.example/a.png', 'javascript:alert(1)', 'data:text/html;base64,AAAA', 'data:image/svg+xml;base64,AAAA', 'file:///etc/passwd', '']) assert.equal(safeThumbnail(bad), null, bad);

@@ -210,7 +210,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     return button;
   };
 
-  /** Insert: Picture or video (the file picker, opened inside the click), Table and Emoji (its picker). Only where the board can change. */
+  /** Insert: Picture or video (the file picker, opened inside the click), Table, Emoji (its picker) and Template. Only where the board can change. */
   const insertButton = (): HTMLButtonElement => {
     const button = h(
       'button',
@@ -226,8 +226,10 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       closeMenu?.();
       const entries: MenuEntry[] = [{ id: 'picture', label: INSERT.picture }, { id: 'table', label: toolDef('table').label, hint: toolDef('table').key }];
       if (actions.placeEmoji !== undefined) entries.push({ id: 'emoji', label: INSERT.emoji });
+      if (actions.insertTemplate !== undefined) entries.push({ id: 'template', label: INSERT.template });
       closeMenu = openMenu(button, entries, (choice) => {
-        if (choice === 'picture') actions.insertMedia?.();
+        if (choice === 'template') actions.insertTemplate?.();
+        else if (choice === 'picture') actions.insertMedia?.();
         else if (choice === 'emoji') openEmoji(button);
         else {
           pick('table');

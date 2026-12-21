@@ -183,6 +183,8 @@ export type ChromeActions = {
   insertMedia?: () => void;
   /** Insert, Emoji: put this emoji in the middle of the board, selected (one undo step). Absent: no Emoji entry in the Insert menu. */
   placeEmoji?: (char: string) => void;
+  /** Insert, Template: the template picker opens. Absent: no Template entry. */
+  insertTemplate?: () => void;
   /** Replace file on the selected picture or video: the file picker opens (inside the click), the new file takes its place. */
   replaceMedia?: (id: BoardId) => void;
   /** Crop on the selected picture (the click alternative to a double-click). */

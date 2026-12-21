@@ -4,6 +4,7 @@
 // side is `src/ui/present/**`; the sequence itself is `src/shared/present-sequence.ts` (AD-11).
 
 import type { DesignDetailResponse } from '../../shared/api.ts';
+import { PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../shared/limits.ts';
 import { presentSequence, type PresentChoice, type PresentSequence, type PresentStep, type PresentSurface } from '../../shared/present-sequence.ts';
 import type { Comment, Viewport } from '../../shared/types.ts';
 import type { MenuEntry } from '../components/kit.ts';
@@ -234,3 +235,7 @@ export const reconcileIndex = (previous: { screen: string | null; index: number 
   if (at >= 0) return { index: at, removed: false, empty: false };
   return { index: Math.min(Math.max(0, previous.index), next.steps.length - 1), removed: true, empty: false };
 };
+
+/** A finished press as a swipe: far enough, mostly sideways, quick enough (the bridge's rule for the frame). */
+export const swipeOf = (dx: number, dy: number, ms: number): 'next' | 'previous' | null =>
+  Math.abs(dx) >= PRESENT_SWIPE_MIN_PX && Math.abs(dy) < Math.abs(dx) / 2 && ms <= PRESENT_SWIPE_MAX_MS ? (dx < 0 ? 'next' : 'previous') : null;

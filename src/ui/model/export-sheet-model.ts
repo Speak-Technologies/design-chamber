@@ -351,7 +351,7 @@ const RUNNING_TITLE: Record<ExportJobView['kind'], string> = {
   'data-csv': 'Exporting…',
 };
 /** What one step of a running job is called ("Screen 2 of 6" for the wall, whose count is screens). */
-const STEP_NOUN: Partial<Record<ExportJobView['kind'], string>> = { png: 'Picture', wall: 'Screen', pdf: 'Page', pptx: 'Slide' };
+const STEP_NOUN: Partial<Record<ExportJobView['kind'], string>> = { png: 'Picture', wall: 'Screen', pdf: 'Page', pptx: 'Slide', 'board-png': 'Picture', 'board-pdf': 'Page', 'board-svg': 'File', 'board-zip': 'File' };
 
 /** Sentence the job tracker uses when the service no longer knows a job (it restarted). */
 export const JOB_LOST_SENTENCE = 'The export stopped because Design Chamber restarted. Export again.';

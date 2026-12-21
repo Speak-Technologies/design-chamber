@@ -9,17 +9,19 @@
 // reasons are agent-written data: they reach the DOM through `textContent` (`h` children) only.
 
 import type { KnownArtifactSummary } from '../../../shared/api.ts';
+import { BOARD_ITEMS_MAX } from '../../../shared/limits.ts';
+import { BLANK_TEMPLATE_ID, countFragmentItems, type BoardTemplate } from '../../../shared/board/templates/index.ts';
 import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
-import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
+import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
 import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
 import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
-import { btn, confirmDialog, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
+import { attachMenu, btn, confirmDialog, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
 import { createNotices } from '../../components/notices.ts';
 import { createRestoreFlow } from '../../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../../components/versions-drawer.ts';
@@ -42,6 +44,11 @@ import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import { createInsertTool, type InsertTool } from '../tools/insert.ts';
 import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
+import { openBoardExportSheet } from '../export-sheet.ts';
+import { mountExportNotices } from '../../export/export-notices.ts';
+import { mountBoardPresent, type BoardPresent } from '../present.ts';
+import { createTemplatesStrip, openTemplatePicker } from '../templates-strip.ts';
+import { fitBoardBox } from '../../model/board/camera.ts';
 import { leftUploadsSentence } from '../../model/board/media/insert-plan.ts';
 import { createCropController, type CropController } from '../media/crop.ts';
 import { notBroughtSentence, pasteChoice, retargetMedia } from '../../model/board/media/paste-plan.ts';
@@ -53,6 +60,7 @@ import { boardCommentsClient } from './board-comments-port.ts';
 import {
   addPageOps,
   boardAskChip,
+  boardCount,
   boardAskTarget,
   boardLayoutOf,
   boardTaken,
@@ -137,6 +145,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let cameraRest: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  /** Present, while it is on (WP-W6). */
+  let presenting: BoardPresent | null = null;
   /** The view and the tools can call back while they are made, before the parts they call exist. */
   let started = false;
   const live = (): boolean => started && !disposed;
@@ -308,9 +318,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onOps: (ops, label) => commit(ops, OP_WORDS[label]),
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
-    onActivate: (id, world) => tools.activate(id, world),
+    onActivate: (id, world) => {
+      if (presenting === null) tools.activate(id, world);
+    },
     onContextMenu: (at) => {
-      if (live()) boardMenu(at);
+      if (live() && presenting === null) boardMenu(at);
     },
     onSelectionChange: () => {
       if (!live()) return;
@@ -319,7 +331,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       paintSelection();
     },
     onSchemeChange: (scheme) => {
-      if (live()) chrome.update({ palettes: palettesFor(scheme) });
+      if (!live()) return;
+      chrome.update({ palettes: palettesFor(scheme) });
+      templates.setScheme(scheme);
     },
     onCameraChange: (camera) => {
       if (!live()) return;
@@ -520,7 +534,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       else commit(ops, label);
     },
     askAgent: () => askBar.focus(),
-    openComment: (id) => comments?.open(id),
+    openComment: (id) => {
+      if (presenting === null) comments?.open(id);
+    },
     retrySave: () => doc.retry(),
     showChange: (id) => {
       const change = doc.noticeChange(id);
@@ -618,8 +634,61 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
-    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id) } : {}),
+    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id), insertTemplate: () => pickTemplate() } : {}),
   };
+
+  // ---------------------------------------------------------------- templates (WP-W6)
+  /** A template goes on this board page at the middle of the view as one section, one undo step (Blank closes the strip). */
+  const insertTemplate = (template: BoardTemplate): void => {
+    if (template.id === BLANK_TEMPLATE_ID) {
+      templates.close();
+      view.element.focus({ preventScroll: true });
+      return;
+    }
+    const board = doc.state().board;
+    if (board === null || pageId === null || readOnlyIn(doc.state())) return;
+    const room = BOARD_ITEMS_MAX - boardCount(board);
+    if (countFragmentItems(template.fragment.items) > room) {
+      say(boardRoomSentence(room, 'added'), 'warning', 'editor-board-full');
+      return;
+    }
+    const rect = view.element.getBoundingClientRect();
+    const result = pasteItems(board, pageId, JSON.stringify(template.fragment), { at: view.toWorld({ x: rect.width / 2, y: rect.height / 2 }) });
+    if (!result.ok) {
+      say(result.message, 'warning');
+      return;
+    }
+    const outcome = doc.apply(result.ops, 'Insert template');
+    if (!outcome.ok) {
+      say(outcome.message, 'warning');
+      return;
+    }
+    const outer = result.ops.find((op) => op.op === 'add' && op.item.type === 'section' && op.item.in === undefined);
+    if (outer?.op === 'add') showInserted(outer.item);
+    a11y.announce(`Added the ${template.title} template.`);
+    view.element.focus({ preventScroll: true });
+  };
+
+  /** Select the new section and bring the whole of it between the bars, when it does not fit there already. */
+  const showInserted = (item: Readonly<Record<string, unknown>>): void => {
+    const { id, x, y, w, h: height } = item;
+    if (typeof id !== 'string') return;
+    view.setSelection([id]);
+    const shownIn = revealArea()?.area;
+    if (shownIn === undefined || typeof x !== 'number' || typeof y !== 'number' || typeof w !== 'number' || typeof height !== 'number') return;
+    const from = view.toScreen({ x, y });
+    const to = view.toScreen({ x: x + w, y: y + height });
+    if (from.x >= 0 && from.y >= shownIn.top && to.x <= shownIn.w && to.y <= shownIn.h - shownIn.bottom) return;
+    const camera = fitBoardBox({ x, y, w, h: height }, { width: shownIn.w, height: Math.max(80, shownIn.h - shownIn.top - shownIn.bottom) }, { padding: 16 });
+    view.setCamera({ ...camera, y: camera.y + shownIn.top }, { animate: true });
+  };
+
+  /** The dialog this editor has open (the template picker or the export sheet): it goes when the board does. */
+  let dialog: SheetHandle | null = null;
+  const pickTemplate = (): void => {
+    if (!readOnlyIn(doc.state())) dialog = openTemplatePicker({ host: ctx.actions.host, compact, scheme: view.scheme(), onPick: insertTemplate });
+  };
+  const templates = createTemplatesStrip({ scheme: view.scheme(), onPick: insertTemplate });
 
   const chrome = mountBoardChrome({
     actions,
@@ -628,6 +697,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     pinHost: viewPinHost(view),
     popupHost: ctx.actions.host,
     coarse: ctx.device.coarse,
+    emptyExtra: templates,
   });
   stage.append(chrome.el, notices.el, screen, menuAnchor);
   const a11y = mountA11yTree(view, { mindmap: tools.mindmap, notes: () => commentNotes(comments?.comments() ?? [], pageId) });
@@ -782,6 +852,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     paintSelection();
     organise?.update();
     tools.connect.refresh();
+    presenting?.update();
     askBar.el.hidden = state.board === null;
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
@@ -837,6 +908,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       toast('error', `Couldn’t ask the agent. ${errorText(error)}`);
     }
   };
+
+  const exportNotices = mountExportNotices({
+    slug,
+    notices,
+    onRunCheck: () => {
+      askBar.setText('Check this board and fix whatever stops it being exported.');
+      askBar.focus();
+    },
+    focusWall: () => view.element.focus({ preventScroll: true }),
+  });
+  scope.add(() => exportNotices.dispose());
 
   // ---------------------------------------------------------------- versions
   let drawer: { sheet: SheetHandle; versions: VersionsHandle } | null = null;
@@ -959,6 +1041,62 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   comments = commentsUi;
   stage.append(commentsUi.hint);
 
+  // ---------------------------------------------------------------- export and Present (WP-W6)
+  const openExport = (): void => {
+    const board = doc.state().board;
+    if (board === null || pageId === null) return;
+    dialog = openBoardExportSheet({
+      host: ctx.actions.host,
+      compact,
+      slug,
+      context: () => ({ board: doc.state().board ?? board, pageId: pageId ?? '', selection: view.selection(), boxOf: (id) => view.itemFrame(id) }),
+      // The export reads the file: what is being typed goes on the board and is saved first.
+      beforeStart: async () => {
+        if (tools.editor.isOpen()) tools.editor.close('commit');
+        return mode !== 'edit' || doc.flush();
+      },
+      onStarted: () => view.element.focus({ preventScroll: true }),
+    });
+  };
+
+  const startPresent = (): void => {
+    if (presenting !== null || pageId === null || doc.state().board === null) return;
+    if (tools.editor.isOpen()) tools.editor.close('commit');
+    drawer?.sheet.close();
+    comments?.closeDrawer();
+    tools.setTool('select');
+    const camera = view.camera();
+    const selected = [...view.selection()];
+    const [only, more] = selected;
+    const startAt = only !== undefined && more === undefined && view.item(only)?.type === 'section' ? only : null;
+    view.setSelection([]);
+    view.setReadOnly(true);
+    const back = (): void => {
+      presenting = null;
+      view.setReadOnly(readOnlyIn(doc.state()));
+      tools.setTool('select');
+      view.setCamera(camera);
+      view.setSelection(selected);
+    };
+    presenting = mountBoardPresent({
+      surface: layout === 'page' ? 'page' : 'rail',
+      frame: shell,
+      stage,
+      view,
+      board: () => doc.state().board,
+      pageId,
+      openComments: () => (comments === null ? 0 : openCount(comments.comments())),
+      title: titleNow,
+      startAt,
+      onExit: () => {
+        back();
+        (presentButton ?? view.element).focus({ preventScroll: true });
+      },
+      onMessage: (text) => say(text, 'info', 'editor-present'),
+    });
+    if (presenting === null) back();
+  };
+
   // ---------------------------------------------------------------- the bar above
   const title = h('h1', { class: 'dc-title-text dc-wb-title' });
   const paintTitle = (): void => {
@@ -975,6 +1113,22 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       toast('error', `Couldn’t open the chat. ${errorText(error)}`);
     }
   };
+  // Full-screen page: Export and Present have their own buttons. Rail and phone: a ⋯ menu carries them, so the title
+  // keeps its room at 320 px; a phone has no file exports (Phase 3 rule D3).
+  const exportable = layout !== 'phone';
+  const exportButton = btn({ label: 'Export', variant: 'ghost', size: 'sm', icon: 'download', onClick: () => openExport() });
+  const presentButtonEl = btn({ label: 'Present', variant: 'ghost', size: 'sm', icon: 'present', title: 'Present one section at a time (Ctrl or Cmd + Enter)', onClick: () => startPresent() });
+  const moreIcon = iconBtn({ icon: 'more', label: 'More board actions', onClick: () => undefined });
+  attachMenu(
+    moreIcon,
+    () => [{ id: 'present', label: 'Present' }, ...(exportable ? [{ id: 'export', label: 'Export…' }] : [])],
+    (choice) => {
+      if (choice === 'present') startPresent();
+      else openExport();
+    },
+  );
+  /** Where Present gives the focus back to. */
+  const presentButton: HTMLElement = compact ? moreIcon : presentButtonEl.el;
   const header = compact
     ? h(
         'header',
@@ -987,13 +1141,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
           versionsIcon,
           commentsIcon,
           iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }),
+          moreIcon,
         ),
       )
     : h(
         'header',
         { class: 'dc-toolbar dc-wb-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, versionsButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
+        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, versionsButton.el, exportButton.el, presentButtonEl.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
       );
 
   const shell = h('div', { class: 'dc-wb-frame', 'data-layout': layout, 'data-mode': mode }, header, main, askBar.el);
@@ -1012,9 +1167,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   });
   scope.listen(stage, 'keydown', (event: KeyboardEvent) => {
     perLine = event.shiftKey && (event.key === 'V' || event.key === 'v' || event.code === 'KeyV');
-    if (event.defaultPrevented || mode !== 'edit') return;
+    if (event.defaultPrevented) return;
     const action = editorKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, mac, typing: isTyping(event.target) || tools.editor.isOpen(), composing: composing || event.isComposing });
-    if (action === null) return;
+    if (action === 'present') {
+      if (view.selection().length > 0) return;
+      event.preventDefault();
+      startPresent();
+      return;
+    }
+    if (action === null || mode !== 'edit') return;
     event.preventDefault();
     if (action === 'undo') undoOnce();
     else doc.redo();
@@ -1210,6 +1371,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       timers.clear();
       clearTimeout(cameraRest);
       drawer?.sheet.close();
+      dialog?.close();
+      presenting?.dispose();
+      presenting = null;
       comments?.dispose();
       restoreFlow.dispose();
       insert.dispose();

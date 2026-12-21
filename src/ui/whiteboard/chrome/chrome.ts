@@ -4,7 +4,7 @@
 // slides in without moving anything. It reads no file and writes none: every change leaves through `ChromeActions`.
 
 import { h } from '../../components/dom.ts';
-import { mountEmptyHint, mountLoadingVeil } from './board-states.ts';
+import { mountEmptyHint, mountLoadingVeil, type EmptyExtra } from './board-states.ts';
 import { mountFormatRow } from './format-row.ts';
 import { mountNoticesBand } from './notices-band.ts';
 import { mountPageStrip } from './page-strip.ts';
@@ -23,6 +23,8 @@ export type BoardChromeOptions = {
   popupHost?: HTMLElement;
   /** A coarse pointer: the empty hint says taps, not keys, and the rail shows one notice at a time. */
   coarse: boolean;
+  /** Under the empty board's hint: the template strip. */
+  emptyExtra?: EmptyExtra;
 };
 
 export type BoardChrome = {
@@ -70,7 +72,7 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
   const pages = mountPageStrip(options.actions, state);
   const controls = mountViewControls(options.actions, state);
   const notices = mountNoticesBand(options.actions, state, options.coarse);
-  const hint = mountEmptyHint(options.actions, options.coarse, state);
+  const hint = mountEmptyHint(options.actions, options.coarse, state, options.emptyExtra);
   const veil = mountLoadingVeil(state);
   const format = mountFormatRow(options.actions, popupHost, state, options.coarse);
   const toolbar = mountToolbar(options.actions, state, options.coarse, popupHost);

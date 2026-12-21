@@ -52,8 +52,8 @@ const PLAN_DEBOUNCE_MS = 180;
 
 type Option<T extends string> = { value: T; label: string; hint?: string | null; disabled?: boolean };
 
-/** A group of native radios: arrow keys move, Space picks, the legend names the group. */
-const radioGroup = <T extends string>(legend: string, options: readonly Option<T>[], value: T, onChange: (next: T) => void, look: 'rows' | 'segmented'): HTMLElement => {
+/** A group of native radios: arrow keys move, Space picks, the legend names the group. The board's sheet uses it too. */
+export const radioGroup = <T extends string>(legend: string, options: readonly Option<T>[], value: T, onChange: (next: T) => void, look: 'rows' | 'segmented'): HTMLElement => {
   const name = nextId('dc-export-radio');
   const set = h('fieldset', { class: 'dc-export-field', 'data-look': look }, h('legend', { class: 'oc-sdk-field-label' }, legend));
   const list = h('div', { class: 'dc-export-options' });

@@ -507,6 +507,10 @@ export const createFakeBackend = (): FakeBackend => {
   const tokens: FakeTokens = createFakeTokens({ emit: (slug, files) => emit(slug, 'files', files) });
   const exportJobs: FakeExports = createFakeExports({
     design: (slug) => get(slug).design,
+    board: (slug) => {
+      const board = whiteboards.hooks.board(slug);
+      return board === null ? null : { title: whiteboards.hooks.title(slug), board };
+    },
     written: (slug, screen) => get(slug).written.has(screen),
     captured: (slug, name, url, width, bytes) => references.hooks.addCaptured(slug, name, url, width, bytes),
     setChrome: (path) => {

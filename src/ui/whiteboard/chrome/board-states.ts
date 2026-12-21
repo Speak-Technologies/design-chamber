@@ -1,6 +1,6 @@
-// The two whole-board states drawn over the canvas: an empty board's one-line start hint, and the loading veil that
-// holds the board's thumbnail until the real board is drawn, then fades away (nothing under reduced motion). No
-// templates are promised: the hint names what works today.
+// The two whole-board states drawn over the canvas: an empty board's start hint with the template strip under it, and
+// the loading veil that holds the board's thumbnail until the real board is drawn, then fades away (nothing under
+// reduced motion). The hint names templates only while their strip is there.
 
 import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
@@ -13,25 +13,34 @@ export const LOADING_TEXT_MS = 1000;
 const FADE_MS = 160;
 
 /** The hint's sentence for a device and mode. Pure so the words are tested. */
-export const emptyHintText = (coarse: boolean, editing: boolean): string => {
+export const emptyHintText = (coarse: boolean, editing: boolean, templates = false): string => {
   if (!editing) return 'This board is empty.';
+  if (templates) return coarse ? 'Pick a template, add a sticky note, or ask the agent.' : 'Pick a template, add a sticky with S, or ask the agent.';
   return coarse ? 'Tap Sticky note, then tap the board. Or ask the agent to fill it.' : 'Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board.';
 };
 
 export type EmptyHintHandle = { el: HTMLElement; update: (state: ChromeState) => void };
 
-export const mountEmptyHint = (actions: ChromeActions, coarse: boolean, initial: ChromeState): EmptyHintHandle => {
+/** The template strip under the hint: `closed` once the user chose Blank. */
+export type EmptyExtra = { el: HTMLElement; closed: () => boolean; onClose: (fn: () => void) => void };
+
+export const mountEmptyHint = (actions: ChromeActions, coarse: boolean, initial: ChromeState, extra?: EmptyExtra): EmptyHintHandle => {
   const text = h('p', { class: 'dc-wb-empty-text' });
   const ask = h('button', { type: 'button', class: 'oc-sdk oc-sdk-btn dc-wb-empty-ask', 'data-variant': 'outline', 'data-size': 'sm' }, icon('sparkle', 14), h('span', null, 'Ask the agent'));
   ask.addEventListener('click', () => actions.askAgent());
-  const el = h('div', { class: 'dc-wb-empty', hidden: true }, text, ask);
+  const extraHost = extra === undefined ? null : h('div', { class: 'dc-wb-empty-extra' }, extra.el);
+  const el = h('div', { class: 'dc-wb-empty', hidden: true }, text, extraHost, ask);
+  let last = initial;
   const update = (state: ChromeState): void => {
+    last = state;
     const editing = effectiveMode(state) === 'edit';
     el.hidden = !(state.empty && !state.loading);
-    text.textContent = emptyHintText(coarse, editing);
+    text.textContent = emptyHintText(coarse, editing, extra !== undefined && !extra.closed());
+    if (extraHost !== null) extraHost.hidden = !editing;
     ask.hidden = !editing;
   };
   update(initial);
+  extra?.onClose(() => update(last));
   return { el, update };
 };
 

@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import type { PresentSequence } from '../../src/shared/present-sequence.ts';
 import type { Comment, Viewport } from '../../src/shared/types.ts';
 import {
+  swipeOf,
   barHides,
   commentArmedHint,
   counterText,
@@ -187,4 +188,12 @@ describe('the bar follows the picture', () => {
     assert.equal(noScreenNotice(9), 'There is no screen 9.');
     assert.equal(noScreenNotice(0), 'There is no screen 0.');
   });
+});
+
+test('a swipe is a long, quick, mostly sideways press: left is next, right is previous', () => {
+  assert.equal(swipeOf(-90, 5, 200), 'next');
+  assert.equal(swipeOf(90, -5, 200), 'previous');
+  assert.equal(swipeOf(-10, 0, 200), null);
+  assert.equal(swipeOf(-90, 80, 200), null);
+  assert.equal(swipeOf(-90, 5, 5_000), null);
 });

@@ -1,0 +1,143 @@
+/* The whiteboard's Present, export sheet and templates (WP-W6). The bar is Phase 3's (styles.css, `.dc-present`); the
+   stage is the board view already there, with everything but the section covered. Host tokens only. */
+
+/* ---------------------------------------------------------------- present */
+
+.dc-wb-frame[data-presenting] {
+  position: relative;
+  /* Phase 3's dark neutral ground, from the host's own colours (styles.css says the same for `.dc-present`). */
+  --dc-present-ground: color-mix(in oklab, var(--oc-fg) 88%, var(--oc-bg));
+}
+:root[data-oc-theme='dark'] .dc-wb-frame[data-presenting] {
+  --dc-present-ground: var(--oc-bg);
+}
+.dc-wb-frame[data-presenting] > .dc-wb-bar,
+.dc-wb-frame[data-presenting] > .dc-ask,
+.dc-wb-frame[data-presenting] .dc-dock,
+.dc-wb-frame[data-presenting] .dc-wb-stage > :not(.dc-wb-surface):not(.dc-wb-present-cover) {
+  display: none;
+}
+/* The bar sits over the board view, which stays as it is underneath; only the bar takes a press. */
+.dc-wb-present.dc-present {
+  justify-content: flex-end;
+  background: none;
+  pointer-events: none;
+}
+.dc-wb-present .dc-present-foot {
+  pointer-events: auto;
+}
+/* Covers everything outside the section: a huge shadow around a box the size of the section on screen. */
+.dc-wb-present-cover {
+  position: absolute;
+  z-index: 4;
+  box-shadow: 0 0 0 200vmax var(--dc-present-ground);
+  pointer-events: none;
+}
+.dc-wb-present-cover[hidden] {
+  display: none;
+}
+.dc-wb-frame[data-presenting][data-pins='off'] .dc-wb-pins {
+  display: none;
+}
+.dc-wb-frame[data-presenting][data-bar='hidden'],
+.dc-wb-frame[data-presenting][data-bar='hidden'] * {
+  cursor: none;
+}
+.dc-wb-frame:fullscreen {
+  background: var(--oc-bg);
+}
+
+/* ---------------------------------------------------------------- templates */
+
+.dc-wb-templates {
+  display: flex;
+  gap: var(--dc-s2);
+  max-width: 100%;
+  padding: var(--dc-s1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+/* Centred while the cards fit; the first card is reachable when they don't. */
+.dc-wb-templates[data-layout='strip'] {
+  justify-content: safe center;
+  pointer-events: auto;
+}
+/* A wide screen has room for every card: two rows, nothing to scroll. */
+@media (min-width: 720px) {
+  .dc-wb-templates[data-layout='strip'] {
+    flex-wrap: wrap;
+    justify-content: center;
+    /* Six cards of the preview's width: six above five. */
+    max-width: min(100%, calc(6 * 124px + 5 * var(--dc-s2) + 2 * var(--dc-s1)));
+    margin-inline: auto;
+    overflow-x: visible;
+  }
+}
+/* The picker: as many columns as fit, two at 320 px. */
+.dc-wb-templates[data-layout='grid'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
+  overflow-x: visible;
+}
+.dc-wb-templates[data-layout='grid'] > .dc-wb-template {
+  min-width: 0;
+}
+.dc-wb-templates[hidden] {
+  display: none;
+}
+.dc-wb-template {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 120ms ease-out;
+}
+.dc-wb-template:hover {
+  border-color: var(--oc-primary);
+}
+.dc-wb-template:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-template-preview {
+  width: 112px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 112 / 68;
+  border-radius: var(--dc-r);
+}
+.dc-wb-template-preview[data-blank='true'] {
+  border: 1px dashed var(--oc-border);
+}
+.dc-wb-empty-extra {
+  max-width: 100%;
+  min-width: 0;
+}
+.dc-wb-empty-extra[hidden] {
+  display: none;
+}
+[data-dc-pointer='coarse'] .dc-wb-template {
+  min-height: var(--dc-touch);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-template {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- export */
+
+/* Four formats on one line, down to the narrow rail. */
+.dc-wb-export-sheet [data-field='format'] .dc-export-option-label {
+  white-space: nowrap;
+}

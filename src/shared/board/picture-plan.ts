@@ -35,6 +35,8 @@ import type { Rect } from '../types.ts';
 /** Board units around a page's content in its overview, and around a section or area in its detail picture. */
 export const PAGE_MARGIN = 80;
 export const DETAIL_MARGIN = 40;
+/** Space kept around a selection in an export (the export sheet shows the size with it). */
+export const SELECTION_MARGIN = 40;
 /** The region of a page with nothing on it. */
 export const EMPTY_PAGE_REGION: Readonly<Rect> = Object.freeze({ x: -PAGE_MARGIN, y: -PAGE_MARGIN, w: 800, h: 600 });
 /** How much of an id goes into a file name, so the longest name stays well inside the report's name pattern. */

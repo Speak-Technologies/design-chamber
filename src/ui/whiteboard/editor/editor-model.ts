@@ -199,7 +199,7 @@ export type RemovedWas = { page: BoardId; item: BoardItem; index: number };
 export type PutBackPlan = { ok: true; ops: BoardOp[]; page: BoardId; id: BoardId; moved: boolean; copied: boolean; topic?: true } | { ok: false; message: string };
 
 /** How many items and mind map topics the board holds (they share the cap of `BOARD_ITEMS_MAX`). */
-const boardCount = (board: BoardFile): number => {
+export const boardCount = (board: BoardFile): number => {
   let count = 0;
   for (const page of board.pages) {
     for (const item of page.items) {
@@ -433,12 +433,16 @@ export const boardAskTarget = (pageId: string, ids: readonly string[], area?: { 
 
 export type EditorKeyInput = { key: string; code: string; shift: boolean; ctrl: boolean; meta: boolean; alt: boolean; mac: boolean; typing: boolean; composing: boolean };
 
-/** Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z redo, and Ctrl+Y redo on Windows and Linux. Nothing while typing or composing. */
-export const editorKeyAction = (input: EditorKeyInput): 'undo' | 'redo' | null => {
+/**
+ * Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z redo, Ctrl+Y redo on Windows and Linux, and Ctrl/Cmd+Enter Present (the editor
+ * starts it only with nothing selected). Nothing while typing or composing.
+ */
+export const editorKeyAction = (input: EditorKeyInput): 'undo' | 'redo' | 'present' | null => {
   if (input.typing || input.composing || input.alt) return null;
   const command = input.mac ? input.meta : input.ctrl;
   const other = input.mac ? input.ctrl : input.meta;
   if (!command || other) return null;
+  if (input.key === 'Enter' && !input.shift) return 'present';
   const letter = /^[a-z]$/i.test(input.key) ? input.key.toLowerCase() : /^Key[A-Z]$/.test(input.code) ? input.code.slice(3).toLowerCase() : '';
   if (letter === 'z') return input.shift ? 'redo' : 'undo';
   if (letter === 'y' && !input.mac && !input.shift) return 'redo';
