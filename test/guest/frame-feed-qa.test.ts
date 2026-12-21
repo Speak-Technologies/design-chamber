@@ -182,3 +182,25 @@ test('the base sits right before the bridge, ahead of every design script, on do
     assert.ok(!doc.html.includes('<!--dc-bridge-->'));
   }
 });
+
+test('a wall opened first: frames fed together, one answers as a blob, the others are slow designs and are left alone at 6 s', (t) => {
+  const w = world(t);
+  const first = w.start();
+  const second = w.start();
+  const third = w.start();
+  w.tick(1_000);
+  w.ready(first.identity.nonce); // blob works on this page
+  first.loaded();
+  w.tick(FEED_NO_LOAD_MS * 2); // the other two are still queued behind it: no load yet, no answer yet
+  assert.deepEqual(second.attempt(), { feed: 'blob', fallback: false }, 'not restarted as srcdoc once a blob frame has answered');
+  assert.deepEqual(third.attempt(), { feed: 'blob', fallback: false });
+  assert.equal(w.attrs.has('srcdoc'), false);
+  w.ready(second.identity.nonce);
+  w.ready(third.identity.nonce);
+  assert.equal(w.readies(), 3);
+  assert.equal(preferredFeed(), 'blob');
+  first.stop();
+  second.stop();
+  third.stop();
+  assert.deepEqual([...w.revoked].sort(), [...w.created].sort());
+});
