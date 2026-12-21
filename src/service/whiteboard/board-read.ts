@@ -20,6 +20,7 @@ import { BOARD_FILE, BOARD_FILE_BYTES_MAX, BOARD_ID_PATTERN, CHECK_FILE_MAX_BYTE
 import { resolvePlainTarget } from '../paths.ts';
 import { readPlainBounded } from '../root.ts';
 import { parseBoardAnchor } from './adapter.ts';
+import { createLetterCase, type ReadNames } from './letter-case.ts';
 
 /** Sections listed per board page, and comments listed, before a count of the rest. */
 export const BOARD_READ_SECTIONS_MAX = 50;
@@ -35,7 +36,7 @@ export type BoardReadSection = {
   /** Unreadable only: the first problem, in the parser's words. */
   problem: string | null;
   pages: { id: string; title: string; items: number; sections: { id: string; title: string; members: number }[]; moreSections: number }[];
-  /** Picture and video items: the item, its page, its kind and its file (`assets/…`); `missing` when no file is there. */
+  /** Picture and video items: the item, its page, its kind and its file (`assets/…`); `missing` when no file of exactly that name is there. */
   media: { id: string; page: string; kind: 'picture' | 'video'; src: string; missing: boolean }[];
   moreMedia: number;
   /** The pinned drawing style as one line of JSON, clipped; null when none is pinned. */
@@ -49,8 +50,8 @@ export type BoardReadSection = {
 const plain = (text: string): string => oneLine(stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' ')));
 const isId = (value: unknown): value is string => typeof value === 'string' && BOARD_ID_PATTERN.test(value);
 
-/** The section for the board in `dir`; `comments` are the item's, as its state holds them. */
-export const readBoardSection = async (dir: string, comments: readonly TypedComment[]): Promise<BoardReadSection> => {
+/** The section for the board in `dir`; `comments` are the item's, as its state holds them. `readNames` is a test seam. */
+export const readBoardSection = async (dir: string, comments: readonly TypedComment[], readNames?: ReadNames): Promise<BoardReadSection> => {
   const section: BoardReadSection = { state: 'missing', problem: null, pages: [], media: [], moreMedia: 0, style: null, comments: [], moreComments: 0, check: { state: 'none' } };
 
   const read = await readPlainBounded(dir, [BOARD_FILE], BOARD_FILE_BYTES_MAX).catch(() => ({ kind: 'refused' as const }));
@@ -86,10 +87,11 @@ export const readBoardSection = async (dir: string, comments: readonly TypedComm
           return (item.type === 'image' || item.type === 'video') && typeof src === 'string' ? [{ id: item.id, page: page.id, kind: item.type === 'image' ? ('picture' as const) : ('video' as const), src }] : [];
         }),
       );
+      const caseOf = createLetterCase(dir, readNames);
       for (const one of media.slice(0, BOARD_READ_MEDIA_MAX)) {
         const file = isBoardMediaRel(one.src) ? await resolvePlainTarget(dir, one.src.split('/')).catch(() => null) : null;
         const info = file === null ? null : await lstat(file).catch(() => null);
-        section.media.push({ ...one, missing: info === null || !info.isFile() });
+        section.media.push({ ...one, missing: info === null || !info.isFile() || (await caseOf(one.src)) === 'case' });
       }
       section.moreMedia = Math.max(0, media.length - BOARD_READ_MEDIA_MAX);
       const { style } = parsed.board;

@@ -67,6 +67,9 @@ never by writing a file itself.
   `assets/` are used again instead of being stored twice.
 - **Reads** come in pieces of at most 4 MB with the file's fingerprint, and the first piece checks
   again what the file is. A file that changes while it is read is read again from the start.
+- **Letter case counts, on every computer.** A board that names `photo.png` when the file is `Photo.png` shows it as
+  missing on Windows and macOS too, as it would on Linux, and the check says which name to use. Restoring a
+  version also puts back the letter case its files had.
 - **Previews and posters.** With no offline browser to make previews, the editor makes them in memory.
   A video's poster (its first frame, WebP, at most 512 KB) is made by the editor and kept in
   `.chamber/media-previews/`, named by the video's fingerprint, so a changed video never shows an
