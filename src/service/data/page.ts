@@ -132,7 +132,7 @@ export const pageDatasets = async (page: PageFiles): Promise<PageDataset[]> => {
         dataset,
         source: {
           kind: 'file',
-          key: `${pageKeyPrefix(page.slug)}${found.file}\u0000${found.size}\u0000${found.mtimeMs}\u0000${found.ino}`,
+          key: `${pageKeyPrefix(page.slug)}${found.file}\u0000${found.size}\u0000${found.mtimeMs}\u0000${found.ctimeMs}\u0000${found.ino}`,
           dataset,
           name,
           size: found.size,

@@ -149,8 +149,29 @@ describe('tokenizer and parser', () => {
     assert.equal(parseError('-'.repeat(200) + '1').at, DATA_FORMULA_DEPTH_MAX + 1);
     assert.equal(parseError('not '.repeat(100) + 'a = 1').at, DATA_FORMULA_DEPTH_MAX * 4 + 1);
     assert.equal(parseError('abs('.repeat(60) + '1' + ')'.repeat(60)).at, DATA_FORMULA_DEPTH_MAX * 4 + 1);
-    // A long chain is deep too: 40 additions are 41 levels.
-    assert.match(parseError(Array.from({ length: 41 }, () => '1').join('+')).message, /nested too deeply/);
+    // Nesting still counts inside a chain: a bracket past the cap is refused wherever it sits.
+    assert.match(parseError(`1 + ${deep(DATA_FORMULA_DEPTH_MAX + 1)}`).message, /nested too deeply/);
+  });
+
+  test('a flat chain of one level is not deep: the node cap is its only limit', async () => {
+    const sum = (n: number, op = '+'): string => Array.from({ length: n }, () => '1').join(op);
+    // 100 terms are 199 nodes, the longest chain under the node cap; it parses and evaluates.
+    const longest = Math.floor((DATA_FORMULA_NODES_MAX + 1) / 2);
+    assert.ok(tryParseFormula(sum(longest)).ok);
+    assert.ok(tryParseFormula(sum(longest, '*')).ok);
+    assert.ok(tryParseFormula(sum(longest / 2, ' or ').replace(/1/g, 'a = 1')).ok);
+    assert.ok(tryParseFormula(`${sum(40, '+')} - 1 - 1`).ok);
+    const rows = await one('count()', [orders]);
+    assert.equal(typeof rows.value, 'number');
+    assert.deepEqual(await one(Array.from({ length: 60 }, () => 'count()').join('+'), [orders]), { value: 60 * (rows.value as number), reason: null });
+    // One more term crosses the node cap, not the depth cap.
+    assert.match(parseError(sum(longest + 1)).message, new RegExp(`at most ${DATA_FORMULA_NODES_MAX} parts`));
+    // A deep term in the middle of a chain still counts once the chain goes on: the minus signs nest 31 levels, the
+    // chain makes 32 and the minus sign around it 33.
+    assert.match(parseError(`-(1 + ${'-'.repeat(DATA_FORMULA_DEPTH_MAX - 2)}1 + 1 + 1)`).message, /nested too deeply/);
+    assert.ok(tryParseFormula(`-(1 + ${'-'.repeat(DATA_FORMULA_DEPTH_MAX - 3)}1 + 1 + 1)`).ok);
+    // A chain of brackets, each a level, is still deep.
+    assert.match(parseError(`${'(1+'.repeat(DATA_FORMULA_DEPTH_MAX + 1)}1${')'.repeat(DATA_FORMULA_DEPTH_MAX + 1)}`).message, /nested too deeply/);
   });
 
   test('functions come from a fixed list held in a Map', () => {

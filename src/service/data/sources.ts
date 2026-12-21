@@ -15,7 +15,7 @@
 // - A refused upload is removed; nothing half-written is ever visible in the page.
 
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, rmdir } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { DataPreviewResponse, RemoveDataSourceResponse } from '../../shared/api.ts';
@@ -256,6 +256,17 @@ const sourcesFolder = async (dir: string): Promise<void> => {
   await resolveInside(dir, [SOURCES_DIR]);
 };
 
+/** The names in `sources/` when it is a plain folder (none when it is absent, a link or not a folder). */
+const sourceNames = async (dir: string): Promise<string[]> => {
+  const folder = path.join(dir, SOURCES_DIR);
+  const info = await lstat(folder).catch(() => null);
+  if (info === null || !info.isDirectory()) return [];
+  return readdir(folder).catch(() => [] as string[]);
+};
+
+/** The name `moveIntoSources` will most likely give `wanted` (the check before anything moves). */
+const plannedName = (wanted: string, taken: readonly string[]): string => uniqueReferenceName(wanted, [...taken]) ?? wanted;
+
 /** Moves `from` into `sources/` under the first free form of `wanted`; answers the name it got. */
 const moveIntoSources = async (dir: string, from: string, wanted: string): Promise<string> => {
   await sourcesFolder(dir);
@@ -336,6 +347,10 @@ const pageSourceSizes = async (page: PageFiles, except: DataId | null): Promise<
   return sizes;
 };
 
+/** data.json's datasets with `datasetId`'s file source pointing at `sources/<name>`. */
+const withPath = (datasets: readonly unknown[], datasetId: DataId, name: string): unknown[] =>
+  datasets.map((one) => (isRec(one) && one.id === datasetId && isRec(one.source) ? { ...one, source: { ...one.source, path: `${SOURCES_DIR}/${name}` } } : one));
+
 /** The dataset entry a new file source writes into data.json. */
 const newDatasetEntry = (id: DataId, title: string, name: string, table: ReadTable, read: ReadOptions, hints: readonly ColumnHint[]): Record<string, unknown> => {
   const columns = table.columns.map((column) => {
@@ -373,13 +388,24 @@ export const addSource = async (deps: SourceDeps, slug: string, dir: string, bod
         release = taken.claimed.release;
         const pageCap = checkPageSourcesBytes([...(await pageSourceSizes(page, null)), taken.claimed.size]);
         if (pageCap !== null) throw new ApiError('invalid', pageCap.message);
+        // data.json's next bytes are checked against its cap before the file moves or a version is taken.
+        const planned = plannedName(taken.name, await sourceNames(dir));
+        definitionBytes({ ...raw.raw, datasets: [...raw.datasets, newDatasetEntry(datasetIdFor(planned, datasetIdsOf(raw.datasets)), datasetTitleFor(name), planned, taken.table, read, hints)] });
         return { page, raw, taken };
       },
       apply: async ({ page, raw, taken }) => {
         const saved = await moveIntoSources(dir, taken.claimed.file, taken.name);
         const id = datasetIdFor(saved, datasetIdsOf(raw.datasets));
         raw.raw.datasets = [...raw.datasets, newDatasetEntry(id, datasetTitleFor(name), saved, taken.table, read, hints)];
-        const bytes = definitionBytes(raw.raw);
+        let bytes: Buffer;
+        try {
+          bytes = definitionBytes(raw.raw);
+        } catch (error) {
+          // The name came out longer than planned and data.json would pass its cap: the file goes back to staging
+          // (the upload's release removes it), so nothing is left in sources/.
+          await moveNoReplace(path.join(dir, SOURCES_DIR, saved), taken.claimed.file).catch(() => undefined);
+          throw error;
+        }
         // The file stays in sources/ when data.json changed meanwhile (§10): the agent sees it there.
         try {
           await writeDefinition(deps, page, bytes, PAGE_CHANGED_ADD);
@@ -421,6 +447,8 @@ export const replaceSource = async (deps: SourceDeps, slug: string, dir: string,
         if (pageCap !== null) throw new ApiError('invalid', pageCap.message);
         // Content of another kind (a JSON file for a CSV source) needs its own extension, so data.json follows it.
         const raw = nameKey(taken.name) === nameKey(oldName) ? null : rawDefinitionOf(page);
+        // data.json's next bytes are checked against its cap before either file moves or a version is taken.
+        if (raw !== null) definitionBytes({ ...raw.raw, datasets: withPath(raw.datasets, datasetId, plannedName(taken.name, (await sourceNames(dir)).filter((one) => nameKey(one) !== nameKey(oldName)))) });
         return { page, oldName, taken, raw };
       },
       apply: async ({ page, oldName, taken, raw }) => {
@@ -433,20 +461,32 @@ export const replaceSource = async (deps: SourceDeps, slug: string, dir: string,
           saved = await moveIntoSources(dir, taken.claimed.file, raw === null ? oldName : taken.name);
         } catch (error) {
           // The new file couldn't go in: the old one comes back, so the source is never left without its file.
-          if (trashed !== null && old.kind === 'ok') await moveNoReplace(trashed.target, old.file).catch(() => undefined);
+          if (trashed !== null && old.kind === 'ok') {
+            await moveNoReplace(trashed.target, old.file).catch(() => undefined);
+            await rmdir(trashed.folder).catch(() => undefined);
+          }
           throw error;
         }
         const written: [string, Uint8Array][] = [];
         if (raw !== null || saved !== oldName) {
-          const definition = raw ?? rawDefinitionOf(page);
-          definition.raw.datasets = definition.datasets.map((one) => (isRec(one) && one.id === datasetId && isRec(one.source) ? { ...one, source: { ...one.source, path: `${SOURCES_DIR}/${saved}` } } : one));
-          const bytes = definitionBytes(definition.raw);
           try {
+            const definition = raw ?? rawDefinitionOf(page);
+            definition.raw.datasets = withPath(definition.datasets, datasetId, saved);
+            const bytes = definitionBytes(definition.raw);
             await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+            written.push([DATA_JSON_FILE, bytes]);
+          } catch (error) {
+            // data.json can't name the new file (the agent changed it, or it would pass its cap): the new file goes
+            // back to staging (the upload's release removes it) and the old one back to its place, as before.
+            await moveNoReplace(path.join(dir, SOURCES_DIR, saved), taken.claimed.file).catch(() => undefined);
+            if (trashed !== null && old.kind === 'ok') {
+              await moveNoReplace(trashed.target, old.file).catch(() => undefined);
+              await rmdir(trashed.folder).catch(() => undefined);
+            }
+            throw error;
           } finally {
-            forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`]);
+            forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`, `${SOURCES_DIR}/${oldName}`]);
           }
-          written.push([DATA_JSON_FILE, bytes]);
         } else {
           forgetPage(deps, page, [`${SOURCES_DIR}/${saved}`]);
         }
@@ -487,23 +527,26 @@ export const removeSource = async (deps: SourceDeps, undos: SourceUndos, slug: s
       const dataset = page.definition.datasets.find((one) => one.id === datasetId);
       if (index < 0 || dataset === undefined) throw new ApiError('not-found', DATASET_GONE);
       const rel = dataset.source.kind === 'file' ? dataset.source.path : dataset.source.kind === 'saved' ? `saved/${datasetId}.json` : null;
-      return { page, raw, index, rel };
+      const entry = raw.datasets[index];
+      // data.json's next bytes, checked against its cap before the file moves or a version is taken.
+      const bytes = definitionBytes({ ...raw.raw, datasets: raw.datasets.filter((_one, at) => at !== index) });
+      return { page, entry, index, rel, bytes };
     },
-    apply: async ({ page, raw, index, rel }) => {
+    apply: async ({ page, entry, index, rel, bytes }) => {
       let trashed: Undo['trashed'] = null;
       if (rel !== null) {
         const found = await statPlain(dir, rel.split('/'));
         if (found.kind === 'link') throw new ApiError('invalid', `${shownName(sourceFileName(rel))} is a link, so Design Chamber won't move it. Ask the agent to remove it.`);
         if (found.kind === 'ok') trashed = { ...(await trashSource(deps, slug, found.file, sourceFileName(rel))), name: sourceFileName(rel), rel };
       }
-      const entry = raw.datasets[index];
-      raw.raw.datasets = raw.datasets.filter((_one, at) => at !== index);
-      const bytes = definitionBytes(raw.raw);
       try {
         await writeDefinition(deps, page, bytes, PAGE_CHANGED);
       } catch (error) {
         // data.json changed meanwhile: the file comes back, so nothing is half removed.
-        if (trashed !== null) await moveNoReplace(trashed.target, path.join(dir, ...trashed.rel.split('/'))).catch(() => undefined);
+        if (trashed !== null) {
+          await moveNoReplace(trashed.target, path.join(dir, ...trashed.rel.split('/'))).catch(() => undefined);
+          await rmdir(trashed.folder).catch(() => undefined);
+        }
         throw error;
       }
       forgetPage(deps, page, [DATA_JSON_FILE, ...(rel === null ? [] : [rel])]);
@@ -526,6 +569,17 @@ export const undoRemove = async (deps: SourceDeps, undos: SourceUndos, slug: str
   sweepUndos(undos, deps.now());
   const undo = undos.get(undoId);
   if (undo === undefined || undo.slug !== slug || !samePath(undo.root, deps.ctx.settings.root())) throw new ApiError('not-found', UNDO_GONE);
+  try {
+    await undoSteps(deps, undos, undoId, undo, slug, dir);
+  } catch (error) {
+    // Taken only when it worked: a refusal or a failed write (the file is back in the trash) leaves it to try again
+    // within its time. One that can't ever work (its file left the trash) is gone.
+    if (!(error instanceof ApiError && error.message === UNDO_GONE) && !undos.has(undoId)) undos.set(undoId, undo);
+    throw error;
+  }
+};
+
+const undoSteps = async (deps: SourceDeps, undos: SourceUndos, undoId: string, undo: Undo, slug: string, dir: string): Promise<void> => {
   await deps.versions.userEdit(slug, 'user-edit', {
     staleMessage: PAGE_CHANGED,
     precheck: async () => {
@@ -547,10 +601,12 @@ export const undoRemove = async (deps: SourceDeps, undos: SourceUndos, slug: str
     },
     apply: async ({ page, raw, entry, trashed }) => {
       const written: [string, Uint8Array][] = [];
+      /** Where the file went back to, so a failed write can return it to the trash. */
+      let restored: string | null = null;
       if (trashed !== null && undo.trashed !== null) {
-        let back: string;
         if (undo.trashed.rel.startsWith(`${SOURCES_DIR}/`)) {
-          back = await moveIntoSources(dir, trashed, undo.trashed.name);
+          const back = await moveIntoSources(dir, trashed, undo.trashed.name);
+          restored = path.join(dir, SOURCES_DIR, back);
           if (back !== undo.trashed.name && isRec(entry.source)) entry.source = { ...entry.source, path: `${SOURCES_DIR}/${back}` };
         } else {
           await ensurePlainFolder(dir, 'saved').catch((error: unknown) => {
@@ -559,14 +615,22 @@ export const undoRemove = async (deps: SourceDeps, undos: SourceUndos, slug: str
           const target = await resolvePlainTarget(dir, undo.trashed.rel.split('/'), { allowAbsent: true });
           const outcome = await moveNoReplace(trashed, target);
           if (outcome !== 'moved') throw new ApiError('conflict', 'The saved rows were written again meanwhile, so the old ones stay in the trash.');
+          restored = target;
         }
-        await rmdir(undo.trashed.folder).catch(() => undefined);
       }
       const datasets = [...raw.datasets];
       datasets.splice(Math.min(undo.index, datasets.length), 0, entry);
       raw.raw.datasets = datasets;
-      const bytes = definitionBytes(raw.raw);
-      await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+      let bytes: Buffer;
+      try {
+        bytes = definitionBytes(raw.raw);
+        await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+      } catch (error) {
+        // data.json changed meanwhile (or would pass its cap): the file goes back to the trash, so Undo can try again.
+        if (restored !== null && trashed !== null) await moveNoReplace(restored, trashed).catch(() => undefined);
+        throw error;
+      }
+      if (undo.trashed !== null) await rmdir(undo.trashed.folder).catch(() => undefined);
       written.push([DATA_JSON_FILE, bytes]);
       forgetPage(deps, page, [DATA_JSON_FILE]);
       return { response: null, written };

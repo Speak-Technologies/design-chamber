@@ -256,6 +256,17 @@ test('data routes: preview a staged upload and a file already in the page', asyn
   assert.equal((refused.json as DataPreviewResponse).refused, SNIFF_WORKBOOK);
 });
 
+test('data routes: a key file the user can fix is a 422 with its sentence, and nothing is written', async (t) => {
+  const rig = await serveData(t);
+  await mkdir(path.dirname(rig.keyFile), { recursive: true });
+  await writeFile(rig.keyFile, 'not a key');
+  const answer = await rig.call('PATCH', `/data/${SLUG}/settings`, { refreshOnOpen: true });
+  assert.equal(answer.status, 422, answer.text);
+  assert.equal((answer.json as { message: string }).message, "Design Chamber couldn't save your settings: its key file isn't one Design Chamber made.");
+  assert.equal(await readFile(rig.keyFile, 'utf8'), 'not a key');
+  await assert.rejects(stat(path.join(rig.dir, '.chamber', 'data', 'live.json')));
+});
+
 test('data routes: settings write a MAC\'d live.json and a 0600 key beside settings, and say so with a data event', async (t) => {
   const rig = await serveData(t);
   const answer = await rig.call('PATCH', `/data/${SLUG}/settings`, { cacheAge: '1h', cacheAgeBySource: { orders: '1d' }, refreshOnOpen: true, noticeShown: true });

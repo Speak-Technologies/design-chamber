@@ -174,13 +174,22 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **The agent's file stays the agent's.** Adding or removing a source rewrites data.json only when it is still the
   one the window read (`baseSha`); otherwise "The agent changed this page. Add the file again." Keys and entries the
   service doesn't know are kept as written. A newer data.json is shown but never written. A version is taken first.
+- **A write tidies the agent's data.json.** Adding, replacing or removing a source writes data.json out again in a
+  standard layout: two-space indents, no byte order mark, and each value as JSON reads it. So a whole number past
+  9,007,199,254,740,991 loses its last digits, a number too big to hold (such as `1e400`) becomes `null`, and a key
+  written twice keeps only its last value. The version taken first still holds the agent's file as it was
+  (known issue KI-100).
 - **Safe names in `sources/`.** The file's name is cleaned (no folders, no `..`, no Windows device names, no trailing
   dot or space, no hidden marks) and never replaces a file already there: a name that matches one by case or by
   accented form gets `-2`. A `sources/` folder that is a link is refused.
 - **Removed files go to the trash.** Remove and Replace move the old file to `<designs folder>/.trash/`; Undo within
-  30 seconds puts it back, once.
-- **One engine, read once.** One engine serves every page; a file is read again only when its size, time or identity
-  changes, and a page's cached tables are dropped when its files change.
+  30 seconds puts it back, once. Every refusal that can be known first (data.json would pass 2 MB, the page changed)
+  is given before any file moves, and a write that fails later (the agent wrote data.json at that moment) puts every
+  file back where it was: a failed Replace keeps the old file in place, a failed Undo leaves the file in the trash
+  and can be tried again within its time.
+- **One engine, read once.** One engine serves every page; a file is read again only when its size, its times (last
+  written, last changed) or its identity change, and a page's cached tables are dropped when its files change, so a
+  file rewritten in place with its old time still reads anew.
 - **Live updates.** Adding, replacing or removing a source sends a `files` event; saving settings sends a `data` event
   that says only `settings`.
 - **`dc read` and `@` mentions.** Both give each dataset's id, title, kind, columns and file (and whether the file is

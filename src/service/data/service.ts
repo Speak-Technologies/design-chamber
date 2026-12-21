@@ -48,7 +48,7 @@ export const ensureDataService = (ctx: ServiceContext, options: { keyFile: strin
       return run;
     },
   };
-  // Keys change with a file's size, time and inode anyway; dropping on change frees the memory at once.
+  // Keys change with a file's size, times and inode anyway; dropping on change frees the memory at once.
   const unsubscribe = ctx.hub.subscribe((event) => {
     if (event.kind === 'root') engine.store.drop();
     else if (event.slug !== null && (event.kind === 'files' || event.kind === 'removed' || event.kind === 'added' || event.kind === 'versions')) engine.store.drop(pageKeyPrefix(event.slug));

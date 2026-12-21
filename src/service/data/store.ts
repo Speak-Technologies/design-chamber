@@ -155,7 +155,8 @@ export const createDataStore = (options: DataStoreOptions = {}): DataStore => {
     load,
     drop: (prefix) => {
       for (const [key, entry] of kept) {
-        const sourceKey = key.split('\u0000')[2] ?? '';
+        // The whole source key: everything after the kind and the dataset id (a page's keys hold NULs themselves).
+        const sourceKey = key.split('\u0000').slice(2).join('\u0000');
         if (prefix === undefined || sourceKey.startsWith(prefix)) {
           kept.delete(key);
           total -= entry.bytes;

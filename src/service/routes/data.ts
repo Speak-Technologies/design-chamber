@@ -419,7 +419,8 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
       } catch (error) {
         const reason = error instanceof DataKeyError ? error.message : 'its settings folder could not be written';
         ctx.log.warn('data.key-unavailable', { slug: item.slug, code: error instanceof DataKeyError ? 'key' : ((error as NodeJS.ErrnoException).code ?? 'error') });
-        throw new ApiError('internal', `Design Chamber couldn't save your settings: ${reason}.`);
+        // A key file Design Chamber didn't make (or one in use) is the user's to fix: a refusal, not a fault.
+        throw new ApiError(error instanceof DataKeyError ? 'invalid' : 'internal', `Design Chamber couldn't save your settings: ${reason}.`);
       }
       const before = await readLive(item.dir, item.slug, key);
       const next = { ...before.live, settings: { ...before.live.settings, cacheAgeBySource: { ...before.live.settings.cacheAgeBySource } } };

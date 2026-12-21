@@ -6,9 +6,10 @@
 // number or the other way round.
 //
 // Caps, all checked before the next node is made: at most `DATA_FORMULA_NODES_MAX` nodes, a tree at most
-// `DATA_FORMULA_DEPTH_MAX` deep (counted on every node, so a long `a + b + c ...` chain counts too), and brackets,
-// calls, minus signs and `not` nested at most as deep, checked before the parser goes one level further down (so its
-// own stack stays short). The text's length is checked by the tokenizer before anything else.
+// `DATA_FORMULA_DEPTH_MAX` deep, and brackets, calls, minus signs and `not` nested at most as deep, checked before the
+// parser goes one level further down (so its own stack stays short). A flat chain at one level (`a + b - c ...`,
+// `a * b ...`, `p and q ...`, `p or q ...`) counts as one level however long it is: the parser walks it in a loop, and
+// the node cap is what bounds it. The text's length is checked by the tokenizer before anything else.
 
 import { DATA_FORMULA_DEPTH_MAX, DATA_FORMULA_NODES_MAX } from '../../limits.ts';
 import { stripInvisible } from '../../display-text.ts';
@@ -147,6 +148,14 @@ class Parser {
     return { n: build(), d };
   }
 
+  /**
+   * The next link of a flat chain at one level: the chain adds one level, not one per link, so it is as deep as its
+   * deepest term plus one. `left` is the chain so far (one level over its terms) or, at the first link, its first term.
+   */
+  private link(at: number, first: P, left: P, right: P, build: () => Ast): P {
+    return this.make(at, [{ n: left.n, d: left === first ? first.d : left.d - 1 }, right], build);
+  }
+
   /** One level further down (a bracket, a call, a minus sign, `not`), checked before the parser goes there. */
   private enter(at: number): void {
     this.nest += 1;
@@ -168,23 +177,25 @@ class Parser {
   }
 
   private or(): P {
-    let left = this.and();
+    const first = this.and();
+    let left = first;
     while (this.isKw('or')) {
       const at = this.take().at;
       const right = this.and();
       const l = left;
-      left = this.make(at, [l, right], () => ({ t: 'or', l: l.n, r: right.n, at }));
+      left = this.link(at, first, l, right, () => ({ t: 'or', l: l.n, r: right.n, at }));
     }
     return left;
   }
 
   private and(): P {
-    let left = this.not();
+    const first = this.not();
+    let left = first;
     while (this.isKw('and')) {
       const at = this.take().at;
       const right = this.not();
       const l = left;
-      left = this.make(at, [l, right], () => ({ t: 'and', l: l.n, r: right.n, at }));
+      left = this.link(at, first, l, right, () => ({ t: 'and', l: l.n, r: right.n, at }));
     }
     return left;
   }
@@ -267,7 +278,8 @@ class Parser {
   }
 
   private add(): P {
-    let left = this.mul();
+    const first = this.mul();
+    let left = first;
     for (;;) {
       const token = this.peek();
       if (token.k !== 'op' || (token.v !== '+' && token.v !== '-')) return left;
@@ -275,12 +287,13 @@ class Parser {
       const right = this.mul();
       const l = left;
       const op = token.v;
-      left = this.make(token.at, [l, right], () => ({ t: 'bin', op, l: l.n, r: right.n, at: token.at }));
+      left = this.link(token.at, first, l, right, () => ({ t: 'bin', op, l: l.n, r: right.n, at: token.at }));
     }
   }
 
   private mul(): P {
-    let left = this.unary();
+    const first = this.unary();
+    let left = first;
     for (;;) {
       const token = this.peek();
       if (token.k !== 'op' || (token.v !== '*' && token.v !== '/')) return left;
@@ -288,7 +301,7 @@ class Parser {
       const right = this.unary();
       const l = left;
       const op = token.v;
-      left = this.make(token.at, [l, right], () => ({ t: 'bin', op, l: l.n, r: right.n, at: token.at }));
+      left = this.link(token.at, first, l, right, () => ({ t: 'bin', op, l: l.n, r: right.n, at: token.at }));
     }
   }
 

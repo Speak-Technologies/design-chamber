@@ -80,7 +80,7 @@ export const readPlainBytes = async (dir: string, segments: readonly string[], m
 };
 
 /** What a plain file is, without reading it: its size, time and inode, or why it can't be read. */
-export type PlainStat = { kind: 'ok'; file: string; size: number; mtimeMs: number; ino: number } | { kind: 'missing' } | { kind: 'link' } | { kind: 'unreadable' };
+export type PlainStat = { kind: 'ok'; file: string; size: number; mtimeMs: number; ctimeMs: number; ino: number } | { kind: 'missing' } | { kind: 'link' } | { kind: 'unreadable' };
 
 export const statPlain = async (dir: string, segments: readonly string[]): Promise<PlainStat> => {
   let file: string;
@@ -94,7 +94,7 @@ export const statPlain = async (dir: string, segments: readonly string[]): Promi
   const info = await lstat(file).catch(() => null);
   if (info === null) return { kind: 'missing' };
   if (!info.isFile()) return { kind: 'link' };
-  return { kind: 'ok', file, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino };
+  return { kind: 'ok', file, size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino };
 };
 
 /** Read size of one chunk handed to the readers (AD-D4: 256 KiB, a yield between each). */

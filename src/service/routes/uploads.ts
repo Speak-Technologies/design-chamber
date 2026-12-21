@@ -43,8 +43,9 @@ export function registerUploadsRoutes(router: Router, ctx: ServiceContext): void
 
   router.on('PUT /uploads/:id/:index', async ({ params, body }): Promise<PutUploadChunkResponse> => {
     if (!UPLOAD_ID_PATTERN.test(params.id)) throw new ApiError('not-found', 'That upload is gone or has expired. Send the text again.');
-    const index = Number(params.index);
-    if (!Number.isInteger(index) || index < 0) throw new ApiError('bad-request', 'The chunk number must be a whole number starting at 0.');
+    // Plain digits only: `Number()` alone would take `0x0` or `1e0` as a chunk number.
+    const index = /^\d+$/.test(params.index) ? Number(params.index) : Number.NaN;
+    if (!Number.isSafeInteger(index)) throw new ApiError('bad-request', 'The chunk number must be a whole number starting at 0.');
     if (!isBodyRecord(body) || typeof body.data !== 'string') throw new ApiError('bad-request', 'An upload chunk is { "data": "<text>" }.');
     const data: string = body.data;
     if (JSON.stringify(data).length > UPLOAD_CHUNK_MAX_CHARS) {
