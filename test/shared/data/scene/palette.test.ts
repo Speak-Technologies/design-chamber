@@ -1,6 +1,6 @@
 // The chart palette (documentation/specs/phase-4-data-technical.md AD-D16, §17 palette row): series derived from the
 // host theme pass 3:1 against both the page background and the card surface, in light and dark, on the visual
-// harness's OpenChamber themes and on hostile ones; kept colours are 0.08 apart in OKLab; fewer than 4 host colours
+// harness's OpenChamber themes and on hostile ones; kept colours are 0.1 apart in OKLab (any seven series too); fewer than 4 host colours
 // falls back to the Okabe-Ito set; a system's chart tokens win; text, muted, up and down reach 4.5:1; the window's
 // CSS variables are fixed names.
 
@@ -29,6 +29,10 @@ const rgb = (hex: string): Rgba => {
   return c;
 };
 const ratio = (fg: string, bg: string): number => contrastRatio(rgb(fg), [rgb(bg)]);
+const hueOf = (c: string): number => {
+  const { r, g, b } = rgb(c);
+  return Math.round((Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI);
+};
 /** The grounds a chart sits on: the page background and the card surface, made opaque. */
 const groundsOf = (host: PaletteHostTokens, p: ChartPalette): string[] => {
   const bg = parseCssColor(host.background);
@@ -46,14 +50,14 @@ const assertReadable = (name: string, host: PaletteHostTokens, p: ChartPalette):
 };
 
 describe('host-derived series (rule 2)', () => {
-  test('OpenChamber light: every colour passes, from the host', () => {
+  test('OpenChamber light: warning sits too close to success (two olive greens) and error to primary, so the built-in set is used, the same hues as dark', () => {
     const host = HOST_THEMES.light;
     const p = chartPalette({ host, scheme: 'light' });
-    assert.equal(p.source, 'host');
+    assert.equal(p.source, 'fallback');
     assertReadable('light', host, p);
-    // The theme's own primary leads, so charts look like the user's OpenChamber.
-    assert.equal(p.series[0], host.primary);
     assert.equal(p.surface, host.elevated);
+    const dark = chartPalette({ host: HOST_THEMES.dark, scheme: 'dark' });
+    for (const i of [0, 1, 2]) assert.ok(Math.abs(hueOf(p.series[i] ?? '') - hueOf(dark.series[i] ?? '')) <= 20, `series ${i + 1} keeps its hue across schemes`);
   });
 
   test('OpenChamber dark without syntax colours: warning and error sit too close to the orange primary, so the built-in set is used', () => {
@@ -79,6 +83,28 @@ describe('host-derived series (rule 2)', () => {
     }
   });
 
+  test('any seven series are told apart: every pair at least 0.1 apart in OKLab, light and dark', () => {
+    assert.ok(SERIES_MIN_DISTANCE >= 0.1);
+    const cases: [string, PaletteHostTokens | null, 'light' | 'dark'][] = [
+      ['OpenChamber light', HOST_THEMES.light, 'light'],
+      ['OpenChamber dark', HOST_THEMES.dark, 'dark'],
+      ['white', { background: '#ffffff', foreground: '#111111', muted: '#555555' }, 'light'],
+      ['black', { background: '#000000', foreground: '#eeeeee', muted: '#aaaaaa' }, 'dark'],
+      ['no host, light', null, 'light'],
+      ['no host, dark', null, 'dark'],
+      ['pastel light', HOSTILE_THEMES.pastelLight?.host ?? null, 'light'],
+    ];
+    for (const [name, host, scheme] of cases) {
+      const seven = chartPalette({ host, scheme }).series.slice(0, 7);
+      for (let i = 0; i < seven.length; i += 1) {
+        for (let j = 0; j < i; j += 1) {
+          const d = oklabDistance(rgb(seven[i] ?? ''), rgb(seven[j] ?? ''));
+          assert.ok(d >= SERIES_MIN_DISTANCE - 1e-9, `${name}: series ${j + 1} ${seven[j]} and ${i + 1} ${seven[i]} are ${d.toFixed(3)} apart`);
+        }
+      }
+    }
+  });
+
   test('a host colour under 3:1 is skipped, not used', () => {
     const host = { ...HOST_THEMES.light, primary: '#f0e0d0' };
     const p = chartPalette({ host, scheme: 'light' });
@@ -96,21 +122,19 @@ describe('built-in colour-blind-safe set (rule 3)', () => {
     });
   }
 
-  test('keeps Okabe-Ito order: on white the set passes as it is, untouched where it can', () => {
+  test('keeps Okabe-Ito order on white, the yellow last: darkened to 3:1 it turns olive beside the orange', () => {
     const p = chartPalette({ host: { background: '#ffffff', foreground: '#111111', muted: '#555555' }, scheme: 'light' });
     assert.equal(p.source, 'fallback');
-    // Orange, sky blue and yellow are too light for white and are darkened; blue, vermillion and the others pass.
-    assert.equal(p.series[4], OKABE_ITO[4]);
-    assert.equal(p.series[5], OKABE_ITO[5]);
-    const hueOrder = p.series.slice(0, 7).map((c) => {
-      const { r, g, b } = rgb(c);
-      return Math.round((Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI);
-    });
-    const okabeHues = OKABE_ITO.slice(0, 7).map((c) => {
-      const { r, g, b } = rgb(c);
-      return Math.round((Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI);
-    });
-    hueOrder.forEach((h, i) => assert.ok(Math.abs(h - (okabeHues[i] ?? 0)) <= 20, `slot ${i + 1} keeps its hue`));
+    // Orange, sky blue and yellow are too light for white and are darkened; blue passes as it is; vermillion is
+    // darkened a little more to sit 0.1 from the orange.
+    assert.equal(p.series[3], OKABE_ITO[4]);
+    const order = [0, 1, 2, 4, 5, 6, 7, 3];
+    p.series.forEach((c, i) => assert.ok(Math.abs(hueOf(c) - hueOf(OKABE_ITO[order[i] ?? 0] ?? '')) <= 20, `slot ${i + 1} keeps the hue of Okabe-Ito ${(order[i] ?? 0) + 1}`));
+  });
+
+  test('on black the set keeps its Okabe-Ito order as it is', () => {
+    const p = chartPalette({ host: { background: '#000000', foreground: '#eeeeee', muted: '#aaaaaa' }, scheme: 'dark' });
+    assert.deepEqual(p.series.slice(0, 7), OKABE_ITO.slice(0, 7));
   });
 
   test('every grey ground from black to white: the fallback set passes 3:1', () => {

@@ -34,10 +34,10 @@
 <line x1="40.98" y1="191.75" x2="474" y2="191.75" stroke="#696960" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g data-dc-k="plot">
-<rect x="48.2" y="163.4" width="57.74" height="28.35" fill="#b35017"/>
-<rect x="120.37" y="111.43" width="57.74" height="80.33" fill="#b35017"/>
-<rect x="192.54" y="59.45" width="57.74" height="132.3" fill="#b35017"/>
-<rect x="336.88" y="94.89" width="57.74" height="96.86" fill="#b35017"/>
-<rect x="409.05" y="191.75" width="57.74" height="18.9" fill="#b35017"/>
+<rect x="48.2" y="163.4" width="57.74" height="28.35" fill="#ba8000"/>
+<rect x="120.37" y="111.43" width="57.74" height="80.33" fill="#ba8000"/>
+<rect x="192.54" y="59.45" width="57.74" height="132.3" fill="#ba8000"/>
+<rect x="336.88" y="94.89" width="57.74" height="96.86" fill="#ba8000"/>
+<rect x="409.05" y="191.75" width="57.74" height="18.9" fill="#ba8000"/>
 </g>
 </svg>

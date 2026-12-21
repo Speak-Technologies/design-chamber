@@ -3,9 +3,9 @@
 <desc>Bar and line chart, 6 points, 2 series.</desc>
 <rect x="0" y="0" width="560" height="280" fill="#f3f2f0"/>
 <g data-dc-k="legend">
-<rect x="0" y="264" width="10" height="10" rx="2" fill="#b35017"/>
+<rect x="0" y="264" width="10" height="10" rx="2" fill="#ba8000"/>
 <text x="16" y="273.36" font-size="12" font-weight="400" text-anchor="start" fill="#44443d">Revenue</text>
-<line x1="79.64" y1="269" x2="89.64" y2="269" stroke="#2c6ebd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="79.64" y1="269" x2="89.64" y2="269" stroke="#4594c0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="95.64" y="273.36" font-size="12" font-weight="400" text-anchor="start" fill="#44443d">Margin</text>
 </g>
 <g data-dc-k="axis-y">
@@ -43,18 +43,18 @@
 <line x1="22.44" y1="235" x2="527.46" y2="235" stroke="#696960" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g data-dc-k="plot">
-<rect x="30.85" y="200" width="67.34" height="35" fill="#b35017"/>
-<rect x="115.03" y="165" width="67.34" height="70" fill="#b35017"/>
-<rect x="199.2" y="130" width="67.34" height="105" fill="#b35017"/>
-<rect x="283.37" y="95" width="67.34" height="140" fill="#b35017"/>
-<rect x="367.54" y="60" width="67.34" height="175" fill="#b35017"/>
-<rect x="451.71" y="25" width="67.34" height="210" fill="#b35017"/>
-<path d="M64.52 235L148.69 130L232.87 182.5L317.04 25L401.21 77.5L485.38 130" fill="none" stroke="#2c6ebd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="64.52" cy="235" r="3" fill="#2c6ebd"/>
-<circle cx="148.69" cy="130" r="3" fill="#2c6ebd"/>
-<circle cx="232.87" cy="182.5" r="3" fill="#2c6ebd"/>
-<circle cx="317.04" cy="25" r="3" fill="#2c6ebd"/>
-<circle cx="401.21" cy="77.5" r="3" fill="#2c6ebd"/>
-<circle cx="485.38" cy="130" r="3" fill="#2c6ebd"/>
+<rect x="30.85" y="200" width="67.34" height="35" fill="#ba8000"/>
+<rect x="115.03" y="165" width="67.34" height="70" fill="#ba8000"/>
+<rect x="199.2" y="130" width="67.34" height="105" fill="#ba8000"/>
+<rect x="283.37" y="95" width="67.34" height="140" fill="#ba8000"/>
+<rect x="367.54" y="60" width="67.34" height="175" fill="#ba8000"/>
+<rect x="451.71" y="25" width="67.34" height="210" fill="#ba8000"/>
+<path d="M64.52 235L148.69 130L232.87 182.5L317.04 25L401.21 77.5L485.38 130" fill="none" stroke="#4594c0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="64.52" cy="235" r="3" fill="#4594c0"/>
+<circle cx="148.69" cy="130" r="3" fill="#4594c0"/>
+<circle cx="232.87" cy="182.5" r="3" fill="#4594c0"/>
+<circle cx="317.04" cy="25" r="3" fill="#4594c0"/>
+<circle cx="401.21" cy="77.5" r="3" fill="#4594c0"/>
+<circle cx="485.38" cy="130" r="3" fill="#4594c0"/>
 </g>
 </svg>

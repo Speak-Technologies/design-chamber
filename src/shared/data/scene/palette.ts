@@ -7,11 +7,13 @@
 //    the scheme's value (dark falls back to light). Up and down from its success and error tokens.
 // 2. No system series: derived from host tokens, in order `primary`, `info`, `success`, `warning`, `error`, then the
 //    optional `syntax*` tokens; a colour is kept when it reaches 3:1 against both the page background and the card
-//    surface and sits at least 0.08 (OKLab distance) from every colour already kept.
+//    surface and sits at least 0.1 (OKLab distance) from every colour already kept.
 // 3. Fewer than 4 survive: the built-in colour-blind-safe set in Okabe-Ito order, its lightness moved per scheme until
-//    it reaches 3:1.
-// The slots left after rule 1 or 2 are filled from that same built-in set (still 3:1, still 0.08 apart where it can),
-// and a system colour under 3:1 has its lightness moved the same way, so every series colour this returns passes
+//    it reaches 3:1. A colour that had to move far to get there (Okabe-Ito yellow on a light ground turns olive, next
+//    to the orange) goes after the others.
+// The slots left after rule 1 or 2, and the built-in set itself, are filled so each colour is 0.1 apart from those
+// before it where it can be: one too close has its lightness moved further (still 3:1, hue kept), else waits for the
+// last slots. A system colour under 3:1 has its lightness moved the same way, so every series colour this returns passes
 // 3:1 on both grounds in both schemes (`test/shared/data/scene/palette.test.ts`). Text, muted, up and down reach
 // 4.5:1 (they write words), lightness moved the same way when a token does not.
 //
@@ -68,8 +70,10 @@ export type ChartPalette = {
 export const SERIES_MIN_CONTRAST = 3;
 /** Text colours (labels, the compare line) reach this. */
 export const TEXT_MIN_CONTRAST = 4.5;
-/** Two kept series are at least this far apart in OKLab. */
-export const SERIES_MIN_DISTANCE = 0.08;
+/** Two kept series are at least this far apart in OKLab (any seven of the OpenChamber themes are, light and dark). */
+export const SERIES_MIN_DISTANCE = 0.1;
+/** A built-in colour whose OKLab lightness moved more than this to reach 3:1 has lost its look and goes last. */
+const BUILT_IN_MOVE_MAX = 0.15;
 /** Below this many host-derived colours, the built-in set is used (rule 3). */
 export const HOST_SERIES_MIN = 4;
 
@@ -218,14 +222,54 @@ const systemNamed = (tokens: readonly PaletteSystemToken[], names: readonly stri
 
 const farEnough = (c: Rgb, kept: readonly Rgb[]): boolean => kept.every((k) => oklabDistance(c, k) >= SERIES_MIN_DISTANCE);
 
-/** The built-in set, each colour moved to 3:1 on these grounds. */
-const builtIn = (grounds: readonly Rgb[]): Rgb[] => OKABE_ITO.map((hex) => reachContrast(readColour(hex, { r: 0, g: 0, b: 0 }) ?? { r: 0, g: 0, b: 0 }, grounds, SERIES_MIN_CONTRAST));
+/**
+ * The built-in set, each colour moved to 3:1 on these grounds, in Okabe-Ito order except that a colour moved more than
+ * `BUILT_IN_MOVE_MAX` in lightness goes after the others.
+ */
+const builtIn = (grounds: readonly Rgb[]): Rgb[] => {
+  const kept: Rgb[] = [];
+  const moved: Rgb[] = [];
+  for (const hex of OKABE_ITO) {
+    const own = readColour(hex, { r: 0, g: 0, b: 0 }) ?? { r: 0, g: 0, b: 0 };
+    const fit = reachContrast(own, grounds, SERIES_MIN_CONTRAST);
+    (Math.abs(toOklab(fit).L - toOklab(own).L) > BUILT_IN_MOVE_MAX ? moved : kept).push(fit);
+  }
+  return [...kept, ...moved];
+};
 
-/** Fill `kept` to eight from `extra`: first the ones far enough apart, then any left, in order. */
-const fillTo8 = (kept: Rgb[], extra: readonly Rgb[]): Rgb[] => {
+/**
+ * `c` when it is far enough from every kept colour; else `c` with its OKLab lightness moved, 0.02 at a time, away
+ * from the ground first and then toward it, hue kept, until it is far enough and still reaches 3:1; else null.
+ */
+const spreadFrom = (c: Rgb, kept: readonly Rgb[], grounds: readonly Rgb[]): Rgb | null => {
+  if (farEnough(c, kept)) return c;
+  const ground = grounds[0] ?? { r: 255, g: 255, b: 255 };
+  const away = toOklab(ground).L > 0.6 ? -1 : 1;
+  const lab = toOklab(c);
+  for (let step = 1; step <= 20; step += 1) {
+    for (const dir of [away, -away]) {
+      const L = lab.L + dir * step * 0.02;
+      if (L < 0.25 || L > 0.95) continue;
+      // Chroma shrinks as lightness nears the ends, as in reachContrast.
+      const keep = Math.max(0, Math.min(1, dir < 0 ? L / Math.max(0.01, lab.L) : (1 - L) / Math.max(0.01, 1 - lab.L)));
+      const next = clampRgb(fromOklab({ L, a: lab.a * keep, b: lab.b * keep }));
+      if (worstContrast(next, grounds) >= SERIES_MIN_CONTRAST && farEnough(next, kept)) return next;
+    }
+  }
+  return null;
+};
+
+/** Fill `kept` to eight from `extra`, in order: each far enough apart (`spreadFrom`), then those that could not be. */
+const fillTo8 = (kept: Rgb[], extra: readonly Rgb[], grounds: readonly Rgb[]): Rgb[] => {
   const out = kept.slice(0, 8);
-  for (const c of extra) if (out.length < 8 && farEnough(c, out)) out.push(c);
-  for (const c of extra) if (out.length < 8 && !out.some((k) => toHex(k) === toHex(c))) out.push(c);
+  const later: Rgb[] = [];
+  for (const c of extra) {
+    if (out.length >= 8) break;
+    const spread = spreadFrom(c, out, grounds);
+    if (spread !== null) out.push(spread);
+    else later.push(c);
+  }
+  for (const c of later) if (out.length < 8 && !out.some((k) => toHex(k) === toHex(c))) out.push(c);
   while (out.length < 8) out.push(out[out.length % Math.max(1, out.length)] ?? { r: 128, g: 128, b: 128 });
   return out;
 };
@@ -248,7 +292,7 @@ export function chartPalette(input: PaletteInput): ChartPalette {
   let series: Rgb[];
   if (fromSystem.length > 0) {
     source = 'system';
-    series = fillTo8(fromSystem, builtIn(grounds));
+    series = fillTo8(fromSystem, builtIn(grounds), grounds);
   } else {
     const kept: Rgb[] = [];
     for (const name of HOST_SERIES_ORDER) {
@@ -261,11 +305,11 @@ export function chartPalette(input: PaletteInput): ChartPalette {
     }
     if (kept.length >= HOST_SERIES_MIN) {
       source = 'host';
-      series = fillTo8(kept, builtIn(grounds));
+      series = fillTo8(kept, builtIn(grounds), grounds);
     } else {
       source = 'fallback';
-      // In Okabe-Ito order as it is: the set is made to be told apart, so no colour is skipped or moved.
-      series = builtIn(grounds);
+      // In Okabe-Ito order (a colour that lost its look last), each spread from those before it where it can be.
+      series = fillTo8([], builtIn(grounds), grounds);
     }
   }
 

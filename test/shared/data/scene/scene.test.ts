@@ -247,7 +247,7 @@ describe('formatting', () => {
     assert.equal(formatValue(12, { type: 'number', unit: 'kg' }, o), '12 kg');
     assert.equal(formatValue(null, { type: 'number' }, o), 'n/a');
     assert.equal(formatValue(NaN, { type: 'money', currency: 'EUR' }, o), 'n/a');
-    assert.equal(formatValue(1e300, { type: 'number' }, o), '1E300');
+    assert.equal(formatValue(1e300, { type: 'number' }, o), '1×10³⁰⁰');
     assert.equal(formatValue(1234.5, { type: 'money', currency: 'EUR' }, { locale: 'de-DE' }), `1.234,50${String.fromCharCode(0xa0)}€`);
   });
 
@@ -349,7 +349,7 @@ describe('small numbers', () => {
     assert.equal(formatValue(0.000123456, { type: 'number' }, o), '0.00012');
     assert.equal(formatValue(0.00004, { type: 'percent' }, o), '0.004%');
     assert.equal(formatValue(0.004, { type: 'number', unit: 'kg' }, o), '0.004 kg');
-    assert.equal(formatValue(1.234e-9, { type: 'number' }, o), '1.23E-9');
+    assert.equal(formatValue(1.234e-9, { type: 'number' }, o), '1.23×10⁻⁹');
     assert.equal(formatValue(5e-324, { type: 'money', currency: 'USD' }, o).length < 16, true);
   });
   test('zero never carries a minus sign, and a small negative keeps its sign and digits', () => {

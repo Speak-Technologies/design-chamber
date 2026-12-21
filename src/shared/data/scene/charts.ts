@@ -6,25 +6,32 @@
 //   cut said in a plain sentence in `notes`;
 // - a missing value (null, NaN, Infinity) is a gap, never 0; values are clamped to ±1e300 so no span overflows;
 // - the y axis has nice ticks, about one per 36 px; bars and areas start at 0;
-// - x labels are thinned (every k-th) so none overlap, and each is cut with an ellipsis to the room it has; labels
-//   cut under 4 characters mark the axis unreadable for the check;
+// - every bar keeps a category label: cut with an ellipsis to its own slot while each keeps `CATEGORY_MIN_CHARS`,
+//   else a plain bar chart turns to horizontal bars (a line per category on the left), else they are thinned;
+// - other x labels are thinned (every k-th) so none overlap; the end ones move inward at the edge instead of being
+//   cut, a middle one that would touch them is dropped; labels cut under 4 characters mark the axis unreadable;
+// - a value axis's labels never repeat (`tickLabels`: more decimals, or plain numbers, when 1K would);
 // - every bar, point and dot has a trace ref and a mark; every coordinate stays inside the chart's box.
 
 import { DATA_CHART_POINTS_MAX, DATA_LABEL_MAX, DATA_SERIES_MAX } from '../../limits.ts';
 import type { TraceRef } from '../types.ts';
-import { formatValue, formatX, type FormatOptions } from './format.ts';
+import { formatValue, formatX, tickLabels, type FormatOptions } from './format.ts';
 import { seriesSlot } from './palette.ts';
 import { asText, ASCENT, FONT, layoutLegend, LEGEND_LINE_H, LINE, messageGroup, paint, READABLE_CHARS, textLine, type LegendEntry } from './prims.ts';
 import { bandScale, linearScale, type LinearScale } from './scale.ts';
 import { calendarTicks, clampValue, niceTicks } from './ticks.ts';
-import { cleanText, textWidth } from './text-width.ts';
-import type { ChartInput, ChartKind, PathCommand, SceneGroup, SceneMark, SceneMeasures, ScenePrim, SceneSlot, ValueFormat } from './types.ts';
+import { cleanText, fitText, keptChars, textWidth } from './text-width.ts';
+import type { ChartInput, ChartKind, PathCommand, SceneGroup, SceneMark, SceneMeasures, ScenePrim, SceneSlot, SceneText, ValueFormat } from './types.ts';
 
 export type Box = { x: number; y: number; w: number; h: number };
 export type PartLayout = { items: ScenePrim[]; marks: SceneMark[]; notes: string[]; description: string; state: 'ok' | 'empty'; measures: Partial<SceneMeasures> };
 
 /** The least height a plot is drawn at. */
 const PLOT_MIN_H = 12;
+/** A category label cut to its bar's slot keeps at least this many characters (or is whole), else the bars turn. */
+export const CATEGORY_MIN_CHARS = 6;
+/** The least room between two x labels, and between a label and its slot's edge. */
+const LABEL_GAP = 8;
 
 type Series = { name: string; values: (number | null)[]; as: 'bar' | 'line'; axis: 'left' | 'right'; slot: SceneSlot };
 type Chart = {
@@ -183,27 +190,56 @@ const xNumber = (c: Chart, v: string | number | null): number | null => {
 
 type Tick = { at: number; label: string };
 
-/** Tick labels along a horizontal axis: thinned so none overlap, each cut to its room and kept inside `[left, right]`. */
-const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: number, baseline: number): { group: SceneGroup; unreadable: boolean } => {
+/**
+ * Tick labels along a horizontal axis, kept inside `[left, right]`, none overlapping. `all`: every tick keeps a label,
+ * cut to its own slot (`spacing` less the gap). Otherwise every k-th, so whole labels fit side by side. The first and
+ * last drawn labels move inward at an edge instead of being cut, and a middle label that would then touch one of them
+ * is dropped instead.
+ */
+const xLabels = (ticks: readonly Tick[], spacing: number, left: number, right: number, baseline: number, all = false): { group: SceneGroup; unreadable: boolean } => {
   const size = FONT.tick;
   const natural = Math.max(0, ...ticks.map((t) => Math.min(160, textWidth(t.label, size))));
-  const gap = 8;
-  const every = spacing > 0 ? Math.max(1, Math.ceil((natural + gap) / spacing)) : 1;
-  const room = Math.max(0, every * spacing - gap);
+  const every = all ? 1 : spacing > 0 ? Math.max(1, Math.ceil((natural + LABEL_GAP) / spacing)) : 1;
+  const room = Math.max(0, Math.min(right - left, every * spacing - LABEL_GAP));
+  const place = (t: Tick, maxW: number) => {
+    const line = textLine(t.label, t.at, baseline, maxW, { size, anchor: 'middle', slot: 'muted' });
+    return { ...line, x: clampTo(t.at, left + line.w / 2, right - line.w / 2) };
+  };
+  const picked = ticks.filter((_, i) => i % every === 0);
+  const lines = picked.map((t) => place(t, room));
+  const firstLine = lines[0];
+  let lastLine = lines.length > 1 ? lines[lines.length - 1] : undefined;
+  const lastTick = picked[picked.length - 1];
+  // The first and last alone in too little room: the last is cut to what the first leaves, at the right edge.
+  if (firstLine !== undefined && lastLine !== undefined && lastTick !== undefined && lastLine.x - lastLine.w / 2 < firstLine.x + firstLine.w / 2 + LABEL_GAP / 2) {
+    const cut = place(lastTick, Math.max(0, right - (firstLine.x + firstLine.w / 2) - LABEL_GAP / 2));
+    lastLine = { ...cut, x: right - cut.w / 2 };
+  }
+  const drawn: (SceneText & { kept: number })[] = firstLine === undefined ? [] : [firstLine];
+  for (let i = 1; i < lines.length - 1; i += 1) {
+    const line = lines[i];
+    const before = drawn[drawn.length - 1];
+    if (line === undefined || before === undefined) continue;
+    if (line.x - line.w / 2 < before.x + before.w / 2 + LABEL_GAP / 2) continue;
+    if (lastLine !== undefined && line.x + line.w / 2 + LABEL_GAP / 2 > lastLine.x - lastLine.w / 2) continue;
+    drawn.push(line);
+  }
+  if (lastLine !== undefined) drawn.push(lastLine);
   const children: ScenePrim[] = [];
   let unreadable = false;
-  ticks.forEach((t, i) => {
-    if (i % every !== 0) return;
-    const maxW = Math.min(room, 2 * (t.at - left), 2 * (right - t.at));
-    const line = textLine(t.label, t.at, baseline, maxW, { size, anchor: 'middle', slot: 'muted' });
+  for (const line of drawn) {
     if (line.cut && line.kept < READABLE_CHARS) unreadable = true;
     if (line.text !== '') children.push(asText(line));
-  });
+  }
   return { group: { t: 'group', k: 'axis-x', children }, unreadable };
 };
 
-/** Formats a tick on a value axis. */
-const tickText = (v: number, f: ValueFormat, o: FormatOptions): string => formatValue(v, f, { ...o, compact: true });
+/** Whether every category label, cut to a slot `step` wide, keeps `CATEGORY_MIN_CHARS` (or is whole). */
+const slotsReadable = (labels: readonly string[], step: number): boolean =>
+  labels.every((label) => {
+    const fitted = fitText(label, step - LABEL_GAP, FONT.tick);
+    return !fitted.cut || keptChars(fitted) >= CATEGORY_MIN_CHARS;
+  });
 
 /** Lays out a cartesian chart in `box`. */
 export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): PartLayout {
@@ -243,6 +279,13 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   // The legend sits under the x labels.
   items.push(shiftY(legend.group, bottom + tickH + 4));
 
+  // Axis titles above the plot (a horizontal chart's value axis title too).
+  if (topLabelH > 0) {
+    const titleY = box.y + FONT.axisTitle * ASCENT + 2;
+    if (c.yLabel !== '') items.push({ t: 'group', k: 'axis-y', children: [asText(textLine(c.yLabel, box.x, titleY, hasRight ? box.w / 2 - 4 : box.w, { size: FONT.axisTitle, slot: 'muted' }))] });
+    if (hasRight && c.y2Label !== '') items.push({ t: 'group', k: 'axis-y', children: [asText(textLine(c.y2Label, box.x + box.w, titleY, box.w / 2 - 4, { size: FONT.axisTitle, anchor: 'end', slot: 'muted' }))] });
+  }
+
   if (c.horizontal) {
     horizontalBars(c, box, top, bottom, left, o, items, marks, measures, many);
     return { items, marks, notes: c.notes, description, state: 'ok', measures };
@@ -250,9 +293,9 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
 
   // Value axes.
   const yTicks = niceTicks(left.lo, left.hi, Math.round(plotH / 36) + 1);
-  const yLabels = yTicks.ticks.map((t) => tickText(t, c.yFormat, o));
+  const yLabels = tickLabels(yTicks.ticks, c.yFormat, o);
   const y2Ticks = hasRight ? niceTicks(right.lo, right.hi, yTicks.ticks.length) : null;
-  const y2Labels = y2Ticks === null ? [] : y2Ticks.ticks.map((t) => tickText(t, c.y2Format, o));
+  const y2Labels = y2Ticks === null ? [] : tickLabels(y2Ticks.ticks, c.y2Format, o);
   const axisW = (labels: readonly string[]): number => Math.min(Math.max(24, box.w * 0.28), Math.max(0, ...labels.map((l) => textWidth(l, FONT.tick))) + 8);
   const yW = axisW(yLabels);
   const y2W = hasRight ? axisW(y2Labels) : 0;
@@ -264,11 +307,15 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   const ys = linearScale(yTicks.min, yTicks.max, bottom, top);
   const ys2 = y2Ticks === null ? ys : linearScale(y2Ticks.min, y2Ticks.max, bottom, top);
 
-  // Axis titles above the plot.
-  if (topLabelH > 0) {
-    const titleY = box.y + FONT.axisTitle * ASCENT + 2;
-    if (c.yLabel !== '') items.push({ t: 'group', k: 'axis-y', children: [asText(textLine(c.yLabel, box.x, titleY, hasRight ? box.w / 2 - 4 : box.w, { size: FONT.axisTitle, slot: 'muted' }))] });
-    if (hasRight && c.y2Label !== '') items.push({ t: 'group', k: 'axis-y', children: [asText(textLine(c.y2Label, box.x + box.w, titleY, box.w / 2 - 4, { size: FONT.axisTitle, anchor: 'end', slot: 'muted' }))] });
+  // Bars on categories: every bar keeps a label. Cut to its slot while each keeps CATEGORY_MIN_CHARS; else a plain
+  // bar chart turns horizontal when each category gets a line there; else (a combo, or too many) they are thinned.
+  const mode = xModeOf(c);
+  const hasBars = c.series.some((s) => s.as === 'bar');
+  const categoryLabels = mode === 'band' && hasBars ? c.xValues.map((v) => formatX(v, c.xFormat, o)) : [];
+  const everyCategory = hasBars && mode === 'band' && slotsReadable(categoryLabels, bandScale(pointCount, x0, x1, 0.2).step);
+  if (hasBars && mode === 'band' && !everyCategory && c.chart === 'bar' && bandScale(pointCount, top, bottom, 0.2).step >= FONT.tick * LINE) {
+    horizontalBars(c, box, top, bottom, left, o, items, marks, measures, many);
+    return { items, marks, notes: c.notes, description, state: 'ok', measures };
   }
 
   // Grid and y tick labels.
@@ -291,14 +338,13 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   items.push({ t: 'group', k: 'axis-y', children: yTickText });
 
   // X axis.
-  const mode = xModeOf(c);
   let xAxis: XAxis;
   const labelBaseline = bottom + 4 + FONT.tick * ASCENT + 1;
   if (mode === 'band') {
     const bands = bandScale(pointCount, x0, x1, c.chart === 'line' || c.chart === 'area' ? 0 : 0.2);
     xAxis = { mode, count: pointCount, pos: bands.center, step: bands.step, band: bands.band };
     const ticks = c.xValues.map((v, i) => ({ at: bands.center(i), label: formatX(v, c.xFormat, o) }));
-    const labels = xLabels(ticks, bands.step, box.x, box.x + box.w, labelBaseline);
+    const labels = xLabels(ticks, bands.step, box.x, box.x + box.w, labelBaseline, everyCategory);
     if (labels.unreadable) measures.axisUnreadable = true;
     items.push(labels.group);
   } else {
@@ -323,7 +369,8 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
       } else {
         const nice = niceTicks(lo, hi, want);
         scale = linearScale(nice.min, nice.max, x0, x1);
-        tickList = nice.ticks.map((t) => ({ at: scale(t), label: tickText(t, c.xFormat.type === 'text' ? { type: 'number' } : c.xFormat, o) }));
+        const labels = tickLabels(nice.ticks, c.xFormat.type === 'text' ? { type: 'number' } : c.xFormat, o);
+        tickList = nice.ticks.map((t, i) => ({ at: scale(t), label: labels[i] ?? '' }));
       }
       const widest = Math.max(0, ...tickList.map((t) => textWidth(t.label, FONT.tick)));
       const spacing = tickList.length > 1 ? (x1 - x0) / (tickList.length - 1) : x1 - x0;
@@ -481,15 +528,16 @@ const horizontalBars = (
   let nice = niceTicks(range.lo, range.hi, 2);
   for (let want = Math.max(2, Math.floor((x1 - x0) / 60)); want >= 2; want -= 1) {
     nice = niceTicks(range.lo, range.hi, want);
-    const widest = Math.max(0, ...nice.ticks.map((t) => textWidth(tickText(t, c.yFormat, o), FONT.tick)));
+    const widest = Math.max(0, ...tickLabels(nice.ticks, c.yFormat, o).map((l) => textWidth(l, FONT.tick)));
     if (widest + 8 <= (x1 - x0) / Math.max(1, nice.ticks.length - 1)) break;
   }
   const xs = linearScale(nice.min, nice.max, x0, x1);
   const grid: ScenePrim[] = nice.ticks.map((t) => ({ t: 'line', x1: xs(t), y1: top, x2: xs(t), y2: bottom, stroke: paint('grid'), width: 1 }));
   items.push({ t: 'group', k: 'tick', children: grid });
   const spacing = nice.ticks.length > 1 ? (x1 - x0) / (nice.ticks.length - 1) : x1 - x0;
+  const valueLabels = tickLabels(nice.ticks, c.yFormat, o);
   const ticks = xLabels(
-    nice.ticks.map((t) => ({ at: xs(t), label: tickText(t, c.yFormat, o) })),
+    nice.ticks.map((t, i) => ({ at: xs(t), label: valueLabels[i] ?? '' })),
     spacing,
     box.x,
     box.x + box.w,

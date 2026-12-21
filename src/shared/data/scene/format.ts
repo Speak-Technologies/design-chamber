@@ -11,7 +11,9 @@
 // - dates are civil day numbers written in UTC, so a date never shifts across time zones; datetimes are epoch
 //   milliseconds written in the asked zone, except those of a column with no time zone (`noTimeZone`), which are
 //   wall times written as they are; a bucket writes its period ("Mar 2026", "Q1 2026", "2026");
-// - `compact` (axis ticks, tight cards) writes 1.2K, 3.4M.
+// - `compact` (axis ticks, tight cards) writes 1.2K, 3.4M;
+// - from a thousand trillion up, and under a millionth, a number is a power of ten (5.98×10¹⁸, 1.2×10⁻⁹) in every
+//   place it is written (axis, headline number, table, change), never E notation.
 
 import type { RowValue } from '../types.ts';
 import { cleanText } from './text-width.ts';
@@ -106,33 +108,97 @@ const styleOf = (format: ValueFormat): 'number' | 'money' | 'percent' | 'compact
   return 'number';
 };
 
-export type FormatOptions = { locale: string; timeZone?: string; compact?: boolean };
+/**
+ * `compact` writes 1.2K; `digits` (0 to 4) sets the most decimals of a compact, plain or power-of-ten number, so an
+ * axis can ask for 1.02K when 1K would repeat (`tickLabels`).
+ */
+export type FormatOptions = { locale: string; timeZone?: string; compact?: boolean; digits?: number };
 
-/** Past this size a number is written in scientific notation (1.2E18): compact names run out at trillions. */
+/** Past this size a number is written as a power of ten (5.98×10¹⁸): compact names run out at trillions. */
 const HUGE = 1e15;
 /** Under this size (0.01, or 0.01% for a percent) two decimals would write 0. */
 const SMALL = 0.01;
 const TINY = 1e-6;
 
+const SUPERSCRIPT: Readonly<Record<string, string>> = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+
+/**
+ * A number `Intl` wrote in scientific notation, rewritten as a power of ten: "5.98E18" is "5.98×10¹⁸", "1.2E-9" is
+ * "1.2×10⁻⁹". Every other part (sign, currency, percent, the locale's decimal mark) stays as `Intl` wrote it. An
+ * exponent in digits other than 0 to 9 keeps them, after "×10^".
+ */
+const writePower = (formatter: Intl.NumberFormat, n: number): string => {
+  const parts = formatter.formatToParts(n);
+  const exponent = parts.filter((p) => p.type === 'exponentMinusSign' || p.type === 'exponentInteger').map((p) => p.value).join('');
+  const plain = /^-?[0-9]+$/.test(exponent);
+  const power = plain ? `×10${Array.from(exponent, (ch) => (ch === '-' ? '⁻' : (SUPERSCRIPT[ch] ?? ch))).join('')}` : `×10^${exponent}`;
+  let out = '';
+  for (const p of parts) {
+    if (p.type === 'exponentSeparator') out += power;
+    else if (p.type !== 'exponentMinusSign' && p.type !== 'exponentInteger') out += p.value;
+  }
+  return out;
+};
+
+const digitsOf = (opts: FormatOptions): number | undefined => (typeof opts.digits === 'number' && Number.isFinite(opts.digits) ? Math.min(4, Math.max(0, Math.floor(opts.digits))) : undefined);
+
 const writeNumber = (n: number, format: ValueFormat, opts: FormatOptions): string => {
   const style = styleOf(format);
   const compact = opts.compact === true || style === 'compact';
-  const short: Intl.NumberFormatOptions = Math.abs(n) >= HUGE ? { notation: 'scientific', maximumFractionDigits: 2 } : compact ? { notation: 'compact', maximumFractionDigits: 1 } : {};
+  const digits = digitsOf(opts);
+  const huge = Math.abs(n) >= HUGE;
+  const short: Intl.NumberFormatOptions = huge ? { notation: 'scientific', maximumFractionDigits: digits ?? 2 } : compact ? { notation: 'compact', maximumFractionDigits: digits ?? 1 } : {};
   // Zero never carries a minus sign (a stored -0, or a value that rounds to it).
   // ('negative' is ES2023: Node 22 and the host's Chromium have it, this project's TypeScript lib does not name it.)
   const sign = { signDisplay: 'negative' } as unknown as Intl.NumberFormatOptions;
   // A value too small for the usual decimals keeps two digits that mean something, instead of writing 0.
   const size = style === 'percent' ? Math.abs(n) * 100 : Math.abs(n);
-  // Past six zeros it is written as 1.2E-9, so the text stays short.
-  const small: Intl.NumberFormatOptions = size > 0 && size < TINY ? { notation: 'scientific', maximumFractionDigits: 2 } : size > 0 && size < SMALL ? { maximumSignificantDigits: 2 } : {};
-  if (style === 'percent') return numberFormat(opts.locale, { style: 'percent', maximumFractionDigits: 1, ...sign, ...short, ...small }).format(n);
+  // Past six zeros it is written as a power of ten (1.2×10⁻⁹), so the text stays short.
+  const tiny = size > 0 && size < TINY;
+  const small: Intl.NumberFormatOptions = tiny ? { notation: 'scientific', maximumFractionDigits: 2 } : size > 0 && size < SMALL ? { maximumSignificantDigits: 2 } : {};
+  const write = (options: Intl.NumberFormatOptions): string => {
+    const formatter = numberFormat(opts.locale, options);
+    return huge || tiny ? writePower(formatter, n) : formatter.format(n);
+  };
+  // An asked number of decimals on a plain number (an axis that needs them to tell its ticks apart).
+  const plainDigits: Intl.NumberFormatOptions = digits !== undefined && !huge && !compact ? { minimumFractionDigits: 0, maximumFractionDigits: digits } : {};
+  if (style === 'percent') return write({ style: 'percent', maximumFractionDigits: 1, ...sign, ...plainDigits, ...short, ...small });
   if (style === 'money') {
     const code = typeof format.currency === 'string' && CURRENCY.test(format.currency) ? format.currency : null;
-    if (code !== null) return numberFormat(opts.locale, { style: 'currency', currency: code, ...sign, ...short, ...small }).format(n);
+    if (code !== null) return write({ style: 'currency', currency: code, ...sign, ...plainDigits, ...short, ...small });
   }
   const unit = format.type === 'number' || format.type === 'money' ? cleanText(format.unit ?? '', 12) : '';
-  const text = numberFormat(opts.locale, { maximumFractionDigits: 2, ...sign, ...short, ...small }).format(n);
+  const text = write({ maximumFractionDigits: 2, ...sign, ...plainDigits, ...short, ...small });
   return unit === '' ? text : `${text} ${unit}`;
+};
+
+const allDifferent = (labels: readonly string[]): boolean => new Set(labels).size === labels.length;
+const widest = (labels: readonly string[]): number => Math.max(0, ...labels.map((l) => Array.from(l).length));
+
+/**
+ * The labels of one value axis's ticks. Compact first (2K, 1.5M), as before; when two ticks would read the same
+ * (1,000 and 1,020 both "1K"), the fewest extra decimals that tell every tick apart, compact (1.02K) or plain
+ * (1,020), whichever is narrower, plain on a tie. Never throws; the same ticks always give the same labels.
+ */
+export const tickLabels = (ticks: readonly number[], format: ValueFormat, opts: FormatOptions): string[] => {
+  const write = (o: FormatOptions): string[] => ticks.map((t) => formatValue(t, format, o));
+  const first = write({ ...opts, compact: true });
+  if (allDifferent(first)) return first;
+  let compact: string[] | null = null;
+  for (let digits = 2; digits <= 4 && compact === null; digits += 1) {
+    const labels = write({ ...opts, compact: true, digits });
+    if (allDifferent(labels)) compact = labels;
+  }
+  let plain: string[] | null = null;
+  // A compact format (format.as) stays compact: only its decimals can change.
+  if (format.as !== 'compact') {
+    for (let digits = 0; digits <= 4 && plain === null; digits += 1) {
+      const labels = write({ ...opts, compact: false, digits });
+      if (allDifferent(labels)) plain = labels;
+    }
+  }
+  if (plain !== null && (compact === null || widest(plain) <= widest(compact))) return plain;
+  return compact ?? first;
 };
 
 const QUARTER = (month: number): number => Math.floor(month / 3) + 1;
@@ -196,7 +262,9 @@ export const formatChange = (value: number | null, base: number | null, locale: 
   const change = (value - base) / Math.abs(base);
   if (!Number.isFinite(change)) return null;
   const sign: -1 | 0 | 1 = change > 0 ? 1 : change < 0 ? -1 : 0;
-  const size: Intl.NumberFormatOptions = Math.abs(change) >= HUGE ? { notation: 'scientific', maximumFractionDigits: 2 } : Math.abs(change) >= 1e4 ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: 1 };
-  const text = numberFormat(locale, { style: 'percent', signDisplay: 'exceptZero', ...size }).format(change);
+  const huge = Math.abs(change) >= HUGE;
+  const size: Intl.NumberFormatOptions = huge ? { notation: 'scientific', maximumFractionDigits: 2 } : Math.abs(change) >= 1e4 ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: 1 };
+  const formatter = numberFormat(locale, { style: 'percent', signDisplay: 'exceptZero', ...size });
+  const text = huge ? writePower(formatter, change) : formatter.format(change);
   return { text, sign };
 };

@@ -3,10 +3,13 @@
 <desc>Horizontal bar chart, 6 points, 2 series.</desc>
 <rect x="0" y="0" width="400" height="300" fill="#f3f2f0"/>
 <g data-dc-k="legend">
-<rect x="0" y="284" width="10" height="10" rx="2" fill="#b35017"/>
+<rect x="0" y="284" width="10" height="10" rx="2" fill="#ba8000"/>
 <text x="16" y="293.36" font-size="12" font-weight="400" text-anchor="start" fill="#44443d">EU</text>
-<rect x="46.14" y="284" width="10" height="10" rx="2" fill="#2c6ebd"/>
+<rect x="46.14" y="284" width="10" height="10" rx="2" fill="#4594c0"/>
 <text x="62.14" y="293.36" font-size="12" font-weight="400" text-anchor="start" fill="#44443d">US</text>
+</g>
+<g data-dc-k="axis-y">
+<text x="0" y="10.58" font-size="11" font-weight="400" text-anchor="start" fill="#696960">Revenue</text>
 </g>
 <g data-dc-k="tick">
 <line x1="30.3" y1="25" x2="30.3" y2="255" stroke="#e9e5e3" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
@@ -34,17 +37,17 @@
 <line x1="30.3" y1="25" x2="30.3" y2="255" stroke="#696960" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g data-dc-k="plot">
-<rect x="30.3" y="28.83" width="45.21" height="30.67" fill="#b35017"/>
-<rect x="30.3" y="67.17" width="90.43" height="30.67" fill="#b35017"/>
-<rect x="30.3" y="105.5" width="135.64" height="30.67" fill="#b35017"/>
-<rect x="30.3" y="143.83" width="180.85" height="30.67" fill="#b35017"/>
-<rect x="30.3" y="182.17" width="226.07" height="30.67" fill="#b35017"/>
-<rect x="30.3" y="220.5" width="271.28" height="30.67" fill="#b35017"/>
-<rect x="75.51" y="28.83" width="90.43" height="30.67" fill="#2c6ebd"/>
-<rect x="120.72" y="67.17" width="45.21" height="30.67" fill="#2c6ebd"/>
-<rect x="165.93" y="105.5" width="90.43" height="30.67" fill="#2c6ebd"/>
-<rect x="211.15" y="143.83" width="45.21" height="30.67" fill="#2c6ebd"/>
-<rect x="256.36" y="182.17" width="90.43" height="30.67" fill="#2c6ebd"/>
-<rect x="301.57" y="220.5" width="45.21" height="30.67" fill="#2c6ebd"/>
+<rect x="30.3" y="28.83" width="45.21" height="30.67" fill="#ba8000"/>
+<rect x="30.3" y="67.17" width="90.43" height="30.67" fill="#ba8000"/>
+<rect x="30.3" y="105.5" width="135.64" height="30.67" fill="#ba8000"/>
+<rect x="30.3" y="143.83" width="180.85" height="30.67" fill="#ba8000"/>
+<rect x="30.3" y="182.17" width="226.07" height="30.67" fill="#ba8000"/>
+<rect x="30.3" y="220.5" width="271.28" height="30.67" fill="#ba8000"/>
+<rect x="75.51" y="28.83" width="90.43" height="30.67" fill="#4594c0"/>
+<rect x="120.72" y="67.17" width="45.21" height="30.67" fill="#4594c0"/>
+<rect x="165.93" y="105.5" width="90.43" height="30.67" fill="#4594c0"/>
+<rect x="211.15" y="143.83" width="45.21" height="30.67" fill="#4594c0"/>
+<rect x="256.36" y="182.17" width="90.43" height="30.67" fill="#4594c0"/>
+<rect x="301.57" y="220.5" width="45.21" height="30.67" fill="#4594c0"/>
 </g>
 </svg>

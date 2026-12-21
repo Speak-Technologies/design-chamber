@@ -13,10 +13,10 @@
 </g>
 <g data-dc-k="plot">
 <rect x="0" y="81" width="300" height="4" rx="2" fill="#e9e5e3"/>
-<rect x="0" y="81" width="246.91" height="4" rx="2" fill="#b35017"/>
+<rect x="0" y="81" width="246.91" height="4" rx="2" fill="#ba8000"/>
 </g>
 <g data-dc-k="plot">
-<path d="M3 177L52 153.29L101 165.14L150 129.57M248 117.71L297 94" fill="none" stroke="#b35017" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="297" cy="94" r="2.5" fill="#b35017"/>
+<path d="M3 177L52 153.29L101 165.14L150 129.57M248 117.71L297 94" fill="none" stroke="#ba8000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="297" cy="94" r="2.5" fill="#ba8000"/>
 </g>
 </svg>
