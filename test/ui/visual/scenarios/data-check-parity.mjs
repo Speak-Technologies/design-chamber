@@ -40,6 +40,10 @@ const WIDTHS = [
  * stems along glyph edges: on the sample pages, never a patch over 32 px, though up to 1.5% of a part full of text.
  * A real difference is a solid patch (one missing Stale chip is 113 px), so a part fails when its largest patch is over
  * `PATCH_MAX` px, an 8 by 8 block. The share of the part that differs is reported, not judged.
+ * So it catches swapped series colours, shifts of 2 px, another font weight and a missing chip, but not a thin line a
+ * few steps off: a chart's grid line removed (5 to 12 levels from the card) stays under 24, and a lower threshold shows
+ * 300 px patches of title smoothing. Grid lines are held by the numbers: the plan check in step 3 and the scene's golden
+ * drawings (test/shared/data/scene/scene-svg.test.ts). Keep the threshold where it is.
  */
 const THRESHOLD = Number(process.env.DC_PARITY_THRESHOLD) || 24;
 const PATCH_MAX = 64;

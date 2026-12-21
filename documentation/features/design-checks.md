@@ -783,8 +783,12 @@ reported). It checks the plans are the same (a fingerprint the window puts on it
 every card is at the same box, and each card's pixels match: compared colour by colour (red, green and blue each), a
 part fails when any solid patch of more than 64 px differs. The harness runs Chrome with coloured (LCD) text smoothing
 off, so text is smoothed the same way in both; half-pixel cards snapped either way leave specks of up to about 25 px.
-A missing Stale chip, charts 3 px shorter, another hairline colour or two series colours swapped all fail. It saves
-both drawings and a picture of the difference for each view.
+The picture comparison catches solid differences: two series colours swapped, a part or chart moved or resized by
+2 px, another font weight, a missing Stale chip. It does not see a thin line a few colour steps off (a chart's grid
+line removed or recoloured stays under the threshold of 24, and a lower one trips on how titles are smoothed): those
+are held by the numbers instead, the plan fingerprint and boxes above and the scene's golden drawings
+(`test/shared/data/scene/scene-svg.test.ts`, every line and colour of each chart kind written out). It saves both
+drawings and a picture of the difference for each view.
 
 **What `dc check <data page>` does.** It needs no Design Chamber window and no service. It reads data.json (bounded)
 and the page's own source files through the same no-link readers the data routes use, works every view out with the
