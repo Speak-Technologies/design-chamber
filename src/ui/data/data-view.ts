@@ -1093,6 +1093,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     phone: layout === 'phone',
     browser: browserSet(),
     busy: isBusy(slug) || zipping,
+    broken: broken !== null,
     story: page !== null && storyStepsOf(page.definition).length > 0,
     datasets: (page?.datasets ?? []).map((dataset) => ({ id: dataset.id, title: dataset.title })),
   });

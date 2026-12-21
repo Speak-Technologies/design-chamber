@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 import { DATA_EXPORT_KINDS } from '../../../src/shared/api.ts';
 import { NO_BROWSER_REASON } from '../../../src/ui/model/export-sheet-model.ts';
 import {
+  DATA_EXPORT_BROKEN_LINE,
   DATA_EXPORT_BUSY_LINE,
   DATA_EXPORT_PHONE_REASON,
   DATA_EXPORT_SENTENCE,
@@ -20,7 +21,7 @@ import {
 } from '../../../src/ui/model/data-export-model.ts';
 import { dataViewerMenuEntries, withoutComputerOnly } from '../../../src/ui/model/viewer-menu.ts';
 
-const input = (more: Partial<DataExportInput> = {}): DataExportInput => ({ phone: false, browser: true, busy: false, story: false, datasets: [{ id: 'orders', title: 'Orders' }], ...more });
+const input = (more: Partial<DataExportInput> = {}): DataExportInput => ({ phone: false, browser: true, busy: false, broken: false, story: false, datasets: [{ id: 'orders', title: 'Orders' }], ...more });
 const rows = (more: Partial<DataExportInput> = {}) => dataExportEntries(input(more)).filter((entry): entry is Extract<ReturnType<typeof dataExportEntries>[number], { id: string }> => 'id' in entry);
 const ids = (more: Partial<DataExportInput> = {}): string[] => rows(more).map((entry) => entry.id);
 
@@ -72,6 +73,18 @@ describe('what is off, and why', () => {
     assert.equal(rows({ busy: true }).every((entry) => 'disabled' in entry && entry.disabled === true), true);
     assert.equal(dataExportNotes(input({ busy: true })).lead, DATA_EXPORT_BUSY_LINE);
     assert.equal(dataExportNotes(input()).lead, undefined);
+  });
+
+  test('a page that can’t be drawn turns every row off but the ZIP, and the menu says why at the top', () => {
+    for (const browser of [true, false]) {
+      const list = rows({ broken: true, browser, story: true });
+      assert.deepEqual(list.filter((entry) => !('disabled' in entry && entry.disabled === true)).map((entry) => entry.id), ['data-zip'], `browser ${browser}`);
+    }
+    assert.equal(dataExportNotes(input({ broken: true })).lead, DATA_EXPORT_BROKEN_LINE);
+    assert.equal(dataExportNotes(input({ broken: true })).foot, DATA_EXPORT_SENTENCE);
+    // A running export still turns the ZIP off too, and is the line that shows.
+    assert.equal(rows({ broken: true, busy: true }).every((entry) => 'disabled' in entry && entry.disabled === true), true);
+    assert.equal(dataExportNotes(input({ broken: true, busy: true })).lead, DATA_EXPORT_BUSY_LINE);
   });
 
   test('a phone gets one off row with the computer sentence, never a way to start one', () => {

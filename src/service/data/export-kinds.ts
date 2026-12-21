@@ -83,10 +83,19 @@ const sourceOf = (deps: DataExportKindsDeps): DataExportSource => {
   return source;
 };
 
-/** The page, read under the data guard: 404 for no item, 409 for another type or one this build can't read. */
+/** Said when data.json can't be read and carries no sentence of its own. */
+export const UNREADABLE_SENTENCE = "data.json can't be read, so there is nothing to export.";
+
+/**
+ * The page, read under the data guard: 404 for no item, 409 for another type, one this build can't read, or a data.json
+ * that can't be read (half written, too big, a link, none yet). Reading that gives an empty definition, so without this
+ * an export would save an empty page and say it worked. The ZIP is not one of these kinds: it copies the files as they are.
+ */
 const loadPage = async (source: DataExportSource, slug: string): Promise<PageFiles> => {
   const item = await source.locate(slug);
-  return source.read(item.slug, item.dir);
+  const page = await source.read(item.slug, item.dir);
+  if (page.parsed.definition === null) throw new ApiError('conflict', page.parsed.warnings[0]?.message ?? UNREADABLE_SENTENCE);
+  return page;
 };
 
 const stopIfAborted = (job: JobRun): void => {

@@ -14,6 +14,8 @@ export const DATA_EXPORT_SENTENCE = 'This file contains your data.';
 /** Exports are written on the computer that runs OpenChamber, so a phone has nowhere to find them (the same words as Show in folder). */
 export const DATA_EXPORT_PHONE_REASON = 'Exports save a file on the computer that runs OpenChamber.';
 export const DATA_EXPORT_BUSY_LINE = 'An export of this page is already running. It shows at the top of the page.';
+/** The menu's top line while data.json can't be read: the service refuses every export of a page like that but the ZIP. */
+export const DATA_EXPORT_BROKEN_LINE = 'This page can’t be drawn right now, so only the ZIP can be saved.';
 /** The row a phone's ⋯ menu shows in place of every export: off, with its reason. */
 export const DATA_EXPORT_OFF_ID = 'data-export-off';
 
@@ -29,6 +31,8 @@ export type DataExportInput = {
   browser: boolean | null;
   /** An export of this page is running (or the ZIP is being written). */
   busy: boolean;
+  /** data.json can't be read: there is nothing to draw or list, but the folder can still be zipped. */
+  broken: boolean;
   /** The page has a story with at least one step. */
   story: boolean;
   datasets: readonly { id: string; title: string }[];
@@ -78,14 +82,14 @@ export const dataExportBody = (choice: DataExportChoice, slug: string): ExportJo
   }
 };
 
-/** The rows. A phone gets one off row; a running export turns every row off (the menu's top line says why). */
+/** The rows. A phone gets one off row. A running export turns every row off, and a page that can't be drawn every row but the ZIP (the menu's top line says why). */
 export const dataExportEntries = (input: DataExportInput): MenuEntry[] => {
   if (input.phone) return [{ id: DATA_EXPORT_OFF_ID, label: 'Export', disabled: true, reason: DATA_EXPORT_PHONE_REASON }];
-  const off = (needsBrowser: boolean): { disabled?: true; reason?: string } => {
-    if (input.busy) return { disabled: true };
+  const off = (choice: DataExportChoice, needsBrowser: boolean): { disabled?: true; reason?: string } => {
+    if (input.busy || (input.broken && choice.kind !== 'zip')) return { disabled: true };
     return needsBrowser && input.browser === false ? { disabled: true, reason: NO_BROWSER_REASON } : {};
   };
-  const row = (choice: DataExportChoice, label: string, needsBrowser: boolean, hint?: string): MenuEntry => ({ id: dataExportId(choice), label, ...(hint ? { hint } : {}), ...off(needsBrowser) });
+  const row = (choice: DataExportChoice, label: string, needsBrowser: boolean, hint?: string): MenuEntry => ({ id: dataExportId(choice), label, ...(hint ? { hint } : {}), ...off(choice, needsBrowser) });
   const many = input.datasets.length > 1;
   const csv = input.datasets.map((dataset) => row({ kind: 'csv', dataset: dataset.id }, many ? `Download CSV: ${dataset.title.trim() === '' ? dataset.id : dataset.title}` : 'Download CSV', false, 'all rows'));
   const entries: MenuEntry[] = [...csv, row({ kind: 'html' }, 'Snapshot (one HTML file)', false)];
@@ -99,8 +103,9 @@ export const dataExportEntries = (input: DataExportInput): MenuEntry[] => {
   return entries;
 };
 
-/** The menu's own lines: the data sentence at the foot (wherever something can be exported) and a running export's at the top. */
+/** The menu's own lines: the data sentence at the foot (wherever something can be exported), and at the top why rows are off. */
 export const dataExportNotes = (input: DataExportInput): MenuNotes => {
   if (input.phone) return {};
-  return { foot: DATA_EXPORT_SENTENCE, ...(input.busy ? { lead: DATA_EXPORT_BUSY_LINE } : {}) };
+  const lead = input.busy ? DATA_EXPORT_BUSY_LINE : input.broken ? DATA_EXPORT_BROKEN_LINE : null;
+  return { foot: DATA_EXPORT_SENTENCE, ...(lead !== null ? { lead } : {}) };
 };
