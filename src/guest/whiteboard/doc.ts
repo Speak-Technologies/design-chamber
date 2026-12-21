@@ -991,11 +991,15 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (result.board === current) return { ok: true, changed: false };
     const check = checkBoard(result.board);
     if (!check.ok) return { ok: false, message: `That change can't be made: ${stripEnd(check.message)}.` };
-    const tx: PendingTx = { id: `t${(txCount += 1)}`, ops: checked.ops };
+    // Only the ops that did something: one skipped here (its id taken, its target gone) did nothing on screen, and
+    // must not come to life when the change is merged onto another board, rebuilt from a draft or redone.
+    const skippedAt = new Set(result.skipped.map((entry) => entry.index));
+    const done = skippedAt.size === 0 ? checked.ops : checked.ops.filter((_, index) => !skippedAt.has(index));
+    const tx: PendingTx = { id: `t${(txCount += 1)}`, ops: done };
     if (system) tx.system = true;
     pending.push(tx);
     current = result.board;
-    if (record !== null) undoStack.push({ label: record.label, forward: checked.ops, inverse: result.inverse, touched: touchedBy(checked.ops, result.inverse) });
+    if (record !== null) undoStack.push({ label: record.label, forward: done, inverse: result.inverse, touched: touchedBy(done, result.inverse) });
     lastCommitAt = timers.now();
     if (save.kind === 'saved') setSave({ kind: 'saving' });
     armSave();

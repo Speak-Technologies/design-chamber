@@ -421,6 +421,29 @@ describe('a draft against a file that changed while the board was closed', () =>
     doc.dispose();
   });
 
+  test('a change that did nothing on screen does nothing from the draft either: no page the user never saw (seed 2557)', async () => {
+    // The new page's id is taken by a sticky, so the page is not added; the sticky's page is then removed.
+    const withSticky = { ...START, pages: [...START.pages, { id: 'pg_2', title: 'Two', items: [{ id: 'n2_1', type: 'sticky', text: 'on page two', x: 0, y: 0 }] }] } as unknown as BoardFile;
+    const rig = createRig(withSticky);
+    const first = await rig.open();
+    first.apply([{ op: 'page-add', page: { id: 'n2_1', title: 'New page', parent: null }, index: 0 }, { op: 'page-remove', id: 'pg_2' }], 'Pages');
+    const seen = first.state().board?.pages.map((entry) => entry.id);
+    assert.deepEqual(seen, ['pg_1']);
+    // The save lands and its answer is lost, twice (the closing save too): the draft is what the next open finds.
+    rig.intercept = (request) => (request.path.endsWith('/board/patch') ? 'lose' : undefined);
+    await rig.clock.advance(BOARD_SAVE_DEBOUNCE_MS);
+    first.dispose();
+    await settle();
+    rig.intercept = null;
+    const doc = await rig.open({ writer: 'w_afterreload1' });
+    await rig.drain(doc);
+    // Mutation: keep the skipped op in the change (`commit`): rebuilt from the draft, the sticky is not there to take
+    // the id, and the page the user never saw is added.
+    assert.deepEqual(rig.file().pages.map((entry) => entry.id), seen);
+    assert.ok(viewIsFile(doc.state(), rig));
+    doc.dispose();
+  });
+
   test('a draft whose save had landed before the board closed is not applied again and says nothing', async () => {
     const rig = createRig();
     const first = await rig.open();

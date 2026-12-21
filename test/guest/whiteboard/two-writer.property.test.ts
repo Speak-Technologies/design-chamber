@@ -3,7 +3,8 @@
 // (Undo the agent's change, Redo, Use mine, Put it back, dismiss), answers lost, requests that never arrive, and agent
 // writes at any moment, and the board closed and opened again by a new view at any moment (its closing save meets
 // the same trouble: answered, answer lost, or never arrived). For each seed:
-//   - Undo right after a change gives the board back exactly, Redo gives the change back exactly, twice over;
+//   - Undo right after a change gives the board back exactly, Redo gives the change back exactly, twice over (the
+//     same values; a key Undo puts back may come back last among its item's keys, KI-107);
 //   - every board the view is given parses, no notice action throws, and no save is answered other than 200 or 409;
 //   - at the end everything is saved and the view is the file;
 //   - then, with the agent quiet, what the view shows before the saves is exactly the file after them (nothing
@@ -30,6 +31,10 @@ const SEEDS = Number(process.env.DC_TWO_WRITER_SEEDS ?? 300);
 
 const isPatch = (request: GuestRequest): boolean => request.method === 'POST' && request.path.endsWith('/board/patch');
 const ser = (board: BoardFile | null): string => (board === null ? 'null' : serializeBoard(board));
+/** The board's values with every object's keys sorted, so two boards that differ only in key order are equal. */
+const sorted = (value: unknown): unknown =>
+  Array.isArray(value) ? value.map(sorted) : value !== null && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted((value as Record<string, unknown>)[key])])) : value;
+const same = (board: BoardFile | null): string => JSON.stringify(sorted(board));
 
 const met = { applies: 0, undoChecks: 0, undos: 0, agent: 0, notices: 0, agentUndo: 0, agentRedo: 0, useMine: 0, lose: 0, drop: 0, stale: 0, quiet: 0, reopens: 0, quietReopens: 0 };
 
@@ -85,17 +90,17 @@ const run = async (seed: number): Promise<string | null> => {
     const board = doc.state().board;
     if (board === null) return;
     const change = ops(board, 'us', int(random, 1, 2));
-    const before = ser(board);
+    const before = same(board);
     const outcome = doc.apply(change, 'A change');
     if (!outcome.ok || !outcome.changed) return;
     met.applies += 1;
     if (!checkUndo) return;
-    const after = ser(doc.state().board);
+    const after = same(doc.state().board);
     met.undoChecks += 1;
     const what = JSON.stringify(change);
     for (let round = 1; round <= 2; round += 1) {
-      if (!doc.undo() || ser(doc.state().board) !== before) return fail(`Undo ${round} right after ${what} does not give the board back exactly`);
-      if (!doc.redo() || ser(doc.state().board) !== after) return fail(`Redo ${round} right after that Undo does not give ${what} back exactly`);
+      if (!doc.undo() || same(doc.state().board) !== before) return fail(`Undo ${round} right after ${what} does not give the board back exactly`);
+      if (!doc.redo() || same(doc.state().board) !== after) return fail(`Redo ${round} right after that Undo does not give ${what} back exactly`);
     }
   };
   const noticeAction = (): void => {
