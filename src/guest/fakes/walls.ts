@@ -36,8 +36,8 @@ const CAP = `A canvas holds up to ${WALLS_MAX} walls.`;
 const LAST = "A canvas keeps at least one wall, so this one can't be deleted.";
 const TOO_FULL = `A wall holds up to ${SCREENS_PER_WALL_MAX} screens, so this wall can't be copied whole. Move some screens to another wall first.`;
 const UNREADABLE = "Your arrangement couldn't be read, so the walls can't be changed. Start a new arrangement first; the old one stays in Versions.";
-const taken = (name: string): string => `There's already a wall called "${name}". Choose another name.`;
-const full = (wall: string, count: number): string => `"${wall}" holds up to ${SCREENS_PER_WALL_MAX} screens, so ${count === 1 ? 'this screen' : `these ${count} screens`} can't move there.`;
+const taken = (name: string): string => `There's already a wall called ${name}. Choose another name.`;
+const full = (wall: string, count: number): string => `${wall} holds up to ${SCREENS_PER_WALL_MAX} screens, so ${count === 1 ? 'this screen' : `these ${count} screens`} can't move there.`;
 
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -130,6 +130,8 @@ export const planFakeWall = (entry: FakeDesign, body: Obj, hash: (text: string) 
       if ((layout?.walls?.added ?? []).some((one) => one.id === wall.id)) ops.push({ target: { at: 'walls.added', id: wall.id }, value: undefined });
       if (wall.source === 'agent') ops.push({ target: { at: 'walls.removed' }, value: [...(layout?.walls?.removed ?? []), wall.id] });
       if (action.screens === 'move') {
+        // As the service: the wall the screens land on holds up to SCREENS_PER_WALL_MAX.
+        if (members.length > 0 && wallMembers(design.screens, walls, dest.id).length + members.length > SCREENS_PER_WALL_MAX) return fail('invalid', full(dest.name, members.length));
         for (const id of members) ops.push({ target: { at: 'screenWall', id }, value: dest.id });
         return done({ label: `Deleted "${wall.name}"; its screens are on "${dest.name}"`, ledger: { kind: 'wall', action: 'delete', name: wall.name, count: 0 } });
       }

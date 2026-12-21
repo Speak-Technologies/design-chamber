@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { LAYOUT_SCHEMA, type LayoutJson } from '../../src/shared/layout-json.ts';
 import { SCREENS_PER_WALL_MAX, WALLS_MAX } from '../../src/shared/limits.ts';
 import type { AgentWall, Screen, Viewport } from '../../src/shared/types.ts';
-import { DEFAULT_WALL, findWall, resolveWalls } from '../../src/shared/walls.ts';
+import { DEFAULT_WALL, findWall, newWallId, resolveWalls } from '../../src/shared/walls.ts';
 
 const LAPTOP: Viewport = { id: 'laptop', label: 'Laptop', width: 1280, height: 800 };
 const screen = (id: string, over: Partial<Screen> = {}): Screen => ({ id, title: id, file: `screens/${id}.html`, ...over });
@@ -119,4 +119,12 @@ test('a wall or screen named like an Object property is plain data', () => {
   const renamed = resolveWalls(design(screens, walls), layout({ walls: { names: { constructor: 'Build' } }, screenWall: { constructor: 'toString' } }));
   assert.equal(findWall(renamed, 'constructor').name, 'Build');
   assert.equal(renamed.wallOf.get('constructor'), 'toString');
+});
+
+test('a new wall id spells letters out in ASCII: accents dropped, ß as ss, never a hyphen in the middle of a word', () => {
+  assert.equal(newWallId('Straße', new Set()), 'strasse');
+  assert.equal(newWallId('Café Ökonomie', new Set()), 'cafe-okonomie');
+  assert.equal(newWallId('Cafe\u0301', new Set()), 'cafe');
+  assert.equal(newWallId('Straße', new Set(['strasse'])), 'strasse-2');
+  assert.equal(newWallId('日本', new Set()), 'wall');
 });

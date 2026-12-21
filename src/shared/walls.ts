@@ -186,14 +186,16 @@ const WALL_ID_MAX = 41;
 
 /**
  * A new wall's id from its name (AD-C4 `WALL_ID_PATTERN` = `SCREEN_ID_PATTERN`): lower-case ASCII
- * letters, digits and single hyphens, `wall` when nothing is left, then `-2`, `-3`… until it is not in
+ * letters (accents dropped, ß as ss), digits and single hyphens, `wall` when nothing is left, then `-2`, `-3`… until it is not in
  * `taken` (every id any writer ever used on this canvas, so a new wall never picks up an agent wall's
  * screens or a removed wall's place).
  */
 export const newWallId = (name: string, taken: ReadonlySet<string>): string => {
   const reduced = name
     .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
+    .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   const stem = reduced === '' ? 'wall' : reduced;

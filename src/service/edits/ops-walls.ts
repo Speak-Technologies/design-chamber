@@ -347,6 +347,10 @@ const planDelete = async (ctx: Context, action: Extract<WallAction, { kind: 'del
     const removed = layout.parsed?.walls?.removed ?? [];
     if (!removed.includes(wall.id)) ops.push({ target: { at: 'walls.removed' }, value: [...removed, wall.id] });
   }
+  // Moving the screens is a move like Move to wall: the wall they land on holds up to SCREENS_PER_WALL_MAX (AD-C4).
+  if (action.screens === 'move' && members.length > 0 && wallMembers(list.screens, resolution, dest.id).length + members.length > SCREENS_PER_WALL_MAX) {
+    throw new ApiError('invalid', wallFullMessage(dest.name, members.length));
+  }
   const steps: PlannedStep[] = [];
   if (action.screens === 'move') {
     ops.push(...members.map((id): CheckedOp => ({ target: { at: 'screenWall', id }, value: dest.id })));

@@ -11,6 +11,8 @@ import type { EditRequest } from '../../src/shared/api.ts';
 import { flowKeyOf, screenFileOf } from '../../src/shared/design-json.ts';
 import type { Screen } from '../../src/shared/types.ts';
 import { resolveWalls } from '../../src/shared/walls.ts';
+import { SCREENS_PER_WALL_MAX } from '../../src/shared/limits.ts';
+import { wallFullMessage } from '../../src/service/edits/ops-walls.ts';
 
 const slug = 'coffee-subscription';
 const plain = (id: string): Screen => ({ id, title: id, file: screenFileOf(id) });
@@ -66,4 +68,36 @@ test('walls in the fake: duplicate copies the screens onto a new wall; delete tr
   await wall({ kind: 'delete', wall: 'main-v2', screens: 'trash' });
   assert.equal((await detail()).design.screens.length, before);
   await assert.rejects(wall({ kind: 'delete', wall: 'main', screens: 'move' }), (error: unknown) => error instanceof ServiceError && error.message === "A canvas keeps at least one wall, so this one can't be deleted.");
+});
+
+test('walls in the fake: delete with move refuses past the other wall\'s cap with the service sentence; an exact fit moves', async () => {
+  const build = (main: number, big: number) => {
+    const service = createFakeService();
+    const entry = service.designs.get(slug);
+    assert.ok(entry);
+    entry.design.walls = [
+      { id: 'main', name: 'Main' },
+      { id: 'big', name: 'Big' },
+    ];
+    entry.design.screens = Array.from({ length: main + big }, (_, index) => ({ ...plain(`s${index + 1}`), ...(index >= main ? { wall: 'big' } : {}) }));
+    for (const screen of entry.design.screens) entry.files[screen.file] = `<h1>${screen.id}</h1>`;
+    const client = createServiceClient({ serviceRequest: (request) => service.handle(request) });
+    const detail = () => client.call('GET /designs/:slug', { params: { slug } });
+    const remove = async () => {
+      const now = await detail();
+      return client.call('POST /designs/:slug/edits', { params: { slug }, body: { op: 'wall', screens: now.screensStamp ?? '', base: now.layout?.sha ?? null, action: { kind: 'delete', wall: 'big', screens: 'move' } } as EditRequest });
+    };
+    return { detail, remove };
+  };
+  const full = build(SCREENS_PER_WALL_MAX, 3);
+  const before = JSON.stringify(await full.detail());
+  await assert.rejects(full.remove(), (error: unknown) => error instanceof ServiceError && error.message === wallFullMessage('Main', 3));
+  assert.equal(JSON.stringify(await full.detail()), before);
+
+  const fits = build(SCREENS_PER_WALL_MAX - 3, 3);
+  await fits.remove();
+  const now = await fits.detail();
+  const walls = resolveWalls(now.design, now.layout?.state === 'ok' ? now.layout.layout : null);
+  assert.deepEqual(walls.walls.map((one) => one.id), ['main']);
+  assert.equal([...walls.wallOf.values()].filter((id) => id === 'main').length, SCREENS_PER_WALL_MAX);
 });

@@ -57,7 +57,8 @@ read).
   at the copy of its original. The caps are checked before anything is planned, so a duplicate is all or nothing:
   past 120 screens on the canvas, past 40 on the wall, or past 20 walls, nothing is copied.
 - **Delete** `{ kind: "delete", wall, screens: "move" | "trash" }`: the wall goes. With `move` its screens, notes and
-  positions go to the first other wall. With `trash` its screen files move to the design folder's trash
+  positions go to the first other wall, which holds up to 40 screens like any move: when they don't fit, nothing
+  changes and the user is told "Main holds up to 40 screens, so these 3 screens can't move there." With `trash` its screen files move to the design folder's trash
   (`.trash/<slug>.<screen>-<time>.html`) and leave `design.json`; nothing is ever deleted outright, and Undo moves
   them back. The wall's notes go with it (Undo and Versions keep them).
 

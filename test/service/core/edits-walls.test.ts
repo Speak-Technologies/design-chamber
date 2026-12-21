@@ -497,6 +497,29 @@ test(`deleting a full wall of ${SCREENS_PER_WALL_MAX} screens to the trash keeps
   assert.equal((await screenFiles(rig)).length, 30 + SCREENS_PER_WALL_MAX);
 });
 
+test(`delete with move is refused when the screens would take the other wall past ${SCREENS_PER_WALL_MAX}; nothing is written`, async (t) => {
+  const rig = await setup(t);
+  // 40 on Main, 3 on Big: moving Big's 3 onto Main would make 43.
+  await writeCanvas(rig, manyScreens(SCREENS_PER_WALL_MAX + 3, SCREENS_PER_WALL_MAX));
+  const before = await snapshot(rig);
+  await assert.rejects(wall(rig, { kind: 'delete', wall: 'big', screens: 'move' }), rejectsWith('invalid', wallFullMessage('Main', 3)));
+  assert.equal(await snapshot(rig), before, 'byte for byte as it was');
+  assert.equal(await undoCount(rig), 0);
+  // Trash is still there for the user.
+  const trashed = await wall(rig, { kind: 'delete', wall: 'big', screens: 'trash' });
+  assert.equal(trashed.edit.undoable, true);
+});
+
+test('delete with move fits exactly: 37 on Main and 3 on Big end with 40 on Main', async (t) => {
+  const rig = await setup(t);
+  await writeCanvas(rig, manyScreens(SCREENS_PER_WALL_MAX, SCREENS_PER_WALL_MAX - 3));
+  const answer = await wall(rig, { kind: 'delete', wall: 'big', screens: 'move' });
+  assert.equal(answer.edit.label, 'Deleted Big; its screens are on Main');
+  const now = await wallsNow(rig);
+  assert.deepEqual(now.ids, ['main']);
+  assert.equal(Object.values(now.wallOf).filter((id) => id === 'main').length, SCREENS_PER_WALL_MAX);
+});
+
 // ---- requests and contract ----
 
 test('refusals before anything is read: bad names, unknown keys, a page', async (t) => {

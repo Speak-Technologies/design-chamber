@@ -239,6 +239,12 @@ test('the places a selection can go are the other walls, each with its count; on
   assert.equal(moveTargets({ ...view, open: 'site' }, 1)[1]?.off, '"Full" holds up to 40 screens, so this screen can’t move there.');
 });
 
+test('a wall one short of the cap takes one more screen and no more (the service checks the same sum)', () => {
+  const view = { ...wallsViewOf(two, 'site'), walls: [{ id: 'site', name: 'Site', shown: 2, total: 2 }, { id: 'near', name: 'Near', shown: SCREENS_PER_WALL_MAX - 1, total: SCREENS_PER_WALL_MAX - 1 }] };
+  assert.equal(moveTargets(view, 1)[0]?.off, null, '39 + 1 = 40 fits');
+  assert.equal(moveTargets(view, 2)[0]?.off, '"Near" holds up to 40 screens, so these 2 screens can’t move there.');
+});
+
 test('Move to wall is off with one wall, with nothing selected, or when walls cannot change', () => {
   const several = wallsViewOf(two, null);
   assert.equal(moveOffReason(several, 1, null), null);
