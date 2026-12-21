@@ -1145,7 +1145,7 @@ same checks, until the slice named in the last column fills them.
 |---|---|---|---|---|
 | `GET /whiteboards/:slug/board` | `?fallback=last-good` | `BoardReadResponse { state, sha, … }`; text inline up to 1 MB, else a chunk key | W1 | built |
 | `GET /whiteboards/:slug/board/chunk` | `RenderChunkQuery` | `RenderChunkResponse`; 409 `stale` when the key was evicted | W1 | built |
-| `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse`; 409 `stale` (the guest re-reads, rebases, retries with the same `seq`), 409 `unsupported` (newer schema), 422 `invalid` | W1 | built |
+| `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse`; 409 `stale` (the file is not the `base` the change was made on, or breaks the rules: the guest re-reads, rebases and retries, under the same `seq` only when the rebase left the ops unchanged, else the next), 409 `conflict` (a board from a newer schema: read only), 422 `invalid` | W1 | built |
 | `POST /whiteboards/:slug/media-uploads` | `MediaUploadStartBody` | `MediaUploadStartResponse`; a refusal names the limit before any byte | W2 | stub |
 | `PUT /whiteboards/:slug/media-uploads/:uploadId/:index` | `{ data }` | `{ received }`; positional write | W2 | stub |
 | `POST /whiteboards/:slug/media-uploads/:uploadId/finish` | none | `MediaAddResponse`; sniff, cap, move without replacing | W2 | stub |
