@@ -21,6 +21,12 @@
   min-width: 0;
 }
 
+/* A finger needs 44 px: the switch here and the design view's Edit | Play switch (the same `.dc-mode` host) both get it. */
+[data-dc-pointer='coarse'] .dc-mode .oc-sdk-tab,
+[data-dc-form='phone'] .dc-mode .oc-sdk-tab {
+  min-height: var(--dc-touch);
+}
+
 /* ---------------------------------------------------------------- the Story view */
 .dc-story {
   position: relative;
@@ -173,7 +179,7 @@
   max-width: calc(100% - 2 * var(--dc-s3));
   padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s3);
   border: 1px solid var(--oc-sdk-float-edge);
-  border-radius: 12px;
+  border-radius: var(--dc-r-lg);
   background: var(--oc-elevated);
   color: var(--oc-elevated-fg);
   box-shadow: var(--oc-sdk-float);

@@ -7,13 +7,15 @@
 //   "Read aloud isn’t available on this device." where the user would look for it (the ⋯ menu).
 // - Nothing speaks without a press: `toggle()` is only called from a click or a menu choice.
 // - Pause, Resume and Stop sit in a small bar over the page while it reads; Esc stops; leaving the page stops.
+// - Keyboard focus follows the bar: Pause and Resume trade places under it, and when the reading ends it goes back to
+//   the button that started it. Esc is heard on the whole document, but only while a reading is on.
 //
 // The reader (`model/read-aloud-reader.ts`) has no DOM and is tested with a fake voice; this file is the bar, the
 // voice behind the browser's feature and the wiring.
 
 import { h } from '../components/dom.ts';
 import { iconBtn } from '../components/kit.ts';
-import { detectSpeech, escStops, hasSpeechFeature, isReading, readerStatus, type ReaderState, type ScriptItem, type VoiceSource } from '../model/read-aloud-model.ts';
+import { detectSpeech, escStops, focusAfter, hasSpeechFeature, isReading, readerStatus, type ReaderControl, type ReaderState, type ScriptItem, type VoiceSource } from '../model/read-aloud-model.ts';
 import { createReader, type Reader, type Reading, type SpeechEnv, type UtteranceLike } from '../model/read-aloud-reader.ts';
 
 /**
@@ -53,7 +55,7 @@ export const probeSpeech = async (win: Window = window): Promise<SpeechEnv | nul
 export type ReadAloudSupport = 'checking' | 'yes' | 'no';
 
 export type ReadAloudOptions = {
-  /** The page the bar covers and Esc is heard on. */
+  /** The page the bar covers. */
   root: HTMLElement;
   /** The script for what is on show now (the dashboard, or the story's current step). Fetched when Read aloud is pressed. */
   load: () => Promise<readonly ScriptItem[]>;
@@ -67,6 +69,10 @@ export type ReadAloudOptions = {
   say: (text: string) => void;
   /** Support became known, or the reading changed: repaint the buttons that start it. */
   onChange: () => void;
+  /** The button that starts a reading (Read aloud on the page, ⋯ on the rail and phone): focus returns there when the reading ends. */
+  returnFocus?: () => HTMLElement | null;
+  /** Probe for a voice when this is called, not at once: the page's first draw comes first. Default: at once. */
+  defer?: (run: () => void) => () => void;
   /** The window to probe; the page's own. */
   win?: Window;
 };
@@ -95,8 +101,22 @@ export const createReadAloud = (options: ReadAloudOptions): ReadAloud => {
   let disposed = false;
   let last: ReaderState['kind'] = 'idle';
 
+  // Esc stops a reading, and is the page's own key otherwise. Heard on the document (focus can be anywhere once a
+  // button has been pressed), after the page's own handlers: a menu, a sheet or a card that took the Esc has already
+  // marked it as handled, so one press never closes two things.
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || reader === null || !escStops(reader.state(), event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    reader.stop();
+  };
+  const controls: ReadonlyArray<readonly [ReaderControl, HTMLButtonElement]> = [['pause', pause], ['resume', resume], ['stop', stop]];
+  let listening = false;
   const paint = (): void => {
     const state = reader?.state() ?? { kind: 'idle' as const };
+    // Where focus is inside the bar now, before a button goes: a hidden button drops focus to the page.
+    const active = el.ownerDocument.activeElement;
+    const focused = controls.find(([, button]) => button === active)?.[0] ?? null;
     el.hidden = state.kind === 'idle';
     status.textContent = readerStatus(state, options.nameOf(reading));
     status.dataset.tone = state.kind === 'failed' ? 'error' : 'plain';
@@ -107,6 +127,14 @@ export const createReadAloud = (options: ReadAloudOptions): ReadAloud => {
     stop.setAttribute('aria-label', label);
     stop.title = label;
     el.dataset.state = state.kind;
+    // Esc is heard only while a reading is on.
+    const on = isReading(state);
+    if (on && !listening) el.ownerDocument.addEventListener('keydown', onKey);
+    else if (!on && listening) el.ownerDocument.removeEventListener('keydown', onKey);
+    listening = on;
+    const to = focusAfter(state, focused);
+    if (to === 'start') options.returnFocus?.()?.focus({ preventScroll: true });
+    else if (to !== null) controls.find(([name]) => name === to)?.[1].focus({ preventScroll: true });
   };
 
   const onState = (state: ReaderState): void => {
@@ -122,7 +150,7 @@ export const createReadAloud = (options: ReadAloudOptions): ReadAloud => {
     options.onChange();
   };
 
-  void probeSpeech(options.win ?? window).then((env) => {
+  const probe = (): void => void probeSpeech(options.win ?? window).then((env) => {
     if (disposed) return;
     support = env === null ? 'no' : 'yes';
     if (env !== null) {
@@ -142,14 +170,9 @@ export const createReadAloud = (options: ReadAloudOptions): ReadAloud => {
     options.onChange();
   });
 
-  // Esc stops a reading, and is the page's own key otherwise.
-  const onKey = (event: KeyboardEvent): void => {
-    if (reader === null || !escStops(reader.state(), event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    reader.stop();
-  };
-  options.root.addEventListener('keydown', onKey, true);
+  let cancelDefer: (() => void) | null = null;
+  if (options.defer) cancelDefer = options.defer(probe);
+  else probe();
 
   paint();
   return {
@@ -164,7 +187,9 @@ export const createReadAloud = (options: ReadAloudOptions): ReadAloud => {
     stop: () => reader?.stop(),
     dispose: () => {
       disposed = true;
-      options.root.removeEventListener('keydown', onKey, true);
+      cancelDefer?.();
+      el.ownerDocument.removeEventListener('keydown', onKey);
+      listening = false;
       reader?.dispose();
       el.remove();
     },

@@ -69,6 +69,8 @@ import { markOf } from './render/scene-dom.ts';
 import { markRefKey } from '../model/data-marks-model.ts';
 
 export const DATA_GONE_MESSAGE = 'This data page isn’t there any more.';
+/** The speech check waits this long after the page opens, so it never sits between the numbers and their drawing. */
+const READ_ALOUD_PROBE_DELAY_MS = 400;
 const LOAD_FAILED = 'Couldn’t open this data page.';
 const QUERY_FAILED = 'Couldn’t work out the numbers.';
 
@@ -943,6 +945,18 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const readParts = (): readonly PlannedPart[] => (showingStory && story !== null ? story.partsOf(readStep) : (plan?.parts ?? []));
   readAloud = createReadAloud({
     root,
+    returnFocus: () => (compact ? moreButton : readButton.el),
+    // The voice is looked for after the first draw, in an idle moment (it costs the page's first screen nothing), and the button shows only once there is one.
+    defer: (run) => {
+      let cancelIdle: () => void = noop;
+      const timer = window.setTimeout(() => {
+        cancelIdle = whenIdle(run);
+      }, READ_ALOUD_PROBE_DELAY_MS);
+      return () => {
+        window.clearTimeout(timer);
+        cancelIdle();
+      };
+    },
     load: () => {
       if (showingStory && story !== null) {
         readStep = story.current();

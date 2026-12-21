@@ -676,3 +676,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the guard matches the spec; whether to widen it depends on how both spreadsheets read those cells
 **Fix prompt:**
 > Open a CSV with cells ` =1+1`, a non-breaking space then `=1+1`, and a byte order mark then `=1+1` in Google Sheets and LibreOffice Calc and note whether either runs the formula. If either does, extend `FORMULA_START` in `src/shared/data/csv-write.ts` (or strip leading spaces, non-breaking spaces and BOM before the test) and add cases to `test/shared/data/csv-write.test.ts`; if neither does, record that in `documentation/features/picture-export.md`. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/shared/data/csv-write.test.ts`
+
+### KI-412: Present on a data page has no swipe on a touch screen
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-present.ts`, `src/ui/present/present-stage.ts:44` (`swipeOf`) · owner: ui-ux-developer
+**What:** Present on a data page moves between slides with the arrows, the keys and the on-screen buttons, but a swipe left or right does nothing. Present on a design has a swipe.
+**Who:** someone presenting a data page on a phone or a tablet · **Seen:** a swipe on the slide does nothing; the buttons work
+**Happens:** every touch-screen Present of a data page · **Effect:** one more tap per slide; nothing is lost
+**Why not fixed now:** found by the WP-D6 QA; the buttons are a full alternative
+**Fix prompt:**
+> In `src/ui/data/data-present.ts`, listen for pointer events on the stage and reuse `swipeOf` and its thresholds from `src/ui/present/present-stage.ts:44` to go to the next or previous slide, ignoring a swipe that starts on a control or inside a scrolling part. Respect `prefers-reduced-motion` as the buttons do. Tests: a unit test of the swipe decision with the shared thresholds, and a touch pass in the `present-data` visual scenario (phone, swipe left and right). Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-413: A story step with a number in it and several paragraphs becomes one paragraph once the numbers arrive
+🟣 Minor · found 2026-12-21 · `src/shared/data/query/page.ts:976`, `src/ui/data/story-view.ts:86` · owner: backend-developer
+**What:** the story view splits a step's words into paragraphs on line breaks. A step with a `{{value}}` in it is sent through the engine, which joins its line breaks with spaces (`page.ts:976`), so the paragraphs run together as soon as the numbers arrive. A step with no value keeps its paragraphs.
+**Who:** someone reading a story whose steps have several paragraphs and a number · **Seen:** a step shows paragraphs first, then one block of text
+**Happens:** every such step, once the numbers are in · **Effect:** harder to read; the words are right
+**Why not fixed now:** found by the WP-D6 QA; the join is in the engine's lane
+**Fix prompt:**
+> In `src/shared/data/query/page.ts` (the step line near line 976), keep the author's line breaks as `\n` in the step line instead of joining them with spaces, so `splitStepText` in `src/ui/data/story-view.ts:86` still splits on them. Check that the read aloud script and the snapshot, which also use the step line, still read well (a break reads as a pause, not a word). Tests in `test/shared/data/query/`: a step `A {{x}}.\n\nB` keeps two paragraphs after values are filled in. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-414: In a landscape phone the story area is short and the reader bar covers the headline number
+🟣 Minor · found 2026-12-21 · `src/ui/styles/data-story.css`, `src/ui/data/story-view.ts` · owner: ui-ux-developer
+**What:** at 844 x 390 the story area is 232 px tall (the bar, the Dashboard | Story switch and the step buttons take the rest), and while Read aloud is on its bar sits over the bottom of the area, on top of the headline number. Screenshot: `/tmp/opencode/shots/qad6-probe/` (QA round 1).
+**Who:** someone reading a story aloud on a phone held sideways · **Seen:** the bar over the headline number
+**Happens:** a reading in landscape on a phone · **Effect:** the number is hidden until the reading is stopped or the story scrolled
+**Why not fixed now:** found by the WP-D6 QA; it needs a layout choice (a smaller bar, or the bar in the step buttons' row)
+**Fix prompt:**
+> In landscape on a phone (`max-height` about 430 px), put the reader bar in the same row as the step buttons, or pad the bottom of the story scroll area by the bar's height while a reading is on, so nothing is covered. Keep the 44 px targets. Check 844 x 390 and 390 x 844, dark and light, in the `data-story` scenario (add a landscape step with a reading on). Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-415: A failed story script can delete a newer cached one
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts` (`scriptFor`, `run.catch(() => scripts.delete(key))`) · owner: ui-ux-developer
+**What:** `scriptFor` keeps each read aloud and story script by key and, when a fetch fails, deletes the key. If the numbers changed while that fetch was on its way, the key may already hold the newer fetch's entry, and the failed one deletes it.
+**Who:** someone reading aloud or opening a story step as the numbers change · **Seen:** silent; one extra fetch
+**Happens:** only when a fetch fails after the numbers changed · rare · **Effect:** one more request to the service; the script is right
+**Why not fixed now:** found by the WP-D6 QA; it costs one fetch
+**Fix prompt:**
+> In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.

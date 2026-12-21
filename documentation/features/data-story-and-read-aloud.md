@@ -33,8 +33,12 @@ once, and the chart colours that follow the theme. The screen itself, state by s
   up within a second (after `voiceschanged`, when the browser says so). Where it doesn't, the bar has no button and the
   ⋯ menu lists "Read aloud" off with "Read aloud isn’t available on this device." Nothing guesses from the browser's name.
 - **Stop always works.** From loading, speaking or paused. Esc stops, leaving the page stops, switching view stops,
-  starting Present stops, and a piece that ends after Stop does nothing. A voice that errors says "The voice stopped.
+  starting Present stops, and a piece that ends after Stop does nothing. Esc is heard on the whole page while a reading
+  is on (and not otherwise), after a menu, sheet or card that took the same Esc, so one press closes one thing. A voice that errors says "The voice stopped.
   Try Read aloud again."; a script that can't be fetched says "Couldn’t get the page ready to read aloud."
+- **Keyboard focus follows the bar.** Pause hands focus to Resume and Resume to Pause, and when a reading ends with
+  focus in the bar, focus goes back to the button that started it (Read aloud on the page, ⋯ on the rail and phone).
+  The voice is looked for after the page's first draw, so the Read aloud button shows a moment later and only when it works.
 - **Long text is cut into pieces** (200 characters, 400 pieces) so a browser's voice that gives up on long text still
   reads it all.
 - **The story is bounded.** The step on show is held inside the steps (nothing moves past the first or the last).

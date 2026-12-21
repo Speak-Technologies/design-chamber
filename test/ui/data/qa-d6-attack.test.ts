@@ -88,7 +88,7 @@ describe('QA: voices that misbehave', () => {
     const found = detectSpeech(synth, t.timers);
     t.fire();
     voices = [{}];
-    listener?.();
+    (listener as (() => void) | null)?.();
     assert.equal(await found, false);
   });
 

@@ -685,8 +685,8 @@ closes. The card's text is filled from `POST /data/:slug/trace` with `textConten
 
 ### AD-D15 Story, Present and read aloud
 - Story view: one step per viewport height, filters fixed to the step's values, scroll snap; arrow keys and Page
-  Down move; "3 of 6"; reduced motion stacks the steps. No story: the switch is off with "No story yet. Ask the agent
-  to write one." Note: fixed step filters depend on 6c (filters, Phase 5), decision needed.
+  Down move; "3 of 6"; reduced motion stacks the steps. No story: the switch stays on and the Story view says "No story yet. Ask the agent
+  to write one." with an Ask the agent button. Note: fixed step filters depend on 6c (filters, Phase 5), decision needed.
 - Present: `present: true` for data reuses Phase 3's bar (`src/ui/present/present-bar.ts`) and key model
   (`present-keys.ts`) over a sequence of story steps (or layout rows when there is no story); pins stay visible. Data
   is host code, so no bridge mode is involved.

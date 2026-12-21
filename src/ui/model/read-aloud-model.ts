@@ -181,6 +181,22 @@ export const readerReduce = (state: ReaderState, event: ReaderEvent): ReaderStat
 /** Whether a reading is under way (the controls are up and Esc stops it). */
 export const isReading = (state: ReaderState): boolean => state.kind === 'loading' || state.kind === 'speaking' || state.kind === 'paused';
 
+export type ReaderControl = 'pause' | 'resume' | 'stop';
+
+/**
+ * Where keyboard focus goes when the bar's buttons change, so a keyboard user never loses the place: from a button that
+ * has just gone away to the one that replaced it, and out of the bar to the button that starts a reading when the
+ * reading ends. null: leave focus where it is.
+ */
+export const focusAfter = (state: ReaderState, focused: ReaderControl | null): ReaderControl | 'start' | null => {
+  if (focused === null) return null;
+  if (state.kind === 'idle') return 'start';
+  if (state.kind === 'speaking') return focused === 'resume' ? 'pause' : null;
+  if (state.kind === 'paused') return focused === 'pause' ? 'resume' : null;
+  // Loading and failed show Stop (or Dismiss) alone.
+  return focused === 'stop' ? null : 'stop';
+};
+
 /** The status line of the controls. `name` is what is being read now (a part's title), or null. */
 export const readerStatus = (state: ReaderState, name: string | null): string => {
   switch (state.kind) {

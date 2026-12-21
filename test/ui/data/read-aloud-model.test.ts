@@ -7,6 +7,7 @@ import { describe, test } from 'node:test';
 import {
   detectSpeech,
   escStops,
+  focusAfter,
   hasSpeechFeature,
   IDLE,
   isReading,
@@ -272,5 +273,26 @@ describe('a story carries on to its next step', () => {
     for (const state of [{ kind: 'idle' }, { kind: 'loading' }, { kind: 'failed', message: 'x' }] as const) assert.deepEqual(readerReduce(state, { type: 'script', total: 3 }), state);
     // A step with nothing to read changes nothing.
     assert.deepEqual(readerReduce({ kind: 'speaking', at: 1, total: 3 }, { type: 'script', total: 0 }), { kind: 'speaking', at: 1, total: 3 });
+  });
+});
+
+describe('keyboard focus follows the reader bar', () => {
+  test('Pause and Resume trade places under the focus; Stop and the keys not under the bar stay put', () => {
+    assert.equal(focusAfter({ kind: 'paused', at: 0, total: 2 }, 'pause'), 'resume');
+    assert.equal(focusAfter({ kind: 'speaking', at: 0, total: 2 }, 'resume'), 'pause');
+    assert.equal(focusAfter({ kind: 'speaking', at: 0, total: 2 }, 'pause'), null);
+    assert.equal(focusAfter({ kind: 'paused', at: 0, total: 2 }, 'stop'), null);
+    assert.equal(focusAfter({ kind: 'speaking', at: 0, total: 2 }, null), null);
+  });
+
+  test('a reading that ends takes focus back to the button that started it, but only from inside the bar', () => {
+    for (const control of ['pause', 'resume', 'stop'] as const) assert.equal(focusAfter({ kind: 'idle' }, control), 'start');
+    assert.equal(focusAfter({ kind: 'idle' }, null), null);
+  });
+
+  test('loading and failed show one button, so focus lands on it', () => {
+    assert.equal(focusAfter({ kind: 'loading' }, 'pause'), 'stop');
+    assert.equal(focusAfter({ kind: 'failed', message: 'x' }, 'resume'), 'stop');
+    assert.equal(focusAfter({ kind: 'failed', message: 'x' }, 'stop'), null);
   });
 });

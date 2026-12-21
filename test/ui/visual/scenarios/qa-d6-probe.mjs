@@ -62,6 +62,18 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     const afterStop = await active(p);
     console.log(`  focus after Stop: ${afterStop}`);
     check(afterStop !== 'BODY' && afterStop !== null, `${tag}: focus lands somewhere useful after a keyboard Stop (${afterStop})`);
+    // Esc with the ⋯ menu open closes the menu and leaves the reading alone; the next Esc stops it (one press, one thing).
+    await p.guest('doc.querySelector(".dc-data-read-btn").click(); return true');
+    await checkSoon(async () => !!(await p.guest('return doc.querySelector(".dc-reader").dataset.state === "speaking"')), `${tag}: reading before the menu`, 4000);
+    await p.click('.dc-data-bar button[aria-label="More actions"]');
+    await sleep(250);
+    check(await p.guest('return !!doc.querySelector(".oc-sdk-popup")'), `${tag}: the ⋯ menu is open while reading`);
+    await p.key('Escape');
+    await sleep(250);
+    check(await p.guest('return !doc.querySelector(".oc-sdk-popup") && doc.querySelector(".dc-reader").dataset.state === "speaking"'), `${tag}: Esc closes the menu and the reading goes on`);
+    await p.key('Escape');
+    await sleep(250);
+    check(await p.guest('return doc.querySelector(".dc-reader").dataset.state === "idle"'), `${tag}: the next Esc stops the reading`);
     // Present while reading stops the voice.
     await p.guest('doc.querySelector(".dc-data-read-btn").click(); return true');
     await checkSoon(async () => !!(await p.guest('return doc.querySelector(".dc-reader").dataset.state === "speaking"')), `${tag}: reading before Present`, 4000);
@@ -87,7 +99,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.guest(`const b = [...doc.querySelectorAll('.dc-data-views button')].find((x) => x.textContent.trim() === 'Story'); b.click(); return true`);
     await p.waitFor('return doc.querySelectorAll(".dc-story-step").length === 4', 'steps', 10000);
     await sleep(800);
-    const sizes = await p.guest('return [...doc.querySelectorAll(".dc-data-views button, .dc-story-nav button, .dc-data-bar button:not([hidden])")].filter((b) => b.offsetParent).map((b) => [b.getAttribute("aria-label") || b.textContent.trim(), Math.round(b.getBoundingClientRect().width), Math.round(b.getBoundingClientRect().height)])');
+    // The Checks badge is a small pill with a 44 px hit area under a finger (styles.css, coarse pointer), so it is left out here.
+    const sizes = await p.guest('return [...doc.querySelectorAll(".dc-data-views button, .dc-story-nav button, .dc-data-bar button:not([hidden]):not(.dc-checks-badge)")].filter((b) => b.offsetParent).map((b) => [b.getAttribute("aria-label") || b.textContent.trim(), Math.round(b.getBoundingClientRect().width), Math.round(b.getBoundingClientRect().height)])');
     console.log(`  targets: ${JSON.stringify(sizes)}`);
     check(sizes.every(([, , hh]) => hh >= 44), `${tag}: every control is 44 px tall`);
     const room = await p.guest('const s = doc.querySelector(".dc-story-scroll"); return Math.round(s.clientHeight)');
