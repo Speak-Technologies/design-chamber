@@ -36,7 +36,7 @@ export type Surface = 'edit' | 'view' | 'none';
 /** Where a type's contract lives. */
 export type ArtifactContract = 'design-json' | 'artifact-json' | 'system-json';
 /** Export names a type may offer: today's design and system exports, then the Data kinds (Data AD-D19). */
-export type ArtifactExportName = 'zip' | 'html' | 'png' | 'wall' | 'pdf' | 'pptx' | 'tokens' | 'data-html' | 'data-png' | 'data-pdf' | 'data-csv';
+export type ArtifactExportName = 'zip' | 'html' | 'png' | 'wall' | 'pdf' | 'pptx' | 'tokens' | 'data-html' | 'data-png' | 'data-pdf' | 'data-csv' | 'board-png' | 'board-pdf' | 'board-svg' | 'board-zip';
 
 export type ArtifactTypeSpec = {
   id: ArtifactTypeId;
@@ -187,8 +187,8 @@ export const ARTIFACT_TYPES: readonly Readonly<ArtifactTypeSpec>[] = Object.free
       versions: 'turn+manual',
       comments: 'type-anchor',
       checks: 'type',
-      exports: [],
-      present: false,
+      exports: ['board-png', 'board-pdf', 'board-svg', 'board-zip'],
+      present: true,
       handoff: false,
       systems: 'none',
       thumbnail: 'render-trusted',

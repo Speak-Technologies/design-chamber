@@ -13,6 +13,7 @@ import { ensureThumbnailService } from '../thumbnails.ts';
 import { ensureVersionsService } from '../versions.ts';
 import { createDataExportKinds } from '../data/export-kinds.ts';
 import { createHandoffKind, type HandoffKindDeps } from '../handoff/build.ts';
+import { createBoardExportKinds } from '../whiteboard/export/kinds.ts';
 import { openDelivery, sweepStaging } from './deliver.ts';
 import { createExportJobs, notBuiltKinds, type ExportJobs } from './jobs.ts';
 import { createPictureKinds, type PictureKindsDeps } from './runners.ts';
@@ -23,6 +24,8 @@ export const defaultExportProbe = (): string | null => (typeof __DC_EXPORT_PROBE
 /** Test seams for the picture kinds (a fake browser, a short timeout); production passes none. */
 export type ExportEngineOverrides = Partial<Pick<PictureKindsDeps, 'launch' | 'render' | 'artboardTimeoutMs' | 'browserPath' | 'exportProbe'>> & Pick<HandoffKindDeps, 'projectTokens' | 'repoSystem'> & {
   downloadsDir?: () => string;
+  /** Where the whiteboard's fonts are; default beside the bundle. */
+  boardFontsDir?: string;
   budgetMs?: number;
 };
 
@@ -50,8 +53,8 @@ export const ensureExportJobs = (ctx: ServiceContext, overrides: ExportEngineOve
     ...(overrides.artboardTimeoutMs !== undefined ? { artboardTimeoutMs: overrides.artboardTimeoutMs } : {}),
   };
   // The handoff bundle (WP-I) renders with the same deps, and reads the project through the context's scan jobs.
-  // The board kinds sit in the table as "Not built yet." until W6 registers theirs (C23); the data kinds are WP-D8's.
-  const kinds = { ...notBuiltKinds(), ...createDataExportKinds({ ...pictureDeps, ctx }), ...createPictureKinds(pictureDeps), handoff: createHandoffKind({ ...pictureDeps, ctx, ...(overrides.projectTokens !== undefined ? { projectTokens: overrides.projectTokens } : {}), ...(overrides.repoSystem !== undefined ? { repoSystem: overrides.repoSystem } : {}) }) };
+  // `board-import` stays "Not built yet." (C23; owner: no ZIP import); the other board kinds are WP-W6's, the data kinds WP-D8's.
+  const kinds = { ...notBuiltKinds(), ...createBoardExportKinds({ ...pictureDeps, ctx, ...(overrides.boardFontsDir !== undefined ? { fontsDir: overrides.boardFontsDir } : {}) }), ...createDataExportKinds({ ...pictureDeps, ctx }), ...createPictureKinds(pictureDeps), handoff: createHandoffKind({ ...pictureDeps, ctx, ...(overrides.projectTokens !== undefined ? { projectTokens: overrides.projectTokens } : {}), ...(overrides.repoSystem !== undefined ? { repoSystem: overrides.repoSystem } : {}) }) };
   const jobs = createExportJobs({
     hub: ctx.hub,
     log: ctx.log,

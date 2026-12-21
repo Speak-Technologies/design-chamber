@@ -1039,7 +1039,7 @@ export type ExportJobBody =
   | { kind: 'pptx'; slug: string; options: PptxOptions }
   | { kind: 'handoff'; slug: string; options: HandoffOptions }
   | { kind: 'capture'; slug: string; options: CaptureOptions }
-  // Phase 4 whiteboard (C23, WB §6): refused with "Not built yet." until W6. A `board-import` job is started by
+  // Phase 4 whiteboard (C23, WB §6). `board-import` is not built (owner, 2026-12-21); its job would be started by
   // `POST /whiteboard-imports/:uploadId/finish`, never posted here, so its kind is in `ExportKind` but has no body.
   | { kind: 'board-png'; slug: string; version?: string; options: BoardExportOptions }
   | { kind: 'board-pdf'; slug: string; version?: string; options: BoardExportOptions }

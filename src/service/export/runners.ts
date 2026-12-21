@@ -308,13 +308,14 @@ export const renderItems = async (
       input.onBoard?.(index, png);
       return { findings: [], docHeight: art.viewport.height, pngs: [] };
     }
-    const file = await delivery.staged(item.output.stagedName);
+    const { spec, stagedName } = item.output;
+    const file = await delivery.staged(stagedName);
     let handle: Awaited<ReturnType<typeof open>> | null = null;
     let writer: PngWriter | null = null;
     try {
-      const result = await captureArtboard(page, item.output.spec, async (size) => {
+      const result = await captureArtboard(page, spec, async (size) => {
         handle = await open(file, 'wx');
-        writer = await createPngWriter(handle, size.width, size.height);
+        writer = await createPngWriter(handle, size.width, size.height, spec.alpha === true ? { alpha: true } : {});
         const target = writer;
         return { writeRows: (rows, channels) => target.writeRows(rows, channels) };
       });

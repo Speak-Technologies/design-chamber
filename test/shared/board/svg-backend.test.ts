@@ -322,3 +322,16 @@ describe('the writer', () => {
     assert.equal(buildItem(items[0] as BoardItem, { look: TEST_LOOK, frameOf: () => undefined })?.id, 'a');
   });
 });
+
+test('an SVG picture and a served address are drawn only when the caller asks, and only the exact address', () => {
+  const scene = buildScene(boardOf([item({ id: 'a', type: 'image', x: 0, y: 0, w: 10, h: 10, src: 'assets/a.svg' })]), 'pg_1', null, TEST_LOOK);
+  const at = (href: string, options: Parameters<typeof sceneToSvg>[3] = {}): string => sceneToSvg(scene, new Map([['assets/a.svg', href]]), new Map(), options);
+  const picture = 'data:image/svg+xml;base64,PHN2Zy8+';
+  assert.doesNotMatch(at(picture), /<image/);
+  assert.match(at(picture, { svgPictures: true }), /<image/);
+  assert.doesNotMatch(at('data:image/svg+xml,<svg onload="alert(1)"/>', { svgPictures: true }), /<image/);
+  const served = new Set(['https://design.invalid/board/1']);
+  assert.match(at('https://design.invalid/board/1', { served }), /<image/);
+  for (const other of ['https://design.invalid/board/2', 'https://evil.example/x.png', 'https://design.invalid/board/1"onload="alert(1)']) assert.doesNotMatch(at(other, { served }), /<image/, other);
+  assert.doesNotMatch(at('https://design.invalid/board/1'), /<image/);
+});

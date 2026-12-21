@@ -25,7 +25,7 @@ import type { MediaStore } from './store.ts';
 
 export const PREVIEW_SEGMENTS: readonly string[] = ['.chamber', 'media-previews'];
 /** A cached preview read back (a 2048 px WebP is far smaller in practice). */
-const PREVIEW_READ_MAX = 4 * 1024 * 1024;
+export const PREVIEW_READ_MAX = 4 * 1024 * 1024;
 /** Previews waiting for the maker at once; more answer `unavailable` until it catches up. */
 const QUEUE_MAX = 64;
 

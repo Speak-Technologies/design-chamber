@@ -116,3 +116,32 @@ Design Chamber. Export without them." A filter's default and a story step's own 
 and the header shows them as it does there. The CSV is the exception: it holds every row, before any filter.
 Details: [Data pages](data-pages.md), "Ways out".
 
+## Whiteboards (WP-W6)
+A whiteboard goes out through the same job engine and delivery. The service side is built; the board's export window is
+a UI task still to come. All with `POST /export-jobs`:
+
+- **`board-png`**, **`board-pdf`**, **`board-svg`** `{ what, background, theme, scale?, includeComments? }`. `what` is one
+  board page, every page, one section, or chosen items (with what they hold and the lines between them).
+  `background` is the board's, white, or none; `theme` is light or dark. Each takes a saved `version` too.
+- **`board-zip`**: the whole board as `<slug>.zip`.
+
+**PNG** is 2x unless 1x or 4x is chosen. A board too large for that is made smaller, and the notice names the scale. No
+background means a see-through PNG. Several pages come as `<slug>-pictures.zip`.
+
+**PDF** has one page per section, in Present order, or the whole board page when it has no sections. Items outside every
+section are not in it, and the notice says how many. With comments, open and sent ones show as numbered markers with a list
+page after; those on no page are counted in the notice. Text can't be selected. No background prints on white.
+
+**SVG** needs no browser. Pictures (up to 64 MB together) and fonts are inside the file. There is no script and no link
+out: an SVG picture that holds either shows as a grey box, and the notice says so.
+
+**Board ZIP** holds one folder, `<slug>/`, with `artifact.json`, `board.json` and the pictures, videos and embeds the
+board uses. Unzip it into the designs folder and it is the same board. Comments, the linked chat, versions and unused files
+are not in it. At most 300 MB and 1,000 files.
+
+**Rules and edge cases**
+- A file that is a link, or is shared with a file outside the board's folder, is never read. The notice counts it.
+- A missing picture shows as a grey box. So does a video that has no still picture yet: open the board once first.
+- No browser: PNG and PDF are refused with the same sentence as a design's pictures.
+- There is no plan for a board kind, and no ZIP import.
+

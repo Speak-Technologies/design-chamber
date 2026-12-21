@@ -1,6 +1,6 @@
 // WP-D8 (documentation/specs/phase-4-data-technical.md AD-D19): the data page's ways out through the real routes and the
 // real export job engine, with the browser replaced by a fake render loop (the `render` and `launch` seams). Covers the
-// body checks (filters refused with their sentence, the board kinds still "Not built yet."), the CSV (formula guard on
+// body checks (filters refused with their sentence, `board-import` still "Not built yet."), the CSV (formula guard on
 // text and header cells, typed numbers raw, every row before any filter, a part's dataset, gone names), the static
 // snapshot (one file, no script, no link, no address, hostile row text kept as text, the date line), PNG and PDF of
 // the dashboard and the story (trusted documents with the design system's chart colours), Chrome missing, the ZIP
@@ -181,7 +181,7 @@ const messageOf = (json: unknown): string => (json as { message?: string } | nul
 
 // ---- the route's body checks ----
 
-test('every data kind is checked to the last field; a filter is refused with its sentence; board kinds stay not built', async (t) => {
+test('every data kind is checked to the last field; a filter is refused with its sentence; board-import stays not built', async (t) => {
   const r = await rig(t);
   const bad = [
     { kind: 'data-png', slug: SLUG, options: { view: 'dashboard', width: 1000, scale: 1 } },
@@ -206,8 +206,10 @@ test('every data kind is checked to the last field; a filter is refused with its
   }
   // Empty filters are fine.
   assert.equal((await r.run({ kind: 'data-csv', slug: SLUG, options: { part: 'rows', filters: {} } })).state, 'done');
-  const board = await r.call('POST', '/export-jobs', { kind: 'board-zip', slug: SLUG });
+  const board = await r.call('POST', '/export-jobs', { kind: 'board-import', slug: SLUG });
   assert.equal(messageOf(board.json), 'Not built yet.');
+  // A board kind asked of a data page: the wrong type, refused before anything is read.
+  assert.equal((await r.call('POST', '/export-jobs', { kind: 'board-zip', slug: SLUG })).status, 409);
   // No plan for a data kind.
   assert.equal((await r.call('POST', `/designs/${SLUG}/export-plan`, { kind: 'data-html', slug: SLUG })).status, 400);
   // The token is checked first.

@@ -311,7 +311,7 @@ test('whiteboard: the guard refuses a design, a missing folder, and a whiteboard
   assert.deepEqual(await snapshot(own.tmp.root), before);
 });
 
-test('whiteboard: the board export kinds (C23) are refused "Not built yet." at the job and plan routes, behind the token', async (t) => {
+test('whiteboard: only board-import (C23) is refused "Not built yet." at the job and plan routes; the built kinds have no plan; all behind the token', async (t) => {
   const { fetchAt } = await serveBoard(t, { shipped: true });
   const options = { what: { scope: 'pages' }, background: 'board', theme: 'light' };
   const bodies = [
@@ -323,9 +323,13 @@ test('whiteboard: the board export kinds (C23) are refused "Not built yet." at t
   ];
   for (const body of bodies) {
     for (const url of ['/export-jobs', '/designs/ideas/export-plan']) {
-      const answer = await fetchAt('POST', url, body);
-      assert.equal(answer.status, 500, `${url} ${body.kind}`);
-      assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, `${url} ${body.kind}`);
+      const isImport = body.kind === 'board-import';
+      // The built kinds' jobs are covered by export/board-export.test.ts: started here they would write to Downloads.
+      if (isImport || url !== '/export-jobs') {
+        const answer = await fetchAt('POST', url, body);
+        assert.equal(answer.status, isImport ? 500 : 400, `${url} ${body.kind}`);
+        assert.equal(((await answer.json()) as ApiErrorBody).message, isImport ? 'Not built yet.' : 'This kind of export has no plan.', `${url} ${body.kind}`);
+      }
       assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
     }
   }

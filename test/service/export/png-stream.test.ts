@@ -8,7 +8,7 @@ import { inflateSync } from 'node:zlib';
 
 import { EXPORT_PICTURE_PIXELS_MAX, EXPORT_PICTURE_SIDE_MAX } from '../../../src/shared/limits.ts';
 import { decodePng } from '../../../src/service/check/png-stitch.ts';
-import { createPngWriter, filterRow, PictureTooLarge, pictureFits, PngStreamError, readEncodedRows } from '../../../src/service/export/png-stream.ts';
+import { createPngWriter, filterRow, filterRowAlpha, PictureTooLarge, pictureFits, PngStreamError, readEncodedRows } from '../../../src/service/export/png-stream.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const rgbaRow = (width: number, seed: number): Buffer => {
@@ -101,4 +101,10 @@ test('a file past maxBytes stops with PictureTooLarge bytes', async (t) => {
     (error: unknown) => error instanceof PictureTooLarge && error.reason === 'bytes',
   );
   writer.abort();
+});
+
+test('filterRowAlpha keeps transparency, and an RGB row is opaque', () => {
+  assert.deepEqual([...filterRowAlpha(Buffer.from([10, 20, 30, 0, 12, 25, 30, 128]), 4, 2)], [1, 10, 20, 30, 0, 2, 5, 0, 128]);
+  assert.deepEqual([...filterRowAlpha(Buffer.from([10, 20, 30, 9, 20, 30]), 3, 2)], [1, 10, 20, 30, 255, 255, 0, 0, 0]);
+  assert.throws(() => filterRowAlpha(Buffer.from([1, 2, 3]), 4, 1), PngStreamError);
 });

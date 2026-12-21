@@ -1,0 +1,346 @@
+// WP-W6 (documentation/specs/phase-4-whiteboard-technical.md AD-22): a whiteboard's ways out through the real routes
+// and the real export job engine, with the browser replaced by a fake render loop. Covers the body checks, the token,
+// hostile board text (kept as text, no script, no address), what the ZIP holds and never holds, that it opens as the
+// same board when it is unzipped into a designs folder, saved versions, names, Chrome missing and nothing left behind.
+
+import assert from 'node:assert/strict';
+import { link, mkdir, readdir, readFile, symlink, truncate, unlink, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+import type { ExportJobResponse, ExportJobView } from '../../../src/shared/api.ts';
+import { parseBoard } from '../../../src/shared/board/parse.ts';
+import { BOARD_ZIP_ENTRIES_MAX, BOARD_ZIP_IMPORT_BYTES_MAX } from '../../../src/shared/limits.ts';
+import type { CheckFindingData } from '../../../src/shared/types.ts';
+import { configureArtifactRegistry, ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
+import type { InspectPage, renderArtboards } from '../../../src/service/check/render.ts';
+import { ensureExportJobs } from '../../../src/service/export/engine.ts';
+import { NO_BROWSER_SENTENCE } from '../../../src/service/export/plan.ts';
+import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
+import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
+import { ensureArtifactVersions } from '../../../src/service/versions.ts';
+import { BOARD_FILE_LINK, BOARD_ZIP_TOO_BIG, BOARD_ZIP_TOO_MANY } from '../../../src/service/whiteboard/export/board-zip.ts';
+import { BOARD_UNREADABLE_SENTENCE } from '../../../src/service/whiteboard/export/kinds.ts';
+import { GONE } from '../../../src/service/whiteboard/export/sheets.ts';
+import { createFakeContext } from '../../helpers/fake-context.ts';
+import { useTmpRoot } from '../../helpers/tmp-root.ts';
+import { readZip } from '../render/zip-reader.ts';
+import { ARTIFACT, boardRegistry, FONTS_DIR } from '../whiteboard/board-fixtures.ts';
+import { solidPng } from './pptx-fixtures.ts';
+
+const TOKEN = 'board-export-token-0123456789abcdef0';
+const SLUG = 'ideas';
+const PNG = solidPng(6, 6, [200, 30, 30]);
+const EVIL = '</text></svg><script>alert(1)</script><img src=x onerror=alert(1)> "\' ]]> &lt; \u202e';
+
+const section = (id: string, x: number, title: string) => ({ id, type: 'section', x, y: 0, w: 500, h: 400, title });
+const BOARD = {
+  schema: 'design-chamber/board@1',
+  pages: [
+    {
+      id: 'pg_1',
+      title: 'Plan / one',
+      present: ['s2', 's1'],
+      items: [
+        section('s1', 0, 'First'),
+        section('s2', 700, 'Second ../../x'),
+        { id: 'n1', type: 'sticky', x: 40, y: 90, w: 200, h: 200, in: 's1', text: EVIL },
+        { id: 'p1', type: 'image', x: 740, y: 90, w: 100, h: 100, in: 's2', src: 'assets/photo.png', alt: EVIL },
+      ],
+    },
+    { id: 'pg_2', title: 'plan / One', items: [] },
+  ],
+};
+
+const rig = async (t: TestContext, options: { board?: unknown; browser?: boolean; hold?: Promise<void> } = {}) => {
+  const tmp = await useTmpRoot(t, 'dc-board-export-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  configureArtifactRegistry(ctx, boardRegistry());
+  const dir = await tmp.writeDesign(SLUG, { 'artifact.json': ARTIFACT });
+  await tmp.write(`${SLUG}/board.json`, typeof options.board === 'string' ? options.board : JSON.stringify(options.board ?? BOARD));
+  await tmp.write(`${SLUG}/assets/photo.png`, PNG);
+  const out = path.join(tmp.root, '.downloads');
+  const seen: { file: string; html: string; trusted: boolean; width: number; height: number; transparent: boolean; resources: string[] }[] = [];
+  const render: typeof renderArtboards = async (deps) => {
+    const findings: CheckFindingData[] = [];
+    for (const art of deps.plan) {
+      if (deps.signal?.aborted === true) break;
+      const loaded = await deps.loadDocument(art.file);
+      assert.ok(loaded.ok);
+      const { width, height } = art.viewport;
+      seen.push({ file: art.file, html: loaded.html, trusted: loaded.trusted === true, width, height, transparent: art.transparent === true, resources: [...(deps.resources?.keys() ?? [])] });
+      if (options.hold !== undefined) await options.hold;
+      const page: InspectPage = {
+        evaluate: async () => height,
+        scrollTo: async () => undefined,
+        capture: async (clip) => solidPng(Math.round((clip.width ?? width) * (clip.scale ?? 1)), Math.round(clip.height * (clip.scale ?? 1)), [10, 120, 200]),
+        save: async () => '',
+        forceState: async () => false,
+        computedStyle: async () => null,
+        animationFrames: async () => null,
+      };
+      await deps.inspect?.(page, art);
+    }
+    return { artboards: [], findings, notRendered: 0, stoppedBy: null, unavailable: false };
+  };
+  ensureExportJobs(ctx, {
+    downloadsDir: () => out,
+    boardFontsDir: FONTS_DIR,
+    browserPath: () => (options.browser === false ? null : '/usr/bin/fake-chrome'),
+    exportProbe: () => null,
+    launch: async () => ({ openBrowser: () => Promise.reject(new Error('The fake render never opens a browser.')), close: async () => undefined }),
+    render,
+  });
+  const router = createRouter({ token: TOKEN, log: { info: () => undefined, warn: () => undefined, error: (event, data) => console.error(event, data) } });
+  registerExportJobRoutes(router, ctx);
+  const server = createServiceServer(router);
+  await listenLoopback(server, 0);
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  const call = async (method: string, url: string, body?: unknown, token: string | null = TOKEN) => {
+    const answer = await fetch(`http://127.0.0.1:${port}${url}`, { method, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const json = (await answer.json()) as { message?: string };
+    return { status: answer.status, json, message: json.message ?? '' };
+  };
+  const run = async (body: unknown): Promise<ExportJobView> => {
+    const started = await call('POST', '/export-jobs', body);
+    assert.equal(started.status, 200, started.message);
+    const { job } = started.json as ExportJobResponse;
+    for (let i = 0; i < 1_500; i += 1) {
+      const polled = (await call('GET', `/export-jobs/${job.id}`)).json as ExportJobResponse;
+      if (polled.job.state !== 'queued' && polled.job.state !== 'running') return polled.job;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('The export did not finish in time.');
+  };
+  const made = async (): Promise<string[]> => (await readdir(out).catch(() => [] as string[])).sort();
+  return { tmp, ctx, dir, out, seen, call, run, made };
+};
+
+const opts = (what: unknown, more: Record<string, unknown> = {}) => ({ what, background: 'board', theme: 'light', ...more });
+const ALL = { scope: 'pages' };
+const PAGE = { scope: 'page', page: 'pg_1' };
+
+/** Nothing in it runs, and nothing points anywhere but inside it. */
+const assertInert = (text: string, served: readonly string[] = []): void => {
+  assert.doesNotMatch(text, /<script|<img|<foreignObject|\son\w+\s*=\s*["'a-z]*alert/i);
+  for (const match of text.matchAll(/(?:href|src)="([^"]*)"/g)) assert.ok((match[1] ?? '').startsWith('data:') || served.includes(match[1] ?? ''), match[1]);
+};
+
+test('the token first, then every field of a board body; board-import stays not built; no plan for a board kind', async (t) => {
+  const r = await rig(t);
+  const good = { kind: 'board-png', slug: SLUG, options: opts(PAGE) };
+  assert.equal((await r.call('POST', '/export-jobs', good, null)).status, 401);
+  assert.equal((await r.call('POST', '/export-jobs', good, 'wrong-token-0123456789abcdef01234567')).status, 401);
+  for (const body of [
+    { ...good, options: opts(PAGE, { scale: 3 }) },
+    { ...good, options: opts(PAGE, { background: 'red' }) },
+    { ...good, options: opts(PAGE, { theme: 'auto' }) },
+    { ...good, options: opts(PAGE, { extra: 1 }) },
+    { ...good, options: opts({ scope: 'page', page: '../x' }) },
+    { ...good, options: opts({ scope: 'page' }) },
+    { ...good, options: opts({ scope: 'pages', page: 'pg_1' }) },
+    { ...good, options: opts({ scope: 'selection', page: 'pg_1', ids: [] }) },
+    { ...good, options: opts({ scope: 'selection', page: 'pg_1', ids: ['n1', 'n1'] }) },
+    { ...good, options: opts({ scope: 'selection', page: 'pg_1', ids: [`"><script>`] }) },
+    { ...good, options: opts({ scope: 'all' }) },
+    { ...good, options: opts(PAGE, { includeComments: true }) },
+    { ...good, kind: 'board-svg', options: opts(PAGE, { includeComments: true }) },
+    { ...good, version: '../../x' },
+    { ...good, slug: '../escape' },
+    { kind: 'board-zip', slug: '..' },
+    { kind: 'board-zip', slug: SLUG, options: {} },
+    { kind: 'board-png', slug: SLUG },
+  ]) assert.equal((await r.call('POST', '/export-jobs', body)).status, 400, JSON.stringify(body));
+  assert.equal((await r.call('POST', '/export-jobs', { kind: 'board-import', slug: SLUG, options: {} })).message, 'Not built yet.');
+  assert.equal((await r.call('POST', `/designs/${SLUG}/export-plan`, good)).message, 'This kind of export has no plan.');
+  assert.equal((await r.call('POST', '/export-jobs', { ...good, slug: 'nothing-here' })).status, 404);
+  for (const [what, message] of [[{ scope: 'page', page: 'pg_9' }, GONE.page], [{ scope: 'section', page: 'pg_1', section: 'n1' }, GONE.section], [{ scope: 'selection', page: 'pg_1', ids: ['zz'] }, GONE.selection]] as const) {
+    const answer = await r.call('POST', '/export-jobs', { ...good, options: opts(what) });
+    assert.equal(answer.status, 404);
+    assert.equal(answer.message, message);
+  }
+  await r.tmp.writeDesign('a-page', { 'design.json': { kind: 'page', title: 'Page' }, 'index.html': '<p>hi</p>' });
+  assert.equal((await r.call('POST', '/export-jobs', { kind: 'board-zip', slug: 'a-page' })).status, 409);
+  assert.deepEqual(await r.made(), []);
+});
+
+test('SVG: no browser needed; hostile text stays text, the picture is inside, names are cleaned, several go in a ZIP', async (t) => {
+  const r = await rig(t, { browser: false });
+  const one = await r.run({ kind: 'board-svg', slug: SLUG, options: opts({ scope: 'section', page: 'pg_1', section: 's2' }) });
+  assert.equal(one.state, 'done', JSON.stringify(one));
+  const all = await r.run({ kind: 'board-svg', slug: SLUG, options: opts(ALL, { background: 'none', theme: 'dark' }) });
+  assert.equal(all.state, 'done', JSON.stringify(all));
+  assert.deepEqual(await r.made(), ['ideas-Second-..-..-x.svg', 'ideas-svg.zip']);
+  const text = await readFile(path.join(r.out, 'ideas-Second-..-..-x.svg'), 'utf8');
+  assertInert(text);
+  assert.ok(text.includes(`data:image/png;base64,${PNG.toString('base64')}`));
+  assert.ok(text.includes('data:font/woff2;base64,'));
+  const entries = readZip(await readFile(path.join(r.out, 'ideas-svg.zip')));
+  // Two pages whose names differ only in letter case would be one file on Windows and macOS.
+  assert.deepEqual(entries.map((entry) => entry.name), ['Plan-one.svg', 'plan-One-2.svg']);
+  for (const entry of entries) assertInert(entry.data.toString('utf8'));
+  assert.ok(entries[0]?.data.toString('utf8').includes('&lt;script&gt;') || entries[0]?.data.toString('utf8').includes('&lt;/text&gt;'));
+});
+
+test('PNG: our own trusted page, the picture served from memory, the scale kept or lowered with a note, no background', async (t) => {
+  const r = await rig(t);
+  const job = await r.run({ kind: 'board-png', slug: SLUG, options: opts({ scope: 'section', page: 'pg_1', section: 's2' }, { scale: 4, background: 'none' }) });
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  const [shot] = r.seen;
+  assert.ok(shot !== undefined && shot.trusted && shot.transparent);
+  assert.ok(Math.abs(shot.width - 2_000) <= 40 && Math.abs(shot.height - 1_600) <= 200, `${shot.width} x ${shot.height}`);
+  assert.deepEqual(shot.resources, ['https://design.invalid/board/1']);
+  assertInert(shot.html.replace('<link rel="icon" href="data:,">', ''), shot.resources);
+  const png = await readFile(path.join(r.out, (await r.made())[0] ?? ''));
+  assert.equal(png[25], 6, 'RGBA');
+  assert.equal(png.readUInt32BE(16), shot.width);
+
+  const wide = await rig(t, { board: { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Wide', items: [section('s1', 0, 'a'), section('s2', 40_000, 'b')] }] } });
+  const lowered = await wide.run({ kind: 'board-png', slug: SLUG, options: opts(PAGE) });
+  assert.deepEqual(await wide.made(), ['ideas.png']);
+  assert.ok((wide.seen[0]?.width ?? 0) <= 16_384);
+  assert.match(JSON.stringify(lowered), /too large for a picture at 2x, so it was made at 0\.\d+x/);
+});
+
+test('PDF: a page per section in Present order, comments on their page and listed, white when no background', async (t) => {
+  const r = await rig(t);
+  const anchor = (rect: { x: number; y: number }, more: Record<string, unknown>) => ({ page: 'pg_1', rect: { ...rect, w: 10, h: 10 }, point: { x: 0.5, y: 0.5 }, text: '', ...more });
+  const store = ensureArtifactStore(r.ctx);
+  await store.addComment(SLUG, { anchor: anchor({ x: 0, y: 0 }, { kind: 'item', id: 'n1' }), body: '<b>Look</b> here' } as never);
+  await store.addComment(SLUG, { anchor: anchor({ x: 9_000, y: 9_000 }, { kind: 'point' }), body: 'Out in the open' } as never);
+  const job = await r.run({ kind: 'board-pdf', slug: SLUG, options: opts(PAGE, { background: 'none', includeComments: true }) });
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.deepEqual(r.seen.map((one) => [one.file, one.trusted]), [['.dc/board-0.html', true], ['.dc/board-1.html', true], ['.dc/comments-1-0.html', false]]);
+  const list = r.seen[2]?.html ?? '';
+  assert.ok(list.includes('&lt;b&gt;Look&lt;/b&gt; here') && list.includes('Comments on First') && list.includes('on the page before'));
+  assert.ok(r.seen.every((one) => !one.html.includes('Out in the open')));
+  assert.match(JSON.stringify(job), /1 comment isn't in the PDF/);
+  assert.ok(r.seen.every((one) => !one.transparent));
+  const pdf = (await readFile(path.join(r.out, 'ideas-Plan-one.pdf'))).toString('latin1');
+  assert.equal(pdf.match(/\/Type\s*\/Page\b(?!s)/g)?.length, 3);
+});
+
+test('Chrome missing refuses PNG and PDF with the sentence; a board that can\'t be read says so', async (t) => {
+  const r = await rig(t, { browser: false });
+  for (const kind of ['board-png', 'board-pdf']) assert.equal((await r.call('POST', '/export-jobs', { kind, slug: SLUG, options: opts(PAGE) })).message, NO_BROWSER_SENTENCE);
+  const bad = await rig(t, { board: '{"schema": oops' });
+  assert.equal((await bad.call('POST', '/export-jobs', { kind: 'board-zip', slug: SLUG })).message, BOARD_UNREADABLE_SENTENCE);
+});
+
+test('the Board ZIP: one folder that is the same board when unzipped, and nothing of the service, unused files or links', async (t) => {
+  const items = [
+    { id: 'p1', type: 'image', x: 0, y: 0, w: 10, h: 10, src: 'assets/photo.png' },
+    { id: 'p2', type: 'image', x: 0, y: 0, w: 10, h: 10, src: 'assets/link.png' },
+    { id: 'p3', type: 'image', x: 0, y: 0, w: 10, h: 10, src: 'assets/shared.png' },
+    { id: 'p4', type: 'image', x: 0, y: 0, w: 10, h: 10, src: 'assets/gone.png' },
+    { id: 'e1', type: 'embed', x: 0, y: 0, w: 10, h: 10, src: 'embeds/calc/index.html' },
+  ];
+  // Written with odd spacing: the file goes in byte for byte.
+  const text = `${JSON.stringify({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items }] }, null, 3)}\n\n`;
+  const r = await rig(t, { board: text });
+  const secret = path.join(r.tmp.root, 'secret.txt');
+  await writeFile(secret, 'a private file');
+  await symlink(secret, path.join(r.dir, 'assets', 'link.png'));
+  await link(secret, path.join(r.dir, 'assets', 'shared.png'));
+  await r.tmp.write(`${SLUG}/assets/unused.png`, PNG);
+  await r.tmp.write(`${SLUG}/notes.txt`, 'mine');
+  await r.tmp.write(`${SLUG}/embeds/calc/index.html`, '<p>calc</p>');
+  await r.tmp.write(`${SLUG}/embeds/calc/a.js`, '1');
+  await r.tmp.write(`${SLUG}/embeds/other/index.html`, '<p>unused</p>');
+  await symlink(r.tmp.root, path.join(r.dir, 'embeds', 'calc', 'up'), 'junction');
+  await ensureArtifactStore(r.ctx).addComment(SLUG, { anchor: { kind: 'point', page: 'pg_1', rect: { x: 0, y: 0, w: 0, h: 0 }, point: { x: 0, y: 0 }, text: '' }, body: 'private words' } as never);
+  const job = await r.run({ kind: 'board-zip', slug: SLUG });
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  assert.match(JSON.stringify(job), /3 files the board uses aren't in the ZIP/);
+  const entries = readZip(await readFile(path.join(r.out, 'ideas.zip')));
+  assert.deepEqual(entries.map((entry) => entry.name).sort(), ['ideas/artifact.json', 'ideas/assets/photo.png', 'ideas/board.json', 'ideas/embeds/calc/a.js', 'ideas/embeds/calc/index.html']);
+  assert.ok(entries.every((entry) => !entry.data.includes('a private file') && !entry.data.includes('private words')));
+
+  // Unzipped into another designs folder it is the same board.
+  const other = await useTmpRoot(t, 'dc-board-unzip-');
+  for (const entry of entries) {
+    await mkdir(path.dirname(path.join(other.root, entry.name)), { recursive: true });
+    await writeFile(path.join(other.root, entry.name), entry.data);
+  }
+  assert.equal(await readFile(path.join(other.root, SLUG, 'board.json'), 'utf8'), text);
+  const ctx = createFakeContext({ root: other.root });
+  t.after(() => ctx.dispose());
+  configureArtifactRegistry(ctx, boardRegistry());
+  const known = await ensureArtifactStore(ctx).assertKnownType(SLUG);
+  assert.ok(known.as === 'artifact' && known.type === 'whiteboard');
+  assert.ok(parseBoard(await readFile(path.join(other.root, SLUG, 'board.json'), 'utf8')).ok);
+});
+
+test('a board.json or artifact.json shared with a file outside is refused, and nothing is left in the export folder', async (t) => {
+  for (const name of ['board.json', 'artifact.json']) {
+    const r = await rig(t);
+    const outside = path.join(r.tmp.root, `outside-${name}`);
+    await writeFile(outside, await readFile(path.join(r.dir, name)));
+    await unlink(path.join(r.dir, name));
+    await link(outside, path.join(r.dir, name));
+    const zip = { kind: 'board-zip', slug: SLUG };
+    // board.json is read before the job is queued, artifact.json by the job.
+    const message = name === 'board.json' ? (await r.call('POST', '/export-jobs', zip)).message : JSON.stringify(await r.run(zip));
+    assert.ok(message.includes(BOARD_FILE_LINK), `${name}: ${message}`);
+    assert.deepEqual((await r.made()).filter((file) => file.endsWith('.zip')), []);
+  }
+});
+
+test('the ZIP caps: too many bytes or files is a plain sentence, and nothing is left in the export folder', async (t) => {
+  const board = (src: string, type: string) => ({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: [{ id: 'a', type, x: 0, y: 0, w: 10, h: 10, src }] }] });
+  const big = await rig(t, { board: board('assets/big.mp4', 'video') });
+  await big.tmp.write(`${SLUG}/assets/big.mp4`, '');
+  await truncate(path.join(big.dir, 'assets', 'big.mp4'), BOARD_ZIP_IMPORT_BYTES_MAX + 1);
+  const heavy = await big.run({ kind: 'board-zip', slug: SLUG });
+  assert.equal(heavy.state, 'failed');
+  assert.ok(JSON.stringify(heavy).includes(BOARD_ZIP_TOO_BIG), JSON.stringify(heavy));
+  assert.deepEqual(await big.made(), []);
+
+  const many = await rig(t, { board: board('embeds/calc/index.html', 'embed') });
+  await mkdir(path.join(many.dir, 'embeds', 'calc'), { recursive: true });
+  for (let i = 0; i <= BOARD_ZIP_ENTRIES_MAX; i += 1) await writeFile(path.join(many.dir, 'embeds', 'calc', `f${i}.js`), '');
+  const crowded = await many.run({ kind: 'board-zip', slug: SLUG });
+  assert.equal(crowded.state, 'failed');
+  assert.ok(JSON.stringify(crowded).includes(BOARD_ZIP_TOO_MANY), JSON.stringify(crowded));
+  assert.deepEqual(await many.made(), []);
+});
+
+test('a cancelled export stops and leaves nothing; a second export of the same board meanwhile is refused', async (t) => {
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const r = await rig(t, { hold: held });
+  const body = { kind: 'board-png', slug: SLUG, options: opts(PAGE) };
+  const { job } = (await r.call('POST', '/export-jobs', body)).json as ExportJobResponse;
+  for (let i = 0; i < 500 && r.seen.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(r.seen.length, 1, 'the export is being drawn');
+  assert.equal((await r.call('POST', '/export-jobs', body)).status, 409);
+  assert.equal((await r.call('DELETE', `/export-jobs/${job.id}`)).status, 200);
+  release();
+  let state = '';
+  for (let i = 0; i < 500; i += 1) {
+    state = ((await r.call('GET', `/export-jobs/${job.id}`)).json as ExportJobResponse).job?.state ?? 'gone';
+    if (state !== 'queued' && state !== 'running') break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(state, 'cancelled');
+  for (let i = 0; i < 100 && (await r.made()).length > 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(await r.made(), []);
+});
+
+test('a saved version exports as it was, with its number in the name', async (t) => {
+  const r = await rig(t);
+  const versions = ensureArtifactVersions(r.ctx);
+  const saved = await versions.create(SLUG, 'manual');
+  assert.ok(saved !== null);
+  await r.tmp.write(`${SLUG}/board.json`, JSON.stringify({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Later', items: [] }] }));
+  await writeFile(path.join(r.dir, 'assets', 'photo.png'), 'changed');
+  const job = await r.run({ kind: 'board-svg', slug: SLUG, version: saved.id, options: opts({ scope: 'section', page: 'pg_1', section: 's2' }) });
+  assert.equal(job.state, 'done', JSON.stringify(job));
+  const [name] = await r.made();
+  assert.match(name ?? '', /^ideas-v\d+-Second/);
+  assert.ok((await readFile(path.join(r.out, name ?? ''), 'utf8')).includes(PNG.toString('base64')));
+  assert.equal((await r.call('POST', '/export-jobs', { kind: 'board-svg', slug: SLUG, version: 'v_zzzzzzzzzz', options: opts(PAGE) })).status >= 400, true);
+});

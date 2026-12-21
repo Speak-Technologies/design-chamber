@@ -2,8 +2,8 @@
 
 Whiteboards ship from Phase 4 PR 3: the library lists and makes them, `/board` starts one from a chat, and
 `dc check`, `dc look` and `dc read` cover them. A build from before that release shows a whiteboard folder as a card
-from a newer Design Chamber, and every route there refuses it without reading or writing anything. Media, imports,
-templates and embeds are not built yet (their routes answer "Not built yet." and nothing in the UI calls them). The
+from a newer Design Chamber, and every route there refuses it without reading or writing anything. Imports and embeds
+are not built (their routes answer "Not built yet." and nothing in the UI calls them). The
 screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 
 ## What it does
@@ -19,7 +19,8 @@ screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 |---|---|
 | Read the board, read a chunk of a large board, save changes | Built |
 | Media (upload, read, list, preview, poster, copy, clean up with Undo) | Built (W2) |
-| Templates | Not built yet (W6) |
+| Templates (list, read one, save, delete) | Built (W6). The templates strip and Save as template are a UI task still to come |
+| Exports (PNG, PDF, SVG, Board ZIP) | Built (W6), as export jobs: [Picture export](picture-export.md), "Whiteboards". The export window is a UI task still to come |
 | Board ZIP import | Not built. Unzip a Board ZIP into the designs folder to restore it |
 | Agent embeds | Not built yet (W8) |
 
@@ -614,6 +615,18 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 - A mind map alone is told to use its own Tidy up.
 - A page of more than 600 items, or more than 160 moving items, skips the slide.
 - Not available: copying a link to an item on another board, and duplicating a board page. No screen exists for either.
+
+## Templates (service side, W6)
+- **Bundled:** Blank, Brainstorm, Retro, Flowchart, Roadmap, Timeline, Mind map, Kanban, 2 × 2 matrix, User journey and
+  SWOT (`src/shared/board/templates/`). Each is one section with everything in it, in palette colours, offline.
+- **The user's own:** `GET /board-templates` lists them, newest first; `?id=` also answers that template's items as
+  the board's clipboard text; `POST` saves one from a text upload; `DELETE` removes it. One file each in
+  `<designs folder>/.chamber/board-templates/`.
+- **No media is kept.** A picture, video or embed becomes a grey box with its alt text, and the template does not say
+  which board it came from.
+- **Limits:** 50 templates ("You have 50 templates, the most Design Chamber keeps. Delete one first."), 512 KB each.
+- **Edge cases:** a templates folder or file that is a link is refused, never followed or deleted through. A file there
+  that isn't a template is left out of the list and stays on disk.
 
 ## Not built yet
 These four are planned for Phase 5 and are not in this branch, so nothing here should be read as if they were:

@@ -67,7 +67,8 @@ export type CreatePdfWriter = (handle: FileHandle) => PdfWriter;
 
 /** One comment on a PDF comment list page (B14-2): only open and sent comments are passed. */
 export type CommentsPageItem = { number: number; status: CommentStatus; created: string; body: string };
-export type CommentsPageInput = { screenTitle: string; viewportLabel: string; items: readonly CommentsPageItem[] };
+/** `place`: what the page before is called ("the screen before"); a whiteboard says "page". Default "screen". */
+export type CommentsPageInput = { screenTitle: string; viewportLabel: string; items: readonly CommentsPageItem[]; place?: 'screen' | 'page' };
 /**
  * `comments-page.ts`: one or more complete, trusted HTML documents (every agent or user string
  * escaped, no script, no remote URL), each rendered by the job at `width` CSS px, full length, and

@@ -145,7 +145,7 @@ const readSmallFile = async (file: string, max: number): Promise<Buffer | null> 
 const WOFF2 = Buffer.from('wOF2', 'latin1');
 
 /** Every bundled face as a `data:` URL, and the faces that could not be read. */
-const loadFonts = async (given: string | undefined): Promise<{ fonts: Map<string, string>; missing: FaceId[] }> => {
+export const loadFonts = async (given: string | undefined): Promise<{ fonts: Map<string, string>; missing: FaceId[] }> => {
   for (const dir of fontCandidates(given)) {
     const fonts = new Map<string, string>();
     const missing: FaceId[] = [];
@@ -403,9 +403,12 @@ export const checkPart = (part: LookPart): CheckedPart | null => {
 /** What a check or look page runs before its picture is taken: ours, constant, no board text in it. */
 export const FONTS_READY = '(async () => { try { await document.fonts.ready; } catch (e) {} return true; })()';
 
-/** The page document around one SVG: ours, no script; the board background under it; an empty icon so the browser asks for no favicon. */
-export const pictureDocument = (svg: string, background: string): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board picture</title><link rel="icon" href="data:,"><style>html,body{margin:0;padding:0;overflow:hidden;background:${HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND}}svg{display:block}</style></head><body>${svg}</body></html>`;
+/**
+ * The page document around one SVG: ours, no script; the board background under it (null: nothing, for an export with
+ * no background); an empty icon so the browser asks for no favicon.
+ */
+export const pictureDocument = (svg: string, background: string | null): string =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board picture</title><link rel="icon" href="data:,"><style>html,body{margin:0;padding:0;overflow:hidden;background:${background === null ? 'transparent' : HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND}}svg{display:block}</style></head><body>${svg}</body></html>`;
 
 // ---- the adapter ----
 

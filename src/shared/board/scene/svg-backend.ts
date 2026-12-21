@@ -12,7 +12,9 @@
 //   `overflow="hidden"`), no style from the board: the one `<style>` holds fixed rules and the caller's fonts as
 //   `@font-face` with `data:font/woff2;base64,` URLs;
 // - pictures and video posters come only from the caller's `assets` map (file rel → `data:image/...;base64,`),
-//   never from a path or URL in the file. A missing or malformed one draws a plain grey box.
+//   never from a path or URL in the file. A missing or malformed one draws a plain grey box. Two things are off unless
+//   the caller asks (exports only): an SVG picture (`svgPictures`, shown as a picture, where a browser runs no script and
+//   loads nothing), and a picture at one of the exact addresses the caller serves from memory (`served`).
 //
 // Shadows, picture corner radii, a highlighter's multiply blend and level of detail are canvas-only (a highlighter's paint
 // is see-through already, so the SVG shows it as a wash of colour); the SVG draws everything at full detail.
@@ -212,16 +214,22 @@ const lineSvg = (line: LaidLine, prim: SceneText, layout: TextLayout): string =>
 const textSvg = (prim: SceneText): string => prim.layout.lines.map((line) => lineSvg(line, prim, prim.layout)).join('');
 
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/]*={0,2}$/;
+const DATA_SVG = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]*={0,2}$/;
 const DATA_FONT = /^data:font\/woff2;base64,[A-Za-z0-9+/]*={0,2}$/;
 
 const missingBox = (b: Box): string =>
   el('rect', [...box(b), ['fill', MISSING_FILL], ...strokeAttrs({ paint: MISSING_INK, width: 1, dash: [4, 4] })]) +
   el('path', [['d', pathData([['M', b.x, b.y], ['L', b.x + b.w, b.y + b.h], ['M', b.x + b.w, b.y], ['L', b.x, b.y + b.h]])], ['fill', 'none'], ...strokeAttrs({ paint: MISSING_INK, width: 1 })]);
 
-const pictureSvg = (prim: Extract<ScenePrim, { kind: 'image' }> | Extract<ScenePrim, { kind: 'video-poster' }>, assets: ReadonlyMap<string, string>): string => {
+/** The caller's pictures, and what beyond a plain `data:` picture it lets a picture be. */
+type Pictures = { assets: ReadonlyMap<string, string>; svgPictures: boolean; served: ReadonlySet<string> | null };
+
+const isPictureHref = (href: string, pictures: Pictures): boolean => DATA_IMAGE.test(href) || (pictures.svgPictures && DATA_SVG.test(href)) || pictures.served?.has(href) === true;
+
+const pictureSvg = (prim: Extract<ScenePrim, { kind: 'image' }> | Extract<ScenePrim, { kind: 'video-poster' }>, pictures: Pictures): string => {
   const b = { x: prim.x, y: prim.y, w: prim.w, h: prim.h };
-  const data = assets.get(prim.rel);
-  if (data === undefined || !DATA_IMAGE.test(data)) return missingBox(b);
+  const data = pictures.assets.get(prim.rel);
+  if (data === undefined || !isPictureHref(data, pictures)) return missingBox(b);
   const crop = prim.kind === 'image' && prim.crop !== null && prim.crop.w > 0 && prim.crop.h > 0 ? prim.crop : { x: 0, y: 0, w: 1, h: 1 };
   // The picture as a unit square, the crop as the viewBox: what is outside the crop is clipped, no reference needed.
   const image = el('image', [['x', 0], ['y', 0], ['width', 1], ['height', 1], ['preserveAspectRatio', 'none'], ['href', data]]);
@@ -235,7 +243,7 @@ const pictureSvg = (prim: Extract<ScenePrim, { kind: 'image' }> | Extract<SceneP
   return el('g', [['transform', matrix]], inner);
 };
 
-const primSvg = (prim: ScenePrim, assets: ReadonlyMap<string, string>): string => {
+const primSvg = (prim: ScenePrim, pictures: Pictures): string => {
   switch (prim.kind) {
     case 'rect': {
       const r = Math.max(0, Math.min(prim.radius ?? 0, prim.w / 2, prim.h / 2));
@@ -249,16 +257,16 @@ const primSvg = (prim: ScenePrim, assets: ReadonlyMap<string, string>): string =
       return textSvg(prim);
     case 'image':
     case 'video-poster':
-      return pictureSvg(prim, assets);
+      return pictureSvg(prim, pictures);
     case 'placeholder':
       return el('rect', [...box(prim), ...fillAttrs(prim.fill), ...strokeAttrs({ paint: prim.ink, width: 1, dash: [6, 4] })]) + clip(prim, textSvg(prim.text));
     case 'group-clip':
-      return clip(prim, prim.prims.map((child) => primSvg(child, assets)).join(''));
+      return clip(prim, prim.prims.map((child) => primSvg(child, pictures)).join(''));
   }
 };
 
-const itemSvg = (item: SceneItem, assets: ReadonlyMap<string, string>): string => {
-  const body = item.prims.map((prim) => primSvg(prim, assets)).join('');
+const itemSvg = (item: SceneItem, pictures: Pictures): string => {
+  const body = item.prims.map((prim) => primSvg(prim, pictures)).join('');
   const attrs: (readonly [SvgAttribute, AttrValue])[] = [['data-id', item.id]];
   if (item.rotation !== 0 && Number.isFinite(item.rotation)) {
     attrs.push(['transform', `rotate(${svgNumber(item.rotation)} ${svgNumber(item.box.x + item.box.w / 2)} ${svgNumber(item.box.y + item.box.h / 2)})`]);
@@ -287,6 +295,10 @@ export type SvgOptions = {
   scale?: number;
   /** A board background drawn under everything; null or absent for none (transparent). */
   background?: Paint | null;
+  /** Also take an SVG picture (`data:image/svg+xml;base64,`); default no. */
+  svgPictures?: boolean;
+  /** Exact addresses the caller serves pictures at itself (an offline render's memory map); default none. */
+  served?: ReadonlySet<string>;
 };
 
 /**
@@ -303,7 +315,8 @@ export function sceneToSvg(scene: Scene, assets: ReadonlyMap<string, string>, fo
   const css = BASE_CSS + fontFaceCss(scene.faces, fonts);
   let body = el('style', [], xmlText(css));
   if (options.background !== undefined && options.background !== null) body += el('rect', [...box(region), ...fillAttrs(options.background)]);
-  for (const item of scene.items) body += itemSvg(item, assets);
+  const pictures: Pictures = { assets, svgPictures: options.svgPictures === true, served: options.served ?? null };
+  for (const item of scene.items) body += itemSvg(item, pictures);
   return el(
     'svg',
     [

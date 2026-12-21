@@ -103,6 +103,12 @@ where the other exports go and never over an existing file. Options: the size, I
 - Checked automatically by opening it in LibreOffice Impress where it is installed
   (`test/service/export/pptx-libreoffice.test.ts`); PowerPoint and Keynote are checked by hand in the browser round.
 
+## Whiteboards (WP-W6)
+The order a board is presented in is built (`boardPresentSequence`, `src/shared/board/present.ts`); the Present view for
+boards is a UI task still to come. The steps are the page's own `present` list, then the top-level sections it does not
+name, in reading order. A page with no sections is one step, the whole page. A section inside another is a step only when
+the list names it. Ids that are gone or aren't sections are skipped. The board PDF uses the same steps.
+
 ## Related
 [Full-screen page](../pages/full-screen-page.md) · [Rail panel](../pages/rail-panel.md) · [Phone](phone.md) ·
 `documentation/specs/phase-3-technical.md` AD-6, AD-10, AD-11 · `documentation/specs/phase-3-ways-out.md` §15

@@ -278,13 +278,14 @@ test('a placeholder is replaced by the package that builds the kind, and only on
   await assert.rejects(jobs.start({ kind: 'board-pdf', slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && error.message === NOT_BUILT_YET_SENTENCE);
 });
 
-test('the real engine keeps the board kinds not built, has the data kinds and keeps the picture kinds', async (t) => {
+test('the real engine keeps board-import not built, has the other board kinds and the data kinds, and keeps the picture kinds', async (t) => {
   const tmp = await useTmpRoot(t);
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
   const jobs = ensureExportJobs(ctx, { browserPath: () => null });
+  // WP-W6 registered the board kinds; there is no ZIP import (owner, 2026-12-21).
   for (const kind of BOARD_EXPORT_KINDS) {
-    await assert.rejects(jobs.start({ kind, slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && error.message === NOT_BUILT_YET_SENTENCE, kind);
+    await assert.rejects(jobs.start({ kind, slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && (error.message === NOT_BUILT_YET_SENTENCE) === (kind === 'board-import'), kind);
   }
   // WP-D8 registered the data kinds: each answers for itself (here, with no data routes, that data pages can't be exported).
   for (const kind of DATA_EXPORT_KINDS) {

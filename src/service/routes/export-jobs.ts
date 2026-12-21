@@ -5,8 +5,8 @@
 // ids through `EXPORT_JOB_ID_PATTERN`; every file the engine writes is staged under the export folder
 // (`export/deliver.ts`) and moved into it with a name that never replaces a file.
 
-import { BOARD_EXPORT_KINDS, DATA_EXPORT_KINDS, type DataCsvExportOptions, type ExportJobBody, type ExportJobResponse, type ExportJobsResponse, type ExportLength, type ExportPlanBody, type ExportPlanResponse, type ExportWhat, type OkResponse, type WallShowAt } from '../../shared/api.ts';
-import { DATA_ID_PATTERN, FLOW_NAME_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, VERSION_ID_PATTERN, VIEWPORT_ID_PATTERN, VIEWPORTS_MAX } from '../../shared/limits.ts';
+import { BOARD_EXPORT_KINDS, DATA_EXPORT_KINDS, type BoardExportOptions, type BoardExportWhat, type DataCsvExportOptions, type ExportJobBody, type ExportJobResponse, type ExportJobsResponse, type ExportLength, type ExportPlanBody, type ExportPlanResponse, type ExportWhat, type OkResponse, type WallShowAt } from '../../shared/api.ts';
+import { BOARD_CLIPBOARD_ITEMS_MAX, BOARD_ID_PATTERN, DATA_ID_PATTERN, FLOW_NAME_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, VERSION_ID_PATTERN, VIEWPORT_ID_PATTERN, VIEWPORTS_MAX } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
 import { ensureExportJobs } from '../export/engine.ts';
 import { ApiError, type Router } from '../http.ts';
@@ -115,6 +115,47 @@ const parseCsvOptions = (value: unknown): DataCsvExportOptions => {
   return { part: dataId(options.part), filters: noFilters(options.filters) };
 };
 
+const boardId = (value: unknown): string => {
+  if (typeof value !== 'string' || !BOARD_ID_PATTERN.test(value)) throw refuse();
+  return value;
+};
+
+/** What a board export draws: one shape per scope, ids by the board's own pattern. */
+const parseBoardWhat = (value: unknown): BoardExportWhat => {
+  const scope = isObject(value) ? value.scope : undefined;
+  switch (scope) {
+    case 'pages':
+      closed(value, ['scope']);
+      return { scope };
+    case 'page':
+      return { scope, page: boardId(closed(value, ['scope', 'page']).page) };
+    case 'section': {
+      const what = closed(value, ['scope', 'page', 'section']);
+      return { scope, page: boardId(what.page), section: boardId(what.section) };
+    }
+    case 'selection': {
+      const what = closed(value, ['scope', 'page', 'ids']);
+      const ids = idList(what.ids, BOARD_ID_PATTERN, BOARD_CLIPBOARD_ITEMS_MAX);
+      if (ids.length === 0) throw refuse('Choose at least one item.');
+      return { scope, page: boardId(what.page), ids };
+    }
+    default:
+      throw refuse();
+  }
+};
+
+/** The options of `board-png`, `board-pdf` and `board-svg`; comments only go into a PDF. */
+const parseBoardOptions = (value: unknown, comments: boolean): BoardExportOptions => {
+  const options = closed(value, ['what', 'background', 'theme', 'scale', 'includeComments'], ['what', 'background', 'theme']);
+  const { background, theme, scale, includeComments } = options;
+  if (background !== 'board' && background !== 'white' && background !== 'none') throw refuse();
+  if (theme !== 'light' && theme !== 'dark') throw refuse();
+  if (scale !== undefined && scale !== 1 && scale !== 2 && scale !== 4) throw refuse();
+  if (includeComments !== undefined && typeof includeComments !== 'boolean') throw refuse();
+  if (includeComments === true && !comments) throw refuse('Comments can only go into a PDF.');
+  return { what: parseBoardWhat(options.what), background, theme, ...(scale === undefined ? {} : { scale }), ...(includeComments === undefined ? {} : { includeComments }) };
+};
+
 /**
  * The picture kinds' bodies, checked to the last field (PNG, whole wall, PDF). PPTX, handoff and
  * capture keep their envelope checked here and their options checked by their own handler, which
@@ -122,8 +163,8 @@ const parseCsvOptions = (value: unknown): DataCsvExportOptions => {
  */
 export const parseExportJobBody = (body: unknown, slugFromPath?: string): ExportJobBody => {
   if (!isObject(body)) throw refuse();
-  // Phase 4 whiteboard (C23): the board kinds are in the contract; W6 builds them. Refused before anything is read.
-  if (BOARD_EXPORT_KINDS.some((kind) => kind === body.kind)) throw new ApiError('internal', 'Not built yet.');
+  // Phase 4 whiteboard: there is no Board ZIP import (owner, 2026-12-21). Refused before anything is read.
+  if (body.kind === 'board-import') throw new ApiError('internal', 'Not built yet.');
   const slug = assertSlug(body.slug);
   if (slugFromPath !== undefined && slug !== slugFromPath) throw refuse('The design in the address and in the body must be the same.');
   switch (body.kind) {
@@ -142,6 +183,17 @@ export const parseExportJobBody = (body: unknown, slugFromPath?: string): Export
     case 'wall': {
       const top = closed(body, ['kind', 'slug', 'version', 'showAt'], ['kind', 'slug']);
       return { kind: 'wall', slug, ...parseVersion(top.version), ...parseShowAt(top.showAt) };
+    }
+    // Phase 4 whiteboard (WP-W6, AD-22). The page, section and ids are checked against the board by the kind's handler.
+    case 'board-png':
+    case 'board-pdf':
+    case 'board-svg': {
+      const top = closed(body, ['kind', 'slug', 'version', 'options'], ['kind', 'slug', 'options']);
+      return { kind: body.kind, slug, ...parseVersion(top.version), options: parseBoardOptions(top.options, body.kind === 'board-pdf') };
+    }
+    case 'board-zip': {
+      closed(body, ['kind', 'slug']);
+      return { kind: 'board-zip', slug };
     }
     // Phase 4 Data (WP-D8, AD-D19): every field checked here; filters must be absent or empty in this version.
     case 'data-png': {
@@ -197,7 +249,7 @@ export function registerExportJobRoutes(router: Router, ctx: ServiceContext): vo
   router.on('POST /designs/:slug/export-plan', async ({ params, body }): Promise<ExportPlanResponse> => {
     const slug = assertSlug(params.slug);
     const parsed = parseExportJobBody(body, slug);
-    if (parsed.kind === 'handoff' || parsed.kind === 'capture' || DATA_EXPORT_KINDS.some((kind) => kind === parsed.kind)) throw refuse('This kind of export has no plan.');
+    if (parsed.kind === 'handoff' || parsed.kind === 'capture' || BOARD_EXPORT_KINDS.some((kind) => kind === parsed.kind) || DATA_EXPORT_KINDS.some((kind) => kind === parsed.kind)) throw refuse('This kind of export has no plan.');
     return engine().plan(slug, parsed as ExportPlanBody);
   });
 
