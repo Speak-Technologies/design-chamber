@@ -74,6 +74,7 @@ const load = (design: string, mode: BridgeMode): void => {
   const doc = createFrameDocument(DESIGNS[design] ?? '', { artboardId: 'home@laptop', file: 'screens/home.html', mode, ...(mode === 'present' ? { keys: 'sequence' as const } : {}) });
   channel = createFrameChannel({ artboardId: 'home@laptop', nonce: doc.init.nonce, frame: next });
   channel.subscribe((message) => {
+    if (message.type === 'navigate') up({ frame: 'navigate', key: message.href });
     if (message.type === 'ready') up({ frame: 'ready', design });
     if (message.type === 'swipe' || message.type === 'key') up({ frame: message.type, key: message.type === 'key' ? message.key : message.direction });
   });

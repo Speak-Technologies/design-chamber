@@ -304,3 +304,94 @@ test('video e2e: in Present the stage keeps its keys and its page while the play
     assert.deepEqual(await swipe(80), ['swipe previous'], 'a swipe on the picture still moves the stage');
   });
 });
+
+// ---- QA round, 2026-12-22 ----
+
+test('video e2e QA: hostile and odd pages', { timeout: 120_000 }, async (t) => {
+  await withStage(t, async (stage) => {
+    await stage.load('plain', 'play');
+    await stage.until('controls', (answer) => answer.videos.plain?.controls === '');
+    // Shadow root, template, a child frame, no source, a broken source, controlslist, a poster; and an observer that takes every `controls` away.
+    await stage.ask(`(function () {
+      var room = document.createElement('div'); document.body.append(room);
+      room.innerHTML = '<div id="host"></div><template id="tpl"><video id="intpl"></video></template><video id="nosrc"></video><video id="broken" src="nope.webm"></video><video id="listed" controlslist="nodownload" poster="data:," loop></video>';
+      var shadow = document.getElementById('host').attachShadow({ mode: 'open' }); shadow.innerHTML = '<video></video>'; window.inShadow = shadow.firstChild;
+    })()`);
+    await stage.until('odd videos', (a) => a.videos.nosrc?.controls === '' && a.videos.broken?.controls === '' && a.videos.listed?.controls === '');
+    await stage.ask(`window.kept = document.getElementById('tpl').content.firstChild`);
+    assert.equal((await stage.ask()).videos.intpl?.controls, null, 'a template keeps its text');
+    await stage.ask(`window.kept = window.inShadow; window.kept.id = 'shadow'`);
+    assert.equal((await stage.ask()).videos.shadow?.controls, null, 'a shadow root is left alone (documented)');
+    await stage.ask(`window.kept = null; window.fights = 0; new MutationObserver(function (list) { list.forEach(function (r) { if (r.target.hasAttribute('controls')) { window.fights += 1; r.target.removeAttribute('controls'); } }); }).observe(document, { attributes: true, subtree: true, attributeFilter: ['controls'] });
+      for (var i = 0; i < 300; i++) { var v = document.createElement('video'); document.body.append(v); }
+      var f = document.createElement('video'); f.id = 'fought'; document.body.append(f)`);
+    await sleep(1500);
+    const first = await stage.ask(`window.longest = window.fights`);
+    await sleep(800);
+    const second = await stage.ask(`window.longest = window.fights`);
+    t.diagnostic(`fights ${first.longest} then ${second.longest}`);
+    assert.equal(first.longest, second.longest, 'the two observers do not fight for ever');
+    assert.equal(second.videos.fought?.controls, null);
+    await stage.mode('edit');
+    await sleep(300);
+    // Redefined globals: the frame still answers and still takes its modes.
+    await stage.load('plain', 'play');
+    await stage.until('controls', (answer) => answer.videos.plain?.controls === '');
+    await stage.ask(`window.HTMLVideoElement = undefined; document.querySelectorAll = document.querySelectorAll.bind(document); window.addEventListener = function () { throw new Error('x'); }; document.body.append(document.createElement('video'))`);
+    await sleep(300);
+    await stage.mode('edit');
+    await stage.until('Edit after redefining', (answer) => answer.videos.plain?.controls === null);
+    // Twenty switches in a row end as the last one says.
+    for (const last of ['edit', 'play'] as const) {
+      for (let i = 0; i < 20; i += 1) await stage.mode(i % 2 ? 'play' : 'edit');
+      await stage.mode(last);
+      await sleep(QUIET_MS);
+      assert.equal((await stage.ask()).videos.plain?.controls, last === 'play' ? '' : null, `ends in ${last}`);
+      if (last === 'edit') await stage.load('plain', 'edit');
+    }
+  });
+});
+
+test('video e2e QA: which presses on the player keep the keys from the stage', { timeout: 120_000 }, async (t) => {
+  await withStage(t, async (stage) => {
+    const press = async (key: string, code: number, text?: string): Promise<void> => {
+      await stage.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
+      await stage.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
+      await sleep(150);
+    };
+    const keysHeard = async (): Promise<string> => {
+      const from = (await stage.log()).length;
+      await press('ArrowRight', 39);
+      await press('Escape', 27);
+      return (await stage.log()).slice(from).flatMap((e) => (e.frame === 'key' ? [e.key] : [])).join('+') || 'NOTHING';
+    };
+    const fresh = async (run?: string): Promise<void> => {
+      await stage.load('plain', 'present');
+      if (run) await stage.ask(run);
+      await stage.until('controls', (answer) => answer.videos.plain?.controls === '');
+      await sleep(400);
+    };
+    const said: Record<string, string> = {};
+    await fresh(); await stage.click(180, 90); said['press on the picture'] = await keysHeard();
+    await fresh(); await stage.click(180, 204); await sleep(300); said['press on the time bar'] = await keysHeard();
+    await fresh(); await stage.click(324, 180); await sleep(300); said['press on the menu button'] = await keysHeard(); said['  again'] = await keysHeard();
+    await fresh(); await stage.click(264, 180); await sleep(300); said['press at the sound button'] = await keysHeard();
+    await fresh(); await stage.click(294, 180); await sleep(300); said['press at full screen'] = await keysHeard();
+    await fresh(`document.getElementById('plain').src = 'nope.webm'`); await stage.click(44, 180); await sleep(300); said['play on a broken source'] = await keysHeard();
+    await fresh(`document.getElementById('plain').removeAttribute('src'); document.getElementById('plain').load()`); await stage.click(44, 180); await sleep(300); said['play on no source'] = await keysHeard();
+    await fresh(); await stage.click(690, 455); await stage.ask(`document.getElementById('plain').focus()`); said['player focused itself'] = await keysHeard();
+    await press('Tab', 9); await press('Enter', 13, '\r'); await stage.until('Enter plays', (a) => a.videos.plain?.paused === false); said['Tab to play, Enter'] = await keysHeard();
+    for (let tabs = 1; tabs <= 8; tabs += 1) { await press('Tab', 9); said[`  then ${tabs} more Tab`] = await keysHeard(); }
+    await fresh(); await stage.click(384, 180); await sleep(400); said['press play on a video with written controls (KI-260)'] = await keysHeard();
+    for (const [what, heard] of Object.entries(said)) t.diagnostic(`${what}: ${heard}`);
+    // The menu button, a press of Enter on the play button and written controls keep the keys: known, reported above, not asserted.
+    for (const what of ['press on the picture', 'press on the time bar', 'play on a broken source', 'play on no source', 'player focused itself']) assert.equal(said[what], 'ArrowRight+Escape', what);
+
+    // A video inside a link: the bar plays, or the link goes.
+    await fresh(`(function () { var a = document.createElement('a'); a.href = 'two.html'; var v = document.getElementById('plain'); v.replaceWith(a); a.append(v); })()`);
+    const from = (await stage.log()).length;
+    await stage.click(44, 180); await sleep(400);
+    assert.equal((await stage.ask()).videos.plain?.paused, false, 'the play button of a video in a link plays it');
+    assert.deepEqual((await stage.log()).slice(from).filter((e) => e.frame === 'navigate'), [], 'and does not follow the link');
+  });
+});
