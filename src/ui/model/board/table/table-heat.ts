@@ -1,8 +1,10 @@
 // What the table options menu and the legend say about a table's heat colours (pure, no DOM): which line has them,
 // the cells that are not numbers by name ("3 cells aren’t numbers", "B1, B3 and B5 are left without a colour."), the
-// lowest and highest number, and three colours of the scale (low, middle, high) for the legend's bar.
+// lowest and highest number, the cells that keep their own colour, and three colours of the scale (low, middle, high) for the legend's bar.
 
 import { tableHeat, heatColors, notNumbersSentence, numberOfCell } from '../../../../shared/board/table/heat.ts';
+import { cellText } from '../../../../shared/board/table/copy.ts';
+import { cellFill } from '../../../../shared/board/table/fill.ts';
 import type { BoardCell, BoardItem, TableItem } from '../../../../shared/board/schema.ts';
 import type { Cell } from './table-edit.ts';
 
@@ -19,6 +21,8 @@ export type HeatFacts = {
   /** The lowest and highest number as shown, or null when the line has no number. */
   min: string | null;
   max: string | null;
+  /** The heat line's cells with a colour of their own, which shows instead of the heat colour: "B2 keeps its own colour.", or null. */
+  ownColour: string | null;
   /** Low, middle and high colours of the scale (`#rrggbb`), or none when the line has no number. */
   colors: string[];
 };
@@ -54,7 +58,8 @@ const scaleOf = (scale: unknown): HeatScaleId => {
   return 'green-red';
 };
 
-const isBlank = (cell: BoardCell | undefined): boolean => cell === null || cell === undefined || (typeof cell === 'string' && cell.trim() === '');
+// A coloured blank (`{ "text": "", "fill": … }`) is still a blank.
+const isBlank = (cell: BoardCell | undefined): boolean => cell === null || cell === undefined || cellText(cell).trim() === '';
 
 /** The facts of a table's heat colours, or null when it has none. */
 export const heatFacts = (item: BoardItem): HeatFacts | null => {
@@ -65,6 +70,7 @@ export const heatFacts = (item: BoardItem): HeatFacts | null => {
   const cells: { cell: Cell; value: BoardCell | undefined }[] =
     heat.axis === 'row' ? (rows[heat.index] ?? []).map((value, c) => ({ cell: { r: heat.index, c }, value })) : rows.map((row, r) => ({ cell: { r, c: heat.index }, value: row[heat.index] }));
   const names = cells.filter(({ value }) => !isBlank(value) && numberOfCell(value) === null).map(({ cell }) => cellName(cell));
+  const own = cells.filter(({ value }) => cellFill(value) !== null).map(({ cell }) => cellName(cell));
   const scale = typeof item.heat === 'object' && item.heat !== null ? (item.heat as { scale?: unknown }).scale : undefined;
   const ends = heat.min === null || heat.max === null ? [] : heatColors([0, 0.5, 1], typeof scale === 'string' ? scale : 'green-red').colors.filter((color): color is string => color !== null);
   return {
@@ -75,6 +81,7 @@ export const heatFacts = (item: BoardItem): HeatFacts | null => {
     named: names.length === 0 ? null : `${listOf(names)} ${names.length === 1 ? 'is' : 'are'} left without a colour.`,
     min: heat.min === null ? null : numberWords.format(heat.min),
     max: heat.max === null ? null : numberWords.format(heat.max),
+    ownColour: own.length === 0 ? null : `${listOf(own)} ${own.length === 1 ? 'keeps its' : 'keep their'} own colour.`,
     colors: ends,
   };
 };

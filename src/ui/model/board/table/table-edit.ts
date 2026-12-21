@@ -13,7 +13,7 @@ import { applyOps, freeId, jsonEqual } from '../../../../shared/board/ops.ts';
 import { storedColWidths, tableGeometry, tableHeader, tableRows, tableSize, TABLE_COL_MAX, TABLE_COL_MIN, TABLE_COL_W, TABLE_ROW_H } from '../../../../shared/board/scene/table.ts';
 import type { BoardCell, BoardItem, BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
 import { cellText, pasteOps, tableFromGrid, toSafeTsv } from '../../../../shared/board/table/copy.ts';
-import { cellFill, withCellContent } from '../../../../shared/board/table/fill.ts';
+import { cellFill, cellFillOps, type CellFill, withCellContent } from '../../../../shared/board/table/fill.ts';
 import { cellOfText, type TableGrid } from '../../../../shared/board/table/tsv.ts';
 import { BOARD_COORD_MAX, BOARD_TABLE_CELL_CHARS_MAX, BOARD_TABLE_CELLS_MAX, BOARD_TABLE_COLS_MAX, BOARD_TABLE_ROWS_MAX } from '../../../../shared/limits.ts';
 import type { JsonObject, JsonValue } from '../../../../shared/types.ts';
@@ -384,3 +384,35 @@ export const pasteIntoOps = (item: BoardItem, frame: Box, at: Cell, grid: TableG
 /** The range’s cells as tab-separated text, safe to paste into a spreadsheet (no formula runs). */
 export const copyRangeText = (item: BoardItem, range: CellRange): string => toSafeTsv(tableRows(item), range);
 
+
+// ---------------------------------------------------------------- cell colours
+
+/** Every cell of the table as one range (Ctrl+A in the cells, or the colour control with no cells picked). */
+export const allCells = (item: BoardItem): CellRange => {
+  const { rows, cols } = tableSize(item);
+  return { r0: 0, c0: 0, r1: Math.max(0, rows - 1), c1: Math.max(0, cols - 1) };
+};
+
+/** The range’s colour as the control shows it: one colour, null for none, or `mixed`. A name off the palette is none. */
+export const rangeFill = (item: BoardItem, range: CellRange): CellFill | null | 'mixed' => {
+  const rows = tableRows(item);
+  let seen: CellFill | null | undefined;
+  for (let r = range.r0; r <= range.r1; r += 1)
+    for (let c = range.c0; c <= range.c1; c += 1) {
+      const row = rows[r];
+      if (row === undefined || c >= row.length) continue;
+      const fill = cellFill(row[c]);
+      if (seen === undefined) seen = fill;
+      else if (seen !== fill) return 'mixed';
+    }
+  return seen ?? null;
+};
+
+/** The range coloured (null takes the colour off): one `cells` op, one undo step; none when nothing changes. */
+export const fillRangeOps = (item: BoardItem, range: CellRange, fill: CellFill | null): BoardOp[] => cellFillOps({ id: item.id, rows: tableRows(item) }, range, fill);
+
+/** What a screen reader hears after a change: "Green on 9 cells", "Colour taken off 3 cells". */
+export const fillSentence = (fill: CellFill | null, count: number): string => {
+  const cells = `${count} ${count === 1 ? 'cell' : 'cells'}`;
+  return fill === null ? `Colour taken off ${cells}` : `${fill.charAt(0).toUpperCase()}${fill.slice(1)} on ${cells}`;
+};

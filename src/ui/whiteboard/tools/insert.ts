@@ -36,7 +36,7 @@ export type InsertTool = {
   pickReplacement: (id: string) => void;
   /** A paste event’s files (pictures, videos, CSV): true when it took them. */
   pasteFiles: (files: readonly File[]) => boolean;
-  /** Pasted text that is spreadsheet cells: into the table being edited, else a new table. True when it took it. */
+  /** Pasted text: any words into the table being edited, else spreadsheet cells make a new table. True when it took it. */
   pasteCells: (text: string) => boolean;
   /** Cells already read (a spreadsheet's HTML table): into the table being edited, else a new table. */
   pasteGrid: (grid: TableGrid) => void;
@@ -191,10 +191,15 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
       table.place(last ?? middle(), grid, looksLikeHeader(grid));
     },
     pasteCells: (text) => {
-      if (!looksLikeTsv(text)) return false;
+      // In a table's cells any words go into the cells, as in a spreadsheet (the cell keeps its colour); elsewhere
+      // only tab-separated cells make a table, and other words land as a sticky.
+      const cells = looksLikeTsv(text);
+      const inCells = table.active() !== null;
+      if (!cells && !inCells) return false;
       if (refuse()) return true;
       const grid = parseTsv(text);
       if (table.paste(grid)) return true;
+      if (!cells) return false;
       table.place(last ?? middle(), grid, looksLikeHeader(grid));
       return true;
     },

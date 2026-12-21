@@ -12,9 +12,13 @@
 //             numbers and offers the scales
 //   move      rows and columns moved by Alt+Shift+Up or Down, the options menu and a drag of their handle; the
 //             header column
+//   fill      cell colours: one cell by mouse, a 3 by 3 range by keyboard in one step, Undo and Redo, No colour,
+//             typing, Delete and a paste keep the colour, heat colours beside it, Ctrl+A, a copy onto another page,
+//             and a colour name off the palette from the agent drawn without a colour
 //   removed   the agent removes the table while a cell is typed in: the notice, Put it back with the words
-//   phone     390 px, coarse pointer: the options button is a 44 px target, a tap opens a cell
-//   rail      320 and 480 px
+//   phone     390 px, coarse pointer: the options button is a 44 px target, a tap opens a cell; the Cell colour box
+//             fits, wraps and has 44 px swatches
+//   rail      320 and 480 px; at 320 a cell coloured by touch taps
 // Light and dark. WB_TABLES=<part> runs one part (development only).
 
 const ITEM = 'window.frames[0].__dcFake.whiteboards';
@@ -68,6 +72,26 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   const said = (p) => p.guest('return [...doc.querySelectorAll(".dc-wb-notice, .dc-wb-frame-notices *")].map((n) => n.textContent).join(" | ")');
   const menuItems = (p) => p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent)');
   const cellOf = (item, r, c) => item?.rows?.[r]?.[c];
+  /** The board canvas's colour at a board point (the cells' colours are drawn there). */
+  // A selected item is drawn on the top canvas, the rest on the base one (drawn larger than the view, so placed by its
+  // own box): the top one's pixel when it has one.
+  const pixel = (p, x, y) => p.guest(`const v = ${ED}.view; const s = v.toScreen({ x: ${x}, y: ${y} }); const e = v.element.getBoundingClientRect(); for (const c of [doc.querySelector('.dc-wb-canvas:not(.dc-wb-canvas-base)'), doc.querySelector('.dc-wb-canvas-base')]) { const r = c.getBoundingClientRect(); const k = c.width / r.width; const d = c.getContext('2d').getImageData(Math.round((s.x + e.left - r.left) * k), Math.round((s.y + e.top - r.top) * k), 1, 1).data; if (d[3] > 200) return [d[0], d[1], d[2]]; } return null`);
+  const sameColour = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 3);
+  /** The tb_q3 cell's top left corner, inside the grid lines (a cell is 120 by 40 at x 40, y 40). */
+  const corner = (r, c) => [40 + c * 120 + 6, 40 + r * 40 + 6];
+  /** Walk the open menu with the arrow keys to the row that says `text`, then Enter. */
+  const menuTo = async (p, text) => {
+    for (let n = 0; n < 40; n += 1) {
+      const now = await p.guest('return doc.querySelector(".dc-popup [data-active=true]")?.textContent ?? ""');
+      if (now.includes(text)) {
+        await press(p, 'Enter');
+        return true;
+      }
+      await press(p, 'ArrowDown');
+    }
+    return false;
+  };
+  const focusedColour = (p) => p.guest('const b = doc.activeElement; return b && b.closest(".dc-wb-swatches") ? (b.dataset.colour ?? null) : null');
 
   for (const theme of ['dark', 'light']) {
     // ------------------------------------------------------------ paste
@@ -288,6 +312,141 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.close();
     }
 
+    // ------------------------------------------------------------ cell colours
+    if (part('fill')) {
+      const tag = `page-1400-${theme}-wb-tables-fill`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'table-board');
+      await center(p, 280, 180, 1.5);
+      const before = JSON.stringify((await viewItem(p, 'tb_q3')).rows);
+      const plain = await pixel(p, ...corner(1, 0));
+      await p.guest(`${ED}.view.setSelection(['tb_q3']); ${ED}.tools.table.enter('tb_q3', { r: 1, c: 1 }); return true`);
+      await sleep(200);
+      // By mouse: the swatch button beside Table options, then Green.
+      check(await p.guest('const b = doc.querySelector(".dc-wb-table-fill"); return !!b && !b.hidden && b.getAttribute("aria-label") === "Cell colour: no colour"'), `${tag}: Cell colour shows beside Table options and says the colour now`);
+      await p.click('.dc-wb-table-fill');
+      await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box .dc-wb-swatches")', 'the Cell colour box');
+      const box = await p.guest('const fb = doc.querySelector(".dc-wb-fill-box"); return { now: fb.querySelector(".dc-wb-fill-now").textContent, names: [...fb.querySelectorAll(".dc-wb-swatch-btn")].map((b) => b.getAttribute("aria-label") ?? b.textContent), pressed: [...fb.querySelectorAll("[aria-pressed=true]")].map((b) => b.textContent) }');
+      check(box.now === 'B2: no colour', `${tag}: the box says what it colours and the colour now (${box.now})`);
+      check(JSON.stringify(box.names) === '["No colour","Yellow","Orange","Pink","Green","Blue","Purple","Gray","White"]', `${tag}: No colour, then the block palette, each named in words (${box.names})`);
+      check(JSON.stringify(box.pressed) === '["No colour"]', `${tag}: no colour is pressed now`);
+      check(await focusedColour(p) === '', `${tag}: the box takes focus on the colour now`);
+      await p.shot(`${tag}-01-box`);
+      await p.click('.dc-wb-fill-box [data-colour=green]');
+      await checkSoon(async () => JSON.stringify(cellOf(await viewItem(p, 'tb_q3'), 1, 1)) === '{"text":"120","fill":"green"}', `${tag}: a click on Green colours the cell, keeping its number as words`);
+      check(await p.guest('return doc.activeElement === doc.querySelector(".dc-wb-surface") && !doc.querySelector(".dc-wb-fill-box")'), `${tag}: the box closes and the keyboard is back in the cells`);
+      check(await p.guest('return doc.querySelector(".dc-wb-table-fill").getAttribute("aria-label")') === 'Cell colour: green', `${tag}: the button says green`);
+      // Said, and not talked over by the selection once the board redraws.
+      await sleep(400);
+      check(await p.guest('return [...doc.querySelectorAll(".dc-wb-surface [role=status]")].some((n) => n.textContent === "Green on 1 cell")'), `${tag}: a screen reader hears "Green on 1 cell"`);
+      await sleep(250);
+      const green = await pixel(p, ...corner(1, 1));
+      check(!sameColour(green, plain), `${tag}: the cell is drawn in its colour (${green} beside ${plain})`);
+      await press(p, 'F2');
+      check(await p.guest('return doc.querySelector(".dc-wb-cell-input").getAttribute("aria-label")') === 'Row 2, column 2: 120, green', `${tag}: the cell is named with its colour in words`);
+      check(await p.guest('return doc.querySelector(".dc-wb-cell-input").style.background !== ""'), `${tag}: the open field shows the cell's colour`);
+      await p.shot(`${tag}-02-typing`);
+      // Typing keeps the colour.
+      await p.guest('const i = doc.querySelector(".dc-wb-cell-input"); i.value = ""; return true');
+      await typeText(p, '7');
+      await press(p, 'Enter');
+      await checkSoon(async () => JSON.stringify(cellOf(await viewItem(p, 'tb_q3'), 1, 1)) === '{"text":"7","fill":"green"}', `${tag}: typing into a coloured cell keeps its colour`);
+      // Undo, Undo: the number back, then no colour, the cell's exact first form; Redo brings the colour.
+      await p.guest(`${ED}.doc.undo(); ${ED}.doc.undo(); return true`);
+      await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3')).rows) === before, `${tag}: one Undo a change gives the cell back exactly`);
+      await p.guest(`${ED}.doc.redo(); return true`);
+      await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 1, 1)?.fill === 'green', `${tag}: Redo colours it again`);
+      // By keyboard: a 3 by 3 range, Shift+F10, Cell colour, arrows to Blue, Enter.
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 1, c: 1 }); return true`);
+      for (const key of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowDown']) await press(p, key, { shift: true });
+      check(JSON.stringify((await p.guest(`return ${ED}.tools.table.colourNow()`)).range) === '{"r0":1,"c0":1,"r1":3,"c1":3}', `${tag}: Shift with the arrows picks B2 to D4`);
+      await press(p, 'F10', { shift: true });
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the table options menu');
+      check((await menuItems(p)).some((t) => t.startsWith('Cell colour…') && t.includes('Mixed')), `${tag}: the menu offers Cell colour and says the range is mixed`);
+      check(await menuTo(p, 'Cell colour'), `${tag}: Cell colour is reached with the arrow keys`);
+      await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box .dc-wb-swatches")', 'the Cell colour box from the menu');
+      check(await p.guest('return doc.querySelector(".dc-wb-fill-now").textContent') === 'B2 to D4: mixed' && await p.guest('return doc.querySelectorAll(".dc-wb-fill-box [aria-pressed=true]").length') === 0, `${tag}: a mixed range presses no colour`);
+      for (let n = 0; n < 5; n += 1) await press(p, 'ArrowRight');
+      check(await focusedColour(p) === 'blue', `${tag}: the arrows move through the colours (${await focusedColour(p)})`);
+      await press(p, 'ArrowUp');
+      check((await focusedColour(p)) === 'yellow', `${tag}: Up goes to the row of colours above`);
+      await press(p, 'ArrowDown');
+      check((await focusedColour(p)) === 'blue', `${tag}: and Down comes back`);
+      await press(p, 'Enter');
+      await checkSoon(async () => { const t = await viewItem(p, 'tb_q3'); return [1, 2, 3].every((r) => [1, 2, 3].every((c) => cellOf(t, r, c)?.fill === 'blue')); }, `${tag}: Enter colours the 9 cells blue`);
+      await saved(p, `${tag}: range`);
+      check((await fileItem(p, 'table-board', 'tb_q3'))?.rows?.[3]?.[3]?.fill === 'blue', `${tag}: and saved`);
+      await p.shot(`${tag}-03-range`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => { const t = await viewItem(p, 'tb_q3'); return cellOf(t, 1, 1)?.fill === 'green' && cellOf(t, 2, 2) === 95 && cellOf(t, 3, 3) === 310; }, `${tag}: one Undo takes all 9 back to their exact forms`);
+      await p.guest(`${ED}.doc.redo(); return true`);
+      // Escape closes the box with no change; No colour takes it off.
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 2, c: 2 }); return true`);
+      await p.click('.dc-wb-table-fill');
+      await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box")', 'the box');
+      await press(p, 'Escape');
+      check(!(await p.guest('return !!doc.querySelector(".dc-wb-fill-box")')) && cellOf(await viewItem(p, 'tb_q3'), 2, 2)?.fill === 'blue', `${tag}: Escape closes the box and changes nothing`);
+      await p.click('.dc-wb-table-fill');
+      await p.click('.dc-wb-fill-box .dc-wb-swatch-btn', { text: 'No colour' });
+      // The colour comes off and the cell is plain again: its digits, as the colour kept them (shared/board/table/fill.ts).
+      await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 2, 2) === '95', `${tag}: No colour takes the colour off and leaves the plain cell`);
+      // Delete keeps the colour; a paste of words keeps it.
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 3, c: 3 }); return true`);
+      await press(p, 'Delete');
+      await checkSoon(async () => JSON.stringify(cellOf(await viewItem(p, 'tb_q3'), 3, 3)) === '{"text":"","fill":"blue"}', `${tag}: Delete empties the cell and keeps its colour`);
+      check(await clip(p, 'paste', 'Pasted'), `${tag}: words are pasted into the cell`);
+      await checkSoon(async () => JSON.stringify(cellOf(await viewItem(p, 'tb_q3'), 3, 3)) === '{"text":"Pasted","fill":"blue"}', `${tag}: a paste of words keeps the cell's colour`);
+      // Heat colours on column C (C2 and C4 blue, C3 and C5 plain): a coloured cell keeps its colour, the legend says so.
+      const c2 = await pixel(p, ...corner(1, 2));
+      const c5 = await pixel(p, ...corner(4, 2));
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 1, c: 2 }); return true`);
+      await press(p, 'F10', { shift: true });
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the menu');
+      await p.click('.dc-popup [role=menuitem]', { text: 'Heat colours on this column' });
+      await checkSoon(async () => p.guest('const l = doc.querySelector(".dc-wb-table-legend"); return !!l && !l.hidden && l.textContent.includes("C2 and C4 keep their own colour.")'), `${tag}: the heat legend says C2 and C4 keep their own colour`);
+      await sleep(300);
+      check(sameColour(await pixel(p, ...corner(1, 2)), c2), `${tag}: C2 keeps its blue over the heat colour`);
+      check(!sameColour(await pixel(p, ...corner(4, 2)), c5), `${tag}: C5 takes its heat colour`);
+      await p.shot(`${tag}-04-heat`);
+      // Ctrl+A picks every cell; one step colours all 20.
+      await press(p, 'a', { ctrl: true });
+      check(JSON.stringify((await p.guest(`return ${ED}.tools.table.colourNow()`)).range) === '{"r0":0,"c0":0,"r1":4,"c1":3}', `${tag}: Ctrl+A in the cells picks every cell`);
+      await p.guest(`${ED}.tools.table.colour('yellow'); return true`);
+      await checkSoon(async () => (await viewItem(p, 'tb_q3')).rows.flat().every((cell) => cell?.fill === 'yellow'), `${tag}: every cell is yellow in one step`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 0, 0) === 'Region' && cellOf(await viewItem(p, 'tb_q3'), 1, 1)?.fill === 'blue', `${tag}: and one Undo takes it back`);
+      // A copy of the table onto another page keeps its colours.
+      await press(p, 'Escape');
+      await p.guest(`${ED}.view.setSelection(['tb_q3']); return true`);
+      await p.guest(`const dt = new DataTransfer(); const el = doc.querySelector('.dc-wb-surface'); el.focus(); el.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true })); win.__board = Object.fromEntries(dt.types.map((t) => [t, dt.getData(t)])); return true`);
+      await p.click('.dc-wb-tab-add');
+      await checkSoon(async () => (await p.guest(`return ${ED}.view.page()?.items.length`)) === 0, `${tag}: a new page`);
+      await p.guest(`const dt = new DataTransfer(); for (const [t, v] of Object.entries(win.__board)) dt.setData(t, v); const el = doc.querySelector('.dc-wb-surface'); el.focus(); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true`);
+      await checkSoon(async () => { const t = (await viewTables(p))[0]; return cellOf(t, 1, 1)?.fill === 'blue' && JSON.stringify(cellOf(t, 3, 3)) === '{"text":"Pasted","fill":"blue"}'; }, `${tag}: the table pasted on the other page keeps its cells' colours`);
+      await saved(p, `${tag}: copy`);
+      await p.close();
+
+      // The agent writes a colour off the palette: it stays in the file, is drawn without a colour, and nothing breaks.
+      const q = await open('page', 1400, 900, theme, `${tag}-hostile`);
+      const file = await fileBoard(q, 'table-board');
+      file.pages[0].items[0].rows[2][1] = { text: '90', fill: 'url(javascript:alert(1))' };
+      file.pages[0].items[0].rows[2][2] = { text: '95', fill: 'green' };
+      await q.host(`${ITEM}.agentWrite('table-board', ${JSON.stringify(JSON.stringify(file))}); true`);
+      await openBoard(q, 'table-board');
+      await center(q, 280, 180, 1.5);
+      await sleep(300);
+      check(cellOf(await viewItem(q, 'tb_q3'), 2, 1)?.fill === 'url(javascript:alert(1))', `${tag}: a colour name off the palette is kept as written`);
+      const hostile = await pixel(q, ...corner(2, 1));
+      const plainNow = await pixel(q, ...corner(2, 0));
+      check(sameColour(hostile, plainNow), `${tag}: and drawn without a colour (${hostile} as ${plainNow})`);
+      check(!sameColour(await pixel(q, ...corner(2, 2)), plainNow), `${tag}: beside a cell the palette colours`);
+      await q.guest(`${ED}.view.setSelection(['tb_q3']); ${ED}.tools.table.enter('tb_q3', { r: 2, c: 1 }); return true`);
+      check((await q.guest(`return ${ED}.tools.table.colourNow().fill`)) === null, `${tag}: the control reads it as no colour`);
+      await q.shot(`${tag}-05-hostile`);
+      await q.close();
+    }
+
     // ------------------------------------------------------------ move rows and columns
     if (part('move')) {
       const tag = `page-1400-${theme}-wb-tables-move`;
@@ -393,6 +552,13 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       console.log('  menu', JSON.stringify(menu));
       check(menu.bottom <= menu.h + 1 && (menu.sh <= menu.ch + 1 || menu.oy === 'auto' || menu.oy === 'scroll'), `${tag}: the options menu fits the screen or scrolls`);
       await p.shot(`${tag}-02-options`);
+      await press(p, 'Escape');
+      await p.guest('doc.querySelector(".dc-wb-table-fill").click(); return true');
+      await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box .dc-wb-swatches")', 'the Cell colour box');
+      const fillBox = await p.guest('const b = doc.querySelector(".dc-wb-fill-box").getBoundingClientRect(); const s = [...doc.querySelectorAll(".dc-wb-fill-box .dc-wb-swatch-btn")].map((n) => n.getBoundingClientRect()); return { l: b.left, r: b.right, t: b.top, bt: b.bottom, w: win.innerWidth, h: win.innerHeight, rows: new Set(s.map((n) => Math.round(n.top))).size, min: Math.min(...s.map((n) => Math.min(n.width, n.height))) }');
+      check(fillBox.l >= 0 && fillBox.r <= fillBox.w && fillBox.t >= 0 && fillBox.bt <= fillBox.h + 1, `${tag}: the Cell colour box fits the screen (${JSON.stringify(fillBox)})`);
+      check(fillBox.rows >= 3 && fillBox.min >= 44, `${tag}: its swatches wrap and are 44 px targets`);
+      await p.shot(`${tag}-03-colour`);
       await p.close();
     }
 
@@ -408,6 +574,30 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await sleep(250);
         check(await p.guest('return !!doc.querySelector(".dc-wb-table-options:not([hidden])")'), `${tag}: the options button shows`);
         await p.shot(`${tag}-01-cells`);
+        await p.close();
+      }
+      // A touch screen in the rail at 320: tap Cell colour, tap Pink.
+      {
+        const tag = `rail-320-${theme}-wb-tables-touch`;
+        console.log(tag);
+        const p = await open('panel', 320, 800, theme, tag, { device: { ...PHONE.device, formFactor: 'desktop' } });
+        await openBoard(p, 'table-board');
+        await center(p, 280, 140, 0.5);
+        await p.guest(`${ED}.view.setSelection(['tb_q3']); ${ED}.tools.table.enter('tb_q3', { r: 1, c: 0 }); return true`);
+        await sleep(250);
+        const tap = async (selector) => {
+          const at = await p.guest(`const r = doc.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`);
+          await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y, id: 0 }] });
+          await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          await sleep(250);
+        };
+        await tap('.dc-wb-table-fill');
+        await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box .dc-wb-swatches")', 'the Cell colour box by touch');
+        const fit = await p.guest('const b = doc.querySelector(".dc-wb-fill-box").getBoundingClientRect(); return b.left >= 0 && b.right <= win.innerWidth');
+        check(fit, `${tag}: the box fits the 320 px rail`);
+        await p.shot(`${tag}-01-box`);
+        await tap('.dc-wb-fill-box [data-colour=pink]');
+        await checkSoon(async () => JSON.stringify(cellOf(await viewItem(p, 'tb_q3'), 1, 0)) === '{"text":"North","fill":"pink"}', `${tag}: a tap on Pink colours the cell`);
         await p.close();
       }
     }

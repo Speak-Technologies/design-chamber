@@ -35,6 +35,8 @@ let mapHintSaid = false;
 export type A11yTree = {
   /** The page, the selection or the camera changed: rebuild the mirror (once per frame). */
   update: () => void;
+  /** Say a short sentence now (a table's cell, a change the keyboard made). */
+  announce: (text: string) => void;
   dispose: () => void;
 };
 
@@ -222,6 +224,9 @@ export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSourc
 
   return {
     update,
+    announce: (text) => {
+      live.textContent = text;
+    },
     dispose: () => {
       if (frame !== 0) cancelAnimationFrame(frame);
       element.removeEventListener('keydown', onKeydown);

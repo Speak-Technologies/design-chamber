@@ -47,6 +47,8 @@ export type BoardToolsDeps = {
   /** Whether the grid is on (new boxes snap to it). Default: on. */
   gridOn?: () => boolean;
   readOnly?: () => boolean;
+  /** Where a table's Cell colour box is mounted (the app root). */
+  popupHost?: () => HTMLElement;
   /** A double-click on a picture: crop it (W2). */
   onCrop?: (id: string) => void;
   /** The board's look as the view draws it; default: the light or dark look by the host theme. */
@@ -252,6 +254,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     say: (text, tone) => deps.say?.(text, tone),
     ...(deps.announce ? { announce: deps.announce } : {}),
     ...(deps.onTableGone ? { onGone: deps.onTableGone } : {}),
+    ...(deps.popupHost ? { popupHost: deps.popupHost } : {}),
+    look: () => sceneLook(),
     coarse: deps.coarse === true,
   });
 

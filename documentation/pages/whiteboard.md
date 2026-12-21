@@ -435,21 +435,33 @@ What tables do (WP-W2). Code: `src/ui/whiteboard/tools/table.ts`, the pure rules
 - On a touch screen each column edge is a 44 px target; the line it shows stays the header row's height.
 - Paste in the cells fills from the picked cell and grows the table when it needs room. Ctrl+C copies the range as
   tab-separated text a spreadsheet takes; a cell starting with =, +, - or @ is copied with a ' in front so no formula
-  runs. Delete or Backspace empties the range.
+  runs. Delete or Backspace empties the range and keeps the cells' colours. Ctrl+A picks every cell. A paste of
+  words into a picked cell goes into that cell (a spreadsheet does the same) and keeps its colour.
 
 ### Rows, columns and the look
 
 - **Table options** (the ⋯ at the table's top right, or Shift+F10): Add row above or below, Add column left or
   right, Move row up or down, Move column left or right, the header row and the header column on or off, a column's
-  alignment, heat colours on a column or a row, Copy cells, Delete row, Delete column. On a phone the menu scrolls.
+  alignment, Cell colour, heat colours on a column or a row, Copy cells, Delete row, Delete column. On a phone the
+  menu scrolls.
 - **Move a row or column**: drag the handle beside the picked cell's row (at the table's left) or above its column; a
   line shows where it lands. The cells, the column's width and alignment, and heat colours go with it, in one undo
   step. From the keyboard: Alt+Shift+Up and Down move the row, and the menu moves either. Steps: pick a cell, drag
   its handle: 2.
+- **Cell colour**: the swatch button beside Table options (it shows the colour now: a dot of it, empty for none,
+  half filled for mixed), or **Cell colour…** in that menu. It colours the picked cell or range, or every cell when
+  the table is selected without a pick. The box says what it colours and the colour now ("B2 to D4: mixed"), then
+  offers **No colour** and the sticky colours, each named in words; the colour now has a check. Arrow keys move
+  between them, Enter picks, Escape closes with no change. One undo step however many cells; Redo puts it back. No
+  colour takes the colour off. Typing, Delete and a paste keep a cell's colour. A screen reader hears "Green on 9
+  cells", and a cell's name says its colour ("Row 2, column 2: 120, green"). On a touch screen the swatches are
+  44 px. Steps to colour a cell by mouse: double-click the cell, Cell colour, the colour: 3. By keyboard: Enter on
+  the table, arrows to the cell, Shift+F10, arrows to Cell colour, Enter, arrows to the colour, Enter.
 - **Heat colours**: once on, the menu names the cells that aren't numbers ("2 cells aren’t numbers", with "B1 and B5
   are left without a colour." under it) and offers the scale: green to red, red to green, or light to dark blue. A
   legend under the selected table shows the line with its lowest and highest number, and is read as "Heat colours on
-  column B: lowest 90, highest 200". In forced colours the cells and the legend show no colours.
+  column B: lowest 90, highest 200". A cell with its own colour keeps it, and the legend says so ("C2 and C4 keep their
+  own colour."). In forced colours the cells and the legend show no colours.
 - Keys: Alt+Up and Alt+Down add a row, Alt+Left and Alt+Right add a column, Alt+Backspace deletes the row and
   Alt+Shift+Backspace the column. A table keeps at least one row and one column.
 - **Column width**: drag a column's right edge in the header row, or Alt+Shift+Left and Right in 20-unit steps. The

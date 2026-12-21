@@ -10,19 +10,25 @@
 //   the table’s top right, or Shift+F10), with the header row, alignment, heat colours and Copy.
 // - Column edges can be dragged (grips along the top while the table is selected).
 // - Ctrl+C copies the range as text a spreadsheet takes (a formula is never run); a paste fills cells from the active one.
+// - Cell colour (the swatch button beside Table options, or Cell colour in its menu) colours the range, or every cell
+//   when none is picked, from the block palette, in one undo step; No colour takes it off. Ctrl+A picks every cell.
+//   Typing, Delete and a paste keep a cell's colour (shared/board/table/fill.ts).
 //
 // Every edit is one undo step. A cap answers with its sentence. When the agent removes the table while a cell is being
 // typed in, the words go to the editor’s "removed while you were editing" notice (`onGone`).
 
 import type { BoardItem, BoardOp } from '../../../shared/board/schema.ts';
 import { cellAt, cellBox, tableGeometry, tableSize } from '../../../shared/board/scene/table.ts';
+import type { SceneLook } from '../../../shared/board/scene/build.ts';
 import { cellText } from '../../../shared/board/table/copy.ts';
+import { cellFill, type CellFill } from '../../../shared/board/table/fill.ts';
 import type { TableGrid } from '../../../shared/board/table/tsv.ts';
 import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
-import { openMenu, type MenuEntry } from '../../components/kit.ts';
+import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
 import type { Box, Point } from '../../model/board/geometry.ts';
 import {
+  allCells,
   alignColOps,
   CELL_CHARS_CUT,
   cellLabel,
@@ -35,6 +41,8 @@ import {
   deleteColOps,
   deleteRowOps,
   drawnColWidths,
+  fillRangeOps,
+  fillSentence,
   headerColOps,
   headerRowOps,
   HEAT_SCALES,
@@ -48,6 +56,7 @@ import {
   moveTarget,
   newTableOps,
   pasteIntoOps,
+  rangeFill,
   rangeOf,
   setCellOps,
   tableCutSentence,
@@ -55,7 +64,9 @@ import {
   type CellRange,
   type Edit,
 } from '../../model/board/table/table-edit.ts';
-import { heatFacts, type HeatScaleId } from '../../model/board/table/table-heat.ts';
+import { cellName, heatFacts, type HeatScaleId } from '../../model/board/table/table-heat.ts';
+import { palettesFor } from '../chrome/palettes.ts';
+import { focusSwatchGrid, mountSwatchGrid, SWATCH_MIXED } from '../chrome/swatch-grid.ts';
 import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ToolHost } from './tool-host.ts';
@@ -72,6 +83,10 @@ export type TableDeps = {
   onGone?: (was: TableWas, kept: KeptWords, words: string) => void;
   /** A touch screen: bigger grips and the options button. */
   coarse?: boolean;
+  /** Where the Cell colour box is mounted (the app root); the page’s body when omitted. */
+  popupHost?: () => HTMLElement;
+  /** The look the board is drawn with: the open cell field shows a coloured cell’s colour and ink. */
+  look?: () => SceneLook;
 };
 
 export type TableController = {
@@ -89,6 +104,10 @@ export type TableController = {
   copy: () => string | null;
   /** Empty the range (Ctrl+X after the copy): one undo step. */
   clearRange: () => void;
+  /** Colour the range (every cell when none is picked), null takes it off: one undo step. */
+  colour: (fill: CellFill | null) => void;
+  /** The range’s colour now, or null when no table is selected. */
+  colourNow: () => { fill: CellFill | null | 'mixed'; range: CellRange } | null;
   /** The board’s page or selection changed: follow the table, notice it went. */
   sync: () => void;
   /** The camera moved: the cell field, grips and options button follow. */
@@ -131,7 +150,12 @@ export const createTableController = (deps: TableDeps): TableController => {
   // from the keyboard, so the handles are hidden from screen readers).
   const rowHandle = h('div', { class: 'dc-wb-table-move', 'data-axis': 'row', 'aria-hidden': 'true', title: 'Drag to move the row (Alt+Shift+Up or Down)', hidden: true }, icon('grip', 14));
   const colHandle = h('div', { class: 'dc-wb-table-move', 'data-axis': 'col', 'aria-hidden': 'true', title: 'Drag to move the column (Table options, Move column)', hidden: true }, icon('grip', 14));
-  layer.append(grips, legend, rowHandle, colHandle, input, options);
+  // Cell colour: beside Table options, the colour now as a dot (empty for none, split for mixed).
+  const fillDot = h('span', { class: 'dc-wb-swatch', 'aria-hidden': 'true' });
+  const fillButton = h('button', { type: 'button', class: 'oc-sdk dc-wb-table-fill', 'aria-label': 'Cell colour', title: 'Cell colour', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', hidden: true }, fillDot);
+  const legendOwn = h('span', { class: 'dc-wb-table-legend-own' });
+  legend.append(legendOwn);
+  layer.append(grips, legend, rowHandle, colHandle, input, fillButton, options);
 
   const tableOf = (id: string): BoardItem | null => {
     const item = view.item(id);
@@ -235,6 +259,7 @@ export const createTableController = (deps: TableDeps): TableController => {
     const frame = item === null ? null : frameOf(item.id);
     const turned = item === null ? false : (view.itemFrame(item.id)?.rotation ?? 0) !== 0;
     options.hidden = item === null || frame === null || host.readOnly();
+    fillButton.hidden = options.hidden;
     grips.hidden = options.hidden || turned;
     placeLegend(item, frame, turned);
     placeMoveHandles(item, frame, turned);
@@ -247,6 +272,9 @@ export const createTableController = (deps: TableDeps): TableController => {
     const size = deps.coarse === true ? 44 : 28;
     options.style.left = `${Math.round(topRight.x - size)}px`;
     options.style.top = `${Math.round(topRight.y - size - 6)}px`;
+    fillButton.style.left = `${Math.round(topRight.x - size * 2 - 4)}px`;
+    fillButton.style.top = options.style.top;
+    paintFillButton(item);
     if (!grips.hidden) {
       const geo = tableGeometry(item, frame);
       const width = deps.coarse === true ? GRIP_TOUCH_PX * 2 : GRIP_PX * 2;
@@ -290,11 +318,14 @@ export const createTableController = (deps: TableDeps): TableController => {
       return;
     }
     legendLine.textContent = `${facts.line}:`;
+    // Cells with a colour of their own show it instead of the heat colour; the legend says which.
+    legendOwn.textContent = facts.ownColour ?? '';
+    legendOwn.hidden = facts.ownColour === null;
     legendMin.textContent = facts.min;
     legendMax.textContent = facts.max;
     // The scale's own colours (checked #rrggbb from the heat rules), the same the cells are drawn in.
     legendBar.style.backgroundImage = `linear-gradient(to right, ${facts.colors.join(', ')})`;
-    legend.setAttribute('aria-label', `Heat colours on ${facts.line.replace(/^Row/, 'row').replace(/^Column/, 'column')}: lowest ${facts.min}, highest ${facts.max}${facts.notNumbers === null ? '' : `. ${facts.notNumbers}`}`);
+    legend.setAttribute('aria-label', `Heat colours on ${facts.line.replace(/^Row/, 'row').replace(/^Column/, 'column')}: lowest ${facts.min}, highest ${facts.max}${facts.notNumbers === null ? '' : `. ${facts.notNumbers}`}${facts.ownColour === null ? '' : `. ${facts.ownColour}`}`);
     const at = view.toScreen({ x: frame.x, y: frame.y + frame.h });
     legend.style.left = `${Math.round(at.x)}px`;
     legend.style.top = `${Math.round(at.y + 6)}px`;
@@ -314,8 +345,8 @@ export const createTableController = (deps: TableDeps): TableController => {
     rowHandle.style.left = `${Math.round(rowMid.x - size - 4)}px`;
     rowHandle.style.top = `${Math.round(rowMid.y - size / 2)}px`;
     const colMid = view.toScreen({ x: ((geo.xs[cell.c] ?? frame.x) + (geo.xs[cell.c + 1] ?? frame.x)) / 2, y: frame.y });
-    // Kept clear of the options button at the table's top right.
-    const optionsLeft = view.toScreen({ x: frame.x + frame.w, y: frame.y }).x - (deps.coarse === true ? 44 : 28);
+    // Kept clear of the Cell colour and options buttons at the table's top right.
+    const optionsLeft = view.toScreen({ x: frame.x + frame.w, y: frame.y }).x - (deps.coarse === true ? 44 : 28) * 2 - 4;
     colHandle.style.left = `${Math.round(Math.min(colMid.x - size / 2, optionsLeft - size - 4))}px`;
     colHandle.style.top = `${Math.round(colMid.y - size - 4)}px`;
   };
@@ -430,6 +461,12 @@ export const createTableController = (deps: TableDeps): TableController => {
     const cell = mode.active;
     const now = cellText((item.rows as unknown[][] | undefined)?.[cell.r]?.[cell.c] as never);
     field = { cell, was, original: now };
+    // A coloured cell keeps its colour and ink while it is typed in (the board's own rendering, never a CSS name).
+    const look = deps.look?.();
+    const fill = cellFill((item.rows as unknown[][] | undefined)?.[cell.r]?.[cell.c]);
+    const paint = fill !== null && look !== undefined && look.edge === undefined ? look.paint(fill, 'sticky') : null;
+    input.style.background = paint ?? '';
+    input.style.color = paint === null || look === undefined ? '' : look.inkOn(paint);
     input.value = start ?? now;
     input.setAttribute('aria-label', cellLabel(item, cell));
     placeDom();
@@ -494,6 +531,87 @@ export const createTableController = (deps: TableDeps): TableController => {
   });
   input.addEventListener('pointerdown', (event) => event.stopPropagation());
 
+  // ---------------------------------------------------------------- cell colour
+  /** What a colour change covers: the picked range in the cells, else every cell of the selected table. */
+  const fillTarget = (): { item: BoardItem; range: CellRange; picked: boolean } | null => {
+    const item = selectedTable();
+    if (item === null) return null;
+    if (mode !== null && mode.id === item.id) return { item, range: rangeOf(mode.anchor, mode.active), picked: true };
+    return { item, range: allCells(item), picked: false };
+  };
+  const fillWords = (fill: CellFill | null | 'mixed'): string => (fill === 'mixed' ? 'mixed' : fill === null ? 'no colour' : fill);
+  /** The range in words: "B2", "B2 to D4", "Every cell". */
+  const rangeWords = (target: { item: BoardItem; range: CellRange; picked: boolean }): string => {
+    const { range, item } = target;
+    const all = allCells(item);
+    if (!target.picked || (range.r0 === all.r0 && range.c0 === all.c0 && range.r1 === all.r1 && range.c1 === all.c1)) return 'Every cell';
+    const a = cellName({ r: range.r0, c: range.c0 });
+    const b = cellName({ r: range.r1, c: range.c1 });
+    return a === b ? a : `${a} to ${b}`;
+  };
+
+  /** The swatch button shows the colour now: a dot of it, empty for none, half and half for mixed. */
+  const paintFillButton = (item: BoardItem): void => {
+    const target = fillTarget();
+    if (target === null || target.item.id !== item.id) return;
+    const fill = rangeFill(target.item, target.range);
+    const swatch = fill === 'mixed' || fill === null ? null : palettesFor(view.scheme()).block.find((one) => one.name === fill);
+    fillDot.dataset.empty = String(fill === null);
+    fillDot.dataset.mixed = String(fill === 'mixed');
+    if (swatch === null || swatch === undefined) fillDot.style.removeProperty('--dc-swatch');
+    else fillDot.style.setProperty('--dc-swatch', swatch.css);
+    fillButton.setAttribute('aria-label', `Cell colour: ${fillWords(fill)}`);
+  };
+
+  const colour = (fill: CellFill | null): void => {
+    const target = fillTarget();
+    if (target === null || !changeable(target.item)) return;
+    const ops = fillRangeOps(target.item, target.range, fill);
+    if (ops.length === 0) return;
+    host.commit(ops, fill === null ? 'Clear cell colour' : 'Cell colour');
+    const { range } = target;
+    deps.announce?.(fillSentence(fill, (range.r1 - range.r0 + 1) * (range.c1 - range.c0 + 1)));
+    placeDom();
+  };
+
+  let fillBox: PopoverHandle | null = null;
+  /** The Cell colour box: the range in words with its colour now, No colour, then the block palette. */
+  const openFill = (anchor: HTMLElement): void => {
+    if (fillBox !== null) {
+      fillBox.close(false);
+      fillBox = null;
+      return;
+    }
+    const target = fillTarget();
+    if (target === null || !changeable(target.item)) return;
+    closeMenu?.();
+    const now = rangeFill(target.item, target.range);
+    const box = openPopover(deps.popupHost?.() ?? doc.body, anchor, { title: 'Cell colour', onClose: () => (fillBox = null) });
+    fillBox = box;
+    box.el.classList.add('dc-wb-fill-box');
+    box.el.addEventListener('pointerdown', (event) => event.stopPropagation());
+    const grid = mountSwatchGrid({
+      swatches: palettesFor(view.scheme()).block,
+      current: now === 'mixed' ? SWATCH_MIXED : now,
+      label: `Colours for ${rangeWords(target)}`,
+      none: 'No colour',
+      onPick: (name) => {
+        box.close(false);
+        colour(name as CellFill | null);
+        view.element.focus({ preventScroll: true });
+      },
+    });
+    box.body.append(h('p', { class: 'dc-wb-fill-now' }, `${rangeWords(target)}: ${fillWords(now)}`), grid);
+    box.reposition();
+    focusSwatchGrid(grid);
+  };
+  fillButton.addEventListener('pointerdown', (event) => event.stopPropagation());
+  fillButton.addEventListener('click', () => {
+    const item = selectedTable();
+    if (item === null) return;
+    openFill(fillButton);
+  });
+
   // ---------------------------------------------------------------- the options menu
   /** With heat colours on: the cells that are not numbers, by name, then the scales and Off. */
   const heatEntries = (item: BoardItem): MenuEntry[] => {
@@ -506,6 +624,14 @@ export const createTableController = (deps: TableDeps): TableController => {
     }
     entries.push({ id: 'heat-off', label: 'Heat colours off' });
     return entries;
+  };
+
+  /** The colour now in the menu's words: "Green", "Mixed", "None". */
+  const fillLabelNow = (): string => {
+    const target = fillTarget();
+    const fill = target === null ? null : rangeFill(target.item, target.range);
+    const words = fillWords(fill);
+    return fill === null ? 'None' : `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
   };
 
   const edits = (id: string, cell: Cell): { entries: MenuEntry[]; run: (choice: string) => void } => {
@@ -533,6 +659,7 @@ export const createTableController = (deps: TableDeps): TableController => {
       { id: 'align-center', label: 'Align column centre' },
       { id: 'align-right', label: 'Align column right' },
       { separator: true },
+      { id: 'fill', label: 'Cell colour…', hint: fillLabelNow() },
       { id: 'heat-col', label: heat?.axis === 'col' && heat.index === cell.c ? 'Heat colours on this column (on)' : 'Heat colours on this column' },
       { id: 'heat-row', label: heat?.axis === 'row' && heat.index === cell.r ? 'Heat colours on this row (on)' : 'Heat colours on this row' },
       ...(heat !== null ? heatEntries(item) : []),
@@ -625,6 +752,11 @@ export const createTableController = (deps: TableDeps): TableController => {
     const menu = edits(item.id, cell);
     closeMenu?.();
     closeMenu = openMenu(options, menu.entries, (choice) => {
+      if (choice === 'fill') {
+        // The colour box, from the swatch button beside the menu's (what it colours stays as picked).
+        openFill(fillButton.hidden ? options : fillButton);
+        return;
+      }
       menu.run(choice);
       if (mode === null) enter(item.id, cell, false);
       view.element.focus({ preventScroll: true });
@@ -659,6 +791,16 @@ export const createTableController = (deps: TableDeps): TableController => {
     if (event.key === 'Escape') {
       take();
       leave();
+      return;
+    }
+    if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
+      // Every cell, as a spreadsheet picks them (not every item on the board).
+      take();
+      const all = allCells(item);
+      mode = { ...mode, anchor: { r: all.r0, c: all.c0 }, active: { r: all.r1, c: all.c1 } };
+      deps.announce?.(`Every cell picked, ${(all.r1 + 1) * (all.c1 + 1)} cells`);
+      placeDom();
+      view.requestOverlay();
       return;
     }
     if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
@@ -778,6 +920,7 @@ export const createTableController = (deps: TableDeps): TableController => {
     if (mode === null) return;
     closeField(true, refocus);
     closeMenu?.();
+    fillBox?.close(false);
     mode = null;
     pressing = null;
     placeDom();
@@ -859,6 +1002,11 @@ export const createTableController = (deps: TableDeps): TableController => {
       const item = tableOf(mode.id);
       return item === null ? null : copyRangeText(item, rangeOf(mode.anchor, mode.active) as CellRange);
     },
+    colour,
+    colourNow: () => {
+      const target = fillTarget();
+      return target === null ? null : { fill: rangeFill(target.item, target.range), range: target.range };
+    },
     clearRange: () => {
       if (mode === null) return;
       const item = tableOf(mode.id);
@@ -901,6 +1049,7 @@ export const createTableController = (deps: TableDeps): TableController => {
       if (disposed) return;
       disposed = true;
       closeMenu?.();
+      fillBox?.close(false);
       stopOverlay();
       view.element.removeEventListener('keydown', onKey, true);
       view.element.removeEventListener('pointerdown', onDown, true);

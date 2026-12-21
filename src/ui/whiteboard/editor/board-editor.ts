@@ -335,6 +335,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     taken,
     gridOn: () => gridOf(doc.state().board) !== 'none',
     readOnly: () => readOnlyIn(doc.state()),
+    popupHost: () => ctx.actions.host,
+    // A table's cell and a colour change are said through the mirror's live region (made just below the tools).
+    announce: (text) => {
+      if (live()) a11y.announce(text);
+    },
     onCrop: (id) => {
       if (live() && mode === 'edit') crop.open(id);
     },

@@ -168,6 +168,7 @@
 .dc-wb-play:focus-visible,
 .dc-wb-player-btn:focus-visible,
 .dc-wb-table-options:focus-visible,
+.dc-wb-table-fill:focus-visible,
 .dc-wb-player-scrub:focus-visible {
   outline: none;
   box-shadow: var(--dc-ring);
@@ -286,7 +287,8 @@
 .dc-wb-cell-input[hidden] {
   display: none;
 }
-.dc-wb-table-options {
+.dc-wb-table-options,
+.dc-wb-table-fill {
   position: absolute;
   display: grid;
   place-items: center;
@@ -301,14 +303,17 @@
   cursor: pointer;
   pointer-events: auto;
 }
-.dc-wb-table-options:hover {
+.dc-wb-table-options:hover,
+.dc-wb-table-fill:hover {
   background: var(--oc-hover);
 }
 .dc-wb-table-options[hidden],
+.dc-wb-table-fill[hidden],
 .dc-wb-table-grips[hidden] {
   display: none;
 }
-[data-dc-pointer='coarse'] .dc-wb-table-options {
+[data-dc-pointer='coarse'] .dc-wb-table-options,
+[data-dc-pointer='coarse'] .dc-wb-table-fill {
   width: var(--dc-touch);
   height: var(--dc-touch);
 }
@@ -424,6 +429,7 @@
   .dc-wb-tile,
   .dc-wb-player,
   .dc-wb-table-options,
+  .dc-wb-table-fill,
   .dc-wb-table-legend,
   .dc-wb-table-move,
   .dc-wb-play {
@@ -560,4 +566,26 @@
     border: 1px solid CanvasText;
     background: Canvas;
   }
+}
+
+/* Cell colour: the swatch button beside Table options, and its box (the board's colour grid, swatch-grid.ts). */
+.dc-wb-table-fill .dc-wb-swatch {
+  width: var(--dc-s4);
+  height: var(--dc-s4);
+}
+/* Mixed: half the button's own ink, half empty, so it reads as "more than one" without a colour of its own. */
+.dc-wb-table-fill .dc-wb-swatch[data-mixed='true'] {
+  background: linear-gradient(135deg, var(--oc-fg) 0 50%, transparent 50% 100%);
+}
+.dc-wb-fill-now {
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s2) 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wb-table-legend-own {
+  color: var(--oc-muted);
+}
+.dc-wb-table-legend-own[hidden] {
+  display: none;
 }

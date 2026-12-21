@@ -93,8 +93,15 @@ never by writing a file itself.
   file, drawn without a colour and listed as a warning naming the row and column; a `fill` that isn't
   text is refused. Typing, Delete and a spreadsheet paste change the words and keep the colour; copied
   text carries no colour; a table copied as a whole, moved rows and columns, Undo and the agent's-changes
-  Undo all keep it. The editor's colour menu for cells is not built yet: today a colour comes from the
-  agent or from a pasted table.
+  Undo all keep it. In the editor, **Cell colour** (the swatch button beside Table options, or Cell
+  colour in that menu) colours the picked range, or every cell when the table is selected without a
+  pick, as one `cells` op (one undo step, however many cells); **No colour** takes it off and leaves
+  the plain cell, a number's digits staying as text. The colour box is the board's one colour grid
+  (`src/ui/whiteboard/chrome/swatch-grid.ts`, shared with the format row's Colour): No colour, then
+  the palette, each named in words, the colour now pressed with a check, none pressed for a mixed
+  range, arrow keys between them, 44 px on touch. Delete empties a cell and keeps its colour. A
+  coloured cell in a heat line keeps its colour and still counts for the lowest and highest; the
+  legend names it ("C2 and C4 keep their own colour.").
 
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
