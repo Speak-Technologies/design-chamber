@@ -153,7 +153,7 @@ Uses: canvas, present, pptx, pdf
 They say: "the quarterly review deck with our numbers".
 [data] Make: a data page for the numbers and a deck canvas as R11. Say: "I'll keep the numbers on a data page and show parts of it in the deck."
 [!data] Make: a deck canvas as R11. Say: "I'll build the deck from your file and name each number's source."
-[data] Layout: a slide shows a part of the data page with <img data-dc-part="<slug>#<part>">. See reference/data.md.
+[data] Layout: a slide shows a part of the data page with <img data-dc-part="<slug>#<part>">. See reference/data-show.md.
 [!data] Layout: take each number from the file as it is, and name the file and its date in the screen's description. Never round up or invent a figure.
 They can then: present it, comment on a slide.
 Way out: Present, Slides (PPTX), PDF.

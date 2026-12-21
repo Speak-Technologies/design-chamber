@@ -2,6 +2,8 @@
 
 For a data page that already works. Building one is in reference/data.md.
 
+The page's Export menu saves a CSV of each dataset (every row), a snapshot (one HTML file whose numbers don't update), a picture (PNG), a PDF and a ZIP of the page's folder. The snapshot, picture and PDF need a part on the page.
+
 ## Chart colours from a design system
 
 Charts use the app theme's colours. Nothing links a data page to a design system yet. To use a system's colours, copy its tokens.css to `<slug>/system/tokens.css`: from `_systems/<id>/tokens.css` in the Designs folder, or from `<design>/system/tokens.css` in a design that uses it. Copy the file, never a link or symlink: it is ignored.
