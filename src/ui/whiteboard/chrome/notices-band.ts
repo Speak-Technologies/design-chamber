@@ -6,7 +6,7 @@
 import { plural } from '../../model/format.ts';
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
-import { noticesMax, noticeView, visibleNotices, type BandNotice, type NoticeAction, type NoticeView } from './notice-model.ts';
+import { noticesMax, noticeView, runNoticeAction, visibleNotices, type BandNotice, type NoticeAction, type NoticeView } from './notice-model.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from './port.ts';
 import { watchScrollEdges } from './scroll-edges.ts';
 
@@ -33,44 +33,7 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
   const openLists = new Set<string>();
   let layout = initial.layout;
 
-  const run = (action: NoticeAction, notice: NoticeView, itemId: string | null = null): void => {
-    switch (action.id) {
-      case 'show':
-        actions.showChange(notice.id);
-        break;
-      case 'undo':
-        actions.undoAgentChange(notice.id);
-        break;
-      case 'use-mine':
-        actions.useMine(notice.id, itemId);
-        break;
-      case 'try-again':
-        actions.retrySave();
-        break;
-      case 'ask-to-fix':
-        actions.askToFix(notice.id);
-        break;
-      case 'restore-last-good':
-        actions.restoreLastGood(notice.id);
-        break;
-      // A row of the folded notice acts on its own waiting item (`itemId`).
-      case 'put-back':
-        actions.putBack(itemId ?? notice.id);
-        break;
-      case 'discard-typed':
-        actions.dismissNotice(itemId ?? notice.id);
-        break;
-      case 'put-all-back':
-        actions.putBackAll();
-        break;
-      case 'discard-all':
-        actions.discardAllTyped();
-        break;
-      case 'restore-before-agent':
-        actions.restoreBeforeAgent(notice.id);
-        break;
-    }
-  };
+  const run = (action: NoticeAction, notice: NoticeView, itemId: string | null = null): void => runNoticeAction(actions, action.id, notice.id, itemId);
 
   const button = (action: NoticeAction, notice: NoticeView, itemId: string | null, className: string): HTMLButtonElement => {
     const b = h('button', { type: 'button', class: `oc-sdk dc-wb-notice-btn ${className}`.trim(), 'data-action': action.id, ...(action.describe ? { 'aria-label': action.describe } : {}) }, action.label);

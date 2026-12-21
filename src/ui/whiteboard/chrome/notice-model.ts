@@ -5,7 +5,7 @@
 
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import { plural } from '../../model/format.ts';
-import type { BoardLayout, ChromeNotice, ClashEntry, ClashField, PageEntry, SaveState } from './port.ts';
+import type { BoardLayout, ChromeActions, ChromeNotice, ClashEntry, ClashField, PageEntry, SaveState } from './port.ts';
 
 /** How many notices show at once on the page; older ones wait behind them until the newer ones are dismissed. */
 export const NOTICES_VISIBLE_MAX = 3;
@@ -21,7 +21,7 @@ const NAME_MAX = 40;
 const REASON_MAX = 160;
 
 export type NoticeTone = 'info' | 'warning' | 'error';
-export type NoticeActionId = 'show' | 'undo' | 'use-mine' | 'try-again' | 'ask-to-fix' | 'restore-last-good' | 'put-back' | 'discard-typed' | 'put-all-back' | 'discard-all' | 'restore-before-agent';
+export type NoticeActionId = 'show' | 'undo' | 'use-mine' | 'try-again' | 'ask-to-fix' | 'restore-last-good' | 'put-back' | 'discard-typed' | 'put-all-back' | 'discard-all' | 'redo-agent';
 
 export type NoticeAction = { id: NoticeActionId; label: string; /** What a screen reader hears when the label alone is not enough. */ describe?: string };
 
@@ -140,7 +140,7 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       // A sentence of what is now, and Redo, the opposite of the Undo that led here (never Undo on an undo).
       const what = plural(notice.count, 'item');
       const text = `The agent’s changes to ${what} are undone.`;
-      return { id: notice.id, tone: 'info', text, detail: null, actions: [{ id: 'restore-before-agent', label: 'Redo', describe: `Redo the agent’s changes to ${what}` }], clashes: [], announce: text };
+      return { id: notice.id, tone: 'info', text, detail: null, actions: [{ id: 'redo-agent', label: 'Redo', describe: `Redo the agent’s changes to ${what}` }], clashes: [], announce: text };
     }
     case 'other-view': {
       const text = otherViewSentence(notice.clashes.length);
@@ -198,6 +198,38 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
     }
     case 'info':
       return { id: notice.id, tone: notice.tone, text: shortText(notice.text, REASON_MAX), detail: null, actions: [], clashes: [], announce: shortText(notice.text, REASON_MAX) };
+  }
+};
+
+/**
+ * What a notice button does: the chrome action its id stands for, with the notice's id (`itemId`: the row's item, for a
+ * button in a notice's list). The table every button goes through, so a label never runs another action.
+ */
+export const runNoticeAction = (actions: ChromeActions, id: NoticeActionId, noticeId: string, itemId: string | null = null): void => {
+  switch (id) {
+    case 'show':
+      return actions.showChange(noticeId);
+    case 'undo':
+      return actions.undoAgentChange(noticeId);
+    case 'redo-agent':
+      return actions.redoAgentChange(noticeId);
+    case 'use-mine':
+      return actions.useMine(noticeId, itemId);
+    case 'try-again':
+      return actions.retrySave();
+    case 'ask-to-fix':
+      return actions.askToFix(noticeId);
+    case 'restore-last-good':
+      return actions.restoreLastGood(noticeId);
+    // A row of the folded notice acts on its own waiting item (`itemId`).
+    case 'put-back':
+      return actions.putBack(itemId ?? noticeId);
+    case 'discard-typed':
+      return actions.dismissNotice(itemId ?? noticeId);
+    case 'put-all-back':
+      return actions.putBackAll();
+    case 'discard-all':
+      return actions.discardAllTyped();
   }
 };
 

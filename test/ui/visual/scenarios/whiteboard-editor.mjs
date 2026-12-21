@@ -1389,6 +1389,38 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.close();
   }
 
+  // ------------------------------------------------------------ Redo after Undo on the agent's change
+  // The buttons pressed for real: Undo in the agent's notice, then Redo in "The agent’s changes to N items are undone.".
+  // Redo brings the changes back as one step (no Versions drawer), the notice goes, the keyboard is on the board, and
+  // the tool bar's Undo takes them away again.
+  if (part('redo')) {
+    for (const [surface, width, height, extra, name] of [['page', 1400, 900, {}, 'page-1400'], ['panel', 320, 800, {}, 'rail-320'], ['panel', PHONE.width, PHONE.height, { device: PHONE.device }, 'phone-390']]) {
+      const tag = `${name}-dark-wb-editor-redo`;
+      console.log(tag);
+      const p = await open(surface, width, height, 'dark', tag, extra);
+      await openBoard(p, 'sprint-retro');
+      const has = () => p.guest(`return ${ED}.view.page().items.some((i) => i.id === "st_agent1")`);
+      const noticeWith = (words) => p.guest(`return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes(${JSON.stringify(words)}))`);
+      const file = await fileBoard(p, 'sprint-retro');
+      file.pages.find((pg) => pg.id === 'p_ideas').items.push({ id: 'st_agent1', type: 'sticky', x: 80, y: 420, w: 200, h: 200, text: 'Agent: owners', color: 'purple' });
+      await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(file))}); true`);
+      await checkSoon(() => noticeWith('The agent changed'), `${tag}: the agent's notice`);
+      check(await has(), `${tag}: the agent's sticky is on the board`);
+      await p.click('.dc-wb-notice-btn', { text: 'Undo' });
+      await checkSoon(() => noticeWith('are undone'), `${tag}: Undo says the changes are undone`);
+      check(!(await has()), `${tag}: and the sticky is gone`);
+      await p.click('.dc-wb-notice-btn', { text: 'Redo' });
+      await checkSoon(has, `${tag}: Redo brings the agent's sticky back`);
+      await checkSoon(async () => !(await noticeWith('are undone')), `${tag}: and the notice goes`);
+      check(!(await p.guest('return [...doc.querySelectorAll(".dc-sheet-title, [role=dialog] h2")].some((t) => t.textContent.trim() === "Versions")')), `${tag}: no Versions drawer opens`);
+      await checkSoon(() => p.guest('return doc.activeElement === doc.querySelector(".dc-wb-surface")'), `${tag}: the keyboard is on the board`);
+      await p.shot(`${tag}-01-after-redo`);
+      await p.click('.dc-wb-chrome button[aria-label^="Undo"]');
+      await checkSoon(async () => !(await has()), `${tag}: the tool bar's Undo takes the agent's sticky away again`);
+      await p.close();
+    }
+  }
+
   // ------------------------------------------------------------ an empty new topic
   // A topic made with Tab and left with nothing typed goes again, as an empty new sticky does: one undo step, Redo brings
   // it back. One with words stays, so does the empty one Enter or Tab went on from, and the central topic always.

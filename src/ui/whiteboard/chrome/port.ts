@@ -128,7 +128,8 @@ export type ChromeActions = {
   /** Every waiting "removed while you were editing" item back with its words, then Discard all for the words. */
   putBackAll: () => void;
   discardAllTyped: () => void;
-  restoreBeforeAgent: (noticeId: string) => void;
+  /** Redo in the "changes are undone" notice: the agent's changes back as one undo step; the notice goes. */
+  redoAgentChange: (noticeId: string) => void;
   dismissNotice: (noticeId: string) => void;
   /** The selection bar on a touch screen: Duplicate and Delete what is selected, each one undo step. */
   duplicateSelection: () => void;

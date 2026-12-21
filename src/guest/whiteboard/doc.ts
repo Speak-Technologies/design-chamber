@@ -124,6 +124,8 @@ export type BoardDoc = {
   putBack(noticeId: string): ApplyOutcome;
   /** Take back the agent's changes of a notice item by item (A4), all of them or only `itemIds`. One undo step. */
   undoAgentChange(noticeId: string, itemIds?: readonly string[]): ApplyOutcome;
+  /** Redo in the agent-undone notice: the agent's changes back as one undo step of the user's own; the notice goes. */
+  redoAgentChange(noticeId: string): ApplyOutcome;
   /** For Show: the page with the most changes and the changed ids on it. */
   noticeChange(noticeId: string): { pageId: string; ids: string[] } | null;
   dismissNotice(noticeId: string): void;
@@ -201,9 +203,12 @@ type AgentRecord = {
   prunedUndo: boolean;
   /** The changes grew past what one undo step can hold: Undo is no longer offered for this notice. */
   undoGone: boolean;
+  /** Ops that bring back what Undo in this notice took away, the newest undo's first (for Redo once all is undone). */
+  redo: BoardOp[];
 };
 type OtherRecord = { kind: 'other'; id: string; clashes: BoardClash[]; mine: BoardFile };
-type PlainRecord = { kind: 'plain'; notice: DocNotice };
+/** `redo`: on an agent-undone notice, the ops its Redo commits. */
+type PlainRecord = { kind: 'plain'; notice: DocNotice; redo?: BoardOp[] };
 type NoticeRecord = AgentRecord | OtherRecord | PlainRecord;
 
 const recordId = (record: NoticeRecord): string => (record.kind === 'plain' ? record.notice.id : record.id);
@@ -547,7 +552,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       const inverse = invertDiff(before, board);
       let record = records.find((entry): entry is AgentRecord => entry.kind === 'agent');
       if (record === undefined) {
-        record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), titles: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false };
+        record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), titles: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false, redo: [] };
         addNotice(record);
       }
       for (const entry of summary.pages) {
@@ -618,7 +623,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         pages.set(page, (pages.get(page) ?? new Set<string>()).add(clash.id));
       }
       // Whose change it was is not known after a reload; what is taken back here is taken back with Use mine.
-      addNotice({ kind: 'agent', id: nextNoticeId(), pages, titles: new Map(), pageChanges: 0, inverse: [], clashes, mine: mine ?? file, prunedUndo: false, undoGone: true });
+      addNotice({ kind: 'agent', id: nextNoticeId(), pages, titles: new Map(), pageChanges: 0, inverse: [], clashes, mine: mine ?? file, prunedUndo: false, undoGone: true, redo: [] });
     }
     if (tooBig) info(DRAFT_TOO_BIG, 'warning');
     if (left > 0 || !whole || clashes.length > 0) info(DRAFT_PARTLY, 'warning');
@@ -1069,11 +1074,22 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       if (!outcome.ok) return outcome;
       const used = new Set(ops);
       record.inverse = record.inverse.filter((op) => !used.has(op));
+      // What this undo took away, to bring back with Redo: the newest undo's ops go first.
+      if (outcome.inverse !== undefined) record.redo = [...outcome.inverse, ...record.redo];
       if (scope !== null) for (const set of record.pages.values()) for (const id of scope) set.delete(id);
       if (record.inverse.length === 0) {
         dropNotices((entry) => entry === record);
-        addNotice({ kind: 'plain', notice: { kind: 'agent-undone', id: record.id, count: scope === null ? count : scope.size } });
+        addNotice({ kind: 'plain', notice: { kind: 'agent-undone', id: record.id, count: scope === null ? count : scope.size }, redo: record.redo });
       }
+      emit();
+      return plain(outcome);
+    },
+    redoAgentChange: (noticeId) => {
+      const record = records.find((entry): entry is PlainRecord => entry.kind === 'plain' && entry.notice.kind === 'agent-undone' && entry.notice.id === noticeId);
+      if (record === undefined || record.redo === undefined || record.redo.length === 0) return { ok: true, changed: false };
+      const outcome = commit(record.redo, { label: 'Redo the agent’s change' }, false);
+      if (!outcome.ok) return outcome;
+      dropNotices((entry) => entry === record);
       emit();
       return plain(outcome);
     },

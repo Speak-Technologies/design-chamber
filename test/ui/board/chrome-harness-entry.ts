@@ -217,7 +217,7 @@ const harness: Harness = {
       duplicateSelection: () => record(harness.log, 'duplicateSelection'),
       deleteSelection: () => record(harness.log, 'deleteSelection'),
       focusBoard: () => record(harness.log, 'focusBoard'),
-      restoreBeforeAgent: (id) => record(harness.log, 'restoreBeforeAgent', id),
+      redoAgentChange: (id) => record(harness.log, 'redoAgentChange', id),
       dismissNotice: (id) => {
         record(harness.log, 'dismissNotice', id);
         chrome.update({ notices: chrome.state().notices.filter((n) => n.id !== id) });

@@ -406,6 +406,33 @@ describe('the agent writes while the user has unsaved changes', () => {
     doc.dispose();
   });
 
+  test('Redo in the undone notice brings the agent’s changes back as one step, and Undo takes them away again', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    rig.agent([setText('st_1', 'agent one'), setText('st_2', 'agent two'), { op: 'add', page: 'pg_1', item: { id: 'st_9', type: 'sticky', x: 0, y: 400, w: 200, h: 200, text: 'agent new' } }]);
+    await rig.deliver();
+    const [notice] = doc.state().notices;
+    assert.ok(notice?.kind === 'agent-change');
+    // Undone in two goes (one item, then the rest): Redo brings back all of it.
+    doc.undoAgentChange(notice.id, ['st_2']);
+    doc.undoAgentChange(notice.id);
+    doc.apply([setText('st_3', 'mine, later')], 'Edit text');
+    assert.equal(doc.state().notices[0]?.kind, 'agent-undone');
+    // Mutation: drop the redo ops kept on the undone notice: nothing comes back.
+    assert.deepEqual(doc.redoAgentChange(notice.id), { ok: true, changed: true });
+    const board = doc.state().board;
+    assert.deepEqual([itemOf(board, 'st_1')?.text, itemOf(board, 'st_2')?.text, itemOf(board, 'st_9')?.text, itemOf(board, 'st_3')?.text], ['agent one', 'agent two', 'agent new', 'mine, later']);
+    assert.deepEqual(doc.state().notices, [], 'the undone notice goes');
+    // One step of the user's own: Undo takes the agent's items away again, and leaves what the user did.
+    assert.equal(doc.undo(), true);
+    const again = doc.state().board;
+    assert.deepEqual([itemOf(again, 'st_1')?.text, itemOf(again, 'st_2')?.text, itemOf(again, 'st_9'), itemOf(again, 'st_3')?.text], ['Pricing', 'Launch', null, 'mine, later']);
+    // A notice that is gone, or never was, redoes nothing.
+    assert.deepEqual(doc.redoAgentChange(notice.id), { ok: true, changed: false });
+    assert.deepEqual(doc.redoAgentChange('n_none'), { ok: true, changed: false });
+    doc.dispose();
+  });
+
   test('agent changes too many for one undo step: the notice stays, Undo is no longer offered, and nothing piles up', async () => {
     const items = Array.from({ length: 2_800 }, (_, n) => ({ id: `st_${n}`, type: 'sticky', x: n, y: n, w: 200, h: 200, text: 'v0' })) as BoardItem[];
     const rig = createRig({ ...START, pages: [{ id: 'pg_1', title: 'Ideas', items }] });

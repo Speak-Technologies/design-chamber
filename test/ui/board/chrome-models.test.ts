@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import { itemLabel, labelContext, mirrorIds, readingOrder, stepOrder, A11Y_NODES_MAX, textOf } from '../../../src/ui/whiteboard/a11y-model.ts';
 import { formatControls, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel } from '../../../src/ui/whiteboard/chrome/format-model.ts';
-import { agentClashSentence, clashWhat, noticeView, noticesMax, otherViewSentence, saveText, shortText, visibleNotices, NOTICES_VISIBLE_MAX, PRUNED_SENTENCE, REMOVED_GROUP_ID } from '../../../src/ui/whiteboard/chrome/notice-model.ts';
+import { agentClashSentence, clashWhat, noticeView, noticesMax, otherViewSentence, runNoticeAction, saveText, shortText, visibleNotices, NOTICES_VISIBLE_MAX, PRUNED_SENTENCE, REMOVED_GROUP_ID, type BandNotice } from '../../../src/ui/whiteboard/chrome/notice-model.ts';
 import { LAST_PAGE_SENTENCE, checkPageName, pageMenuState, tabLabel } from '../../../src/ui/whiteboard/chrome/page-model.ts';
-import type { ChromeNotice, PageEntry, PinHost } from '../../../src/ui/whiteboard/chrome/port.ts';
+import type { ChromeActions, ChromeNotice, PageEntry, PinHost } from '../../../src/ui/whiteboard/chrome/port.ts';
 import { boardAnchorOf, boardPinGlyph, boardPinNumbers, foldPins, planPins } from '../../../src/ui/whiteboard/chrome/pins-model.ts';
 import { CONNECTORS, RAIL_NARROW, RAIL_WIDE, SHAPES, TOOLS, hintOf, toolbarPlan, zoomLabel } from '../../../src/ui/whiteboard/chrome/toolbar-model.ts';
 import { emptyHintText, safeThumbnail } from '../../../src/ui/whiteboard/chrome/board-states.ts';
@@ -487,4 +487,50 @@ test('the empty hint names what works, and a thumbnail is only a blob or an imag
   assert.equal(safeThumbnail('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
   for (const bad of ['https://evil.example/a.png', 'javascript:alert(1)', 'data:text/html;base64,AAAA', 'data:image/svg+xml;base64,AAAA', 'file:///etc/passwd', '']) assert.equal(safeThumbnail(bad), null, bad);
   assert.equal(safeThumbnail(null), null);
+});
+
+test('every notice button does what its label says: no Redo, Undo, Show or Discard that opens something else', () => {
+  // What each label must call (the chrome's action), whatever id the button carries.
+  const MEANS: Readonly<Record<string, keyof ChromeActions>> = {
+    Show: 'showChange',
+    Undo: 'undoAgentChange',
+    Redo: 'redoAgentChange',
+    'Use mine': 'useMine',
+    'Use mine for all': 'useMine',
+    'Try again': 'retrySave',
+    'Ask the agent to fix': 'askToFix',
+    'Restore the last good version': 'restoreLastGood',
+    'Put back': 'putBack',
+    Discard: 'dismissNotice',
+    'Put all back': 'putBackAll',
+    'Discard all': 'discardAllTyped',
+  };
+  const clash = { id: 'st_1', label: 'Sticky note', fields: ['text'] } as const;
+  const notices: BandNotice[] = [
+    { kind: 'agent-change', id: 'a', count: 2, pageId: 'p', pageTitle: 'Ideas', clashes: [clash, { ...clash, id: 'st_2' }], undoable: true, prunedUndo: false },
+    { kind: 'agent-undone', id: 'u', count: 2 },
+    { kind: 'other-view', id: 'o1', clashes: [clash] },
+    { kind: 'other-view', id: 'o2', clashes: [clash, { ...clash, id: 'st_2' }] },
+    { kind: 'save-failed', id: 's', reason: 'The disk is full.' },
+    { kind: 'broken-file', id: 'b', reason: "board.json isn't valid JSON (line 3).", line: 3, hasLastGood: true, canRestore: true },
+    { kind: 'removed-editing', id: 'r', label: 'sticky note', words: 'W' },
+    ...visibleNotices(removed(2)).shown,
+  ];
+  let seen = 0;
+  for (const notice of notices) {
+    const view = noticeView(notice);
+    const buttons = [...view.actions.map((action) => ({ action, item: null as string | null })), ...view.clashes.flatMap((row) => [row.action, ...(row.extra ? [row.extra] : [])].map((action) => ({ action, item: row.id })))];
+    for (const { action, item } of buttons) {
+      const want = MEANS[action.label];
+      assert.ok(want !== undefined, `a label this test does not know: ${action.label}`);
+      const called: string[] = [];
+      const spy = new Proxy({} as ChromeActions, { get: (_target, name) => (...args: unknown[]) => called.push(`${String(name)}(${args.join(',')})`) });
+      runNoticeAction(spy, action.id, view.id, item);
+      // Mutation: give Redo the id that opened Versions: it calls something else.
+      assert.equal(called.length, 1, `${action.label} calls one action`);
+      assert.ok(called[0]?.startsWith(`${want}(`), `${action.label} on ${notice.kind} calls ${want}, not ${called[0]}`);
+      seen += 1;
+    }
+  }
+  assert.ok(seen >= 15, `every kind of button was pressed (${seen})`);
 });

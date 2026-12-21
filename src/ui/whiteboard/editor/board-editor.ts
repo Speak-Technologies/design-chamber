@@ -515,8 +515,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       void askToFix(notice?.kind === 'broken-file' ? notice.reason : doc.state().message, notice?.kind === 'broken-file' ? notice.line : null);
     },
     restoreLastGood: () => restoreLastGood(),
-    // The version before the agent's change is in Versions (a version is saved before each agent turn).
-    restoreBeforeAgent: () => openVersions(),
+    // Redo after Undo in an agent's notice: its changes come back as one step, and the keyboard is on the board.
+    redoAgentChange: (id) => {
+      report(doc.redoAgentChange(id));
+      settleFocus();
+    },
     // Touch: what Ctrl+D and the Delete key do, for the selection's items that can change.
     duplicateSelection: () => {
       const ids = changeable(selectedItems()).map((item) => item.id);
