@@ -824,3 +824,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** Present on a board is not built yet (W6)
 **Fix prompt:**
 > When W6 builds Present on a board (`src/shared/board/present.ts`, `src/ui/whiteboard/present.ts`), add the Present control to the board’s strip and More tools at every width including the phone and landscape, and add the check to `whiteboard-landscape.mjs` and the phone scenario.
+
+### KI-330: Tapping x on the ask box chip on a short screen closes the message box mid message
+🟣 Minor · found 2026-12-21 · `src/ui/components/ask-bar.ts` (`clearChip`) · owner: ui-ux-developer
+**What:** on a short screen (a phone held sideways) the ask box stays open while it has the focus. Tapping the x on the attached element chip hides the chip and drops the focus from the box, so the message box slides closed while the user is in the middle of a message. The text typed so far is kept.
+**Who:** someone writing a message with an element attached on a short screen · **Seen:** visible: the box closes under their hands
+**Happens:** tapping the x on the chip in the landscape ask box · **Effect:** the message is not lost, but the box has to be opened again to carry on
+**Why not fixed now:** polish found in browser testing; the text is kept and nothing is sent
+**Fix prompt:**
+> In `src/ui/components/ask-bar.ts` `clearChip`, when the focus was on the chip’s x button, keep the focus in the text field (`area`) so the ask box stays open. Add the check to `test/ui/visual/scenarios/whiteboard-landscape.mjs`: with a chip attached and a message typed, click the x and assert the box is still in view and the typed text is kept.
+
+### KI-331: On the phone full screen page held sideways the bottom inset is counted twice
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-short.css` · owner: ui-ux-developer
+**What:** on the phone full screen page (`data-variant='phone-page'`) held sideways, the page already pads its bottom by the home indicator’s inset (`--dc-inset-bottom`, in `src/ui/styles.css`), and the short-window whiteboard dock and stage chrome add the same inset again, leaving 42 px empty for a 21 px inset.
+**Who:** someone using a whiteboard on the phone full screen page in landscape on a phone with a home indicator · **Seen:** visible: an empty band under the tools twice the inset
+**Happens:** the phone full screen page held sideways (window height 480 px or less, landscape) · **Effect:** the board loses 21 px of height
+**Why not fixed now:** polish found in browser testing; nothing is covered or unusable
+**Fix prompt:**
+> In `src/ui/styles/whiteboard-short.css` use 0 for the inset in `--dc-wb-dock` and the stage chrome’s `padding-bottom` under `[data-dc-form='phone'] .dc-app[data-variant='phone-page']`, keeping `var(--dc-inset-bottom, 0px)` for the rail. Check in `whiteboard-landscape.mjs` on the phone page that the gap under the tool strip matches the inset once, not twice.
+
+### KI-332: On an 800 x 420 desktop page the zoom control overlaps the end of Ask
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-short.css` (`--dc-wb-zoom-room`) · owner: ui-ux-developer
+**What:** on a short wide desktop window (800 x 420) the full-screen page’s docked tool strip keeps 9rem for the zoom control at its right end, which is not enough, so the zoom control covers the right end of the Ask button.
+**Who:** someone using a whiteboard on a short desktop window · **Seen:** visible: the end of Ask is under the zoom control
+**Happens:** the whiteboard page at 800 x 420 · **Effect:** part of the Ask button is hidden; the tools before it still work
+**Why not fixed now:** polish found in browser testing; the keyboard shortcut and the rest of the button still work
+**Fix prompt:**
+> In `src/ui/styles/whiteboard-short.css` set `--dc-wb-zoom-room` to at least `11.5rem` for the page layout (`.dc-wb-frame[data-layout='page']`, inside the short-window media query). Check in `whiteboard-landscape.mjs` at 800 x 420 that the zoom control’s left edge sits clear of the Ask button’s right edge.
+
+### KI-333: The emoji picker is left off screen after rotating twice with it open
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/toolbar.ts` (`build`), `src/ui/whiteboard/tools/emoji-picker.ts` · owner: ui-ux-developer
+**What:** with the emoji picker open, rotating the device twice changes the toolbar plan, so `build()` replaces the Insert button the picker is anchored to. The picker stays where the old button was, which after the second rotation is off screen.
+**Who:** someone picking an emoji on a phone who rotates the phone twice · **Seen:** visible: the picker is gone from the screen but is still open
+**Happens:** opening the emoji picker and rotating twice · **Effect:** the picker cannot be reached until it is closed
+**Why not fixed now:** polish found in browser testing; closing and opening the picker again works
+**Fix prompt:**
+> In `src/ui/whiteboard/chrome/toolbar.ts` `build()`, when the Insert button is replaced while the emoji picker is open, re-anchor the picker to the new Insert button (or close it). Add the check to the emoji scenario: open the picker, rotate twice, and assert the picker is either closed or fully inside the window.

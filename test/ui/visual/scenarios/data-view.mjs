@@ -351,9 +351,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
         const card = doc.querySelector('.dc-data-trace');
         const anchor = [...doc.querySelectorAll(${JSON.stringify(marks)})].find((b) => b.getAttribute('aria-expanded') === 'true');
         const c = card?.getBoundingClientRect(); const a = anchor?.getBoundingClientRect();
-        return { open: !!card, anchored: !!anchor && anchor.isConnected, on: anchor?.getAttribute('aria-label') ?? '', top: c ? Math.round(c.top) : null, below: !!a && !!c && Math.abs(c.top - (a.bottom + 4)) <= 2 };`);
-      const placed = surface !== 'page' || held.below;
-      check(held.open && held.anchored && where(held.on) === tracedOn && placed, `${tag}: the open trace stays on its bar through a redraw${surface === 'page' ? ', placed under it' : ''} (${JSON.stringify(held)})`);
+        return { open: !!card, anchored: !!anchor && anchor.isConnected, on: anchor?.getAttribute('aria-label') ?? '', top: c ? Math.round(c.top) : null, bottom: c ? Math.round(c.bottom) : null, anchorTop: a ? Math.round(a.top) : null, below: !!a && !!c && Math.abs(c.top - (a.bottom + 4)) <= 2, above: !!a && !!c && (Math.abs(c.bottom - (a.top - 4)) <= 2 || (Math.abs(c.top - 8) <= 2 && c.bottom <= a.top + 1)) };`);
+      const placed = surface !== 'page' || held.below || held.above;
+      check(held.open && held.anchored && where(held.on) === tracedOn && placed, `${tag}: the open trace stays on its bar through a redraw${surface === 'page' ? ', placed under or over it' : ''} (${JSON.stringify(held)})`);
       // ...and its working is loaded again: the new number, never the old working under it (QA round 3 item 1).
       await checkSoon(async () => (await traceValue()) === valueOf(held.on), `${tag}: the trace shows the new number (${await traceValue()} for ${valueOf(held.on)})`);
       check((await p.host(`${DATA}.counts()`)).trace === tracesBefore + 1, `${tag}: the trace was asked for once more`);

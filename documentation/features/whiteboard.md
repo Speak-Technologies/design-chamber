@@ -46,7 +46,7 @@ Pictures and videos live in the board's `assets/` folder. The editor adds them t
 never by writing a file itself.
 - **The bytes decide what a file is**, never its name or the type the browser gave. PNG, JPEG, WebP,
   GIF, AVIF and SVG pictures; MP4 (H.264, AV1) and WebM (VP8, VP9, AV1) videos. A PNG called
-  `photo.jpg` and  are saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
+  `photo.jpg` is saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
   refused with a sentence that says how to convert them. An SVG is only ever shown as a picture, so
   its scripts never run.
 - **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), an SVG up to 5 MB, a
