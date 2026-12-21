@@ -14,6 +14,8 @@ export const SOURCES_TITLE = 'Sources';
 export const sourceTitleOf = (dataset: Pick<DatasetView, 'title' | 'id'>): string => stripInvisible(dataset.title).replace(/\s+/g, ' ').trim() || dataset.id;
 /** Words from the page's definition or the service, shown as text without invisible or bidi marks. */
 const shownWords = (text: string): string => curlyApostrophes(stripInvisible(text).trim());
+/** A page a newer Design Chamber wrote: read here, never written. */
+export const SOURCES_READ_ONLY = 'A newer Design Chamber wrote this page, so its sources can’t be changed here. Ask the agent in the chat instead.';
 export const SOURCES_EMPTY = 'No sources yet. Add a CSV, TSV or JSON file and the agent can build charts from it.';
 export const SOURCES_EMPTY_ACTION = 'Add file…';
 
@@ -121,7 +123,7 @@ export type SourceRowView = {
  * One source's row. `phone`: what acts on the computer (Show in folder) is left out, as the viewer menu does.
  * Replace file is for files only; every source can be removed (with Undo).
  */
-export const sourceRow = (dataset: DatasetView, input: { nowMs: number; phone: boolean }): SourceRowView => {
+export const sourceRow = (dataset: DatasetView, input: { nowMs: number; phone: boolean; readOnly?: boolean }): SourceRowView => {
   const file = dataset.kind === 'file' ? dataset.source.file : null;
   const age = ageText(dataset.acceptedAt, input.nowMs);
   // A calculated source has no columns of its own until the page works it out: never "0 columns".
@@ -134,11 +136,13 @@ export const sourceRow = (dataset: DatasetView, input: { nowMs: number; phone: b
   const meta = [shape, sizeText(dataset.bytes), age === '' ? null : `Read ${age}`].filter((part): part is string => part !== null && part !== '').join(' · ');
   const chip = dataset.status === 'fresh' ? null : (STATUS_CHIP[dataset.status] ?? null);
   const actions: SourceAction[] = [];
+  // Read only (a newer Design Chamber wrote the page): nothing that writes, only Show in folder.
+  const writes = input.readOnly !== true;
   if (dataset.kind === 'file') {
-    actions.push({ id: 'replace', label: 'Replace file…', disabled: false, reason: null, destructive: false });
+    if (writes) actions.push({ id: 'replace', label: 'Replace file…', disabled: false, reason: null, destructive: false });
     if (!input.phone) actions.push({ id: 'reveal', label: 'Show in folder', disabled: false, reason: null, destructive: false });
   }
-  actions.push({ id: 'remove', label: 'Remove source', disabled: false, reason: null, destructive: true });
+  if (writes) actions.push({ id: 'remove', label: 'Remove source', disabled: false, reason: null, destructive: true });
   const used = dataset.usedBy.length;
   return {
     id: dataset.id,

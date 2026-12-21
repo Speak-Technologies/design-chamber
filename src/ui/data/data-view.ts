@@ -42,12 +42,12 @@ import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, pageProblemsOf, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, pageProblemsOf, partName, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { ColumnType, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import { createPartCard, type PartCard } from './part-card.ts';
-import { usedColumnsOf } from '../model/data-rows-model.ts';
+import { columnDecimals, numberAsRead, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { whenIdle } from './idle.ts';
@@ -78,6 +78,9 @@ const datasetOfPart = (definition: unknown, id: string): string | null => {
   }
   return null;
 };
+
+/** Notes about data.json the user dismissed this session, by page and what they said. */
+const dismissedNotices = new Set<string>();
 
 export const mountDataView = (ctx: ItemContext): ItemView => {
   const slug = ctx.slug;
@@ -168,6 +171,10 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let said = '';
   /** data.json can't be drawn now: the service's sentence. `page` keeps the last good page, drawn dimmed. */
   let broken: string | null = null;
+  /** The notes about data.json are open (their sentences shown) or one line. */
+  let noticesOpen = false;
+  /** A newer Design Chamber wrote data.json: the page is read here and nothing on it writes. */
+  const readOnly = (): boolean => page !== null && pageProblemsOf(page.warnings).newer;
 
   const say = (text: string): void => {
     if (text === said) return;
@@ -230,7 +237,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: {} } }),
       onShowRows: (view) => {
         trace?.close();
-        rowsFor(ref, null, `Rows behind ${view.shown}`, `${part.title} · ${view.dataset}`, part.id);
+        rowsFor(ref, null, `Rows behind ${view.shown}`, `${partName(part)} · ${view.dataset}`, part.id);
       },
       onClosed: () => {
         button.setAttribute('aria-expanded', 'false');
@@ -242,7 +249,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const showPartRows = (part: PlannedPart): void => {
     const dataset = datasetOfPart(page?.definition, part.id);
     const ref: TraceRef | null = dataset === null ? { part: part.id, slot: 'value', key: {} } : null;
-    rowsFor(ref, dataset, `Rows of ${part.title}`, part.title, part.id);
+    rowsFor(ref, dataset, `Rows of ${partName(part)}`, partName(part), part.id);
   };
 
   const onLink = (href: string): void => {
@@ -367,6 +374,15 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       clearCards();
       grid.style.height = '0px';
       // One action each: a page with no sources takes a file; one with sources but no layout asks the agent.
+      // Read only (a newer Design Chamber wrote it): nothing that writes, so the chat and the folder instead of Add file….
+      if (readOnly() && plan.empty.kind === 'no-sources') {
+        paintScreen('No data yet. A newer Design Chamber wrote this page, so files can’t be added here.', [
+          btn({ label: 'Continue in chat', variant: 'outline', size: layout === 'phone' ? 'default' : 'sm', icon: 'chat', onClick: () => void continueChat() }).el,
+          ...(layout === 'phone' ? [] : [btn({ label: 'Show in folder', variant: 'ghost', size: 'sm', onClick: () => void revealDesign(slug) }).el]),
+        ]);
+        say('No data yet.');
+        return;
+      }
       const action =
         plan.empty.kind === 'no-sources'
           ? btn({ label: 'Add file…', variant: 'default', emphasis: 'primary', size: layout === 'phone' ? 'default' : 'sm', icon: 'plus', onClick: () => pickFile() }).el
@@ -434,10 +450,46 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       problems.replaceChildren();
       return;
     }
+    // One quiet line with a count; Show opens the sentences. Dismissed for this session, unless a newer build wrote the
+    // page (read only matters while it is open). New warnings come back.
+    const key = `${slug}\n${read.newer}\n${read.notices.join('\n')}`;
+    if (!read.newer && dismissedNotices.has(key)) {
+      problems.hidden = true;
+      problems.replaceChildren();
+      return;
+    }
     problems.hidden = false;
     problems.dataset.tone = read.newer ? 'info' : 'warning';
-    const list = h('ul', { class: 'dc-data-problem-list' }, ...read.notices.map((line) => h('li', null, line)), ...(read.more > 0 ? [h('li', null, `And ${read.more} more.`)] : []));
-    problems.replaceChildren(...bannerWithActions(read.newer ? 'info' : 'warning', read.newer ? 'Read only here' : 'Some of data.json was left out', [list], []));
+    const count = read.notices.length + read.more;
+    const listId = `dc-data-problems-${slug}`;
+    const list = h('ul', { class: 'dc-data-problem-list', id: listId, hidden: !noticesOpen }, ...read.notices.map((line) => h('li', null, line)), ...(read.more > 0 ? [h('li', null, `And ${read.more} more.`)] : []));
+    const title = read.newer ? 'Read only here' : 'Some of data.json was left out';
+    const toggle = h(
+      'button',
+      { type: 'button', class: 'dc-data-problems-toggle', 'aria-expanded': String(noticesOpen), 'aria-controls': listId },
+      h('span', { class: 'dc-banner-more-chev', 'aria-hidden': 'true' }),
+      h('span', { class: 'dc-data-problems-title' }, title),
+      h('span', { class: 'dc-data-problems-count' }, `${count} ${count === 1 ? 'note' : 'notes'}`),
+    );
+    toggle.addEventListener('click', () => {
+      noticesOpen = !noticesOpen;
+      toggle.setAttribute('aria-expanded', String(noticesOpen));
+      list.hidden = !noticesOpen;
+    });
+    const close = read.newer
+      ? null
+      : iconBtn({
+          icon: 'close',
+          size: 'sm',
+          label: 'Dismiss these notes',
+          onClick: () => {
+            dismissedNotices.add(key);
+            paintProblems();
+            // Focus would fall out of the page with the notice: the bar's back button keeps it here.
+            header.querySelector<HTMLElement>('button')?.focus();
+          },
+        });
+    problems.replaceChildren(h('div', { class: 'dc-data-problems-line' }, toggle, close), list);
   };
 
   /** A page with sources but no layout yet: its first file's first rows, so there is something to look at. */
@@ -451,12 +503,19 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       const rows = await client.call('POST /data/:slug/rows', { params: { slug }, body: { dataset: dataset.id, filters: {}, offset: 0, limit: 8 } });
       if (disposed || mine !== firstRowsSeq || screen.hidden || plan?.empty?.kind !== 'no-parts') return;
       const columns = rows.columns.slice(0, 8);
-      const cell = (value: RowValue | undefined, type: ColumnType): string => (value === undefined || value === null ? '' : formatValue(value, { type }, { locale: locale(), timeZone }));
+      // A plain number column reads as the file wrote it ("10.00", not "10"): one count of decimals for the column.
+      const sample = rows.rows.slice(0, 8);
+      const decimals = columns.map((_, i) => columnDecimals(sample.map((row) => row[i])));
+      const cell = (value: RowValue | undefined, type: ColumnType, i: number): string => {
+        if (value === undefined || value === null) return '';
+        if (type === 'number' && typeof value === 'number' && Number.isFinite(value)) return numberAsRead(value, decimals[i] ?? 0, locale());
+        return formatValue(value, { type }, { locale: locale(), timeZone });
+      };
       const table = h(
         'table',
         { class: 'dc-data-first-table' },
         h('thead', null, h('tr', null, ...columns.map((c) => h('th', { scope: 'col', 'data-type': c.type }, c.name)))),
-        h('tbody', null, ...rows.rows.slice(0, 8).map((row) => h('tr', null, ...columns.map((c, i) => h('td', { 'data-type': c.type }, cell(row[i], c.type)))))),
+        h('tbody', null, ...rows.rows.slice(0, 8).map((row) => h('tr', null, ...columns.map((c, i) => h('td', { 'data-type': c.type }, cell(row[i], c.type, i)))))),
       );
       const card = h(
         'section',
@@ -609,6 +668,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       page: () => page,
       onChanged: pageChanged,
       onAddFile: () => pickFile(),
+      readOnly,
       onClosed: () => {
         sources = null;
         sourcesButton.setAttribute('aria-expanded', 'false');
@@ -617,6 +677,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
   const addFile = (file: File): void => {
+    if (readOnly()) return;
     const accepted = acceptDataFile(file.name, file.size);
     if (!accepted.ok) {
       void host.toast({ kind: 'error', message: accepted.message, dismiss: true });
@@ -647,6 +708,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
   const pickFile = (): void => {
+    if (readOnly()) return;
     picker.value = '';
     picker.click();
   };
@@ -657,7 +719,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // A file dragged over the page: the page says it will take it; dropped, it opens the import preview.
   let dragDepth = 0;
-  const canDrop = (event: DragEvent): boolean => dragCarriesData(event) && phase.kind === 'ready' && broken === null && ctx.mode === 'edit';
+  const canDrop = (event: DragEvent): boolean => dragCarriesData(event) && phase.kind === 'ready' && broken === null && !readOnly() && ctx.mode === 'edit';
   scope.listen(root, 'dragenter', (event) => {
     if (!(event instanceof DragEvent) || !canDrop(event)) return;
     event.preventDefault();

@@ -24,7 +24,20 @@ export const markHitBox = (mark: Box, coarse: boolean): Box => {
 /** "March, EU: €1,204. Revenue by month": what the number is, its value, and the part it is in. */
 export const markLabel = (mark: Pick<SceneMark, 'label' | 'value'>, partTitle: string): string => {
   const head = mark.label === '' ? mark.value : `${mark.label}: ${mark.value}`;
-  return partTitle === '' ? head : `${head}. ${partTitle}`;
+  // A headline number's mark is named by the part's title already: said once, not "Revenue: €3. Revenue".
+  return partTitle === '' || mark.label.trim() === partTitle.trim() ? head : `${head}. ${partTitle}`;
+};
+
+/** The screen reader's table caption: the part, and how many rows it leaves out, counted in the reader's locale. */
+export const fallbackCaption = (title: string, more: number, locale: string): string => {
+  if (more <= 0) return `${title}, as a table.`;
+  let count: string;
+  try {
+    count = new Intl.NumberFormat(locale).format(more);
+  } catch {
+    count = String(more);
+  }
+  return `${title}, as a table. ${count} more ${more === 1 ? 'row is' : 'rows are'} not read out.`;
 };
 
 /** The mark a key moves to among `count` marks (reading order), or null when the key is not one of these. */

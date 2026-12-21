@@ -354,3 +354,14 @@ test('arrow keys move between a part’s marks; Home and End go to the ends; oth
   assert.equal(nextMarkIndex('Enter', 0, 3), null);
   assert.equal(nextMarkIndex('ArrowRight', 0, 0), null);
 });
+
+test('a number’s name says its title once; the table caption counts in the reader’s locale (round 2 P7)', async () => {
+  assert.equal(markLabel({ label: 'Revenue', value: '€3,777,922.01' }, 'Revenue'), 'Revenue: €3,777,922.01');
+  assert.equal(markLabel({ label: 'Revenue ', value: '€1' }, ' Revenue'), 'Revenue : €1');
+  assert.equal(markLabel({ label: 'EU', value: '€1' }, 'Revenue'), 'EU: €1. Revenue');
+  const { fallbackCaption } = await import('../../../src/ui/model/data-marks-model.ts');
+  assert.equal(fallbackCaption('Every ticket', 5950, 'en-GB'), 'Every ticket, as a table. 5,950 more rows are not read out.');
+  assert.equal(fallbackCaption('Every ticket', 1, 'de-DE'), 'Every ticket, as a table. 1 more row is not read out.');
+  assert.equal(fallbackCaption('Every ticket', 12000, 'de-DE'), 'Every ticket, as a table. 12.000 more rows are not read out.');
+  assert.equal(fallbackCaption('Every ticket', 0, 'en-GB'), 'Every ticket, as a table.');
+});

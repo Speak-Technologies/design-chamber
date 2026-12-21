@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { DatasetView } from '../../../src/shared/api.ts';
-import { addedLine, ageText, orderSources, removedLine, shapeText, sizeText, sourceRow, sourcesHeadLine, STATUS_CHIP } from '../../../src/ui/model/data-sources-model.ts';
+import { addedLine, ageText, orderSources, removedLine, shapeText, sizeText, sourceRow, sourcesHeadLine, SOURCES_READ_ONLY, STATUS_CHIP } from '../../../src/ui/model/data-sources-model.ts';
 
 const NOW = Date.parse('2026-12-19T10:00:00.000Z');
 const ago = (ms: number): string => new Date(NOW - ms).toISOString();
@@ -115,4 +115,11 @@ test('a calculated source never says 0 columns: its rows when known, else that i
   assert.match(calc(12, 0), /^12 rows/);
   assert.doesNotMatch(calc(12, 0), /columns/);
   assert.match(calc(12, 3), /^12 rows × 3 columns/);
+});
+
+test('a page a newer Design Chamber wrote is read only here: no Replace, no Remove, Show in folder stays (round 2 item 4)', () => {
+  const row = sourceRow(dataset(), { nowMs: NOW, phone: false, readOnly: true });
+  assert.deepEqual(row.actions.map((a) => a.id), ['reveal']);
+  assert.deepEqual(sourceRow(dataset(), { nowMs: NOW, phone: true, readOnly: true }).actions, []);
+  assert.match(SOURCES_READ_ONLY, /newer Design Chamber/);
 });

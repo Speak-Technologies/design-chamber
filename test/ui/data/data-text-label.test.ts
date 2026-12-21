@@ -28,3 +28,11 @@ test('a value that can’t be worked out says so, and the plan’s label stands 
   assert.equal(textPartLabel({ kind: 'text', label: 'Plain, text.', text: ['Plain'] }, null, fmt), 'Plain, text.');
   assert.equal(textPartLabel({ kind: 'number', label: 'Revenue, number.', text: [] }, nodes, fmt), 'Revenue, number.');
 });
+
+test('a part’s name for the rows sheet: its title, a text part’s first words, else its kind (round 2 P5)', async () => {
+  const { partName } = await import('../../../src/ui/model/data-view-model.ts');
+  assert.equal(partName({ kind: 'bar', title: 'Revenue by region', text: [] }), 'Revenue by region');
+  assert.equal(partName({ kind: 'text', title: '', text: ['We took {{orders}} orders this week, more than any week before it.'] }), 'We took orders orders this week, more…');
+  assert.equal(partName({ kind: 'text', title: '', text: [] }), 'Text');
+  assert.equal(partName({ kind: 'text', title: '', text: ['   '] }), 'Text');
+});

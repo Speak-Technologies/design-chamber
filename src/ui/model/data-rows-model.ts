@@ -116,3 +116,27 @@ export const columnOrder = (columns: readonly string[], used: readonly string[])
   }
   return [...first, ...columns.map((_, i) => i).filter((i) => !first.includes(i))];
 };
+
+// ---------------------------------------------------------------- numbers as the file wrote them
+
+/** The most decimals a column's numbers carry (float noise is not a decimal), at most 6: "10.00" and "47.5" give 2. */
+export const columnDecimals = (values: readonly unknown[]): number => {
+  let most = 0;
+  for (const v of values) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+    let d = 0;
+    while (d < 6 && Math.abs(Math.round(v * 10 ** d) / 10 ** d - v) > Math.max(1e-15, Math.abs(v) * 1e-12)) d += 1;
+    if (d > most) most = d;
+  }
+  return most;
+};
+
+/** A number with the column's decimals and no grouping, as a file has it ("1234.50"), in the reader's decimal mark. */
+export const numberAsRead = (value: number, decimals: number, locale: string): string => {
+  const options = { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: false } as const;
+  try {
+    return new Intl.NumberFormat(locale, options).format(value);
+  } catch {
+    return value.toFixed(decimals);
+  }
+};

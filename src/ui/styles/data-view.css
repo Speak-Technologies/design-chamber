@@ -232,6 +232,33 @@
 .dc-data-part[data-kind='table'][data-state='ok'] .dc-data-part-body {
   overflow: auto;
 }
+/* The edge with more of the table past it fades, so the columns out of view are hinted at. */
+.dc-data-part[data-kind='table'] .dc-data-part-body[data-more-right='true'] {
+  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+}
+/* The first column stays put while the rest scrolls: a picture of it over the scrolled table (the marks stay beneath). */
+.dc-data-table-pin {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  height: 0;
+  pointer-events: none;
+}
+.dc-data-table-pin-clip {
+  overflow: hidden;
+  background: var(--oc-elevated);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.dc-data-part-body[data-more-left='true'] .dc-data-table-pin-clip {
+  opacity: 1;
+  box-shadow: 1px 0 0 var(--dc-hair), 6px 0 8px -6px color-mix(in srgb, var(--oc-fg) 30%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-table-pin-clip {
+    transition: none;
+  }
+}
 
 /* ---------------------------------------------------------------- the drawing and its numbers */
 
@@ -660,9 +687,77 @@
 .dc-data-problems p + p {
   margin-top: var(--dc-s1);
 }
+/* The notes: one quiet line with a count, the sentences under it when opened. */
+.dc-data-problems:has(.dc-data-problems-line) {
+  padding: 2px var(--dc-s1) 2px 0;
+  border-radius: var(--dc-r);
+}
+.dc-data-problems[data-tone='warning']:has(.dc-data-problems-line) {
+  background: color-mix(in srgb, var(--oc-warning) 10%, transparent);
+  color: var(--dc-warning-text);
+}
+.dc-data-problems[data-tone='info']:has(.dc-data-problems-line) {
+  background: color-mix(in srgb, var(--oc-info) 10%, transparent);
+  color: var(--oc-info-text);
+}
+.dc-data-problems-line {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-data-problems-toggle {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+}
+.dc-data-problems-toggle:hover {
+  background: var(--oc-hover);
+}
+.dc-data-problems-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-problems-toggle[aria-expanded='true'] .dc-banner-more-chev {
+  transform: translateY(-2px) rotate(45deg);
+}
+.dc-data-problems-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-problems-count {
+  flex: none;
+  opacity: 0.8;
+}
+.dc-data-problems-count::before {
+  content: '·';
+  margin-inline-end: var(--dc-s2);
+}
+.dc-data-problems-line .dc-iconbtn {
+  flex: none;
+  color: inherit;
+}
 .dc-data-problem-list {
-  margin: 0;
-  padding-inline-start: var(--dc-s4);
+  margin: var(--dc-s1) 0 var(--dc-s2);
+  padding-inline-start: calc(var(--dc-s4) + var(--dc-s3));
+  font-size: 0.75rem;
+}
+.dc-data-problem-list[hidden] {
+  display: none;
 }
 .dc-data-problem-list li + li {
   margin-top: var(--dc-s1);
@@ -729,5 +824,29 @@
 @media (prefers-reduced-motion: reduce) {
   .dc-data-view[data-broken='true'] .dc-data-grid {
     transition: none;
+  }
+}
+
+/* Forced colours (Windows High Contrast) drop box shadows, so the cards' edges went with them: a real edge instead,
+   drawn inside the box so nothing moves. Text parts have no card and keep none. */
+@media (forced-colors: active) {
+  .dc-data-part:not([data-kind='text']),
+  .dc-data-first,
+  .dc-data-trace,
+  .dc-data-skel {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .dc-data-chip,
+  .dc-data-problems {
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+  .dc-data-mark:focus-visible,
+  .dc-data-rows:focus-visible,
+  .dc-data-first-scroll:focus-visible,
+  .dc-data-problems-toggle:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
   }
 }

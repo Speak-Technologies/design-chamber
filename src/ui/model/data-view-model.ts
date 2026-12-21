@@ -195,3 +195,21 @@ export const textPartLabel = (part: Pick<PlannedPart, 'kind' | 'label' | 'text'>
   // The plan's label starts with its name (`<name>, text.`, `<name>, loading.`, `<name>. <why>`): keep the rest.
   return cut !== '' && part.label.startsWith(cut) ? name + part.label.slice(cut.length) : `${name}, text.`;
 };
+
+/** How many characters of a text part's words name it. */
+const PART_NAME_MAX = 40;
+
+/**
+ * A part's name where it needs one (the rows sheet's title): its title; a text part (which has none) by its first words,
+ * the agent's `{{formula}}` marks shown as their names, cut on a word with "…"; else "Text".
+ */
+export const partName = (part: Pick<PlannedPart, 'kind' | 'title' | 'text'>): string => {
+  if (part.title !== '') return part.title;
+  const words = stripInvisible(part.text.join(' ')).replace(/\{\{\s*([^}:]+?)(?::[^}]*)?\s*\}\}/g, '$1').replace(/\s+/g, ' ').trim();
+  if (words === '') return 'Text';
+  const chars = Array.from(words);
+  if (chars.length <= PART_NAME_MAX) return words;
+  const cut = chars.slice(0, PART_NAME_MAX).join('');
+  const space = cut.lastIndexOf(' ');
+  return `${(space > PART_NAME_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, '')}…`;
+};

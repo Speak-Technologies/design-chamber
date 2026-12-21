@@ -17,7 +17,7 @@ import { h, nextId } from '../components/dom.ts';
 import { fallbackTable, resultNotes, sceneInputOf, textNodesOf } from '../model/data-result-model.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { TextNode } from '../../shared/data/types.ts';
-import { nextMarkIndex } from '../model/data-marks-model.ts';
+import { fallbackCaption, nextMarkIndex } from '../model/data-marks-model.ts';
 import { PART_ACTION_LABEL, partAsOf, textPartLabel, partMenuEntries, partStateAction, type DataLayout, type PartAction } from '../model/data-view-model.ts';
 import { bindMark, drawScene, markOf } from './render/scene-dom.ts';
 import { whenIdle } from './idle.ts';
@@ -89,7 +89,7 @@ const skeletonOf = (part: PlannedPart): HTMLElement => {
 const fallbackOf = (input: SceneInput, title: string, locale: string, timeZone: string): HTMLElement | null => {
   const table = fallbackTable(input, { locale, timeZone });
   if (table === null) return null;
-  const caption = table.more > 0 ? `${title}, as a table. ${table.more} more rows are not read out.` : `${title}, as a table.`;
+  const caption = fallbackCaption(title, table.more, locale);
   return h(
     'table',
     { class: 'dc-sr-only' },
@@ -241,6 +241,26 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     setActive(0, false);
   };
 
+  // A table wider than its card scrolls sideways in the body: the edge with more past it fades, and the first column
+  // stays put as a picture of itself (the marks under it scroll as before), so a row keeps its name.
+  const tableEdges = (): void => {
+    const more = body.scrollWidth - body.clientWidth;
+    body.dataset.moreLeft = String(more > 1 && body.scrollLeft > 1);
+    body.dataset.moreRight = String(more > 1 && body.scrollLeft < more - 1);
+  };
+  body.addEventListener('scroll', tableEdges, { passive: true });
+  const pinFirstColumn = (picture: HTMLElement, scene: Scene): HTMLElement[] => {
+    const first = scene.measures.columns?.firstWidth;
+    const svg = picture.querySelector('svg');
+    if (first === undefined || !(first > 0) || svg === null || scene.width <= part.scene.width + 1) return [];
+    const copy = svg.cloneNode(true) as SVGSVGElement;
+    copy.setAttribute('aria-hidden', 'true');
+    copy.setAttribute('focusable', 'false');
+    const clip = h('div', { class: 'dc-data-table-pin-clip', style: `width: ${Math.ceil(first)}px; height: ${Math.ceil(scene.height)}px` });
+    clip.append(copy);
+    return [h('div', { class: 'dc-data-table-pin', 'aria-hidden': 'true', style: `width: ${Math.ceil(first)}px` }, clip)];
+  };
+
   const drawOk = (data: unknown): void => {
     const input = sceneInputOf(part, data);
     if (input === null) {
@@ -258,7 +278,8 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     const said = cutNotes.length > 0 ? h('p', { class: 'dc-sr-only' }, cutNotes.join(' ')) : null;
     cut.hidden = cutNotes.length === 0;
     cut.title = cutNotes.join(' ');
-    body.replaceChildren(picture.el, ...(notes ? [notes] : []), ...(said ? [said] : []));
+    body.replaceChildren(...(part.kind === 'table' ? pinFirstColumn(picture.el, scene) : []), picture.el, ...(notes ? [notes] : []), ...(said ? [said] : []));
+    if (part.kind === 'table') requestAnimationFrame(tableEdges);
     // The screen reader's table (up to 50 rows) follows in an idle moment, so it never holds up the drawing.
     cancelTable();
     cancelTable = whenIdle(() => {

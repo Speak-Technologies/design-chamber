@@ -38,3 +38,17 @@ test('the order puts the used columns first and keeps the rest as they came', ()
   assert.deepEqual(columnOrder(COLUMNS, []), [0, 1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(columnOrder(['a', 'a', 'b'], ['b']), [2, 0, 1]);
 });
+
+test('the first rows show a number column the way the file wrote it: one count of decimals for the column, no grouping (round 2 P10)', async () => {
+  const { columnDecimals, numberAsRead } = await import('../../../src/ui/model/data-rows-model.ts');
+  assert.equal(columnDecimals([10, 47.5, 122.25, null, 'x']), 2);
+  assert.equal(columnDecimals([1, 14, 27]), 0);
+  assert.equal(columnDecimals([3777922.0100000035]), 2, 'float noise is not decimals');
+  assert.equal(columnDecimals([0.1 + 0.2]), 1);
+  assert.equal(columnDecimals([1e-9]), 6, 'capped');
+  assert.equal(numberAsRead(10, 2, 'en-GB'), '10.00');
+  assert.equal(numberAsRead(47.5, 2, 'en-GB'), '47.50');
+  assert.equal(numberAsRead(1234.5, 2, 'en-GB'), '1234.50');
+  assert.equal(numberAsRead(1234.5, 2, 'de-DE'), '1234,50');
+  assert.equal(numberAsRead(14, 0, 'en-GB'), '14');
+});
