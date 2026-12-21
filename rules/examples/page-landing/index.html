@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slipware: bookings, kiln queue and class lists for pottery studios</title>
+<meta name="description" content="Slipware keeps a pottery studio's wheel bookings, kiln queue and class lists in one calendar.">
+<link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+<link rel="stylesheet" href="tokens.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: var(--step-0);
+    line-height: var(--leading-body);
+  }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: var(--heading-weight); line-height: var(--leading-tight); margin: 0; text-wrap: balance; }
+  p { margin: 0; text-wrap: pretty; }
+  a { color: inherit; }
+  img, svg { display: block; max-width: 100%; }
+  :focus-visible { outline: var(--focus-w) solid var(--accent); outline-offset: var(--space-1); border-radius: var(--radius-s); }
+
+  .wrap { width: min(100% - var(--space-6), var(--page-max)); margin-inline: auto; }
+  .eyebrow { font-family: var(--font-mono); font-size: var(--step--1); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+  .eyebrow + h1, .eyebrow + h2 { margin-top: var(--space-2); }
+  .tag { display: inline-block; padding: 0 var(--space-2); border: var(--line-w) solid var(--line); border-radius: var(--radius-s); font-family: var(--font-mono); font-size: var(--step--1); color: var(--text-muted); }
+
+  /* Buttons: one primary, one quiet. Same height and radius everywhere. */
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0 var(--space-5); border: var(--line-w) solid var(--accent); border-radius: var(--radius-m); background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color 0.15s ease-out; }
+  .btn:hover { background: var(--text); border-color: var(--text); color: var(--bg); }
+  .btn:active { transform: translateY(1px); }
+  .btn[disabled] { opacity: 0.6; cursor: progress; }
+  .btn--quiet { background: transparent; color: var(--text); border-color: var(--line); }
+  .btn--quiet:hover { background: var(--sunken); border-color: var(--text-muted); color: var(--text); }
+
+  /* Header */
+  .top { border-bottom: var(--line-w) solid var(--line); }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); min-height: 4.5rem; }
+  .brand { display: inline-flex; align-items: center; gap: var(--space-2); font-family: var(--font-display); font-size: var(--step-1); font-weight: 700; text-decoration: none; }
+  .nav { display: flex; align-items: center; gap: var(--space-5); }
+  .nav ul { display: flex; gap: var(--space-5); list-style: none; margin: 0; padding: 0; }
+  .nav a:not(.btn) { text-decoration: none; padding: var(--space-2) 0; border-bottom: var(--line-w) solid transparent; }
+  .nav a:not(.btn):hover { border-bottom-color: var(--accent); }
+
+  /* Hero: text on the left, the work on the right, both aligned to the same baseline grid */
+  .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: var(--space-7); align-items: end; padding-block: var(--space-8) var(--space-7); }
+  .hero h1 { font-size: var(--step-5); letter-spacing: -0.015em; }
+  .hero .lede { margin-top: var(--space-5); max-width: 44ch; font-size: var(--step-1); color: var(--text-muted); }
+  .hero .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-6); }
+  .hero .note { margin-top: var(--space-4); font-size: var(--step--1); color: var(--text-muted); }
+  .pots { width: 100%; height: auto; }
+  .pots .shelf { fill: var(--text); }
+  .pots .wall { fill: var(--sunken); }
+  .pots .v-clay { fill: var(--accent); }
+  .pots .v-glaze { fill: var(--glaze); }
+  .pots .v-bare { fill: var(--accent-soft); }
+  .pots .inside { fill: var(--text); opacity: 0.55; }
+  .pots .handle { fill: none; stroke: var(--glaze); stroke-width: 10; stroke-linecap: round; }
+  .pots .band { fill: none; stroke: var(--bg); stroke-width: 3; stroke-linecap: round; }
+
+  /* Sections share one rhythm: a narrow label column, then the content */
+  .band-section { border-top: var(--line-w) solid var(--line); }
+  .band-section .wrap { display: grid; grid-template-columns: minmax(0, 16rem) minmax(0, 1fr); gap: var(--space-7); padding-block: var(--space-8); }
+  .band-section h2 { font-size: var(--step-3); }
+  .band-section .intro { margin-top: var(--space-3); color: var(--text-muted); max-width: 30ch; }
+
+  /* A week at the studio */
+  .week { list-style: none; margin: 0; padding: 0; }
+  .week > li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-4); padding-block: var(--space-4); border-bottom: var(--line-w) solid var(--line); }
+  .week > li:first-child { border-top: var(--line-w) solid var(--text); }
+  .week h3 { font-size: var(--step-1); }
+  .slots { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+  .slots li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: var(--space-3); }
+  .slots time { font-family: var(--font-mono); font-size: var(--step--1); color: var(--text-muted); padding-top: 0.15em; font-variant-numeric: tabular-nums; }
+  .slots .quiet { color: var(--text-muted); }
+
+  /* Kiln queue: a real table, with the status said in words */
+  .kiln-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .kiln-table caption { text-align: left; padding-bottom: var(--space-3); color: var(--text-muted); font-size: var(--step--1); }
+  .kiln-table th, .kiln-table td { text-align: left; padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: var(--line-w) solid var(--line); vertical-align: baseline; }
+  .kiln-table thead th { font-family: var(--font-mono); font-size: var(--step--1); font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); border-bottom-color: var(--text); }
+  .kiln-table td.num { font-family: var(--font-mono); }
+  .state { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 600; }
+  .state::before { content: ""; width: 0.7rem; height: 0.7rem; border: 2px solid currentColor; border-radius: 50%; }
+  .state--firing { color: var(--accent); }
+  .state--firing::before { background: currentColor; }
+  .state--cooling { color: var(--glaze); }
+  .state--cooling::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+  .state--ready { color: var(--ok); }
+  .state--ready::before { border-radius: var(--radius-s); background: currentColor; }
+  .state--loading { color: var(--text-muted); }
+  .kiln-points { margin-top: var(--space-6); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); }
+  .kiln-points h3 { font-size: var(--step-1); margin-bottom: var(--space-2); }
+  .kiln-points p { color: var(--text-muted); max-width: 38ch; }
+
+  /* Pricing: a comparison list, not two boxes */
+  .plans { width: 100%; border-collapse: collapse; }
+  .plans th, .plans td { text-align: left; padding: var(--space-3) var(--space-4) var(--space-3) 0; border-bottom: var(--line-w) solid var(--line); vertical-align: top; }
+  .plans thead th { font-family: var(--font-display); font-size: var(--step-2); font-weight: var(--heading-weight); border-bottom-color: var(--text); }
+  .plans .price { font-size: var(--step-1); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .plans .price small { display: block; font-size: var(--step--1); font-weight: 400; color: var(--text-muted); }
+  .plans tbody th { font-weight: 500; }
+  .plans td.no { color: var(--text-muted); }
+  .plans-note { margin-top: var(--space-4); font-size: var(--step--1); color: var(--text-muted); }
+
+  /* Questions: all answers stay visible, so nothing hides in a closed panel */
+  .faq .q { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-5); padding-block: var(--space-4); border-bottom: var(--line-w) solid var(--line); }
+  .faq .q:first-child { border-top: var(--line-w) solid var(--text); }
+  .faq h3 { font-size: var(--step-1); }
+  .faq p { color: var(--text-muted); max-width: var(--measure); }
+
+  /* Sign-up form: states are untouched, invalid, submitting, sent */
+  .signup h2 { font-size: var(--step-4); }
+  .signup .intro { margin-top: var(--space-4); color: var(--text-muted); max-width: 40ch; }
+  .field { display: grid; gap: var(--space-2); }
+  .field label { font-weight: 600; }
+  .field .hint { font-size: var(--step--1); color: var(--text-muted); }
+  .field input { min-height: 2.75rem; padding: 0 var(--space-4); border: var(--line-w) solid var(--text-muted); border-radius: var(--radius-m); background: var(--surface); color: var(--text); font: inherit; }
+  .field input[aria-invalid="true"] { border-color: var(--danger); border-width: 2px; }
+  .field .error { color: var(--danger); font-size: var(--step--1); font-weight: 600; min-height: 1.4em; }
+  .form-actions { margin-top: var(--space-4); display: flex; gap: var(--space-3); flex-wrap: wrap; }
+  .sent { padding: var(--space-5); border: var(--line-w) solid var(--ok); border-radius: var(--radius-m); background: var(--surface); }
+  .sent h3 { font-size: var(--step-1); color: var(--ok); }
+  .sent p { margin-top: var(--space-2); color: var(--text-muted); }
+
+  /* Footer */
+  .foot { border-top: var(--line-w) solid var(--line); background: var(--sunken); }
+  .foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4) var(--space-6); padding-block: var(--space-6); font-size: var(--step--1); color: var(--text-muted); }
+  .foot ul { display: flex; flex-wrap: wrap; gap: var(--space-5); list-style: none; margin: 0; padding: 0; }
+
+  /* sm 640: one column, re-composed rather than shrunk */
+  @media (max-width: 64rem) {
+    .hero .wrap { grid-template-columns: 1fr; gap: var(--space-6); padding-block: var(--space-7) var(--space-6); }
+    .pots { max-width: 30rem; }
+    .band-section .wrap { grid-template-columns: 1fr; gap: var(--space-5); padding-block: var(--space-7); }
+    .band-section .intro { max-width: var(--measure); }
+  }
+  @media (max-width: 40rem) {
+    .top .wrap { flex-wrap: wrap; min-height: 0; padding-block: var(--space-3) 0; gap: var(--space-2) var(--space-3); }
+    .nav { display: contents; }
+    .nav .btn { order: 2; min-height: 2.5rem; padding-inline: var(--space-4); }
+    .nav ul { order: 3; flex: 1 1 100%; flex-wrap: wrap; gap: 0 var(--space-5); border-top: var(--line-w) solid var(--line); margin-top: var(--space-2); }
+    .nav ul a { display: inline-block; padding: var(--space-3) 0; }
+    .hero .actions .btn { flex: 1 1 100%; }
+    .week > li { grid-template-columns: 1fr; gap: var(--space-2); }
+    .slots li { grid-template-columns: 1fr; gap: 0; }
+    .kiln-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .kiln-table, .kiln-table tbody, .kiln-table tr, .kiln-table td, .kiln-table th { display: block; }
+    .kiln-table tr { padding-block: var(--space-3); border-bottom: var(--line-w) solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1) var(--space-4); }
+    .kiln-table th, .kiln-table td { border: 0; padding: 0; }
+    .kiln-table th[scope="row"] { grid-column: 1 / -1; font-family: var(--font-display); font-size: var(--step-1); }
+    .kiln-table caption { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .kiln-table td::before { content: attr(data-label); display: block; font-family: var(--font-mono); font-size: var(--step--1); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+    .kiln-points { grid-template-columns: 1fr; gap: var(--space-5); }
+    .faq .q { grid-template-columns: 1fr; gap: var(--space-2); }
+    .plans th, .plans td { padding-right: var(--space-3); }
+    .plans thead th { font-size: var(--step-1); }
+    .form-actions .btn { flex: 1 1 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+</style>
+</head>
+<body>
+
+<header class="top" id="top">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Slipware, back to the top">
+      <img src="assets/mark.svg" width="28" height="28" alt="">
+      Slipware
+    </a>
+    <nav class="nav" aria-label="Main">
+      <ul>
+        <li><a href="#week">A week</a></li>
+        <li><a href="#kiln">Kiln queue</a></li>
+        <li><a href="#pricing">Pricing</a></li>
+        <li><a href="#questions">Questions</a></li>
+      </ul>
+      <a class="btn" href="#signup">Get the setup guide</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero" id="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">For pottery and ceramics studios</p>
+        <h1 id="hero-title">Wheels booked. Kiln loaded. Nobody waiting by the door.</h1>
+        <p class="lede">Slipware keeps your wheel bookings, class lists and kiln queue in one calendar, so a studio of forty members runs like a studio of ten.</p>
+        <div class="actions">
+          <a class="btn" href="#signup">Get the setup guide</a>
+          <a class="btn btn--quiet" href="#week">See a week at the studio</a>
+        </div>
+        <p class="note">Free for studios under fifteen members. No card needed.</p>
+      </div>
+      <svg class="pots" viewBox="0 0 480 400" role="img" aria-label="Three hand-made vessels on a shelf: a tall clay vase, a glazed jug and a pale unfired bowl.">
+        <rect class="wall" x="0" y="0" width="480" height="400" rx="20"/>
+        <path class="v-clay" d="M104 330C84 298 78 252 98 214C108 194 108 172 100 148L98 116H152L150 148C142 172 142 194 152 214C172 252 166 298 146 330Z"/>
+        <path class="band" d="M92 240C112 250 140 250 160 240"/>
+        <path class="band" d="M96 262C114 270 138 270 156 262"/>
+        <ellipse class="inside" cx="125" cy="116" rx="27" ry="6"/>
+        <path class="v-glaze" d="M196 330C178 318 170 292 176 268C180 254 192 246 206 244L206 226C206 218 212 214 220 214H236C244 214 250 218 250 226V244C266 246 278 256 282 270C288 294 278 318 262 330Z"/>
+        <path class="band" d="M186 290C206 300 252 300 272 290"/>
+        <path class="handle" d="M278 262C300 258 306 280 288 292"/>
+        <path class="v-bare" d="M312 276H430C430 314 404 330 371 330C338 330 312 314 312 276Z"/>
+        <ellipse class="inside" cx="371" cy="276" rx="59" ry="9"/>
+        <path class="band" d="M326 300C350 312 392 312 416 300"/>
+        <rect class="shelf" x="48" y="330" width="384" height="10" rx="3"/>
+        <rect class="shelf" x="72" y="340" width="10" height="36" rx="2"/>
+        <rect class="shelf" x="398" y="340" width="10" height="36" rx="2"/>
+      </svg>
+    </div>
+  </section>
+
+  <section class="band-section" id="week" aria-labelledby="week-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Sample week</p>
+        <h2 id="week-title">One calendar for the wheel, the classes and the kiln</h2>
+        <p class="intro">Members book a wheel for an hour. You see who is in, who is waiting and when the kiln needs unloading.</p>
+      </div>
+      <ol class="week" data-screen="week">
+        <li>
+          <h3>Monday</h3>
+          <ul class="slots">
+            <li><time>10:00 to 13:00</time><span>Open wheels, six places</span></li>
+            <li><time>18:30 to 20:30</time><span>Beginners: throwing a cylinder</span></li>
+          </ul>
+        </li>
+        <li>
+          <h3>Tuesday</h3>
+          <ul class="slots">
+            <li><time>09:00</time><span>Unload bisque kiln, load glaze kiln</span></li>
+            <li><time>18:30 to 20:30</time><span>Hand-building: slab bowls</span></li>
+          </ul>
+        </li>
+        <li>
+          <h3>Wednesday</h3>
+          <ul class="slots">
+            <li><time>10:00 to 16:00</time><span>Open wheels, eight places</span></li>
+            <li><time>16:00 to 17:00</time><span class="quiet">Glaze room closed for cleaning</span></li>
+          </ul>
+        </li>
+        <li>
+          <h3>Saturday</h3>
+          <ul class="slots">
+            <li><time>10:00 to 12:30</time><span>Family morning, ten places</span></li>
+            <li><time>14:00 to 17:00</time><span>Glazing session: bring your bisque pieces</span></li>
+          </ul>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band-section" id="kiln" aria-labelledby="kiln-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Kiln queue</p>
+        <h2 id="kiln-title">Everyone can see where their pots are</h2>
+        <p class="intro">Each load has an owner, a temperature and a state. Members stop asking at the desk.</p>
+      </div>
+      <div>
+        <table class="kiln-table" data-screen="kiln-queue">
+          <caption>Sample loads <span class="tag">sample</span></caption>
+          <thead>
+            <tr><th scope="col">Load</th><th scope="col">Firing</th><th scope="col">Peak</th><th scope="col">State</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Shelf A, bowls and mugs</th><td data-label="Firing">Bisque</td><td class="num" data-label="Peak">1000 °C</td><td data-label="State"><span class="state state--firing">Firing</span></td></tr>
+            <tr><th scope="row">Shelf B, term one jugs</th><td data-label="Firing">Glaze</td><td class="num" data-label="Peak">1240 °C</td><td data-label="State"><span class="state state--cooling">Cooling</span></td></tr>
+            <tr><th scope="row">Shelf C, family morning</th><td data-label="Firing">Bisque</td><td class="num" data-label="Peak">1000 °C</td><td data-label="State"><span class="state state--ready">Ready to collect</span></td></tr>
+            <tr><th scope="row">Shelf D, open wheel pieces</th><td data-label="Firing">Glaze</td><td class="num" data-label="Peak">1240 °C</td><td data-label="State"><span class="state state--loading">Waiting to load</span></td></tr>
+          </tbody>
+        </table>
+        <div class="kiln-points">
+          <div>
+            <h3>Members get a message when a load is ready</h3>
+            <p>The message names the shelf, so nobody opens the kiln room to look.</p>
+          </div>
+          <div>
+            <h3>You decide what counts as a load</h3>
+            <p>Group pieces by class, by member or by glaze, and change it for the next firing.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band-section" id="pricing" aria-labelledby="pricing-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Pricing</p>
+        <h2 id="pricing-title">Pay when the studio grows, not before</h2>
+        <p class="intro">Both plans include the calendar, the class lists and the kiln queue.</p>
+      </div>
+      <div>
+        <table class="plans" data-screen="pricing">
+          <thead>
+            <tr><th scope="col"><span class="eyebrow">Plan</span></th><th scope="col">Small studio</th><th scope="col">Growing studio</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Price</th><td class="price">Free</td><td class="price">$29<small>a month, sample price</small></td></tr>
+            <tr><th scope="row">Members</th><td>Up to 15</td><td>Up to 200</td></tr>
+            <tr><th scope="row">Kiln queue messages</th><td class="no">Not included</td><td>Included</td></tr>
+            <tr><th scope="row">Class waiting lists</th><td class="no">Not included</td><td>Included</td></tr>
+          </tbody>
+        </table>
+        <p class="plans-note">Prices are placeholders for this sample. Swap in the real plans before the page goes anywhere.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band-section" id="questions" aria-labelledby="questions-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">Questions</p>
+        <h2 id="questions-title">What studios ask first</h2>
+      </div>
+      <div class="faq">
+        <div class="q">
+          <h3>Do my members need an account?</h3>
+          <p>They need an email address. They book from a link in your newsletter or on the studio door, with no password to remember.</p>
+        </div>
+        <div class="q">
+          <h3>Can I move my current class list over?</h3>
+          <p>Yes. Paste in a spreadsheet with names and emails. Anything that does not match is listed back to you before anything is saved.</p>
+        </div>
+        <div class="q">
+          <h3>What happens if a kiln load fails?</h3>
+          <p>Mark the load as failed and add a note. Every member with a piece on it gets the same message from you.</p>
+        </div>
+        <div class="q">
+          <h3>Can I leave?</h3>
+          <p>Export your members, classes and firing history as spreadsheets at any time.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="signup band-section" id="signup" aria-labelledby="signup-title">
+    <div class="wrap">
+      <div>
+        <h2 id="signup-title">Ask for the setup guide</h2>
+        <p class="intro">One email with the steps to move a studio of any size onto Slipware in an afternoon.</p>
+      </div>
+      <div>
+        <form id="signup-form" novalidate>
+          <div class="field">
+            <label for="email">Your email</label>
+            <input id="email" name="email" type="email" autocomplete="email" aria-describedby="email-hint email-error">
+            <p class="hint" id="email-hint">We only use it to send the guide.</p>
+            <p class="error" id="email-error" role="alert"></p>
+          </div>
+          <div class="form-actions">
+            <button class="btn" type="submit" id="send">Send me the guide</button>
+          </div>
+        </form>
+        <div class="sent" id="sent" role="status" hidden>
+          <h3>The guide is on its way</h3>
+          <p>Check <span id="sent-to">your inbox</span> in the next few minutes.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p>Slipware is sample content for Design Chamber. The studio, the numbers and the prices are made up.</p>
+    <ul aria-label="Footer">
+      <li><a href="#top">Back to the top</a></li>
+      <li><a href="#questions">Questions</a></li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+  // The sandbox blocks form posts, so the sample fakes the send. A real design would call the product's own API.
+  (function () {
+    var form = document.getElementById('signup-form');
+    var email = document.getElementById('email');
+    var error = document.getElementById('email-error');
+    var send = document.getElementById('send');
+    var sent = document.getElementById('sent');
+    var sentTo = document.getElementById('sent-to');
+
+    function problem() {
+      var value = email.value.trim();
+      if (value === '') return 'Add your email so we know where to send the guide.';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'That email looks incomplete. It should look like name@studio.com.';
+      return '';
+    }
+    function show(message) {
+      error.textContent = message;
+      if (message) email.setAttribute('aria-invalid', 'true');
+      else email.removeAttribute('aria-invalid');
+    }
+
+    email.addEventListener('blur', function () { if (email.value !== '') show(problem()); });
+    email.addEventListener('input', function () { if (email.hasAttribute('aria-invalid')) show(problem()); });
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var message = problem();
+      show(message);
+      if (message) { email.focus(); return; }
+      send.disabled = true;
+      send.textContent = 'Sending';
+      setTimeout(function () {
+        form.hidden = true;
+        sentTo.textContent = email.value.trim();
+        sent.hidden = false;
+      }, 600);
+    });
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calmer design reviews: what to say</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/deck.css">
+<style>
+  h1 { font-size: var(--head-m); }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-7); margin-top: var(--space-6); }
+  .cols h2 { padding-bottom: var(--space-3); border-bottom: var(--line-w) solid var(--line); font-size: var(--head-s); }
+  .cols .say h2 { color: var(--accent); border-bottom-color: var(--accent); }
+  .cols .skip h2 { color: var(--skip); border-bottom-color: var(--skip); }
+  .cols li { padding: var(--space-3) 0; border-bottom: var(--line-w) solid var(--line); font-size: var(--text-l); }
+</style>
+</head>
+<body data-screen="say">
+<div class="slide">
+  <p class="kicker">In round one</p>
+  <main>
+    <h1>Say what you see. Hold the rest.</h1>
+    <div class="cols">
+      <section class="say" aria-labelledby="say-title">
+        <h2 id="say-title">Say</h2>
+        <ul>
+          <li>Who is this for?</li>
+          <li>What should they do first?</li>
+          <li>What is missing?</li>
+        </ul>
+      </section>
+      <section class="skip" aria-labelledby="skip-title">
+        <h2 id="skip-title">Hold until round four</h2>
+        <ul>
+          <li>Colours and fonts</li>
+          <li>Icon style</li>
+          <li>Pixel gaps</li>
+        </ul>
+      </section>
+    </div>
+  </main>
+  <footer class="foot"><span>Calmer design reviews</span><span class="num">4 / 5</span></footer>
+</div>
+</body>
+</html>
