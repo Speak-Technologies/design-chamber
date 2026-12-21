@@ -84,6 +84,8 @@ export type MediaLayer = {
   sync: () => void;
   /** Files in the board’s folder changed (the agent, a restore): pictures read from them are read again. */
   filesChanged: (rels: readonly string[] | null) => void;
+  /** A board file's bytes as a held blob URL (a crop shows the whole picture from it). */
+  hold: (rel: string) => Promise<MediaHandle>;
   /** This board’s file at a path: its fingerprint when known (a copy names it), else null. */
   shaOf: (rel: string) => string | null;
   /** Whether this board has a file at a path (as far as the last list knows). */
@@ -855,6 +857,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       for (const rel of rels ?? store.rels()) if (rel.startsWith('assets/')) store.forget(rel);
       if (rels === null || rels.some((rel) => rel.startsWith('assets/'))) readList();
     },
+    hold: (rel) => cache.load(slug, rel),
     shaOf: (rel) => shas.get(rel) ?? null,
     has: (rel) => shas.has(rel),
     copyFrom: async (fromSlug, rels) => {

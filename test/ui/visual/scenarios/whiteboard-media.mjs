@@ -11,6 +11,8 @@
 //   leave     leaving with an upload going stops it and says so
 //   phone     390 px, coarse pointer: Insert, a tile's buttons and the player's controls are 44 px
 //   forced    forced colours: a failed tile keeps its border, a table's cells show
+//   crop      double-click a picture: drag a handle, arrows, Enter keeps it (one undo step), the Crop button, Escape,
+//             Reset
 //   animated  an animated GIF plays in place, not under a sticky, paused while the board moves, off screen, and under
 //             reduced motion
 //   copy      pictures copied from one board to another: files brought, renamed, missing, forty at once
@@ -361,6 +363,66 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.close();
     }
 
+    // ------------------------------------------------------------ crop
+    if (part('crop')) {
+      const tag = `page-1400-${theme}-wb-media-crop`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'media-board');
+      await center(p, 280, 240, 1);
+      await checkSoon(async () => (await picState(p, 'assets/sunset.png')) === 'image', `${tag}: the picture is drawn`);
+      // A double-click on the picture opens the crop.
+      const mid = await worldToPage(p, 280, 240);
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mid.x, y: mid.y });
+      for (const clickCount of [1, 2]) {
+        await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mid.x, y: mid.y, button: 'left', buttons: 1, clickCount });
+        await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mid.x, y: mid.y, button: 'left', buttons: 0, clickCount });
+      }
+      await checkSoon(async () => (await p.guest(`return ${ED}.crop.active()`)) === 'pic_sunset', `${tag}: a double-click on a picture opens the crop`);
+      await checkSoon(async () => p.guest('const i = doc.querySelector(".dc-wb-crop-full"); return !!i && i.complete && i.naturalWidth > 0'), `${tag}: the whole picture shows behind the window`);
+      check(await p.guest('return doc.activeElement === doc.querySelector(".dc-wb-crop")'), `${tag}: the keyboard is in the crop`);
+      check(JSON.stringify(await p.guest('return [...doc.querySelectorAll(".dc-wb-crop-bar button")].map((b) => b.textContent)')) === '["Reset","Cancel","Apply"]', `${tag}: Reset, Cancel and Apply`);
+      // The left edge dragged 120 px in, then the arrows move the window 4 to the right.
+      const west = await p.guest('const r = doc.querySelector(".dc-wb-crop-handle[data-handle=w]").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: west.x, y: west.y });
+      await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: west.x, y: west.y, button: 'left', buttons: 1, clickCount: 1 });
+      for (let n = 1; n <= 6; n += 1) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: west.x + n * 20, y: west.y, button: 'left', buttons: 1 });
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: west.x + 120, y: west.y, button: 'left', buttons: 0, clickCount: 1 });
+      const dragged = await p.guest(`return ${ED}.crop.window()`);
+      check(Math.abs(dragged.x - 160) < 1 && Math.abs(dragged.w - 360) < 1, `${tag}: a drag of the left handle moves the left edge (${JSON.stringify(dragged)})`);
+      await p.shot(`${tag}-01-cropping`);
+      await p.key('ArrowLeft', { focus: '.dc-wb-crop' });
+      check(Math.abs((await p.guest(`return ${ED}.crop.window()`)).x - 156) < 1, `${tag}: an arrow moves the window`);
+      await p.key('Enter', { focus: '.dc-wb-crop' });
+      await saved(p, `${tag}: crop`);
+      const cropped = (await fileItems(p, 'media-board')).find((i) => i.id === 'pic_sunset');
+      check(cropped && Math.abs(cropped.x - 156) < 1 && Math.abs(cropped.w - 360) < 1 && cropped.h === 320 && Math.abs(cropped.crop?.x - 116 / 480) < 1e-4 && Math.abs(cropped.crop?.w - 360 / 480) < 1e-4, `${tag}: Enter keeps the crop: the box and the window on the picture (${JSON.stringify(cropped && { x: cropped.x, w: cropped.w, crop: cropped.crop })})`);
+      check((await p.guest(`return ${ED}.crop.active()`)) === null && (await p.guest('return doc.querySelector(".dc-wb-crop-layer").hidden')), `${tag}: and closes`);
+      await sleep(300);
+      await p.shot(`${tag}-02-cropped`);
+      await undo(p);
+      await checkSoon(async () => (await viewItems(p)).find((i) => i.id === 'pic_sunset')?.crop === undefined, `${tag}: one Undo takes the crop away`);
+      // The Crop button in the format row; Escape leaves it as it was.
+      await p.guest(`${ED}.view.setSelection(['pic_sunset']); return true`);
+      await sleep(200);
+      check(await p.guest('return !!doc.querySelector(".dc-wb-format:not([hidden]) [data-action=crop]")'), `${tag}: a selected picture offers Crop`);
+      await p.click('.dc-wb-format [data-action=crop]');
+      await checkSoon(async () => (await p.guest(`return ${ED}.crop.active()`)) === 'pic_sunset', `${tag}: Crop opens it from a click`);
+      await p.key('ArrowUp', { focus: '.dc-wb-crop', alt: true });
+      check(Math.abs((await p.guest(`return ${ED}.crop.window()`)).h - 316) < 1, `${tag}: Alt with an arrow moves the bottom edge`);
+      await p.key('Escape', { focus: '.dc-wb-crop' });
+      await sleep(200);
+      check((await p.guest(`return ${ED}.crop.active()`)) === null && (await viewItems(p)).find((i) => i.id === 'pic_sunset')?.crop === undefined, `${tag}: Escape leaves the picture as it was`);
+      // Reset shows the whole picture again.
+      await p.guest(`${ED}.doc.redo(); return true`);
+      await checkSoon(async () => (await viewItems(p)).find((i) => i.id === 'pic_sunset')?.crop !== undefined, `${tag}: Redo brings the crop back`);
+      await p.guest(`${ED}.crop.open('pic_sunset'); return true`);
+      await p.click('.dc-wb-crop-bar button', { text: 'Reset' });
+      await p.click('.dc-wb-crop-bar button', { text: 'Apply' });
+      await checkSoon(async () => { const i = (await viewItems(p)).find((n) => n.id === 'pic_sunset'); return i?.crop === undefined && i.x === 40 && i.w === 480; }, `${tag}: Reset then Apply shows the whole picture in its first place`);
+      await p.close();
+    }
+
     // ------------------------------------------------------------ animated pictures
     if (part('animated')) {
       const tag = `page-1400-${theme}-wb-media-animated`;
@@ -496,6 +558,14 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const insert = await p.guest('const b = doc.querySelector(".dc-wb-tool[data-tool=insert]"); if (!b) return null; const r = b.getBoundingClientRect(); return [r.width, r.height]');
       check(insert !== null && insert[0] >= 44 && insert[1] >= 44, `${tag}: Insert is a 44 px target (${insert})`);
       await p.shot(`${tag}-01-board`);
+      // Crop on a phone: each handle answers a press 21 px from its middle (a 44 px target).
+      await p.guest(`${ED}.view.setCamera({ x: 0, y: 0, scale: 0.6 }); ${ED}.crop.open('pic_sunset'); return true`);
+      await checkSoon(async () => (await p.guest(`return ${ED}.crop.active()`)) === 'pic_sunset', `${tag}: crop opens on the phone`);
+      await checkSoon(async () => p.guest('const i = doc.querySelector(".dc-wb-crop-full"); return !!i && i.complete && i.naturalWidth > 0'), `${tag}: the picture shows in the crop`);
+      const reach = await p.guest('const h = doc.querySelector(".dc-wb-crop-handle[data-handle=e]"); const r = h.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; return [doc.elementFromPoint(x + 21, y), doc.elementFromPoint(x, y - 21), doc.elementFromPoint(x - 21, y + 21)].every((n) => n === h)');
+      check(reach, `${tag}: a crop handle is a 44 px target on touch`);
+      await p.shot(`${tag}-01b-crop`);
+      await p.key('Escape', { focus: '.dc-wb-crop' });
       await makeFiles(p, [{ name: 'phone-big.png', w: 1300, h: 1300, noise: true }]);
       await pasteFiles(p);
       await p.waitFor('return !!doc.querySelector(".dc-wb-tile button")', 'the tile');

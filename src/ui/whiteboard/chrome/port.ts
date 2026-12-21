@@ -140,6 +140,8 @@ export type ChromeActions = {
   insertMedia?: () => void;
   /** Replace file on the selected picture or video: the file picker opens (inside the click), the new file takes its place. */
   replaceMedia?: (id: BoardId) => void;
+  /** Crop on the selected picture (the click alternative to a double-click). */
+  cropMedia?: (id: BoardId) => void;
   /** The rail's read-only board: open the full-screen page on this board. Absent where there is no such page. */
   openInPage?: () => void;
 };

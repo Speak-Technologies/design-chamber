@@ -153,6 +153,11 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         replace.addEventListener('click', () => actions.replaceMedia?.(media.id));
         nodes.push(replace);
       }
+      if (actions.cropMedia !== undefined && media.type === 'image') {
+        const crop = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-action': 'crop', 'aria-label': 'Crop picture', title: 'Crop (double-click)' }, h('span', { class: 'dc-wb-fmt-text' }, 'Crop'));
+        crop.addEventListener('click', () => actions.cropMedia?.(media.id));
+        nodes.push(crop);
+      }
     }
     if (touch.length > 0) {
       const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Selection' });

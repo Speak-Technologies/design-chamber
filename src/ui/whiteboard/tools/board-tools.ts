@@ -47,6 +47,8 @@ export type BoardToolsDeps = {
   /** Whether the grid is on (new boxes snap to it). Default: on. */
   gridOn?: () => boolean;
   readOnly?: () => boolean;
+  /** A double-click on a picture: crop it (W2). */
+  onCrop?: (id: string) => void;
   /** The board's look as the view draws it; default: the light or dark look by the host theme. */
   look?: () => SceneLook;
   /** A sentence for screen readers (the editor's limits, what a key did). */
@@ -359,6 +361,10 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       const item = view.item(id);
       if (item?.type === 'table') {
         if (item.lock !== true && !readOnly()) table.enter(id, world, true);
+        return;
+      }
+      if (item?.type === 'image') {
+        deps.onCrop?.(id);
         return;
       }
       if (!mindmap.activate(id, world)) edit(id);

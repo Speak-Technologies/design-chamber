@@ -81,7 +81,7 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Page strip | Top left | One tab per page; a click switches. The ⋯ on the open tab: Rename, Move earlier, Move later, Delete page. The + adds a page. Double click renames. A single page hides the strip until a second one exists. When the tabs do not fit, the strip scrolls sideways: the open tab stays in view, and an edge with more tabs past it fades. |
 | Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
 | Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
-| Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. One selected picture or video also gets **Alt text** and **Replace file**. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
+| Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. One selected picture or video also gets **Alt text** and **Replace file**, and a picture **Crop**. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
 | Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Table, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table) and shows only on a board that can be edited. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
@@ -373,6 +373,13 @@ file name is shown without hidden direction marks, so it can't appear spelled ba
   screen reader names a picture "Picture: sunset.png, alt text Sunset over the bay", and says when it has none or its
   file is missing.
 - **Replace file** swaps the file and keeps the item's width and middle. A picture takes a picture, a video a video.
+- **Crop**: double-click a picture, or Crop in the formatting row. The whole picture shows dimmed with the part that
+  shows lit and eight handles: drag a handle to move that edge (Shift on a corner keeps the shape), drag the lit part
+  to move it, or use the arrows (Shift: further; Alt with an arrow moves the right or bottom edge). **Apply** or Enter
+  keeps it as one undo step, **Cancel** or Escape leaves it, **Reset** shows the whole picture, and a click away keeps
+  it. The picture keeps its size on the board; nothing is cut from the file, so a crop can be widened again. A turned
+  picture is turned back first; a locked one or a board you can only look at has no crop. On touch the handles are 44
+  px targets. Steps: double-click, drag, Apply: 3.
 - A 200-picture board pans and zooms smoothly on a slow machine: the `whiteboard-media` scenario holds the frame
   interval p95 at or under 20 ms at CPU x4 (about 17 ms when last measured).
 

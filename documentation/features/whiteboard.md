@@ -356,6 +356,11 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
 - **Uploads added together are one undo step (W2),** written once none of the batch is still going; a cancelled or
   refused file is left out. A file refused before any upload (empty, over its size cap) keeps a tile with its sentence
   and Remove: the queue forgets finished uploads only once no tile needs them and no batch is being handed to it.
+- **A crop is a window, never a cut (W2).** `image.crop` ({x, y, w, h} from 0 to 1) is the part of the file that
+  shows and the item's box is that part on the board (`src/ui/model/board/media/crop-plan.ts`), so the picture keeps
+  its scale while the window changes. Applying writes the box and `crop` in one `set`, one undo step; the whole
+  picture again clears `crop`. The crop closes without a change if the picture moves, changes file or goes while it is
+  open.
 - **Animated pictures play only where they are seen (W2).** The canvas draws the still first frame of every picture;
   up to 4 animated ones in view, not turned and with nothing drawn over them, get an `<img>` of their held blob URL
   between the board's canvas and its selection layer (`src/ui/model/board/media/animated-plan.ts` picks them). The

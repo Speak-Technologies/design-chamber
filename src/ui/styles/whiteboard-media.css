@@ -468,3 +468,96 @@
   max-width: none;
   user-select: none;
 }
+
+/* Crop a picture: the whole picture dimmed, the part that shows lit with eight handles, and Reset, Cancel, Apply. */
+.dc-wb-dom-layer > .dc-wb-crop-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dc-wb-crop {
+  position: absolute;
+  background: var(--oc-bg);
+  outline: none;
+  pointer-events: auto;
+  touch-action: none;
+}
+.dc-wb-crop:focus-visible .dc-wb-crop-window {
+  box-shadow: 0 0 0 1px var(--oc-bg), var(--dc-ring);
+}
+.dc-wb-crop-full,
+.dc-wb-crop-inner {
+  position: absolute;
+  max-width: none;
+  user-select: none;
+  pointer-events: none;
+}
+.dc-wb-crop-full {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.35;
+}
+.dc-wb-crop-window {
+  position: absolute;
+  outline: 2px solid var(--oc-primary);
+  cursor: move;
+}
+.dc-wb-crop-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-wb-crop-handle {
+  position: absolute;
+  width: var(--dc-s3);
+  height: var(--dc-s3);
+  margin: calc(var(--dc-s3) / -2) 0 0 calc(var(--dc-s3) / -2);
+  border: 2px solid var(--oc-primary);
+  border-radius: 2px;
+  background: var(--oc-bg);
+}
+/* On touch each handle is a 44 px target around the small square it shows. */
+.dc-wb-crop-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.dc-wb-crop[data-touch='true'] .dc-wb-crop-handle::before {
+  /* Measured from inside the handle's 2 px border. */
+  inset: calc((var(--dc-touch) - var(--dc-s3)) / -2 - 2px);
+}
+.dc-wb-crop-handle[data-handle='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.dc-wb-crop-handle[data-handle='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.dc-wb-crop-handle[data-handle='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.dc-wb-crop-handle[data-handle='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.dc-wb-crop-handle[data-handle='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.dc-wb-crop-handle[data-handle='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.dc-wb-crop-handle[data-handle='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.dc-wb-crop-handle[data-handle='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.dc-wb-crop-bar {
+  position: absolute;
+  display: flex;
+  gap: var(--dc-s2);
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+@media (forced-colors: active) {
+  .dc-wb-crop-window {
+    outline-color: Highlight;
+  }
+  .dc-wb-crop-handle {
+    border-color: Highlight;
+    background: Canvas;
+  }
+  .dc-wb-crop-bar {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+}

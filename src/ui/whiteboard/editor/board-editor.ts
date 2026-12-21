@@ -39,6 +39,7 @@ import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import { createInsertTool, type InsertTool } from '../tools/insert.ts';
 import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
 import { leftUploadsSentence } from '../../model/board/media/insert-plan.ts';
+import { createCropController, type CropController } from '../media/crop.ts';
 import { notBroughtSentence, pasteChoice, retargetMedia } from '../../model/board/media/paste-plan.ts';
 import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ItemContext } from '../../types/registry.ts';
@@ -87,7 +88,7 @@ import {
 } from './editor-model.ts';
 
 /** `parts`: what the editor is made of, for the visual harness's scenario (never read by the app). */
-export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc; media: MediaLayer; insert: InsertTool } };
+export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc; media: MediaLayer; insert: InsertTool; crop: CropController } };
 
 /** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
 const LEAVE_WAIT_MS = 4000;
@@ -321,6 +322,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       chrome.refreshPins();
       media.follow();
       tools.table.followCamera();
+      crop.follow();
       // The screen-reader mirror re-sorts every item by distance from the middle: once the view rests, not every frame.
       clearTimeout(cameraRest);
       cameraRest = setTimeout(() => live() && a11y.update(), CAMERA_REST_MS);
@@ -333,6 +335,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     taken,
     gridOn: () => gridOf(doc.state().board) !== 'none',
     readOnly: () => readOnlyIn(doc.state()),
+    onCrop: (id) => {
+      if (live() && mode === 'edit') crop.open(id);
+    },
     onToolChange: (tool, option) => {
       if (!live()) return;
       if (tool !== 'comment') comments?.stopTool();
@@ -384,6 +389,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   });
 
   media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
+  const crop = createCropController({ view, commit, readOnly: () => readOnlyIn(doc.state()), say, hold: (rel) => media.hold(rel), coarse: ctx.device.coarse });
   const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say });
 
   // ---------------------------------------------------------------- the board's own menu (right click, long press)
@@ -580,7 +586,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
-    ...(mode === 'edit' ? { insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id) } : {}),
+    ...(mode === 'edit' ? { insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id) } : {}),
   };
 
   const chrome = mountBoardChrome({
@@ -680,6 +686,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       shown = { page, readOnly, grid };
       media.sync();
       tools.table.sync();
+      crop.sync();
       // An item came or went: the drawer says again which comments lost theirs.
       comments?.boardChanged();
     }
@@ -1071,7 +1078,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   sync(doc.state());
 
   return {
-    parts: { view, tools, doc, media, insert },
+    parts: { view, tools, doc, media, insert, crop },
     beforeLeave: async () => {
       // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
       // take the focus from the field, so it never closed by itself).
@@ -1112,6 +1119,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       comments?.dispose();
       restoreFlow.dispose();
       insert.dispose();
+      crop.dispose();
       // Uploads still going stop with the board, and the user is told which way to finish them.
       const stopped = media.dispose();
       if (stopped > 0) toast('info', leftUploadsSentence(stopped));
