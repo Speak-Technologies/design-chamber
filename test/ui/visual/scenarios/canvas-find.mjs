@@ -179,7 +179,8 @@ export const run = async (helpers) => {
       await checkSoon(async () => straight((await text('.dc-find-position')) ?? '') === '1 of 6', `${tag}: on the first place`);
       for (let press = 1; press <= 3; press += 1) {
         await checkSoon(async () => (await disabled('.dc-find-one')) === false, `${tag}: Replace is ready for press ${press}`, 12000);
-        await p.click('.dc-find-one');
+        // A DOM click: each replace adds a notice that moves the card, and a click at coordinates read a moment earlier can miss the button.
+        await p.guest(`doc.querySelector('.dc-find-one').click(); return true`);
         await checkSoon(async () => (await disabled('.dc-find-one')) === false && straight((await text('.dc-find-position')) ?? '') === `${press + 1} of 6`, `${tag}: press ${press} moves the step on to ${press + 1} of 6, not back onto the place it wrote (${await text('.dc-find-position')})`, 12000);
       }
       await p.shot(`${tag}-9b-one-by-one`);

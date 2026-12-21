@@ -26,6 +26,8 @@ const stampOf = (status: { exists: boolean; size: number; mtime: string | null }
 
 export const createSourceReads = (slug: string, detail: () => DesignDetailResponse): SourceReads => {
   const kept = new Map<string, { stamp: string; sha: string; text: string }>();
+  /** Bumped by `clear`: a read that began before it must not put its (older) text back in the cache when it ends. */
+  let generation = 0;
 
   const read = async (screen: string | null): Promise<SourceRead> => {
     const files = detail().files;
@@ -34,9 +36,10 @@ export const createSourceReads = (slug: string, detail: () => DesignDetailRespon
     const key = screen ?? '';
     const have = kept.get(key);
     if (have !== undefined && have.stamp === stamp) return { ok: true, sha: have.sha, text: have.text };
+    const began = generation;
     try {
       const source = await store.loadSource(slug, screen);
-      kept.set(key, { stamp, sha: source.sha256, text: source.text });
+      if (began === generation) kept.set(key, { stamp, sha: source.sha256, text: source.text });
       return { ok: true, sha: source.sha256, text: source.text };
     } catch (error) {
       return { ok: false, error: describeError(error).message };
@@ -59,6 +62,9 @@ export const createSourceReads = (slug: string, detail: () => DesignDetailRespon
       await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, screens.length) }, worker));
       return out;
     },
-    clear: () => kept.clear(),
+    clear: () => {
+      generation += 1;
+      kept.clear();
+    },
   };
 };
