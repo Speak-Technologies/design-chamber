@@ -721,7 +721,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-213: A lock follows an exact path, not the part
 🟣 Minor · found 2026-12-21 · `src/ui/model/element-locks-model.ts`, `src/ui/wall/feature-layers.ts` · owner: ui-ux-developer
-**What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited
+**What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited. The service's link and Replace all checks (WP-C6, `lockedBy` in `src/shared/find-text.ts`) read the same path, so they follow it too
 **Who:** the OpenChamber user · **Seen:** visible (a lock on the wrong row) · **Happens:** when the agent adds or removes a sibling before a locked part · **Effect:** a part the user locked can be changed by hand
 **Why not fixed now:** it needs the lock anchors resolved in the frame the way pins are (by text and tag first, the path second), a larger change than this round
 **Fix prompt:**
@@ -743,3 +743,35 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Make `test/ui/visual/fake-backend.ts` build on `src/guest/fake-services.ts` for `POST /designs/:slug/edits` (it already calls `planFakeCss` and `planFakeMedia`), or give it the same `FakeDesign` shape, then drop the routes in `canvas-media.mjs`
 
+
+### KI-224: Replace (one place) can't be asked for
+🔵 FYI · found 2026-12-21 · `src/shared/api.ts` (the `replace-text` request), `src/service/edits/ops-replace.ts` · owner: main agent (WP0), then backend-developer
+**What:** op `replace-text` replaces every unlocked place it finds; the request has no field naming one match, so the find bar's single Replace has nothing to call. Replace all works
+**Who:** the OpenChamber user · **Seen:** visible once the find bar ships · **Happens:** whenever they want to change one place only · **Effect:** they use Replace all or Edit text on that one place
+**Why not fixed now:** the request shape is a WP0 interface file and WP-C6 did not list a change to it
+**Fix prompt:**
+> Add an optional `at?: { file: string; index: number }` to the `replace-text` request in `src/shared/api.ts` (the place's position among that file's unlocked matches, as `findInSource` lists them). In `parseReplaceRequest` accept it only with one file and `expectCount` 1; in `replaceTextOp.plan` pass `planReplace` only that match (add an `only?: number` option to `planReplace` that keeps one splice and still re-scans). Tests in `test/shared/find-text.test.ts` and `test/service/core/edits-replace.test.ts`: the right place changes, every other stays, a moved index is the stale sentence
+
+### KI-225: After a Replace all the agent isn't told which files to re-read
+🟣 Minor · found 2026-12-21 · `src/shared/agent/hand-edits.ts` (`filesOf`), `src/shared/types.ts` (the `replace-text` hand edit) · owner: main agent (WP0), then backend-developer
+**What:** the hand-edit line says "Replaced "Sign in" with "Log in" in 6 places on 3 screens" but the "re-read these files" list names none of them, because the ledger entry holds counts only
+**Who:** the chat agent · **Seen:** not visible to users · **Happens:** every Replace all · **Effect:** the agent may edit a screen from its memory of the old text and write "Sign in" back
+**Why not fixed now:** the entry's fields are a WP0 type
+**Fix prompt:**
+> Add `files: string[]` (design-relative, at most `SCREENS_MAX` + 1) to the `replace-text` `HandEdit` in `src/shared/types.ts`, fill it in `ops-replace.ts` and `src/guest/fakes/find.ts` from the files written, validate it in `parseHandEdit` (`src/service/edits/file.ts`) with the same rule as the text entry's `file`, and list it in `filesOf`. Test in `test/agent/hand-edits.test.ts`
+
+### KI-226: The agent's file list names a screen by its title for style, element, media and link edits
+🟣 Minor · found 2026-12-21 · `src/shared/agent/hand-edits.ts` (`filesOf`) · owner: backend-developer
+**What:** for these entries the file to re-read is built as `screens/<screen title>.html`, so a screen titled "Home page" with id `home` is listed as `screens/Home page.html`, a file that doesn't exist
+**Who:** the chat agent · **Seen:** not visible to users · **Happens:** whenever a screen's title is not its id · **Effect:** the agent is pointed at a wrong file name; the line itself still names the screen
+**Why not fixed now:** older than WP-C6 and outside its scope; the entries carry the title, not the id
+**Fix prompt:**
+> Carry the screen's file (or id) in the `style`, `element`, `media` and `goto` hand edits and list that in `filesOf`, or leave those entries out of the file list and keep the screen named in the line. Test: a screen titled "Home page" never yields `screens/Home page.html`
+
+### KI-227: The harness backend doesn't answer links or Replace all either
+🔵 FYI · found 2026-12-21 · `test/ui/visual/fake-backend.ts` · owner: ui-ux-developer
+**What:** as KI-215 says for the other hand edits: `goto` and `replace-text` work on the guest fake (`src/guest/fakes/find.ts`, wired into `src/guest/fake-services.ts`), but a visual scenario has to route their answers itself until the two fake models are joined
+**Who:** whoever writes the find bar and link picker scenarios · **Seen:** not visible to users · **Happens:** every harness run that saves a link or a Replace all · **Effect:** one route per scenario
+**Why not fixed now:** the same join as KI-215
+**Fix prompt:**
+> When KI-215 is fixed, check `goto` and `replace-text` go through `planFakeGoto` and `planFakeReplace` in the harness too, and drop any routes the find scenarios added

@@ -53,6 +53,43 @@ Keyboard: Tab or Shift+Tab from the comment box reaches the toolbar (named "Acti
 
 Pure rules (what's editable and why not, what Enter sends, the sentences, placement, the Ctrl+Z slot): `src/ui/model/edit-text-model.ts`, `src/ui/model/card-place-model.ts` and `src/ui/model/wall-input.ts`. DOM: `src/ui/wall/{selection-toolbar,text-editor,feature-edit-text,pick-layer}.ts`, `src/ui/components/edit-notice.ts`. No message from a design frame ever starts a write: the frame only answers "what is this element?" and the write starts from Save.
 
+## Links between screens and Find and replace (WP-C6, service side)
+The page half (the find bar, the link picker, connectors and Play from here) is not built yet; the contract it builds
+on is `documentation/specs/phase-4-c6-ui-contract.md`.
+
+**Link to... and Remove link** (canvas only). The user picks a part on a screen and a screen of the same canvas. The
+service finds the part again in the screen's file (as every element edit does), checks the screen is still on the
+canvas and the part is not locked (the part itself, or a part around it), then writes `data-dc-goto="<screen id>"` on
+that part's start tag and nothing else; Remove link takes the attribute off. The wall already follows that attribute
+in Play mode. A link the agent wrote as `<a href="other.html">` is shown but only the agent changes it ("Ask the
+agent"). One version, one Undo, one line for the agent ("Linked "Order now" on Home to Checkout").
+
+**Find and replace.** The page searches the files of the scope it chose (this screen, this wall or all walls) and the
+notes and stickies on it, and shows every place. The rules, the same on the page and the service:
+
+1. **Visible text only.** Never inside a script, a style, a textarea, the title or anything in the head, an
+   attribute, a comment, a template or an SVG. A match stays inside one run of text: "Sign <b>in</b>" is not found
+   as "Sign in".
+2. **Read as the page reads.** `&amp;` is found as "&"; any run of spaces, tabs or line breaks counts as one space.
+3. **Plain text, not patterns.** Match case off uses a simple lower case with no language rules (`ß` never matches
+   `ss`); accented letters typed either way find each other. Whole word checks the characters on both sides.
+4. **Locked parts are left alone.** A place in a locked part is shown but not replaced, and the notice says how many
+   were left.
+5. **All or nothing.** Replace all sends, for every file, the bytes it searched and the number of places it showed.
+   The service searches again; if any file changed or the count differs, nothing is written: "A file changed since
+   you searched. Search again; nothing was replaced." Then it writes the files in order, each only if it is still as
+   read, and undoes the ones already written if a later one fails.
+6. **Typed text is text.** The replacement is written with `&`, `<` and `>` escaped, and the file is read again to
+   check every run of text now says exactly what it should and no tag moved. A replacement that would join a stray
+   `&` or `<` already in the text into markup is refused.
+7. **Notes.** The user's own notes get the new text; the agent's notes get it as the user's edit of that note, so
+   `design.json` is never written. A note left empty or too long refuses the whole Replace.
+8. **Bounds.** 5,000 characters for the find and replace text, 10,000 places, 121 files, and 128 undo runs (one per
+   40,000 characters of a file that changes): past any of them it is refused with a sentence, never cut short.
+
+One version, one Undo that puts every file back byte for byte, one line for the agent ("Replaced "Sign in" with "Log
+in" in 6 places on 3 screens"). Replacing one place at a time is not built yet (KI-224).
+
 ## What the agent is told
 Each hand edit adds one short structured entry to the design's hand-edit record (`.chamber/edits.json`). The next message the user sends about the design starts with a summary of those entries, so the agent re-reads the files before changing them; after it is sent, the entries are cleared. An undone edit that was not sent yet is simply removed; one that was already sent adds "Undid: …". The record holds only short quotes (80 characters at most) and fixed fields, never free text, so nothing written into the design folder can slip extra instructions into the user's message.
 
@@ -72,7 +109,8 @@ Every refusal is one plain sentence: the design left the Designs folder, the fil
 ## Where it lives
 - `src/service/edits/pipeline.ts`: the pipeline, request checks, the writable set, Undo, rollback.
 - `src/service/edits/file.ts`: `.chamber/edits.json` (ledger, undo records, the per-design update queue).
-- `src/service/edits/op-module.ts`: the interface each edit implements; `ops-text.ts`, `ops-screens.ts`, `ops-tokens.ts`, `ops-style.ts`, `ops-element.ts` the edits.
+- `src/service/edits/op-module.ts`: the interface each edit implements; `ops-text.ts`, `ops-screens.ts`, `ops-tokens.ts`, `ops-style.ts`, `ops-element.ts`, `ops-goto.ts`, `ops-replace.ts` the edits.
+- `src/shared/find-text.ts`, `src/shared/find-notes.ts`, `src/shared/goto-edit.ts`: the find, replace and link rules the page, the service and the harness fake share (`src/guest/fakes/find.ts`).
 - `src/service/edits/trash.ts`: trash names for screen files.
 - `src/service/routes/edits.ts`: `POST /designs/:slug/edits`, `POST /designs/:slug/edits/:id/undo`, `GET /designs/:slug/tokens`, `POST /designs/:slug/hand-edits/clear`.
 - Spec: `documentation/specs/phase-2-technical.md` §2; requirements `documentation/specs/phase-2-edit-on-canvas.md` §2.
