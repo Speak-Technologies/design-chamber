@@ -81,17 +81,19 @@ const nodeSize = (node: FlowNode): { w: number; h: number } => {
   return { w: up4(w), h: up4(h) };
 };
 
-/** A link label on short lines, broken at spaces. */
+/** A link label on short lines, broken at spaces; its own line breaks are kept. */
 export const wrapLinkLabel = (label: string, width = LABEL_LINE): string => {
   const lines: string[] = [];
-  let line = '';
-  for (const word of label.split(' ')) {
-    if (line !== '' && line.length + 1 + word.length > width) {
-      lines.push(line);
-      line = word;
-    } else line = line === '' ? word : `${line} ${word}`;
+  for (const own of label.split('\n')) {
+    let line = '';
+    for (const word of own.split(' ')) {
+      if (line !== '' && line.length + 1 + word.length > width) {
+        lines.push(line);
+        line = word;
+      } else line = line === '' ? word : `${line} ${word}`;
+    }
+    if (line !== '') lines.push(line);
   }
-  if (line !== '') lines.push(line);
   return lines.join('\n');
 };
 

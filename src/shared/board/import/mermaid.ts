@@ -48,6 +48,8 @@ const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
 /** Mermaid's `#quot;` and `#35;` forms; every quantifier is bounded. */
 const ENTITY = /#(?:(\d{1,7})|([A-Za-z]{2,8}));/g;
 const HTML = /<[A-Za-z!/?]/;
+/** The one tag read, as a new line: `<br>`, `<br/>` and `<br />`. */
+const BREAK = /<br(?: ?\/)?>/g;
 
 const decode = (text: string): string =>
   text.replace(ENTITY, (whole, digits: string | undefined, name: string | undefined) => {
@@ -58,11 +60,14 @@ const decode = (text: string): string =>
 
 const unwrap = (text: string, mark: string): string => (text.length >= 2 && text.startsWith(mark) && text.endsWith(mark) ? text.slice(1, -1) : text);
 
-/** A label as plain text: quotes and markdown-string backticks off, entities decoded, HTML refused, controls gone. */
+/**
+ * A label as plain text: quotes and markdown-string backticks off, `<br>` turned into a new line, any other HTML
+ * refused, entities decoded, controls gone. The length cap counts the text that results.
+ */
 export const cleanLabel = (raw: string, max: number, line: number): string => {
-  const inner = unwrap(unwrap(raw.trim(), '"'), '`');
-  if (HTML.test(inner)) refuse(line, "labels can't contain HTML. Use plain text.");
-  const text = cleanText(decode(inner)).replace(/[ \t\n]+/g, ' ').trim();
+  const inner = unwrap(unwrap(raw.trim(), '"'), '`').replace(BREAK, '\n');
+  if (HTML.test(inner)) refuse(line, "labels can't contain HTML, apart from <br> for a new line.");
+  const text = cleanText(decode(inner)).replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
   if (text.length > max) refuse(line, `a label is longer than ${max} characters.`);
   return text;
 };
@@ -172,7 +177,8 @@ class Flow {
       key = rest.slice(0, bracket).trim();
       title = rest.slice(bracket + 1, -1);
     }
-    title = cleanLabel(title, BOARD_TITLE_MAX, n);
+    // A section's title is one line.
+    title = cleanLabel(title, BOARD_TITLE_MAX, n).replace(/\n+/g, ' ');
     key = unwrap(key, '"') || title || `subgraph_${this.groups.size + 1}`;
     if (key.length > ID_MAX) refuse(n, 'a subgraph name is too long.');
     if (this.groups.has(key)) refuse(n, 'two subgraphs have the same name.');

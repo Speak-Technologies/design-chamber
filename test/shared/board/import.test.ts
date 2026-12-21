@@ -230,6 +230,19 @@ graph LR; a[Box] --> b(Soft); b --- c([Stadium])
     clean(file, 'syntax');
   });
 
+  test('<br>, <br/> and <br /> are new lines; no other tag is read, and the cap counts the result', () => {
+    const { items } = imported('flowchart TD\n a["One<br>two<br/>three <br /> four"] -->|yes<br/>please| b\n subgraph g [Big<br>group]\n b\n end');
+    assert.equal(items.find((item) => item.id === 'a')?.text, 'One\ntwo\nthree\nfour');
+    assert.equal(items.find((item) => item.type === 'connector')?.label, 'yes\nplease');
+    assert.equal(items.find((item) => item.type === 'section')?.title, 'Big group');
+    const map = imported('mindmap\n  Launch<br/>plan\n    id[Press<br />release]').items[0]?.root as { text: string; children: { text: string }[] };
+    assert.equal(`${map.text}|${map.children[0]?.text}`, 'Launch\nplan|Press\nrelease');
+    for (const tag of ['<br class=x>', '<br >', '<BR>', '</br>', '<b>bold</b>', '<br><img src=x>', '<brx>']) assert.ok(/HTML/.test(refused(`flowchart TD\n a["x${tag}y"]`)), tag);
+    // 249 letters, a new line, 250 letters: 500 characters, exactly the cap.
+    assert.equal((imported(`flowchart TD\n a["${'x'.repeat(249)}<br/>${'y'.repeat(250)}"]`).items[0]?.text as string).length, 500);
+    assert.ok(/longer than 500/.test(refused(`flowchart TD\n a["${'x'.repeat(250)}<br/>${'y'.repeat(250)}"]`)));
+  });
+
   test('subgraphs nest as sections, a link may end on a subgraph, and a node may be named like a keyword', () => {
     const { items, board: file } = imported(`flowchart TB
   style --> one
@@ -360,7 +373,7 @@ describe('refusals', () => {
   test('syntax the board has no equivalent for names its line', () => {
     const cases: [string, RegExp][] = [
       ['click a "http://x"', /"click"/], ['style a fill:#f00', /"style"/], ['classDef x fill:#f00', /"classDef"/], ['class a x', /"class"/], ['linkStyle 0 stroke:red', /"linkStyle"/],
-      ['a:::hot --> b', /:::/], ['%%{init: {"theme":"dark"}}%%', /settings/], ['a[line one<br/>two] --> b', /HTML/], ['a -->|<img src=x onerror=alert(1)>| b', /HTML/],
+      ['a:::hot --> b', /:::/], ['%%{init: {"theme":"dark"}}%%', /settings/], ['a[line one<hr/>two] --> b', /HTML/], ['a -->|<img src=x onerror=alert(1)>| b', /HTML/],
       ['a <--> b', /two arrow heads/], ['a ~~~ b', /invisible/], ['a --o b', /arrow heads/], ['a x--x b', /arrow heads/], ['a{{Hex}}', /shape/], ['a[/Lean/]', /shape/], ['a@{ shape: rect }', /shape/],
       ['a[open --> b', /not closed/], ['a -- never ends', /not finished/], ['a -->|open b', /\|/], ['a --> ', /couldn't read/], ['end', /without a "subgraph"/], ['direction UP', /direction/],
     ];
