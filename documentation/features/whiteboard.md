@@ -55,9 +55,14 @@ never by writing a file itself.
   any byte is sent; the content is checked again when the upload finishes.
 - **Uploads** come in chunks of about 45 KB, up to 4 at a time, and at most 4 files at once per
   service. The file is put together in `.chamber/media-staging/` and only then moved into `assets/`.
-  Cancel deletes it straight away; one left behind by a stopped service is swept on the next start.
+  Cancel deletes it straight away, even when it lands while the upload is still being opened. One
+  left behind by a stopped service is swept when the service next starts (in the background, every
+  board with a staging folder, never through a link), and an upload idle for 30 minutes is dropped
+  the next time any media route is used. Starts sent at once never open more than 4.
 - **Names never replace a file.** The user's name is kept, cleaned, with `-2`, `-3` and so on when the
-  name is taken (`Photo.png` and `photo.png` count as the same name). The same bytes already in
+  name is taken (`Photo.png` and `photo.png` count as the same name). A name Windows keeps for a
+  device gets `-file` (`con.tar.png` is saved as `con-file.tar.png`), and a name over 255 bytes is
+  cut at a whole character. The same bytes already in
   `assets/` are used again instead of being stored twice.
 - **Reads** come in pieces of at most 4 MB with the file's fingerprint, and the first piece checks
   again what the file is. A file that changes while it is read is read again from the start.

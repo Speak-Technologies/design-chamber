@@ -194,13 +194,20 @@ allows. The first that works wins:
 4. past that, only the file's fingerprint is kept ("by reference").
 
 Every kept file is checked against its fingerprint; one that changed while it was kept is kept
-again. These files count against the board's own 250 MB, not the 50 MB a version may hold, so a
-150 MB board still gets its versions. Restore makes read-only files writable before it replaces
-or removes them, leaves a file alone when its bytes already match, and brings the rest back the
-same way. A file kept by reference that has been deleted since can't come back; the restore still
-brings everything else back and says so: "2 pictures in this version were deleted since, so they
-couldn't be brought back." Cleaning up old versions drops a linked copy, never the file in the
-board.
+again. These files count against the board's own 250 MB, not the 100 MB a version may hold, so a
+150 MB board still gets its versions. A file that already has another hard link (one that also
+lives outside the Designs folder, say) is never linked and made read-only, since that would change
+the other file too; it is copied instead. Past 275 MB of these files (the board's 250 MB and a tenth)
+no version is kept at all, `board.json` included, because a version without its pictures would bring
+back a board with holes in it; a restore that needs a restore point then refuses and says so: "This
+board's pictures and videos come to more than 275 MB, too much to keep a restore point...".
+
+Restore on Windows makes read-only files writable before it replaces or removes them (macOS and
+Linux replace them as they are, so nothing's mode changes there), leaves a file alone when its bytes
+already match, and brings the rest back the same way. A file kept by reference that has been changed
+or deleted since can't come back; the restore still brings everything else back and says so: "2
+pictures in this version were changed or deleted since, so they couldn't be brought back." Cleaning
+up old versions drops a linked copy, never the file in the board.
 
 **Thumbnail and pictures.** A board's picture is drawn by Design Chamber itself: an SVG of the
 first board page with the fonts inlined, inside a small page of our own, shown under the same
