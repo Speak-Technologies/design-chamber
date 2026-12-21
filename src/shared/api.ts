@@ -321,7 +321,12 @@ export type RenderChunkQuery = { key: string; n: string };
 /** Raw text, ≤ `RENDER_CHUNK_MAX_BYTES` UTF-8 bytes. 409 `stale` when the key was evicted. */
 export type RenderChunkResponse = string;
 
-export type SourceQuery = { screen?: string };
+/**
+ * `file` (Phase 4 WP-C5b, AD-H3, AD-H4: the Code panel and shared rule edits): a design-relative `.css` file
+ * of the design's own (not under `system/`, not tokens.css), read instead of the entry or screen; `screen` and
+ * `file` never together. Its `sha256` is the `base` a rule edit carries in `StyleWhere`.
+ */
+export type SourceQuery = { screen?: string; file?: string };
 export type SourceResponse = {
   text: string;
   bytes: number;

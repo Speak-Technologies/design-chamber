@@ -154,6 +154,11 @@ test('the Phase 4 edit ops not built yet answer not built, a per-wall check of a
     const refused = await service.request('/designs/demo/checks/run', { method: 'POST', body });
     assert.equal(refused.status, 400, JSON.stringify(body));
   }
+  // SourceQuery.file (T0-6a, WP-C5b's Code panel): refused as not built before anything is read, behind the token.
+  const cssSource = await service.request('/designs/demo/source?file=css%2Fsite.css');
+  assert.equal(cssSource.status, 500);
+  assert.deepEqual((await cssSource.json()) as ApiErrorBody, { error: 'internal', message: NOT_BUILT_MESSAGE });
+  assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css', { token: 'wrong' })).status, 401);
   assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
   assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
   assert.doesNotMatch(service.output(), new RegExp(service.token), 'the token never reaches the log');

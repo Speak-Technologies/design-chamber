@@ -10,6 +10,7 @@ import type { ServiceContext } from '../context.ts';
 import { isPlainTarget, resolveInside } from '../paths.ts';
 import { ensureRenderService } from '../render-cache.ts';
 import { resolveEntryFile } from '../render-cache.ts';
+import { NOT_BUILT_MESSAGE } from '../edits/op-module.ts';
 
 /**
  * Registers:
@@ -44,6 +45,8 @@ export function registerRenderRoutes(router: Router, ctx: ServiceContext): void 
   router.on('GET /designs/:slug/source', async ({ params, query }): Promise<SourceResponse> => {
     const screen = query.get('screen') ?? undefined;
     if (screen !== undefined && !SCREEN_ID_PATTERN.test(screen)) throw new ApiError('bad-request', 'That is not a screen id.');
+    // Phase 4 T0-6a: a design stylesheet (`file`) is read by WP-C5b; until then it is refused before anything is read.
+    if (query.get('file') !== null) throw new ApiError('internal', NOT_BUILT_MESSAGE);
     const record = await ctx.store.get(params.slug);
     const { entryRel } = resolveEntryFile(record.design, record.files, screen);
     // Contained like render (bundle.ts): a junction inside the design never leads out of it.
