@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isSystemFileRel, systemFileKindOf, usedFilesQuestion, withoutFileEntries } from '../../src/shared/system-files.ts';
+import { isSystemFileRel, systemFileKindOf, systemFileUsesOf, usedFilesQuestion, withoutFileEntries } from '../../src/shared/system-files.ts';
+import type { SystemDetail } from '../../src/shared/types.ts';
 import type { JsonObject } from '../../src/shared/types.ts';
 import { parseSystemUndoStep } from '../../src/service/systems/edits-file.ts';
 
@@ -107,4 +108,22 @@ test('a trashed undo step must name a files path and the system trash shape; a f
   ]) {
     assert.equal(parseSystemUndoStep(forged), null, JSON.stringify(forged));
   }
+});
+
+test('an example or token names a file with a space, percent-encoded, after ../ or in quotes, and each counts as a use', () => {
+  const detail = {
+    fonts: [],
+    logos: [],
+    icons: [],
+    assetGroups: [],
+    tokens: [{ name: '--bg', light: { text: 'url("assets/media/Hero shot.png")' }, dark: null }],
+    components: [{ id: 'card', name: 'Card', example: 'components/card.html' }],
+    patterns: [],
+    brand: [],
+  } as unknown as SystemDetail;
+  const examples = new Map([['components/card.html', '<img src="../assets/media/Caf%C3%A9%20one.png"><div style="background:url(../assets/media/plain.png)"></div>']]);
+  const uses = systemFileUsesOf({ detail, examples });
+  assert.deepEqual(uses.get('assets/media/Hero shot.png'), [{ kind: 'token', name: '--bg' }]);
+  assert.deepEqual(uses.get('assets/media/Café one.png'), [{ kind: 'example', entry: 'component', id: 'card', name: 'Card' }]);
+  assert.deepEqual(uses.get('assets/media/plain.png'), [{ kind: 'example', entry: 'component', id: 'card', name: 'Card' }]);
 });

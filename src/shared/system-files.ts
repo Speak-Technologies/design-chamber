@@ -114,9 +114,20 @@ export const systemFileUsesOf = (source: SystemFileUseSource): Map<string, Syste
   for (const logo of detail.logos) add(logo.file, { kind: 'logo', variant: logo.variant });
   for (const icon of detail.icons) add(icon.file, { kind: 'icon', name: icon.name });
   // Tokens and examples: only names under assets/ and sources/ can be listed, so only those are looked for.
+  // Unquoted (`url(assets/x.png)`, stops at a space) and quoted or in brackets (`"../assets/Hero shot.png"`, may hold
+  // spaces), each also read with its %-escapes decoded (`Caf%C3%A9.png`).
   const named = (text: string): string[] => {
     const found = new Set<string>();
-    for (const match of text.matchAll(/(?:assets|sources)\/[^\s"'()<>,;`\\]+/g)) found.add(match[0]);
+    const take = (raw: string): void => {
+      found.add(raw);
+      try {
+        found.add(decodeURIComponent(raw));
+      } catch {
+        // not valid %-escapes: the name as written only
+      }
+    };
+    for (const match of text.matchAll(/(?:assets|sources)\/[^\s"'()<>,;`\\]+/g)) take(match[0]);
+    for (const match of text.matchAll(/["'(]\s*(?:\.{1,2}\/)*((?:assets|sources)\/[^"'()<>\n\\]{1,1024}?)\s*["')]/g)) if (match[1] !== undefined) take(match[1]);
     return [...found];
   };
   for (const token of detail.tokens) {

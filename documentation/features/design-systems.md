@@ -267,8 +267,53 @@ panel that renames, reorders and fills groups is the UI lane's next step ([UI co
 - **Review.** Written groups and media files are part of the Brand fingerprint, so changing them asks for review of
   Brand; a system with neither keeps the fingerprint it had before.
 
+## Files (Phase 4)
+Every file in a system's `assets/` and `sources/`, so old fonts, replaced logos and sources can be cleared without the
+file manager. Service side built; the panel's Files view is the UI lane's step
+([UI contract](../specs/phase-4-s-f-ui-contract.md)).
+- **What is listed.** Each file's path, kind (font, logo, icon, picture, video, PDF, source, reference or other: by its
+  folder first, then its extension), size, what in the system uses it (a font, logo or icon entry, an asset group and
+  its place there, a token whose value names the file, a component, pattern or brand example that names it) and
+  **Used by**: the designs whose copy of the system carries it (up to 20 named, all counted). Totals sit at the top
+  against the limits (1,000 files, 256 MB). Only names, sizes and times are sent, never a file's content.
+- **What is left out.** Names starting with a dot, Design Chamber's own temporary files, anything more than 6 folders
+  down, and links of any kind (a symlink or a Windows junction is never listed or followed, even when `assets` itself
+  is one). A system with more than 1,000 files lists the first 1,000 in path order and says so: "This design system has
+  more than 1,000 files in assets and sources. Only the first 1,000 are listed." A folder of 10,000 files answers in
+  well under a second.
+- **Move to trash.** One or many files (up to 100 at a time) go to the Designs folder's `.trash`, with a version of
+  the system first and Undo for 30 minutes. Each file must still have the size and time the view showed and the exact
+  name the folder lists (so `HERO.png` never reaches `hero.png` on a disk that ignores case); otherwise nothing moves:
+  "A file changed or moved while you were looking. Nothing was moved. Reload and try again."
+- **A used file asks first.** The first try answers with the question and moves nothing: "mark.svg is the Logos
+  group's first item. Remove it anyway?" (with "It's used in 2 more places." when there are more uses; for several
+  files, "2 of these files are still used in this design system. Remove them anyway?"). Saying yes moves them.
+- **What goes with a file.** Its own font, logo and icon entries and its place in asset groups leave `system.json` in
+  the same edit; every other key stays as the agent wrote it. Tokens and examples that name the file are left alone
+  and show as broken until the agent fixes them. The agent's hand-edit list says "Moved assets/logos/mark.svg to the
+  trash; leave it out of system.json".
+- **Undo** puts each file back under its own name, and `system.json` as it was, only while the file in the trash is
+  still the one that was moved and nothing new took the old name.
+- **Names Design Chamber won't move** (a device name like `CON.png`, a name ending in a dot or a space, a `:` or a
+  control character) are listed but not movable: "Design Chamber won't move a file with that name. Rename it in your
+  file manager first." The trash copy of any other name is made safe for every disk, and Undo restores the real name.
+- **A system kept in a project repo** lists read only and refuses Move to trash with its usual sentence.
+
+## Component groups (Phase 4)
+Components can sit in named groups ("Actions", "Inputs", "Feedback") on the board and in the panel.
+- **Where they come from.** `system.json` `componentGroups`: up to 24 groups, each `{ id, name, components }`, the
+  components by id. Names follow the asset group rules (1 to 40 characters, one line, unique ignoring case).
+- **No groups yet** (no key, or an empty list): the components show as the one list they always were, and the board and
+  the review fingerprint are unchanged.
+- **With groups**, each group shows under its own heading in the group order, then **Other** with the components no
+  group lists, in the system's order. An empty group shows nothing on the board. A component in two groups shows in the
+  first; a bad group or a component that isn't there is left out and named in the system's problems.
+- **The user's change wins.** A save (`op: 'save'` with `componentGroups`) replaces the groups whole, stamp-checked,
+  with a version first, Undo and a hand-edit line ("the component groups (renamed "Forms" to "Inputs")"). A key the
+  agent put on a group the user kept stays. Written groups are part of the Components fingerprint.
+
 ## Not in this version
 **Pin to project…** in the row menu (the pin is set in Settings, per project) and building a repo-backed system from the list. **Continue in chat** is in the row menu.
 
 ## Where it lives in the code
-`src/ui/systems/` (the list, `system-row.ts` and `system-plate.ts` shared with the library, `system-tile.ts`, the sheet, the one seam for opening a system), `src/ui/model/systems-model.ts` and `new-system-model.ts` (pure), `src/ui/components/systems-store.ts` (the list, kept fresh by the change feed), `src/guest/make-system.ts` (create, upload, ask, register), `src/guest/service-client.ts` (`uploadBinary`). Existing systems: `src/service/systems/candidates.ts` (discovery, pure), `scan-folder.ts` (`validateLocation`), `extract.ts` (location scans, the contract verdict), `register.ts` and `routes/system-register.ts`; tests `test/service/systems/{candidates,scan-folder,location-scan,register}.test.ts` and the read-only proof in `repo-readonly.test.ts`. Tests: `test/ui/systems-list-model.test.ts`, `test/ui/systems-library-model.test.ts`, `test/ui/new-system-model.test.ts`, `test/guest/make-system.test.ts`, `test/guest/binary-upload.test.ts`; the screens: `test/ui/visual/scenarios/design-systems-list.mjs` and `existing-system.mjs` (the existing start, discovery, locations, register).
+`src/ui/systems/` (the list, `system-row.ts` and `system-plate.ts` shared with the library, `system-tile.ts`, the sheet, the one seam for opening a system), `src/ui/model/systems-model.ts` and `new-system-model.ts` (pure), `src/ui/components/systems-store.ts` (the list, kept fresh by the change feed), `src/guest/make-system.ts` (create, upload, ask, register), `src/guest/service-client.ts` (`uploadBinary`). Files and component groups (Phase 4): `src/service/systems/files.ts` (the listing), the `files-trash` op in `src/service/systems/edits.ts`, `src/shared/system-files.ts` and `src/shared/component-groups.ts` (rules and sentences), `src/guest/fakes/systems-files.ts`; tests `test/service/systems/{files-routes,component-groups-routes,component-groups-board}.test.ts`, `test/shared/{system-files,component-groups}.test.ts`. Existing systems: `src/service/systems/candidates.ts` (discovery, pure), `scan-folder.ts` (`validateLocation`), `extract.ts` (location scans, the contract verdict), `register.ts` and `routes/system-register.ts`; tests `test/service/systems/{candidates,scan-folder,location-scan,register}.test.ts` and the read-only proof in `repo-readonly.test.ts`. Tests: `test/ui/systems-list-model.test.ts`, `test/ui/systems-library-model.test.ts`, `test/ui/new-system-model.test.ts`, `test/guest/make-system.test.ts`, `test/guest/binary-upload.test.ts`; the screens: `test/ui/visual/scenarios/design-systems-list.mjs` and `existing-system.mjs` (the existing start, discovery, locations, register).

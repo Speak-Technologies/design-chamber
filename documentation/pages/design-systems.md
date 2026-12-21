@@ -114,6 +114,14 @@ still for each video and a cover in its header. The panel that edits groups is n
 `detail.assetGroups` and `detail.cover`, and the agent or a save through the edit route changes them
 ([design systems: asset groups](../features/design-systems.md#asset-groups-and-the-cover-phase-4)).
 
+### Files and component groups (Phase 4, service side)
+`GET /systems/:id/files` lists every file in `assets/` and `sources/` with its kind, size, uses and the designs that
+carry it, and the `files-trash` system edit moves files to the trash with Undo (a used file asks first). Components can
+sit in groups (`detail.componentGroups`, then Other) that the board shows under headings and a save replaces. The
+panel's Files view and group editing are the UI lane's
+([design systems: files](../features/design-systems.md#files-phase-4),
+[component groups](../features/design-systems.md#component-groups-phase-4)).
+
 ### Rail panel
 
 The same system, stacked and without value editing (the rail is too narrow for it): the board on top, the section list, the review controls, then **Back to draft / Mark ready** and **Continue in chat**, and a hint to open Design Chamber full screen to edit values. A repo-backed system shows the quiet "lives in" line, a living-page state label and **Preview living page**, and nothing else from the repo page. With screens, the same **Board / Screens** switch sits over the board; **Screens** is a list (name, then kind and sizes, or the reason a screen can't be shown) and the stage grows to two thirds of the rail. A row shows that one screen at its sizes, its name on a line of its own above the zoom controls, with **All screens** to go back (Escape too); focus returns to the row you opened. The rail can't open the full-screen page itself, so the list ends with how to get there for every screen side by side. The rail's view is written up in [rail: a design system](rail.md).
