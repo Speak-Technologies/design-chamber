@@ -15,6 +15,7 @@ import type { JsonObject } from '../../../shared/types.ts';
 import { BOARD_FULL_SENTENCE, boardRoomSentence } from '../../../guest/whiteboard/clipboard.ts';
 import { BOARD_ASK_IDS_MAX, BOARD_ITEMS_MAX, BOARD_PAGE_DEPTH_MAX, BOARD_PAGES_MAX } from '../../../shared/limits.ts';
 import type { Device } from '../../model/device-model.ts';
+import { damagedFile } from '../chrome/notice-model.ts';
 import { remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import type { StylePatch } from '../../model/board/tools/style.ts';
 import { typeName } from '../chrome/format-model.ts';
@@ -154,13 +155,15 @@ export const stateScreenOf = (state: { phase: string; message: string | null; la
   switch (state.phase) {
     case 'missing':
       return { tone: 'info', text: message || "The agent hasn’t written this board yet.", detail: 'It opens here as soon as the agent writes it.', actions: ['back'] };
-    case 'invalid':
+    case 'invalid': {
+      const damaged = damagedFile(message);
       return {
         tone: 'error',
-        text: message || "This board’s file can’t be read.",
+        text: damaged !== null ? `The board file is damaged${damaged.line === null ? '' : ` (line ${damaged.line})`}, so it can’t be opened.` : message || "This board’s file can’t be read.",
         detail: state.lastGood === null ? 'Ask the agent to fix the file. The board opens here once it reads.' : `Version ${state.lastGood.n} is the last one that reads. Restoring it keeps the broken file as a version too.`,
         actions: state.lastGood === null ? ['ask-to-fix', 'back'] : ['ask-to-fix', 'restore-last-good', 'back'],
       };
+    }
     case 'too-large':
     case 'link':
       return { tone: 'error', text: message, detail: 'Ask the agent to fix the file. The board opens here once it reads.', actions: ['ask-to-fix', 'back'] };

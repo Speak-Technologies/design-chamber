@@ -218,6 +218,16 @@ test('a broken file reads the way the spec says, with and without a last good bo
   assert.deepEqual(none.actions.map((a) => a.label), ['Ask the agent to fix']);
 });
 
+test('a damaged board file is said in plain words, with what to do (no "board.json" or "JSON")', () => {
+  const live = noticeView({ kind: 'broken-file', id: 'b', reason: "board.json isn't valid JSON (line 20).", line: null, hasLastGood: true, canRestore: true });
+  assert.equal(live.text, 'The agent’s last change left the board file damaged (line 20), so it can’t be read. Showing the last good version.');
+  assert.match(live.detail ?? '', /Ask the agent to fix it/);
+  const none = noticeView({ kind: 'broken-file', id: 'b', reason: "board.json isn't valid JSON.", line: null, hasLastGood: false, canRestore: false });
+  assert.equal(none.text, 'The board file is damaged, so it can’t be read.');
+  assert.equal(none.detail, 'Ask the agent to fix it. The board opens again once the file reads.');
+  for (const view of [live, none]) assert.doesNotMatch(`${view.text} ${view.detail}`, /JSON|board\.json/);
+});
+
 test('a failed save keeps the edit and says so; the other notices have their sentences', () => {
   const failed = noticeView({ kind: 'save-failed', id: 's', reason: 'The disk is full.' });
   assert.equal(failed.text, 'Not saved: The disk is full.');

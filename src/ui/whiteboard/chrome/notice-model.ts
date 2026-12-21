@@ -47,6 +47,13 @@ export const shortText = (text: string, max = NAME_MAX): string => {
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 };
 
+/** The parser's "board.json isn't valid JSON (line 20)." in a reason: the file is damaged, and where. */
+const DAMAGED = /board\.json (?:isn['’]t|is not) valid JSON(?: \(line (\d+)\))?/i;
+export const damagedFile = (reason: string): { line: string | null } | null => {
+  const found = DAMAGED.exec(reason);
+  return found === null ? null : { line: found[1] ?? null };
+};
+
 const reasonText = (reason: string): string => shortText(reason, REASON_MAX).replace(/[.\s]+$/, '');
 
 const FIELD_WORDS: Readonly<Record<ClashField, string>> = Object.freeze({
@@ -137,6 +144,17 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       return { id: notice.id, tone: 'warning', text, detail: 'Your changes are still on the board and will be tried again.', actions: [{ id: 'try-again', label: 'Try again' }], clashes: [], announce: text };
     }
     case 'broken-file': {
+      const damaged = damagedFile(notice.reason);
+      if (damaged !== null) {
+        // Said in plain words: no file name, no format. Ask the agent to fix sends the parser's exact words.
+        const at = damaged.line ?? (notice.line === null ? null : String(notice.line));
+        const where = at === null ? '' : ` (line ${at})`;
+        const text = notice.hasLastGood ? `The agent’s last change left the board file damaged${where}, so it can’t be read. Showing the last good version.` : `The board file is damaged${where}, so it can’t be read.`;
+        const actions: NoticeAction[] = [{ id: 'ask-to-fix', label: 'Ask the agent to fix' }];
+        if (notice.hasLastGood && notice.canRestore) actions.push({ id: 'restore-last-good', label: 'Restore the last good version' });
+        const detail = notice.hasLastGood ? 'The board is read only until the file is fixed. Ask the agent to fix it. Your unsaved changes are kept.' : 'Ask the agent to fix it. The board opens again once the file reads.';
+        return { id: notice.id, tone: 'error', text, detail, actions, clashes: [], announce: text };
+      }
       const where = notice.line === null ? '' : `, line ${notice.line}`;
       const reason = reasonText(notice.reason) || 'the file breaks the rules';
       const text = notice.hasLastGood ? `The agent’s last change to the board can’t be read: ${reason}${where}. Showing the last good version.` : `This board’s file can’t be read: ${reason}${where}.`;

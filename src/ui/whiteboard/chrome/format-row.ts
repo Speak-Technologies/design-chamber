@@ -62,8 +62,9 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     return button;
   };
 
-  const menuButton = (name: string, shown: string, entries: MenuEntry[], onSelect: (id: string) => void, className = ''): HTMLButtonElement => {
-    const button = h('button', { type: 'button', class: `oc-sdk dc-wb-fmt ${className}`.trim(), 'aria-label': `${name}: ${shown}`, title: name, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, shown), icon('chevron', 10));
+  /** `spoken`: the value in words for a screen reader ("Small"), or null when there is none to say (unset or differing). */
+  const menuButton = (name: string, shown: string, spoken: string | null, entries: MenuEntry[], onSelect: (id: string) => void, className = ''): HTMLButtonElement => {
+    const button = h('button', { type: 'button', class: `oc-sdk dc-wb-fmt ${className}`.trim(), 'aria-label': spoken === null ? name : `${name}: ${spoken}`, title: name, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, shown), icon('chevron', 10));
     button.addEventListener('click', () => {
       closeMenu?.();
       closeMenu = openMenu(button, entries, onSelect);
@@ -90,11 +91,12 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     if (controls.size !== null) {
       const sizes = controls.size;
       const shown = values.size === null ? 'Size' : ((Object.hasOwn(SIZE_MARKS, values.size) ? SIZE_MARKS[values.size] : undefined) ?? values.size);
-      nodes.push(menuButton('Size', shown, sizes.map((option) => ({ id: option.value, label: option.label, hint: SIZE_MARKS[option.value] ?? '' })), (id) => change({ control: 'size', value: id }), 'dc-wb-fmt-size'));
+      const spoken = values.size === null ? null : (sizes.find((option) => option.value === values.size)?.label ?? shown);
+      nodes.push(menuButton('Size', shown, spoken, sizes.map((option) => ({ id: option.value, label: option.label, hint: SIZE_MARKS[option.value] ?? '' })), (id) => change({ control: 'size', value: id }), 'dc-wb-fmt-size'));
     }
     if (controls.font) {
       const shown = values.font === null ? 'Font' : FONT_LABELS[values.font];
-      nodes.push(menuButton('Font', shown, FONT_CHOICES.map((font) => ({ id: font, label: FONT_LABELS[font] })), (id) => change({ control: 'font', value: id as BoardFont }), 'dc-wb-fmt-font'));
+      nodes.push(menuButton('Font', shown, values.font === null ? null : shown, FONT_CHOICES.map((font) => ({ id: font, label: FONT_LABELS[font] })), (id) => change({ control: 'font', value: id as BoardFont }), 'dc-wb-fmt-font'));
     }
     if (controls.align) {
       const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Alignment' });

@@ -24,7 +24,7 @@ export const registerBoardEditor = (start: BoardEditorStart | null): void => {
   startEditor = start;
 };
 
-export const EDITOR_MISSING = 'Whiteboards can’t be opened in this build yet.';
+export const EDITOR_MISSING = 'This version of Design Chamber can’t open whiteboards yet.';
 
 const mountWhiteboard = (ctx: ItemContext): ItemView => {
   const el = h('div', { class: 'dc-wb-view', 'data-slug': ctx.slug, 'data-mode': ctx.mode });

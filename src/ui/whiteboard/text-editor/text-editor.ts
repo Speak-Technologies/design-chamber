@@ -106,7 +106,7 @@ const HISTORY_MAX = 200;
 
 const CAP_NOTE = `Text is limited to ${BOARD_TEXT_MAX.toLocaleString('en')} characters, so the rest was left out.`;
 const TITLE_NOTE = `Titles and labels are limited to ${BOARD_TITLE_MAX} characters, so the rest was left out.`;
-const LINK_NOTE = 'Use a web address that starts with http:// or https://, or a #page: or #item: link.';
+const LINK_NOTE = 'Use a web address that starts with https:// or http://.';
 
 const MARK_KEYS: Readonly<Record<string, RichMark>> = { b: 'b', i: 'i', u: 'u', e: 'code' };
 

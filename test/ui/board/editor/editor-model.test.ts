@@ -508,3 +508,9 @@ test('a sticky closed with nothing typed is taken back only when the newest step
   assert.equal(madeOnly([add('st_new'), add('st_other')], 'st_new'), false, 'it made more than the sticky');
   assert.equal(madeOnly([], 'st_new'), false);
 });
+
+test('the screen for a damaged board file says it in plain words', () => {
+  const screen = stateScreenOf({ phase: 'invalid', message: "This board's file can't be read: board.json isn't valid JSON (line 20).", lastGood: null });
+  assert.equal(screen?.text, 'The board file is damaged (line 20), so it can’t be opened.');
+  assert.equal(stateScreenOf({ phase: 'invalid', message: 'This board’s file can’t be read: two items share the id st_1.', lastGood: null })?.text, 'This board’s file can’t be read: two items share the id st_1.', 'other reasons as they were');
+});

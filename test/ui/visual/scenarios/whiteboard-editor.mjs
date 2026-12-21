@@ -676,6 +676,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await sleep(150);
       const chip = await p.guest('return doc.querySelector(".dc-ask-chip:not([hidden])")?.textContent ?? null');
       check(chip?.includes('2 sticky notes') && chip.includes('1 shape') && chip.includes('Ideas'), `${tag}: the chip names the selection and the page (${chip})`);
+      const names = await p.guest('return { remove: doc.querySelector(".dc-ask-chip:not([hidden]) button")?.getAttribute("aria-label") ?? "", size: doc.querySelector(".dc-wb-fmt-size")?.getAttribute("aria-label") ?? null }');
+      check(names.remove.startsWith('Remove 2 sticky notes') && names.remove.includes('Ideas'), `${tag}: the chip's × says what it removes (${names.remove})`);
+      check(names.size !== null && names.size !== 'Size: Size', `${tag}: the size button does not say Size twice (${names.size})`);
       await p.click('.dc-wb-ask');
       check(await p.guest('return doc.activeElement?.classList.contains("dc-ask-input")'), `${tag}: Ask the agent in the toolbar moves to the message box`);
       await typeText(p, 'Group these into themes');

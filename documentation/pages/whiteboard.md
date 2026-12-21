@@ -116,7 +116,10 @@ row in full when the window has room for it, above or below the button; with les
   **Use mine for all**. If earlier undo steps had to be dropped it says so.
 - **The agent’s last change to the board can’t be read: <reason>, line N. Showing the last good version.** with Ask the
   agent to fix and Restore the last good version. It has no Dismiss and stays until the file is fixed. The board is
-  read only meanwhile.
+  read only meanwhile. When the file is damaged (it does not parse at all), it says so in plain words: "The agent’s
+  last change left the board file damaged (line 20), so it can’t be read. Showing the last good version." and "Ask the
+  agent to fix it." With no good version to show, the board's screen says "The board file is damaged (line 20), so it
+  can’t be opened." Ask the agent to fix still sends the exact problem to the agent.
 - **Not saved: <reason>.** Your changes stay on the board; **Try again**.
 - **The agent removed the sticky note you were editing.** (or the text, shape, section, connector, mind map or
   topic) "What you typed is kept: “the first words you typed”" with **Put it back** and **Discard what I typed**
@@ -218,7 +221,8 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   Ctrl or Cmd+Z inside the field undoes typing.
 - A bar above the item has Bold, Italic, Underline, Strikethrough, Code, Link, and bulleted, numbered and check
   lists, each with its key (Ctrl or Cmd+B, I, U, Shift+X, E, K). Typing "- ", "1. " or "[] " at the start of a line
-  starts a list too. Section titles and connector labels are one plain line.
+  starts a list too. Section titles and connector labels are one plain line. Link takes a web address; anything else
+  says "Use a web address that starts with https:// or http://."
 - While an input method is composing (Japanese, Chinese, Korean), Enter, Escape and Tab belong to it.
 - Text is limited to 10,000 characters and titles and labels to 200. A paste past the limit is cut, and a note under
   the item says so. Anything typed or pasted is kept as plain words: markup never becomes part of the page, and

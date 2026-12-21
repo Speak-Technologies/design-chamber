@@ -144,6 +144,12 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
       chipWhere.textContent = label.where;
     }
     chip.hidden = label === null;
+    // A chip of the caller's own ("What I’m looking at on Ideas") names what the × removes.
+    const own = label !== null && label === custom && label.text !== '' ? label.text : null;
+    const removeName = own === null ? 'Remove the attached element' : `Remove ${own.charAt(0).toLowerCase()}${own.slice(1)}`;
+    removeChip.setAttribute('aria-label', removeName);
+    removeChip.title = removeName;
+    chip.setAttribute('aria-label', own ?? 'Attached element');
     removeChip.disabled = sending;
   };
 
