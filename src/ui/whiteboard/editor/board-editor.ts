@@ -460,6 +460,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       const ids = changeable(selectedItems()).map((item) => item.id);
       if (ids.length > 0) tools.deleteItems(ids);
     },
+    focusBoard: () => view.element.focus({ preventScroll: true }),
     dismissNotice: (id) => {
       // For a removed-editing notice this is Discard what I typed: the user's own choice to let the words go.
       if (said.some((notice) => notice.id === id)) {

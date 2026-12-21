@@ -1082,6 +1082,34 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   }
 
   // ------------------------------------------------------------ perf
+  // ------------------------------------------------------------ keyboard only
+  // An empty board with only the keyboard: S then Enter makes a sticky in the middle of the view, and the tool bar's
+  // Sticky note picked with Enter hands the keyboard to the board, where Enter makes one too. The hint says so.
+  if (part('keys')) {
+    const tag = 'page-1400-dark-wb-editor-keys';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await openBoard(p, 'blank-board');
+    check(/Press S, then Enter or click, for a sticky note/.test(await p.guest('return doc.querySelector(".dc-wb-chrome")?.textContent ?? ""')), `${tag}: the empty hint names the keys`);
+    await p.guest('doc.querySelector(".dc-wb-surface").focus(); return true');
+    await letter(p, 's');
+    await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
+    await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'sticky').length === 1, `${tag}: S then Enter makes a sticky`);
+    const middle = await p.guest(`const it = ${ED}.view.page().items[0]; const f = ${ED}.view.itemFrame(it.id); const v = ${ED}.view; const s = v.toScreen({ x: f.x + f.w / 2, y: f.y + f.h / 2 }); const r = v.element.getBoundingClientRect(); return Math.abs(s.x - r.width / 2) < 2 && Math.abs(s.y - r.height / 2) < 2`);
+    check(middle, `${tag}: in the middle of the view`);
+    await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: ready for typing`);
+    await typeText(p, 'By keys');
+    await p.shot(`${tag}-01-sticky`);
+    await closeEditor(p);
+    // A button's click from Enter or Space has detail 0 (a pointer click has 1 or more): the same here.
+    await p.guest(`${ED}.view.setSelection([]); const b = doc.querySelector('.dc-wb-toolbar [data-tool="sticky"]'); b.focus(); b.click(); return true`);
+    await checkSoon(() => p.guest('return doc.activeElement === doc.querySelector(".dc-wb-surface")'), `${tag}: Sticky note picked with Enter hands the keyboard to the board`);
+    await p.guest(`${ED}.view.setCamera({ ...${ED}.view.camera(), x: ${ED}.view.camera().x + 300 }); return true`);
+    await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
+    await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'sticky').length === 2, `${tag}: and Enter there makes the next sticky`);
+    await p.close();
+  }
+
   // ------------------------------------------------------------ forced colours
   // High contrast: the board's content is drawn in the system's colours (a sticky in the board's colour with an edge
   // and words in the text colour), whatever the theme was, and the selection ring is the system's highlight.

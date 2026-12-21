@@ -214,6 +214,7 @@ const harness: Harness = {
       putBack: (id) => record(harness.log, 'putBack', id),
       duplicateSelection: () => record(harness.log, 'duplicateSelection'),
       deleteSelection: () => record(harness.log, 'deleteSelection'),
+      focusBoard: () => record(harness.log, 'focusBoard'),
       restoreBeforeAgent: (id) => record(harness.log, 'restoreBeforeAgent', id),
       dismissNotice: (id) => {
         record(harness.log, 'dismissNotice', id);

@@ -211,7 +211,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, root }) =>
         await mount(p, { ...base, page: 'empty' });
         await p.shot(`${t}-01-empty`);
         const hint = await p.guest('return doc.querySelector(".dc-wb-empty:not([hidden]) .dc-wb-empty-text")?.textContent ?? null');
-        check(hint === 'Press S for a sticky note, or ask the agent to fill the board.', `${t}: an empty board shows one line of start hint (${hint})`);
+        check(hint === 'Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board.', `${t}: an empty board shows one line of start hint (${hint})`);
         check(await p.guest('return !doc.querySelector(".dc-wb-chrome").textContent.includes("template")'), `${t}: no templates are promised`);
         await p.click('.dc-wb-empty-ask');
         check((await calls(p, 'askAgent')).length === 1, `${t}: the hint's Ask the agent opens the ask bar`);

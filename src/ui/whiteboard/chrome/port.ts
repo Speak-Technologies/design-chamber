@@ -129,6 +129,8 @@ export type ChromeActions = {
   /** The selection bar on a touch screen: Duplicate and Delete what is selected, each one undo step. */
   duplicateSelection: () => void;
   deleteSelection: () => void;
+  /** The keyboard goes to the board (a tool that makes an item was picked: Enter then makes it in the middle). */
+  focusBoard: () => void;
   /** The rail's read-only board: open the full-screen page on this board. Absent where there is no such page. */
   openInPage?: () => void;
 };

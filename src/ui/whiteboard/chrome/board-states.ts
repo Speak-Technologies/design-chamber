@@ -15,7 +15,7 @@ const FADE_MS = 160;
 /** The hint's sentence for a device and mode. Pure so the words are tested. */
 export const emptyHintText = (coarse: boolean, editing: boolean): string => {
   if (!editing) return 'This board is empty.';
-  return coarse ? 'Tap Sticky note, then tap the board. Or ask the agent to fill it.' : 'Press S for a sticky note, or ask the agent to fill the board.';
+  return coarse ? 'Tap Sticky note, then tap the board. Or ask the agent to fill it.' : 'Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board.';
 };
 
 export type EmptyHintHandle = { el: HTMLElement; update: (state: ChromeState) => void };

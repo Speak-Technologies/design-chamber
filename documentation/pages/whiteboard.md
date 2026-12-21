@@ -85,7 +85,7 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Comment and **Ask the agent**. Each tool has a tooltip with its key. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
-| Empty hint | Centre | One line: "Press S for a sticky note, or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
+| Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
 | Loading | Over the board | Holds the board's thumbnail, says "Loading board…" only after a second, then fades away when the board is drawn. |
 
 ### The tool bar by width
@@ -99,7 +99,11 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Phone (390 px) | Select, Hand, Sticky, Text | More tools: Section, Shape, Connector (and Line), Mind map, Comment |
 | View only (a board that can’t be edited) | Select and Hand only | |
 
-Switching tools is instant: the button is pressed before anything else happens. On a touch screen the tools are 44
+Switching tools is instant: the button is pressed before anything else happens. With the keyboard, a tool that makes
+an item (Sticky note, Text, Shape, Section, Mind map) and then Enter or Space makes it in the middle of the view, as a
+click there would: S, Enter is a sticky ready for typing. A tool picked from the bar with Enter or Space, or from a
+menu, hands the keyboard to the board, so the next Enter makes the item (Tab to the bar, Enter on Sticky note,
+Enter: 3 steps). On a touch screen the tools are 44
 px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box. **More tools** shows every
 row in full when the window has room for it, above or below the button; with less room it scrolls.
 

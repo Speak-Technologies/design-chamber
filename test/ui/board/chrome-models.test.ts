@@ -391,7 +391,7 @@ test('the mirror names hostile items without a control character or a runaway le
 });
 
 test('the empty hint names what works, and a thumbnail is only a blob or an image data URL', () => {
-  assert.equal(emptyHintText(false, true), 'Press S for a sticky note, or ask the agent to fill the board.');
+  assert.equal(emptyHintText(false, true), 'Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board.');
   assert.equal(emptyHintText(true, true), 'Tap Sticky note, then tap the board. Or ask the agent to fill it.');
   assert.equal(emptyHintText(false, false), 'This board is empty.');
   assert.equal(safeThumbnail('blob:https://x/1'), 'blob:https://x/1');

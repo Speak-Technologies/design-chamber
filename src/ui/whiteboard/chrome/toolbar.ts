@@ -19,6 +19,9 @@ export type ToolbarHandle = {
 type Buttons = Map<string, HTMLButtonElement>;
 
 /** `coarse`: a touch screen, where More tools also lists Duplicate and Delete while something is selected. */
+/** The tools that make an item where the board is clicked (or in its middle, with Enter). */
+const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['sticky', 'text', 'shape', 'section', 'mindmap']);
+
 export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coarse = false): ToolbarHandle => {
   let state = initial;
   let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial));
@@ -30,6 +33,11 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
   const el = h('div', { class: 'dc-wb-toolbar', role: 'toolbar', 'aria-label': 'Board tools', 'aria-orientation': 'horizontal' });
 
   const optionOf = (id: ToolId): ShapeChoice | ConnectorChoice | undefined => (id === 'shape' ? state.shape : id === 'connector' ? state.connector : undefined);
+
+  /** Picked from a menu or with the keyboard, a tool that makes an item hands the keyboard to the board: Enter makes it. */
+  const handOver = (id: ToolId): void => {
+    if (PLACING.has(id)) actions.focusBoard();
+  };
 
   const pick = (id: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
     // Instant: the bar answers before the editor does.
@@ -47,7 +55,10 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     closeMenu?.();
     const entries: MenuEntry[] = id === 'shape' ? SHAPES.map((shape) => ({ id: shape.id, label: shape.label, hint: shape.key })) : CONNECTORS.map((entry) => ({ id: entry.id, label: entry.label, hint: entry.key }));
     anchor.setAttribute('aria-label', `${toolDef(id).label} menu`);
-    closeMenu = openMenu(anchor, entries, (choice) => pick(id, choice as ShapeChoice | ConnectorChoice));
+    closeMenu = openMenu(anchor, entries, (choice) => {
+      pick(id, choice as ShapeChoice | ConnectorChoice);
+      handOver(id);
+    });
   };
 
   const toolButton = (id: ToolId): HTMLButtonElement => {
@@ -60,9 +71,13 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       button.setAttribute('aria-haspopup', 'menu');
       button.append(h('span', { class: 'dc-wb-tool-caret', 'aria-hidden': 'true' }, icon('chevron', 10)));
     }
-    button.addEventListener('click', () => {
+    button.addEventListener('click', (event) => {
       if (hasMenu && state.tool === id) openChoices(button, id);
-      else pick(id);
+      else {
+        pick(id);
+        // detail 0: Enter or Space on the button, not a click.
+        if (event.detail === 0) handOver(id);
+      }
     });
     if (hasMenu) {
       button.addEventListener('keydown', (event) => {
@@ -103,6 +118,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
         const [tool, option] = choice.split(':');
         if (tool === 'shape' || tool === 'connector') pick(tool, option as ShapeChoice | ConnectorChoice);
         else pick(choice as ToolId);
+        handOver((tool === 'shape' || tool === 'connector' ? tool : choice) as ToolId);
       });
     });
     return button;

@@ -234,6 +234,18 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     mindmap: mindmap.tool,
   };
 
+  /** The keyboard's click: the armed tool makes its item in the middle of the view. False when no such tool is on. */
+  const placeAtMiddle = (): boolean => {
+    if (readOnly() || (current !== 'sticky' && current !== 'text' && current !== 'shape' && current !== 'section' && current !== 'mindmap')) return false;
+    const tool = tools[current];
+    const rect = view.element.getBoundingClientRect();
+    const screen = { x: rect.width / 2, y: rect.height / 2 };
+    const pointer = { id: 0, kind: 'mouse' as const, button: 0, buttons: 1, screen, world: view.toWorld(screen), shift: false, alt: false, mod: false, pressure: 0.5, time: win.performance.now(), coalesced: [] };
+    if (!tool.down(pointer, view)) return true;
+    tool.up?.({ ...pointer, buttons: 0 }, view);
+    return true;
+  };
+
   const edit = (id: string, caret: 'end' | 'all' = 'end'): void => {
     if (readOnly()) return;
     const item = view.item(id);
@@ -269,6 +281,11 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       e.preventDefault();
       if (action.kind === 'ask') deps.onAsk?.();
       else setTool(action.tool, action.option);
+      return;
+    }
+    // Enter or Space with a tool that makes an item (S, then Enter): the item in the middle of the view, as a click there.
+    if ((e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && placeAtMiddle()) {
+      e.preventDefault();
       return;
     }
     // With the Comment tool on, Enter comments on the selected item (the editor's comment tool takes it).
