@@ -9,6 +9,7 @@
 //   phone     390 and 844 x 390: ⋯ has one off Export row with the computer sentence and starts nothing
 //   keys      the keyboard path: Enter opens the menu, arrows and Enter pick, focus returns to the button
 //   broken    data.json half written, page and rail: every row off but the ZIP, with the reason, and on again once fixed
+//   missing   no data.json yet: every row off but the ZIP, with the service's sentence
 //   long      320 and 480: a long dataset name wraps in its CSV row and the menu stays inside the window
 //   bar       1239, 1240 and 1280 with Read aloud showing: the bar is one line, and Export has its word from 1240
 // DATA_EXPORT=<part> runs one part (development only).
@@ -19,6 +20,7 @@ const SENTENCE = 'This file contains your data.';
 const PHONE_REASON = 'Exports save a file on the computer that runs OpenChamber.';
 const NO_BROWSER = 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.';
 const BROKEN_LINE = 'This page can’t be drawn right now, so only the ZIP can be saved.';
+const NOT_LAID_OUT = "The agent hasn't laid out this page yet.";
 const LONG_TITLE = 'Orders from every shop, warehouse and marketplace since trading began orders_export_2026_final_copy_for_the_board_meeting';
 // Headless Chrome has no voice, and the Read aloud button makes the bar at its widest.
 const FAKE_VOICE = `const w = doc.defaultView; const synth = { getVoices: () => [{ name: 'Fake voice' }], addEventListener() {}, removeEventListener() {}, speak() {}, cancel() {}, pause() {}, resume() {} };
@@ -302,6 +304,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await closeMenu(p);
       await p.close();
     }
+  }
+
+  // ------------------------------------------------------------ no data.json yet
+  if (part('missing')) {
+    const tag = 'page-1400-dark-data-export-missing';
+    console.log(tag);
+    const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag });
+    await openData(p, 'quarterly-review');
+    await p.host(`${DATA}.setWarnings("quarterly-review", [{ code: "data-missing", message: ${JSON.stringify(NOT_LAID_OUT)} }]); true`);
+    await sleep(900);
+    await openMenu(p, false);
+    const list = await rows(p);
+    console.log(`  rows: ${list.map((r) => `${r.label}${r.off ? ' (off)' : ''}`).join(' | ')}`);
+    check(list.length > 1 && list.filter((r) => !r.off).map((r) => r.label).join('|') === 'Export ZIP', `${tag}: every export row is off but the ZIP`);
+    check((await lead(p)) === NOT_LAID_OUT, `${tag}: and the menu says why (${await lead(p)})`);
+    await p.shot(`${tag}-01-menu`);
+    await closeMenu(p);
+    await p.close();
   }
 
   // ------------------------------------------------------------ a long dataset name on the rail

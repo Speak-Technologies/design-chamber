@@ -21,7 +21,7 @@ import {
 } from '../../../src/ui/model/data-export-model.ts';
 import { dataViewerMenuEntries, withoutComputerOnly } from '../../../src/ui/model/viewer-menu.ts';
 
-const input = (more: Partial<DataExportInput> = {}): DataExportInput => ({ phone: false, browser: true, busy: false, broken: false, story: false, datasets: [{ id: 'orders', title: 'Orders' }], ...more });
+const input = (more: Partial<DataExportInput> = {}): DataExportInput => ({ phone: false, browser: true, busy: false, broken: false, missing: null, story: false, datasets: [{ id: 'orders', title: 'Orders' }], ...more });
 const rows = (more: Partial<DataExportInput> = {}) => dataExportEntries(input(more)).filter((entry): entry is Extract<ReturnType<typeof dataExportEntries>[number], { id: string }> => 'id' in entry);
 const ids = (more: Partial<DataExportInput> = {}): string[] => rows(more).map((entry) => entry.id);
 
@@ -85,6 +85,14 @@ describe('what is off, and why', () => {
     // A running export still turns the ZIP off too, and is the line that shows.
     assert.equal(rows({ broken: true, busy: true }).every((entry) => 'disabled' in entry && entry.disabled === true), true);
     assert.equal(dataExportNotes(input({ broken: true, busy: true })).lead, DATA_EXPORT_BUSY_LINE);
+  });
+
+  test('a page with no data.json yet turns every row off but the ZIP, with the service’s own sentence at the top', () => {
+    const missing = 'The agent hasn\'t laid out this page yet.';
+    const on = rows({ missing, datasets: [] }).filter((entry) => !('disabled' in entry && entry.disabled === true));
+    assert.deepEqual(on.map((entry) => entry.id), ['data-zip']);
+    assert.equal(dataExportNotes(input({ missing })).lead, missing);
+    assert.equal(dataExportNotes(input({ missing, busy: true })).lead, DATA_EXPORT_BUSY_LINE);
   });
 
   test('a phone gets one off row with the computer sentence, never a way to start one', () => {

@@ -1094,6 +1094,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     browser: browserSet(),
     busy: isBusy(slug) || zipping,
     broken: broken !== null,
+    missing: page?.warnings.find((warning) => warning.code === 'data-missing')?.message ?? null,
     story: page !== null && storyStepsOf(page.definition).length > 0,
     datasets: (page?.datasets ?? []).map((dataset) => ({ id: dataset.id, title: dataset.title })),
   });

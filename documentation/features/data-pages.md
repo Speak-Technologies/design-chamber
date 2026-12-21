@@ -362,7 +362,7 @@ The service writes a data page out five ways, each through the export job engine
   menu says so. A long dataset name wraps in its row.
 - **A page that can't be drawn.** While `data.json` can't be read (half written, too big, a link), every row but
   Export ZIP is off and the menu's top line says so. The service refuses those exports too, so an empty file is never
-  saved.
+  saved. A page with no `data.json` yet is the same, and the top line reads "The agent hasn't laid out this page yet."
 - **The sentence.** The menu's last line is "This file contains your data.", kept in view while the rows scroll.
 - **What happens next.** Every kind but the ZIP is a job with the same notice a design's pictures have: progress and
   Cancel, then the saved file with Show in folder, or what went wrong with Export again. A cancelled export leaves no
