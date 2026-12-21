@@ -33,13 +33,16 @@ Your designs are not touched by either install: they live in the Designs folder,
 ## Making one (for whoever builds it)
 
 ```
-node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--ci] [--note <text>]
+node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--ci] [--note <text>] [--branch dev-<name>] [--label <text>] [--headline <text>]
 ```
 
 - `--source`: the branch or commit to build, usually the top of the stack of pull requests (for example `origin/feat/p4-4-data`).
 - `--merge`: an extra branch to merge on top, for example a fix branch. A conflict stops the run with a plain message naming the files, and nothing is built or published.
 - `--no-push`: build and commit but do not push. The script prints the path of the worktree that holds the commit.
 - `--ci`: run `npm ci` for the build instead of linking this checkout's `node_modules` (the default, which the script says it did).
+- `--branch`: publish to another branch whose name starts with `dev-` (a probe such as `dev-probe-a`), not `dev-install`. Master, release and every other name are refused. The branch is created on the first build.
+- `--label`: the word in the version, `dev` by default (`0.11.0-dev.3`); `--label probe.a` gives `0.11.0-probe.a.1`.
+- `--headline`: one line put at the very top of `DEV-BUILD.md`, for a probe to say what it holds and what to look for.
 - `--note`: a line for `DEV-BUILD.md`, such as what state CI was in.
 
 What it does: fetches origin; builds in a clean temporary worktree, never in a working tree anyone is using; assembles the install tree from the same list the release uses (`scripts/install-tree.mjs`); sets the version in the tree only, never in a source branch; counts the commands, blocks and actions in the manifest against the host's limits (8, 4 and 8) and refuses a tree over one; runs the SDK's package checker and refuses to publish if it fails; adds one new commit on top of `origin/dev-install` and pushes it; clones the branch fresh and checks it again; removes the temporary worktrees it made. It ends by printing the install link above.

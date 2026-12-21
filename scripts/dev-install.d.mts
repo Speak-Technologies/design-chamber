@@ -10,9 +10,14 @@ export interface DevInstallOptions {
   push: boolean;
   ci: boolean;
   note: string;
+  branch: string;
+  label: string;
+  headline: string;
 }
 export function parseArgs(argv: readonly string[]): DevInstallOptions;
-export function devVersion(masterVersion: string, number: number): string;
+export const BRANCH_NAME: RegExp;
+export const LABEL: RegExp;
+export function devVersion(masterVersion: string, number: number, label?: string): string;
 export function installLink(repoUrl?: string, branch?: string): string;
 export const MANIFEST_LIMITS: { readonly commands: number; readonly blocks: number; readonly actions: number };
 export function manifestCounts(manifest: unknown): { counts: Record<string, number>; problems: string[] };
@@ -32,5 +37,6 @@ export function buildNotes(input: {
   nodeVersion: string;
   note: string;
   log: string;
+  headline?: string;
 }): string;
 export function main(argv: readonly string[]): Promise<void>;

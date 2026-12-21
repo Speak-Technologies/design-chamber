@@ -58,13 +58,16 @@ const newRepo = (): string => {
 };
 
 test('parseArgs reads the source, repeated merges and the flags', () => {
-  assert.deepEqual(parseArgs(['--source', 'origin/feat/x']), { source: 'origin/feat/x', merges: [], push: true, ci: false, note: '' });
+  assert.deepEqual(parseArgs(['--source', 'origin/feat/x']), { source: 'origin/feat/x', merges: [], push: true, ci: false, note: '', branch: 'dev-install', label: 'dev', headline: '' });
   assert.deepEqual(parseArgs(['--source=a', '--merge', 'b', '--merge=c', '--no-push', '--ci', '--note', 'CI green']), {
     source: 'a',
     merges: ['b', 'c'],
     push: false,
     ci: true,
     note: 'CI green',
+    branch: 'dev-install',
+    label: 'dev',
+    headline: '',
   });
 });
 
@@ -73,6 +76,19 @@ test('parseArgs refuses a missing source, a missing value and an unknown option,
   assert.throws(() => parseArgs(['--source']), /--source needs a value/);
   assert.throws(() => parseArgs(['--source', 'a', '--merge', '--no-push']), /--merge needs a value/);
   assert.throws(() => parseArgs(['--source', 'a', '--force']), /Unknown option --force/);
+});
+
+test('--branch takes only dev- branches, --label only a version word, and probes get their own version', () => {
+  const probe = parseArgs(['--source', 'a', '--branch', 'dev-probe-a', '--label', 'probe.a', '--headline', 'Probe A: look here']);
+  assert.deepEqual([probe.branch, probe.label, probe.headline], ['dev-probe-a', 'probe.a', 'Probe A: look here']);
+  for (const bad of ['master', 'release', 'main', 'dev-', 'dev-a b', 'feat/dev-x', '../dev-x']) {
+    assert.throws(() => parseArgs(['--source', 'a', '--branch', bad]), /--branch must start with "dev-"/, bad);
+  }
+  assert.throws(() => parseArgs(['--source', 'a', '--label', 'a b']), /--label must be/);
+  assert.equal(devVersion('0.10.1', 1, 'probe.a'), '0.11.0-probe.a.1');
+  assert.equal(devVersion('0.10.1', 1, 'probe.b'), '0.11.0-probe.b.1');
+  assert.match(devVersion('0.10.1', 1, 'probe.a'), PACKAGE_VERSION_PATTERN);
+  assert.ok(buildNotes({ number: 1, version: 'v', source: 's', sourceSha: 'x', merged: [], builtAt: 't', nodeVersion: 'n', note: '', log: '', headline: 'Probe A: look here' }).startsWith('Probe A: look here\n'));
 });
 
 test('devVersion is the next minor of master plus -dev.N, and drops an old suffix', () => {

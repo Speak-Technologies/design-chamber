@@ -28,6 +28,10 @@ import { INCLUDE } from './install-tree.mjs';
 
 export const BRANCH = 'dev-install';
 export const REPO_URL = 'https://github.com/Speak-Technologies/design-chamber';
+/** A branch a build may go to: dev-install, or a probe such as dev-probe-a. Never master, release or anything else. */
+export const BRANCH_NAME = /^dev-[A-Za-z0-9._-]+$/;
+/** The word between the version and the build number: `dev` gives 0.11.0-dev.3, `probe.a` gives 0.11.0-probe.a.1. */
+export const LABEL = /^[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/;
 export const NOTES_FILE = 'DEV-BUILD.md';
 /** The bundles a working install tree must hold (the panel, the service OpenChamber runs, the `dc` command). */
 export const REQUIRED_FILES = ['dist/panel/index.html', 'dist/panel/main.js', 'dist/service/main.js', 'dist/cli/dc.mjs'];
@@ -38,10 +42,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** A problem with a plain sentence for the person running the script. No stack trace is shown for it. */
 export class DevInstallError extends Error {}
 
-export const USAGE = 'node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--ci] [--note <text>]';
+export const USAGE = 'node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--ci] [--note <text>] [--branch dev-<name>] [--label <text>] [--headline <text>]';
 
 export const parseArgs = (argv) => {
-  const options = { source: '', merges: [], push: true, ci: false, note: '' };
+  const options = { source: '', merges: [], push: true, ci: false, note: '', branch: BRANCH, label: 'dev', headline: '' };
   const takeValue = (flag, inline, index) => {
     if (inline !== undefined) return [inline, index];
     const value = argv[index + 1];
@@ -57,11 +61,18 @@ export const parseArgs = (argv) => {
       [value, index] = takeValue(flag, inline, index);
       options.merges.push(value);
     } else if (flag === '--note') [options.note, index] = takeValue(flag, inline, index);
+    else if (flag === '--branch') [options.branch, index] = takeValue(flag, inline, index);
+    else if (flag === '--label') [options.label, index] = takeValue(flag, inline, index);
+    else if (flag === '--headline') [options.headline, index] = takeValue(flag, inline, index);
     else if (flag === '--no-push') options.push = false;
     else if (flag === '--ci') options.ci = true;
     else throw new DevInstallError(`Unknown option ${argv[index]}.\nUsage: ${USAGE}`);
   }
   if (!options.source) throw new DevInstallError(`--source is required: the branch or commit the dev build is made from.\nUsage: ${USAGE}`);
+  if (!BRANCH_NAME.test(options.branch)) {
+    throw new DevInstallError(`--branch must start with "dev-" and use only letters, digits, dots, dashes and underscores (got "${options.branch}"). Only dev-install and branches like dev-probe-a are used for builds; master and release are never touched.`);
+  }
+  if (!LABEL.test(options.label)) throw new DevInstallError(`--label must be letters, digits and dashes, in dot-separated parts (like "probe.a"), not "${options.label}".`);
   return options;
 };
 
@@ -71,11 +82,11 @@ export const parseArgs = (argv) => {
  * `0.10.1-dev.N` would sort below the installed 0.10.1 and the app would never offer it as an update; the next
  * minor sorts above 0.10.1 and below the final 0.11.0. An old suffix on the base is dropped first.
  */
-export const devVersion = (masterVersion, number) => {
+export const devVersion = (masterVersion, number, label = 'dev') => {
   const parts = /^(\d+)\.(\d+)\.\d+/.exec(masterVersion);
   if (!parts) throw new DevInstallError(`package.json version "${masterVersion}" is not a version like 1.2.3, so a dev version cannot be made from it.`);
   if (!Number.isInteger(number) || number < 1) throw new DevInstallError(`The build number must be 1 or more, not ${number}.`);
-  return `${parts[1]}.${Number(parts[2]) + 1}.0-dev.${number}`;
+  return `${parts[1]}.${Number(parts[2]) + 1}.0-${label}.${number}`;
 };
 
 /** The link the chat draws as an install button; the desktop app asks before it fetches anything. */
@@ -146,8 +157,9 @@ export const checkTree = (dir) => {
   return problems;
 };
 
-export const buildNotes = ({ number, version, source, sourceSha, merged, builtAt, nodeVersion, note, log }) =>
+export const buildNotes = ({ number, version, source, sourceSha, merged, builtAt, nodeVersion, note, log, headline = '' }) =>
   [
+    ...(headline ? [headline, ''] : []),
     `# Dev build ${number} (version ${version})`,
     '',
     'This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.',
@@ -236,8 +248,8 @@ export const main = async (argv) => {
   git(root, ['fetch', '--no-tags', 'origin']);
   const sourceSha = git(root, ['rev-parse', '--verify', `${options.source}^{commit}`], { fail: false });
   if (!sourceSha.ok) throw new DevInstallError(`The source ${options.source} does not exist here. Use a branch name or an origin/<branch> name.`);
-  const remoteExists = git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${BRANCH}^{commit}`], { fail: false }).ok;
-  const number = nextBuildNumber(root);
+  const remoteExists = git(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${options.branch}^{commit}`], { fail: false }).ok;
+  const number = nextBuildNumber(root, `refs/remotes/origin/${options.branch}`);
 
   // 1. A clean temp worktree of the source, with the extra refs merged in.
   const buildDir = path.join(makeTmp('dc-dev-src-'), 'src');
@@ -270,7 +282,7 @@ export const main = async (argv) => {
   copyTree(buildDir, tree);
   const manifestFile = path.join(tree, 'package.json');
   const masterVersion = JSON.parse(git(root, ['show', 'origin/master:package.json']).stdout).version;
-  const version = devVersion(String(masterVersion), number);
+  const version = devVersion(String(masterVersion), number, options.label);
   writeJsonVersion(manifestFile, version);
   writeJsonVersion(path.join(tree, 'dist', 'plugin', 'package.json'), version); // test/package-tree.test.ts keeps the two equal
   writeFileSync(
@@ -284,6 +296,7 @@ export const main = async (argv) => {
       builtAt: new Date().toISOString(),
       nodeVersion: process.version,
       note: options.note,
+      headline: options.headline,
       log: git(buildDir, ['log', '--oneline', '-30']).stdout,
     }),
   );
@@ -297,13 +310,13 @@ export const main = async (argv) => {
   say(`Checking the install tree (version ${version}) with the SDK's package checker...`);
   runChecker(tree);
 
-  // 5. One new commit on top of origin/dev-install.
+  // 5. One new commit on top of origin/<branch> (dev-install unless --branch says another dev- branch).
   const short = sourceSha.stdout.slice(0, 8);
   const message = `Dev build ${number}: ${options.source}@${short}`;
   const publishDir = path.join(makeTmp('dc-dev-pub-'), 'pub');
-  const localBranch = `dev-build-${number}`;
+  const localBranch = `${options.branch}-build-${number}`;
   if (remoteExists) {
-    addWorktree(['-b', localBranch, publishDir, `origin/${BRANCH}`], publishDir, localBranch);
+    addWorktree(['-b', localBranch, publishDir, `origin/${options.branch}`], publishDir, localBranch);
   } else {
     // First build: the branch starts with no history, like the first release.
     addWorktree(['--detach', publishDir, sourceSha.stdout], publishDir);
@@ -320,25 +333,25 @@ export const main = async (argv) => {
   if (!options.push) {
     keep = new Set([publishDir, path.dirname(publishDir)]);
     say(`--no-push: not pushed. The commit is on local branch ${localBranch} in the worktree ${publishDir}`);
-    say(`To publish it later: git -C ${publishDir} push origin HEAD:refs/heads/${BRANCH}   (never with --force)`);
+    say(`To publish it later: git -C ${publishDir} push origin HEAD:refs/heads/${options.branch}   (never with --force)`);
     return;
   }
 
   // Never forced: the branch has a ruleset that refuses force pushes and deletes.
-  const pushed = git(publishDir, ['push', 'origin', `HEAD:refs/heads/${BRANCH}`], { fail: false });
+  const pushed = git(publishDir, ['push', 'origin', `HEAD:refs/heads/${options.branch}`], { fail: false });
   if (!pushed.ok) {
     throw new DevInstallError(
-      `GitHub refused the push to ${BRANCH}. This script only adds commits and never forces, deletes or works around a rule. ` +
+      `GitHub refused the push to ${options.branch}. This script only adds commits and never forces, deletes or works around a rule. ` +
         `If someone else pushed a build in between, run it again. Git said: ${pushed.stderr || pushed.stdout}`,
     );
   }
-  say(`Pushed ${BRANCH} (${pushedSha.slice(0, 10)}).`);
+  say(`Pushed ${options.branch} (${pushedSha.slice(0, 10)}).`);
 
   // 6. Verify from a fresh clone, the way OpenChamber will get it.
   const cloneDir = path.join(makeTmp('dc-dev-clone-'), 'clone');
   const url = git(root, ['remote', 'get-url', 'origin']).stdout;
   say('Verifying with a fresh clone...');
-  git(root, ['clone', '--quiet', '--branch', BRANCH, '--depth', '1', url, cloneDir]);
+  git(root, ['clone', '--quiet', '--branch', options.branch, '--depth', '1', url, cloneDir]);
   const cloneSha = git(cloneDir, ['rev-parse', 'HEAD']).stdout;
   const cloneProblems = checkTree(cloneDir);
   const cloneVersion = JSON.parse(readFileSync(path.join(cloneDir, 'package.json'), 'utf8')).version;
@@ -351,9 +364,9 @@ export const main = async (argv) => {
 
   say('');
   say('To install it in OpenChamber, click or paste this link (the desktop app asks before it fetches anything):');
-  say(`  ${installLink()}`);
-  say(`Or: Settings, Extensions, Add from Git, then paste ${REPO_URL}#${BRANCH}`);
-  say(`If Design Chamber is already installed, remove it first or choose replace. Version ${version} sorts above the current release, so the Update button on a ${BRANCH} install offers each newer dev build.`);
+  say(`  ${installLink(REPO_URL, options.branch)}`);
+  say(`Or: Settings, Extensions, Add from Git, then paste ${REPO_URL}#${options.branch}`);
+  say(`If Design Chamber is already installed, remove it first or choose replace. Version ${version} sorts above the current release, so the Update button on a ${options.branch} install offers each newer dev build.`);
   say(`To go back to the release, install ${REPO_URL}#release the same way.`);
 };
 
