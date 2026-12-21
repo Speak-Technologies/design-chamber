@@ -27,7 +27,7 @@ test('the page toolbar holds every tool and no More; the rail trades tools for M
   assert.deepEqual(page.more, []);
   const wide = toolbarPlan('rail', RAIL_WIDE, 'edit');
   assert.deepEqual(wide.row, ['select', 'hand', 'sticky', 'text', 'shape', 'connector']);
-  assert.deepEqual(wide.more, ['section', 'mindmap', 'comment']);
+  assert.deepEqual(wide.more, ['section', 'mindmap', 'table', 'comment']);
   const regular = toolbarPlan('rail', RAIL_NARROW, 'edit');
   assert.deepEqual(regular.row, ['select', 'hand', 'sticky', 'text']);
   const narrow = toolbarPlan('rail', 320, 'edit');

@@ -8,7 +8,7 @@ import { icon, type IconName } from '../../components/icons.ts';
 import { openMenu, type MenuEntry } from '../../components/kit.ts';
 import { selectionActions } from './format-model.ts';
 import type { ChromeActions, ChromeState, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
-import { ASK, CONNECTORS, SHAPES, connectorDef, hintOf, shapeDef, toolDef, toolbarPlan, type ToolbarPlan } from './toolbar-model.ts';
+import { ASK, CONNECTORS, INSERT, SHAPES, connectorDef, hintOf, shapeDef, toolDef, toolbarPlan, type ToolbarPlan } from './toolbar-model.ts';
 
 export type ToolbarHandle = {
   el: HTMLElement;
@@ -20,7 +20,7 @@ type Buttons = Map<string, HTMLButtonElement>;
 
 /** `coarse`: a touch screen, where More tools also lists Duplicate and Delete while something is selected. */
 /** The tools that make an item where the board is clicked (or in its middle, with Enter). */
-const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['sticky', 'text', 'shape', 'section', 'mindmap']);
+const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['sticky', 'text', 'shape', 'section', 'mindmap', 'table']);
 
 export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coarse = false): ToolbarHandle => {
   let state = initial;
@@ -126,6 +126,32 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     return button;
   };
 
+  /** Insert: Picture or video (the file picker, opened inside the click) and Table. Only where the board can change. */
+  const insertButton = (): HTMLButtonElement => {
+    const button = h(
+      'button',
+      { type: 'button', class: 'oc-sdk dc-wb-tool', 'data-tool': 'insert', 'aria-label': INSERT.label, title: INSERT.label, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      h('span', { class: 'dc-wb-tool-glyph' }, icon(INSERT.icon, 18)),
+    );
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-expanded') === 'true') {
+        closeMenu?.();
+        closeMenu = null;
+        return;
+      }
+      closeMenu?.();
+      const entries: MenuEntry[] = [{ id: 'picture', label: INSERT.picture }, { id: 'table', label: toolDef('table').label, hint: toolDef('table').key }];
+      closeMenu = openMenu(button, entries, (choice) => {
+        if (choice === 'picture') actions.insertMedia?.();
+        else {
+          pick('table');
+          handOver('table');
+        }
+      });
+    });
+    return button;
+  };
+
   const ask = (): HTMLButtonElement => {
     const button = h(
       'button',
@@ -147,6 +173,11 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       const button = toolButton(id);
       buttons.set(id, button);
       nodes.push(button);
+    }
+    if (effectiveMode(state) === 'edit' && actions.insertMedia !== undefined) {
+      const insert = insertButton();
+      buttons.set('insert', insert);
+      nodes.push(insert);
     }
     if (plan.more.length > 0) {
       const more = moreButton(plan.more);
@@ -206,7 +237,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
   const update = (next: ChromeState): void => {
     state = next;
     plan = toolbarPlan(state.layout, state.width, effectiveMode(state));
-    const key = `${plan.row.join(',')}|${plan.more.join(',')}`;
+    const key = `${plan.row.join(',')}|${plan.more.join(',')}|${effectiveMode(state)}`;
     if (key !== planKey) {
       planKey = key;
       build();

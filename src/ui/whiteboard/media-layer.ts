@@ -1,0 +1,665 @@
+// Pictures and video on an open board (requirement spec "Pictures and video"; technical AD-12, AD-18 "Drops"): the
+// upload tiles, the video player, the play buttons, and the pictures the canvas draws (media/pictures.ts).
+//
+// - Uploads: files go to the service through the shared upload queue (its own limit of open uploads; the rest wait).
+//   Each file shows a tile on the board where it will land, with its progress, Cancel, and on a failure the service’s
+//   sentence with Retry and Remove. Files added together become items in one undo step once all of them are through;
+//   a file retried later is its own step. The tiles follow the camera, and uploads go on while the board is panned or
+//   zoomed. Leaving the board cancels what is still going and says so.
+// - Video: a poster on the canvas; a play button over each video in view (Enter or Space on a selected video too).
+//   One video plays at a time, in a player placed over the item from the camera and clipped to the board, with play
+//   and pause, mute and a position slider (44 px targets on touch). It pauses when it leaves the view or the frame is
+//   hidden, never starts by itself, and says why when this device can’t play it.
+//
+// Agent data reaches the DOM as text only (`h` children); a picture or video gets its bytes from the media cache as a
+// typed blob URL, never a URL from the board file.
+
+import type { MediaAsset } from '../../shared/api.ts';
+import type { BoardItem, BoardOp } from '../../shared/board/schema.ts';
+import { createMediaCache, createUploadQueue, type MediaHandle, type UploadFile, type UploadQueue, type UploadTaskView } from '../../guest/whiteboard/media-cache.ts';
+import type { ServiceClient } from '../../guest/service-client.ts';
+import { BOARD_GUEST_MEDIA_BYTES_MAX, BOARD_GUEST_MEDIA_PHONE_BYTES_MAX } from '../../shared/limits.ts';
+import { h } from '../components/dom.ts';
+import { icon } from '../components/icons.ts';
+import type { Box, Point } from '../model/board/geometry.ts';
+import {
+  clockOf,
+  fitMediaBox,
+  guessKind,
+  insertLabel,
+  layoutMedia,
+  MEDIA_DEFAULT,
+  mediaItemOps,
+  mediaLabel,
+  percentOf,
+  positionWords,
+  progressLabel,
+  tileBusy,
+  tileStatus,
+  VIDEO_CANT_PLAY,
+  videoMissingSentence,
+  type MediaKind,
+} from '../model/board/media/insert-plan.ts';
+import type { BoardView, PictureSource } from './render/board-view-types.ts';
+import { createPictureStore, type PictureStore } from './media/pictures.ts';
+
+export type MediaLayerDeps = {
+  slug: string;
+  client: Pick<ServiceClient, 'call' | 'uploadBinary'>;
+  doc: Document;
+  coarse: boolean;
+  phone: boolean;
+};
+
+export type MediaBind = {
+  view: BoardView;
+  /** One undo step. */
+  commit: (ops: BoardOp[], label: string) => void;
+  taken: (id: string) => boolean;
+  readOnly: () => boolean;
+  say: (text: string, tone: 'info' | 'warning') => void;
+};
+
+export type MediaLayer = {
+  /** What the canvas draws pictures and posters from (given to the board view). */
+  pictures: PictureSource;
+  /** Bind to the view once it exists (the view needs `pictures` first). */
+  bind: (deps: MediaBind) => void;
+  /** Upload files and add them around `at` (board units) on the page on show. */
+  insert: (files: readonly UploadFile[], at: Point) => void;
+  /** Upload a file and put it in place of a picture or video (keeps its width and middle). */
+  replace: (id: string, file: UploadFile) => void;
+  /** The camera moved: the tiles, the play buttons and the player follow. */
+  follow: () => void;
+  /** The page or its items changed. */
+  sync: () => void;
+  /** Files in the board’s folder changed (the agent, a restore): pictures read from them are read again. */
+  filesChanged: (rels: readonly string[] | null) => void;
+  /** Play a video item (Enter on it, or its play button). */
+  play: (id: string) => void;
+  /** Uploads still going (the leave notice). */
+  busy: () => number;
+  /** For the harness and tests: the queue, the pictures and the player. */
+  parts: { queue: UploadQueue; store: PictureStore; playing: () => string | null };
+  /** Leaving the board: stops uploads and the player; answers how many uploads were stopped. */
+  dispose: () => number;
+};
+
+type Tile = {
+  task: string;
+  batch: number;
+  page: string;
+  box: Box;
+  sized: boolean;
+  kind: MediaKind;
+  name: string;
+  /** In place of this item (Replace file). */
+  replaces: string | null;
+  added: boolean;
+  el: HTMLElement;
+  status: HTMLElement;
+  bar: HTMLElement;
+  fill: HTMLElement;
+  actions: HTMLElement;
+  /** What the tile’s buttons and words show now, so a progress tick does not rebuild them. */
+  shown: string;
+};
+
+/** On-screen width below which a tile shows only its bar and an icon button. */
+const TILE_SMALL_PX = 150;
+/** Play buttons drawn at most at once (the videos nearest the middle of the view). */
+const PLAY_BUTTONS_MAX = 24;
+/** A video smaller than this on screen gets no play button (select it and press Enter). */
+const PLAY_MIN_PX = 56;
+
+const isMediaRel = (value: unknown): value is string => typeof value === 'string' && value.startsWith('assets/');
+
+export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
+  const { doc, slug, client } = deps;
+  const win = doc.defaultView ?? window;
+  const cache = createMediaCache(client, { budgetBytes: deps.phone ? BOARD_GUEST_MEDIA_PHONE_BYTES_MAX : BOARD_GUEST_MEDIA_BYTES_MAX });
+  const store = createPictureStore({ slug, client, cache, phone: deps.phone, doc });
+  const queue = createUploadQueue(client);
+  let bound: MediaBind | null = null;
+  let disposed = false;
+  const tiles = new Map<string, Tile>();
+  let batchSerial = 0;
+
+  const layer = h('div', { class: 'dc-wb-media-layer' });
+  const tileLayer = h('div', { class: 'dc-wb-media-tiles', role: 'list', 'aria-label': 'Uploads' });
+  const playLayer = h('div', { class: 'dc-wb-media-plays' });
+  layer.append(playLayer, tileLayer);
+
+  const screenBox = (box: Box): Box | null => {
+    if (bound === null) return null;
+    const a = bound.view.toScreen({ x: box.x, y: box.y });
+    const b = bound.view.toScreen({ x: box.x + box.w, y: box.y + box.h });
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  };
+  const viewSize = (): { w: number; h: number } => {
+    const rect = bound?.view.element.getBoundingClientRect();
+    return { w: rect?.width ?? 0, h: rect?.height ?? 0 };
+  };
+  const inView = (box: Box): boolean => {
+    const size = viewSize();
+    return box.x + box.w > 0 && box.y + box.h > 0 && box.x < size.w && box.y < size.h;
+  };
+  const pageNow = (): string | null => bound?.view.page()?.id ?? null;
+
+  // ---------------------------------------------------------------- upload tiles
+  const placeTile = (tile: Tile): void => {
+    const box = screenBox(tile.box);
+    tile.el.hidden = box === null || tile.page !== pageNow();
+    if (box === null) return;
+    tile.el.style.left = `${Math.round(box.x)}px`;
+    tile.el.style.top = `${Math.round(box.y)}px`;
+    tile.el.style.width = `${Math.max(1, Math.round(box.w))}px`;
+    tile.el.style.height = `${Math.max(1, Math.round(box.h))}px`;
+    tile.el.dataset.small = String(box.w < TILE_SMALL_PX);
+  };
+
+  const removeTile = (tile: Tile): void => {
+    tile.el.remove();
+    tiles.delete(tile.task);
+  };
+
+  const smallButton = (label: string, glyph: 'close' | 'reset' | 'trash', onClick: () => void, text?: string): HTMLButtonElement => {
+    const button = h('button', { type: 'button', class: 'oc-sdk oc-sdk-btn dc-wb-tile-btn', 'data-variant': 'outline', 'data-size': 'sm', 'aria-label': label, title: label }, icon(glyph, 14), h('span', { class: 'dc-wb-tile-btn-text' }, text ?? label));
+    button.addEventListener('pointerdown', (event) => event.stopPropagation());
+    button.addEventListener('click', onClick);
+    return button;
+  };
+
+  const paintTile = (tile: Tile, task: UploadTaskView): void => {
+    const percent = percentOf(task.progress);
+    tile.el.dataset.state = task.state;
+    tile.fill.style.transform = `scaleX(${task.state === 'checking' || task.state === 'done' ? 1 : task.progress})`;
+    tile.bar.setAttribute('aria-valuenow', String(percent));
+    tile.bar.setAttribute('aria-label', progressLabel(task.progress));
+    tile.bar.hidden = !tileBusy(task.state);
+    const words = tileStatus(task.state, task.progress, task.message);
+    if (tile.status.textContent !== words) tile.status.textContent = words;
+    const shown = `${task.state}`;
+    if (tile.shown === shown) return;
+    tile.shown = shown;
+    const buttons: HTMLElement[] = [];
+    if (tileBusy(task.state)) buttons.push(smallButton(`Cancel upload of ${tile.name}`, 'close', () => cancel(tile), 'Cancel'));
+    else if (task.state === 'failed') {
+      buttons.push(smallButton(`Retry upload of ${tile.name}`, 'reset', () => queue.retry(tile.task), 'Retry'));
+      buttons.push(smallButton(`Remove ${tile.name}`, 'trash', () => removeTile(tile), 'Remove'));
+    } else if (task.state === 'refused') buttons.push(smallButton(`Remove ${tile.name}`, 'trash', () => removeTile(tile), 'Remove'));
+    tile.actions.replaceChildren(...buttons);
+    // A failure is said once to screen readers, with its way out.
+    tile.status.setAttribute('role', task.state === 'failed' || task.state === 'refused' ? 'alert' : 'status');
+  };
+
+  const cancel = (tile: Tile): void => {
+    queue.cancel(tile.task);
+    removeTile(tile);
+    bound?.view.element.focus({ preventScroll: true });
+  };
+
+  /** Finished uploads become items: one undo step for the ones of a batch once none of it is still going. */
+  const settle = (list: readonly UploadTaskView[]): void => {
+    if (bound === null) return;
+    const byTask = new Map(list.map((task) => [task.id, task]));
+    const batches = new Map<number, Tile[]>();
+    for (const tile of tiles.values()) {
+      const group = batches.get(tile.batch);
+      if (group) group.push(tile);
+      else batches.set(tile.batch, [tile]);
+    }
+    for (const group of batches.values()) {
+      if (group.some((tile) => tileBusy(byTask.get(tile.task)?.state ?? 'cancelled'))) continue;
+      const ready = group.filter((tile) => !tile.added && byTask.get(tile.task)?.state === 'done');
+      if (ready.length === 0) continue;
+      const ops: BoardOp[] = [];
+      const kinds: MediaKind[] = [];
+      const made = new Set<string>();
+      const taken = (id: string): boolean => made.has(id) || (bound?.taken(id) ?? false);
+      let replaced: string | null = null;
+      for (const tile of ready) {
+        const asset = byTask.get(tile.task)?.asset;
+        tile.added = true;
+        if (asset === null || asset === undefined) continue;
+        if (tile.replaces !== null) {
+          const op = replaceOp(tile.replaces, asset);
+          if (op !== null) {
+            ops.push(op);
+            replaced = tile.replaces;
+          } else bound.say(asset.kind === 'video' ? 'A picture can only be replaced by another picture.' : 'A video can only be replaced by another video.', 'warning');
+        } else {
+          const added = mediaItemOps({ page: tile.page, asset, box: tile.box, sized: tile.sized, taken });
+          made.add(added.id);
+          ops.push(added.op);
+        }
+        kinds.push(asset.kind);
+        if (asset.kind === 'video' && !asset.reused) void store.sendPoster(asset.rel, asset.sha);
+      }
+      for (const tile of ready) removeTile(tile);
+      if (ops.length === 0) continue;
+      if (bound.readOnly()) {
+        bound.say("This board can’t be changed right now, so the uploaded files weren’t added. They’re kept in the board’s files.", 'warning');
+        continue;
+      }
+      bound.commit(ops, replaced !== null ? 'Replace file' : insertLabel(kinds));
+      const ids = ops.flatMap((op) => (op.op === 'add' && typeof op.item.id === 'string' ? [op.item.id] : []));
+      if (ids.length > 0) selectWhenShown(ids);
+    }
+    // The queue forgets finished uploads once no tile needs them (a tile waiting for its batch still reads its asset).
+    if (tiles.size === 0 && !clearing && list.some((task) => !tileBusy(task.state))) {
+      clearing = true;
+      queue.clearFinished();
+      clearing = false;
+    }
+  };
+  let clearing = false;
+
+  const selectWhenShown = (ids: readonly string[]): void => {
+    const until = win.performance.now() + 3000;
+    const step = (): void => {
+      if (disposed || bound === null) return;
+      const view = bound.view;
+      if (ids.every((id) => view.item(id) !== undefined)) {
+        view.setSelection(ids);
+        return;
+      }
+      if (win.performance.now() < until) win.requestAnimationFrame(step);
+    };
+    step();
+  };
+
+  /** The set that puts `asset` in place of a picture or video: its width and middle kept, its height from the new shape. */
+  const replaceOp = (id: string, asset: MediaAsset): BoardOp | null => {
+    const view = bound?.view;
+    const item = view?.item(id);
+    const frame = view?.itemFrame(id);
+    if (item === undefined || frame === undefined || (item.type !== 'image' && item.type !== 'video')) return null;
+    // A picture takes a picture and a video a video: the item keeps its type.
+    if ((asset.kind === 'video' ? 'video' : 'image') !== item.type) return null;
+    const props: Record<string, string | number | null> = { src: asset.rel };
+    if (asset.width !== null && asset.height !== null && asset.width > 0 && asset.height > 0) {
+      const h = Math.round((frame.w * asset.height) / asset.width);
+      props.h = h;
+      props.y = Math.round(frame.y + (frame.h - h) / 2);
+    }
+    // A crop made for the old file means nothing on the new one.
+    if (item.crop !== undefined) props.crop = null;
+    return { op: 'set', id, props };
+  };
+
+  const makeTile = (task: string, batch: number, page: string, box: Box, sized: boolean, kind: MediaKind, name: string, replaces: string | null): Tile => {
+    const status = h('span', { class: 'dc-wb-tile-status', role: 'status' });
+    const fill = h('span', { class: 'dc-wb-tile-fill' });
+    const bar = h('span', { class: 'dc-wb-tile-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0', 'aria-label': progressLabel(0) }, fill);
+    const actions = h('span', { class: 'dc-wb-tile-actions' });
+    const el = h(
+      'div',
+      { class: 'dc-wb-tile', role: 'listitem', 'aria-label': `${kind === 'video' ? 'Video' : 'Picture'} ${name}` },
+      h('span', { class: 'dc-wb-tile-icon', 'aria-hidden': 'true' }, icon(kind === 'video' ? 'play' : 'image', 18)),
+      h('span', { class: 'dc-wb-tile-name' }, name),
+      status,
+      bar,
+      actions,
+    );
+    el.addEventListener('pointerdown', (event) => event.stopPropagation());
+    const tile: Tile = { task, batch, page, box, sized, kind, name, replaces, added: false, el, status, bar, fill, actions, shown: '' };
+    tileLayer.append(el);
+    placeTile(tile);
+    return tile;
+  };
+
+  const start = (files: readonly UploadFile[], boxes: readonly Box[], sized: boolean, replaces: string | null): void => {
+    const page = pageNow();
+    if (page === null || bound === null) return;
+    batchSerial += 1;
+    const ids = queue.add(slug, files);
+    ids.forEach((task, n) => {
+      const file = files[n];
+      const box = boxes[n];
+      if (file === undefined || box === undefined) return;
+      tiles.set(task, makeTile(task, batchSerial, page, box, sized, guessKind(file.name, file.type), file.name, replaces));
+    });
+    paintAll(queue.tasks());
+  };
+
+  const paintAll = (list: readonly UploadTaskView[]): void => {
+    for (const task of list) {
+      const tile = tiles.get(task.id);
+      if (tile !== undefined) paintTile(tile, task);
+    }
+  };
+
+  const unsubscribe = queue.subscribe((list) => {
+    if (disposed) return;
+    paintAll(list);
+    settle(list);
+  });
+
+  /** The size a file will take: from its pixels when the browser can read them quickly, else its kind’s default. */
+  const sizeOf = async (file: UploadFile): Promise<{ w: number; h: number; sized: boolean }> => {
+    const kind = guessKind(file.name, file.type);
+    if (kind === 'picture' && file.type.startsWith('image/') && file.type !== 'image/svg+xml') {
+      try {
+        const bitmap = await win.createImageBitmap(file);
+        const fit = fitMediaBox(bitmap.width, bitmap.height, 'picture');
+        bitmap.close();
+        return { ...fit, sized: true };
+      } catch {
+        // Not a picture this browser reads (HEIC, say): the service still judges it, the tile takes the default.
+      }
+    }
+    return { ...MEDIA_DEFAULT[kind], sized: false };
+  };
+
+  const insert = (files: readonly UploadFile[], at: Point): void => {
+    if (bound === null || files.length === 0 || disposed) return;
+    void Promise.all(files.map(sizeOf)).then((sizes) => {
+      if (disposed) return;
+      const boxes = layoutMedia(sizes, at);
+      // One batch: each file’s own box, sized when its pixels were read.
+      const page = pageNow();
+      if (page === null || bound === null) return;
+      batchSerial += 1;
+      const ids = queue.add(slug, files);
+      ids.forEach((task, n) => {
+        const file = files[n];
+        const box = boxes[n];
+        const size = sizes[n];
+        if (file === undefined || box === undefined || size === undefined) return;
+        tiles.set(task, makeTile(task, batchSerial, page, box, size.sized, guessKind(file.name, file.type), file.name, null));
+      });
+      paintAll(queue.tasks());
+    });
+  };
+
+  const replace = (id: string, file: UploadFile): void => {
+    const frame = bound?.view.itemFrame(id);
+    if (frame === undefined) return;
+    start([file], [{ x: frame.x, y: frame.y, w: frame.w, h: frame.h }], true, id);
+  };
+
+  // ---------------------------------------------------------------- video
+  type Player = {
+    id: string;
+    el: HTMLElement;
+    video: HTMLVideoElement;
+    handle: MediaHandle | null;
+    message: HTMLElement;
+    playButton: HTMLButtonElement;
+    muteButton: HTMLButtonElement;
+    scrub: HTMLInputElement;
+    time: HTMLElement;
+    seeking: boolean;
+  };
+  let player: Player | null = null;
+
+  const videoItem = (id: string): BoardItem | null => {
+    const item = bound?.view.item(id);
+    return item !== undefined && item.type === 'video' && isMediaRel(item.src) ? item : null;
+  };
+
+  const stop = (refocus = true): void => {
+    const open = player;
+    if (open === null) return;
+    player = null;
+    open.video.pause();
+    open.video.removeAttribute('src');
+    open.video.load();
+    open.handle?.release();
+    open.el.remove();
+    if (refocus) bound?.view.element.focus({ preventScroll: true });
+    paintPlays();
+  };
+
+  const placePlayer = (): void => {
+    if (player === null || bound === null) return;
+    const frame = bound.view.itemFrame(player.id);
+    const box = frame === undefined ? null : screenBox(frame);
+    if (box === null || videoItem(player.id) === null) {
+      stop(false);
+      return;
+    }
+    player.el.style.left = `${Math.round(box.x)}px`;
+    player.el.style.top = `${Math.round(box.y)}px`;
+    player.el.style.width = `${Math.max(1, Math.round(box.w))}px`;
+    player.el.style.height = `${Math.max(1, Math.round(box.h))}px`;
+    player.el.dataset.small = String(box.w < 240);
+    // Out of view: it pauses (it never plays where it can’t be seen).
+    if (!inView(box) && !player.video.paused) player.video.pause();
+  };
+
+  const paintControls = (open: Player): void => {
+    const playing = !open.video.paused && !open.video.ended;
+    open.playButton.replaceChildren(icon(playing ? 'pause' : 'play', 16));
+    open.playButton.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    open.playButton.title = playing ? 'Pause' : 'Play';
+    open.muteButton.replaceChildren(icon(open.video.muted ? 'mute' : 'sound', 16));
+    open.muteButton.setAttribute('aria-label', open.video.muted ? 'Turn sound on' : 'Mute');
+    open.muteButton.title = open.video.muted ? 'Turn sound on' : 'Mute';
+    const total = Number.isFinite(open.video.duration) ? open.video.duration : 0;
+    if (!open.seeking) {
+      open.scrub.max = String(Math.max(0, total));
+      open.scrub.value = String(open.video.currentTime);
+    }
+    open.scrub.setAttribute('aria-valuetext', positionWords(open.video.currentTime, total));
+    open.time.textContent = `${clockOf(open.video.currentTime)} / ${clockOf(total)}`;
+  };
+
+  const cantPlay = (open: Player, words: string): void => {
+    open.el.dataset.state = 'error';
+    open.message.textContent = words;
+    open.message.hidden = false;
+  };
+
+  const play = (id: string): void => {
+    const item = videoItem(id);
+    const rel = item === null ? null : item.src;
+    if (item === null || !isMediaRel(rel) || bound === null || disposed) return;
+    // A video whose file is gone has nothing to play: say so instead of opening a player that can only fail.
+    if (store.source.poster(rel).kind === 'missing') {
+      bound.say(videoMissingSentence(rel), 'info');
+      return;
+    }
+    if (player !== null && player.id === id) {
+      void player.video.play().catch(() => undefined);
+      return;
+    }
+    // One video at a time: the one playing stops.
+    stop(false);
+    const name = rel.slice(rel.lastIndexOf('/') + 1);
+    const video = h('video', { class: 'dc-wb-player-video', playsinline: '', preload: 'auto', 'aria-label': mediaLabel('video', item.src, item.alt) }) as HTMLVideoElement;
+    video.controls = false;
+    video.autoplay = false;
+    const message = h('p', { class: 'dc-wb-player-message', role: 'status' }, 'Loading the video…');
+    const button = (label: string, glyph: 'play' | 'sound' | 'close', onClick: () => void): HTMLButtonElement => {
+      const el = h('button', { type: 'button', class: 'oc-sdk dc-wb-player-btn', 'aria-label': label, title: label }, icon(glyph, 16));
+      el.addEventListener('click', onClick);
+      return el;
+    };
+    const playButton = button('Play', 'play', () => {
+      if (video.paused || video.ended) void video.play().catch(() => undefined);
+      else video.pause();
+    });
+    const muteButton = button('Mute', 'sound', () => {
+      video.muted = !video.muted;
+    });
+    const scrub = h('input', { type: 'range', class: 'dc-wb-player-scrub', min: '0', max: '0', step: 'any', value: '0', 'aria-label': `Position in ${name}` }) as HTMLInputElement;
+    const time = h('span', { class: 'dc-wb-player-time', 'aria-hidden': 'true' }, '0:00 / 0:00');
+    const close = button('Stop the video', 'close', () => stop());
+    const bar = h('div', { class: 'dc-wb-player-bar', role: 'group', 'aria-label': `Video controls, ${name}` }, playButton, muteButton, scrub, time, close);
+    const el = h('div', { class: 'dc-wb-player', 'data-state': 'loading' }, video, message, bar);
+    const open: Player = { id, el, video, handle: null, message, playButton, muteButton, scrub, time, seeking: false };
+    player = open;
+    el.addEventListener('pointerdown', (event) => event.stopPropagation());
+    el.addEventListener('dblclick', (event) => event.stopPropagation());
+    video.addEventListener('click', () => playButton.click());
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        stop();
+      }
+    });
+    scrub.addEventListener('input', () => {
+      open.seeking = true;
+      video.currentTime = Number(scrub.value);
+    });
+    scrub.addEventListener('change', () => {
+      open.seeking = false;
+    });
+    for (const type of ['play', 'pause', 'ended', 'timeupdate', 'durationchange', 'volumechange', 'loadedmetadata']) video.addEventListener(type, () => player === open && paintControls(open));
+    video.addEventListener('playing', () => {
+      if (player !== open) return;
+      el.dataset.state = 'playing';
+      message.hidden = true;
+    });
+    video.addEventListener('error', () => {
+      if (player === open) cantPlay(open, VIDEO_CANT_PLAY);
+    });
+    layer.append(el);
+    placePlayer();
+    paintPlays();
+    paintControls(open);
+    playButton.focus({ preventScroll: true });
+    void cache.load(slug, rel).then(
+      (handle) => {
+        if (player !== open) {
+          handle.release();
+          return;
+        }
+        open.handle = handle;
+        if (video.canPlayType(handle.mime) === '') {
+          cantPlay(open, VIDEO_CANT_PLAY);
+          return;
+        }
+        video.src = handle.url;
+        el.dataset.state = 'ready';
+        message.hidden = true;
+        // Pressing play is what asked for it: start now, once (never by itself after that).
+        void video.play().catch(() => {
+          if (player === open && video.error !== null) cantPlay(open, VIDEO_CANT_PLAY);
+        });
+      },
+      (error: unknown) => {
+        if (player !== open) return;
+        const gone = typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'not-found';
+        const words = gone ? videoMissingSentence(rel) : error instanceof Error && error.message !== '' ? error.message : "The video couldn’t be read. Try again.";
+        cantPlay(open, words);
+      },
+    );
+  };
+
+  // The play buttons over the videos in view: a click plays, and they are in the tab order with a name.
+  const paintPlays = (): void => {
+    const view = bound?.view;
+    const page = view?.page();
+    if (view === undefined || page === null || page === undefined) {
+      playLayer.replaceChildren();
+      return;
+    }
+    const size = viewSize();
+    const middle = { x: size.w / 2, y: size.h / 2 };
+    const found: { id: string; box: Box; label: string; d: number }[] = [];
+    for (const item of page.items) {
+      if (item.type !== 'video' || !isMediaRel(item.src) || item.id === player?.id) continue;
+      // Its file is gone: the box says so, and there is nothing to play.
+      if (store.source.poster(item.src).kind === 'missing') continue;
+      const frame = view.itemFrame(item.id);
+      const box = frame === undefined ? null : screenBox(frame);
+      if (box === null || !inView(box) || box.w < PLAY_MIN_PX || box.h < PLAY_MIN_PX) continue;
+      const d = Math.hypot(box.x + box.w / 2 - middle.x, box.y + box.h / 2 - middle.y);
+      found.push({ id: item.id, box, label: `Play ${mediaLabel('video', item.src, item.alt)}`, d });
+    }
+    found.sort((a, b) => a.d - b.d);
+    const keep = found.slice(0, PLAY_BUTTONS_MAX);
+    const existing = new Map<string, HTMLButtonElement>();
+    for (const child of [...playLayer.children]) {
+      const el = child as HTMLButtonElement;
+      const id = el.dataset.item ?? '';
+      if (keep.some((entry) => entry.id === id)) existing.set(id, el);
+      else el.remove();
+    }
+    for (const entry of keep) {
+      let button = existing.get(entry.id);
+      if (button === undefined) {
+        const made = h('button', { type: 'button', class: 'oc-sdk dc-wb-play', 'data-item': entry.id }, icon('play', 20));
+        made.addEventListener('pointerdown', (event) => event.stopPropagation());
+        made.addEventListener('click', () => play(entry.id));
+        playLayer.append(made);
+        button = made;
+      }
+      if (button.getAttribute('aria-label') !== entry.label) {
+        button.setAttribute('aria-label', entry.label);
+        button.title = 'Play';
+      }
+      button.style.left = `${Math.round(entry.box.x + entry.box.w / 2)}px`;
+      button.style.top = `${Math.round(entry.box.y + entry.box.h / 2)}px`;
+    }
+  };
+
+  // Enter or Space on one selected video plays it (Space is the board’s pan key otherwise).
+  const onKey = (event: KeyboardEvent): void => {
+    if (bound === null || event.defaultPrevented || event.target !== bound.view.element || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const ids = bound.view.selection();
+    const id = ids.length === 1 ? ids[0] : undefined;
+    if (id === undefined || videoItem(id) === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    play(id);
+  };
+
+  const onVisibility = (): void => {
+    if (doc.hidden && player !== null) player.video.pause();
+  };
+  doc.addEventListener('visibilitychange', onVisibility);
+
+  return {
+    pictures: store.source,
+    bind: (next) => {
+      bound = next;
+      next.view.domLayer.append(layer);
+      store.onChange((rels) => {
+        next.view.mediaChanged?.(rels);
+        // A video found missing loses its play button.
+        paintPlays();
+      });
+      next.view.element.addEventListener('keydown', onKey, true);
+    },
+    insert,
+    replace,
+    follow: () => {
+      for (const tile of tiles.values()) placeTile(tile);
+      placePlayer();
+      paintPlays();
+    },
+    sync: () => {
+      for (const tile of tiles.values()) placeTile(tile);
+      if (player !== null && videoItem(player.id) === null) stop(false);
+      placePlayer();
+      paintPlays();
+    },
+    filesChanged: (rels) => {
+      // No list (a restore): any picture may have changed, so each is read again when it is next drawn.
+      for (const rel of rels ?? store.rels()) if (rel.startsWith('assets/')) store.forget(rel);
+    },
+    play,
+    busy: () => queue.tasks().filter((task) => tileBusy(task.state)).length,
+    parts: { queue, store, playing: () => (player !== null && !player.video.paused ? player.id : null) },
+    dispose: () => {
+      if (disposed) return 0;
+      const stopped = queue.tasks().filter((task) => tileBusy(task.state));
+      for (const task of stopped) queue.cancel(task.id);
+      disposed = true;
+      stop(false);
+      unsubscribe();
+      doc.removeEventListener('visibilitychange', onVisibility);
+      bound?.view.element.removeEventListener('keydown', onKey, true);
+      store.dispose();
+      cache.clear();
+      layer.remove();
+      return stopped.length;
+    },
+  };
+};

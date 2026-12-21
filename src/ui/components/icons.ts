@@ -25,6 +25,14 @@ const ICONS = {
   external: ['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'm15 3 6 0 0 6', 'M10 14 21 3'],
   cursor: ['M4 4l7.07 16.97 2.51-7.39 7.39-2.51L4 4z'],
   play: ['m7 4 13 8-13 8z'],
+  pause: ['M8 5v14', 'M16 5v14'],
+  // A speaker, with sound waves or crossed out.
+  sound: ['M4 9h4l5-4v14l-5-4H4z', 'M16.5 8.5a5 5 0 0 1 0 7', 'M19 6a8.5 8.5 0 0 1 0 12'],
+  mute: ['M4 9h4l5-4v14l-5-4H4z', 'm16 9 5 6', 'm21 9-5 6'],
+  // A grid of cells with a header row.
+  table: ['M3 5h18v14H3z', 'M3 10h18', 'M3 15h18', 'M10 5v14'],
+  // Something going up into a tray.
+  upload: ['M12 15V4', 'm7 9 5-5 5 5', 'M4 15v4h16v-4'],
   fit: ['M8 3H5a2 2 0 0 0-2 2v3', 'M21 8V5a2 2 0 0 0-2-2h-3', 'M3 16v3a2 2 0 0 0 2 2h3', 'M16 21h3a2 2 0 0 0 2-2v-3'],
   sidebar: ['M4 5h16v14H4z', 'M9 5v14'],
   folder: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],

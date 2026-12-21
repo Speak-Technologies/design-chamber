@@ -3,7 +3,7 @@
 // which go under "More tools" for a width; `viewTools` is the short list a `view` mount keeps. Pure.
 //
 // Keys follow the requirement spec's shortcut table (S sticky, F section, R shape, Shift+L connector, L line, M mind
-// map, C comment, A ask). The key handler itself belongs to the tools (WP-W1-E2); this table only names them in tooltips.
+// map, Shift+T table, C comment, A ask). The key handler itself belongs to the tools (WP-W1-E2); this table only names them in tooltips.
 
 import type { IconName } from '../../components/icons.ts';
 import type { BoardLayout, ChromeMode, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
@@ -27,8 +27,12 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'shape', label: 'Shapes', key: 'R', icon: 'shape-rect', edits: true },
   { id: 'connector', label: 'Connector', key: 'Shift+L', icon: 'connector', edits: true },
   { id: 'mindmap', label: 'Mind map', key: 'M', icon: 'mindmap', edits: true },
+  { id: 'table', label: 'Table', key: 'Shift+T', icon: 'table', edits: true },
   { id: 'comment', label: 'Comment', key: 'C', icon: 'comment', edits: true },
 ]);
+
+/** Insert is not a tool: it opens a menu with Picture or video (the file picker) and Table. */
+export const INSERT = Object.freeze({ label: 'Insert', icon: 'image' as IconName, picture: 'Picture or video…' });
 
 /** Ask the agent is not a tool: it opens the ask bar. */
 export const ASK = Object.freeze({ label: 'Ask the agent', key: 'A', icon: 'sparkle' as IconName });
@@ -67,7 +71,7 @@ export type ToolbarPlan = {
   more: readonly ToolId[];
 };
 
-const PAGE_ORDER: readonly ToolId[] = Object.freeze(['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'mindmap', 'comment']);
+const PAGE_ORDER: readonly ToolId[] = Object.freeze(['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'mindmap', 'table', 'comment']);
 
 /**
  * The row for a width. The page keeps every tool. The rail and the phone keep Select, Hand, Sticky and Text; at 480 px
@@ -95,6 +99,7 @@ export const toolAnnouncement = (id: ToolId, option?: ShapeChoice | ConnectorCho
     shape: '',
     connector: '',
     mindmap: 'Mind map tool. Click the board to start a map, then press Tab to add a branch.',
+    table: 'Table tool. Click the board to add a table, then type in its cells.',
     comment: 'Comment tool. Click an item, or two corners of an area, to pin a comment there. Or select items and press Enter.',
   };
   return hints[id];

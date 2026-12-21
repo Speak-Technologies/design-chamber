@@ -17,7 +17,7 @@ export type BoardLayout = 'page' | 'rail' | 'phone';
 export type ChromeMode = 'edit' | 'view';
 
 /** The tools the toolbar can pick (W1 set; Draw, Mind map and Table join with their slices). */
-export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'mindmap' | 'comment';
+export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'mindmap' | 'table' | 'comment';
 
 /** The shapes of the Shapes menu in W1. */
 export type ShapeChoice = 'rect' | 'rounded' | 'ellipse' | 'diamond';
@@ -136,6 +136,10 @@ export type ChromeActions = {
   deleteSelection: () => void;
   /** The keyboard goes to the board (a tool that makes an item was picked: Enter then makes it in the middle). */
   focusBoard: () => void;
+  /** Insert, Picture or video: the file picker opens (called inside the click, so the browser lets it). Absent: no Insert menu entry. */
+  insertMedia?: () => void;
+  /** Replace file on the selected picture or video: the file picker opens (inside the click), the new file takes its place. */
+  replaceMedia?: (id: BoardId) => void;
   /** The rail's read-only board: open the full-screen page on this board. Absent where there is no such page. */
   openInPage?: () => void;
 };
