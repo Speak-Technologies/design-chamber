@@ -1131,6 +1131,8 @@ export const DATA_PREVIEW_BYTES = 256 * 1024;
 export const DATA_FORMULA_MAX = 500;
 export const DATA_FORMULA_NODES_MAX = 200;
 export const DATA_FORMULA_DEPTH_MAX = 32;
+/** Parts one measure may stand for once every formula it uses is written out (formulas that use each other multiply). */
+export const DATA_FORMULA_EXPANDED_MAX = DATA_FORMULA_NODES_MAX * 10;
 export const DATA_COMPUTE_BUDGET_MS = 2_000;
 /** What a drawn part holds, and what the query answers carry. */
 export const DATA_CHART_POINTS_MAX = 5_000;

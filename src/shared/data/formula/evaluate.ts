@@ -570,16 +570,32 @@ const map = (inner: Values, f: (a: number) => number): Values => {
   return out;
 };
 
+/** What each shared formula tree gave in an environment: a formula used many times is worked out once. */
+const worked = new WeakMap<EvalEnv, Map<GExpr, Promise<Values>>>();
+
 /** Works out a bound measure: one value per group of the grouped frame, or one value. */
 export const evaluate = async (e: GExpr, env: EvalEnv): Promise<Values> => {
+  // Every part checks the budget, so a measure over no rows is held to it too.
+  await env.budget.tick();
   const n = lengthOf(env);
   switch (e.t) {
     case 'k':
       return { v: new Float64Array(n).fill(e.v), na: null };
     case 'na':
       return allNa(n, e.reason);
-    case 'f':
-      return evaluate(e.e, env);
+    case 'f': {
+      let memo = worked.get(env);
+      if (memo === undefined) {
+        memo = new Map();
+        worked.set(env, memo);
+      }
+      let values = memo.get(e.e);
+      if (values === undefined) {
+        values = evaluate(e.e, env);
+        memo.set(e.e, values);
+      }
+      return values;
+    }
     case 'agg': {
       if (env.grouped !== null && e.ds !== env.grouped) {
         const grouped = env.frames.get(env.grouped)?.table.title ?? env.grouped;
@@ -636,12 +652,24 @@ export const usedRows = async (e: GExpr, env: EvalEnv, groups: Uint8Array): Prom
     }
     return flags;
   };
+  // A shared formula tree is walked once for each set of groups asked of it.
+  const walked = new Map<GExpr, Set<Uint8Array>>();
   const walk = async (node: GExpr, want: Uint8Array): Promise<void> => {
     switch (node.t) {
       case 'k':
       case 'na':
         return;
-      case 'f':
+      case 'f': {
+        let asked = walked.get(node.e);
+        if (asked === undefined) {
+          asked = new Set();
+          walked.set(node.e, asked);
+        }
+        if (asked.has(want)) return;
+        asked.add(want);
+        await env.budget.tick();
+        return walk(node.e, want);
+      }
       case 'neg':
       case 'abs':
       case 'round':

@@ -11,9 +11,12 @@
 // of share, runningTotal, rank, first and last, where a bare column means its sum.
 //
 // A named formula is bound where it is used (its unqualified columns read the part's dataset), at most once per
-// (formula, dataset), and a formula that reaches itself is refused with its path: "a → b → a".
+// (formula, dataset), and a formula that reaches itself is refused with its path: "a → b → a". The bound tree of a
+// formula is shared by every place that uses it, so formulas that use each other stay small in memory; what they
+// stand for written out is counted as they are bound and refused past `DATA_FORMULA_EXPANDED_MAX`, before anything
+// is built (`f1 = f0 + f0`, `f2 = f1 + f1`, ... doubles at every step).
 
-import { DATA_DATASETS_MAX } from '../../limits.ts';
+import { DATA_DATASETS_MAX, DATA_FORMULA_EXPANDED_MAX } from '../../limits.ts';
 import { parseYesNo, parseDateTime, daysFromCivil, isCivilDate } from '../read/values.ts';
 import type { ColumnType } from '../types.ts';
 import { FormulaError } from './lex.ts';
@@ -145,7 +148,9 @@ type RowAny = { kind: 'num'; e: RowNum; type: ColumnType | 'lit' | 'calc' } | { 
 class Binder {
   private readonly scope: Scope;
   private readonly stack: string[] = [];
-  private readonly cache = new Map<string, Bound>();
+  private readonly cache = new Map<string, { e: GExpr; unit: Unit; windows: boolean; size: number }>();
+  /** Group parts bound so far, with every formula used counted in full each time it is used. */
+  private expanded = 0;
   private windows = false;
   private readonly formulasUsed = new Set<string>();
   private readonly seen: Bucket = { datasets: new Set(), columns: new Map() };
@@ -364,7 +369,16 @@ class Binder {
 
   // ---- group level ----
 
+  /** Counts parts of the measure as written out, and refuses past the cap before the next one is made. */
+  private count(parts: number, at: number): void {
+    this.expanded += parts;
+    if (this.expanded > DATA_FORMULA_EXPANDED_MAX) {
+      throw new FormulaError(`These formulas use each other too many times: written out, this one holds more than ${DATA_FORMULA_EXPANDED_MAX.toLocaleString('en-US')} parts`, at);
+    }
+  }
+
   private group(ast: Ast): GExpr {
+    this.count(1, ast.at);
     switch (ast.t) {
       case 'num':
         return { t: 'k', v: ast.v, unit: NUMBER };
@@ -417,19 +431,21 @@ class Binder {
     const key = `${id}\u0000${this.scope.dataset ?? ''}`;
     const cached = this.cache.get(key);
     if (cached !== undefined) {
+      this.count(cached.size, at);
       this.windows ||= cached.windows;
       return { t: 'f', id, e: cached.e, unit: cached.unit };
     }
     const parsed = tryParseFormula(formula.expr);
     if (!parsed.ok) throw new FormulaError(`Formula ${q(id)} can't be read: ${parsed.error.message}`, at);
     this.stack.push(id);
+    const sizeBefore = this.expanded;
     const before = this.windows;
     this.windows = false;
     let e: GExpr;
     try {
       e = this.group(parsed.ast);
     } catch (error) {
-      if (error instanceof FormulaError && !error.reason.startsWith('Formula ') && !error.reason.startsWith('This formula depends on itself')) {
+      if (error instanceof FormulaError && !error.reason.startsWith('Formula ') && !error.reason.startsWith('This formula depends on itself') && !error.reason.startsWith('These formulas use each other')) {
         throw new FormulaError(`Formula ${q(id)}: ${error.message}`, at);
       }
       throw error;
@@ -438,7 +454,7 @@ class Binder {
     }
     const usesWindows = this.windows;
     this.windows = before || usesWindows;
-    this.cache.set(key, { e, unit: e.unit, datasets: [], columns: [], formulas: [], windows: usesWindows });
+    this.cache.set(key, { e, unit: e.unit, windows: usesWindows, size: this.expanded - sizeBefore });
     return { t: 'f', id, e, unit: e.unit };
   }
 
@@ -620,16 +636,27 @@ export const bindMeasure = (source: string | Ast, scope: Scope): BindResult => {
       ast = parsed.ast;
     } else ast = source;
     const bound = new Binder(scope).bindTop(ast);
-    return { ok: true, bound: { ...bound, e: guardCurrencies(bound.e, scope) } };
+    return { ok: true, bound: { ...bound, e: guardCurrencies(bound.e, scope, new Map()) } };
   } catch (error) {
     if (error instanceof FormulaError) return { ok: false, error };
     return { ok: false, error: new FormulaError("This formula can't be worked out", 0) };
   }
 };
 
-/** Aggregates whose row calculation mixes currencies become n/a with the reason. */
-const guardCurrencies = (e: GExpr, scope: Scope): GExpr => {
+/**
+ * Aggregates whose row calculation mixes currencies become n/a with the reason. A formula's tree is shared by every
+ * place that uses it: `shared` keeps it walked once and shared afterwards too.
+ */
+const guardCurrencies = (e: GExpr, scope: Scope, shared: Map<GExpr, GExpr>): GExpr => {
   switch (e.t) {
+    case 'f': {
+      let inner = shared.get(e.e);
+      if (inner === undefined) {
+        inner = guardCurrencies(e.e, scope, shared);
+        shared.set(e.e, inner);
+      }
+      return inner === e.e ? e : { ...e, e: inner };
+    }
     case 'agg': {
       if (e.arg?.kind !== 'num') return e;
       const clash = rowCurrencyClash(e.arg.e, scope.datasets.get(e.ds));
@@ -639,13 +666,12 @@ const guardCurrencies = (e: GExpr, scope: Scope): GExpr => {
     case 'abs':
     case 'round':
     case 'win':
-    case 'f':
-      return { ...e, e: guardCurrencies(e.e, scope) };
+      return { ...e, e: guardCurrencies(e.e, scope, shared) };
     case 'bin':
-      return { ...e, l: guardCurrencies(e.l, scope), r: guardCurrencies(e.r, scope) };
+      return { ...e, l: guardCurrencies(e.l, scope, shared), r: guardCurrencies(e.r, scope, shared) };
     case 'ratio':
     case 'pct':
-      return { ...e, a: guardCurrencies(e.a, scope), b: guardCurrencies(e.b, scope) };
+      return { ...e, a: guardCurrencies(e.a, scope, shared), b: guardCurrencies(e.b, scope, shared) };
     default:
       return e;
   }
