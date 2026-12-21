@@ -6,8 +6,12 @@
 // (so each family's OFL.txt stays beside its fonts and two licences never collide). Hidden entries and any other
 // file are skipped. A link, a folder deeper than FONT_DEPTH_MAX or a .woff2 that is not WOFF2 fails the build with
 // one sentence and nothing is copied. No files/ folder yet (or an empty one) is fine: nothing is copied.
+//
+// The panel reads the fonts from its stylesheet, not from these copies: OpenChamber serves no font file out of a
+// package (scripts/host-files.mjs), so `inlineBoardFonts` writes each `url("fonts/<file>.woff2")` of the built
+// stylesheet as a `data:` URL. The copies in dist/panel/fonts/ are for the service and the CLI, which read the disk.
 
-import { copyFile, lstat, mkdir, open, readdir } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, open, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const FONT_DEPTH_MAX = 2;
@@ -76,4 +80,44 @@ export async function copyBoardFonts({ packageRoot, distDir }) {
     await copyFile(path.join(source, ...rel.split('/')), to);
   }
   return files;
+}
+
+// The host loader's pattern for a stylesheet (scripts/host-files.mjs): comments and strings are stepped over.
+const CSS_URL = /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\burl\(\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^)\\"']*?))\s*\)/g;
+const FONT_REFERENCE = /^fonts\/(.+\.woff2)$/i;
+
+/**
+ * `css` with every `url(fonts/<file>.woff2)` written as a `data:font/woff2;base64,` URL of that file under
+ * src/shared/board/fonts/files/. Comments, strings and every other `url()` are left as they are. A file that is
+ * missing, not WOFF2 or named with characters a font path can't use fails with one sentence.
+ */
+export async function inlineBoardFonts({ css, packageRoot }) {
+  const source = path.join(packageRoot, 'src', 'shared', 'board', 'fonts', 'files');
+  const urls = new Map();
+  let out = '';
+  let at = 0;
+  for (const match of css.matchAll(CSS_URL)) {
+    const reference = (match[1] ?? match[2] ?? match[3])?.trim();
+    const rel = reference === undefined ? undefined : FONT_REFERENCE.exec(reference)?.[1];
+    if (rel === undefined) continue;
+    let url = urls.get(rel);
+    if (url === undefined) {
+      const parts = rel.split('/');
+      if (parts.length > FONT_DEPTH_MAX || !parts.every((part) => NAME.test(part))) throw new BoardFontsError(`Board fonts: the stylesheet names fonts/${rel}, which is not a font path.`);
+      const file = path.join(source, ...parts);
+      let isFont;
+      try {
+        isFont = (await lstat(file)).isFile() && (await startsWithMagic(file));
+      } catch (error) {
+        if (!isMissing(error)) throw error;
+        throw new BoardFontsError(`Board fonts: the stylesheet names fonts/${rel}, which is not in src/shared/board/fonts/files/.`);
+      }
+      if (!isFont) throw new BoardFontsError(`Board fonts: ${rel} is not a WOFF2 font.`);
+      url = `data:font/woff2;base64,${(await readFile(file)).toString('base64')}`;
+      urls.set(rel, url);
+    }
+    out += `${css.slice(at, match.index)}url("${url}")`;
+    at = match.index + match[0].length;
+  }
+  return out + css.slice(at);
 }

@@ -34,8 +34,7 @@ import { createChangeHub } from '../changes.ts';
 import type { Logger, SettingsStore } from '../context.ts';
 import { resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { createSelfWrites } from '../self-writes.ts';
-import { assembleBoardHtml, bundleExamples, overlaySource, readProposalBoardSource } from '../systems/board-assemble.ts';
-import { BOARD_ENTRY_FILE } from '../systems/board-html.ts';
+import { assembleBoardHtml, bundleBoard, bundleExamples, overlaySource, readProposalBoardSource } from '../systems/board-assemble.ts';
 import { exampleFileOf, exampleKeyOf, ICON_DRAWN_MAX_BYTES } from '../systems/specimen-html.ts';
 import { committedStateOf, readCommitted, readRecord } from '../systems/living-page.ts';
 import { readProposalProblem } from '../systems/proposal-record.ts';
@@ -639,9 +638,11 @@ export const runSystemCheck = async (
   try {
     for (const scheme of boardRuns ? schemes : []) {
       // Every section laid out now (eager), so the areas measure their real height and every tile paints.
-      const assembled = await assembleBoardHtml(drawDetail, drawSource, scheme, { eager: true });
+      const first = await assembleBoardHtml(drawDetail, drawSource, scheme, { eager: true });
+      // Over 60 MB with its videos, the board is drawn once more playing none.
+      const { assembled, result } = await bundleBoard(drawDetail, drawSource, scheme, first, { eager: true, mode: 'export' });
       remote.push(...[...assembled.components, ...assembled.patterns, ...assembled.brand].flatMap((entry) => entry.example?.remote ?? []));
-      documents.set(scheme === 'dark' ? DARK_BOARD_FILE : BOARD_FILE, (await bundleDocument(overlaySource(drawSource, assembled.html), BOARD_ENTRY_FILE, { mode: 'export' })).html);
+      documents.set(scheme === 'dark' ? DARK_BOARD_FILE : BOARD_FILE, result.html);
     }
   } catch (error) {
     if (error instanceof BundleTooLarge) {

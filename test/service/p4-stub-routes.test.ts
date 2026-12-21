@@ -103,6 +103,8 @@ const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([
   'GET /designs/:slug/versions/:vid/layout',
   // WP-S-B A6 (test/service/systems/code-changed.test.ts).
   'GET /systems/:id/code-changed',
+  // WP-S-F S2 (test/service/systems/files-routes.test.ts).
+  'GET /systems/:id/files',
 ]);
 
 test('every Phase 4 route not built yet answers 500 "Not built yet." with the token', async (t) => {

@@ -342,6 +342,8 @@ export type HandEdit = HandEditBase & (
   /** `what` names the changed thing, e.g. "the note of --brand-500", ≤ 80 chars. */
   | { kind: 'system-meta'; what: string }
   | { kind: 'system-text'; file: string }
+  /** Phase 4 S2: a file of the system's `assets/` or `sources/` the user moved to the trash (its own system.json entries went with it). */
+  | { kind: 'system-file-trash'; file: string }
   // Phase 4 library and canvas §F: the free canvas, hand styling, media, links and find. Never coordinates.
   | { kind: 'layout'; wall: string; moved: number; resized: number; tidied: boolean }
   | { kind: 'wall'; action: 'add' | 'rename' | 'duplicate' | 'delete' | 'move'; name: string; count: number }
@@ -1339,7 +1341,18 @@ export type SystemDetail = {
   assetGroups?: SystemAssetGroup[];
   /** The cover (S5): drawn from system data only, never from agent markup. */
   cover?: SystemCover;
+  /**
+   * Phase 4 S4: the component groups in order, `system.json` `componentGroups` as read, then a virtual "Other" group of the
+   * components no group lists. Empty when the key is absent (the components show as one list, as before groups existed).
+   */
+  componentGroups?: SystemComponentGroup[];
 };
+
+/**
+ * One component group (Phase 4 S4). `components` are component ids in the group's order, each a component the system
+ * lists; `virtual` is the "Other" group (`_other`) of components no group lists, never written.
+ */
+export type SystemComponentGroup = { id: string; name: string; virtual: boolean; components: string[] };
 
 /** An asset group's tile size on the board and the living page (S1): small, medium, large. */
 export type AssetTile = 's' | 'm' | 'l';

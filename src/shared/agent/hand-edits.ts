@@ -80,6 +80,8 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
       return `- Changed ${bare(entry.what)} in system.json`;
     case 'system-text':
       return `- Edited ${safe(entry.file, HAND_EDIT_QUOTE_MAX)}`;
+    case 'system-file-trash':
+      return `- Moved ${safe(entry.file, HAND_EDIT_QUOTE_MAX)} to the trash; leave it out of system.json`;
     // Phase 4 library and canvas §K: never coordinates; WP-K owns the final wording.
     case 'layout':
       return `- ${layoutWords(entry)} on ${bare(entry.wall)} (layout only)`;
@@ -206,7 +208,7 @@ const filesOf = (entries: readonly HandEdit[]): string[] => {
             ? ['design.json']
             : entry.kind === 'system-token' || entry.kind === 'system-token-add' || entry.kind === 'system-token-remove'
               ? ['tokens.css']
-              : entry.kind === 'system-meta'
+              : entry.kind === 'system-meta' || entry.kind === 'system-file-trash'
                 ? ['system.json']
                 : entry.kind === 'system-text'
                   ? [entry.file]

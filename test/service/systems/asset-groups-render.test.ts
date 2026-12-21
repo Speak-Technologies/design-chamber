@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { SystemAssetGroup, SystemDetail } from '../../../src/shared/types.ts';
-import { SYSTEM_BOARD_VIDEO_BYTES_MAX, SYSTEM_DOCUMENT_MAX_BYTES } from '../../../src/shared/limits.ts';
+import { SYSTEM_BOARD_VIDEO_BYTES_MAX, SYSTEM_DOCUMENT_MAX_BYTES, SYSTEM_FILES_MAX } from '../../../src/shared/limits.ts';
 import { clearPdfPageCache, pdfPagesOf } from '../../../src/service/systems/asset-groups.ts';
 import type { FileSource } from '../../../src/service/bundle.ts';
 import { buildBoardHtml, VIDEO_OVER_BUDGET_SENTENCE } from '../../../src/service/systems/board-html.ts';
@@ -155,4 +155,35 @@ test('PDF page counts: read once per content key, counted again when the key cha
   assert.deepEqual(await pdfPagesOf([{ rel: 'assets/media/huge.pdf', bytes: SYSTEM_DOCUMENT_MAX_BYTES + 1 }], () => undefined, read), { 'assets/media/huge.pdf': null });
   assert.equal(reads, 2, 'a file past the cap is never opened');
   assert.deepEqual(await pdfPagesOf(rels, () => undefined, async () => { throw new Error('gone'); }), { 'assets/media/guide.pdf': null });
+});
+
+test('KI-135: a system with 300 PDFs reads each once; the second pass reads none, and a read entry is kept as recent', async () => {
+  clearPdfPageCache();
+  const pdf = Buffer.from('%PDF-1.7\n3 0 obj << /Type /Page >> endobj\n%%EOF\n', 'latin1');
+  let reads = 0;
+  const read = async (): Promise<Buffer> => {
+    reads += 1;
+    return pdf;
+  };
+  const rels = Array.from({ length: 300 }, (_, n) => ({ rel: `assets/media/doc-${n}.pdf`, bytes: pdf.length }));
+  const keyOf = (rel: string): string => `key:${rel}`;
+  const first = await pdfPagesOf(rels, keyOf, read);
+  assert.equal(Object.keys(first).length, 300);
+  assert.equal(reads, 300);
+  await pdfPagesOf(rels, keyOf, read);
+  assert.equal(reads, 300, 'the second pass reads no PDF again');
+  // At the cap, the entry read most recently is kept and the one read longest ago goes first.
+  clearPdfPageCache();
+  reads = 0;
+  const full = Array.from({ length: SYSTEM_FILES_MAX }, (_, n) => ({ rel: `assets/media/f-${n}.pdf`, bytes: pdf.length }));
+  await pdfPagesOf(full, keyOf, read);
+  const [oldest] = full;
+  assert.ok(oldest !== undefined);
+  await pdfPagesOf([oldest], keyOf, read); // read from the cache: now the most recent
+  await pdfPagesOf([{ rel: 'assets/media/new.pdf', bytes: pdf.length }], keyOf, read); // one more: the cap drops one
+  reads = 0;
+  await pdfPagesOf([oldest], keyOf, read);
+  assert.equal(reads, 0, 'the entry read again was not the one dropped');
+  await pdfPagesOf([full[1] ?? oldest], keyOf, read);
+  assert.equal(reads, 1, 'the one read longest ago was dropped');
 });

@@ -85,6 +85,8 @@ A design system's pictures, videos and PDFs can sit in named **asset groups** (`
   it into place with a no-replace move. At most 2 media uploads are open at once ("Other files are still uploading.").
   A staged upload is only taken as media, and its file never outlives the call.
 - Media files are not copied into designs: a design's `system/` copy carries tokens, fonts and logos as before.
+- To clear a file out, use **Files** on the system page: it moves files to the trash with Undo and takes the file's own
+  `system.json` entries with it ([design systems: files](design-systems.md#files-phase-4)).
 
 ## Not yet
 A design system kept in a project repo will refuse brand files (the agent adds them in the repo);

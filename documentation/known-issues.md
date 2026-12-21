@@ -470,6 +470,15 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by QA round 2 of the PR 3 fixes; the closing save made it possible, and the fix needs the opening view to look at the taken draft again before it merges
 **Fix prompt:**
 > In `src/guest/whiteboard/doc.ts`, let a view notice that a draft it took in at open was written again afterwards. `adopted` already keeps each taken draft's key and text. Before `merge` rebases the queue (and in `restoreDrafts`' callers when a read brings a new sha), read the adopted keys again; when one differs from the text taken, drop the transactions that came from it and restore from the newer value with `restoreDrafts`' own steps (base rebuilt from its `was`, `rebase` onto the file now, so the landed prefix is found). Also send the closing save only after `draftChain` has settled, so the newer draft is in storage before that save can land. Keep the rule that the draft is cleared only when the save landed holding every change. Test in `test/guest/whiteboard/sync.test.ts` beside "closing the board with unsaved changes": a draft store whose `set` is held, a change, `dispose`, a second view opened before the write is let go, then the write let go: the file is what the first view showed (one copy of an added and edited item, a deleted new item stays gone) and no agent notice, whether the closing save lands, lands unanswered or never arrives. Mutation: skip the second read of the adopted keys and the test goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/guest/whiteboard/**/*.test.ts"`, then the open-board property test at `DC_TWO_WRITER_SEEDS=2000`.
+### KI-114: The board fonts ride in the panel stylesheet, so every panel and page load carries about 1 MB of fonts
+🟣 Minor · found 2026-12-21 · `scripts/board-fonts.mjs` (`inlineBoardFonts`), `scripts/build.mjs` (step 5), `src/ui/styles/whiteboard-fonts.css`, `src/ui/whiteboard/render/board-fonts.ts` · owner: backend-developer (loading), ui-ux-developer (the board's first draw)
+**What:** OpenChamber serves no font file out of a package, so the build writes the 16 board faces into `dist/panel/styles.css` as `data:` URLs. The stylesheet went from about 335 kB to about 1.3 MB, and the rail panel, the full-screen page and the phone's relay document (which holds the stylesheet again as base64, about 1.7 MB of text) all carry the fonts even when no whiteboard is open.
+**Who:** everyone, most of all on the phone, where the host puts the whole panel into one document on each load · **Seen:** nothing wrong on screen; a larger download and a little more memory and parse time each time a panel or page frame loads
+**Happens:** on every frame load · always · **Effect:** cost only. The faces are decoded only when a board first draws text in them, so the list and the design views do no font work
+**Why not fixed now:** the fix for the phone (the panel did not load at all there) had to be small and sure; loading the faces on demand needs a service route, a guest loader and a fallback, and its own review
+**Fix prompt:**
+> Load the board faces only when a board needs them. Take the `@font-face` rules out of the panel stylesheet (`src/ui/styles/whiteboard-fonts.css`) and stop `inlineBoardFonts` in `scripts/build.mjs`. Add a read-only service route that answers one bundled face by its `FaceId` (`src/shared/board/fonts/faces.ts`; the files are already in `dist/panel/fonts/`, as `src/service/whiteboard/check.ts` reads them): bearer check as every route, the id looked up in `BOARD_FACES` so no path comes from the request, the route added to `src/shared/api.ts` (`ROUTE_OWNERS`, the count in `test/shared/api.test.ts`; these are WP0 files, so through the main agent). In `src/ui/whiteboard/render/board-fonts.ts`, `ensureFaces` asks for each face once with `serviceRequest({ responseType: 'bytes' })` when `ready.features.serviceBytes` is set, makes a `FontFace` from the bytes under the same family, weight and style, adds it to `document.fonts` and lets the existing `loadingdone` redraw run. Without `serviceBytes`, or when the request fails, the board keeps the system font it falls back to today and asks again on the next open, never in a loop. Never name a font by URL in a frame: `scripts/host-files.mjs` must stay green. Tests: the route (a known id answers the bytes, an unknown id is 404, no token is 401), the loader (asked once per face, a failure leaves the fallback and does not throw), and `test/package-tree.test.ts` (the panel CSS holds no font). Check the board in the visual harness, dark and light, and on a phone through a dev build. Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
 ### KI-115: A big JSON data file is read in one stretch
 🟣 Minor · found 2026-12-21 · `src/shared/data/read/json.ts` (`JSON.parse`, `jsonValueToRows`) · owner: backend-developer
 **What:** a JSON data file is parsed and turned into rows without a pause, so a 19 MB file holds the service for about 300 ms. CSV files are read a piece at a time.
@@ -614,6 +623,223 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** every system the app makes has system.json; found while writing the UI contract
 **Fix prompt:**
 > In `src/service/systems/edits.ts`, give the `assetGroups` path its own sentence ("system.json can't be read, so the groups can't be changed here. Ask the agent to fix it.") and, when the file is absent and the stamp is null, create it as `{ "version": 1, "assetGroups": [...] }` like `withAssetEntries` does. Add both cases to `test/service/systems/asset-groups-routes.test.ts`. Run `npm run check` and `npm run guest-check`.
+
+### KI-136: The rail and a phone can't manage asset groups
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
+**What:** the rail (320 to 480 px) and a phone (which shows the rail's layout) draw no section detail, as for every other section, so groups, uploads and the cover choice are only on the full-screen page. The rail shows the compact cover and the Assets count, and its hint says where values are changed.
+**Who:** the OpenChamber user working from the rail or a phone · **Seen:** visible
+**Happens:** every time on the rail · common · **Effect:** one extra trip to the full-screen page
+**Why not fixed now:** the whole system page decides this for every section; changing it is a design call, not part of S5
+**Fix prompt:**
+> In `src/ui/systems/system-page.ts`, decide with the user whether the rail gets an Assets section detail (read only first: the cover and the groups' tiles, no menus). If yes, draw `assetsView.el` in compact mode with `locked` set to "Change groups in full screen." Add a scenario step in `test/ui/visual/scenarios/system-assets.mjs`. Run the four gates.
+
+### KI-137: No way to pick a different cover, or clear it
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` · owner: backend-developer, then ui-ux-developer
+**What:** the service derives the cover (the first picture of the group with the id `logos`, else the first logo) and stores no cover choice. "Use as cover" therefore moves the picture to the front of Logos, and the cover can't be cleared. The library card also can't show the cover logo, because `SystemSummary` carries none.
+**Who:** the OpenChamber user · **Seen:** visible
+**Happens:** whenever someone wants the cover to differ from the first logo, or none · occasional · **Effect:** the Logos group order doubles as the cover choice
+**Why not fixed now:** it needs a `cover` key in `system.json` and a summary field; found while building the UI against the contract
+**Fix prompt:**
+> Add `cover: { logo: string | null }` to `system.json` (`src/shared/system-json.ts`), read it in the service's `coverOf` (null means none, absent means the first Logos picture), and add `coverLogo` to `SystemSummary`. In the UI replace `useAsCover` in `src/ui/model/asset-groups-model.ts` with a `cover` field on the save, add "Clear cover" to the tile menu, and draw the logo on the library card (`system-plate.ts`). Run the four gates and `system-assets.mjs`.
+
+### KI-138: Tiles can't be dragged to a group or into a new order
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` · owner: ui-ux-developer
+**What:** moving a file, reordering files and reordering groups all go through menus (Move to, Move earlier or later, Move up or down), which satisfy the keyboard and touch rule. Dragging a tile onto a group would be quicker with a mouse.
+**Who:** the OpenChamber user with many files · **Seen:** visible
+**Happens:** every move · common · **Effect:** two steps where a drag would be one
+**Why not fixed now:** the menu route is complete and accessible; a drag adds drop targets that fight the file-drop zones
+**Fix prompt:**
+> In `src/ui/systems/asset-groups-view.ts` add pointer drag from a tile to a group section (reuse `moveItem`), keeping the menu as the alternative, with a drop highlight that differs from the file-drop one. Add a scenario step and keep the 1,000-asset p95 check green.
+
+### KI-139: Picture tiles come from a second read of the board
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-pictures.ts` · owner: backend-developer
+**What:** the service has no route that returns one asset file, so the panel reads the specimen board once more and takes the pictures out of it (as it does for icons). A picture the board didn't draw (over the board's limits) shows its kind mark instead of a picture, and a very large system makes that read slow.
+**Who:** the OpenChamber user with many or large pictures · **Seen:** visible
+**Happens:** a picture the board skips, or hundreds of pictures · occasional · **Effect:** a plain mark instead of a thumbnail
+**Why not fixed now:** a thumbnail route is a service change outside this task
+**Fix prompt:**
+> Add `GET /systems/:id/asset-thumb?file=` to `src/service/routes/` (path through `resolveInside`, picture types only, a cached 240 px PNG or the SVG itself), type it in `src/shared/api.ts`, and make `system-pictures.ts` ask it for the tiles in view instead of reading the board. Run the four gates and `system-assets.mjs`.
+
+### KI-140: Video and PDF uploads call the staged upload routes from the panel
+🟣 Minor · found 2026-12-21 · `src/ui/systems/media-upload.ts` · owner: backend-developer
+**What:** `uploadBinary` in `src/guest/service-client.ts` has no `purpose` argument, so the panel opens the staged upload itself (`POST /uploads` with `purpose: 'media'`, pieces, then the file). It works, but the piece size and base64 handling now live in two places.
+**Who:** maintainers · **Seen:** invisible
+**Happens:** never for users · rare · **Effect:** duplicated upload logic
+**Why not fixed now:** `src/guest/**` is outside the UI lane
+**Fix prompt:**
+> Add `uploadStaged(file, purpose, onProgress, shouldStop)` to `src/guest/service-client.ts` (pieces of `BASE64_CHUNK_BYTES`, deleting the upload on a stop or failure) and use it from `src/ui/systems/media-upload.ts`. Add a test in `test/guest/`. Run the four gates.
+
+### KI-141: The rail and a phone can't show the Files list or the component groups
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
+**What:** like the asset groups (KI-136), the Files list and the component groups are drawn only in the full-screen page. The rail and a phone show the counts ("12 components, 3 groups", the Assets count) and the hint says "To edit values, groups and files, open Design Chamber full screen".
+**Who:** the OpenChamber user in the rail or on a phone · **Seen:** visible
+**Happens:** every time on the rail · common · **Effect:** one trip to the full-screen page to clear a file or group a component
+**Why not fixed now:** the whole system page draws no section detail in the rail for every section; changing that is one design decision (see KI-136)
+**Fix prompt:**
+> Decide with the user whether the rail draws section detail (read only first). If yes, mount `filesUi.el` and `componentsView.el` in compact mode with `locked` set to the full-screen hint, and extend `railFlow` in `test/ui/visual/scenarios/system-files.mjs`.
+
+### KI-142: The Files total and the row sizes use different megabytes
+🟣 Minor · found 2026-12-21 · `src/ui/model/system-files-model.ts` (`totalsText`) · owner: ui-ux-developer
+**What:** the total counts megabytes of 1,048,576 bytes so "of 256 MB" is the real limit, while each row's size uses `fileSize` (1,000 bytes per kilobyte), so the rows add up to about 5% more than the total shows.
+**Who:** the OpenChamber user adding sizes up · **Seen:** visible
+**Happens:** a list with several MB of files · occasional · **Effect:** the sum doesn't match the total
+**Why not fixed now:** `fileSize` is shared with every other size on the page; changing its unit is a product call
+**Fix prompt:**
+> Decide whether the page counts sizes in 1,000 or 1,048,576 byte units. Then use one helper for `totalsText` and the row sizes in `src/ui/model/system-files-model.ts` and update `test/ui/system-files-model.test.ts`.
+
+### KI-143: Scrolling 1,000 files at CPU x4 sits close to the 20 ms line
+🟣 Minor · found 2026-12-21 · `src/ui/systems/files-view.ts` · owner: ui-ux-developer
+**What:** all 1,000 rows are in the DOM and `content-visibility: auto` keeps off-screen ones from painting. The frame interval p95 at CPU x4 is 18 to 20.5 ms (median of three passes in `system-files.mjs`), against 17.5 ms for the asset tiles, so it has little room on a slower machine.
+**Who:** the OpenChamber user with a very large system on a slow computer · **Seen:** visible
+**Happens:** scrolling the full list · rare · **Effect:** a slightly less smooth scroll
+**Why not fixed now:** the row content made no difference in tests (hiding icons, checkboxes or text changed nothing); a windowed list is a bigger change than this task
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` draw only the rows near the scroll position (a spacer for the rest) and keep picks, focus keys and select all working on the data, not the DOM. Re-run `DC_FILES_ONLY='^many-'` several times.
+
+### KI-160: A file with two dots in a row in its name can't be moved to the trash
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`trashPlaceForFile`) · owner: backend-developer
+**What:** the Files view lists `assets/media/logo..final.png` as movable, but Move to trash answers 500 "Something went wrong": the trash name keeps the `..`, and the run refuses any trash place containing `..`. Nothing moves.
+**Who:** the OpenChamber user clearing files the agent named oddly · **Seen:** visible as an error
+**Happens:** a name with `..` inside it · rare · **Effect:** that file can only be removed in the file manager
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts` `trashPlaceForFile`, collapse runs of dots in the stem to one (`.replace(/\.{2,}/g, '.')`) after the character swap. Turn the todo "a file with two dots in its name (logo..final.png) moves like any other" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-161: 100 files whose names differ only outside ASCII share one trash name
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`trashPlaceForFile`) · owner: backend-developer
+**What:** the trash name turns every character outside `[A-Za-z0-9._ -]` into `_`, so `一.png`, `丁.png` and so on all become `system.acme.assets.media._-<stamp>.png`. The run tries `-2` to `-99`; the 100th file has no place left, the whole move rolls back, and the answer is 409 "Another program is using this file", which is not why.
+**Who:** the OpenChamber user clearing many files with non-Latin names · **Seen:** visible as a wrong sentence
+**Happens:** 100 files in one move whose names differ only outside ASCII · rare · **Effect:** nothing moves, with a misleading sentence
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, pass the file's index in the request to `trashPlaceForFile` and put it in the stem (`…media._-3-<stamp>.png`, still matching `SYSTEM_TRASH_NAME`), so names never collide within one move. Turn the todo "100 files whose names differ only in letters outside ASCII move in one go" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-162: Undo of a trashed file fails when its emptied folder was removed meanwhile
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`runReverse`, case `trashed`) · owner: backend-developer
+**What:** moving `assets/media/old/x.png` to the trash leaves `assets/media/old/` empty. If the agent or the user removes that folder, Undo answers 500 with a sentence about a drive, because the move back has no folder to land in. The file stays safe in the trash.
+**Who:** the OpenChamber user undoing a move after tidying · **Seen:** visible as a wrong error
+**Happens:** Undo after the emptied folder is gone · rare · **Effect:** Undo fails; the file has to be fetched from `.trash` by hand
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts` `runReverse` case `trashed`, create the parent folders of `step.file` inside the system (through `run.resolve` and `ensureFolder` from `./assets.ts`, no links) before `movePlace`, and let `checkUndoGuards` accept a missing parent. Turn the todo "Undo brings a file back even when its emptied folder was removed meanwhile" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-163: An example naming a file with `?v=2` or `#part` after it doesn't count as a use
+🟣 Minor · found 2026-12-21 · `src/shared/system-files.ts` (`systemFileUsesOf`, `named`) · owner: backend-developer
+**What:** `<img src="../assets/media/q.png?v=2">` is read as a use of `assets/media/q.png?v=2`, which is no file, so `q.png` shows as unused and moves to the trash without the question.
+**Who:** the OpenChamber user clearing files · **Seen:** visible (a missing "Used by")
+**Happens:** an example that adds a query or a fragment to a file name · occasional · **Effect:** a used file moves without asking first (Undo brings it back)
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/shared/system-files.ts` `named`, stop each match at `?` or `#` (add them to both character classes, or cut the match there before `take`). Turn the todo "an example that names a file with ?v=2 or #part after it counts as a use" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-164: A file nobody may read answers 500 with its full path
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`planTrash`, `runStep` case `trash`) · owner: backend-developer
+**What:** Move to trash reads the file once (for Undo). A file with mode 000 makes that read fail with EACCES, and the answer is 500 with a sentence that names the full path and doesn't say what to do.
+**Who:** the OpenChamber user with a file another program locked down · **Seen:** visible as an error
+**Happens:** an unreadable file in assets/ or sources/ · rare · **Effect:** a confusing sentence; nothing moves
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, map EACCES and EPERM on the trash read to 422 with a sentence in `src/shared/system-files.ts`: "<name> can't be read, so Design Chamber can't move it. Remove it in your file manager." (the file's name, never its path). Turn the todo "a file nobody may read (mode 000)…" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-165: A group can be named "Other", so the board shows two Other headings
+🟡 Nit · found 2026-12-21 · `src/shared/component-groups.ts` (`checkComponentGroups`, ~108), `src/shared/asset-groups.ts` (`checkAssetGroups`) · owner: backend-developer
+**What:** a component group (or an asset group) named "Other" in any case is accepted, and the virtual Other group of ungrouped entries shows after it with the same heading.
+**Who:** the OpenChamber user or the agent naming groups · **Seen:** visible
+**Happens:** a group named Other · rare · **Effect:** two headings that read the same
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/shared/component-groups.ts` and `src/shared/asset-groups.ts`, refuse a name whose key (`assetGroupNameKey`) equals `assetGroupNameKey(OTHER_GROUP_NAME)` in the check, with "Other is kept for what no group holds. Choose another name.", and leave it out with a problem in the readers. Turn the todo "a group named Other…" in `test/shared/component-groups.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-166: A build from before Files drops the trash ledger line and its Undo record
+🔵 FYI · found 2026-12-21 · `src/service/systems/edits-file.ts` · owner: backend-developer
+**What:** an older build reading `.chamber/edits.json` doesn't know the `system-file-trash` ledger kind or the `trashed` Undo step, so after a downgrade those entries are dropped: the agent isn't told, and that Undo is gone. The files stay in the trash.
+**Who:** someone who downgrades Design Chamber within 30 minutes of a move · **Seen:** invisible until Undo
+**Happens:** a downgrade · rare · **Effect:** no Undo for that move after the downgrade
+**Why not fixed now:** older builds can't be changed; noted for the release notes
+**Fix prompt:**
+> None needed in code. Add a line to the release notes: "Undo of a Move to trash in a design system's Files needs this version or newer."
+
+### KI-167: Written component groups change the Components fingerprint for an older build
+🔵 FYI · found 2026-12-21 · `src/shared/system-json.ts` (`sectionFingerprints`) · owner: backend-developer
+**What:** once groups are written, they are part of the Components fingerprint. An older build ignores them, computes the old fingerprint, and may show Components as not reviewed until reviewed again.
+**Who:** someone who downgrades after grouping components · **Seen:** visible as Not reviewed
+**Happens:** a downgrade after a group save · rare · **Effect:** one review to redo
+**Why not fixed now:** the newer build must see group changes; older builds can't be changed
+**Fix prompt:**
+> None needed in code. Mention it with KI-166 in the release notes.
+
+### KI-168: In a system too large to keep a version, an 11th change within 30 minutes drops the first move's Undo
+🟣 Minor · found 2026-12-21 · `src/service/edits/file.ts` (`pruneUndo`), `src/service/systems/edits-file.ts` (`appendSystemEdit`) · owner: backend-developer
+**What:** a system keeps Undo for its 10 most recent changes (`USER_UNDO_KEEP`) within 30 minutes. A Move to trash with no version says "Undo covers the latest move for 30 minutes", but the 11th move (or Undo) inside those 30 minutes prunes the oldest record by count. The records are also dropped when `.chamber/edits.json` reaches `SYSTEM_EDITS_FILE_MAX_BYTES` (1 MiB): a system.json of 216,000 characters keeps only 3 Undo records after 5 moves of used files (QA round 3). The file stays in `<root>/.trash`; the font, logo, icon and group entries that move took out of system.json can't come back, because there is no version either.
+**Who:** the OpenChamber user clearing many files, one at a time, out of a system over 1,000 files or 100 MB · **Seen:** visible when Undo says it is gone
+**Happens:** 11 or more changes to one oversized system within 30 minutes, then Undo of the first · occasional · **Effect:** a used file's system.json entries are lost; the file itself is safe in the trash
+**Why not fixed now:** keeping those records past the count lets `.chamber/edits.json` grow by up to 262,144 characters of system.json per move; it needs a byte budget, not just an exemption
+**Fix prompt:**
+> In `src/service/systems/edits-file.ts`, give `appendSystemEdit` a system-only prune: within `USER_UNDO_TTL_MS`, records holding a `trashed` step made with no version (add `unversioned: true` to the record, parsed as optional) are kept past `USER_UNDO_KEEP` while the serialized file stays under the edits file cap; when the cap would be passed, refuse the next move with "Undo the earlier moves or wait, then try again." instead of dropping a promised Undo. Also refuse a move when appending its record would drop an unexpired record that holds a `trashed` step. Add a test with 12 moves in a system over 1,000 files and one with 5 moves of used files in a 216,000 character system.json. Run `npm run check` and `npm run guest-check`.
+
+
+### KI-169: A message about several entries carries one entry in its route and the rest as text
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`askBar` `onSend`), `src/shared/api.ts` (`SystemPromptBody`) · owner: backend-developer
+**What:** Ask about this puts one chip per row in the ask bar (up to 10). `SystemPromptBody.entry` holds one key, so the first chip is sent as `entry` and the others as a last line of the message, "Also about these entries: token:--a, type:body". The service doesn't describe those extra entries to the agent the way it does the first, and the ask bar's character counter doesn't count that line.
+**Who:** the OpenChamber user asking about several rows at once · **Seen:** invisible (the agent still gets every key)
+**Happens:** two or more chips on one message · occasional · **Effect:** the first entry gets the service's full description, the others only their keys
+**Why not fixed now:** an `entries` list on the route is a change to a WP0 file (`src/shared/api.ts`) and to the prompt builder
+**Fix prompt:**
+> Add `entries?: string[]` (up to 10, each `BOARD_ENTRY_PATTERN`) to `SystemPromptBody`, describe each in the ask prompt like `entry`, then send every chip's key in `onSend` in `src/ui/systems/system-page.ts` and delete `moreEntriesLine`.
+
+### KI-170: Files, groups and sections ask with a typed line, not a chip
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`askAbout`) · owner: ui-ux-developer
+**What:** a token, type, component, note, pattern, brand, font, logo or icon row has a board entry key, so Ask about this gives it a chip. A file, an asset group, a component group and a section have no key (`BOARD_ENTRY_PATTERN` has none for them), so they still put "About mark.svg in Acme: " in the box.
+**Who:** the OpenChamber user · **Seen:** visible
+**Happens:** every time on those four · common · **Effect:** two looks for the same action
+**Why not fixed now:** a chip with no key can't be sent as `entry`; the route needs a new key kind first
+**Fix prompt:**
+> Decide with the architect how a file or a group is named to the agent (a `file:` and `group:` entry kind in `BOARD_ENTRY_PATTERN` and the prompt builder), then give those rows chips in `askAbout`.
+
+### KI-171: A batch of uploads reads the system every 10 files, not only at the end
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` (`startNext`) · owner: ui-ux-developer
+**What:** a finished upload used to read the system and its board again after every file (100 pictures took 52 s on the fake). It now reads once when the queue is empty and once every 10 files, so the pictures appear as they land. A 100 file batch still reads the system 10 times.
+**Who:** the OpenChamber user adding a long batch · **Seen:** visible (a slower finish)
+**Happens:** a batch of 50 or more files · rare · **Effect:** a few seconds more than one read at the end
+**Why not fixed now:** a single read at the end hides finished files until the last one lands, which reads worse than the extra reads
+**Fix prompt:**
+> Draw the finished uploads as "Added" rows in `src/ui/systems/asset-groups-view.ts` and read the system once when the queue is empty, then set `BATCH_RELOAD_EVERY` to a very large number and re-run the 100 file check in `qa-p5-ui-attacks.mjs`.
+
+### KI-173: Scrolling back over pictures that already loaded costs more than the first scroll
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts`, `src/ui/styles/system-assets.css` (`.dc-ag-tile`) · owner: ui-ux-developer
+**What:** with 1,000 pictures at CPU x4, a first scroll down the asset tiles holds a frame interval p95 of 17.5 ms. Scrolling back up over tiles whose pictures have loaded gives 30 to 75 ms. `system-assets.mjs` now scrolls further down in each of its three passes so it measures the first scroll, which is what a user does most.
+**Who:** the OpenChamber user with a very large system on a slow computer · **Seen:** visible
+**Happens:** scrolling up through a list of several hundred loaded pictures · rare · **Effect:** a choppy scroll
+**Why not fixed now:** the cost is in drawing tiles that already hold a decoded picture, which needs a windowed list or smaller thumbnails (S-E scope)
+**Fix prompt:**
+> In `src/ui/systems/asset-groups-view.ts` unload the picture of a tile that has been far off screen for a while (the observer already loads near ones), or draw only the tiles near the scroll position. Check with a scenario pass that scrolls to the end and back up.
+
+### KI-174: Files coming back after the empty state drops focus to the page
+🟣 Minor · found 2026-12-21 · `src/ui/systems/files-view.ts` (`paint`, ~701-709) · owner: ui-ux-developer
+**What:** when every file leaves, `paint()` puts focus on the empty-state message. If the agent adds a file while you are looking, the list comes back, the message is hidden and focus drops to the page; only Undo hands it back.
+**Who:** keyboard users · **Seen:** visible (the next Tab starts at the top)
+**Happens:** the Files list is empty with the keyboard on its message and the agent adds a file · rare · **Effect:** focus is lost to the page
+**Why not fixed now:** found in QA round 3 of PR 5's design system UI; the common refresh paths keep focus
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` `paint()`, when the message had focus and the list is now shown, focus the search input. Add a check that seeds a file after the empty state has the keyboard and expects focus in the Files list. Run `npm run check` and `npm run guest-check`.
+
+### KI-175: Removing a chip the agent dropped does not move focus off its ×
+🟣 Minor · found 2026-12-21 · `src/ui/components/ask-bar.ts` (`removeSelections`, ~283-288) · owner: ui-ux-developer
+**What:** `removeSelections` drops chips without moving focus, unlike `removeExtra`. A keyboard user on a chip's × when the agent removes that entry lands on the page.
+**Who:** keyboard users · **Seen:** visible (focus ring gone)
+**Happens:** the agent removes an entry while focus is on that chip's × · rare · **Effect:** the next Tab starts at the top of the page
+**Why not fixed now:** found in QA round 3 of PR 5's design system UI
+**Fix prompt:**
+> In `src/ui/components/ask-bar.ts` `removeSelections`, when the focused element left the DOM, focus the ask box, as `removeExtra` does. Add a check with the keyboard on the × of the chip the agent removes. Run `npm run check` and `npm run guest-check`.
+
+### KI-176: An index-keyed chip follows its index after the agent deletes an entry above it
+🟣 Minor · found 2026-12-21 · `src/shared/system-board.ts` (~60-65, ~76-78), `src/ui/systems/system-page.ts` (~400) · owner: ui-ux-developer
+**What:** a chip for a logo, font, icon or pair is keyed by its index (`logo:N`, `font:N`, `icon:N`, `pair:N`) and the gone check only tests that the index is in range. With chip `logo:2` attached, deleting logo 1 leaves the chip with its old name pointing at a different logo. Pre-existing for one chip, wider with several.
+**Who:** the user attaching chips to logos, fonts, icons or pairs while the agent edits the system · **Seen:** visible when the entry at that index has a different name
+**Happens:** the agent deletes an entry above an attached one · rare · **Effect:** the message carries a different entry's key
+**Why not fixed now:** pre-existing for one chip and wider with several; the fix needs a label check or stable keys
+**Fix prompt:**
+> On reload in `src/ui/systems/system-page.ts` (~400), compare each chip's label with `entryLabel(next, key)` and drop the chip when the name changed, or key logos, fonts, icons and pairs by file in `src/shared/system-board.ts`. Add a check that attaches `logo:2`, deletes logo 1 and expects the chip gone or still naming the same logo. Run `npm run check` and `npm run guest-check`.
 
 ### KI-200: Three media sniffers follow the same rules in three places
 🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` (canvas, PR 6a), `src/shared/board/media-sniff.ts` (whiteboard, PR 6b), `src/service/systems/assets.ts` (`imageSize`, `isSvgText`) · owner: backend-developer

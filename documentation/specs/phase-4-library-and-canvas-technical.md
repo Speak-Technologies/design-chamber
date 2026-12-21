@@ -1485,7 +1485,7 @@ lands second adds its value), `ChangeEvent` (W-T0), `ChangeKind` (T0-D), `HandEd
 | `src/service/check/report-text.ts`, `src/cli/dc.ts` | WP-K → WP-L1 (`dc` dispatch) → PB-3 → W1-C and WP-D1g, one at a time |
 | `src/service/versions.ts` | WP-L1 (`VersionTarget`) → Whiteboard W2 (`mediaRule` implementation) |
 | `src/service/uploads.ts` | WP-D1d (disk staging) → WP-C5b (`media` purpose) |
-| `src/service/routes/chat.ts`, `src/shared/agent/rules-doc.ts` | WP-K → W1-B / W1-G (`/board`) and WP-D1f (`/data`), never at once → WP-D3 → WP-D5 |
+| `src/service/routes/chat.ts`, `src/shared/agent/rules-doc.ts` | WP-K → W1-B / W1-G (`/board`) and WP-D1f (`/data`), never at once → WP-D3 → WP-D5 (WP-D3 and WP-D5 are Phase 5) |
 | `src/ui/main.ts`, `src/ui/types/registry.ts` | WP-L2 (registry, library) → W1-E and WP-D1e (register their `TypeView`) |
 | `src/ui/styles.css`, `src/ui/components/icons.ts` | WP-L2 → WP-C1b → W1-E and WP-D1e → later UI WPs in turn |
 | `package.json`, `scripts/build.mjs` | main agent: `/board` with the whiteboard release, `/data` with Data D1, fonts copy (W1-A), snapshot entry (D8), `blocks` (D7), `sessionControl` (D5, Phase 5, after Q-D1) |
@@ -1508,7 +1508,7 @@ Phase 4 T0 (P4L, contract) ─┬─ PB-0 ─┬─ PB-2 (with PB-1 text)
                             ├─ WP-S-A, S-B, S-C, S-D; WP-S-E ── WP-S-F
                             ├─ T0-D ─┬─ D1a ── D1b ─┐
                             │        └─ D1c ────────┴─ D1d (after WP-L1) ─┬─ D1e, D1f, D1g ── Data release 1
-                            │                                             ├─ D2, D3, D6 (D6 after Phase 3 WP-C2), D7, D8 (Phase 3 WP-A2), D10
+                            │                                             ├─ D6 (D6 after Phase 3 WP-C2), D7, D8 (Phase 3 WP-A2); D2, D3, D10 are Phase 5 (6c)
                             │                                             └─ D4 (Phase 3 WP-H) ── D5 (Q-D1) ── D9
                             └─ W-T0 ── W1-A ─┬─ W1-B ── W1-D ── W1-E (after WP-L2 registry) ── W4-B ─┐
                                              ├─ W1-C ── PB-4a                                       ├─ Whiteboard release 1
@@ -1532,7 +1532,9 @@ WP-C7; **WP-C3** before PB-3's `--wall`.
 | 3. Whiteboard | W1, W4, PB-4a (`shipped: true`, `/board`) | no Phase 3 dependency in its first release; reuses Release 1 whole |
 | 4. Data | D1a to D1g, PB-4b (`shipped: true`, `/data`) | its first release has no Phase 3 dependency either; after the whiteboard because it brings the disk-staged uploads Release 5 reuses, and its own QA is longer (parsers, evaluator) |
 | 5. Canvas depth | C-3 walls, C-4 sizes, C-5a hand styling, S-E, S-F | C-3 and C-4 wait for Phase 3 WP-A2, WP-B, WP-C2; C-5a is the highest-risk hand edit and ships alone with Fable QA |
-| 6. Second wave | C-5b, C-6; Whiteboard W2, W3, W5; Data D2, D3, D10 | each builds on a shipped first release; C-5b's media needs Release 4's uploads |
+| 6a. Second wave: canvas | C-5b, C-6 | builds on a shipped first release; C-5b's media needs Release 4's uploads |
+| 6b. Second wave: whiteboard | Whiteboard W2, W3, W5 | builds on the shipped whiteboard (Release 3) |
+| ~~6c. Second wave: data~~ | ~~Data D2, D3, D10~~ | Moved to Phase 5 by the owner (2026-12-21, PR 6c). Not part of Phase 4 |
 | 7. Ways out (live data moved to Phase 5, 2026-12-21) | C-7 (after W3), Whiteboard W6, W7, W9, W8 (after its gate); Data D6, D7, D8 (D4, D5 and D9 are Phase 5) | the parts that wait on Phase 3 exports and Present, owner answers or the embed gate |
 
 Releases 3 and 4 may swap if the Data lane finishes first; nothing else in the table depends on their order except

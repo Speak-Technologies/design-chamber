@@ -38,16 +38,30 @@ export const listAssetFiles = async (systemDir: string): Promise<Map<string, num
   return files;
 };
 
-/** Page counts by a key naming the content (its hash, or its path, size and time), so a PDF is read once per content. */
-const PAGE_CACHE_MAX = 256;
-const pageCache = new Map<string, number | null>();
+/**
+ * Page counts by a key naming the content (its hash, or its path, size and time), so a PDF is read once per content.
+ * As many as a system may hold files (a smaller cap would miss on every file of a system with more PDFs than it), and
+ * least recently used first out: a read moves its entry to the end.
+ */
+const PAGE_CACHE_MAX = SYSTEM_FILES_MAX;
+const pageCache = new Map<string, number | null>(); // insertion order = LRU order
 
 const remember = (sha: string, pages: number | null): void => {
+  pageCache.delete(sha);
   if (pageCache.size >= PAGE_CACHE_MAX) {
     const oldest = pageCache.keys().next().value;
     if (oldest !== undefined) pageCache.delete(oldest);
   }
   pageCache.set(sha, pages);
+};
+
+/** A remembered count, moved to the most recent end; undefined when unknown. */
+const recall = (key: string): number | null | undefined => {
+  if (!pageCache.has(key)) return undefined;
+  const pages = pageCache.get(key) ?? null;
+  pageCache.delete(key);
+  pageCache.set(key, pages);
+  return pages;
 };
 
 /** Test hook: forget every counted page. */
@@ -71,8 +85,9 @@ export const pdfPagesOf = async (
       continue;
     }
     const known = await keyOf(rel);
-    if (known !== undefined && pageCache.has(known)) {
-      pages[rel] = pageCache.get(known) ?? null;
+    const recalled = known === undefined ? undefined : recall(known);
+    if (recalled !== undefined) {
+      pages[rel] = recalled;
       continue;
     }
     const content = await read(rel).catch(() => null);

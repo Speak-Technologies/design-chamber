@@ -863,7 +863,9 @@ describe('builder depth contract (system-builder-depth.md §4.3)', () => {
       logo: 'assets/logos/mark.svg',
       updated: '2026-11-19T10:00:00.000Z',
     });
-    const { depth: _depth, pairs: _pairs, outOfScope: _outOfScope, icons: _icons, screens: _screens, viewports: _viewports, assetGroups: _groups, cover: _cover, ...rest } = detail;
+    // Phase 4 S4: no component groups until some are written.
+    assert.deepEqual(detail.componentGroups, []);
+    const { depth: _depth, pairs: _pairs, outOfScope: _outOfScope, icons: _icons, screens: _screens, viewports: _viewports, assetGroups: _groups, cover: _cover, componentGroups: _componentGroups, ...rest } = detail;
     const { motion: _motionReview, ...review } = rest.review;
     const old = {
       ...rest,

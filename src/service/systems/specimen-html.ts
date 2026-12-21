@@ -650,12 +650,27 @@ const componentTable = (components: readonly SystemComponent[], example: Specime
   );
 
 const componentsParts = (detail: SystemDetail, example: SpecimenOptions['example']): SectionParts => {
-  const body = runsOf(detail.components, (component) => effectiveLayout(detail, 'components', component.layout))
-    .map((run) => {
-      if (run.layout === 'table') return componentTable(run.items, example);
-      const cards = run.items.map((component) => componentCard(component, example, run.layout !== 'full')).join('');
-      if (run.layout === 'full') return `<div class="dc-run-full">${cards}</div>`;
-      return `<div class="dc-grid dc-components${run.layout === 'compact' ? ' dc-run-compact' : ' dc-run-card'}">${cards}</div>`;
+  const runs = (components: readonly SystemComponent[]): string =>
+    runsOf(components, (component) => effectiveLayout(detail, 'components', component.layout))
+      .map((run) => {
+        if (run.layout === 'table') return componentTable(run.items, example);
+        const cards = run.items.map((component) => componentCard(component, example, run.layout !== 'full')).join('');
+        if (run.layout === 'full') return `<div class="dc-run-full">${cards}</div>`;
+        return `<div class="dc-grid dc-components${run.layout === 'compact' ? ' dc-run-compact' : ' dc-run-card'}">${cards}</div>`;
+      })
+      .join('');
+  // Phase 4 S4: with component groups, each group under its own heading in the group's order (Other last); without
+  // them, one list as before groups existed.
+  const groups = detail.componentGroups ?? [];
+  if (groups.length === 0) return { title: 'Components', body: runs(detail.components), empty: 'No components yet.' };
+  const byId = new Map(detail.components.map((component) => [component.id, component]));
+  const body = groups
+    .map((group) => {
+      const members = group.components.flatMap((id) => {
+        const component = byId.get(id);
+        return component === undefined ? [] : [component];
+      });
+      return members.length === 0 ? '' : `<h3>${escapeHtml(group.name)}</h3>${runs(members)}`;
     })
     .join('');
   return { title: 'Components', body, empty: 'No components yet.' };

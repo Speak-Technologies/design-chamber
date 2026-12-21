@@ -4,6 +4,7 @@
 // `boards['a:<screen>@<viewport>'].w`, never a viewport. Nothing here reads a file.
 
 import { RESPONSIVE_SNAP_PX, RESPONSIVE_WIDTH_MAX, RESPONSIVE_WIDTH_MIN, PRINT_WALL_PAGES_MAX, VIEWPORT_HEIGHT_MAX, VIEWPORT_HEIGHT_MIN, VIEWPORT_ID_PATTERN, VIEWPORT_LABEL_MAX, VIEWPORT_WIDTH_MAX, VIEWPORT_WIDTH_MIN, VIEWPORTS_MAX } from './limits.ts';
+import { VIEWPORT_TABLET } from './agent/context.ts';
 import { FLOW_NAME_FORBIDDEN, VIEWPORT_LAPTOP, VIEWPORT_PHONE } from './design-json.ts';
 import type { LayoutJson } from './layout-json.ts';
 import type { PaperOrientation, PaperSize, Viewport, ViewportKind } from './types.ts';
@@ -44,7 +45,7 @@ export type SizePreset = { id: string; label: string; width: number; height: num
  */
 export const SIZE_PRESETS: readonly SizePreset[] = Object.freeze([
   { id: 'phone', label: 'Phone', width: VIEWPORT_PHONE.width, height: VIEWPORT_PHONE.height, kind: 'fixed' },
-  { id: 'tablet', label: 'Tablet', width: 834, height: 1194, kind: 'fixed' },
+  { id: 'tablet', label: 'Tablet', width: VIEWPORT_TABLET.width, height: VIEWPORT_TABLET.height, kind: 'fixed' },
   { id: 'laptop', label: 'Laptop', width: VIEWPORT_LAPTOP.width, height: VIEWPORT_LAPTOP.height, kind: 'fixed' },
   { id: 'desktop', label: 'Desktop', width: 1440, height: 900, kind: 'fixed' },
   { id: 'social-post', label: 'Social post', width: 1080, height: 1080, kind: 'fixed' },

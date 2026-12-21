@@ -238,8 +238,9 @@ A `/design-system` chat asks its questions in place, as one chat block with thre
 Code: `src/ui/blocks/system-ask*.ts`, `src/ui/model/system-ask-model.ts` (pure) and `parseSystemAskArgs` in `src/ui/model/block-args.ts`. Visual check: `test/ui/visual/scenarios/system-ask.mjs`.
 
 ## Asset groups and the cover (Phase 4)
-A system's logos, pictures, videos and PDFs show in **asset groups** under Brand & marketing. Backend only for now: the
-panel that renames, reorders and fills groups is the UI lane's next step ([UI contract](../specs/phase-4-s-e-ui-contract.md)).
+A system's logos, pictures, videos and PDFs show in **asset groups** under Brand & marketing. The Assets section of the
+design system page on the full-screen page renames, reorders and fills them ([page](../pages/design-systems.md#asset-groups-and-the-cover-phase-4),
+[UI contract](../specs/phase-4-s-e-ui-contract.md)).
 - **Where they come from.** `system.json` `assetGroups`: up to 24 groups, each with an id, a name (1 to 40 characters,
   unique ignoring case), a tile size (`s`, `m` or `l`) and its files in order. A file is a picture in `assets/logos/`,
   or a picture, MP4, WebM or PDF in `assets/media/`, in one group only.
@@ -250,10 +251,13 @@ panel that renames, reorders and fills groups is the UI lane's next step ([UI co
   version first and Undo; the agent is told in the hand-edit list ("the asset groups (renamed "Logos" to "Brand
   marks"; added "Shots")"). A key the agent put on a group the user kept stays. Deleting a group moves its files to
   Other; no save removes a file.
-- **What the agent wrote wrong is read as far as it can be.** A bad group, a missing file or a file in two groups is
-  left out and named in the system's problems; the file shows in Other.
+- **What the agent wrote wrong is read as far as it can be.** A bad group or a missing file is left out and named in
+  the system's problems, and the files a bad group listed show in Other. A file listed in two groups shows in the first
+  group that lists it; the second listing is named in the problems.
 - **Board.** Each group is a grid of small, medium or large tiles. A video plays muted and looping, paused under
   reduced motion, up to 32 MB of video per board (it is carried inside the board document); past that the card says so.
+  When the videos would take the whole board past 60 MB next to its fonts and logos, the board shows with no video
+  played and every video card says so, rather than the whole board refusing to show.
   A PDF is a card with its page count. A system that only has logos keeps the board it had before groups existed.
 - **Living page.** The same groups. A video is shown as its first frame (a picture, never a video element: the page's
   allowlist has none); when no still can be made the card says so. Media pictures are embedded like logos, within the
@@ -263,9 +267,96 @@ panel that renames, reorders and fills groups is the UI lane's next step ([UI co
   picture of the Logos group, and when the system last changed.
 - **Review.** Written groups and media files are part of the Brand fingerprint, so changing them asks for review of
   Brand; a system with neither keeps the fingerprint it had before.
+- **In the panel.** Every change (new group, rename, delete, tile size, move a group, move a file, set the cover) sends
+  the whole list of groups in one save with the file's stamp, so it is one version with one Undo; the Logos group is sent
+  with its id and Other never is. "Use as cover" moves a picture to the front of Logos (and makes Logos when there is none),
+  because the cover is the first picture of Logos; there is no separate cover choice and no way to clear it. A refused
+  change shows the service's own sentence beside what the user typed. Files go up one at a time: a picture in memory, a
+  video or PDF staged on disk (`purpose: 'media'`), then filed with `POST /systems/:id/assets` (`kind: 'media'`, the group).
+  The panel checks type, size and the system limits first, in the service's words, so a refusal doesn't wait for the
+  upload. The tiles' pictures are read out of the specimen board, the way icons are.
+
+## Files (Phase 4)
+Every file in a system's `assets/` and `sources/`, so old fonts, replaced logos and sources can be cleared without the
+file manager. The service side and the panel's Files view are built ([UI contract](../specs/phase-4-s-f-ui-contract.md);
+the screen is in [the page doc](../pages/design-systems.md#files-phase-4)).
+- **In the panel.** Files sits under Assets on the full-screen page: name, kind, size and use count, "Used by 3 designs"
+  on tap, search, kind filter, sort and a Not used toggle, ticks up to 100 files and **Move to trash**. A used file asks
+  with the service's sentence and names the designs before anything moves; a stale answer keeps the ticks; Undo is on
+  the page for 30 minutes and then the page says plainly it is gone; the no-version notice shows as sent. Read only
+  (repo) systems list files with no controls. The rail and a phone show the count only.
+- **What is listed.** Each file's path, kind (font, logo, icon, picture, video, PDF, source, reference or other: by its
+  folder first, then its extension), size, what in the system uses it (a font, logo or icon entry, an asset group and
+  its place there, a token whose value names the file, a component, pattern or brand example that names it) and
+  **Used by**: the designs whose copy of the system carries it (up to 20 named, all counted). Totals sit at the top
+  against the limits (1,000 files, 256 MB). Only names, sizes and times are sent, never a file's content.
+- **What is left out.** Names starting with a dot, Design Chamber's own temporary files, anything more than 6 folders
+  down, and links of any kind (a symlink or a Windows junction is never listed or followed, even when `assets` itself
+  is one). A system with more than 1,000 files lists the first 1,000 in path order and says so: "This design system has
+  more than 1,000 files in assets and sources. Only the first 1,000 are listed." A folder of 10,000 files answers in
+  well under a second.
+- **Move to trash.** One or many files (up to 100 at a time) go to the Designs folder's `.trash`, with a version of
+  the system first and Undo for 30 minutes. Each file must still have the size and time the view showed and the exact
+  name the folder lists (so `HERO.png` never reaches `hero.png` on a disk that ignores case); otherwise nothing moves:
+  "A file changed or moved while you were looking. Nothing was moved. Reload and try again."
+- **A system too large to keep a version** (more than 1,000 files or 100 MB in all, while a system may hold 256 MB)
+  still moves files: no version is taken, and the answer says "This design system is too large to keep a version, so
+  Undo covers the latest move for 30 minutes. After that, the files stay in the trash in your Designs folder." Undo puts back
+  the files and `system.json` as usual, also with no version while the system is still over the limit (only the Undo of
+  a move does this; any other Undo there is still refused). A system keeps Undo for its 10 most recent changes, and drops older ones sooner when the
+  file that holds them passes 1 MiB, so only the latest move can be counted on (KI-168). The panel offers Undo for the
+  latest move. If `system.json` is also too long to keep in Undo (over 262,144 characters), it
+  is left as it is and the answer adds that it still lists the files and the agent will be asked to take them out.
+  Every other change to such a system is still refused without a version, as before.
+- **A used file asks first.** The first try answers with the question and moves nothing: "mark.svg is the Logos
+  group's first item. Remove it anyway?" (with "It's used in 2 more places." when there are more uses; for several
+  files, "2 of these files are still used in this design system. Remove them anyway?"). Saying yes moves them.
+- **What goes with a file.** Its own font, logo and icon entries and its place in asset groups leave `system.json` in
+  the same edit; every other key stays as the agent wrote it. Tokens and examples that name the file are left alone
+  and show as broken until the agent fixes them. The agent's hand-edit list says "Moved assets/logos/mark.svg to the
+  trash; leave it out of system.json".
+- **Undo** puts each file back under its own name, and `system.json` as it was, only while the file in the trash is
+  still the one that was moved and nothing new took the old name.
+- **Names Design Chamber won't move** (a device name like `CON.png`, a name ending in a dot or a space, a `:` or a
+  control character) are listed but not movable: "Design Chamber won't move a file with that name. Rename it in your
+  file manager first." The trash copy of any other name is made safe for every disk, and Undo restores the real name.
+- **A system kept in a project repo** lists read only and refuses Move to trash with its usual sentence.
+
+## Ask about this (Phase 4)
+Every row of the panel that is an entry on the board (colour, type, component, note, pattern, brand, font, logo, icon)
+puts a chip for itself in the page's ask bar from its ⋯ or Alt+Enter: up to 10 chips, one per entry, each with its own ×.
+With chips already attached, a plain click on another row or board item adds a chip instead of replacing the others; at 10
+chips the click adds nothing and a toast says "One message can carry up to 10 entries. Send this one first, then ask about
+the rest." When the agent removes an entry that has a chip while the user is looking, the chip goes and a toast names the
+entries no longer in the system ("An entry you attached is no longer in this design system, so it was taken off your
+message.", with the count for several); typed text and ask box focus stay.
+Sending uses the same send-to-chat route as any ask (no new route): the first chip is the route's `entry`, and the keys of
+the others go as a last line of the message, "Also about these entries: token:--a, type:body" (KI-169). A file row, tile,
+asset group, component group or section head has no board entry, so it puts one line, "About mark.svg in Acme: ", in the
+box for the user to finish; existing text in the box is kept (KI-170). Names are cleaned of display and invisible
+characters and cut, because they reach the agent as the user's own words. No linked chat: the bar says it starts a new
+one. Off while an old version is on show.
+
+## Component groups (Phase 4)
+Components can sit in named groups ("Actions", "Inputs", "Feedback") on the board and in the panel.
+- **Where they come from.** `system.json` `componentGroups`: up to 24 groups, each `{ id, name, components }`, the
+  components by id. Names follow the asset group rules (1 to 40 characters, one line, unique ignoring case).
+- **No groups yet** (no key, or an empty list): the components show as the one list they always were, and the board and
+  the review fingerprint are unchanged.
+- **With groups**, each group shows under its own heading in the group order, then **Other** with the components no
+  group lists, in the system's order. An empty group shows nothing on the board. A component in two groups shows in the
+  first; a bad group or a component that isn't there is left out and named in the system's problems.
+- **In the panel.** Full-screen page only: New group, rename, move up or down, delete (components go to Other, said in the
+  notice) and a component's menu to move it to a group; each change is one save with Undo, a refused name (empty, taken,
+  "Other") reads under the box with the text kept, a stale stamp keeps the draft with **Reload and try again**, and the 24th group
+  disables the button with the limit sentence. The rail and a phone show the counts ("12 components, 3 groups") and
+  point to the page.
+- **The user's change wins.** A save (`op: 'save'` with `componentGroups`) replaces the groups whole, stamp-checked,
+  with a version first, Undo and a hand-edit line ("the component groups (renamed "Forms" to "Inputs")"). A key the
+  agent put on a group the user kept stays. Written groups are part of the Components fingerprint.
 
 ## Not in this version
 **Pin to project…** in the row menu (the pin is set in Settings, per project) and building a repo-backed system from the list. **Continue in chat** is in the row menu.
 
 ## Where it lives in the code
-`src/ui/systems/` (the list, `system-row.ts` and `system-plate.ts` shared with the library, `system-tile.ts`, the sheet, the one seam for opening a system), `src/ui/model/systems-model.ts` and `new-system-model.ts` (pure), `src/ui/components/systems-store.ts` (the list, kept fresh by the change feed), `src/guest/make-system.ts` (create, upload, ask, register), `src/guest/service-client.ts` (`uploadBinary`). Existing systems: `src/service/systems/candidates.ts` (discovery, pure), `scan-folder.ts` (`validateLocation`), `extract.ts` (location scans, the contract verdict), `register.ts` and `routes/system-register.ts`; tests `test/service/systems/{candidates,scan-folder,location-scan,register}.test.ts` and the read-only proof in `repo-readonly.test.ts`. Tests: `test/ui/systems-list-model.test.ts`, `test/ui/systems-library-model.test.ts`, `test/ui/new-system-model.test.ts`, `test/guest/make-system.test.ts`, `test/guest/binary-upload.test.ts`; the screens: `test/ui/visual/scenarios/design-systems-list.mjs` and `existing-system.mjs` (the existing start, discovery, locations, register).
+`src/ui/systems/` (the list, `system-row.ts` and `system-plate.ts` shared with the library, `system-tile.ts`, the sheet, the one seam for opening a system), `src/ui/model/systems-model.ts` and `new-system-model.ts` (pure), `src/ui/components/systems-store.ts` (the list, kept fresh by the change feed), `src/guest/make-system.ts` (create, upload, ask, register), `src/guest/service-client.ts` (`uploadBinary`). Asset groups and the cover in the panel (Phase 4): `src/ui/model/{asset-groups-model,asset-pictures-model,cover-model}.ts` (pure), `src/ui/systems/{asset-groups-view,media-upload,system-cover,system-pictures}.ts`, `src/ui/styles/system-assets.css`; tests `test/ui/asset-groups-model.test.ts` and the scenario `test/ui/visual/scenarios/system-assets.mjs`. Files and component groups (Phase 4): `src/service/systems/files.ts` (the listing), the `files-trash` op in `src/service/systems/edits.ts`, `src/shared/system-files.ts` and `src/shared/component-groups.ts` (rules and sentences), `src/guest/fakes/systems-files.ts`; tests `test/service/systems/{files-routes,component-groups-routes,component-groups-board}.test.ts`, `test/shared/{system-files,component-groups}.test.ts`. Existing systems: `src/service/systems/candidates.ts` (discovery, pure), `scan-folder.ts` (`validateLocation`), `extract.ts` (location scans, the contract verdict), `register.ts` and `routes/system-register.ts`; tests `test/service/systems/{candidates,scan-folder,location-scan,register}.test.ts` and the read-only proof in `repo-readonly.test.ts`. Tests: `test/ui/systems-list-model.test.ts`, `test/ui/systems-library-model.test.ts`, `test/ui/new-system-model.test.ts`, `test/guest/make-system.test.ts`, `test/guest/binary-upload.test.ts`; the screens: `test/ui/visual/scenarios/design-systems-list.mjs` and `existing-system.mjs` (the existing start, discovery, locations, register).

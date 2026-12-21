@@ -717,8 +717,23 @@ export type SystemEditRequest =
        * `stamps.systemJson`). Every group the user kept, the virtual Logos group with it; never the virtual Other group.
        */
       assetGroups?: AssetGroupInput[];
+      /**
+       * Phase 4 S4: the component groups as the user left them, in order, replacing `system.json` `componentGroups` whole
+       * (needs `stamps.systemJson`); never the virtual Other group. An empty list removes every group.
+       */
+      componentGroups?: ComponentGroupInput[];
     }
-  | { op: 'resync'; scanId: string; stamp: string; changes: string[]; add: string[]; remove: string[]; useCode: string[]; assets: string[] };
+  | { op: 'resync'; scanId: string; stamp: string; changes: string[]; add: string[]; remove: string[]; useCode: string[]; assets: string[] }
+  /**
+   * Phase 4 S2: move files of the system's `assets/` and `sources/` to `<root>/.trash`, with Undo for 30 minutes. Each
+   * file as the Files view showed it (`stamp` from its row: a file changed since is refused as stale). A file a token,
+   * group, font, logo, icon or example still uses is refused with 409 conflict and the sentence to ask with, unless
+   * `confirmUsed` is true. At most `SYSTEM_FILES_TRASH_MAX` files (src/shared/system-files.ts).
+   */
+  | { op: 'files-trash'; files: { path: string; stamp: FileStamp }[]; confirmUsed: boolean };
+
+/** One component group as the user saves it (Phase 4 S4): `components` are component ids, each in one group only. */
+export type ComponentGroupInput = { id: string; name: string; components: string[] };
 
 /**
  * One asset group as the user saves it (Phase 4 S1). `id` is kept for an existing group and made with `newAssetGroupId`
@@ -1268,8 +1283,44 @@ export type ReviewUpdatesResponse = { batchId: string; results: ReviewUpdateResu
 export type ReviewUpdatesUndoBody = { batchId: string };
 export type ReviewUpdatesUndoResponse = { results: ReviewUpdateResult[] };
 
-/** `GET /systems/:id/files` (§L S2): every file in `assets/` and `sources/`. A T0 envelope: WP-S-F settles the rows. */
-export type SystemFilesView = { files: { path: string; kind: string; bytes: number; usedBy: string[] }[]; totals: { files: number; bytes: number } };
+/**
+ * `GET /systems/:id/files` (§L S2): every file in `assets/` and `sources/`, in path order, at most `SYSTEM_FILES_MAX`
+ * (`cut` when the folders hold more; the rest are not listed). `totals` count the files listed, against the system's
+ * limits. `readOnly`: a repo-backed system (listed, never trashed here).
+ */
+export type SystemFilesView = { files: SystemFileRow[]; totals: { files: number; bytes: number; maxFiles: number; maxBytes: number }; cut: boolean; readOnly: boolean };
+
+/**
+ * One file of the Files view (S2). `stamp` goes back in a `files-trash` request. `uses`: what in the system still uses it
+ * (empty: nothing does). `usedBy`: designs whose copy of the system carries it, at most `SYSTEM_FILE_USED_BY_SHOWN`, in
+ * title order; `usedByCount` counts them all (src/shared/system-files.ts holds the constants and sentences).
+ */
+export type SystemFileRow = {
+  path: string;
+  kind: SystemFileKind;
+  bytes: number;
+  stamp: FileStamp;
+  uses: SystemFileUse[];
+  usedBy: { slug: string; title: string }[];
+  usedByCount: number;
+  /** Whether Move to trash takes it: false for a name the trash refuses (`isSystemFileRel`) or a file over `SYSTEM_FILE_TRASH_BYTES_MAX`. */
+  movable: boolean;
+};
+
+/** What a system file is, by its folder (fonts, logos, icons, sources, references) and else its extension. */
+export type SystemFileKind = 'font' | 'logo' | 'icon' | 'picture' | 'video' | 'pdf' | 'source' | 'reference' | 'other';
+
+/**
+ * One thing in the system that uses a file (S2): a font, logo or icon entry of `system.json`, an asset group (the Logos
+ * group too while it is virtual; never Other; `position` from 0), a token whose value names the file, or a live example.
+ */
+export type SystemFileUse =
+  | { kind: 'font'; family: string }
+  | { kind: 'logo'; variant: string }
+  | { kind: 'icon'; name: string }
+  | { kind: 'group'; group: string; name: string; position: number }
+  | { kind: 'token'; name: string }
+  | { kind: 'example'; entry: 'component' | 'pattern' | 'brand'; id: string; name: string };
 
 /** `GET /systems/:id/code-changed` (§L A6): a bounded compare of the recorded source files. */
 export type CodeChangedResponse = { changed: boolean; project: string | null; files: number };
