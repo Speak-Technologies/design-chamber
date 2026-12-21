@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { PRESENT_READY_TIMEOUT_MS } from '../../src/ui/model/present-model.ts';
-import { WALL_READY_TIMEOUT_MS, acceptsReady, shouldStall } from '../../src/ui/model/wall-model.ts';
+import { WALL_READY_TIMEOUT_MS, acceptsReady, readyTimerMs, shouldStall } from '../../src/ui/model/wall-model.ts';
 
 test('the wall waits longer than the Present stage before it gives up on a frame (a phone is slow, a design may be big)', () => {
   assert.ok(WALL_READY_TIMEOUT_MS > PRESENT_READY_TIMEOUT_MS);
@@ -53,4 +53,14 @@ test('the stall timer gives up only on the load it was started for, and only whi
   assert.equal(shouldStall(3, 3, 'ready'), false, 'it already showed');
   assert.equal(shouldStall(3, 3, 'error'), false);
   assert.equal(shouldStall(3, 3, 'idle'), false);
+});
+
+test('the wall and page count the stall from the render request, so a design file that never comes back gives up too', () => {
+  // recover (wall, page): armed at the request; re-armed at the document with the time left.
+  assert.equal(readyTimerMs(12_000, true, 'request', 0), 12_000);
+  assert.equal(readyTimerMs(12_000, true, 'document', 3_000), 9_000);
+  assert.equal(readyTimerMs(12_000, true, 'document', 15_000), 0);
+  // Present (no recover): nothing while the request runs, the whole time from its document.
+  assert.equal(readyTimerMs(8_000, false, 'request', 0), null);
+  assert.equal(readyTimerMs(8_000, false, 'document', 3_000), 8_000);
 });

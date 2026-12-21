@@ -45,7 +45,7 @@ export const pinFramePoint = (rect: Rect, point: RelPoint, scroll: Point): Point
 });
 
 /**
- * A wall or page frame that has not said `ready` this long after its document was handed to it shows the error state with
+ * A wall or page frame that has not said `ready` this long after its design file was asked for shows the error state with
  * Try again, the step it stopped at and Copy details (`guest/frame-trace.ts`), instead of a spinner that never ends (issue
  * #54); a `ready` that comes later still shows the screen.
  */
@@ -56,6 +56,16 @@ export const WALL_READY_TIMEOUT_MS = 12_000;
  * slot may recover (the wall does, Present does not: its stage keeps showing Try again).
  */
 export const acceptsReady = (state: string, stalled: boolean, recover: boolean): boolean => state === 'loading' || (state === 'error' && stalled && recover);
+
+/**
+ * How long the stall timer waits from this point, or null for no timer yet. A slot that recovers (the wall, the page) counts
+ * from the render request, so a design file that never comes back gives up too, and at the document gets the time it has
+ * left; the Present stage counts from its document only.
+ */
+export const readyTimerMs = (ms: number, recover: boolean, phase: 'request' | 'document', elapsedMs: number): number | null => {
+  if (!recover) return phase === 'document' ? ms : null;
+  return phase === 'request' ? ms : Math.max(0, ms - elapsedMs);
+};
 
 /** Whether the stall timer of load `mine` gives up on the frame: only the current load, and only while it still loads. */
 export const shouldStall = (mine: number, token: number, state: string): boolean => mine === token && state === 'loading';

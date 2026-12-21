@@ -14,7 +14,7 @@ import type { BridgeMode, FrameToPageMessage, PresentKeys } from '../../shared/b
 import { h } from '../components/dom.ts';
 import type { RenderDoc } from '../../guest/service-client.ts';
 import { client, isServiceError } from '../guest.ts';
-import { acceptsReady, shouldStall } from '../model/wall-model.ts';
+import { acceptsReady, readyTimerMs, shouldStall } from '../model/wall-model.ts';
 import { onReadyMessages, slotStorage, slotTokens } from '../model/slot-seed.ts';
 
 // The Tweaks preview and the saved page data a frame is seeded with live in `model/slot-seed.ts` (by design slug): a frame reads
@@ -37,7 +37,8 @@ export type SlotOptions = {
   /**
    * A document that has not said `ready` this long after it was handed to the frame turns `error`: with `message` (the
    * Present stage), else with what `stalled` says from the steps the frame got through (the wall, `frame-trace.ts`). With
-   * `recover`, a `ready` that comes later still turns it `ready`; without, it stays an error until Try again.
+   * `recover`, a `ready` that comes later still turns it `ready`, and the time counts from the render request instead of
+   * the document, so a design file that never comes back gives up too; without, it stays an error until Try again.
    */
   readyTimeout?: { ms: number; message?: string; stalled?: (trace: FrameTrace) => string; recover?: boolean };
 };
@@ -78,9 +79,13 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   /** The current document turned `error` because it stalled, not because it failed to load. */
   let stalled = false;
   let stalledWaitMs = 0;
+  /** After a stall, says the step the current load has reached now (a step that comes late moves the sentence on). */
+  let refreshStall: (() => void) | null = null;
   // Every `load` the frame fires counts for the current load's trace (an error page fires one too, so the count is told).
   iframe.addEventListener('load', () => {
-    if (iframe.getAttribute('src') !== null) tracer?.load();
+    if (iframe.getAttribute('src') === null) return;
+    tracer?.load();
+    refreshStall?.();
   });
   const listeners = new Set<(message: FrameToPageMessage) => void>();
 
@@ -131,6 +136,32 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
       const trace = createFrameTracer();
       tracer = trace;
       setState('loading');
+      const timeout = options.readyTimeout;
+      const started = Date.now();
+      const giveUp = (): void => {
+        readyTimer = null;
+        if (!timeout || !shouldStall(mine, token, state)) return;
+        // The document stays in the frame (it may still finish): with `recover` a late `ready` shows it; Try again reloads.
+        error = timeout.message ?? timeout.stalled?.(trace.get()) ?? 'This could not be loaded.';
+        stalled = true;
+        stalledWaitMs = Date.now() - started;
+        // One quiet line where a stall can be diagnosed (chrome://inspect on a phone): the last step that came.
+        console.warn('Design Chamber: a design frame did not start', { lastStep: lastStep(trace.get()), steps: trace.get(), waitedMs: stalledWaitMs });
+        // Which kinds of frame this device starts at all, ready for "Copy details" (run once per page load).
+        void probeFrameKinds();
+        setState('error');
+      };
+      refreshStall = () => {
+        if (mine !== token || !stalled || state !== 'error' || !timeout?.stalled || timeout.message !== undefined) return;
+        error = timeout.stalled(trace.get());
+        setState('error');
+      };
+      const arm = (phase: 'request' | 'document'): void => {
+        const wait = timeout ? readyTimerMs(timeout.ms, timeout.recover === true, phase, Date.now() - started) : null;
+        if (wait !== null) readyTimer = setTimeout(giveUp, wait);
+      };
+      // The wall and the page count from the request, so a design file that never comes back stops spinning too (issue #54).
+      arm('request');
       try {
         // Only a frame that shows the live design gets the design's saved page data, and it waits for it (the controller
         // answers within 2 s either way). An old version, a compare half and every other frame run with empty, unsaved storage.
@@ -139,7 +170,9 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         const [rendered] = await Promise.all([fetched, saved?.ready]);
         if (mine !== token) return;
         trace.mark('read');
+        refreshStall();
         meta = rendered.meta;
+        // `drop` stops the timer too; it starts again below with the time it had left.
         drop();
         const tokens = [...slotTokens(options.slug)];
         const storage = saved?.init();
@@ -165,24 +198,11 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         current = next;
         iframe.src = doc.url;
         trace.mark('created');
-        const timeout = options.readyTimeout;
-        if (timeout) {
-          readyTimer = setTimeout(() => {
-            readyTimer = null;
-            if (!shouldStall(mine, token, state)) return;
-            // The document stays in the frame (it may still finish): with `recover` a late `ready` shows it; Try again reloads.
-            error = timeout.message ?? timeout.stalled?.(trace.get()) ?? 'This could not be loaded.';
-            stalled = true;
-            stalledWaitMs = timeout.ms;
-            // One quiet line where a stall can be diagnosed (chrome://inspect on a phone): the last step that came.
-            console.warn('Design Chamber: a design frame did not start', { lastStep: lastStep(trace.get()), steps: trace.get(), waitedMs: timeout.ms });
-            // Which kinds of frame this device starts at all, ready for "Copy details" (run once per page load).
-            void probeFrameKinds();
-            setState('error');
-          }, timeout.ms);
-        }
+        refreshStall();
+        if (!stalled) arm('document');
       } catch (failure) {
         if (mine !== token) return;
+        stopReadyTimer();
         meta = null;
         error = failure instanceof Error && failure.message !== '' ? failure.message : 'This could not be loaded.';
         // `no-html`: the agent has not written this file yet (the service's answer); `not-found`: the screen is not listed yet.

@@ -118,6 +118,29 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
     await copiedReport(p, tag, check, checkSoon);
     await p.close();
   }
+
+  // The design file never comes back (the host holds the request until its own 20 s timeout): the page stops spinning at
+  // step 1 after 12 s, still offers Copy details when the host gives up, and Try again then shows it.
+  {
+    const PAGE = 'invoice-template';
+    const tag = 'android-zoom-phone-390-dark-render-hangs';
+    // From the first request: the phone list warms the newest page's render up before it is opened.
+    const p = await openPage({ ...PHONE, surface: 'page', theme: 'dark', label: tag, routes: { 'GET /designs/:slug/render': { delayMs: 20000, throws: 'HOST_TIMEOUT' } } });
+    console.log(tag);
+    await listReady(p);
+    await p.click(`.dc-row[data-slug="${PAGE}"] .dc-row-main`);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-state=\\"error\\"]")', 'the page with no design file to give up', 30000);
+    const said = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
+    check(said.includes('Stopped at step 1 of 4: the design file never came back from the service.') && said.includes('Copy details'), `${tag}: the page names step 1 (${said})`);
+    await p.shot(`${tag}-1-stalled`);
+    await p.route('GET /designs/:slug/render', null);
+    await p.waitFor('return !(doc.querySelector(".dc-board .dc-placeholder")?.textContent ?? "").includes("Stopped at step 1")', 'the host to give up on the request', 20000);
+    const after = await p.guest('return doc.querySelector(".dc-board[data-state=\\"error\\"] .dc-placeholder")?.textContent ?? ""');
+    check(after.includes('Try again') && after.includes('Copy details'), `${tag}: after the host gives up, Try again and Copy details stay (${after})`);
+    await p.click('.dc-board[data-state="error"] .dc-placeholder .oc-sdk-btn');
+    await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-board[data-state=\\"ready\\"]").length > 0'), `${tag}: Try again shows the page`, 15000);
+    await p.close();
+  }
 };
 
 /** Copy details puts the plain-text report on the clipboard: the stopped step, the self-test, and no address. */
