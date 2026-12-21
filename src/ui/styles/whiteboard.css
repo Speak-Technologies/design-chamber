@@ -497,7 +497,9 @@
   height: 16px;
   border-radius: 50%;
   background: var(--dc-swatch, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oc-fg) 35%, transparent);
+  /* A ring in the secondary text colour: every colour, even one close to the box's, stands out from it at 3:1 or more
+     (non-text contrast, measured in light and dark by the whiteboard-tables scenario). */
+  box-shadow: 0 0 0 1px var(--oc-muted);
 }
 .dc-wb-swatch[data-empty='true'] {
   background: transparent;
@@ -532,6 +534,10 @@
 .dc-wb-swatch-btn .dc-wb-swatch {
   width: 24px;
   height: 24px;
+}
+/* The colour now: a thicker ring in the text colour, as well as the check. */
+.dc-wb-swatch-btn[aria-pressed='true'] .dc-wb-swatch:not([data-empty='true']) {
+  box-shadow: 0 0 0 2px var(--oc-fg);
 }
 /* "No colour" in words, across the grid's first row (swatch-grid.ts). */
 .dc-wb-swatch-none {

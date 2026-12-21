@@ -59,7 +59,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   /** A key on whatever has focus now (the board or the cell field). */
   const press = async (p, key, mods = {}) => {
     const modifiers = (mods.alt ? 1 : 0) | (mods.ctrl ? 2 : 0) | (mods.shift ? 8 : 0);
-    const codes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F10: 121, F2: 113, c: 67 };
+    const codes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, F10: 121, F2: 113, a: 65, c: 67, z: 90 };
     const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
     const base = { key, code, windowsVirtualKeyCode: codes[key] ?? 0, modifiers };
     await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
@@ -332,6 +332,18 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(JSON.stringify(box.names) === '["No colour","Yellow","Orange","Pink","Green","Blue","Purple","Gray","White"]', `${tag}: No colour, then the block palette, each named in words (${box.names})`);
       check(JSON.stringify(box.pressed) === '["No colour"]', `${tag}: no colour is pressed now`);
       check(await focusedColour(p) === '', `${tag}: the box takes focus on the colour now`);
+      // Non-text contrast: each colour's ring is at least 3:1 against what is right behind it (the box, or the pressed
+      // button's own background), measured from the drawn colours, not assumed.
+      const rings = await p.guest(`const parse = (c) => { const m = c.match(/rgba?\\(([^)]+)\\)/); if (m) { const v = m[1].split(/[\\s,\\/]+/).filter(Boolean).map(Number); return [v[0], v[1], v[2], v[3] ?? 1]; } const n = c.match(/color\\(srgb ([^)]+)\\)/); if (n) { const v = n[1].split(/[\\s\\/]+/).filter(Boolean).map(Number); return [v[0] * 255, v[1] * 255, v[2] * 255, v[3] ?? 1]; } return null; };
+        const over = (top, under) => top.slice(0, 3).map((t, i) => t * top[3] + under[i] * (1 - top[3]));
+        const lum = (c) => { const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+        const box = parse(getComputedStyle(doc.querySelector('.dc-wb-fill-box').closest('.dc-pop') ?? doc.querySelector('.dc-wb-fill-box')).backgroundColor);
+        return [...doc.querySelectorAll('.dc-wb-fill-box .dc-wb-swatch-btn:not(.dc-wb-swatch-none)')].map((b) => {
+          const behindTop = parse(getComputedStyle(b).backgroundColor); const behind = behindTop && behindTop[3] > 0 ? over(behindTop, box) : box.slice(0, 3);
+          const ring = parse(getComputedStyle(b.querySelector('.dc-wb-swatch')).boxShadow); return { name: b.dataset.colour, ratio: ring === null ? 0 : Math.round(ratio(over(ring, behind), behind) * 100) / 100 };
+        })`);
+      check(rings.length === 8 && rings.every((r) => r.ratio >= 3), `${tag}: every colour's ring is at least 3:1 against the box (${rings.map((r) => `${r.name} ${r.ratio}`).join(', ')})`);
       await p.shot(`${tag}-01-box`);
       await p.click('.dc-wb-fill-box [data-colour=green]');
       await checkSoon(async () => JSON.stringify(cellOf(await viewItem(p, 'tb_q3'), 1, 1)) === '{"text":"120","fill":"green"}', `${tag}: a click on Green colours the cell, keeping its number as words`);
@@ -416,6 +428,32 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => (await viewItem(p, 'tb_q3')).rows.flat().every((cell) => cell?.fill === 'yellow'), `${tag}: every cell is yellow in one step`);
       await p.guest(`${ED}.doc.undo(); return true`);
       await checkSoon(async () => cellOf(await viewItem(p, 'tb_q3'), 0, 0) === 'Region' && cellOf(await viewItem(p, 'tb_q3'), 1, 1)?.fill === 'blue', `${tag}: and one Undo takes it back`);
+      // The whole table (selected, no cell picked): the box names it, Pink goes on every cell in one step, and a Ctrl+Z
+      // after the selection moved (a click on the empty board), or straight away from the Cell colour button, undoes it.
+      await press(p, 'Escape');
+      await p.guest(`${ED}.view.setSelection(['tb_q3']); return true`);
+      await sleep(200);
+      const wholeBefore = JSON.stringify((await viewItem(p, 'tb_q3')).rows);
+      for (const how of ['a click on the empty board', 'the Cell colour button']) {
+        await p.click('.dc-wb-table-fill');
+        await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box .dc-wb-swatches")', 'the Cell colour box');
+        const named = await p.guest('return doc.querySelector(".dc-wb-fill-box .dc-wb-fill-now").textContent');
+        check(named === 'Every cell: mixed', `${tag}: the whole table's box names every cell, not one (${named})`);
+        await p.click('.dc-wb-fill-box [data-colour=pink]');
+        await checkSoon(async () => (await viewItem(p, 'tb_q3')).rows.flat().every((cell) => cell?.fill === 'pink'), `${tag}: Pink on every cell of the whole table`);
+        await saved(p, `${tag}: whole table pink`);
+        if (how === 'a click on the empty board') {
+          const empty = await p.guest(`const v = ${ED}.view; const s = v.toScreen({ x: 300, y: 330 }); const e = v.element.getBoundingClientRect(); return { x: e.left + s.x, y: e.top + s.y }`);
+          await p.clickAt(empty.x, empty.y);
+          await sleep(200);
+          check((await p.guest(`return ${ED}.view.selection().length`)) === 0, `${tag}: the click on the empty board clears the selection`);
+        }
+        await press(p, 'z', { ctrl: true });
+        await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3')).rows) === wholeBefore, `${tag}: Ctrl+Z after ${how} undoes the whole table's Pink, every cell as it was`);
+        await press(p, 'Escape');
+        await p.guest(`${ED}.view.setSelection(['tb_q3']); return true`);
+        await sleep(200);
+      }
       // A copy of the table onto another page keeps its colours.
       await press(p, 'Escape');
       await p.guest(`${ED}.view.setSelection(['tb_q3']); return true`);
