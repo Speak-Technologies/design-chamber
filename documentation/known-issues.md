@@ -687,3 +687,58 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** rare; the paste works for normal sizes
 **Fix prompt:**
 > In `src/service/whiteboard/media/store.ts` `copy()`, before `stage(board)`, read `mediaTotals(board.dir)` and refuse the file with `mediaOverBoardCapMessage` when `totals.bytes + located.size > BOARD_MEDIA_BYTES_MAX`. Add a test case in `test/service/whiteboard/media-routes.test.ts` (a copy that would go over the cap is refused before anything is staged) and run `npm run check`.
+
+
+### KI-315: The three arrow stickers read the same: "Arrow pointing…" cut off
+🟣 Minor · found 2026-12-21 · `src/shared/board/stickers.ts:145`, `src/ui/whiteboard/tools/stickers.ts` · owner: ui-ux-developer
+**What:** the right, left, down and up arrows are named "Arrow pointing right", "Arrow pointing left" and so on, and in the Stickers picker's name line and tooltips the name is cut at the width, so the arrows all read "Arrow pointing…".
+**Who:** someone picking a sticker by its name, and a screen reader user only if the name is cut in what they hear · **Seen:** visible: three names that look identical
+**Happens:** the Stickers picker at 320 and 390 px · **Effect:** the picture is the only way to tell them apart
+**Why not fixed now:** polish found in browser testing; the stickers work and each button keeps its full name for a screen reader
+**Fix prompt:**
+> Show the whole name or a distinct short one in the Stickers picker (`src/ui/whiteboard/tools/stickers.ts`): let the name line wrap to two lines or put the full name in the button's `title`. If the labels in `src/shared/board/stickers.ts` are shortened ("Arrow right", "Arrow left", "Arrow down", "Arrow up") the backend owner changes them there. Add a check to the stickers part of `whiteboard-draw.mjs` that no two visible names are the same at 320 px.
+
+### KI-316: The phone Pages sheet shows about five of twenty rows and feels tight
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/pages-bar.ts`, `src/ui/styles/whiteboard-organise-pages.css` · owner: ui-ux-developer
+**What:** on the 390 px phone the Pages sheet lists 44 px rows under a header and a foot with Add page, so with 20 pages only about five rows are in view at once.
+**Who:** someone with many pages on a phone · **Seen:** visible: a short list that scrolls a lot
+**Happens:** a board with 14 or more pages on the phone · **Effect:** more scrolling to find a page; nothing breaks
+**Why not fixed now:** it scrolls and every page is reachable; the sheet's height is a design choice
+**Fix prompt:**
+> Let the Pages sheet take more of the phone's height (up to about 80%) and trim the sheet's head and foot padding in `whiteboard-organise-pages.css`, keeping the 44 px rows. Check with 20 pages at 390 x 844 in `whiteboard-organise-pages.mjs` that at least eight rows show.
+
+### KI-317: The rail's page strip with 50 pages shows only "Page 1", and Add page and Add inside… are greyed out without a reason
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/page-strip.ts`, `src/ui/whiteboard/pages-bar.ts` · owner: ui-ux-developer
+**What:** at 320 px the strip shows the open page and nothing says there are 49 more, and once the board has its 50 pages the Add page and Add inside… menu rows are disabled with no line saying why.
+**Who:** someone with a large board on the narrow rail · **Seen:** visible: one tab and two dead rows
+**Happens:** 50 pages at 320 px · **Effect:** they may not find the other pages, and think Add is broken
+**Why not fixed now:** reaching the pages through the Pages control works, and 50 pages is the cap
+**Fix prompt:**
+> In `page-strip.ts` show a count on the strip ("Page 1 of 50") when more than one page exists and the tabs do not all fit. In `pages-bar.ts` give the disabled Add page and Add inside… rows the menu kit's `reason` line ("A board has at most 50 pages."). Cover both in `whiteboard-organise-pages.mjs` at 320 px with 50 pages.
+
+### KI-318: Phone menus (table options, More tools with a selection) cut their last row with no sign that they scroll
+🟣 Minor · found 2026-12-21 · `src/ui/components/kit.ts` (`openMenu`), `src/ui/styles.css` (`.oc-sdk-popup`) · owner: ui-ux-developer
+**What:** a menu taller than the room it has scrolls, but the last row sits half cut at the edge and nothing hints there is more. The menu now never goes past the window's edge, so every row is reachable, but a cut row is still not a clear sign.
+**Who:** anyone on a phone opening a long menu · **Seen:** visible: a half row at the bottom
+**Happens:** the table options menu, and More tools while something is selected, on the phone and in landscape · **Effect:** a tool or an option can be missed
+**Why not fixed now:** the rows are all reachable by scrolling, so the harm is discoverability only
+**Fix prompt:**
+> In `openMenu` snap the menu's height down to a whole number of rows when it has to scroll (so the last visible row is never cut), and add a soft fade at the foot while there is more below (a mask on `.oc-sdk-popup[data-scrolls]`, removed at the end of the scroll). Cover it in `whiteboard-landscape.mjs` (the More tools menu at 667 x 375 shows only whole rows).
+
+### KI-319: Phone formatting row: a divider with an empty half after Connect to…, and the rail's "Replaced 8 in 7 items" notice is small and low contrast in light
+🟡 Nit · found 2026-12-21 · `src/ui/whiteboard/chrome/format-row.ts`, `src/ui/styles/whiteboard.css`, `src/ui/model/board/find-model.ts:115` · owner: ui-ux-developer
+**What:** on the phone, once Connect to… is in the formatting row, the Duplicate and Delete group wraps onto its own line with a divider that has nothing on its left. And on the rail at 320 px the notice after Replace all ("Replaced 8 in 7 items.") is small olive text that is hard to read in the light theme.
+**Who:** a phone user with one item selected; someone using Find and replace on the narrow rail · **Seen:** visible in both
+**Happens:** every time those two states show · **Effect:** looks untidy; the notice is harder to read than it should be
+**Why not fixed now:** nothing is lost; both are polish
+**Fix prompt:**
+> In `format-row.ts` drop the divider when it would be the first thing on a wrapped line. For the notice use the success tone's text colour with the normal 0.8125rem size in `whiteboard.css` and check its contrast against `--oc-elevated` in light and dark at 320 px in `whiteboard-organise-find.mjs`.
+
+### KI-320: Connect to… by keyboard takes eight keys from a selected item, and the first Tab picks the first item on the page, not one near the selection
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/connect-pick.ts`, `src/ui/model/board/connect-pick-model.ts` · owner: ui-ux-developer
+**What:** to connect two items without a pointer the user presses F6 to reach the formatting row, arrows to Connect to…, Enter, then Tab until the target is outlined. Tab starts at the first item in reading order on the page, which is rarely near the selected item.
+**Who:** keyboard users · **Seen:** visible: the outline starts far from the item
+**Happens:** every keyboard connection on a board with more than a few items · **Effect:** many Tab presses for a target that is next to the source
+**Why not fixed now:** it works and says each name; the owner asked for click only plus a keyboard route, not a short one
+**Fix prompt:**
+> In `connect-pick-model.ts` start the Tab order at the item nearest the selected one (by distance between their centres) and walk outward in reading order from there, Shift+Tab the other way. Add the check to the `connect` part of `whiteboard-emoji.mjs`: from a selected sticky the first Tab outlines a neighbour within 400 px.

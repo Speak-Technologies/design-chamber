@@ -50,8 +50,9 @@
   overflow: hidden;
   border: 1px dashed var(--oc-border);
   border-radius: var(--dc-r);
-  background: color-mix(in srgb, var(--oc-elevated) 92%, transparent);
-  color: var(--oc-fg);
+  /* A surface of its own, not see-through: "Uploading, 0%" and Cancel must read over a table or a picture. */
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
   font-size: 0.8125rem;
   text-align: center;
   pointer-events: auto;

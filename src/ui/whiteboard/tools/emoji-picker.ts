@@ -125,6 +125,8 @@ export const openEmojiPicker = (options: EmojiPickerOptions): PopoverHandle => {
   const doc = options.host.ownerDocument;
   const popover = openPopover(options.host, options.anchor, {
     title: 'Emoji',
+    // On a short window (a phone on its side) it covers the tool bar and takes the window's height, so the search stays in view and the grid scrolls.
+    tall: true,
     onClose: () => {
       teardown();
       options.onClose?.();

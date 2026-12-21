@@ -168,6 +168,12 @@ never by writing a file itself.
   to search: the owner's decision. Touch is one tap, and Cancel is 44 px.
 - **Steps:** place an emoji 3 (Insert, Emoji…, the emoji; one more to search); connect two items 3 (select the first,
   Connect to…, click the second).
+- **On a short screen** (a window under 480 px tall and wider than tall, a phone on its side) the picker takes the
+  window's height less an 8 px margin and covers the tool bar strip: the search and the group tabs keep their height, the
+  grid gives way and shows at least two whole rows (16 whole cells at 844 x 390 and 667 x 375, 24 at 932 x 430). Other
+  popovers keep their place beside their button; the shared popover only fills the window when it is asked to (`tall`) and
+  neither side of its button has the room it needs. The More tools menu is cut to the room it has and scrolls, never past
+  the window's edge. The rest of the short layout (docked tool strip, closed message box) is in `pages/whiteboard.md`.
 
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was

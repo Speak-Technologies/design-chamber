@@ -534,23 +534,30 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       }
     }
 
-    // A landscape phone (844 x 390): the window is short, so the grid shrinks to keep at least two rows in view.
+    // A landscape phone (844 x 390, 667 x 375, 932 x 430): the picker is cut to the window, keeps its search in view and shows at
+    // least two WHOLE rows of the grid (a cell counts only when all of it is inside the grid box and the window).
     for (const theme of ['dark', 'light']) {
-      const tag = `landscape-844-${theme}-wb-emoji`;
-      console.log(tag);
-      const p = await open('panel', 844, 390, theme, tag, { device: { ...PHONE.device, insets: { top: 0, right: 34, bottom: 0, left: 34 } } });
-      await openBoard(p);
-      await center(p, 560, 300, 0.6);
-      await openPicker(p);
-      const box = await p.guest(`
-        const pop = doc.querySelector('.dc-wb-emoji-pop'); const r = pop.getBoundingClientRect();
-        const s = doc.querySelector('.dc-wb-emoji-scroll'); const sr = s.getBoundingClientRect();
-        const visibleGrid = Math.max(0, Math.round(Math.min(sr.bottom, r.bottom) - Math.max(sr.top, r.top)));
-        return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: win.innerWidth, h: win.innerHeight, scrollH: s.clientHeight, gridTop: Math.round(sr.top), popBottom: Math.round(r.bottom), visibleGrid, cellH: doc.querySelector('.dc-wb-emoji-cell').getBoundingClientRect().height, cells: doc.querySelectorAll('.dc-wb-emoji-cell').length };`);
-      check(box.l >= 0 && box.r <= box.w && box.t >= 0 && box.b <= box.h, `${tag}: the picker is inside the window (${round(box.l)} to ${round(box.r)} of ${box.w}, ${round(box.t)} to ${round(box.b)} of ${box.h})`);
-      check(box.scrollH >= 80 && box.visibleGrid >= 30 && box.cells > 0, `${tag}: at least two rows of the emoji grid fit and show in the short window (grid ${box.scrollH} px, ${box.visibleGrid} px in view, grid top ${box.gridTop} pop bottom ${box.popBottom})`);
-      await p.shot(`${tag}-01-picker`);
-      await p.close();
+      for (const [width, height] of [[844, 390], [667, 375], [932, 430]]) {
+        const tag = `landscape-${width}-${theme}-wb-emoji`;
+        console.log(tag);
+        const p = await open('panel', width, height, theme, tag, { device: { ...PHONE.device, insets: { top: 0, right: 34, bottom: 0, left: 34 } } });
+        await openBoard(p);
+        await center(p, 560, 300, 0.6);
+        await openPicker(p);
+        const box = await p.guest(`
+          const pop = doc.querySelector('.dc-wb-emoji-pop'); const r = pop.getBoundingClientRect();
+          const s = doc.querySelector('.dc-wb-emoji-scroll'); const sr = s.getBoundingClientRect();
+          const search = doc.querySelector('.dc-wb-emoji-search').getBoundingClientRect();
+          const whole = [...doc.querySelectorAll('.dc-wb-emoji-cell')].map((c) => c.getBoundingClientRect())
+            .filter((c) => c.top >= sr.top - 0.5 && c.bottom <= sr.bottom + 0.5 && c.top >= 0 && c.bottom <= win.innerHeight && c.left >= sr.left - 0.5 && c.right <= sr.right + 0.5);
+          return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: win.innerWidth, h: win.innerHeight, whole: whole.length, rows: new Set(whole.map((c) => Math.round(c.top))).size, gridH: Math.round(sr.height),
+            searchIn: search.top >= r.top && search.bottom <= r.bottom && search.bottom <= win.innerHeight };`);
+        check(box.l >= 0 && box.r <= box.w && box.t >= 0 && box.b <= box.h, `${tag}: the picker is inside the window (${round(box.l)} to ${round(box.r)} of ${box.w}, ${round(box.t)} to ${round(box.b)} of ${box.h})`);
+        check(box.searchIn, `${tag}: the search field stays in view`);
+        check(box.whole >= 8 && box.rows >= 2, `${tag}: at least two WHOLE rows of emoji show: ${box.whole} whole cells in ${box.rows} rows, the grid ${box.gridH} px tall`);
+        await p.shot(`${tag}-01-picker`);
+        await p.close();
+      }
     }
   }
 

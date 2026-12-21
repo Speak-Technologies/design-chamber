@@ -210,6 +210,9 @@ const TYPE_NAMES: Readonly<Record<string, [string, string]>> = Object.freeze({
   image: ['Picture', 'pictures'],
   video: ['Video', 'videos'],
   table: ['Table', 'tables'],
+  emoji: ['Emoji', 'emoji'],
+  sticker: ['Sticker', 'stickers'],
+  stroke: ['Drawing', 'drawings'],
 });
 
 export const typeName = (type: string, many = false): string => {

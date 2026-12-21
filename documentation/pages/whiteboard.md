@@ -27,7 +27,7 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
 |---|---|
 | Full-screen page | Everything: every tool, the page strip, the formatting row, copy and paste, comments, Versions. |
 | Rail (320 to 480 px) | Full editing, as on the page, with a compact tool bar (see "The tool bar by width"): a sticky takes 2 taps (Sticky, then the board), undo, comments and Ask the agent all work. Each open view keeps its own unsaved changes, so the rail beside the page never writes over the page's. |
-| Phone | The same as the rail, with 44 px controls. Connector, Line and Comment are under **More tools**. |
+| Phone | The same as the rail, with 44 px controls. Connector, Line and Comment are under **More tools**. Turned on its side (a window under 480 px tall and wider than tall) the board gets the room: see "A short screen" below. |
 | View only (a board the type lets you look at but not change) | Select and Hand, zoom, pages, the message box, and **Open full screen**, which says how to get to the page. A drag, a tool key or Delete changes nothing. |
 
 - **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
@@ -35,7 +35,7 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
   text anywhere else, and plain text from another app pastes as a sticky note. Ctrl+D duplicates, Ctrl+A selects
   everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
 - **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
-  Ideas"); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
+  Ideas", "1 emoji on Page 1"; every kind has its own word: pictures, videos, tables, stickers, drawings and so on); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
   message carries the page and the item ids, never their text. Removing the chip (its ×) sends the message without
   them; Esc in the message box goes back to the board and keeps the chip.
   The tool bar's **Ask the agent** moves to the message box.
@@ -82,7 +82,7 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
 | Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
 | Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. One selected picture or video also gets **Alt text** and **Replace file**, and a picture **Crop**. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
-| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Table, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table) and shows only on a board that can be edited. |
+| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table, Emoji…) and shows only on a board that can be edited. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
 | Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
@@ -92,12 +92,15 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 
 | Place | Tools in the bar | The rest |
 |---|---|---|
-| Page | All ten, then Insert | |
-| Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector, Insert | **More tools**: Section, Mind map, Table, Comment |
-| Rail 360 to 439 px | Select, Hand, Sticky, Text, Insert | More tools |
-| Rail under 360 px | Select, Sticky, Insert | More tools |
-| Phone (390 px) | Select, Hand, Sticky, Text, Insert | More tools: Section, Shape, Connector (and Line), Mind map, Table, Comment |
+| Page | All thirteen: Select, Hand, Text, Sticky, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment; then Insert | |
+| Rail 440 px and wider | Select, Hand, Sticky, Text, Draw, Shape, Insert | **More tools**: Section, Eraser, Connector (and Line), Mind map, Table, Stickers, Comment |
+| Rail and phone, 360 to 439 px | Select, Sticky, Text, Draw, Insert | More tools: Hand, Section, Eraser, Shape, Connector (and Line), Mind map, Table, Stickers, Comment |
+| Rail under 360 px | Select, Sticky, Draw, Insert | More tools: everything else, Text and Hand included |
 | View only (a board that can’t be edited) | Select and Hand only | |
+
+Draw has a place in the rail's row at every width, and Connector is under **More tools** even at 480 px: with 44 px
+touch tools that row is already full, and **Connect to…** in the formatting row makes a connector from a selected item
+in three taps (select, Connect to…, tap the other item).
 
 Switching tools is instant: the button is pressed before anything else happens. With the keyboard, a tool that makes
 an item (Sticky note, Text, Shape, Section, Mind map) and then Enter or Space makes it in the middle of the view, as a
@@ -105,9 +108,29 @@ click there would: S, Enter is a sticky ready for typing. A tool picked from the
 menu, hands the keyboard to the board, so the next Enter makes the item (Tab to the bar, Enter on Sticky note,
 Enter: 3 steps). Enter on a selected item, or a double click, opens its words with the caret after them, a
 section's title as a sticky's text; only a section just made has its title selected, so typing replaces it. On a touch
-screen the tools are 44
-px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box. **More tools** shows every
+screen the tools are 44 px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box; at the
+narrowest rail (under 360 px) it is the icon alone, with its name ("Ask the agent") for a screen reader and as its
+tooltip, because the label needs about 16 px more than a 320 px row has. **More tools** shows every
 row in full when the window has room for it, above or below the button; with less room it scrolls.
+
+### A short screen
+
+A window under 480 px tall that is wider than it is tall (a phone on its side, 844 x 390, 667 x 375, 932 x 430) gives
+the board the height instead of the chrome:
+
+- The tool bar is a **docked strip** under the board, not a bar floating over it, with the zoom at its right end. Every
+  tool is still there, in the strip or under **More tools** (which takes the room the window has and scrolls).
+- The message box is **closed** until it is asked for. One tap on **Ask** opens it with the keyboard in it, as one row
+  (the chip, the field and Send) over the foot of the board and above the strip, so the tools stay in reach. A second
+  tap on **Send** sends it. It closes again when the focus leaves it (a tap on the board or a tool); what was typed is
+  kept for next time, and the confirmation stays a few seconds.
+- The bar above is a little shorter. With the on-screen keyboard up on a phone the strip goes (the board has the room
+  above the keyboard, as in portrait).
+- The emoji picker takes the window's height less a margin, covering the strip: the search and the group tabs stay in
+  view and the grid scrolls, showing at least two whole rows.
+- A 44 px control stays 44 px. Nothing else changes: the portrait phone, the rail and the page keep their layouts.
+
+At 844 x 390 the board is about 284 px tall and nothing but the page button and undo and redo sit over it.
 
 ### Notices
 
