@@ -8,6 +8,10 @@
 //   width     Alt+Shift+Right widens a column, and a drag of its edge
 //   copy      Ctrl+C in the cells: tab-separated text, a formula kept as words
 //   caps      a paste past 200 rows keeps what fits and says so
+//   heat      heat colours on a column: the legend with lowest and highest, the menu names the cells that aren't
+//             numbers and offers the scales
+//   move      rows and columns moved by Alt+Shift+Up or Down, the options menu and a drag of their handle; the
+//             header column
 //   removed   the agent removes the table while a cell is typed in: the notice, Put it back with the words
 //   phone     390 px, coarse pointer: the options button is a 44 px target, a tap opens a cell
 //   rail      320 and 480 px
@@ -41,6 +45,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.guest(`const v = ${ED}.view; const r = v.element.getBoundingClientRect(); v.setCamera({ x: r.width / 2 - ${x} * ${scale}, y: r.height / 2 - ${y} * ${scale}, scale: ${scale} }); return true`);
     await sleep(250);
   };
+  const worldToPage = (p, x, y) => p.guest(`const v = ${ED}.view; const s = v.toScreen({ x: ${x}, y: ${y} }); const r = v.element.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }`);
   const active = (p) => p.guest(`return ${ED}.tools.table.active()`);
   const fieldOpen = (p) => p.guest('const i = doc.querySelector(".dc-wb-cell-input"); return !!i && !i.hidden && doc.activeElement === i');
   const typeText = async (p, text) => {
@@ -239,6 +244,107 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => (await said(p)).includes('a table holds up to 200 rows'), `${tag}: and says the rest was left out`);
       await sleep(300);
       await p.shot(`${tag}-04-cap`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ heat colours
+    if (part('heat')) {
+      const tag = `page-1400-${theme}-wb-tables-heat`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'table-board');
+      await center(p, 280, 180, 1.5);
+      await p.guest(`${ED}.view.setSelection(['tb_q3']); ${ED}.tools.table.enter('tb_q3', { r: 1, c: 1 }); return true`);
+      await press(p, 'F10', { shift: true });
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the table options menu');
+      await p.click('.dc-popup [role=menuitem]', { text: 'Heat colours on this column' });
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.heat?.index === 1, `${tag}: heat colours go on column B`);
+      // The legend under the table: the line, lowest and highest.
+      await checkSoon(async () => p.guest('const l = doc.querySelector(".dc-wb-table-legend"); return !!l && !l.hidden'), `${tag}: a legend shows under the table`);
+      const legend = await p.guest('const l = doc.querySelector(".dc-wb-table-legend"); return { text: l.textContent, label: l.getAttribute("aria-label") }');
+      check(legend.text === 'Column B:90200', `${tag}: the legend says the column, its lowest and highest (${legend.text})`);
+      check(legend.label === 'Heat colours on column B: lowest 90, highest 200. 2 cells aren’t numbers', `${tag}: and is read as a sentence (${legend.label})`);
+      await sleep(300);
+      await p.shot(`${tag}-01-legend`);
+      // The menu names the cells that are not numbers, and offers the scales.
+      await p.guest('doc.querySelector(".dc-wb-table-options").click(); return true');
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the options menu again');
+      const items = await menuItems(p);
+      check(items.some((t) => t.includes('2 cells aren’t numbers') && t.includes('B1 and B5 are left without a colour.')), `${tag}: the menu names the cells that aren't numbers (${items.find((t) => t.includes('numbers'))})`);
+      check(items.some((t) => t.includes('Heat scale: green to red (on)')) && items.some((t) => t.includes('Heat scale: red to green')), `${tag}: and offers the scales, the one in use marked`);
+      await p.shot(`${tag}-02-menu`);
+      await p.click('.dc-popup [role=menuitem]', { text: 'Heat scale: red to green' });
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.heat?.scale === 'red-green', `${tag}: a scale is chosen from the menu`);
+      await saved(p, tag);
+      check((await fileItem(p, 'table-board', 'tb_q3'))?.heat?.scale === 'red-green', `${tag}: and saved`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.heat?.scale === 'green-red', `${tag}: one Undo puts the scale back`);
+      // Without a selection the legend goes.
+      await press(p, 'Escape');
+      await press(p, 'Escape');
+      await p.guest(`${ED}.view.setSelection([]); return true`);
+      await sleep(200);
+      check(await p.guest('return doc.querySelector(".dc-wb-table-legend").hidden'), `${tag}: the legend shows only while the table is selected`);
+      await p.close();
+    }
+
+    // ------------------------------------------------------------ move rows and columns
+    if (part('move')) {
+      const tag = `page-1400-${theme}-wb-tables-move`;
+      console.log(tag);
+      const p = await open('page', 1400, 900, theme, tag);
+      await openBoard(p, 'table-board');
+      await center(p, 280, 180, 1.5);
+      await p.guest(`${ED}.view.setSelection(['tb_q3']); ${ED}.tools.table.enter('tb_q3', { r: 1, c: 1 }); return true`);
+      await sleep(200);
+      const handles = await p.guest('return [...doc.querySelectorAll(".dc-wb-table-move")].map((n) => ({ axis: n.dataset.axis, hidden: n.hidden, w: n.getBoundingClientRect().width }))');
+      check(handles.length === 2 && handles.every((n) => !n.hidden && n.w >= 24), `${tag}: the active cell's row and column have a handle (${JSON.stringify(handles)})`);
+      await p.shot(`${tag}-01-handles`);
+      // The keyboard: Alt+Shift+Down moves the row, the cell goes with it; one Undo.
+      await press(p, 'ArrowDown', { alt: true, shift: true });
+      await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3'))?.rows?.[2]) === '["North",120,140,180]', `${tag}: Alt+Shift+Down moves the row down`);
+      check(JSON.stringify((await active(p))?.cell) === JSON.stringify({ r: 2, c: 1 }), `${tag}: the cell goes with it`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3'))?.rows?.[1]) === '["North",120,140,180]', `${tag}: one Undo puts the row back`);
+      // The menu: Move column right, and the first column can't move left.
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 1, c: 1 }); return true`);
+      await press(p, 'F10', { shift: true });
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the options menu');
+      const items = await menuItems(p);
+      check(['Move row up', 'Move row down', 'Move column left', 'Move column right'].every((n) => items.some((t) => t.includes(n))), `${tag}: the options menu moves rows and columns`);
+      await p.click('.dc-popup [role=menuitem]', { text: 'Move column right' });
+      await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3'))?.rows?.[0]) === '["Region","Q2","Q1","Q3"]', `${tag}: Move column right swaps Q1 and Q2`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3'))?.rows?.[0]) === '["Region","Q1","Q2","Q3"]', `${tag}: one Undo puts the column back`);
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 1, c: 0 }); return true`);
+      await press(p, 'F10', { shift: true });
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the options menu');
+      check((await menuItems(p)).some((t) => t.includes('Move column left') && t.includes('This is the first column.')), `${tag}: the first column says why it can't move left`);
+      await press(p, 'Escape');
+      // A drag of the column handle past the middle of two columns on puts it there.
+      await p.guest(`${ED}.tools.table.enter('tb_q3', { r: 1, c: 1 }); return true`);
+      await sleep(150);
+      const from = await p.guest('const r = doc.querySelector(".dc-wb-table-move[data-axis=col]").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+      const target = await worldToPage(p, 40 + 480 * 0.93, 40);
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
+      await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+      for (let n = 1; n <= 8; n += 1) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + ((target.x - from.x) * n) / 8, y: from.y, button: 'left', buttons: 1 });
+      await sleep(100);
+      await p.shot(`${tag}-02-dragging`);
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: target.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+      await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3'))?.rows?.[0]) === '["Region","Q2","Q3","Q1"]', `${tag}: a drag of the column handle moves Q1 to the end`);
+      check(JSON.stringify((await active(p))?.cell) === JSON.stringify({ r: 1, c: 3 }), `${tag}: the cell goes with the column`);
+      await saved(p, tag);
+      check(JSON.stringify((await fileItem(p, 'table-board', 'tb_q3'))?.rows?.[1]) === '["North",140,180,120]', `${tag}: the moved column is saved with its cells`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await checkSoon(async () => JSON.stringify((await viewItem(p, 'tb_q3'))?.rows?.[0]) === '["Region","Q1","Q2","Q3"]', `${tag}: one Undo puts the dragged column back`);
+      // Header column on.
+      await press(p, 'F10', { shift: true });
+      await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the options menu');
+      await p.click('.dc-popup [role=menuitem]', { text: 'Turn header column on' });
+      await checkSoon(async () => (await viewItem(p, 'tb_q3'))?.header?.col === true && (await viewItem(p, 'tb_q3'))?.header?.row === true, `${tag}: the header column turns on beside the header row`);
+      await sleep(300);
+      await p.shot(`${tag}-03-header-column`);
       await p.close();
     }
 

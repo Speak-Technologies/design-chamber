@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { applyOps } from '../../../src/shared/board/ops.ts';
+import { applyOps, applyWithInverse } from '../../../src/shared/board/ops.ts';
 import type { BoardFile, BoardItem, BoardOp } from '../../../src/shared/board/schema.ts';
 import { parseTsv } from '../../../src/shared/board/table/tsv.ts';
 import { BOARD_TABLE_COLS_MAX, BOARD_TABLE_ROWS_MAX } from '../../../src/shared/limits.ts';
@@ -18,6 +18,10 @@ import {
   colWidthOps,
   deleteColOps,
   deleteRowOps,
+  headerColOps,
+  moveColOps,
+  moveRowOps,
+  moveTarget,
   headerRowOps,
   heatOps,
   insertColOps,
@@ -131,6 +135,11 @@ test('a column width, the header row, an alignment and heat on or off are one st
   assert.equal((apply(item, colWidthOps(item, frame(item), 0, 5)).cols as { w: number }[])[0]?.w, 40, 'never narrower than the limit');
   assert.deepEqual(apply(item, headerRowOps(item, true)).header, { row: true });
   assert.deepEqual(headerRowOps(item, false), []);
+  // The header column, on its own and beside the header row (each keeps the other).
+  const both = apply(apply(item, headerRowOps(item, true)), headerColOps(apply(item, headerRowOps(item, true)), true));
+  assert.deepEqual(both.header, { row: true, col: true });
+  assert.deepEqual(apply(both, headerColOps(both, false)).header, { row: true, col: false });
+  assert.deepEqual(headerColOps(item, false), []);
   assert.equal((apply(item, alignColOps(item, frame(item), 1, 'center')).cols as { align?: string }[])[1]?.align, 'center');
   const hot = apply(item, heatOps(item, 'col', 1, 'red-green'));
   assert.deepEqual(hot.heat, { axis: 'col', index: 1, scale: 'red-green' });
@@ -148,4 +157,48 @@ test('screen reader names say the size and the cell', () => {
   assert.equal(tableLabel(t3()), 'Table, 3 rows and 3 columns');
   assert.equal(cellLabel(t3(), { r: 1, c: 2 }), 'Row 2, column 3: 3');
   assert.equal(cellLabel({ ...t3(), rows: [['']] } as BoardItem, { r: 0, c: 0 }), 'Row 1, column 1, empty');
+});
+
+test('a row moves to a new place with its cells, in one step; the heat row follows it', () => {
+  const item = { ...t3(), heat: { axis: 'row', index: 2, scale: 'green-red' } } as BoardItem;
+  const down = apply(item, moveRowOps(item, 0, 2));
+  assert.deepEqual(down.rows, [['1', '2', '3'], ['x', 'y', 'z'], ['a', 'b', 'c']]);
+  assert.deepEqual(down.heat, { axis: 'row', index: 1, scale: 'green-red' }, 'the heat row x y z is now the second');
+  const up = apply(item, moveRowOps(item, 2, 0));
+  assert.deepEqual(up.rows, [['x', 'y', 'z'], ['a', 'b', 'c'], ['1', '2', '3']]);
+  assert.deepEqual(up.heat, { axis: 'row', index: 0, scale: 'green-red' }, 'the moved heat row keeps its colours');
+  assert.equal(up.h, item.h, 'the table keeps its size');
+  assert.deepEqual(moveRowOps(item, 1, 1), [], 'no move is no step');
+  assert.deepEqual(moveRowOps(item, 0, 3), [], 'past the last row is no move');
+  assert.deepEqual(moveRowOps(item, -1, 0), []);
+});
+
+test('a column moves with its cells, width and alignment; the heat column follows; the width of the table stays', () => {
+  const item = { ...t3(), cols: [{ w: 100 }, { w: 120, align: 'center' }, { w: 140 }], heat: { axis: 'col', index: 0, scale: 'red-green' } } as BoardItem;
+  const right = apply(item, moveColOps(item, frame(item), 1, 2));
+  assert.deepEqual(right.rows, [['a', 'c', 'b'], ['1', '3', '2'], ['x', 'z', 'y']]);
+  assert.deepEqual(right.cols, [{ w: 100 }, { w: 140 }, { w: 120, align: 'center' }]);
+  assert.deepEqual(right.heat, { axis: 'col', index: 0, scale: 'red-green' }, 'a heat column not moved stays');
+  const first = apply(item, moveColOps(item, frame(item), 0, 2));
+  assert.deepEqual((first.rows as unknown[][])[0], ['b', 'c', 'a']);
+  assert.deepEqual(first.heat, { axis: 'col', index: 2, scale: 'red-green' }, 'the heat column moves with its cells');
+  assert.equal(first.w, item.w);
+  assert.deepEqual(moveColOps(item, frame(item), 2, 2), []);
+  assert.deepEqual(moveColOps(item, frame(item), 2, 3), []);
+  // Undo is the inverse ops: the table comes back as it was.
+  const out = applyWithInverse(board([item]), moveColOps(item, frame(item), 0, 2));
+  const back = applyOps(out.board, out.inverse);
+  assert.deepEqual(back.board.pages[0]?.items[0], item);
+});
+
+test('a drop point picks the row or column a dragged one goes to', () => {
+  const item = t3();
+  const geo = { xs: [0, 120, 240, 360], ys: [0, 40, 80, 120] };
+  // Dragging column 0 past the middle of column 1 lands it at 1; before the middle keeps it.
+  assert.equal(moveTarget(geo.xs, 0, 200), 1);
+  assert.equal(moveTarget(geo.xs, 0, 100), 0);
+  assert.equal(moveTarget(geo.xs, 0, 500), 2);
+  assert.equal(moveTarget(geo.xs, 2, -40), 0);
+  assert.equal(moveTarget(geo.ys, 2, 50), 1);
+  void item;
 });

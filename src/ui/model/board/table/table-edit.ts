@@ -229,6 +229,80 @@ export const headerRowOps = (item: BoardItem, on: boolean): BoardOp[] => {
   return [{ op: 'set', id: item.id, props: { header: { ...own, row: on } } }];
 };
 
+/** The header column (the first column bold on the header tint) on or off; the header row is kept as it is. */
+export const headerColOps = (item: BoardItem, on: boolean): BoardOp[] => {
+  const header = tableHeader(item);
+  if (header.col === on) return [];
+  const own = typeof item.header === 'object' && item.header !== null && !Array.isArray(item.header) ? (item.header as JsonObject) : {};
+  return [{ op: 'set', id: item.id, props: { header: { ...own, col: on } } }];
+};
+
+/** Where index `i` is after the line at `from` moved to `to`. */
+const movedIndex = (i: number, from: number, to: number): number => {
+  if (i === from) return to;
+  if (from < to && i > from && i <= to) return i - 1;
+  if (from > to && i >= to && i < from) return i + 1;
+  return i;
+};
+
+/** The heat line after a row or column moved: it goes where its cells went. */
+const heatMoved = (item: BoardItem, axis: 'row' | 'col', from: number, to: number): BoardOp[] => {
+  const line = heatLine(item);
+  if (line === null || line.axis !== axis) return [];
+  const index = movedIndex(line.index, from, to);
+  return index === line.index ? [] : [{ op: 'set', id: item.id, props: { heat: { ...(item.heat as JsonObject), index } } }];
+};
+
+/** Row `from` moved to be row `to`, its cells with it (one step; the table keeps its size). */
+export const moveRowOps = (item: BoardItem, from: number, to: number): BoardOp[] => {
+  const rows = tableRows(item);
+  if (from === to || from < 0 || to < 0 || from >= rows.length || to >= rows.length) return [];
+  const line = (rows[from] ?? []) as JsonValue[];
+  return [
+    { op: 'rows', id: item.id, at: from, insert: 0, remove: 1 },
+    { op: 'rows', id: item.id, at: to, insert: 1, remove: 0, data: [line.slice()] },
+    ...heatMoved(item, 'row', from, to),
+  ];
+};
+
+/** Column `from` moved to be column `to`, with its cells, width and alignment (one step; the table keeps its width). */
+export const moveColOps = (item: BoardItem, frame: Box, from: number, to: number): BoardOp[] => {
+  const { cols } = tableSize(item);
+  if (from === to || from < 0 || to < 0 || from >= cols || to >= cols) return [];
+  const column = tableRows(item).map((row) => (row[from] ?? '') as JsonValue);
+  const widths = drawnColWidths(item, frame);
+  const own = Array.isArray(item.cols) ? (item.cols as JsonObject[]).slice() : null;
+  const [width] = widths.splice(from, 1);
+  widths.splice(to, 0, width ?? TABLE_COL_W);
+  const ops: BoardOp[] = [
+    { op: 'cols', id: item.id, at: from, insert: 0, remove: 1 },
+    { op: 'cols', id: item.id, at: to, insert: 1, remove: 0, data: [column] },
+  ];
+  // The column entries (width, alignment) in their new order; a table without them keeps none.
+  if (own !== null) {
+    const [entry] = own.splice(from, 1);
+    own.splice(to, 0, entry ?? {});
+    ops.push({ op: 'set', id: item.id, props: { cols: own } });
+  }
+  return [...ops, ...heatMoved(item, 'col', from, to)];
+};
+
+/**
+ * Where a row or column dragged from `from` lands when the pointer is at `at` (board units along the table), given
+ * the lines' edges (`edges[0]` the table's start, one more than there are lines): past the middle of a neighbour is
+ * its place.
+ */
+export const moveTarget = (edges: readonly number[], from: number, at: number): number => {
+  const count = edges.length - 1;
+  let to = from;
+  for (let n = 0; n < count; n += 1) {
+    const middle = ((edges[n] ?? 0) + (edges[n + 1] ?? 0)) / 2;
+    if (n < from && at < middle) return n;
+    if (n > from && at > middle) to = n;
+  }
+  return to;
+};
+
 /** Column `c`'s text alignment. */
 export const alignColOps = (item: BoardItem, frame: Box, c: number, align: 'left' | 'center' | 'right'): BoardOp[] => {
   const { cols } = tableSize(item);

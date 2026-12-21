@@ -237,6 +237,10 @@
 .dc-wb-player-btn:hover {
   background: var(--oc-hover);
 }
+.dc-wb-player-btn[aria-pressed='true'] {
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
 [data-dc-pointer='coarse'] .dc-wb-player-btn {
   width: var(--dc-touch);
   height: var(--dc-touch);
@@ -308,6 +312,64 @@
   width: var(--dc-touch);
   height: var(--dc-touch);
 }
+.dc-wb-table-legend {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dc-wb-table-legend-line {
+  color: var(--oc-muted);
+}
+.dc-wb-table-legend-num {
+  font-variant-numeric: tabular-nums;
+}
+.dc-wb-table-legend-bar {
+  width: calc(var(--dc-s5) * 3);
+  height: var(--dc-s2);
+  border-radius: var(--dc-r);
+  /* The colours come from the table's heat scale (set inline): they are the table's data, as the cells are. */
+  forced-color-adjust: none;
+}
+.dc-wb-table-move {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--dc-s5);
+  height: var(--dc-s5);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-muted);
+  box-shadow: var(--oc-sdk-float);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.dc-wb-table-move[data-axis='col'] svg {
+  transform: rotate(90deg);
+}
+.dc-wb-table-move:hover,
+.dc-wb-table-move[data-moving='true'] {
+  background: var(--oc-hover);
+  color: var(--oc-elevated-fg);
+}
+.dc-wb-table-move[data-moving='true'] {
+  cursor: grabbing;
+}
+[data-dc-pointer='coarse'] .dc-wb-table-move {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
 .dc-wb-table-grip {
   position: absolute;
   cursor: col-resize;
@@ -362,6 +424,8 @@
   .dc-wb-tile,
   .dc-wb-player,
   .dc-wb-table-options,
+  .dc-wb-table-legend,
+  .dc-wb-table-move,
   .dc-wb-play {
     border: 1px solid CanvasText;
     background: Canvas;
@@ -373,6 +437,14 @@
   }
   .dc-wb-cell-input {
     border-color: Highlight;
+  }
+  .dc-wb-player-btn[aria-pressed='true'] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  /* The cells are drawn without heat colours here, so the legend shows only its numbers. */
+  .dc-wb-table-legend-bar {
+    display: none;
   }
   .dc-wb-surface[data-drop='true'] {
     outline: 2px solid Highlight;

@@ -35,12 +35,17 @@ import {
   deleteColOps,
   deleteRowOps,
   drawnColWidths,
+  headerColOps,
   headerRowOps,
+  HEAT_SCALES,
   heatLine,
   heatOps,
   insertColOps,
   insertRowOps,
   moveCell,
+  moveColOps,
+  moveRowOps,
+  moveTarget,
   newTableOps,
   pasteIntoOps,
   rangeOf,
@@ -50,6 +55,7 @@ import {
   type CellRange,
   type Edit,
 } from '../../model/board/table/table-edit.ts';
+import { heatFacts, type HeatScaleId } from '../../model/board/table/table-heat.ts';
 import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ToolHost } from './tool-host.ts';
@@ -107,13 +113,25 @@ export const createTableController = (deps: TableDeps): TableController => {
   let field: { cell: Cell; was: TableWas; original: string } | null = null;
   /** A column edge being dragged. */
   let drag: { id: string; c: number; startX: number; width: number; now: number; pointer: number } | null = null;
+  /** A row or column being dragged to a new place by its handle. */
+  let moving: { id: string; axis: 'row' | 'col'; from: number; to: number; pointer: number } | null = null;
 
   const layer = h('div', { class: 'dc-wb-table-layer' });
   view.domLayer.append(layer);
   const input = h('textarea', { class: 'dc-wb-cell-input', rows: 1, spellcheck: 'false', autocomplete: 'off', hidden: true });
   const options = h('button', { type: 'button', class: 'oc-sdk dc-wb-table-options', 'aria-label': 'Table options', title: 'Table options (Shift+F10)', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: true }, icon('more', 16));
   const grips = h('div', { class: 'dc-wb-table-grips', hidden: true });
-  layer.append(grips, input, options);
+  // The heat colours' legend under the selected table: the line, its lowest number, the scale, its highest.
+  const legendLine = h('span', { class: 'dc-wb-table-legend-line' });
+  const legendMin = h('span', { class: 'dc-wb-table-legend-num' });
+  const legendBar = h('span', { class: 'dc-wb-table-legend-bar', 'aria-hidden': 'true' });
+  const legendMax = h('span', { class: 'dc-wb-table-legend-num' });
+  const legend = h('div', { class: 'dc-wb-table-legend', role: 'note', hidden: true }, legendLine, legendMin, legendBar, legendMax);
+  // Handles to drag the active cell's row and column to a new place (the options menu and Alt+Shift+Up or Down do it
+  // from the keyboard, so the handles are hidden from screen readers).
+  const rowHandle = h('div', { class: 'dc-wb-table-move', 'data-axis': 'row', 'aria-hidden': 'true', title: 'Drag to move the row (Alt+Shift+Up or Down)', hidden: true }, icon('grip', 14));
+  const colHandle = h('div', { class: 'dc-wb-table-move', 'data-axis': 'col', 'aria-hidden': 'true', title: 'Drag to move the column (Table options, Move column)', hidden: true }, icon('grip', 14));
+  layer.append(grips, legend, rowHandle, colHandle, input, options);
 
   const tableOf = (id: string): BoardItem | null => {
     const item = view.item(id);
@@ -174,6 +192,19 @@ export const createTableController = (deps: TableDeps): TableController => {
     ctx.strokeStyle = theme.accent;
     ctx.lineWidth = 2;
     ctx.strokeRect(box.x, box.y, box.w, box.h);
+    if (moving !== null && moving.id === mode.id && moving.to !== moving.from) {
+      // Where the row or column lands: a guide line at that edge.
+      const edges = moving.axis === 'col' ? geo.xs : geo.ys;
+      const at = edges[moving.to > moving.from ? moving.to + 1 : moving.to] ?? 0;
+      const a = view.toScreen(moving.axis === 'col' ? { x: at, y: frame.y } : { x: frame.x, y: at });
+      const b = view.toScreen(moving.axis === 'col' ? { x: at, y: frame.y + frame.h } : { x: frame.x + frame.w, y: at });
+      ctx.strokeStyle = theme.guide;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
     if (drag !== null && drag.id === mode.id) {
       const x = view.toScreen({ x: (geo.xs[drag.c] ?? 0) + drag.now, y: frame.y }).x;
       const y0 = view.toScreen({ x: 0, y: frame.y }).y;
@@ -205,6 +236,8 @@ export const createTableController = (deps: TableDeps): TableController => {
     const turned = item === null ? false : (view.itemFrame(item.id)?.rotation ?? 0) !== 0;
     options.hidden = item === null || frame === null || host.readOnly();
     grips.hidden = options.hidden || turned;
+    placeLegend(item, frame, turned);
+    placeMoveHandles(item, frame, turned);
     if (item === null || frame === null) {
       input.hidden = true;
       return;
@@ -248,6 +281,100 @@ export const createTableController = (deps: TableDeps): TableController => {
       input.hidden = false;
     } else input.hidden = true;
   };
+
+  /** The legend under a selected table with heat colours on a line that has numbers. */
+  const placeLegend = (item: BoardItem | null, frame: Box | null, turned: boolean): void => {
+    const facts = item === null ? null : heatFacts(item);
+    if (item === null || frame === null || turned || facts === null || facts.min === null || facts.max === null) {
+      legend.hidden = true;
+      return;
+    }
+    legendLine.textContent = `${facts.line}:`;
+    legendMin.textContent = facts.min;
+    legendMax.textContent = facts.max;
+    // The scale's own colours (checked #rrggbb from the heat rules), the same the cells are drawn in.
+    legendBar.style.backgroundImage = `linear-gradient(to right, ${facts.colors.join(', ')})`;
+    legend.setAttribute('aria-label', `Heat colours on ${facts.line.replace(/^Row/, 'row').replace(/^Column/, 'column')}: lowest ${facts.min}, highest ${facts.max}${facts.notNumbers === null ? '' : `. ${facts.notNumbers}`}`);
+    const at = view.toScreen({ x: frame.x, y: frame.y + frame.h });
+    legend.style.left = `${Math.round(at.x)}px`;
+    legend.style.top = `${Math.round(at.y + 6)}px`;
+    legend.hidden = false;
+  };
+
+  /** The row and column handles beside the active cell (cell mode only, not while typing or turned). */
+  const placeMoveHandles = (item: BoardItem | null, frame: Box | null, turned: boolean): void => {
+    const show = item !== null && frame !== null && !turned && mode !== null && mode.id === item.id && field === null && !host.readOnly() && changeable(item);
+    rowHandle.hidden = !show;
+    colHandle.hidden = !show;
+    if (!show || mode === null || item === null || frame === null) return;
+    const geo = tableGeometry(item, frame);
+    const size = deps.coarse === true ? 44 : 24;
+    const cell = mode.active;
+    const rowMid = view.toScreen({ x: frame.x, y: ((geo.ys[cell.r] ?? frame.y) + (geo.ys[cell.r + 1] ?? frame.y)) / 2 });
+    rowHandle.style.left = `${Math.round(rowMid.x - size - 4)}px`;
+    rowHandle.style.top = `${Math.round(rowMid.y - size / 2)}px`;
+    const colMid = view.toScreen({ x: ((geo.xs[cell.c] ?? frame.x) + (geo.xs[cell.c + 1] ?? frame.x)) / 2, y: frame.y });
+    // Kept clear of the options button at the table's top right.
+    const optionsLeft = view.toScreen({ x: frame.x + frame.w, y: frame.y }).x - (deps.coarse === true ? 44 : 28);
+    colHandle.style.left = `${Math.round(Math.min(colMid.x - size / 2, optionsLeft - size - 4))}px`;
+    colHandle.style.top = `${Math.round(colMid.y - size - 4)}px`;
+  };
+
+  /** Commits a row or column move and keeps the active cell on the line that moved. */
+  const commitMove = (item: BoardItem, frame: Box, axis: 'row' | 'col', from: number, to: number): void => {
+    const ops = axis === 'row' ? moveRowOps(item, from, to) : moveColOps(item, frame, from, to);
+    if (ops.length === 0 || mode === null) return;
+    host.commit(ops, axis === 'row' ? 'Move row' : 'Move column');
+    const at = mode.active;
+    moveTo(axis === 'row' ? { r: to, c: at.c } : { r: at.r, c: to });
+  };
+
+  const handleDrag = (handle: HTMLElement, axis: 'row' | 'col'): void => {
+    const along = (event: PointerEvent): number => {
+      const rect = view.element.getBoundingClientRect();
+      const world = view.toWorld({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+      return axis === 'col' ? world.x : world.y;
+    };
+    handle.addEventListener('pointerdown', (event) => {
+      if (mode === null || event.button !== 0) return;
+      const item = tableOf(mode.id);
+      if (item === null || !changeable(item)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      const from = axis === 'row' ? mode.active.r : mode.active.c;
+      moving = { id: item.id, axis, from, to: from, pointer: event.pointerId };
+      handle.dataset.moving = 'true';
+      try {
+        handle.setPointerCapture(event.pointerId);
+      } catch {
+        // A synthetic pointer cannot be captured; the drag still works while it stays on the handle.
+      }
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (moving === null || event.pointerId !== moving.pointer) return;
+      const item = tableOf(moving.id);
+      const frame = frameOf(moving.id);
+      if (item === null || frame === null) return;
+      const geo = tableGeometry(item, frame);
+      moving.to = moveTarget(axis === 'col' ? geo.xs : geo.ys, moving.from, along(event));
+      view.requestOverlay();
+    });
+    const end = (event: PointerEvent, keep: boolean): void => {
+      if (moving === null || event.pointerId !== moving.pointer) return;
+      const done = moving;
+      moving = null;
+      delete handle.dataset.moving;
+      const item = tableOf(done.id);
+      const frame = frameOf(done.id);
+      if (keep && item !== null && frame !== null && done.to !== done.from) commitMove(item, frame, done.axis, done.from, done.to);
+      view.requestOverlay();
+    };
+    handle.addEventListener('pointerup', (event) => end(event, true));
+    handle.addEventListener('pointercancel', (event) => end(event, false));
+    handle.addEventListener('lostpointercapture', (event) => end(event, false));
+  };
+  handleDrag(rowHandle, 'row');
+  handleDrag(colHandle, 'col');
 
   // ---------------------------------------------------------------- column widths by dragging
   const gripFor = (c: number): HTMLElement => {
@@ -325,6 +452,7 @@ export const createTableController = (deps: TableDeps): TableController => {
       }
     }
     if (refocus) view.element.focus({ preventScroll: true });
+    placeDom();
     view.requestOverlay();
   };
 
@@ -332,6 +460,8 @@ export const createTableController = (deps: TableDeps): TableController => {
     if (mode === null) return;
     mode = { ...mode, active: cell, anchor: extend ? mode.anchor : cell };
     say(cell);
+    // The row and column handles follow the active cell.
+    placeDom();
     view.requestOverlay();
   };
 
@@ -365,6 +495,19 @@ export const createTableController = (deps: TableDeps): TableController => {
   input.addEventListener('pointerdown', (event) => event.stopPropagation());
 
   // ---------------------------------------------------------------- the options menu
+  /** With heat colours on: the cells that are not numbers, by name, then the scales and Off. */
+  const heatEntries = (item: BoardItem): MenuEntry[] => {
+    const facts = heatFacts(item);
+    const entries: MenuEntry[] = [];
+    if (facts?.notNumbers !== null && facts?.notNumbers !== undefined) entries.push({ id: 'heat-facts', label: facts.notNumbers, disabled: true, reason: facts.named ?? '' });
+    for (const scale of HEAT_SCALES) {
+      const on = facts?.scale === (scale.id as HeatScaleId);
+      entries.push({ id: `heat-scale-${scale.id}`, label: `Heat scale: ${scale.label.toLowerCase()}${on ? ' (on)' : ''}` });
+    }
+    entries.push({ id: 'heat-off', label: 'Heat colours off' });
+    return entries;
+  };
+
   const edits = (id: string, cell: Cell): { entries: MenuEntry[]; run: (choice: string) => void } => {
     const item = tableOf(id);
     const frame = frameOf(id);
@@ -372,18 +515,28 @@ export const createTableController = (deps: TableDeps): TableController => {
     const { rows, cols } = tableSize(item);
     const heat = heatLine(item);
     const headerOn = typeof item.header === 'object' && item.header !== null && (item.header as Record<string, unknown>).row === true;
+    const headerColOn = typeof item.header === 'object' && item.header !== null && (item.header as Record<string, unknown>).col === true;
     const entries: MenuEntry[] = [
       { id: 'row-above', label: 'Add row above', hint: 'Alt+Up' },
       { id: 'row-below', label: 'Add row below', hint: 'Alt+Down' },
       { id: 'col-left', label: 'Add column left', hint: 'Alt+Left' },
       { id: 'col-right', label: 'Add column right', hint: 'Alt+Right' },
+      { separator: true },
+      { id: 'move-row-up', label: 'Move row up', hint: 'Alt+Shift+Up', ...(cell.r <= 0 ? { disabled: true, reason: 'This is the first row.' } : {}) },
+      { id: 'move-row-down', label: 'Move row down', hint: 'Alt+Shift+Down', ...(cell.r >= rows - 1 ? { disabled: true, reason: 'This is the last row.' } : {}) },
+      { id: 'move-col-left', label: 'Move column left', ...(cell.c <= 0 ? { disabled: true, reason: 'This is the first column.' } : {}) },
+      { id: 'move-col-right', label: 'Move column right', ...(cell.c >= cols - 1 ? { disabled: true, reason: 'This is the last column.' } : {}) },
+      { separator: true },
       { id: 'header', label: headerOn ? 'Turn header row off' : 'Turn header row on' },
+      { id: 'header-col', label: headerColOn ? 'Turn header column off' : 'Turn header column on' },
       { id: 'align-left', label: 'Align column left' },
       { id: 'align-center', label: 'Align column centre' },
       { id: 'align-right', label: 'Align column right' },
+      { separator: true },
       { id: 'heat-col', label: heat?.axis === 'col' && heat.index === cell.c ? 'Heat colours on this column (on)' : 'Heat colours on this column' },
       { id: 'heat-row', label: heat?.axis === 'row' && heat.index === cell.r ? 'Heat colours on this row (on)' : 'Heat colours on this row' },
-      ...(heat !== null ? [{ id: 'heat-off', label: 'Heat colours off' }] : []),
+      ...(heat !== null ? heatEntries(item) : []),
+      { separator: true },
       { id: 'copy', label: 'Copy cells', hint: 'Ctrl+C' },
       { id: 'row-delete', label: 'Delete row', hint: 'Alt+Backspace', destructive: true, ...(rows <= 1 ? { disabled: true, reason: 'A table keeps at least one row.' } : {}) },
       { id: 'col-delete', label: 'Delete column', hint: 'Alt+Shift+Backspace', destructive: true, ...(cols <= 1 ? { disabled: true, reason: 'A table keeps at least one column.' } : {}) },
@@ -414,6 +567,17 @@ export const createTableController = (deps: TableDeps): TableController => {
         case 'header':
           host.commit(headerRowOps(now, !headerOn), headerOn ? 'Header row off' : 'Header row on');
           break;
+        case 'move-row-up':
+        case 'move-row-down':
+          commitMove(now, box, 'row', cell.r, cell.r + (choice === 'move-row-up' ? -1 : 1));
+          break;
+        case 'move-col-left':
+        case 'move-col-right':
+          commitMove(now, box, 'col', cell.c, cell.c + (choice === 'move-col-left' ? -1 : 1));
+          break;
+        case 'header-col':
+          host.commit(headerColOps(now, !headerColOn), headerColOn ? 'Header column off' : 'Header column on');
+          break;
         case 'align-left':
         case 'align-center':
         case 'align-right':
@@ -428,6 +592,13 @@ export const createTableController = (deps: TableDeps): TableController => {
         case 'heat-off':
           host.commit(heatOps(now, 'col', 0, null), 'Heat colours off');
           break;
+        case 'heat-scale-green-red':
+        case 'heat-scale-red-green':
+        case 'heat-scale-blue': {
+          const line = heatLine(now);
+          if (line !== null) host.commit(heatOps(now, line.axis, line.index, choice.slice('heat-scale-'.length)), 'Heat scale');
+          break;
+        }
         case 'copy':
           void copyOut(copyRangeText(now, mode !== null && mode.id === id ? rangeOf(mode.anchor, mode.active) : { r0: 0, c0: 0, r1: rows - 1, c1: cols - 1 }));
           break;
@@ -493,6 +664,12 @@ export const createTableController = (deps: TableDeps): TableController => {
     if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
       take();
       openOptions();
+      return;
+    }
+    if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && changeable(item)) {
+      // Alt+Shift+Up or Down moves the row (the handle's drag, from the keyboard).
+      take();
+      commitMove(item, frame, 'row', at.r, at.r + (event.key === 'ArrowUp' ? -1 : 1));
       return;
     }
     if (event.altKey && changeable(item)) {
