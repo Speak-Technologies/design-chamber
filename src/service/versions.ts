@@ -632,6 +632,25 @@ export const letterCaseRenames = (rel: string, onDisk: string): { from: string; 
 };
 
 /**
+ * Runs one restore's letter case renames, a file's `letterCaseRenames` at a time. A step that was refused is not tried
+ * again, and a later file that needs it is left as it is: a folder Windows holds open would refuse it for every file
+ * below, each time only after all of `renameWithRetry`'s waits.
+ */
+export const createCaseRenamer = (renameStep: (from: string, to: string) => Promise<void>): ((steps: readonly { from: string; to: string }[]) => Promise<void>) => {
+  const refused = new Set<string>();
+  return async (steps) => {
+    for (const { from, to } of steps) {
+      const step = `${from}\0${to}`;
+      if (refused.has(step)) return;
+      await renameStep(from, to).catch((error: unknown) => {
+        refused.add(step);
+        throw error;
+      });
+    }
+  };
+};
+
+/**
  * One large media file into `.versions/objects/<aa>/<sha>` without copying when the disk allows: a clone, else a hard
  * link (the asset, and so the object, made read-only), else a copy while `budget.copyLeft` allows, else nothing (by
  * reference). Every folder on the way must be real, as for `putObject`. The caller verifies the object's hash.
@@ -1290,6 +1309,8 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
               }
             });
             await rename(tmp, destination);
+            // A rename onto another link of the same file does nothing and leaves `tmp` behind.
+            await rm(tmp, { force: true }).catch(() => undefined);
           } catch (error) {
             await rm(tmp, { force: true }).catch(() => undefined);
             throw error;
@@ -1304,11 +1325,12 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     }
     if (linkMedia && caseFolds) {
       const diskName = createDiskNames(designDir);
+      const renameCase = createCaseRenamer((from, to) => renameWithRetry(path.join(designDir, ...from.split('/')), path.join(designDir, ...to.split('/'))));
       for (const [rel] of restoring) {
         // Only a plain file reached without a link is renamed; one by reference that is gone is not there at all.
         if ((await resolvePlainTarget(designDir, rel.split('/')).catch(() => null)) === null) continue;
         try {
-          for (const { from, to } of letterCaseRenames(rel, (await diskName(rel)) ?? rel)) await renameWithRetry(path.join(designDir, ...from.split('/')), path.join(designDir, ...to.split('/')));
+          await renameCase(letterCaseRenames(rel, (await diskName(rel)) ?? rel));
         } catch (error) {
           // The bytes are back either way: the board's check names the file and its letter case.
           log.warn('versions.restore-name-failed', { ...who(slug), error: messageOf(error) });

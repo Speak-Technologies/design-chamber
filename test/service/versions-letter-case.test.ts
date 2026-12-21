@@ -1,16 +1,17 @@
 // A board restore between versions whose files differ only by letter case (QA of PR 6b's Windows fix). The first group
 // runs on every disk: two names that differ by case are two files on Linux. The second needs a disk that ignores case
-// (Windows and macOS CI).
-// Mutations that must turn it red: the rename loop in `restoreNow`, or `caseFolds` in `relsToRemoveOnRestore`.
+// (Windows and macOS CI). The last two run on Linux: one rename of a refused folder per restore, and no temp file left.
+// Mutations that must turn it red: the rename loop in `restoreNow`, `caseFolds` in `relsToRemoveOnRestore`, the refused
+// set in `createCaseRenamer`, or the `rm` after the media rename.
 
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import { createChangeHub } from '../../src/service/changes.ts';
 import { foldsCase } from '../../src/service/paths.ts';
-import { createVersionsService, defaultMediaObjectOps, type MediaObjectOps, type VersionTarget } from '../../src/service/versions.ts';
+import { createCaseRenamer, createVersionsService, defaultMediaObjectOps, letterCaseRenames, type MediaObjectOps, type VersionTarget } from '../../src/service/versions.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
 
 const LARGE = 300 * 1024; // past the size from which a picture is linked instead of copied
@@ -118,11 +119,47 @@ test('a link standing under the other letter case is replaced by the restored fi
   assert.deepEqual((await readdir(path.dirname(dir))).sort(), ['ideas', 'outside.png']);
 });
 
-test('a large picture whose letter case alone changed comes back by its hard link with no temp file left in assets/', { skip: foldsCase() ? false : 'needs a disk that ignores letter case (Windows, macOS)', todo: 'known issue: a rename onto another link of the same file does nothing on macOS, so the temp name stays' }, async (t) => {
+test('a large picture whose letter case alone changed comes back by its hard link with no temp file left in assets/', { skip: foldsCase() ? false : 'needs a disk that ignores letter case (Windows, macOS)' }, async (t) => {
   const { dir, versions, put, tree, snapshot } = await rig(t, OPS.link ?? defaultMediaObjectOps);
   await put('assets/same.png', 'same', LARGE);
   const v1 = await snapshot();
   await rename(path.join(dir, 'assets', 'same.png'), path.join(dir, 'assets', 'Same.png'));
+  await versions.restore('ideas', v1.id);
+  assert.deepEqual(await tree(), { 'assets/same.png': 'same' });
+});
+
+test('a refused folder rename is tried once in a restore, not again for each of the 30 files in the folder', async () => {
+  const tried: string[] = [];
+  // Stands for `renameWithRetry` with its retries spent: one call here is one whole set of them.
+  const renameCase = createCaseRenamer(async (from, to) => {
+    tried.push(`${from} > ${to}`);
+    throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+  });
+  let refused = 0;
+  for (let i = 0; i < 30; i += 1) await renameCase(letterCaseRenames(`assets/trip/${i}.png`, `assets/Trip/${i}.png`)).catch(() => (refused += 1));
+  assert.deepEqual(tried, ['assets/Trip > assets/trip']);
+  assert.equal(refused, 1, 'one warning for the folder, not one for each file');
+});
+
+// Linux and macOS do nothing when a file is renamed onto another link of itself. A disk that ignores case meets this
+// when only a linked picture's letter case changed; here the link op puts that other link in place itself.
+test('a rename onto another link of the same picture leaves no temp file in assets/', { skip: process.platform === 'win32' ? 'the POSIX rule for renaming one link onto another' : false }, async (t) => {
+  let standing: string | null = null;
+  const ops: MediaObjectOps = {
+    ...defaultMediaObjectOps,
+    clone: refuse,
+    link: async (src, dest) => {
+      await link(src, dest);
+      if (standing === null) return;
+      await rm(standing, { force: true });
+      await link(src, standing);
+    },
+  };
+  const { dir, versions, put, tree, snapshot } = await rig(t, ops);
+  await put('assets/same.png', 'same', LARGE);
+  const v1 = await snapshot();
+  await put('assets/same.png', 'other');
+  standing = path.join(dir, 'assets', 'same.png');
   await versions.restore('ideas', v1.id);
   assert.deepEqual(await tree(), { 'assets/same.png': 'same' });
 });
