@@ -56,8 +56,9 @@ Settle the viewports before you design: every screen is rendered at every viewpo
 
 1. Derive them from the project first. Design Chamber found no breakpoints in the project (or no project is open).
 2. If the project or brief makes it clear (a desktop-only admin console, a mobile app), use that and state it as an assumption; no question needed.
-3. Otherwise ask which viewports to show, recommending the defaults **Laptop 1280×800 + Phone 390×844**. Add Tablet 768×1024 when the layout changes there, Desktop 1440×900 for wide dashboards, 1080×1080 for social posts, 794×1123 for A4 print. Never assume desktop-only for a product people use on phones.
-4. Record the agreed viewports in design.json `viewports` (1–8 items; width 200–3840, height 200–4320).
+3. Otherwise ask which viewports to show, recommending the defaults **Laptop 1280×800 + Phone 390×844**. Add Tablet 768×1024 when the layout changes there, Desktop 1440×900 for wide dashboards. Never assume desktop-only for a product people use on phones.
+4. For a post, story, ad, deck or print piece the size comes from where it will be used, so ask that and leave Laptop and Phone out: 1080×1350 for an Instagram post or carousel, 1080×1920 for a story, 1920×1080 for slides, 794×1123 for A4 print.
+5. Record the agreed viewports in design.json `viewports` (1–8 items; width 200–3840, height 200–4320).
 
 design.json lists now: Laptop 1280×800, Phone 390×844 (the extension's defaults until you change them).
 

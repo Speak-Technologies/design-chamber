@@ -1,6 +1,6 @@
 # Motion
 
-Read this before you write duration or easing tokens, the motion pattern, or any example with a `transition` or `animation`. Motion in a product UI has three jobs: confirm an action (a press, a toggle), show where something came from or went (a sheet rising from the bottom edge), and keep the user oriented while a layout changes. Anything else is decoration. Leave it out of product screens and keep it for marketing, if anywhere.
+Read this before you write duration or easing tokens, the motion pattern, or any example with a `transition` or `animation`. Motion in a product UI has three jobs: confirm an action (a press, a toggle), show where something came from or went (a sheet rising from the bottom edge), and keep the user oriented while a layout changes. Anything else is decoration: leave it out of product screens. A marketing site may also move to feel good. When the brand does that, record its times as tokens too and say in the note that they are for the website.
 
 ## What the interview decided
 
@@ -35,7 +35,7 @@ Read this before you write duration or easing tokens, the motion pattern, or any
 |---|---|---|---|
 | Tooltip | fade, fast, after a 400 to 600ms hover delay | fade, fast, no delay | Appears at once on keyboard focus |
 | Popover, menu | fade plus scale 0.96 to 1 from the trigger side, base | fade, fast | Origin at the trigger |
-| Modal | scrim fades, dialog fades and scales 0.98 to 1 or rises 8px, slow | fade, base | Focus moves in after the animation starts, not after it ends |
+| Modal | scrim fades, dialog fades and scales 0.98 to 1 or rises 8px, slow | fade, base | Focus moves in after the animation starts, not after it ends. A detail card opened from another card may grow out of it and shrink back |
 | Bottom sheet | slides up from below the screen edge, slow, ease-out | slides down, base, ease-in | Drag to dismiss follows the finger, no easing |
 | Slide-over | slides in from its edge, slow | slides out, base | Content behind stays still |
 | Toast | slides 8 to 16px from its edge plus fade, base | fade, fast | Never animates the rest of the page |

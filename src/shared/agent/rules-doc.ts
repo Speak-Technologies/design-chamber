@@ -326,8 +326,9 @@ const viewportsSection = (context: AgentContext): string[] => {
     '',
     `1. Derive them from the project first. ${found.join(' ')}`,
     '2. If the project or brief makes it clear (a desktop-only admin console, a mobile app), use that and state it as an assumption; no question needed.',
-    `3. Otherwise ask which viewports to show, recommending the defaults **${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}**. Add ${formatViewport(VIEWPORT_TABLET)} when the layout changes there, ${formatViewport(VIEWPORT_DESKTOP)} for wide dashboards, 1080×1080 for social posts, 794×1123 for A4 print. Never assume desktop-only for a product people use on phones.`,
-    `4. Record the agreed viewports in design.json \`viewports\` (1–${VIEWPORTS_MAX} items; width ${VIEWPORT_WIDTH_MIN}–${VIEWPORT_WIDTH_MAX}, height ${VIEWPORT_HEIGHT_MIN}–${VIEWPORT_HEIGHT_MAX}).`,
+    `3. Otherwise ask which viewports to show, recommending the defaults **${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}**. Add ${formatViewport(VIEWPORT_TABLET)} when the layout changes there, ${formatViewport(VIEWPORT_DESKTOP)} for wide dashboards. Never assume desktop-only for a product people use on phones.`,
+    '4. For a post, story, ad, deck or print piece the size comes from where it will be used, so ask that and leave Laptop and Phone out: 1080×1350 for an Instagram post or carousel, 1080×1920 for a story, 1920×1080 for slides, 794×1123 for A4 print.',
+    `5. Record the agreed viewports in design.json \`viewports\` (1–${VIEWPORTS_MAX} items; width ${VIEWPORT_WIDTH_MIN}–${VIEWPORT_WIDTH_MAX}, height ${VIEWPORT_HEIGHT_MIN}–${VIEWPORT_HEIGHT_MAX}).`,
     '',
     `design.json lists now: ${context.viewports.map(formatViewport).join(', ')}${context.pending ? ' (the extension\'s defaults until you change them)' : ''}.`,
   ];
@@ -476,7 +477,7 @@ export const buildBoardCommandText = ({ folder, slug, brief }: BoardCommandInput
   const words = clip(brief.trim(), BRIEF_MAX);
   return [
     ...(words === '' ? ['Brief: none. Ask the user what the board is for.'] : ["Brief (the user's words):", words]),
-    `Make a whiteboard for this brief in ${folder}/. Write artifact.json ("type": "whiteboard") first, then board.json. Read ${BOARD_COMMAND_DOC} in the design-chamber skill before you start. Leave positions out and use sections with "arrange". If the brief is screens to ship or a carousel to post, say in one line that a canvas fits better and offer it. When it's written, run dc check ${slug} and look at the pictures it lists.`,
+    `Make a whiteboard for this brief in ${folder}/. Write artifact.json ("type": "whiteboard") first, then board.json. Read ${BOARD_COMMAND_DOC} in the design-chamber skill before you start. Leave positions out and use sections with "arrange". For a process with decisions, write Mermaid and run dc board ${slug} import <file>. If the brief is screens to ship or a carousel to post, say in one line that a canvas fits better and offer it. When it's written, run dc check ${slug} and look at the pictures it lists.`,
   ].join('\n');
 };
 

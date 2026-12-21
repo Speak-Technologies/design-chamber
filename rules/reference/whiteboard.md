@@ -6,7 +6,8 @@ moves, groups and edits everything by hand, and you edit the same board as one J
 ## When to use it
 - Mind maps, sitemaps and org charts (R16, R21).
 - Brainstorms and retros (R17, R18), with the Brainstorm or Retro template's sections.
-- Integration and architecture plans: how systems connect and what flows between them (R19).
+- Integration flows with branches, architecture, automations, swimlanes, decision trees, database maps (R19, R36 to R42,
+  all in `reference/recipes-flows.md`).
 - User journey maps (R20), roadmaps (R22), timelines and launch plans (R23), kanban, 2 by 2 and SWOT (R24).
 - Planning a carousel or storyboard the user wants to reorder by hand: one section per slide or frame, in one row.
 
@@ -34,7 +35,7 @@ Minimal `board.json`:
 - Types: `sticky` (text, color, size s m l, fit auto or fixed), `text` (text, size s to xxl, font sans serif mono
   hand, color), `shape` (shape rect rounded ellipse diamond, fill, color, text), `section` (title, color, preset,
   arrange), `connector` (from, to, route straight elbow curved, label), `mindmap` (root, layout), `image` and `video`
-  (src, alt), `table` (rows), `linkcard` (design), `illustration` (layers).
+  (src, alt), `table` (rows).
 - Colours are names. Stickies, shapes, sections: yellow, orange, pink, green, blue, purple, gray, white. Text and
   lines: ink, terracotta, blue, green, purple, white.
 - A table cell takes a sticky colour: `{"text": "Done", "fill": "green"}`.
@@ -60,7 +61,7 @@ Minimal `board.json`:
 - Mind map topics never take positions.
 - Section presets: square 1:1, portrait 4:5, story 9:16, 16:9, 4:3, a4, letter, phone.
 - Templates by name: Brainstorm, Retro, Flowchart, Roadmap, Timeline, Mind map, Kanban, 2 by 2, User journey, SWOT.
-  Lay the board out the same way, or tell the user which one to insert.
+  Lay the board out the same way yourself.
 Write positions only for whole sections, and only when the user asked for a layout `arrange` can't give.
 
 ## What the user owns
@@ -82,22 +83,12 @@ The user moves, edits and deletes items while you work. Their positions, sizes, 
   {"id": "t_product", "text": "Product", "children": [{"id": "t_beta", "text": "Close the beta"}, {"id": "t_docs", "text": "Docs"}]},
   {"id": "t_risks", "text": "Risks", "color": "pink", "children": [{"id": "t_date", "text": "Date slips"}]}]}}
 ```
-**A branching flow (R19), such as "make me an integration flow": write Mermaid and import it.** Do this for any
-process with decisions, retries or error paths. Make the folder with `artifact.json`, write the diagram to a file outside
-it, then run `dc board <slug> import flow.mmd` (`--page <id>` for another page). It lays out shapes and labelled links
-below what is there, a section per `subgraph`, and deletes nothing. Mind maps and Markdown outlines import too. Labels are
-plain text (`<br>` for a new line); no styles, classes or clicks. To change a flow already imported, edit its items.
-```mermaid
-flowchart TD
-  order([Order received]) --> pay{Payment result}
-  pay -->|approved| ship[Create shipment]
-  pay -->|declined| mail[Email the customer]
-  pay -->|gateway error| wait[Wait, then retry]
-  wait --> left{Tries left?}
-  left -->|yes| pay
-  left -->|no| alert[Page the on-call engineer]
-```
-**Flowchart, architecture or integration plan (R19).** Connect by item id. For systems use `flow-right`, one section
+**A flow with decisions, retries or error paths (R36): write Mermaid and import it** with
+`dc board <slug> import flow.mmd`. It lays out the shapes and labelled links below what is there, a section per
+`subgraph`, and deletes nothing. `reference/recipes-flows.md` has what it reads, a four way branch and a retry loop to
+copy. Mind maps and Markdown outlines import too. To change a flow already imported, edit its items.
+
+**A short flow or a system map by hand (R19).** Connect by item id. For systems use `flow-right`, one section
 per system, labels saying what flows.
 ```json
 {"id": "sec_flow", "type": "section", "title": "Sign-up", "arrange": "flow-down"},

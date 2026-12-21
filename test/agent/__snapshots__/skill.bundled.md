@@ -65,7 +65,7 @@ Before a new design, read reference/questions.md next to this file: when to ask,
 
 - Read the brief, the project and the design folder first. Never ask what the files already answer.
 - When a missing answer would change the design, ask once: 3 to 6 numbered questions in one message, each with a bold recommended default, then wait. Go ahead with an "Assumptions" list when the user said go, for a small edit, or when the project already settles it.
-- Always settle the viewports: from the project, else recommend Laptop 1280×800 and Phone 390×844, and record them in design.json.
+- Always settle the size and record it in design.json "viewports". A website or app: from the project, else Laptop 1280×800 and Phone 390×844. A post, story, ad, deck or print piece: from where it will be used, so ask that.
 - When the look is open, offer two or three named directions in the same message and recommend one.
 
 ## Rendering constraints

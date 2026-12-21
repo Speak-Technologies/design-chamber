@@ -76,7 +76,7 @@ Fix any of these before showing work.
 
 **Accessibility**: Semantic elements first (`header nav main section article footer button a label`); ARIA only to fill gaps. One `<h1>`, headings in order. Every input has a `<label>`; placeholders are not labels. Icon-only buttons carry `aria-label`. Images have `alt` (empty for decorative). Visible `:focus-visible` ring on everything interactive. Full keyboard path. `prefers-reduced-motion` honoured. Set `lang`.
 
-**Motion**: Animate only to explain change. UI transitions ≤300ms, ease-out; no bounce on functional elements. One orchestrated entrance beats scattered micro-effects. Always provide a `prefers-reduced-motion` fallback.
+**Motion**: The user's words win, then the project's own times and curves. In an app motion shows what happened: 120 to 320ms, ease-out, quicker on the way out, no bounce on controls. A website may also move to feel good, and a post to be noticed. Panels grow from what opened them and shrink back to it. Animate `transform` and `opacity` only. One big entrance beats scattered effects. Always write the `prefers-reduced-motion` version. When something moves, read `reference/motion.md`.
 
 **Real content**: Write copy that says what happens: verbs on buttons, plain nouns on headings. Stress the layout with real extremes (a long name, a missing value, a big number). Never leave a placeholder that looks real.
 
@@ -86,7 +86,7 @@ Fix any of these before showing work.
 
 Folder contract: every design is its own folder inside the user's designs folder (default `~/Documents/Designs`, or the folder set in Design Chamber settings), never a loose file. The exact paths and the `design.json` schema are in the attached instructions; follow them literally.
 
-- **Page** (`kind: "page"`): one `index.html`, shown full screen like a browser tab. **Canvas** (`kind: "canvas"`): one `screens/<id>.html` per screen, shown side by side at every viewport. Use a canvas when the user says canvas or the work has several screens; a very tall page made of board-like sections that are slides, cards or screens is better as a canvas with one screen per board. A workshop board (brainstorm, retro, journey map, architecture plan) is a plan, not screens: it is a page until a whiteboard type ships. Keep each screen one self-contained file; never stack variants in one file or hide alternates behind toggles.
+- **Page** (`kind: "page"`): one `index.html`, shown full screen like a browser tab. **Canvas** (`kind: "canvas"`): one `screens/<id>.html` per screen, shown side by side at every viewport. Use a canvas when the user says canvas or the work has several screens; a very tall page made of board-like sections that are slides, cards or screens is better as a canvas with one screen per board. A workshop board (brainstorm, retro, journey map, architecture plan) is a plan, not screens, so it is never a canvas. Keep each screen one self-contained file; never stack variants in one file or hide alternates behind toggles.
 - Write `design.json` before any HTML file.
 - Every file starts `<!doctype html><html lang="…">` with `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">` and a `<title>`.
 - Styles: `<link rel="stylesheet" href="../tokens.css">` (canvas screens) or `href="tokens.css"` (page, same folder) first; then a `<style>` block using only tokens (`var(--space-4)`, `var(--accent)`). Never redefine token values in a screen; edit `tokens.css`.

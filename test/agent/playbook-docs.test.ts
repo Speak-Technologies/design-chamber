@@ -38,7 +38,7 @@ const builds = [
 ] as const;
 
 /** Words a `Uses:` line may name: the type ids, and the ways out and helpers a recipe leans on (B.5). */
-const USES_WORDS: ReadonlySet<string> = new Set([...ARTIFACT_TYPES.map((spec) => spec.id), 'zip', 'html', 'png', 'pdf', 'pptx', 'present', 'handoff', 'references', 'wall']);
+const USES_WORDS: ReadonlySet<string> = new Set([...ARTIFACT_TYPES.map((spec) => spec.id), 'zip', 'html', 'png', 'pdf', 'pptx', 'present', 'handoff', 'references', 'wall', 'video']);
 
 const RECIPE_HEADING = /^\*\*R(\d+[a-z]?)\b/;
 /** The fields every recipe holds (A.2). "Not" is for the recipes that have a wrong-use case, so it is not required. */
@@ -85,7 +85,7 @@ describe('the type docs (B.2, B.5)', () => {
     assert.equal(typeDocOutlineProblem('page.md', full.replace('## See it', '```\n## See it\n```\n## Before')), 'reference/page.md needs the heading "## See it" after "## Common mistakes".');
   });
 
-  test('every doc is within 12 000 characters and all of them within 90 000, with no em dash (add one and this goes red)', () => {
+  test('every doc is within 12 000 characters and all of them within 130 000, with no em dash (add one and this goes red)', () => {
     for (const [label, , docs] of builds) {
       let total = 0;
       for (const doc of docs) {
@@ -100,7 +100,37 @@ describe('the type docs (B.2, B.5)', () => {
 });
 
 describe('recipes and the words they use (B.5)', () => {
-  const recipeDocs = (docs: typeof existingDocs) => docs.filter((doc) => doc.name === 'recipes-make.md' || doc.name === 'recipes-plan.md');
+  const recipeDocs = (docs: typeof existingDocs) => docs.filter((doc) => doc.name.startsWith('recipes-'));
+
+  test('every recipe number is in one file only, and choose.md sends each to the file that holds it (drop R44 from choose.md and this goes red)', () => {
+    for (const [label, , docs] of builds) {
+      const home = new Map<string, string>();
+      for (const doc of recipeDocs(docs)) {
+        for (const { id } of recipesOf(doc.text)) {
+          assert.ok(!home.has(id), `${label}: R${id} is in ${home.get(id)} and ${doc.name}`);
+          home.set(id, doc.name);
+        }
+      }
+      const lookup = (docs.find((doc) => doc.name === 'choose.md')?.text ?? '').split('## Find a recipe')[1] ?? '';
+      const sent = new Map<string, string>();
+      for (const part of lookup.split(/^\*\*`reference\//m).slice(1)) {
+        const file = /^[a-z-]+\.md/.exec(part)?.[0] ?? '';
+        for (const row of part.split('\n').filter((line) => line.startsWith('| '))) for (const match of row.matchAll(/\bR(\d+)\b/g)) sent.set(match[1] ?? '', file);
+      }
+      assert.deepEqual([...sent].sort(), [...home].sort(), label);
+    }
+  });
+
+  test('a recipe number a doc cites is a recipe that ships (cite R99 and this goes red)', () => {
+    for (const [label, , docs] of builds) {
+      const ids = new Set(recipeDocs(docs).flatMap((doc) => recipesOf(doc.text).map((recipe) => recipe.id)));
+      for (const doc of docs) {
+        for (const match of doc.text.matchAll(/\bR(\d+)\b(?: to R(\d+)\b)?/g)) {
+          for (let id = Number(match[1]); id <= Number(match[2] ?? match[1]); id += 1) assert.ok(ids.has(String(id)), `${label}: ${doc.name} cites R${id}`);
+        }
+      }
+    }
+  });
 
   test('every "Uses:" line names only known words (write "Uses: motion" and this goes red)', () => {
     for (const [label, , docs] of builds) {
@@ -132,11 +162,14 @@ describe('recipes and the words they use (B.5)', () => {
     const withAll = new Map(recipeDocs(existingDocs).flatMap((doc) => recipesOf(doc.text)).map((recipe) => [recipe.id, recipe.body]));
     const without = new Map(recipeDocs(builds[0][2]).flatMap((doc) => recipesOf(doc.text)).map((recipe) => [recipe.id, recipe.body]));
     const unshipped = new Set(['whiteboard', 'data']);
+    // recipes-flows.md ships only with the whiteboard, whole; choose.md has the one line that stands in for it.
+    const own = new Set(existingDocs.filter((doc) => doc.name === 'recipes-flows.md').flatMap((doc) => recipesOf(doc.text).map((recipe) => recipe.id)));
+    assert.ok(own.has('36') && builds[0][2].some((doc) => doc.name === 'choose.md' && doc.text.includes('- A diagram, an integration flow or a swimlane: a page with an inline SVG.')));
     for (const [id, body] of without) {
       for (const word of usesOf(body)) assert.ok(!unshipped.has(word), `R${id} says "Uses: ${word}" in a build without it`);
     }
     for (const [id, body] of withAll) {
-      if (!usesOf(body).some((word) => unshipped.has(word))) continue;
+      if (own.has(id) || !usesOf(body).some((word) => unshipped.has(word))) continue;
       assert.ok(without.has(id), `R${id} uses an unshipped type and has no [!type] line, so a build without it loses the recipe`);
     }
   });
