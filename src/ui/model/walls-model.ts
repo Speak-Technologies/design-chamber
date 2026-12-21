@@ -7,6 +7,8 @@ import type { Camera } from '../../guest/camera.ts';
 import type { DesignDetailResponse, EditRequest, WallAction } from '../../shared/api.ts';
 import { CAMERA_SCALE_MAX, CAMERA_SCALE_MIN, SCREEN_ID_PATTERN, SCREENS_MAX, SCREENS_PER_WALL_MAX, WALL_NAME_MAX, WALLS_MAX } from '../../shared/limits.ts';
 import { NO_DESIGN_JSON_MESSAGE, SCREENS_CAP_MESSAGE } from '../../shared/screen-ops.ts';
+import { unitsOf } from '../../shared/wall-place.ts';
+import { NO_CHOICES, planWall, rowScreenIdsOf } from '../../shared/wall-rows.ts';
 import { findWall, parseWallName, resolveWalls, screensOfWall, wallMembers, wallNameTaken, type WallsResolution } from '../../shared/walls.ts';
 import type { MenuEntry } from '../components/kit.ts';
 import { curlyApostrophes, plural } from './format.ts';
@@ -211,17 +213,33 @@ export const screensOfKeys = (keys: readonly string[]): string[] => {
   return ids;
 };
 
+/**
+ * The screens that actually move: a flow, a row or a direction group goes whole (the service's `planMove`), so one selected
+ * step moves its whole flow. Each id once, selection order first.
+ */
+export const movingScreens = (design: Pick<DesignDetailResponse['design'], 'screens' | 'viewports'>, selected: readonly string[]): string[] => {
+  const plan = planWall(design.screens, design.viewports, NO_CHOICES);
+  const units = unitsOf(plan);
+  const ids = new Set<string>();
+  for (const id of selected) for (const one of rowScreenIdsOf(plan, units.get(id) ?? id)) ids.add(one);
+  return [...ids];
+};
+
 export type MoveTarget = { id: string; name: string; count: string; off: string | null };
 
 /** Why moving `count` screens onto a wall that holds `total` is refused; the service's own sentence. */
 export const moveFullSentence = (wall: string, count: number): string =>
-  `"${wall}" holds up to ${SCREENS_PER_WALL_MAX} screens, so ${count === 1 ? 'this screen' : `these ${count} screens`} can’t move there.`;
+  `${wall} holds up to ${SCREENS_PER_WALL_MAX} screens, so ${count === 1 ? 'this screen' : `these ${count} screens`} can’t move there.`;
 
-/** The walls the selection can go to: every wall but the open one, each with its screen count and, when it has no room, why not. */
-export const moveTargets = (view: WallsView, count: number): MoveTarget[] =>
+/** The walls the moving screens (`movingScreens`) can go to: every wall but the open one, each with its screen count and, when it has no room, why not. */
+export const moveTargets = (view: WallsView, moving: readonly string[]): MoveTarget[] =>
   view.walls
     .filter((wall) => wall.id !== view.open)
-    .map((wall) => ({ id: wall.id, name: wall.name, count: plural(wall.total, 'screen'), off: wall.total + count > SCREENS_PER_WALL_MAX ? moveFullSentence(wall.name, count) : null }));
+    .map((wall) => {
+      // Only the screens not on that wall already would land on it.
+      const incoming = moving.filter((id) => view.resolution.wallOf.get(id) !== wall.id).length;
+      return { id: wall.id, name: wall.name, count: plural(wall.total, 'screen'), off: wall.total + incoming > SCREENS_PER_WALL_MAX ? moveFullSentence(wall.name, incoming) : null };
+    });
 
 /** The selection toolbar's "Move to wall": off with a reason until there is a selection and another wall. */
 export const moveOffReason = (view: WallsView, selected: number, off: string | null): string | null => {

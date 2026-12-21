@@ -41,6 +41,8 @@ export type WallOptions = {
    * (`model/walls-model.ts` `scopeDetail`); this names the wall the arrangement and the notes are placed on. Absent: the first.
    */
   openWall?: () => string | null;
+  /** Walls: every screen of the canvas and the open wall's, for the "+ Screen" board (the wall is fed only the open wall). Null/absent: what it was fed. */
+  screenCounts?: () => { all: number; open: number } | null;
   onScale: (scale: number) => void;
   onCameraSettled: (camera: Camera) => void;
   createComment: (body: CreateCommentBody) => Promise<void>;

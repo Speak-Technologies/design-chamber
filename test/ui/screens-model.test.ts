@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ASK_TEXT_MAX, SCREENS_MAX } from '../../src/shared/limits.ts';
+import { ASK_TEXT_MAX, SCREENS_MAX, SCREENS_PER_WALL_MAX } from '../../src/shared/limits.ts';
 import { directionsAsk, newScreenAsk } from '../../src/shared/agent/screen-asks.ts';
 import type { MenuEntry } from '../../src/ui/components/kit.ts';
 import { AGENT_WORKING_LINE } from '../../src/ui/model/edit-text-model.ts';
@@ -109,6 +109,11 @@ test('"+ Screen" shows on a canvas in Edit mode on a live design with room, and 
   assert.equal(ghostVisible({ ...base, count: 0 }), true, 'an empty canvas keeps it');
   assert.equal(ghostVisible({ ...base, count: SCREENS_MAX - 1 }), true);
   assert.equal(ghostVisible({ ...base, count: SCREENS_MAX }), false, 'hidden at the cap');
+  assert.equal(ghostVisible({ ...base, count: SCREENS_MAX - 1, wallCount: 10 }), true, '119 on the canvas, room on the wall');
+  assert.equal(ghostVisible({ ...base, count: SCREENS_MAX, wallCount: 10 }), false, 'the canvas is at 120 even when the open wall is not');
+  assert.equal(ghostVisible({ ...base, count: 60, wallCount: SCREENS_PER_WALL_MAX - 1 }), true, '39 on the open wall');
+  assert.equal(ghostVisible({ ...base, count: 60, wallCount: SCREENS_PER_WALL_MAX }), false, 'a full wall of 40 would hide the new screen');
+  assert.equal(ghostVisible({ ...base, count: SCREENS_PER_WALL_MAX, wallCount: SCREENS_PER_WALL_MAX }), false, 'one wall of 40 has no room either');
   assert.equal(ghostVisible({ ...base, mode: 'play' }), false);
   assert.equal(ghostVisible({ ...base, viewing: true }), false);
   assert.equal(ghostVisible({ ...base, kind: 'page' }), false);

@@ -302,7 +302,15 @@ export const run = async (helpers) => {
       check((await p.guest(`return doc.querySelectorAll('.dc-label[data-draggable="true"]').length`)) === 0, `${tag}: no label is marked draggable on the rail`);
     }
 
-    // 10. the cap: no "+ Screen" board, and the foot note says why Duplicate and Try 3 directions are off
+    // 10. the caps: a wall holds 40 screens, a canvas 120. One wall of 39 still offers "+ Screen"; at 40 the wall is full and the
+    // new screen would land hidden, so the board goes; at 120 the canvas is full too, and the foot note says why Duplicate and
+    // Try 3 directions are off.
+    await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 39)`);
+    await p.settle(700);
+    check(await visible('.dc-ghost-add'), `${tag}: at 39 screens on the one wall the "+ Screen" board is still there`);
+    await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 40)`);
+    await p.settle(700);
+    check(!(await visible('.dc-ghost-add')), `${tag}: at 40 screens the wall is full and the "+ Screen" board is gone`);
     await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 120)`);
     await p.settle(700);
     check(!(await visible('.dc-ghost-add')), `${tag}: at 120 screens the "+ Screen" board is gone`);

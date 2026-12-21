@@ -163,6 +163,13 @@ test('hostile names are refused: controls, invisible marks, direction overrides,
 
 // ---- rename ----
 
+test('rename: a name that differs only in Unicode form is the same name (NFC), like the service', () => {
+  const cafe = { ...PHONE, label: 'Caf\u00e9' };
+  assert.equal(sizeNameProblem('Cafe\u0301', [LAPTOP, cafe], 'laptop'), SIZE_NAME_TAKEN_MESSAGE, 'e + combining acute equals the single letter');
+  assert.equal(sizeNameProblem('CAFE\u0301', [LAPTOP, cafe], 'laptop'), SIZE_NAME_TAKEN_MESSAGE);
+  assert.equal(sizeNameProblem('Cafe\u0301', [cafe], cafe.id), SIZE_NAME_SAME_MESSAGE, 'its own name in the other form says nothing changed');
+});
+
 test('rename: a taken name in any case is refused, its own name says nothing changed', () => {
   assert.equal(sizeNameProblem('phone', [LAPTOP, PHONE], 'laptop'), SIZE_NAME_TAKEN_MESSAGE);
   assert.equal(sizeNameProblem('PHONE', [LAPTOP, PHONE], 'laptop'), SIZE_NAME_TAKEN_MESSAGE);

@@ -36,7 +36,7 @@ import * as notesFeature from './feature-notes.ts';
 import * as sizesFeature from './feature-sizes.ts';
 import * as wallsFeature from './feature-walls.ts';
 import { createWallsState } from './walls-state.ts';
-import { includeWallsEntry, presentScope, presentTitle, wallPrefsKey } from '../model/walls-model.ts';
+import { includeWallsEntry, openTab, presentScope, presentTitle, wallPrefsKey } from '../model/walls-model.ts';
 import { askBarFor } from './feature-ask-bar.ts';
 import * as references from './feature-references.ts';
 import * as buildStrip from './feature-build-strip.ts';
@@ -243,6 +243,10 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         },
         initialCamera: isPage ? null : walls.initialCamera(prefs.camera),
         openWall: () => walls.open(),
+        screenCounts: () => {
+          const current = walls.view();
+          return current === null ? null : { all: data.design.screens.length, open: openTab(current).total };
+        },
         directionViewport: (of) => savedChoice(directionViewport, of),
         onDirectionViewport: (of, viewportId) => {
           directionViewport = { ...directionViewport, [of]: viewportId };

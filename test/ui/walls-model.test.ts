@@ -19,6 +19,7 @@ import {
   hiddenLine,
   includeWallsEntry,
   moveOffReason,
+  movingScreens,
   moveTargets,
   movedOrder,
   nameProblem,
@@ -232,17 +233,39 @@ test('selected board keys give their screens once: boards by id, a row by its fi
   assert.deepEqual(screensOfKeys([]), []);
 });
 
+const tabs = (open: string, list: Array<[string, string, number]>) => ({ ...wallsViewOf(two, open), open, walls: list.map(([id, name, total]) => ({ id, name, shown: Math.min(total, SCREENS_PER_WALL_MAX), total })) });
+
 test('the places a selection can go are the other walls, each with its count; one with no room says so', () => {
-  const view = { ...wallsViewOf(two, 'site'), walls: [{ id: 'site', name: 'Site', shown: 2, total: 2 }, { id: 'admin', name: 'Admin', shown: 1, total: 1 }, { id: 'full', name: 'Full', shown: 40, total: 40 }] };
-  const targets = moveTargets({ ...view, open: 'site' }, 2);
-  assert.deepEqual(targets.map((target) => [target.id, target.count, target.off]), [['admin', '1 screen', null], ['full', '40 screens', '"Full" holds up to 40 screens, so these 2 screens can’t move there.']]);
-  assert.equal(moveTargets({ ...view, open: 'site' }, 1)[1]?.off, '"Full" holds up to 40 screens, so this screen can’t move there.');
+  const view = tabs('site', [['site', 'Site', 2], ['admin', 'Admin', 1], ['full', 'Full', 40]]);
+  const targets = moveTargets(view, ['home', 'pricing']);
+  assert.deepEqual(targets.map((target) => [target.id, target.count, target.off]), [['admin', '1 screen', null], ['full', '40 screens', 'Full holds up to 40 screens, so these 2 screens can’t move there.']]);
+  assert.equal(moveTargets(view, ['home'])[1]?.off, 'Full holds up to 40 screens, so this screen can’t move there.');
 });
 
-test('a wall one short of the cap takes one more screen and no more (the service checks the same sum)', () => {
-  const view = { ...wallsViewOf(two, 'site'), walls: [{ id: 'site', name: 'Site', shown: 2, total: 2 }, { id: 'near', name: 'Near', shown: SCREENS_PER_WALL_MAX - 1, total: SCREENS_PER_WALL_MAX - 1 }] };
-  assert.equal(moveTargets(view, 1)[0]?.off, null, '39 + 1 = 40 fits');
-  assert.equal(moveTargets(view, 2)[0]?.off, '"Near" holds up to 40 screens, so these 2 screens can’t move there.');
+test('a wall takes screens up to 40 and not one more: 39 + 1 fits, 39 + 2 and 40 + 1 do not (exact boundary)', () => {
+  const near = tabs('site', [['site', 'Site', 2], ['near', 'Near', SCREENS_PER_WALL_MAX - 1]]);
+  assert.equal(moveTargets(near, ['home'])[0]?.off, null, '39 + 1 = 40 fits');
+  assert.equal(moveTargets(near, ['home', 'pricing'])[0]?.off, 'Near holds up to 40 screens, so these 2 screens can’t move there.');
+  const full = tabs('site', [['site', 'Site', 2], ['full', 'Full', SCREENS_PER_WALL_MAX]]);
+  assert.match(moveTargets(full, ['home'])[0]?.off ?? '', /can’t move there/, '40 + 1 = 41 does not');
+});
+
+test('a screen already on the target wall does not count against it', () => {
+  const view = { ...tabs('site', [['site', 'Site', 2], ['admin', 'Admin', SCREENS_PER_WALL_MAX]]) };
+  assert.equal(moveTargets(view, ['admin'])[0]?.off, null, 'it is on Admin already, so 40 stays 40');
+});
+
+test('a flow moves whole: one selected step counts every step of its flow, so a wall with 38 is off for a 3-step flow', () => {
+  const steps = ['one', 'two', 'three'].map((id) => ({ ...screen(id, 'site'), flow: { key: 'checkout', name: 'Checkout' } }) as Screen);
+  const design = { screens: [...steps, screen('other', 'site')], viewports: [LAPTOP] } as unknown as DesignDetailResponse['design'];
+  assert.deepEqual(movingScreens(design, ['two']), ['one', 'two', 'three']);
+  assert.deepEqual(movingScreens(design, ['two', 'other', 'one']), ['one', 'two', 'three', 'other'], 'each screen once');
+  assert.deepEqual(movingScreens(design, ['other']), ['other']);
+  assert.deepEqual(movingScreens(design, ['nope']), ['nope']);
+  const view = tabs('site', [['site', 'Site', 4], ['near', 'Near', 38], ['room', 'Room', 37]]);
+  const moving = movingScreens(design, ['two']);
+  assert.match(moveTargets(view, moving)[0]?.off ?? '', /these 3 screens can’t move there/, '38 + 3 = 41');
+  assert.equal(moveTargets(view, moving)[1]?.off, null, '37 + 3 = 40');
 });
 
 test('Move to wall is off with one wall, with nothing selected, or when walls cannot change', () => {
@@ -272,8 +295,8 @@ test('Move them to the other wall is off, with the service sentence, when that w
     [{ id: 'site', name: 'Site' }, { id: 'admin', name: 'Admin' }],
   );
   const view = wallsViewOf(full, null);
-  assert.equal(deleteMoveOffReason(view, 'admin'), '"Site" holds up to 40 screens, so these 2 screens can’t move there.');
-  assert.equal(deleteMoveOffReason(view, 'site'), '"Admin" holds up to 40 screens, so these 40 screens can’t move there.');
+  assert.equal(deleteMoveOffReason(view, 'admin'), 'Site holds up to 40 screens, so these 2 screens can’t move there.');
+  assert.equal(deleteMoveOffReason(view, 'site'), 'Admin holds up to 40 screens, so these 40 screens can’t move there.');
   assert.equal(deleteMoveOffReason(wallsViewOf(two, null), 'admin'), null);
   assert.equal(deleteMoveOffReason(wallsViewOf(detailOf([screen('a')]), null), 'main'), null, 'one wall: nothing to move to');
 });

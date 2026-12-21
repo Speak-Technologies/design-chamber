@@ -27,8 +27,8 @@ import {
   deleteWords,
   duplicateOffReason,
   emptyWallLine,
-  moveFullSentence,
   moveOffReason,
+  movingScreens,
   moveTargets,
   movedOrder,
   nameProblem,
@@ -516,12 +516,13 @@ export const mount: FeatureMount = (ctx) => {
           const current = view();
           if (current === null) return;
           const screens = selected();
-          const targets = moveTargets(current, screens.length);
+          const moving = movingScreens(ctx.detail().design, screens);
+          const targets = moveTargets(current, moving);
           const entries: MenuEntry[] = targets.map((target) => ({ id: target.id, label: target.name, hint: target.count, ...(target.off !== null ? { disabled: true, reason: target.off } : {}) }));
           openMenu(anchor, entries, (id) => {
             const target = targets.find((one) => one.id === id);
             if (target === undefined) return;
-            if (target.off !== null) return toast('info', target.off ?? moveFullSentence(target.name, screens.length));
+            if (target.off !== null) return toast('info', target.off);
             moveScreens(screens, id);
           });
         },

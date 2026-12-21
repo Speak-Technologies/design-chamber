@@ -110,7 +110,7 @@ export const withFakeWalls = (inner: (request: GuestRequest) => Promise<GuestReq
         if (to === undefined || ids.length === 0) return fail('stale', 'The walls changed while you were working. Nothing was changed.');
         const there = wallMembers(now.screens, view, to.id).length;
         const incoming = ids.filter((id) => view.wallOf.get(id) !== to.id).length;
-        if (there + incoming > SCREENS_PER_WALL_MAX) return fail('invalid', `"${to.name}" holds up to ${SCREENS_PER_WALL_MAX} screens, so ${ids.length === 1 ? 'this screen' : `these ${ids.length} screens`} can’t move there.`);
+        if (there + incoming > SCREENS_PER_WALL_MAX) return fail('invalid', `${to.name} holds up to ${SCREENS_PER_WALL_MAX} screens, so ${ids.length === 1 ? 'this screen' : `these ${ids.length} screens`} can't move there.`);
         for (const id of ids) base.wallOf.set(id, to.id);
         label = ids.length === 1 ? `Moved a screen to ${to.name}` : `Moved ${ids.length} screens to ${to.name}`;
         break;
@@ -156,7 +156,7 @@ export const withFakeWalls = (inner: (request: GuestRequest) => Promise<GuestReq
         } else {
           const first = rest[0];
           if (first === undefined) return fail('invalid', 'A canvas keeps at least one wall, so this one can’t be deleted.');
-          if (wallMembers(now.screens, view, first.id).length + members.length > SCREENS_PER_WALL_MAX) return fail('invalid', `"${first.name}" holds up to ${SCREENS_PER_WALL_MAX} screens, so these ${members.length} screens can’t move there.`);
+          if (wallMembers(now.screens, view, first.id).length + members.length > SCREENS_PER_WALL_MAX) return fail('invalid', `${first.name} holds up to ${SCREENS_PER_WALL_MAX} screens, so ${members.length === 1 ? 'this screen' : `these ${members.length} screens`} can't move there.`);
           for (const screen of members) base.wallOf.set(screen.id, first.id);
           label = `Deleted ${target.name}, its screens went to ${first.name}`;
         }

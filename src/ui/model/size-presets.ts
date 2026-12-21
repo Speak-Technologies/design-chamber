@@ -35,6 +35,7 @@ import {
   snapResponsiveWidth,
   SIZES_CAP_MESSAGE,
   type SizePreset,
+  sizeNameKey,
 } from '../../shared/sizes.ts';
 import type { PaperOrientation, Viewport, ViewportKind } from '../../shared/types.ts';
 import type { MenuEntry } from '../components/kit.ts';
@@ -90,15 +91,13 @@ export const removeNoticeText = (edit: { label: string; detail?: string }): stri
 /** A typed whole number: 1 to 5 plain digits. Nothing a script or the browser would stretch ("1e3", "12.5", "-5", full-width digits). */
 export const parseWholeNumber = (typed: string): number | null => (/^[0-9]{1,5}$/.test(typed.trim()) ? Number(typed.trim()) : null);
 
-const lower = (text: string): string => text.toLocaleLowerCase('en-US');
-
 /** What is wrong with a typed size name, said next to the field; null when it can go. `except` is the size being renamed. */
 export const sizeNameProblem = (typed: string, viewports: readonly Pick<Viewport, 'id' | 'label'>[], except: string | null): string | null => {
   const name = parseSizeLabel(typed);
   if (name === null) return SIZE_LABEL_MESSAGE;
   if (except === null) return null;
-  if (viewports.some((one) => one.id === except && one.label === name)) return SIZE_NAME_SAME_MESSAGE;
-  return viewports.some((one) => one.id !== except && lower(one.label) === lower(name)) ? SIZE_NAME_TAKEN_MESSAGE : null;
+  if (viewports.some((one) => one.id === except && one.label.normalize('NFC') === name.normalize('NFC'))) return SIZE_NAME_SAME_MESSAGE;
+  return viewports.some((one) => one.id !== except && sizeNameKey(one.label) === sizeNameKey(name)) ? SIZE_NAME_TAKEN_MESSAGE : null;
 };
 
 /** A name for Save as a size: the label rule only (the service picks the id; two sizes may read alike on Save). */
