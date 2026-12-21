@@ -54,7 +54,7 @@ import {
   type ListScope,
   type SystemFilter,
 } from '../../src/ui/model/list-model.ts';
-import { kindHint, newEntries, newMenuEntries, startLabel, validateBriefFor } from '../../src/ui/model/new-model.ts';
+import { briefHelper, briefPlaceholder, kindHint, newDialogTitle, newEntries, newKinds, newMenuEntries, sendsDesignFields, startLabel, validateBriefFor } from '../../src/ui/model/new-model.ts';
 import { ARTIFACT_TYPES } from '../../src/shared/artifact-types.ts';
 import { OPENED_MAX } from '../../src/shared/limits.ts';
 import type { KnownArtifactSummary, UnknownArtifactSummary } from '../../src/shared/api.ts';
@@ -903,6 +903,22 @@ test('Something else needs words; the design kinds keep their optional brief', (
   assert.equal(validateBriefFor('canvas', ''), null);
   assert.equal(startLabel('any'), 'Ask the agent');
   for (const text of [kindHint('any'), startLabel('any')]) assert.doesNotMatch(text, /\u2014|artifact/i);
+});
+
+test('the New dialog has a Whiteboard type once this build ships whiteboards, with its own words', () => {
+  assert.deepEqual(newKinds(ARTIFACT_TYPES).map((k) => k.id), ['canvas', 'page', 'any'], 'not shipped: as before');
+  assert.deepEqual(newKinds(WITH_WHITEBOARD).map((k) => [k.id, k.label]), [['canvas', 'Canvas'], ['page', 'Page'], ['whiteboard', 'Whiteboard'], ['any', 'Something else']]);
+  assert.equal(startLabel('whiteboard'), 'Start whiteboard');
+  assert.equal(newDialogTitle('whiteboard'), 'New whiteboard');
+  assert.equal(newDialogTitle('canvas'), 'New design');
+  assert.equal(newDialogTitle('any'), 'Something new');
+  assert.equal(kindHint('whiteboard'), 'A board for thinking: sticky notes, shapes, mind maps and flows. Your agent fills it in and you can edit it too.');
+  assert.equal(briefPlaceholder('whiteboard'), 'e.g. A retro board for our last sprint, or a mind map of the launch');
+  assert.equal(briefHelper('whiteboard'), 'Optional. Leave it empty and the agent will ask.');
+  assert.equal(validateBriefFor('whiteboard', ''), null, 'the brief is optional');
+  // The style preset, the design system and the folder belong to designs; a board does not take them.
+  assert.deepEqual(['canvas', 'page', 'whiteboard', 'any'].map((k) => sendsDesignFields(k as 'canvas')), [true, true, false, false]);
+  for (const text of [kindHint('whiteboard'), startLabel('whiteboard'), briefPlaceholder('whiteboard'), briefHelper('whiteboard')]) assert.doesNotMatch(text, /\u2014|artifact|board\.json/i);
 });
 
 test('the rail chip and the Filters dot count the Type like the System filter', () => {

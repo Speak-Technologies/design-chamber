@@ -154,7 +154,8 @@ export const finishedTurns = (previous: ReadonlyMap<string, string>, snapshot: G
 // ---- Results ----
 
 export type NewDesignInput = {
-  kind: DesignKind;
+  /** A design kind, or `whiteboard` (the service makes the board, then the chip with the `/board` text). */
+  kind: DesignKind | 'whiteboard';
   brief: string;
   preset?: string | null;
   /** The New dialog's design-system choice: a system id, `none` or `ask` (Phase 2.5 §3.2). Absent: the service decides from the settings. */
@@ -650,20 +651,21 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       const directory = host.directory.get();
       const text = brief.trim();
       // Optional parts of the chip body travel only when the dialog set them.
-      const extra = { ...(system === undefined ? {} : { system }), ...(filing === undefined ? {} : { filing }) };
+      // A whiteboard takes no preset (nor a system or folder: the dialog sends none).
+      const extra = { ...(kind === 'whiteboard' ? {} : { preset }), ...(system === undefined ? {} : { system }), ...(filing === undefined ? {} : { filing }) };
       const filed = (answer: { filing?: { results: MembershipResult[] } }): Pick<NewDesignResult, 'filing'> => (answer.filing === undefined ? {} : { filing: answer.filing });
       if (destination === 'new-chat') {
         if (!directory) throw new FlowError('no-project', MESSAGES.noProject);
-        const answer = await client.call('POST /chip', { body: { kind, brief: text, preset, projectDirectory: directory, sessionId: null, ...extra } });
+        const answer = await client.call('POST /chip', { body: { kind, brief: text, projectDirectory: directory, sessionId: null, ...extra } });
         const { slug, chip } = answer;
-        const result = await api.startSession({ ...toAttachRequest(chip), text: text || "Let's start this design.", navigation: 'open' });
+        const result = await api.startSession({ ...toAttachRequest(chip), text: text || (kind === 'whiteboard' ? "Let's start this whiteboard." : "Let's start this design."), navigation: 'open' });
         if (result.sessionId === null) throw new FlowError('start-failed', MESSAGES.startFailed);
         await client.call('PATCH /designs/:slug', { params: { slug }, body: { sessionId: result.sessionId } });
         return { slug, sessionId: result.sessionId, ...filed(answer) };
       }
       const session = host.session.get();
       const answer = await client.call('POST /chip', {
-        body: { kind, brief: text, preset, projectDirectory: directory, sessionId: session?.id ?? null, ...extra },
+        body: { kind, brief: text, projectDirectory: directory, sessionId: session?.id ?? null, ...extra },
       });
       const { slug, chip } = answer;
       await api.attach(toAttachRequest(chip));

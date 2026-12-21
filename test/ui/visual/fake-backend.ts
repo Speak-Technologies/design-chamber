@@ -371,9 +371,10 @@ export type FakeBackend = {
   requestSystemOpen: (system: string, target: 'page' | 'board' | 'preview') => void;
   /**
    * Test hooks (Phase 4 library types): items of the other types in `GET /designs` `artifacts` (an unknown-type
-   * folder, a later type's item), and the Something else chips the New dialog sent (`anyType`, no kind).
+   * folder, a later type's item), the Something else chips the New dialog sent (`anyType`, no kind) and the chips of
+   * a type that is not a design (`kind: 'whiteboard'`).
    */
-  artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[] };
+  artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[]; typeChips: () => ChipBody[] };
   /** Test hooks (Phase 4 whiteboard editor): the sample boards, listed only after `seed()` (fake-whiteboards.ts). */
   whiteboards: FakeWhiteboardHooks;
 };
@@ -383,6 +384,7 @@ export const createFakeBackend = (): FakeBackend => {
   /** Phase 4: folders of other types, listed beside the designs (none until a scenario adds one). */
   const artifactList: ArtifactSummary[] = [];
   const anyTypeChips: ChipBody[] = [];
+  const typeChips: ChipBody[] = [];
   let seq = 0;
   let nextId = 100;
   let root = DEFAULT_ROOT;
@@ -748,7 +750,12 @@ export const createFakeBackend = (): FakeBackend => {
         const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `any:${(nextId += 1)}`, title: 'Something new', url: chipUrlOf('any', String(nextId), ''), text: 'Waiting for the agent to pick a type.', data: { slug: '', kind: 'canvas' } };
         return { slug: '', chip };
       }
-      // As the real route until Phase 4 WP-L1 widens it: a page or a canvas only.
+      // A whiteboard: the real route makes the board, then the chip. The fake keeps the request for the scenario and
+      // refuses it, so the dialog's error path (the brief kept, Start again) shows.
+      if (body.kind === 'whiteboard') {
+        typeChips.push(body);
+        throw new ServiceError('internal', 'The test service doesn’t make whiteboards.');
+      }
       const kind = body.kind;
       if (kind !== 'page' && kind !== 'canvas') throw new ServiceError('bad-request', 'Say whether the design is a "canvas" or a "page".');
       const title = body.brief.trim() === '' ? 'Untitled design' : body.brief.trim().slice(0, 60);
@@ -1210,6 +1217,7 @@ export const createFakeBackend = (): FakeBackend => {
         emit(null, 'added');
       },
       anyTypeChips: () => [...anyTypeChips],
+      typeChips: () => [...typeChips],
     },
     requestSystemOpen: (system, target) => {
       openRequest = { system, target, created: new Date().toISOString() };

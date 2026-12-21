@@ -995,6 +995,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.click('.dc-view-toggle button, [role=radio]', { text: 'List' }).catch(() => undefined);
       await checkSoon(() => p.guest('return doc.querySelector(".dc-list-row[data-slug=\\"sprint-retro\\"] [data-picture]")?.dataset.picture === "ready"'), `${tag}: the board's list row shows its picture`);
       await p.shot(`${tag}-02-list`);
+      // The Whiteboard tile opens the New dialog set to Whiteboard (not Something else), with its own words.
+      await p.guest('doc.querySelector(".dc-make-tile[data-type=\\"whiteboard\\"]")?.click(); return true');
+      await p.waitFor('return !!doc.querySelector(".dc-sheet[role=dialog], [role=dialog]")', 'the New dialog');
+      const dialog = await p.guest('const d = [...doc.querySelectorAll("[role=dialog]")].pop(); const tab = d.querySelector("[role=tab][aria-selected=true]"); const visible = (el) => !!el && el.offsetParent !== null && !el.closest(".dc-new-off"); return { title: d.querySelector(".dc-sheet-title, h2")?.textContent?.trim() ?? "", tab: tab?.textContent?.trim() ?? "", start: [...d.querySelectorAll("button")].map((b) => b.textContent.trim()).includes("Start whiteboard"), folder: visible(d.querySelector(".dc-folder-field")), preset: visible(d.querySelector(".dc-field select, .dc-preset-hint")) }');
+      check(dialog.title === 'New whiteboard' && dialog.tab === 'Whiteboard' && dialog.start, `${tag}: the Whiteboard tile opens New whiteboard set to Whiteboard (${dialog.title}, ${dialog.tab})`);
+      check(!dialog.folder, `${tag}: a whiteboard asks no folder, preset or system (a design's fields)`);
+      await p.shot(`${tag}-03-new-whiteboard`);
+      // Typed in two goes, as a person types: the field keeps every word (an update must not put the old value back).
+      await p.guest('[...doc.querySelectorAll("[role=dialog] textarea")].pop().focus(); return true');
+      await typeText(p, 'A retro');
+      await typeText(p, ' board');
+      check((await p.guest('return [...doc.querySelectorAll("[role=dialog] textarea")].pop().value')) === 'A retro board', `${tag}: the brief keeps what is typed, key after key`);
+      await p.guest('const d = [...doc.querySelectorAll("[role=dialog]")].pop(); [...d.querySelectorAll("button")].find((b) => b.textContent.trim() === "Start whiteboard").click(); return true');
+      await checkSoon(async () => (await p.host('window.frames[0].__dcFake.artifacts.typeChips().length')) === 1, `${tag}: Start whiteboard sends one chip request`);
+      const sent = await p.host('window.frames[0].__dcFake.artifacts.typeChips()[0]');
+      check(sent.kind === 'whiteboard' && sent.brief === 'A retro board' && sent.anyType === undefined && sent.preset === undefined && sent.filing === undefined, `${tag}: it asks for a whiteboard with the brief, and nothing of a design's (${JSON.stringify(sent)})`);
+      await checkSoon(() => p.guest('const e = [...doc.querySelectorAll("[role=dialog] .dc-form-error")].pop(); return !!e && !e.hidden && e.textContent.trim() !== "" && [...doc.querySelectorAll("[role=dialog] textarea")].pop()?.value === "A retro board"'), `${tag}: a refusal shows in the dialog and keeps the brief`);
+      await p.shot(`${tag}-04-refused`);
       await p.close();
       for (const width of [320, 480]) {
         const rtag = `rail-${width}-${theme}-wb-editor-library`;

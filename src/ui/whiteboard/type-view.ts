@@ -2,8 +2,8 @@
 // The registry hides this entry while the type's `shipped` flag is false (`typeViewOf`), so nothing here is reachable
 // from a build that has not shipped whiteboards.
 //
-// Starting one: the agent writes the board, so the flow is the New dialog with no type ("Something else"): the user
-// describes the board and the agent picks the whiteboard. Opening one: this shell asks the editor (the board view with
+// Starting one: the New dialog set to Whiteboard (the service makes the board, then the chat gets the `/board`
+// text with the user's brief). Opening one: this shell asks the editor (the board view with
 // its tools, the doc and its sync, and this chrome) to start inside it. Until an editor is registered the shell says so
 // and offers the way back, instead of showing a blank board that cannot be saved.
 
@@ -51,6 +51,6 @@ const mountWhiteboard = (ctx: ItemContext): ItemView => {
 
 export const whiteboardTypeView: TypeView = {
   id: 'whiteboard',
-  newFlow: (ctx) => openNewDialog(ctx.host, { kind: 'any', onCreated: ctx.onCreated, onSystems: ctx.onSystems }),
+  newFlow: (ctx) => openNewDialog(ctx.host, { kind: 'whiteboard', onCreated: ctx.onCreated, onSystems: ctx.onSystems }),
   mount: mountWhiteboard,
 };
