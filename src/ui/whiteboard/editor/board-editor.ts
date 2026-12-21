@@ -224,6 +224,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     saidSerial += 1;
     const noticeId = `editor-${saidSerial}`;
     putBacks.set(noticeId, entry);
+    // New words: a leave is held once for them too, even if one was held before.
+    leaveHeld = false;
     const next = withRemoved(said, { kind: 'removed-editing', id: noticeId, label: waitingLabel(entry) });
     said = next.said;
     const oldest = next.over === null ? undefined : putBacks.get(next.over);

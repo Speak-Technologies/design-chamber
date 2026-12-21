@@ -556,13 +556,36 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       }
       check(!(await boardHas('WORDS_CAP')), `${tag}: full: nothing landed yet`);
       await q.shot(`${tag}-07-full`);
+      // Leaving with words that can't go back: the board stays open once, with a sentence. Words removed after that
+      // hold the next leave too (KI-95).
+      const leave = async () => {
+        await q.guest('doc.querySelector(".dc-wb-bar button").click(); return true');
+        await sleep(400);
+        return q.guest('return !!doc.querySelector(".dc-wb-frame")');
+      };
+      const leaveSaid = () => q.guest('return [...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("leaving the board loses it"))');
+      check((await leave()) && (await leaveSaid()), `${tag}: full: the first leave is held, with a sentence`);
+      await closeOthers();
+      const heldId = await q.guest(`return ${ED}.doc.state().board.pages.find((pg) => pg.id === "p_ideas").items.find((i) => i.type === "sticky" && i.id !== "st_docs" && i.id !== "st_pair")?.id ?? null`);
+      check(heldId !== null, `${tag}: full: another sticky to type in`);
+      await typeIn(heldId, 'WORDS_HELD');
+      await agentWrite((f) => {
+        const pg = f.pages.find((each) => each.id === 'p_ideas');
+        pg.items = pg.items.filter((i) => i.id !== heldId);
+        f.pages.find((each) => each.id === 'p_risks').items.push({ id: 'f_held', type: 'sticky', x: 2900, y: 2900, w: 20, h: 20, text: '' });
+      });
+      await checkSoon(async () => (await removedCount()) === 2, `${tag}: full: a second notice waits`, 20000);
+      check((await leave()) && (await leaveSaid()), `${tag}: full: new words that can't go back hold the next leave again`);
+      await closeOthers();
       await agentWrite((f) => {
         const risks = f.pages.find((each) => each.id === 'p_risks');
         risks.items = risks.items.filter((i) => !i.id.startsWith('f_'));
       });
       await checkSoon(() => q.guest(`return ${ED}.doc.state().board.pages.find((pg) => pg.id === 'p_risks').items.length < 100`), `${tag}: full: the agent made room`, 20000);
       check(await press('Put it back'), `${tag}: full: the button is still there once there is room`);
+      check(await press('Put it back'), `${tag}: full: and the second one's`);
       await checkSoon(() => boardHas('WORDS_CAP'), `${tag}: full: it lands with the words once the board has room`);
+      await checkSoon(() => boardHas('WORDS_HELD'), `${tag}: full: the second lands with its words too`);
       check((await removedCount()) === 0 && !(await sentences()).some((text) => /board is full/.test(text)), `${tag}: full: the notice and its failure sentence go`);
       await savedAll(q, `${tag}: full put back`);
       check(JSON.stringify((await fileItem(q, slug, 'p_ideas', 'st_docs'))?.text ?? null).includes('WORDS_CAP'), `${tag}: full: saved with the words`);

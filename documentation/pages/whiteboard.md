@@ -137,7 +137,7 @@ row in full when the window has room for it, above or below the button; with les
   - **Leaving the board** (Library, or opening another item) puts every waiting item back first, so the words are
     saved with the board, and a toast says so. If one can't go back, the board stays open that once and says "What you
     typed can’t be put back yet, and leaving the board loses it. Make room and put it back, or leave again to go
-    without it." The waiting words live only in the open view: they are not in the draft, so closing the app or a
+    without it." Words removed after that hold the next leave once more. The waiting words live only in the open view: they are not in the draft, so closing the app or a
     reload of the view loses them.
 - Also: the agent’s change was undone (**Undo**), and a clash with your other Design Chamber view.
 
