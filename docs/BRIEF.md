@@ -240,7 +240,9 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   board".
 - An MIT-licensed library may be used for the whiteboard or charts if the architect shows it saves months (licence
   checked, not assumed).
-- Phase 5: all live sharing and collaboration. Research on a shared Google Drive folder is in
+- Shapes, tables and pencil on the design canvas are not in Phase 4 (link cards are). They are in Phase 5, reusing the
+  Whiteboard's drawing tools (owner, 2026-12-20).
+- Phase 5: all live sharing and collaboration, plus shapes, tables and pencil on the design canvas. Research on a shared Google Drive folder is in
   `phase-5-sharing-research.md`; its owner questions are asked when Phase 5 starts.
 
 ## Process

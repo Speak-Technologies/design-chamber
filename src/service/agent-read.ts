@@ -14,7 +14,7 @@
 //   - the one read outside the root is a design's project folder, when the design follows it, and
 //     only through discovery (bounded, read-only, links never followed, paths and headings only).
 
-import { lstat, open, readdir, realpath } from 'node:fs/promises';
+import { lstat, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import { clip, oneLine } from '../shared/agent/context.ts';
@@ -34,59 +34,21 @@ import { discoverProjectRules } from './discovery.ts';
 import { runStaticChecks } from './check/static.ts';
 import { cliSystemStore } from './check/system-run.ts';
 import { parseEditsFile } from './edits/file.ts';
-import { isPlainTarget, resolveInside, resolvePlainTarget, samePath } from './paths.ts';
-import { isDesignFolder } from './root.ts';
+import { isPlainTarget, resolveInside, samePath } from './paths.ts';
+import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, readPlainBounded, type PlainRead } from './root.ts';
+import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, PRODUCTION_ADAPTERS, type ArtifactRegistry } from './artifacts/registry.ts';
+import { readArtifactState } from './artifacts/store.ts';
+import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
 import { listReferenceViews } from './references/store.ts';
 import { readCopyRecord } from './store.ts';
 
-/** design.json and state.json carry up to 500 comments of 2 000 characters with anchors: a few MB at most. */
-export const DESIGN_FILE_READ_MAX_BYTES = 4 * 1024 * 1024;
+export { DESIGN_FILE_READ_MAX_BYTES, readPlainBounded, type PlainRead } from './root.ts';
 /** view.json is a few hundred bytes; anything far bigger is not the service's and is not read. */
 export const VIEW_FILE_READ_MAX_BYTES = 16 * 1024;
 /** Time the static file check may take for the "before your latest changes" flag (the tool stops at 20 s). */
 const READ_STATIC_BUDGET_MS = 5000;
 /** Check pictures checked on disk; `dc read` names fewer. */
 const PNGS_CHECKED_MAX = 64;
-
-// ---- bounded reads ----
-
-export type PlainRead = { kind: 'ok'; text: string } | { kind: 'absent' } | { kind: 'refused' };
-
-/**
- * A regular file's text inside `base`: `absent` when it isn't there, `refused` when it is a link
- * (anywhere on the way), not a file, over `maxBytes` or unreadable. Never follows a link out.
- */
-export const readPlainBounded = async (base: string, segments: readonly string[], maxBytes: number): Promise<PlainRead> => {
-  let file: string;
-  try {
-    file = await resolvePlainTarget(base, segments);
-  } catch (error) {
-    // Not there (an absent leaf or folder on the way); anything else (a link, a folder, a step out) is refused.
-    const code = (error as NodeJS.ErrnoException).code;
-    return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'absent' } : { kind: 'refused' };
-  }
-  try {
-    const handle = await open(file, 'r');
-    try {
-      const info = await handle.stat();
-      if (!info.isFile() || info.size > maxBytes) return { kind: 'refused' };
-      const buffer = Buffer.alloc(maxBytes + 1);
-      let filled = 0;
-      while (filled < buffer.length) {
-        const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
-        if (bytesRead === 0) break;
-        filled += bytesRead;
-      }
-      // It grew between the stat and the read: the cap still holds.
-      if (filled > maxBytes) return { kind: 'refused' };
-      return { kind: 'ok', text: buffer.subarray(0, filled).toString('utf8') };
-    } finally {
-      await handle.close();
-    }
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'refused' };
-  }
-};
 
 const jsonOf = (read: PlainRead): unknown => {
   if (read.kind !== 'ok') return null;
@@ -132,8 +94,56 @@ export const designFolderOf = async (root: RootFolder, slug: string): Promise<De
   if (!samePath(real, dir)) return null;
   const info = await lstat(dir).catch(() => null);
   if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
-  if (!(await isDesignFolder(dir))) return null;
+  // Phase 4 §A.1: a page or canvas only; an item of a new type, or a design.json naming another kind, is not one.
+  if (!(await isDesignFolder(dir)) || (await classifyDir(dir, slug)).as !== 'design') return null;
   return { slug, dir, shown: path.join(root.shown, slug) };
+};
+
+/** `dc read` of an item that is not a page or canvas (Phase 4 §A.8): its type, and its facts when this build knows it. */
+export type ItemReadAnswer = {
+  slug: string;
+  folder: string;
+  /** The type id: the item's own, or the one its file declares (null when it can't be read). */
+  type: string | null;
+  known: boolean;
+  title: string | null;
+  /** Unknown only: a later type, a file this build can't read, or a design.json naming another kind. */
+  reason?: UnknownReason;
+  sessionId?: string | null;
+  projectDirectory?: string | null;
+  openComments?: number;
+  facts?: ArtifactFacts;
+};
+
+/** The item at `slug` when it is a new-type folder (known or not), else null. Read only, bounded, no link followed. */
+const readItemAt = async (root: RootFolder, slug: string, registry: ArtifactRegistry): Promise<ItemReadAnswer | null> => {
+  let real: string;
+  try {
+    real = await resolveInside(root.real, [slug]);
+  } catch {
+    return null;
+  }
+  const dir = path.join(root.real, slug);
+  if (!samePath(real, dir) || !(await isRealFolder(dir))) return null;
+  const folder = await classifyDir(dir, slug, registry.types);
+  const shown = path.join(root.shown, slug);
+  if (folder.as === 'unknown') return { slug, folder: shown, type: folder.declared, known: false, title: folder.title, reason: folder.reason };
+  if (folder.as !== 'artifact') return null;
+  const adapter = registry.adapterOf(folder.type);
+  const state = await readArtifactState(dir);
+  const base: ItemReadAnswer = {
+    slug,
+    folder: shown,
+    type: folder.type,
+    known: adapter !== undefined,
+    title: folder.parsed.contract.title,
+    sessionId: state?.sessionId ?? null,
+    projectDirectory: state?.projectDirectory ?? null,
+    openComments: state?.comments.filter((comment) => comment.status === 'open').length ?? 0,
+  };
+  if (adapter === undefined || state === null) return base;
+  const facts = await adapter.summarize(dir, state, AbortSignal.timeout(READ_STATIC_BUDGET_MS)).catch(() => null);
+  return facts === null ? base : { ...base, facts };
 };
 
 type DesignRead = { design: DesignJson; state: ServiceState; readable: boolean };
@@ -336,7 +346,7 @@ export const listDesigns = async (input: ListInput): Promise<ListAnswer> => {
 
 // ---- dc read ----
 
-export type ReadInput = { root: string; settings: SettingsFile; dataDir: string; now: Date; slug: string };
+export type ReadInput = { root: string; settings: SettingsFile; dataDir: string; now: Date; slug: string; /** Test seam: this build's types and adapters. */ registry?: ArtifactRegistry };
 
 export type ReadResult = { ok: true; answer: ReadAnswer } | { ok: false; message: string };
 
@@ -378,6 +388,38 @@ const lastCheckOf = async (folder: DesignFolder, design: DesignJson): Promise<Re
     if (await isPlainTarget(folder.dir, parts)) pngs.push(path.join(folder.shown, ...parts));
   }
   return { state: 'report', at: report.createdAt, counts: countFindings(findings), stale, pngs };
+};
+
+/**
+ * `dc read` of a slug that is not a page or canvas (Phase 4 §A.8): an item of a new type answers its type, and its
+ * facts when this build knows it; null when the slug is no item at all.
+ */
+export const readOneItem = async (input: ReadInput): Promise<ItemReadAnswer | null> => {
+  const root = await openRoot(input.root);
+  if (!SLUG_PATTERN.test(input.slug)) return null;
+  return readItemAt(root, input.slug, input.registry ?? createArtifactRegistry(undefined, PRODUCTION_ADAPTERS));
+};
+
+/** `dc read` text for an item that is not a page or canvas. */
+export const formatItemText = (item: ItemReadAnswer, typeName: string | null): string => {
+  const lines = [`${item.title ?? item.slug} (${item.slug})`, `Folder: ${item.folder}`];
+  if (!item.known) {
+    lines.push(
+      // A design.json naming another kind: the fix is its "kind", not a newer build or an artifact.json.
+      item.reason === 'conflict'
+        ? CONFLICT_ITEM_MESSAGE
+        : item.reason === 'unreadable' || item.type === null
+          ? "Design Chamber can't read this item's artifact.json. Fix the file to open it."
+          : `This Design Chamber doesn't know the type "${item.type}". It was made with a newer Design Chamber.`,
+    );
+    return `${lines.join('\n')}\n`;
+  }
+  lines.push(`Type: ${typeName ?? item.type ?? 'unknown'}`);
+  if (item.projectDirectory) lines.push(`Project: ${item.projectDirectory}`);
+  if (item.openComments !== undefined) lines.push(`Open pins: ${item.openComments}`);
+  for (const count of item.facts?.counts ?? []) lines.push(`${count.label}: ${count.n}`);
+  for (const warning of item.facts?.warnings ?? []) lines.push(`Warning: ${warning.message}`);
+  return `${lines.join('\n')}\n`;
 };
 
 export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {

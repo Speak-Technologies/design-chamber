@@ -49,6 +49,12 @@ export type ScreensHandle = {
   setVersion: (versionId: string | null) => void;
   /** The view is on screen (`true`) or the board is (`false`, every frame is let go). */
   setActive: (active: boolean) => void;
+  /**
+   * Show one screen (a click on its card on the board): the rail opens its one-screen view, the page fits the wall to it. Waits for
+   * the view to be on screen and measured, so it may be asked for in the same breath as `setActive(true)`. An id the system
+   * doesn't have is ignored.
+   */
+  open: (screen: string) => void;
   focus: () => void;
   dispose: () => void;
 };
@@ -105,6 +111,8 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
   let picked: string | null = null;
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
   let drag: { pointer: number; x: number; y: number } | null = null;
+  /** A screen the board asked to show, held until the view is on screen and measured (`open`). */
+  let wanted: string | null = null;
   let disposed = false;
 
   const count = h('span', { class: 'dc-sysscr-count dc-muted' });
@@ -383,6 +391,19 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     }
   }
 
+  /** Show the screen the board asked for, once the view is measured: the rail's one-screen view, or the page's wall fitted to it. */
+  const showWanted = (): void => {
+    if (wanted === null || disposed) return;
+    const screen = wanted;
+    wanted = null;
+    if (!(detail?.screens.some((candidate) => candidate.id === screen) ?? false)) return;
+    if (compact) return pick(screen);
+    const bounds = boundsOf(cellsOf(wall, screen));
+    if (bounds === null || size.w === 0 || size.h === 0) return;
+    setCamera(fitBox(bounds, { width: size.w, height: size.h }, { padding: FIT_PADDING_PAGE }), true);
+    surface.focus();
+  };
+
   // ------------------------------------------------------------ input
   surface.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 && event.button !== 1) return;
@@ -506,6 +527,7 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
             camera = fitView();
           }
           apply();
+          showWanted();
         });
         return;
       }
@@ -513,6 +535,17 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
         cell.live = false;
         cell.slot?.unload();
         paintPlaceholder(cell);
+      }
+    },
+    open: (screen) => {
+      wanted = screen;
+      // Already on screen: measure again and show it next frame. Not yet: `setActive(true)` shows it once it has measured.
+      if (active) {
+        requestAnimationFrame(() => {
+          if (disposed) return;
+          measure();
+          showWanted();
+        });
       }
     },
     focus: () => (el.dataset.view === 'list' ? list.querySelector<HTMLElement>('.dc-sysscr-row') : surface)?.focus(),

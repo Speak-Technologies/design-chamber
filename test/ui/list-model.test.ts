@@ -8,8 +8,8 @@ import { fileSize, relativeTime, plural, folderName, middlePath, zoomPercent } f
 import {
   ALL_SCOPE,
   ALL_SYSTEMS,
-  LIST_TABS,
-  RAIL_TABS,
+  listedTypes,
+  typeLabel,
   type LibraryFilters,
   systemsEntryLabel,
   cardProjectLine,
@@ -54,7 +54,25 @@ import {
   type ListScope,
   type SystemFilter,
 } from '../../src/ui/model/list-model.ts';
-import { kindHint, startLabel } from '../../src/ui/model/new-model.ts';
+import { kindHint, newEntries, newMenuEntries, startLabel, validateBriefFor } from '../../src/ui/model/new-model.ts';
+import { ARTIFACT_TYPES } from '../../src/shared/artifact-types.ts';
+import { OPENED_MAX } from '../../src/shared/limits.ts';
+import type { KnownArtifactSummary, UnknownArtifactSummary } from '../../src/shared/api.ts';
+import {
+  countLineOf,
+  itemFolderPath,
+  openedFromStored,
+  openedToStored,
+  railFilterState,
+  recordOpened,
+  timeLineOf,
+  typeFromStored,
+  typeOptions,
+  typeStorageKey,
+  unknownAriaLabel,
+  unknownSentence,
+  unknownTypeName,
+} from '../../src/ui/model/list-model.ts';
 
 const design = (over: Partial<DesignSummary> & Pick<DesignSummary, 'slug'>): DesignSummary => ({
   kind: 'canvas',
@@ -102,19 +120,21 @@ test('kindSummary and rowAriaLabel use the glossary words and singular/plural co
   assert.equal(kindSummary(design({ slug: 'a', screenCount: 1 })), 'Canvas · 1 screen');
   assert.equal(kindSummary(design({ slug: 'a', screenCount: 3 })), 'Canvas · 3 screens');
   assert.equal(kindSummary(design({ slug: 'a', kind: 'page' })), 'Page');
-  assert.equal(rowAriaLabel(design({ slug: 'a', title: 'A', pending: true, openComments: 2 })), 'A, Canvas · 3 screens, waiting for the agent, 2 open comments');
-  assert.equal(rowAriaLabel(design({ slug: 'a', title: 'A', system: { id: 'speak', name: 'Speak UI', revision: 1, state: 'ok', updateAvailable: false } })), 'A, Canvas · 3 screens, uses Speak UI', 'the system a design uses is part of its name');
-  assert.equal(rowAriaLabel(design({ slug: 'a', title: 'A', system: { id: 'gone', name: 'Acme', revision: 1, state: 'deleted', updateAvailable: false } })), 'A, Canvas · 3 screens, uses Acme, deleted');
+  assert.equal(rowAriaLabel(design({ slug: 'a', title: 'A', pending: true, openComments: 2 })), 'A, canvas, 3 screens, waiting for the agent, 2 open comments');
+  assert.equal(rowAriaLabel(design({ slug: 'a', title: 'A', system: { id: 'speak', name: 'Speak UI', revision: 1, state: 'ok', updateAvailable: false } })), 'A, canvas, 3 screens, uses Speak UI', 'the system a design uses is part of its name');
+  assert.equal(rowAriaLabel(design({ slug: 'a', title: 'A', system: { id: 'gone', name: 'Acme', revision: 1, state: 'deleted', updateAvailable: false } })), 'A, canvas, 3 screens, uses Acme, deleted');
+  // The type name and the sort's time, as V1 words it: "Checkout, canvas, updated 2 hr. ago".
+  assert.equal(rowAriaLabel(design({ slug: 'c', title: 'Checkout', kind: 'page' }), 'updated 2 hr. ago'), 'Checkout, page, updated 2 hr. ago');
 });
 
-test('the user sees "Page", never "artifact", in tabs, labels and the New dialog', () => {
-  assert.deepEqual(LIST_TABS.map((t) => t.label), ['All', 'Canvases', 'Pages', 'Systems'], 'the page keeps four tabs');
-  assert.deepEqual(RAIL_TABS.map((t) => t.label), ['All', 'Canvases', 'Pages'], 'the rail has three: systems are reached from the entry under its list');
+test('the user sees "Page", never "artifact", in the Type filter, labels and the New dialog', () => {
+  assert.deepEqual(['all' as const, ...listedTypes('page').map((t) => t.id)].map((id) => typeLabel(id)), ['All types', 'Canvases', 'Pages', 'Design systems'], 'the page lists every shipped type');
+  assert.deepEqual(listedTypes('rail').map((t) => t.name.many), ['Canvases', 'Pages'], 'the rail lists no systems: they are reached from the entry under its list');
   assert.equal(kindLabel('page'), 'Page');
   assert.equal(kindLabel('canvas'), 'Canvas');
   assert.equal(startLabel('page'), 'Start page');
   assert.equal(startLabel('canvas'), 'Start canvas');
-  for (const text of [...LIST_TABS.map((t) => t.label), kindLabel('page'), startLabel('page'), kindHint('page'), kindHint('canvas')]) {
+  for (const text of [...listedTypes('page').map((t) => t.name.many), kindLabel('page'), startLabel('page'), kindHint('page'), kindHint('canvas')]) {
     assert.doesNotMatch(text, /artifact/i, text);
     assert.doesNotMatch(text, /\u2014/, text);
   }
@@ -243,8 +263,9 @@ test('noMatchesSentenceFor names the scope, the search and the system (the appro
   assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: '  hero ', system: ALL_SYSTEMS, systems }), 'No designs in shop match “hero”.');
   assert.equal(noMatchesSentenceFor({ scopeLabel: null, query: 'hero', system: ALL_SYSTEMS, systems }), 'No designs match “hero”.');
   assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: '', system: { kind: 'none' }, systems }), 'No designs in shop with no system.');
-  assert.equal(noMatchesSentenceFor({ scopeLabel: null, query: '', system: { kind: 'system', id: 'gone' }, systems }), 'Nothing in this tab yet', 'a gone system drops its clause; the tab-only fallback reads');
-  assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: '', system: ALL_SYSTEMS, systems }), 'Nothing in shop for this tab yet');
+  assert.equal(noMatchesSentenceFor({ scopeLabel: null, query: '', system: { kind: 'system', id: 'gone' }, systems }), 'Nothing here yet', 'a gone system drops its clause; the plain fallback reads');
+  assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: '', system: ALL_SYSTEMS, systems }), 'Nothing in shop yet');
+  assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: '', system: ALL_SYSTEMS, systems, tab: 'canvas' }), 'No canvases in shop yet', 'a type names itself');
 });
 
 test('the empty folder says what to do, with or without drag', () => {
@@ -516,12 +537,15 @@ test('emptyStateOf: nothing written, an empty folder, and no matches with every 
   const base = { all: [one], scoped: [one], shown: [], scope: { kind: 'folder' as const, id: 'f_aaaaaaaaaa' }, scopeLabel: 'Q4 launch', folderName: 'Q4 launch', filters, systems, draggable: true };
   assert.equal(emptyStateOf({ ...base, shown: [one] }), null, 'rows show: no empty state');
 
-  const first = emptyStateOf({ ...base, all: [], scoped: [], shown: [] });
+  // First run is nothing at all: no designs, no systems, no other items.
+  const first = emptyStateOf({ ...base, all: [], scoped: [], shown: [], systems: [] });
   assert.equal(first?.kind, 'no-designs');
+  assert.equal(first?.title, 'Nothing here yet');
+  assert.match(first?.body ?? '', /^Start something new, or type \/design in any chat/);
   assert.equal(first?.action, 'new');
   assert.deepEqual(first?.chips, []);
   assert.match(first?.body ?? '', /the moment they are saved/, 'the page copy');
-  assert.doesNotMatch(emptyStateOf({ ...base, all: [], scoped: [], shown: [], draggable: false })?.body ?? '', /the moment they are saved/, 'the rail copy is shorter');
+  assert.doesNotMatch(emptyStateOf({ ...base, all: [], scoped: [], shown: [], systems: [], draggable: false })?.body ?? '', /the moment they are saved/, 'the rail copy is shorter');
 
   const emptyFolder = emptyStateOf({ ...base, scoped: [], shown: [], filters: { query: '', tab: 'all', system: ALL_SYSTEMS } });
   assert.equal(emptyFolder?.kind, 'folder-empty');
@@ -546,7 +570,7 @@ test('emptyStateOf: the tab-only and system-only sentences, and No project namin
   const one = design({ slug: 'coffee', title: 'Coffee subscription' });
   const base = { all: [one], scoped: [one], shown: [], scope: ALL_SCOPE, scopeLabel: null, folderName: null, systems: [], draggable: false };
   const tabOnly = emptyStateOf({ ...base, filters: { query: '', tab: 'canvas', system: ALL_SYSTEMS } });
-  assert.equal(tabOnly?.title, 'Nothing in this tab yet');
+  assert.equal(tabOnly?.title, 'No canvases yet');
   assert.equal(tabOnly?.body, 'Clear the filters to see what is here.');
   assert.deepEqual(tabOnly?.chips, [{ id: 'tab', label: 'Canvases', fixed: false }]);
   const noneSys = emptyStateOf({ ...base, scope: { kind: 'no-project' }, scopeLabel: 'No project', filters: { query: '', tab: 'all', system: { kind: 'none' } } });
@@ -583,12 +607,12 @@ const L1B_DESIGNS = [
   design({ slug: 'loose', title: 'Loose', kind: 'canvas', updated: '2026-10-23T10:00:00.000Z', created: '2026-10-07T10:00:00.000Z' }),
 ];
 const L1B_FILTERS = { query: '', tab: 'all' as const, system: ALL_SYSTEMS };
-const itemsOf = (r: ReturnType<typeof libraryItems>): string[] => r.items.map((i) => (i.kind === 'design' ? i.design.slug : `sys:${i.system.id}`));
+const itemsOf = (r: ReturnType<typeof libraryItems>): string[] => r.items.map((i) => (i.kind === 'design' ? i.design.slug : i.kind === 'system' ? `sys:${i.system.id}` : `art:${i.artifact.slug}`));
 
 test('libraryItems: the All tab mixes systems and designs by the sort; counts include the systems (owner sign-off)', () => {
   const r = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: L1B_FILTERS, sort: 'updated' });
   assert.deepEqual(itemsOf(r), ['sys:acme', 'cart', 'sys:tidepool', 'hero', 'sys:harbor', 'loose'], 'newest first across both kinds');
-  assert.deepEqual(r.counts, { all: 6, canvas: 2, page: 1, system: 3 }, 'All counts designs and systems; Systems counts systems alone');
+  assert.deepEqual(r.counts, { all: 6, canvas: 2, page: 1, system: 3, data: 0, whiteboard: 0, other: 0 }, 'All counts designs and systems; Systems counts systems alone');
   assert.equal(r.lead, null);
   const byCreated = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: L1B_FILTERS, sort: 'created' });
   assert.deepEqual(itemsOf(byCreated), ['sys:harbor', 'loose', 'hero', 'cart', 'sys:acme', 'sys:tidepool'], 'by created, each kind on its own created date');
@@ -601,7 +625,7 @@ test('libraryItems on the rail: designs only, All counts designs only, no system
     libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: extra.filters ?? L1B_FILTERS, sort: extra.sort ?? 'updated', surface: 'rail' });
   const all = rail();
   assert.deepEqual(itemsOf(all), ['cart', 'hero', 'loose'], 'no system rows among the designs');
-  assert.deepEqual(all.counts, { all: 3, canvas: 2, page: 1, system: 3 }, 'All is the three designs, not the six items the page counts');
+  assert.deepEqual(all.counts, { all: 3, canvas: 2, page: 1, system: 0, data: 0, whiteboard: 0, other: 0 }, 'All is the three designs, not the six items the page counts; the rail counts no systems');
   assert.equal(all.shownSystems.length, 0);
   assert.equal(all.lead, null);
   const page = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: L1B_FILTERS, sort: 'updated' });
@@ -638,18 +662,18 @@ test('libraryItems: a System filter keeps that system, which leads the All tab; 
   const filtered = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: { ...L1B_FILTERS, system: { kind: 'system', id: 'tidepool' } }, sort: 'title' });
   assert.deepEqual(itemsOf(filtered), ['sys:tidepool', 'cart', 'hero'], 'the system first, then its designs in the sort');
   assert.equal(filtered.lead?.id, 'tidepool');
-  assert.deepEqual(filtered.counts, { all: 3, canvas: 1, page: 1, system: 1 }, 'the All count is the lead plus its designs');
+  assert.deepEqual(filtered.counts, { all: 3, canvas: 1, page: 1, system: 1, data: 0, whiteboard: 0, other: 0 }, 'the All count is the lead plus its designs');
   const kinds = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: { ...L1B_FILTERS, tab: 'canvas', system: { kind: 'system', id: 'tidepool' } }, sort: 'title' });
   assert.equal(kinds.lead, null, 'only the All tab has a lead');
   const none = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: { ...L1B_FILTERS, system: { kind: 'none' } }, sort: 'title' });
   assert.deepEqual(itemsOf(none), ['loose'], 'No system: designs with none, and no system tile');
-  assert.deepEqual(none.counts, { all: 1, canvas: 1, page: 0, system: 0 });
+  assert.deepEqual(none.counts, { all: 1, canvas: 1, page: 0, system: 0, data: 0, whiteboard: 0, other: 0 });
 });
 
 test('libraryItems: search matches a system by name or id; scope narrows systems (a project) and empties them (a folder)', () => {
   const found = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: { ...L1B_FILTERS, query: 'HAR' }, sort: 'updated' });
   assert.deepEqual(itemsOf(found), ['sys:harbor']);
-  assert.deepEqual(found.counts, { all: 1, canvas: 0, page: 0, system: 1 });
+  assert.deepEqual(found.counts, { all: 1, canvas: 0, page: 0, system: 1, data: 0, whiteboard: 0, other: 0 });
   const project = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: { kind: 'project', directory: TIDEPOOL }, folders, designsRoot: ROOT, filters: L1B_FILTERS, sort: 'updated' });
   assert.deepEqual(project.scopedSystems.map((x) => x.id), ['tidepool'], 'a repo-backed system belongs to its project');
   const folder = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: { kind: 'folder', id: 'f_aaaaaaaaaa' }, folders, designsRoot: ROOT, filters: L1B_FILTERS, sort: 'updated' });
@@ -691,11 +715,204 @@ test('emptyStateOf: no designs at all still shows the systems, and a search that
   assert.equal(emptyStateOf({ ...base, shownSystems: L1B_SYSTEMS })?.kind ?? null, null, 'systems fill the All tab');
   assert.equal(emptyStateOf({ ...base, filters: { ...L1B_FILTERS, query: 'zzz' } })?.kind, 'no-matches', 'systems exist, the search found nothing');
   assert.equal(emptyStateOf({ ...base, systems: [] })?.kind, 'no-designs', 'no designs and no systems is the first-run state');
-  assert.equal(emptyStateOf({ ...base, filters: { ...L1B_FILTERS, tab: 'canvas' } })?.kind, 'no-designs', 'a kind tab with no designs says so');
+  const noCanvases = emptyStateOf({ ...base, filters: { ...L1B_FILTERS, tab: 'canvas' } });
+  assert.equal(noCanvases?.kind, 'type-none', 'a type with nothing of it says so');
+  assert.equal(noCanvases?.title, 'No canvases yet.');
+  assert.equal(noCanvases?.action, 'new-type');
+  assert.equal(noCanvases?.type, 'canvas');
+  assert.equal(noCanvases?.actionLabel, 'New canvas');
 });
 
-test('noMatchesSentenceFor only changes its noun on the Systems tab', () => {
+test('noMatchesSentenceFor keeps "designs" for canvases and pages and names any other type', () => {
   const systems = [sysAt('speak', 'Speak UI')];
   assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: 'x', system: ALL_SYSTEMS, systems, tab: 'system' }), 'No systems in shop match “x”.');
-  assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: 'x', system: ALL_SYSTEMS, systems, tab: 'page' }), 'No designs in shop match “x”.');
+  assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: 'x', system: ALL_SYSTEMS, systems, tab: 'page' }), 'No designs in shop match “x”.', 'pages are designs: the approved sentence stands');
+  assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: 'x', system: ALL_SYSTEMS, systems, tab: 'whiteboard' }), 'No whiteboards in shop match “x”.');
+  assert.equal(noMatchesSentenceFor({ scopeLabel: 'shop', query: 'x', system: ALL_SYSTEMS, systems, tab: 'all' }), 'No designs in shop match “x”.');
+});
+
+// ---------------------------------------------------------------- Phase 4 V1: library types
+
+/** This build's registry with the Whiteboard slice shipped, as a later release will have it. */
+const WITH_WHITEBOARD = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: true } : spec));
+
+const board = (over: Partial<KnownArtifactSummary> & Pick<KnownArtifactSummary, 'slug'>): KnownArtifactSummary => ({
+  type: 'whiteboard',
+  title: over.slug,
+  created: '2026-10-01T10:00:00.000Z',
+  updated: '2026-10-01T10:00:00.000Z',
+  pending: false,
+  sessionId: null,
+  projectDirectory: null,
+  openComments: 0,
+  thumb: { state: 'unavailable', key: null },
+  facts: { pending: false, counts: [], warnings: [] },
+  warnings: [],
+  ...over,
+});
+const stranger = (over: Partial<UnknownArtifactSummary> & Pick<UnknownArtifactSummary, 'slug'>): UnknownArtifactSummary => ({
+  type: 'unknown',
+  declared: 'storyboard',
+  title: null,
+  reason: 'newer',
+  updated: '2026-10-02T10:00:00.000Z',
+  ...over,
+});
+
+test('the Type is remembered under list-type, read from the old kind tab once, and a type this build lacks reads as All types', () => {
+  assert.equal(typeStorageKey('page'), 'list-type:page');
+  assert.equal(typeStorageKey('panel'), 'list-type:panel');
+  // The new key wins over the old one.
+  assert.equal(typeFromStored('page', 'canvas', 'page'), 'page');
+  // The old kind tab maps (build plan C5): all, canvas, page, system and the plural names.
+  for (const [legacy, type] of [['all', 'all'], ['canvas', 'canvas'], ['page', 'page'], ['system', 'system'], ['canvases', 'canvas'], ['pages', 'page'], ['systems', 'system']] as const) {
+    assert.equal(typeFromStored(undefined, legacy, 'page'), type, legacy);
+  }
+  // The rail lists no systems: a remembered Systems tab or type reads as All types there.
+  assert.equal(typeFromStored(undefined, 'system', 'rail'), 'all');
+  assert.equal(typeFromStored('system', undefined, 'rail'), 'all');
+  // A downgrade: Whiteboard remembered, not shipped in this build.
+  assert.equal(typeFromStored('whiteboard', undefined, 'page'), 'all');
+  assert.equal(typeFromStored('whiteboard', undefined, 'page', WITH_WHITEBOARD), 'whiteboard', 'once it ships it is kept');
+  for (const junk of [null, 42, {}, 'Canvas', '__proto__', 'constructor']) assert.equal(typeFromStored(junk, junk, 'page'), 'all', String(junk));
+  assert.equal(typeFromStored('other', undefined, 'page'), 'other');
+});
+
+test('Sort reads Opened back; anything else is Updated', () => {
+  assert.equal(sortFromStored('opened'), 'opened');
+  assert.equal(sortFromStored('Opened'), 'updated');
+});
+
+test('opened times: well-formed entries only, capped at OPENED_MAX with the least recent dropped, merged by latest', () => {
+  assert.deepEqual([...openedFromStored({ cart: 100, 'system:tidepool': 50, 'bad key!': 10, hero: 'soon', zero: 0, neg: -5 })], [['cart', 100], ['system:tidepool', 50]]);
+  assert.equal(openedFromStored(null).size, 0);
+  assert.equal(openedFromStored([1, 2]).size, 0);
+  const full = new Map(Array.from({ length: OPENED_MAX }, (_, index) => [`d${index}`, index + 1] as [string, number]));
+  const next = recordOpened(full, 'new-one', 5_000);
+  assert.equal(next.size, OPENED_MAX, 'never more than the cap');
+  assert.equal(next.get('new-one'), 5_000);
+  assert.equal(next.has('d0'), false, 'the least recent one is the one dropped');
+  // Two frames: each key keeps its latest time; an older time never moves a newer one back.
+  const merged = recordOpened(new Map([['a', 10], ['b', 30]]), '', 0, new Map([['a', 20], ['b', 5]]));
+  assert.deepEqual(openedToStored(merged), { b: 30, a: 20 });
+  assert.equal(recordOpened(new Map([['a', 50]]), 'a', 40).get('a'), 50, 'a clock that went back keeps the later time');
+});
+
+test('Sort Opened: the opened ones newest first, then the rest by Updated, each saying so', () => {
+  const designs = [
+    design({ slug: 'old-open', updated: '2026-10-01T10:00:00.000Z' }),
+    design({ slug: 'never-new', updated: '2026-10-28T10:00:00.000Z' }),
+    design({ slug: 'never-old', updated: '2026-10-02T10:00:00.000Z' }),
+    design({ slug: 'just-open', updated: '2026-10-03T10:00:00.000Z' }),
+  ];
+  const opened = new Map([['old-open', 1_000], ['just-open', 2_000]]);
+  assert.deepEqual(sortDesigns(designs, 'opened', opened).map((d) => d.slug), ['just-open', 'old-open', 'never-new', 'never-old']);
+  const relative = (iso: string): string => `at ${iso.slice(0, 10)}`;
+  assert.deepEqual(timeLineOf({ sort: 'opened', updated: '2026-10-01T00:00:00.000Z', openedAt: undefined }, relative), { text: 'Not opened yet', aria: 'not opened yet' });
+  assert.deepEqual(timeLineOf({ sort: 'opened', updated: '2026-10-01T00:00:00.000Z', openedAt: Date.parse('2026-10-05T00:00:00.000Z') / 1000 }, relative), { text: 'Opened at 2026-10-05', aria: 'opened at 2026-10-05' });
+  assert.deepEqual(timeLineOf({ sort: 'updated', updated: '2026-10-01T00:00:00.000Z', openedAt: 5 }, relative), { text: 'Updated at 2026-10-01', aria: 'updated at 2026-10-01' });
+});
+
+test('the Type select: All types, each shipped type with its count, Other only while it holds something', () => {
+  const counts = { all: 9, canvas: 4, page: 2, system: 2, data: 0, whiteboard: 0, other: 1 };
+  assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready' }), [
+    { id: 'all', label: 'All types', hint: '9' },
+    { id: 'canvas', label: 'Canvases', hint: '4' },
+    { id: 'page', label: 'Pages', hint: '2' },
+    { id: 'system', label: 'Design systems', hint: '2' },
+    { id: 'other', label: 'Other', hint: '1' },
+  ]);
+  assert.deepEqual(typeOptions({ counts: { ...counts, other: 0 }, surface: 'page', current: 'all', systems: 'ready' }).map((o) => o.id), ['all', 'canvas', 'page', 'system'], 'no Other with nothing in it');
+  assert.deepEqual(typeOptions({ counts: null, surface: 'page', current: 'all', systems: 'loading' }).map((o) => o.hint), ['…', '…', '…', '…'], 'counts read … while the list loads');
+  assert.equal(typeOptions({ counts, surface: 'page', current: 'all', systems: 'failed' }).find((o) => o.id === 'system')?.hint, '?', 'a failed systems list counts ?');
+  assert.deepEqual(typeOptions({ counts, surface: 'rail', current: 'all', systems: 'ready' }).map((o) => o.id), ['all', 'canvas', 'page', 'other'], 'the rail offers no systems');
+  assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: WITH_WHITEBOARD }).map((o) => o.label), ['All types', 'Canvases', 'Pages', 'Design systems', 'Whiteboards', 'Other'], 'a shipped type takes its place in library order');
+});
+
+test('the count line follows V1: "31 items: 24 designs, 4 systems, 3 whiteboards", one kind alone, systems once loaded', () => {
+  const boards = [board({ slug: 'a' }), board({ slug: 'b' }), board({ slug: 'c' })];
+  assert.equal(countLineOf({ designs: 24, systems: 4, artifacts: boards, types: WITH_WHITEBOARD }), '31 items: 24 designs, 4 systems, 3 whiteboards');
+  assert.equal(countLineOf({ designs: 6, systems: 0, artifacts: [] }), '6 designs');
+  assert.equal(countLineOf({ designs: 1, systems: null, artifacts: [] }), '1 design', 'systems still loading are left out');
+  assert.equal(countLineOf({ designs: 2, systems: 1, artifacts: [stranger({ slug: 'x' })] }), '4 items: 2 designs, 1 system, 1 other');
+  assert.equal(countLineOf({ designs: 0, systems: 0, artifacts: [] }), '0 designs');
+});
+
+test('libraryItems with other types: an unknown folder lists under Other; a shipped type counts and filters; a type with no systems hides under a System filter', () => {
+  const designs = [design({ slug: 'cart', system: link('tidepool'), updated: '2026-10-05T10:00:00.000Z' })];
+  const artifacts = [board({ slug: 'plan', updated: '2026-10-06T10:00:00.000Z' }), stranger({ slug: 'later', updated: '2026-10-04T10:00:00.000Z' })];
+  const base = { designs, systems: [] as SystemSummary[], artifacts, scope: ALL_SCOPE, folders, designsRoot: ROOT, sort: 'updated' as const };
+  // Whiteboard not shipped: its item reads as Other, next to the unknown one.
+  const now = libraryItems({ ...base, filters: L1B_FILTERS });
+  assert.deepEqual(itemsOf(now), ['art:plan', 'cart', 'art:later']);
+  assert.deepEqual([now.counts.all, now.counts.other, now.counts.whiteboard], [3, 2, 0]);
+  assert.deepEqual(itemsOf(libraryItems({ ...base, filters: { ...L1B_FILTERS, tab: 'other' } })), ['art:plan', 'art:later']);
+  // Shipped: its own type.
+  const later = libraryItems({ ...base, filters: L1B_FILTERS, types: WITH_WHITEBOARD });
+  assert.deepEqual([later.counts.whiteboard, later.counts.other], [1, 1]);
+  assert.deepEqual(itemsOf(libraryItems({ ...base, filters: { ...L1B_FILTERS, tab: 'whiteboard' }, types: WITH_WHITEBOARD })), ['art:plan']);
+  // Any System value but All hides the whiteboard and the unknown item (neither uses a design system).
+  const tidepool = libraryItems({ ...base, filters: { ...L1B_FILTERS, system: { kind: 'system', id: 'tidepool' } }, types: WITH_WHITEBOARD });
+  assert.deepEqual(itemsOf(tidepool), ['cart']);
+  assert.deepEqual(itemsOf(libraryItems({ ...base, filters: { ...L1B_FILTERS, system: { kind: 'none' } }, types: WITH_WHITEBOARD })), [], 'No system is a System value too');
+  // A remembered type this build no longer lists reads as All types.
+  assert.equal(libraryItems({ ...base, filters: { ...L1B_FILTERS, tab: 'whiteboard' } }).tab, 'all');
+});
+
+test('emptyStateOf per type: none anywhere, none in this folder, and a type that uses no design system', () => {
+  const one = design({ slug: 'coffee' });
+  const base = { all: [one], scoped: [] as DesignSummary[], shown: [] as DesignSummary[], scope: { kind: 'folder' as const, id: 'f_aaaaaaaaaa' }, scopeLabel: 'Q4 launch', folderName: 'Q4 launch', systems: [] as SystemSummary[], draggable: true, types: WITH_WHITEBOARD };
+  const none = emptyStateOf({ ...base, filters: { query: '', tab: 'whiteboard', system: ALL_SYSTEMS } });
+  assert.deepEqual([none?.kind, none?.title, none?.action, none?.actionLabel, none?.type], ['type-none', 'No whiteboards yet.', 'new-type', 'New whiteboard', 'whiteboard']);
+  const elsewhere = emptyStateOf({ ...base, scoped: [one], artifacts: [board({ slug: 'plan' })], scopedArtifacts: [], filters: { query: '', tab: 'whiteboard', system: ALL_SYSTEMS } });
+  assert.deepEqual([elsewhere?.kind, elsewhere?.title, elsewhere?.action, elsewhere?.actionLabel], ['type-none-here', 'No whiteboards in Q4 launch.', 'show-all', 'Show all whiteboards']);
+  const noSystems = emptyStateOf({ ...base, scoped: [one], artifacts: [board({ slug: 'plan' })], scopedArtifacts: [board({ slug: 'plan' })], filters: { query: '', tab: 'whiteboard', system: { kind: 'none' } } });
+  assert.equal(noSystems?.title, 'Whiteboards don’t use design systems.');
+  assert.equal(noSystems?.action, 'clear-filters');
+  for (const text of [none?.title, none?.body, elsewhere?.body, noSystems?.body]) assert.doesNotMatch(text ?? '', /\u2014/);
+});
+
+test('the unknown-type card says what happened and the way out, and its path keeps the root’s separators', () => {
+  assert.equal(unknownSentence('newer'), 'Made with a newer Design Chamber. Update to open it.');
+  assert.equal(unknownSentence('conflict'), 'Made with a newer Design Chamber. Update to open it.');
+  assert.match(unknownSentence('unreadable'), /can’t be read/);
+  assert.equal(unknownTypeName({ declared: 'storyboard', reason: 'newer' }), 'Storyboard');
+  assert.equal(unknownTypeName({ declared: null, reason: 'newer' }), 'Unknown');
+  assert.equal(unknownTypeName({ declared: 'storyboard', reason: 'unreadable' }), 'Unknown', 'an unreadable type file reads Unknown');
+  assert.equal(unknownAriaLabel({ slug: 'q4-board', title: 'Q4 board', declared: 'storyboard', reason: 'newer' }), 'Q4 board, type storyboard. Made with a newer Design Chamber. Update to open it.');
+  assert.equal(unknownAriaLabel({ slug: 'q4-board', title: null, declared: null, reason: 'unreadable' }).startsWith('q4-board, unknown type.'), true, 'no title: the folder name');
+  assert.equal(itemFolderPath('C:\\Users\\you\\Documents\\Designs\\', 'q4-board'), 'C:\\Users\\you\\Documents\\Designs\\q4-board');
+  assert.equal(itemFolderPath('/home/you/Documents/Designs', 'q4-board'), '/home/you/Documents/Designs/q4-board');
+});
+
+test('New ▾ and the tile row: every shipped type in library order, then Something else; a phone lists a type it can’t make as off', () => {
+  const entries = newEntries({ phone: false });
+  assert.deepEqual(entries.map((e) => e.id), ['canvas', 'page', 'system', 'any']);
+  assert.deepEqual(entries.map((e) => e.aria), ['New canvas, several screens', 'New page, one HTML page', 'New design system, colours, type and components', 'Something else, describe it and the agent picks the type']);
+  assert.deepEqual(newMenuEntries(entries).map((e) => [e.label, e.hint]), [['Canvas…', 'several screens'], ['Page…', 'one HTML page'], ['Design system…', 'colours, type and components'], ['Something else…', 'describe it, the agent picks the type']]);
+  const noPhone = ARTIFACT_TYPES.map((spec) => (spec.id === 'system' ? { ...spec, capabilities: { ...spec.capabilities, create: { ...spec.capabilities.create, phone: 'Make it on a computer.' } } } : spec));
+  const phone = newEntries({ phone: true, types: noPhone }).find((e) => e.id === 'system');
+  assert.deepEqual([phone?.disabled, phone?.reason], [true, 'Make it on a computer.']);
+  assert.equal(newEntries({ phone: false, types: noPhone }).find((e) => e.id === 'system')?.disabled, undefined, 'on a computer it is on');
+  assert.deepEqual(newEntries({ phone: false, types: WITH_WHITEBOARD }).map((e) => e.id), ['canvas', 'page', 'system', 'whiteboard', 'any']);
+});
+
+test('Something else needs words; the design kinds keep their optional brief', () => {
+  assert.match(validateBriefFor('any', '   ') ?? '', /so the agent can pick the type/);
+  assert.equal(validateBriefFor('any', 'A board for the launch'), null);
+  assert.equal(validateBriefFor('canvas', ''), null);
+  assert.equal(startLabel('any'), 'Ask the agent');
+  for (const text of [kindHint('any'), startLabel('any')]) assert.doesNotMatch(text, /\u2014|artifact/i);
+});
+
+test('the rail chip and the Filters dot count the Type like the System filter', () => {
+  const state = railFilterState({ system: ALL_SYSTEMS, sort: 'updated', view: 'list', systems: [], type: 'page' });
+  assert.equal(state.filtering, true);
+  assert.equal(state.changed, 1);
+  assert.equal(state.summary, 'Showing pages');
+  assert.deepEqual(state.chip, { label: 'Pages', removeLabel: 'Remove the Pages filter' });
+  const both = railFilterState({ system: { kind: 'system', id: 'speak' }, sort: 'updated', view: 'list', systems: [{ id: 'speak', name: 'Speak UI' }], type: 'canvas' });
+  assert.equal(both.summary, 'Showing canvases that use Speak UI');
+  assert.equal(both.chip?.label, 'Canvases · Speak UI');
+  assert.equal(both.chip?.removeLabel, 'Remove the type and system filters');
 });

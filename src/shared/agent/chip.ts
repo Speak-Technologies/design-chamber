@@ -4,8 +4,10 @@
 // carries only what the agent needs before it opens that file.
 
 import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, HOST_ATTACH_TITLE_MAX, TITLE_MAX } from '../limits.ts';
+import { ARTIFACT_TYPES, type ArtifactTypeSpec } from '../artifact-types.ts';
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../design-json.ts';
 import { CHIP_PROVIDER_ID, type DesignChip, type DesignKind } from '../types.ts';
+import { GUIDE_FILE, guideTypeLines, shippedTypePhrases } from './guide.ts';
 import { clip, designFilePath, formatViewport, joinFolder, oneLine, rulesPathOf, systemOf, type AgentContext, type ProjectRules } from './context.ts';
 import { referenceListLines } from './references-block.ts';
 
@@ -88,12 +90,16 @@ const rootLine = (context: AgentContext): string =>
 /** What the kind means on screen, and the page → canvas hint while the kind can still change. */
 const kindLine = (context: AgentContext): string => {
   if (context.kind === 'canvas') {
-    return 'A canvas is an infinite wall of screens, each shown at every viewport side by side, like Claude Design. Write one file per screen; never put several screens or boards in one long page.';
+    return 'A canvas is an infinite wall of screens, each shown at every viewport side by side, like Claude Design. Write one file per screen; never put several screens in one long page.';
   }
   const meaning = 'A page is one index.html shown full screen, like a browser tab.';
   if (!context.pending) return `${meaning} If the user now wants several screens, suggest a new canvas with /design; this design stays a page.`;
-  return `${meaning} If the user wants several screens, or the page would be very tall with board-like sections, a canvas with one screen per board fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen.`;
+  return `${meaning} If the user wants several screens, a canvas fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen. A brainstorm, retro, journey or architecture board is a plan, not screens: keep it on a page.`;
 };
+
+/** Playbook B.7: a brief that fits another type is offered that type in one line, before any file is written. */
+const typeOfferLine = (context: AgentContext): string =>
+  `If this brief fits another type better (${shippedTypePhrases(ARTIFACT_TYPES, [context.kind, 'system']).join(', ')}), say so in one line and offer it before you start.`;
 
 const stateLine = (context: AgentContext): string => {
   if (context.pending) return 'State: nothing written yet.';
@@ -163,6 +169,7 @@ export const buildChipText = (context: AgentContext, mode: ChipMode): string => 
     `Write ONLY inside this folder: ${context.folder}`,
     rootLine(context),
     kindLine(context),
+    ...(mode === 'new' ? [typeOfferLine(context)] : []),
     '',
     `1. FIRST read, in full: ${rulesPathOf(context.folder)}`,
     '   It is part of this message: the complete design rules, the ask-when-unsure protocol and the design.json contract. Design nothing before you have read it.',
@@ -173,6 +180,55 @@ export const buildChipText = (context: AgentContext, mode: ChipMode): string => 
     `6. ${filesStep(context.kind)}`,
     `7. design.json: you own ${ownedKeys(context)}. Keep every other key exactly as it is, and set "updated" (ISO time) whenever you change the design. Full contract in RULES.md.`,
     ...(context.checkCommand === null ? [] : [checkStep(context.checkCommand)]),
+    'Your file tools may ask permission to write in your designs folder because it is outside the project; that is expected.',
+  ];
+  return lines.join('\n');
+};
+
+/** The contract file a shipped type is written with, or null for a type made another way (a design system). */
+const CONTRACT_FILE: Readonly<Record<ArtifactTypeSpec['contract'], string | null>> = {
+  'design-json': 'design.json',
+  'artifact-json': 'artifact.json',
+  'system-json': null,
+};
+
+/** The chip title for Something else: the brief's first sentence, or a plain fallback. */
+export const anyTypeChipTitle = (brief: string): string => {
+  const title = titleFromBrief(brief, 'canvas');
+  return title === 'New canvas' ? 'Something new' : title;
+};
+
+/**
+ * Something else (documentation/specs/phase-4-library-and-canvas-technical.md AD-L4): no folder exists yet, so the
+ * text lists the shipped types one line each, names the designs folder and the contract file of each shipped type,
+ * and asks the agent to pick one, say which in one line, and write that contract with the chat's id. The service
+ * adopts the folder when it appears, as it does any design an agent made. Always under `CHIP_TEXT_HARD_MAX`.
+ */
+export const buildAnyTypeChipText = (input: {
+  brief: string;
+  designsRoot: string;
+  sessionId: string | null;
+  checkCommand: string | null;
+  types?: readonly Readonly<ArtifactTypeSpec>[];
+}): string => {
+  const types = input.types ?? ARTIFACT_TYPES;
+  const brief = clip(input.brief.trim(), BRIEF_MAX);
+  const root = clip(input.designsRoot, DIRECTORY_SHOWN_MAX);
+  const contracts = [...new Set(types.filter((spec) => spec.shipped).map((spec) => CONTRACT_FILE[spec.contract]).filter((file): file is string => file !== null))];
+  const contractWords = contracts.length === 0 ? 'the contract file' : contracts.join(' or ');
+  const sessionLine =
+    input.sessionId === null
+      ? `Leave "sessionId" out of ${contractWords}. Design Chamber can't link this chat to what you make, so tell the user the folder's name when you finish.`
+      : `Put this chat's id in ${contractWords}: "sessionId": ${JSON.stringify(clip(input.sessionId, 200))}, so Design Chamber links what you make to this chat.`;
+  const lines = [
+    `[Design Chamber] Something new: "${clip(oneLine(anyTypeChipTitle(brief)), TITLE_MAX)}"`,
+    `Brief (the user's words):\n${brief}`,
+    "No folder is made yet: you pick what to make. Before you write a file, pick one of these, and say which in one line with the reason:",
+    ...guideTypeLines(types),
+    `Your designs folder is ${root} (set in Design Chamber settings; the default is ~/Documents/Designs). Make one new folder there, named with a short slug (lowercase letters, digits and hyphens). Never save anywhere else, and never as a loose file.`,
+    `FIRST read, in full: ${joinFolder(root, GUIDE_FILE)}. It has the rules and the contract for each type.`,
+    `For a page or a canvas, write design.json first, then the HTML.${contracts.includes('artifact.json') ? ' For any other type, write artifact.json first.' : ''} ${sessionLine}`,
+    ...(input.checkCommand === null ? [] : [`Before you say you are done, run ${input.checkCommand} (your folder's name in place of <slug>). Fix every error it lists.${input.checkCommand.startsWith('"') ? ' (In PowerShell, put & in front.)' : ''}`]),
     'Your file tools may ask permission to write in your designs folder because it is outside the project; that is expected.',
   ];
   return lines.join('\n');
@@ -193,8 +249,8 @@ const CHIP_MARKER_KEY = 'dc-created';
  */
 export const CHIP_LINK_HOST = 'design-chamber.invalid';
 
-/** What a chip names: a design, a design system, or a build ticket. */
-export type ChipLinkKind = 'design' | 'system' | 'system-build';
+/** What a chip names: a design, a design system, a build ticket, or a Something else chip (no item yet). */
+export type ChipLinkKind = 'design' | 'system' | 'system-build' | 'any';
 const CHIP_MARKER_PATTERN = /#dc-created=([0-9a-z]{1,12})$/;
 
 /** A design's marker: its created time in milliseconds, base 36. `null` for a time that does not parse. */
@@ -214,7 +270,8 @@ export const chipMarkerInUrl = (url: string): string | null => CHIP_MARKER_PATTE
 
 /**
  * A chip's link: `https://design-chamber.invalid/<kind>/<id>` with the item's marker (unmarked when `created` does not
- * parse). Every id is a checked slug, system id or ticket, so the link is far under the host's 2 000-character cap.
+ * parse). Every id is a checked slug, system id, ticket or nonce, so the link is far under the host's 2 000-character
+ * cap, and it is never empty or `file:` (the host refuses both). The one helper every chip's link comes from.
  */
 export const chipUrlOf = (kind: ChipLinkKind, id: string, created: string): string =>
   markChipUrl(`https://${CHIP_LINK_HOST}/${kind}/${encodeURIComponent(id)}`, created);
@@ -227,4 +284,18 @@ export const buildChip = (context: AgentContext, input: { slug: string; mode: Ch
   url: chipUrlOf('design', input.slug, input.created),
   text: buildChipText(context, input.mode),
   data: { slug: input.slug, kind: context.kind },
+});
+
+/**
+ * The Something else chip (AD-L4). Its id is `any:<nonce>`, never `design:<slug>`, so neither session events nor
+ * the guest reconciliation can link it to a design; its slug is empty, so a click on it opens the add flow. Its link
+ * names the nonce and carries no marker (no item exists yet), so it links nothing.
+ */
+export const buildAnyTypeChip = (input: Parameters<typeof buildAnyTypeChipText>[0] & { nonce: string }): DesignChip => ({
+  providerId: CHIP_PROVIDER_ID,
+  id: `any:${input.nonce}`,
+  title: clip(oneLine(anyTypeChipTitle(input.brief)), HOST_ATTACH_TITLE_MAX),
+  url: chipUrlOf('any', input.nonce, ''),
+  text: buildAnyTypeChipText(input),
+  data: { slug: '', kind: 'canvas' },
 });

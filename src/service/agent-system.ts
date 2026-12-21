@@ -40,6 +40,9 @@ const readBounded = async (base: string, rel: string, maxBytes: number): Promise
   }
 };
 
+/** A component example in a design's copy of its system (`components/<id>.html`). */
+const COMPONENT_EXAMPLE = /^components\/[^/]+\.html$/;
+
 /** The px values of a system's breakpoint tokens, ascending, once each. */
 export const breakpointsOf = (detail: Pick<SystemDetail, 'tokens'>): number[] => {
   const values = new Set<number>();
@@ -115,6 +118,7 @@ const linkedOf = async (deps: AgentSystemDeps, record: DesignRecord, copy: { id:
     complete: missing.length === 0,
     missing,
     overviewEmpty: overview === null || overview.trim() === '',
+    ...(Object.keys(copy.files).some((rel) => COMPONENT_EXAMPLE.test(rel)) ? { hasExamples: true as const } : {}),
     breakpoints,
     repo: row !== undefined && row.home !== 'internal' ? row.home.directory : null,
     ...(ownOf(rows, record.design.projectDirectory, 'ready')?.id === copy.id ? { ownedByProject: true as const } : {}),

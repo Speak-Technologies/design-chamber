@@ -886,11 +886,46 @@ const readFonts = (raw: JsonObject | null, files: ReadonlySet<string>, problems:
   return out;
 };
 
+/** Where a picture added as a Reference lands (Phase 4 A4): for the agent to read, never part of the system's own assets. */
+export const REFERENCES_FOLDER = 'sources/references';
+
+/** A picture's role in the brand files: a `logos` entry without `role` is a logo. */
+export type PictureRole = 'logo' | 'reference';
+
+/** The longest side, in pixels, a raster picture can have and still read as a logo (Phase 4 A4). */
+export const LOGO_SIDE_MAX = 512;
+/** A logo is at most this many times wider than tall, or taller than wide. */
+export const LOGO_ASPECT_MAX = 3;
+
+/**
+ * Phase 4 A4: is a picture a logo or a reference? An SVG is a logo. A raster picture is a logo when it is at most
+ * `LOGO_SIDE_MAX` pixels on its longest side and no more than 1:3 or 3:1; anything else (a screenshot, a photo) is a
+ * reference. A picture whose size can't be read stays a logo, as every picture was before roles existed.
+ */
+export const guessPictureRole = (picture: { svg: boolean; width: number | null; height: number | null }): PictureRole => {
+  if (picture.svg || picture.width === null || picture.height === null || picture.width < 1 || picture.height < 1) return 'logo';
+  const longest = Math.max(picture.width, picture.height);
+  const ratio = longest / Math.min(picture.width, picture.height);
+  return longest <= LOGO_SIDE_MAX && ratio <= LOGO_ASPECT_MAX ? 'logo' : 'reference';
+};
+
+/**
+ * A `logos` entry with `role: "reference"` is a picture for the agent (a screenshot or a photo of the brand), kept in
+ * `sources/references/` (or left in `assets/logos/` by hand). It is checked like a logo, then left out of `logos`: the
+ * board, the living page, the copy a design carries and the exports never see it. Any other `role` value, or none,
+ * reads exactly as before.
+ */
 const readLogos = (raw: JsonObject | null, files: ReadonlySet<string>, problems: SystemProblem[]): LogoAsset[] => {
   const out: LogoAsset[] = [];
   listOf(raw, 'logos').forEach((value, index) => {
     const entry = `logos[${index}]`;
     if (!isObject(value)) return void problems.push({ entry, message: 'This logo is not an object.' });
+    if (own(value, 'role') === 'reference') {
+      const picture = assetFile(own(value, 'file'), REFERENCES_FOLDER) ?? assetFile(own(value, 'file'), 'assets/logos');
+      if (picture === null) return void problems.push({ entry, message: 'A reference picture must be in sources/references/.' });
+      if (!files.has(picture)) problems.push({ entry, message: `${picture} is missing.` });
+      return;
+    }
     const file = assetFile(own(value, 'file'), 'assets/logos');
     if (file === null) return void problems.push({ entry, message: 'A logo file must be in assets/logos/.' });
     if (!files.has(file)) return void problems.push({ entry, message: `${file} is missing.` });

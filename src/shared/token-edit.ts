@@ -402,6 +402,33 @@ export const isDarkContext = (ctx: TokenContext, rules: ContextRules): boolean =
   return isDarkParts(atRules, selectors, rules);
 };
 
+/** One theme written as an attribute or a class: `[data-theme=ocean]`, `[data-mode=ocean]`, `.theme-ocean`, optionally on `:root` or `html`. */
+const OTHER_THEME_SELECTOR = /^(?::root|html)?(?:\[data-(?:theme|mode)=([a-z0-9_-]{1,40})\]|\.theme-([a-z0-9_-]{1,40}))$/;
+
+/** The most theme names a scan keeps (the page shows five of them). */
+export const OTHER_THEMES_MAX = 20;
+
+/**
+ * Phase 4 A8: the names of the themes a block of custom properties belongs to when they are neither light nor dark
+ * (`[data-theme=ocean]`, `[data-mode=contrast]`, `.theme-brand`). Design Chamber reads light and dark only, so the scan
+ * counts these to tell the person what it left out. A block inside an at-rule, a selector that holds anything else,
+ * and the names `light` and `dark` are not counted. Lower case, in the order the selectors list them.
+ */
+export const otherThemeNames = (ctx: TokenContext): string[] => {
+  if (ctx.kind === 'root') return [];
+  const { atRules, selectors } = partsOf(ctx);
+  const [selector] = selectors;
+  if (atRules.length > 0 || selectors.length !== 1 || selector === undefined) return [];
+  const names: string[] = [];
+  for (const part of selectorList(selector)) {
+    const match = OTHER_THEME_SELECTOR.exec(part);
+    const name = match?.[1] ?? match?.[2];
+    if (name === undefined) return []; // one part that isn't a theme makes the whole rule component styling
+    if (name !== 'light' && name !== 'dark' && !names.includes(name)) names.push(name);
+  }
+  return names;
+};
+
 /** A block of the mode a system writes into: the rule itself is the `:root` (not an at-rule nested in one). */
 const isModeBlock = (block: TokenBlock, mode: 'light' | 'dark'): boolean => {
   // The block itself is the `:root` rule (an `@media` nested inside `:root` lists the same preludes).

@@ -42,16 +42,27 @@ test('dist/plugin is an OpenCode plugin folder that imports nothing', () => {
 test('dist/skills/design-chamber/SKILL.md has the frontmatter and the rules, and ships the presets and reference docs', () => {
   const skill = read('dist/skills/design-chamber/SKILL.md');
   assert.match(skill, /^---\r?\nname: design-chamber\r?\ndescription: .+\r?\n---\r?\n/, 'SKILL.md needs name and description frontmatter');
-  // DESIGN-RULES.md ships whole across SKILL.md (all but §4) and reference/design-practice.md (§4); QUESTIONS.md is reference/questions.md.
+  // DESIGN-RULES.md ships in three places: SKILL.md carries every section but §4 and §7 word for word (a pointer takes
+  // each one's place), reference/design-practice.md is §4 and reference/canvas.md has §7 after its title and intro; QUESTIONS.md is reference/questions.md.
   const rules = read('rules/DESIGN-RULES.md').replace(/\r\n?/g, '\n');
-  const practiceAt = rules.indexOf('## 4. Design best practices');
-  const afterPractice = rules.indexOf('\n## ', practiceAt + 1) + 1;
-  assert.ok(practiceAt > 0 && afterPractice > practiceAt);
-  assert.ok(skill.includes(rules.slice(0, practiceAt).trim()), 'SKILL.md carries DESIGN-RULES.md up to §4');
-  assert.ok(skill.includes(rules.slice(afterPractice).trim()), 'SKILL.md carries DESIGN-RULES.md after §4');
-  assert.ok(read('dist/skills/design-chamber/reference/design-practice.md').includes(rules.slice(practiceAt, afterPractice).trim()), 'reference/design-practice.md is §4');
+  const sections = rules.split(/\n(?=## )/).map((section) => section.trim());
+  const section = (heading: string): string => sections.find((one) => one.startsWith(heading)) ?? '';
+  const practice = section('## 4. Design best practices');
+  const layout = section('## 7. Canvas layout');
+  assert.ok(practice && layout, 'rules/DESIGN-RULES.md has §4 and §7');
+  const moved = [practice, layout];
+  const inline = sections.filter((one) => !moved.includes(one) && one.startsWith('## '));
+  assert.ok(inline.length >= 4, 'sections 1, 2, 3, 5 and 6 stay in SKILL.md');
+  for (const one of inline) assert.ok(skill.includes(one), `SKILL.md carries "${one.split('\n')[0]}" word for word`);
+  assert.ok(skill.includes(rules.slice(0, rules.indexOf('\n## ')).trim()), 'SKILL.md carries the title and intro of DESIGN-RULES.md');
+  for (const one of moved) assert.ok(!skill.includes(one.split('\n').slice(2).join('\n').trim()), `SKILL.md does not carry "${one.split('\n')[0]}" itself`);
+  assert.ok(skill.includes('## 4. Design best practices\n\nIn reference/design-practice.md next to this file'), 'a pointer to design-practice.md stands where §4 was');
+  assert.ok(skill.includes('## 7. Canvas layout\n\nIn reference/canvas.md next to this file, under "7. Canvas layout"'), 'a pointer to canvas.md stands where §7 was');
+  assert.ok(read('dist/skills/design-chamber/reference/design-practice.md').includes(practice), 'reference/design-practice.md is §4');
+  const canvasDoc = read('dist/skills/design-chamber/reference/canvas.md');
+  assert.ok(canvasDoc.startsWith('# Canvas\n') && canvasDoc.includes(layout), 'reference/canvas.md has its title, then §7');
   assert.equal(read('dist/skills/design-chamber/reference/questions.md'), read('rules/QUESTIONS.md').replace(/\r\n?/g, '\n'));
-  assert.ok(skill.length <= 20_000, `SKILL.md is ${skill.length} characters`);
+  assert.ok(skill.length <= 19_000, `SKILL.md is ${skill.length} characters`);
   assert.doesNotMatch(skill, /\/home\/|\/Users\/|[A-Za-z]:\\Users\\/, 'the skill is static and ships to everyone: no absolute path');
   for (const preset of ['editorial', 'minimal-saas', 'nocturne']) {
     assert.ok(existsSync(at(`dist/skills/design-chamber/presets/${preset}.md`)), `presets/${preset}.md is missing`);

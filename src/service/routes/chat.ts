@@ -6,11 +6,12 @@
 // `POST /chip` also files the new design into the folders and projects the New dialog picked
 // (Phase 2.6 §5.3), best effort, after it is made; filing never changes the chip or RULES.md.
 
+import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { AskTooLongError, buildAskPrompt } from '../../shared/agent/ask-prompt.ts';
-import { buildChip, titleFromBrief } from '../../shared/agent/chip.ts';
+import { buildAnyTypeChip, buildChip, titleFromBrief } from '../../shared/agent/chip.ts';
 import { clip, noProject, type AgentContext, type AgentPreset, type AgentReferences, type ProjectRules } from '../../shared/agent/context.ts';
 import { buildHandEditsBlock, type HandEditsBlock } from '../../shared/agent/hand-edits.ts';
 import { derivePageTitle, extractHtml } from '../../shared/agent/html-extract.ts';
@@ -37,6 +38,7 @@ import type {
   SystemOpenTarget,
 } from '../../shared/api.ts';
 import {
+  ARTIFACT_TYPE_PATTERN,
   ASK_TEXT_MAX,
   BRIEF_MAX,
   COMMENT_ID_PATTERN,
@@ -68,6 +70,8 @@ import { ensureSystemStore, SYSTEM_GONE_MESSAGE } from '../systems/store.ts';
 import { agentSystemOf } from '../agent-system.ts';
 import type { AnchorState, Comment, DesignKind } from '../../shared/types.ts';
 import type { DesignRecord, ServiceContext } from '../context.ts';
+import { assertCreatable } from '../artifacts/create.ts';
+import { ensureArtifactStore } from '../artifacts/store.ts';
 import { ensureChecksService } from '../check/service.ts';
 import { ensureLauncherService } from '../check/launcher.ts';
 import { discoverProjectRules, withDeadline } from '../discovery.ts';
@@ -145,16 +149,52 @@ export const parseChipFiling = (value: unknown): MembershipTarget[] | null => {
 
 export const FILING_FAILED_MESSAGE = "Folders couldn't be updated. Try again.";
 
-const parseChipBody = (
-  body: unknown,
-): { kind: DesignKind; brief: string; preset: string | null; projectDirectory: string | null; system: string | null; filing: MembershipTarget[] | null } => {
-  const record = bodyOf(body, 'the new design');
-  const { kind } = record;
-  if (kind !== 'canvas' && kind !== 'page') throw new ApiError('bad-request', 'Say whether the design is a "canvas" or a "page".');
+/**
+ * Phase 4 §A.4 Create: what a chip request asks for besides a page or canvas. `type` is a new type's id (made by
+ * the artifact store), `any` is Something else (AD-L4: no folder, the agent picks the type).
+ */
+export type ChipRequestOther = { as: 'type'; type: string } | { as: 'any' };
+
+/** `kind` and `anyType` (Phase 4): a page or canvas, a new type's id, or Something else; never both, never neither. */
+export const chipRequestOf = (record: Record<string, unknown>): { as: 'design'; kind: DesignKind } | ChipRequestOther => {
+  const { kind, anyType } = record;
+  if (anyType !== undefined && typeof anyType !== 'boolean') throw new ApiError('bad-request', '"anyType" is true or false.');
+  if (anyType === true) {
+    if (kind !== undefined) throw new ApiError('bad-request', 'Send either a type or "anyType", not both.');
+    return { as: 'any' };
+  }
+  if (kind === 'canvas' || kind === 'page') return { as: 'design', kind };
+  if (typeof kind === 'string' && ARTIFACT_TYPE_PATTERN.test(kind)) return { as: 'type', type: kind };
+  throw new ApiError('bad-request', 'Say whether the design is a "canvas" or a "page".');
+};
+
+export const ANY_TYPE_NO_BRIEF_MESSAGE = 'Say what you want made, so the agent can pick the type.';
+
+const chipBriefOf = (record: Record<string, unknown>): string => {
   const brief = (optionalText(record, 'brief', Number.MAX_SAFE_INTEGER, 'brief') ?? '').trim();
   if (brief.length > BRIEF_MAX) {
     throw new ApiError('invalid', `The brief is ${brief.length} characters; Design Chamber keeps ${BRIEF_MAX}. Shorten it, or send the extra detail in the chat after the command.`);
   }
+  return brief;
+};
+
+/** Something else's body: the brief is required (the agent picks the type from it); the chat id goes into the chip text. */
+type AnyTypeChipInput = { as: 'any-type'; brief: string; sessionId: string | null; projectDirectory: string | null };
+
+const parseChipBody = (
+  body: unknown,
+): { kind: DesignKind; brief: string; preset: string | null; projectDirectory: string | null; system: string | null; filing: MembershipTarget[] | null } | { as: 'type'; type: string } | AnyTypeChipInput => {
+  const record = bodyOf(body, 'the new design');
+  const request = chipRequestOf(record);
+  if (request.as === 'any') {
+    const brief = chipBriefOf(record);
+    if (brief === '') throw new ApiError('bad-request', ANY_TYPE_NO_BRIEF_MESSAGE);
+    const sessionId = optionalText(record, 'sessionId', SESSION_ID_MAX, 'chat id');
+    return { as: 'any-type', brief, sessionId, projectDirectory: projectDirectoryOf(record.projectDirectory) };
+  }
+  if (request.as !== 'design') return request;
+  const { kind } = request;
+  const brief = chipBriefOf(record);
   const preset = optionalText(record, 'preset', 60, 'style preset');
   if (preset !== null && !PRESET_ID_PATTERN.test(preset)) throw new ApiError('bad-request', 'That is not a style preset id.');
   // `sessionId` is accepted but deliberately not stored: the user may never send the chip (§10.1).
@@ -563,6 +603,25 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
 
   router.on('POST /chip', async ({ body }): Promise<ChipResponse> => {
     const input = parseChipBody(body);
+    if ('as' in input) {
+      if (input.as === 'any-type') {
+        // Something else (AD-L4): no folder is made and nothing is linked; the agent picks the type and writes
+        // its folder, which the store adopts like any design an agent made.
+        const root = ctx.settings.root();
+        const chip = buildAnyTypeChip({
+          brief: input.brief,
+          designsRoot: root,
+          sessionId: input.sessionId,
+          checkCommand: await ensureLauncherService(ctx).commandFor(root, '<slug>'),
+          nonce: randomBytes(6).toString('hex'),
+        });
+        return { slug: '', chip };
+      }
+      // A new type: refused here unless this build ships it (409, nothing made). A shipped type's chip needs
+      // that type's own attached text, which comes with the first type that ships; none does yet.
+      assertCreatable(ensureArtifactStore(ctx).registry, input.type, 'chip');
+      throw new ApiError('internal', 'Not built yet.');
+    }
     if (input.preset !== null && (await readPreset(ctx.packageRoot, input.preset)) === null) {
       throw new ApiError('bad-request', 'That style preset is not available. Pick another or start without one.');
     }

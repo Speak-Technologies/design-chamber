@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:69d5bdbf06bab5a4ab682f33fa442c180b3bc7839579e898567b9d4fbcefcb70 -->
+<!-- design-chamber:guide v1 sha256:7f70ea8f8d4d1ea3c4b5a08fbc75ee9b0cd5485e0ee096dcdcbfef77bfa8bbd2 -->
 # Designs folder (Design Chamber)
 
 This folder, `C:\Users\you\Documents\Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -13,8 +13,19 @@ This folder, `C:\Users\you\Documents\Designs`, is the user's designs folder for 
 
 - A **page** is one `index.html`, shown full screen like a browser tab.
 - A **canvas** is a wall of screens, each one shown at several device sizes side by side, like Claude Design. Each screen is `screens/<id>.html`.
-- Make a canvas when the user says canvas, or when the work has several screens, steps or boards.
-- A very tall page made of board-like sections works better as a canvas with one screen per board.
+- Make a canvas when the user says canvas, or when the work has several screens or steps.
+- A brainstorm, retro, journey or architecture board is a plan, not screens: put it on a page.
+
+## Types
+
+Before you write a file, pick what to make, and say it in one line with the reason:
+
+- Page: one HTML page shown full screen. A landing page, one email, a poster, a one-page report.
+- Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare.
+- Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill.
+- PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types.
+
+The design-chamber skill's reference/choose.md has worked examples.
 
 ## Write order
 
@@ -98,7 +109,7 @@ Leave `_systems/` alone too, unless you were asked to work on a system.
 
 The user browses designs and design systems in the library, as tiles or a list, filtered by project, folder, kind and system. Point the user there when they ask where a design is.
 
-To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools.
+To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools. To see one part of a design up close, use `design_look`.
 If you don't have them, read the comments in a design's design.json and its `.chamber/check.json` yourself; never change either.
 
 ## Design rules

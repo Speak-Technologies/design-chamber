@@ -45,6 +45,7 @@ import {
   SYSTEM_ID_PATTERN,
 } from '../../shared/limits.ts';
 import { tokenValues } from '../../shared/system-copy.ts';
+import { OTHER_THEMES_MAX } from '../../shared/token-edit.ts';
 import { parseSystemJson, repoProblemText, resyncStampOf, safeAssetName } from '../../shared/system-json.ts';
 import type { CandidateMark, SystemState } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
@@ -135,6 +136,14 @@ export const DEFAULT_SCAN_LIMITS: Readonly<ScanLimits> = Object.freeze({
 });
 
 export type ScanAsset = ScanSummary['assets'][number];
+
+/**
+ * Phase 4 A8: the summary with the themes the scan left out (`otherThemes`, by name, up to `OTHER_THEMES_MAX`), added
+ * only when there are some, so a scan of a project with none answers exactly what it did before. `ScanSummary` in
+ * `api.ts` doesn't type the field yet; the sheet reads it by name (`otherThemesOf` in `new-system-model.ts`).
+ */
+const withOtherThemes = (summary: ScanSummary, themes: readonly string[]): ScanSummary =>
+  themes.length === 0 ? summary : Object.assign({}, summary, { otherThemes: themes.slice(0, OTHER_THEMES_MAX) });
 
 /** What a finished scan keeps in memory. Only `summary` leaves the service. */
 export type ScanResult = {
@@ -263,6 +272,7 @@ export const runScan = async (input: ScanInput): Promise<ScanResult> => {
   const scanned: string[] = [];
   let refused = 0;
   let tailwind = false;
+  const otherThemes: string[] = [];
   for (const rel of candidates.slice(0, limits.candidates)) {
     stopIfAborted();
     if (left() <= 0) {
@@ -290,6 +300,7 @@ export const runScan = async (input: ScanInput): Promise<ScanResult> => {
     if (extraction.composite) addForAgent(rel, WHY_COMPOSITE);
     if (extraction.refused > 0) addForAgent(rel, whyRefused(extraction.refused));
     refused += extraction.refused;
+    for (const theme of extraction.themes) if (!otherThemes.includes(theme)) otherThemes.push(theme);
     perFile.push({ file: rel, tokens: extraction.tokens });
     faces.push(...extraction.faces);
     if (extraction.tokens.length + extraction.faces.length > 0) found.push({ path: rel, found: extraction.tokens.length + extraction.faces.length });
@@ -345,19 +356,22 @@ export const runScan = async (input: ScanInput): Promise<ScanResult> => {
     assets,
     walked: files,
     ...(tailwind ? { tailwind } : {}),
-    summary: {
-      directory,
-      counts,
-      files: found.slice(0, FILES_SHOWN_MAX),
-      skipped: skipped.slice(0, SKIPPED_SHOWN_MAX),
-      assets: assets.slice(0, FONTS_MAX + LOGOS_MAX),
-      forAgent: forAgent.slice(0, FOR_AGENT_MAX),
-      refused,
-      partial,
-      // AD-12: the files actually opened (not only those with values), and what is left for the agent.
-      read: scanned.length,
-      missed: missedCounts(files),
-    },
+    summary: withOtherThemes(
+      {
+        directory,
+        counts,
+        files: found.slice(0, FILES_SHOWN_MAX),
+        skipped: skipped.slice(0, SKIPPED_SHOWN_MAX),
+        assets: assets.slice(0, FONTS_MAX + LOGOS_MAX),
+        forAgent: forAgent.slice(0, FOR_AGENT_MAX),
+        refused,
+        partial,
+        // AD-12: the files actually opened (not only those with values), and what is left for the agent.
+        read: scanned.length,
+        missed: missedCounts(files),
+      },
+      otherThemes,
+    ),
   };
 };
 

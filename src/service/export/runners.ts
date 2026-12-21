@@ -144,6 +144,8 @@ const checkViewports = (design: DesignJson, viewports: readonly string[]): void 
 
 const checkWhat = (design: DesignJson, what: ExportWhat): void => {
   if (what.scope === 'all') return;
+  // Phase 4 walls (AD-C4): the scope is in the contract; WP-C3 builds it.
+  if (what.scope === 'wall') throw new ApiError('internal', 'Not built yet.');
   if (design.kind === 'page') throw new ApiError('bad-request', 'This design is a page, so it has no screens to pick.');
   for (const id of what.screens) if (!design.screens.some((screen) => screen.id === id)) throw new ApiError('bad-request', `There is no screen "${id}" in this design.`);
 };

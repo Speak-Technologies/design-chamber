@@ -114,6 +114,11 @@ test('parseCheckReport keeps a good report whole', () => {
   assert.equal(report.static.findings.length, 1);
 });
 
+test('parseCheckReport reads every report kind a check writes: page, canvas, and the Phase 4 types (build plan C24)', () => {
+  for (const kind of ['page', 'canvas', 'data', 'whiteboard'] as const) assert.equal(parseCheckReport({ ...goodReport(), kind })?.kind, kind, kind);
+  for (const kind of ['artifact', 'system', 'Data', '', 3]) assert.equal(parseCheckReport({ ...goodReport(), kind }), null, String(kind));
+});
+
 test('parseCheckReport rejects what cannot be trusted as a whole', () => {
   assert.equal(parseCheckReport(null), null);
   assert.equal(parseCheckReport([]), null);
@@ -525,8 +530,8 @@ test('design-json-flow: the sentence is the design.json warning\'s own, for ever
     'Flow "Checkout" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark.',
   );
   assert.equal(
-    findingMessage({ code: 'design-json-flow', file: 'design.json', screen: 'cart', viewport: null, params: { flow: 'too-long', flowName: 'Checkout', count: 15 } }),
-    'Flow "Checkout" has 15 steps. Design Chamber shows the first 12 as the flow and the rest as normal screens.',
+    findingMessage({ code: 'design-json-flow', file: 'design.json', screen: 'cart', viewport: null, params: { flow: 'too-long', flowName: 'Checkout', count: 21 } }),
+    'Flow "Checkout" has 21 steps. Design Chamber shows the first 20 as the flow and the rest as normal screens.',
   );
 });
 
@@ -575,7 +580,7 @@ test('design-json-row: no valid row reads as an ignored mark; missing facts read
   assert.equal(findingMessage({ code: 'design-json-row', file: 'design.json', screen: null, viewport: null }), 'design.json: a row mark was ignored.');
   assert.equal(
     findingMessage({ code: 'design-json-row', file: 'design.json', screen: null, viewport: null, params: { row: 'too-long' } }),
-    'Row "?" has ? screens. Design Chamber shows the first 12 as the row and the rest as normal screens.',
+    'Row "?" has ? screens. Design Chamber shows the first 20 as the row and the rest as normal screens.',
   );
 });
 

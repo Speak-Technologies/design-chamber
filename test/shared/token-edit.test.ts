@@ -16,6 +16,7 @@ import {
   isDarkContext,
   isLightContext,
   NOT_EXACT_SENTENCE,
+  otherThemeNames,
   planTokenEdit,
   TOKEN_UNDO_SPLICES_MAX,
   UNREADABLE_VALUE_SENTENCE,
@@ -438,5 +439,46 @@ describe('verifyTokenEdit and undo', () => {
     const replaced = plan(small, sets);
     assert.ok('result' in replaced);
     assert.deepEqual(replaced.undo, { kind: 'replace', before: small });
+  });
+});
+
+describe('otherThemeNames (Phase 4 A8): themes that are neither light nor dark', () => {
+  /** The theme names of every custom property in `css`, one list per declaration. */
+  const themesIn = (css: string): string[][] => scanTokens(css).map((one) => otherThemeNames(one.context));
+
+  test('attribute and class themes name themselves, on their own or on :root or html', () => {
+    const css = [
+      '[data-theme="ocean"] { --a: 1px; }',
+      "[data-mode='contrast'] { --b: 1px; }",
+      '.theme-brand { --c: 1px; }',
+      ':root[data-theme=forest] { --d: 1px; }',
+      'html.theme-sand { --e: 1px; }',
+      'html[data-mode=night] { --f: 1px; }',
+    ].join('\n');
+    assert.deepEqual(themesIn(css), [['ocean'], ['contrast'], ['brand'], ['forest'], ['sand'], ['night']]);
+  });
+
+  test('a list of selectors gives each theme once, in order, and light and dark are never counted', () => {
+    assert.deepEqual(themesIn('[data-theme=ocean], .theme-ocean, [data-theme=sky] { --a: 1px; }'), [['ocean', 'sky']]);
+    assert.deepEqual(themesIn('[data-theme=light] { --a: 1px; } [data-theme=dark] { --b: 1px; } .theme-dark { --c: 1px; }'), [[], [], []]);
+  });
+
+  test('anything else is component styling: a descendant, a media query, a plain class, :root and the dark block', () => {
+    const css = [
+      '.card { --a: 1px; }',
+      '[data-theme=ocean] .card { --b: 1px; }',
+      '[data-theme=ocean], .card { --c: 1px; }',
+      '@media (min-width: 600px) { [data-theme=ocean] { --d: 1px; } }',
+      ':root { --e: 1px; }',
+      '@media (prefers-color-scheme: dark) { :root { --f: 1px; } }',
+      '.theme- { --g: 1px; }',
+    ].join('\n');
+    assert.deepEqual(themesIn(css), [[], [], [], [], [], [], []]);
+  });
+
+  test('a name is lower case letters, digits, dashes and underscores up to 40 characters', () => {
+    assert.deepEqual(themesIn(`[data-theme="Ocean_2"] { --a: 1px; }`), [['ocean_2']]);
+    assert.deepEqual(themesIn(`.theme-${'x'.repeat(40)} { --a: 1px; }`), [['x'.repeat(40)]]);
+    assert.deepEqual(themesIn(`.theme-${'x'.repeat(41)} { --a: 1px; }`), [[]]);
   });
 });

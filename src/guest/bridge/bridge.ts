@@ -207,6 +207,10 @@ const start = (init: BridgeInit): void => {
       case 'highlight':
         highlight(message.selector);
         return;
+      // Phase 4 (library and canvas AD-H3, AD-H4): in the contract; WP-C5a builds the answers.
+      case 'inspect':
+      case 'preview-style':
+        return;
     }
   };
 

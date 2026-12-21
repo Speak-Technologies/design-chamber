@@ -148,12 +148,12 @@ export const atSystemsCap = (total: number, max: number): string | null =>
   total >= max ? `You have ${max} design systems, the most Design Chamber keeps. Delete one to make room.` : null;
 
 /** The row menu: what each entry needs. Rows with a reason stay reachable, so the reason is read out. */
-export type SystemMenuId = 'open' | 'make-default' | 'remove-default' | 'reveal' | 'rename' | 'delete';
+export type SystemMenuId = 'open' | 'chat' | 'make-default' | 'remove-default' | 'reveal' | 'rename' | 'delete';
 
 export const systemMenu = (summary: Pick<SystemSummary, 'status' | 'isDefault' | 'unreadable'>): Array<{ id: SystemMenuId; label: string; disabled?: boolean; reason?: string; destructive?: boolean } | { separator: true }> => {
   const readable = summary.unreadable === null;
   return [
-    ...(readable ? [{ id: 'open' as const, label: 'Open' }] : []),
+    ...(readable ? [{ id: 'open' as const, label: 'Open' }, { id: 'chat' as const, label: 'Continue in chat' }] : []),
     ...(readable
       ? summary.isDefault
         ? [{ id: 'remove-default' as const, label: 'Remove as default' }]

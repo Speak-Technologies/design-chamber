@@ -109,7 +109,7 @@ test('sort and view change the order and the look, so they never switch the dot 
 });
 
 test('the reset target is the rail as it looked before Filters existed', () => {
-  assert.deepEqual(RAIL_FILTER_DEFAULTS, { system: { kind: 'all' }, sort: 'updated', view: 'list' });
+  assert.deepEqual(RAIL_FILTER_DEFAULTS, { type: 'all', system: { kind: 'all' }, sort: 'updated', view: 'list' });
 });
 
 test('the system filter works on the rail: designs only, no system rows, counts of designs', () => {

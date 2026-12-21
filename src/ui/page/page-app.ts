@@ -1,8 +1,8 @@
-// The full-screen page app: the library (P1) and one open design (canvas wall P2 / page
-// viewer P6) as views of one stack. Settings (P5) opens as a side sheet over either.
+// The full-screen page app: the library (P1) and one open item (canvas wall P2 / page
+// viewer P6, or a later type's own view) as views of one stack. Settings (P5) opens as a side sheet over either.
+// Every item opens through one dispatcher (`openDesign`), which asks the type registry for the view (Phase 4 §A.6).
 
 import type { SystemOpenTarget } from '../../shared/api.ts';
-import { openNewDialog } from '../components/new-dialog.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { openSheet } from '../components/kit.ts';
@@ -10,7 +10,7 @@ import { keepPlace } from '../components/place-memory.ts';
 import { reportNothingOpen, reportReturn, startViewReport } from '../components/view-report.ts';
 import { mountSettings, type SettingsHandle } from '../components/settings-view.ts';
 import { flows } from '../guest.ts';
-import { mountDesignView, type DesignViewHandle } from '../wall/design-view.ts';
+import { itemTypeOfSlug, mountItem, noteSystemOpened, startNew, type ItemView, type NewContext } from '../types/registry.ts';
 import { mountSystemsList, type SystemsListHandle } from '../systems/systems-list.ts';
 import { mountBuildChipView, type BuildChipViewHandle } from '../systems/build-chip-view.ts';
 import { mountSystemPage, type SystemPageHandle } from '../systems/system-page.ts';
@@ -22,7 +22,7 @@ export const mountPage = (root: HTMLElement): void => {
   // Always on: the service learns which design is open, so the user's agent can answer "this one" (spec §2.4).
   startViewReport('page');
 
-  let open: { slug: string; handle: DesignViewHandle } | null = null;
+  let open: { slug: string; handle: ItemView } | null = null;
   /** The design systems list, while it is the view on screen. */
   let systemsView: SystemsListHandle | null = null;
   /** One design system, open from the list (the list stays behind it, hidden, so Back returns to it). */
@@ -54,7 +54,16 @@ export const mountPage = (root: HTMLElement): void => {
     systemsView = null;
     buildView?.handle.dispose();
     buildView = null;
-    const handle = mountDesignView({ slug, surface: 'page', actions, onBack: leaveDesign });
+    const type = itemTypeOfSlug(slug);
+    const handle = type === null ? undefined : mountItem(type, { slug, surface: 'page', actions, onBack: leaveDesign });
+    if (handle === undefined) {
+      // An item of a type this build can't open (its card says so too); the library stays as it was.
+      open = null;
+      library.el.hidden = false;
+      syncView();
+      toast('info', 'This Design Chamber can’t open that item. Update to open it.');
+      return;
+    }
     open = { slug, handle };
     place.remember(slug);
     library.el.hidden = true;
@@ -192,18 +201,20 @@ export const mountPage = (root: HTMLElement): void => {
     if (!systemsView) return;
     systemsView.el.hidden = true;
     const handle = mountSystemPage({ id, surface: 'page', actions, onBack: closeSystemPage, backTo: fromLibrary ? 'library' : undefined });
+    noteSystemOpened(id);
     systemPage = { id, handle, fromLibrary };
     app.append(handle.el);
     handle.focus();
     if (target !== 'page') handle.showTarget(target);
   };
 
+  const newContext: NewContext = { host: app, onCreated: openDesign, onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
   const library = mountLibrary({
     actions,
     onOpen: openDesign,
     onSystems: showSystems,
     onSettings: openSettings,
-    onNew: (kind) => openNewDialog(app, { kind, onCreated: openDesign, onSystems: showSystems }),
+    onNew: (type) => startNew(type, newContext),
   });
   app.append(library.el);
 

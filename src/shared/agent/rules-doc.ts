@@ -227,12 +227,21 @@ type LinkedSystem = Extract<AgentSystem, { state: 'linked' }>;
 /** A system path as the agent sees it, in the design folder's separator style. */
 const inSystem = (system: LinkedSystem, relative: string): string => joinFolder(system.folder, ...relative.split('/'));
 
+/**
+ * What to read before building a component. With examples in the copy (Phase 4 A2) the agent starts from the example's
+ * markup; with none the sentence is the one every design has had since Phase 2.5.
+ */
+const componentClause = (system: LinkedSystem): string =>
+  system.hasExamples === true
+    ? `and, before you build a component, its note in system.json and its example in ${inSystem(system, 'components/<id>.html')}: start from that markup and the system's tokens`
+    : "and a component's note in system.json before you build that component";
+
 /** Layer 2 with a linked system (§8.2, §8.10): the system, read by path, never inlined. */
 export const linkedSystemLines = (system: LinkedSystem): string[] => {
   const name = oneLine(system.name);
   return [
     `This design uses the design system "${name}" (revision ${system.revision}), copied into ${system.folder}. Read ${inSystem(system, 'OVERVIEW.md')} first, every time. ` +
-      `Read only the sections a task needs in ${inSystem(system, 'system.json')} and ${inSystem(system, 'tokens.css')}, and a component's note in system.json before you build that component. ` +
+      `Read only the sections a task needs in ${inSystem(system, 'system.json')} and ${inSystem(system, 'tokens.css')}, ${componentClause(system)}. ` +
       'Use only its tokens. Follow its usage notes, including when not to use something. If it lacks something you need, tell the user and propose an addition to the system; don\'t invent it. ' +
       `Never change any file in ${system.folder}; put this design's own changes in tokens.css as overrides. Link ${inSystem(system, 'system.css')} before tokens.css (system/system.css from index.html, ../system/system.css from screens/).`,
     SYSTEM_GUIDANCE_ONLY,

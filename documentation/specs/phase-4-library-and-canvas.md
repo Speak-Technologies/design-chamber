@@ -729,7 +729,7 @@ Question 4. Default until answered: the A8 notice only.
 | D-C4 | Boards move on the full-screen page only; the rail shows the arranged layout without drag. | Drag is page-only today (screen reorder); the rail is a navigator. | 2026-12-19 |
 | D-C5 | Phone is view, comment and Present only. | Touch drag fights pan; Claude's touch editing is a Phase 5-era collaboration item in N§3. | 2026-12-19 |
 | D-C6 | Present and Every screen exports keep agent order; Whole wall follows the arrangement. | Order is meaning; the wall picture is "as I see it". | 2026-12-19 |
-| D-C7 | Shapes, tables and pencil on the design canvas come after the Whiteboard and reuse its tools. | One set of drawing tools, built once. | 2026-12-19 |
+| D-C7 | Shapes, tables and pencil on the design canvas are in Phase 5 (owner, 2026-12-20) and reuse the Whiteboard's tools. | One set of drawing tools, built once. | 2026-12-19 |
 | D-S1 | The audit stands with the owner's answers; this spec only adds S1 to S5. | Reconcile, not redo. | 2026-12-19 |
 | D-S2 | No Google Fonts in systems. | BRIEF 2026-10-26, designs run offline. | 2026-12-19 |
 

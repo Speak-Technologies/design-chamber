@@ -2,12 +2,16 @@
 // checks, then (when a browser exists and the caller wants it) rendering, then the report and its
 // PNGs on disk. The CLI and the service's "Check rendering" job both call `runCheck`.
 
+import { createHash } from 'node:crypto';
 import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { CHECK_ARTBOARDS_MAX, CHECK_STATIC_BUDGET_MS } from '../../shared/limits.ts';
-import type { ArtboardCheck, CheckBrowser, CheckFindingData, CheckReport, DesignJson, RenderCheckState, Viewport } from '../../shared/types.ts';
+import { ARTIFACT_JSON_MAX_BYTES, CHECK_ARTBOARDS_MAX, CHECK_STATIC_BUDGET_MS } from '../../shared/limits.ts';
+import type { ArtboardCheck, CheckBrowser, CheckFindingData, CheckReport, CheckReportKind, DesignJson, RenderCheckState, Viewport } from '../../shared/types.ts';
+import { ARTIFACT_JSON_FILE, type ArtifactTypeId, type LookPart } from '../../shared/artifact-types.ts';
+import { readPlainBounded } from '../root.ts';
+import type { ArtifactAdapter, CheckAdapter } from '../artifacts/registry.ts';
 import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource } from '../bundle.ts';
 import { resolvePlainTarget } from '../paths.ts';
@@ -66,6 +70,15 @@ export const planArtboards = (input: { design: DesignJson; entries: StaticRun['e
     for (const viewport of shown) plan.push({ file: screen.file, screen: screen.id, viewport });
   }
   return plan;
+};
+
+/**
+ * One run's artboards: the first `CHECK_ARTBOARDS_MAX` in wall order, or with `fromScreen` the next
+ * `CHECK_ARTBOARDS_MAX` from that screen's first artboard (empty when the screen has none to draw).
+ */
+export const batchOf = (planned: readonly PlannedArtboard[], fromScreen: string | null): PlannedArtboard[] => {
+  const start = fromScreen === null ? 0 : planned.findIndex((artboard) => artboard.screen === fromScreen);
+  return start < 0 ? [] : planned.slice(start, start + CHECK_ARTBOARDS_MAX);
 };
 
 /**
@@ -141,6 +154,8 @@ export type RunCheckInput = {
   slug: string;
   /** Canvas only: check just these screens. */
   screens?: string[];
+  /** Canvas only: the next batch, from this screen's first artboard in wall order (playbook C.3). */
+  fromScreen?: string;
   /** Files only: no browser, nothing written. */
   staticOnly?: boolean;
   tool: 'cli' | 'service';
@@ -171,6 +186,8 @@ export type RunCheckResult = {
   wall: { path: string; small: boolean } | null;
   design: DesignJson;
   entryCount: number;
+  /** When artboards were left for another run: how many this run drew of how many, and the screen to start the next batch from. */
+  batch: { drawn: number; total: number; next: string } | null;
 };
 
 const unavailableRender = (keys: StaticRun['keys'], planned: number): NonNullable<CheckReport['render']> => ({
@@ -189,19 +206,25 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
   const staticRun = await runStaticChecks(designDir, CHECK_STATIC_BUDGET_MS);
   const { design, kind } = staticRun;
   const base = { version: 1 as const, slug: input.slug, kind, createdAt: input.now().toISOString(), tool: input.tool, static: { findings: staticRun.findings } };
-  const done = (report: CheckReport, reportPath: string | null, pngs: string[], wall: RunCheckResult['wall']): RunCheckResult => ({ report, reportPath, pngs, wall, design, entryCount: staticRun.entries.length });
+  let batch: RunCheckResult['batch'] = null;
+  const done = (report: CheckReport, reportPath: string | null, pngs: string[], wall: RunCheckResult['wall']): RunCheckResult => ({ report, reportPath, pngs, wall, design, entryCount: staticRun.entries.length, batch });
 
-  if (input.screens !== undefined) {
+  const picked = [...(input.screens ?? []), ...(input.fromScreen !== undefined ? [input.fromScreen] : [])];
+  if (input.screens !== undefined || input.fromScreen !== undefined) {
     if (kind === 'page') throw new CheckUsageError('This design is a page, so it has no screens to pick.');
-    for (const id of input.screens) {
+    for (const id of picked) {
       if (!design.screens.some((screen) => screen.id === id)) throw new CheckUsageError(`There is no screen "${id}" in this design.`);
     }
   }
   if (input.staticOnly === true) return done({ ...base, render: null }, null, [], null);
 
   const planned = planArtboards({ design, entries: staticRun.entries, ...(input.screens ? { only: input.screens } : {}) });
-  const plan = planned.slice(0, CHECK_ARTBOARDS_MAX);
-  const overLimit = planned.length - plan.length;
+  const plan = batchOf(planned, input.fromScreen ?? null);
+  if (input.fromScreen !== undefined && plan.length === 0) throw new CheckUsageError(`The screen "${input.fromScreen}" has no file to draw yet, so there is nothing to check from there.`);
+  const start = plan[0] === undefined ? 0 : planned.indexOf(plan[0]);
+  const overLimit = planned.length - start - plan.length;
+  const nextScreen = planned[start + plan.length]?.screen ?? null;
+  if (nextScreen !== null) batch = { drawn: plan.length, total: planned.length, next: nextScreen };
 
   if (input.browserPath === null) {
     const render = unavailableRender(staticRun.keys, planned.length);
@@ -333,6 +356,141 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(wallRel !== undefined ? [...pngRels, wallRel] : pngRels, input.now().getTime());
     return done(report, reportPath, pngRels.map((rel) => path.join(designDir, ...rel.split('/'))), wall);
+  } finally {
+    await space.close();
+  }
+};
+
+// ---- a new type's check (Phase 4, library and canvas §A.4 Routes, A.8, A.10) ----
+
+/** What a type's check needs from its adapter: the check itself and the trusted render of a part. */
+export type TypeCheckParts = { check: CheckAdapter; renderTrusted?: ArtifactAdapter['renderTrusted'] };
+
+export type RunTypeCheckInput = Omit<RunCheckInput, 'designDir' | 'screens' | 'render' | 'picturePlan'> & {
+  /** An existing, contained item folder whose class is this type. */
+  dir: string;
+  /** The type the report names (`CheckReport.kind`). */
+  type: Extract<CheckReportKind, ArtifactTypeId>;
+  adapter: TypeCheckParts;
+  /** `dc check --screen` names (null = every part); the type's plan says whether it knows them. */
+  only: readonly string[] | null;
+  /** Test seam: replaces the render loop. */
+  render?: typeof renderArtboards;
+};
+
+export type RunTypeCheckResult = { report: CheckReport; reportPath: string | null; pngs: string[] };
+
+/** A part's file key and screen id in the render loop and the report: its place, never a name from the agent. */
+const partFile = (index: number): string => `part-${index + 1}`;
+
+/**
+ * The generic engine shell for a type with `checks: 'type'`: its static findings (no browser), its plan of
+ * parts (or its refusal, exit 2), each part drawn from the adapter's trusted HTML as a trusted document under
+ * `TRUSTED_DOCUMENT_CSP` unchanged, the optional measure step per part (else one capture at the part's size),
+ * then `check.json` with `kind` set to the type. Everything is written inside `<dir>/.chamber/`, through output.ts.
+ */
+export const runTypeCheck = async (input: RunTypeCheckInput): Promise<RunTypeCheckResult> => {
+  const deadlineAt = Date.now() + CHECK_RUN_DEADLINE_MS;
+  const { dir, adapter } = input;
+  const signal = input.signal ?? new AbortController().signal;
+  const staticRun = await adapter.check.static(dir, AbortSignal.any([signal, AbortSignal.timeout(CHECK_STATIC_BUDGET_MS)]));
+  const base = { version: 1 as const, slug: input.slug, kind: input.type, createdAt: input.now().toISOString(), tool: input.tool, static: { findings: staticRun.findings } };
+  // The item's artifact.json, so a report names what it was made from (the parser wants a key).
+  const contract = await readPlainBounded(dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
+  const keys = { design: createHash('sha256').update(contract.kind === 'ok' ? contract.text : '').digest('hex'), entries: {} };
+
+  // A part name the type doesn't know is refused before anything is drawn, also on a files-only check.
+  if (input.staticOnly === true && input.only === null) return { report: { ...base, render: null }, reportPath: null, pngs: [] };
+  const planned = await adapter.check.plan(dir, signal, input.only);
+  if ('refused' in planned) throw new CheckUsageError(planned.refused);
+  if (input.staticOnly === true) return { report: { ...base, render: null }, reportPath: null, pngs: [] };
+
+  const parts = planned.parts.slice(0, CHECK_ARTBOARDS_MAX);
+  const overLimit = planned.parts.length - parts.length;
+  const renderTrusted = adapter.renderTrusted;
+  if (input.browserPath === null || renderTrusted === undefined) {
+    const render: NonNullable<CheckReport['render']> = {
+      state: 'unavailable',
+      browser: null,
+      keys,
+      artboards: [],
+      skipped: planned.parts.length + planned.skipped,
+      findings: [
+        ...planned.notes,
+        input.browserPath === null
+          ? { code: 'browser-missing', file: null, screen: null, viewport: null }
+          : { code: 'render-failed', file: null, screen: null, viewport: null, detail: "Design Chamber can't picture this type yet." },
+      ],
+    };
+    const report: CheckReport = { ...base, render };
+    return { report, reportPath: await writeCheckReport(dir, report), pngs: [] };
+  }
+
+  // Each part's trusted HTML first: its size is the artboard's. A part that can't be drawn is a finding, not a crash.
+  const documents = new Map<string, string>();
+  const plan: PlannedArtboard[] = [];
+  const findings: CheckFindingData[] = [...planned.notes];
+  const partOf = new Map<string, LookPart>();
+  for (const [index, part] of parts.entries()) {
+    try {
+      const drawn = await renderTrusted(dir, signal, part);
+      const width = Math.max(1, Math.min(Math.round(drawn.width), 4096));
+      const height = Math.max(1, Math.min(Math.round(drawn.height), 16_384));
+      const file = partFile(index);
+      documents.set(file, drawn.html);
+      partOf.set(file, part);
+      plan.push({ file, screen: file, viewport: { id: 'part', label: part.label, width, height } });
+    } catch (error) {
+      if (signal.aborted) throw new CheckInterrupted();
+      findings.push({ code: 'render-failed', file: null, screen: partFile(index), viewport: null, detail: error instanceof Error ? error.message.slice(0, 200) : 'The part could not be drawn.' });
+    }
+  }
+
+  const space = await openCheckRun(dir, { now: input.now, platform: input.platform, ...(input.tmpdir !== undefined ? { tmpdir: input.tmpdir } : {}), withRunDir: plan.length > 0 });
+  const browserPath = input.browserPath;
+  try {
+    const outcome = await (input.render ?? renderArtboards)({
+      openBrowser: (launch) =>
+        openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      deadlineAt,
+      plan,
+      kind: 'page',
+      // Design Chamber's own markup, never the agent's: served as a trusted document.
+      loadDocument: async (file) => {
+        const html = documents.get(file);
+        return html === undefined ? { ok: false, reason: 'missing' } : { ok: true, html, trusted: true };
+      },
+      probeSource: input.probeSource,
+      knownExternal: new Set(),
+      savePng: space.savePng,
+      inspect: async (page, artboard) => {
+        const part = partOf.get(artboard.file);
+        if (part === undefined) return null;
+        if (adapter.check.inspect !== undefined) return adapter.check.inspect(part, page, signal);
+        // No measure step: one capture of the part at its size.
+        const bytes = await page.capture({ y: 0, height: artboard.viewport.height });
+        return { findings: [], docHeight: artboard.viewport.height, pngs: [await page.save(part.label, 1, 1, bytes)] };
+      },
+      ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.budgets?.artboardMs !== undefined ? { artboardTimeoutMs: input.budgets.artboardMs } : {}),
+      ...(input.budgets?.runMs !== undefined ? { runBudgetMs: input.budgets.runMs } : {}),
+    });
+    await space.checkAborted(signal.aborted || outcome.stoppedBy === 'aborted');
+    findings.push(...outcome.findings);
+    if (outcome.unavailable) findings.push({ code: 'render-failed', file: null, screen: null, viewport: null, detail: "This browser build can't be driven. Set another browser in Settings." });
+    const skipped = overLimit + planned.skipped + outcome.notRendered;
+    if (!outcome.unavailable && overLimit > 0) findings.push({ code: 'render-skipped', file: null, screen: null, viewport: null, params: { count: overLimit, max: CHECK_ARTBOARDS_MAX, reason: 'limit' } });
+    if (!outcome.unavailable && outcome.notRendered > 0 && (outcome.stoppedBy === 'budget' || outcome.stoppedBy === 'failures')) {
+      findings.push({ code: 'render-skipped', file: null, screen: null, viewport: null, params: { count: outcome.notRendered, max: CHECK_ARTBOARDS_MAX, reason: outcome.stoppedBy } });
+    }
+    const okCount = outcome.artboards.filter((artboard) => artboard.ok).length;
+    const state: RenderCheckState = outcome.unavailable ? 'failed' : parts.length === 0 ? 'done' : okCount === 0 ? 'failed' : okCount < parts.length ? 'partial' : 'done';
+    const render: NonNullable<CheckReport['render']> = { state, browser: browserClassOf(browserPath), keys, artboards: outcome.artboards, skipped, findings };
+    const report: CheckReport = { ...base, render };
+    const reportPath = await writeCheckReport(dir, report);
+    const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
+    await space.finish(pngRels, input.now().getTime());
+    return { report, reportPath, pngs: pngRels.map((rel) => path.join(dir, ...rel.split('/'))) };
   } finally {
     await space.close();
   }

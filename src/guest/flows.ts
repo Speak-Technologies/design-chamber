@@ -167,6 +167,9 @@ export type NewDesignInput = {
 /** `filing` is present only when filing was asked: one result per target; a failure never stops the design. */
 export type NewDesignResult = { slug: string; sessionId: string | null; filing?: { results: MembershipResult[] } };
 
+/** Something else (Phase 4 AD-L4): a brief and no type. The service makes no folder; the agent picks the type and writes it. */
+export type NewAnyTypeInput = { brief: string; destination: 'new-chat' | 'current-chat' };
+
 export type ContinueResult = { outcome: 'opened' | 'new-session'; sessionId: string };
 
 /** Build with the agent… (§8.7): the user's words and where the agent works. */
@@ -316,6 +319,8 @@ export type Flows = {
   /** Background frame: `/design <brief>` and `/page <brief>` → our chip. */
   resolveSlashCommand(request: ResolveRequest): Promise<AttachIssueRequest>;
   newDesign(input: NewDesignInput): Promise<NewDesignResult>;
+  /** Something else: `POST /chip` with `anyType`, then the same chat delivery as `newDesign`. Nothing to link until the agent's folder appears. */
+  newAnyType(input: NewAnyTypeInput): Promise<{ sessionId: string | null }>;
   /** Build with the agent… on the systems list: a build ticket, then the chip to the current or a new chat. */
   buildSystem(input: BuildSystemInput): Promise<BuildSystemResult>;
   continueInChat(slug: string): Promise<ContinueResult>;
@@ -463,6 +468,23 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
         return true;
       } catch {
         // Retried once below; then the caller tells the user to resolve them by hand.
+      }
+    }
+    return false;
+  };
+
+  /**
+   * As `markSent`, for a design system's board comments: the outbox entry a system's send left names the system, and its
+   * comments stay open until the chat has the message (KI-43).
+   */
+  const markSystemSent = async (system: string, ids: string[]): Promise<boolean> => {
+    if (ids.length === 0) return true;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await client.call('POST /systems/:id/comments/mark-sent', { params: { id: system }, body: { ids } });
+        return true;
+      } catch {
+        // Retried once; then the caller tells the user to resolve them by hand.
       }
     }
     return false;
@@ -643,6 +665,25 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       return { slug, sessionId: session?.id ?? null, ...filed(answer) };
     },
 
+    newAnyType: async ({ brief, destination }) => {
+      const ready = host.ready.get();
+      const directory = host.directory.get();
+      const text = brief.trim();
+      if (destination === 'new-chat') {
+        if (!directory) throw new FlowError('no-project', MESSAGES.noProject);
+        const { chip } = await client.call('POST /chip', { body: { anyType: true, brief: text, projectDirectory: directory, sessionId: null } });
+        const result = await api.startSession({ ...toAttachRequest(chip), text, navigation: 'open' });
+        if (result.sessionId === null) throw new FlowError('start-failed', MESSAGES.startFailed);
+        return { sessionId: result.sessionId };
+      }
+      const session = host.session.get();
+      const { chip } = await client.call('POST /chip', { body: { anyType: true, brief: text, projectDirectory: directory, sessionId: session?.id ?? null } });
+      await api.attach(toAttachRequest(chip));
+      if (text) await api.compose({ text, mode: 'append' });
+      if (ready?.surface === 'page') await api.close();
+      return { sessionId: session?.id ?? null };
+    },
+
     buildSystem: async ({ brief, destination }) => {
       const ready = host.ready.get();
       const directory = host.directory.get();
@@ -743,7 +784,8 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
         }
         // An ask carries no comments; its busy notice says message, not revision.
         const outcome = await promptSelected(session, taken.text, taken.commentIds.length === 0 ? MESSAGES.busyAsk : MESSAGES.busy);
-        if (!(await markSent(taken.slug, taken.commentIds, taken.version))) await toast('info', MESSAGES.markFailed);
+        const marked = taken.system === undefined ? await markSent(taken.slug, taken.commentIds, taken.version) : await markSystemSent(taken.system, taken.commentIds);
+        if (!marked) await toast('info', MESSAGES.markFailed);
         return outcome === 'sent' ? 'delivered' : 'composed';
       } finally {
         delivering = false;

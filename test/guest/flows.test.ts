@@ -1301,3 +1301,41 @@ test('references: a failed delivery marks nothing; a failing told never fails th
   assert.equal(result.outcome, 'sent');
   assert.equal(warn.mock.callCount(), 1, 'the failure is logged');
 });
+
+// KI-43: a design system's board comments wait in the outbox until the rail delivers them, then the SYSTEM's comments are
+// marked sent (not a design's), exactly the ids the entry carries.
+test('outbox delivery of a design system message marks that system’s comments sent, once, through the system route', async () => {
+  const service = createFakeService();
+  const seen: string[] = [];
+  const original = service.handle.bind(service);
+  service.handle = async (request) => {
+    seen.push(`${request.method} ${request.path}`);
+    if (request.path === '/systems/harbor/comments/mark-sent') return { status: 200, body: JSON.stringify({ comments: [] }) };
+    return original(request);
+  };
+  const page = setup({ service, surface: 'page', session: { id: 'ses_other', title: 'Other', busy: false } });
+  await page.client.call('PUT /outbox', { body: { sessionId: LINKED, slug: 'harbor', system: 'harbor', text: 'Board comments', commentIds: ['c_aaaa1111', 'c_bbbb2222'], version: null } });
+  assert.equal(service.outbox?.system, 'harbor');
+
+  const rail = setup({ service, surface: 'panel', session: { id: LINKED, title: 'Coffee', busy: false } });
+  assert.equal(await rail.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'delivered');
+  const marks = seen.filter((line) => line.includes('mark-sent'));
+  assert.deepEqual(marks, ['POST /systems/harbor/comments/mark-sent'], 'the system route, not the design one');
+  assert.equal(await rail.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'none', 'delivered once');
+  assert.equal(seen.filter((line) => line.includes('mark-sent')).length, 1);
+});
+
+test('a system message with no comments (an ask) marks nothing', async () => {
+  const service = createFakeService();
+  const seen: string[] = [];
+  const original = service.handle.bind(service);
+  service.handle = async (request) => {
+    seen.push(`${request.method} ${request.path}`);
+    return original(request);
+  };
+  const page = setup({ service, surface: 'page', session: { id: 'ses_other', title: 'Other', busy: false } });
+  await page.client.call('PUT /outbox', { body: { sessionId: LINKED, slug: 'harbor', system: 'harbor', text: 'Needs work', commentIds: [], version: null } });
+  const rail = setup({ service, surface: 'panel', session: { id: LINKED, title: 'Coffee', busy: false } });
+  assert.equal(await rail.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'delivered');
+  assert.deepEqual(seen.filter((line) => line.includes('mark-sent')), []);
+});

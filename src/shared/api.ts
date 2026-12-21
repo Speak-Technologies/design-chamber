@@ -8,6 +8,7 @@
 
 import type { GuestSessionEventRequest, GuestSessionEventResult, MentionsResolveRequest, MentionsResolveResult, MentionsSearchRequest, MentionsSearchResult } from '@openchamber/sdk';
 
+import type { ArtifactFacts, ArtifactJson, ArtifactTypeId, TypedComment } from './artifact-types.ts';
 import type {
   AgentGuideStatus,
   AgentSkillStatus,
@@ -26,10 +27,14 @@ import type {
   DesignJson,
   DesignKind,
   DesignSummary,
+  DesignSystemSummary,
   DesignWarning,
   ChangeEvent,
+  ElementTarget,
   ExportFormat,
   IsoDate,
+  JsonObject,
+  JsonValue,
   LivingPageView,
   LooseHtmlFile,
   Outbox,
@@ -181,6 +186,11 @@ export type DesignListResponse = {
    * `stat`ed (cached 60 s) so the list can say "Folder not found". Optional until G-a fills it.
    */
   projectFolders?: { directory: string; exists: boolean }[];
+  /**
+   * Phase 4 (library and canvas §A.4): every `artifact.json` folder, known type or not. Pages and canvases stay in
+   * `designs`. Optional until WP-L1 fills it (absent reads as none).
+   */
+  artifacts?: ArtifactSummary[];
 };
 
 export type CreateDesignBody = {
@@ -208,6 +218,8 @@ export type DesignDetailResponse = {
   /** sha256 of the raw `screens` value in design.json; null when design.json is missing or unparseable (Phase 2 §5.1). */
   screensStamp: string | null;
   designJson: 'ok' | 'missing' | 'invalid';
+  /** Phase 4 (library and canvas AD-C1): the parsed `layout.json`, null when there is none. Optional until WP-C1a fills it. */
+  layout?: LayoutView | null;
 };
 
 /** `title` writes design.json's title (a user rename). */
@@ -334,7 +346,13 @@ export type RevealBody = { path: string } | { system: string; target: 'folder' |
 export type PresetsResponse = { presets: Preset[] };
 
 export type ChipBody = {
-  kind: DesignKind;
+  /**
+   * The type to make. Widened in Phase 4 (library and canvas §A.4 Create): a type with `shipped: false` is refused.
+   * Absent only with `anyType` (Something else): the agent picks the type.
+   */
+  kind?: DesignKind | 'data' | 'whiteboard';
+  /** Phase 4 Something else: no type chosen; the request asks the agent to choose one and say why. */
+  anyType?: boolean;
   brief: string;
   preset?: string | null;
   projectDirectory?: string | null;
@@ -429,6 +447,8 @@ export type ChecksResponse = {
   /** A browser resolves. Says why `canRun` is false: no browser (`false`) or a run under way (`true`). */
   browser: boolean;
 };
+/** `wall` (Phase 4 AD-C4): check only that wall's screens, by id; absent = every screen. */
+export type ChecksRunBody = { wall?: string };
 /** The run is a background job; it ends with a `checks` change event. 409 `conflict` while another design is being checked. */
 export type ChecksRunResponse = { state: 'running' };
 
@@ -440,7 +460,13 @@ export type OpenIntent = 'view' | 'comment' | 'present';
 /** Where a system open request lands: the system page, its board, or the living page's preview frame. */
 export type SystemOpenTarget = 'page' | 'board' | 'preview';
 /** A design the rail should open as soon as it is up; taken once, kept `OPEN_REQUEST_TTL_MS`. */
-export type DesignOpenRequest = { slug: string; intent: OpenIntent; created: IsoDate };
+export type DesignOpenRequest = {
+  slug: string;
+  intent: OpenIntent;
+  created: IsoDate;
+  /** Phase 4 walls (AD-C4): the wall to open, by name or id; absent = the one last open. */
+  wall?: string;
+};
 /** Phase 2.5: a design system the rail should open (a SystemAsk block's Preview living page / Open the board). */
 export type SystemOpenRequest = { system: string; target: SystemOpenTarget; created: IsoDate };
 export type OpenRequest = DesignOpenRequest | SystemOpenRequest;
@@ -506,7 +532,51 @@ export type EditRequest =
   | { op: 'trash-screen'; screens: string; id: string; file: FileStamp | null }
   | { op: 'keep-direction'; screens: string; of: string; keep: string; files: { id: string; file: FileStamp | null }[] }
   /** Phase 2.5 §6.4 "Reset to system": remove these overrides (≤ 200 names) from the design's tokens.css. */
-  | { op: 'token-reset'; base: string; names: string[] };
+  | { op: 'token-reset'; base: string; names: string[] }
+  // Phase 4 library and canvas §F: each op is a stub answering "Not built yet." until its package lands.
+  | LayoutEditRequest
+  | { op: 'wall'; screens: string; base: string | null; action: WallAction }
+  | { op: 'size'; screens: string; screen: string; action: SizeAction }
+  | { op: 'style'; screen: string | null; base: string; target: ElementTarget; where: StyleWhere; set: { prop: string; value: string }[]; remove: string[] }
+  | { op: 'css'; screen: string | null; base: string; target: ElementTarget; where: StyleWhere; text: string }
+  | { op: 'element'; screen: string | null; base: string; targets: ElementTarget[]; action: 'before' | 'after' | 'group' | 'ungroup' | 'delete'; neighbour?: ElementTarget }
+  | { op: 'media'; screen: string | null; base: string; target: ElementTarget; upload: { uploadId: string; name: string } | null; crop?: { x: number; y: number; aspect: number | null } }
+  | { op: 'goto'; screen: string; base: string; target: ElementTarget; to: string | null }
+  | { op: 'replace-text'; files: { file: string; base: string }[]; find: string; replace: string; matchCase: boolean; wholeWord: boolean; expectCount: number; notes: string[] };
+
+/** Every `EditRequest` op name. */
+export type EditOp = EditRequest['op'];
+
+/** Where a style edit writes: the element's own `style` attribute, or one rule of the design's own CSS (AD-H2). */
+export type StyleWhere = 'own' | { file: string; base: string; selector: string; index: number };
+
+/** A path into layout.json a patch may touch (AD-C3). WP-C1a closes it to the exact tuples `parseLayout` accepts. */
+export type LayoutPath = readonly [string, ...string[]];
+export type LayoutPatchOp = { set: LayoutPath; value: JsonValue } | { remove: LayoutPath };
+export type LayoutReason = 'move' | 'resize' | 'tidy' | 'lock' | 'group' | 'note' | 'guides' | 'thumbnail' | 'align';
+/** One user layout change (AD-C3): a patch, never a whole file. `base` is the layout.json hash the surface last saw. */
+export type LayoutEditRequest = { op: 'layout'; base: string | null; patch: LayoutPatchOp[]; reason: LayoutReason };
+
+/** A wall op (AD-C4). Add, rename and reorder are layout patches; duplicate and delete also touch screens. */
+export type WallAction =
+  | { kind: 'add'; name: string }
+  | { kind: 'rename'; wall: string; name: string }
+  | { kind: 'reorder'; order: string[] }
+  | { kind: 'duplicate'; wall: string; name: string }
+  | { kind: 'delete'; wall: string; screens: 'trash' | 'move' }
+  | { kind: 'move'; screens: string[]; to: string };
+
+/** A size op (AD-C7): add a viewport, change one, or keep a responsive width as a new size. */
+export type SizeAction =
+  | { kind: 'add'; viewport: { label: string; width: number; height: number; kind?: 'fixed' | 'responsive' | 'print'; paper?: 'letter' | 'a4'; orientation?: 'portrait' | 'landscape' } }
+  | { kind: 'change'; viewport: string; width: number; height: number }
+  | { kind: 'save-width'; width: number; label: string };
+
+/**
+ * layout.json as a surface reads it (AD-C1, D.2): `sha` is the hash a layout patch sends as `base`. A T0 envelope:
+ * WP-C1a narrows `layout` to `LayoutJson` when `src/shared/layout-json.ts` lands.
+ */
+export type LayoutView = { sha: string | null; state: 'ok' | 'unreadable'; layout: JsonObject | null; warnings: DesignWarning[] };
 
 /** The stamps the edit left, for the next action on the same view without a refetch. */
 export type EditStamps = { file?: string; tokens?: string; screens?: string };
@@ -607,6 +677,8 @@ export type ScanSummary = {
   /** Project scans only: existing-system locations found in the walk (Phase 2.6 §5.5). */
   candidates?: SystemCandidate[];
   candidatesMore?: number;
+  /** Phase 4 A8: themes other than light and dark the scan saw (`[data-theme=ocean]`), by name; absent when there are none. */
+  otherThemes?: string[];
   /** Location scans only: what the chosen folder holds (Phase 2.6 §5.6). */
   location?: LocationView;
 };
@@ -893,7 +965,7 @@ export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture'
 /** `full`: the whole document, cut at the picture cap (AD-3); `visible`: the viewport height. */
 export type ExportLength = 'full' | 'visible';
 /** Which screens: all of them, or these screen ids. */
-export type ExportWhat = { scope: 'all' } | { scope: 'screens'; screens: string[] };
+export type ExportWhat = { scope: 'all' } | { scope: 'screens'; screens: string[] } | { scope: 'wall'; wall: string };
 
 export type PictureOptions = { what: ExportWhat; viewports: string[]; length: ExportLength; scale: 1 | 2 };
 /** `includeComments`: B14-2, off by default; off means no marker, number or comment text in the file. */
@@ -1037,6 +1109,60 @@ export type CaptureCheckResponse = { verdict: 'ok' | 'confirm-local' | 'refused'
 
 // ---- The route table ----
 
+// ---- Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §A.5, §E) ----
+// T0 stubs answer "Not built yet." behind the bearer check; each package that builds a route settles its shape here.
+
+/** `POST /artifacts`: make an item of a new type in Design Chamber, without a chat (§A.4 Create). 409 for a type not shipped. */
+export type CreateArtifactBody = { type: ArtifactTypeId; title: string; brief: string; projectDirectory: string | null; sessionId?: string | null };
+
+/** A known type's library entry (§A.5). */
+export type KnownArtifactSummary = {
+  slug: string;
+  type: ArtifactTypeId;
+  title: string;
+  created: IsoDate;
+  updated: IsoDate;
+  pending: boolean;
+  sessionId: string | null;
+  projectDirectory: string | null;
+  openComments: number;
+  thumb: { state: ThumbState; key: string | null };
+  facts: ArtifactFacts;
+  warnings: DesignWarning[];
+  system?: DesignSystemSummary | null;
+};
+/**
+ * The unknown-type card (§A.5): a later type (`newer`), a contract this build can't read (`unreadable`), or a
+ * design.json declaring a kind that is not a design (`conflict`). `declared` only when it matches `ARTIFACT_TYPE_PATTERN`;
+ * `title` cleaned of display controls and capped, or null.
+ */
+export type UnknownArtifactSummary = { slug: string; type: 'unknown'; declared: string | null; title: string | null; reason: 'newer' | 'unreadable' | 'conflict'; updated: IsoDate };
+export type ArtifactSummary = KnownArtifactSummary | UnknownArtifactSummary;
+export type CreateArtifactResponse = { slug: string; summary: ArtifactSummary };
+
+/** `GET /designs/:slug` for a new type (§A.4 Routes). A T0 envelope: WP-L1 settles the rest. */
+export type ArtifactDetail = { slug: string; path: string; summary: KnownArtifactSummary; contract: ArtifactJson; comments: TypedComment[] };
+
+/** `GET /designs/:slug/versions/:vid/layout`: an old version's layout, for "Viewing an old version shows its layout". */
+export type VersionLayoutResponse = { layout: LayoutView };
+
+/** `GET /systems/:id/review-updates` (§L A5): designs on an older revision (≤ `REVIEW_UPDATES_ROWS`, then `more`). A T0 envelope: WP-S-C settles the rows. */
+export type ReviewUpdatesView = { revision: number; rows: { slug: string; title: string; revision: number | null }[]; more: number };
+/** `POST /systems/:id/review-updates`: `slugs` ≤ `REVIEW_UPDATES_APPLY_MAX`; each design is all or nothing, version first. */
+export type ReviewUpdatesBody = { revision: number; slugs: string[] };
+export type ReviewUpdateResult = { slug: string; state: 'updated' | 'skipped'; reason?: string };
+export type ReviewUpdatesResponse = { batchId: string; results: ReviewUpdateResult[] };
+export type ReviewUpdatesUndoBody = { batchId: string };
+export type ReviewUpdatesUndoResponse = { results: ReviewUpdateResult[] };
+
+/** `GET /systems/:id/files` (§L S2): every file in `assets/` and `sources/`. A T0 envelope: WP-S-F settles the rows. */
+export type SystemFilesView = { files: { path: string; kind: string; bytes: number; usedBy: string[] }[]; totals: { files: number; bytes: number } };
+
+/** `GET /systems/:id/code-changed` (§L A6): a bounded compare of the recorded source files. */
+export type CodeChangedResponse = { changed: boolean; project: string | null; files: number };
+
+// ---- end Phase 4: library and canvas ----
+
 type Route<Query, Body, Response> = { query: Query; body: Body; response: Response };
 type NoQuery = Record<never, string>;
 
@@ -1080,7 +1206,7 @@ export interface ApiRoutes {
   'POST /designs/:slug/export': Route<NoQuery, ExportBody, ExportResponse>;
   'POST /reveal': Route<NoQuery, RevealBody, OkResponse>;
   'GET /designs/:slug/checks': Route<NoQuery, undefined, ChecksResponse>;
-  'POST /designs/:slug/checks/run': Route<NoQuery, Record<string, never>, ChecksRunResponse>;
+  'POST /designs/:slug/checks/run': Route<NoQuery, ChecksRunBody, ChecksRunResponse>;
 
   // WP3 — agent instructions
   'GET /presets': Route<NoQuery, undefined, PresetsResponse>;
@@ -1183,6 +1309,16 @@ export interface ApiRoutes {
   'POST /designs/:slug/references/told': Route<NoQuery, ReferencesToldBody, OkResponse>;
   'POST /capture-check': Route<NoQuery, CaptureCheckBody, CaptureCheckResponse>;
   // ---- end Phase 3 ----
+
+  // ---- Phase 4: library and canvas (§E) ----
+  'POST /artifacts': Route<NoQuery, CreateArtifactBody, CreateArtifactResponse>;
+  'GET /designs/:slug/versions/:vid/layout': Route<NoQuery, undefined, VersionLayoutResponse>;
+  'GET /systems/:id/review-updates': Route<NoQuery, undefined, ReviewUpdatesView>;
+  'POST /systems/:id/review-updates': Route<NoQuery, ReviewUpdatesBody, ReviewUpdatesResponse>;
+  'POST /systems/:id/review-updates/undo': Route<NoQuery, ReviewUpdatesUndoBody, ReviewUpdatesUndoResponse>;
+  'GET /systems/:id/files': Route<NoQuery, undefined, SystemFilesView>;
+  'GET /systems/:id/code-changed': Route<NoQuery, undefined, CodeChangedResponse>;
+  // ---- end Phase 4: library and canvas ----
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1210,6 +1346,7 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `SBD`: the system-builder-depth Phase 2 task that fills the route (documentation/specs/system-builder-depth.md §13).
  * `SBD3`: the system-builder-depth Phase 3 task that fills the route (T19 export, T20 comments; same spec §13).
  * `P3`: the Phase 3 ways-out package that fills the route (documentation/specs/phase-3-technical.md §18).
+ * `P4L`: the Phase 4 library and canvas package that fills the route (documentation/specs/phase-4-library-and-canvas-technical.md §E).
  */
 export const ROUTE_OWNERS = {
   'GET /health': 'WP0',
@@ -1333,7 +1470,14 @@ export const ROUTE_OWNERS = {
   'POST /designs/:slug/references/undo': 'P3',
   'POST /designs/:slug/references/told': 'P3',
   'POST /capture-check': 'P3',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3'>;
+  'POST /artifacts': 'P4L',
+  'GET /designs/:slug/versions/:vid/layout': 'P4L',
+  'GET /systems/:id/review-updates': 'P4L',
+  'POST /systems/:id/review-updates': 'P4L',
+  'POST /systems/:id/review-updates/undo': 'P4L',
+  'GET /systems/:id/files': 'P4L',
+  'GET /systems/:id/code-changed': 'P4L',
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 

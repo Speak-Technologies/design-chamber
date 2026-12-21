@@ -7,7 +7,7 @@ text. The same findings feed the Checks badge in the viewer (the last section co
 
 ## The `design_check` tool (agents in OpenChamber)
 Design Chamber ships an OpenCode plugin (`dist/plugin/`, package name `design-chamber-tools`) that
-adds one tool, `design_check`, to every OpenCode session OpenChamber starts while the extension is on.
+adds `design_check` (and `design_look`, below) to every OpenCode session OpenChamber starts while the extension is on.
 The agent sees it in its tool list without searching (`codemode: false`, about 150 tokens per
 session). The chat shows each call as a card titled "Design check · <design>".
 
@@ -88,6 +88,60 @@ as "Designs · <project>" and "Design · <design>".
 - **Code:** `src/plugin/read-tools.ts`, `src/plugin/run-cli.ts` (shared with `design_check`), `src/cli/dc.ts`,
   `src/service/agent-read.ts`, `src/shared/agent/read-text.ts`, `src/shared/view.ts`, `src/service/routes/view.ts`.
 
+## Look: one thing at a size the agent can read
+A check's pictures are for finding problems; `wall.png` shows layout, not words. When a picture is too small to
+read, or the agent wants to see further down, at another width, in dark colours, one control up close or an
+animation, it uses look: the `design_look` tool, or `dc look` through the same launcher. Look only draws. It never
+writes `check.json`, never moves the Checks badge and never lists findings. The agent's guide for it is
+`rules/reference/see.md`.
+
+    dc look <design> [<what>]... [--size <viewport id>] [--width <px>] [--from <px>]
+            [--element <css selector>] [--frames <ms,ms,...>] [--scheme light|dark] [--json]
+    dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narrow] [--scheme light|dark] [--json]
+
+- **Targets.** A page: `page` (the default) or `open`. A canvas: a screen id (`screen:<id>` reaches a screen
+  called `wall`, `open` or `page`), `row:<name>` or `flow:<name>` by the exact name in design.json, `wall` (the
+  default) or `open`. `open` is what the user has open now, from the same `view.json` `dc read` uses; with
+  nothing fresh open it says so. A design system: `foundations`, `components`, `patterns`, `brand`,
+  `<area>/<entry id>` or `screen:<id>`. `wall:<id>` waits for walls (one wall per canvas in this build).
+- **What each draws.** A page or screen: its full length at each of its viewports (or `--size`), in tiles from
+  the top (or `--from`). `--width` (320 to 1,920) replaces the viewport width and keeps its height. `--element`
+  crops to the first match, its box plus 24 px, at twice size when that fits. `--frames` pauses every CSS and Web
+  Animation at each time and takes one picture per time; motion driven by script can't be sought, and the
+  notes say so. A row or a flow: its boards side by side as the wall shows them, at the largest scale up to 1
+  that fits 1,600 px; when that would fall below half size it splits into several pictures of consecutive
+  screens. The wall: the check's own wall picture, drawn down to 1,600 px, then the rows, flows and screens to
+  look at next, written as targets. A system area: the board at its wide (or narrow) width in 900 px bands; an
+  entry: its box on the board plus 24 px; a system screen: as a design screen.
+- **Limits** (`src/shared/limits.ts`, "Agent look"): 4 targets a call ("Look at up to 4 targets at a time."),
+  12 pictures a call ("Showing 12 pictures; ask for fewer targets or use --from."), every picture at most 1,600
+  px a side and never drawn below half size, 6 tiles a target (then the notes name the next `--from`), 6 frames
+  of 0 to 10,000 ms, a selector of up to 300 characters on one line, 60 seconds a run ("Stopped after 60 s; 4
+  of 9 pictures saved.", still exit 0 with what was saved).
+- **Answer.** One line per picture with its full path and what it shows ("home at Phone 390×844, 1 of 3, y 0
+  to 1,600"), up to five things seen while drawing (script errors, blocked requests, dialogs), notes, and after
+  the wall the targets to look at next. `--json`: `{ pictures: [{ path, target, viewport, from, to, frame,
+  shows }], notes, seen, next }`. **Exit 0** at least one picture saved; **2** none, or refused (an unknown
+  screen: `No screen "hom". Screens: home, pricing, checkout.`, at most 20 names; design.json caught mid-write:
+  "design.json can't be read right now (it may be mid-write). Try again."; no browser: "No browser found, so
+  nothing can be pictured. Run dc check <design> --static for the file checks."; a type this build can't picture
+  yet says so).
+- **Safe by construction.** The look uses the check's renderer, offline and under the check's content policy,
+  with the same timeouts. The selector is passed to the page only as an argument of a fixed function
+  (`Runtime.callFunctionOn`), never written into script, so `'); alert(1); ('` is just a selector the browser
+  refuses: "That isn't a CSS selector the browser accepts." Targets, sizes and numbers are checked by one
+  grammar (`src/service/look/targets.ts`) in the command and in the tool before anything runs. Pictures go only
+  to `<design>/.chamber/look/<run>/` (for a system, its own `.chamber/look/`), named from checked ids (row and
+  flow names reduced to `a-z`, `0-9` and hyphens, at most 40, with a counter on a clash), each written to a
+  temp file and renamed. A `.chamber` or `.chamber/look` that is a link or a file is refused. The three newest
+  look runs stay, and any younger than two minutes; older ones are removed. The service's watcher ignores
+  everything in `.chamber/` but `check.json`, so a look raises no change event.
+- **The tool.** `design_look` takes `{ design or system, what: [targets], size, width, from, element, frames,
+  scheme }`, checked with the same grammar, and runs `dc look` exactly as `design_check` runs `dc check` (same
+  runtime, environment list, output cap and 3-minute stop). Each option reaches the command as one
+  `--name=value` word, so a value can never be read as another option. The chat shows it as "Design look ·
+  <design>".
+
 ## What the agent runs without the tool
 `<designs folder>/.chamber/bin/dc` (Windows: `dc.cmd`), a small launcher the service writes. The
 chip, RULES.md, the guide and the skill quote the exact command for this computer:
@@ -96,6 +150,7 @@ chip, RULES.md, the guide and the skill quote the exact command for this compute
 
 Windows: `"C:\Users\you\Documents\Designs\.chamber\bin\dc.cmd" check signup-flow` (PowerShell
 needs `&` in front; the chip says so). Options: `--screen <id>` (repeatable, canvas only),
+`--from-screen <id>` (canvas only: the next 24 artboards in wall order, starting at that screen),
 `--static` (files only: no browser, nothing written), `--json`. The command takes a design folder
 name or a path to a design folder, and refuses anything that is not a design directly inside the
 designs folder. **Exit 0** no errors, **1** errors found, **2** the check could not run (one
@@ -153,7 +208,7 @@ Each problem names the screen by id and the flow by name, and says what to do:
 - A mark Design Chamber can't read (not a string, empty, over 40 characters, or holding a control,
   bidi or zero-width character): the screen shows as a normal row.
 - A flow with only one screen: add the other steps or remove the mark.
-- More than 12 steps: the first 12 form the flow, the rest show as normal screens.
+- More than 20 steps: the first 20 form the flow, the rest show as normal screens.
 - A mark on a direction: it is ignored; put the mark on the original screen only.
 - The steps share no device size: they show as normal screens.
 
@@ -186,7 +241,7 @@ Each problem names the screen by id and the row by name, and says what to do:
 - A mark Design Chamber can't read (not a string, empty, over 40 characters, or holding a control,
   bidi or zero-width character): the screen shows as a normal row.
 - A row with only one screen: add the other screens or remove the mark.
-- More than 12 screens: the first 12 form the row, the rest show as normal screens.
+- More than 20 screens: the first 20 form the row, the rest show as normal screens.
 - A mark on a direction: it is ignored; its directions already sit in one row with the original.
 - A mark on a screen that is a step of a flow: it is ignored. A screen is in a flow or a row, not both.
 - The screens share no device size: they show as normal screens.
@@ -535,6 +590,7 @@ exemption and the per-kind cap are unchanged.
 - `<design>/.chamber/check/<run>/wall.png`: on a canvas render run, the whole wall as one picture (above).
   When a run finishes, earlier run folders that the new report does not name are removed if they are
   more than two minutes old (a run that is still going keeps its folder). Nothing in `.chamber/` is versioned or exported.
+- `<design>/.chamber/look/<run>/`: look's pictures (above); never named in `check.json`.
 - A throwaway browser profile (`.chamber/dc-check-*`, removed after the run) on Linux; the OS
   temp folder on Windows and macOS.
 
@@ -564,7 +620,8 @@ empty storage in the throwaway profile, and the small live preview in the design
 scripts at all.
 
 ## Limits
-24 artboards per run (the rest are counted as not rendered; the note says so and how to check them: `--screen <id>`), a 90-second run budget, or three failures in a row (each stop has its own note), 4 pictures per artboard, 200 findings
+24 artboards per run (the rest are counted as not rendered; the note says so, and the text ends with the next
+batch: "24 of 60 artboards drawn. Next: dc check shop --from-screen cart", also under `next` in `--json`), a 90-second run budget, or three failures in a row (each stop has its own note), 4 pictures per artboard, 200 findings
 per report (5 per kind per screen), 60 HTML files in the static check. Contrast is skipped where the
 real backdrop cannot be known (an image or gradient behind the text, filters, blend modes,
 opacity). Overlap and cut-off text are heuristics, so they are warnings.
@@ -609,10 +666,11 @@ browser pipe, render loop, output, launcher, service, target resolution, report 
 the CLI and the service), `src/guest/bridge/storage-shim-entry.ts` (the empty-storage stand-in,
 built into the CLI and the service and installed before any design script). The tool: `src/plugin/index.ts` (entry, built-ins from
 `process.getBuiltinModule`) and `src/plugin/check-tool.ts` (input, install root, record check, child
-env, run, answer; pure parts exported), `src/service/runtime-record.ts`, `src/shared/app-data.ts`
+env, run, answer; pure parts exported), `src/plugin/look-tool.ts` (the look tool), `src/service/look/**`
+(look's grammar, tile planner and run), `src/service/runtime-record.ts`, `src/shared/app-data.ts`
 (the app-data folder both sides use). Tests: `test/service/check/**`, `test/cli/**`, `test/agent/check-copy.test.ts`,
 `test/agent/checks-prompt-route.test.ts`, `test/shared/checks.test.ts`, `test/plugin/**`,
-`test/shared/app-data.test.ts`, `test/service/core/runtime-record.test.ts`.
+`test/shared/app-data.test.ts`, `test/service/core/runtime-record.test.ts`, `test/service/look/**`.
 
 ## The Checks badge (the viewer side)
 Both viewers (the full-screen page, canvas and page designs, and the compact rail viewer) show a pill that says how the design stands, and open the findings. Screens: [full-screen page](../pages/full-screen-page.md) (P7) and [rail panel](../pages/rail-panel.md).

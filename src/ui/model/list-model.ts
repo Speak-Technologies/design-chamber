@@ -1,40 +1,78 @@
-// View-model of the designs list (rail R1, page P1): search, tabs, sort and the facts a row shows.
+// View-model of the library (rail R1, page P1): search, the Type filter, sort and the facts a row shows.
+// Phase 4 (library types, documentation/specs/phase-4-library-and-canvas-technical.md §B): every type
+// comes from the one registry (`ARTIFACT_TYPES`), filtered by `shipped`, in its order, then Other.
 
-import { FOLDER_ID_PATTERN, FOLDER_NAME_MAX, FOLDERS_MAX, SYSTEM_ID_PATTERN } from '../../shared/limits.ts';
+import { ARTIFACT_TYPES, artifactTypeOf, type ArtifactTypeId, type ArtifactTypeSpec } from '../../shared/artifact-types.ts';
+import { FOLDER_ID_PATTERN, FOLDER_NAME_MAX, FOLDERS_MAX, OPENED_MAX, SYSTEM_ID_PATTERN } from '../../shared/limits.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
-import type { ProjectMembersView } from '../../shared/api.ts';
+import type { ArtifactSummary, KnownArtifactSummary, ProjectMembersView, UnknownArtifactSummary } from '../../shared/api.ts';
 import type { DesignKind, DesignSummary, SystemSummary } from '../../shared/types.ts';
 import { plural } from './format.ts';
 
-export type ListTab = 'all' | 'canvas' | 'page' | 'system';
-export type ListSort = 'updated' | 'created' | 'title';
+/**
+ * The Type filter's value (the field keeps its old name, `tab`, from the kind tabs it replaced): All types, one
+ * type, or Other (items of a type this build does not know).
+ */
+export type ListTab = 'all' | ArtifactTypeId | 'other';
+export type ListSort = 'updated' | 'opened' | 'created' | 'title';
 
-export const LIST_TABS: ReadonlyArray<{ id: ListTab; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'canvas', label: 'Canvases' },
-  { id: 'page', label: 'Pages' },
-  { id: 'system', label: 'Systems' },
-];
+/** The registry this build reads: a test passes a copy with a type flipped to shipped. */
+export type TypeRegistry = readonly Readonly<ArtifactTypeSpec>[];
 
-/** The design kinds' counts; the Systems tab is counted by `libraryItems`. */
-export type DesignTabCounts = Record<Exclude<ListTab, 'system'>, number>;
+/** The design kinds' counts (designs only); `libraryItems` counts every type. */
+export type DesignTabCounts = Record<'all' | DesignKind, number>;
+
+/** Words for a type in a sentence: "3 whiteboards", "No canvases yet." Names in the registry are title words. */
+const TYPE_WORDS: Readonly<Record<ArtifactTypeId, { one: string; many: string }>> = {
+  canvas: { one: 'canvas', many: 'canvases' },
+  page: { one: 'page', many: 'pages' },
+  system: { one: 'design system', many: 'design systems' },
+  data: { one: 'data page', many: 'data pages' },
+  whiteboard: { one: 'whiteboard', many: 'whiteboards' },
+};
+export const typeWords = (id: ArtifactTypeId): { one: string; many: string } => TYPE_WORDS[id];
 
 /**
- * The rail's three kind tabs: designs only. Systems reach the rail through a pinned entry under the list and the
- * header icon, never as a tab or as rows among the designs; the page keeps all four (approved canvas, DESIGN.md
- * "The rail represents systems two ways").
+ * The types a surface lists, in library order: shipped ones only. The rail lists no systems (it reaches them through
+ * its pinned entry, owner decision 2026-11-22) and no type whose rail surface is `none`.
  */
-export const RAIL_TABS: ReadonlyArray<{ id: Exclude<ListTab, 'system'>; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'canvas', label: 'Canvases' },
-  { id: 'page', label: 'Pages' },
-];
+export const listedTypes = (surface: LibrarySurface, types: TypeRegistry = ARTIFACT_TYPES): Readonly<ArtifactTypeSpec>[] =>
+  types
+    .filter((spec) => spec.shipped && (surface === 'page' || (spec.contract !== 'system-json' && spec.capabilities.surfaces.rail !== 'none')))
+    .slice()
+    .sort((a, b) => a.order - b.order);
 
-/** A stored tab read back; anything unknown or malformed is All. */
-export const tabFromStored = (raw: unknown): ListTab => LIST_TABS.find((entry) => entry.id === raw)?.id ?? 'all';
+/** "Canvases", "Design systems", "Other": the Type select's option and an empty state's chip. */
+export const typeLabel = (id: ListTab, types: TypeRegistry = ARTIFACT_TYPES): string => {
+  if (id === 'all') return 'All types';
+  if (id === 'other') return 'Other';
+  return artifactTypeOf(id, types)?.name.many ?? 'Other';
+};
 
-/** The rail has no Systems tab: a stored one (or any unknown value) reads as All. */
-export const railTabFromStored = (raw: unknown): Exclude<ListTab, 'system'> => RAIL_TABS.find((entry) => entry.id === raw)?.id ?? 'all';
+/** A type id the surface lists, else null. */
+const listedType = (raw: unknown, surface: LibrarySurface, types: TypeRegistry): ListTab | null => {
+  if (raw === 'all' || raw === 'other') return raw;
+  return listedTypes(surface, types).find((spec) => spec.id === raw)?.id ?? null;
+};
+
+/** The kind tabs' stored values (and the plural names an older note used), mapped to a type (AD-L2, build plan C5). */
+const LEGACY_TABS: Readonly<Record<string, ListTab>> = { all: 'all', canvas: 'canvas', page: 'page', system: 'system', canvases: 'canvas', pages: 'page', systems: 'system' };
+
+/**
+ * The remembered Type (AD-L2): `list-type:<surface>`, else the old `list-tab:<surface>` mapped, else All types. A
+ * remembered type this build does not ship (a downgrade), or one the surface does not list, falls back to All types.
+ */
+export const typeFromStored = (stored: unknown, legacy: unknown, surface: LibrarySurface, types: TypeRegistry = ARTIFACT_TYPES): ListTab => {
+  if (typeof stored === 'string') return listedType(stored, surface, types) ?? 'all';
+  const mapped = typeof legacy === 'string' && Object.hasOwn(LEGACY_TABS, legacy) ? LEGACY_TABS[legacy] : undefined;
+  return mapped === undefined ? 'all' : listedType(mapped, surface, types) ?? 'all';
+};
+
+/** A stored kind tab read back with the page's rules (the Type filter's legacy read); anything unknown is All. */
+export const tabFromStored = (raw: unknown): ListTab => typeFromStored(undefined, raw, 'page');
+
+/** The rail lists no systems: a stored Systems tab (or any unknown value) reads as All. */
+export const railTabFromStored = (raw: unknown): ListTab => typeFromStored(undefined, raw, 'rail');
 
 /**
  * What the System filter may rely on, from the systems store: the last good list (kept when a refresh fails, so a
@@ -55,6 +93,7 @@ export type LibrarySurface = 'rail' | 'page';
 
 export const LIST_SORTS: ReadonlyArray<{ id: ListSort; label: string }> = [
   { id: 'updated', label: 'Updated' },
+  { id: 'opened', label: 'Opened' },
   { id: 'created', label: 'Created' },
   { id: 'title', label: 'Title' },
 ];
@@ -82,12 +121,8 @@ export const tabCounts = (designs: readonly DesignSummary[], query: string): Des
   };
 };
 
-export const sortDesigns = (designs: readonly DesignSummary[], sort: ListSort): DesignSummary[] => {
-  const copy = [...designs];
-  if (sort === 'title') return copy.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
-  const key = sort === 'created' ? 'created' : 'updated';
-  return copy.sort((a, b) => Date.parse(b[key]) - Date.parse(a[key]));
-};
+export const sortDesigns = (designs: readonly DesignSummary[], sort: ListSort, opened: OpenedMap = NO_OPENED): DesignSummary[] =>
+  sortItems(designs.map((design): LibraryItem => ({ kind: 'design', design })), sort, opened).flatMap((item) => (item.kind === 'design' ? [item.design] : []));
 
 /** "Canvas · 3 screens" or "Page": the kind line of a row, without the time. */
 export const kindSummary = (design: DesignSummary): string => {
@@ -95,9 +130,60 @@ export const kindSummary = (design: DesignSummary): string => {
   return `Canvas · ${plural(design.screenCount, 'screen')}`;
 };
 
-/** Plain sentence for the row's accessible name. */
-export const rowAriaLabel = (design: DesignSummary): string => {
-  const parts = [design.title, kindSummary(design)];
+// ---- Opened (AD-L3): when the user last opened each item on this machine, view state only ----
+
+/** `opened` in host storage: `{ [key]: epochSeconds }`, a design or artifact by slug, a system as `system:<id>`. */
+export type OpenedMap = ReadonlyMap<string, number>;
+export const NO_OPENED: OpenedMap = new Map();
+export const OPENED_STORAGE_KEY = 'opened';
+const OPENED_KEY_PATTERN = /^(?:system:)?[a-z0-9][a-z0-9_-]{0,80}$/;
+
+/** The stored value read back: well-formed entries only, at most `OPENED_MAX`, the most recent kept. */
+export const openedFromStored = (raw: unknown): Map<string, number> => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return new Map();
+  const entries = Object.entries(raw).filter((entry): entry is [string, number] => OPENED_KEY_PATTERN.test(entry[0]) && typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] > 0);
+  return new Map(entries.sort((a, b) => b[1] - a[1]).slice(0, OPENED_MAX));
+};
+
+/**
+ * One open recorded into the map (a new map). Two frames may write between reads, so `merge` folds another copy in
+ * first, each key keeping its latest time; past `OPENED_MAX` the least recent are dropped.
+ */
+export const recordOpened = (current: OpenedMap, key: string, nowSeconds: number, merge: OpenedMap = NO_OPENED): Map<string, number> => {
+  const next = new Map(current);
+  for (const [other, at] of merge) if ((next.get(other) ?? 0) < at) next.set(other, at);
+  if (OPENED_KEY_PATTERN.test(key)) next.set(key, Math.max(nowSeconds, next.get(key) ?? 0));
+  return new Map([...next.entries()].sort((a, b) => b[1] - a[1]).slice(0, OPENED_MAX));
+};
+
+/** The map as host storage takes it. */
+export const openedToStored = (map: OpenedMap): Record<string, number> => Object.fromEntries(map);
+
+/** The key an item is remembered under. */
+export const openedKeyOf = (item: LibraryItem): string => (item.kind === 'system' ? `system:${item.system.id}` : item.kind === 'design' ? item.design.slug : item.artifact.slug);
+
+/**
+ * The time line a card shows for the sort: "Updated 2 hr. ago", or "Opened 14 min. ago" / "Not opened yet" when
+ * sorted by Opened. `relative` turns an ISO time into "2 hr. ago" (format.ts `relativeTime`). `aria` is the same in
+ * lower case for an accessible name.
+ */
+export const timeLineOf = (input: { sort: ListSort; updated: string; openedAt: number | undefined }, relative: (iso: string) => string): { text: string; aria: string } => {
+  if (input.sort === 'opened') {
+    if (input.openedAt === undefined) return { text: 'Not opened yet', aria: 'not opened yet' };
+    const when = relative(new Date(input.openedAt * 1000).toISOString());
+    return { text: `Opened ${when}`, aria: `opened ${when}` };
+  }
+  const when = relative(input.updated);
+  return when === '' ? { text: '', aria: '' } : { text: `Updated ${when}`, aria: `updated ${when}` };
+};
+
+/**
+ * The accessible name of a card or row: "Checkout, canvas, 3 screens, updated 2 hr. ago", then the system, waiting,
+ * comments and update facts. `time` is `timeLineOf(...).aria`; empty leaves it out.
+ */
+export const rowAriaLabel = (design: DesignSummary, time = ''): string => {
+  const parts = [design.title, design.kind === 'page' ? 'page' : `canvas, ${plural(design.screenCount, 'screen')}`];
+  if (time !== '') parts.push(time);
   if (design.system) parts.push(design.system.state === 'deleted' ? `uses ${design.system.name}, deleted` : `uses ${design.system.name}`);
   if (design.pending) parts.push('waiting for the agent');
   if (design.openComments > 0) parts.push(plural(design.openComments, 'open comment'));
@@ -397,7 +483,7 @@ export const sortStorageKey = (surface: 'panel' | 'page'): string => `list-sort:
 
 /** Stored preferences read back; anything unknown or malformed falls back (Tiles, Updated). */
 export const viewFromStored = (raw: unknown): LibraryView => (raw === 'list' ? 'list' : 'tiles');
-export const sortFromStored = (raw: unknown): ListSort => (raw === 'created' || raw === 'title' ? raw : 'updated');
+export const sortFromStored = (raw: unknown): ListSort => (raw === 'created' || raw === 'title' || raw === 'opened' ? raw : 'updated');
 
 export type SystemFilter = { kind: 'all' } | { kind: 'none' } | { kind: 'system'; id: string };
 
@@ -438,7 +524,10 @@ export const RAIL_VIEWS: ReadonlyArray<{ id: RailView; label: string; hint: stri
 export const railViewStorageKey = 'rail-view:panel';
 /** The System filter and the kind tab are remembered per surface, like the sort (`list-sort:<surface>`). */
 export const systemFilterStorageKey = (surface: 'panel' | 'page'): string => `list-system:${surface}`;
+/** The kind tab's old key: read once for the Type filter's first value, never written again, never deleted (a downgrade reads it). */
 export const tabStorageKey = (surface: 'panel' | 'page'): string => `list-tab:${surface}`;
+/** The Type filter (AD-L2). */
+export const typeStorageKey = (surface: 'panel' | 'page'): string => `list-type:${surface}`;
 export const railSystemStorageKey = systemFilterStorageKey('panel');
 /** What the rail does with no stored choice: the rows it always had. */
 export const DEFAULT_RAIL_VIEW: RailView = 'list';
@@ -491,24 +580,39 @@ export type RailFilterState = {
 };
 
 /** What the Filters button shows while its area is closed: a dot when the list is narrowed, and a name that says so. */
-export const railFilterState = (input: { system: SystemFilter; sort: ListSort; view: RailView; systems: readonly Pick<SystemSummary, 'id' | 'name'>[] }): RailFilterState => {
+export const railFilterState = (input: { system: SystemFilter; sort: ListSort; view: RailView; systems: readonly Pick<SystemSummary, 'id' | 'name'>[]; type?: ListTab }): RailFilterState => {
   const filter = input.system;
-  const filtering = filter.kind !== 'all';
-  const changed = (filtering ? 1 : 0) + (input.sort !== DEFAULT_SORT ? 1 : 0) + (input.view !== DEFAULT_RAIL_VIEW ? 1 : 0);
+  const type = input.type ?? 'all';
+  const filtering = filter.kind !== 'all' || type !== 'all';
+  const changed = (filter.kind !== 'all' ? 1 : 0) + (type !== 'all' ? 1 : 0) + (input.sort !== DEFAULT_SORT ? 1 : 0) + (input.view !== DEFAULT_RAIL_VIEW ? 1 : 0);
   const named = filter.kind === 'system' ? input.systems.find((system) => system.id === filter.id)?.name : undefined;
-  const summary = filter.kind === 'all' ? '' : filter.kind === 'none' ? 'Showing designs with no system' : named ? `Showing designs that use ${named}` : 'Showing designs that use one system';
-  const label = systemFilterLabel(filter, input.systems);
+  const noun = type === 'all' ? 'designs' : type === 'other' ? 'items from a newer Design Chamber' : TYPE_WORDS[type].many;
+  const systemPart = filter.kind === 'all' ? '' : filter.kind === 'none' ? ' with no system' : named ? ` that use ${named}` : ' that use one system';
+  const summary = filtering ? `Showing ${noun}${systemPart}` : '';
+  const systemLabel = systemFilterLabel(filter, input.systems);
+  const typePart = type === 'all' ? null : typeLabel(type);
+  const label = [typePart, systemLabel].filter((part): part is string => part !== null).join(' · ');
+  const removeLabel =
+    systemLabel === null
+      ? `Remove the ${typePart ?? ''} filter`
+      : typePart !== null
+        ? 'Remove the type and system filters'
+        : filter.kind === 'none'
+          ? 'Remove the no system filter'
+          : systemLabel === UNKNOWN_SYSTEM_LABEL
+            ? 'Remove the system filter'
+            : `Remove the ${systemLabel} system filter`;
   return {
     filtering,
     changed,
     buttonLabel: filtering ? `Filters, on. ${summary}` : 'Filters',
     summary,
-    chip: label === null ? null : { label, removeLabel: filter.kind === 'none' ? 'Remove the no system filter' : label === UNKNOWN_SYSTEM_LABEL ? 'Remove the system filter' : `Remove the ${label} system filter` },
+    chip: label === '' ? null : { label, removeLabel },
   };
 };
 
-/** Back to the rail's defaults for the three controls in the area (System all, Updated, List). */
-export const RAIL_FILTER_DEFAULTS: { system: SystemFilter; sort: ListSort; view: RailView } = { system: ALL_SYSTEMS, sort: DEFAULT_SORT, view: DEFAULT_RAIL_VIEW };
+/** Back to the rail's defaults for the controls in the area (All types, System all, Updated, List). */
+export const RAIL_FILTER_DEFAULTS: { type: ListTab; system: SystemFilter; sort: ListSort; view: RailView } = { type: 'all', system: ALL_SYSTEMS, sort: DEFAULT_SORT, view: DEFAULT_RAIL_VIEW };
 
 /** A deleted system counts as no system: the design keeps its own copy, but the link is gone. */
 export const matchesSystem = (design: Pick<DesignSummary, 'system'>, filter: SystemFilter): boolean => {
@@ -553,7 +657,7 @@ export const scopeSystems = (systems: readonly SystemSummary[], scope: ListScope
 
 export type LibraryFilters = { query: string; tab: ListTab; system: SystemFilter };
 
-/** Scope, then the System filter, then search, then tab counts, then tab, then sort (§6.4). */
+/** Scope, then the System filter, then search, then tab counts, then tab, then sort (§6.4). Designs only. */
 export const libraryDesigns = (
   designs: readonly DesignSummary[],
   scope: ListScope,
@@ -570,131 +674,319 @@ export const libraryDesigns = (
   return { scoped, shown, counts };
 };
 
-// ---- Systems as library items (Phase 2.6 L1b, §6.4, §20) ----
+// ---- Every type as a library item (Phase 2.6 L1b for systems, Phase 4 §B for the rest) ----
 //
-// On the page a system is a library item next to the designs: it mixes into the All tab by the chosen
-// sort, the Systems tab shows systems only, and the other two tabs show designs only. The System filter
-// keeps only that system (None keeps none) and the system leads the All tab. The All count includes the
-// systems; the sidebar's design counts stay designs-only.
-// The rail is the asymmetric one (owner decision 2026-11-22): three tabs, designs only, and an All count
-// that counts designs only. The rail reaches systems through its own list (a pinned entry, the header icon).
+// On the page every type is a library item: All types mixes them by the chosen sort, a type shows only that type,
+// Other shows the items this build cannot open. The System filter keeps only that system (None keeps none), the
+// system leads All types, and a type that uses no design system is hidden by any System value but All systems.
+// The All count includes everything; the sidebar's design counts stay designs-only.
+// The rail is the asymmetric one (owner decision 2026-11-22): no systems, and counts without them. It reaches
+// systems through its own list (a pinned entry, the header icon).
 
-export type LibraryItem = { kind: 'design'; design: DesignSummary } | { kind: 'system'; system: SystemSummary };
+export type LibraryItem =
+  | { kind: 'design'; design: DesignSummary }
+  | { kind: 'system'; system: SystemSummary }
+  /** An item of a shipped `artifact-json` type (Data, Whiteboard once they ship). */
+  | { kind: 'artifact'; artifact: KnownArtifactSummary }
+  /** The unknown-type card (§A.5): a later type, an unreadable contract, or a conflicting design.json. */
+  | { kind: 'unknown'; artifact: UnknownArtifactSummary };
 
-const matchesSystemQuery = (system: Pick<SystemSummary, 'id' | 'name'>, query: string): boolean => {
-  const needle = query.trim().toLowerCase();
-  return needle === '' || system.name.toLowerCase().includes(needle) || system.id.toLowerCase().includes(needle);
+const itemTitle = (item: LibraryItem): string => {
+  switch (item.kind) {
+    case 'design':
+      return item.design.title;
+    case 'system':
+      return item.system.name;
+    case 'artifact':
+      return item.artifact.title;
+    case 'unknown':
+      return item.artifact.title ?? item.artifact.slug;
+  }
 };
+
+const itemTime = (item: LibraryItem, which: 'created' | 'updated'): string => {
+  switch (item.kind) {
+    case 'design':
+      return item.design[which];
+    case 'system':
+      return item.system[which];
+    case 'artifact':
+      return item.artifact[which];
+    case 'unknown':
+      return item.artifact.updated;
+  }
+};
+
+/** The Type an item lists under: its type when this build ships it, else Other. */
+export const itemTypeOf = (item: LibraryItem, types: TypeRegistry = ARTIFACT_TYPES): ListTab => {
+  switch (item.kind) {
+    case 'design':
+      return item.design.kind;
+    case 'system':
+      return 'system';
+    case 'artifact': {
+      const spec = artifactTypeOf(item.artifact.type, types);
+      return spec !== undefined && spec.shipped && spec.contract === 'artifact-json' ? spec.id : 'other';
+    }
+    case 'unknown':
+      return 'other';
+  }
+};
+
+const matchesItemQuery = (item: LibraryItem, query: string): boolean => {
+  const needle = query.trim().toLowerCase();
+  if (needle === '') return true;
+  const key = item.kind === 'system' ? item.system.id : item.kind === 'design' ? item.design.slug : item.artifact.slug;
+  return itemTitle(item).toLowerCase().includes(needle) || key.toLowerCase().includes(needle);
+};
+
 
 const matchesSystemFilter = (system: Pick<SystemSummary, 'id'>, filter: SystemFilter): boolean =>
   filter.kind === 'all' || (filter.kind === 'system' && filter.id === system.id);
 
-const itemKey = (item: LibraryItem, sort: ListSort): number | string => {
-  if (sort === 'title') return item.kind === 'design' ? item.design.title : item.system.name;
-  const stamp = item.kind === 'design' ? item.design[sort === 'created' ? 'created' : 'updated'] : item.system[sort === 'created' ? 'created' : 'updated'];
-  return Date.parse(stamp);
+/** Whether a type takes a design system at all (§A.3 `systems`); an item of a type that doesn't is hidden by any System filter but All. */
+export const typeUsesSystems = (id: ListTab, types: TypeRegistry = ARTIFACT_TYPES): boolean => {
+  if (id === 'all') return true;
+  if (id === 'other') return false;
+  const spec = artifactTypeOf(id, types);
+  return spec !== undefined && (spec.capabilities.systems !== 'none' || spec.contract === 'system-json');
 };
 
-/** Designs and systems in one order: newest first, or A to Z. Equal keys keep the given order (designs come first). */
-export const sortItems = (items: readonly LibraryItem[], sort: ListSort): LibraryItem[] =>
-  items
-    .map((item, index) => ({ item, index, key: itemKey(item, sort) }))
+const matchesItemSystem = (item: LibraryItem, filter: SystemFilter, types: TypeRegistry): boolean => {
+  if (filter.kind === 'all') return true;
+  switch (item.kind) {
+    case 'design':
+      return matchesSystem(item.design, filter);
+    case 'system':
+      return matchesSystemFilter(item.system, filter);
+    case 'artifact':
+      return typeUsesSystems(itemTypeOf(item, types), types) && matchesSystem({ system: item.artifact.system ?? null }, filter);
+    case 'unknown':
+      return false;
+  }
+};
+
+/** Designs, systems and other types in one order. Equal keys keep the given order (designs come first). */
+export const sortItems = (items: readonly LibraryItem[], sort: ListSort, opened: OpenedMap = NO_OPENED): LibraryItem[] => {
+  const stamp = (iso: string): number => {
+    const value = Date.parse(iso);
+    return Number.isNaN(value) ? 0 : value;
+  };
+  return items
+    .map((item, index) => ({ item, index, title: itemTitle(item), at: stamp(itemTime(item, sort === 'created' ? 'created' : 'updated')), seen: sort === 'opened' ? opened.get(openedKeyOf(item)) : undefined }))
     .sort((a, b) => {
-      if (typeof a.key === 'string' && typeof b.key === 'string') return a.key.localeCompare(b.key, undefined, { sensitivity: 'base' }) || a.index - b.index;
-      const left = typeof a.key === 'number' && !Number.isNaN(a.key) ? a.key : 0;
-      const right = typeof b.key === 'number' && !Number.isNaN(b.key) ? b.key : 0;
-      return right - left || a.index - b.index;
+      if (sort === 'title') return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.index - b.index;
+      // Opened: the opened ones newest first, then the rest by Updated (AD-L3).
+      if (sort === 'opened' && (a.seen !== undefined || b.seen !== undefined)) {
+        if (a.seen === undefined) return 1;
+        if (b.seen === undefined) return -1;
+        return b.seen - a.seen || a.index - b.index;
+      }
+      return b.at - a.at || a.index - b.index;
     })
     .map((entry) => entry.item);
+};
+
+/** The artifacts one scope shows: by project (made for it or filed by hand) and by folder, as designs. */
+export const scopeArtifacts = (artifacts: readonly ArtifactSummary[], scope: ListScope, folders: readonly FolderLite[], designsRoot: string, manual: ManualProjects = []): ArtifactSummary[] => {
+  const projects = (artifact: ArtifactSummary): string[] => projectsOf({ slug: artifact.slug, projectDirectory: artifact.type === 'unknown' ? null : artifact.projectDirectory }, designsRoot, manual);
+  switch (scope.kind) {
+    case 'all':
+      return [...artifacts];
+    case 'no-project':
+      return artifacts.filter((artifact) => projects(artifact).length === 0);
+    case 'project':
+      return artifacts.filter((artifact) => projects(artifact).some((directory) => sameDirectory(directory, scope.directory)));
+    case 'folder': {
+      const members = new Set(folders.find((folder) => folder.id === scope.id)?.slugs ?? []);
+      return artifacts.filter((artifact) => members.has(artifact.slug));
+    }
+  }
+};
+
+const artifactItem = (artifact: ArtifactSummary): LibraryItem => (artifact.type === 'unknown' ? { kind: 'unknown', artifact } : { kind: 'artifact', artifact });
+
+/** Every Type value with its count (`all` included); the ones this build does not list stay 0. */
+export type TypeCounts = Record<ListTab, number>;
+const zeroCounts = (): TypeCounts => ({ all: 0, canvas: 0, page: 0, system: 0, data: 0, whiteboard: 0, other: 0 });
 
 export type LibraryContents = {
   /** Designs in scope, before any filter (the header count and the empty states read it). */
   scoped: DesignSummary[];
   /** Systems in scope, before any filter. */
   scopedSystems: SystemSummary[];
-  /** What the current tab shows, in order: the lead system first under a System filter. */
+  /** Items of the other types in scope, before any filter (unknown ones included). */
+  scopedArtifacts: ArtifactSummary[];
+  /** What the Type filter shows, in order: the lead system first under a System filter. */
   items: LibraryItem[];
-  /** The filtered system, when the tab is All; it leads `items`. */
+  /** The filtered system, with All types; it leads `items`. */
   lead: SystemSummary | null;
   shownDesigns: DesignSummary[];
   shownSystems: SystemSummary[];
-  counts: Record<ListTab, number>;
+  shownArtifacts: ArtifactSummary[];
+  /** Per Type, after scope, System filter and search (the Type select's counts). */
+  counts: TypeCounts;
+  /** The Type the list really used: a stale or unlisted one reads as All types. */
+  tab: ListTab;
 };
 
-/** Scope, then the System filter, then search, then the counts per tab, then the tab, then the sort. */
+/** Scope, then the System filter, then search, then the counts per type, then the type, then the sort. */
 export const libraryItems = (input: {
   designs: readonly DesignSummary[];
   systems: readonly SystemSummary[];
+  /** `GET /designs` `artifacts` (absent reads as none). */
+  artifacts?: readonly ArtifactSummary[];
   scope: ListScope;
   folders: readonly FolderLite[];
   designsRoot: string;
   filters: LibraryFilters;
   sort: ListSort;
+  /** When each item was last opened on this machine, for Sort Opened. */
+  opened?: OpenedMap;
   /** The registry's manual project members: a project scope lists them with the designs made for it. */
   manual?: ManualProjects;
-  /** `rail`: designs only, no system rows, counts that leave the systems out. Default `page`. */
+  /** `rail`: no system rows, counts that leave the systems out. Default `page`. */
   surface?: LibrarySurface;
+  types?: TypeRegistry;
 }): LibraryContents => {
   const { sort } = input;
-  const rail = input.surface === 'rail';
-  // The rail has no Systems tab; a stale one reads as All.
-  const filters: LibraryFilters = rail && input.filters.tab === 'system' ? { ...input.filters, tab: 'all' } : input.filters;
+  const surface = input.surface ?? 'page';
+  const rail = surface === 'rail';
+  const types = input.types ?? ARTIFACT_TYPES;
+  // A remembered type the surface does not list (a downgrade, the rail's Systems) reads as All types.
+  const tab = listedType(input.filters.tab, surface, types) ?? 'all';
+  const filters: LibraryFilters = { ...input.filters, tab };
   const scoped = scopeDesigns(input.designs, input.scope, input.folders, input.designsRoot, input.manual ?? []);
   const scopedSystems = scopeSystems(input.systems, input.scope);
-  const designCounts = tabCounts(
-    scoped.filter((design) => matchesSystem(design, filters.system)),
-    filters.query,
+  const scopedArtifacts = scopeArtifacts(input.artifacts ?? [], input.scope, input.folders, input.designsRoot, input.manual ?? []).filter((artifact) => {
+    if (!rail || artifact.type === 'unknown') return true;
+    const spec = artifactTypeOf(artifact.type, types);
+    return spec === undefined || spec.capabilities.surfaces.rail !== 'none';
+  });
+  const pool: LibraryItem[] = [
+    ...scoped.map((design): LibraryItem => ({ kind: 'design', design })),
+    ...(rail ? [] : scopedSystems.map((system): LibraryItem => ({ kind: 'system', system }))),
+    ...scopedArtifacts.map(artifactItem),
+  ].filter((item) => matchesItemSystem(item, filters.system, types) && matchesItemQuery(item, filters.query));
+  const counts = zeroCounts();
+  for (const item of pool) {
+    counts[itemTypeOf(item, types)] += 1;
+    counts.all += 1;
+  }
+  const shown = pool.filter((item) => tab === 'all' || itemTypeOf(item, types) === tab);
+  const shownDesigns = sortDesigns(shown.flatMap((item) => (item.kind === 'design' ? [item.design] : [])), sort, input.opened);
+  const shownSystems = shown.flatMap((item) => (item.kind === 'system' ? [item.system] : []));
+  const shownArtifacts = shown.flatMap((item) => (item.kind === 'artifact' || item.kind === 'unknown' ? [item.artifact] : []));
+  const lead = tab === 'all' && filters.system.kind === 'system' ? shownSystems[0] ?? null : null;
+  const sorted = sortItems(
+    shown.filter((item) => !(item.kind === 'system' && item.system === lead)),
+    sort,
+    input.opened,
   );
-  const systemsFound = scopedSystems.filter((system) => matchesSystemFilter(system, filters.system) && matchesSystemQuery(system, filters.query));
-  const counts: Record<ListTab, number> = { all: designCounts.all + (rail ? 0 : systemsFound.length), canvas: designCounts.canvas, page: designCounts.page, system: systemsFound.length };
-  const shownDesigns = filters.tab === 'system' ? [] : sortDesigns(filterDesigns(scoped.filter((design) => matchesSystem(design, filters.system)), filters.query, filters.tab), sort);
-  const shownSystems = !rail && (filters.tab === 'all' || filters.tab === 'system') ? systemsFound : [];
-  const lead = filters.tab === 'all' && filters.system.kind === 'system' ? shownSystems[0] ?? null : null;
-  const rest: LibraryItem[] = [
-    ...shownDesigns.map((design): LibraryItem => ({ kind: 'design', design })),
-    ...shownSystems.filter((system) => system !== lead).map((system): LibraryItem => ({ kind: 'system', system })),
-  ];
-  const sorted = sortItems(rest, sort);
   return {
     scoped,
     scopedSystems,
+    scopedArtifacts,
     items: lead === null ? sorted : [{ kind: 'system', system: lead }, ...sorted],
     lead,
     shownDesigns,
     shownSystems,
+    shownArtifacts,
     counts,
+    tab,
   };
+};
+
+export type TypeOption = { id: ListTab; label: string; hint: string };
+
+/**
+ * The Type select's entries: All types, each listed type with its count, then Other only while it holds something
+ * (or is the current choice). Counts read "…" while the list loads; the systems count reads "…" while the systems
+ * load and "?" when they failed (the V1 states table).
+ */
+export const typeOptions = (input: { counts: TypeCounts | null; surface: LibrarySurface; current: ListTab; systems: 'ready' | 'loading' | 'failed'; types?: TypeRegistry }): TypeOption[] => {
+  const types = input.types ?? ARTIFACT_TYPES;
+  const hint = (id: ListTab): string => {
+    if (input.counts === null) return '…';
+    if (id === 'system' && input.systems !== 'ready') return input.systems === 'loading' ? '…' : '?';
+    return String(input.counts[id]);
+  };
+  const other = input.counts !== null && (input.counts.other > 0 || input.current === 'other');
+  return [
+    { id: 'all', label: typeLabel('all', types), hint: hint('all') },
+    ...listedTypes(input.surface, types).map((spec): TypeOption => ({ id: spec.id, label: spec.name.many, hint: hint(spec.id) })),
+    ...(other ? [{ id: 'other' as const, label: typeLabel('other', types), hint: hint('other') }] : []),
+  ];
+};
+
+/**
+ * The header's count line, following the scope: "31 items: 24 designs, 4 systems, 3 whiteboards". One kind only
+ * reads as that part alone ("6 designs"); `systems` null (not loaded, or the rail) leaves systems out.
+ */
+export const countLineOf = (input: { designs: number; systems: number | null; artifacts: readonly ArtifactSummary[]; types?: TypeRegistry }): string => {
+  const types = input.types ?? ARTIFACT_TYPES;
+  const byType = new Map<ArtifactTypeId, number>();
+  let other = 0;
+  for (const artifact of input.artifacts) {
+    const spec = artifact.type === 'unknown' ? undefined : artifactTypeOf(artifact.type, types);
+    if (spec === undefined || !spec.shipped || spec.contract !== 'artifact-json') other += 1;
+    else byType.set(spec.id, (byType.get(spec.id) ?? 0) + 1);
+  }
+  const parts: string[] = [];
+  if (input.designs > 0) parts.push(plural(input.designs, 'design'));
+  if (input.systems !== null && input.systems > 0) parts.push(plural(input.systems, 'system'));
+  for (const spec of listedTypes('page', types)) {
+    const n = byType.get(spec.id) ?? 0;
+    if (n > 0) parts.push(plural(n, TYPE_WORDS[spec.id].one, TYPE_WORDS[spec.id].many));
+  }
+  if (other > 0) parts.push(`${other} other`);
+  const total = input.designs + (input.systems ?? 0) + input.artifacts.length;
+  if (parts.length === 0) return plural(0, 'design');
+  if (parts.length === 1) return parts[0] ?? '';
+  return `${plural(total, 'item')}: ${parts.join(', ')}`;
 };
 
 /** One active filter in the empty state's chip row; the scope chip is fixed (Clear filters keeps it). */
 export type EmptyChip = { id: 'scope' | 'search' | 'tab' | 'system'; label: string; fixed: boolean; icon?: 'folder' | 'layers' | 'page' };
 
 export type LibraryEmpty = {
-  kind: 'no-designs' | 'folder-empty' | 'no-matches' | 'no-systems' | 'folder-no-systems' | 'systems-failed';
+  /**
+   * `no-designs`: nothing at all yet (first run). `type-none`: none of the chosen type anywhere. `type-none-here`:
+   * none of it in this folder or project. The rest as before.
+   */
+  kind: 'no-designs' | 'type-none' | 'type-none-here' | 'folder-empty' | 'no-matches' | 'no-systems' | 'folder-no-systems' | 'systems-failed';
   title: string;
   body: string;
-  action: 'new' | 'show-all' | 'clear-filters' | 'new-system' | 'retry-systems';
+  action: 'new' | 'new-type' | 'show-all' | 'clear-filters' | 'new-system' | 'retry-systems';
   /** Replaces the action's usual label (Show all systems, where the usual one says designs). */
   actionLabel?: string;
+  /** `new-type` and `type-none`: the type the action makes. */
+  type?: ArtifactTypeId;
   chips: EmptyChip[];
 };
 
 const systemNameOf = (filter: SystemFilter, systems: readonly Pick<SystemSummary, 'id' | 'name'>[]): string | null =>
   filter.kind === 'system' ? systems.find((system) => system.id === filter.id)?.name ?? null : null;
 
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /**
- * "No designs in Q4 launch match “hero” with the Speak UI system." The approved canvas keeps the
- * generic noun in the sentence; the chip row names the exact tab. No search and no system: the
- * older "Nothing in … for this tab yet".
+ * "No designs in Q4 launch match “hero” with the Speak UI system." All types, Canvases and Pages keep the approved
+ * "designs"; Design systems and later types use their own noun ("No whiteboards in shop match “x”."). No search and
+ * no system: "Nothing here yet", "Nothing in … yet", or with a type "No canvases in … yet".
  */
 export const noMatchesSentenceFor = (input: { scopeLabel: string | null; query: string; system: SystemFilter; systems: readonly Pick<SystemSummary, 'id' | 'name'>[]; tab?: ListTab }): string => {
   const query = input.query.trim();
   const name = systemNameOf(input.system, input.systems);
   const systemPart = name !== null ? ` with the ${name} system` : input.system.kind === 'none' ? ' with no system' : '';
   const scopePart = input.scopeLabel === null ? '' : ` in ${input.scopeLabel}`;
-  // Only the Systems tab changes the noun; the other tabs keep the generic one (the chip row names the tab).
-  const noun = input.tab === 'system' ? 'systems' : 'designs';
-  if (query === '' && systemPart === '') return input.scopeLabel === null ? 'Nothing in this tab yet' : `Nothing in ${input.scopeLabel} for this tab yet`;
+  const tab = input.tab ?? 'all';
+  // Canvases and pages keep the approved "designs" (the chip row names the type); systems and later types use their own noun.
+  const noun = tab === 'all' || tab === 'canvas' || tab === 'page' ? 'designs' : tab === 'other' ? 'items' : tab === 'system' ? 'systems' : TYPE_WORDS[tab].many;
+  if (query === '' && systemPart === '') {
+    if (tab === 'all') return input.scopeLabel === null ? 'Nothing here yet' : `Nothing in ${input.scopeLabel} yet`;
+    return `No ${tab === 'other' ? 'items' : TYPE_WORDS[tab].many}${scopePart} yet`;
+  }
   return `No ${noun}${scopePart}${query === '' ? '' : ` match “${query}”`}${systemPart}.`;
 };
 
@@ -704,6 +996,12 @@ export const NO_SYSTEMS_TITLE = 'No design systems yet';
 export const NO_SYSTEMS_BODY = 'Make one from a project’s code, from brand files, or by describing it. Designs can then start from it.';
 export const FOLDER_NO_SYSTEMS_TITLE = 'Folders hold designs, not systems.';
 export const FOLDER_NO_SYSTEMS_BODY = 'Show all systems to see the ones you have.';
+/** The first-run title: the tile row sits under it on the page (V1 states table). */
+export const FIRST_RUN_TITLE = 'Nothing here yet';
+
+/** How many items of one type a list holds (designs by kind, artifacts by type). */
+const countOfType = (type: ArtifactTypeId, designs: readonly DesignSummary[], artifacts: readonly ArtifactSummary[]): number =>
+  type === 'canvas' || type === 'page' ? designs.filter((design) => design.kind === type).length : artifacts.filter((artifact) => artifact.type === type).length;
 
 /** Which empty state applies, with its copy and the active filters named. Null when rows show. */
 export const emptyStateOf = (input: {
@@ -714,48 +1012,85 @@ export const emptyStateOf = (input: {
   scopeLabel: string | null;
   folderName: string | null;
   filters: LibraryFilters;
-  /** Every system the library knows (the System filter's names and the Systems tab's "none yet"). */
+  /** Every system the library knows (the System filter's names and the systems' "none yet"). */
   systems: readonly Pick<SystemSummary, 'id' | 'name'>[];
-  /** What the current tab shows besides designs; omitted where the surface shows designs only. */
+  /** What the current type shows besides designs; omitted where the surface shows designs only. */
   shownSystems?: readonly unknown[];
-  /** The systems list did not load: the Systems tab says so instead of "none yet". */
+  /** Every item of the other types, the scope's ones, and what the current type shows of them. */
+  artifacts?: readonly ArtifactSummary[];
+  scopedArtifacts?: readonly ArtifactSummary[];
+  shownArtifacts?: readonly unknown[];
+  /** The systems list did not load: the systems view says so instead of "none yet". */
   systemsFailed?: boolean;
   draggable: boolean;
-  /** `rail`: designs only, so having systems does not make an empty All tab a "no matches". Default `page`. */
+  /** `rail`: no systems, so having systems does not make an empty All types a "no matches". Default `page`. */
   surface?: LibrarySurface;
+  types?: TypeRegistry;
 }): LibraryEmpty | null => {
-  if (input.shown.length + (input.shownSystems?.length ?? 0) > 0) return null;
-  if (input.filters.tab === 'system') {
+  if (input.shown.length + (input.shownSystems?.length ?? 0) + (input.shownArtifacts?.length ?? 0) > 0) return null;
+  const types = input.types ?? ARTIFACT_TYPES;
+  const { query, tab, system } = input.filters;
+  const trimmed = query.trim();
+  const artifacts = input.artifacts ?? [];
+  const scopedArtifacts = input.scopedArtifacts ?? [];
+  if (tab === 'system') {
     if (input.systemsFailed === true) return { kind: 'systems-failed', title: SYSTEMS_FAILED_TITLE, body: SYSTEMS_FAILED_BODY, action: 'retry-systems', actionLabel: 'Try again', chips: [] };
     if (input.scope.kind === 'folder') return { kind: 'folder-no-systems', title: FOLDER_NO_SYSTEMS_TITLE, body: FOLDER_NO_SYSTEMS_BODY, action: 'show-all', actionLabel: 'Show all systems', chips: [] };
     if (input.systems.length === 0) return { kind: 'no-systems', title: NO_SYSTEMS_TITLE, body: NO_SYSTEMS_BODY, action: 'new-system', actionLabel: 'New design system…', chips: [] };
   }
-  if (input.all.length === 0 && (input.filters.tab !== 'all' || input.systems.length === 0 || input.surface === 'rail')) {
+  if (input.all.length === 0 && artifacts.length === 0 && (input.systems.length === 0 || input.surface === 'rail')) {
     return {
       kind: 'no-designs',
-      title: 'No designs yet',
+      title: FIRST_RUN_TITLE,
       body: input.draggable
-        ? 'Type /design or /page in any chat and describe what you want. Your agent writes the files and they show up here the moment they are saved.'
-        : 'Type /design or /page in any chat and describe what you want. Your agent writes the files and they show up here.',
+        ? 'Start something new, or type /design in any chat and describe what you want. Your agent writes the files and they show up here the moment they are saved.'
+        : 'Start something new, or type /design in any chat and describe what you want. Your agent writes the files and they show up here.',
       action: 'new',
       chips: [],
     };
   }
-  if (input.scoped.length === 0 && input.folderName !== null) {
+  const plain = trimmed === '' && system.kind === 'all';
+  const typeId = tab === 'all' || tab === 'other' || tab === 'system' ? null : tab;
+  if (typeId !== null && plain && countOfType(typeId, input.all, artifacts) === 0) {
+    const spec = artifactTypeOf(typeId, types);
+    return {
+      kind: 'type-none',
+      title: `No ${TYPE_WORDS[typeId].many} yet.`,
+      body: "Start one, and your agent writes it. It shows up here as it works.",
+      action: 'new-type',
+      actionLabel: `New ${TYPE_WORDS[typeId].one}`,
+      ...(spec ? { type: spec.id } : {}),
+      chips: [],
+    };
+  }
+  if (input.scoped.length === 0 && scopedArtifacts.length === 0 && input.folderName !== null) {
     return { kind: 'folder-empty', title: `No designs in ${input.folderName} yet`, body: folderEmptyBody(input.draggable), action: 'show-all', chips: [] };
   }
-  const { query, tab, system } = input.filters;
-  const trimmed = query.trim();
+  if (typeId !== null && plain && input.scopeLabel !== null && countOfType(typeId, input.scoped, scopedArtifacts) === 0) {
+    return {
+      kind: 'type-none-here',
+      title: `No ${TYPE_WORDS[typeId].many} in ${input.scopeLabel}.`,
+      body: `Show all ${TYPE_WORDS[typeId].many} to see the ones you have.`,
+      action: 'show-all',
+      actionLabel: `Show all ${TYPE_WORDS[typeId].many}`,
+      chips: [],
+    };
+  }
   const chips: EmptyChip[] = [];
   if (input.scopeLabel !== null) {
     const label = input.scope.kind === 'folder' ? `Folder: ${input.scopeLabel}` : input.scope.kind === 'project' ? `Project: ${input.scopeLabel}` : input.scopeLabel;
     chips.push({ id: 'scope', label, fixed: true, icon: input.scope.kind === 'folder' ? 'folder' : input.scope.kind === 'project' ? 'layers' : 'page' });
   }
   if (trimmed !== '') chips.push({ id: 'search', label: `Search: ${trimmed}`, fixed: false });
-  if (tab !== 'all') chips.push({ id: 'tab', label: LIST_TABS.find((entry) => entry.id === tab)?.label ?? tab, fixed: false });
+  if (tab !== 'all') chips.push({ id: 'tab', label: typeLabel(tab, types), fixed: false });
   const name = systemNameOf(system, input.systems);
   if (name !== null) chips.push({ id: 'system', label: `System: ${name}`, fixed: false });
   else if (system.kind === 'none') chips.push({ id: 'system', label: 'No system', fixed: false });
+  // A type that uses no design system, under a System filter: say why, not "no matches" (V1 Rules).
+  if (tab !== 'all' && system.kind !== 'all' && !typeUsesSystems(tab, types)) {
+    const many = tab === 'other' ? 'Items from a newer Design Chamber' : capitalised(TYPE_WORDS[tab].many);
+    return { kind: 'no-matches', title: `${many} don’t use design systems.`, body: 'Clear the system filter to see them.', action: 'clear-filters', chips };
+  }
   const lead = trimmed !== '' ? 'Try another word, or clear the filters.' : 'Clear the filters to see what is here.';
   return {
     kind: 'no-matches',
@@ -809,3 +1144,27 @@ export const chatChip = (count: number): { label: string; title: string; removeL
   title: `Showing ${plural(count, 'design')} from this chat`,
   removeLabel: 'Show all designs again',
 });
+
+// ---------------------------------------------------------------- items of other types (Phase 4 §A.5)
+
+/** The unknown-type card's sentence: calm, and says the way out. */
+export const unknownSentence = (reason: UnknownArtifactSummary['reason']): string =>
+  reason === 'unreadable' ? 'Its type file can’t be read. Fix it in the folder, or ask your agent to.' : 'Made with a newer Design Chamber. Update to open it.';
+
+/** The mark's label on the unknown card: the declared type when it is readable, else Unknown. */
+export const unknownTypeName = (artifact: Pick<UnknownArtifactSummary, 'declared' | 'reason'>): string =>
+  artifact.reason !== 'unreadable' && artifact.declared !== null ? capitalised(artifact.declared) : 'Unknown';
+
+/** "Q4 board, unknown type. Made with a newer Design Chamber. Update to open it." */
+export const unknownAriaLabel = (artifact: Pick<UnknownArtifactSummary, 'slug' | 'title' | 'declared' | 'reason'>): string =>
+  `${artifact.title ?? artifact.slug}, ${artifact.reason === 'unreadable' || artifact.declared === null ? 'unknown type' : `type ${artifact.declared}`}. ${unknownSentence(artifact.reason)}`;
+
+/**
+ * An item's folder from the designs root and its slug, in the root's own separator (a Windows root keeps its
+ * backslashes). The service resolves it inside the root again before it reveals anything.
+ */
+export const itemFolderPath = (root: string, slug: string): string => {
+  const windows = root.includes('\\') && !root.includes('/');
+  const trimmed = root.replace(/[\\/]+$/, '');
+  return `${trimmed}${windows ? '\\' : '/'}${slug}`;
+};

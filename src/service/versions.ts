@@ -53,6 +53,8 @@ import type {
 import { ApiError } from './http.ts';
 import type { ChangeHub, DesignStore, Logger, ServiceContext } from './context.ts';
 import { RefBlocked, type FileSource } from './bundle.ts';
+import { designFileClass, type DesignFileClass } from '../shared/design-files.ts';
+import { ensureArtifactStore, type ArtifactStore, type KnownItem } from './artifacts/store.ts';
 import { atomicTempPath, foldsCase, resolveInside } from './paths.ts';
 import {
   CHAMBER_DIR,
@@ -65,6 +67,7 @@ import {
   INDEX_READ_MAX_BYTES,
   isRestorable,
   isSafeRel,
+  isMacMetadata,
   isTracked,
   parseDamagedFileName,
   parseIndexText,
@@ -90,14 +93,14 @@ export const EMPTY_TREE_HASH = sha256('');
  * Symlinks are skipped: their target may live outside the design and a snapshot must not
  * capture (or restore) escapes.
  */
-export const listTracked = async (designDir: string): Promise<string[]> => {
+export const listTracked = async (designDir: string, tracked: (rel: string) => boolean = (rel) => isTracked(rel)): Promise<string[]> => {
   const out: string[] = [];
   const walk = async (relDir: string): Promise<void> => {
     const fsDir = relDir === '' ? designDir : path.join(designDir, ...relDir.split('/'));
     const entries = await readdir(fsDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       const rel = relDir === '' ? entry.name : `${relDir}/${entry.name}`;
-      if (!isTracked(rel)) continue;
+      if (!tracked(rel)) continue;
       if (entry.isDirectory()) await walk(rel);
       else if (entry.isFile()) out.push(rel);
     }
@@ -153,8 +156,8 @@ export const treeHashOf = (files: Readonly<Record<string, string>>): string =>
   );
 
 /** Hash (and prepare the stored bytes of) every tracked file. */
-export const computeTree = async (designDir: string): Promise<VersionTree> => {
-  const rels = await listTracked(designDir);
+export const computeTree = async (designDir: string, tracked?: (rel: string) => boolean): Promise<VersionTree> => {
+  const rels = await listTracked(designDir, tracked);
   const files: Record<string, string> = {};
   const transformed = new Map<string, Buffer>();
   let bytes = 0;
@@ -172,8 +175,8 @@ export const computeTree = async (designDir: string): Promise<VersionTree> => {
 
 // ---- index and objects ----
 
-/** What a version history belongs to: a design (slug) or a design system (id), Phase 2.5 AD-3. */
-export type VersionTargetKind = 'design' | 'system';
+/** What a version history belongs to: a design (slug), a design system (id), Phase 2.5 AD-3, or an item of a new type (Phase 4 C2). */
+export type VersionTargetKind = 'design' | 'system' | 'artifact';
 
 /**
  * The sentences that name what the history belongs to. The design wording is exactly what every
@@ -192,7 +195,7 @@ type VersionsCopy = {
 const SNAPSHOT_CAPS_TEXT = `more than ${SNAPSHOT_FILES_MAX.toLocaleString('en-US')} files or ${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
 
 const copyFor = (kind: VersionTargetKind): VersionsCopy => {
-  const noun = kind === 'design' ? 'design' : 'design system';
+  const noun = kind === 'design' ? 'design' : kind === 'artifact' ? 'item' : 'design system';
   return {
     /** Shown to the user as the service `message` (phase-0 spec, 0a). */
     readFailed: `Design Chamber could not read this ${noun}'s version history right now. Try again in a moment.`,
@@ -598,6 +601,13 @@ export type VersionTarget = {
   chain?<T>(key: string, fn: () => Promise<T>): Promise<T>;
   /** Runs after a restore's chain step resolved (outside the chain); a failure is logged, never answered. */
   afterRestore?(key: string): Promise<void>;
+  /**
+   * Phase 4 C2: the file classes of a key's folder. Absent: `designFileClass`. The tracked set is the files it
+   * calls `design`, minus macOS litter, so `.chamber/**` (artifact-state.json included) is never versioned.
+   */
+  fileClass?(key: string): Promise<(rel: string, foldsCase: boolean) => DesignFileClass>;
+  /** Phase 4 C2 (Whiteboard AD-11): keep large media by link instead of by copy. Absent: today's behaviour. */
+  mediaRule?: 'link';
 };
 
 /** The design target: today's store and hub calls, 1:1 (no behaviour change for designs). */
@@ -622,6 +632,57 @@ export const designVersionTarget = (store: DesignStore, hub: ChangeHub): Version
     }),
 });
 
+/**
+ * Phase 4 C2: an item of a new type. Its folder comes through the artifact store (classified first: an unknown
+ * item answers 409 and is never versioned), its tracked files through its adapter's `fileClass`; it has no
+ * design.json, so a restore writes every file as stored and never touches `.chamber/artifact-state.json`.
+ */
+export const artifactVersionTarget = (store: ArtifactStore, hub: ChangeHub): VersionTarget => {
+  const known = async (slug: string): Promise<KnownItem> => {
+    const item = await store.assertKnownType(slug);
+    if (item.as !== 'artifact') throw new ApiError('not-found', 'That design does not exist.');
+    if (item.spec.capabilities.versions === 'none') throw new ApiError('conflict', `${item.spec.name.many} don't keep versions.`);
+    return item;
+  };
+  return {
+    kind: 'artifact',
+    dir: async (slug) => (await known(slug)).dir,
+    list: async () => {
+      const out: { key: string; sessionId: string | null }[] = [];
+      for (const summary of await store.list()) {
+        if (summary.type === 'unknown') continue;
+        const spec = store.registry.types.find((one) => one.id === summary.type);
+        if (spec !== undefined && spec.capabilities.versions === 'turn+manual') out.push({ key: summary.slug, sessionId: summary.sessionId });
+      }
+      return out;
+    },
+    sessionId: async (slug) => {
+      const summary = await store.summary(slug).catch(() => null);
+      return summary === null || summary.type === 'unknown' ? null : summary.sessionId;
+    },
+    liveState: async () => null,
+    emit: (slug, change) => {
+      hub.emit({ slug, kind: change });
+    },
+    onContentChange: (listener) =>
+      hub.subscribe((event) => {
+        if (event.kind === 'root') return listener({ type: 'reset' });
+        const slug = event.slug;
+        if (slug === null) return;
+        if (event.kind === 'removed') return listener({ type: 'removed', key: slug });
+        if (event.kind !== 'files' && event.kind !== 'design' && event.kind !== 'added') return;
+        // Designs share the hub: only a known item of a new type is this target's.
+        store.locate(slug).then(
+          (located) => {
+            if (located.folder.as === 'artifact') listener({ type: 'content', key: slug });
+          },
+          () => undefined,
+        );
+      }),
+    fileClass: async (slug) => (await known(slug)).adapter.fileClass ?? designFileClass,
+  };
+};
+
 export type VersionsDeps = {
   /** The design store: the design target is built from it and `hub`. Give exactly one of `store` and `target`. */
   store?: DesignStore;
@@ -645,7 +706,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
   const env: Env = { log, now: deps.now ?? Date.now, copy: copyFor(target.kind) };
   const { copy } = env;
   /** Log fields naming the key: `slug` for a design (as always), `system` for a system. */
-  const who = (key: string): Record<string, string> => (target.kind === 'design' ? { slug: key } : { system: key });
+  const who = (key: string): Record<string, string> => (target.kind === 'system' ? { system: key } : { slug: key });
 
   // A newer build's index is logged once per design per run, not on every auto snapshot or turn.
   const unsupportedLogged = new Set<string>();
@@ -695,8 +756,15 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
 
   // Tree cache: fingerprint = rel → size+mtime (stat only), so repeated lists/diffs are cheap.
   const treeCache = new Map<string, { fingerprint: string; tree: VersionTree }>();
+  /** The tracked-file rule of a key: the target's file classes when it has its own (Phase 4 C2), else `isTracked`. */
+  const trackedOf = async (key: string): Promise<(rel: string) => boolean> => {
+    if (target.fileClass === undefined) return (rel) => isTracked(rel);
+    const classOf = await target.fileClass(key);
+    const folds = foldsCase();
+    return (rel) => classOf(rel, folds) === 'design' && !isMacMetadata(rel.slice(rel.lastIndexOf('/') + 1));
+  };
   const treeOf = async (slug: string, designDir: string): Promise<VersionTree> => {
-    const rels = await listTracked(designDir);
+    const rels = await listTracked(designDir, await trackedOf(slug));
     const stats: string[] = [];
     for (const rel of rels) {
       const info = await stat(path.join(designDir, ...rel.split('/'))).catch(() => null);
@@ -705,7 +773,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     const fingerprint = stats.join('|');
     const cached = treeCache.get(slug);
     if (cached && cached.fingerprint === fingerprint) return cached.tree;
-    const tree = await computeTree(designDir);
+    const tree = await computeTree(designDir, await trackedOf(slug));
     treeCache.set(slug, { fingerprint, tree });
     return tree;
   };
@@ -1073,6 +1141,26 @@ const toSummaryOrNull = (entry: VersionEntry | null): VersionSummary | null => (
 // ---- wiring (routes and main.ts share one instance per context) ----
 
 const instances = new WeakMap<ServiceContext, VersionsService>();
+
+const artifactInstances = new WeakMap<ServiceContext, VersionsService>();
+
+/** The versions of a context's new-type items (Phase 4 C2), created on first use. */
+export const ensureArtifactVersions = (ctx: ServiceContext): VersionsService => {
+  const existing = artifactInstances.get(ctx);
+  if (existing) return existing;
+  const created = createVersionsService({ target: artifactVersionTarget(ensureArtifactStore(ctx), ctx.hub), hub: ctx.hub, log: ctx.log, onDispose: ctx.onDispose });
+  artifactInstances.set(ctx, created);
+  return created;
+};
+
+/**
+ * The versions service a slug's routes use: a page or canvas's, or a known new-type item's. An unknown item
+ * answers 409 and a folder that is no item 404, before anything is read beyond the classification.
+ */
+export const versionsFor = async (ctx: ServiceContext, slug: string): Promise<VersionsService> => {
+  const item = await ensureArtifactStore(ctx).assertKnownType(slug);
+  return item.as === 'design' ? ensureVersionsService(ctx) : ensureArtifactVersions(ctx);
+};
 
 export const ensureVersionsService = (ctx: ServiceContext): VersionsService => {
   const existing = instances.get(ctx);

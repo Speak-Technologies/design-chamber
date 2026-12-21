@@ -4,6 +4,10 @@ Status: requirement spec (product-specialist, 2026-12-03), questions decided by 
 technical design is `documentation/specs/flow-rows-technical.md`; where the two differ, the technical design's
 "Decisions this design makes" table (§0) records why, and the affected lines below are amended.
 
+**Amended for Phase 4 (2026-12-20, `documentation/specs/phase-4-build-plan.md` T0-1):** a flow holds up to 20
+steps, not 12 (`FLOW_STEPS_MAX` 20). The rule lines below are updated; the decision record (OQ4, D10) keeps the
+original 12. A build from before Phase 4 still shows the first 12 (`documentation/known-issues.md` KI-66).
+
 ## Overview
 A canvas today stacks every screen in its own row, so a click-through flow (cart, shipping, payment,
 done) reads top to bottom instead of left to right. This feature lets the agent mark screens as one
@@ -92,7 +96,7 @@ All five questions are decided (D7 to D11).
 - `flow` is the flow's name, shown as the row's title. 1 to 40 characters after trimming, no control
   characters. Screens belong to the same flow when their names match after trimming, collapsing inner
   spaces and ignoring case; the row title uses the spelling of the first step.
-- A flow has 2 to 12 steps. Flows per canvas are bounded only by the 40-screen cap.
+- A flow has 2 to 20 steps (12 before Phase 4). Flows per canvas are bounded only by the 40-screen cap.
 - The agent lists a flow's steps next to each other in `screens`, in step order.
 - A direction never carries `flow`; the original of a direction group may (see "Flows and directions").
 
@@ -101,7 +105,7 @@ All five questions are decided (D7 to D11).
 |---|---|---|
 | `flow` is not a string, empty, over 40 characters or has a control character | Screen is a normal row | `invalid-flow`: Screen "x" has a flow mark Design Chamber can't read, so it shows as a normal screen. |
 | Only one screen carries a given flow name | Normal row | `flow-single-step`: Flow "Checkout" has only one screen, so it shows as a normal screen. Add the other steps or remove the mark. |
-| More than 12 steps | First 12 form the flow; the rest are normal rows in their places | `flow-too-long`: Flow "Checkout" has 15 steps. Design Chamber shows the first 12 as the flow and the rest as normal screens. |
+| More than 20 steps | First 20 form the flow; the rest are normal rows in their places | `flow-too-long`: Flow "Checkout" has 23 steps. Design Chamber shows the first 20 as the flow and the rest as normal screens. |
 | A screen carries both `direction` and `flow` | The flow mark is ignored; the direction mark works as today | `flow-on-direction`: Screen "x" is a direction, so its flow mark is ignored. Put the flow mark on the original screen only. |
 | Steps not next to each other in `screens` | Still one flow row, at the first step's place, steps in list order | `flow-split` (note): The steps of flow "Checkout" are not next to each other in screens. The wall draws them together where the first step is. |
 | The steps share no viewport (each screen's `viewports` subset) | Every step is a normal row | `flow-no-shared-size`: The steps of flow "Checkout" have no device size in common, so they show as normal screens. |
@@ -161,7 +165,7 @@ not there either (D15). The design-warnings band does not show `flow-paused`; th
   limits as today; Try 3 directions on a step leads to the paused flow of OQ1).
 - **Duplicate a step**: the copy lands right after the original and keeps the flow mark, so it becomes
   the next step ("Duplicated Shipping"). If that would make 13 steps, Duplicate is off with the reason
-  "A flow holds up to 12 steps." (OQ5).
+  "A flow holds up to 20 steps." (OQ5; 12 before Phase 4).
 - **Trash a step**: the step leaves the flow; the rest renumber. If one step is left, the row becomes a
   normal row. Undo restores the step and the flow.
 - **Drag** (full-screen page): pressing the first step's label drags the whole flow (D13); the drop line
@@ -253,7 +257,7 @@ not there either (D15). The design-warnings band does not show `flow-paused`; th
 - One-step flow: a normal row plus `flow-single-step`.
 - Empty flow (a name used by no screen): impossible with per-screen marks.
 - A flow of 12 steps at 1440 px wide on the page: one long line; Fit zooms out; header stays on screen.
-- A flow of 13+ steps: first 12 in the row, the rest normal rows, `flow-too-long`.
+- A flow of 21+ steps: first 20 in the row, the rest normal rows, `flow-too-long`.
 - Two flows with names that differ only in case or spacing: one flow (D1 grouping rule), titled with the
   first step's spelling.
 - Steps scattered through `screens`: drawn together at the first step; the next user reorder writes them
@@ -263,7 +267,7 @@ not there either (D15). The design-warnings band does not show `flow-paused`; th
 - The agent rewrites design.json mid-drag or mid-duplicate: the existing stale-list refusal and refresh.
 - The agent renames a flow: the remembered Show at for the old name is dropped; the new flow uses the
   default.
-- Duplicate at 40 screens or at 12 steps: off with the reason.
+- Duplicate at 40 screens or at 20 steps: off with the reason.
 - Trash the last-but-one step: the flow becomes a normal row; Undo restores the flow.
 - Keep a direction on a paused flow, then Undo: the flow pauses again with the direction row back.
 - Viewing an old version that has no flow marks: plain rows, as before the feature.
@@ -324,7 +328,7 @@ not there either (D15). The design-warnings band does not show `flow-paused`; th
 
 **Interactions**
 - [ ] Drag (first step's label, page) or Move up/down (header ⋯) moves all steps together and keeps their order; the notice reads "Moved the Checkout flow above …"; Undo restores.
-- [ ] Duplicate on a step puts a copy right after it, in the same flow; off at 12 steps or 40 screens with the reason.
+- [ ] Duplicate on a step puts a copy right after it, in the same flow; off at 20 steps or 40 screens with the reason.
 - [ ] Trash on a step renumbers the rest; at one step left the row is a normal row; Undo restores the flow.
 - [ ] Pins show on flow boards; picking a comment made at another size switches that flow's (or direction row's) Show at.
 - [ ] Play mode links work inside a flow row as they do on normal rows.

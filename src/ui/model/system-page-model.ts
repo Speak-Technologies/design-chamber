@@ -146,6 +146,22 @@ export type ReadyControl = { label: string; emphasis: 'primary' | 'none'; state:
 export const readyControl = (detail: Pick<SystemDetail, 'status'>): ReadyControl =>
   detail.status === 'draft' ? { label: 'Mark ready', emphasis: 'primary', state: 'draft' } : { label: 'Back to draft', emphasis: 'none', state: 'ready' };
 
+// ---- New design with this system (Phase 4 A3) ----
+
+export const NEW_DESIGN_LABEL = 'New design with this system';
+
+/** Why a Draft can't start a design yet: only a Ready system is offered in the New dialog. */
+export const NEW_DESIGN_DRAFT_REASON = 'Mark it ready first.';
+
+/**
+ * The page's action that opens the New dialog with this system picked. A Draft is off with its reason (the menu shows it
+ * under the label, as Make default does in the list); a Ready one is on, and is the page's one filled button.
+ */
+export const newDesignControl = (detail: Pick<SystemDetail, 'status'>): { label: string; short: string; disabled: boolean; reason: string | null } =>
+  detail.status === 'ready'
+    ? { label: NEW_DESIGN_LABEL, short: 'New design', disabled: false, reason: null }
+    : { label: NEW_DESIGN_LABEL, short: 'New design', disabled: true, reason: NEW_DESIGN_DRAFT_REASON };
+
 export const readyNotice = (name: string, unreviewed: number): { title: string; body: string; action: string | null } =>
   unreviewed > 0
     ? { title: `${name} is ready.`, body: `${plural(unreviewed, 'section')} ${unreviewed === 1 ? 'wasn’t' : 'weren’t'} reviewed.`, action: unreviewed === 1 ? 'Review it' : `Review the ${unreviewed}` }
@@ -484,7 +500,20 @@ export const entryLabel = (detail: SystemDetail, entry: string): { tag: string; 
       const pair = detail.pairs[Number(parsed.key)];
       return { tag: 'pair', text: pair === undefined ? 'Colour pair' : `${pair.fg} on ${pair.bg}` };
     }
+    case 'screen':
+      return { tag: 'screen', text: detail.screens.find((screen) => screen.id === parsed.key)?.title ?? parsed.key };
   }
+};
+
+/**
+ * The screen a click on the board's Screens row opens (KI-42): the id of a `screen:<id>` entry the system still has, else null.
+ * The frame's `entry` is advisory, so it is checked against the detail here; any other entry selects as before.
+ */
+export const screenOfHit = (detail: Pick<SystemDetail, 'screens'>, entry: string | undefined): string | null => {
+  if (entry === undefined || !BOARD_ENTRY_PATTERN.test(entry)) return null;
+  const parsed = parseEntryKey(entry);
+  if (parsed === null || parsed.kind !== 'screen') return null;
+  return detail.screens.some((screen) => screen.id === parsed.key) ? parsed.key : null;
 };
 
 /** "From tidepool-web", "From brand files", "From a description"; null when the system has no recorded source. */

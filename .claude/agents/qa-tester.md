@@ -66,6 +66,7 @@ validated at the boundary; no secret client-side, committed, logged or reported.
 **Sandbox & CSP**: every guest iframe has `sandbox` without `allow-same-origin` for agent HTML, a CSP, a srcdoc/blob feed, and `postMessage` source/origin checked both ways; the token and host bridge never reach a guest. Try a design that attempts to read `parent`, call the service, and navigate the top frame.
 **Loopback service**: bound to 127.0.0.1; bearer token required on every route, assets, thumbnails and export included; wrong and missing token rejected; path containment attacked with `..`, absolute paths, encoded and backslash variants, drive letters and symlinks.
 **Filesystem writes**: only inside the designs root; atomic; snapshot before overwrite; nothing deleted that the service did not create (Delete moves a design to `<root>/.trash`); changing the folder never moves existing designs; behaviour on a missing or unwritable folder.
+**Older builds safe**: a folder with an `artifact.json` or an unshipped type is classified with `classifyFolder` first, shown inert and never changed (mutating routes answer 409).
 **Untrusted HTML**: renders only in a sandboxed iframe; single-file export inlines assets without executing anything; comment selectors and snippets are escaped wherever shown or sent to chat; thumbnails fall back to a live mini-iframe when headless Chrome is missing.
 **Theme fidelity**: host tokens only (grep UI sources for raw hex), live theme switch, light and dark, contrast at AA.
 

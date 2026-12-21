@@ -50,11 +50,20 @@ import { screensStampOf } from '../store.ts';
 import { ensureVersionsService, toSummary, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
 import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
-import type { OpInput, OpModules, OpPlan, PlannedStep } from './op-module.ts';
+import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
+import { cssOp } from './ops-css.ts';
+import { elementOp } from './ops-element.ts';
+import { gotoOp } from './ops-goto.ts';
+import { layoutOp } from './ops-layout.ts';
+import { mediaOp } from './ops-media.ts';
+import { replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
+import { sizeOp } from './ops-sizes.ts';
+import { styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
 import { tokensResetOp } from './ops-tokens-reset.ts';
+import { wallOp } from './ops-walls.ts';
 import { ensureTrashDir, isOwnTrashPlace, nextTrashPlace, trashPlaceOf, trashStampOf, TRASH_PREFIX } from './trash.ts';
 
 // ---- the fixed op map (T3, T4, T5 replace only their module, never this table) ----
@@ -68,6 +77,16 @@ export const DEFAULT_OPS: OpModules = {
   'keep-direction': screensOp,
   // Phase 2.5 §6.4 "Reset to system" (T7).
   'token-reset': tokensResetOp,
+  // Phase 4 library and canvas §F: T0 stubs, each replaced by its package.
+  layout: layoutOp,
+  wall: wallOp,
+  size: sizeOp,
+  style: styleOp,
+  css: cssOp,
+  element: elementOp,
+  media: mediaOp,
+  goto: gotoOp,
+  'replace-text': replaceTextOp,
 };
 
 // ---- sentences (§2.8) ----
@@ -79,16 +98,27 @@ export { BUSY_MESSAGE, ROLLED_BACK_MESSAGE, UNDO_GONE_MESSAGE };
 export const UNDO_STALE_MESSAGE = "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions.";
 
 const SCREEN_LIST_STALE = 'The screen list changed while you were working. Nothing was changed.';
+const FILE_STALE = 'This file changed while you were editing. Nothing was saved.';
 
 /** Each op's stale sentence: a stamp or hash that moved, a lost compare-and-swap, or a torn version first. */
 export const STALE_MESSAGES: Readonly<Record<EditRequest['op'], string>> = {
-  text: 'This file changed while you were editing. Nothing was saved.',
+  text: FILE_STALE,
   tokens: 'tokens.css changed since you started. Your values are still shown.',
   reorder: SCREEN_LIST_STALE,
   duplicate: SCREEN_LIST_STALE,
   'trash-screen': SCREEN_LIST_STALE,
   'keep-direction': SCREEN_LIST_STALE,
   'token-reset': 'This override changed since you opened the update. Reload and try again.',
+  // Phase 4 library and canvas: each package may refine its own sentence.
+  layout: 'The arrangement changed while you were working. Nothing was changed.',
+  wall: SCREEN_LIST_STALE,
+  size: "The design's sizes changed while you were working. Nothing was changed.",
+  style: FILE_STALE,
+  css: FILE_STALE,
+  element: FILE_STALE,
+  media: FILE_STALE,
+  goto: FILE_STALE,
+  'replace-text': 'A file changed since you searched. Search again; nothing was replaced.',
 };
 
 const VERSION_LABELS: Readonly<Record<UserEditReason, string>> = {
@@ -197,6 +227,18 @@ export const parseEditRequest = (body: unknown): EditRequest => {
       if (!uniqueIds(names)) return bad();
       return { op: 'token-reset', base: sha(body.base), names };
     }
+    // Phase 4 library and canvas §F: each package adds its request check here with its module. Until then the
+    // op is refused before anything is read beyond the design's record.
+    case 'layout':
+    case 'wall':
+    case 'size':
+    case 'style':
+    case 'css':
+    case 'element':
+    case 'media':
+    case 'goto':
+    case 'replace-text':
+      throw new ApiError('internal', NOT_BUILT_MESSAGE);
     default:
       return bad();
   }
@@ -532,6 +574,24 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return ops['keep-direction'].plan({ ...base, request });
       case 'token-reset':
         return ops['token-reset'].plan({ ...base, request });
+      case 'layout':
+        return ops.layout.plan({ ...base, request });
+      case 'wall':
+        return ops.wall.plan({ ...base, request });
+      case 'size':
+        return ops.size.plan({ ...base, request });
+      case 'style':
+        return ops.style.plan({ ...base, request });
+      case 'css':
+        return ops.css.plan({ ...base, request });
+      case 'element':
+        return ops.element.plan({ ...base, request });
+      case 'media':
+        return ops.media.plan({ ...base, request });
+      case 'goto':
+        return ops.goto.plan({ ...base, request });
+      case 'replace-text':
+        return ops['replace-text'].plan({ ...base, request });
     }
   };
 

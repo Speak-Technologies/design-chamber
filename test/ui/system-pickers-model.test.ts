@@ -52,6 +52,19 @@ test('the New dialog field offers Ready systems, No design system and Ask me in 
   assert.equal(view.empty, false);
 });
 
+test('a system opened from its own page is preselected, even with a project folder; one that is gone or a draft falls back to the usual pick (A3)', () => {
+  const input = { systems: LIST, settings: undefined, designsRoot: ROOT, projectDirectory: '/work/shop' };
+  const picked = systemFieldOf(input, 'shop', false);
+  assert.equal(picked.value, 'shop');
+  assert.equal(picked.send, 'shop', 'what the dialog sends is the picked system');
+  assert.equal(picked.hint, null, 'it is the person\u2019s own pick, so nothing says where it came from');
+  assert.equal(picked.showPreset, false, 'a system decides the look');
+  const draft = systemFieldOf(input, 'wip', false);
+  assert.equal(draft.value, PROJECT_CHOICE, 'a draft is never offered, so the project decides as it would have');
+  assert.ok(!draft.options.some((option) => option.id === 'wip'));
+  assert.equal(systemFieldOf(input, 'deleted-meanwhile', false).value, PROJECT_CHOICE);
+});
+
 test('with a project folder Use the project comes first and is preselected; it is what the dialog sends', () => {
   const view = systemFieldOf({ systems: LIST, settings: undefined, designsRoot: ROOT, projectDirectory: '/work/shop' }, null, false);
   assert.deepEqual(view.options.map((o) => o.id), [PROJECT_CHOICE, 'acme', 'shop', 'none', 'ask']);

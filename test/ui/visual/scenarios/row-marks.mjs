@@ -285,25 +285,25 @@ export const run = async (helpers) => {
     check((await memberNames()).startsWith('Home, screen 1 of 3 in row Home|Home B · Editorial, screen 2 of 3'), `${tag}: Home B is the second member again (${await memberNames()})`);
     check(await inReadingOrder(MEMBERS), `${tag}: and the boards read in that order`);
 
-    // 11. twelve members with rowColumns 4: lines of 4 on the page, 2 per line on the rail; Duplicate off with the cap reason
-    const tabs = Array.from({ length: 12 }, (_, n) => `{ id: 'tab-${n + 1}', title: 'Tab ${n + 1}' }`).join(', ');
-    await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Tabs', [${tabs}], 12, 4)`);
+    // 11. a full row (20 members, ROW_SCREENS_MAX) with rowColumns 4: lines of 4 on the page, 2 per line on the rail; Duplicate off with the cap reason
+    const tabs = Array.from({ length: 20 }, (_, n) => `{ id: 'tab-${n + 1}', title: 'Tab ${n + 1}' }`).join(', ');
+    await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Tabs', [${tabs}], 20, 4)`);
     const TABS_HEAD = `${ROW_HEAD}[data-row-head="tab-1"]`;
-    await checkSoon(async () => (await title(TABS_HEAD)) === 'Tabs · 12 screens', `${tag}: twelve members (${await title(TABS_HEAD)})`);
+    await checkSoon(async () => (await title(TABS_HEAD)) === 'Tabs · 20 screens', `${tag}: twenty members (${await title(TABS_HEAD)})`);
     // Focus the Tabs row: double-click its first label, as a user would.
     await p.guest(`const t = [...doc.querySelectorAll('.dc-label[data-row-member="true"] .dc-label-text')].find((n) => n.title.startsWith('Tab 1,')); t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await p.settle(600);
-    const tops = await p.guest(`return Array.from({ length: 12 }, (_, n) => doc.querySelector('.dc-board[data-board="tab-' + (n + 1) + '@laptop"]')?.getBoundingClientRect().top ?? null)`);
+    const tops = await p.guest(`return Array.from({ length: 20 }, (_, n) => doc.querySelector('.dc-board[data-board="tab-' + (n + 1) + '@laptop"]')?.getBoundingClientRect().top ?? null)`);
     const lines = new Set(tops.map((y) => Math.round(y ?? -1))).size;
-    check(lines === (rail ? 6 : 3), `${tag}: ${rail ? '2 per line on the rail (6 lines)' : 'rowColumns 4 makes 3 lines on the page'} (${lines} lines)`);
+    check(lines === (rail ? 10 : 5), `${tag}: ${rail ? '2 per line on the rail (10 lines)' : 'rowColumns 4 makes 5 lines on the page'} (${lines} lines)`);
     await fit();
     check(await noOverflow(), `${tag}: no horizontal overflow`);
-    await p.shot(`${tag}-11-twelve`);
+    await p.shot(`${tag}-11-full`);
     const onScreen = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const b = [...doc.querySelectorAll('.dc-label-menu[aria-label^="Actions for Tab "]')].find((n) => { const r = n.getBoundingClientRect(); return !n.hidden && r.width > 0 && r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom; }); return b?.getAttribute('aria-label') ?? null`);
     check(onScreen !== null, `${tag}: a member's ⋯ is on screen (${onScreen})`);
     await p.click(`.dc-label-menu[aria-label=${q(onScreen ?? '')}]`);
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'a member menu');
-    check((await reasonOf('duplicate')) === 'A row holds up to 12 screens.', `${tag}: Duplicate is off with "A row holds up to 12 screens." (${await reasonOf('duplicate')})`);
+    check((await reasonOf('duplicate')) === 'A row holds up to 20 screens.', `${tag}: Duplicate is off with "A row holds up to 20 screens." (${await reasonOf('duplicate')})`);
     await p.shot(`${tag}-11-cap`);
     await closeMenu();
     await p.close();

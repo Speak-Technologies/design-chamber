@@ -17,7 +17,9 @@ import { baseContext, REPO_RULES } from './helpers.ts';
 const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 /** The chip without its owned-field line (step 7), which names folderRequest since Phase 2.6 AD-16; every other line is pinned. */
-const withoutOwnedLine = (chip: string): string => chip.split('\n').filter((line) => !line.startsWith('7. design.json: you own ')).join('\n');
+// The type offer line (phase-4-agent-playbook.md B.7) is the one Phase 4 addition to a new chip; the rest stays as shipped.
+const withoutOwnedLine = (chip: string): string =>
+  chip.split('\n').filter((line) => !line.startsWith('7. design.json: you own ') && !line.startsWith('If this brief fits another type better')).join('\n');
 const read = (name: string): Promise<string> => readFile(path.join(REPO_RULES, name), 'utf8');
 
 /** The `## Precedence` section of a RULES.md: from its heading to the next level-2 heading. */
@@ -49,5 +51,5 @@ describe('Phase 2.6 §7.7: precedence and the pin lines are not touched by the f
 });
 
 const PRECEDENCE_SHA256 = '5bceeea9c1aa1ade1316cf9904da127062aa69d68be9a88e1e025685215e0426';
-const CHIP_NEW_SHA256 = '9bded0e90c179bbf450845a89c81fc0a0196cb0625f02453d49d21aec39b05aa';
-const CHIP_CONTINUE_SHA256 = '95074cfd0c62afc10c915ff08ab8a7bf5d5a737cb5a7f521b7709abb1ebcf863';
+const CHIP_NEW_SHA256 = '667afe4b36f2364612c4eb3ef89cc082797fbef8a8c957c9419aa78af929b42d';
+const CHIP_CONTINUE_SHA256 = '006738f1d4c6fccef4edcf1febe00912ee40461cda9eed5ee1a3f0155322b31e';

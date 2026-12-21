@@ -127,6 +127,8 @@ export type AgentSystem =
       /** Copy-relative files that should be there and are not, ≤ 10. */
       missing: string[];
       overviewEmpty: boolean;
+      /** The copy holds at least one `components/<id>.html` example (Phase 4 A2); absent otherwise, and the rules read as before. */
+      hasExamples?: true;
       /** The system's breakpoint tokens, in px. */
       breakpoints: number[];
       /** A repo-backed system's repo folder; null for an internal home. */

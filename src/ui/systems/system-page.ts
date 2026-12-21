@@ -20,6 +20,7 @@ import { createScope, errorText, h } from '../components/dom.ts';
 import { attachMenu, banner, bannerWithActions, btn, iconBtn, loadingRow, openSheet, type BtnHandle } from '../components/kit.ts';
 import { createAskBar, type AskBarHandle } from '../components/ask-bar.ts';
 import { createNotices } from '../components/notices.ts';
+import { openNewDialog } from '../components/new-dialog.ts';
 import { systems } from '../components/systems-store.ts';
 import { client, feed, guestHost, host } from '../guest.ts';
 import { askResultText } from '../model/ask-bar-model.ts';
@@ -37,6 +38,7 @@ import {
   type PendingMap,
 } from '../model/system-edit-model.ts';
 import {
+  NEW_DESIGN_LABEL,
   REVIEW_BUTTON,
   REVIEW_LABEL,
   areaGroups,
@@ -47,11 +49,13 @@ import {
   homeTitle,
   isCovered,
   livingPagePill,
+  newDesignControl,
   railHint,
   readyControl,
   readyNotice,
   reviewFoot,
   reviewProgress,
+  screenOfHit,
   sectionOfHit,
   screensSource,
   screensTabShown,
@@ -188,6 +192,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     name: () => detail?.name ?? 'Design system',
     onEntry: (entry) => {
       if (!detail) return;
+      // A card in the board's Screens row points at a screen: the stage switches to the Screens view and shows it (KI-42).
+      const screen = screenOfHit(detail, entry);
+      if (screen !== null) {
+        setStageView('screens');
+        screens.open(screen);
+        return;
+      }
       const target = sectionOfHit(detail, entry);
       if (target === null || entry === undefined) return;
       select(target, entry);
@@ -738,6 +749,12 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
   };
 
+  /** Phase 4 A3: the New dialog with this system already picked. A system that is gone or a draft by Start falls back to the dialog's own choice and keeps the brief. */
+  const startNewDesign = (): void => {
+    if (!detail || detail.status !== 'ready') return;
+    openNewDialog(sheetHost, { kind: 'canvas', system: id, onCreated: (slug) => options.actions.onOpen(slug) });
+  };
+
   const toggleReady = async (): Promise<void> => {
     if (!detail) return;
     const toReady = detail.status === 'draft';
@@ -754,6 +771,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         const first = unreviewedSections(detail)[0];
         if (first) buttons.push(btn({ label: note.action, variant: 'outline', size: 'xs', onClick: () => select(first) }));
       }
+      // No New design button here: the header's one primary (or the More entry in the rail) is already on, so the notice does not repeat it.
       showEditNotice(note.title, note.body, buttons, RESTORE_NOTICE_MS);
     } catch (error) {
       toast('error', `Couldn’t change the status. ${errorText(error)}`);
@@ -911,6 +929,11 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         title: viewing ? OLD_VERSION_SENTENCE : undefined,
         onClick: () => void toggleReady(),
       });
+      const newDesign = newDesignControl(detail);
+      // A Ready system's one filled button; a Draft's is Mark ready, so the new-design action waits in More with its reason.
+      if (!compact && !newDesign.disabled) {
+        tools.append(btn({ label: newDesign.short, variant: dirty() ? 'outline' : 'default', size: 'default', ...(dirty() ? {} : { emphasis: 'primary' as const }), icon: 'plus', title: `${NEW_DESIGN_LABEL}: ${name()}`, onClick: () => startNewDesign() }).el);
+      }
       if (!compact) tools.append(ready.el);
       if (!compact && repoHome() !== null) tools.append(btn({ label: 'Reveal', variant: 'outline', size: 'default', icon: 'external', title: `Reveal ${repoHome()?.label ?? 'the repo'} in your file manager`, onClick: () => void revealTarget('repo') }).el);
       if (!compact) tools.append(btn({ label: 'Versions', variant: 'outline', size: 'default', icon: 'history', onClick: () => openVersions() }).el);
@@ -920,6 +943,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         // A phone's menu has no Export: the tokens would be saved on the computer (menuOnThisDevice drops `export`).
         () => menuOnThisDevice([
           { id: 'rename', label: 'Rename' },
+          // On the page a Ready system has its own button; the rail and a Draft keep the action here (a Draft's says why it is off).
+          ...(compact || newDesign.disabled ? [{ id: 'new-design', label: newDesign.label, ...(newDesign.reason === null ? {} : { disabled: true, reason: newDesign.reason }) }] : []),
           { id: 'chat', label: 'Continue in chat' },
           ...(canResync() ? [resyncEntry()] : []),
           exportMenuEntry({ viewing: viewing !== null, dirty: dirty(), unreadable: detail?.unreadable != null }),
@@ -927,6 +952,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         ]),
         (choice) => {
           if (choice === 'rename') startRename();
+          else if (choice === 'new-design') startNewDesign();
           else if (choice === 'chat') void continueChat();
           else if (choice === 'resync') startResync();
           else if (choice === 'export') openExport();

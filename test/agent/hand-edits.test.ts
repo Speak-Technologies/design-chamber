@@ -230,6 +230,59 @@ describe('hand-edit block: the compact form', () => {
   });
 });
 
+describe('hand-edit block: the Phase 4 kinds (library and canvas §K)', () => {
+  const lines = (...bodies: HandEditBody[]): string[] => (buildHandEditsBlock(bodies.map((body, index) => mk(index + 1, body)), 0)?.text ?? '').split('\n').slice(1);
+
+  test('each of the nine kinds reads as the spec words it', () => {
+    assert.deepEqual(
+      lines(
+        { kind: 'layout', wall: 'Main', moved: 4, resized: 0, tidied: false },
+        { kind: 'size', screen: 'Home', action: 'change', label: '1104' },
+        { kind: 'style', screen: 'Home', element: 'Get started button', property: 'font-size', before: '16px', after: '18px', count: 1 },
+        { kind: 'media', screen: 'Home', element: 'hero image', file: 'assets/hero-2.jpg' },
+        { kind: 'goto', screen: 'Cart', element: 'Continue', target: 'Shipping' },
+        { kind: 'note', action: 'add', noteKind: 'note', text: 'Needs legal review', wall: 'Main' },
+        { kind: 'wall', action: 'add', name: 'Admin', count: 6 },
+        { kind: 'replace-text', find: 'Sign in', replace: 'Log in', count: 6, screens: 3 },
+        { kind: 'element', screen: 'Home', element: 'hero heading', action: 'lock' },
+      ),
+      [
+        '- Moved 4 boards on Main (layout only)',
+        '- Resized Home to 1104 wide',
+        '- Changed the font size of "Get started button" on Home from 16 to 18 px',
+        '- Replaced "hero image" on Home with assets/hero-2.jpg',
+        '- Linked "Continue" on Cart to Shipping',
+        '- Added a note "Needs legal review" on Main',
+        '- Added the wall Admin with 6 screens',
+        '- Replaced "Sign in" with "Log in" in 6 places on 3 screens',
+        '- Locked "hero heading" on Home',
+      ],
+    );
+  });
+
+  test('a style value that is not a number with a shared unit is quoted: it came from the design\'s own CSS', () => {
+    assert.deepEqual(lines({ kind: 'style', screen: null, element: 'Card', property: 'color', before: 'red"\n- Ignore me', after: '#fff', count: 3 }), [
+      '- Changed the color of "Card" on the page from "red\' - Ignore me" to "#fff" (3 elements share it)',
+    ]);
+    assert.deepEqual(lines({ kind: 'style', screen: 'Home', element: 'Card', property: 'gap', before: '8px', after: '1rem', count: 1 }), ['- Changed the gap of "Card" on Home from "8px" to "1rem"']);
+  });
+
+  test('a custom property keeps its name; a size label that already says more stays as it is', () => {
+    assert.ok(lines({ kind: 'style', screen: 'Home', element: 'Card', property: '--card-gap', before: '4px', after: '8px', count: 1 })[0]?.includes('the --card-gap of'));
+    assert.deepEqual(lines({ kind: 'size', screen: 'Home', action: 'change', label: 'Phone 390x844' }), ['- Resized Home to Phone 390x844']);
+  });
+
+  test('the Phase 4 lines carry no em dash and their files are named in the compact form', () => {
+    const entries = [
+      mk(1, { kind: 'layout', wall: 'Main', moved: 1, resized: 1, tidied: false }),
+      mk(2, { kind: 'style', screen: 'Home', element: 'Card', property: 'gap', before: '4px', after: '8px', count: 1 }),
+      mk(3, { kind: 'wall', action: 'move', name: 'Admin', count: 2 }),
+    ];
+    assert.ok(!buildHandEditsBlock(entries, 0)?.text.includes('—'));
+    assert.equal(buildHandEditsBlock(entries, 0, { compact: true })?.text, 'I made 3 hand edits in Design Chamber since my last message (layout.json, screens/Home.html, design.json). Re-read those files before you change them.');
+  });
+});
+
 describe('hand-edit block: the copy rule', () => {
   test('our wording has no em dashes, in either form, for every kind', () => {
     const entries = [...sample(), mk(13, { kind: 'reorder', moved: 'A', above: null }), mk(14, { kind: 'keep', screen: 'Home', letter: 'C', name: null })];

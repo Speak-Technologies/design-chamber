@@ -8,13 +8,14 @@
 // Simplified port of design-canvas `service/workspace-root.ts` (no OneDrive probe: the host
 // env allowlist has no ONEDRIVE, SPEC F9).
 
-import { mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { DESIGN_JSON_FILE, ENTRY_FILE } from '../shared/design-json.ts';
-import { SETTINGS_PATH_MAX } from '../shared/limits.ts';
-import { isInsideOrEqual, isSlug, samePath } from './paths.ts';
+import { ARTIFACT_JSON_FILE, ARTIFACT_TYPES, classifyFolder, type ArtifactTypeSpec, type FolderClass, type FolderFacts } from '../shared/artifact-types.ts';
+import { DESIGN_JSON_FILE, ENTRY_FILE, normalizeServiceState } from '../shared/design-json.ts';
+import { ARTIFACT_JSON_MAX_BYTES, SETTINGS_PATH_MAX } from '../shared/limits.ts';
+import { isInsideOrEqual, isSlug, resolvePlainTarget, samePath } from './paths.ts';
 import { userDir, type UserDirsHost } from './user-dirs.ts';
 
 /** The platform facts the root rules need; everything defaults to this machine. */
@@ -57,6 +58,113 @@ export const isDesignFolder = async (dir: string): Promise<boolean> =>
   (await isFile(path.join(dir, '.chamber', 'state.json'))) ||
   (await isFile(path.join(dir, ENTRY_FILE))) ||
   (await isDirectory(path.join(dir, 'screens')));
+
+// ---- bounded reads and the folder class (Phase 4, library and canvas §A.1) ----
+
+export type PlainRead = { kind: 'ok'; text: string } | { kind: 'absent' } | { kind: 'refused' };
+
+/**
+ * A regular file's text inside `base`: `absent` when it isn't there, `refused` when it is a link
+ * (anywhere on the way), not a file, over `maxBytes` or unreadable. Never follows a link out.
+ */
+export const readPlainBounded = async (base: string, segments: readonly string[], maxBytes: number): Promise<PlainRead> => {
+  let file: string;
+  try {
+    file = await resolvePlainTarget(base, segments);
+  } catch (error) {
+    // Not there (an absent leaf or folder on the way); anything else (a link, a folder, a step out) is refused.
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? { kind: 'absent' } : { kind: 'refused' };
+  }
+  try {
+    const handle = await open(file, 'r');
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > maxBytes) return { kind: 'refused' };
+      const buffer = Buffer.alloc(maxBytes + 1);
+      let filled = 0;
+      while (filled < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
+        if (bytesRead === 0) break;
+        filled += bytesRead;
+      }
+      // It grew between the stat and the read: the cap still holds.
+      if (filled > maxBytes) return { kind: 'refused' };
+      return { kind: 'ok', text: buffer.subarray(0, filled).toString('utf8') };
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'refused' };
+  }
+};
+
+/** JSON text read with `readPlainBounded`, BOM allowed; `undefined` when absent, refused or not JSON. */
+export const plainJsonOf = (read: PlainRead): unknown => {
+  if (read.kind !== 'ok') return undefined;
+  try {
+    return JSON.parse(read.text.charCodeAt(0) === 0xfeff ? read.text.slice(1) : read.text) as unknown;
+  } catch {
+    return undefined;
+  }
+};
+
+/** design.json and state.json carry up to 500 comments of 2 000 characters with anchors: a few MB at most. */
+export const DESIGN_FILE_READ_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * What `classifyFolder` needs from a slug folder, read without following a link and with byte caps.
+ * design.json and state.json are read only when the folder has a design marker and only as far as
+ * the hardening row needs them: a usable state.json settles it as a design without design.json.
+ */
+export const folderFactsOf = async (dir: string): Promise<FolderFacts> => {
+  const designMarker = await isDesignFolder(dir);
+  const artifact = await readPlainBounded(dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
+  // A link, a folder or an oversized artifact.json can't be read: the unreadable card (never followed).
+  const artifactJson: FolderFacts['artifactJson'] = artifact.kind === 'absent' ? null : artifact.kind === 'ok' ? { text: artifact.text } : { tooLarge: true };
+  if (!designMarker) return { designMarker, validState: false, artifactJson };
+  const state = plainJsonOf(await readPlainBounded(dir, ['.chamber', 'state.json'], DESIGN_FILE_READ_MAX_BYTES));
+  const validState = state !== undefined && normalizeServiceState(state) !== null;
+  if (validState) return { designMarker, validState, artifactJson };
+  const designJson = plainJsonOf(await readPlainBounded(dir, [DESIGN_JSON_FILE], DESIGN_FILE_READ_MAX_BYTES));
+  return { designMarker, validState, artifactJson, ...(designJson !== undefined ? { designJson } : {}) };
+};
+
+/** The class of the folder at `dir` (§A.1). `types` is this build's registry; a test passes a copy with a type flipped to shipped. */
+export const classifyDir = async (dir: string, slug: string, types: readonly Readonly<ArtifactTypeSpec>[] = ARTIFACT_TYPES): Promise<FolderClass> =>
+  classifyFolder(await folderFactsOf(dir), slug, types);
+
+/** A real folder at `dir`, not a link to one (a slug that is a link is never an item). */
+export const isRealFolder = async (dir: string): Promise<boolean> => {
+  const info = await lstat(dir).catch(() => null);
+  return info !== null && info.isDirectory() && !info.isSymbolicLink();
+};
+
+/**
+ * A cache of folder classes keyed by a stat fingerprint of the files that decide it, so a route that
+ * checks the class of a design on every request does not read state.json each time.
+ */
+export const createFolderClassifier = (types: readonly Readonly<ArtifactTypeSpec>[] = ARTIFACT_TYPES): ((dir: string, slug: string) => Promise<FolderClass>) => {
+  const cache = new Map<string, { key: string; value: FolderClass }>();
+  const keyOf = async (dir: string): Promise<string> => {
+    const parts: string[] = [];
+    for (const rel of [DESIGN_JSON_FILE, '.chamber/state.json', ENTRY_FILE, 'screens', ARTIFACT_JSON_FILE]) {
+      const info = await lstat(path.join(dir, ...rel.split('/'))).catch(() => null);
+      parts.push(info === null ? '-' : `${info.mtimeMs}:${info.size}:${info.isFile() ? 'f' : info.isDirectory() ? 'd' : 'o'}`);
+    }
+    return parts.join('|');
+  };
+  return async (dir, slug) => {
+    const key = await keyOf(dir);
+    const cached = cache.get(dir);
+    if (cached !== undefined && cached.key === key) return cached.value;
+    const value = await classifyDir(dir, slug, types);
+    // A bounded cache: the root holds a few thousand folders at most; past that, start again.
+    if (cache.size >= 5000) cache.clear();
+    cache.set(dir, { key, value });
+    return value;
+  };
+};
 
 /** How many design folders a root holds; 0 when unreadable/missing. */
 export const countDesigns = async (root: string): Promise<number> => {

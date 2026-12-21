@@ -23,7 +23,7 @@
 
 import { SYSTEM_ENTRY_ID_PATTERN, SYSTEM_MOTION_STEPS_MAX, SYSTEM_TOKEN_NAME_PATTERN } from '../../shared/limits.ts';
 import { darkVarOf, entryKeyOf, isBoardEntryKey, typeVarOf, type BoardEntryKind } from '../../shared/system-board.ts';
-import { AREA_OF_SECTION, effectiveLayout } from '../../shared/system-json.ts';
+import { AREA_OF_SECTION, effectiveLayout, screenAreaOf } from '../../shared/system-json.ts';
 import { parseMotionValue, validateTokenValue, type MotionValue, type TypeField } from '../../shared/token-edit.ts';
 import type {
   BoardLayout,
@@ -36,6 +36,7 @@ import type {
   SystemComponent,
   SystemDetail,
   SystemEntryText,
+  SystemScreenKind,
   SystemSection,
   SystemToken,
   TokenSection,
@@ -71,7 +72,7 @@ export type SpecimenOptions = {
   tinted?: ReadonlySet<string>;
   /** A page with no `<svg>` element and nothing to hover (the living page): curves as pictures, no motion demo. */
   still?: boolean;
-  /** The system screens of an area, after its entries ('' for none). The living page pictures them; the board draws none. */
+  /** The system screens of an area, after its entries ('' for none). The living page pictures them; the board points at them (`screenCards`). */
   screens?: (area: 'patterns' | 'brand') => string;
   /** The example part of a card, called only for an entry that names an example. Absent → no example part. */
   example?: (entry: ExampleEntry) => string;
@@ -685,12 +686,14 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
 const entryTextCard = (kind: 'pattern' | 'brand', entry: SystemEntryText, markdown: MarkdownProfile, example: SpecimenOptions['example'], fit: boolean): string => {
   const key = SYSTEM_ENTRY_ID_PATTERN.test(entry.id) ? entryAttr(kind, entry.id) : '';
   const exampleHtml = examplePart(kind, entry, entry.title, example);
+  // A body that opens with its own title shows the title once: the card's label (KI-36), as a note's does.
+  const body = entry.text === null ? '' : withoutLeadingTitle(entry.text, entry.title);
   return (
     `<div class="dc-card dc-text${fit && exampleHtml !== '' ? ' dc-fit' : ''}"${key}><h3>${escapeHtml(entry.title)}</h3>` +
     `<div class="dc-value">${escapeHtml(KIND_LABELS[entry.kind] ?? entry.kind)}</div>` +
     (entry.note !== '' ? `<div class="dc-note">${escapeHtml(entry.note)}</div>` : '') +
     exampleHtml +
-    (entry.text !== null && entry.text.trim() !== '' ? `<div class="dc-body">${renderMarkdown(entry.text, markdown)}</div>` : '') +
+    (body.trim() !== '' ? `<div class="dc-body">${renderMarkdown(body, markdown)}</div>` : '') +
     (entry.problem !== null ? `<div class="dc-problem">${escapeHtml(entry.problem)}</div>` : '') +
     '</div>'
   );
@@ -717,8 +720,8 @@ const entryTextRow = (
   const title =
     `<div><strong>${escapeHtml(entry.title)}</strong></div>` +
     (isEntryText ? `<div class="dc-value">${escapeHtml(KIND_LABELS[entry.kind] ?? entry.kind)}</div>` : '');
-  // A note's own leading heading repeats the title cell: dropped, as on the note cards.
-  const body = entry.text === null ? '' : isEntryText ? entry.text : withoutLeadingTitle(entry.text, entry.title);
+  // An entry's own leading heading repeats the title cell: dropped, as on the cards.
+  const body = entry.text === null ? '' : withoutLeadingTitle(entry.text, entry.title);
   const guidance = body.trim() !== '' ? `<div class="dc-body">${renderMarkdown(body, markdown)}</div>` : '';
   const exampleHtml = isEntryText && kind !== 'note' ? examplePart(kind, entry, entry.title, example) : '';
   return (
@@ -756,6 +759,33 @@ const entryTextRuns = (kind: 'pattern' | 'brand', detail: SystemDetail, entries:
       return `<div class="dc-grid dc-text-grid${run.layout === 'compact' ? ' dc-run-compact' : ''}">${cards}</div>`;
     })
     .join('');
+
+/** What each kind of system screen is called on its card (the Screens view uses the same words). */
+const SCREEN_KIND_WORDS: Readonly<Record<SystemScreenKind, string>> = { page: 'Page template', pattern: 'Pattern', state: 'Screen state', marketing: 'Marketing' };
+
+/**
+ * The board's Screens row for one area (KI-42): one small card per screen with its title, kind and sizes, and the entry key a
+ * click turns into "open it in the Screens view". No frame and none of the screen's markup: the card only points at it. The
+ * living page pictures the same screens itself and takes no link.
+ */
+export const screenCards = (detail: SystemDetail, area: 'patterns' | 'brand'): string => {
+  const screens = detail.screens.filter((screen) => screenAreaOf(screen.kind) === area);
+  if (screens.length === 0) return '';
+  const cards = screens
+    .map((screen) => {
+      const key = SYSTEM_ENTRY_ID_PATTERN.test(screen.id) ? entryAttr('screen', screen.id) : '';
+      const sizes = (screen.viewports ?? detail.viewports).map((viewport) => `${viewport.label} ${viewport.width}×${viewport.height}`).join(', ');
+      return (
+        `<div class="dc-card dc-screen"${key}><div class="dc-screen-title">${escapeHtml(screen.title)}</div>` +
+        `<div class="dc-value">${escapeHtml(SCREEN_KIND_WORDS[screen.kind])}</div>` +
+        (sizes === '' ? '' : `<div class="dc-value">${escapeHtml(sizes)}</div>`) +
+        (screen.problem !== null ? `<div class="dc-problem">${escapeHtml(screen.problem)}</div>` : '<div class="dc-note dc-screen-open">Open in Screens</div>') +
+        '</div>'
+      );
+    })
+    .join('');
+  return `<h3>Screens</h3><div class="dc-grid dc-text-grid dc-run-compact dc-screens">${cards}</div>`;
+};
 
 const patternsParts = (detail: SystemDetail, markdown: MarkdownProfile, example: SpecimenOptions['example'], screens: string): SectionParts => ({
   title: 'Patterns & voice',

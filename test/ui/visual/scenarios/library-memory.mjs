@@ -1,5 +1,6 @@
 // Visual scenario: the full-screen library remembers where the user was across a reload, as the rail
-// does. Remembered (host.storage, per surface): the kind tab (`list-tab:page`), the sidebar selection
+// does. Remembered (host.storage, per surface): the Type (`list-type:page`, read once from the old kind tab
+// `list-tab:page`, which the seeds below still use), the sidebar selection
 // (scope `list-scope:page` and the Design systems row, which is the System filter `list-system:page`),
 // the sort and the view. Search is not. Things that are gone fall back honestly once the lists have
 // loaded (a deleted system reads as All systems, a deleted folder as All designs), a garbled value reads
@@ -8,7 +9,15 @@
 
 const noOverflow = (p) => p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth');
 const storageGet = (p, key) => p.host(`JSON.stringify(window.__host.storageGet(${JSON.stringify(key)}) ?? null)`);
-const selectedTab = (p) => p.guest('return doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id ?? null');
+/** The Type select's value as the old tab ids ("Type: Pages" → page). */
+const TYPE_IDS = { 'All types': 'all', Canvases: 'canvas', Pages: 'page', 'Design systems': 'system', Other: 'other' };
+const selectedTab = async (p) => TYPE_IDS[String(await p.guest('return doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") ?? ""')).replace(/^Type: /, '')] ?? null;
+const pickType = async (p, text) => {
+  await p.click('.dc-type-select button');
+  await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+  await p.click('.oc-sdk-popup [role=option]', { text });
+  await p.settle(250);
+};
 const selectLabel = (p, select) => p.guest(`return doc.querySelector(${JSON.stringify(`${select} button`)})?.getAttribute("aria-label") ?? null`);
 const cards = (p) => p.guest('return doc.querySelectorAll(".dc-card[data-slug], .dc-list-row[data-slug]").length');
 const reload = async (p) => {
@@ -26,7 +35,7 @@ const remembered = async (h, theme) => {
   console.log(tag);
   await p.waitFor('return doc.querySelectorAll(".dc-card[data-slug], .dc-list-row[data-slug]").length >= 1', 'the library rows');
   await p.settle(500);
-  h.check((await selectedTab(p)) === 'page', `${tag}: the Pages tab comes back`);
+  h.check((await selectedTab(p)) === 'page', `${tag}: the old Pages tab comes back as the Pages type`);
   h.check((await selectLabel(p, '.dc-system-select')) === 'System: Tidepool', `${tag}: the System filter comes back`);
   h.check(await p.guest('return doc.querySelector(".dc-side-row[data-scope=\\"system:tidepool\\"]")?.getAttribute("data-selected") === "true"'), `${tag}: the sidebar's Tidepool row is selected`);
   h.check(await p.guest('return doc.querySelector(".dc-view-toggle-btn[aria-label=\\"View as list\\"]")?.getAttribute("aria-pressed") === "true"') && (await selectLabel(p, '.dc-sort-select')) === 'Sort: Title', `${tag}: the view and the sort come back`);
@@ -36,10 +45,10 @@ const remembered = async (h, theme) => {
   await p.shot(`${tag}-1-remembered`);
 
   // A choice made now is what the next open remembers.
-  await p.click('.dc-tabs [role=tab]', { text: 'Canvases' });
+  await pickType(p, 'Canvases');
   await p.click('.dc-side-row .dc-side-main', { text: 'Harbor' });
   await p.settle(300);
-  h.check((await storageGet(p, 'list-tab:page')) === '"canvas"' && (await storageGet(p, 'list-system:page')) === '"system:harbor"', `${tag}: picking a tab and a sidebar system writes both`);
+  h.check((await storageGet(p, 'list-type:page')) === '"canvas"' && (await storageGet(p, 'list-system:page')) === '"system:harbor"', `${tag}: picking a type and a sidebar system writes both`);
   await reload(p);
   h.check((await selectedTab(p)) === 'canvas' && (await selectLabel(p, '.dc-system-select')) === 'System: Harbor', `${tag}: the new choices survive the next reload`);
   await p.close();
@@ -54,7 +63,7 @@ const goneAndGarbled = async (h) => {
   console.log(tag);
   await h.listReady(p);
   await p.settle(500);
-  h.check((await selectedTab(p)) === 'all', `${tag}: a garbled tab reads as All`);
+  h.check((await selectedTab(p)) === 'all', `${tag}: a garbled tab reads as All types`);
   h.check((await selectLabel(p, '.dc-system-select')) === 'System: All systems', `${tag}: a system that is gone reads as All systems once the systems loaded`);
   h.check(await p.guest('return doc.querySelector(".dc-side-row[data-selected=\\"true\\"] .dc-side-main")?.textContent?.includes("All designs") === true'), `${tag}: a folder that is gone reads as All designs`);
   h.check((await cards(p)) >= 5, `${tag}: so every design is listed, nothing is hidden by a stale choice`);

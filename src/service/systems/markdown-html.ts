@@ -564,6 +564,17 @@ const GREYS = {
 } as const;
 
 /**
+ * A link's rules. The living page keeps the underline (a link there leaves the page, and the allowlist keeps only fragments).
+ * The board is drawn under the page's click layer, which turns every click into "which entry is this", so a link can't be
+ * followed there (KI-35): it reads as text, with its address after it (a fragment has none to show), as the living page's
+ * refused links do. The `<a>` stays, so the markup and its escaping are the same in both documents.
+ */
+const linkCss = (profile: MarkdownProfile, fg: string, muted: string): string =>
+  profile === 'living'
+    ? `.dc-md-link { color: ${fg}; text-decoration: underline; }`
+    : `.dc-md-link { color: inherit; text-decoration: none; }\n.dc-md-link:not([href^="#"])::after { content: " (" attr(href) ")"; font-family: ui-monospace, monospace; font-size: 0.9em; color: ${muted}; overflow-wrap: anywhere; }`;
+
+/**
  * The markdown rules, scoped so they never restyle the document's own chrome: heading classes
  * outrank `.dc-section h3` (the card labels), and every other rule hangs off a `dc-md-` class the
  * generator alone writes. The living page's copy passes `livingCssProblems` (no url(), no escape).
@@ -598,7 +609,7 @@ export const markdownCss = (profile: MarkdownProfile, scheme: 'light' | 'dark' =
 .dc-md-table { border-collapse: collapse; font-size: 13px; }
 .dc-md-table th, .dc-md-table td { padding: 4px 8px; border: 1px solid ${border}; text-align: left; vertical-align: top; }
 .dc-md-table th { background: ${card}; font-weight: 600; }
-.dc-md-link { color: ${profile === 'living' ? g.fg : 'inherit'}; text-decoration: underline; }
+${linkCss(profile, g.fg, muted)}
 .dc-body p { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 `;
 };

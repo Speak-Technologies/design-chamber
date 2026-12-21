@@ -226,6 +226,25 @@ const VALID: { [T in FrameToPageType]: Array<Extract<FrameToPageMessage, { type:
   'edit-probe-result': [
     { ...env('edit-probe-result'), x: 50, y: 30, probe: PROBE },
     { ...env('edit-probe-result'), x: 50, y: 30, probe: null },
+    // Phase 4 AD-H1: the element target beside a probe.
+    { ...env('edit-probe-result'), x: 50, y: 30, probe: PROBE, target: { steps: [{ tag: 'main', nth: 0 }, { tag: 'h1', nth: 0 }], id: null, className: 'hero', textHead: 'Simple pricing' } },
+  ],
+  // Phase 4 AD-H3: what applies to an element; it only fills the panels.
+  'inspect-result': [
+    {
+      ...env('inspect-result'),
+      x: 50,
+      y: 30,
+      report: {
+        target: { steps: [{ tag: 'h1', nth: 0 }], id: null, className: '', textHead: 'Simple pricing' },
+        computed: [['color', 'rgb(0, 0, 0)']],
+        rules: [{ selectorText: 'h1', declarations: 'color: black;', src: null, matches: 1 }],
+        ownStyle: '',
+        layout: { parentDisplay: 'block', position: 'static' },
+        media: null,
+      },
+    },
+    { ...env('inspect-result'), x: 50, y: 30, report: null },
   ],
   'storage-batch': [
     { ...env('storage-batch'), clear: true, changes: [['k', 'v']] },
@@ -252,6 +271,8 @@ const FORGED_RAW: unknown[] = [
   { ...env('storage-sync' as FrameToPageType), clear: true, changes: [['k', 'v']] },
   { ...env('hit-test' as FrameToPageType), x: 1, y: 1 },
   { ...env('set-mode' as FrameToPageType), mode: 'edit' },
+  { ...env('inspect' as FrameToPageType), x: 1, y: 1 },
+  { ...env('preview-style' as FrameToPageType), decls: [{ prop: 'color', value: 'red' }] },
   // Invented write commands.
   { ...env('apply-edit' as FrameToPageType), op: 'text', screen: 'home', base: 'a'.repeat(64), target: PROBE, before: 'Simple pricing', after: 'Free' },
   { ...env('edit' as FrameToPageType), after: 'Free' },

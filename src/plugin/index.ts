@@ -1,10 +1,11 @@
-// The Design Chamber OpenCode plugin (documentation/specs/phase-1-5-sdk-2-7.md §U3.3): three tools,
-// `design_check`, and the read-only `design_list` and `design_read` (use-the-project spec §2.3). Built to dist/plugin/index.js by scripts/build.mjs, which fails if the output
+// The Design Chamber OpenCode plugin (documentation/specs/phase-1-5-sdk-2-7.md §U3.3): four tools,
+// `design_check`, `design_look` (phase-4-agent-playbook C.3), and the read-only `design_list` and `design_read` (use-the-project spec §2.3). Built to dist/plugin/index.js by scripts/build.mjs, which fails if the output
 // imports anything: OpenCode loads it with a bare import() where nothing is installed. Node
 // built-ins therefore come from `process.getBuiltinModule`, and only when the tool runs, so a
 // runtime without them fails that one call with a sentence instead of failing to load.
 
 import { createDesignCheckTool } from './check-tool.ts';
+import { createDesignLookTool } from './look-tool.ts';
 import { createDesignListTool, createDesignReadTool } from './read-tools.ts';
 import type { SpawnedChild, ToolDeps } from './run-cli.ts';
 
@@ -61,6 +62,7 @@ export default {
   setup: async (ctx: PluginContext): Promise<void> => {
     await ctx.tool.transform((tools) => {
       tools.add(createDesignCheckTool(nodeDeps));
+      tools.add(createDesignLookTool(nodeDeps));
       tools.add(createDesignListTool(nodeDeps));
       tools.add(createDesignReadTool(nodeDeps));
     });

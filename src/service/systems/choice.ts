@@ -16,6 +16,7 @@
 import { SYSTEM_CHOICE_VALUE_MAX, SYSTEM_QUIET_MS } from '../../shared/limits.ts';
 import type { ServiceState, SystemChoiceProblem } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
+import { isGoneOrNotADesign } from '../artifacts/registry.ts';
 import { ApiError } from '../http.ts';
 import { readCopyRecord } from '../store.ts';
 import { ensureLinkService, LinkRefusal, type LinkService } from './link.ts';
@@ -156,8 +157,8 @@ export const createChoiceReconciler = (deps: ChoiceReconcilerDeps): ChoiceReconc
   const enqueue = (slug: string, task: () => Promise<void>): Promise<void> => {
     const previous = chains.get(slug) ?? Promise.resolve();
     const run = previous.then(task).catch((error: unknown) => {
-      // A design removed meanwhile is normal; anything else is worth a line.
-      if (error instanceof ApiError && error.code === 'not-found') return;
+      // A design removed meanwhile, or a folder of another type, is normal; anything else is worth a line.
+      if (isGoneOrNotADesign(error)) return;
       ctx.log.warn('systems.choice-failed', { slug, error: messageOf(error) });
     });
     chains.set(slug, run);

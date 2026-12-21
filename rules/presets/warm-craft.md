@@ -3,7 +3,7 @@
 
 **Mood:** hand-made, welcoming, tactile. Cream paper, earthy colour, soft shapes, friendly voice.
 
-**Type:** display — soft serif ("Young Serif", "DM Serif Display", fallback Georgia); body — warm humanist sans (Nunito Sans, "Source Sans 3", fallback "Segoe UI"). Body 16–17px, line-height 1.55.
+**Type:** display: soft serif ("Young Serif", "DM Serif Display", fallback Georgia); body: warm humanist sans (Nunito Sans, "Source Sans 3", fallback "Segoe UI"). Body 16–17px, line-height 1.55.
 
 ```css
 :root {

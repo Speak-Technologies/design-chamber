@@ -61,15 +61,24 @@ import {
   missedLine,
   nextSources,
   nudgeLine,
+  otherThemesLine,
+  pickedKindLabel,
+  pictureRoleOf,
+  PICTURE_ROLES,
+  REFERENCE_NOTE,
+  guessPickedRole,
+  isPictureFile,
   resultHeadline,
   resultToast,
   scanFoundNothing,
   scanSummarySentence,
   skippedLine,
   takeBrandFiles,
+  withPictureRole,
   type DraftProblem,
   type LocationScanState,
   type PickedFile,
+  type PictureRole,
   type ScanState,
   type SourceId,
 } from '../model/new-system-model.ts';
@@ -579,6 +588,8 @@ export const openNewSystemSheet = (hostEl: HTMLElement, options: NewSystemOption
     const lines: HTMLElement[] = [sentence === null ? h('p', { class: 'dc-muted' }, SCAN_NOTHING_FOUND) : h('p', { class: 'dc-newsys-found' }, icon('check', 14), sentence)];
     if (summary.partial) lines.push(h('p', { class: 'dc-muted' }, SCAN_PARTIAL));
     lines.push(h('p', { class: 'dc-muted dc-newsys-note' }, missedLine(summary)));
+    const themesLine = otherThemesLine(summary);
+    if (themesLine) lines.push(h('p', { class: 'dc-muted dc-newsys-note', 'data-testid': 'other-themes' }, icon('info', 14), h('span', null, themesLine)));
     const agentLine = forAgentLine(summary);
     if (agentLine) lines.push(h('p', { class: 'dc-muted' }, agentLine));
     const skipped = skippedLine(summary);
@@ -716,6 +727,8 @@ export const openNewSystemSheet = (hostEl: HTMLElement, options: NewSystemOption
     ];
     if (summary.partial) lines.push(h('p', { class: 'dc-muted' }, SCAN_PARTIAL));
     lines.push(h('p', { class: 'dc-muted dc-newsys-note' }, missedLine(summary)));
+    const themesLine = otherThemesLine(summary);
+    if (themesLine) lines.push(h('p', { class: 'dc-muted dc-newsys-note', 'data-testid': 'other-themes' }, icon('info', 14), h('span', null, themesLine)));
     const view = summary.location;
     if (view) {
       const left = leftForAgentLine(view);
@@ -841,6 +854,22 @@ export const openNewSystemSheet = (hostEl: HTMLElement, options: NewSystemOption
   } });
   const brandBody = h('div', { class: 'dc-newsys-stack' }, dropZone, fileInput, fileList, refusedList, folderToggle.el, folderHost);
 
+  /** Logo or Reference for one picture (Phase 4 A4): two buttons, the chosen one pressed. */
+  const roleChoice = (file: PickedFile): HTMLElement => {
+    const current = pictureRoleOf(file);
+    const group = h('div', { class: 'dc-newsys-role oc-segmented', role: 'group', 'aria-label': `What ${file.name} is` });
+    for (const choice of PICTURE_ROLES) {
+      group.append(h('button', {
+        type: 'button',
+        class: 'dc-newsys-role-btn',
+        'aria-pressed': String(current === choice.id),
+        title: choice.hint,
+        onClick: () => setRole(file.key, choice.id, true),
+      }, choice.label));
+    }
+    return group;
+  };
+
   const paintFiles = (): void => {
     const locale = host.snapshot()?.locale ?? 'en';
     fileList.replaceChildren(
@@ -850,14 +879,40 @@ export const openNewSystemSheet = (hostEl: HTMLElement, options: NewSystemOption
           files = files.filter((entry) => entry.key !== file.key);
           paintFiles();
         } });
-        return h('li', { class: 'dc-newsys-file' }, h('span', { class: 'dc-newsys-file-name', title: file.name }, file.name), h('span', { class: 'dc-muted dc-newsys-file-meta' }, `${KIND_LABEL[file.kind]} · ${fileSize(file.bytes, locale)}`), remove);
+        const isPicture = pictureRoleOf(file) !== null;
+        const meta = isPicture ? fileSize(file.bytes, locale) : `${pickedKindLabel(file)} · ${fileSize(file.bytes, locale)}`;
+        return h('li', { class: 'dc-newsys-file' }, h('span', { class: 'dc-newsys-file-name', title: file.name }, file.name), h('span', { class: 'dc-muted dc-newsys-file-meta' }, meta), isPicture ? roleChoice(file) : null, remove);
       }),
     );
     fileList.hidden = files.length === 0;
+    referenceNote.hidden = !files.some((file) => pictureRoleOf(file) === 'reference');
     refusedList.replaceChildren(...refused.map((entry) => h('li', null, icon('alert', 14), h('span', null, entry.reason))));
     refusedList.hidden = refused.length === 0;
   };
-  const KIND_LABEL: Record<PickedFile['kind'], string> = { font: 'Font', logo: 'Logo', source: 'Document' };
+  const referenceNote = h('p', { class: 'dc-muted dc-newsys-note', hidden: true }, icon('info', 14), h('span', null, REFERENCE_NOTE));
+  fileList.after(referenceNote);
+
+  /** Pictures whose role the person set themselves: the guess from the picture's size never overrides them. */
+  const roleChosen = new Set<string>();
+  const setRole = (key: string, role: PictureRole, byPerson: boolean): void => {
+    if (byPerson) roleChosen.add(key);
+    else if (roleChosen.has(key)) return;
+    files = files.map((file) => (file.key === key ? withPictureRole(file, role) : file));
+    paintFiles();
+  };
+  /** Start a raster picture on Logo or Reference by its pixel size; a picture the browser can't read stays a logo. */
+  const guessRole = async (entry: PickedFile, source: File): Promise<void> => {
+    if (!isPictureFile(entry.name) || /\.svg$/i.test(entry.name)) return;
+    try {
+      const bitmap = await createImageBitmap(source);
+      const size = { width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      const role = guessPickedRole(entry.name, size);
+      if (role === 'reference' && files.some((file) => file.key === entry.key)) setRole(entry.key, role, false);
+    } catch {
+      /* not decodable here: it stays a logo, and the service checks the file when it is added */
+    }
+  };
 
   const take = (list: FileList | null): void => {
     if (!list || list.length === 0) return;
@@ -865,7 +920,10 @@ export const openNewSystemSheet = (hostEl: HTMLElement, options: NewSystemOption
     const result = takeBrandFiles(incoming, files);
     for (const entry of result.added) {
       const source = incoming.find((candidate) => candidate.key === entry.key);
-      if (source) picked.set(entry.key, source.file);
+      if (source) {
+        picked.set(entry.key, source.file);
+        void guessRole(entry, source.file);
+      }
     }
     files = [...files, ...result.added];
     refused = result.refused;

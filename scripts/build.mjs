@@ -1,7 +1,7 @@
 // Build every entry OpenChamber loads (docs/SPEC.md §12). OpenChamber never compiles
 // TypeScript, so `dist/` must exist before a folder install: run `npm run build`.
 //
-//   dist/panel/      index.html, styles.css, main.js  — panel + page guest (IIFE, browser)
+//   dist/panel/      index.html, styles.css, main.js  — panel + page guest (IIFE, browser); styles.css is src/ui/styles.css plus src/ui/styles/*.css
 //   dist/background/ index.html, main.js              — slash-command resolver (IIFE, browser)
 //   dist/service/    main.js                          — local service (ESM, Node)
 //   dist/cli/        dc.mjs                           — the agent's `dc check` command (ESM, Node)
@@ -14,7 +14,7 @@
 // The design-frame bridge is bundled first, in memory, and injected into the panel bundle
 // as the string constant `__DC_BRIDGE__` (src/guest/globals.d.ts).
 import { build } from 'esbuild';
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -114,7 +114,23 @@ for (const file of ['service/main.js', 'cli/dc.mjs']) {
 
 // (5) Static files.
 await copyFile(at('src', 'ui', 'index.html'), at('dist', 'panel', 'index.html'));
-await copyFile(at('src', 'ui', 'styles.css'), at('dist', 'panel', 'styles.css'));
+// The panel's one stylesheet (Phase 4 build plan C19): src/ui/styles.css, then every src/ui/styles/*.css in name
+// order (code-unit order, so every machine agrees), each lane in its own file. Still one static file, so the
+// host's relay inlining is unchanged; an empty lane file adds nothing.
+{
+  const laneDir = at('src', 'ui', 'styles');
+  const laneFiles = (await readdir(laneDir, { withFileTypes: true }))
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.css'))
+    .map((entry) => entry.name)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const endLine = (text) => (text === '' || text.endsWith('\n') ? text : `${text}\n`);
+  let css = endLine(await readFile(at('src', 'ui', 'styles.css'), 'utf8'));
+  for (const name of laneFiles) {
+    const text = await readFile(path.join(laneDir, name), 'utf8');
+    if (text.trim() !== '') css += `/* ---- styles/${name} ---- */\n${endLine(text)}`;
+  }
+  await writeFile(at('dist', 'panel', 'styles.css'), css);
+}
 await writeFile(
   at('dist', 'background', 'index.html'),
   '<!doctype html>\n<html lang="en">\n  <head><meta charset="utf-8" /><title>Design Chamber background</title></head>\n  <body><script src="main.js"></script></body>\n</html>\n',

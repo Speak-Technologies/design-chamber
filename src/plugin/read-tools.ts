@@ -39,7 +39,8 @@ export const READ_TOOL_INPUT = {
   type: 'object',
   additionalProperties: true,
   properties: {
-    design: { type: 'string', description: 'The design folder name, such as pricing-page' },
+    // Phase 4 §A.8: `dc read` also answers an item of another type (its type, and its facts when this build knows it).
+    design: { type: 'string', description: 'The design folder name, such as pricing-page. Another item type answers its type and facts.' },
   },
   required: ['design'],
 } as const;

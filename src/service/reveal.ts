@@ -147,6 +147,8 @@ export type RevealDeps = {
   registry: RevealRegistry;
   /** The system form's source; without it the form answers bad-path. */
   systems?: RevealSystems;
+  /** Phase 4: the folders of new-type items, known or unknown (contained, real folders under the root). */
+  items?: () => Promise<string[]>;
   /** Injectable for tests. */
   launch?: LaunchFn;
   platform?: NodeJS.Platform;
@@ -172,7 +174,8 @@ export const createRevealService = (deps: RevealDeps): RevealService => {
       const dir = await deps.store.dir(design.slug).catch(() => null);
       if (dir !== null && normalizePathKey(dir, platform) === normalized) return true;
     }
-    return false;
+    const items = await deps.items?.().catch(() => []);
+    return (items ?? []).some((dir) => normalizePathKey(dir, platform) === normalized);
   };
 
   const check = async (requested: unknown): Promise<string> => {

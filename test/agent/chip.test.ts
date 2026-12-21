@@ -7,6 +7,7 @@ import { noPatterns, rulesPathOf, type ProjectRules, type ProjectSource } from '
 import { BRIEF_MAX, CHIP_PROJECT_PATHS_MAX, CHIP_TEXT_HARD_MAX, CHIP_TEXT_TARGET, HOST_ATTACH_ID_MAX, HOST_ATTACH_TITLE_MAX, HOST_ATTACH_URL_MAX, HOST_TEXT_MAX } from '../../src/shared/limits.ts';
 import { baseContext } from './helpers.ts';
 import { assertSnapshot } from './snapshot.ts';
+import { assertHostAcceptsChip } from '../helpers/host-accepts-chip.ts';
 
 const scanned = (sources: ProjectSource[], extra: Partial<ProjectRules> = {}): ProjectRules => ({
   state: 'scanned',
@@ -96,11 +97,13 @@ describe('chip core text', () => {
     }
   });
 
-  test('says what a page and a canvas are; the tall-page hint is on a page that can still switch, only', () => {
-    const hint = 'a canvas with one screen per board fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen.';
+  test('says what a page and a canvas are; the page hint is on a page that can still switch, only', () => {
+    const hint = 'a canvas fits better: ask, and if they agree set "kind": "canvas" in design.json before you write any screen.';
     const page = buildChipText(baseContext({ kind: 'page' }), 'new');
     assert.ok(page.includes('A page is one index.html shown full screen, like a browser tab.'));
-    assert.ok(page.includes('If the user wants several screens, or the page would be very tall with board-like sections,'));
+    assert.ok(page.includes('If the user wants several screens, a canvas fits better'));
+    assert.ok(page.includes('A brainstorm, retro, journey or architecture board is a plan, not screens: keep it on a page.'));
+    assert.ok(!page.includes('board-like'));
     assert.ok(page.includes(hint));
 
     const written = buildChipText(baseContext({ kind: 'page', pending: false }), 'continue');
@@ -223,6 +226,7 @@ describe('buildChip', () => {
     assert.equal(chip.url, `https://design-chamber.invalid/design/pricing-page#dc-created=${Date.parse(CREATED).toString(36)}`);
     assert.equal(chipMarkerInUrl(chip.url), chipMarkerOf(CREATED));
     assert.equal(chip.text, buildChipText(context, 'new'));
+    assertHostAcceptsChip(chip, 'a design chip');
     assert.ok(chip.id.length <= HOST_ATTACH_ID_MAX);
   });
 
@@ -233,6 +237,7 @@ describe('buildChip', () => {
       const url = buildChip(baseContext(), { slug: 'pricing-page', mode: 'continue', created }).url;
       assert.equal(new URL(url).protocol, 'https:', url);
       assert.equal(new URL(url).hostname, 'design-chamber.invalid', 'a reserved name: the link reaches no server');
+      assertHostAcceptsChip(buildChip(baseContext(), { slug: 'pricing-page', mode: 'continue', created }), `a design chip (created ${created})`);
     }
     assert.equal(buildChip(baseContext(), { slug: 'pricing-page', mode: 'new', created: 'not a time' }).url, 'https://design-chamber.invalid/design/pricing-page');
   });
@@ -242,6 +247,7 @@ describe('buildChip', () => {
     assert.ok(chip.url.length <= HOST_ATTACH_URL_MAX);
     assert.equal(chipMarkerInUrl(chip.url), chipMarkerOf(CREATED));
     assert.ok(chip.title.length <= HOST_ATTACH_TITLE_MAX);
+    assertHostAcceptsChip(chip, 'a design chip with the longest slug');
   });
 
   test('markers: one per created time, none for a time that does not parse or a URL without one', () => {
@@ -258,6 +264,7 @@ describe('buildChip', () => {
   test('chipUrlOf: one link per kind and id', () => {
     assert.equal(chipUrlOf('system', 'acme', CREATED), `https://design-chamber.invalid/system/acme#dc-created=${chipMarkerOf(CREATED)}`);
     assert.equal(chipUrlOf('system-build', 'sb_abcdefghijkl', CREATED), `https://design-chamber.invalid/system-build/sb_abcdefghijkl#dc-created=${chipMarkerOf(CREATED)}`);
+    assert.equal(chipUrlOf('any', 'a1b2c3d4e5f6', ''), 'https://design-chamber.invalid/any/a1b2c3d4e5f6', 'no item yet: no marker');
   });
 });
 

@@ -394,6 +394,8 @@ const wallReady = (p, n = 1) =>
     console.log('  state:', await p.guest('return JSON.stringify({ title: doc.querySelector(".dc-title-text, .dc-title-input")?.textContent || doc.querySelector(".dc-title-input")?.value, app: doc.querySelector(".dc-app")?.innerHTML.slice(0, 300), sheets: [...doc.querySelectorAll(".dc-sheet")].map((n) => n.dataset.variant + ":" + n.querySelector(".dc-sheet-title")?.textContent), active: doc.activeElement?.outerHTML.slice(0, 120), boards: [...doc.querySelectorAll(".dc-board")].map((b) => b.dataset.state) })'));
     throw error;
   });
+// The UI writes curly apostrophes; a scenario compares against the straight ones it is easier to type.
+const straight = (value) => (typeof value === 'string' ? value.replace(/[\u2018\u2019]/g, "'") : value);
 const menuItem = (p, text) => p.click('.dc-popup [role="menuitem"]', { text });
 const scaleLabel = (p) => p.guest('return doc.querySelector(".dc-zoom-label")?.textContent?.trim() ?? null');
 
@@ -407,14 +409,25 @@ const railScenario = async (width, theme) => {
   check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth'), `${tag}: no horizontal overflow in the list`);
   await p.shot(`${tag}-1-list`);
 
-  const selectedTab = () => p.guest('return doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id ?? null');
+  // The Type select lives in Filters on the rail (Phase 4 V1).
+  const selectedType = () => p.guest('return doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") ?? null');
   const rowCount = () => p.guest('return doc.querySelectorAll(".dc-row[data-slug]").length');
+  const pickType = async (text) => {
+    await p.click('.dc-type-select button');
+    await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+    await p.click('.oc-sdk-popup [role=option]', { text });
+    await p.settle(250);
+  };
   const allRows = await rowCount();
-  await p.click('.dc-tabs [role=tab]', { text: 'Canvases' });
-  await checkSoon(async () => (await selectedTab()) === 'canvas', `${tag}: clicking Canvases selects it`);
+  await p.click('.dc-filters-btn');
+  await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
+  await pickType('Canvases');
+  await checkSoon(async () => (await selectedType()) === 'Type: Canvases', `${tag}: choosing Canvases selects it`);
   await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-row[data-slug]")].every((n) => n.querySelector(".dc-row-meta")?.textContent.startsWith("Canvas"))'), `${tag}: Canvases lists only canvases`);
-  await p.click('.dc-tabs [role=tab]', { text: 'All' });
-  await checkSoon(async () => (await selectedTab()) === 'all' && (await rowCount()) === allRows, `${tag}: clicking All goes back to all designs`);
+  await pickType('All types');
+  await checkSoon(async () => (await selectedType()) === 'Type: All types' && (await rowCount()) === allRows, `${tag}: All types goes back to all designs`);
+  await p.click('.dc-filters-btn');
+  await p.settle(200);
 
   await p.hover('.dc-row[data-slug="coffee-subscription"]');
   await p.click('.dc-row[data-slug="coffee-subscription"] .dc-iconbtn');
@@ -685,7 +698,7 @@ const PHONE = { width: 390, height: 844, device: { formFactor: 'phone', pointer:
 
 // What the scenario modules (test/ui/visual/scenarios) use.
 // `debugPort`: a scenario that must look inside a sandboxed frame (its own process) attaches to that frame's DevTools target.
-const helpers = { PHONE, openPage, check, checkSoon, listReady, thumbsReady, wallReady, menuItem, scaleLabel, sleep, outDir, root, debugPort };
+const helpers = { PHONE, straight, openPage, check, checkSoon, listReady, thumbsReady, wallReady, menuItem, scaleLabel, sleep, outDir, root, debugPort };
 
 const plan = [];
 for (const theme of ['dark', 'light']) {

@@ -100,7 +100,7 @@ test('skillRow: only an older installed copy gets a row, and the Built in row ca
 test('the Your agent section says what is built in and does not promise the tools loaded', () => {
   assert.equal(AGENT_SECTION_TITLE, 'Your agent');
   assert.equal(AGENT_SECTION_TEXT, 'Agents in OpenChamber know Design Chamber while it is on. Nothing to set up.');
-  assert.equal(BUILT_IN_TEXT, 'Design rules, the design-chamber skill, and the design_check, design_list and design_read tools.');
+  assert.equal(BUILT_IN_TEXT, 'Design rules, the design-chamber skill, and the design_check, design_look, design_list and design_read tools.');
   assert.doesNotMatch(BUILT_IN_TEXT, /\b(loaded|installed|ready)\b/i);
   assert.equal(OUTSIDE_TITLE, 'Using an agent outside OpenChamber?');
 });

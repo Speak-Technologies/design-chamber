@@ -74,9 +74,12 @@ const SAMPLE: Readonly<Record<string, string>> = {
 };
 const sample = (name: string): string => SAMPLE[name] ?? 'x';
 
-test('the stub files register exactly the 38 Phase 2.5 routes', async (t) => {
+test('the stub files register exactly the 38 Phase 2.5 routes (and the systems file the 5 Phase 4 system stubs)', async (t) => {
   const { router } = await serve(t);
-  assert.deepEqual([...router.registered()].sort(), [...P25].sort());
+  // Phase 4 T0 registers its system routes in routes/systems.ts; test/service/p4-stub-routes.test.ts covers them.
+  const p4Systems = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L' && key.includes('/systems/'));
+  assert.equal(p4Systems.length, 5);
+  assert.deepEqual([...router.registered()].sort(), [...P25, ...p4Systems].sort());
 });
 
 test('every Phase 2.5 route refuses a missing or wrong token with 401', async (t) => {

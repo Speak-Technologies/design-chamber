@@ -32,6 +32,7 @@ import {
   ROUTE_KEYS,
   splitRouteKey,
   type AddReferenceResponse,
+  type ArtifactSummary,
   type ApiErrorCode,
   type ChangesResponse,
   type EditStamps,
@@ -57,11 +58,16 @@ import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
-import { chipUrlOf } from '../shared/agent/chip.ts';
+import { buildAnyTypeChip, chipUrlOf } from '../shared/agent/chip.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
 import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent/references-block.ts';
 import { buildHandoffPrompt } from '../shared/agent/handoff-prompt.ts';
 import { settingsSystemsView } from '../shared/systems.ts';
+import { register as registerArtifactFakes } from './fakes/artifacts.ts';
+import { register as registerDataFakes } from './fakes/data.ts';
+import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
+import { register as registerLayoutFakes } from './fakes/layout.ts';
+import { register as registerWhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
 
@@ -127,7 +133,7 @@ const baseDesign = (kind: DesignKind, title: string, minutes: number): DesignJso
   comments: [],
 });
 
-type FakeDesign = { design: DesignJson; files: Record<string, string>; versions: VersionSummary[]; edits: FakeEdits };
+export type FakeDesign = { design: DesignJson; files: Record<string, string>; versions: VersionSummary[]; edits: FakeEdits };
 
 // ---- Phase 2 hand edits: the fake's stand-in for `.chamber/edits.json` and the pipeline ----
 //
@@ -313,6 +319,8 @@ export type FakeService = {
   fromFileLeft: FromFileResponse['left'];
   /** Phase 3 WP-E: each design's references, oldest first; a test or the harness may seed them. */
   readonly references: Map<string, ReferenceView[]>;
+  /** Phase 4 WP-L1: the new-type cards `GET /designs` lists under `artifacts`, by slug; a test or the harness may seed them. */
+  readonly artifacts: Map<string, ArtifactSummary>;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -828,6 +836,25 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return `- Changed ${e.what} in system.json`;
       case 'system-text':
         return `- Edited ${e.file}`;
+      // Phase 4 library and canvas: the fake records none of these until their lanes build them.
+      case 'layout':
+        return `- Moved ${e.moved} boards on ${e.wall} (layout only)`;
+      case 'wall':
+        return `- Changed the wall ${e.name}`;
+      case 'note':
+        return `- Changed a ${e.noteKind} on ${e.wall}`;
+      case 'size':
+        return `- Resized ${e.screen} to ${e.label}`;
+      case 'style':
+        return `- Changed the ${e.property} of ${e.element} on ${e.screen ?? 'the page'}`;
+      case 'element':
+        return `- Changed ${e.element} on ${e.screen ?? 'the page'}`;
+      case 'media':
+        return `- Replaced ${e.element} on ${e.screen ?? 'the page'} with ${e.file}`;
+      case 'goto':
+        return `- Linked ${e.element} on ${e.screen ?? 'the page'} to ${e.target ?? 'nothing'}`;
+      case 'replace-text':
+        return `- Replaced "${e.find}" with "${e.replace}" in ${e.count} places`;
     }
   };
 
@@ -1118,8 +1145,32 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   };
   // ---- end WP-H ----
 
+  // ---- lane fakes (Phase 4 build plan C20): each lane registers its routes in `src/guest/fakes/<lane>.ts` ----
+  const laneRoutes = new Map<RouteKey, FakeRouteHandler>();
+  const lane: FakeLane = {
+    on: (key, handler) => {
+      if (laneRoutes.has(key)) throw new Error(`fake route registered twice: ${key}`);
+      laneRoutes.set(key, handler);
+    },
+    designs,
+    get,
+    emit,
+    fail: (code, message) => {
+      throw new FakeHttpError(code, message);
+    },
+    notBuilt: () => {
+      throw new FakeHttpError('internal', 'Not built yet.');
+    },
+  };
+  const artifactFakes = registerArtifactFakes(lane);
+  registerLayoutFakes(lane);
+  registerWhiteboardFakes(lane);
+  registerDataFakes(lane);
+
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
     const slug = params.slug ?? '';
+    const laneRoute = laneRoutes.get(key);
+    if (laneRoute !== undefined) return laneRoute({ params, query, body });
     switch (key) {
       case 'GET /health':
         return { ok: true, version: '0.1.0-fake', epoch };
@@ -1175,7 +1226,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           .map(([name, entry]) => summary(name, entry))
           .filter((item) => (!query.kind || item.kind === query.kind) && (!query.q || item.title.toLowerCase().includes(query.q.toLowerCase())))
           .sort((a, b) => b.updated.localeCompare(a.updated));
-        return { root, designs: list, loose: looseList() };
+        // Phase 4: the new-type cards (src/guest/fakes/artifacts.ts); a kind filter lists only designs.
+        return { root, designs: list, loose: looseList(), artifacts: query.kind ? [] : artifactFakes.list() };
       }
       case 'POST /loose/import': {
         const name = String(body.name);
@@ -1285,6 +1337,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         outbox.value = {
           sessionId: String(body.sessionId),
           slug: String(body.slug),
+          ...(typeof body.system === 'string' ? { system: body.system } : {}),
           text: String(body.text),
           commentIds: Array.isArray(body.commentIds) ? body.commentIds.map(String) : [],
           version: typeof body.version === 'number' ? body.version : null,
@@ -1450,6 +1503,17 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'GET /presets':
         return { presets: PRESETS };
       case 'POST /chip': {
+        // Phase 4 Something else (AD-L4), as the real route: no folder is made; the chip asks the agent to pick a type.
+        if (body.anyType === true) {
+          if (body.kind !== undefined) throw new FakeHttpError('bad-request', 'Send either a type or "anyType", not both.');
+          const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
+          if (brief === '') throw new FakeHttpError('bad-request', 'Say what you want made, so the agent can pick the type.');
+          const sessionId = typeof body.sessionId === 'string' ? body.sessionId : null;
+          return {
+            slug: '',
+            chip: buildAnyTypeChip({ brief, designsRoot: root, sessionId, checkCommand: null, nonce: String(Date.now()) }),
+          };
+        }
         const kind = body.kind === 'page' ? 'page' : 'canvas';
         const brief = typeof body.brief === 'string' ? body.brief : '';
         const title = brief ? brief.slice(0, 60) : kind === 'page' ? 'Untitled page' : 'Untitled design';
@@ -1722,6 +1786,14 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         throw new FakeHttpError('not-found', 'That scan is no longer available. Scan the folder again.');
       }
       // ---- end Phase 2.6 E1 ----
+      // Phase 4 T0 (library and canvas §E rows 3 to 7): the system routes answer as the service's stubs do
+      // until WP-S-B, WP-S-C and WP-S-F build them.
+      case 'GET /systems/:id/review-updates':
+      case 'POST /systems/:id/review-updates':
+      case 'POST /systems/:id/review-updates/undo':
+      case 'GET /systems/:id/files':
+      case 'GET /systems/:id/code-changed':
+        throw new FakeHttpError('internal', 'Not built yet.');
     }
   };
 
@@ -1773,6 +1845,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       return fromFile.left;
     },
     references,
+    artifacts: artifactFakes.items,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },

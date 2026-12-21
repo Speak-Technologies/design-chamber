@@ -158,6 +158,7 @@
       "**Sandbox & CSP**: every guest iframe has `sandbox` without `allow-same-origin` for agent HTML, a CSP, a srcdoc/blob feed, and `postMessage` source/origin checked both ways; the token and host bridge never reach a guest. Try a design that attempts to read `parent`, call the service, and navigate the top frame.",
       "**Loopback service**: bound to 127.0.0.1; bearer token required on every route, assets, thumbnails and export included; wrong and missing token rejected; path containment attacked with `..`, absolute paths, encoded and backslash variants, drive letters and symlinks.",
       "**Filesystem writes**: only inside the designs root; atomic; snapshot before overwrite; nothing deleted that the service did not create (Delete moves a design to `<root>/.trash`); changing the folder never moves existing designs; behaviour on a missing or unwritable folder.",
+      "**Older builds safe**: a folder with an `artifact.json` or an unshipped type is classified with `classifyFolder` first, shown inert and never changed (mutating routes answer 409).",
       "**Untrusted HTML**: renders only in a sandboxed iframe; single-file export inlines assets without executing anything; comment selectors and snippets are escaped wherever shown or sent to chat; thumbnails fall back to a live mini-iframe when headless Chrome is missing.",
       "**Theme fidelity**: host tokens only (grep UI sources for raw hex), live theme switch, light and dark, contrast at AA."
     ]
@@ -273,7 +274,7 @@
       "description": "Use ONLY when designing the implementation approach for a feature or solving a cross-cutting architectural problem. Produces a senior-level technical spec, threat model and edge cases included, that a developer can implement without questions. Do NOT use for writing code."
     },
     "backend-developer": {
-      "focus": "All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent",
+      "focus": "All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**` and `fakes/*.ts`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent",
       "hands_off_to": "main agent (then qa-tester)",
       "template": "backend-developer-design-chamber",
       "body_file": ".agents/roles/backend-developer.md",
@@ -285,7 +286,7 @@
       "description": "Use when building or modifying {{stack.data_layer_summary}}. Frontend UI and pages belong to ui-ux-developer."
     },
     "ui-ux-developer": {
-      "focus": "Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles.css`) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars",
+      "focus": "Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles/<lane>.css`; `src/ui/styles.css` itself is the main agent's) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars",
       "hands_off_to": "main agent (then qa-tester)",
       "description": "Use when building or modifying UI in `src/ui/**` and `test/ui/**` (panel and page markup, styles, layouts, the visual harness, accessibility), native to the OpenChamber look. Service, shared types, guest logic, CLI, plugin and other tests belong to backend-developer.",
       "template": "ui-ux-developer-design-chamber",

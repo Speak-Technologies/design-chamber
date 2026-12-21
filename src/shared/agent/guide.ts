@@ -8,6 +8,7 @@
 // The root path is the only outside input. A root holding a control character (a newline
 // would start a new instruction line) is refused here as well as in `PUT /settings`.
 
+import { ARTIFACT_TYPES, type ArtifactTypeId, type ArtifactTypeSpec } from '../artifact-types.ts';
 import { AGENTS_SNIPPET_MAX, GUIDE_TEXT_MAX, SKILL_DESCRIPTION_MAX, SKILL_TEXT_MAX } from '../limits.ts';
 import { guideMarkerLine, OWNERSHIP_PLACEHOLDER, withOwnershipHash } from './ownership.ts';
 
@@ -23,12 +24,15 @@ export const CHECK_TOOL_NAME = 'design_check';
 /** The plugin's read tools (src/plugin/read-tools.ts names them the same; a test holds the two together). */
 export const LIST_TOOL_NAME = 'design_list';
 export const READ_TOOL_NAME = 'design_read';
+/** The plugin's picture-one-thing tool (playbook C.3); src/plugin/look-tool.ts registers it under this name. */
+export const LOOK_TOOL_NAME = 'design_look';
 
 /** The bundled skill's description: the host reads it to decide when to load the skill, so it names the words users say. */
 export const SKILL_DESCRIPTION: string =
-  'Use when the user asks for a design, mockup, wireframe, UI screen, landing page, prototype or design canvas, wants ' +
-  'something to look like their app, or mentions Design Chamber, the Designs folder, a design system or their pins. ' +
-  'Covers where designs go, following the project, and design_list, design_read and design_check.';
+  'Use when the user asks for a design, mockup, wireframe, UI screen, landing page, website, prototype, design canvas, ' +
+  'deck, carousel, social post, ad, poster, email, storyboard, mind map, whiteboard, diagram, roadmap or dashboard, ' +
+  'wants something to look like their app, or mentions Design Chamber, the Designs folder, a design system or their pins. ' +
+  'Covers which type to make, where it goes, following the project, and design_list, design_read, design_check and design_look.';
 
 /** The description older versions installed from Settings carried: `buildSkillDoc` must rebuild that copy byte for byte. */
 const SETTINGS_SKILL_DESCRIPTION =
@@ -39,6 +43,48 @@ const SETTINGS_SKILL_DESCRIPTION =
 /** Use the project (use-the-project spec §2.5), word for word as the instructions note says it. */
 export const PROJECT_LINE =
   'A new design for a project follows the project: its own design system if Design Chamber has one, else its design files, components and screens. Read them before you draw.';
+
+/** The words the instructions note and the chip use for a type, in the order the chooser lists them (playbook B.6). */
+const TYPE_PHRASES: ReadonlyArray<readonly [ArtifactTypeId, string]> = [
+  ['page', 'a page'],
+  ['canvas', 'a canvas'],
+  ['system', 'a design system'],
+  ['whiteboard', 'a whiteboard'],
+  ['data', 'a data page'],
+];
+
+/** "a page", "a canvas", ... for each type `types` ships, leaving out `omit`. */
+export const shippedTypePhrases = (types: readonly Readonly<ArtifactTypeSpec>[] = ARTIFACT_TYPES, omit: readonly ArtifactTypeId[] = []): string[] =>
+  TYPE_PHRASES.filter(([id]) => !omit.includes(id) && types.some((spec) => spec.id === id && spec.shipped)).map(([, phrase]) => phrase);
+
+/**
+ * The chooser's type lines (rules/CHOOSER.md) without their "Read reference/<type>.md." tails, for the shipped
+ * types only; the last line, the ways out, is always there. test/agent/playbook-docs.test.ts holds this text and
+ * the chooser together.
+ */
+const TYPE_LINES: ReadonlyArray<readonly [ArtifactTypeId | null, string]> = [
+  ['page', '- Page: one HTML page shown full screen. A landing page, one email, a poster, a one-page report.'],
+  ['canvas', '- Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare.'],
+  ['system', '- Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill.'],
+  ['whiteboard', '- Whiteboard: a free board of stickies, shapes, arrows, mind maps, pictures and sections that the user moves by hand. Mind maps, brainstorms, retros, journeys, architecture, roadmaps.'],
+  ['data', "- Data page: the user's real numbers from files or live sources, as headline numbers, charts and tables that trace back to their rows."],
+  [null, '- PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types.'],
+];
+
+/** The guide's Types section: the lines for the shipped types, then where the worked examples are. Ends with a blank line. */
+const typesSection = (types: readonly Readonly<ArtifactTypeSpec>[]): string[] => [
+  '## Types',
+  '',
+  'Before you write a file, pick what to make, and say it in one line with the reason:',
+  '',
+  ...guideTypeLines(types),
+  '',
+  "The design-chamber skill's reference/choose.md has worked examples.",
+  '',
+];
+
+export const guideTypeLines = (types: readonly Readonly<ArtifactTypeSpec>[] = ARTIFACT_TYPES): string[] =>
+  TYPE_LINES.filter(([id]) => id === null || types.some((spec) => spec.id === id && spec.shipped)).map(([, line]) => line);
 
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
@@ -125,10 +171,11 @@ const checkSectionLines = (checkCommand: string | null): string[] => [
 
 /** The read tools (use-the-project spec §2.5); outside OpenChamber, the same launcher with another verb, or the files themselves. */
 const libraryToolLines = (checkCommand: string | null): string[] => [
-  `To see the library, the user's pins and what they have open, use the ${code(LIST_TOOL_NAME)} and ${code(READ_TOOL_NAME)} tools.`,
+  `To see the library, the user's pins and what they have open, use the ${code(LIST_TOOL_NAME)} and ${code(READ_TOOL_NAME)} tools. ` +
+    `To see one part of a design up close, use ${code(LOOK_TOOL_NAME)}.`,
   checkCommand === null
     ? "If you don't have them, read the comments in a design's design.json and its `.chamber/check.json` yourself; never change either."
-    : `If you don't have them, run the check command above with ${code('list')} or ${code('read <slug>')} in place of ${code('check <slug>')}.`,
+    : `If you don't have them, run the check command above with ${code('list')}, ${code('read <slug>')} or ${code('look <slug>')} in place of ${code('check <slug>')}.`,
 ];
 
 export type AgentGuideInput = {
@@ -136,15 +183,17 @@ export type AgentGuideInput = {
   platform: NodeJS.Platform;
   /** The check command with the literal `<slug>`, or `null` when the launcher is not in place. */
   checkCommand?: string | null;
+  /** This build's registry (the shipped types are listed); a test passes a copy with a type flipped. */
+  types?: readonly Readonly<ArtifactTypeSpec>[];
 };
 
 /** The guide at `<root>/AGENTS.md` (§4), marker on line 1 with its hash filled in. */
-export const buildAgentGuide = ({ root, platform, checkCommand = null }: AgentGuideInput): string => {
+export const buildAgentGuide = ({ root, platform, checkCommand = null, types = ARTIFACT_TYPES }: AgentGuideInput): string => {
   assertRoot(root);
   const sep = platform === 'win32' ? '\\' : '/';
   const designFolder = joinWith(sep, root, '<slug>') + sep;
   const foldersFile = joinWith(sep, root, '.chamber', 'folders.json');
-  const lines = [
+  const linesFor = (withTypes: boolean): string[] => [
     guideMarkerLine(OWNERSHIP_PLACEHOLDER),
     '# Designs folder (Design Chamber)',
     '',
@@ -161,9 +210,10 @@ export const buildAgentGuide = ({ root, platform, checkCommand = null }: AgentGu
     '',
     '- A **page** is one `index.html`, shown full screen like a browser tab.',
     '- A **canvas** is a wall of screens, each one shown at several device sizes side by side, like Claude Design. Each screen is `screens/<id>.html`.',
-    '- Make a canvas when the user says canvas, or when the work has several screens, steps or boards.',
-    '- A very tall page made of board-like sections works better as a canvas with one screen per board.',
+    '- Make a canvas when the user says canvas, or when the work has several screens or steps.',
+    '- A brainstorm, retro, journey or architecture board is a plan, not screens: put it on a page.',
     '',
+    ...(withTypes ? typesSection(types) : []),
     '## Write order',
     '',
     '1. Create the design folder.',
@@ -236,7 +286,10 @@ export const buildAgentGuide = ({ root, platform, checkCommand = null }: AgentGu
     'Design Chamber wrote this file and keeps it up to date. If you edit it, Design Chamber stops updating it.',
     '',
   ];
-  return capped(withOwnershipHash(lines.join('\n')), GUIDE_TEXT_MAX, 'guide');
+  // A very long root leaves no room for the type list (the skill and the instructions note have it): the guide
+  // then reads as it did before, and only a root too long even for that is refused.
+  const full = withOwnershipHash(linesFor(true).join('\n'));
+  return capped(full.length <= GUIDE_TEXT_MAX ? full : withOwnershipHash(linesFor(false).join('\n')), GUIDE_TEXT_MAX, 'guide');
 };
 
 export type RetiredGuideInput = { oldRoot: string; newRoot: string };
@@ -282,7 +335,7 @@ export const buildSkillDoc = ({ root, guidePath, checkCommand = null }: SkillDoc
     `- Every design is its own folder, ${code(designFolder)}, never a loose file. The slug uses lower-case letters, digits and hyphens, ` +
       'starts with a letter or digit and is at most 63 characters. Use a new slug, and never edit another design\'s folder unless the user asks.',
     '- A page is one `index.html` shown full screen. A canvas is a wall of screens (`screens/<id>.html`) shown at several device sizes side by side. ' +
-      'Make a canvas when the user says canvas or the work has several screens or boards. A very tall page of board-like sections fits better as a canvas.',
+      'Make a canvas when the user says canvas or the work has several screens. A brainstorm, retro or architecture board is a plan, not screens: put it on a page.',
     '- Write `design.json` first, then the HTML, then `tokens.css`, `DESIGN.md` and `assets/`. design.json holds `"version": 1`, `"kind"` ' +
       '(`"page"` or `"canvas"`), `"title"`, `"updated"`, `"viewports"`, and `"screens"` for a canvas. In an existing design.json change only ' +
       '`title`, `updated`, `viewports`, `screens` and `designSystem`.',

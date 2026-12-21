@@ -123,7 +123,8 @@ export const planExport = (input: PlanInput): ExportPlan => {
       unwritten.push(design.title);
     }
   } else {
-    const wanted = input.what.scope === 'all' ? null : new Set(input.what.screens);
+    // A wall scope (Phase 4 AD-C4) is refused by the route until walls ship; if one ever got here it plans nothing.
+    const wanted = input.what.scope === 'all' ? null : new Set(input.what.scope === 'screens' ? input.what.screens : []);
     const byId = new Map(design.screens.map((screen) => [screen.id, screen] as const));
     for (const screen of wallOrder(design)) {
       if (wanted !== null && !wanted.has(screen.id)) continue;

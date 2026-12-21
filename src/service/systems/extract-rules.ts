@@ -12,7 +12,7 @@ import path from 'node:path';
 
 import type { CodeResyncReview } from '../../shared/api.ts';
 import { SYSTEM_TOKEN_NAME_PATTERN, SYSTEM_TOKENS_MAX } from '../../shared/limits.ts';
-import { classifyToken, isDarkContext, isLightContext, validateTokenValue } from '../../shared/token-edit.ts';
+import { classifyToken, isDarkContext, isLightContext, otherThemeNames, validateTokenValue } from '../../shared/token-edit.ts';
 import { scanFontFaces, scanTokens, type Declaration } from '../../shared/tokens-css.ts';
 import type { ColourGroup, SystemDetail, SystemState, TokenSection } from '../../shared/types.ts';
 import { designDocWhy } from '../discovery.ts';
@@ -94,9 +94,11 @@ export type FileExtraction = {
   /** Token JSON that is not JSON. */
   unreadable: boolean;
   faces: ExtractedFace[];
+  /** Phase 4 A8: themes other than light and dark that hold custom properties (`[data-theme=ocean]`), by name, in file order. */
+  themes: string[];
 };
 
-const emptyExtraction = (): FileExtraction => ({ tokens: [], refused: 0, composite: false, unreadable: false, faces: [] });
+const emptyExtraction = (): FileExtraction => ({ tokens: [], refused: 0, composite: false, unreadable: false, faces: [], themes: [] });
 
 /** Rule 1 of §2.4 only: what any section may hold, or a motion value (its easings call `cubic-bezier(` and `steps(`). */
 const usableValue = (value: string): boolean => validateTokenValue('other', null, value).ok || validateTokenValue('motion', null, value).ok;
@@ -142,7 +144,11 @@ export const extractFromCss = (text: string, file: string): FileExtraction => {
   for (const declaration of scanTokens(text)) {
     const light = isLightContext(declaration.context, 'extraction');
     const dark = !light && isDarkContext(declaration.context, 'extraction');
-    if (!light && !dark) continue; // component styling, not a token
+    if (!light && !dark) {
+      // Not a token Design Chamber reads, but a theme it leaves out is worth saying so (A8); anything else is component styling.
+      for (const theme of otherThemeNames(declaration.context)) if (!out.themes.includes(theme)) out.themes.push(theme);
+      continue;
+    }
     const value = text.slice(declaration.from, declaration.to);
     if (!SYSTEM_TOKEN_NAME_PATTERN.test(declaration.name) || declaration.broken || !usableValue(value)) {
       out.refused += 1;

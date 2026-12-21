@@ -4,9 +4,9 @@
 // On a phone the full-screen page is this app too (`phone-page`, documentation/specs/native-extras.md
 // §2.2): the layout is already built for 320 to 480 px. It reports and remembers as the page, shows no
 // footer hint and no first-run tip, and leaves open requests to the panel tab, which takes them.
+// Every item opens through one dispatcher (`openViewer`), which asks the type registry for the view (Phase 4 §A.6).
 
 import type { SystemOpenTarget } from '../../shared/api.ts';
-import { openNewDialog } from '../components/new-dialog.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { openSheet } from '../components/kit.ts';
@@ -15,7 +15,7 @@ import { reportNothingOpen, reportReturn, startViewReport } from '../components/
 import { mountSettings, type SettingsHandle } from '../components/settings-view.ts';
 import { feed, flows } from '../guest.ts';
 import type { DeviceHelp } from '../model/device-model.ts';
-import { mountDesignView, type DesignViewHandle } from '../wall/design-view.ts';
+import { itemTypeOfSlug, mountItem, noteSystemOpened, startNew, type ItemView, type NewContext } from '../types/registry.ts';
 import { mountSystemsList, type SystemsListHandle } from '../systems/systems-list.ts';
 import { mountBuildChipView, type BuildChipViewHandle } from '../systems/build-chip-view.ts';
 import { mountSystemPage, type SystemPageHandle } from '../systems/system-page.ts';
@@ -40,7 +40,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   // The phone page is already full screen, so it points nowhere.
   const hint = phonePage ? null : rail.help.fullScreenHint;
 
-  let viewer: { slug: string; handle: DesignViewHandle } | null = null;
+  let viewer: { slug: string; handle: ItemView } | null = null;
   /** The design systems list, while it is the view on screen. */
   let systemsView: SystemsListHandle | null = null;
   /** One design system, open from the list (the list stays behind it, hidden, so Back returns to it). */
@@ -72,7 +72,16 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     systemsView = null;
     buildView?.handle.dispose();
     buildView = null;
-    const handle = mountDesignView({ slug, surface: 'panel', actions, onBack: leaveViewer, startIn: options.startIn, hint });
+    const type = itemTypeOfSlug(slug);
+    const handle = type === null ? undefined : mountItem(type, { slug, surface: 'panel', actions, onBack: leaveViewer, ...(options.startIn ? { startIn: options.startIn } : {}), hint });
+    if (handle === undefined) {
+      // An item of a type this build can't open (its row says so too); the list stays as it was.
+      viewer = null;
+      list.el.hidden = false;
+      syncView();
+      toast('info', 'This Design Chamber can’t open that item. Update to open it.');
+      return;
+    }
     viewer = { slug, handle };
     place.remember(slug);
     list.el.hidden = true;
@@ -94,8 +103,8 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
    */
   const openViewer = (slug: string, options: { startIn?: 'view' | 'comment' | 'present' } = {}): void => {
     if (viewer?.slug === slug) {
-      if (options.startIn === 'comment') viewer.handle.startComment();
-      else if (options.startIn === 'present') viewer.handle.startPresent();
+      if (options.startIn === 'comment') viewer.handle.startComment?.();
+      else if (options.startIn === 'present') viewer.handle.startPresent?.();
       return;
     }
     // Another design replaces the open one: the same question as going back.
@@ -219,18 +228,20 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     if (!systemsView) return;
     systemsView.el.hidden = true;
     const handle = mountSystemPage({ id, surface: 'panel', actions, onBack: closeSystemPage, backTo: fromLibrary ? 'library' : undefined });
+    noteSystemOpened(id);
     systemPage = { id, handle, fromLibrary };
     app.append(handle.el);
     handle.focus();
     if (target !== 'page') handle.showTarget(target);
   };
 
+  const newContext: NewContext = { host: app, onCreated: (slug) => openViewer(slug), onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
   const list = mountListView({
     actions,
     onOpen: openViewer,
     onSystems: showSystems,
     onSettings: openSettings,
-    onNew: (kind) => openNewDialog(app, { kind, onCreated: openViewer, onSystems: showSystems }),
+    onNew: (type) => startNew(type, newContext),
     firstRunTip: phonePage ? null : rail.help.firstRunTip,
   });
   app.append(list.el);

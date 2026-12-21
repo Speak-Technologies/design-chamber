@@ -45,7 +45,7 @@ const scenario = async ({ openPage, check, checkSoon, listReady }, { surface, wi
   await openSettings();
   check((await text('.dc-settings-section:has([data-agent-built-in]) .dc-settings-h')) === 'Your agent', `${tag}: the section is called Your agent`);
   check((await text('.dc-settings-section:has([data-agent-built-in]) > .dc-settings-p')) === 'Agents in OpenChamber know Design Chamber while it is on. Nothing to set up.', `${tag}: the line under it says there is nothing to set up`);
-  check((await text(SECTION)) === 'Built in Design rules, the design-chamber skill, and the design_check, design_list and design_read tools.', `${tag}: Built in names the rules, the skill and the three tools (${await text(SECTION)})`);
+  check((await text(SECTION)) === 'Built in Design rules, the design-chamber skill, and the design_check, design_look, design_list and design_read tools.', `${tag}: Built in names the rules, the skill and the four tools (${await text(SECTION)})`);
   check((await text(NOTE)) === 'In every chat Sent Every chat gets a short note about Design Chamber.', `${tag}: In every chat reads Sent (${await text(NOTE)})`);
   check(await p.guest(`return !doc.querySelector('[data-skill-row]')`), `${tag}: no old copy means no Older copy row`);
   check(!(await outsideOpen()), `${tag}: the outside part starts collapsed`);

@@ -2,7 +2,7 @@
 // `ApiRoutes`, so the real UI and guest core can be screenshot-tested without OpenChamber.
 // `fake-transport.ts` puts it behind the host's `serviceRequest`. Sample designs, comments, versions and thumbnails; every mutation emits a change event.
 
-import type { ApiRoutes, EditRequest, OpenRequest, RouteBody, RouteKey, RouteResponse, SettingsResponse, StatusDesignRow, ViewBody } from '../../../src/shared/api.ts';
+import type { ApiRoutes, ArtifactSummary, ChipBody, EditRequest, OpenRequest, RouteBody, RouteKey, RouteResponse, SettingsResponse, StatusDesignRow, ViewBody } from '../../../src/shared/api.ts';
 import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '../../../src/shared/limits.ts';
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { mentionUrlOf } from '../../../src/shared/agent/mention.ts';
@@ -362,10 +362,18 @@ export type FakeBackend = {
   views: () => ViewBody[];
   /** Leaves an open request for a system, as the service does for a chat block's preview button. */
   requestSystemOpen: (system: string, target: 'page' | 'board' | 'preview') => void;
+  /**
+   * Test hooks (Phase 4 library types): items of the other types in `GET /designs` `artifacts` (an unknown-type
+   * folder, a later type's item), and the Something else chips the New dialog sent (`anyType`, no kind).
+   */
+  artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[] };
 };
 
 export const createFakeBackend = (): FakeBackend => {
   const db = seed();
+  /** Phase 4: folders of other types, listed beside the designs (none until a scenario adds one). */
+  const artifactList: ArtifactSummary[] = [];
+  const anyTypeChips: ChipBody[] = [];
   let seq = 0;
   let nextId = 100;
   let root = DEFAULT_ROOT;
@@ -638,7 +646,8 @@ export const createFakeBackend = (): FakeBackend => {
       if (query.q) designs = designs.filter((d) => d.title.toLowerCase().includes((query.q ?? '').toLowerCase()));
       const files = rootVisible() ? [...loose.entries()].map(([name, file]) => ({ name, ...file })).sort((a, b) => b.mtime.localeCompare(a.mtime)) : [];
       const directories = [...new Set(designs.map((d) => d.projectDirectory).filter((d): d is string => d !== null))];
-      return { root, designs, loose: { files, total: files.length }, projectFolders: directories.map((directory) => ({ directory, exists: !missingProjects.has(directory) })) };
+      const artifacts = rootVisible() ? [...artifactList] : [];
+      return { root, designs, ...(artifacts.length > 0 ? { artifacts } : {}), loose: { files, total: files.length }, projectFolders: directories.map((directory) => ({ directory, exists: !missingProjects.has(directory) })) };
     },
     'POST /loose/import': ({ body }) => {
       if (!loose.delete(body.name)) throw new ServiceError('not-found', 'That file is no longer in your designs folder.');
@@ -721,13 +730,23 @@ export const createFakeBackend = (): FakeBackend => {
     // ---- Phase 2.6 F2: the New dialog's chip, with filing (AD-5). The design is made first; a
     // filing failure answers per-target results and never fails the chip. F1 owns the real route. ----
     'POST /chip': ({ body }) => {
+      // Phase 4 Something else: no folder is made; the chip asks the agent to pick a type (AD-L4).
+      if (body.anyType === true && body.kind === undefined) {
+        if (body.brief.trim() === '') throw new ServiceError('bad-request', 'Say what you want made, so the agent can pick the type.');
+        anyTypeChips.push(body);
+        const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `any:${(nextId += 1)}`, title: 'Something new', url: chipUrlOf('any', String(nextId), ''), text: 'Waiting for the agent to pick a type.', data: { slug: '', kind: 'canvas' } };
+        return { slug: '', chip };
+      }
+      // As the real route until Phase 4 WP-L1 widens it: a page or a canvas only.
+      const kind = body.kind;
+      if (kind !== 'page' && kind !== 'canvas') throw new ServiceError('bad-request', 'Say whether the design is a "canvas" or a "page".');
       const title = body.brief.trim() === '' ? 'Untitled design' : body.brief.trim().slice(0, 60);
       const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design';
       const unique = db.has(slug) ? `${slug}-${(nextId += 1)}` : slug;
-      const design = baseDesign({ kind: body.kind, title, brief: body.brief, projectDirectory: body.projectDirectory ?? null, sessionId: body.sessionId ?? null, preset: body.preset ?? null, created: new Date().toISOString(), updated: new Date().toISOString() });
+      const design = baseDesign({ kind, title, brief: body.brief, projectDirectory: body.projectDirectory ?? null, sessionId: body.sessionId ?? null, preset: body.preset ?? null, created: new Date().toISOString(), updated: new Date().toISOString() });
       db.set(unique, { design, palette: SLATE, thumb: 'pending', written: new Set(), external: [], blocked: [], rev: 1, versions: [], dirty: false });
       emit(unique, 'added');
-      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: chipUrlOf('design', unique, ''), text: 'Continue this design.', data: { slug: unique, kind: body.kind } };
+      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: chipUrlOf('design', unique, ''), text: 'Continue this design.', data: { slug: unique, kind } };
       const filing = folderBook.fileDesign(unique, body.filing);
       return filing === undefined ? { slug: unique, chip } : { slug: unique, chip, filing };
     },
@@ -1138,6 +1157,17 @@ export const createFakeBackend = (): FakeBackend => {
       if (!rec) return;
       rec.design.projectDirectory = directory;
       emit(slug, 'design');
+    },
+    artifacts: {
+      add: (summary) => {
+        artifactList.push(summary);
+        emit(summary.slug, 'added');
+      },
+      clear: () => {
+        artifactList.splice(0);
+        emit(null, 'added');
+      },
+      anyTypeChips: () => [...anyTypeChips],
     },
     requestSystemOpen: (system, target) => {
       openRequest = { system, target, created: new Date().toISOString() };
