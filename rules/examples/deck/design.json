@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "kind": "canvas",
+  "title": "Calmer design reviews (deck)",
+  "updated": "2026-12-19T09:00:00Z",
+  "viewports": [
+    { "id": "slide", "label": "Slide", "width": 1920, "height": 1080 }
+  ],
+  "screens": [
+    { "id": "title", "title": "Title", "file": "screens/title.html", "viewports": ["slide"], "description": "Slide 1: the title." },
+    { "id": "problem", "title": "The problem", "file": "screens/problem.html", "viewports": ["slide"], "description": "Slide 2: one idea, notes that arrive mixed." },
+    { "id": "rounds", "title": "Four rounds", "file": "screens/rounds.html", "viewports": ["slide"], "description": "Slide 3: the method in four columns." },
+    { "id": "say", "title": "What to say", "file": "screens/say.html", "viewports": ["slide"], "description": "Slide 4: say and hold, side by side." },
+    { "id": "next", "title": "Next steps", "file": "screens/next.html", "viewports": ["slide"], "description": "Slide 5: three steps and the question." }
+  ],
+  "designSystem": { "confirmed": true },
+  "tweaks": [
+    { "var": "--accent-h", "label": "Accent hue", "kind": "number", "min": 0, "max": 360, "step": 1, "unit": "" },
+    { "var": "--slide-pad", "label": "Slide margin", "kind": "number", "min": 48, "max": 160, "step": 8, "unit": "px" },
+    {
+      "var": "--heading-weight",
+      "label": "Heading weight",
+      "kind": "choice",
+      "options": [
+        { "label": "Medium", "value": "500" },
+        { "label": "Bold", "value": "700" },
+        { "label": "Heavy", "value": "800" }
+      ]
+    }
+  ],
+  "comments": []
+}

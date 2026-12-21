@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>This week · Fieldbox</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../assets/app.css">
+<link rel="stylesheet" href="../assets/home.css">
+</head>
+<body data-screen="home">
+<header class="appbar">
+  <a class="logo" href="home.html" aria-label="Fieldbox, this week"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="leaf" d="M4 20C4 10 10 4 20 4c0 10-6 16-16 16Z"/><path class="vein" d="M5 19L14 10"/></svg> Fieldbox</a>
+  <nav class="tabs" aria-label="Main">
+    <a href="home.html" aria-current="page">This week</a>
+    <a href="box.html">Change box</a>
+    <a href="delivery.html">Delivery</a>
+  </nav>
+  <p class="who">Hana, Millbrook</p>
+</header>
+
+<main class="home">
+  <div>
+    <p class="eyebrow">Thursday 7 January</p>
+    <h1>Your box is on the way</h1>
+    <p class="lead muted">The van left the farm at 7:40 and should reach Orchard Row between 10 and 11.</p>
+
+    <ol class="track" aria-label="Delivery progress">
+      <li><span class="mark mark--done">Packed</span><span class="num muted">06:30</span></li>
+      <li aria-current="step"><span class="mark mark--now">On the way</span><span class="num muted">since 07:40</span></li>
+      <li><span class="mark mark--later">Delivered</span><span class="num muted">by 12:00</span></li>
+    </ol>
+
+    <section class="upcoming" aria-labelledby="coming">
+      <h2 id="coming">Coming up</h2>
+      <ul class="weeks" id="weeks">
+        <li>
+          <span class="when">Thu 14 Jan</span>
+          <span>Medium box</span>
+          <span class="mark mark--later">Planned</span>
+          <span class="row-actions"><a class="btn btn--text" href="box.html">Change</a><a class="btn btn--text" href="home.html">Skip</a></span>
+        </li>
+        <li>
+          <span class="when">Thu 21 Jan</span>
+          <span>Medium box</span>
+          <span class="mark mark--skipped">Skipped</span>
+          <span class="row-actions"><a class="btn btn--text" href="home.html">Resume</a></span>
+        </li>
+        <li>
+          <span class="when">Thu 28 Jan</span>
+          <span>Medium box</span>
+          <span class="mark mark--later">Planned</span>
+          <span class="row-actions"><a class="btn btn--text" href="box.html">Change</a><a class="btn btn--text" href="home.html">Skip</a></span>
+        </li>
+      </ul>
+      <p class="fineprint">Skip by Wednesday evening and you are not charged for that week.</p>
+    </section>
+  </div>
+
+  <aside class="aside" aria-labelledby="inside">
+    <h2 id="inside">In this week's box</h2>
+    <ul class="contents">
+      <li><span>Leeks</span><span>3</span></li>
+      <li><span>Carrots</span><span>1 kg</span></li>
+      <li><span>Kale</span><span>1 bunch</span></li>
+      <li><span>Potatoes</span><span>1.5 kg</span></li>
+      <li><span>Apples</span><span>6</span></li>
+      <li><span>Thyme</span><span>1 bunch</span></li>
+    </ul>
+    <p class="note">Something you never eat? Tell us once and we swap it.</p>
+  </aside>
+</main>
+</body>
+</html>
