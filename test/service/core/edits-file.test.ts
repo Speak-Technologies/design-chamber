@@ -84,6 +84,27 @@ describe('parseHandEdit: structured, validated fields only (AD-7)', () => {
   });
 });
 
+describe('parseUndoStep splices (WP-C6 Replace all): one file, runs ascending and apart, only the replaced text', () => {
+  const SHA_B = 'b'.repeat(64);
+  const step = (extra: Record<string, unknown> = {}) => ({ kind: 'splices', file: 'screens/home.html', runs: [{ start: 3, inserted: 6, removed: 'Sign in' }, { start: 20, inserted: 6, removed: 'Sign&amp;in' }], afterSha: SHA_A, beforeSha: SHA_B, ...extra });
+  test('a valid step reads back as it was written', () => {
+    assert.deepEqual(parseUndoStep(step(), 'demo'), step());
+    assert.ok(parseUndoStep(step({ file: 'index.html' }), 'demo'));
+  });
+  test('a tampered step is dropped: another file, overlapping or backwards runs, no runs, a removed text past the cap, a bad hash', () => {
+    for (const file of ['../x/screens/home.html', 'design.json', 'tokens.css', 'system/base.css', '.trash/demo.home-20260101000000.html']) assert.equal(parseUndoStep(step({ file }), 'demo'), null, file);
+    assert.equal(parseUndoStep(step({ runs: [{ start: 3, inserted: 6, removed: 'a' }, { start: 8, inserted: 1, removed: 'b' }] }), 'demo'), null, 'overlap');
+    assert.equal(parseUndoStep(step({ runs: [{ start: 20, inserted: 1, removed: 'a' }, { start: 3, inserted: 1, removed: 'b' }] }), 'demo'), null, 'backwards');
+    assert.equal(parseUndoStep(step({ runs: [] }), 'demo'), null, 'empty');
+    assert.equal(parseUndoStep(step({ runs: [{ start: -1, inserted: 1, removed: 'a' }] }), 'demo'), null, 'negative');
+    assert.equal(parseUndoStep(step({ runs: [{ start: 0, inserted: 1, removed: 'a'.repeat(40_001) }] }), 'demo'), null, 'removed too long');
+    assert.equal(parseUndoStep(step({ runs: [{ start: 0, inserted: 1 }] }), 'demo'), null, 'no removed');
+    assert.ok(parseUndoStep(step({ runs: Array.from({ length: 10_001 }, (_, at) => ({ start: at, inserted: 0, removed: '' })) }), 'demo') === null, 'too many runs');
+    assert.ok(parseUndoStep(step({ runs: Array.from({ length: 10_000 }, (_, at) => ({ start: at, inserted: 0, removed: '' })) }), 'demo') !== null, 'the cap itself');
+    assert.equal(parseUndoStep(step({ afterSha: 'nope' }), 'demo'), null, 'hash');
+  });
+});
+
 describe('parseUndoStep: an undo can only name this design editable files and its own trash', () => {
   test('valid shapes pass', () => {
     assert.ok(parseUndoStep(splice(), 'demo'));

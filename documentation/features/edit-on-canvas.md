@@ -84,8 +84,10 @@ notes and stickies on it, and shows every place. The rules, the same on the page
    `&` or `<` already in the text into markup is refused.
 7. **Notes.** The user's own notes get the new text; the agent's notes get it as the user's edit of that note, so
    `design.json` is never written. A note left empty or too long refuses the whole Replace.
-8. **Bounds.** 5,000 characters for the find and replace text, 10,000 places, 121 files, and 128 undo runs (one per
-   40,000 characters of a file that changes): past any of them it is refused with a sentence, never cut short.
+8. **Bounds.** 5,000 characters for the find and replace text, 10,000 places and 121 files. The Undo keeps only
+   each place's old text, and must fit in 128 KB (half of the hand-edit record's cap, so earlier Undos are never
+   pushed out): about 1,000 places of short text. Past any bound the Replace is refused with a sentence and a way
+   forward ("Replace in fewer screens at a time, or replace one place at a time."), never cut short.
 
 One version, one Undo that puts every file back byte for byte, one line for the agent ("Replaced "Sign in" with "Log
 in" in 6 places on 3 screens").

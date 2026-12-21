@@ -14,10 +14,12 @@
 //     `notes`) get it as a `noteEdits` text, as a hand edit of a note does; one layout.json patch, undone per path;
 //   - the places replaced, counted again here over every file and note, must equal `expectCount` (what the page
 //     showed); any difference is the stale sentence and nothing is written.
-// The writes run in order as compare-and-swaps; any failure rolls back the ones done (pipeline §2.9), so a Replace
-// all is whole or nothing. One version, one Undo, one ledger line ("Replaced "Sign in" with "Log in" in 6 places on
-// 3 screens"). The undo keeps the replaced runs, never whole files: a file's matches are grouped into runs of at
-// most `UNDO_REMOVED_MAX` characters, one write each.
+// One write per file, in order, each a compare-and-swap; any failure rolls back the ones done (pipeline §2.9), so a
+// Replace all is whole or nothing. One version, one Undo, one ledger line ("Replaced "Sign in" with "Log in" in 6
+// places on 3 screens"). Each file's Undo is one `splices` step that keeps only the replaced text of each place
+// (where its new text sits, and the old raw text), never the file around it. The whole undo record is measured as
+// it will sit in `.chamber/edits.json` and must stay under `REPLACE_UNDO_BYTES_MAX` (half of that file's cap, so
+// the earlier Undos keep their room); past it the Replace is refused before anything is written.
 
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
@@ -27,12 +29,12 @@ import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
 import { planNotesReplace } from '../../shared/find-notes.ts';
 import { FIND_MATCHES_MAX, findTextProblem, planReplace, type FindOptions, type ReplaceSplice } from '../../shared/find-text.ts';
 import { applyLayoutPatch, LAYOUT_FILE, LAYOUT_ID_PATTERN, LAYOUT_TOO_LARGE_MESSAGE, LayoutPatchError, patchOf, serializeLayout, utf8Length } from '../../shared/layout-json.ts';
-import { BOARDS_MAX, HAND_EDIT_QUOTE_MAX, LAYOUT_JSON_MAX_BYTES, SCREENS_MAX, SHA256_PATTERN, SOURCE_TEXT_MAX } from '../../shared/limits.ts';
+import { BOARDS_MAX, EDITS_FILE_MAX_BYTES, HAND_EDIT_QUOTE_MAX, LAYOUT_JSON_MAX_BYTES, SCREENS_MAX, SHA256_PATTERN, SOURCE_TEXT_MAX } from '../../shared/limits.ts';
 import { sourceFileReason } from '../../shared/source-edit.ts';
 import { ApiError } from '../http.ts';
 import { readLayoutFile } from '../layout-file.ts';
 import { LINK_SENTENCE, resolvePlainTarget } from '../paths.ts';
-import { UNDO_REMOVED_MAX, UNDO_STEPS_MAX, screenIdOfFile } from './file.ts';
+import { UNDO_REMOVED_MAX, UNDO_STEPS_MAX, screenIdOfFile, type SpliceRun } from './file.ts';
 import type { OpModule, OpPlan, PlannedStep, RequestOf } from './op-module.ts';
 import { BAD_CHARACTERS_MESSAGE, fileRefusal, TEXT_BAD_EDIT_MESSAGE } from './ops-text.ts';
 
@@ -40,8 +42,8 @@ import { BAD_CHARACTERS_MESSAGE, fileRefusal, TEXT_BAD_EDIT_MESSAGE } from './op
 export const REPLACE_STALE_MESSAGE = 'A file changed since you searched. Search again; nothing was replaced.';
 export const REPLACE_TOO_LONG_MESSAGE = "That's too long to find or replace here. Ask the agent instead.";
 export const REPLACE_TOO_MANY_MESSAGE = `That's more than ${FIND_MATCHES_MAX.toLocaleString('en-US')} places. Replace on fewer screens, or ask the agent.`;
-export const REPLACE_SPREAD_MESSAGE = 'These places are too spread out to undo in one step. Replace on fewer screens, or ask the agent.';
-export const REPLACE_NOT_EXACT_MESSAGE = "Design Chamber couldn't replace this text exactly. Nothing was replaced.";
+export const REPLACE_UNDO_TOO_LARGE_MESSAGE = "That's too much text to undo in one step. Replace in fewer screens at a time, or replace one place at a time.";
+export const REPLACE_NOT_EXACT_MESSAGE = "Design Chamber couldn't replace this text exactly. Nothing was replaced. Ask the agent to make this change.";
 export const REPLACE_FILE_TOO_LARGE_MESSAGE = 'Replacing would make a screen too large to edit here. Nothing was replaced.';
 export const REPLACE_NOTE_TOO_LONG_MESSAGE = 'Replacing would make a note longer than it can be. Nothing was replaced.';
 export const REPLACE_NOTE_EMPTY_MESSAGE = "Replacing would leave a note empty. Notes can't be empty, so nothing was replaced.";
@@ -50,8 +52,13 @@ export const REPLACE_LOCKED_MESSAGE = 'This part is locked. Unlock it to change 
 export const REPLACE_PLACE_GONE_MESSAGE = "That place isn't there any more. Search again; nothing was replaced.";
 export const REPLACE_NOTES_UNREADABLE_MESSAGE = "Your arrangement couldn't be read, so notes can't be changed here. Nothing was replaced.";
 
-/** Bytes all the writes of one Replace all may hold (a file's runs each write the whole file once). */
+/** Bytes all the writes of one Replace all may hold (each file is written once). */
 export const REPLACE_PLAN_BYTES_MAX = 128 * 1024 * 1024;
+/**
+ * Bytes one Replace's undo record may take in `.chamber/edits.json` (as written there): half the file's cap
+ * (`EDITS_FILE_MAX_BYTES`), so the record always fits and the earlier Undos are not pushed out to make room.
+ */
+export const REPLACE_UNDO_BYTES_MAX = EDITS_FILE_MAX_BYTES / 2;
 
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const quoted = (text: string): string => clip(oneLine(text), HAND_EDIT_QUOTE_MAX);
@@ -144,48 +151,36 @@ const readScreen = async (dir: string, rel: string, base: string): Promise<strin
   return text;
 };
 
-// ---- one file's writes ----
+// ---- one file's write ----
 
 /**
- * The writes for one file: its splices grouped into runs whose replaced text fits one undo splice
- * (`UNDO_REMOVED_MAX`), applied in order, each a compare-and-swap on what the one before left.
+ * The one write for a file and its reverse step: each place's new text position (`start` in the text the write
+ * leaves, `inserted` its length) and the raw text it replaced, ascending. Undo puts them back in one write.
  */
-export const fileSteps = (rel: string, source: string, base: string, splices: readonly ReplaceSplice[], finalText: string): PlannedStep[] => {
-  const runs: ReplaceSplice[][] = [];
+export const fileStep = (rel: string, source: string, base: string, splices: readonly ReplaceSplice[], finalText: string): PlannedStep => {
+  const runs: SpliceRun[] = [];
+  let text = '';
+  let at = 0;
   for (const splice of splices) {
-    if (splice.to - splice.from > UNDO_REMOVED_MAX) throw new ApiError('too-large', REPLACE_SPREAD_MESSAGE);
-    const run = runs.at(-1);
-    const first = run?.[0];
-    if (run !== undefined && first !== undefined && splice.to - first.from <= UNDO_REMOVED_MAX) run.push(splice);
-    else runs.push([splice]);
+    const removed = source.slice(splice.from, splice.to);
+    // One place's raw text past what a stored run may hold (an entity-heavy match): too much to keep for Undo.
+    if (removed.length > UNDO_REMOVED_MAX) throw new ApiError('too-large', REPLACE_UNDO_TOO_LARGE_MESSAGE);
+    text += source.slice(at, splice.from);
+    runs.push({ start: text.length, inserted: splice.replacement.length, removed });
+    text += splice.replacement;
+    at = splice.to;
   }
-  const steps: PlannedStep[] = [];
-  let text = source;
-  let shift = 0;
-  let expectSha = base;
-  for (const run of runs) {
-    const first = run[0];
-    const last = run.at(-1);
-    if (first === undefined || last === undefined) continue;
-    let replaced = '';
-    let at = first.from;
-    for (const splice of run) {
-      replaced += source.slice(at, splice.from) + splice.replacement;
-      at = splice.to;
-    }
-    replaced += source.slice(at, last.to);
-    const removed = source.slice(first.from, last.to);
-    const start = first.from + shift;
-    text = text.slice(0, start) + replaced + text.slice(start + removed.length);
-    shift += replaced.length - removed.length;
-    const bytes = Buffer.from(text, 'utf8');
-    const afterSha = sha256(bytes);
-    steps.push({ kind: 'write', rel, expectSha, bytes, undo: { kind: 'splice', file: rel, start, inserted: replaced.length, removed, afterSha, beforeSha: expectSha } });
-    expectSha = afterSha;
-  }
-  // The runs together must give exactly the planned text (re-scanned by `planReplace`).
+  text += source.slice(at);
+  // The splices must give exactly the planned text (re-scanned by `planReplace`).
   if (text !== finalText) throw new ApiError('invalid', REPLACE_NOT_EXACT_MESSAGE);
-  return steps;
+  const bytes = Buffer.from(text, 'utf8');
+  return { kind: 'write', rel, expectSha: base, bytes, undo: { kind: 'splices', file: rel, runs, afterSha: sha256(bytes), beforeSha: base } };
+};
+
+/** What the reverse steps take in `.chamber/edits.json`, written as that file is (two-space indent, at a record's depth). */
+export const undoBytesOf = (steps: readonly PlannedStep[]): number => {
+  const undo = steps.flatMap((step) => ('undo' in step && typeof step.undo === 'object' ? [step.undo] : []));
+  return Buffer.byteLength(JSON.stringify({ undo: [{ steps: undo }] }, null, 2), 'utf8');
 };
 
 // ---- the op ----
@@ -238,11 +233,10 @@ export const replaceTextOp: OpModule<RequestOf<'replace-text'>> = {
       if (count > FIND_MATCHES_MAX) throw tooMany();
       if (plan.count === 0) continue;
       screens += 1;
-      for (const step of fileSteps(entry.file, source, entry.base, plan.splices, plan.text)) {
-        if (step.kind === 'write') planBytes += step.bytes.length;
-        if (planBytes > REPLACE_PLAN_BYTES_MAX) throw new ApiError('too-large', REPLACE_SPREAD_MESSAGE);
-        steps.push(step);
-      }
+      const step = fileStep(entry.file, source, entry.base, plan.splices, plan.text);
+      planBytes += step.kind === 'write' ? step.bytes.length : 0;
+      if (planBytes > REPLACE_PLAN_BYTES_MAX) throw new ApiError('too-large', REPLACE_UNDO_TOO_LARGE_MESSAGE);
+      steps.push(step);
     }
 
     if (request.notes.length > 0) {
@@ -282,7 +276,7 @@ export const replaceTextOp: OpModule<RequestOf<'replace-text'>> = {
 
     // What the page showed must be what is here now: one count over every file and note.
     if (count !== request.expectCount) throw stale();
-    if (steps.length > UNDO_STEPS_MAX) throw new ApiError('too-large', REPLACE_SPREAD_MESSAGE);
+    if (steps.length > UNDO_STEPS_MAX || undoBytesOf(steps) > REPLACE_UNDO_BYTES_MAX) throw new ApiError('too-large', REPLACE_UNDO_TOO_LARGE_MESSAGE);
     const find = quoted(request.find);
     const replace = quoted(request.replace);
     return {

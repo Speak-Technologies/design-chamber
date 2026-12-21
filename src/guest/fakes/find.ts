@@ -2,7 +2,7 @@
 // phase-4-library-and-canvas-technical.md AD-H7; WP-C6). Each runs the service's own pure halves on the fake design's
 // text, with the service's sentences: `locateElement`, `planGoto` and the lock rule for a link; `planReplace` (text
 // nodes only, re-scanned), `planNotesReplace` and the one count check for Replace all. It does not re-implement
-// links, the file caps, the undo runs or the writes; its Undo puts back the whole snapshot, as every fake op's does.
+// links, the file caps, the undo budget or the writes; its Undo puts back the whole snapshot, as every fake op's does.
 
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
 import { elementLabelOf, locateElement, SCRIPT_MADE_MESSAGE } from '../../shared/element-target.ts';
@@ -19,7 +19,7 @@ import {
   planGoto,
 } from '../../shared/goto-edit.ts';
 import { applyLayoutPatch, LAYOUT_FILE, parseLayoutText, serializeLayout } from '../../shared/layout-json.ts';
-import { HAND_EDIT_QUOTE_MAX } from '../../shared/limits.ts';
+import { HAND_EDIT_QUOTE_MAX, SCREENS_MAX } from '../../shared/limits.ts';
 import { MEDIA_NOT_EXACT_MESSAGE, MEDIA_UNREADABLE_MESSAGE } from '../../shared/media-edit.ts';
 import { scanHtml } from '../../shared/source-edit.ts';
 import { STYLE_TOO_LONG_MESSAGE } from '../../shared/style-edit.ts';
@@ -39,7 +39,7 @@ export const FAKE_REPLACE_STALE = 'A file changed since you searched. Search aga
 const REPLACE_TOO_LONG = "That's too long to find or replace here. Ask the agent instead.";
 const REPLACE_TOO_MANY = "That's more than 10,000 places. Replace on fewer screens, or ask the agent.";
 const REPLACE_PLACE_GONE = "That place isn't there any more. Search again; nothing was replaced.";
-const REPLACE_NOT_EXACT = "Design Chamber couldn't replace this text exactly. Nothing was replaced.";
+const REPLACE_NOT_EXACT = "Design Chamber couldn't replace this text exactly. Nothing was replaced. Ask the agent to make this change.";
 const REPLACE_FILE_TOO_LARGE = 'Replacing would make a screen too large to edit here. Nothing was replaced.';
 const REPLACE_NOTE_TOO_LONG = 'Replacing would make a note longer than it can be. Nothing was replaced.';
 const REPLACE_NOTE_EMPTY = "Replacing would leave a note empty. Notes can't be empty, so nothing was replaced.";
@@ -115,9 +115,16 @@ export const planFakeReplace = (entry: FakeDesign, body: Record<string, unknown>
     if (problem === 'characters') return fail('bad-request', BAD_CHARACTERS);
     if (problem === 'empty') return fail('bad-request', BAD_EDIT);
   }
-  const files = Array.isArray(body.files) ? body.files : null;
+  // The service's request shape (ops-replace.ts `parseReplaceRequest`): exact keys, at most 121 unique files, no
+  // layout.json or notes on a page.
+  const keys = ['op', 'files', 'find', 'replace', 'matchCase', 'wholeWord', 'expectCount', 'notes'];
+  if (Object.keys(body).length !== keys.length + (Object.hasOwn(body, 'at') ? 1 : 0) || !keys.every((key) => Object.hasOwn(body, key))) return fail('bad-request', BAD_EDIT);
+  const files = Array.isArray(body.files) && body.files.length <= SCREENS_MAX + 1 ? body.files : null;
   const ids = Array.isArray(body.notes) && body.notes.every((id): id is string => typeof id === 'string') ? body.notes : null;
   if (files === null || ids === null || (files.length === 0 && ids.length === 0)) return fail('bad-request', BAD_EDIT);
+  const names = files.map((item) => (isRecord(item) && Object.keys(item).length === 2 ? item.file : null));
+  if (new Set(names).size !== names.length) return fail('bad-request', BAD_EDIT);
+  if (entry.design.kind === 'page' && (names.includes(LAYOUT_FILE) || ids.length > 0)) return fail('bad-request', BAD_EDIT);
   // Replace one place: the same rules as the service's `parseAt` (ops-replace.ts).
   let only: number | undefined;
   if (Object.hasOwn(body, 'at')) {

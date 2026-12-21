@@ -516,6 +516,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
     switch (step.kind) {
       case 'splice':
         return exec.reverseSplice(run, step);
+      case 'splices':
+        return exec.reverseSplices(run, step);
       case 'screens': {
         const before = step.before;
         const sizes = step.viewports;
@@ -584,6 +586,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
     for (const step of [...record.steps].reverse()) {
       switch (step.kind) {
         case 'splice':
+        case 'splices':
           if ((await shaAt(step.file)) !== step.afterSha) throw stale(run);
           virtual.set(step.file, step.beforeSha);
           break;

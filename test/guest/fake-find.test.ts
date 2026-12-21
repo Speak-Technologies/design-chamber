@@ -10,7 +10,7 @@ import { createFakeService, fakeHash } from '../../src/guest/fake-services.ts';
 import { FAKE_LOCKED_MESSAGE, FAKE_REPLACE_STALE } from '../../src/guest/fakes/find.ts';
 import { createServiceClient, ServiceError } from '../../src/guest/service-client.ts';
 import { LOCKED_PART_MESSAGE } from '../../src/service/edits/ops-goto.ts';
-import { REPLACE_LOCKED_MESSAGE, REPLACE_NOTE_EMPTY_MESSAGE, REPLACE_PLACE_GONE_MESSAGE, REPLACE_STALE_MESSAGE, REPLACE_TOO_MANY_MESSAGE } from '../../src/service/edits/ops-replace.ts';
+import { REPLACE_LOCKED_MESSAGE, REPLACE_NOT_EXACT_MESSAGE, REPLACE_NOTE_EMPTY_MESSAGE, REPLACE_PLACE_GONE_MESSAGE, REPLACE_STALE_MESSAGE, REPLACE_TOO_MANY_MESSAGE } from '../../src/service/edits/ops-replace.ts';
 import { BAD_CHARACTERS_MESSAGE } from '../../src/service/edits/ops-text.ts';
 import type { EditRequest } from '../../src/shared/api.ts';
 import { screenFileOf } from '../../src/shared/design-json.ts';
@@ -50,10 +50,22 @@ const rig = () => {
 
 const rejectsWith = (message: string) => (error: unknown): boolean => error instanceof ServiceError && error.message === message;
 
+test('fake Replace all refuses the shapes the service refuses: extra keys, repeated or too many files', async () => {
+  const { rel, edit, replaceBody, text } = rig();
+  const isBad = (error: unknown): boolean => error instanceof ServiceError && error.status === 400;
+  await assert.rejects(edit({ ...replaceBody(), extra: true }), isBad);
+  const [one] = replaceBody().files;
+  await assert.rejects(edit(replaceBody({ files: [one, one] })), isBad);
+  await assert.rejects(edit(replaceBody({ files: Array.from({ length: 122 }, (_, at) => ({ file: `screens/s${at}.html`, base: one?.base })) })), isBad);
+  assert.equal(text(), HTML);
+  assert.ok(rel);
+});
+
 test("the fake's sentences are the service's", () => {
   assert.equal(FAKE_LOCKED_MESSAGE, LOCKED_PART_MESSAGE);
   assert.equal(FAKE_REPLACE_STALE, REPLACE_STALE_MESSAGE);
   assert.equal(REPLACE_LOCKED_MESSAGE, LOCKED_PART_MESSAGE);
+  assert.match(REPLACE_NOT_EXACT_MESSAGE, /Ask the agent to make this change\.$/);
 });
 
 test('fake Replace one place: only that place, a gone or locked one refused, a bad position unreadable', async () => {

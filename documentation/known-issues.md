@@ -767,3 +767,20 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the same join as KI-215
 **Fix prompt:**
 > When KI-215 is fixed, check `goto` and `replace-text` go through `planFakeGoto` and `planFakeReplace` in the harness too, and drop any routes the find scenarios added
+
+### KI-228: Replace one place in a screen with more than 10,000 places answers the Replace all sentence
+🟣 Minor · found 2026-12-21 (QA C6 round 1) · `src/service/edits/ops-replace.ts`, `src/shared/find-text.ts` (`planReplace` with `only`) · owner: backend-developer
+**What:** a single-place Replace (`at`) in a screen whose search is capped answers "That's more than 10,000 places. Replace on fewer screens, or ask the agent.", which is not in the contract's `at` table and does not fit one place
+**Who:** the OpenChamber user · **Seen:** visible · **Happens:** a screen with more than 10,000 places of the query · **Effect:** a sentence that names screens when they asked for one place
+**Why not fixed now:** rare (10,000 places in one screen); logged by the QA round
+**Fix prompt:**
+> In `replaceTextOp.plan`, when `request.at` is set and `planReplace` answers 'too-many', answer a sentence fitted to one place ("This screen has too many places to pick one. Use Edit text on it, or ask the agent."), add it to the `at` table in `documentation/specs/phase-4-c6-ui-contract.md`, or have the page offer no single Replace when the search is capped. Test in `test/service/core/qa-c6-attacks.test.ts` (the bounds test records today's answer)
+
+### KI-229: A lock on misnested markup can be missed by the link and Replace checks
+🟣 Minor · found 2026-12-21 (QA C6 round 1) · `src/shared/find-text.ts` (`selectorsOf`, `lockedBy`), `src/service/edits/ops-goto.ts`, `src/service/edits/ops-replace.ts` · owner: backend-developer
+**What:** on misnested markup (`<p><div>`, an `<a>` inside an `<a>`, an `<h1>` inside an `<h2>`) the browser moves elements, so the scanner's path and the frame's path differ and `lockedBy` can miss the lock: a Replace or a link can change a locked part. An extension of KI-213
+**Who:** the OpenChamber user · **Seen:** visible (a locked part changed) · **Happens:** only on markup the browser repairs · **Effect:** a lock that does not hold there
+**Why not fixed now:** it needs the lock anchors resolved in the frame, the fix KI-213 proposes
+**Fix prompt:**
+> With KI-213's fix (lock anchors resolved in the frame by text and tag first, then path), have the page send the locked parts it resolved, or resolve the anchors on the service by text and tag as `locateElement` does, and refuse a Replace or link whose target the scanner and the frame place differently. Test with `<p><div>Sign in</div></p>` under a lock on the div
+

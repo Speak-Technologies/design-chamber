@@ -225,10 +225,10 @@ describe('QA C6: goto hostile values', () => {
 });
 
 describe('QA C6: one Undo (contract: "One version, one Undo")', () => {
-  // 10 screens of about 30 KB with "Sign in" in the header and the footer: each file is one undo run that keeps
-  // the whole span between the two places, so the record passes the 256 KB edits.json cap. Today the edit stands
-  // with undoable: false and serializeEditsFile drops every older Undo to make room (the earlier edit's too).
-  test('a Replace all over ten ordinary screens keeps its Undo and the Undo of the edit before it', { todo: 'QA C6 round 1 finding 1: fails today (undoable false, the earlier Undo dropped); drop this todo with the fix' }, async (t) => {
+  // 10 screens of about 30 KB with "Sign in" in the header and the footer. Round 1 kept the whole span between the
+  // two places in each undo run, so the record passed the 256 KB edits.json cap: the edit stood with undoable: false
+  // and serializeEditsFile dropped every older Undo. The undo record now keeps only the replaced text.
+  test('a Replace all over ten ordinary screens keeps its Undo and the Undo of the edit before it', async (t) => {
     const rig = await setup(t);
     const section = (n: number): string => `<section><h2>Feature ${n}</h2><p>${'Fresh coffee from small farms, roasted each week and sent to your door. '.repeat(6)}</p></section>\n`;
     const screen = `<!doctype html><html><head><title>Shop</title></head><body>\n<header><nav><a href="#">Sign in</a></nav></header>\n<main>\n${Array.from({ length: 60 }, (_, n) => section(n)).join('')}</main>\n<footer><p>Already a member? Sign in</p></footer>\n</body></html>\n`;

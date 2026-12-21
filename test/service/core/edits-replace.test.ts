@@ -14,14 +14,15 @@ import { describe, test, type TestContext } from 'node:test';
 import { FIND_MATCHES_MAX } from '../../../src/shared/find-text.ts';
 import type { HandEdit, VersionEntry } from '../../../src/shared/types.ts';
 import { buildHandEditsBlock } from '../../../src/shared/agent/hand-edits.ts';
-import { ROLLED_BACK_MESSAGE } from '../../../src/service/edits/execute.ts';
+import { ROLLED_BACK_MESSAGE, UNDO_GONE_MESSAGE } from '../../../src/service/edits/execute.ts';
 import type { OpModules } from '../../../src/service/edits/op-module.ts';
 import {
   REPLACE_FILE_TOO_LARGE_MESSAGE,
   REPLACE_LOCKED_MESSAGE,
   REPLACE_PLACE_GONE_MESSAGE,
   REPLACE_NOTE_EMPTY_MESSAGE,
-  REPLACE_SPREAD_MESSAGE,
+  REPLACE_UNDO_BYTES_MAX,
+  REPLACE_UNDO_TOO_LARGE_MESSAGE,
   REPLACE_STALE_MESSAGE,
   REPLACE_TOO_LONG_MESSAGE,
   REPLACE_TOO_MANY_MESSAGE,
@@ -227,42 +228,98 @@ describe('op replace-text: Replace all', () => {
     assert.equal((await ledgerOf(rig.tmp)).length, 1);
   });
 
-  test('matches far apart are written as several runs, and Undo still puts every byte back', async (t) => {
+  test('matches far apart are one write and one reverse step that keeps only the replaced text; Undo puts every byte back', async (t) => {
     const rig = await setup(t);
     const filler = `<p>${'filler text '.repeat(5_000)}</p>`;
     const long = page(`<p>Sign in</p>${filler}<p>Sign in</p>${filler}<p>Sign in</p>`);
     await make(rig, { 'screens/plain.html': long });
     const answer = await replaceAll(rig, { files: await filesOf(rig, ['screens/plain.html']), expectCount: 3 });
     const want = page(`<p>Log in</p>${filler}<p>Log in</p>${filler}<p>Log in</p>`);
-    assert.ok((await rig.tmp.read('shop/screens/plain.html')) === want, 'the three runs replaced, nothing else');
-    const edits = JSON.parse(await rig.tmp.read('shop/.chamber/edits.json')) as { undo: { steps: unknown[] }[] };
-    assert.equal(edits.undo[0]?.steps.length, 3, 'three runs, each its own splice');
+    assert.ok((await rig.tmp.read('shop/screens/plain.html')) === want, 'the three places replaced, nothing else');
+    const edits = JSON.parse(await rig.tmp.read('shop/.chamber/edits.json')) as { undo: { steps: { kind: string; runs?: { removed: string }[] }[] }[] };
+    const steps = edits.undo[0]?.steps ?? [];
+    assert.equal(steps.length, 1, 'one reverse step for the file');
+    assert.equal(steps[0]?.kind, 'splices');
+    assert.deepEqual(steps[0]?.runs?.map((run) => run.removed), ['Sign in', 'Sign in', 'Sign in'], 'only the replaced text is kept');
+    assert.ok(Buffer.byteLength(await rig.tmp.read('shop/.chamber/edits.json')) < 4_000, 'the record stays small');
     await rig.edits.undo('shop', answer.edit.id);
     assert.ok((await readFile(rig.tmp.at('shop/screens/plain.html'))).equals(Buffer.from(long)));
   });
 
-  test(`more than ${FIND_MATCHES_MAX.toLocaleString('en-US')} places, or runs too spread out to undo, are refused`, async (t) => {
+  test('a stored undo record changed by hand never writes: the result must hash to the bytes from before', async (t) => {
+    const rig = await setup(t);
+    await make(rig);
+    const answer = await replaceAll(rig, { files: await filesOf(rig, ['screens/about.html']), expectCount: 2 });
+    const after = await rig.tmp.read('shop/screens/about.html');
+    const path = rig.tmp.at('shop/.chamber/edits.json');
+    const edits = JSON.parse(await readFile(path, 'utf8')) as { undo: { steps: { runs: { removed: string }[] }[] }[] };
+    const run = edits.undo[0]?.steps[0]?.runs[0];
+    assert.ok(run);
+    run.removed = '<script>alert(1)</script>';
+    await writeFile(path, `${JSON.stringify(edits, null, 2)}\n`);
+    await assert.rejects(rig.edits.undo('shop', answer.edit.id), (error: unknown) => error instanceof ApiError && error.message === UNDO_GONE_MESSAGE);
+    assert.equal(await rig.tmp.read('shop/screens/about.html'), after);
+  });
+
+  test("Undo after the agent changed a file is refused whole: nothing put back anywhere", async (t) => {
+    const rig = await setup(t);
+    await make(rig);
+    const answer = await replaceAll(rig, { expectCount: 5 });
+    const home = await rig.tmp.read('shop/screens/home.html');
+    await writeFile(rig.tmp.at('shop/screens/about.html'), 'the agent rewrote this');
+    await assert.rejects(rig.edits.undo('shop', answer.edit.id), (error: unknown) => error instanceof ApiError && error.code === 'stale');
+    assert.equal(await rig.tmp.read('shop/screens/home.html'), home, 'home keeps the replacement');
+    assert.equal(await rig.tmp.read('shop/screens/about.html'), 'the agent rewrote this');
+  });
+
+  test('a realistic Replace all (30 screens of 30 KB, 210 places) keeps its Undo and every earlier Undo', async (t) => {
+    const rig = await setup(t);
+    const body = (n: number): string =>
+      `<header><a href="#">Sign in</a></header>${Array.from({ length: 50 }, (_, k) => `<section><p>${'Fresh coffee from small farms, roasted each week. '.repeat(10)}${k % 10 === n % 10 ? ' Sign in to save it.' : ''}</p></section>`).join('')}<footer><p>Sign in</p></footer>`;
+    const screens = Array.from({ length: 30 }, (_, at) => ({ id: `s${at}`, title: `Screen ${at}`, file: `screens/s${at}.html` }));
+    const files: Record<string, string> = { 'design.json': JSON.stringify({ ...DESIGN, screens, notes: [] }) };
+    for (const [at, screen] of screens.entries()) files[screen.file] = page(body(at));
+    await rig.tmp.writeDesign('shop', files);
+    assert.ok((files['screens/s0.html'] ?? '').length > 25_000);
+    // Two earlier edits, each with its own Undo.
+    const first = await replaceAll(rig, { files: await filesOf(rig, ['screens/s0.html']), find: 'roasted each week.', replace: 'roasted weekly.', matchCase: true, expectCount: 10 * 50 });
+    const second = await replaceAll(rig, { files: await filesOf(rig, ['screens/s1.html']), find: 'Sign in to save it.', replace: 'Sign in to keep it.', expectCount: 5 });
+    const answer = await replaceAll(rig, { files: await filesOf(rig, screens.map((one) => one.file)), find: 'Sign in', replace: 'Log in', wholeWord: true, expectCount: 30 * 7 });
+    assert.equal(answer.edit.undoable, true);
+    const edits = JSON.parse(await rig.tmp.read('shop/.chamber/edits.json')) as { undo: { id: string }[] };
+    assert.deepEqual(edits.undo.map((one) => one.id), [first.edit.id, second.edit.id, answer.edit.id], 'the earlier Undos are kept');
+    await rig.edits.undo('shop', answer.edit.id);
+    await rig.edits.undo('shop', second.edit.id);
+    await rig.edits.undo('shop', first.edit.id);
+    for (const screen of screens) assert.ok((await rig.tmp.read(`shop/${screen.file}`)) === files[screen.file], screen.file);
+  });
+
+  test(`an undo record past ${REPLACE_UNDO_BYTES_MAX / 1024} KB is refused before anything is written, with a way forward`, async (t) => {
+    const rig = await setup(t);
+    const word = 'a'.repeat(5_000);
+    // 30 places of 5,000 characters: about 150 KB of replaced text to keep for Undo.
+    await make(rig, { 'screens/plain.html': page(Array.from({ length: 30 }, () => `<p>${word}</p>`).join('')) });
+    const before = await rig.tmp.read('shop/screens/plain.html');
+    await assert.rejects(replaceAll(rig, { files: await filesOf(rig, ['screens/plain.html']), find: word, replace: 'b', expectCount: 30 }), rejectsWith('too-large', REPLACE_UNDO_TOO_LARGE_MESSAGE));
+    assert.ok((await rig.tmp.read('shop/screens/plain.html')) === before);
+    assert.equal((await versionsOf(rig.tmp)).length, 0);
+    assert.match(REPLACE_UNDO_TOO_LARGE_MESSAGE, /one place at a time/);
+    // Many short places count too: 2,000 one-letter places keep little text but a large record.
+    await make(rig, { 'screens/plain.html': page(`<p>${'x '.repeat(2_000)}</p>`) });
+    await assert.rejects(replaceAll(rig, { files: await filesOf(rig, ['screens/plain.html']), find: 'x', replace: 'y', expectCount: 2_000 }), rejectsWith('too-large', REPLACE_UNDO_TOO_LARGE_MESSAGE));
+    // 20 of them (about 100 KB) fit.
+    await make(rig, { 'screens/plain.html': page(Array.from({ length: 20 }, () => `<p>${word}</p>`).join('')) });
+    const fits = await replaceAll(rig, { files: await filesOf(rig, ['screens/plain.html']), find: word, replace: 'b', expectCount: 20 });
+    assert.equal(fits.edit.undoable, true);
+  });
+
+  test(`more than ${FIND_MATCHES_MAX.toLocaleString('en-US')} places are refused, nothing written`, async (t) => {
     const rig = await setup(t);
     const many = page(`<p>${'a '.repeat(FIND_MATCHES_MAX + 1)}</p>`);
     await make(rig, { 'screens/plain.html': many });
     await assert.rejects(replaceAll(rig, { files: await filesOf(rig, ['screens/plain.html']), find: 'a', expectCount: FIND_MATCHES_MAX + 1 }), rejectsWith('too-large', REPLACE_TOO_MANY_MESSAGE));
     assert.ok((await rig.tmp.read('shop/screens/plain.html')) === many);
     assert.equal((await versionsOf(rig.tmp)).length, 0);
-  });
-
-  test('more undo runs than one Undo holds (65 screens, two runs each) is refused, nothing written', async (t) => {
-    const rig = await setup(t);
-    const screens = Array.from({ length: 65 }, (_, at) => ({ id: `s${at}`, title: `Screen ${at}`, file: `screens/s${at}.html` }));
-    const far = page(`<p>Sign in</p><p>${'z '.repeat(20_001)}</p><p>Sign in</p>`);
-    const files: Record<string, string> = { 'design.json': JSON.stringify({ ...DESIGN, screens, notes: [] }) };
-    for (const screen of screens) files[screen.file] = far;
-    await rig.tmp.writeDesign('shop', files);
-    await assert.rejects(replaceAll(rig, { files: await filesOf(rig, screens.map((one) => one.file)), expectCount: 130 }), rejectsWith('too-large', REPLACE_SPREAD_MESSAGE));
-    assert.ok((await rig.tmp.read('shop/screens/s64.html')) === far);
-    assert.equal((await versionsOf(rig.tmp)).length, 0);
-    // 64 screens (128 runs) is the most one Replace all takes.
-    const answer = await replaceAll(rig, { files: await filesOf(rig, screens.slice(0, 64).map((one) => one.file)), expectCount: 128 });
-    assert.equal(answer.edit.files.length, 64);
   });
 
   test('a replacement that would make the file too large, or a note too long or empty, is refused', async (t) => {

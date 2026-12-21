@@ -91,11 +91,11 @@ An empty replacement is allowed: it deletes the matched text.
 |---|---|---|
 | 409 | A file changed since you searched. Search again; nothing was replaced. | a base moved, the count moved, a note is gone, or another Replace won the race |
 | 413 | That's more than 10,000 places. Replace on fewer screens, or ask the agent. | too many places |
-| 413 | These places are too spread out to undo in one step. Replace on fewer screens, or ask the agent. | more than 128 undo runs (each run covers up to 40,000 characters of one file) |
+| 413 | That's too much text to undo in one step. Replace in fewer screens at a time, or replace one place at a time. | the Undo would take more than 128 KB in `.chamber/edits.json` (half its cap, so earlier Undos keep their room): about 1,000 places of short text, or less when the places are long. Checked before anything is written |
 | 413 | Replacing would make a screen too large to edit here. Nothing was replaced. | a screen would pass 2,000,000 characters |
 | 413 | Replacing would make a note longer than it can be. Nothing was replaced. | a note past 2,000 or a sticky past 500 characters |
 | 422 | Replacing would leave a note empty. Notes can't be empty, so nothing was replaced. | |
-| 422 | Design Chamber couldn't replace this text exactly. Nothing was replaced. | the result would read differently (a replacement next to a stray `&` or `<` that would join into markup) |
+| 422 | Design Chamber couldn't replace this text exactly. Nothing was replaced. Ask the agent to make this change. | the result would read differently (a replacement next to a stray `&` or `<` that would join into markup) |
 | 422 | Your arrangement couldn't be read, so notes can't be changed here. Nothing was replaced. | layout.json unreadable and notes sent |
 | 413 / 422 | the text editor's file sentences | a screen past the size cap, not UTF-8, or a link |
 | 400 | Design Chamber couldn't read that edit. Nothing was saved. | a body the page should never send |
@@ -157,5 +157,7 @@ mode, when that id is a screen on the open wall, move the camera to its placed b
 
 ## Undo
 
-Both ops are one Undo. Undo of a Replace all puts back every file and layout.json byte for byte, as long as nobody
+Both ops are one Undo. A Replace writes each file once, and its Undo keeps only what each place held before (its
+raw text and where the new text sits), never the file around it, so a realistic Replace all (30 screens, 200 places,
+about 26 KB) stays undoable and the earlier Undos are kept. Undo of a Replace all puts back every file and layout.json byte for byte, as long as nobody
 changed them since; if one did, the usual "changed since" Undo refusal applies to the whole edit.
