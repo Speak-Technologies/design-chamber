@@ -40,7 +40,7 @@ Never ask more than **one round** before the first screen exists. Put questions,
 
 1. **Derive from the project first**: breakpoints in `tailwind.config.*`, `@media`/container queries, `sm:/md:/lg:` usage, viewport meta, "mobile app"/"desktop-only" statements in AGENTS.md/CLAUDE.md. Say what you found: "Project is mobile-first with `sm 640 · md 768 · lg 1024`".
 2. If they make it clear (e.g. an admin console that is desktop-only, a mobile app), use that and state it as an assumption; no question needed.
-3. Otherwise **ask which viewports to show**, recommending the defaults: **Laptop 1280×800 + Phone 390×844**. Add Tablet 768×1024 when the layout changes there, Desktop 1440×900 for wide dashboards, 1080×1080 or 1080×1350 for social posts and carousels, 1920×1080 for slides, 794×1123 for A4 print.
+3. Otherwise **ask which viewports to show**, recommending the defaults: **Laptop 1280×800 + Phone 390×844**. Add Tablet 834×1194 when the layout changes there, Desktop 1440×900 for wide dashboards, 1080×1080 or 1080×1350 for social posts and carousels, 1920×1080 for slides, 794×1123 for A4 print.
 4. Never assume desktop-only for a product people use on phones.
 5. Record the agreed viewports in `design.json`.
 

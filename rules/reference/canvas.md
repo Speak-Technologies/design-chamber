@@ -59,7 +59,7 @@ Rows, flows, directions, options, tweaks and decks are in the section above ("7.
 - Each screen is one viewport tall; taller content scrolls inside it.
 - A screen's `description` is the user's note and the slide speaker note. Write one line.
 - Link screens with `<a href="delivery.html">` or `data-dc-goto="delivery"`; the user clicks through in Play.
-- Common sizes: Laptop 1280×800, Phone 390×844, Tablet 768×1024, Desktop 1440×900, Slide 1920×1080, Instagram 4:5 1080×1350, Square 1080×1080, Story 1080×1920, A4 794×1123, Letter 816×1056. Start from the project's sizes, else Laptop and Phone.
+- Common sizes: Laptop 1280×800, Phone 390×844, Tablet 834×1194, Desktop 1440×900, Slide 1920×1080, Instagram 4:5 1080×1350, Square 1080×1080, Story 1080×1920, A4 794×1123, Letter 816×1056. Start from the project's sizes, else Laptop and Phone.
 
 ## Walls
 
