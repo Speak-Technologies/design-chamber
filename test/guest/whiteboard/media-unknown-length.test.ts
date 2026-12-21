@@ -2,11 +2,13 @@
 // uses accepts and refuses exactly what the real one does, step for step: a MediaRecorder WebM and MP4 (accepted,
 // `seconds: null` in the answer and the list), a 5 second clip (accepted, its length kept), an 11 minute one and
 // garbage called .webm (refused with their sentences), a start over 100 MB (refused before any byte), then the
-// recording read back, listed and copied to another board.
+// recording read back, listed and copied to another board; last, a real Chrome video/mp4 recording (VP9 in MP4).
 // Mutation that must turn it red: the fake answers an unknown length as 0 (or drops it), or refuses it.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import type { GuestRequest, GuestRequestResult } from '@openchamber/sdk';
@@ -83,6 +85,8 @@ const script = async (client: ServiceClient): Promise<unknown[]> => {
   list.files?.sort((a, b) => a.rel.localeCompare(b.rel));
   out.push(list);
   out.push(await outcome(() => client.call('POST /whiteboards/:slug/media/copy', { params: { slug: 'moodboard' }, body: { fromSlug: SLUG, rels: ['assets/Recording.webm', 'assets/Recording.mp4'] } })));
+  // Chrome 159's own video/mp4 recording (VP9 in MP4), a real file.
+  out.push(await upload(new Uint8Array(readFileSync(path.resolve(import.meta.dirname, '../../fixtures/media/chrome-recording-vp09.mp4'))), 'Screen Recording.mp4'));
   return out;
 };
 
@@ -104,5 +108,6 @@ test('the fake media routes accept and refuse videos of unknown length as the se
   const files = (real[7] as { files: { rel: string; seconds: number | null }[] }).files;
   assert.deepEqual(files.map((file) => [file.rel, file.seconds]), [['assets/five.webm', 5], ['assets/Recording.mp4', null], ['assets/Recording.webm', null]]);
   const copied = real[8] as { answers?: { asset: { seconds: number | null } | null }[] };
+  assert.deepEqual([task(9).state, task(9).asset?.seconds, (task(9).asset as { codec?: string } | undefined)?.codec], ['done', null, 'vp09']);
   assert.ok(JSON.stringify(copied).includes('"seconds":null') && !/NaN|Infinity/.test(JSON.stringify(real)), JSON.stringify(copied));
 });
