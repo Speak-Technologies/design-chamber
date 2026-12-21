@@ -8,6 +8,7 @@ import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
 import { noticesMax, noticeView, visibleNotices, type BandNotice, type NoticeAction, type NoticeView } from './notice-model.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from './port.ts';
+import { watchScrollEdges } from './scroll-edges.ts';
 
 export type NoticesBandHandle = {
   el: HTMLElement;
@@ -96,15 +97,26 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState): 
         if (clash.extra !== undefined) row.append(button(clash.extra, view, clash.id, 'dc-wb-clash-btn'));
         list.append(row);
       }
-      const toggle = h('button', { type: 'button', class: 'oc-sdk dc-wb-notice-btn dc-wb-clash-toggle', 'aria-expanded': String(open), 'aria-controls': listId }, `${open ? 'Hide' : 'Show'} ${plural(view.clashes.length, 'item')}`);
+      // The list scrolls on its own past a few rows (the rail and phone): the edge with more rows past it fades.
+      const markList = watchScrollEdges(list, 'y');
+      const toggle = h('button', { type: 'button', class: 'oc-sdk dc-wb-notice-btn dc-wb-clash-toggle', 'aria-controls': listId });
+      /** Open, the button says just Hide, so it fits on the row with the notice's other buttons; its name says what. */
+      const paintToggle = (shown: boolean): void => {
+        const what = plural(view.clashes.length, 'item');
+        toggle.setAttribute('aria-expanded', String(shown));
+        toggle.setAttribute('aria-label', `${shown ? 'Hide' : 'Show'} ${what}`);
+        toggle.textContent = shown ? 'Hide' : `Show ${what}`;
+      };
+      paintToggle(open);
       toggle.addEventListener('click', () => {
         const next = list?.hidden ?? false;
         if (next) openLists.add(view.id);
         else openLists.delete(view.id);
         if (list) list.hidden = !next;
-        toggle.setAttribute('aria-expanded', String(next));
-        toggle.textContent = `${next ? 'Hide' : 'Show'} ${plural(view.clashes.length, 'item')}`;
+        paintToggle(next);
+        if (next) requestAnimationFrame(markList);
       });
+      if (open) requestAnimationFrame(markList);
       actionsRow.append(toggle);
     }
     node.append(h('span', { class: 'dc-wb-notice-icon', 'aria-hidden': 'true' }, icon(TONE_ICON[view.tone], 16)), body, actionsRow);

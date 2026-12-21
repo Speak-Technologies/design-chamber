@@ -745,7 +745,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     // ------------------------------------------------------------ the band on the rail and the phone
     if (part('band')) {
       // Three items removed while typed in, and the agent's change: the band keeps to about a third of the board.
-      for (const [surface, width, height, extra, name] of [['panel', 320, 800, {}, 'rail-320'], ['panel', PHONE.width, PHONE.height, { device: PHONE.device }, 'phone-390']]) {
+      for (const [surface, width, height, extra, name] of [['panel', 320, 800, {}, 'rail-320'], ['panel', 480, 800, {}, 'rail-480'], ['panel', PHONE.width, PHONE.height, { device: PHONE.device }, 'phone-390']]) {
         const tag = `${name}-${theme}-wb-editor-band`;
         console.log(tag);
         const p = await open(surface, width, height, theme, tag, extra);
@@ -767,6 +767,34 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(band.notices <= 2 && band.kinds.includes('removed-editing-all'), `${tag}: two notices at most, the waiting ones folded into one (${band.kinds.join(', ')})`);
         check(band.band <= band.board / 3 + 8, `${tag}: the band covers about a third of the board at most (${band.band} of ${band.board} px)`);
         await p.shot(`${tag}-01-three-waiting`);
+        // Three more (six rows), then the list opened: it scrolls on its own inside about a third of the board, with a
+        // fade at the edge that has more rows past it, and its last row can be reached.
+        for (const [id, words] of [['sh_next', 'Next steps'], ['sh_demo', 'Demo day'], ['tx_title', 'Retro title']]) {
+          await p.guest(`${ED}.view.setSelection([${JSON.stringify(id)}]); return true`);
+          await p.key('Enter', { focus: '.dc-wb-surface' });
+          await checkSoon(() => p.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: ${id} opens for typing`);
+          await typeText(p, words);
+          const next = await fileBoard(p, 'sprint-retro');
+          const pg = next.pages.find((each) => each.id === 'p_ideas');
+          pg.items = pg.items.filter((i) => i.id !== id);
+          await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(next))}); true`);
+          await checkSoon(async () => !(await p.guest(`return ${ED}.tools.editor.isOpen()`)), `${tag}: the field of ${id} closed with it`);
+        }
+        await sleep(400);
+        await p.click('.dc-wb-notice[data-kind="removed-editing-all"] .dc-wb-clash-toggle');
+        await sleep(300);
+        const openBand = () => p.guest('const list = doc.querySelector(".dc-wb-notice[data-kind=\\"removed-editing-all\\"] .dc-wb-clashes"); const b = doc.querySelector(".dc-wb-notices").getBoundingClientRect(); const f = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); const lr = list.getBoundingClientRect(); const rows = [...list.querySelectorAll(".dc-wb-clash")]; const last = rows[rows.length - 1].getBoundingClientRect(); return { band: Math.round(b.height), board: Math.round(f.height), rows: rows.length, scrolls: list.scrollHeight > list.clientHeight + 1, moreEnd: list.dataset.moreEnd, moreStart: list.dataset.moreStart, lastIn: last.top >= lr.top - 1 && last.bottom <= lr.bottom + 1, toggle: doc.querySelector(".dc-wb-clash-toggle").textContent.trim() }');
+        const opened = await openBand();
+        // The phone's 44 px touch buttons make each notice taller: half the board there, near a third on the rail.
+        const share = name.startsWith('phone') ? 0.5 : 0.42;
+        check(opened.rows === 6 && opened.band <= opened.board * share, `${tag}: the open list keeps the band near a third of the board (${opened.band} of ${opened.board} px, ${opened.rows} rows)`);
+        check(opened.scrolls && opened.moreEnd === 'true' && opened.moreStart !== 'true', `${tag}: the open list scrolls on its own and fades at its foot (${JSON.stringify(opened)})`);
+        await p.shot(`${tag}-02-open`);
+        await p.guest('const list = doc.querySelector(".dc-wb-clashes:not([hidden])"); list.scrollTop = list.scrollHeight; return true');
+        await sleep(200);
+        const ended = await openBand();
+        check(ended.lastIn && ended.moreEnd !== 'true' && ended.moreStart === 'true', `${tag}: scrolled to the end, the last row is in full and the fade moves to the top (${JSON.stringify(ended)})`);
+        await p.shot(`${tag}-03-open-end`);
         await p.close();
       }
     }

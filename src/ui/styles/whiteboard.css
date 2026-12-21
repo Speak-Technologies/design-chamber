@@ -698,6 +698,21 @@
 .dc-wb-clashes[hidden] {
   display: none;
 }
+/* The rail and the phone: the open list keeps to a few rows, so with the notice it stays near a third of the board
+   (--dc-wb-board-h, measured by chrome.ts), and scrolls on its own past them. */
+.dc-wb-chrome:not([data-layout='page']) .dc-wb-clashes {
+  max-height: clamp(3.75rem, calc(var(--dc-wb-board-h, 40rem) * 0.16), 11rem);
+}
+/* More rows past an edge: that edge fades (an alpha mask, no colour of its own). */
+.dc-wb-clashes[data-more-end='true'] {
+  mask-image: linear-gradient(to top, transparent, black var(--dc-s5));
+}
+.dc-wb-clashes[data-more-start='true'] {
+  mask-image: linear-gradient(to bottom, transparent, black var(--dc-s5));
+}
+.dc-wb-clashes[data-more-start='true'][data-more-end='true'] {
+  mask-image: linear-gradient(to bottom, transparent, black var(--dc-s5), black calc(100% - var(--dc-s5)), transparent);
+}
 .dc-wb-clash {
   display: flex;
   align-items: center;

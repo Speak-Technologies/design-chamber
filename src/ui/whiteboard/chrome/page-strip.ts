@@ -10,6 +10,7 @@ import { openMenu, type MenuEntry } from '../../components/kit.ts';
 import { PAGES_FULL_SENTENCE, canAddPage, checkPageName, pageMenuState, tabLabel } from './page-model.ts';
 import type { ChromeActions, ChromeState, PageEntry } from './port.ts';
 import { effectiveMode } from './toolbar.ts';
+import { watchScrollEdges } from './scroll-edges.ts';
 
 export type PageStripHandle = { el: HTMLElement; update: (state: ChromeState) => void; dispose: () => void };
 
@@ -167,12 +168,7 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
   };
 
   /** A tab cut by an edge fades out there, so the strip reads as one that scrolls (not as a clipped label). */
-  const markEdges = (): void => {
-    const more = tablist.scrollWidth - tablist.clientWidth;
-    tablist.dataset.moreStart = String(more > 1 && tablist.scrollLeft > 1);
-    tablist.dataset.moreEnd = String(more > 1 && tablist.scrollLeft < more - 1);
-  };
-  tablist.addEventListener('scroll', markEdges, { passive: true });
+  const markEdges = watchScrollEdges(tablist, 'x');
 
   tablist.addEventListener('keydown', (event) => {
     if (event.target instanceof HTMLInputElement) return;

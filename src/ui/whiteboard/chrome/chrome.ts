@@ -101,6 +101,8 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
   let observer: ResizeObserver | null = null;
   if (typeof ResizeObserver === 'function') {
     observer = new ResizeObserver(() => {
+      // The board's height, for what is sized by it (a notice's open list keeps to a share of it).
+      el.style.setProperty('--dc-wb-board-h', `${Math.round(el.clientHeight)}px`);
       const width = Math.round(el.clientWidth);
       if (width > 0 && width !== state.width) {
         state = { ...state, width };
