@@ -56,8 +56,8 @@ const problems = (scene: Scene, total: number): string[] => {
 };
 
 describe('the donut legend never overlaps', () => {
-  test('a sweep of card sizes, side and below, six slices and thirteen', () => {
-    for (const [name, input, total] of [['six', SIX, 6], ['thirteen', TWELVE, 13]] as const) {
+  test('a sweep of card sizes, side and below, six slices and thirteen (eight drawn: seven and Other)', () => {
+    for (const [name, input, total] of [['six', SIX, 6], ['thirteen', TWELVE, 8]] as const) {
       for (let w = 150; w <= 1400; w += w < 500 ? 10 : 100) {
         for (let h = 60; h <= 420; h += 6) {
           const scene = layoutPart(input, { width: w, height: h, locale: 'en-US' });

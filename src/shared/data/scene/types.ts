@@ -71,14 +71,16 @@ export type SceneKind = 'number' | 'line' | 'area' | 'bar' | 'scatter' | 'combo'
  * What the check estimates from the layout (AD-D24 findings), so the findings exist without a browser:
  * `titleCut` (data-label-cut), `legendLines` the lines the legend wanted before it was capped (data-legend-crowded),
  * `axisUnreadable` (data-axis-unreadable: labels cut under 4 characters or drawn under 10 px), `valueClipped`
- * (data-number-clipped), `columns` shown in the asked width of the total (data-table-clipped).
+ * (data-number-clipped), `columns` shown in the asked width of the total (data-table-clipped); `columns.firstWidth` is
+ * the first column's width in px, from the table's left edge to where the second column starts (the window pins that
+ * column while the rest scrolls sideways).
  */
 export type SceneMeasures = {
   titleCut: boolean;
   legendLines: number;
   axisUnreadable: boolean;
   valueClipped: boolean;
-  columns: { shown: number; total: number } | null;
+  columns: { shown: number; total: number; firstWidth?: number } | null;
   series: number;
   minFontPx: number;
 };
@@ -153,8 +155,13 @@ export type ChartInput = InputBase & {
 export type DonutInput = InputBase & {
   kind: 'donut';
   slices: { label: string; value: number | null }[];
-  /** The sum of the slices past `DATA_DONUT_SLICES_MAX`, drawn as Other. */
+  /**
+   * The sum of the groups the engine already folded into Other (the slices past `DATA_DONUT_SLICES_MAX`). It merges
+   * with the smallest slices the drawing groups itself: a donut shows at most eight slices (seven and Other).
+   */
   other?: number | null;
+  /** How many groups `other` holds, when the engine knows (it reads "Other (11 groups)"); without it the count is "6+". */
+  otherCount?: number | null;
   format: ValueFormat;
 };
 

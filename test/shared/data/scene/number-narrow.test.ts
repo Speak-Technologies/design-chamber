@@ -106,16 +106,16 @@ describe('a missing compare says why', () => {
     assert.deepEqual(geometryProblems(scene), []);
   });
 
-  test('no reason in the input draws no extra line, and a compare that worked never shows one', () => {
-    assert.deepEqual(slotTexts(layoutPart(missing(undefined), at(300, 160)), 'compare').map((t) => t.text), ['n/a vs prior week']);
-    assert.deepEqual(slotTexts(layoutPart(missing(null), at(300, 160)), 'compare').map((t) => t.text), ['n/a vs prior week']);
-    assert.deepEqual(slotTexts(layoutPart(missing(''), at(300, 160)), 'compare').map((t) => t.text), ['n/a vs prior week']);
+  test('no reason in the input draws the words for it (here the base is missing), and a compare that worked never shows one', () => {
+    for (const reason of [undefined, null, '']) {
+      assert.deepEqual(slotTexts(layoutPart(missing(reason), at(300, 160)), 'compare').map((t) => t.text), ['n/a vs prior week', 'no value prior week']);
+    }
     const worked = numberInput({ value: 112, compare: { value: 100, label: 'prior week', goodWhen: 'up', reason: 'stale words' }, ...plain });
     assert.ok(!texts(layoutPart(worked, at(300, 160))).some((t) => t.full.includes('stale words')));
   });
 
   test('a card with no room for the reason keeps the n/a line and drops the reason', () => {
-    const scene = layoutPart(missing('There were no orders in that week.'), at(300, 62));
+    const scene = layoutPart(missing('There were no orders in that week.'), at(300, 56));
     assert.ok(!texts(scene).some((t) => t.full.includes('no orders')));
     assert.deepEqual(overlaps(scene), []);
   });

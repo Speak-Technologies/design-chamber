@@ -116,13 +116,13 @@ describe('caps before drawing', () => {
     assert.ok(scene.notes.includes("2 slices have no value above zero and aren't drawn."));
   });
 
-  test('donut: past 12 slices the rest go to Other', () => {
+  test('donut: past 8 slices the smallest go to Other, so eight are drawn in all', () => {
     const slices = Array.from({ length: 15 }, (_, i) => ({ label: `P${i}`, value: i + 1 }));
     const scene = layoutPart(donutInput({ slices }), at(600, 300));
     const labels = scene.marks.map((m) => m.label);
-    assert.equal(labels.length, 14);
-    assert.equal(labels[12], 'Other');
-    assert.ok(scene.notes.some((s) => s.startsWith('Showing 12 slices')));
+    assert.equal(labels.length, 9, 'eight slices and the total');
+    assert.match(labels[7] ?? '', /^Other \(8 groups\)/);
+    assert.ok(scene.notes.some((s) => s.startsWith('Showing the 7 largest slices')));
   });
 });
 
@@ -220,9 +220,12 @@ describe('values', () => {
     assert.equal(texts(scene)[0]?.text, 'n/a');
   });
 
-  test('headline number: a value wider than its card at the smallest size is cut and reported', () => {
-    const scene = layoutPart(numberInput({ value: 123456789012345, format: { type: 'number' }, compare: null, target: null, sparkline: null }), at(120, 80));
-    assert.equal(scene.measures.valueClipped, true);
+  test('headline number: a value wider than its card is written compact, and only one that fits at no size is cut and reported', () => {
+    const wide = layoutPart(numberInput({ value: 123456789012345, format: { type: 'number' }, compare: null, target: null, sparkline: null }), at(120, 80));
+    assert.equal(wide.measures.valueClipped, false);
+    assert.equal(texts(wide)[0]?.text, '123.5T');
+    const never = layoutPart(numberInput({ value: 123456789012345, format: { type: 'number', unit: 'kilowatt hours' }, compare: null, target: null, sparkline: null }), at(60, 80));
+    assert.equal(never.measures.valueClipped, true);
     const fits = layoutPart(numberInput(), at(400, 180));
     assert.equal(fits.measures.valueClipped, false);
   });

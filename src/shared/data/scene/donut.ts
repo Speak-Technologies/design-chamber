@@ -1,8 +1,10 @@
-// The donut (documentation/specs/phase-4-data-technical.md AD-D2, AD-D7): at most `DATA_DONUT_SLICES_MAX` slices
-// plus Other, a legend with each slice's share (so colour is never the only way to tell slices apart) and the total
-// in the middle. Missing, zero and negative values are not drawn and are counted in a note. Pure.
+// The donut (documentation/specs/phase-4-data-technical.md AD-D2, AD-D7): at most eight slices in all (the palette's
+// eight slots, so no colour repeats): the seven largest and, when there are more, the smallest grouped as one muted
+// "Other (N groups)" whose mark names its members; a legend with each slice's share (so colour is never the only way
+// to tell slices apart) and the total in the middle, which shrinks and then goes compact but never ends in an
+// ellipsis. Missing, zero and negative values are not drawn and are counted in a note. Pure.
 
-import { DATA_DONUT_SLICES_MAX, DATA_LABEL_MAX } from '../../limits.ts';
+import { DATA_LABEL_MAX } from '../../limits.ts';
 import type { TraceRef } from '../types.ts';
 import { cleanFormat, shiftGroup, type Box, type PartLayout } from './charts.ts';
 import { formatValue, type FormatOptions } from './format.ts';
@@ -10,9 +12,15 @@ import { seriesSlot } from './palette.ts';
 import { asText, ASCENT, FONT, LEGEND, LEGEND_LINE_H, messageGroup, paint, textLine, type LegendEntry } from './prims.ts';
 import { clampValue } from './ticks.ts';
 import { cleanText, textWidth } from './text-width.ts';
-import type { DonutInput, PathCommand, SceneGroup, SceneMark, ScenePrim, SceneSlot } from './types.ts';
+import { SERIES_SLOTS, type DonutInput, type PathCommand, type SceneGroup, type SceneMark, type ScenePrim, type SceneSlot } from './types.ts';
 
 const TAU = Math.PI * 2;
+
+/** Slices drawn in all: one per series slot, so a colour never repeats in one chart. */
+const SLICES_SHOWN = SERIES_SLOTS.length;
+/** Members of Other a mark names before "and N more", and the characters of one member's name. */
+const MEMBERS_LISTED = 4;
+const MEMBER_NAME_MAX = 28;
 
 const point = (cx: number, cy: number, r: number, angle: number): [number, number] => [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
 
@@ -126,25 +134,44 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
   const format = cleanFormat(input.format);
   const notes: string[] = [];
   const raw = Array.isArray(input.slices) ? input.slices.filter((s) => typeof s === 'object' && s !== null) : [];
-  type Slice = { label: string; value: number; slot: SceneSlot; other: boolean };
-  const slices: Slice[] = [];
+  type Slice = { label: string; markLabel: string; value: number; slot: SceneSlot; other: boolean };
+  type Entry = { label: string; value: number; index: number };
+  const positives: Entry[] = [];
   let skipped = 0;
-  let other = typeof input.other === 'number' && Number.isFinite(input.other) && input.other > 0 ? clampValue(input.other) : 0;
+  const given = typeof input.other === 'number' && Number.isFinite(input.other) && input.other > 0 ? clampValue(input.other) : 0;
+  const givenCount = typeof input.otherCount === 'number' && Number.isFinite(input.otherCount) && input.otherCount >= 1 ? Math.floor(input.otherCount) : null;
   raw.forEach((s, i) => {
     const v = s.value;
     if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) {
       skipped += 1;
       return;
     }
-    if (slices.length >= DATA_DONUT_SLICES_MAX) {
-      other = clampValue(other + v);
-      return;
-    }
-    slices.push({ label: cleanText(s.label, DATA_LABEL_MAX) || `Slice ${i + 1}`, value: clampValue(v), slot: seriesSlot(slices.length), other: false });
+    positives.push({ label: cleanText(s.label, DATA_LABEL_MAX) || `Slice ${i + 1}`, value: clampValue(v), index: positives.length });
   });
-  if (raw.length - skipped > DATA_DONUT_SLICES_MAX) notes.push(`Showing ${DATA_DONUT_SLICES_MAX} slices; the other ${grouped(raw.length - skipped - DATA_DONUT_SLICES_MAX, o.locale)} are added to Other.`);
+  // At most eight slices in all. Another group is needed (the engine's, or too many here) → seven are named and the
+  // smallest are grouped with it; ties keep the earlier one named. The named ones keep the order they came in.
+  const keepN = given > 0 || positives.length > SLICES_SHOWN ? SLICES_SHOWN - 1 : SLICES_SHOWN;
+  const keep = new Set(positives.length <= keepN ? positives.map((e) => e.index) : [...positives].sort((a, b) => b.value - a.value || a.index - b.index).slice(0, keepN).map((e) => e.index));
+  const kept = positives.filter((e) => keep.has(e.index));
+  const folded = positives.filter((e) => !keep.has(e.index)).sort((a, b) => b.value - a.value || a.index - b.index);
+  const slices: Slice[] = kept.map((e, i) => ({ label: e.label, markLabel: e.label, value: e.value, slot: seriesSlot(i), other: false }));
+  const other = folded.reduce((sum, e) => clampValue(sum + e.value), given);
+  if (folded.length > 0) notes.push(`Showing the ${kept.length} largest slices; the other ${grouped(folded.length, o.locale)} are grouped as Other.`);
   if (skipped > 0) notes.push(`${grouped(skipped, o.locale)} ${skipped === 1 ? 'slice has' : 'slices have'} no value above zero and ${skipped === 1 ? "isn't" : "aren't"} drawn.`);
-  if (other > 0) slices.push({ label: 'Other', value: other, slot: 'muted', other: true });
+  if (other > 0) {
+    // The groups in Other: the ones grouped here plus the engine's (its count when it gave one, else at least one more).
+    const exact = given === 0 || givenCount !== null;
+    const count = folded.length + (given === 0 ? 0 : (givenCount ?? 1));
+    const name = count <= 1 || (folded.length === 0 && !exact) ? 'Other' : `Other (${grouped(count, o.locale)}${exact ? '' : '+'} groups)`;
+    const listed = folded.slice(0, MEMBERS_LISTED).map((e) => {
+      const member = cleanText(e.label, MEMBER_NAME_MAX);
+      return `${member}${Array.from(e.label).length > Array.from(member).length ? '…' : ''} ${formatValue(e.value, format, { ...o, compact: true })}`;
+    });
+    const rest = count - listed.length;
+    const last = listed[listed.length - 1] ?? '';
+    const members = listed.length === 0 ? '' : rest > 0 ? `: ${listed.join(', ')} and ${grouped(rest, o.locale)}${exact ? '' : '+'} more` : listed.length > 1 ? `: ${listed.slice(0, -1).join(', ')} and ${last}` : `: ${last}`;
+    slices.push({ label: name, markLabel: `${name}${members}`, value: other, slot: 'muted', other: true });
+  }
   const description = `Donut chart, ${slices.length} ${slices.length === 1 ? 'slice' : 'slices'}.`;
   // Shares are worked out on a scaled copy, so a sum of huge values never overflows.
   const biggest = Math.max(0, ...slices.map((s) => s.value));
@@ -176,24 +203,41 @@ export function layoutDonut(input: DonutInput, box: Box, o: FormatOptions): Part
   for (const s of slices) {
     const sweep = (s.value / (biggest || 1) / scaledTotal) * TAU;
     const a1 = angle + sweep;
-    const ref: TraceRef = { part: input.part, slot: 'point', key: { x: s.label.slice(0, 120) } };
+    const ref: TraceRef = { part: input.part, slot: 'point', key: { x: s.other ? 'Other' : s.label.slice(0, 120) } };
     plot.push({ t: 'path', d: slicePath(cx, cy, outer, inner, angle, a1), fill: paint(s.slot), ref });
     const [mx, my] = point(cx, cy, (outer + inner) / 2, angle + sweep / 2);
     const m = Math.min(10, outer - inner);
-    marks.push({ ref, x: mx - m / 2, y: my - m / 2, w: m, h: m, label: s.label, value: `${formatValue(s.value, format, o)} (${shareText(s.value)})` });
+    marks.push({ ref, x: mx - m / 2, y: my - m / 2, w: m, h: m, label: s.markLabel, value: `${formatValue(s.value, format, o)} (${shareText(s.value)})` });
     angle = a1;
   }
   const items: ScenePrim[] = [{ t: 'group', k: 'plot', children: plot }];
 
-  // The total in the middle, when the hole is big enough to read it.
-  const totalText = formatValue(total, format, { ...o, compact: true });
+  // The total in the middle, when the hole is big enough to read it. The text shrinks to fit (down to FONT.value), then
+  // is written compact with no decimals; it is never cut with an ellipsis, and when even that does not fit nothing is
+  // drawn there. The mark always holds the whole figure.
   if (inner * 2 > 36) {
-    const valueSize = Math.max(FONT.value, Math.min(20, inner * 0.5));
-    const line = textLine(totalText, cx, cy + valueSize * 0.35, inner * 1.7, { size: valueSize, weight: 700, anchor: 'middle', slot: 'text' });
+    const room = inner * 1.7;
+    const top = Math.max(FONT.value, Math.min(20, inner * 0.5));
+    const sizes = [top];
+    for (let size = Math.ceil(top) - 1; size >= FONT.value; size -= 1) sizes.push(size);
+    let centre: { text: string; size: number } | null = null;
+    for (const digits of [undefined, 0]) {
+      const text = formatValue(total, format, digits === undefined ? { ...o, compact: true } : { ...o, compact: true, digits });
+      const size = sizes.find((step) => textWidth(text, step, 700) <= room);
+      if (size !== undefined) {
+        centre = { text, size };
+        break;
+      }
+    }
     const ref: TraceRef = { part: input.part, slot: 'value', key: {} };
-    if (line.text !== '') {
+    const whole = formatValue(total, format, o);
+    if (centre !== null) {
+      const line = textLine(centre.text, cx, cy + centre.size * 0.35, room, { size: centre.size, weight: 700, anchor: 'middle', slot: 'text' });
       items.push({ t: 'group', k: 'value', children: [{ ...asText(line), ref }] });
-      marks.push({ ref, x: cx - line.w / 2, y: cy - valueSize * 0.7, w: line.w, h: valueSize, label: 'Total', value: formatValue(total, format, o) });
+      marks.push({ ref, x: cx - line.w / 2, y: cy - centre.size * 0.7, w: line.w, h: centre.size, label: 'Total', value: whole });
+    } else {
+      const side_ = Math.min(room, inner * 1.2);
+      marks.push({ ref, x: cx - side_ / 2, y: cy - top * 0.7, w: side_, h: top, label: 'Total', value: whole });
     }
   }
 

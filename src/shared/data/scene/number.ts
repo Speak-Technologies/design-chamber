@@ -1,14 +1,17 @@
 // The headline number (documentation/specs/phase-4-data-technical.md AD-D2, AD-D14, AD-D24): the value as large as
 // fits (a fixed ladder of sizes, so it is stable), the comparison as a signed change with an arrow and its label
 // (coloured good or bad by `goodWhen`, never by colour alone), an optional target with a progress bar and an
-// optional sparkline. A missing value writes "n/a", never 0. A value that does not fit at the smallest size is cut
-// with an ellipsis and marked for the check's `data-number-clipped`. Pure.
+// optional sparkline. A missing value writes "n/a", never 0. A value never ends in an ellipsis: it steps down the size
+// ladder to `FONT.valueMin`, then is written compact (€284.5M) at the largest size that fits, then compact below
+// `FONT.valueMin` as far as `FONT_MIN` (a long unit); its mark always holds the whole figure. Only a value that fits
+// at none of those is cut, and marked for the check's `data-number-clipped`. A compare that can't be worked out says
+// why in words under the n/a line. Pure.
 
 import { DATA_CHART_POINTS_MAX, DATA_LABEL_MAX } from '../../limits.ts';
 import type { TraceRef } from '../types.ts';
 import { cleanFormat, sparkPath, type Box, type PartLayout } from './charts.ts';
 import { formatChange, formatValue, NA, type FormatOptions } from './format.ts';
-import { asText, ASCENT, FONT, LINE, paint, textLine } from './prims.ts';
+import { asText, ASCENT, FONT, FONT_MIN, LINE, paint, textLine } from './prims.ts';
 import { linearScale } from './scale.ts';
 import { clampValue } from './ticks.ts';
 import { cleanText, textWidth } from './text-width.ts';
@@ -27,13 +30,27 @@ export const valueLadder = (max: number): number[] => {
   return out;
 };
 
+/**
+ * Why a compare can't be worked out, in words, when the engine gave none: the base was 0 ("last month was 0") or is
+ * missing ("no value last month"). Nothing when the number itself is missing (the card already says n/a).
+ */
+const missingWords = (value: number | null, base: number | null, label: string): string => {
+  if (value === null) return '';
+  if (base === 0) return `${label === '' ? 'the compared value' : label} was 0`;
+  if (base === null) return label === '' ? 'no compared value' : `no value ${label}`;
+  return '';
+};
+
 /** The compare line's words: the change (or n/a), what it is compared with, its colour slot and the reason when missing. */
 const compareWords = (compare: NonNullable<NumberInput['compare']>, value: number | null, o: FormatOptions): { text: string; parts: string[]; slot: SceneSlot; reason: string } => {
   const label = cleanText(compare.label, DATA_LABEL_MAX);
-  const change = formatChange(value, num(compare.value), o.locale);
+  const base = num(compare.value);
+  const change = formatChange(value, base, o.locale);
   const goodWhen = compare.goodWhen === 'down' ? 'down' : 'up';
   if (change === null) {
-    return { text: `${NA} vs ${label}`, parts: [NA, `vs ${label}`], slot: 'muted', reason: cleanText(typeof compare.reason === 'string' ? compare.reason : '', REASON_MAX) };
+    // The engine's own sentence wins; else the words for the two cases that have an answer.
+    const given = cleanText(typeof compare.reason === 'string' ? compare.reason : '', REASON_MAX);
+    return { text: `${NA} vs ${label}`, parts: [NA, `vs ${label}`], slot: 'muted', reason: given !== '' ? given : missingWords(value, base, label) };
   }
   const arrow = change.sign > 0 ? '▲' : change.sign < 0 ? '▼' : '';
   // `up` is the good colour and `down` the bad one, whichever way the number moved.
@@ -69,14 +86,16 @@ export function layoutNumber(input: NumberInput, box: Box, o: FormatOptions): Pa
   // the box has room for both; a missing compare also draws its reason in words when there is one and room for it.
   const cmp = compare === null ? null : compareWords(compare, value, o);
   let valueMax = Math.min(FONT.valueMax, Math.max(FONT.valueMin, box.h * 0.5));
-  // A short card (a phone's row of two numbers): the value steps down, to no less than VALUE_FLOOR, so a compare too wide
-  // for one line gets its second line instead of being cut to "…".
-  if (cmp !== null && cmp.parts.length === 2 && textWidth(cmp.text, FONT.compare) > width) {
-    const fits = Math.floor((box.h - 2 - compareH * 2) / 1.15);
-    if (fits < valueMax && fits >= VALUE_FLOOR) valueMax = fits;
+  const reasonH = Math.ceil(FONT.value * LINE);
+  // A short card (a phone's row of two numbers): the value steps down, to no less than VALUE_FLOOR, so a compare too
+  // wide for one line gets its second line instead of being cut to "…", and a missing compare keeps its reason.
+  if (cmp !== null) {
+    const twoLines = cmp.parts.length === 2 && textWidth(cmp.text, FONT.compare) > width;
+    const needs = compareH * (twoLines ? 2 : 1) + (cmp.reason !== '' ? reasonH : 0);
+    const fits = Math.floor(Math.floor(box.h - 2 - needs) / 1.15);
+    if ((twoLines || cmp.reason !== '') && fits < valueMax && fits >= VALUE_FLOOR) valueMax = fits;
   }
   let room = box.h - Math.ceil(valueMax * 1.15) - 2;
-  const reasonH = Math.ceil(FONT.value * LINE);
   let compareLines = 0;
   let showReason = false;
   if (cmp !== null && room >= compareH) {
@@ -89,15 +108,24 @@ export function layoutNumber(input: NumberInput, box: Box, o: FormatOptions): Pa
   if (showTarget) room -= targetH;
   const showSpark = sparkValues !== null && sparkValues.some((v) => v !== null) && room >= sparkMin + 4;
 
-  // The value, as large as fits.
-  let size: number = FONT.valueMin;
-  for (const step of valueLadder(valueMax)) {
-    if (textWidth(valueText, step, 700) <= width) {
-      size = step;
-      break;
+  // The value, as large as fits: the whole figure down the ladder to FONT.valueMin, then the compact one (it always has
+  // fewer characters) down the same ladder, then compact below FONT.valueMin for a figure with a long unit.
+  const compactText = formatValue(value, format, { ...o, compact: true });
+  const fitted = ((): { text: string; size: number } | null => {
+    const ladder = valueLadder(valueMax);
+    const below: number[] = [];
+    for (let s = FONT.valueMin - 1; s >= FONT_MIN; s -= 1) below.push(s);
+    const tries: { text: string; sizes: number[] }[] = [{ text: valueText, sizes: ladder }];
+    if (compactText !== valueText) tries.push({ text: compactText, sizes: [...ladder, ...below] });
+    else tries[0] = { text: valueText, sizes: [...ladder, ...below] };
+    for (const t of tries) {
+      const size = t.sizes.find((step) => textWidth(t.text, step, 700) <= width);
+      if (size !== undefined) return { text: t.text, size };
     }
-  }
-  const valueLine = textLine(valueText, box.x, box.y + size * ASCENT + 2, width, { size, weight: 700, slot: value === null ? 'muted' : 'text' });
+    return null;
+  })();
+  const size = fitted?.size ?? FONT.valueMin;
+  const valueLine = textLine(fitted?.text ?? valueText, box.x, box.y + size * ASCENT + 2, width, { size, weight: 700, slot: value === null ? 'muted' : 'text' });
   const valueClipped = valueLine.cut;
   const valueRef: TraceRef = { part: input.part, slot: 'value', key: {} };
   if (valueLine.text !== '') {

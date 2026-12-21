@@ -50,7 +50,8 @@ describe('a table fills a card wider than its columns', () => {
   });
 
   test('the check counts every column as shown once they fill the card', () => {
-    assert.deepEqual(layoutPart(tableInput(), at(900)).measures.columns, { shown: 4, total: 4 });
+    const columns = layoutPart(tableInput(), at(900)).measures.columns;
+    assert.deepEqual({ shown: columns?.shown, total: columns?.total }, { shown: 4, total: 4 });
   });
 
   test('two columns as wide as each other: the text one takes twice the spare of the number one', () => {

@@ -145,5 +145,5 @@ export function layoutTable(input: TableInput, box: Box, o: FormatOptions): Part
     const fy = oy + TABLE.headerH + rows.length * TABLE.rowH;
     items.push({ t: 'group', k: 'table', children: [asText(textLine(`${grouped(rows.length, o.locale)} of ${grouped(total, o.locale)} rows`, ox + TABLE.pad, fy + (TABLE.footerH - FONT.value) / 2 + FONT.value * ASCENT, Math.max(0, Math.min(width, box.w) - TABLE.pad * 2), { size: FONT.value, slot: 'muted' }))] });
   }
-  return { items, marks, notes, description, state: rows.length === 0 ? 'empty' : 'ok', measures: { columns: { shown, total: columns.length } }, width, height };
+  return { items, marks, notes, description, state: rows.length === 0 ? 'empty' : 'ok', measures: { columns: { shown, total: columns.length, firstWidth: widths[0] ?? TABLE.colMin } }, width, height };
 }
