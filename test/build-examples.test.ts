@@ -169,7 +169,7 @@ test('a data example that breaks a rule is refused with one sentence while the t
     ['bad json', { ...DATA, 'data.json': '{ "schema": ' }, /data\.json doesn't parse/],
     ['a warning', { ...DATA, 'data.json': { ...DATA_JSON, formulas: [{ id: 'revenue', label: 'Revenue', expr: 'sum(amount)' }] } }, /data\.json has a problem/],
     ['a source that is not in the folder', { ...DATA, 'data.json': { ...DATA_JSON, datasets: [{ ...DATA_JSON.datasets[0], source: { kind: 'file', path: 'sources/missing.csv' } }] } }, /reads sources\/missing\.csv for the dataset "orders", which isn't in the example/],
-    ['a source path that leaves the folder', { ...DATA, 'data.json': { ...DATA_JSON, datasets: [{ ...DATA_JSON.datasets[0], source: { kind: 'file', path: 'sources/../../etc/hostname' } }] } }, /source\.path is not sources\/ followed by a plain file name/],
+    ['a source path that leaves the folder', { ...DATA, 'data.json': { ...DATA_JSON, datasets: [{ ...DATA_JSON.datasets[0], source: { kind: 'file', path: 'sources/../../etc/hostname' } }] } }, /Dataset "orders" was left out: its source has a file name that isn't a file in sources\/ ending in \.csv/],
     ['an incoming folder', { ...DATA, 'incoming/orders.json': '{}' }, /holds an incoming\/ folder/],
     ['a .chamber folder', { ...DATA, '.chamber/state.json': '{}' }, /has a name an example file can't have/],
   ];
