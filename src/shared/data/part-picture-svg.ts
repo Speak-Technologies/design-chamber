@@ -10,10 +10,16 @@ import { layoutPart } from './scene/layout.ts';
 import { chartPalette, type PaletteScheme } from './scene/palette.ts';
 import { messageGroup } from './scene/prims.ts';
 import { sceneToSvg } from './scene/scene-svg.ts';
-import type { SceneInput } from './scene/types.ts';
+import type { Scene, SceneInput } from './scene/types.ts';
 import type { Part } from './types.ts';
 
 export type PictureSize = { scheme: PaletteScheme; width: number; height: number };
+
+/**
+ * `drawnOnly` (an embed in a design, AD-D18): the picture's accessible name is the drawn title and its description is
+ * empty, so a design script reading the picture learns only what the user sees (the part's summary is not drawn).
+ */
+export type PictureOptions = { drawnOnly?: boolean };
 
 export const TEXT_PART_PICTURE = 'A text part has no picture. Show the page to see it.';
 
@@ -29,19 +35,33 @@ const messageOf = (result: PartResult | undefined): string => {
 };
 
 /** The picture of `part` from its result (undefined when it could not be worked out), in the scene's own palette. */
-export const drawPartPicture = (part: Part, result: PartResult | undefined, size: PictureSize): DataPictureResponse => {
+export const drawPartPicture = (part: Part, result: PartResult | undefined, size: PictureSize, options: PictureOptions = {}): DataPictureResponse => {
   const palette = chartPalette({ host: null, scheme: size.scheme });
   const title = titleOf(part);
   const data = result?.state === 'ok' ? result.data : null;
+  const named = (scene: Scene): Scene => (options.drawnOnly === true ? { ...scene, a11y: { label: title, description: '' } } : scene);
   let svg: string;
   if (data !== null && data.kind !== 'text') {
     // Safe: a non-text part's data is the scene's input shape (result.ts).
-    svg = sceneToSvg(layoutPart(data as SceneInput, { width: size.width, height: size.height, withTitle: true }), palette, { background: true });
+    svg = sceneToSvg(named(layoutPart(data as SceneInput, { width: size.width, height: size.height, withTitle: true })), palette, { background: true });
   } else {
-    // Safe: `none` is the scene's empty input; only its title group is kept.
-    const scene = layoutPart({ kind: 'none', part: part.id, title, summary: '' } as unknown as SceneInput, { width: size.width, height: size.height, withTitle: true });
-    const kept = scene.items.filter((item) => item.t === 'group' && item.k === 'title');
-    svg = sceneToSvg({ ...scene, items: [...kept, messageGroup(messageOf(result), size.width, size.height)] }, palette, { background: true });
+    svg = messagePicture(part.id, title, messageOf(result), size, named);
   }
   return { svg, asOf: result?.asOf ?? null, title, state: result?.state ?? 'error' };
 };
+
+/** A title (may be empty) over one muted sentence: a part with nothing to draw, or an embed that can't be shown. */
+const messagePicture = (partId: string, title: string, sentence: string, size: PictureSize, named: (scene: Scene) => Scene = (scene) => scene): string => {
+  const palette = chartPalette({ host: null, scheme: size.scheme });
+  // Safe: `none` is the scene's empty input; only its title group is kept.
+  const scene = layoutPart({ kind: 'none', part: partId, title, summary: '' } as unknown as SceneInput, { width: size.width, height: size.height, withTitle: true });
+  const kept = scene.items.filter((item) => item.t === 'group' && item.k === 'title');
+  return sceneToSvg(named({ ...scene, items: [...kept, messageGroup(sentence, size.width, size.height)] }), palette, { background: true });
+};
+
+/**
+ * The quiet picture an embed shows instead of a part (AD-D18): a fixed sentence of ours, no title from data, the
+ * accessible name the sentence itself.
+ */
+export const drawPartMessage = (sentence: string, size: PictureSize): string =>
+  messagePicture('', '', sentence, size, (scene) => ({ ...scene, a11y: { label: sentence, description: '' } }));

@@ -209,9 +209,9 @@ export type FrameToPageMessage =
   /** A drag carrying files entered the frame: the page raises its drop layer. Carries no file data, names or types. */
   | Envelope<'drag-files'>
   /**
-   * Phase 4 Data (AD-D18, T0-D): a click on an embedded part (`[data-dc-part]`) in Play or Present. `ref` is
-   * `<slug>#<part>` (`DATA_PART_REF_PATTERN`). Typed only in T0-D: no bridge sends it and no page acts on it until
-   * WP-D7; then the page opens that data page if it exists, nothing else.
+   * Phase 4 Data (AD-D18): a click on an embedded part (`[data-dc-part]`) in Play or Present, at most one a second
+   * (`guest/bridge/parts.ts`). `ref` is `<slug>#<part>` (`DATA_PART_REF_PATTERN`); the page reads only `ref`, checks it
+   * again and opens that data page if it exists, nothing else (`guest/open-part.ts`).
    */
   | (Envelope<'open-part'> & { ref: string });
 

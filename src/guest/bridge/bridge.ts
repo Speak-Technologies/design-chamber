@@ -10,7 +10,8 @@
 // accepts only messages from `window.parent` that pass `parsePageMessage` with its own
 // artboard id and nonce. Phase 3 (§9): present mode is Play plus the present keys, the `activity`
 // and `swipe` reports, and in every mode a bare `drag-files` notice; the rules are pure, in
-// `present.ts`.
+// `present.ts`. Phase 4 Data (AD-D18): a click on an embedded part in Play or Present asks the page to open
+// its data page (`open-part`, the ref only, throttled; rules in `parts.ts`).
 
 import {
   BRIDGE_PROTOCOL_VERSION,
@@ -31,6 +32,7 @@ import { elementText, openingTag, resolveAnchor } from './anchor.ts';
 import { editProbeOf } from './edit-probe.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
+import { partClick, PART_OPEN_INTERVAL_MS } from './parts.ts';
 import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
@@ -304,10 +306,19 @@ const start = (init: BridgeInit): void => {
     }
   };
 
+  const partAllowed = createThrottle(PART_OPEN_INTERVAL_MS, () => Date.now());
   document.addEventListener(
     'click',
     (event) => {
       const origin = event.target instanceof Element ? event.target : null;
+      // An embedded part is a picture of ours with no link inside, so it is always nearer than a link around it.
+      const embed = origin?.closest('[data-dc-part]') ?? null;
+      const part = partClick({ mode, value: embed?.getAttribute('data-dc-part'), onEmbed: embed !== null, allowed: partAllowed });
+      if (part.action !== 'none') {
+        event.preventDefault();
+        if (part.action === 'send') post({ type: 'open-part', ref: part.ref });
+        return;
+      }
       const target = origin?.closest('a[href], area[href], [data-dc-goto]') ?? null;
       if (!target) return;
       event.preventDefault();

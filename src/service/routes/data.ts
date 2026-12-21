@@ -46,7 +46,8 @@ import type { EngineQuery } from '../data/engine.ts';
 import { DataKeyError, ensureDataKey, readDataKey } from '../data/key.ts';
 import { CACHE_AGES, readLive, writeLive } from '../data/live.ts';
 import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, type PageFiles } from '../data/page.ts';
-import { partPicture, pictureSizeOf } from '../data/part-picture.ts';
+import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
+import { registerPartPictures } from '../bundle.ts';
 import { addSource, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
 import { notBuilt } from './whiteboards.ts';
@@ -188,6 +189,27 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     const page = await readPage(item.slug, item.dir);
     return pageResponse(page, await readLive(item.dir, item.slug, await keyNow()), service().engine.store, await service().dateOrder());
   };
+
+  // Embedded parts (AD-D18): the bundler draws a design's `<img data-dc-part>` with this page reading, under the same
+  // data guard as every route here. Nothing is made until a design embeds a part.
+  const offParts = registerPartPictures(
+    createPartPictures({
+      root: () => ctx.settings.root(),
+      locate: async (slug) => {
+        try {
+          const item = await assertDataPage(ctx, slug);
+          return { slug: item.slug, dir: item.dir };
+        } catch (error) {
+          if (error instanceof ApiError) return null;
+          throw error;
+        }
+      },
+      read: readPage,
+      input: inputOf,
+      engine: () => service().engine,
+    }),
+  );
+  ctx.onDispose(offParts);
 
   router.on('GET /data/:slug', async ({ params }): Promise<DataPageResponse> => pageNow(await assertDataPage(ctx, params.slug)));
 
