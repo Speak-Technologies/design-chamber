@@ -1,7 +1,7 @@
 // Every route the panel, the page or the guest client can call is built: registered by the service and not one of the
 // stubs that answer "Not built yet." (`notBuilt()` in src/service/routes/whiteboards.ts). The stubs stay in the
 // contract (21 whiteboard routes for media, imports, templates and embeds, 12 data routes for live sources, saved rows,
-// hand edits and Duplicate, and 1 design-system one) until their slices build them; this test says none of them can be reached from the UI meanwhile.
+// hand edits and Duplicate) until their slices build them; this test says none of them can be reached from the UI meanwhile.
 //
 // "Can call" is read from the source: every quoted route key ("METHOD /path") in src/ui and src/guest, the fakes left
 // out, whether it sits in a `client.call(...)` or in one of the client's own helpers (render chunks, uploads).
@@ -68,7 +68,7 @@ test('every route the UI or the guest client can call is in the contract, regist
   }
 });
 
-test('the stubs are the 21 whiteboard routes still to build, 12 data ones and 1 design-system one, each in the contract', () => {
+test('the stubs are the 21 whiteboard routes still to build and 12 data ones, each in the contract', () => {
   const { built, stubs } = registered();
   for (const key of stubs) assert.ok((ROUTE_KEYS as readonly string[]).includes(key), `${key} is a stub outside the contract`);
   const owner = (key: string): string => ROUTE_OWNERS[key as RouteKey];
@@ -88,8 +88,9 @@ test('the stubs are the 21 whiteboard routes still to build, 12 data ones and 1 
     'POST /data/:slug/refresh/:runId/wait',
     'POST /data/:slug/saved/:dataset/undo',
   ]);
-  assert.deepEqual([...stubs].filter((key) => owner(key) !== 'P4W' && owner(key) !== 'P4D'), ['GET /systems/:id/files']);
-  assert.equal(stubs.size, 34);
+  // WP-S-F built the last design-system stub (GET /systems/:id/files).
+  assert.deepEqual([...stubs].filter((key) => owner(key) !== 'P4W' && owner(key) !== 'P4D'), []);
+  assert.equal(stubs.size, 33);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });

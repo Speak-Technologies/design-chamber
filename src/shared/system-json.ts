@@ -64,6 +64,7 @@ import {
   SYSTEM_USAGE_NOTE_MAX,
 } from './limits.ts';
 import { ASSET_MEDIA_FOLDER, LOGOS_GROUP_ID, OTHER_GROUP_ID, readAssetGroups } from './asset-groups.ts';
+import { readComponentGroups } from './component-groups.ts';
 import { isSystemTopicId } from './system-checklist.ts';
 import { classifyToken, isDarkContext, isLightContext, resolveTokenSection, validateTokenValue, type TypeField, type ValueCheck } from './token-edit.ts';
 import { ALSO_SET_MAX, scanTokens, type Declaration, type TokenContext } from './tokens-css.ts';
@@ -1646,6 +1647,10 @@ export const buildSystemDetail = (source: SystemDetailSource, rules: SystemToken
   detail.assetGroups = grouped.groups;
   detail.cover = coverOf(detail, state, grouped.groups);
   if (grouped.groups.length > 0) detail.empty = false;
+  // Phase 4 S4: the component groups (none until the agent or the user writes some), then Other.
+  const componentGroups = readComponentGroups(raw, detail.components.map((component) => component.id));
+  problems.push(...componentGroups.problems);
+  detail.componentGroups = componentGroups.groups;
   const derived = deriveReview(state, sectionFingerprints(detail, source.hashes ?? {}));
   detail.review = derived.review;
   detail.changesToReview = derived.changesToReview;
@@ -1708,6 +1713,11 @@ export const sectionFingerprints = (detail: SystemDetail, hashes: Readonly<Recor
     body: textHash(entry.text),
     ...(entry.example === null ? {} : { example: fileHash(`${folder}/${entry.id}.html`) }),
   });
+  // Phase 4 S4: written component groups join the components' facts only when there are some, so a system without
+  // them keeps the fingerprint (and the review) it had before groups existed.
+  const writtenComponentGroups = (detail.componentGroups ?? []).filter((group) => !group.virtual);
+  const withComponentGroupFacts = (components: unknown[]): unknown =>
+    writtenComponentGroups.length === 0 ? components : { components, groups: writtenComponentGroups.map((group) => ({ id: group.id, name: group.name, components: group.components })) };
   const facts: Record<SystemSection, unknown> = {
     overview: { overview: textHash(detail.overview?.text ?? null), notes: detail.notes.map((note) => ({ id: note.id, title: note.title, body: textHash(note.text) })) },
     colours: declaredPairs.length === 0 ? tokensOf(['colours']) : { tokens: tokensOf(['colours']), pairs: declaredPairs },
@@ -1718,7 +1728,7 @@ export const sectionFingerprints = (detail: SystemDetail, hashes: Readonly<Recor
     motion: tokensOf(['motion']),
     layers: tokensOf(['layers']),
     sizes: tokensOf(['sizes', 'other']),
-    components: detail.components.map((component) => ({
+    components: withComponentGroupFacts(detail.components.map((component) => ({
       id: component.id,
       name: component.name,
       purpose: component.purpose,
@@ -1729,7 +1739,7 @@ export const sectionFingerprints = (detail: SystemDetail, hashes: Readonly<Recor
       source: component.source,
       example: component.example === null ? null : fileHash(`components/${component.id}.html`),
       ...(component.sizes.length === 0 ? {} : { sizes: component.sizes }),
-    })),
+    }))),
     patterns: detail.patterns.map((entry) => entryFacts('patterns', entry)),
     brand: {
       entries: detail.brand.map((entry) => entryFacts('brand', entry)),

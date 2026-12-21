@@ -72,6 +72,7 @@ import { planFakeStyle } from './fakes/style.ts';
 import { planFakeSize } from './fakes/sizes.ts';
 import { planFakeWall } from './fakes/walls.ts';
 import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
+import { register as registerSystemsFilesFakes } from './fakes/systems-files.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
 import { register as registerWhiteboardFakes, type WhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
@@ -910,6 +911,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return `- Changed ${e.what} in system.json`;
       case 'system-text':
         return `- Edited ${e.file}`;
+      case 'system-file-trash':
+        return `- Moved ${e.file} to the trash; leave it out of system.json`;
       // Phase 4 library and canvas: the fake records none of these until their lanes build them.
       case 'layout':
         return `- Moved ${e.moved} boards on ${e.wall} (layout only)`;
@@ -1264,6 +1267,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   registerLayoutFakes(lane, fakeHash);
   registerSystemsReviewFakes(lane);
   registerSystemsCodeChangedFakes(lane);
+  registerSystemsFilesFakes(lane);
   const whiteboardFakes = registerWhiteboardFakes(lane);
   const dataFakes = registerDataFakes(lane);
 
@@ -1888,10 +1892,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         throw new FakeHttpError('not-found', 'That scan is no longer available. Scan the folder again.');
       }
       // ---- end Phase 2.6 E1 ----
-      // Phase 4 T0 (library and canvas §E row 6): Files answers as the service's stub does until WP-S-F builds it.
-      // Review updates (rows 3 to 5) are `fakes/systems-review.ts`, Code changed (row 7) `fakes/systems-code-changed.ts`.
-      case 'GET /systems/:id/files':
-        throw new FakeHttpError('internal', 'Not built yet.');
+      // Phase 4 library and canvas §E: Review updates (rows 3 to 5) are `fakes/systems-review.ts`, Files (row 6)
+      // `fakes/systems-files.ts`, Code changed (row 7) `fakes/systems-code-changed.ts`.
     }
   };
 

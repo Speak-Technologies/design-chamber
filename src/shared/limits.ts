@@ -457,6 +457,8 @@ export const SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
 export const SYSTEM_ASSET_GROUPS_MAX = 24;
 /** Characters of an asset group's name (S1: 1 to 40, unique ignoring case). */
 export const SYSTEM_ASSET_GROUP_NAME_MAX = 40;
+/** Named component groups in a system's `system.json` `componentGroups` (Phase 4 S4, §G); names follow the asset group rules. */
+export const SYSTEM_COMPONENT_GROUPS_MAX = 24;
 /**
  * Video bytes the specimen board plays (S1): videos are inlined into the board document (`RENDER_DOC_MAX_BYTES`), so
  * past this total a video shows a sentence instead of playing. One video at its 32 MB cap does not always fit: base64 makes

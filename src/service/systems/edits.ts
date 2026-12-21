@@ -30,14 +30,15 @@
 // page and the rail call, from Design Chamber's own controls.
 
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import type { MetaChange, SystemEditRequest, SystemEditResponse, SystemEditStamps, SystemResyncResponse, SystemTextFile, SystemUndoEditResponse, TokenEdit } from '../../shared/api.ts';
+import type { FileStamp, MetaChange, SystemEditRequest, SystemEditResponse, SystemEditStamps, SystemResyncResponse, SystemTextFile, SystemUndoEditResponse, TokenEdit } from '../../shared/api.ts';
 import {
   EDIT_ID_PATTERN,
   SCAN_ID_PATTERN,
+  SYSTEM_ENTRY_ID_PATTERN,
   SHA256_PATTERN,
   SYSTEM_JSON_MAX_BYTES,
   SYSTEM_NOTE_MAX,
@@ -51,6 +52,20 @@ import {
 import { buildSystemDetail, parseSystemJson, RESYNC_STAMP_PATTERN, resyncStampOf, safeAssetName, sectionFingerprints, SYSTEM_SECTIONS, SYSTEM_TOKEN_RULES, type SystemTokenRules } from '../../shared/system-json.ts';
 import { planTokenEdit, verifyTokenEdit, NOT_EXACT_SENTENCE } from '../../shared/token-edit.ts';
 import { checkAssetGroups, describeAssetGroupChanges, listedLogosOf, parseAssetGroupsInput, readAssetGroups, withAssetGroups } from '../../shared/asset-groups.ts';
+import { checkComponentGroups, describeComponentGroupChanges, parseComponentGroupsInput, readComponentGroups, withComponentGroups } from '../../shared/component-groups.ts';
+import {
+  fileTooLargeToMoveSentence,
+  isSystemFileRel,
+  SYSTEM_FILE_TRASH_BYTES_MAX,
+  SYSTEM_FILES_BAD_SENTENCE,
+  SYSTEM_FILES_STALE_SENTENCE,
+  SYSTEM_FILES_TOO_MANY_SENTENCE,
+  SYSTEM_FILES_TRASH_MAX,
+  SYSTEM_FILE_NOT_MOVABLE_SENTENCE,
+  trashedFilesLabel,
+  usedFilesQuestion,
+  withoutFileEntries,
+} from '../../shared/system-files.ts';
 import type { JsonObject, JsonValue, SystemSection, SystemState, TokenSection } from '../../shared/types.ts';
 import type { ChangeHub, Logger, SelfWrites, ServiceContext, SettingsStore } from '../context.ts';
 import { codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, type ExecPlace, type ExecRun, type MoveAlternatives } from '../edits/execute.ts';
@@ -67,6 +82,7 @@ import { systemSelfWritesKey } from '../watch.ts';
 import { checkAsset, ensureFolder, FOLDER_OF_KIND, guessFontFace, guessLogoVariant } from './assets.ts';
 import { applyMetaChange, describeMeta, isMetaPath } from './edit-meta.ts';
 import { listAssetFiles } from './asset-groups.ts';
+import { systemFileUsesNow } from './files.ts';
 import {
   appendSystemEdit,
   applySystemUndone,
@@ -113,6 +129,7 @@ export const SYSTEM_EDIT_META_MAX = 200;
 export const SYSTEM_EDIT_TEXTS_MAX = 10;
 
 type SaveRequest = Extract<SystemEditRequest, { op: 'save' }>;
+type TrashRequest = Extract<SystemEditRequest, { op: 'files-trash' }>;
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => typeof value === 'object' && value !== null && !Array.isArray(value);
 const bad = (): never => {
@@ -150,9 +167,10 @@ const metaChange = (value: unknown): MetaChange => {
  * `POST /systems/:id/edits` as a fresh, fully typed `save` (only known keys), or 400 with one
  * sentence. Rules that need the files (stamps, caps, entries, value shapes) are checked inside the chain.
  */
-export const parseSystemEditRequest = (body: unknown): SaveRequest => {
+export const parseSystemEditRequest = (body: unknown): SaveRequest | TrashRequest => {
   if (!isObj(body)) return bad();
   if (body.op === 'resync') throw new ApiError('bad-request', 'A re-sync goes through its own review. Scan the project again.');
+  if (body.op === 'files-trash') return parseTrashRequest(body);
   if (body.op !== 'save' || !isObj(body.stamps)) return bad();
   const list = <T>(value: unknown, max: number, item: (one: unknown) => T): T[] | undefined => {
     if (value === undefined) return undefined;
@@ -167,7 +185,9 @@ export const parseSystemEditRequest = (body: unknown): SaveRequest => {
   });
   // Phase 4 S1: the asset groups as the user left them (an empty list is a real change: every group removed).
   const assetGroups = body.assetGroups === undefined ? undefined : (parseAssetGroupsInput(body.assetGroups) ?? bad());
-  if ((tokens?.length ?? 0) + (meta?.length ?? 0) + (texts?.length ?? 0) === 0 && assetGroups === undefined) return bad();
+  // Phase 4 S4: the component groups as the user left them (an empty list removes every group).
+  const componentGroups = body.componentGroups === undefined ? undefined : (parseComponentGroupsInput(body.componentGroups) ?? bad());
+  if ((tokens?.length ?? 0) + (meta?.length ?? 0) + (texts?.length ?? 0) === 0 && assetGroups === undefined && componentGroups === undefined) return bad();
   if (texts !== undefined && new Set(texts.map((one) => one.file)).size !== texts.length) return bad();
 
   const raw = body.stamps;
@@ -176,7 +196,7 @@ export const parseSystemEditRequest = (body: unknown): SaveRequest => {
     if (!('tokens' in raw)) return bad();
     stamps.tokens = stampOf(raw.tokens);
   }
-  if ((meta !== undefined && meta.length > 0) || assetGroups !== undefined) {
+  if ((meta !== undefined && meta.length > 0) || assetGroups !== undefined || componentGroups !== undefined) {
     if (!('systemJson' in raw)) return bad();
     stamps.systemJson = stampOf(raw.systemJson);
   }
@@ -197,7 +217,38 @@ export const parseSystemEditRequest = (body: unknown): SaveRequest => {
     ...(meta !== undefined && meta.length > 0 ? { meta } : {}),
     ...(texts !== undefined && texts.length > 0 ? { texts } : {}),
     ...(assetGroups !== undefined ? { assetGroups } : {}),
+    ...(componentGroups !== undefined ? { componentGroups } : {}),
   };
+};
+
+const ISO_STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+/**
+ * Phase 4 S2: `{ op: 'files-trash', files: [{ path, stamp: { size, mtime } }], confirmUsed }` with strict keys, 1 to
+ * `SYSTEM_FILES_TRASH_MAX` files, each path in the shape `isSystemFileRel` allows (no traversal, stream, device name,
+ * trailing dot or space), once; anything else is 400 with one sentence.
+ */
+const parseTrashRequest = (body: Obj): TrashRequest => {
+  const badFiles = (): never => {
+    throw new ApiError('bad-request', SYSTEM_FILES_BAD_SENTENCE);
+  };
+  for (const key of Object.keys(body)) if (key !== 'op' && key !== 'files' && key !== 'confirmUsed') return badFiles();
+  if (typeof body.confirmUsed !== 'boolean' || !Array.isArray(body.files) || body.files.length === 0) return badFiles();
+  if (body.files.length > SYSTEM_FILES_TRASH_MAX) throw new ApiError('bad-request', SYSTEM_FILES_TOO_MANY_SENTENCE);
+  const files = body.files.map((one: unknown): { path: string; stamp: FileStamp } => {
+    if (!isObj(one) || Object.keys(one).some((key) => key !== 'path' && key !== 'stamp') || !isObj(one.stamp)) return badFiles();
+    const { path: rel, stamp } = one;
+    if (Object.keys(stamp).some((key) => key !== 'size' && key !== 'mtime')) return badFiles();
+    if (typeof stamp.size !== 'number' || !Number.isSafeInteger(stamp.size) || stamp.size < 0) return badFiles();
+    if (typeof stamp.mtime !== 'string' || !ISO_STAMP.test(stamp.mtime)) return badFiles();
+    if (typeof rel !== 'string' || rel.length > 1024) return badFiles();
+    if (!isSystemFileRel(rel)) throw new ApiError('invalid', SYSTEM_FILE_NOT_MOVABLE_SENTENCE);
+    return { path: rel, stamp: { size: stamp.size, mtime: stamp.mtime } };
+  });
+  // Once each, compared as the filesystem may (case and composition folded): two names for one file are one file.
+  const keys = files.map((file) => file.path.normalize('NFC').toLowerCase());
+  if (new Set(keys).size !== keys.length) return badFiles();
+  return { op: 'files-trash', files, confirmUsed: body.confirmUsed };
 };
 
 // ---- the re-sync request (pure, §6.3) ----
@@ -276,7 +327,9 @@ const mintEditId = (): string => `e_${randomBytes(10).toString('hex')}`;
 /** One step this service executes: a compare-and-swap write or a no-replace create. */
 type SystemStep =
   | { kind: 'write'; rel: string; expectSha: string; bytes: Uint8Array; reverse: SystemUndoStep; record: SystemUndoStep[] | null }
-  | { kind: 'create'; rel: string; bytes: Uint8Array; reverse: SystemUndoStep; record: SystemUndoStep[] | null };
+  | { kind: 'create'; rel: string; bytes: Uint8Array; reverse: SystemUndoStep; record: SystemUndoStep[] | null }
+  /** Phase 4 S2: a file of assets/ or sources/ moved to `place` while it still has the size and time the Files view showed. */
+  | { kind: 'trash'; rel: string; stamp: FileStamp; place: string };
 
 type Done = { reverse: SystemUndoStep; record: SystemUndoStep[] | null };
 
@@ -307,6 +360,23 @@ const trashPlaceFor = (id: string, rel: string, stamp: string, n = 1): string =>
   return `${TRASH_PREFIX}system.${id}.${stem}-${stamp}${n > 1 ? `-${n}` : ''}${extension}`;
 };
 
+/**
+ * The trash name of a file the Files view moves (S2): `trashPlaceFor`'s shape with the name made safe for it (any
+ * character outside letters, digits, `.`, `_`, space and `-` becomes `_`, at most 100 characters, no trailing dot or
+ * space), so any name the agent gave a file still gets a place `isOwnSystemTrashPlace` accepts. The undo record keeps
+ * the file's own path, so the name comes back as it was.
+ */
+const trashPlaceForFile = (id: string, rel: string, stamp: string): string => {
+  const rawExtension = path.posix.extname(rel).toLowerCase();
+  const extension = /^\.[a-z0-9]{1,10}$/.test(rawExtension) ? rawExtension : '';
+  const stem = (extension === '' ? rel : rel.slice(0, rel.length - rawExtension.length))
+    .replace(/\//g, '.')
+    .replace(/[^A-Za-z0-9._ -]/g, '_')
+    .slice(0, 100)
+    .replace(/[. ]+$/, '');
+  return `${TRASH_PREFIX}system.${id}.${stem === '' ? 'file' : stem}-${stamp}${extension}`;
+};
+
 const isOwnSystemTrashPlace = (place: string, id: string): boolean => {
   if (!place.startsWith(TRASH_PREFIX)) return false;
   const match = SYSTEM_TRASH_NAME.exec(place.slice(TRASH_PREFIX.length));
@@ -323,6 +393,8 @@ const nextSystemTrashPlace = (place: string): string | null => {
 };
 
 const SYSTEM_TRASH_ALTERNATIVES: MoveAlternatives = { renamable: (place) => place.startsWith(TRASH_PREFIX), next: nextSystemTrashPlace };
+/** A file put back from the trash takes its own name or nothing: a file there now is stale. */
+const NO_ALTERNATIVES: MoveAlternatives = { renamable: () => false, next: () => null };
 
 const stampKeyOf = (rel: string): 'tokens' | 'systemJson' | 'text' => (rel === 'tokens.css' ? 'tokens' : rel === 'system.json' ? 'systemJson' : 'text');
 
@@ -334,8 +406,11 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
   const rules = deps.rules ?? SYSTEM_TOKEN_RULES;
   const exec = createStepExecutor({ selfWrites, pause });
 
-  /** `resync`: the run may also create (and an undo trash) the brand files a re-sync copied (§5.3). */
-  const newRun = (id: string, dir: string, staleMessage: string, options: { resync?: boolean } = {}): Run => {
+  /**
+   * `resync`: the run may also create (and an undo trash) the brand files a re-sync copied (§5.3). `files` (Phase 4 S2):
+   * it may also move any file of `assets/` and `sources/` (`isSystemFileRel`) to the trash and back.
+   */
+  const newRun = (id: string, dir: string, staleMessage: string, options: { resync?: boolean; files?: boolean } = {}): Run => {
     let trash: Promise<string> | null = null;
     const run: Run = {
       key: systemSelfWritesKey(id),
@@ -351,7 +426,8 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
           trash ??= ensureTrashDir(settings.root());
           return { abs: await resolvePlainTarget(await trash, [place.slice(TRASH_PREFIX.length)], { allowAbsent }), rel: null };
         }
-        if (!isSystemEditableRel(place, { resync: options.resync === true })) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
+        const writable = isSystemEditableRel(place, { resync: options.resync === true }) || (options.files === true && isSystemFileRel(place));
+        if (!writable) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
         return { abs: await resolvePlainTarget(dir, place.split('/'), { allowAbsent }), rel: place };
       },
       noteWrite: (rel, bytes) => {
@@ -469,8 +545,9 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
     const bodies: HandEditBody[] = [];
 
     // Every stamp first (E4): nothing is planned against a file that moved on.
-    const json = request.meta !== undefined || request.assetGroups !== undefined || request.texts?.some((one) => one.file !== 'OVERVIEW.md') === true;
-    const jsonStamped = request.meta !== undefined || request.assetGroups !== undefined;
+    const groupsSaved = request.assetGroups !== undefined || request.componentGroups !== undefined;
+    const json = request.meta !== undefined || groupsSaved || request.texts?.some((one) => one.file !== 'OVERVIEW.md') === true;
+    const jsonStamped = request.meta !== undefined || groupsSaved;
     const tokensFile = request.tokens === undefined ? null : await readStamped(dir, 'tokens.css', TOKENS_CSS_MAX_BYTES, request.stamps.tokens, stale);
     const systemJsonFile = jsonStamped
       ? await readStamped(dir, 'system.json', SYSTEM_JSON_MAX_BYTES, request.stamps.systemJson, stale)
@@ -486,7 +563,7 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
     // system.json: the metadata, applied to a fresh copy of the parsed object (unknown keys kept).
     let raw: JsonObject | null = null;
     if (systemJsonFile !== null) raw = parseSystemJson(systemJsonFile.text).raw;
-    if (request.meta !== undefined || request.assetGroups !== undefined) {
+    if (request.meta !== undefined || groupsSaved) {
       if (systemJsonFile === null || raw === null) throw new ApiError('invalid', SYSTEM_JSON_UNREADABLE_MESSAGE);
       const next = structuredClone(raw);
       for (const change of request.meta ?? []) {
@@ -503,11 +580,23 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
         withAssetGroups(next, request.assetGroups);
         groupsWhat = describeAssetGroupChanges(before, request.assetGroups);
       }
+      // Phase 4 S4: the component groups replace `componentGroups` whole, judged against the components listed now.
+      let componentGroupsWhat: string | null = null;
+      if (request.componentGroups !== undefined) {
+        const list = next.components;
+        const listed = Array.isArray(list) ? list.flatMap((one) => (isJsonObject(one) && typeof one.id === 'string' && SYSTEM_ENTRY_ID_PATTERN.test(one.id) ? [one.id] : [])) : [];
+        const refused = checkComponentGroups(request.componentGroups, new Set(listed));
+        if (refused !== null) throw new ApiError(refused.code, refused.sentence);
+        const before = readComponentGroups(next, listed).groups;
+        withComponentGroups(next, request.componentGroups);
+        componentGroupsWhat = describeComponentGroupChanges(before, request.componentGroups);
+      }
       const text = `${JSON.stringify(next, null, 2)}\n`;
       if (text !== systemJsonFile.text) {
         steps.push(textStep('system.json', systemJsonFile, text));
         for (const change of request.meta ?? []) bodies.push({ kind: 'system-meta', what: describeMeta(change.at) });
         if (groupsWhat !== null) bodies.push({ kind: 'system-meta', what: groupsWhat });
+        if (componentGroupsWhat !== null) bodies.push({ kind: 'system-meta', what: componentGroupsWhat });
       }
       raw = next;
     }
@@ -585,13 +674,62 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
       request.tokens.every((edit) => edit.kind === 'remove') &&
       request.texts === undefined &&
       request.assetGroups === undefined &&
+      request.componentGroups === undefined &&
       (request.meta ?? []).every((change) => change.at.length === 2 || change.at[2] === undefined);
     const removedNames = [...new Set((request.tokens ?? []).map((edit) => edit.name))];
     const label = removedOnly
       ? `Removed ${removedNames.length === 1 ? (removedNames[0] ?? 'a token') : `${removedNames.length} tokens`} from ${state.name}. Designs that copied ${state.name} keep it.`
       : `Saved to ${state.name}`;
-    const undoable = steps.length > 0 && steps.every((step) => step.record !== null);
+    const undoable = steps.length > 0 && steps.every((step) => step.kind === 'trash' || step.record !== null);
     return { label, ...(steps.length === 0 ? { detail: 'Nothing changed.' } : undoable ? {} : { detail: UNDO_NOT_KEPT_NOTICE }), steps, bodies, undoable };
+  };
+
+  // ---- planning a move to the trash (inside the chain; writes nothing, Phase 4 S2) ----
+
+  const planTrash = async (id: string, dir: string, request: TrashRequest): Promise<Plan> => {
+    // Each file still there, plain (no link on its way: `resolvePlainTarget`), as the view showed it, and small enough.
+    for (const file of request.files) {
+      let abs: string;
+      try {
+        abs = await resolvePlainTarget(dir, file.path.split('/'));
+      } catch (error) {
+        if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR') throw new ApiError('stale', SYSTEM_FILES_STALE_SENTENCE);
+        throw error;
+      }
+      const info = await lstat(abs).catch(() => null);
+      if (info === null || info.size !== file.stamp.size || info.mtime.toISOString() !== file.stamp.mtime) throw new ApiError('stale', SYSTEM_FILES_STALE_SENTENCE);
+      // The name exactly as the folder lists it: on a disk that folds case or composition, `HERO.png` or an NFD spelling
+      // would reach `hero.png`, and Undo would bring it back under the other name.
+      const names = await readdir(path.dirname(abs)).catch(() => [] as string[]);
+      if (!names.includes(path.basename(abs))) throw new ApiError('stale', SYSTEM_FILES_STALE_SENTENCE);
+      if (info.size > SYSTEM_FILE_TRASH_BYTES_MAX) throw new ApiError('too-large', fileTooLargeToMoveSentence(file.path));
+    }
+    // What uses them now: a used file moves only once the user said so (the panel asked with this sentence).
+    const detail = buildSystemDetail(await systems.get(id), rules);
+    const uses = await systemFileUsesNow(detail, dir);
+    if (!request.confirmUsed) {
+      const question = usedFilesQuestion(request.files.map((file) => ({ path: file.path, uses: uses.get(file.path) ?? [] })));
+      if (question !== '') throw new ApiError('conflict', question);
+    }
+    const steps: SystemStep[] = [];
+    // system.json: the files' own entries go with them (fonts, logos, icons, group items); every other key is kept.
+    const json = await readSystemFile(dir, 'system.json', SYSTEM_JSON_MAX_BYTES);
+    if (json.kind === 'read' && json.utf8) {
+      const raw = parseSystemJson(json.text).raw;
+      if (raw !== null) {
+        const next = structuredClone(raw);
+        if (withoutFileEntries(next, new Set(request.files.map((file) => file.path)))) steps.push(textStep('system.json', { text: json.text, bytes: json.bytes }, `${JSON.stringify(next, null, 2)}\n`));
+      }
+    }
+    const stamp = trashStampOf(now());
+    for (const file of request.files) steps.push({ kind: 'trash', rel: file.path, stamp: file.stamp, place: trashPlaceForFile(id, file.path, stamp) });
+    const paths = request.files.map((file) => file.path);
+    return {
+      label: trashedFilesLabel(paths),
+      steps,
+      bodies: paths.map((file) => ({ kind: 'system-file-trash', file })),
+      undoable: steps.every((step) => step.kind === 'trash' || step.record !== null),
+    };
   };
 
   // ---- planning a re-sync (inside the chain; writes nothing, §6.3) ----
@@ -798,6 +936,14 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
   // ---- running steps ----
 
   const runStep = async (run: Run, step: SystemStep): Promise<Done> => {
+    if (step.kind === 'trash') {
+      // Still the file the view showed (size and time), read once to record what it was, then moved without replacing.
+      const source = await exec.readMoveSource(run, step.rel, step.stamp);
+      const sha = sha256(source.bytes);
+      const place = await exec.movePlace(run, source, step.place, source.bytes, SYSTEM_TRASH_ALTERNATIVES);
+      const reverse: SystemUndoStep = { kind: 'trashed', file: step.rel, place, sha };
+      return { reverse, record: [reverse] };
+    }
     if (step.kind === 'write') {
       const { abs } = await run.resolve(step.rel, false);
       await exec.casWrite(run, abs, step.rel, step.expectSha, step.bytes);
@@ -829,6 +975,12 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
         await exec.movePlace(run, source, trashPlaceFor(run.id, step.file, trashStampOf(now())), source.bytes, SYSTEM_TRASH_ALTERNATIVES);
         return;
       }
+      case 'trashed': {
+        // Back from the trash while it is still what was moved, to its own name only.
+        const source = await exec.readMoveSource(run, step.place, { sha: step.sha });
+        await exec.movePlace(run, source, step.file, source.bytes, NO_ALTERNATIVES);
+        return;
+      }
     }
   };
 
@@ -850,6 +1002,12 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
           if ((await shaAt(step.file)) !== step.sha) throw exec.stale(run);
           virtual.set(step.file, null);
           break;
+        case 'trashed':
+          // The trashed file still there as it was, and nothing at its old name.
+          if ((await shaAt(step.place)) !== step.sha || (await shaAt(step.file)) !== null) throw exec.stale(run);
+          virtual.set(step.place, null);
+          virtual.set(step.file, step.sha);
+          break;
       }
     }
   };
@@ -867,7 +1025,8 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
       if (request.op === 'resync') return service.resync(id, request);
       const state = await systems.readState(id);
       refuseReadOnly(state);
-      const staleMessage = systemStaleMessage(state.name);
+      const trash = request.op === 'files-trash';
+      const staleMessage = trash ? SYSTEM_FILES_STALE_SENTENCE : systemStaleMessage(state.name);
       const editId = mintEditId();
       let stateChanged = false;
       const result = await versions.userEdit(id, 'user-edit', {
@@ -877,17 +1036,17 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
           const dir = await systems.dir(id);
           const current = await systems.readState(id);
           refuseReadOnly(current);
-          const plan = await planSave(dir, current, request).catch(async (error: unknown) => {
-            throw await asUserError(id, dir, 'save', error);
+          const plan = await (request.op === 'files-trash' ? planTrash(id, dir, request) : planSave(dir, current, request)).catch(async (error: unknown) => {
+            throw await asUserError(id, dir, request.op, error);
           });
           const before = plan.steps.length > 0 ? await fingerprintsOf(id) : null;
-          return { plan, run: newRun(id, dir, systemStaleMessage(current.name)), before };
+          return { plan, run: newRun(id, dir, trash ? SYSTEM_FILES_STALE_SENTENCE : systemStaleMessage(current.name), trash ? { files: true } : {}), before };
         },
         apply: async ({ plan, run, before }) => {
           const done = await executeSteps<SystemStep, Done>(plan.steps, {
             forward: (step) => runStep(run, step),
             reverse: (undo) => runReverse(run, undo.reverse),
-            asUserError: (error) => asUserError(id, run.dir, 'save', error),
+            asUserError: (error) => asUserError(id, run.dir, request.op, error),
             rollbackFailed: (undo) => {
               log.error('systems.edits.rollback-failed', { system: id, step: undo.reverse.kind });
               announce(run);
@@ -1025,7 +1184,7 @@ export const createSystemEditService = (deps: SystemEditDeps): SystemEditService
           const record = findUndo(file, editId, now().getTime());
           if (record === null) throw new ApiError('not-found', UNDO_GONE);
           // A re-sync's record may name the brand files it copied (validated when edits.json is read).
-          const run = newRun(id, dir, UNDO_STALE_MESSAGE, { resync: true });
+          const run = newRun(id, dir, UNDO_STALE_MESSAGE, { resync: true, files: true });
           await checkUndoGuards(run, record).catch(async (error: unknown) => {
             throw await asUserError(id, dir, 'undo', error);
           });
