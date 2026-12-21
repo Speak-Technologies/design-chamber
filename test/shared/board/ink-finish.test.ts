@@ -176,6 +176,7 @@ describe('speed', () => {
     runs.sort((a, b) => a - b);
     const median = runs[Math.floor(runs.length / 2)] as number;
     process.stderr.write(`ink: finishStroke(5,000 points) median ${median.toFixed(2)} ms, best ${(runs[0] as number).toFixed(2)} ms, worst ${(runs[runs.length - 1] as number).toFixed(2)} ms\n`);
-    assert.ok(median < 10, `median ${median} ms`);
+    // The budget is for slow CI runners (11.66 ms on a shared runner against 6 ms here); a quadratic pass costs hundreds.
+    assert.ok(median < 40, `median ${median} ms`);
   });
 });
