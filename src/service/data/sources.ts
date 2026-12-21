@@ -1,0 +1,664 @@
+// A data page's file sources (documentation/specs/phase-4-data-technical.md AD-D3, AD-D4, AD-D22, §4 routes 6 to 10,
+// §10, §11): a staged upload judged by its content, read whole against every cap, then moved whole into
+// `<slug>/sources/` under a safe name and added to data.json with a compare-and-swap; replace and remove move the old
+// file to `<root>/.trash`; a remove can be undone for `DATA_UNDO_MS`.
+//
+// The rules, each tested:
+// - Every path is `resolveInside` then `resolvePlainTarget` from fixed names or checked names; `sources/` must be a real
+//   folder (a link or junction is refused before anything moves).
+// - A name is cleaned (base name only, NFC, no separators, controls or characters Windows refuses, no leading dot,
+//   no trailing dot or space, a device stem renamed), takes the extension its content calls for, and never clashes
+//   with a file already there however the case or the Unicode form differs; the move never replaces a file.
+// - data.json is written only while it still has the bytes the caller saw (`baseSha`), its unknown keys and the
+//   agent's own entries kept as they are, and never when a newer build wrote it.
+// - A "Before your edits" version is taken first (`versions.userEdit`), so the files as they were can be restored.
+// - A refused upload is removed; nothing half-written is ever visible in the page.
+
+import { createHash, randomBytes } from 'node:crypto';
+import { lstat, mkdir, readdir, rmdir } from 'node:fs/promises';
+import path from 'node:path';
+
+import type { DataPreviewResponse, RemoveDataSourceResponse } from '../../shared/api.ts';
+import { isSourcePath } from '../../shared/data/data-json.ts';
+import { checkPageSourcesBytes, shownName } from '../../shared/data/read/bytes.ts';
+import { readSourceFile } from '../../shared/data/read/source.ts';
+import type { ByteSource, ColumnHint, ReadTable } from '../../shared/data/read/types.ts';
+import { datasetIdFor, datasetTitleFor } from '../../shared/data/source-names.ts';
+import { SNIFF_BYTES, sniffDataFile, type SniffedFormat } from '../../shared/data/sniff.ts';
+import type { ColumnType, DataId, ReadOptions } from '../../shared/data/types.ts';
+import { DATA_COLUMNS_MAX, DATA_DATASETS_MAX, DATA_FILE_BYTES_MAX, DATA_JSON_MAX_BYTES, DATA_LABEL_MAX, DATA_PREVIEW_BYTES, DATA_PREVIEW_ROWS, DATA_UNDO_MS } from '../../shared/limits.ts';
+import type { JsonValue } from '../../shared/types.ts';
+import type { ServiceContext } from '../context.ts';
+import { ApiError } from '../http.ts';
+import { moveNoReplace, replaceFileIfHashUnchanged, resolveInside, resolvePlainTarget, samePath } from '../paths.ts';
+import { cleanReferenceName, nameKey, uniqueReferenceName } from '../references/types.ts';
+import { recordOwnWrite } from '../self-writes.ts';
+import type { StagedFile, StagedUploads } from '../staged-uploads.ts';
+import type { VersionsService } from '../versions.ts';
+import { ensurePlainFolder, FolderRefusedError, plainFileBytes, plainFileHead, statPlain } from './files.ts';
+import { DATA_NEWER_WRITE } from './live.ts';
+import { DATA_JSON_FILE, dataJsonText, readPage, sourceFileName, type PageFiles } from './page.ts';
+
+export const SOURCES_DIR = 'sources';
+export const SOURCES_LINKED = "This page's sources folder is a link or not a folder, so Design Chamber won't put files in it. Ask the agent to make it a plain folder.";
+export const PAGE_CHANGED_ADD = 'The agent changed this page. Add the file again.';
+export const PAGE_CHANGED = 'The agent changed this page while you were working. Try again.';
+export const DATA_JSON_BROKEN = "data.json can't be read right now, so Design Chamber won't change it. Ask the agent to fix it, then try again.";
+export const UNDO_GONE = 'That can no longer be undone.';
+export const DATASET_GONE = "That source isn't on this page any more.";
+export const SHEETS_LATER = 'Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.';
+export const DATASETS_FULL = `This page already has ${DATA_DATASETS_MAX} sources, the most it can hold. Remove one first.`;
+export const undoIdPattern = /^du_[0-9a-f]{20}$/;
+
+const busySentence = (name: string): string => `${shownName(name)} is open in another app. Close it and try again.`;
+const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
+const isRec = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// ---- names ----
+
+const EXTENSION: Readonly<Record<SniffedFormat, string>> = { csv: 'csv', tsv: 'tsv', json: 'json' };
+
+/**
+ * Pure: the file name a source is saved under, from the name the user's file had and what its content is. The
+ * extension always follows the content (a workbook renamed `.csv` never gets this far; a CSV named `.txt` is saved as
+ * `.csv`), so the reader the name picks is the one the content needs. Always a name `isSourcePath` accepts.
+ */
+export const sourceNameFor = (name: string, format: SniffedFormat): string => {
+  const clean = cleanReferenceName(typeof name === 'string' ? name : '');
+  const dot = clean.lastIndexOf('.');
+  const stem = (dot > 0 ? clean.slice(0, dot) : clean).replace(/[. ]+$/, '');
+  const candidate = `${stem === '' ? 'data' : stem}.${EXTENSION[format]}`;
+  return isSourcePath(`${SOURCES_DIR}/${candidate}`) ? candidate : `data.${EXTENSION[format]}`;
+};
+
+export { datasetIdFor, datasetTitleFor };
+
+// ---- bodies ----
+
+const COLUMN_TYPES: ReadonlySet<string> = new Set<ColumnType>(['number', 'money', 'percent', 'date', 'datetime', 'text', 'yesno']);
+const READ_KEYS: Readonly<Record<string, ReadonlySet<unknown>>> = {
+  header: new Set([true, false]),
+  delimiter: new Set([',', ';', '\t', '|']),
+  decimal: new Set(['.', ',']),
+  dateOrder: new Set(['dmy', 'mdy', 'ymd']),
+  encoding: new Set(['utf-8', 'utf-16le', 'utf-16be', 'windows-1252']),
+};
+
+/** Read options from a body: only known keys with allowed values. */
+export const readOptionsOf = (value: unknown): ReadOptions => {
+  if (value === undefined) return {};
+  if (!isRec(value)) throw new ApiError('bad-request', 'The read options are not an object.');
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    const allowed = Object.hasOwn(READ_KEYS, key) ? READ_KEYS[key] : undefined;
+    if (allowed === undefined || !allowed.has(value[key])) throw new ApiError('bad-request', `The read option "${key.slice(0, 40)}" isn't one Design Chamber knows.`);
+    out[key] = value[key];
+  }
+  // Safe: every key and value was checked against READ_KEYS just above.
+  return out as ReadOptions;
+};
+
+/** The column types the user picked in the preview. */
+export const columnHintsOf = (value: unknown): ColumnHint[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > DATA_COLUMNS_MAX) throw new ApiError('bad-request', `The columns are a list of at most ${DATA_COLUMNS_MAX}.`);
+  return value.map((one) => {
+    if (!isRec(one) || typeof one.name !== 'string' || one.name.length === 0 || one.name.length > DATA_LABEL_MAX || typeof one.type !== 'string' || !COLUMN_TYPES.has(one.type)) {
+      throw new ApiError('bad-request', 'Each column is { "name", "type" } with a type Design Chamber knows.');
+    }
+    // Safe: COLUMN_TYPES holds exactly the ColumnType values.
+    return { name: one.name, type: one.type as ColumnType };
+  });
+};
+
+// ---- reading a staged or saved file ----
+
+/** The judged and fully read file. */
+export type ReadFile = { format: SniffedFormat; table: ReadTable; sha: string };
+
+/** A byte stream that hashes what passes through it. */
+const hashing = (source: AsyncIterable<Uint8Array>, hash: ReturnType<typeof createHash>): ByteSource => ({
+  async *[Symbol.asyncIterator]() {
+    for await (const chunk of source) {
+      hash.update(chunk);
+      yield chunk;
+    }
+  },
+});
+
+const yieldNow = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** Judges a checked file by its first bytes; the sentence when it isn't a table this build reads. */
+export const sniffFile = async (checked: { file: string; ino: number }, size: number): Promise<{ ok: true; format: SniffedFormat } | { ok: false; message: string }> => {
+  const head = await plainFileHead(checked, SNIFF_BYTES);
+  const sniffed = sniffDataFile(head, size <= SNIFF_BYTES);
+  return sniffed.ok ? { ok: true, format: sniffed.format } : { ok: false, message: sniffed.message };
+};
+
+/**
+ * Reads a checked file whole with the shared readers, against every cap (size, rows, columns, cells), hashing it.
+ * `name` is the name it will have, so the reader the extension picks is the one its content needs.
+ */
+export const readWhole = async (checked: { file: string; ino: number }, name: string, size: number, read: ReadOptions, columns: readonly ColumnHint[]): Promise<{ ok: true; table: ReadTable; sha: string } | { ok: false; message: string }> => {
+  const hash = createHash('sha256');
+  const result = await readSourceFile(hashing(plainFileBytes(checked, DATA_FILE_BYTES_MAX), hash), { name, declaredBytes: size, read, columns, yieldBetweenChunks: yieldNow });
+  if (!result.ok) return { ok: false, message: result.refusal.message };
+  return { ok: true, table: result.table, sha: hash.digest('hex') };
+};
+
+// ---- the preview (route 6) ----
+
+const refusedPreview = (message: string): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
+
+/**
+ * The first `DATA_PREVIEW_BYTES` of a delimited file, cut after its last line break so no half row is read; a JSON
+ * file is read whole (it can't be cut).
+ */
+const previewSource = (checked: { file: string; ino: number }, format: SniffedFormat, size: number): ByteSource => {
+  if (format === 'json' || size <= DATA_PREVIEW_BYTES) return plainFileBytes(checked, DATA_FILE_BYTES_MAX);
+  return {
+    async *[Symbol.asyncIterator]() {
+      const head = await plainFileHead(checked, DATA_PREVIEW_BYTES);
+      const cut = Math.max(head.lastIndexOf(0x0a), head.lastIndexOf(0x0d));
+      yield cut > 0 ? head.subarray(0, cut + 1) : head;
+    },
+  };
+};
+
+/** Route 6: what a staged upload or one of the page's files reads as, its first rows as text. */
+export const previewFile = async (checked: { file: string; ino: number }, name: string, size: number, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
+  const sniffed = await sniffFile(checked, size);
+  if (!sniffed.ok) return refusedPreview(sniffed.message);
+  const named = sourceNameFor(name, sniffed.format);
+  const result = await readSourceFile(previewSource(checked, sniffed.format, size), {
+    name: named,
+    declaredBytes: sniffed.format === 'json' || size <= DATA_PREVIEW_BYTES ? size : DATA_PREVIEW_BYTES,
+    read,
+    yieldBetweenChunks: yieldNow,
+    // The order it answers (`dateOrder`) is this one when no date in the file decides it.
+    ...(localeDateOrder === undefined ? {} : { localeDateOrder }),
+  });
+  if (!result.ok) return refusedPreview(result.refusal.message);
+  const table = result.table;
+  return {
+    refused: null,
+    encoding: table.encoding,
+    delimiter: table.delimiter,
+    header: table.header,
+    decimal: table.decimal,
+    dateOrder: table.dateOrder,
+    sheets: null,
+    columns: table.columns.map((column) => ({ name: column.name, type: column.type, bad: column.bad })),
+    rows: table.preview.slice(0, DATA_PREVIEW_ROWS),
+    duplicateNames: table.duplicateNames,
+  };
+};
+
+// ---- writing ----
+
+export type SourceDeps = {
+  ctx: ServiceContext;
+  staged: StagedUploads;
+  versions: VersionsService;
+  /** Forgets the page's read tables (the routes pass the engine store's drop of the page's key prefix). */
+  forget: (slug: string) => void;
+  now: () => number;
+};
+
+type RawDefinition = { raw: Record<string, unknown>; datasets: unknown[] };
+
+/** data.json as the agent wrote it (unknown keys and entries the parser dropped kept), for a write. */
+const rawDefinitionOf = (page: PageFiles): RawDefinition => {
+  if (page.data.kind === 'missing') return { raw: { schema: 'design-chamber/data@1', datasets: [], parts: [] }, datasets: [] };
+  if (page.data.kind !== 'ok' || page.parsed.definition === null) throw new ApiError('conflict', DATA_JSON_BROKEN);
+  if (page.parsed.readOnly) throw new ApiError('conflict', DATA_NEWER_WRITE);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(dataJsonText(page.data.bytes));
+  } catch {
+    throw new ApiError('conflict', DATA_JSON_BROKEN);
+  }
+  if (!isRec(raw)) throw new ApiError('conflict', DATA_JSON_BROKEN);
+  const datasets = Array.isArray(raw.datasets) ? raw.datasets : [];
+  return { raw, datasets };
+};
+
+const datasetIdsOf = (datasets: readonly unknown[]): string[] => datasets.flatMap((one) => (isRec(one) && typeof one.id === 'string' ? [one.id] : []));
+
+/** data.json's next bytes, within its cap. */
+const definitionBytes = (raw: Record<string, unknown>): Buffer => {
+  // Safe: `raw` came from JSON.parse and only gained plain JSON values.
+  const bytes = Buffer.from(`${JSON.stringify(raw as JsonValue, null, 2)}\n`, 'utf8');
+  if (bytes.byteLength > DATA_JSON_MAX_BYTES) throw new ApiError('invalid', `data.json would be larger than ${DATA_JSON_MAX_BYTES / (1024 * 1024)} MB with this change, so it wasn't made.`);
+  return bytes;
+};
+
+/** Writes data.json while it still holds `baseSha` ('' = absent); a Windows lock is ridden out briefly. */
+const writeDefinition = async (deps: SourceDeps, page: PageFiles, bytes: Buffer, staleMessage: string): Promise<void> => {
+  const file = await resolvePlainTarget(page.dir, [DATA_JSON_FILE], { allowAbsent: true });
+  recordOwnWrite(deps.ctx.selfWrites, page.slug, DATA_JSON_FILE, bytes);
+  for (const pause of [0, 50, 150, 400]) {
+    if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
+    const outcome = await replaceFileIfHashUnchanged(file, page.sha === '' ? null : page.sha, bytes);
+    if (outcome === 'replaced') return;
+    if (outcome === 'changed') {
+      deps.ctx.selfWrites.forget(page.slug, DATA_JSON_FILE);
+      throw new ApiError('stale', staleMessage);
+    }
+  }
+  deps.ctx.selfWrites.forget(page.slug, DATA_JSON_FILE);
+  throw new ApiError('conflict', busySentence(DATA_JSON_FILE));
+};
+
+/** `<dir>/sources/` as a real folder (made when absent); a link or junction is refused. */
+const sourcesFolder = async (dir: string): Promise<void> => {
+  try {
+    await ensurePlainFolder(dir, SOURCES_DIR);
+  } catch (error) {
+    if (error instanceof FolderRefusedError) throw new ApiError('invalid', SOURCES_LINKED);
+    if (codeOf(error) === 'ENOENT') throw new ApiError('not-found', "This data page isn't there any more.");
+    throw error;
+  }
+  // The folder must also resolve inside the page with no link on the way.
+  await resolveInside(dir, [SOURCES_DIR]);
+};
+
+/** The names in `sources/` when it is a plain folder (none when it is absent, a link or not a folder). */
+const sourceNames = async (dir: string): Promise<string[]> => {
+  const folder = path.join(dir, SOURCES_DIR);
+  const info = await lstat(folder).catch(() => null);
+  if (info === null || !info.isDirectory()) return [];
+  return readdir(folder).catch(() => [] as string[]);
+};
+
+/** The name `moveIntoSources` will most likely give `wanted` (the check before anything moves). */
+const plannedName = (wanted: string, taken: readonly string[]): string => uniqueReferenceName(wanted, [...taken]) ?? wanted;
+
+/** Moves `from` into `sources/` under the first free form of `wanted`; answers the name it got. */
+const moveIntoSources = async (dir: string, from: string, wanted: string): Promise<string> => {
+  await sourcesFolder(dir);
+  const taken = await readdir(path.join(dir, SOURCES_DIR)).catch(() => [] as string[]);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const name = uniqueReferenceName(wanted, taken);
+    if (name === null || !isSourcePath(`${SOURCES_DIR}/${name}`)) break;
+    const target = await resolvePlainTarget(dir, [SOURCES_DIR, name], { allowAbsent: true });
+    const outcome = await moveNoReplace(from, target);
+    if (outcome === 'moved') return name;
+    if (outcome === 'busy') throw new ApiError('conflict', busySentence(wanted));
+    taken.push(name);
+  }
+  throw new ApiError('conflict', "Couldn't find a free name for this file in the sources folder. Try again.");
+};
+
+const stampOf = (date: Date): string => {
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
+};
+
+/** Moves a page's source file into a new folder under `<root>/.trash`; answers where it went. */
+const trashSource = async (deps: SourceDeps, slug: string, file: string, name: string): Promise<{ folder: string; target: string }> => {
+  const root = deps.ctx.settings.root();
+  const trashRoot = await resolveInside(root, ['.trash']);
+  await mkdir(trashRoot, { recursive: true });
+  const base = `${slug}-sources-${stampOf(new Date(deps.now()))}`;
+  let folderName = base;
+  for (let suffix = 2; ; suffix += 1) {
+    try {
+      await mkdir(path.join(trashRoot, folderName));
+      break;
+    } catch (error) {
+      if (codeOf(error) !== 'EEXIST' || suffix > 99) throw error;
+      folderName = `${base}-${suffix}`;
+    }
+  }
+  const folder = await resolveInside(root, ['.trash', folderName]);
+  const target = path.join(folder, name);
+  const outcome = await moveNoReplace(file, target);
+  if (outcome !== 'moved') {
+    await rmdir(folder).catch(() => undefined);
+    throw new ApiError('conflict', outcome === 'busy' ? busySentence(name) : "Couldn't move the old file to the trash. Try again.");
+  }
+  return { folder, target };
+};
+
+const forgetPage = (deps: SourceDeps, page: PageFiles, files: string[]): void => {
+  deps.forget(page.slug);
+  deps.ctx.hub.emit({ slug: page.slug, kind: 'files', files, origin: 'user', writer: 'data' });
+};
+
+/** Claims a finished upload, judges and reads it whole; the upload is removed on any refusal. */
+const takeUpload = async (deps: SourceDeps, uploadId: unknown, name: string, read: ReadOptions, columns: readonly ColumnHint[]) => {
+  if (typeof uploadId !== 'string') throw new ApiError('bad-request', 'Name the upload with "uploadId".');
+  const claimed = await deps.staged.claim(uploadId, 'data-file');
+  try {
+    const sniffed = await sniffFile(claimed, claimed.size);
+    if (!sniffed.ok) throw new ApiError('invalid', sniffed.message);
+    const finalName = sourceNameFor(name, sniffed.format);
+    const whole = await readWhole(claimed, finalName, claimed.size, read, columns);
+    if (!whole.ok) throw new ApiError('invalid', whole.message);
+    return { claimed, format: sniffed.format, name: finalName, table: whole.table, sha: whole.sha };
+  } catch (error) {
+    await claimed.release();
+    throw error;
+  }
+};
+
+/** Every file source's size, for the page cap. */
+const pageSourceSizes = async (page: PageFiles, except: DataId | null): Promise<number[]> => {
+  const sizes: number[] = [];
+  for (const dataset of page.definition.datasets) {
+    if (dataset.id === except || dataset.source.kind !== 'file') continue;
+    const found = await statPlain(page.dir, dataset.source.path.split('/'));
+    if (found.kind === 'ok') sizes.push(found.size);
+  }
+  return sizes;
+};
+
+/** data.json's datasets with `datasetId`'s file source pointing at `sources/<name>`. */
+const withPath = (datasets: readonly unknown[], datasetId: DataId, name: string): unknown[] =>
+  datasets.map((one) => (isRec(one) && one.id === datasetId && isRec(one.source) ? { ...one, source: { ...one.source, path: `${SOURCES_DIR}/${name}` } } : one));
+
+/** The dataset entry a new file source writes into data.json. */
+const newDatasetEntry = (id: DataId, title: string, name: string, table: ReadTable, read: ReadOptions, hints: readonly ColumnHint[]): Record<string, unknown> => {
+  const columns = table.columns.map((column) => {
+    const picked = hints.find((hint) => hint.name.toLowerCase() === column.name.toLowerCase());
+    const type = picked?.type ?? column.type;
+    return { name: column.name, type, ...(type === 'money' && column.currency !== undefined ? { currency: column.currency } : {}) };
+  });
+  return { id, title, columns, source: { kind: 'file', path: `${SOURCES_DIR}/${name}`, ...(Object.keys(read).length > 0 ? { read } : {}) } };
+};
+
+/**
+ * Route 7: the upload into `sources/`, its dataset into data.json. Checked first (`baseSha`, the newer build, the
+ * dataset cap, the content, every reader cap, the page cap), then a version, then the move and the write.
+ */
+export const addSource = async (deps: SourceDeps, slug: string, dir: string, body: { uploadId: unknown; name: unknown; read: unknown; columns: unknown; baseSha: unknown; sheet?: unknown }): Promise<void> => {
+  // Whatever happens (a refused body, a version that can't be taken, a failed move), the staged file never outlives
+  // the call, so the one data upload slot is free for the next try.
+  let release: (() => Promise<void>) | null = null;
+  try {
+    if (typeof body.baseSha !== 'string' || !/^([0-9a-f]{64})?$/.test(body.baseSha)) throw new ApiError('bad-request', 'Say which data.json you saw with "baseSha".');
+    if (typeof body.name !== 'string' || body.name.length === 0 || body.name.length > 255) throw new ApiError('bad-request', "Give the file's name (at most 255 characters).");
+    if (body.sheet !== undefined) throw new ApiError('invalid', SHEETS_LATER);
+    const read = readOptionsOf(body.read);
+    const hints = columnHintsOf(body.columns);
+    const name = body.name;
+    const baseSha = body.baseSha;
+    await deps.versions.userEdit(slug, 'user-edit', {
+      staleMessage: PAGE_CHANGED_ADD,
+      precheck: async () => {
+        const page = await readPage(slug, dir);
+        if (page.sha !== baseSha) throw new ApiError('stale', PAGE_CHANGED_ADD);
+        const raw = rawDefinitionOf(page);
+        if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError('invalid', DATASETS_FULL);
+        const taken = await takeUpload(deps, body.uploadId, name, read, hints);
+        release = taken.claimed.release;
+        const pageCap = checkPageSourcesBytes([...(await pageSourceSizes(page, null)), taken.claimed.size]);
+        if (pageCap !== null) throw new ApiError('invalid', pageCap.message);
+        // data.json's next bytes are checked against its cap before the file moves or a version is taken.
+        const planned = plannedName(taken.name, await sourceNames(dir));
+        definitionBytes({ ...raw.raw, datasets: [...raw.datasets, newDatasetEntry(datasetIdFor(planned, datasetIdsOf(raw.datasets)), datasetTitleFor(name), planned, taken.table, read, hints)] });
+        return { page, raw, taken };
+      },
+      apply: async ({ page, raw, taken }) => {
+        const saved = await moveIntoSources(dir, taken.claimed.file, taken.name);
+        const id = datasetIdFor(saved, datasetIdsOf(raw.datasets));
+        raw.raw.datasets = [...raw.datasets, newDatasetEntry(id, datasetTitleFor(name), saved, taken.table, read, hints)];
+        let bytes: Buffer;
+        try {
+          bytes = definitionBytes(raw.raw);
+        } catch (error) {
+          // The name came out longer than planned and data.json would pass its cap: the file goes back to staging
+          // (the upload's release removes it), so nothing is left in sources/.
+          await moveNoReplace(path.join(dir, SOURCES_DIR, saved), taken.claimed.file).catch(() => undefined);
+          throw error;
+        }
+        // The file stays in sources/ when data.json changed meanwhile (§10): the agent sees it there.
+        try {
+          await writeDefinition(deps, page, bytes, PAGE_CHANGED_ADD);
+        } finally {
+          forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`]);
+        }
+        return { response: { id }, written: [[DATA_JSON_FILE, bytes]] };
+      },
+    });
+  } finally {
+    // Claimed: its file is removed if it is still staged. Refused before the claim: the upload is dropped, so its
+    // slot is free for the next try.
+    if (release !== null) await (release as () => Promise<void>)();
+    else if (typeof body.uploadId === 'string') await deps.staged.discard(body.uploadId);
+  }
+};
+
+/**
+ * Route 8: a file source's new bytes. The old file goes to `<root>/.trash`, the new one takes its place (same name
+ * when the content is the same kind; otherwise a new name and data.json's path follows it, compare-and-swapped).
+ */
+export const replaceSource = async (deps: SourceDeps, slug: string, dir: string, datasetId: DataId, body: { uploadId: unknown }): Promise<void> => {
+  let release: (() => Promise<void>) | null = null;
+  try {
+    await deps.versions.userEdit(slug, 'user-edit', {
+      staleMessage: PAGE_CHANGED,
+      precheck: async () => {
+        const page = await readPage(slug, dir);
+        const dataset = page.definition.datasets.find((one) => one.id === datasetId);
+        if (dataset === undefined) throw new ApiError('not-found', DATASET_GONE);
+        if (dataset.source.kind !== 'file') throw new ApiError('invalid', 'Only a file source can be replaced with a file.');
+        if (page.parsed.readOnly) throw new ApiError('conflict', DATA_NEWER_WRITE);
+        const oldName = sourceFileName(dataset.source.path);
+        const read = dataset.source.read ?? {};
+        const hints = dataset.columns.map((column): ColumnHint => ({ name: column.name, type: column.type, ...(column.currency !== undefined ? { currency: column.currency } : {}) }));
+        const taken = await takeUpload(deps, body.uploadId, oldName, read, hints);
+        release = taken.claimed.release;
+        const pageCap = checkPageSourcesBytes([...(await pageSourceSizes(page, datasetId)), taken.claimed.size]);
+        if (pageCap !== null) throw new ApiError('invalid', pageCap.message);
+        // Content of another kind (a JSON file for a CSV source) needs its own extension, so data.json follows it.
+        const raw = nameKey(taken.name) === nameKey(oldName) ? null : rawDefinitionOf(page);
+        // data.json's next bytes are checked against its cap before either file moves or a version is taken.
+        if (raw !== null) definitionBytes({ ...raw.raw, datasets: withPath(raw.datasets, datasetId, plannedName(taken.name, (await sourceNames(dir)).filter((one) => nameKey(one) !== nameKey(oldName)))) });
+        return { page, oldName, taken, raw };
+      },
+      apply: async ({ page, oldName, taken, raw }) => {
+        await sourcesFolder(dir);
+        const old = await statPlain(dir, [SOURCES_DIR, oldName]);
+        if (old.kind === 'link') throw new ApiError('invalid', `${shownName(oldName)} is a link, so Design Chamber won't replace it. Ask the agent to make it a plain file.`);
+        const trashed = old.kind === 'ok' ? await trashSource(deps, slug, old.file, oldName) : null;
+        let saved: string;
+        try {
+          saved = await moveIntoSources(dir, taken.claimed.file, raw === null ? oldName : taken.name);
+        } catch (error) {
+          // The new file couldn't go in: the old one comes back, so the source is never left without its file.
+          if (trashed !== null && old.kind === 'ok') {
+            await moveNoReplace(trashed.target, old.file).catch(() => undefined);
+            await rmdir(trashed.folder).catch(() => undefined);
+          }
+          throw error;
+        }
+        const written: [string, Uint8Array][] = [];
+        if (raw !== null || saved !== oldName) {
+          try {
+            const definition = raw ?? rawDefinitionOf(page);
+            definition.raw.datasets = withPath(definition.datasets, datasetId, saved);
+            const bytes = definitionBytes(definition.raw);
+            await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+            written.push([DATA_JSON_FILE, bytes]);
+          } catch (error) {
+            // data.json can't name the new file (the agent changed it, or it would pass its cap): the new file goes
+            // back to staging (the upload's release removes it) and the old one back to its place, as before.
+            await moveNoReplace(path.join(dir, SOURCES_DIR, saved), taken.claimed.file).catch(() => undefined);
+            if (trashed !== null && old.kind === 'ok') {
+              await moveNoReplace(trashed.target, old.file).catch(() => undefined);
+              await rmdir(trashed.folder).catch(() => undefined);
+            }
+            throw error;
+          } finally {
+            forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`, `${SOURCES_DIR}/${oldName}`]);
+          }
+        } else {
+          forgetPage(deps, page, [`${SOURCES_DIR}/${saved}`]);
+        }
+        return { response: { saved }, written };
+      },
+    });
+  } finally {
+    // Claimed: its file is removed if it is still staged. Refused before the claim: the upload is dropped, so its
+    // slot is free for the next try.
+    if (release !== null) await (release as () => Promise<void>)();
+    else if (typeof body.uploadId === 'string') await deps.staged.discard(body.uploadId);
+  }
+};
+
+type Undo = { slug: string; root: string; entry: unknown; index: number; trashed: { folder: string; target: string; name: string; rel: string } | null; until: number };
+
+/** Removes kept for `DATA_UNDO_MS`. */
+export type SourceUndos = Map<string, Undo>;
+
+const sweepUndos = (undos: SourceUndos, now: number): void => {
+  for (const [id, undo] of undos) if (undo.until < now) undos.delete(id);
+};
+
+/**
+ * Route 9: the dataset leaves data.json (compare-and-swap on `baseSha`) and its file (a file source's, or a saved
+ * dataset's rows) goes to `<root>/.trash`. Answers an undo id good for `DATA_UNDO_MS`.
+ */
+export const removeSource = async (deps: SourceDeps, undos: SourceUndos, slug: string, dir: string, datasetId: DataId, body: { baseSha: unknown }): Promise<RemoveDataSourceResponse> => {
+  if (typeof body.baseSha !== 'string' || !/^[0-9a-f]{64}$/.test(body.baseSha)) throw new ApiError('bad-request', 'Say which data.json you saw with "baseSha".');
+  const baseSha = body.baseSha;
+  const result = await deps.versions.userEdit(slug, 'user-edit', {
+    staleMessage: PAGE_CHANGED,
+    precheck: async () => {
+      const page = await readPage(slug, dir);
+      if (page.sha !== baseSha) throw new ApiError('stale', PAGE_CHANGED);
+      const raw = rawDefinitionOf(page);
+      const index = raw.datasets.findIndex((one) => isRec(one) && one.id === datasetId);
+      const dataset = page.definition.datasets.find((one) => one.id === datasetId);
+      if (index < 0 || dataset === undefined) throw new ApiError('not-found', DATASET_GONE);
+      const rel = dataset.source.kind === 'file' ? dataset.source.path : dataset.source.kind === 'saved' ? `saved/${datasetId}.json` : null;
+      const entry = raw.datasets[index];
+      // data.json's next bytes, checked against its cap before the file moves or a version is taken.
+      const bytes = definitionBytes({ ...raw.raw, datasets: raw.datasets.filter((_one, at) => at !== index) });
+      return { page, entry, index, rel, bytes };
+    },
+    apply: async ({ page, entry, index, rel, bytes }) => {
+      let trashed: Undo['trashed'] = null;
+      if (rel !== null) {
+        const found = await statPlain(dir, rel.split('/'));
+        if (found.kind === 'link') throw new ApiError('invalid', `${shownName(sourceFileName(rel))} is a link, so Design Chamber won't move it. Ask the agent to remove it.`);
+        if (found.kind === 'ok') trashed = { ...(await trashSource(deps, slug, found.file, sourceFileName(rel))), name: sourceFileName(rel), rel };
+      }
+      try {
+        await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+      } catch (error) {
+        // data.json changed meanwhile: the file comes back, so nothing is half removed.
+        if (trashed !== null) {
+          await moveNoReplace(trashed.target, path.join(dir, ...trashed.rel.split('/'))).catch(() => undefined);
+          await rmdir(trashed.folder).catch(() => undefined);
+        }
+        throw error;
+      }
+      forgetPage(deps, page, [DATA_JSON_FILE, ...(rel === null ? [] : [rel])]);
+      const now = deps.now();
+      sweepUndos(undos, now);
+      const undoId = `du_${randomBytes(10).toString('hex')}`;
+      undos.set(undoId, { slug, root: deps.ctx.settings.root(), entry, index, trashed, until: now + DATA_UNDO_MS });
+      const written: [string, Uint8Array | null][] = [[DATA_JSON_FILE, bytes]];
+      if (rel !== null) written.push([rel, null]);
+      return { response: { undoId }, written };
+    },
+  });
+  return result.response;
+};
+
+/** Route 10: puts a removed source back, within `DATA_UNDO_MS`, once. */
+export const undoRemove = async (deps: SourceDeps, undos: SourceUndos, slug: string, dir: string, body: { undoId: unknown }): Promise<void> => {
+  if (typeof body.undoId !== 'string' || !undoIdPattern.test(body.undoId)) throw new ApiError('not-found', UNDO_GONE);
+  const undoId = body.undoId;
+  sweepUndos(undos, deps.now());
+  const undo = undos.get(undoId);
+  if (undo === undefined || undo.slug !== slug || !samePath(undo.root, deps.ctx.settings.root())) throw new ApiError('not-found', UNDO_GONE);
+  try {
+    await undoSteps(deps, undos, undoId, undo, slug, dir);
+  } catch (error) {
+    // Taken only when it worked: a refusal or a failed write (the file is back in the trash) leaves it to try again
+    // within its time. One that can't ever work (its file left the trash) is gone.
+    if (!(error instanceof ApiError && error.message === UNDO_GONE) && !undos.has(undoId)) undos.set(undoId, undo);
+    throw error;
+  }
+};
+
+const undoSteps = async (deps: SourceDeps, undos: SourceUndos, undoId: string, undo: Undo, slug: string, dir: string): Promise<void> => {
+  await deps.versions.userEdit(slug, 'user-edit', {
+    staleMessage: PAGE_CHANGED,
+    precheck: async () => {
+      // Taken once: a second click finds nothing to undo.
+      if (!undos.delete(undoId)) throw new ApiError('not-found', UNDO_GONE);
+      const page = await readPage(slug, dir);
+      const raw = rawDefinitionOf(page);
+      const entry = isRec(undo.entry) ? { ...undo.entry } : null;
+      if (entry === null) throw new ApiError('not-found', UNDO_GONE);
+      if (datasetIdsOf(raw.datasets).includes(String(entry.id))) throw new ApiError('conflict', 'A source with that name was added meanwhile, so the old one can\'t come back.');
+      if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError('invalid', DATASETS_FULL);
+      let trashed: string | null = null;
+      if (undo.trashed !== null) {
+        const root = undo.root;
+        trashed = await resolvePlainTarget(root, ['.trash', path.basename(undo.trashed.folder), undo.trashed.name]).catch(() => null);
+        if (trashed === null || !samePath(trashed, undo.trashed.target)) throw new ApiError('not-found', UNDO_GONE);
+      }
+      return { page, raw, entry, trashed };
+    },
+    apply: async ({ page, raw, entry, trashed }) => {
+      const written: [string, Uint8Array][] = [];
+      /** Where the file went back to, so a failed write can return it to the trash. */
+      let restored: string | null = null;
+      if (trashed !== null && undo.trashed !== null) {
+        if (undo.trashed.rel.startsWith(`${SOURCES_DIR}/`)) {
+          const back = await moveIntoSources(dir, trashed, undo.trashed.name);
+          restored = path.join(dir, SOURCES_DIR, back);
+          if (back !== undo.trashed.name && isRec(entry.source)) entry.source = { ...entry.source, path: `${SOURCES_DIR}/${back}` };
+        } else {
+          await ensurePlainFolder(dir, 'saved').catch((error: unknown) => {
+            throw error instanceof FolderRefusedError ? new ApiError('invalid', "This page's saved folder is a link or not a folder.") : error;
+          });
+          const target = await resolvePlainTarget(dir, undo.trashed.rel.split('/'), { allowAbsent: true });
+          const outcome = await moveNoReplace(trashed, target);
+          if (outcome !== 'moved') throw new ApiError('conflict', 'The saved rows were written again meanwhile, so the old ones stay in the trash.');
+          restored = target;
+        }
+      }
+      const datasets = [...raw.datasets];
+      datasets.splice(Math.min(undo.index, datasets.length), 0, entry);
+      raw.raw.datasets = datasets;
+      let bytes: Buffer;
+      try {
+        bytes = definitionBytes(raw.raw);
+        await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+      } catch (error) {
+        // data.json changed meanwhile (or would pass its cap): the file goes back to the trash, so Undo can try again.
+        if (restored !== null && trashed !== null) await moveNoReplace(restored, trashed).catch(() => undefined);
+        throw error;
+      }
+      if (undo.trashed !== null) await rmdir(undo.trashed.folder).catch(() => undefined);
+      written.push([DATA_JSON_FILE, bytes]);
+      forgetPage(deps, page, [DATA_JSON_FILE]);
+      return { response: null, written };
+    },
+  });
+};
+
+/** Route 6 for a staged upload. */
+export const previewUpload = async (staged: StagedUploads, uploadId: string, read: ReadOptions, name: string, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
+  const file: StagedFile = await staged.peek(uploadId, 'data-file');
+  return previewFile(file, name, file.size, read, localeDateOrder);
+};
+
+/** Route 6 for a file already in the page. */
+export const previewDataset = async (page: PageFiles, datasetId: DataId, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
+  const dataset = page.definition.datasets.find((one) => one.id === datasetId);
+  if (dataset === undefined) throw new ApiError('not-found', DATASET_GONE);
+  if (dataset.source.kind !== 'file') throw new ApiError('invalid', 'Only a file source has a file to preview.');
+  const name = sourceFileName(dataset.source.path);
+  const found = await statPlain(page.dir, dataset.source.path.split('/'));
+  if (found.kind === 'missing') return refusedPreview(`${shownName(name)} isn't in this page's sources folder.`);
+  if (found.kind !== 'ok') return refusedPreview(`${shownName(name)} is a link or not a plain file, so Design Chamber won't read it.`);
+  return previewFile(found, name, found.size, { ...(dataset.source.read ?? {}), ...read }, localeDateOrder);
+};

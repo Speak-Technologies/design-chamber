@@ -257,6 +257,8 @@ const VALID: { [T in FrameToPageType]: Array<Extract<FrameToPageMessage, { type:
     { ...env('swipe'), direction: 'previous' },
   ],
   'drag-files': [env('drag-files')],
+  // Phase 4 Data AD-D18 (typed in T0-D, acted on in WP-D7): a click on an embedded part opens a page, never writes.
+  'open-part': [{ ...env('open-part'), ref: 'sales#revenue' }],
 };
 
 const allValid = (): FrameToPageMessage[] => Object.values(VALID).flat();

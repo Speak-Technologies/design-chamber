@@ -21,6 +21,7 @@ import {
   BRIDGE_URL_MAX,
   CSS_PROPERTY_PATTERN,
   CSS_VALUE_MAX,
+  DATA_PART_REF_PATTERN,
   EDIT_PROBE_ID_MAX,
   EDIT_PROBE_SCAN_MAX,
   ELEMENT_CLASS_MAX,
@@ -206,7 +207,13 @@ export type FrameToPageMessage =
   /** Present mode: a horizontal swipe inside the frame (`PRESENT_SWIPE_MIN_PX`, `PRESENT_SWIPE_MAX_MS`). */
   | (Envelope<'swipe'> & { direction: 'next' | 'previous' })
   /** A drag carrying files entered the frame: the page raises its drop layer. Carries no file data, names or types. */
-  | Envelope<'drag-files'>;
+  | Envelope<'drag-files'>
+  /**
+   * Phase 4 Data (AD-D18, T0-D): a click on an embedded part (`[data-dc-part]`) in Play or Present. `ref` is
+   * `<slug>#<part>` (`DATA_PART_REF_PATTERN`). Typed only in T0-D: no bridge sends it and no page acts on it until
+   * WP-D7; then the page opens that data page if it exists, nothing else.
+   */
+  | (Envelope<'open-part'> & { ref: string });
 
 /**
  * Every key a frame may forward (Phase 3 §9): the wall shortcuts (Escape, Space, + and = unshifted, −, 0,
@@ -409,6 +416,7 @@ const FRAME_TO_PAGE: Record<FrameToPageType, (m: Rec) => boolean> = {
   activity: () => true,
   swipe: (m) => m.direction === 'next' || m.direction === 'previous',
   'drag-files': () => true,
+  'open-part': (m) => typeof m.ref === 'string' && DATA_PART_REF_PATTERN.test(m.ref),
 };
 
 const parseWith = <T>(table: Record<string, (m: Rec) => boolean>, data: unknown): T | null => {

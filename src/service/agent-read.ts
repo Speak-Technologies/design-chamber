@@ -42,6 +42,7 @@ import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, productionAdapters, type
 import { readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
 import { formatBoardSection, readBoardSection, type BoardReadSection } from './whiteboard/board-read.ts';
+import { formatDataSection, readDataSection, type DataReadSection } from './data/data-read.ts';
 import { listReferenceViews } from './references/store.ts';
 import { readCopyRecord } from './store.ts';
 
@@ -118,6 +119,8 @@ export type ItemReadAnswer = {
   facts?: ArtifactFacts;
   /** A whiteboard only (whiteboard AD-21): its board pages, sections, pinned style, open comments and last check. */
   board?: BoardReadSection;
+  /** A data page only (Data AD-D20): its datasets, columns, files and problems; never a row. */
+  data?: DataReadSection;
 };
 
 /** The item at `slug` when it is a new-type folder (known or not), else null. Read only, bounded, no link followed. */
@@ -148,7 +151,7 @@ const readItemAt = async (root: RootFolder, slug: string, registry: ArtifactRegi
   };
   if (adapter === undefined) return base;
   // A board the agent has just made has no state yet; its outline is still worth reading.
-  const board = folder.type === 'whiteboard' ? { board: await readBoardSection(dir, state?.comments ?? []) } : {};
+  const board = folder.type === 'whiteboard' ? { board: await readBoardSection(dir, state?.comments ?? []) } : folder.type === 'data' ? { data: await readDataSection(slug, dir) } : {};
   if (state === null) return { ...base, ...board };
   const facts = await adapter.summarize(dir, state, AbortSignal.timeout(READ_STATIC_BUDGET_MS)).catch(() => null);
   return { ...base, ...(facts === null ? {} : { facts }), ...board };
@@ -462,6 +465,7 @@ export const formatItemText = (item: ItemReadAnswer, typeName: string | null): s
   for (const count of item.facts?.counts ?? []) lines.push(`${count.label}: ${count.n}`);
   for (const warning of item.facts?.warnings ?? []) lines.push(`Warning: ${warning.message}`);
   if (item.board !== undefined) lines.push(...formatBoardSection(item.board, item.slug));
+  if (item.data !== undefined) lines.push(...formatDataSection(item.data, item.slug));
   return `${lines.join('\n')}\n`;
 };
 

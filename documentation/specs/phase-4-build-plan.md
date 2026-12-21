@@ -8,7 +8,7 @@ technical, agent playbook, Claude-native notes, the three requirement specs and 
 Short names used below: **LIB** = `phase-4-library-and-canvas-technical.md`, **DATA** = `phase-4-data-technical.md`,
 **WB** = `phase-4-whiteboard-technical.md`, **PB** = `phase-4-agent-playbook.md`.
 
-Contents: Part 1 review (what was confirmed, 27 contradictions resolved) · Part 2 build plan (8 PRs) · Part 3 top 10
+Contents: Part 1 review (what was confirmed, 27 contradictions resolved) · Part 2 build plan (PRs 1 to 5, 6a, 6b and 7; live data and 6c data depth moved to Phase 5 on 2026-12-21) · Part 3 top 10
 risks and open questions.
 
 ---
@@ -37,7 +37,7 @@ risks and open questions.
 | Skill build | `src/shared/agent/skill-doc.ts` (`BUNDLED_SKILL_TEXT_MAX` 20,000, `SKILL_REFERENCE_DOC_MAX` 12,000, `SKILL_REFERENCE_TOTAL_MAX` 40,000, three docs), `scripts/build-skill.mjs`, `scripts/build-examples.mjs`; built SKILL.md is **19,563** characters | matches PB B.3 (16 over PB's 19,547 measure; the plan still fits) |
 | Manifest | `package.json` `openchamber`: capabilities `prompt`, `sessions`; commands `design`, `page`, `design-system`; 3 blocks; no `sessionControl`; no runtime `dependencies` | matches DATA §1 |
 | `sessionControl` in the pinned SDK | `node_modules/@openchamber/sdk/GUEST_SERVICES.md:194-199`, `DOCUMENTATION.md:63`, `:106` (re-approval when a version asks for more) | matches DATA AD-D10; `contributes.sessionControl: {}` is a valid shape |
-| Host calls wrapper | `src/service/host-calls.ts` (`createHostCalls`, `setInstructions`, `setMark`) | matches; `sessions.*` are added in PR 8 |
+| Host calls wrapper | `src/service/host-calls.ts` (`createHostCalls`, `setInstructions`, `setMark`) | matches; `sessions.*` are added in Phase 5 (live data) |
 | Rules-doc line for A2 | `src/shared/agent/rules-doc.ts:235` | matches LIB §K |
 | Known issues A7 names | `documentation/known-issues.md` KI-35 `:105`, KI-36 `:114`, KI-42 `:149`, KI-43 `:158`, KI-44 `:167` | present |
 | Device model | `src/ui/model/device-model.ts:6` (`form: 'phone' \| 'tablet' \| 'desktop'`) | matches LIB A.6 |
@@ -55,10 +55,10 @@ The owner is asleep, so every item takes the recommended option. "Spec vs code" 
 | C5 | LIB AD-L2: old tab values "`canvases`, `pages`, `systems`", key `list-tab:<surface>` | Stored values are `all`, `canvas`, `page`, `system` (`src/ui/model/list-model.ts:9`); surfaces are `panel` and `page` (`tabStorageKey` `:441`) | `list-type:<panel\|page>` reads the old key with an identity map (`canvas`→`canvas`, `page`→`page`, `system`→`system`); the mutation test becomes "map `page` to `canvas`" |
 | C6 | LIB §1 and §I cite `src/ui/wall/board-set.ts:869-893` and `camera.ts:239-348` for `planWall` → `spaceGroupRows` | `planWall`, `wallRowPlans`, `NO_CHOICES` live in `src/shared/wall-rows.ts:152`, `:183`, `:113`; `rebuild()` is `board-set.ts:1070-1090`; `layoutWall` `src/guest/camera.ts:239` | Same design, new line numbers. `placeBoards` is called in `rebuild()` right after `spaceGroupRows` (`board-set.ts:1086`) |
 | C7 | LIB §G and T0: `SCREENS_MAX` 40 → 120 at T0 | Walls (the thing that keeps 40 per wall) ship in release 5; between release 1 and 5 a canvas could show 120 screens on one wall, which the owner did not approve ("40 per wall, 120 per canvas, architect to confirm performance") | T0-1 adds `SCREENS_PER_WALL_MAX = 40` and `WALLS_MAX` but **leaves `SCREENS_MAX` at 40**. T0-5 (walls PR) raises it to 120 with the `wall-full` rule. Rows and flows go to 20 in T0-1 as specified (independent owner decision) |
-| C8 | LIB §K `canvas.md` text names walls, notes, `layout.json`, `dc check --wall`, picture slots; PB-1 ships `canvas.md` in release 1 | Those features ship in releases 2, 5 and 6; the playbook's line filter only knows type markers | The guide never describes what the build can't do: PB-1's `canvas.md` in PR 1 carries the moved §7 only. Each canvas PR adds its paragraph from LIB §K in the same PR (PR 2: arranging, `layout.json`, notes; PR 5: walls, sizes, hand styling, `--wall`; PR 6: picture slots, links, find). No new filter marker |
+| C8 | LIB §K `canvas.md` text names walls, notes, `layout.json`, `dc check --wall`, picture slots; PB-1 ships `canvas.md` in release 1 | Those features ship in releases 2, 5 and 6; the playbook's line filter only knows type markers | The guide never describes what the build can't do: PB-1's `canvas.md` in PR 1 carries the moved §7 only. Each canvas PR adds its paragraph from LIB §K in the same PR (PR 2: arranging, `layout.json`, notes; PR 5: walls, sizes, hand styling, `--wall`; 6a: picture slots, links, find). No new filter marker |
 | C9 | LIB §G raises system limits at T0 (1,000 files, 256 MB, 32 MB video and PDF); LIB A.11 item 9 says 32 MiB files need Data's disk-staged upload (WP-D1d, release 4) | A 32 MB limit with a 21 MB upload path would advertise a size the drop cannot take | System limits rise in **T0-5** with S-E (PR 5, after PR 4's disk staging). `CreateUploadBody.purpose` gains `'data-file'` in T0-D (PR 4) and `'media'` in T0-5 (not in WP-C5b as LIB §V.2 says; S-E needs it first). `uploads.ts` writers: WP-D1d → WP-S-E → WP-C5b reuses |
 | C10 | LIB WP-S-A lists A2; LIB WP-K also lists A2 (`rules-doc.ts`) | Two owners for one line | A2 is **WP-K's**. WP-S-A is A3, A4, A8 |
-| C11 | WB AD-1: "a test fails the build at 2,000,000 bytes for `main.js`"; baseline "1,326,791" | No such test exists; `dist/panel/main.js` is **1,556,937** bytes today, so the board's 450 KB alone would pass 2,000,000, before Data and the canvas panels | No fixed 2 MB cap. T0-1 adds `test/package-size.test.ts`: `dist/panel/main.js` ≤ `PANEL_BUNDLE_MAX_BYTES` (new in `limits.ts`), set to 2,000,000 in PR 1 and raised only by the main agent with the measured size in the PR text (planned: 2,600,000 after PR 3, 3,200,000 after PR 4, 3,800,000 after PR 6). The host's relay loader allows 40 MiB fetched (`DOCUMENTATION.md:147`), so this is a drift alarm, not a host limit. Each type lane keeps its own budget (board ≤ 450 KB, data ≤ 400 KB of source) |
+| C11 | WB AD-1: "a test fails the build at 2,000,000 bytes for `main.js`"; baseline "1,326,791" | No such test exists; `dist/panel/main.js` is **1,556,937** bytes today, so the board's 450 KB alone would pass 2,000,000, before Data and the canvas panels | No fixed 2 MB cap. T0-1 adds `test/package-size.test.ts`: `dist/panel/main.js` ≤ `PANEL_BUNDLE_MAX_BYTES` (new in `limits.ts`), set to 2,000,000 in PR 1 and raised only by the main agent with the measured size in the PR text (planned: 2,600,000 after PR 3, 3,200,000 after PR 4, 3,800,000 after 6a and 6b). The host's relay loader allows 40 MiB fetched (`DOCUMENTATION.md:147`), so this is a drift alarm, not a host limit. Each type lane keeps its own budget (board ≤ 450 KB, data ≤ 400 KB of source) |
 | C12 | LIB §O perf gate "on the CI Ubuntu runner" | The visual harness is not part of `npm test` or CI (AGENTS.md Dev commands) | The `free-canvas-perf` and whiteboard budget scenarios run in the harness locally (browser-tester, numbers pasted in the QA report and the PR text). CI stays as it is |
 | C13 | WB W-T0 "Agent: backend-developer through the main agent"; LIB T0 and DATA T0-D "main agent" | Who edits WP0 files | The main agent owns every T0. It may assign the typing to **one** backend builder per T0 (protocol §1), never two at once |
 | C14 | LIB §V.1 totals 125 → 148 (Data) → 172 (Whiteboard); §V.4 ships the whiteboard first | Order of the two T0s | W-T0 lands first (PR 3): 125 → **149**. T0-D (PR 4): 149 → **172**. Each asserts its own count and block, as §V.1 allows |
@@ -146,15 +146,21 @@ canvas first, whiteboard release before data, PB-4b on WP-D1g's functions.
 | 3 | Whiteboard | W-T0; W1 (A to E, G), W4; PB-4a | 149 | `whiteboard` shipped, `/board` |
 | 4 | Data | T0-D; D1a to D1g; PB-4b | 172 | `data` shipped, `/data` |
 | 5 | Canvas depth | C-3 walls, C-4 sizes, C-5a hand styling; S-E, S-F | 172 | `SCREENS_MAX` 120 |
-| 6 | Second wave | C-5b, C-6; W2, W3, W5; D2, D3, D10 | 172 | none |
+| 6a | Second wave: canvas | C-5b, C-6 | 172 | none |
+| 6b | Second wave: whiteboard | W2, W3, W5 | 172 | none |
+| ~~6c~~ | ~~Second wave: data~~ | ~~D2, D3, D10~~ | n/a | Moved to Phase 5 by the owner (2026-12-21). Not part of Phase 4 |
 | 7 | Ways out | C-7; W6, W7, W9, W8 widgets; D6, D7, D8 | 172 | `DataCard` block |
-| 8 | Live data | D4, D5, D9 | 172 | `sessionControl`, live source kinds |
+| ~~8~~ | ~~Live data~~ | ~~D4, D5, D9~~ | n/a | Moved to Phase 5 (owner, 2026-12-21). Not part of Phase 4 |
 
-This is LIB §V.4's order with **one change**: its release 7 is split into PR 7 and PR 8. Reason: D4 and D5 are the
-only Phase 4 work with outbound network (SSRF surface) and a new host capability that makes every user approve again.
-Alone in PR 8 they get their own Fable QA and folder-install check, and everything else ships without the approval
-dialog. PR 6 has three lanes with no shared source file (canvas, whiteboard, data); if the owner wants smaller
-reviews it splits cleanly into 6a, 6b, 6c along those lanes.
+Phase 4 is **PRs 1 to 5, 6a, 6b and 7**. Live data (D4, D5, D9) and data depth (D2, D3, D10: filters, formulas,
+saved rows and XLSX import, PR 6c) are no longer Phase 4: the owner moved live data to Phase 5 on 2026-12-21
+("Move the live data to phase 5 please.") and moved 6c to Phase 5 as well.
+
+This is LIB §V.4's order with **two changes**: its release 7 held live data (D4, D5, D9), and the owner has since
+moved live data to Phase 5. Reason: D4 and D5 are the only work with outbound network (SSRF surface) and a new host
+capability that makes every user approve again, so Phase 4 now ships with no new outbound network beyond page capture
+and without the one-time approval dialog. PR 6's data lane (6c: D2, D3, D10) also moved to Phase 5, so Phase 4 keeps
+6a (canvas) and 6b (whiteboard).
 
 ---
 
@@ -619,7 +625,12 @@ labelled for screen readers · 44 px rows in the rail sheet · swatches and guid
 
 ---
 
-## PR 6. Second wave
+## PR 6a and 6b. Second wave (6c data moved to Phase 5)
+
+> **6c data lane moved to Phase 5 by the owner (2026-12-21).** WP-D2, WP-D3 and WP-D10 (filters, formulas, saved rows,
+> hand edits, comments on parts and XLSX import) are no longer part of Phase 4. Nothing about the data lane in this
+> section is built or scheduled in Phase 4; it stays below as the Phase 5 6c spec. Phase 4 builds 6a (canvas: C-5b,
+> C-6) and 6b (whiteboard: W2, W3, W5) only.
 
 **Goal.** Deepen the three shipped types: layers, code and media on the canvas with prototyping and find; pictures,
 video, tables, drawing and organising on the whiteboard; filters, formulas, saved rows and XLSX for data.
@@ -628,8 +639,8 @@ video, tables, drawing and organising on the whiteboard; filters, formulas, save
 crop, layout guides, Destinations with Show links and Play from here, find and replace across a wall or all walls.
 Whiteboard: drop or paste pictures and video that play in place, tables from pasted cells, pens and eraser, the full
 shape menu, curved connectors, stickers, group, lock, tidy, align, find, item links, nested pages, a minimap, link
-cards. Data: filter bar with click-to-filter and Reset, visible formulas, editable saved rows, hand edits, comments on
-parts, XLSX import with a sheet picker.
+cards. Data (6c, Phase 5): filter bar with click-to-filter and Reset, visible formulas, editable saved rows, hand edits,
+comments on parts, XLSX import with a sheet picker.
 
 ### Interface files (T0-6, main agent, S)
 None in WP0 files expected. `src/shared/limits.ts` bundle cap raise (C11). `test/service/p4-stub-routes.test.ts` loses
@@ -647,7 +658,7 @@ the whiteboard media rows and the data rows built here.
 - **WP-W3 Draw and full toolbar** (Med | L) · backend-developer (Sonnet high, Alibaba ok) for `src/shared/board/ink/**`, `scene/shapes.ts`, `stickers.ts`; ui-ux-developer (Sonnet high) for `src/ui/whiteboard/tools/{draw,eraser}.ts` and the toolbar · **Acceptance:** spec W3; pen pressure where the device reports it.
 - **WP-W5 Organise** (Med | M) · backend-developer (Sonnet high) for `src/shared/board/find.ts`, links; ui-ux-developer (Sonnet high) for `src/ui/model/board/{align,tidy}.ts`, `src/ui/whiteboard/{minimap,find-bar}.ts` · **Acceptance:** spec W5.
 
-**Data lane**
+**Data lane (6c, moved to Phase 5 by the owner)**
 - **WP-D2 Filters and formulas UI** (Med | M) · ui-ux-developer (Sonnet high) · `src/ui/data/{filters-bar,filters-sheet}.ts`, formula display · **Acceptance:** DATA AD-D12; a filter value outside its rule is refused by the service, not only by the UI.
 - **WP-D3 Saved rows, hand edits, comments, versions** (Med | M) · backend-developer (Opus high) for `src/service/data/{saved,edits}.ts`, `routes/data.ts` (20 to 22), `routes/chat.ts` blocks, adapter `parseAnchor`; ui-ux-developer (Sonnet high) for `src/ui/data/{saved-table,pin-layer}.ts` · **Acceptance:** DATA AD-D13, AD-D17; CAS on `baseSha`; Undo 30 s · **Docs:** `documentation/features/saved-rows.md` (new).
 - **WP-D10 XLSX** (Med | M) · backend-developer (Opus high) for `src/service/data/xlsx/**` and the preview sheet list; ui-ux-developer (Sonnet high) for the sheet picker · **Acceptance:** DATA AD-D5; zip and XML bomb fixtures refused by entry count, inflated size and ratio caps; fixtures from Excel, LibreOffice and Google Sheets read; values only.
@@ -656,33 +667,33 @@ the whiteboard media rows and the data rows built here.
 
 | Wave | In parallel (≤ 5) |
 |---|---|
-| A | WP-C5b backend · WP-W2 backend · WP-D3 backend · WP-D2 · WP-W3 ink |
-| B | WP-C5b UI · WP-C6 backend · WP-W2 UI · WP-D10 backend · WP-W3 UI |
-| C | WP-C6 UI · WP-W5 · WP-D3 UI · WP-D10 picker · PB-1d |
+| A | WP-C5b backend · WP-W2 backend · WP-W3 ink · WP-D3 backend (6c, Phase 5) · WP-D2 (6c, Phase 5) |
+| B | WP-C5b UI · WP-C6 backend · WP-W2 UI · WP-W3 UI · WP-D10 backend (6c, Phase 5) |
+| C | WP-C6 UI · WP-W5 · PB-1d · WP-D3 UI (6c, Phase 5) · WP-D10 picker (6c, Phase 5) |
 
 | Shared file | Order |
 |---|---|
 | `src/shared/board/{ops,rebase}.ts` | WP-W2 → WP-W5 |
-| `src/service/routes/data.ts`, `src/guest/fakes/data.ts` | WP-D3 → WP-D10 |
+| `src/service/routes/data.ts`, `src/guest/fakes/data.ts` | WP-D3 → WP-D10 (6c, Phase 5) |
 | `src/ui/whiteboard/tools/**` toolbar file | WP-W2 UI → WP-W3 UI → WP-W5 |
 | `src/service/versions.ts` | WP-W2 only |
-| `src/service/routes/chat.ts` | WP-D3 only |
+| `src/service/routes/chat.ts` | WP-D3 only (6c, Phase 5) |
 | `src/ui/wall/design-view.ts`, `selection-toolbar.ts` | WP-C5b UI → WP-C6 UI |
 
 **Risk surfaces and models.** Writes into agent CSS and media uploads (C5b): Opus high, **Fable QA**. Versions sharing
-media by hard link and read-only marking (W2): Opus high, **Fable QA**. Untrusted binary (XLSX): Opus high, **Fable
-QA**. Multi-file text replace (C6): Opus high. Sandbox, CSP and bearer unchanged.
+media by hard link and read-only marking (W2): Opus high, **Fable QA**. Untrusted binary (XLSX, 6c, Phase 5): Opus
+high, **Fable QA**. Multi-file text replace (C6): Opus high. Sandbox, CSP and bearer unchanged.
 
 **QA focus.** Media sniffing and containment (`..`, NFD names, reserved Windows names); version restore of linked
-media on a disk without clone; XLSX bombs; replace-all rollback; filter rules server-side. **Browser focus.** Drop
-and paste of pictures and video on the board and the canvas, drawing feel with a pen and a finger, Layers tree on a
-large screen, find stepping, filters on the rail sheet.
+media on a disk without clone; replace-all rollback; XLSX bombs (6c, Phase 5); filter rules server-side (6c, Phase 5).
+**Browser focus.** Drop and paste of pictures and video on the board and the canvas, drawing feel with a pen and a
+finger, Layers tree on a large screen, find stepping; filters on the rail sheet (6c, Phase 5).
 
 **Polish checklist.** Upload tiles show progress in place and can be cancelled · video shows its poster, plays on
 click, pauses off-screen · ink has no visible lag and smooths on release · Layers rows indent, collapse and highlight
-the element on hover · find highlights and steps with Enter and Shift+Enter · filter chips animate in; Reset is one
-click · saved-row edits commit on blur with Undo · sheet picker lists hidden sheets as such · all of it at 320, 480,
-1400, phone, light and dark.
+the element on hover · find highlights and steps with Enter and Shift+Enter · all of it at 320, 480, 1400, phone, light
+and dark. For 6c (Phase 5): filter chips animate in; Reset is one click · saved-row edits commit on blur with Undo ·
+sheet picker lists hidden sheets as such.
 
 ---
 
@@ -712,9 +723,9 @@ cards that show another item live on the wall.
 - **WP-W7 Illustrations** (Med | M) · backend-developer (Sonnet high) for `src/shared/board/vector.ts`; ui-ux-developer (Sonnet high) for `tools/illustration.ts`; rules author for the guide paragraph · **Acceptance:** agent vectors parsed to primitives by the path grammar with numeric caps, drawn with a fixed attribute list (LIB A.7 rule 4).
 - **WP-W9 Imports** (Med | M) · backend-developer (Sonnet high, Alibaba ok) for `src/shared/board/import/**` · **Acceptance:** Mermaid flowchart and mind map, Markdown outline; anything else refused with a sentence.
 - **WP-W8 Built-in widgets** (Med | M) · ui-ux-developer (Sonnet high) for `src/ui/whiteboard/widgets/**` · **Acceptance:** host code only. **Agent embeds are not built** (owner decision; routes 22 to 24 stay stubs).
-- **WP-D6 Palette, story, present, read aloud** (Med | M) · ui-ux-developer (Sonnet high) for `src/shared/data/scene/palette.ts`, `src/ui/data/{story-view,read-aloud,data-present}.ts` · **Acceptance:** DATA AD-D15, AD-D16; read aloud is feature-detected and hidden with its sentence where speech is missing · **Docs:** `documentation/features/data-story-and-read-aloud.md` (new).
+- **WP-D6 Palette, story, present, read aloud** (Med | M) · ui-ux-developer (Sonnet high) for `src/shared/data/scene/palette.ts`, `src/ui/data/{story-view,read-aloud,data-present}.ts` · **Depends on:** 6c filters for story steps, which is Phase 5: decision needed · **Acceptance:** DATA AD-D15, AD-D16; read aloud is feature-detected and hidden with its sentence where speech is missing · **Docs:** `documentation/features/data-story-and-read-aloud.md` (new).
 - **WP-D7 Embedding** (Med | M) · backend-developer (Opus high) for `src/service/bundle.ts`, `render-cache.ts`, `design-index.ts`, `src/guest/bridge/bridge.ts` (`open-part`), `routes/data.ts` (picture); ui-ux-developer (Sonnet high) for `src/ui/blocks/data-card.ts` · **Acceptance:** DATA AD-D18; a part reaches a design frame as a picture substituted by the bundler, never as a channel; `open-part` carries ids only and is validated on the page side · **Docs:** `documentation/features/embedded-parts.md` (new), `chat-blocks.md`.
-- **WP-D8 Ways out** (Med | M) · backend-developer (Opus high) for the data export job bodies, `src/shared/data/csv-write.ts`, snapshot assembly; ui-ux-developer (Sonnet high) for the export menu · **Acceptance:** DATA AD-D19; CSV cells starting `=`, `+`, `-`, `@`, tab or CR are guarded; the snapshot is one self-contained file with no script and no remote reference · **Docs:** `features/{data-pages,picture-export}.md`.
+- **WP-D8 Ways out** (Med | M) · backend-developer (Opus high) for the data export job bodies, `src/shared/data/csv-write.ts`, snapshot assembly; ui-ux-developer (Sonnet high) for the export menu · **Depends on:** 6c filters for export filter chips, snapshot filters and CSV after filters, which is Phase 5: decision needed · **Acceptance:** DATA AD-D19; CSV cells starting `=`, `+`, `-`, `@`, tab or CR are guarded; the snapshot is one self-contained file with no script and no remote reference · **Docs:** `features/{data-pages,picture-export}.md`.
 
 ### Waves and shared files
 
@@ -749,7 +760,12 @@ light and dark.
 
 ---
 
-## PR 8. Live data
+## PR 8. Live data (moved to Phase 5)
+
+> **Moved to Phase 5 on 2026-12-21; not part of Phase 4.** Owner: "Move the live data to phase 5 please." Nothing below
+> is built or scheduled in Phase 4. It is kept as the starting point for Phase 5, where live data for data pages sits
+> beside shapes, tables and pencil on the design canvas. In Phase 4 the PR 4 code treats web and agent source kinds as
+> not shipped (`DATA_SOURCE_KINDS_SHIPPED` is `['file','saved','calc']`) and routes 11 to 19 stay stubs.
 
 **Goal.** Data pages refresh from live sources: a public web address, and through the user's agent, each approved
 word for word, with Design Chamber never holding a credential.
@@ -760,7 +776,7 @@ for web addresses only; agent refreshes run in a separate "Refresh: <title>" cha
 from a changed query are held back for review; history; "Certified in <project>". **Every user approves the extension
 once more** because it gains `sessionControl`.
 
-### Interface files (T0-8, main agent, S)
+### Interface files (T0-8, main agent, S; first task of the Phase 5 live data work)
 
 | File | Edits |
 |---|---|
@@ -817,16 +833,16 @@ cancelled, held) has copy and an action · keyboard through the whole sheet; 44 
 
 | # | Risk or question | Severity | Recommended answer (taken unless the owner says otherwise) |
 |---|---|---|---|
-| 1 | **Hand styling writes into agent HTML and CSS** (PR 5 C-5a, PR 6 C-5b). A wrong write corrupts a design or opens injection into a frame | High | Source-decides locator, `css-safe` refusals, re-scan equality, version first, rollback; Opus high to build, Fable medium QA from round 1; C-5a ships before C-5b so the write path is proven on inline styles first |
-| 2 | **SSRF and approvals for live data** (PR 8). First outbound network from the service beyond capture | High | Reuse `judgeConnection` per hop and connect to the judged address (C3); MAC approvals with the key outside the root; alone in PR 8 with Fable QA. Needs the owner for the folder-install check that starts a chat turn |
-| 3 | **`sessionControl` re-approval** (PR 8). Users may decline the update | Med | Owner already said yes (BRIEF). Ship it last, alone, with a release note saying why. Declare `{}` only: no transcript, no answering permissions |
+| 1 | **Hand styling writes into agent HTML and CSS** (PR 5 C-5a, 6a C-5b). A wrong write corrupts a design or opens injection into a frame | High | Source-decides locator, `css-safe` refusals, re-scan equality, version first, rollback; Opus high to build, Fable medium QA from round 1; C-5a ships before C-5b so the write path is proven on inline styles first |
+| 2 | **SSRF and approvals for live data** (Phase 5, moved from PR 8 on 2026-12-21; not a Phase 4 risk). First outbound network from the service beyond capture | High | Reuse `judgeConnection` per hop and connect to the judged address (C3); MAC approvals with the key outside the root; alone in its own PR with Fable QA. Needs the owner for the folder-install check that starts a chat turn |
+| 3 | **`sessionControl` re-approval** (Phase 5, moved from PR 8 on 2026-12-21; Phase 4 ships without it). Users may decline the update | Med | Owner already said yes (BRIEF). Ship it last, alone, with a release note saying why. Declare `{}` only: no transcript, no answering permissions |
 | 4 | **Whiteboard merge loses work** (PR 3 rebase) | High | Pure `rebase` with a test per table row, version before every patch, every clash listed with Use mine, Fable QA on W1-A1, W1-B, W1-D |
 | 5 | **Old builds and new folders.** A build before Phase 4 must never touch an `artifact.json` folder; a new build must never turn `"kind": "whiteboard"` in `design.json` into a canvas | High | LIB A.1 sibling contract; byte-compare fixtures in PR 1 (`old-build.test.ts`); QA on Fable for WP-L1 |
 | 6 | **Bundle size.** `dist/panel/main.js` is 1.56 MB today and Phase 4 roughly doubles it; WB's 2 MB cap cannot hold (C11) | Med | A measured, stepped `PANEL_BUNDLE_MAX_BYTES` raised only by the main agent. If load time on the phone suffers, the follow-up is minifying the panel bundle in `scripts/build.mjs` (one line; it is unminified today), measured before and after. **Owner question:** is an unminified bundle a deliberate choice (readable stack traces)? Recommended: minify from PR 3 on, keep a source map out of the package |
 | 7 | **Performance at the caps** (40 screens per wall with 500 notes in PR 2; 3,000 board items in PR 3) | Med | Live-frame budget unchanged, culling above 400 boards, harness scenarios with numbers in each PR text (C12). If a gate fails the cap stays and culling is tuned before the PR is offered; the numbers go to the owner either way |
 | 8 | **Shared files under five parallel agents** (`styles.css`, `fake-services.ts`, `design-view.ts`, `check/engine.ts`, `routes/chat.ts`) | Med | C18, C19, C20 remove the three biggest; the rest are sequenced in each PR's table; WP0 files only through each PR's T0 |
 | 9 | **Guidance drifts from the product** (docs describe walls or live sources before they ship; SKILL.md at 19,563 of 20,000) | Med | Guidance ships with its feature (C8), type and source-kind markers, `SKILL_SELF_BUDGET` 19,000 test, drift tests per type doc. Rules author runs one at a time |
-| 10 | **Things only a folder install can prove**: `speechSynthesis` in guest frames (D6), frame clipboard for Copy as PNG (W1), pen pressure (W3), clone and hard-link behaviour per disk (W2), video codecs, a drag across an iframe edge (C-1), DataCard refresh (D7) | Med | Each has a feature-detected fallback already designed. Browser-tester runs a folder-install round on a scratch root at the end of PRs 2, 3, 6 and 7 (allowed by BRIEF); only PR 8's check costs a chat turn and waits for the owner |
+| 10 | **Things only a folder install can prove**: `speechSynthesis` in guest frames (D6), frame clipboard for Copy as PNG (W1), pen pressure (W3), clone and hard-link behaviour per disk (W2), video codecs, a drag across an iframe edge (C-1), DataCard refresh (D7) | Med | Each has a feature-detected fallback already designed. Browser-tester runs a folder-install round on a scratch root at the end of PRs 2, 3, 6a, 6b and 7 (allowed by BRIEF); no Phase 4 check costs a chat turn now that live data is in Phase 5; the live-data check (a chat turn) waits for the owner |
 
 ## Open questions for the owner (none blocks PR 1 to PR 4)
 
@@ -837,11 +853,11 @@ cancelled, held) has copy and an action · keyboard through the whole sheet; 44 
 | Q3 | Playbook Q3: a Motion type | Phase 6 candidate, not Phase 4 |
 | Q4 | Whiteboard fonts (bundled, SIL OFL): Inter, Source Serif 4, JetBrains Mono, Shantell Sans, about 1.2 MB | Take these four; licences are fetched and recorded in `THIRD-PARTY.md` in WP-W1-A before any font file is committed |
 | Q5 | Shapes, tables and pencil on the **design canvas** (LIB §0 says "later") | Not in Phase 4. The owner put them in Phase 5 (2026-12-20); the whiteboard has them, and a link card puts a board on a wall (C22) |
-| Q6 | Certified queries folder and format (DATA A10) | `<project>/.design-chamber/certified-queries/*.json` as proposed; only matters in PR 8 |
+| Q6 | Certified queries folder and format (DATA A10) | `<project>/.design-chamber/certified-queries/*.json` as proposed; only matters in Phase 5 (live data) |
 | Q7 | Minify the panel bundle (risk 6) | Yes, from PR 3 |
-| Q8 | PR 6 as one PR or three (6a canvas, 6b whiteboard, 6c data) | One PR built in three lanes; split only if the owner prefers smaller reviews |
+| Q8 | PR 6 split: 6a canvas, 6b whiteboard, 6c data | Decided: 6a and 6b are Phase 4; 6c (data depth) moved to Phase 5 (owner, 2026-12-21) |
 | Q9 | `docs/BRIEF.md` and `AGENTS.md` still say "OpenChamber >= 2.7.0" while `package.json` says `>= 2.8.0` (C25) | Fix the two lines to 2.8.0 on the owner's word (BRIEF changes only on instruction) |
-| Q10 | Go-ahead to push branches, open PRs and run the PR 8 folder-install chat turn | Gated (protocol §6); everything else proceeds without it |
+| Q10 | Go-ahead to push branches and open PRs. The one paid folder-install chat turn the owner approved earlier bundled the Something else chip, Android send and live data; live data is now Phase 5, so where that check runs is **an open question for the owner** | Gated (protocol §6); everything else proceeds without it |
 
 ## What changes in the specs after this review (for the main agent to request, not done here)
 

@@ -97,6 +97,7 @@ const createHub = (epoch: string, events: ChangeEvent[]): ChangeHub => {
         ...(typeof input.sha === 'string' && SHA256_PATTERN.test(input.sha) ? { sha: input.sha } : {}),
         ...(input.system !== undefined ? { system: input.system } : {}),
         ...(input.systemChange !== undefined ? { systemChange: input.systemChange } : {}),
+        ...(input.dataChange !== undefined ? { dataChange: input.dataChange } : {}),
       };
       events.push(event);
       for (const listener of [...listeners]) listener(event);

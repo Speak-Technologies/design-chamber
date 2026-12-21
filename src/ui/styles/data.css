@@ -1,0 +1,588 @@
+/* Adding data and the Sources panel (Phase 4 Data WP-D1e E2: src/ui/data/{import-preview,data-new,sources-panel}.ts,
+   and the bar's Sources button and drop layer in data-view.ts). The import sheet is a wide dialog on the full-screen
+   page and a bottom sheet on the rail and the phone; the Sources panel is a side sheet on the page and covers the rail.
+   Host tokens only (--oc-*, --oc-sdk-*), the spacing scale (--dc-s1 to --dc-s6) and --dc-touch for a finger. */
+
+/* ---------------------------------------------------------------- the bar */
+
+.dc-data-sources-btn {
+  position: relative;
+}
+/* A source that needs a look: a dot beside the button's own name (the name says it too). */
+.dc-data-sources-btn[data-attention='true']::after {
+  content: '';
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--oc-error);
+  box-shadow: 0 0 0 2px var(--oc-bg);
+}
+/* Below 360 px the rail has no room for it: Sources is in the ⋯ menu instead (NARROW_RAIL_QUERY). */
+@media (max-width: 359.98px) {
+  .dc-toolbar-compact .dc-data-sources-btn {
+    display: none;
+  }
+}
+.dc-data-notice:not(:empty) {
+  padding: var(--dc-s2) var(--dc-s3) 0;
+}
+
+/* ---------------------------------------------------------------- a file dragged over the page */
+
+.dc-data-dropcover {
+  position: absolute;
+  inset: var(--dc-s2);
+  z-index: var(--dc-z-drop);
+  display: grid;
+  place-items: center;
+  border: 2px dashed color-mix(in srgb, var(--oc-primary) 70%, transparent);
+  border-radius: var(--dc-r-lg);
+  background: color-mix(in srgb, var(--oc-bg) 86%, var(--oc-primary));
+  pointer-events: none;
+  animation: dc-data-drop-in 120ms ease-out;
+}
+.dc-data-dropcover[hidden] {
+  display: none;
+}
+.dc-data-dropcover-text {
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s4);
+  border-radius: 9999px;
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  font-weight: 600;
+  box-shadow: var(--oc-sdk-float);
+}
+@keyframes dc-data-drop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The Data tile takes a dropped file: it lights up while one is over it. */
+.dc-make-tile[data-drop-over='true'] {
+  border-color: var(--oc-primary);
+  background: var(--oc-selection);
+  box-shadow: var(--dc-ring);
+}
+
+/* ---------------------------------------------------------------- the import sheet */
+
+.dc-sheet[data-variant='dialog'].dc-data-import-sheet .dc-sheet-panel {
+  width: min(880px, 100%);
+  max-height: calc(100% - var(--dc-s6));
+}
+.dc-sheet[data-variant='dialog'].dc-data-new-sheet[data-compact='false'] .dc-sheet-panel {
+  width: min(880px, 100%);
+}
+/* Rail and phone: the same modal at the bottom, full width, so Add and Start are in thumb reach. */
+.dc-sheet[data-variant='dialog'].dc-data-import-sheet[data-compact='true'] {
+  align-items: flex-end;
+  padding: 0;
+}
+.dc-sheet[data-variant='dialog'].dc-data-import-sheet[data-compact='true'] .dc-sheet-panel {
+  width: 100%;
+  border-width: 1px 0 0;
+  border-radius: var(--dc-r-lg) var(--dc-r-lg) 0 0;
+}
+.dc-data-import-sheet .dc-sheet-body {
+  gap: var(--dc-s3);
+}
+/* A file dragged over the New data page sheet. */
+.dc-data-new-sheet .dc-sheet-panel[data-drop-over='true'] {
+  box-shadow: var(--dc-ring), var(--oc-sdk-float);
+}
+
+.dc-data-import {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  min-width: 0;
+}
+.dc-data-import-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--dc-s2) var(--dc-s3);
+  align-items: end;
+}
+.dc-data-import[data-layout='rail'] .dc-data-import-controls,
+.dc-data-import[data-layout='phone'] .dc-data-import-controls {
+  grid-template-columns: 1fr 1fr;
+}
+.dc-data-import-control {
+  min-width: 0;
+}
+.dc-data-import-control[hidden] {
+  display: none;
+}
+.dc-data-import-control .oc-sdk-select,
+.dc-data-import-control .oc-sdk-trigger {
+  width: 100%;
+  min-width: 0;
+}
+.dc-data-import-switch {
+  align-self: center;
+}
+.dc-data-import[data-layout='rail'] .dc-data-import-switch,
+.dc-data-import[data-layout='phone'] .dc-data-import-switch {
+  grid-column: 1 / -1;
+}
+
+/* "Header looks uncertain": a question with two answers, in the warning tone. */
+.dc-data-import-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s2) var(--dc-s3);
+  padding: var(--dc-s2) var(--dc-s3);
+  border: 1px solid color-mix(in srgb, var(--oc-warning) 40%, transparent);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-warning) 10%, transparent);
+}
+.dc-data-import-ask[hidden] {
+  display: none;
+}
+.dc-data-import-ask-text {
+  flex: 1 1 220px;
+  margin: 0;
+  color: var(--dc-warning-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.dc-data-import-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+
+.dc-data-import-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3) var(--dc-s2) calc(var(--dc-s3) + var(--dc-s4));
+  border-radius: var(--dc-r);
+  background: var(--oc-muted-surface);
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+}
+.dc-data-import-warnings[hidden] {
+  display: none;
+}
+.dc-data-import-refusal {
+  margin: 0;
+  padding: var(--dc-s3);
+  border: 1px solid color-mix(in srgb, var(--oc-error) 40%, transparent);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-error) 8%, transparent);
+  color: var(--dc-error-text);
+  overflow-wrap: anywhere;
+}
+.dc-data-import-refusal[hidden] {
+  display: none;
+}
+
+/* The first rows: a table that scrolls in its own box, both ways, never the sheet. */
+.dc-data-import-scroll {
+  max-height: 340px;
+  overflow: auto;
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-bg);
+  overscroll-behavior: contain;
+}
+.dc-data-import-scroll[hidden] {
+  display: none;
+}
+.dc-data-import-scroll:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-import[data-layout='rail'] .dc-data-import-scroll,
+.dc-data-import[data-layout='phone'] .dc-data-import-scroll {
+  max-height: 240px;
+}
+.dc-data-import-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-data-import-table th,
+.dc-data-import-table td {
+  max-width: 24ch;
+  padding: var(--dc-s1) var(--dc-s2);
+  overflow: hidden;
+  border-bottom: 1px solid var(--dc-hair);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+  /* A cell's own right-to-left marks stay inside it. */
+  unicode-bidi: isolate;
+}
+.dc-data-import-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-width: 128px;
+  padding-top: var(--dc-s2);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  font-weight: 600;
+}
+.dc-data-import-table thead th[data-picked='true'] {
+  box-shadow: inset 0 -2px 0 var(--oc-primary);
+}
+.dc-data-import-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--oc-muted-surface) 50%, transparent);
+}
+.dc-data-import-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dc-data-import-type {
+  margin-top: var(--dc-s1);
+  font-weight: 400;
+}
+.dc-data-import-type .oc-sdk-trigger {
+  width: 100%;
+}
+/* The column's name is right above: "Type of <column>" is for a screen reader only. */
+.dc-data-import-type .oc-sdk-field-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.dc-data-import-bad {
+  display: block;
+  margin-top: 2px;
+  color: var(--dc-warning-text);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.dc-data-import-more {
+  color: var(--oc-muted);
+  font-weight: 400;
+}
+.dc-data-import-caption {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-import-caption[hidden] {
+  display: none;
+}
+/* While it reads: the table's own shape, grey bars where the cells go. */
+.dc-data-import-skel {
+  display: block;
+  width: 72px;
+  height: 10px;
+  border-radius: var(--dc-r);
+  background: var(--oc-hover);
+  animation: dc-data-import-pulse 1.6s ease-in-out infinite;
+}
+@keyframes dc-data-import-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.dc-data-import[data-disabled='true'] .dc-data-import-scroll {
+  opacity: 0.7;
+}
+
+/* ---------------------------------------------------------------- the upload's line */
+
+.dc-data-upload-line:has(> :not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-data-upload[hidden],
+.dc-data-upload-failure[hidden] {
+  display: none;
+}
+.dc-data-upload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+}
+.dc-data-upload-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-data-upload-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- New data page: the drop zone and the file */
+
+.dc-data-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s2);
+  padding: var(--dc-s5) var(--dc-s4);
+  border: 1.5px dashed var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-muted-surface);
+  text-align: center;
+  transition: border-color 120ms ease-out, background 120ms ease-out;
+}
+.dc-data-drop[hidden] {
+  display: none;
+}
+.dc-data-drop[data-over='true'] {
+  border-color: var(--oc-primary);
+  background: color-mix(in srgb, var(--oc-muted-surface) 80%, var(--oc-primary));
+}
+.dc-data-drop-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--oc-elevated);
+  color: var(--oc-muted);
+}
+.dc-data-drop-title {
+  margin: 0;
+  font-weight: 600;
+}
+.dc-data-drop-types {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-data-drop-problem {
+  margin-top: var(--dc-s2);
+  overflow-wrap: anywhere;
+}
+.dc-data-drop-problem[hidden] {
+  display: none;
+}
+.dc-data-file {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  padding: var(--dc-s2) var(--dc-s2) var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  background: var(--oc-muted-surface);
+}
+.dc-data-file[hidden] {
+  display: none;
+}
+.dc-data-file-mark {
+  display: inline-flex;
+  color: var(--oc-muted);
+}
+.dc-data-file-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.dc-data-file-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-file-meta {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-preview-slot:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- the Sources panel */
+
+.dc-data-sources-sheet .dc-sheet-body {
+  gap: var(--dc-s3);
+}
+.dc-data-sources-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--dc-s3);
+}
+.dc-data-sources-top-text {
+  min-width: 0;
+}
+.dc-data-sources-head {
+  margin: 0;
+  font-weight: 600;
+}
+.dc-data-sources-head:empty {
+  display: none;
+}
+.dc-data-sources-types {
+  margin: 2px 0 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-sources-loading {
+  margin: 0;
+  color: var(--oc-muted);
+}
+.dc-data-sources-loading[hidden],
+.dc-data-sources-empty[hidden],
+.dc-data-sources-list[hidden] {
+  display: none;
+}
+.dc-data-sources-empty {
+  padding: var(--dc-s5) var(--dc-s3);
+  border: 1px dashed var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  text-align: center;
+}
+.dc-data-sources-empty-text {
+  max-width: 36ch;
+  margin: 0 auto;
+  color: var(--oc-muted);
+}
+.dc-data-sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-data-sources-list:focus-visible {
+  outline: none;
+}
+.dc-data-source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+  padding: var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+}
+.dc-data-source:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-source[data-status='failed'],
+.dc-data-source[data-status='unreadable'],
+.dc-data-source[data-status='held'] {
+  border-color: color-mix(in srgb, var(--oc-error) 45%, transparent);
+}
+.dc-data-source[aria-busy='true'] .dc-data-source-actions {
+  opacity: 0.7;
+}
+.dc-data-source-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  min-width: 0;
+}
+.dc-data-source-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-source-detail,
+.dc-data-source-meta,
+.dc-data-source-note {
+  margin: 0;
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dc-data-source-kind {
+  color: var(--oc-elevated-fg);
+}
+.dc-data-source-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-s1);
+  margin: var(--dc-s1) 0 0;
+  color: var(--dc-error-text);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-data-source-problem svg {
+  flex: none;
+  margin-top: 2px;
+}
+.dc-data-source-error {
+  overflow-wrap: anywhere;
+}
+.dc-data-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s1) var(--dc-s2);
+  margin-top: var(--dc-s2);
+}
+/* Remove sits apart from the others, at the end, in the destructive tone. */
+.dc-data-source-actions .oc-sdk-btn[data-tone='destructive'] {
+  margin-left: auto;
+  color: var(--dc-error-text);
+}
+/* Status chips the page view does not use: the success, error and muted tones. */
+.dc-data-chip[data-tone='success'] {
+  color: var(--dc-success-text);
+  background: color-mix(in srgb, var(--oc-success) 14%, transparent);
+}
+.dc-data-chip[data-tone='error'] {
+  color: var(--dc-error-text);
+  background: color-mix(in srgb, var(--oc-error) 12%, transparent);
+}
+.dc-data-chip[data-tone='muted'] {
+  color: var(--oc-muted);
+  background: var(--oc-muted-surface);
+}
+
+/* ---------------------------------------------------------------- a finger: 44 px controls on the phone and under touch */
+
+[data-dc-form='phone'] :is(.dc-data-import-control, .dc-data-import-type) .oc-sdk-trigger,
+[data-dc-pointer='coarse'] :is(.dc-data-import-control, .dc-data-import-type) .oc-sdk-trigger {
+  min-height: var(--dc-touch);
+}
+[data-dc-form='phone'] .dc-data-source-actions .oc-sdk-btn {
+  flex: 1 1 auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-dropcover,
+  .dc-data-import-skel {
+    animation: none;
+  }
+  .dc-data-drop {
+    transition: none;
+  }
+}

@@ -52,7 +52,7 @@ import {
   type TweakState,
   type UndoEditResponse,
 } from '../shared/api.ts';
-import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
+import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DataChangeReason, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
 import { CAPTURE_URL_MAX, CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX, REFERENCES_FILES_MAX, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
@@ -64,7 +64,7 @@ import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent
 import { buildHandoffPrompt } from '../shared/agent/handoff-prompt.ts';
 import { settingsSystemsView } from '../shared/systems.ts';
 import { register as registerArtifactFakes } from './fakes/artifacts.ts';
-import { register as registerDataFakes } from './fakes/data.ts';
+import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
 import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
@@ -327,6 +327,8 @@ export type FakeService = {
   readonly artifacts: Map<string, ArtifactSummary>;
   /** Phase 4 whiteboard: each fake board's board.json by slug, and the agent's write; a test or the harness seeds them. */
   readonly whiteboards: WhiteboardFakes;
+  /** Phase 4 data pages held in memory (src/guest/fakes/data.ts). */
+  readonly data: DataFakes;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -362,9 +364,10 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   const folders = new Map<string, FakeFolder>();
   const projectMembers = new Map<string, Set<string>>();
 
-  const emit = (slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user', board?: { writer: string; sha: string }): void => {
+  const emit = (slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user', board?: { writer: string; sha: string }, dataChange?: DataChangeReason): void => {
     seq += 1;
     const event: ChangeEvent = { seq, slug, kind };
+    if (dataChange) event.dataChange = dataChange;
     if (files) event.files = files;
     if (origin) event.origin = origin;
     if (board) {
@@ -875,6 +878,13 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       // Phase 4 whiteboard: the fake records none until src/guest/fakes/whiteboard.ts builds boards.
       case 'board':
         return `- Changed the board page "${e.pageTitle}" in board.json`;
+      // Phase 4 Data: the fake records none until src/guest/fakes/data.ts builds data pages.
+      case 'data-text':
+        return `- Changed the text of the part ${e.part} in data.json: "${e.before}" to "${e.after}"`;
+      case 'data-layout':
+        return `- Changed the layout in data.json: ${e.what}`;
+      case 'saved-rows':
+        return `- Edited the saved rows of ${e.dataset}: ${e.added} added, ${e.changed} changed, ${e.deleted} deleted`;
     }
   };
 
@@ -1181,6 +1191,10 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       uploads.delete(id);
       return upload.parts.join('');
     },
+    peekUpload: (id) => {
+      const upload = uploads.get(id);
+      return upload === undefined || upload.parts.join('').length !== upload.total ? null : upload.parts.join('');
+    },
     fail: (code, message) => {
       throw new FakeHttpError(code, message);
     },
@@ -1193,7 +1207,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   registerSystemsReviewFakes(lane);
   registerSystemsCodeChangedFakes(lane);
   const whiteboardFakes = registerWhiteboardFakes(lane);
-  registerDataFakes(lane);
+  const dataFakes = registerDataFakes(lane);
 
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
     const slug = params.slug ?? '';
@@ -1873,6 +1887,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     references,
     artifacts: artifactFakes.items,
     whiteboards: whiteboardFakes,
+    data: dataFakes,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },

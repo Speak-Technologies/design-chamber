@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { GUEST_ATTACH_TEXT_MAX } from '@openchamber/sdk';
+import { GUEST_ATTACH_TEXT_MAX, GUEST_REQUEST_RESPONSE_MAX, SERVICE_PROMPT_MAX } from '@openchamber/sdk';
 
-import { API_ERROR_STATUS, BOARD_EXPORT_KINDS, isApiErrorCode, RAW_TEXT_ROUTES, ROUTE_KEYS, ROUTE_OWNERS, routePath, splitRouteKey } from '../../src/shared/api.ts';
+import { SKILL_REFERENCE_DOC_MAX } from '../../src/shared/agent/skill-doc.ts';
+import { API_ERROR_STATUS, BOARD_EXPORT_KINDS, DATA_EXPORT_KINDS, isApiErrorCode, RAW_TEXT_ROUTES, ROUTE_KEYS, ROUTE_OWNERS, routePath, splitRouteKey } from '../../src/shared/api.ts';
 import {
   BOARD_ID_PATTERN,
   BOARD_WRITER_ID_PATTERN,
+  CHECK_ARTBOARDS_MAX,
+  CHECK_RUN_BUDGET_MS,
+  DATA_CHECK_COMPUTE_MS,
+  DATA_CHECK_PNGS_MAX,
+  DATA_CHECK_RENDER_BUDGET_MS,
+  DATA_GUIDE_TEXT_MAX,
+  DATA_ID_PATTERN,
+  DATA_PART_REF_PATTERN,
+  DATA_REQUEST_TEXT_MAX,
+  DATA_RESULTS_BYTES_MAX,
+  DATA_RUN_ID_PATTERN,
   EXPORT_JOB_ID_PATTERN,
   HANDOFF_PROMPT_MAX,
   MEDIA_READ_CHUNK_BYTES,
@@ -29,7 +41,8 @@ test('the route table lists every §7 route once, each with an owner lane', () =
   // Phase 3 ways out adds 15 (documentation/specs/phase-3-technical.md §4): 118.
   // Phase 4 library and canvas adds 7 (documentation/specs/phase-4-library-and-canvas-technical.md §E): 125.
   // Phase 4 whiteboard adds 24 (documentation/specs/phase-4-whiteboard-technical.md §5; build plan C14): 149.
-  assert.equal(ROUTE_KEYS.length, 149);
+  // Phase 4 Data adds 23 (documentation/specs/phase-4-data-technical.md §4; build plan C14): 172.
+  assert.equal(ROUTE_KEYS.length, 172);
   assert.equal(new Set(ROUTE_KEYS).size, ROUTE_KEYS.length);
   for (const key of ROUTE_KEYS) {
     const { method, pattern } = splitRouteKey(key);
@@ -50,7 +63,8 @@ test('Phase 2.5 routes: 38, all owned by P25, each new param named as the spec n
   const p3 = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P3');
   const p4l = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L');
   const p4w = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4W');
-  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length - p4l.length - p4w.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
+  const p4d = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4D');
+  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length - p4l.length - p4w.length - p4d.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
   const params = new Set(p25.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
   assert.deepEqual([...params].sort(), [':eid', ':folderId', ':id', ':proposalId', ':scanId', ':slug', ':ticket', ':undoId', ':vid']);
   for (const key of ['GET /systems/:id/board/chunk', 'GET /systems/:id/living-page/render/chunk'] as const) {
@@ -237,4 +251,54 @@ test('Phase 4 whiteboard limits: a media chunk fits one upload chunk as JSON, a 
   for (const bad of ['', 'a b', 'a/b', 'a.b', 'a'.repeat(65)]) assert.doesNotMatch(bad, BOARD_ID_PATTERN, bad);
   assert.match('w_abcd1234', BOARD_WRITER_ID_PATTERN);
   for (const bad of ['w_abc', 'w_abcd-1234', 'x_abcd1234', `w_${'a'.repeat(25)}`]) assert.doesNotMatch(bad, BOARD_WRITER_ID_PATTERN, bad);
+});
+
+// ---- Phase 4: Data (documentation/specs/phase-4-data-technical.md §4, §6; build plan T0-D) ----
+test('Phase 4 Data routes: 23, owned by P4D, all JSON, params :slug, :dataset, :part and :runId only', () => {
+  const p4d = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4D');
+  assert.deepEqual(p4d, [
+    'GET /data/:slug',
+    'POST /data/:slug/query',
+    'POST /data/:slug/trace',
+    'POST /data/:slug/rows',
+    'GET /data/:slug/parts/:part/picture',
+    'POST /data/:slug/sources/preview',
+    'POST /data/:slug/sources',
+    'POST /data/:slug/sources/:dataset/replace',
+    'POST /data/:slug/sources/:dataset/remove',
+    'POST /data/:slug/sources/undo',
+    'GET /data/:slug/approvals',
+    'POST /data/:slug/approvals',
+    'DELETE /data/:slug/approvals/:dataset',
+    'POST /data/:slug/held/:dataset',
+    'POST /data/:slug/refresh',
+    'GET /data/:slug/refresh',
+    'DELETE /data/:slug/refresh/:runId',
+    'POST /data/:slug/refresh/:runId/wait',
+    'PATCH /data/:slug/settings',
+    'POST /data/:slug/edits',
+    'PATCH /data/:slug/saved/:dataset',
+    'POST /data/:slug/saved/:dataset/undo',
+    'POST /data/:slug/duplicate',
+  ], 'the DATA §4 table, in its order');
+  assert.deepEqual(p4d.filter((key) => RAW_TEXT_ROUTES.has(key)), []);
+  const params = new Set(p4d.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
+  assert.deepEqual([...params].sort(), [':dataset', ':part', ':runId', ':slug']);
+  assert.equal(routePath('DELETE /data/:slug/refresh/:runId', { slug: 'sales', runId: 'r_abcdefghijklmnop' }), '/data/sales/refresh/r_abcdefghijklmnop');
+  assert.deepEqual([...DATA_EXPORT_KINDS], ['data-png', 'data-pdf', 'data-html', 'data-csv']);
+});
+
+test('Phase 4 Data limits: the caps fit the check, the skill, the host prompt and one host answer; ids follow their patterns', () => {
+  // DATA §6: the relations the spec asserts against the check engine, the skill doc cap and the SDK.
+  assert.ok(DATA_CHECK_PNGS_MAX <= CHECK_ARTBOARDS_MAX);
+  assert.ok(DATA_CHECK_COMPUTE_MS + DATA_CHECK_RENDER_BUDGET_MS < CHECK_RUN_BUDGET_MS);
+  assert.ok(DATA_GUIDE_TEXT_MAX <= SKILL_REFERENCE_DOC_MAX);
+  assert.ok(DATA_REQUEST_TEXT_MAX < SERVICE_PROMPT_MAX);
+  assert.ok(DATA_RESULTS_BYTES_MAX < GUEST_REQUEST_RESPONSE_MAX);
+  for (const good of ['a', 'revenue', 'eu-sales-2026', `a${'b'.repeat(47)}`]) assert.match(good, DATA_ID_PATTERN, good);
+  for (const bad of ['', '1st', 'Revenue', 'a_b', 'a.b', 'a/b', '-a', `a${'b'.repeat(48)}`, '__proto__']) assert.doesNotMatch(bad, DATA_ID_PATTERN, bad);
+  assert.match('r_abcdefghijklmnop', DATA_RUN_ID_PATTERN);
+  for (const bad of ['r_short', 'x_abcdefghijklmnop', 'r_abcdefgh-jklmnop', 'r_abcdefghijklmnopq']) assert.doesNotMatch(bad, DATA_RUN_ID_PATTERN, bad);
+  for (const good of ['sales#revenue', '2026-q1#eu-total']) assert.match(good, DATA_PART_REF_PATTERN, good);
+  for (const bad of ['sales', '#revenue', 'sales#', 'Sales#revenue', 'sales#1st', '../x#revenue', 'sales#revenue#x', 'sales/x#revenue']) assert.doesNotMatch(bad, DATA_PART_REF_PATTERN, bad);
 });

@@ -279,8 +279,12 @@ export type UndoNoticeHandle = {
 /** The frame's one Undo notice (the rail's or the page's), so Move can offer its Undo without a handle passed in. */
 let frameNotice: UndoNoticeHandle | null = null;
 
-/** A live region holding one "<what happened>" notice with Undo for 10 seconds (the clock stops on hover and focus). */
-export const mountUndoNotice = (): UndoNoticeHandle => {
+/**
+ * A live region holding one "<what happened>" notice with Undo for 10 seconds (the clock stops on hover and focus).
+ * `local`: a notice of one view's own (the data page's Sources panel, with its 30 second undo), which leaves the
+ * frame's notice where it is.
+ */
+export const mountUndoNotice = (options: { local?: boolean; ttlMs?: number } = {}): UndoNoticeHandle => {
   const el = h('div', { class: 'dc-undo-notice', 'aria-live': 'polite' });
   let timer: ReturnType<typeof createHoldableTimer> | null = null;
   const clear = (): void => {
@@ -313,7 +317,7 @@ export const mountUndoNotice = (): UndoNoticeHandle => {
         },
       });
       el.replaceChildren(node);
-      const own = createHoldableTimer(UNDO_MS, clear);
+      const own = createHoldableTimer(options.ttlMs ?? UNDO_MS, clear);
       timer = own;
       node.addEventListener('pointerenter', () => own.setHeld('hover', true));
       node.addEventListener('pointerleave', () => own.setHeld('hover', false));
@@ -322,7 +326,7 @@ export const mountUndoNotice = (): UndoNoticeHandle => {
       own.start();
     },
   };
-  frameNotice = handle;
+  if (options.local !== true) frameNotice = handle;
   return handle;
 };
 

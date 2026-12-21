@@ -1,0 +1,854 @@
+// The data page view (documentation/specs/phase-4-data.md "The page", "Where it shows", "States"; technical AD-D2,
+// AD-D14, AD-D16, AD-D24 and §8): `mountDataView` is the `TypeView.mount` of the data type. It reads the page
+// (`GET /data/:slug`), asks for its parts' results (`POST /data/:slug/query`), and draws `planDataView`'s plan with the
+// DOM backend: the header (title, the page's As of, Stale), the filter chips, and every part at the box the plan gave
+// it (four columns on the full-screen page, one on the rail and the phone). It never works out a layout of its own: a
+// new width is a new plan.
+//
+// What it adds around the plan is the window's own: the skeletons while results load, a live region that says what
+// changed, the tooltip that follows the pointer over a number, the trace card (click, tap or Enter on a number), the
+// rows table, the chart colours from the host theme (set as `--dc-series-<n>` on this view's root, so a theme switch
+// repaints without drawing again), and reading the page again when the agent or the service changes it.
+//
+// Around the page (WP-D1e E2): the Sources panel (`sources-panel.ts`) from the bar's Sources button (in the ⋯ menu on
+// a rail too narrow for it), and adding a file: Add file… in the empty page and the panel, or a file dropped anywhere
+// on the page, opens the import preview (`import-preview.ts`); once it is added the page says so and offers the agent.
+//
+// What the service says about data.json (browser pass items 5 and 7): a data.json that can't be drawn (not JSON yet,
+// too big, a link) says so in the service's words with Ask the agent to fix it, the last good page dimmed under it
+// when there was one, never the no-data screen and its Add file…; other warnings (a newer build's file, a part left
+// out) are a quiet notice under the bar. A page with sources but no layout yet shows its first file's first rows.
+//
+// Built for the data type before it ships: the registry entry (`src/ui/types/registry.ts`) and the `shipped` flag are
+// the main agent's last commit; the visual harness mounts it with `?ship=data`.
+
+import { mountChecksBadge } from '../components/checks-badge.ts';
+import type { DataPageResponse, PartResult } from '../../shared/api.ts';
+import { chartPalette, paletteCssVars } from '../../shared/data/scene/palette.ts';
+import type { SceneMark } from '../../shared/data/scene/types.ts';
+import type { TraceRef } from '../../shared/data/types.ts';
+import { dataViewCssVars } from '../../shared/data/view-css.ts';
+import { dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
+import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
+import { createScope, errorText, h } from '../components/dom.ts';
+import { mountUndoNotice } from '../components/folder-actions.ts';
+import { attachMenu, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { copyPath, revealDesign } from '../components/actions.ts';
+import { shownName } from '../../shared/data/read/bytes.ts';
+import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
+import { addedLine, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
+import { dragCarriesData, filesOf } from './data-new.ts';
+import { openAddFileSheet } from './import-preview.ts';
+import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
+import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
+import { placeTooltip } from '../model/data-marks-model.ts';
+import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, pageProblemsOf, partName, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { formatValue } from '../../shared/data/scene/format.ts';
+import type { ColumnType, RowValue } from '../../shared/data/types.ts';
+import type { ItemContext, ItemView } from '../types/registry.ts';
+import { createPartCard, type PartCard } from './part-card.ts';
+import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
+import { openRowsSheet } from './rows-table.ts';
+import { openTraceCard, type TraceCard } from './trace-card.ts';
+import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
+import { omittedNote } from '../../shared/data/view-html.ts';
+import { whenIdle } from './idle.ts';
+import { markOf } from './render/scene-dom.ts';
+import { markRefKey } from '../model/data-marks-model.ts';
+
+export const DATA_GONE_MESSAGE = 'This data page isn’t there any more.';
+const LOAD_FAILED = 'Couldn’t open this data page.';
+const QUERY_FAILED = 'Couldn’t work out the numbers.';
+
+type Phase = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'gone' } | { kind: 'ready' };
+
+const timeZoneNow = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
+
+/** The dataset a part draws from, read from the definition (untrusted): the rows a whole part's Show rows lists. */
+const datasetOfPart = (definition: unknown, id: string): string | null => {
+  const parts = typeof definition === 'object' && definition !== null ? (definition as { parts?: unknown }).parts : null;
+  if (!Array.isArray(parts)) return null;
+  for (const raw of parts.slice(0, 10_000)) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const part = raw as { id?: unknown; dataset?: unknown };
+    if (part.id === id) return typeof part.dataset === 'string' && DATA_ID_PATTERN.test(part.dataset) ? part.dataset : null;
+  }
+  return null;
+};
+
+/** Notes about data.json the user dismissed this session, by page and what they said. */
+const dismissedNotices = new Set<string>();
+
+export const mountDataView = (ctx: ItemContext): ItemView => {
+  const slug = ctx.slug;
+  const layout = dataLayoutOf(ctx.surface, ctx.device);
+  const compact = layout !== 'page';
+  const coarse = ctx.device.coarse || layout === 'phone';
+  const scope = createScope();
+  const locale = (): string => dataWindowLocale(host.snapshot()?.locale);
+  const timeZone = timeZoneNow();
+
+  // ---------------------------------------------------------------- the frame
+  const listed = (): { title: string; sessionId: string | null; projectDirectory: string | null } | null => {
+    const item = store.getState().designs.data?.artifacts?.find((entry) => entry.slug === slug);
+    return item && item.type !== 'unknown' ? { title: item.title, sessionId: item.sessionId, projectDirectory: item.projectDirectory } : null;
+  };
+  /** The chat a message goes to: the page's linked chat, or none (a new one). */
+  const linkOf = (link: { sessionId: string | null; projectDirectory: string | null }): { sessionId: string | null; projectDirectory: string | null } => ({ sessionId: link.sessionId, projectDirectory: link.projectDirectory });
+  const linkOrNone = (link: ReturnType<typeof listed>): { sessionId: string | null; projectDirectory: string | null } => (link ? linkOf(link) : { sessionId: null, projectDirectory: null });
+  const title = h('h1', { class: 'dc-title-text dc-data-title' }, listed()?.title ?? 'Data page');
+  const asOf = h('span', { class: 'dc-data-asof', hidden: true });
+  const stale = h('span', { class: 'dc-data-chip', 'data-tone': 'warning', hidden: true }, 'Stale');
+  const continueChat = async (): Promise<void> => {
+    try {
+      const link = listed();
+      await flows.continueInChat(slug, link ? linkOf(link) : undefined);
+    } catch (error) {
+      void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
+    }
+  };
+  const meta = h('div', { class: 'dc-data-meta' }, asOf, stale);
+  // Sources: a labelled button on the page, an icon on the rail (it moves into ⋯ below 360 px, the same break Tweaks uses).
+  const sourcesButton = compact
+    ? iconBtn({ icon: 'layers', label: 'Sources', onClick: () => openSources() })
+    : btn({ label: 'Sources', variant: 'ghost', size: 'sm', icon: 'layers', onClick: () => openSources() }).el;
+  sourcesButton.classList.add('dc-data-sources-btn');
+  sourcesButton.setAttribute('aria-haspopup', 'dialog');
+  const moreButton = iconBtn({ icon: 'more', label: 'More actions', onClick: () => undefined });
+  // The Checks badge, as on a page or canvas (design-checks.md, "A data page"): what the last check found, the findings
+  // on a click, and "Ask the agent to fix it" through the chat's checks ask. The service keeps a data page's checks.
+  const checks = mountChecksBadge({ slug, surface: ctx.surface, host: ctx.actions.host, renders: 'picture' });
+  const header = compact
+    ? h(
+        'header',
+        { class: 'dc-toolbar dc-toolbar-compact dc-data-bar' },
+        h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }), title, checks.el, iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }), sourcesButton, moreButton),
+        meta,
+      )
+    : h(
+        'header',
+        { class: 'dc-toolbar dc-data-bar' },
+        h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
+        h('div', { class: 'dc-toolbar-group' }, meta, checks.el, sourcesButton, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
+      );
+  const chips = h('ul', { class: 'dc-data-chips', 'aria-label': 'Filters on this page', hidden: true });
+  const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
+  const grid = h('div', { class: 'dc-data-grid' });
+  const note = h('p', { class: 'dc-data-note', hidden: true });
+  const screen = h('div', { class: 'dc-data-screen', hidden: true });
+  const scroll = h('div', { class: 'dc-data-scroll' }, grid, note, screen);
+  const tipLabel = h('span', { class: 'dc-data-tip-label' });
+  const tipValue = h('span', { class: 'dc-data-tip-value' });
+  const tip = h('div', { class: 'dc-data-tip', 'aria-hidden': 'true', hidden: true }, tipLabel, tipValue);
+  // The notice under the bar (a file was added: Ask the agent), the file picker, and what a drag over the page shows.
+  const notice = mountUndoNotice({ local: true });
+  notice.el.classList.add('dc-data-notice');
+  const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
+  const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
+  // What the service says about data.json: the broken-file banner, or the notices about parts it left out.
+  const problems = h('div', { class: 'dc-banner dc-data-problems', hidden: true });
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, problems, chips, status, scroll, tip, picker, dropCover);
+  // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
+  // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
+  for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
+
+  // ---------------------------------------------------------------- the chart colours, from the host theme
+  const stopReady = host.onReady((context) => {
+    const palette = chartPalette({ system: null, host: hostPaletteTokens(context.theme?.tokens), scheme: context.theme?.mode === 'dark' ? 'dark' : 'light' });
+    for (const [name, value] of paletteCssVars(palette)) root.style.setProperty(name, value);
+    root.dataset.scheme = palette.scheme;
+  });
+  scope.add(stopReady);
+
+  // ---------------------------------------------------------------- state
+  let phase: Phase = { kind: 'loading' };
+  let page: DataPageResponse | null = null;
+  /** The parts' results by id; null while the first answer is on its way (the parts show skeletons). */
+  let results: Map<string, PartResult> | null = null;
+  let plan: ViewPlan | null = null;
+  let width = 0;
+  let disposed = false;
+  let loadSeq = 0;
+  const cards = new Map<string, PartCard>();
+  let trace: TraceCard | null = null;
+  let said = '';
+  /** data.json can't be drawn now: the service's sentence. `page` keeps the last good page, drawn dimmed. */
+  let broken: string | null = null;
+  /** The notes about data.json are open (their sentences shown) or one line. */
+  let noticesOpen = false;
+  /** A newer Design Chamber wrote data.json: the page is read here and nothing on it writes. */
+  const readOnly = (): boolean => page !== null && pageProblemsOf(page.warnings).newer;
+  /** Why sources can't be changed here (the service refuses with 409 either way), or null. */
+  const locked = (): SourcesLock | null => (readOnly() ? 'newer' : broken !== null ? 'broken' : null);
+
+  const say = (text: string): void => {
+    if (text === said) return;
+    said = text;
+    status.textContent = text;
+  };
+  /** Says it even when it was the last thing said (a second change to the same number is news too). */
+  const sayAgain = (text: string): void => {
+    if (text === said) status.textContent = '';
+    said = '';
+    say(text);
+  };
+
+  // ---------------------------------------------------------------- the tooltip
+  const hideTip = (): void => {
+    tip.hidden = true;
+  };
+  const showTip = (hint: { mark: SceneMark; button: HTMLButtonElement; pointer: { x: number; y: number } | null } | null): void => {
+    if (hint === null || coarse) {
+      hideTip();
+      return;
+    }
+    tipLabel.textContent = hint.mark.label;
+    tipValue.textContent = hint.mark.value;
+    tip.hidden = false;
+    const bounds = root.getBoundingClientRect();
+    const at = hint.pointer ?? (() => {
+      const r = hint.button.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.bottom };
+    })();
+    const place = placeTooltip({ x: at.x - bounds.left, y: at.y - bounds.top }, { w: tip.offsetWidth, h: tip.offsetHeight }, { left: 0, top: 0, right: bounds.width, bottom: bounds.height });
+    tip.style.transform = `translate(${Math.round(place.x)}px, ${Math.round(place.y)}px)`;
+    tip.dataset.flipX = String(place.flipX);
+    tip.dataset.flipY = String(place.flipY);
+  };
+  scope.listen(scroll, 'scroll', hideTip, { passive: true });
+
+  // ---------------------------------------------------------------- trace and rows
+  /** The sheets this view opened: closed with it, so nothing they started acts after the page has gone. */
+  let rowsSheet: { close: () => void } | null = null;
+  let addSheet: { close: () => void } | null = null;
+  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string, partId: string): void => {
+    rowsSheet = openRowsSheet(root, {
+      title: heading,
+      subtitle,
+      // The columns the part reads come first, so the one behind the number is in view.
+      usedColumns: (names) => usedColumnsOf(page?.definition, partId, names, ref?.key.column ?? null),
+      layout,
+      locale: locale(),
+      timeZone,
+      source: {
+        cap: ref !== null ? DATA_SHOW_ROWS_MAX : null,
+        load: (offset, limit) => client.call('POST /data/:slug/rows', { params: { slug }, body: { ...(ref !== null ? { ref } : {}), ...(dataset !== null ? { dataset } : {}), filters: {}, offset, limit } }),
+      },
+    });
+  };
+
+  /** Which number the open trace is about, so a redraw can find its new button (KI-125). */
+  let traceOn: { partId: string; ref: string } | null = null;
+  const openTrace = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart): void => {
+    trace?.close();
+    const ref = mark.ref;
+    traceOn = { partId: part.id, ref: markRefKey(ref) };
+    // The number says its card is open (and keeps a tint) until the card closes.
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-expanded', 'true');
+    trace = openTraceCard({
+      host: root,
+      anchor: button,
+      layout,
+      locale: locale(),
+      markLabel: mark.label,
+      load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: {} } }),
+      onShowRows: (view) => {
+        trace?.close();
+        rowsFor(ref, null, `Rows behind ${view.shown}`, `${partName(part)} · ${view.dataset}`, part.id);
+      },
+      onClosed: () => {
+        (trace?.anchor() ?? button).setAttribute('aria-expanded', 'false');
+        trace = null;
+        traceOn = null;
+      },
+    });
+  };
+
+  /**
+   * The page was read again and the number an open trace hangs from was drawn again: the card moves to the new button.
+   * Gone from the page (or not drawn now): the card closes, a screen reader hears why, and focus stays in the page.
+   * It is never placed against a button that is no longer there.
+   */
+  const followTrace = (): void => {
+    const open = trace;
+    const on = traceOn;
+    if (open === null || on === null || open.anchor().isConnected) return;
+    const card = cards.get(on.partId);
+    const next = card?.marks().find((b) => {
+      const m = markOf(b);
+      return m !== undefined && markRefKey(m.ref) === on.ref;
+    });
+    if (next !== undefined) {
+      next.setAttribute('aria-haspopup', 'dialog');
+      next.setAttribute('aria-expanded', 'true');
+      open.reanchor(next);
+      // Drawn again means its part's numbers changed: the working under it is loaded again, never left as it was.
+      open.reload((outcome) => {
+        if (trace !== open) return;
+        if (outcome === 'changed') sayAgain(TRACE_UPDATED);
+        else if (outcome === 'failed') closeTrace(open, on.partId, TRACE_RELOAD_FAILED);
+      });
+      return;
+    }
+    closeTrace(open, on.partId, TRACE_GONE);
+  };
+  /** Closes an open trace that can't stay, says why, and keeps focus in the page (never on the body). */
+  const closeTrace = (open: TraceCard, partId: string, why: string): void => {
+    open.close();
+    sayAgain(why);
+    const doc = root.ownerDocument;
+    const now = doc.activeElement;
+    if (now === null || now === doc.body || !now.isConnected) (cards.get(partId)?.marks().find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+  };
+
+  const showPartRows = (part: PlannedPart): void => {
+    const dataset = datasetOfPart(page?.definition, part.id);
+    const ref: TraceRef | null = dataset === null ? { part: part.id, slot: 'value', key: {} } : null;
+    rowsFor(ref, dataset, `Rows of ${partName(part)}`, partName(part), part.id);
+  };
+
+  const onLink = (href: string): void => {
+    confirmDialog(root, {
+      title: 'Open this link in your browser?',
+      body: h('p', null, h('code', { class: 'dc-path' }, href)),
+      confirmLabel: 'Open in browser',
+      onConfirm: async () => {
+        await host.openUrl(href);
+      },
+    });
+  };
+
+  const onMenu = (part: PlannedPart, id: PartMenuId): void => {
+    if (id === 'show-rows') {
+      showPartRows(part);
+      return;
+    }
+    const button = cards.get(part.id)?.marks().find((b) => markOf(b)?.ref.slot === 'value');
+    const mark = button ? markOf(button) : undefined;
+    if (button && mark) openTrace(button, mark, part);
+  };
+
+  // ---------------------------------------------------------------- drawing what is in view first
+  // The parts in view (and a quarter of a screen either side) draw at once; the others draw one per idle moment, so every
+  // part is drawn soon (a screen reader reads them all) without holding up the first screen.
+  const nearby = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        const id = entry.target instanceof HTMLElement ? entry.target.dataset.part : undefined;
+        if (id !== undefined) cards.get(id)?.setNear(entry.isIntersecting);
+        followTrace();
+      }
+    },
+    { root: scroll, rootMargin: '25% 0px' },
+  );
+  let idle: (() => void) | null = null;
+  const drainLater = (): void => {
+    if (idle !== null || disposed) return;
+    idle = whenIdle(() => {
+      idle = null;
+      for (const card of cards.values()) {
+        if (card.drawNow()) {
+          followTrace();
+          drainLater();
+          return;
+        }
+      }
+    });
+  };
+  scope.add(() => {
+    nearby.disconnect();
+    idle?.();
+  });
+
+  // ---------------------------------------------------------------- drawing the plan
+  const paintScreen = (text: string, actions: HTMLElement[], tone: 'muted' | 'error' = 'muted'): void => {
+    screen.hidden = false;
+    screen.dataset.tone = tone;
+    screen.replaceChildren(h('p', { class: 'dc-data-screen-text', role: tone === 'error' ? 'alert' : null }, text), ...(actions.length > 0 ? [h('div', { class: 'dc-row-actions' }, ...actions)] : []));
+  };
+
+  const clearCards = (): void => {
+    for (const card of cards.values()) {
+      nearby.unobserve(card.el);
+      card.dispose();
+    }
+    cards.clear();
+  };
+
+  const draw = (): void => {
+    drawView();
+    followTrace();
+  };
+  const drawView = (): void => {
+    if (disposed) return;
+    root.dataset.phase = phase.kind;
+    if (phase.kind !== 'ready' || page === null) {
+      clearCards();
+      grid.style.height = '0px';
+      chips.hidden = true;
+      note.hidden = true;
+      if (phase.kind === 'loading') {
+        screen.hidden = false;
+        screen.dataset.tone = 'muted';
+        screen.replaceChildren(loadingRow('Loading the data page…'));
+        say('Loading the data page.');
+      } else if (phase.kind === 'gone') {
+        paintScreen(DATA_GONE_MESSAGE, [btn({ label: 'Back to the list', variant: 'outline', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el]);
+        say(DATA_GONE_MESSAGE);
+      } else if (phase.kind === 'error') {
+        paintScreen(phase.message, [btn({ label: 'Try again', variant: 'outline', size: 'sm', onClick: () => void load() }).el, btn({ label: 'Back to the list', variant: 'ghost', size: 'sm', onClick: () => ctx.onBack() }).el], 'error');
+        say(phase.message);
+      }
+      return;
+    }
+    if (width <= 0) return;
+    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone });
+    // The plan's fingerprint (a hash, no data text): the parity scenario holds it to the check document's own.
+    root.dataset.plan = planFingerprint(plan);
+
+    // Header: title, the page's As of, Stale, the filters as they are set.
+    if (title.textContent !== plan.header.title) title.textContent = plan.header.title;
+    title.title = plan.header.title;
+    asOf.hidden = plan.header.asOf === null;
+    asOf.textContent = plan.header.asOf ?? '';
+    stale.hidden = plan.header.staleChip === null;
+    stale.textContent = plan.header.staleChip ?? '';
+    const chipList = headerChips(plan.header);
+    chips.hidden = chipList.length === 0;
+    chips.replaceChildren(...chipList.map((chip) => h('li', { class: 'dc-data-filter', 'data-filter': chip.id, title: chip.text }, chip.text)));
+
+    // data.json can't be drawn and there is no good page to show under it: the sentence, and the agent to fix it.
+    root.dataset.broken = String(broken !== null);
+    // The last good page under a broken data.json is a picture of before: dimmed, and nothing in it acts.
+    grid.toggleAttribute('inert', broken !== null);
+    if (broken !== null && pageProblemsOf(page.warnings).blocked !== null) {
+      clearCards();
+      grid.style.height = '0px';
+      chips.hidden = true;
+      paintScreen(broken, fixActions(), 'error');
+      say(broken);
+      return;
+    }
+
+    // The page with nothing to lay out says why, with one way forward.
+    if (plan.empty !== null) {
+      clearCards();
+      grid.style.height = '0px';
+      // One action each: a page with no sources takes a file; one with sources but no layout asks the agent.
+      // Read only (a newer Design Chamber wrote it): nothing that writes, so the chat and the folder instead of Add file….
+      if (readOnly() && plan.empty.kind === 'no-sources') {
+        paintScreen('No data yet. A newer Design Chamber wrote this page, so files can’t be added here.', [
+          btn({ label: 'Continue in chat', variant: 'outline', size: layout === 'phone' ? 'default' : 'sm', icon: 'chat', onClick: () => void continueChat() }).el,
+          ...(layout === 'phone' ? [] : [btn({ label: 'Show in folder', variant: 'ghost', size: 'sm', onClick: () => void revealDesign(slug) }).el]),
+        ]);
+        say('No data yet.');
+        return;
+      }
+      const action =
+        plan.empty.kind === 'no-sources'
+          ? btn({ label: 'Add file…', variant: 'default', emphasis: 'primary', size: layout === 'phone' ? 'default' : 'sm', icon: 'plus', onClick: () => pickFile() }).el
+          : btn({ label: 'Ask the agent', variant: 'outline', size: layout === 'phone' ? 'default' : 'sm', icon: 'chat', onClick: () => void continueChat() }).el;
+      paintScreen(plan.empty.message, [action]);
+      if (plan.empty.kind === 'no-parts') void paintFirstRows();
+      say(plan.empty.message);
+      return;
+    }
+    screen.hidden = true;
+
+    // The parts, each at its box: a card per part, kept across plans so nothing redraws that did not change.
+    grid.style.height = `${plan.height}px`;
+    const seen = new Set<string>();
+    for (const part of plan.parts) {
+      seen.add(part.id);
+      let card = cards.get(part.id);
+      if (card === undefined) {
+        card = createPartCard(part, { layout, coarse, locale: locale(), timeZone, onMark: openTrace, onAction, onMenu, onHint: showTip, onLink });
+        cards.set(part.id, card);
+        grid.append(card.el);
+        nearby.observe(card.el);
+      }
+      card.update(part, plan.header, results?.get(part.id)?.data ?? null);
+    }
+    for (const [id, card] of cards) {
+      if (seen.has(id)) continue;
+      nearby.unobserve(card.el);
+      card.dispose();
+      cards.delete(id);
+    }
+    if ([...cards.values()].some((card) => card.waiting())) drainLater();
+    const left = plan.omitted.parts;
+    note.hidden = left === 0;
+    note.textContent = left === 0 ? '' : omittedNote(left);
+    say(viewStatus(plan));
+  };
+
+  // ---------------------------------------------------------------- what the service says about data.json
+  const ask = async (text: string): Promise<void> => {
+    try {
+      const link = listed();
+      await flows.ask(slug, { text, link: linkOrNone(link) });
+    } catch (error) {
+      void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
+    }
+  };
+  const size = layout === 'phone' ? 'default' : 'sm';
+  /** A data.json that can't be drawn: the agent fixes it; Show in folder on a computer, to look at it. */
+  const fixActions = (): HTMLElement[] => [
+    btn({ label: 'Ask the agent to fix it', variant: 'outline', size, icon: 'chat', onClick: () => void ask(`data.json on this data page can’t be drawn: ${broken ?? 'it can’t be read.'} Please fix it.`) }).el,
+    ...(layout === 'phone' ? [] : [btn({ label: 'Show in folder', variant: 'ghost', size, onClick: () => void revealDesign(slug) }).el]),
+  ];
+  const paintProblems = (): void => {
+    const read = pageProblemsOf(page?.warnings);
+    const dimmed = broken !== null && page !== null && read.blocked === null;
+    if (dimmed && broken !== null) {
+      problems.hidden = false;
+      problems.dataset.tone = 'error';
+      problems.replaceChildren(...bannerWithActions('error', 'This page can’t be drawn right now', [h('p', null, broken), h('p', null, 'What it showed last is dimmed below.')], fixActions()));
+      return;
+    }
+    if (broken !== null || read.notices.length === 0) {
+      problems.hidden = true;
+      problems.replaceChildren();
+      return;
+    }
+    // One quiet line with a count; Show opens the sentences. Dismissed for this session, unless a newer build wrote the
+    // page (read only matters while it is open). New warnings come back.
+    const key = `${slug}\n${read.newer}\n${read.notices.join('\n')}`;
+    if (!read.newer && dismissedNotices.has(key)) {
+      problems.hidden = true;
+      problems.replaceChildren();
+      return;
+    }
+    problems.hidden = false;
+    problems.dataset.tone = read.newer ? 'info' : 'warning';
+    const count = read.notices.length + read.more;
+    const listId = `dc-data-problems-${slug}`;
+    const list = h('ul', { class: 'dc-data-problem-list', id: listId, hidden: !noticesOpen }, ...read.notices.map((line) => h('li', null, line)), ...(read.more > 0 ? [h('li', null, `And ${read.more} more.`)] : []));
+    const title = read.newer ? 'Read only here' : 'Some of data.json was left out';
+    const toggle = h(
+      'button',
+      { type: 'button', class: 'dc-data-problems-toggle', 'aria-expanded': String(noticesOpen), 'aria-controls': listId },
+      h('span', { class: 'dc-banner-more-chev', 'aria-hidden': 'true' }),
+      h('span', { class: 'dc-data-problems-title' }, title),
+      h('span', { class: 'dc-data-problems-count' }, `${count} ${count === 1 ? 'note' : 'notes'}`),
+    );
+    toggle.addEventListener('click', () => {
+      noticesOpen = !noticesOpen;
+      toggle.setAttribute('aria-expanded', String(noticesOpen));
+      list.hidden = !noticesOpen;
+    });
+    const close = read.newer
+      ? null
+      : iconBtn({
+          icon: 'close',
+          size: 'sm',
+          label: 'Dismiss these notes',
+          onClick: () => {
+            dismissedNotices.add(key);
+            paintProblems();
+            // Focus would fall out of the page with the notice: the bar's back button keeps it here.
+            header.querySelector<HTMLElement>('button')?.focus();
+          },
+        });
+    problems.replaceChildren(h('div', { class: 'dc-data-problems-line' }, toggle, close), list);
+  };
+
+  /** A page with sources but no layout yet: its first file's first rows, so there is something to look at. */
+  let firstRowsSeq = 0;
+  const paintFirstRows = async (): Promise<void> => {
+    const dataset = page?.datasets[0];
+    if (dataset === undefined) return;
+    firstRowsSeq += 1;
+    const mine = firstRowsSeq;
+    try {
+      const rows = await client.call('POST /data/:slug/rows', { params: { slug }, body: { dataset: dataset.id, filters: {}, offset: 0, limit: 8 } });
+      if (disposed || mine !== firstRowsSeq || screen.hidden || plan?.empty?.kind !== 'no-parts') return;
+      const columns = rows.columns.slice(0, 8);
+      // Each cell as the file wrote it: the file's own text when the service sends it ("10.00", "20/12/2026"), else a
+      // number with its column's decimals.
+      const sample = rows.rows.slice(0, 8);
+      const decimals = columns.map((_, i) => columnDecimals(sample.map((row) => row[i])));
+      const cell = (r: number, value: RowValue | undefined, type: ColumnType, i: number): string =>
+        firstRowsCell(fileTextOf(rows, r, i), value, type, { decimals: decimals[i] ?? 0, locale: locale(), timeZone });
+      const table = h(
+        'table',
+        { class: 'dc-data-first-table' },
+        h('thead', null, h('tr', null, ...columns.map((c) => h('th', { scope: 'col', 'data-type': c.type }, c.name)))),
+        h('tbody', null, ...sample.map((row, r) => h('tr', null, ...columns.map((c, i) => h('td', { 'data-type': c.type }, cell(r, row[i], c.type, i)))))),
+      );
+      const card = h(
+        'section',
+        { class: 'dc-data-first' },
+        h('p', { class: 'dc-data-first-title' }, `${dataset.title}: the first ${Math.min(8, rows.rows.length)} of ${rows.total.toLocaleString(locale())} rows`),
+        h('div', { class: 'dc-data-first-scroll', role: 'region', 'aria-label': `The first rows of ${dataset.title}`, tabindex: '0' }, table),
+        h('div', { class: 'dc-row-actions' }, btn({ label: 'Ask the agent to build the page', variant: 'default', emphasis: 'primary', size, icon: 'chat', onClick: () => void ask('Build this data page from its sources: the headline numbers, a chart or two and a table.') }).el),
+      );
+      // The card's own action replaces the screen's.
+      screen.querySelector('.dc-row-actions')?.remove();
+      screen.append(card);
+    } catch {
+      // The screen's own Ask the agent stays: the rows are a nice-to-have.
+    }
+  };
+
+  // ---------------------------------------------------------------- reading the page and its results
+  const merge = (answer: readonly PartResult[], only: readonly string[] | null): void => {
+    const next = new Map(only === null ? [] : (results ?? new Map<string, PartResult>()));
+    for (const result of Array.isArray(answer) ? answer : []) {
+      if (typeof result?.part === 'string' && (only === null || only.includes(result.part))) next.set(result.part, result);
+    }
+    results = next;
+  };
+
+  /** Every part, or only `parts`; the old numbers stay on show until the new ones arrive. */
+  const query = async (parts: readonly string[] | null): Promise<void> => {
+    const seq = loadSeq;
+    try {
+      const answer = await client.call('POST /data/:slug/query', { params: { slug }, body: { filters: {}, view: 'dashboard', ...(parts === null ? {} : { parts: [...parts] }) } });
+      if (disposed || seq !== loadSeq) return;
+      merge(answer.results, parts);
+    } catch (error) {
+      if (disposed || seq !== loadSeq) return;
+      if (isServiceError(error, 'not-found')) {
+        phase = { kind: 'gone' };
+      } else if (results === null || parts !== null) {
+        // No numbers yet (or the retried part failed again): each part says so, with Try again.
+        const failed: PartResult[] = (plan?.parts ?? []).filter((p) => parts === null || parts.includes(p.id)).map((p) => ({ part: p.id, state: 'error', message: `${QUERY_FAILED} ${errorText(error)}`, asOf: null, stale: false, data: null }));
+        merge(failed, parts ?? failed.map((r) => r.part));
+      } else {
+        void host.toast({ kind: 'error', message: `${QUERY_FAILED} The numbers on show are from before. ${errorText(error)}` });
+      }
+    }
+    draw();
+  };
+
+  const load = async (): Promise<void> => {
+    loadSeq += 1;
+    const seq = loadSeq;
+    if (page === null) {
+      phase = { kind: 'loading' };
+      draw();
+    }
+    try {
+      const answer = await client.call('GET /data/:slug', { params: { slug } });
+      if (disposed || seq !== loadSeq) return;
+      const read = pageProblemsOf(answer.warnings);
+      broken = read.blocked;
+      // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
+      if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) page = answer;
+      phase = { kind: 'ready' };
+      paintProblems();
+      paintSourcesButton();
+      sources?.paint();
+      if (broken !== null) {
+        draw();
+        return;
+      }
+    } catch (error) {
+      if (disposed || seq !== loadSeq) return;
+      phase = isServiceError(error, 'not-found') ? { kind: 'gone' } : page === null ? { kind: 'error', message: `${LOAD_FAILED} ${errorText(error)}` } : phase;
+      draw();
+      return;
+    }
+    draw();
+    await query(null);
+  };
+
+  const onAction = (part: PlannedPart, action: PartAction): void => {
+    if (action === 'retry') void query([part.id]);
+    else if (action === 'reset-filters') void query(null);
+    else if (action === 'show-rows') showPartRows(part);
+    else void continueChat();
+  };
+
+  // ---------------------------------------------------------------- size and changes
+  let frame = 0;
+  const measure = (): void => {
+    frame = 0;
+    const next = Math.round(scroll.clientWidth);
+    if (next === width || next <= 0) return;
+    width = next;
+    hideTip();
+    draw();
+  };
+  const resize = new ResizeObserver(() => {
+    if (frame === 0) frame = requestAnimationFrame(measure);
+  });
+  resize.observe(scroll);
+  scope.add(() => {
+    resize.disconnect();
+    cancelAnimationFrame(frame);
+  });
+
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  scope.add(
+    feed.subscribe((batch) => {
+      const action = changeAction(batch, slug);
+      if (action === 'gone') {
+        loadSeq += 1;
+        phase = { kind: 'gone' };
+        trace?.close();
+        draw();
+      } else if (action === 'reload') {
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(() => void load(), 150);
+      }
+    }),
+  );
+  scope.add(() => clearTimeout(reloadTimer));
+
+  // ---------------------------------------------------------------- sources and adding a file
+  let sources: SourcesPanel | null = null;
+  const paintSourcesButton = (): void => {
+    const line = page === null ? '' : sourcesHeadLine(page.datasets);
+    sourcesButton.setAttribute('aria-label', line === '' ? 'Sources' : `Sources: ${line}`);
+    sourcesButton.title = line === '' ? 'Sources' : `Sources: ${line}`;
+    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => d.status === 'failed' || d.status === 'unreadable' || d.status === 'held'));
+  };
+  /** A route answered the page as it is now: draw it, ask for its numbers again, and let the panel follow. */
+  const pageChanged = (next: DataPageResponse): void => {
+    if (disposed) return;
+    page = next;
+    broken = pageProblemsOf(next.warnings).blocked;
+    phase = { kind: 'ready' };
+    paintProblems();
+    paintSourcesButton();
+    sources?.paint();
+    draw();
+    if (broken === null) void query(null);
+  };
+  const openSources = (): void => {
+    if (sources !== null) return;
+    sourcesButton.setAttribute('aria-expanded', 'true');
+    sources = openSourcesPanel({
+      host: root,
+      slug,
+      layout,
+      page: () => page,
+      onChanged: pageChanged,
+      onAddFile: () => pickFile(),
+      locked,
+      onContinue: () => void continueChat(),
+      onClosed: () => {
+        sources = null;
+        sourcesButton.setAttribute('aria-expanded', 'false');
+        // The panel gives focus back to what opened it; from the ⋯ menu that is the menu button.
+      },
+    });
+  };
+  const addFile = (file: File): void => {
+    if (locked() !== null) return;
+    const accepted = acceptDataFile(file.name, file.size);
+    if (!accepted.ok) {
+      void host.toast({ kind: 'error', message: accepted.message, dismiss: true });
+      return;
+    }
+    addSheet = openAddFileSheet({
+      host: root,
+      layout,
+      slug,
+      file,
+      format: accepted.format,
+      baseSha: () => page?.definitionSha ?? '',
+      onAdded: (next, name) => {
+        if (disposed) return;
+        pageChanged(next);
+        notice.show({
+          title: addedLine(name),
+          undoLabel: 'Ask the agent',
+          onUndo: async () => {
+            try {
+              const link = listed();
+              await flows.ask(slug, { text: `I added ${shownName(name)} to this data page. Use it.`, link: linkOrNone(link) });
+            } catch (error) {
+              void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
+            }
+          },
+        });
+      },
+    });
+  };
+  const pickFile = (): void => {
+    if (locked() !== null) return;
+    picker.value = '';
+    picker.click();
+  };
+  scope.listen(picker, 'change', () => {
+    const file = picker.files?.[0];
+    if (file) addFile(file);
+  });
+
+  // A file dragged over the page: the page says it will take it; dropped, it opens the import preview.
+  let dragDepth = 0;
+  const canDrop = (event: DragEvent): boolean => dragCarriesData(event) && phase.kind === 'ready' && broken === null && !readOnly() && ctx.mode === 'edit';
+  scope.listen(root, 'dragenter', (event) => {
+    if (!(event instanceof DragEvent) || !canDrop(event)) return;
+    event.preventDefault();
+    dragDepth += 1;
+    dropCover.hidden = false;
+    root.dataset.dropOver = 'true';
+  });
+  scope.listen(root, 'dragover', (event) => {
+    if (!(event instanceof DragEvent) || !canDrop(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+  });
+  const endDrag = (): void => {
+    dragDepth = 0;
+    dropCover.hidden = true;
+    delete root.dataset.dropOver;
+  };
+  scope.listen(root, 'dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) endDrag();
+  });
+  scope.listen(root, 'drop', (event) => {
+    endDrag();
+    if (!(event instanceof DragEvent) || !canDrop(event)) return;
+    event.preventDefault();
+    const one = pickOneFile(filesOf(event.dataTransfer));
+    if (one.kind === 'many') void host.toast({ kind: 'error', message: one.message, dismiss: true });
+    else if (one.kind === 'one') addFile(one.file);
+  });
+
+  // ⋯: the page-level actions, plus Continue in chat and (on a narrow rail) Sources.
+  attachMenu(
+    moreButton,
+    () => dataViewerMenuEntries({ compact, phone: layout === 'phone', sourcesInMenu: compact && window.matchMedia(NARROW_RAIL_QUERY).matches }),
+    (id) => {
+      if (id === 'chat') void continueChat();
+      else if (id === 'sources') openSources();
+      else if (id === 'reveal') void revealDesign(slug);
+      else if (id === 'path') void copyPath(slug);
+    },
+  );
+
+  void load();
+  queueMicrotask(measure);
+
+  return {
+    el: root,
+    beforeLeave: () => Promise.resolve(true),
+    dispose: () => {
+      disposed = true;
+      trace?.close();
+      sources?.close();
+      addSheet?.close();
+      rowsSheet?.close();
+      notice.dispose();
+      checks.dispose();
+      scope.dispose();
+      for (const card of cards.values()) card.dispose();
+      cards.clear();
+      root.remove();
+    },
+  };
+};

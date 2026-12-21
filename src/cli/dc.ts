@@ -18,8 +18,11 @@ import { CheckInterrupted, CheckUsageError, runCheck, runTypeCheck } from '../se
 import {
   allFindings,
   boardJsonOutput,
+  checkScreensRefusal,
+  dataJsonOutput,
   exitCodeOf,
   formatBoardCheckText,
+  formatDataCheckText,
   formatBoardOutline,
   formatBoardShow,
   formatCheckText,
@@ -48,6 +51,8 @@ import { runBoardLook } from '../service/look/board-run.ts';
 import { LookInterrupted, LookRefused, runDesignLook, runSystemLook, type LookResult } from '../service/look/run.ts';
 import { lookUnshippedSentence } from '../service/look/targets.ts';
 import { readBoardSource } from '../service/whiteboard/check.ts';
+import { readDataFacts } from '../service/data/check-adapter.ts';
+import { runDataLook } from '../service/look/data-run.ts';
 import { formatListText, formatReadText, listJson, parseReadArgs, readJson, type ReadCommand } from '../shared/agent/read-text.ts';
 import type { SettingsFile, SystemArea } from '../shared/types.ts';
 import type { CheckScheme } from '../service/check/report-text.ts';
@@ -196,6 +201,12 @@ const checkItem = async (input: {
       out(input.json ? boardJsonOutput(text) : formatBoardCheckText(text));
       return exitCodeOf(findings);
     }
+    if (folder.type === 'data') {
+      // Data AD-D24: each picture with its view, width and scheme; each finding with its part and the part's title.
+      const text = { report: result.report, title: folder.parsed.contract.title, slug: input.slug, dir: input.dir, facts: await readDataFacts(input.dir), reportPath: result.reportPath };
+      out(input.json ? dataJsonOutput(text) : formatDataCheckText(text));
+      return exitCodeOf(findings);
+    }
     if (input.json) out(`${JSON.stringify({ report: result.report, reportPath: result.reportPath, pngs: result.pngs }, null, 2)}\n`);
     else {
       const lines = [`${spec.name.one} check: ${findings.length === 0 ? 'nothing to report.' : `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}.`}`];
@@ -277,7 +288,34 @@ const lookDesign = async (input: {
       if (folder.declared !== null && folder.reason !== 'unreadable') return fail(`This Design Chamber doesn't know the type "${folder.declared}". Use canvas or page.`);
       return fail(unknownItemMessage(folder.reason));
     }
-    // A whiteboard is pictured by its own targets (PB-4a); a type this build lists but can't picture yet (a data page) says so.
+    // A data page is pictured by its own views (PB-4b): the dashboard, the story, a step or a part.
+    const dataAdapter = folder.type === 'data' ? input.registry.adapterOf(folder.type) : undefined;
+    if (dataAdapter !== undefined && dataAdapter.renderTrusted !== undefined && dataAdapter.lookParts !== undefined) {
+      const now = new Date();
+      const view = command.what.some((what) => what.kind === 'open') ? await readViewFile(path.dirname(settingsFilePath()), now.getTime()) : null;
+      const browser = resolveBrowser(input.chromePath === undefined ? {} : { chromePath: input.chromePath });
+      try {
+        const result = await runDataLook({
+          dir: target.dir,
+          slug: target.slug,
+          title: folder.parsed.contract.title,
+          adapter: dataAdapter,
+          targets: command.what,
+          options: command.options,
+          open: view === null || view.slug === null ? null : { slug: view.slug, screen: view.screen, viewport: view.viewport },
+          browserPath: browser.path,
+          probeSource: typeof __DC_PROBE__ === 'string' ? __DC_PROBE__ : '',
+          platform: process.platform,
+          isRoot: process.getuid?.() === 0,
+          now: () => new Date(),
+          signal: stopSignal(),
+        });
+        return printLook(result, command.json);
+      } catch (error) {
+        return lookFailure(error);
+      }
+    }
+    // A whiteboard is pictured by its own targets (PB-4a); a type this build lists but can't picture says so.
     const adapter = folder.type === 'whiteboard' ? input.registry.adapterOf(folder.type) : undefined;
     if (adapter !== undefined && adapter.renderTrusted !== undefined && adapter.lookIndex !== undefined) {
       const now = new Date();
@@ -430,6 +468,8 @@ const main = async (): Promise<number> => {
   if (!target.ok) return fail(target.message);
   if (command.kind === 'look') return lookDesign({ registry, command, target, chromePath });
   if (command.kind === 'board') return boardRead({ registry, command, target });
+  const screensRefused = checkScreensRefusal(command.screens, target.folder);
+  if (screensRefused !== null) return fail(screensRefused);
   if (target.folder !== undefined && target.folder.as !== 'design') {
     return checkItem({ registry, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
   }

@@ -98,7 +98,7 @@ export type LookPicture = {
 
 export type LookResult = {
   title: string;
-  what: 'page' | 'canvas' | 'system' | 'whiteboard';
+  what: 'page' | 'canvas' | 'system' | 'whiteboard' | 'data';
   pictures: LookPicture[];
   /** Script errors, blocked requests and dialogs seen while drawing: at most five. */
   seen: string[];

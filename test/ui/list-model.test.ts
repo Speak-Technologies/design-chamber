@@ -128,8 +128,8 @@ test('kindSummary and rowAriaLabel use the glossary words and singular/plural co
 });
 
 test('the user sees "Page", never "artifact", in the Type filter, labels and the New dialog', () => {
-  assert.deepEqual(['all' as const, ...listedTypes('page').map((t) => t.id)].map((id) => typeLabel(id)), ['All types', 'Canvases', 'Pages', 'Design systems', 'Whiteboards'], 'the page lists every shipped type');
-  assert.deepEqual(listedTypes('rail').map((t) => t.name.many), ['Canvases', 'Pages', 'Whiteboards'], 'the rail lists no systems: they are reached from the entry under its list');
+  assert.deepEqual(['all' as const, ...listedTypes('page').map((t) => t.id)].map((id) => typeLabel(id)), ['All types', 'Canvases', 'Pages', 'Design systems', 'Data pages', 'Whiteboards'], 'the page lists every shipped type');
+  assert.deepEqual(listedTypes('rail').map((t) => t.name.many), ['Canvases', 'Pages', 'Data pages', 'Whiteboards'], 'the rail lists no systems: they are reached from the entry under its list');
   assert.equal(kindLabel('page'), 'Page');
   assert.equal(kindLabel('canvas'), 'Canvas');
   assert.equal(startLabel('page'), 'Start page');
@@ -735,8 +735,10 @@ test('noMatchesSentenceFor keeps "designs" for canvases and pages and names any 
 
 /** This build's registry: the Whiteboard ships. */
 const WITH_WHITEBOARD = ARTIFACT_TYPES;
-/** The registry of a build before the whiteboard's release: named, not shipped. */
-const BEFORE_BOARD = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
+/** The registry of a build before the whiteboard's release: the whiteboard and data named, neither shipped. */
+const BEFORE_BOARD = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' || spec.id === 'data' ? { ...spec, shipped: false } : spec));
+/** The registry of a build before data pages' release: the whiteboard shipped, data named but not shipped. */
+const BEFORE_DATA = ARTIFACT_TYPES.map((spec) => (spec.id === 'data' ? { ...spec, shipped: false } : spec));
 
 const board = (over: Partial<KnownArtifactSummary> & Pick<KnownArtifactSummary, 'slug'>): KnownArtifactSummary => ({
   type: 'whiteboard',
@@ -828,7 +830,8 @@ test('the Type select: All types, each shipped type with its count, Other only w
   assert.deepEqual(typeOptions({ counts: null, surface: 'page', current: 'all', systems: 'loading', types: BEFORE_BOARD }).map((o) => o.hint), ['…', '…', '…', '…'], 'counts read … while the list loads');
   assert.equal(typeOptions({ counts, surface: 'page', current: 'all', systems: 'failed' }).find((o) => o.id === 'system')?.hint, '?', 'a failed systems list counts ?');
   assert.deepEqual(typeOptions({ counts, surface: 'rail', current: 'all', systems: 'ready', types: BEFORE_BOARD }).map((o) => o.id), ['all', 'canvas', 'page', 'other'], 'the rail offers no systems');
-  assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: WITH_WHITEBOARD }).map((o) => o.label), ['All types', 'Canvases', 'Pages', 'Design systems', 'Whiteboards', 'Other'], 'a shipped type takes its place in library order');
+  assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: BEFORE_DATA }).map((o) => o.label), ['All types', 'Canvases', 'Pages', 'Design systems', 'Whiteboards', 'Other'], 'a shipped type takes its place in library order');
+  assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: WITH_WHITEBOARD }).map((o) => o.label), ['All types', 'Canvases', 'Pages', 'Design systems', 'Data pages', 'Whiteboards', 'Other'], 'this build: data before whiteboards');
 });
 
 test('the count line follows V1: "31 items: 24 designs, 4 systems, 3 whiteboards", one kind alone, systems once loaded', () => {
@@ -896,9 +899,11 @@ test('New ▾ and the tile row: every shipped type in library order, then Someth
   const phone = newEntries({ phone: true, types: noPhone }).find((e) => e.id === 'system');
   assert.deepEqual([phone?.disabled, phone?.reason], [true, 'Make it on a computer.']);
   assert.equal(newEntries({ phone: false, types: noPhone }).find((e) => e.id === 'system')?.disabled, undefined, 'on a computer it is on');
-  assert.deepEqual(newEntries({ phone: false }).map((e) => e.id), ['canvas', 'page', 'system', 'whiteboard', 'any'], 'this build');
+  assert.deepEqual(newEntries({ phone: false }).map((e) => e.id), ['canvas', 'page', 'system', 'data', 'whiteboard', 'any'], 'this build');
   const board = newEntries({ phone: true }).find((e) => e.id === 'whiteboard');
   assert.equal(board?.disabled, undefined, 'a phone can start a whiteboard');
+  const data = newEntries({ phone: true }).find((e) => e.id === 'data');
+  assert.equal(data?.disabled, undefined, 'a phone can start a data page (Choose a file opens its file picker)');
 });
 
 test('Something else needs words; the design kinds keep their optional brief', () => {

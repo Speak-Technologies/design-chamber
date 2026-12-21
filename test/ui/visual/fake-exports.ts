@@ -241,6 +241,8 @@ export const createFakeExports = (deps: { design: (slug: string) => DesignJson; 
         }
         // Phase 4 whiteboard (C23): the board kinds are refused as the service does until W6.
         if (body.kind === 'board-png' || body.kind === 'board-pdf' || body.kind === 'board-svg' || body.kind === 'board-zip') throw new ServiceError('internal', 'Not built yet.');
+        // Phase 4 Data (C23): the data kinds likewise until WP-D8.
+        if (body.kind === 'data-png' || body.kind === 'data-pdf' || body.kind === 'data-html' || body.kind === 'data-csv') throw new ServiceError('internal', 'Not built yet.');
         const planned = plan(body.slug, body);
         if (planned.refusal) throw new ServiceError('invalid', planned.refusal.message);
         started.push(structuredClone(body));

@@ -52,7 +52,7 @@ export const MESSAGES = {
   startFailed: "Couldn't start a chat for this design. It is in your Designs list; try Continue in chat.",
   sendFailed: "The revision didn't reach the chat. Your comments are still open; try again.",
   nothingToSend: 'There are no open comments to send.',
-  unknownCommand: 'Design Chamber knows /design, /page, /board and /design-system only.',
+  unknownCommand: 'Design Chamber knows /design, /page, /board, /data and /design-system only.',
   noSessionSelected: 'Open a chat first, then try again.',
   markFailed: 'Sent, but the comments could not be marked as sent. Resolve them by hand so they are not sent again.',
   savedPage: (title: string) => `Saved as page “${title}”.`,
@@ -546,6 +546,21 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
 
   type Delivery = { outcome: AskOutcome; sessionId: string | null };
 
+  /**
+   * An item's chat link and project. A page or canvas answers `GET /designs/:slug`; an item of a newer type (a data
+   * page, a whiteboard) answers 409 there, so its link is read from the library list, where every item carries it.
+   */
+  const linkOf = async (slug: string): Promise<{ sessionId: string | null; projectDirectory: string | null }> => {
+    try {
+      return (await client.call('GET /designs/:slug', { params: { slug } })).design;
+    } catch (error) {
+      if (!isServiceError(error, 'conflict')) throw error;
+      const item = (await client.call('GET /designs')).artifacts?.find((one) => one.slug === slug);
+      if (item === undefined || item.type === 'unknown') throw error;
+      return { sessionId: item.sessionId, projectDirectory: item.projectDirectory };
+    }
+  };
+
   /** The prompt as `deliver` needs it: the message, its chip, and the hand-edit block it carries (Phase 2 §7.3). */
   type DeliverPrompt = Pick<PromptResponse, 'text' | 'chip' | 'commentIds' | 'handEdits' | 'references'>;
 
@@ -627,7 +642,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
 
   const flows: Flows = {
     resolveSlashCommand: async ({ command, args }) => {
-      const kind: ChipBody['kind'] | null = command === 'design' ? 'canvas' : command === 'page' ? 'page' : command === 'board' ? 'whiteboard' : null;
+      const kind: ChipBody['kind'] | null = command === 'design' ? 'canvas' : command === 'page' ? 'page' : command === 'board' ? 'whiteboard' : command === 'data' ? 'data' : null;
       if (!kind && command !== 'design-system') throw new FlowError('unknown-command', MESSAGES.unknownCommand);
       const ready = host.ready.get();
       const projectDirectory = ready?.directory ?? null;
@@ -728,7 +743,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
     },
 
     continueInChat: async (slug, link) => {
-      const design = link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
+      const design = link ?? (await linkOf(slug));
       if (design.sessionId) {
         try {
           await api.openSession(design.sessionId);
@@ -768,13 +783,13 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       if (input.element) body.element = input.element;
       if (input.board) body.board = input.board;
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
-      const design = input.link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
+      const design = input.link ?? (await linkOf(slug));
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
     },
 
     askAgent: async (slug, purpose, before) => {
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body: before === undefined ? { purpose } : { purpose, before } });
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+      const design = await linkOf(slug);
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
     },
 

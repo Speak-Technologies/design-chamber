@@ -461,6 +461,8 @@ export type PopoverHandle = {
   close: (restoreFocus?: boolean) => void;
   /** Place it again under (or over) its anchor: after the content changed size (the box opens before its content is in). */
   reposition: () => void;
+  /** Hang it from another element (its anchor was drawn again): placed from it, focus goes back to it. */
+  reanchor: (next: HTMLElement) => void;
 };
 
 /** Widest the popover grows; on a narrower window it keeps an 8 px margin on both sides. */
@@ -475,8 +477,9 @@ let openPopoverClose: (() => void) | null = null;
  * close button give focus back to the anchor, a press outside just closes it. Mounted in `host` (the
  * app root) so it uses the app's spacing variables and theme; positioned in the window with `fixed`.
  */
-export const openPopover = (host: HTMLElement, anchor: HTMLElement, options: PopoverOptions): PopoverHandle => {
+export const openPopover = (host: HTMLElement, first: HTMLElement, options: PopoverOptions): PopoverHandle => {
   openPopoverClose?.();
+  let anchor = first;
   const titleId = nextId('dc-pop-title');
   const body = h('div', { class: 'dc-pop-body' });
   const foot = h('div', { class: 'dc-pop-foot' });
@@ -490,6 +493,8 @@ export const openPopover = (host: HTMLElement, anchor: HTMLElement, options: Pop
   );
 
   const place = (): void => {
+    // A detached anchor has no place (its box reads 0, 0): the popover stays where it is until it is given a new one.
+    if (!anchor.isConnected) return;
     const rect = anchor.getBoundingClientRect();
     const width = Math.min(POPOVER_WIDTH, window.innerWidth - 2 * POPOVER_MARGIN);
     const left = Math.min(Math.max(POPOVER_MARGIN, rect.right - width), window.innerWidth - POPOVER_MARGIN - width);
@@ -521,7 +526,7 @@ export const openPopover = (host: HTMLElement, anchor: HTMLElement, options: Pop
     anchor.setAttribute('aria-expanded', 'false');
     if (openPopoverClose === closeSelf) openPopoverClose = null;
     options.onClose?.();
-    if (restoreFocus) anchor.focus();
+    if (restoreFocus && anchor.isConnected) anchor.focus();
   };
   const closeSelf = (): void => close(false);
   const onOutside = (event: PointerEvent): void => {
@@ -562,5 +567,12 @@ export const openPopover = (host: HTMLElement, anchor: HTMLElement, options: Pop
   anchor.setAttribute('aria-haspopup', 'dialog');
   anchor.setAttribute('aria-expanded', 'true');
   openPopoverClose = closeSelf;
-  return { el, body, foot, close, reposition: place };
+  const reanchor = (next: HTMLElement): void => {
+    if (closed || next === anchor) return;
+    anchor = next;
+    anchor.setAttribute('aria-haspopup', 'dialog');
+    anchor.setAttribute('aria-expanded', 'true');
+    place();
+  };
+  return { el, body, foot, close, reposition: place, reanchor };
 };

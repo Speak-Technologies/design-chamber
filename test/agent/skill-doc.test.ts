@@ -148,7 +148,7 @@ describe('buildBundledSkill (§U2.4)', () => {
     const block = skill.slice(skill.indexOf('## What you can do'), skill.indexOf(CHOOSER_HEADING));
     assert.ok(skill.indexOf('## What you can do') > 0 && block.length > 0);
     for (const tool of [LIST_TOOL_NAME, READ_TOOL_NAME, CHECK_TOOL_NAME, LOOK_TOOL_NAME]) assert.ok(block.includes(`- ${tool}: `), tool);
-    assert.ok(block.includes('- /design and /page start a design with the rules attached. /board starts a whiteboard. To build a design system with the user, use /design-system or the design-system-builder skill.'));
+    assert.ok(block.includes('- /design and /page start a design with the rules attached. /board starts a whiteboard. /data starts a data page. To build a design system with the user, use /design-system or the design-system-builder skill.'));
     assert.ok(block.includes('Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.'));
     assert.ok(skill.indexOf(CHOOSER_HEADING) < skill.indexOf('## How to work'));
   });

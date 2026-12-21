@@ -11,11 +11,17 @@
 // Only the FIRST segment names `references` or `handoff` (`assets/references/a.png` is design), and
 // it folds case where the filesystem does (`References/` on Windows and macOS is the same folder).
 // The service rules stay exact, as they always were. No `node:` imports: the guest can use it too.
+//
+//   incoming    (Phase 4 Data AD-D3) a data page's `incoming/**`, the agent's drop box for rows: never versioned,
+//               exported, thumbnailed or checked. Only the data adapter's `fileClass` names it, so `designFileClass`
+//               never answers it and a canvas with an `incoming/` folder keeps it as design files.
 
-export type DesignFileClass = 'design' | 'references' | 'handoff' | 'service';
+export type DesignFileClass = 'design' | 'references' | 'handoff' | 'service' | 'incoming';
 
 export const REFERENCES_DIR = 'references';
 export const HANDOFF_DIR = 'handoff';
+/** A data page's drop box (the data adapter's `incoming` class). */
+export const INCOMING_DIR = 'incoming';
 
 /** `<name>.<12 hex>.tmp`, with or without the leading dot: the temp names of the service's atomic writers (older builds left no dot). */
 const ATOMIC_TEMP_PATTERN = /\.[0-9a-f]{12}\.tmp$/;

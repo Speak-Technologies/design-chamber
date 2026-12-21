@@ -1,0 +1,277 @@
+# Data page (the window)
+
+The window that shows one data page: its headline numbers, charts, tables and text, laid out the way the agent asked,
+with the numbers it can trace. It opens from the library like any other item, on the full-screen page, in the rail
+and on a phone. What a data page is and the rules it keeps are in [Data pages](../features/data-pages.md). Specs:
+`documentation/specs/phase-4-data.md` ("The page", "Where it shows", "States", "Number tracing") and
+`documentation/specs/phase-4-data-technical.md` (AD-D2, AD-D14, AD-D16, §8).
+
+**Shipped in Phase 4 PR 4.** The view (`src/ui/data/`) is registered in the type registry (`src/ui/types/registry.ts`)
+and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
+release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
+answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). Filters, saved rows and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). See "Wired and fake" below.
+
+## What the user sees
+
+- **The bar.** Back to the list, the page's title, and Continue in chat. Beside them: **As of** (the time of the
+  oldest numbers on the page) and **Stale** when some numbers could not be read again and older ones are on show. On
+  the rail and the phone the bar is compact: back and chat are icons, and As of and Stale sit under the title.
+- **The Checks badge**, as on a page or canvas: what the last `dc check` found ("1 issue", "No issues"; on the rail just
+  the count, its words in its name). It opens the findings in the check's words, with **Ask the agent to fix** and
+  **Check again**; the rendering line counts the check's pictures ("Rendered 4 pictures 20 min ago").
+- **The filters as they are set**, as one quiet line of plain text under the bar ("Region: All regions · Period: …"),
+  so a screenshot says what it shows. They are words, not pills: nothing there can be pressed until changing filters
+  comes (WP-D2, Phase 5).
+- **What the service says about data.json**, in a banner under the bar:
+  - data.json can't be drawn (not valid JSON yet, too big, too deep, a link, can't be read): the service's own sentence,
+    with **Ask the agent to fix it** and **Show in folder** (not on a phone). When the page was drawn before, that page
+    stays under the banner, dimmed and inert, and the banner says so; opened like that, the page shows only the sentence
+    and those two buttons. It never shows the no-data screen or Add file… for a broken file.
+  - data.json was read but some of it was left out (a newer Design Chamber wrote it, a part or dataset with an id
+    that is already taken, a layout row it couldn't place): one quiet line ("Some of data.json was left out · 2 notes",
+    or "Read only here" for a newer build's file) that opens to up to three plain sentences, then "And N more.". One
+    cause gives one note: a layout place for a part that was itself left out is dropped without a second note. The
+    line can be dismissed for the session (the same notes stay away; new ones come back), except "Read only here",
+    which stays while the page is read only.
+- **Read only** (a newer Design Chamber wrote data.json): nothing on the page writes. No Add file… (an empty page says
+  "No data yet. A newer Design Chamber wrote this page, so files can't be added here." with Continue in chat and Show
+  in folder), no drop, and the Sources panel offers Continue in chat in Add file…'s place and only Show in folder on
+  each source, with the reason in its head. A broken data.json locks Sources the same way while it can't be read
+  ("data.json can't be read right now, so sources can't be changed until it's fixed."): the service would refuse a
+  change then too.
+- **The parts.** Four columns on the full-screen page, two from 700 px, one on the rail and the phone, with headline
+  numbers paired on a phone when two fit. Every box comes from the shared layout plan (`planDataView`), the same
+  one the check and the pictures use; the window never works out a size of its own. Each card has its title, its own
+  As of when its numbers are from another time than the page's (hidden on a narrow card), Stale, "Not all shown"
+  when the engine left something out before drawing (the reason on hover and for a screen reader), and a ⋯ menu. On a
+  card 200 px wide or less (a phone's row of two numbers) Stale is a "!" so the title keeps its room; the word is still
+  there for a screen reader and on hover. A headline number too short for its compare line on one line steps its value
+  down (to 24 px at least) so the compare takes two whole lines instead of ending in "…".
+- **Text parts** are the agent's own words, with any number in them shown as a number you can trace and any link
+  opened in the browser after a confirm. They have no card, so they pad 4 px above and below, not a card's 12: a
+  heading sits one grid gap (and those 8 px) above the text under it. A text part's name for a screen reader is its
+  text with the numbers worked out, never the agent's `{{formula}}`.
+
+## Numbers you can trace
+
+Every drawn number is a button: a headline number, a bar, a point, a slice, a table cell, a number inside text.
+
+- **Pointer:** hovering shows a tooltip with what it is and its value; it follows the pointer and flips when it would
+  leave the window. There is no tooltip on a touch screen.
+- **Keyboard:** each part is one Tab stop; the arrow keys move between its numbers (Home and End go to the first and
+  the last). Enter, Space or a click opens **Where this number comes from**.
+- **Where this number comes from** hangs from the number on the full-screen page and is a card at the bottom of the
+  rail and the phone. Its first line says which group it was opened on: the bar or slice's own label ("March, EU"),
+  or for Other the groups it holds ("Other: 5 groups: Plan 2, Plan 12, ..."), wrapping, up to 300 characters; the
+  dialog's name says it too. Then the number as shown and, when it differs, exactly; the dataset and the columns used;
+  how many rows were used of how many, and the filters, in one sentence; the formula with a plain explanation; the
+  source (its first lines, Show all for the rest) and its age; and **Show rows**. Escape closes it and puts focus back
+  on the number.
+- **Show rows** is titled by the part's name: its title, or a text part's first words, else "Text".
+- **Show rows** opens the rows behind a number (the first 500, and it says so) or behind a whole part (all of them) in
+  a sheet beside the page, full height on the rail and the phone. The columns the part reads come first (the traced
+  column, then its axis, series, slice or table columns, then the columns its measures and formulas name), so the
+  one behind the number is in view without scrolling sideways. The header row stays at the top; only the rows in
+  view are in the page, so 50,000 rows scroll as smoothly as 50.
+
+## The ⋯ menu
+
+Only what the part can do: **Where this number comes from** on a drawn headline number, **Show rows** on a part that
+has rows (a chart, a donut, a table, or a part that has too many rows to draw). A part with nothing to offer has no
+⋯ button. Copy as picture comes with the pictures work.
+
+## States
+
+| State | What the user sees | The one action |
+|---|---|---|
+| Loading | Each part's own skeleton in its final box: a grey bar for a number (never 0), bars, a ring, table lines. Nothing moves when the numbers arrive. | none |
+| Drawn | The chart, number or table, faded in once (no fade with reduced motion). | none |
+| No data yet | "No data yet." | Ask the agent |
+| No rows | "No rows match these filters." | Reset filters |
+| Too many rows to draw | The plan's sentence. | Show rows |
+| Could not be worked out | What went wrong, in a plain sentence. On a short card, one line of it (the rest on hover and for a screen reader). | Try again (just that part) |
+| Gone | "This part isn't there any more." | none |
+| From a newer build | "This part needs a newer Design Chamber." | none |
+
+The whole page has its own states: loading (the parts' skeletons once the page is read), **could not open** (what
+happened, Try again and Back to the list), **data.json can't be drawn** (above: the service's sentence, Ask the agent to
+fix it, the last good page dimmed when there was one), **no sources yet** (the plan's sentence and Add file…), **no
+parts yet** (the plan's sentence, then the first source's first 8 rows in a small card, plain number columns
+written as the file had them: the file's own cell text when the service sends it (10.00, 2026-12-20), else one count
+of decimals per column and no grouping, so a column of 10.00 and 47.50 reads that way, not 10 and 47.5; with **Ask the agent to build
+the page**; no charts are made for the user), and **gone** when its folder is removed (Back to the list). When a later read of the numbers fails, the old
+ones stay on show and a toast says so.
+
+## Live
+
+When the agent writes the page or its rows change, the window reads it again and asks for the numbers again; the old
+numbers stay until the new ones arrive. A service restart or a new designs folder does the same. A part whose numbers
+came back the same is not drawn again. One that is drawn again keeps the keyboard where it was: the number that had
+the focus (or the Tab stop) has it again in the new drawing, found by what it is, not where it was. An open **Where
+this number comes from** moves to its number's new place and reads its working again, quietly: the old working dims
+until the new one is in, focus stays where it was, and when the working changed a screen reader hears "The number
+changed. The working is updated." If it can't be read again, the card closes rather than show old working ("The
+number you were looking at changed, but where it comes from couldn't be read again, so its card closed."). If that
+number is gone, the card closes, a screen reader hears "The number you were looking at changed, so its card closed."
+and focus stays in the page.
+
+## Speed
+
+The parts in view (and a quarter of a screen past them) draw first; the rest draw one at a time when the browser is
+idle, or sooner when they come near. Each keeps its skeleton in its final box until then, and a screen reader's table
+for each chart follows in the same idle time. Measured in the harness at CPU x4: the 12-part sample opens with about
+120 to 140 ms of main-thread work before the parts in view are drawn, no task over about 40 ms; all 12 are drawn
+after about 200 ms in total. The 50,000-row table scrolls at a 16.7 ms p95 frame interval.
+
+## Accessibility
+
+- The part's card is a labelled group with the plan's label; each drawing is a picture with its summary, and each
+  chart and donut also has a table a screen reader reads (up to 50 rows, then a count).
+- A polite live region says what changed: "Loading 12 parts.", "12 parts ready.", or which parts couldn't be drawn.
+- Every number is a button with its words ("EU, Web: €412,000.00. Revenue by region and channel"); with a finger each
+  is at least 44 px, and so is the ⋯ button's target.
+- Colour is never the only sign: Stale and Not all shown are words, and the compare line has an arrow.
+- A number's name says its title once ("Revenue: €3,777,922.01"), and a chart's screen-reader table counts the rows it
+  leaves out in the reader's locale ("5,950 more rows are not read out.").
+- With forced colours (Windows High Contrast) cards, chips, the notice and the first-rows card keep a real edge, focus
+  rings use the system's Highlight, and every word in a drawing (numbers, axes, legends, notes) takes the system's
+  text colour; series keep their own colours so lines and bars stay apart.
+- A table wider than its card scrolls sideways in the card: the right edge fades while more columns are past it, and
+  once scrolled the first column stays in view so every row keeps its name. It scrolls exactly as far as the drawn
+  table: the screen reader's copy of the table sits in a 1 px clipped box, so it never widens the scroll area.
+- Chart colours come from the host's theme (`--dc-series-<n>`, set on the view from the chart palette) and follow a
+  theme switch at once without drawing again.
+
+## Data read and written
+
+Reads `GET /data/:slug` (the page), `POST /data/:slug/query` (the parts' numbers, all of them or one part on Try
+again), `POST /data/:slug/trace` (where a number comes from), `POST /data/:slug/rows` (Show rows, a page of 100 at a
+time) and `GET /designs/:slug/checks` (the Checks badge). It changes the page only when the person asks, and only
+through the service: a source added, replaced, removed or put back (see "Data read and written (adding)" below) and
+Check again (`POST /designs/:slug/checks/run`). It never writes data.json's parts or layout: that is the agent's.
+Continue in chat and Ask the agent use the same flow as a design.
+
+## Wired and fake
+
+| Piece | Now |
+|---|---|
+| The view, its states, the trace card, the rows sheet, the palette, the keyboard | Built (`src/ui/data/`, `src/ui/model/data-*.ts`, `src/ui/styles/data-view.css`) |
+| Layout (`planDataView`), the drawing (`layoutPart`), the palette (`chartPalette`) | Shared code, wired |
+| The page, query, trace and rows routes | In the service (`src/service/routes/data.ts`, `src/service/data/`), tested with the type switched on (`test/service/data/`, `test/service/routes/`); the visual harness answers them from its fake |
+| The Checks badge | The shared badge (`src/ui/components/checks-badge.ts`) on the service's checks routes, which check a data page through `src/service/artifacts/checks.ts` |
+| The type in the library and the registry | The view is registered (`src/ui/types/registry.ts`) and the type ships (`shipped: true` in `src/shared/artifact-types.ts`) |
+
+## Checked by
+
+`test/ui/data/data-models.test.ts` (the pure rules: result reading, states, menu, trace text, the rows window, mark
+hit boxes and tooltips) and the visual scenario `test/ui/visual/scenarios/data-view.mjs` (every state at page 1400,
+rail 320 and 480 and phone 390, light and dark; the keyboard and trace flow; tooltips; 50,000 rows; a theme switch
+while open; reduced motion; the agent’s write and a removed folder; focus and an open trace kept through the agent’s
+write, by a real keyboard walk; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, quiet filters and the rows sheet’s used columns first; the open’s speed).
+
+## Adding data and the Sources panel
+
+Built in WP-D1e E2. The service's routes for it are in the same slice; the visual harness answers them from its fake
+(see "Wired and fake (adding)" below).
+
+**The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
+path). On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
+Continue in chat; below 360 px the Sources button leaves the bar and is in **⋯** instead. When a source needs a look
+(it failed, couldn't be read or its rows were held back) the Sources button carries a dot and its name says so. On a
+phone, Show in folder and Copy path are left out.
+
+**The Sources panel** ([page](img/page-1400-dark-data-sources-01-panel.png),
+[rail 320](img/rail-320-light-data-sources-01-panel.png),
+[phone](img/phone-390-dark-data-sources-02-removed.png)) is a sheet from the right on the page and covers
+the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV or JSON, up to 50
+MB. XLSX can't be added yet: save it as CSV first.") and has **Add file…**. One card per source, those that need a
+look first, then by name: its name and a status chip in words (Fresh, Stale, Couldn't read, Changed outside and so
+on), its kind and file, rows × columns, size and age, what is wrong in a plain sentence, bad values and how many parts
+use it. A file source offers **Replace file…** (a new file through the same upload, with its progress and Stop on the
+card; one replace at a time: while a file goes up, every other card's Replace file… and Remove source and the head's
+Add file… are off, and say "Wait for the file going up to finish") and **Show in folder** (not on a phone); every source offers **Remove source**, apart at the end in the
+destructive tone. Remove never asks first: the source goes, the file goes to the trash, and a notice says "Removed
+Targets. Its file went to the trash." with **Undo** for 30 seconds (the clock stops while it is hovered or focused);
+Undo (by click or keyboard) puts it back and moves focus to its card, and focus stays there when the page reads itself
+again a moment later; after Remove, focus goes to the card that took its place (or Add file… when none is left), never
+to a button that is gone. A calculated source has no columns of its own until the page works it out, so its card says
+its rows ("5 rows") or "Worked out from another source", never "0 columns". The preview's status line counts in plain
+words ("1 column.", "1 thing to check."). A failed action says so on its own card and leaves the others alone.
+Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
+the agent can build charts from it." with Add file… as the one action.
+
+**Adding a file to an open page.** Add file… (in the panel, or in the empty page's "No data yet" screen, which now
+offers it as its one action) opens the file picker; or drag a file anywhere over the page: the page outlines itself
+and says "Drop to add this file as a source" ([drag](img/page-1400-light-data-drop-01-over.png)). Either
+opens the **import preview** in a dialog (a bottom sheet on the rail and the phone): how the file reads, then **Add**.
+Once it is in, the page reads again and a notice under the bar says "Added renewals.csv. Ask the agent to use it."
+with **Ask the agent**, which sends that to the page's chat ([added](img/rail-480-dark-data-drop-03-added.png)).
+
+**The import preview** ([page](img/page-1400-dark-data-new-03-preview.png),
+[rail 320](img/rail-320-light-data-new-03-preview.png)). The shared readers run on the file's first rows
+in the panel (up to 256 KB, cut on a whole row at 200 rows), so every change redraws at once: **Delimiter** (comma,
+semicolon, tab, pipe; not shown for JSON), **First row is the column names**, **Encoding**, **Decimal mark** and
+**Dates** (when the file has dates whose order is unclear). Each column has its type under its name (Text, Number,
+Money, Percent, Date, Date and time, Yes or no) and a pick is kept through other changes. The first 20 rows show in a
+table that scrolls in its own box, with a caption ("First 20 of 200 rows read for the preview.") and a list of things
+to check. When the reader can't tell whether the first row is names, it asks: "Header looks uncertain. Is the first
+row the column names?" with **Yes, column names** and **No, it is data**. A file the readers refuse shows their
+sentence instead of the table, and Add is off with the reason on hover. While it reads, the table's own shape is
+drawn in grey.
+
+**The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at
+the next chunk, deletes what was sent and says "Stopped. Nothing was added." Once the file is in, Stop goes: there is
+nothing left for it to stop. If the add fails, the line says what happened and that the file is still there, the
+button becomes **Try again**, and the file, the choices and the question are all kept.
+
+**Closing a sheet stops it.** Cancel, Escape or the close button on New data page, Add file or the Sources panel
+stops what it started. Closed while the file goes up: nothing is made or added, and the file sent is deleted. Once
+the file is in, New data page is making the page: closed from then on (while the page is being made, or while its
+file is added), the page is finished with its file, but it doesn't open and no chat starts (that would be a turn of
+the agent the person walked away from); a quiet line says "Made Sales. Open it from the list to ask the agent." If
+that add is refused, the line says "Made Sales, but sales.csv wasn't added. Open it from the list and add the file
+there." If the page couldn't be made, the file sent is deleted. Closed after an add failed, with Try again showing:
+the file sent for it is deleted. A sheet opened again at once is its own: the old one's steps never touch it.
+
+### States (adding)
+
+| Where | Loading | Empty | Error | Done |
+|---|---|---|---|---|
+| Import preview | The table's shape in grey; Add off ("Wait for the preview first") | n/a | The reader's sentence; Add off | The table; Add on |
+| Upload | Progress, percent, Stop (gone once the file is in) | n/a | "Couldn't add sales.csv. … The file is still here, so you can try again." and Try again | The dialog closes; the notice offers the agent |
+| Sources panel | "Reading the sources…" | One sentence and Add file… | On the card: "Couldn't remove this source. …" | The card changes; Remove leaves an Undo notice |
+
+### Data read and written (adding)
+
+`POST /uploads` with `purpose: 'data-file'`, `PUT /uploads/:id/:index` per chunk and `DELETE /uploads/:id` on Stop
+or when a sheet closes on a file it won't use;
+`POST /data/:slug/sources` (add, with the read options and column types the preview settled), `POST
+/data/:slug/sources/:dataset/replace`, `POST /data/:slug/sources/:dataset/remove` and `POST /data/:slug/sources/undo`;
+`GET /designs/:slug` for Show in folder. The add carries the page's definition hash so a page that changed meanwhile
+is refused rather than overwritten.
+
+### Wired and fake (adding)
+
+| Piece | Now |
+|---|---|
+| The import preview, upload, New data page sheet, Sources panel, drop on the page, the data ⋯ menu | Built (`src/ui/data/{import-preview,data-upload,data-new,sources-panel}.ts`, `src/ui/model/data-{import,sources}-model.ts`, `src/ui/styles/data.css`) |
+| The readers in the preview | Shared code (`src/shared/data/read/`), wired: the file is parsed once for each way of reading it (`parseSourceFile`) and only typed again when a column type changes (`typeSourceTable`) |
+| Uploads with `purpose: 'data-file'`, the source routes, `POST /artifacts` for `type: 'data'` | In the service (`src/service/staged-uploads.ts`, `src/service/data/sources.ts`, `src/service/routes/data.ts`, `src/service/routes/artifacts.ts`); the visual harness answers them from its fake (`test/ui/visual/fake-data.ts`) |
+| The type in the library | Registered in `src/ui/types/registry.ts` and shipped |
+
+**Right after Start** the new page opens as a data page, even when the library's list hasn't caught up yet: the New
+flow remembers the type it made, and a page the list doesn't hold yet waits for the list (up to 4 seconds) instead of
+being opened as a canvas. With no parts yet, it shows its file's first 8 rows and **Ask the agent to build the page**.
+
+Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-model.test.ts`, `test/ui/item-type-model.test.ts`
+(a stale list never opens a new data page as a canvas), `test/ui/data/data-page-problems.test.ts`, `test/ui/data/data-text-label.test.ts`,
+`test/ui/data/data-rows-columns.test.ts`,
+`test/ui/data/data-import-hostile.test.ts` (hostile names, bidi marks, a 1 MB cell, formula-looking cells, 5,000
+columns, no markup written), the data menu tests in `test/ui/viewer-menu-model.test.ts`, and the visual scenario
+`test/ui/visual/scenarios/data-import.mjs` (the New flow at page 1400 and rail 320 and 480 in both themes, refusals
+and hostile files, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
+during the upload, Cancel while the page is made and New again at once, the close button during the add, Try again
+then close, Add file and one replace at a time), the Sources panel on page, rail and phone with Remove and Undo, a
+drop on an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at
+CPU x4, against a budget of 150 ms).

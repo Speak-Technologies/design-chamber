@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="240" viewBox="0 0 480 240" role="img" aria-label="Paid share by plan" font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+<title>Paid share by plan</title>
+<desc>Donut chart, 3 slices. 2 slices have no value above zero and aren&#39;t drawn.</desc>
+<rect x="0" y="0" width="480" height="240" fill="#f3f2f0"/>
+<g data-dc-k="plot">
+<path d="M184.05 2A118 118 0 0 1 253.41 215.46L225.67 177.28A70.8 70.8 0 0 0 184.05 49.2Z" fill="#ba8000"/>
+<path d="M253.41 215.46A118 118 0 0 1 66.05 120L113.25 120A70.8 70.8 0 0 0 225.67 177.28Z" fill="#4594c0"/>
+<path d="M66.05 120A118 118 0 0 1 184.05 2L184.05 49.2A70.8 70.8 0 0 0 113.25 120Z" fill="#009e73"/>
+</g>
+<g data-dc-k="value">
+<text x="184.05" y="127" font-size="20" font-weight="700" text-anchor="middle" fill="#44443d">100</text>
+</g>
+<g data-dc-k="legend">
+<rect x="316.05" y="97" width="10" height="10" rx="2" fill="#ba8000"/>
+<text x="332.05" y="106.36" font-size="12" font-weight="400" text-anchor="start" fill="#44443d">Team 40%</text>
+<rect x="316.05" y="115" width="10" height="10" rx="2" fill="#4594c0"/>
+<text x="332.05" y="124.36" font-size="12" font-weight="400" text-anchor="start" fill="#44443d">Pro 35%</text>
+<rect x="316.05" y="133" width="10" height="10" rx="2" fill="#009e73"/>
+<text x="332.05" y="142.36" font-size="12" font-weight="400" text-anchor="start" fill="#44443d">Business 25%</text>
+</g>
+</svg>

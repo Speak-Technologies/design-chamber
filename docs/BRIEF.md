@@ -242,7 +242,13 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   checked, not assumed).
 - Shapes, tables and pencil on the design canvas are not in Phase 4 (link cards are). They are in Phase 5, reusing the
   Whiteboard's drawing tools (owner, 2026-12-20).
-- Phase 5: shapes, tables and pencil on the design canvas only.
+- Phase 5: shapes, tables and pencil on the design canvas, and live data for data pages (moved from Phase 4 on
+  2026-12-21, see below).
+- Live data moves to Phase 5 (owner, 2026-12-21: "Move the live data to phase 5 please."). The web and agent sources,
+  the `sessionControl` permission, certified queries, the approval sheet, Refresh and held rows are not in Phase 4. Reason:
+  Phase 4 then ships without the one-time re-approval every installed user would see for `sessionControl`, and without
+  any outbound network beyond page capture. Phase 4 is 7 PRs. The "Data: live sources are in" decisions above stay as
+  Phase 5's input.
 - Phase 5.5 (owner, 2026-12-20): all live sharing and collaboration, split out of Phase 5 into its own phase. Research
   only so far, nothing is built. Research on a shared Google Drive folder is in `phase-5-5-sharing-research.md`; its
   owner questions are asked when Phase 5.5 starts.

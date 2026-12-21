@@ -20,16 +20,18 @@ import { ARTIFACT_JSON_MAX_BYTES, COMMENTS_MAX } from '../../src/shared/limits.t
 const NOW = '2026-12-20T10:00:00.000Z';
 const facts = (over: Partial<FolderFacts>): FolderFacts => ({ designMarker: false, validState: false, artifactJson: null, ...over });
 const artifact = (value: unknown): { text: string } => ({ text: JSON.stringify(value) });
-/** The registry with Data flipped to shipped, as its release will do (one flip, by the main agent). */
-const WITH_DATA: readonly ArtifactTypeSpec[] = ARTIFACT_TYPES.map((spec) => (spec.id === 'data' ? { ...spec, shipped: true } : spec));
-/** The registry as a build before the whiteboard's release had it: the whiteboard named but not shipped. */
-const BEFORE_BOARD: readonly ArtifactTypeSpec[] = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, shipped: false } : spec));
+/** This build's registry: Data ships (Phase 4 PR 4). */
+const WITH_DATA: readonly ArtifactTypeSpec[] = ARTIFACT_TYPES;
+/** The registry as a build before data pages' release had it: data named but not shipped. */
+const BEFORE_DATA: readonly ArtifactTypeSpec[] = ARTIFACT_TYPES.map((spec) => (spec.id === 'data' ? { ...spec, shipped: false } : spec));
+/** The registry as a build before the whiteboard's release had it: the whiteboard and data named, neither shipped. */
+const BEFORE_BOARD: readonly ArtifactTypeSpec[] = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' || spec.id === 'data' ? { ...spec, shipped: false } : spec));
 
 describe('the registry (§A.3)', () => {
-  test('five types in library order; canvas, page, system and whiteboard shipped, data not yet', () => {
+  test('five types in library order, every one shipped (data since Phase 4 PR 4)', () => {
     assert.deepEqual(ARTIFACT_TYPES.map((spec) => spec.id), ['canvas', 'page', 'system', 'data', 'whiteboard']);
     assert.deepEqual(ARTIFACT_TYPES.map((spec) => spec.order), [1, 2, 3, 4, 5]);
-    assert.deepEqual(ARTIFACT_TYPES.filter((spec) => spec.shipped).map((spec) => spec.id), ['canvas', 'page', 'system', 'whiteboard']);
+    assert.deepEqual(ARTIFACT_TYPES.filter((spec) => spec.shipped).map((spec) => spec.id), ['canvas', 'page', 'system', 'data', 'whiteboard']);
     assert.deepEqual(ARTIFACT_TYPES.map((spec) => spec.contract), ['design-json', 'design-json', 'system-json', 'artifact-json', 'artifact-json']);
   });
 
@@ -108,8 +110,15 @@ describe('classifyFolder: the §A.1 precedence table', () => {
   });
 
   test('a type this build names but has not shipped yet is a newer one: nothing is read past the card', () => {
-    assert.deepEqual(classifyFolder(facts({ artifactJson: artifact({ type: 'data', title: 'Board' }) }), 'board'), { as: 'unknown', reason: 'newer', declared: 'data', title: 'Board' });
+    assert.deepEqual(classifyFolder(facts({ artifactJson: artifact({ type: 'data', title: 'Board' }) }), 'board', BEFORE_DATA), { as: 'unknown', reason: 'newer', declared: 'data', title: 'Board' });
     assert.deepEqual(classifyFolder(facts({ artifactJson: artifact({ type: 'whiteboard', title: 'Board' }) }), 'board', BEFORE_BOARD), { as: 'unknown', reason: 'newer', declared: 'whiteboard', title: 'Board' });
+  });
+
+  test('a data folder is the data type in this build, and the inert newer card in a build before its release', () => {
+    const page = facts({ artifactJson: artifact({ schema: ARTIFACT_SCHEMA, type: 'data', title: 'Sales' }) });
+    assert.deepEqual(classifyFolder(page, 'sales', BEFORE_DATA), { as: 'unknown', reason: 'newer', declared: 'data', title: 'Sales' });
+    const shipped = classifyFolder(page, 'sales');
+    assert.ok(shipped.as === 'artifact' && shipped.type === 'data');
   });
 
   test('a whiteboard folder is the whiteboard type in this build, and the inert newer card in a build before its release', () => {

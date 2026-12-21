@@ -105,6 +105,17 @@ test('dist/panel/fonts holds the 16 board faces and the 4 OFL licences, and the 
   assert.deepEqual(carried, faces.map((face) => readFileSync(at(`dist/panel/fonts/${face}`)).toString('base64')).sort());
 });
 
+test('data pages ship with their guide and example, and the guide names no live source (web and agent sources are Phase 5)', () => {
+  const guide = read('dist/skills/design-chamber/reference/data.md');
+  // The rules file marks those lines; the build drops each one and every marker (rules/reference/data.md).
+  const marked = read('rules/reference/data.md').split('\n').filter((line) => /^\[data-(web|agent)\]/.test(line));
+  assert.ok(marked.length > 0, 'the rules file still marks its live-source lines');
+  assert.doesNotMatch(guide, /\[data/);
+  for (const line of marked) assert.ok(!guide.includes(line.replace(/^\[data-(web|agent)\] ?/, '')), line);
+  for (const file of ['artifact.json', 'data.json', 'sources/orders.csv']) assert.ok(existsSync(at(`dist/skills/design-chamber/examples/data-kpi/${file}`)), file);
+  assert.match(read('dist/skills/design-chamber/SKILL.md'), /\/data starts a data page\./);
+});
+
 // ---- release workflow (read, not run: the first real run is the owner's tag) ----
 
 const releaseYml = (): string => read('.github/workflows/release.yml');

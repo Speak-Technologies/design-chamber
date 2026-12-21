@@ -15,7 +15,7 @@ import { createArtifactStore, type ArtifactStore } from '../../../src/service/ar
 import { ApiError } from '../../../src/service/http.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
-import { fakeRegistry, type FakeAdapterOptions, type FakeTypeId } from './fake-types.ts';
+import { beforeDataRegistry, fakeRegistry, type FakeAdapterOptions, type FakeTypeId } from './fake-types.ts';
 
 const NOW = new Date('2026-12-20T10:00:00.000Z');
 
@@ -182,7 +182,8 @@ test('a type this build does not ship is refused before anything is written', as
   const tmp = await useTmpRoot(t, 'dc-artifact-state-');
   const ctx = createFakeContext({ root: tmp.root });
   t.after(() => ctx.dispose());
-  const store = createArtifactStore({ settings: ctx.settings, log: ctx.log });
+  // A build from before data pages shipped (Phase 4 PR 4): data is named, not shipped.
+  const store = createArtifactStore({ settings: ctx.settings, log: ctx.log, registry: beforeDataRegistry() });
   t.after(() => store.dispose());
   const input = { title: 'Numbers', brief: '', projectDirectory: null, sessionId: null, from: 'library' as const };
   await assert.rejects(createArtifact({ settings: ctx.settings, store, log: ctx.log }, { ...input, type: 'data' }), (error: unknown) => error instanceof ApiError && error.code === 'conflict' && error.message === "Data pages aren't available in this version of Design Chamber yet.");

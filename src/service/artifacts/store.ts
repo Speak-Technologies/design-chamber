@@ -116,7 +116,7 @@ export type ArtifactStore = {
   deleteComment(slug: string, id: string): Promise<void>;
   /** Marks these comments sent (ids it doesn't hold are skipped); nothing is written when none matched. */
   markSent(slug: string, ids: readonly string[], version: number | null): Promise<TypedComment[]>;
-  /** Folders of every new-type item, known or unknown, for "Reveal in folder". */
+  /** Folders of every new-type item, known or unknown, for "Show in folder". */
   itemDirs(): Promise<string[]>;
   /** The per-slug lock (create uses `\0create`). */
   withLock<T>(slug: string, fn: () => Promise<T>): Promise<T>;

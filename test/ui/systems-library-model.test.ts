@@ -62,9 +62,9 @@ test('the Living page button is for a repo system with a page to preview; the me
   assert.equal(showsLivingPageButton(summary({ unreadable: 'The folder is gone.' })), false);
 });
 
-test('the library menu is Open, Preview living page when there is one, Reveal in folder; an unreadable system only reveals', () => {
-  assert.deepEqual(librarySystemMenu(summary()).map((entry) => entry.label), ['Open', 'Preview living page', 'Reveal in folder']);
-  assert.deepEqual(librarySystemMenu(summary({ livingPage: null })).map((entry) => entry.label), ['Open', 'Reveal in folder']);
+test('the library menu is Open, Preview living page when there is one, Show in folder; an unreadable system only reveals', () => {
+  assert.deepEqual(librarySystemMenu(summary()).map((entry) => entry.label), ['Open', 'Preview living page', 'Show in folder']);
+  assert.deepEqual(librarySystemMenu(summary({ livingPage: null })).map((entry) => entry.label), ['Open', 'Show in folder']);
   assert.deepEqual(librarySystemMenu(summary({ unreadable: 'Design Chamber can’t read this system.' })).map((entry) => entry.id), ['reveal']);
 });
 

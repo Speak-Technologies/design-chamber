@@ -98,7 +98,7 @@ const pageFlow = async (h, theme) => {
   await h.checkSoon(() => p.guest('return !doc.querySelector(".dc-syspg")'), `${tag}: Back from it returns to the library`);
   await p.click('.dc-sys-tile[data-system-id="juniper"] .dc-card-more');
   await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the tile menu');
-  h.check((await p.guest('return [...doc.querySelectorAll("[role=menuitem]")].map((n) => n.textContent.trim()).join("|")')) === 'Open|Preview living page|Reveal in folder', `${tag}: the tile menu is Open, Preview living page, Reveal in folder`);
+  h.check((await p.guest('return [...doc.querySelectorAll("[role=menuitem]")].map((n) => n.textContent.trim()).join("|")')) === 'Open|Preview living page|Show in folder', `${tag}: the tile menu is Open, Preview living page, Show in folder`);
   await p.shot(`${tag}-3-tile-menu`);
   await p.key('Escape');
 

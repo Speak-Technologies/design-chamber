@@ -1,0 +1,73 @@
+{
+  "schema": "design-chamber/data@1",
+  "description": "Weekly sales from the orders export: revenue, paid share, and who buys what.",
+  "datasets": [
+    {
+      "id": "orders", "title": "Orders", "description": "One row per order, from the billing export.",
+      "columns": [
+        {"name": "order_id", "type": "text"},
+        {"name": "date", "type": "date"},
+        {"name": "customer", "type": "text"},
+        {"name": "region", "type": "text"},
+        {"name": "plan", "type": "text"},
+        {"name": "status", "type": "text"},
+        {"name": "amount", "type": "money", "currency": "USD"}
+      ],
+      "source": {"kind": "file", "path": "sources/orders.csv"}
+    },
+    {
+      "id": "top-customers", "title": "Top customers", "columns": [],
+      "source": {
+        "kind": "calc", "from": "orders", "where": "status = \"paid\"",
+        "groupBy": [{"column": "customer"}],
+        "measures": [{"name": "Revenue", "expr": "sum(amount)"}, {"name": "Orders", "expr": "count(orders)"}],
+        "sort": {"by": "Revenue", "dir": "desc"}, "limit": 8
+      }
+    }
+  ],
+  "formulas": [
+    {"id": "revenue", "label": "Revenue", "explain": "Paid order amounts added up. Refunded orders are left out.", "expr": "sum(amount where status = \"paid\")", "format": "money"},
+    {"id": "revenue-last", "label": "Revenue, latest week", "explain": "Revenue in the most recent week on the page.", "expr": "last(revenue)", "format": "money"},
+    {"id": "paid-share", "label": "Paid share of orders", "explain": "Paid orders divided by all orders, refunded ones included.", "expr": "count(orders where status = \"paid\") / count(orders)", "format": "percent"},
+    {"id": "paid-share-last", "label": "Paid share, latest week", "explain": "The paid share in the most recent week on the page.", "expr": "last(`paid-share`)", "format": "percent"},
+    {"id": "avg-order", "label": "Average paid order", "explain": "Revenue divided by the number of paid orders.", "expr": "avg(amount where status = \"paid\")", "format": "money"},
+    {"id": "avg-order-last", "label": "Average paid order, latest week", "explain": "The average paid order in the most recent week on the page.", "expr": "last(`avg-order`)", "format": "money"}
+  ],
+  "filters": [
+    {"id": "region", "label": "Region", "kind": "select", "target": [{"dataset": "orders", "column": "region"}], "rule": {"values": "column"}}
+  ],
+  "parts": [
+    {"id": "region-filter", "kind": "filter", "filter": "region"},
+    {"id": "intro", "kind": "text", "style": "heading", "text": "Paid revenue to date: {{revenue}}"},
+    {"id": "num-revenue", "kind": "number", "title": "Revenue, latest week", "value": {"formula": "revenue-last"},
+     "compare": {"value": {"expr": "last(revenue, 1)"}, "label": "prior week", "goodWhen": "up"},
+     "sparkline": {"dataset": "orders", "x": {"column": "date", "bucket": "week"}, "y": {"formula": "revenue"}}},
+    {"id": "num-paid", "kind": "number", "title": "Paid share of orders", "value": {"formula": "paid-share-last"},
+     "compare": {"value": {"expr": "last(`paid-share`, 1)"}, "label": "prior week", "goodWhen": "up"},
+     "sparkline": {"dataset": "orders", "x": {"column": "date", "bucket": "week"}, "y": {"formula": "paid-share"}}},
+    {"id": "num-avg", "kind": "number", "title": "Average paid order", "value": {"formula": "avg-order-last"},
+     "compare": {"value": {"expr": "last(`avg-order`, 1)"}, "label": "prior week", "goodWhen": "up"},
+     "sparkline": {"dataset": "orders", "x": {"column": "date", "bucket": "week"}, "y": {"formula": "avg-order"}}},
+    {"id": "by-week", "kind": "bar", "title": "Revenue by week and region", "dataset": "orders",
+     "x": {"column": "date", "bucket": "week"}, "y": [{"measure": {"formula": "revenue"}, "label": "Revenue"}],
+     "series": {"column": "region"}, "stacked": true,
+     "summary": "Paid revenue by week, split by region. All weeks together: {{revenue}}."},
+    {"id": "by-plan", "kind": "donut", "title": "Paid revenue by plan", "dataset": "orders",
+     "slice": {"column": "plan"}, "value": {"formula": "revenue"},
+     "summary": "How paid revenue splits across the plans. All plans together: {{revenue}}."},
+    {"id": "top-table", "kind": "table", "title": "Top customers", "dataset": "top-customers",
+     "columns": [{"column": "customer", "label": "Customer"}, {"column": "Revenue"}, {"column": "Orders"}],
+     "sort": {"by": "Revenue", "dir": "desc"}}
+  ],
+  "layout": {"rows": [
+    {"parts": [{"part": "intro", "span": 4}]},
+    {"parts": [{"part": "num-revenue", "span": 2}, {"part": "num-paid", "span": 1}, {"part": "num-avg", "span": 1}]},
+    {"parts": [{"part": "by-week", "span": 4}]},
+    {"parts": [{"part": "by-plan", "span": 2}, {"part": "top-table", "span": 2}]}
+  ]},
+  "story": [
+    {"id": "growth", "title": "Revenue is growing", "text": "Paid revenue is higher in the later weeks than in the earlier ones. The latest week is set against the prior week.", "parts": ["num-revenue", "by-week"]},
+    {"id": "europe", "title": "Europe on its own", "text": "The US brings in most of the revenue. With the filter on Europe, the same chart shows a smaller region with a more uneven line.", "parts": ["by-week"], "filters": {"region": "EU"}},
+    {"id": "who-pays", "title": "Who pays, and for which plan", "text": "The Team plan brings in the most revenue, and a few customers stand out at the top of the table.", "parts": ["by-plan", "top-table"]}
+  ]
+}

@@ -192,17 +192,20 @@ describe('the chooser and the guide say the same (B.6)', () => {
     for (const word of ['website', 'carousel', 'deck', 'storyboard', 'mind map', 'whiteboard', 'roadmap', 'dashboard', 'design_look', 'which type to make']) assert.ok(SKILL_DESCRIPTION.includes(word), word);
   });
 
-  test('the guide is about 7 650 characters before whiteboards, under 7 800 with them, and under its cap with every type shipped (B.6)', () => {
+  test('the guide is about 7 600 characters before whiteboards and under 7 800 in this build, with every type shipped (B.6)', () => {
     const base = { root: '/home/you/Documents/Designs', platform: 'linux', checkCommand: '/home/you/Documents/Designs/.chamber/bin/dc check <slug>' } as const;
     const before = buildAgentGuide({ ...base, types: typesWith(false) });
     assert.ok(before.length <= 7_700, `${before.length}`);
-    // Past 7 800 the spec moves the checks paragraph to the skill: this build (whiteboards shipped) stays under it,
-    // since the Types list takes over the "put a workshop board on a page" line.
+    // Past 7 800 the spec moves the checks paragraph to the skill first. With whiteboards and data pages shipped the
+    // guide measured 7 864, so what the check draws and where its PNGs go now lives only in the skill (the tool and
+    // the launcher stay: the skill sends an agent without the tool to this file for it). The Types list also takes
+    // over the "put a workshop board on a page" line.
     const today = buildAgentGuide(base);
     assert.ok(today.length <= 7_800, `${today.length}`);
     assert.ok(!today.includes('put it on a page') && before.includes('put it on a page'));
+    assert.ok(!today.includes('saves PNGs') && today.includes('/home/you/Documents/Designs/.chamber/bin/dc check <slug>'));
     const all = buildAgentGuide({ ...base, types: typesWith(true) });
-    // Past 7 800 the spec moves the guide's checks paragraph to the skill first; measured 7 971 with whiteboard and data (design_look added), so whoever ships those types moves the guide's checks paragraph to the skill first.
+    assert.equal(all, today, 'this build ships every type');
     assert.ok(all.length <= GUIDE_TEXT_MAX - 25, `${all.length}`);
     assert.ok(all.includes("The design-chamber skill's reference/choose.md has worked examples."));
   });
@@ -220,7 +223,7 @@ describe('the chooser and the guide say the same (B.6)', () => {
   test('the instructions note names the shipped types after the skill line (B.6, B.8)', () => {
     const base = { root: '/home/you/Documents/Designs', platform: 'linux', checkCommand: null } as const;
     assert.ok(buildInstructions({ ...base, types: typesWith(false) }).includes("- Pick the type before you write: a page, a canvas, a design system. The skill's chooser and reference/choose.md say which fits the job."));
-    assert.ok(buildInstructions(base).includes('a page, a canvas, a design system, a whiteboard. '), 'this build');
+    assert.ok(buildInstructions(base).includes('a page, a canvas, a design system, a whiteboard, a data page. '), 'this build');
     assert.ok(buildInstructions({ ...base, types: typesWith(true) }).includes('a page, a canvas, a design system, a whiteboard, a data page.'));
     const text = buildInstructions({ ...base, types: typesWith(true), referenceDir: '/opt/skills/design-chamber/reference' });
     assert.ok(text.indexOf('- Load the design-chamber skill first') < text.indexOf('- Pick the type before you write') && text.indexOf('- Pick the type before you write') < text.indexOf('- A new design for a project follows the project'));

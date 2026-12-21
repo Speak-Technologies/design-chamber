@@ -26,7 +26,7 @@ export type ActionContext = {
 export const designMenu = (options: { includeOpen: boolean }): MenuEntry[] => [
   ...(options.includeOpen ? ([{ id: 'open', label: 'Open' }] satisfies MenuEntry[]) : []),
   { id: 'continue', label: 'Continue in chat' },
-  { id: 'reveal', label: 'Reveal in folder' },
+  { id: 'reveal', label: 'Show in folder' },
   { id: 'rename', label: 'Rename' },
   { separator: true },
   { id: 'delete', label: 'Delete…', destructive: true },

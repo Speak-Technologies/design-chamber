@@ -101,10 +101,11 @@ test('refusals exit 2 with their sentence before anything is drawn or written', 
 
 test('an item of a type this build cannot picture exits 2 and writes nothing', async (t) => {
   const tmp = await useTmpRoot(t);
-  const dir = await tmp.writeDesign('sales', { 'artifact.json': { type: 'data', title: 'Sales' } });
+  // Every type this build names ships (data pages since Phase 4 PR 4), so the item is of a type from a newer build.
+  const dir = await tmp.writeDesign('sales', { 'artifact.json': { type: 'hologram', title: 'Sales' } });
   const ran = await dc(tmp, ['look', 'sales']);
   assert.equal(ran.code, 2);
-  assert.match(ran.err.trim(), /^This Design Chamber (can't picture a data page yet\.|doesn't know the type "data"\. Use canvas or page\.)$/);
+  assert.match(ran.err.trim(), /^This Design Chamber (can't picture a hologram yet\.|doesn't know the type "hologram"\. Use canvas or page\.)$/);
   assert.equal(existsSync(path.join(dir, '.chamber')), false);
 });
 

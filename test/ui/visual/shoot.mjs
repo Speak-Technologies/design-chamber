@@ -167,7 +167,7 @@ const profile = path.join(tmpdir(), `dc-visual-${process.pid}`);
 // `<profile>/DevToolsActivePort`, first line. A stale file from an earlier run that had this pid is removed first.
 const portFile = path.join(profile, 'DevToolsActivePort');
 rmSync(portFile, { force: true });
-const chrome = spawn(chromePath, [`--remote-debugging-port=0`, `--user-data-dir=${profile}`, '--headless=new', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--force-color-profile=srgb', '--disable-extensions', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(chromePath, [`--remote-debugging-port=0`, `--user-data-dir=${profile}`, '--headless=new', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--force-color-profile=srgb', '--disable-lcd-text', '--disable-extensions', 'about:blank'], { stdio: 'ignore' });
 // However the run ends (a crash while Chrome starts, Ctrl+C, the normal path), the browser must not outlive it: a headless Chrome
 // left running keeps this process's event loop alive (the child handle) and leaks a browser per run.
 process.on('exit', () => chrome.kill('SIGKILL'));

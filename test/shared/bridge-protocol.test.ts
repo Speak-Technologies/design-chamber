@@ -343,3 +343,18 @@ describe('Phase 4: element target, inspect, preview-style', () => {
     }
   });
 });
+
+describe('Phase 4 Data: open-part (DATA AD-D18, §9; typed in T0-D)', () => {
+  test('a part link is frame to page only, and carries a slug#part ref and nothing else of use', () => {
+    assert.deepEqual(parseFrameMessage({ ...env, type: 'open-part', ref: 'sales#revenue' }), { ...env, type: 'open-part', ref: 'sales#revenue' });
+    assert.equal(parsePageMessage({ ...env, type: 'open-part', ref: 'sales#revenue' }), null, 'never page to frame');
+  });
+
+  test('a ref that is not a slug#part is dropped, and so is a broken envelope', () => {
+    for (const ref of [undefined, null, 3, '', 'sales', '#revenue', 'sales#', 'Sales#revenue', 'sales#Revenue', '../etc#revenue', 'sales/x#revenue', 'sales#revenue#x', 'sales#rev enue', `sales#${'a'.repeat(49)}`, `${'a'.repeat(64)}#revenue`]) {
+      assert.equal(parseFrameMessage({ ...env, type: 'open-part', ref }), null, String(ref));
+    }
+    assert.equal(parseFrameMessage({ ...env, type: 'open-part', ref: 'sales#revenue', nonce: '' }), null);
+    assert.equal(parseFrameMessage({ ...env, dc: 2, type: 'open-part', ref: 'sales#revenue' }), null);
+  });
+});

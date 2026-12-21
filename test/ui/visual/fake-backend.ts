@@ -34,6 +34,7 @@ import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
 import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
+import { createFakeData, type FakeDataHooks } from './fake-data.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
@@ -377,6 +378,8 @@ export type FakeBackend = {
   artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[]; typeChips: () => ChipBody[] };
   /** Test hooks (Phase 4 whiteboard editor): the sample boards, listed only after `seed()` (fake-whiteboards.ts). */
   whiteboards: FakeWhiteboardHooks;
+  /** Test hooks (Phase 4 data page view): the sample data pages, listed only after `seed()` (fake-data.ts). */
+  data: FakeDataHooks;
 };
 
 export const createFakeBackend = (): FakeBackend => {
@@ -1030,6 +1033,32 @@ export const createFakeBackend = (): FakeBackend => {
     anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
   }
 
+  // Data pages: the four routes the data page view calls, and the chat prompt on a data page's slug (fake-data.ts).
+  const data = createFakeData({
+    emitEvent: (event) => {
+      seq += 1;
+      const full: ChangeEvent = { ...event, seq };
+      for (const listener of listeners) listener(full);
+    },
+    addArtifact: (summary) => {
+      artifactList.push(summary);
+      emit(summary.slug, 'added');
+    },
+    updateArtifact: (summary) => {
+      const at = artifactList.findIndex((item) => item.slug === summary.slug);
+      if (at >= 0) artifactList[at] = summary;
+      emit(summary.slug, 'design');
+    },
+    removeArtifact: (slug) => {
+      const at = artifactList.findIndex((item) => item.slug === slug);
+      if (at >= 0) artifactList.splice(at, 1);
+    },
+  });
+  Object.assign(anyHandlers, data.handlers);
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts'] as const) {
+    anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
+  }
+
   const call: FakeBackend['call'] = async (key, args) => {
     await new Promise((resolve) => setTimeout(resolve, 60 + Math.random() * 120));
     const handler = handlers[key];
@@ -1168,6 +1197,7 @@ export const createFakeBackend = (): FakeBackend => {
     },
     writePending,
     whiteboards: whiteboards.hooks,
+    data: data.hooks,
     checks: checks.hooks,
     writeFile,
     ageDesign,

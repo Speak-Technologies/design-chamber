@@ -12,7 +12,7 @@ Design Chamber shows the user's designs inside OpenChamber. Follow this skill wh
 - design_read: one design's open pins (with the element each points at), what the user has open in it, hand edits waiting, its system and the last check.
 - design_check: render a design, save PNGs and list what to fix.
 - design_look: picture one screen, row, wall, section or part of a design up close, at a size you can read. Use it after design_check.
-- /design and /page start a design with the rules attached. /board starts a whiteboard. To build a design system with the user, use /design-system or the design-system-builder skill.
+- /design and /page start a design with the rules attached. /board starts a whiteboard. /data starts a data page. To build a design system with the user, use /design-system or the design-system-builder skill.
 - When the user says "this", "the selected one" or "my comments", call design_read first. Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.
 
 ## Pick the type first
@@ -21,6 +21,7 @@ Pick the type, then say it in one line.
 
 - Page: one HTML page.
 - Whiteboard: a free board. Read reference/whiteboard.md.
+- Data page: real numbers. Read reference/data.md.
 - Read reference/choose.md first.
 
 ## How to work

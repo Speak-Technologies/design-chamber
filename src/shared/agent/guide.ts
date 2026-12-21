@@ -157,12 +157,16 @@ const rulesDigest = (): string[] => [
   '- Before you say you are done, run the check below and fix every error.',
 ];
 
-/** The tool first; the launcher for agents without it (any agent outside OpenChamber); a read-through when neither is there. */
+/**
+ * The tool first; the launcher for agents without it (any agent outside OpenChamber); a read-through when neither is
+ * there. What the check draws and where its PNGs go is in the skill (its "Check your work" and reference/see.md): the
+ * playbook (B.6) moves that part out first once the guide passes 7 800 characters, as it does with data pages shipped.
+ * The launcher stays: the skill sends an agent without the tool here for it.
+ */
 const checkSectionLines = (checkCommand: string | null): string[] => [
   '## Check your work',
   '',
-  `Before you say a design is done, check it with the ${code(CHECK_TOOL_NAME)} tool and fix every error it lists. ` +
-    "It renders the design, saves PNGs in the design's .chamber/check/ folder and lists what to fix.",
+  `Before you say a design is done, check it with the ${code(CHECK_TOOL_NAME)} tool and fix every error it lists.`,
   checkCommand === null
     ? "If you don't have that tool, read your HTML once more for overflow, contrast, alt text and labels."
     : `If you don't have that tool, run ${code(checkCommand)} with the design's folder name. Exit code 0 means no errors.`,

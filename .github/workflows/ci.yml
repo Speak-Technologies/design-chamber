@@ -54,9 +54,11 @@ jobs:
     timeout-minutes: 30
     steps:
       # git for actions/checkout; unzip for the system-unzip ZIP test; Fedora's own Chromium
-      # (`chromium-browser`) so the browser, thumbnail and e2e tests run here too.
+      # (`chromium-browser`) so the browser, thumbnail and e2e tests run here too. Fedora's nodejs
+      # carries English locale data only; nodejs-full-i18n adds the rest, which the data page tests
+      # need to write numbers and dates as a German or British window does (official Node builds have it).
       - name: Install Node.js, Chromium and tools
-        run: dnf install -y --setopt=install_weak_deps=False nodejs npm git unzip chromium
+        run: dnf install -y --setopt=install_weak_deps=False nodejs nodejs-full-i18n npm git unzip chromium
       - uses: actions/checkout@v7
       # Tests run as a normal user, like a real desktop: no root-only --no-sandbox path, and the
       # posix permission test is not skipped.

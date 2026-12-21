@@ -6,9 +6,9 @@ items of the new types. The library screens that show them (the Type filter, Mak
 Opened and the card for an item this build can't open) are described in
 [Library: types and making something new](../pages/library.md#types-and-making-something-new).
 
-In this build the Whiteboard ships and Data does not: Data is listed in the type registry but turned off, so the
-service can recognise its folders, show them as cards and keep them safe, but not make or open them. A build from
-before Phase 4 PR 3 treats a whiteboard the same way.
+In this build both new types ship: Whiteboard (Phase 4 PR 3) and Data (PR 4). A build from before a type's release
+lists it in the type registry but turned off, so the service recognises its folders, shows them as cards and keeps
+them safe, but neither makes nor opens them.
 
 ## How the service tells a folder's type
 The service classifies every folder before it reads anything else in it, in this order:
@@ -32,7 +32,7 @@ An item this build can't open is shown, never changed. Every route that would ch
 - "This folder's design.json says it is not a canvas or a page, so Design Chamber leaves it alone. Ask the agent to fix the "kind"."
 
 That covers rename, trash, comments, versions, checks, thumbnails, edits, the page state, the system link and
-references. The folder stays byte for byte as it was, also when the watcher sees it change. "Reveal in folder"
+references. The folder stays byte for byte as it was, also when the watcher sees it change. "Show in folder"
 still works, so the user can look at the files.
 
 ## What a known item keeps

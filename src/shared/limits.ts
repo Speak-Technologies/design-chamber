@@ -1077,3 +1077,112 @@ export const BOARD_CAMERA_SCALE_MAX = 8;
 export const BOARD_CAMERA_PAN_MAX = BOARD_COORD_MAX * 8 + 10_000;
 
 // ---- end Phase 4: whiteboard ----
+
+// ---- Phase 4: Data (documentation/specs/phase-4-data-technical.md §6) ----
+
+/** A dataset, part, formula, filter or story step id (unique per kind), and a refresh run id. */
+export const DATA_ID_PATTERN = /^[a-z][a-z0-9-]{0,47}$/;
+export const DATA_RUN_ID_PATTERN = /^r_[A-Za-z0-9]{16}$/;
+/** A part link (`dc-part:<slug>#<part>` without the prefix), as `open-part` and `data-dc-part` carry it (§9). */
+export const DATA_PART_REF_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}#[a-z][a-z0-9-]{0,47}$/;
+/** data.json and what it may hold. */
+export const DATA_JSON_MAX_BYTES = 2 * 1024 * 1024;
+export const DATA_DATASETS_MAX = 50;
+export const DATA_PARTS_MAX = 80;
+export const DATA_FORMULAS_MAX = 200;
+export const DATA_FILTERS_MAX = 30;
+export const DATA_STORY_STEPS_MAX = 30;
+export const DATA_LABEL_MAX = 120;
+export const DATA_TEXT_MAX = 4_000;
+export const DATA_SUMMARY_MAX = 300;
+export const DATA_QUERY_TEXT_MAX = 20_000;
+export const DATA_TOOL_NAME_MAX = 120;
+export const DATA_URL_MAX = 2_000;
+export const DATA_PARAMS_MAX = 10;
+export const DATA_PARAM_TEXT_MAX = 100;
+export const DATA_FILTER_OPTIONS_MAX = 1_000;
+/** Source files: one file, one JSON file, all of a page's sources, one refresh answer. */
+export const DATA_FILE_BYTES_MAX = 50 * 1024 * 1024;
+export const DATA_JSON_FILE_BYTES_MAX = 20 * 1024 * 1024;
+export const DATA_PAGE_SOURCES_BYTES_MAX = 200 * 1024 * 1024;
+export const DATA_REFRESH_BYTES_MAX = 20 * 1024 * 1024;
+/** Rows, columns and cells while reading (AD-D4), and the loaded-dataset cache. */
+export const DATA_ROWS_MAX = 500_000;
+export const DATA_COLUMNS_MAX = 200;
+export const DATA_DATASET_CELLS_MAX = 5_000_000;
+export const DATA_PAGE_CELLS_MAX = 10_000_000;
+export const DATA_CELL_CHARS_MAX = 10_000;
+export const DATA_CACHE_BYTES_MAX = 256 * 1024 * 1024;
+/** The JSON prescan (`jsonShapeWithin`). */
+export const DATA_JSON_DEPTH_MAX = 32;
+export const DATA_JSON_VALUES_MAX = 6_000_000;
+/** XLSX (AD-D5): entries, inflated bytes per entry and in all, the ratio after the first MiB, sheets, XML depth. */
+export const DATA_XLSX_ENTRIES_MAX = 2_000;
+export const DATA_XLSX_ENTRY_INFLATED_MAX = 200 * 1024 * 1024;
+export const DATA_XLSX_INFLATED_MAX = 300 * 1024 * 1024;
+export const DATA_XLSX_RATIO_MAX = 200;
+export const DATA_XLSX_SHEETS_MAX = 100;
+export const DATA_XML_DEPTH_MAX = 64;
+export const DATA_SHARED_STRINGS_MAX = 2_000_000;
+/** The import preview. */
+export const DATA_PREVIEW_ROWS = 20;
+export const DATA_PREVIEW_BYTES = 256 * 1024;
+/** Formulas (AD-D6): text length, parsed nodes and depth; the time one page's queries may take. */
+export const DATA_FORMULA_MAX = 500;
+export const DATA_FORMULA_NODES_MAX = 200;
+export const DATA_FORMULA_DEPTH_MAX = 32;
+/** Parts one measure may stand for once every formula it uses is written out (formulas that use each other multiply). */
+export const DATA_FORMULA_EXPANDED_MAX = DATA_FORMULA_NODES_MAX * 10;
+export const DATA_COMPUTE_BUDGET_MS = 2_000;
+/** What a drawn part holds, and what the query answers carry. */
+export const DATA_CHART_POINTS_MAX = 5_000;
+export const DATA_SERIES_MAX = 12;
+export const DATA_DONUT_SLICES_MAX = 12;
+export const DATA_TABLE_PAGE_ROWS = 100;
+export const DATA_SHOW_ROWS_MAX = 500;
+export const DATA_RESULTS_BYTES_MAX = 2 * 1024 * 1024;
+/** Saved rows (AD-D13), history entries, and how long an undo lasts. */
+export const DATA_SAVED_ROWS_MAX = 5_000;
+export const DATA_SAVED_BYTES_MAX = 1024 * 1024;
+export const DATA_HISTORY_MAX = 50;
+export const DATA_UNDO_MS = 30_000;
+/** Web sources (AD-D9). */
+export const DATA_FETCH_CONNECT_MS = 10_000;
+export const DATA_FETCH_TIMEOUT_MS = 20_000;
+export const DATA_FETCH_REDIRECTS_MAX = 5;
+export const DATA_FETCH_CONCURRENCY = 4;
+export const DATA_REFRESH_MIN_GAP_MS = 5_000;
+/** Through-the-agent sources (AD-D10). */
+export const DATA_AGENT_WAIT_MS = 300_000;
+export const DATA_AGENT_STATUS_POLL_MS = 3_000;
+export const DATA_REQUEST_TEXT_MAX = 60_000;
+export const DATA_INGEST_SETTLE_MS = 500;
+export const DATA_TOMBSTONE_MS = 3_600_000;
+/** Disk-staged data file uploads (AD-D22), the snapshot export (AD-D19), part embeds (AD-D18). */
+export const DATA_UPLOAD_FILE_MAX = 50 * 1024 * 1024;
+export const DATA_UPLOADS_OPEN_MAX = 1;
+export const DATA_SNAPSHOT_BYTES_MAX = 30 * 1024 * 1024;
+export const DATA_EMBEDS_PER_DOC_MAX = 20;
+export const DATA_EMBED_SIDE_MAX = 2_000;
+/** Certified queries in a project (AD-D21). */
+export const DATA_CERTIFIED_FILES_MAX = 200;
+export const DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
+/** Filters wait this long after typing; the approval key's length. */
+export const DATA_FILTER_DEBOUNCE_MS = 150;
+export const DATA_KEY_BYTES = 32;
+/**
+ * The visual check (AD-D24): pictures per run, story steps pictured, the two widths and the beside-chat scale. One
+ * beside-chat section is `LOOK_SIDE_MAX / DATA_CHECK_BESIDE_CHAT_SCALE` tall.
+ */
+export const DATA_CHECK_PNGS_MAX = 24;
+export const DATA_CHECK_STORY_STEPS_MAX = 12;
+export const DATA_CHECK_FULL_WIDTH = 1400;
+export const DATA_CHECK_BESIDE_CHAT_WIDTH = 400;
+export const DATA_CHECK_BESIDE_CHAT_SCALE = 2;
+export const DATA_CHECK_COMPUTE_MS = 20_000;
+export const DATA_CHECK_RENDER_BUDGET_MS = 60_000;
+export const DATA_CHECK_THEME_BYTES_MAX = 2_048;
+/** `rules/reference/data.md`. */
+export const DATA_GUIDE_TEXT_MAX = 10_000;
+
+// ---- end Phase 4: Data ----

@@ -1,7 +1,7 @@
 // Library items that are not canvases, pages or systems (Phase 4 §A.5). The unknown-type card is for a folder this
 // build can't open: a type from a newer Design Chamber, a type file it can't read, or a design.json naming a kind
 // that is not a design. It is calm, not an error: a neutral mark, the title when it can be read, one sentence with
-// the way out, and a ⋯ with Reveal in folder and Copy path only. Nothing here writes, moves, imports or trashes it.
+// the way out, and a ⋯ with Show in folder and Copy path only. Nothing here writes, moves, imports or trashes it.
 // A known type that ships later gets a plain card that opens through the registry. Titles are text, never markup.
 
 import type { KnownArtifactSummary, UnknownArtifactSummary } from '../../shared/api.ts';
@@ -30,7 +30,7 @@ const copyFolderPath = async (path: string): Promise<void> => {
   else toast('error', 'Couldn’t reach the clipboard. The path is in this notification, so copy it from there.', path);
 };
 
-/** The ⋯ menu: Reveal in folder and Copy path, both acting on the computer, so a phone shows no menu at all. */
+/** The ⋯ menu: Show in folder and Copy path, both acting on the computer, so a phone shows no menu at all. */
 const folderMenu = (slug: string, title: string): HTMLElement | null => {
   if (currentDevice().form === 'phone') return null;
   const more = iconBtn({ icon: 'more', label: `Actions for ${title}`, size: 'sm', onClick: () => undefined });
@@ -38,7 +38,7 @@ const folderMenu = (slug: string, title: string): HTMLElement | null => {
   attachMenu(
     more,
     () => [
-      { id: 'reveal', label: 'Reveal in folder' },
+      { id: 'reveal', label: 'Show in folder' },
       { id: 'path', label: 'Copy path' },
     ],
     (id) => void (id === 'reveal' ? revealFolder(path()) : copyFolderPath(path())),

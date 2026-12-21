@@ -1,5 +1,11 @@
 # Phase 4 technical design: Data (data pages with live sources)
 
+> **Scope change, 2026-12-21.** Live data (web and agent sources, the `sessionControl` permission, certified queries,
+> the approval sheet, Refresh and held rows) and data depth (D2, D3 and D10, PR 6c: filters, formulas, saved rows,
+> hand edits and XLSX import) are no longer Phase 4: they move to Phase 5. Phase 4 ships Data with file sources (D1)
+> and ways out (D6 to D8), with no new outbound network and no extension re-approval. Where this file says release 7,
+> D4, D5 or D9 for live data, read Phase 5. The live-source and data-depth designs are unchanged and are Phase 5's input.
+
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement spec:
 `documentation/specs/phase-4-data.md` (slices D1 to D10, decisions D1 to D9, beyond items BD-1 to BD-6). Owner
 answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)", Data bullet: the spec's five
@@ -29,7 +35,7 @@ show marked "Not approved for refresh".
 `CheckReport.kind: 'data'` (not a `type` field); the check is a Data adapter on the generic `CheckAdapter` dispatch
 built by WP-L1 (AD-D24); large files use the shared disk-staged `POST /uploads` (AD-D22); `ChipBody.kind` is widened by
 the library T0; T0-D's route count and WP0 write order follow §V.1 and §V.2; Data's slices follow §V.3 and §V.4 (Data is
-release 4, live data release 7; §18 "Releases").
+release 4; live data was release 7 and is now Phase 5; §18 "Releases").
 
 ---
 
@@ -47,6 +53,8 @@ release 4, live data release 7; §18 "Releases").
 | D8 | Ways out: PNG and PDF (render-trusted), single-file snapshot, CSV with formula guard, ZIP | export job kinds, `service/data/export-*.ts` | writes, formula injection |
 | D9 | Certified in <project> (read-only folder in the project) | `service/data/certified.ts` | reads outside the root (project) |
 | D10 | XLSX import, values only, sheet picker | `service/data/xlsx/**` (own reader on `node:zlib`) | zip and XML bombs, untrusted binary |
+
+Rows D2, D3 and D10 (PR 6c) moved to Phase 5 by the owner (2026-12-21).
 
 New routes: **23** under `/data/...` (owner `P4D`), on top of whatever the library T0 lands. New runtime dependencies:
 **none** (charts and the XLSX reader are built in; licence table in AD-D2 and AD-D5). New manifest keys: `commands`
@@ -336,6 +344,8 @@ the event loop between chunks (no worker thread).
    never 0. The first 200 positions are kept for See which.
 
 ### AD-D5 XLSX: our own values-only reader on `node:zlib`
+> Moved to Phase 5 by the owner (D10).
+
 **Decision.** Build a small reader (`src/service/data/xlsx/**`, service only) instead of a dependency:
 - **Licence check** (npm, 2026-12-19): `read-excel-file` 9.3.29 is MIT, but its tree adds `unzipper-esm` (MIT) with
   `graceful-fs` (ISC) and single-maintainer packages (`worker-f`, `saxen`), reads whole workbooks in memory and
@@ -529,7 +539,7 @@ route).
 
 ### AD-D10 Through-the-agent sources: the refresh chat, the request and what is checked
 **Decision (Q-D1, owner: yes).** The service starts and reuses the refresh chat with `contributes.sessionControl:
-{}` (no `content`, no `answers`): least privilege for the owner's decision 3. Added with the live-source slice (WP-D5, release 7).
+{}` (no `content`, no `answers`): least privilege for the owner's decision 3. Added with the live-source slice (WP-D5, now Phase 5).
 
 **Run.**
 1. The user clicks Refresh (one source), Refresh all, or Approve with Refresh now. The guest calls
@@ -632,6 +642,8 @@ openRuns, tombstones) → 'accept' | 'hold' | 'reject' | 'discard'`):
   `settings`), never values; the guest re-reads `GET /data/:slug` and re-queries.
 
 ### AD-D12 Filters and their rules
+> Moved to Phase 5 by the owner (D2).
+
 - Instant filters act on loaded rows in the service query; the guest keeps state in host storage
   `data-view:<surface>:<slug>` (`{ filters, view, panel }`, ≤ 64 KiB), never in the page.
 - Every value is checked against its rule in the service (`checkFilterValue`, pure): select and multi only values in
@@ -648,6 +660,8 @@ openRuns, tombstones) → 'accept' | 'hold' | 'reject' | 'discard'`):
   whose envelope `params` differ is held (reason `params`).
 
 ### AD-D13 Saved rows and hand edits
+> Moved to Phase 5 by the owner (D3).
+
 - **Saved rows**: `PATCH /data/:slug/saved/:dataset { baseSha, ops }` where ops are `add`, `set { row, column,
   value }`, `delete { row }`, validated by the dataset's column types and `allowed` lists; written with
   `replaceFileIfHashUnchanged` (`paths.ts:358`) after a version snapshot of the page (`user-edit`, as Phase 2 E1);
@@ -672,7 +686,7 @@ closes. The card's text is filled from `POST /data/:slug/trace` with `textConten
 ### AD-D15 Story, Present and read aloud
 - Story view: one step per viewport height, filters fixed to the step's values, scroll snap; arrow keys and Page
   Down move; "3 of 6"; reduced motion stacks the steps. No story: the switch is off with "No story yet. Ask the agent
-  to write one."
+  to write one." Note: fixed step filters depend on 6c (filters, Phase 5), decision needed.
 - Present: `present: true` for data reuses Phase 3's bar (`src/ui/present/present-bar.ts`) and key model
   (`present-keys.ts`) over a sequence of story steps (or layout rows when there is no story); pins stay visible. Data
   is host code, so no bridge mode is involved.
@@ -735,15 +749,18 @@ uses host tokens only (§8).
   scale: 1 | 2, filters }`, `data-pdf { view, filters }` (one page per story step, or the dashboard cut into pages),
   both rendering `adapter.renderTrusted()` HTML (grid CSS plus inline SVG from the string backend, filter chips and
   "as of" lines visible) in the offline browser; Chrome missing turns them off with Phase 3's sentence.
+  Note: `filters` and the filter chips depend on 6c (filters, Phase 5), decision needed.
 - `data-html`: a single-file snapshot: our snapshot bundle (`dist/data-snapshot/snapshot.js`, IIFE: query engine,
   scene, DOM backend, filter bar) inlined with the definition, the palette and the rows of every dataset a part
   uses, as JSON with `<` escaped (the `scriptJson` rule of `frame-doc.ts`), a `<meta http-equiv="Content-Security-Policy"
   content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">` and the line
   "Snapshot from <date>. Numbers don't update." Over `DATA_SNAPSHOT_BYTES_MAX` 30 MiB of rows: the snapshot falls
   back to static pictures, filters off, with that sentence in the notice. Works without Chrome.
+  Note: the snapshot's filter bar and working filters depend on 6c (filters, Phase 5), decision needed.
 - `data-csv { dataset } | { part, filters }`: RFC 4180, UTF-8 with BOM, CRLF; numbers written raw; dates ISO;
   **text** cells starting with `=`, `+`, `-`, `@`, tab or CR get a leading `'` (OWASP CSV injection rule); typed number
   cells are never prefixed (a negative number stays a number).
+  Note: `part` and `filters` (rows after filters) depend on 6c (filters, Phase 5), decision needed.
 - ZIP (existing route, dispatched by type): tracked files plus `rows/` copied from `.chamber/data/rows`; never
   `live.json`, held rows or `incoming/`.
 - Every export holding rows adds "This file contains your data." All exports are `COMPUTER_ONLY`.
@@ -754,7 +771,7 @@ browser exists, the visual check of AD-D24 (pictures of every view and the layou
 
 | Code | Finding |
 |---|---|
-| `data-missing-dataset`, `data-missing-column` | "<part> uses <dataset>.<column>, which isn't there." |
+| `data-missing-dataset`, `data-missing-column` | detail: "Part "<part>" uses the column "<column>", which dataset "<dataset>" doesn't list." followed by where it is, such as "(at parts[3].x.column)", for the agent; the sentence never names a path (browser pass of PR 4) |
 | `data-formula-error` | "<formula> can't be worked out: <reason>." |
 | `data-no-explain` | a named formula without plain words |
 | `data-number-no-source` | a literal number in text, a title or a summary (years 1900 to 2100 standing alone and ordinals under 10 excepted): "The summary says 4,213 but no dataset gives it. Use {{formula}}." |
@@ -839,10 +856,11 @@ and service routes, and the CLI has neither by design (no token). Instead both d
    `data:`, no font file (system sans, like the window's estimator).
 3. **Chrome colours without the window.** `view.json` (written by `PUT /view`, `src/service/routes/view.ts:1-40`) gains
    `themes?: { light?: ChromeTokens; dark?: ChromeTokens }`: the guest adds the current scheme's tokens to its view
-   report when the theme changes (the route's existing write gap applies). `ChromeTokens` is a closed list of 14
-   names (`background`, `elevated`, `foreground`, `muted`, `border`, `primary`, `success-text`, `warning-text`,
-   `error-text`, `info-text`, `focus`, `font-size`, `radius`, `syntax-base`), each value parsed by `parseCssColor`
-   (`src/shared/color.ts:41`) or a px number, ≤ 2 KiB in all; anything else drops that token. Missing scheme: a
+   report when the theme changes (the route's existing write gap applies). `ChromeTokens` is a closed list of 17
+   colours (`background`, `elevated`, `elevatedForeground`, `foreground`, `muted`, `mutedSurface`, `border`, `hover`,
+   `primary`, and the `info`, `success`, `warning` and `error` tones with their text colours), 7 optional syntax
+   colours, a font size and a radius (no focus colour and no font face), each colour parsed by `parseCssColor`
+   (`src/shared/color.ts:41`) and each size a px number, ≤ 2 KiB in all; anything else drops that token. Missing scheme: a
    built-in stand-in set (`DATA_CHECK_STAND_IN_TOKENS`, our own neutral values) and the note finding
    `data-theme-stand-in` "Drawn with a stand-in theme; open Design Chamber once in <scheme> mode to use yours."
 4. **Rows without the service.** The CLI reads the page files itself through the data adapter's check (contract
@@ -1754,10 +1772,10 @@ end to end with no service and no window: on a scratch root, `dc check` on the e
 writes the pictures in the table order, the findings, and nothing outside `<slug>/.chamber/`; without Chrome it
 answers the static findings and the sentence. **Docs:** `design-checks.md`, `agent-instructions.md`.
 
-### WP-D2 Filters and formulas UI (Med | M) **Agent:** ui-ux-developer (Sonnet) · **Depends on:** WP-D1e.
+### WP-D2 Filters and formulas UI (Med | M) **Agent:** ui-ux-developer (Sonnet) · **Depends on:** WP-D1e. **Moved to Phase 5 by the owner (PR 6c).**
 ### WP-D3 Saved rows, hand edits, comments, versions (Med | M) **Agent:** backend-developer (**Opus**: writes) for
 `saved.ts`, `edits.ts`, ledger, `routes/chat.ts` blocks, adapter `parseAnchor`; ui-ux-developer (Sonnet) for
-`saved-table.ts`, part menu edits, pin layer. **Depends on:** WP-D1e. **Docs:** `saved-rows.md`.
+`saved-table.ts`, part menu edits, pin layer. **Depends on:** WP-D1e. **Moved to Phase 5 by the owner (PR 6c).** **Docs:** `saved-rows.md`.
 ### WP-D4 Web sources (High | L) **Agent:** backend-developer (**Opus**, judge on the strongest model) for
 `fetch-source.ts`, `approvals` routes, `refresh.ts`, `live.ts` history, `approval.ts`; ui-ux-developer (**Opus**:
 approval sheet is a security surface) for `approval-sheet.ts`, Sources panel live rows. **Depends on:** WP-D1d,
@@ -1767,16 +1785,17 @@ approval sheet is a security surface) for `approval-sheet.ts`, Sources panel liv
 ui-ux-developer (Sonnet) for run states, held review, Open chat; main agent for `contributes.sessionControl: {}`
 (owner: yes, with this slice). **Depends on:** WP-D4.
 ### WP-D6 Palette in use, story, present, read aloud (Med | M) **Agent:** ui-ux-developer (Sonnet) · **Depends on:**
-WP-D1e, Phase 3 WP-C2. **Docs:** `data-story-and-read-aloud.md`.
+WP-D1e, Phase 3 WP-C2. Depends on 6c (filters, Phase 5), decision needed. **Docs:** `data-story-and-read-aloud.md`.
 ### WP-D7 Embedding (Med | M) **Agent:** backend-developer (**Opus**: bundler and bridge) for `bundle.ts`,
 `render-cache.ts`, `design-index.ts`, `bridge.ts` `open-part`; ui-ux-developer (Sonnet) for `blocks/data-card.ts`;
 main agent for the `blocks` manifest entry. **Depends on:** WP-D1d. **Docs:** `embedded-parts.md`, `chat-blocks.md`.
 ### WP-D8 Ways out (Med | M) **Agent:** backend-developer (**Opus**: writes) for export kinds, `csv-write.ts`,
 snapshot assembly; ui-ux-developer (Sonnet) for the export menu; main agent for the snapshot build entry.
-**Depends on:** WP-D1d, Phase 3 WP-A2.
+**Depends on:** WP-D1d, Phase 3 WP-A2. Depends on 6c (filters, Phase 5), decision needed.
 ### WP-D9 Certified (Low | S) **Agent:** backend-developer (Sonnet) · **Depends on:** WP-D5, Open Question answer.
 ### WP-D10 XLSX (Med | M) **Agent:** backend-developer (**Opus**, judge on the strongest model) for
 `src/service/data/xlsx/**`, preview route sheet list; ui-ux (Sonnet) for the sheet picker. **Depends on:** WP-D1d.
+**Moved to Phase 5 by the owner (PR 6c).**
 
 ### QA
 qa-tester after each group on Opus: (D1a+D1b), D1c, (D1d+D1e+D1f+D1g), D2, D3, D7, D8; the strongest model for D4, D5,
@@ -1805,9 +1824,9 @@ Parallel from the start: WP-D1a and WP-D1c. After WP-D1d: D1e, D1f, D1g, D4, D7,
 
 | Release | Data slices | Switch | Waits for |
 |---|---|---|---|
-| 4. Data | D1a to D1g, PB-4b (`dc look` data targets) | `shipped: true` and `/data` (main agent) | Release 1 (Phase 4 T0, L-1, PB-0 to PB-3); WP-L1, WP-L2, PB-2, PB-3. No Phase 3 dependency |
-| 6. Second wave | D2, D3, D10 | none (inside the shipped type) | Release 4 |
-| 7. Ways out and live data | D4 (`[data-web]` lines un-filtered), D5 (`sessionControl` added, `[data-agent]` lines), D6, D7 (`blocks` DataCard), D8 (snapshot entry), D9 | manifest changes per slice (main agent) | Phase 3 WP-H (D4), WP-C2 (D6), WP-A2 (D8); D5 after D4; D9 after D5 |
+| 4. Data (shipped in Phase 4 PR 4: D1a to D1g and PB-4b; sources `file`, `saved` and `calc`, so `[data-web]` and `[data-agent]` lines stay filtered and routes 11 to 18 and 20 to 23 stay stubs) | D1a to D1g, PB-4b (`dc look` data targets) | `shipped: true` and `/data` (main agent; done) | Release 1 (Phase 4 T0, L-1, PB-0 to PB-3); WP-L1, WP-L2, PB-2, PB-3. No Phase 3 dependency |
+| ~~6. Second wave~~ | ~~D2, D3, D10~~ | n/a | Moved to Phase 5 by the owner (2026-12-21, PR 6c). Not part of Phase 4 |
+| 7. Ways out (live data moved to Phase 5, 2026-12-21: D4, D5 and D9 are Phase 5 and are not in Phase 4) | D6, D7 (`blocks` DataCard), D8 (snapshot entry); D4 (`[data-web]` lines un-filtered), D5 (`sessionControl` added, `[data-agent]` lines), D9 are kept for Phase 5 | manifest changes per slice (main agent) | Phase 3 WP-C2 (D6), WP-A2 (D8); Phase 5: D4 after WP-H, D5 after D4, D9 after D5 |
 
 Releases 3 (whiteboard) and 4 may swap if Data finishes first (§V.4). WP-D1d's disk-staged uploads land before the
 library's WP-C5b media, whichever release comes first. Each release has its own QA and browser round.
@@ -1840,7 +1859,7 @@ library's WP-C5b media, whichever release comes first. Each release has its own 
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Users decline the re-approval that `sessionControl` brings | Med | added only with D5 (release 7), so earlier releases update without a dialog; the release note says why it is asked |
+| Users decline the re-approval that `sessionControl` brings | Med | added only with D5 (now Phase 5), so every Phase 4 release updates without a dialog; the release note says why it is asked |
 | SSRF bypass through a web source | High | Phase 3 policy reused per hop, checked lookup, strongest-model judge, shared test fixtures |
 | Approval forged by a file write | High | MAC with a key outside the root; honest limit documented |
 | Prompt injection through column names or titles | Med | no values in requests; flattened names in JSON; framing sentence; fresh chat |
@@ -1859,7 +1878,7 @@ library's WP-C5b media, whichever release comes first. Each release has its own 
 ## 20. Owner decisions on this design (recorded in `docs/BRIEF.md`, "Data (technical answers)")
 
 1. **Q-D1 Let the service run refresh chats: yes.** Design Chamber starts and reuses the "Refresh: <title>" chats
-   itself; `contributes.sessionControl: {}` is added with the live-source slice (WP-D5, release 7), and every
+   itself; `contributes.sessionControl: {}` is added with the live-source slice (WP-D5, now Phase 5), and every
    installed user approves the update once. AD-D10 is the design; the window-only path in AD-D23 is not built.
 2. **Q-D2 Rows written while building, before any approval: shown,** marked "Not approved for refresh" (AD-D10 ingest
    step 4). Rows that differ from an approved query are still held back (BD-1).

@@ -6,6 +6,7 @@
 // footer hint and no first-run tip, and leaves open requests to the panel tab, which takes them.
 // Every item opens through one dispatcher (`openViewer`), which asks the type registry for the view (Phase 4 §A.6).
 
+import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
 import type { SystemOpenTarget } from '../../shared/api.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
@@ -15,7 +16,7 @@ import { reportNothingOpen, reportReturn, startViewReport } from '../components/
 import { mountSettings, type SettingsHandle } from '../components/settings-view.ts';
 import { feed, flows } from '../guest.ts';
 import type { DeviceHelp } from '../model/device-model.ts';
-import { itemTypeOfSlug, mountItem, noteSystemOpened, startNew, type ItemView, type NewContext } from '../types/registry.ts';
+import { itemTypeOfSlug, mountItem, resolveItemType, noteSystemOpened, startNew, type ItemView, type NewContext } from '../types/registry.ts';
 import { mountSystemsList, type SystemsListHandle } from '../systems/systems-list.ts';
 import { mountBuildChipView, type BuildChipViewHandle } from '../systems/build-chip-view.ts';
 import { mountSystemPage, type SystemPageHandle } from '../systems/system-page.ts';
@@ -55,6 +56,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   };
 
   const closeViewer = (): void => {
+    openSeq += 1;
     const slug = viewer?.slug;
     viewer?.handle.dispose();
     viewer = null;
@@ -65,6 +67,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
 
   const showViewer = (slug: string, options: { startIn?: 'view' | 'comment' | 'present' }): void => {
     viewer?.handle.dispose();
+    viewer = null;
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
     systemPage?.handle.dispose();
     systemPage = null;
@@ -72,7 +75,23 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     systemsView = null;
     buildView?.handle.dispose();
     buildView = null;
-    const type = itemTypeOfSlug(slug);
+    openSeq += 1;
+    const known = itemTypeOfSlug(slug);
+    if (known === undefined) {
+      // The list doesn't hold it yet: read it again and open the item as what it is, unless another open came first.
+      const mine = openSeq;
+      void resolveItemType(slug).then((type) => {
+        if (mine === openSeq) mountViewer(slug, type, options);
+      });
+      return;
+    }
+    mountViewer(slug, known, options);
+  };
+
+  /** Each open bumps this, so an open still waiting for the list gives way to a later one. */
+  let openSeq = 0;
+
+  const mountViewer = (slug: string, type: ArtifactTypeId | null, options: { startIn?: 'view' | 'comment' | 'present' }): void => {
     const handle = type === null ? undefined : mountItem(type, { slug, surface: 'panel', actions, onBack: leaveViewer, ...(options.startIn ? { startIn: options.startIn } : {}), hint });
     if (handle === undefined) {
       // An item of a type this build can't open (its row says so too); the list stays as it was.
@@ -235,7 +254,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     if (target !== 'page') handle.showTarget(target);
   };
 
-  const newContext: NewContext = { host: app, onCreated: (slug) => openViewer(slug), onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
+  const newContext: NewContext = { host: app, surface: 'panel', onCreated: (slug) => openViewer(slug), onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
   const list = mountListView({
     actions,
     onOpen: openViewer,

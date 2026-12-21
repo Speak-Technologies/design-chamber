@@ -546,6 +546,10 @@ describe('uploads over HTTP', () => {
     const { uploadId } = await json<CreateUploadResponse>(await core.request('/uploads', { method: 'POST', body: { total: 100 } }));
     assert.equal((await core.request(`/uploads/${uploadId}/1`, { method: 'PUT', body: { data: 'x' } })).status, 409);
     assert.equal((await core.request(`/uploads/${uploadId}/x`, { method: 'PUT', body: { data: 'x' } })).status, 400);
+    // Only plain digits: `Number()` would read these as 0 and 1.
+    for (const index of ['0x0', '1e0', '0b0', '%200', '-0', '0.0']) {
+      assert.equal((await core.request(`/uploads/${uploadId}/${index}`, { method: 'PUT', body: { data: 'x' } })).status, 400, index);
+    }
     assert.equal((await core.request(`/uploads/${uploadId}/0`, { method: 'PUT', body: { data: 42 } })).status, 400);
     const huge = await core.request(`/uploads/${uploadId}/0`, { method: 'PUT', body: { data: 'x'.repeat(60_001) } });
     assert.equal(huge.status, 413);
