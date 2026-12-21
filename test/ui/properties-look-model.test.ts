@@ -8,6 +8,10 @@ import { describe, test } from 'node:test';
 import { checkValue } from '../../src/shared/css-safe.ts';
 import { FIELDS } from '../../src/ui/model/properties-model.ts';
 import {
+  boxFromRect,
+  CONTRAST_PAGE_TEXT,
+  CONTRAST_UNKNOWN_TEXT,
+  CONTRAST_UNREADABLE_TEXT,
   contrastLineOf,
   copyLook,
   LOOK_PROPS,
@@ -23,7 +27,11 @@ import {
   STATIC_MOVE_TEXT,
   tokenRef,
   tokensFor,
+  tokensFromDesign,
   tokensFromSystem,
+  clearOfSheet,
+  handlesFor,
+  swappedTarget,
   type PanelToken,
 } from '../../src/ui/model/properties-look-model.ts';
 
@@ -45,39 +53,167 @@ describe('contrast in words', () => {
   const black = { r: 0, g: 0, b: 0, a: 1 };
   const white = { r: 255, g: 255, b: 255, a: 1 };
   test('good and poor, with the ratio floored to one decimal and the aim named', () => {
-    assert.deepEqual(contrastLineOf({ colour: black, fill: white, fillImage: false, fontPx: 16, weight: 400 }), { text: 'Good contrast (21 to 1)', tone: 'good' });
+    assert.deepEqual(contrastLineOf({ colour: black, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 16, weight: 400 }), { text: 'Good contrast (21 to 1)', tone: 'good' });
     const grey = { r: 150, g: 150, b: 150, a: 1 };
-    const poor = contrastLineOf({ colour: grey, fill: white, fillImage: false, fontPx: 16, weight: 400 });
+    const poor = contrastLineOf({ colour: grey, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 16, weight: 400 });
     assert.equal(poor?.tone, 'poor');
     assert.equal(poor?.text, 'Poor contrast (2.9 to 1). Aim for 4.5 or more.');
   });
   test('large text needs 3 to 1 (24 px, or 19 px and bold)', () => {
     const grey = { r: 130, g: 130, b: 130, a: 1 };
-    assert.equal(contrastLineOf({ colour: grey, fill: white, fillImage: false, fontPx: 24, weight: 400 })?.tone, 'good');
-    assert.equal(contrastLineOf({ colour: grey, fill: white, fillImage: false, fontPx: 19, weight: 700 })?.tone, 'good');
-    assert.equal(contrastLineOf({ colour: grey, fill: white, fillImage: false, fontPx: 19, weight: 400 })?.tone, 'poor');
+    assert.equal(contrastLineOf({ colour: grey, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 24, weight: 400 })?.tone, 'good');
+    assert.equal(contrastLineOf({ colour: grey, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 19, weight: 700 })?.tone, 'good');
+    assert.equal(contrastLineOf({ colour: grey, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 19, weight: 400 })?.tone, 'poor');
     const faint = { r: 200, g: 200, b: 200, a: 1 };
-    assert.equal(contrastLineOf({ colour: faint, fill: white, fillImage: false, fontPx: 30, weight: 400 })?.text, 'Poor contrast (1.6 to 1). Aim for 3 or more.');
+    assert.equal(contrastLineOf({ colour: faint, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 30, weight: 400 })?.text, 'Poor contrast (1.6 to 1). Aim for 3 or more.');
   });
   test('4.49 is never shown as 4.5 (floored), and is poor', () => {
     // #777 on white is 4.48 to 1.
-    const line = contrastLineOf({ colour: { r: 119, g: 119, b: 119, a: 1 }, fill: white, fillImage: false, fontPx: 16, weight: 400 });
+    const line = contrastLineOf({ colour: { r: 119, g: 119, b: 119, a: 1 }, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 16, weight: 400 });
     assert.equal(line?.text, 'Poor contrast (4.4 to 1). Aim for 4.5 or more.');
   });
   test('a fill that is not opaque, a background image or a colour it can’t read: says so, no verdict', () => {
-    assert.equal(contrastLineOf({ colour: black, fill: { r: 0, g: 0, b: 0, a: 0 }, fillImage: false, fontPx: 16, weight: 400 })?.tone, 'unknown');
-    assert.equal(contrastLineOf({ colour: black, fill: null, fillImage: false, fontPx: 16, weight: 400 })?.tone, 'unknown');
-    assert.equal(contrastLineOf({ colour: black, fill: white, fillImage: true, fontPx: 16, weight: 400 })?.tone, 'unknown');
-    assert.equal(contrastLineOf({ colour: null, fill: white, fillImage: false, fontPx: 16, weight: 400 }), null);
+    assert.equal(contrastLineOf({ colour: black, ownFill: 'rgba(0, 0, 0, 0)', backdrop: null, fillImage: false, fontPx: 16, weight: 400 })?.tone, 'unknown');
+    assert.equal(contrastLineOf({ colour: black, ownFill: 'url(x.png)', backdrop: null, fillImage: false, fontPx: 16, weight: 400 })?.tone, 'unknown');
+    assert.equal(contrastLineOf({ colour: black, ownFill: '#ffffff', backdrop: null, fillImage: true, fontPx: 16, weight: 400 })?.tone, 'unknown');
+    assert.equal(contrastLineOf({ colour: null, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 16, weight: 400 }), null);
   });
   test('see-through text is laid over the fill first', () => {
     const half = { r: 0, g: 0, b: 0, a: 0.5 };
-    const line = contrastLineOf({ colour: half, fill: white, fillImage: false, fontPx: 16, weight: 400 });
+    const line = contrastLineOf({ colour: half, ownFill: '#ffffff', backdrop: null, fillImage: false, fontPx: 16, weight: 400 });
     assert.equal(line?.text, 'Poor contrast (3.9 to 1). Aim for 4.5 or more.');
   });
 });
 
+describe('contrast over the fills behind the part (the frame’s backdrop list)', () => {
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const line = (ownFill: string, backdrop: string[] | null, colour = black) => contrastLineOf({ colour, ownFill, backdrop, fillImage: false, fontPx: 16, weight: 400 });
+  test('a see-through part on a coloured section is measured against the section', () => {
+    // #1d2423-ish text on a teal section through a transparent div: the section's colour decides.
+    assert.equal(line('rgba(0, 0, 0, 0)', ['rgba(0, 0, 0, 0)', 'rgb(47, 111, 106)'])?.text, 'Poor contrast (3.6 to 1). Aim for 4.5 or more.');
+    assert.equal(line('rgba(0, 0, 0, 0)', ['rgba(0, 0, 0, 0)', 'rgb(47, 111, 106)'], { r: 255, g: 255, b: 255, a: 1 })?.text, 'Good contrast (5.8 to 1)');
+  });
+  test('half see-through layers are laid over the first opaque one, in order', () => {
+    // 50 % black over white is rgb(127.5…): white text on it is 3.9 to 1 (worked out apart from the code).
+    assert.equal(line('rgba(0, 0, 0, 0.5)', ['rgba(0, 0, 0, 0.5)', 'rgb(255, 255, 255)'], { r: 255, g: 255, b: 255, a: 1 })?.text, 'Poor contrast (3.9 to 1). Aim for 4.5 or more.');
+    // Two layers: 50 % white over 50 % black over white is lighter than the black layer alone.
+    const two = line('rgba(255, 255, 255, 0.5)', ['rgba(255, 255, 255, 0.5)', 'rgba(0, 0, 0, 0.5)', 'rgb(255, 255, 255)']);
+    assert.equal(two?.text, 'Good contrast (11.4 to 1)');
+    // Layers past the first opaque one are covered and change nothing, even one that isn't a plain colour.
+    assert.equal(line('rgba(0, 0, 0, 0)', ['rgba(0, 0, 0, 0)', '#ffffff', 'url(x)'])?.tone, 'good');
+    assert.deepEqual(line('rgba(0, 0, 0, 0)', ['rgba(0, 0, 0, 0)', '#ffffff', '#000000']), line('#ffffff', null));
+  });
+  test('the part’s own fill as typed now replaces the one the frame read', () => {
+    assert.equal(line('#000000', ['rgba(0, 0, 0, 0)', '#ffffff'])?.text, 'Poor contrast (1 to 1). Aim for 4.5 or more.');
+    assert.equal(line('', ['rgba(0, 0, 0, 0)', '#ffffff'])?.tone, 'good');
+  });
+  test('no opaque fill anywhere: the page background, and never a number', () => {
+    const none = line('rgba(0, 0, 0, 0)', ['rgba(0, 0, 0, 0)', 'rgba(255, 0, 0, 0.2)']);
+    assert.deepEqual(none, { text: CONTRAST_PAGE_TEXT, tone: 'unknown' });
+    assert.ok(!/\d/.test(none?.text ?? ''));
+    assert.deepEqual(line('rgba(0, 0, 0, 0)', []), { text: CONTRAST_PAGE_TEXT, tone: 'unknown' });
+    // A frame that sent no list: only the part's own fill is known, as before.
+    assert.deepEqual(line('rgba(0, 0, 0, 0)', null), { text: CONTRAST_UNKNOWN_TEXT, tone: 'unknown' });
+  });
+  test('at most 16 entries are read: an opaque 17th is not trusted', () => {
+    const clear = Array.from({ length: 16 }, () => 'rgba(0, 0, 0, 0)');
+    assert.deepEqual(line('rgba(0, 0, 0, 0)', [...clear, '#ffffff']), { text: CONTRAST_PAGE_TEXT, tone: 'unknown' });
+    assert.equal(line('rgba(0, 0, 0, 0)', [...clear.slice(1), '#ffffff'])?.tone, 'good');
+  });
+  test('a hostile or unreadable colour anywhere in the list: can’t be measured, no number', () => {
+    for (const bad of ['url(javascript:alert(1))', 'red; background: url(x)', 'rgb(1e999, 0, 0)', 'rgb(0 0 0 / 2)', `#${'f'.repeat(300)}`, 'expression(alert(1))']) {
+      assert.deepEqual(line('rgba(0, 0, 0, 0)', ['rgba(0, 0, 0, 0)', bad, '#ffffff']), { text: CONTRAST_UNREADABLE_TEXT, tone: 'unknown' }, bad);
+    }
+  });
+});
+
+describe('the part’s box from the frame', () => {
+  test('a box the frame reported is used as it is, a zero side counts as 1 px so it can be grabbed', () => {
+    assert.deepEqual(boxFromRect({ x: 10.5, y: -4, w: 200, h: 0 }), { x: 10.5, y: -4, w: 200, h: 1 });
+  });
+  test('anything else is no box: missing, not numbers, infinite, negative sizes, past a million', () => {
+    for (const bad of [undefined, null, 'x', { x: 1, y: 2, w: 3 }, { x: Number.NaN, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: Number.POSITIVE_INFINITY, h: 1 }, { x: 0, y: 0, w: -1, h: 1 }, { x: 2_000_000, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: '5', h: 1 }]) {
+      assert.equal(boxFromRect(bad), null, JSON.stringify(bad));
+    }
+  });
+});
+
+describe('the part after a swap', () => {
+  const step = (tag: string, nth: number, of = 3) => ({ tag, nth, of, children: 0 });
+  const target = (last: ReturnType<typeof step>) => ({ steps: [step('main', 0, 1), last], id: null, className: '', textHead: 'Card' });
+  test('swapping with a neighbour of the same tag takes its place among that tag', () => {
+    assert.deepEqual(swappedTarget(target(step('li', 1)), target(step('li', 0))), target(step('li', 0)));
+    assert.deepEqual(swappedTarget(target(step('li', 1)), target(step('li', 2))), target(step('li', 2)));
+  });
+  test('a neighbour of another tag leaves its place among its own tag as it was', () => {
+    assert.deepEqual(swappedTarget(target(step('li', 1)), target(step('p', 0))), target(step('li', 1)));
+  });
+  test('a neighbour under another parent, or no steps: unknown', () => {
+    const other = { steps: [step('aside', 0, 1), step('li', 0)], id: null, className: '', textHead: '' };
+    assert.equal(swappedTarget(target(step('li', 1)), other), null);
+    assert.equal(swappedTarget({ steps: [], id: null, className: '', textHead: '' }, target(step('li', 0))), null);
+  });
+});
+
+describe('which handles a part shows', () => {
+  test('a part big on screen: all eight when placed, the right, bottom and corner ones in the flow', () => {
+    assert.deepEqual(handlesFor({ w: 200, h: 120 }, 'all', 9), ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
+    assert.deepEqual(handlesFor({ w: 200, h: 120 }, 'end', 9), ['e', 'se', 's']);
+  });
+  test('a side too short for three handles loses its middle one, so the corners never sit on top of it', () => {
+    assert.deepEqual(handlesFor({ w: 200, h: 20 }, 'end', 9), ['se', 's']);
+    assert.deepEqual(handlesFor({ w: 20, h: 200 }, 'all', 9), ['nw', 'ne', 'e', 'se', 'sw', 'w']);
+    assert.deepEqual(handlesFor({ w: 10, h: 10 }, 'end', 9), ['se']);
+  });
+  test('a finger’s bigger targets need more room', () => {
+    assert.deepEqual(handlesFor({ w: 200, h: 100 }, 'end', 44), ['se', 's']);
+    assert.deepEqual(handlesFor({ w: 100, h: 200 }, 'end', 44), ['e', 'se']);
+  });
+});
+
+describe('the part kept clear of the rail’s sheet', () => {
+  test('a part under the sheet moves up by the overlap and a margin', () => {
+    assert.equal(clearOfSheet({ top: 300, bottom: 500 }, { sheetTop: 400, viewTop: 0 }), 112);
+  });
+  test('a part already above the sheet stays', () => {
+    assert.equal(clearOfSheet({ top: 100, bottom: 380 }, { sheetTop: 400, viewTop: 0 }), 0);
+  });
+  test('a tall part never has its top pushed off the view: it moves only as far as its top allows', () => {
+    assert.equal(clearOfSheet({ top: 60, bottom: 700 }, { sheetTop: 400, viewTop: 0 }), 48);
+    assert.equal(clearOfSheet({ top: 5, bottom: 700 }, { sheetTop: 400, viewTop: 0 }), 0);
+  });
+  test('numbers that are not finite move nothing', () => {
+    assert.equal(clearOfSheet({ top: Number.NaN, bottom: 700 }, { sheetTop: 400, viewTop: 0 }), 0);
+  });
+});
+
 describe('tokens', () => {
+  test('the design’s own tokens.css when no system is linked: kinds read from the value and the name', () => {
+    const list = tokensFromDesign(
+      [
+        { name: '--brand', value: '#2f6f6a' },
+        { name: '--text', value: 'rgb(29, 36, 35)' },
+        { name: '--space-4', value: '16px' },
+        { name: '--radius-md', value: '10px' },
+        { name: '--shadow-card', value: '0 1px 2px rgba(0, 0, 0, 0.2)' },
+        { name: '--font-body', value: 'Inter, sans-serif' },
+        { name: '--text-lg', value: '1.25rem' },
+        { name: '--alias', value: 'var(--brand)' },
+        { name: '--motion', value: '120ms ease' },
+        { name: '--bad name', value: 'red' },
+        { name: '--huge', value: 'x'.repeat(201) },
+      ],
+    );
+    assert.deepEqual(list, [
+      { name: '--brand', value: '#2f6f6a', kind: 'colour' },
+      { name: '--text', value: 'rgb(29, 36, 35)', kind: 'colour' },
+      { name: '--space-4', value: '16px', kind: 'spacing' },
+      { name: '--radius-md', value: '10px', kind: 'radius' },
+      { name: '--shadow-card', value: '0 1px 2px rgba(0, 0, 0, 0.2)', kind: 'shadow' },
+      { name: '--font-body', value: 'Inter, sans-serif', kind: 'type' },
+      { name: '--text-lg', value: '1.25rem', kind: 'type' },
+    ]);
+  });
   test('the linked system’s tokens, the design’s own values first, plain names and readable values only', () => {
     const list = tokensFromSystem(
       [
@@ -101,6 +237,10 @@ describe('tokens', () => {
     assert.deepEqual(tokensFor(spec('gap'), TOKENS).map((one) => one.name), ['--space-4']);
     assert.deepEqual(tokensFor(spec('border-radius'), TOKENS).map((one) => one.name), ['--radius-md']);
     assert.deepEqual(tokensFor(spec('font-family'), TOKENS).map((one) => one.name), ['--font-body']);
+    // A font family is never offered for a size, nor a size for the font.
+    const type = [...TOKENS, { name: '--text-lg', value: '1.25rem', kind: 'type' as const }, { name: '--weight-bold', value: '700', kind: 'type' as const }];
+    assert.deepEqual(tokensFor(spec('font-size'), type).map((one) => one.name), ['--text-lg', '--weight-bold']);
+    assert.deepEqual(tokensFor(spec('font-family'), type).map((one) => one.name), ['--font-body']);
     assert.deepEqual(tokensFor(spec('opacity'), TOKENS), []);
   });
   test('choosing one writes var(--name), which the service’s own check passes; a name that is not plain writes nothing', () => {

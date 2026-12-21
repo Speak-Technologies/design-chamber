@@ -12,7 +12,9 @@
 import { phaseOf } from '../../guest/build-activity.ts';
 import { cleanInspectReport } from '../../shared/style-edit.ts';
 import type { InspectReport } from '../../shared/bridge-protocol.ts';
-import type { ElementTarget } from '../../shared/types.ts';
+import { targetSelector } from '../../shared/element-target.ts';
+import type { ElementTarget, Rect } from '../../shared/types.ts';
+import { panBy } from '../../guest/camera.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
 import { currentDevice } from '../components/device.ts';
 import { client, store } from '../guest.ts';
@@ -46,6 +48,8 @@ import {
   type StyleRefusal,
 } from '../model/properties-model.ts';
 import {
+  boxFromRect,
+  clearOfSheet,
   contrastLineOf,
   copyLook,
   LOOK_COPIED_TEXT,
@@ -61,8 +65,10 @@ import {
   resizeBy,
   sameTokenOf,
   STATIC_MOVE_TEXT,
+  swappedTarget,
   tokenRef,
   tokensFor,
+  tokensFromDesign,
   tokensFromSystem,
   type BoxPx,
   type Look,
@@ -76,6 +82,7 @@ import { undoSlotFor } from './feature-undo.ts';
 import { mountPropertiesPanel, normalisedColour, type PanelField, type PanelView, type PropertiesPanelHandle } from './properties-panel.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { WallHandle, WallPick } from './wall.ts';
+import type { Board } from './wall-types.ts';
 
 /** What the selection toolbar calls (the edit-text feature owns the toolbar). */
 export type PropertiesSeam = { open: (pick: WallPick) => void };
@@ -115,11 +122,49 @@ type Session = {
   note: Note | null;
   box0: Box0;
   /**
-   * The clicked box still says where the part is. A write of anything but its place and size (a font, a paste, a flip) may
-   * have changed it, and the frame's report carries no box, so the handles wait for the next click on the part.
+   * The pick's box still says where the part is. A write of anything but its place and size (a font, a paste, a flip, a
+   * swap) may have changed it: the handles wait until the frame's next report (after it loads the written file) gives the box.
    */
   boxKnown: boolean;
+  /** A re-read found another part at the point once and asked the frame where this one went: the next miss is "changed". */
+  relocated: boolean;
 };
+
+/** How long the frame gets to say where a part is before the panel gives up on finding it. */
+const LOCATE_MS = 1500;
+let locateSeq = 0;
+
+/**
+ * Where `target` is in the board's document now (document px), asked with the frame's own anchor lookup (the pins' read):
+ * only an exact match of its path and tag counts. Null when it isn't there or the frame does not answer.
+ */
+const locate = (board: Board, target: ElementTarget): Promise<Rect | null> =>
+  new Promise((resolve) => {
+    const selector = targetSelector(target);
+    const tag = target.steps.at(-1)?.tag;
+    if (selector === null || tag === undefined) {
+      resolve(null);
+      return;
+    }
+    locateSeq += 1;
+    const id = `dc-props-${locateSeq}`;
+    let done = false;
+    const finish = (rect: Rect | null): void => {
+      if (done) return;
+      done = true;
+      off();
+      window.clearTimeout(timer);
+      resolve(rect);
+    };
+    const off = board.main.channel.subscribe((message) => {
+      if (message.type !== 'anchors' || message.results.length !== 1) return;
+      const result = message.results[0];
+      if (result?.id !== id) return;
+      finish(result.found && result.exact ? boxFromRect(result.rect) : null);
+    });
+    const timer = window.setTimeout(() => finish(null), LOCATE_MS);
+    board.main.post({ type: 'resolve-anchors', anchors: [{ id, selector, text: '', html: `<${tag}>` }] });
+  });
 
 /** The browser's own word on a declaration: a value it would drop is refused by its field (a value the service allows can still mean nothing). */
 const supports = (prop: string, value: string): boolean => typeof CSS === 'undefined' || CSS.supports(prop, value);
@@ -144,7 +189,11 @@ export const mount: FeatureMount = (ctx) => {
   /** A key that waits for the panel to read its part, then runs once. */
   let afterReady: { key: string; run: (current: Session) => void } | null = null;
   let tokens: PanelToken[] = [];
+  /** The token list's heading: the linked system's name, or this design's own tokens.css. */
+  let tokensFrom = '';
   let tokensAsked = false;
+  /** The drawer's sheet: on the rail the part is kept clear of it. */
+  let sheetEl: HTMLElement | null = null;
   let flushTimer = 0;
   let handles: ResizeHandles | null = null;
   /** The values before a handle drag, put back when it is cancelled. */
@@ -206,7 +255,8 @@ export const mount: FeatureMount = (ctx) => {
     const check = current.check;
     return {
       kind: 'ready',
-      key: JSON.stringify(current.target),
+      // Tokens that arrive after the part was read draw their buttons too.
+      key: JSON.stringify([current.target, tokens.length, tokensFrom]),
       title: current.target ? titleOf(current.target) : '',
       where: whereOf(current),
       block: block ?? (look ? { text: PROPERTIES_COPY.viewing, ask: false } : null),
@@ -234,45 +284,67 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- tokens, contrast and the part's box
 
-  /** The linked system's tokens (its copy's overrides win), read once when the panel first opens; none when there is no system. */
+  /** A colour as the browser reads it (named, hsl and the rest), as numbers; null when it isn't one. */
+  const colourOf = (text: string) => {
+    const normal = normalisedColour(text);
+    return normal === null ? null : rgbaOf(normal);
+  };
+
+  /**
+   * The tokens the pickers list, read once when the panel first opens: the linked system's (its copy's overrides win), else
+   * (or when the system can't be read) the design's own tokens.css. None: every field still takes a typed value.
+   */
   const loadTokens = async (): Promise<void> => {
     if (tokensAsked) return;
     tokensAsked = true;
+    let view: Awaited<ReturnType<typeof client.call<'GET /designs/:slug/system'>>>;
     try {
-      const view = await client.call('GET /designs/:slug/system', { params: { slug } });
-      if (disposed || view.status.state !== 'linked') return;
-      const detail = await client.call('GET /systems/:id', { params: { id: view.status.id } });
-      if (disposed) return;
-      tokens = tokensFromSystem(detail.tokens, view.overrides);
-      paint();
+      view = await client.call('GET /designs/:slug/system', { params: { slug } });
     } catch {
-      // No tokens: every field still takes a typed value.
+      return;
     }
+    if (disposed) return;
+    if (view.status.state === 'linked') {
+      try {
+        const detail = await client.call('GET /systems/:id', { params: { id: view.status.id } });
+        if (disposed) return;
+        tokens = tokensFromSystem(detail.tokens, view.overrides);
+        tokensFrom = curlyApostrophes(`From ${view.status.name}`);
+        paint();
+        return;
+      } catch {
+        // The system can't be read: the design's own tokens below.
+      }
+    }
+    tokens = tokensFromDesign(view.tokens ?? [], colourOf);
+    tokensFrom = 'From this design';
+    if (tokens.length > 0) paint();
   };
 
   const nowOf = (current: Session, write: string): string => current.pending[write] ?? current.initial[write] ?? '';
-  const rgbaNow = (current: Session, write: string) => {
-    const normal = normalisedColour(nowOf(current, write));
-    return normal === null ? null : rgbaOf(normal);
-  };
+  const rgbaNow = (current: Session, write: string) => colourOf(nowOf(current, write));
 
   /** The fields as the panel draws them: tokens of each field's kind, a token a raw value the part sets equals, and the text colour's contrast. */
   const panelFields = (current: Session): PanelField[] => {
     const fields = views(current);
     const computed = current.report === null ? new Map<string, string>() : computedOf(current.report);
     const image = nowOf(current, 'background-image').trim();
-    const contrast = contrastLineOf({
-      colour: rgbaNow(current, 'color'),
-      fill: rgbaNow(current, 'background-color'),
-      fillImage: image !== '' && image !== 'none',
-      fontPx: pxOf(nowOf(current, 'font-size')) ?? pxOf(computed.get('font-size') ?? ''),
-      weight: Number.parseInt(nowOf(current, 'font-weight'), 10) || null,
-    });
+    const contrast = contrastLineOf(
+      {
+        colour: rgbaNow(current, 'color'),
+        ownFill: nowOf(current, 'background-color'),
+        backdrop: current.report?.backdrop ?? null,
+        fillImage: image !== '' && image !== 'none',
+        fontPx: pxOf(nowOf(current, 'font-size')) ?? pxOf(computed.get('font-size') ?? ''),
+        weight: Number.parseInt(nowOf(current, 'font-weight'), 10) || null,
+      },
+      colourOf,
+    );
     return fields.map((field) => {
       const raw = field.spec.kind === 'colour' ? (normalisedColour(field.value) ?? field.value) : field.value;
       // Only a value the part sets itself (or the user typed) is offered the token: an inherited one may already be it.
       const same = field.error === null && (field.origin === 'own' || field.changed) ? sameTokenOf(field.spec, raw, tokens) : null;
-      return { ...field, tokens: tokensFor(field.spec, tokens), same, contrast: field.spec.write === 'color' ? contrast : null };
+      return { ...field, tokens: tokensFor(field.spec, tokens), tokensFrom, same, contrast: field.spec.write === 'color' ? contrast : null };
     });
   };
 
@@ -311,6 +383,27 @@ export const mount: FeatureMount = (ctx) => {
       y: Math.round(rect.y - scroll.y + inside(pick.framePoint.y - (old.y - scroll.y), rect.h)),
     };
     return { ...pick, element: { ...pick.element, rect }, framePoint };
+  };
+
+  /** The keys and Ctrl/⌘+\\ follow the part to its new box. */
+  const followPick = (current: Session): void => {
+    if (selected?.selection.key === current.pick.selection.key) selected = current.pick;
+    if (lastPick?.selection.key === current.pick.selection.key) lastPick = current.pick;
+  };
+
+  /**
+   * On the rail the panel is a sheet over the lower wall: when it opens on a part under it, the view moves up so the part
+   * (and its handles) sit above the sheet. Once per part, so the user's own panning is never fought.
+   */
+  const keepClear = (current: Session): void => {
+    if (!ctx.drawers.isBottomSheet() || sheetEl === null || !isOpen()) return;
+    const surface = wall.el.getBoundingClientRect();
+    const box = wall.pickBox(current.pick);
+    const dy = clearOfSheet({ top: surface.top + box.y, bottom: surface.top + box.y + box.h }, { sheetTop: sheetEl.getBoundingClientRect().top, viewTop: surface.top });
+    if (dy <= 0) return;
+    // A page scrolls in its frame (its camera does not pan); a canvas pans the wall.
+    if (ctx.isPage) current.pick.board.main.post({ type: 'scroll-by', dx: 0, dy: dy / Math.max(0.01, wall.getCamera().scale) });
+    else wall.setCamera(panBy(wall.getCamera(), 0, -dy));
   };
 
   const GEOMETRY = new Set(['left', 'top', 'width', 'height']);
@@ -405,16 +498,37 @@ export const mount: FeatureMount = (ctx) => {
     }
     const report = cleanInspectReport(answer.report);
     if (keep && current.target !== null && !sameTarget(current.target, report.target)) {
-      // The part under the point is another one now (the agent or a move changed the page): nothing is guessed.
+      // Another part is under the point now (the part grew, shrank or moved: a font, a swap, the agent). Ask the frame
+      // where this part is by its path, once, and read it there.
+      if (!current.relocated) {
+        current.relocated = true;
+        const rect = await locate(current.pick.board, current.target);
+        if (disposed || session !== current) return;
+        if (rect !== null) {
+          current.pick = movedPick(current.pick, rect);
+          followPick(current);
+          await read(current, true);
+          return;
+        }
+      }
+      // It isn't where its path says (the agent changed the page): nothing is guessed.
       current.phase = 'changed';
       current.pending = {};
       wall.previewStyle(current.pick, null);
       paint();
       return;
     }
+    current.relocated = false;
     current.report = report;
     current.target = report.target;
     current.box0 = box0Of(report);
+    // The frame's own box for the part (as it stands in the file, any preview taken off): the ring and the handles follow it.
+    const box = boxFromRect(report.rect);
+    if (box !== null) {
+      current.pick = movedPick(current.pick, box);
+      current.boxKnown = true;
+      followPick(current);
+    }
     paint();
     await readSource(current);
     if (disposed || session !== current) return;
@@ -427,6 +541,7 @@ export const mount: FeatureMount = (ctx) => {
     current.phase = 'ready';
     paint();
     syncPreview(current);
+    if (!keep) keepClear(current);
     // A key pressed on this part before the panel had read it (a flip, a paste, a move) runs now, once.
     const after = afterReady;
     if (after !== null && after.key === current.pick.selection.key && current.busy === null) {
@@ -471,6 +586,7 @@ export const mount: FeatureMount = (ctx) => {
       note: null,
       box0: { left: null, top: null, width: null, height: null },
       boxKnown: true,
+      relocated: false,
     };
     if (afterReady !== null && afterReady.key !== pick.selection.key) afterReady = null;
     clearFlush();
@@ -517,7 +633,7 @@ export const mount: FeatureMount = (ctx) => {
         current.busy = null;
         current.pick = movedPick(current.pick, moved);
         if (!change.set.every((decl) => GEOMETRY.has(decl.prop)) || change.remove.length > 0) current.boxKnown = false;
-        if (selected?.selection.key === current.pick.selection.key) selected = current.pick;
+        followPick(current);
         lastPick = current.pick;
         current.box0 = { left: pxNow(current, 'left'), top: pxNow(current, 'top'), width: pxNow(current, 'width'), height: pxNow(current, 'height') };
         syncPreview(current);
@@ -561,8 +677,22 @@ export const mount: FeatureMount = (ctx) => {
       if (disposed) return;
       if (response.edit.undoable) undoSlot.edited(response.edit.id);
       notice.saved(response.edit, HAND_STYLE_NOTICE_MS);
-      // The part moved, was wrapped or is gone: the point no longer names it. The panel waits for the next click.
-      if (session === current) {
+      // Move up or Move down: the panel follows the part to its new place (the frame is read again once it loads the file).
+      // Wrapped, unwrapped or gone: the point no longer names it, and the panel waits for the next click.
+      const neighbour = id === 'up' ? current.check.up : id === 'down' ? current.check.down : null;
+      const moved = neighbour === null ? null : swappedTarget(current.target, neighbour);
+      if (session === current && moved !== null) {
+        current.busy = null;
+        current.target = moved;
+        current.boxKnown = false;
+        current.relocated = false;
+        paint();
+        if (current.reloadAfter && queued === null) {
+          current.reloadAfter = false;
+          await read(current, true).catch(() => undefined);
+        } else await readSource(current).catch(() => undefined);
+        paint();
+      } else if (session === current) {
         session = null;
         wall.ringPick(null);
         paint();
@@ -939,6 +1069,7 @@ export const mount: FeatureMount = (ctx) => {
       onAction: (id) => void runAction(id),
     });
     panel = opened;
+    sheetEl = sheet.el;
     sheet.el.addEventListener('focusout', onFocusOut);
     // Esc with typed values puts them back and keeps the panel; the sheet's own Esc (close) runs only when nothing was typed.
     const onKey = (event: KeyboardEvent): void => {
@@ -954,6 +1085,7 @@ export const mount: FeatureMount = (ctx) => {
         sheet.el.removeEventListener('keydown', onKey, true);
         opened.dispose();
         if (panel === opened) panel = null;
+        if (sheetEl === sheet.el) sheetEl = null;
         // Closing the panel puts back what was not applied.
         if (session) {
           wall.previewStyle(session.pick, null);
@@ -972,8 +1104,9 @@ export const mount: FeatureMount = (ctx) => {
     if (!isOpen()) return;
     const current = session;
     if (current && current.pick.selection.key === pick.selection.key && current.phase === 'ready') {
-      current.pick = pick;
-      wall.ringPick(pick);
+      // The panel shows this part already: keep its box (the frame's newest), and keep it clear of the rail's sheet.
+      wall.ringPick(current.pick);
+      keepClear(current);
       return;
     }
     moveTo(pick);

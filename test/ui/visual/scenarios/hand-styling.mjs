@@ -40,6 +40,9 @@ export const run = async (helpers) => {
     await p.waitFor('return !!doc.querySelector(".dc-app")', 'the app to mount');
     await listReady(p);
     await thumbsReady(p);
+    // The light variants show a design with no system linked: its own tokens.css feeds the token pickers.
+    const linked = theme === 'dark';
+    if (!linked) await p.guest('win.__dcFake.designSystem.unlink("coffee-subscription", "none")');
     await p.click(rail || phone ? '.dc-row[data-slug="coffee-subscription"] .dc-row-main' : '.dc-card[data-slug="coffee-subscription"] .dc-card-main');
     await wallReady(p, rail || phone ? 2 : 6);
     await p.settle(700);
@@ -226,8 +229,11 @@ export const run = async (helpers) => {
     const ready = () => checkSoon(async () => !(await p.guest(`return doc.querySelector(${JSON.stringify(FIELD('font-size'))})?.disabled ?? true`)), `${tag}: the panel is ready`, 15000);
     await ready();
 
-    // 8. contrast in words next to the colour field, against the part's own fill
+    // 8. contrast in words next to the colour field. The headline has no fill of its own: it is measured over the fills
+    // behind it (a transparent div and section on the page's coloured body, #2b1d14 on #f6efe6 is 14.28 to 1), then over
+    // its own typed fill.
     const contrast = `${BODY} .dc-prop[data-prop="color"] .dc-prop-contrast`;
+    await checkSoon(async () => straight((await text(contrast)) ?? '') === 'Good contrast (14.2 to 1)', `${tag}: a part with no fill of its own is measured over the fills behind it (${await text(contrast)})`);
     await p.type(FIELD('background-color'), '#ffffff');
     await p.type(FIELD('color'), '#999999');
     await checkSoon(async () => straight((await text(contrast)) ?? '') === 'Poor contrast (2.8 to 1). Aim for 3 or more.' || straight((await text(contrast)) ?? '') === 'Poor contrast (2.8 to 1). Aim for 4.5 or more.', `${tag}: poor contrast in words (${await text(contrast)})`);
@@ -236,21 +242,26 @@ export const run = async (helpers) => {
     await p.shot(`${tag}-7-contrast`);
     await p.key('Escape', { focus: FIELD('color') });
 
-    // 9. tokens: the linked system's colours listed with swatches; choosing one writes var(--name); a raw equal value offers it
+    // 9. tokens: the linked system's colours (dark variants) or, with no system, the design's own tokens.css (light), listed
+    // with swatches under where they come from; choosing one writes var(--name); a raw equal value offers it
+    const tok = linked ? '--brand' : '--color-accent';
+    const raw = linked ? '#2F6F6A' : '#B4532A';
     const tokensButton = `${BODY} .dc-prop[data-prop="color"] .dc-prop-with-tokens .dc-iconbtn`;
     await checkSoon(() => visible(tokensButton), `${tag}: the colour field has a token list`);
     await p.click(tokensButton);
-    await checkSoon(() => visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="--brand"]`), `${tag}: --brand is listed`);
-    check(await visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="--brand"] .dc-prop-swatch`), `${tag}: with its swatch`);
+    await checkSoon(() => visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="${tok}"]`), `${tag}: ${tok} is listed`);
+    check(await visible(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="${tok}"] .dc-prop-swatch`), `${tag}: with its swatch`);
+    const from = straight((await text(`${BODY} .dc-prop[data-prop="color"] .dc-prop-tokens-from`)) ?? '');
+    check(from === (linked ? 'From Tidepool' : 'From this design'), `${tag}: the list says where the tokens come from (${from})`);
     check((await attr(tokensButton, 'aria-expanded')) === 'true', `${tag}: the token button says it is open`);
     await p.shot(`${tag}-8-tokens`);
-    await p.click(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="--brand"]`);
-    await checkSoon(async () => (await value(FIELD('color'))) === 'var(--brand)', `${tag}: choosing --brand writes var(--brand) (${await value(FIELD('color'))})`);
+    await p.click(`${BODY} .dc-prop[data-prop="color"] .dc-prop-token[data-token="${tok}"]`);
+    await checkSoon(async () => (await value(FIELD('color'))) === `var(${tok})`, `${tag}: choosing ${tok} writes var(${tok}) (${await value(FIELD('color'))})`);
     await p.key('Escape', { focus: FIELD('color') });
-    await p.type(FIELD('color'), '#2F6F6A');
-    await checkSoon(async () => straight((await text(`${BODY} .dc-prop[data-prop="color"] .dc-prop-same`)) ?? '').startsWith('Same as --brand. Use the token?'), `${tag}: a raw value equal to --brand offers the token`);
+    await p.type(FIELD('color'), raw);
+    await checkSoon(async () => straight((await text(`${BODY} .dc-prop[data-prop="color"] .dc-prop-same`)) ?? '').startsWith(`Same as ${tok}. Use the token?`), `${tag}: a raw value equal to ${tok} offers the token`);
     await p.click(`${BODY} .dc-prop[data-prop="color"] .dc-prop-same .oc-sdk-btn`);
-    await checkSoon(async () => (await value(FIELD('color'))) === 'var(--brand)', `${tag}: Use the token writes var(--brand)`);
+    await checkSoon(async () => (await value(FIELD('color'))) === `var(${tok})`, `${tag}: Use the token writes var(${tok})`);
     await p.key('Escape', { focus: FIELD('color') });
 
     // 10. copy the headline's look, paste it on the paragraph: one write
@@ -295,28 +306,34 @@ export const run = async (helpers) => {
     await p.key('Escape', { focus: FIELD('font-size') });
     check((await value(FIELD('font-size'))) === sizeBefore, `${tag}: Esc puts the field back`);
 
-    // 13. resize: after a paste and a flip the part's box is not known, so the handles wait for a click on it; then a drag
-    // from the right edge is one write, and Alt+Shift+arrows are one write after a pause
+    // 13. resize: after a paste and a flip the part's box is not known until the frame loads the written file and reports
+    // it; then the handles come back with no click. A drag from the right edge is one write, and Alt+Shift+arrows are one
+    // write after a pause.
     await ready();
     check(!(await visible('.dc-resize')), `${tag}: no handles on a box a write may have changed`);
+    // The routed writes leave the fake's file as it was: say it changed, so the frame loads it again as after a real write.
+    await p.guest('win.__dcFake.writeFile("coffee-subscription", "screens/home.html")');
+    await checkSoon(() => visible('.dc-resize'), `${tag}: the handles come back once the frame reports the part's box, no click`);
+    // Close, click the part and open the panel again: on the rail the view moves the part clear of the sheet.
     await closePanel();
     await pickWhere(/^Actions for p '/);
     await p.click(`${TOOLBAR} [data-action=properties]`);
     await ready();
     await checkSoon(() => visible('.dc-resize'), `${tag}: the resize handles show on the part`);
-    check((await p.guest('return [...doc.querySelectorAll(".dc-resize-handle")].filter((n) => !n.hidden).length')) === 3, `${tag}: a part in the flow is resized from its right and bottom`);
+    // A part in the flow is resized from its right and bottom; at a small zoom a side too short for three handles keeps only its corner.
+    const shownHandles = await p.guest('return [...doc.querySelectorAll(".dc-resize-handle")].filter((n) => !n.hidden).map((n) => n.dataset.handle)');
+    check(shownHandles.includes('se') && shownHandles.every((one) => ['e', 's', 'se'].includes(one)), `${tag}: a part in the flow is resized from its right and bottom (${shownHandles.join(' ')})`);
     await p.shot(`${tag}-9-handles`);
-    const east = await p.rect('.dc-resize-handle[data-handle="e"]');
+    const grab = shownHandles.includes('e') ? 'e' : 'se';
+    const east = await p.rect(`.dc-resize-handle[data-handle="${grab}"]`);
     const ex = east.x + east.w / 2;
     const ey = east.y + east.h / 2;
-    // On the rail the sheet may cover the part (the keys below are the way in then): drag only a handle that is on top.
-    if (await p.guest(`return doc.elementFromPoint(${ex}, ${ey})?.dataset?.handle === 'e'`)) {
-      const beforeDrag = await hits();
-      await p.drag(ex, ey, ex - 40, ey);
-      await checkSoon(async () => (await hits()) === beforeDrag + 1, `${tag}: a handle drag is one write`);
-      await p.settle(400);
-      check((await hits()) === beforeDrag + 1, `${tag}: and only one`);
-    } else console.log(`  (${tag}: the sheet covers the handles here; the keyboard resize below is checked)`);
+    check(await p.guest(`return doc.elementFromPoint(${ex}, ${ey})?.dataset?.handle === '${grab}'`), `${tag}: the ${grab} handle is on top, clear of the sheet on the rail`);
+    const beforeDrag = await hits();
+    await p.drag(ex, ey, ex - 40, ey);
+    await checkSoon(async () => (await hits()) === beforeDrag + 1, `${tag}: a handle drag is one write`);
+    await p.settle(400);
+    check((await hits()) === beforeDrag + 1, `${tag}: and only one`);
     await ready();
     const beforeKeys = await hits();
     for (let i = 0; i < 3; i += 1) await p.key('ArrowRight', { alt: true, shift: true, focus: '.dc-wall' });

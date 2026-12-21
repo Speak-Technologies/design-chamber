@@ -354,6 +354,12 @@
 .dc-prop-tokens[hidden] {
   display: none;
 }
+.dc-prop-tokens-from {
+  margin: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
 .dc-prop-token {
   display: flex;
   align-items: center;

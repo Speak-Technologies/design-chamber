@@ -5,7 +5,7 @@
 // from the keyboard (the feature's keys), so dragging is never the only way.
 
 import { h } from '../components/dom.ts';
-import { HANDLES, type Handle } from '../model/properties-look-model.ts';
+import { HANDLES, handlesFor, type Handle } from '../model/properties-look-model.ts';
 import type { Board } from './wall-types.ts';
 
 export type ResizeDrag = { handle: Handle; dx: number; dy: number; keepRatio: boolean };
@@ -20,14 +20,19 @@ export type ResizeHandlesOptions = {
 };
 
 export type ResizeHandles = {
-  /** Draw around `rect` (frame px, document coordinates) on `board`; `edges`: the four sides and corners, or only the right and bottom ones. */
+  /**
+   * Draw around `rect` (frame px, document coordinates) on `board`; `edges`: the four sides and corners, or only the right and
+   * bottom ones (`handlesFor` also drops a middle handle on a side too short for it at this zoom).
+   */
   place: (board: Board, rect: { x: number; y: number; w: number; h: number }, edges: 'all' | 'end') => void;
   hide: () => void;
   dragging: () => boolean;
   dispose: () => void;
 };
 
-const END_HANDLES: ReadonlySet<Handle> = new Set(['e', 's', 'se']);
+/** A handle's side in screen px: the drawn square, or a finger's target (`--dc-touch`). */
+const HANDLE_PX = 9;
+const TOUCH_PX = 44;
 
 export const createResizeHandles = (options: ResizeHandlesOptions): ResizeHandles => {
   const box = h('div', { class: 'dc-resize', hidden: true, 'aria-hidden': 'true', title: 'Drag to resize. Alt+Shift+arrows resize with the keyboard.' });
@@ -95,7 +100,10 @@ export const createResizeHandles = (options: ResizeHandlesOptions): ResizeHandle
       box.style.top = `${rect.y - board.scroll.y}px`;
       box.style.width = `${rect.w}px`;
       box.style.height = `${rect.h}px`;
-      for (const [handle, el] of handles) el.hidden = edges === 'end' && !END_HANDLES.has(handle);
+      const scale = 1 / Math.max(0.0001, options.frameScale());
+      const coarse = box.closest('[data-dc-pointer="coarse"]') !== null;
+      const shown = new Set(handlesFor({ w: rect.w * scale, h: rect.h * scale }, edges, coarse ? TOUCH_PX : HANDLE_PX));
+      for (const [handle, el] of handles) el.hidden = !shown.has(handle);
       box.hidden = false;
     },
     hide: () => {

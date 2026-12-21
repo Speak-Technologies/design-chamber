@@ -5,8 +5,9 @@
 // through the panel's own checks (`fieldError`, `previewOf`) before it is previewed or written.
 
 import { checkValue, isSafeProperty } from '../../shared/css-safe.ts';
+import { INSPECT_BACKDROP_MAX, isInspectRect } from '../../shared/bridge-protocol.ts';
 import { contrastRatio, minContrastFor, type Rgba } from '../../shared/color.ts';
-import type { SystemToken } from '../../shared/types.ts';
+import type { ElementTarget, Rect, SystemToken } from '../../shared/types.ts';
 import { rgbaOf, setPending, type FieldSpec, type Pending } from './properties-model.ts';
 
 // ---------------------------------------------------------------- contrast
@@ -15,6 +16,8 @@ export type ContrastLine = { text: string; tone: 'good' | 'poor' | 'unknown' };
 
 export const CONTRAST_UNKNOWN_TEXT = 'Contrast can’t be measured here: the fill behind this text comes from another part.';
 export const CONTRAST_IMAGE_TEXT = 'Contrast can’t be measured over a background image.';
+export const CONTRAST_PAGE_TEXT = 'This text sits on the page background, and the browser picks that colour, so its contrast can’t be measured here.';
+export const CONTRAST_UNREADABLE_TEXT = 'Contrast can’t be measured here: a fill behind this text isn’t a plain colour.';
 
 /** One decimal, rounded down, so a ratio just under the aim never reads as meeting it. */
 const ratioWords = (ratio: number): string => {
@@ -23,18 +26,71 @@ const ratioWords = (ratio: number): string => {
 };
 
 /**
- * The colour field's contrast line (C1: Good or Poor in words), WCAG AA with the large-text rule (`minContrastFor`). Only
- * the part's own opaque fill is known to the panel; anything else says it can't be measured rather than guess. Null when
- * the text colour itself can't be read (a `var()` the panel can't resolve).
+ * The colour field's contrast line (C1: Good or Poor in words), WCAG AA with the large-text rule (`minContrastFor`).
+ * The fills behind the text are the part's own (as typed now, else as the frame read it) and then the frame's `backdrop`
+ * list outward, read up to the first opaque one and laid over each other in order (at most `INSPECT_BACKDROP_MAX`, as the
+ * frame sends). A colour it can't read, no opaque fill (the page background the browser picks) or a frame that sent no
+ * list says it can't be measured: never a number it did not measure. Null when the text colour itself can't be read.
  */
-export const contrastLineOf = (input: { colour: Rgba | null; fill: Rgba | null; fillImage: boolean; fontPx: number | null; weight: number | null }): ContrastLine | null => {
+export const contrastLineOf = (
+  input: { colour: Rgba | null; ownFill: string; backdrop: readonly string[] | null; fillImage: boolean; fontPx: number | null; weight: number | null },
+  parse: (text: string) => Rgba | null = rgbaOf,
+): ContrastLine | null => {
   if (input.colour === null) return null;
   if (input.fillImage) return { text: CONTRAST_IMAGE_TEXT, tone: 'unknown' };
-  if (input.fill === null || input.fill.a < 1) return { text: CONTRAST_UNKNOWN_TEXT, tone: 'unknown' };
-  const ratio = contrastRatio(input.colour, [input.fill]);
+  const own = input.ownFill.trim() === '' ? 'transparent' : input.ownFill;
+  const texts = [own, ...(input.backdrop ?? []).slice(1)].slice(0, INSPECT_BACKDROP_MAX);
+  const chain: Rgba[] = [];
+  for (const text of texts) {
+    const layer = text.trim().toLowerCase() === 'transparent' ? { r: 0, g: 0, b: 0, a: 0 } : text.length > 200 ? null : parse(text);
+    if (layer === null) return { text: CONTRAST_UNREADABLE_TEXT, tone: 'unknown' };
+    chain.push(layer);
+    if (layer.a >= 1) break;
+  }
+  if (!chain.some((layer) => layer.a >= 1)) return { text: input.backdrop === null ? CONTRAST_UNKNOWN_TEXT : CONTRAST_PAGE_TEXT, tone: 'unknown' };
+  const ratio = contrastRatio(input.colour, chain);
   const aim = minContrastFor(input.fontPx ?? 16, input.weight ?? 400);
   const words = ratioWords(ratio);
   return ratio >= aim ? { text: `Good contrast (${words} to 1)`, tone: 'good' } : { text: `Poor contrast (${words} to 1). Aim for ${aim} or more.`, tone: 'poor' };
+};
+
+// ---------------------------------------------------------------- the part's box
+
+/** The part's box as the frame reported it (document px), or null when it isn't a sane box; a zero side counts as 1 px. */
+export const boxFromRect = (value: unknown): Rect | null => {
+  if (!isInspectRect(value)) return null;
+  return { x: value.x, y: value.y, w: Math.max(1, value.w), h: Math.max(1, value.h) };
+};
+
+/**
+ * Where a part is in the file after Move up or Move down put it before or after `neighbour` (its element sibling): the
+ * same parent, and among its own tag it takes the neighbour's place when they share a tag. Null when they don't share a
+ * parent (the frame is then asked by a click again).
+ */
+export const swappedTarget = (target: ElementTarget, neighbour: ElementTarget): ElementTarget | null => {
+  const last = target.steps.at(-1);
+  const other = neighbour.steps.at(-1);
+  if (last === undefined || other === undefined || target.steps.length !== neighbour.steps.length) return null;
+  const sameParent = target.steps.slice(0, -1).every((step, index) => {
+    const theirs = neighbour.steps[index];
+    return theirs !== undefined && theirs.tag === step.tag && theirs.nth === step.nth;
+  });
+  if (!sameParent) return null;
+  return { ...target, steps: [...target.steps.slice(0, -1), { ...last, nth: other.tag === last.tag ? other.nth : last.nth }] };
+};
+
+/** Room kept between the part and the sheet's top edge, in screen px. */
+const SHEET_CLEARANCE = 12;
+
+/**
+ * How far to move the view up (screen px) so the part's bottom sits above the rail's sheet, never so far that the part's
+ * top leaves the view: 0 when it is clear already.
+ */
+export const clearOfSheet = (part: { top: number; bottom: number }, view: { sheetTop: number; viewTop: number }): number => {
+  const over = part.bottom + SHEET_CLEARANCE - view.sheetTop;
+  const room = part.top - (view.viewTop + SHEET_CLEARANCE);
+  if (![over, room].every(Number.isFinite) || over <= 0) return 0;
+  return Math.max(0, Math.min(over, room));
 };
 
 // ---------------------------------------------------------------- tokens
@@ -77,6 +133,31 @@ export const tokensFromSystem = (
   return out;
 };
 
+const TYPE_NAME = /font|text|type|leading|tracking|weight|line-height|letter/i;
+const LENGTH = /^-?\d*\.?\d+(px|rem|em|%|ch|vw|vh)$/i;
+
+/**
+ * The design's own `tokens.css` variables (the service's `tokens` list, linked or not) as the panel offers them when no
+ * system is linked: there are no sections, so a value that reads as a colour is a colour, a name says shadow, radius or
+ * type, and a plain length is spacing. Anything else (a time, a formula, a `var()`) is not offered.
+ */
+export const tokensFromDesign = (tokens: readonly { name: string; value: string }[], parse: (text: string) => Rgba | null = rgbaOf): PanelToken[] => {
+  const out: PanelToken[] = [];
+  for (const token of tokens) {
+    const value = token.value.trim();
+    if (!TOKEN_NAME.test(token.name) || value === '' || value.length > 200 || /var\(/i.test(value)) continue;
+    const kind: TokenKind | null =
+      parse(value) !== null ? 'colour'
+      : /shadow|elevation/i.test(token.name) ? 'shadow'
+      : /radius|round/i.test(token.name) ? 'radius'
+      : TYPE_NAME.test(token.name) ? 'type'
+      : LENGTH.test(value) ? 'spacing'
+      : null;
+    if (kind !== null) out.push({ name: token.name, value, kind });
+  }
+  return out;
+};
+
 const TYPE_PROPS = new Set(['font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing']);
 const SPACING_PROPS = /^(?:padding|margin)-|^gap$/;
 
@@ -90,9 +171,15 @@ const kindOfField = (spec: FieldSpec): TokenKind | null => {
   return null;
 };
 
+/** A number with or without a unit (a size, a weight, a line height): what the type fields other than the font take. */
+const NUMERIC = /^-?\d*\.?\d+[a-z%]*$/i;
+
 export const tokensFor = (spec: FieldSpec, tokens: readonly PanelToken[]): PanelToken[] => {
   const kind = kindOfField(spec);
-  return kind === null ? [] : tokens.filter((token) => token.kind === kind).slice(0, TOKENS_PER_FIELD_MAX);
+  if (kind === null) return [];
+  // Type tokens share one kind: the font field takes the families, the sizes, weights and spacing take the numbers.
+  const fits = (token: PanelToken): boolean => kind !== 'type' || (spec.write === 'font-family') !== NUMERIC.test(token.value);
+  return tokens.filter((token) => token.kind === kind && fits(token)).slice(0, TOKENS_PER_FIELD_MAX);
 };
 
 /** What choosing a token writes: `var(--name)`, never the raw value; null for a name that is not plain. */
@@ -256,6 +343,21 @@ export const RESIZE_MAX = 10_000;
 /** The eight handles: the four sides and the four corners, by compass point. */
 export type Handle = 'n' | 'e' | 's' | 'w' | 'ne' | 'se' | 'sw' | 'nw';
 export const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+const END_HANDLES: ReadonlySet<Handle> = new Set(['e', 's', 'se']);
+
+/**
+ * The handles a part shows at its size on screen: all eight on a placed part, the right, bottom and corner ones on a part in
+ * the flow (`end`). A side shorter than three handles loses its middle one, so the corner handles never cover it and every
+ * handle shown can be grabbed. `size`: a handle's side in screen px (bigger for a finger).
+ */
+export const handlesFor = (screen: { w: number; h: number }, edges: 'all' | 'end', size: number): Handle[] =>
+  HANDLES.filter((handle) => {
+    if (edges === 'end' && !END_HANDLES.has(handle)) return false;
+    if ((handle === 'e' || handle === 'w') && !(screen.h >= size * 3)) return false;
+    if ((handle === 'n' || handle === 's') && !(screen.w >= size * 3)) return false;
+    return true;
+  });
 
 export type BoxPx = { width: number; height: number; left: number; top: number };
 

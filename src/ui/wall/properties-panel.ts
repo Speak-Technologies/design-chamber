@@ -32,7 +32,13 @@ import {
 export type PanelBlock = { text: string; ask: boolean };
 
 /** A field as the panel draws it: the model's view, the tokens it lists, a token its raw value equals, and (the text colour) its contrast. */
-export type PanelField = FieldView & { tokens: PanelToken[]; same: PanelToken | null; contrast: ContrastLine | null };
+export type PanelField = FieldView & {
+  tokens: PanelToken[];
+  /** Where the tokens come from, the list's heading: "From Tidepool" (the linked system) or "From this design" (its tokens.css). */
+  tokensFrom: string;
+  same: PanelToken | null;
+  contrast: ContrastLine | null;
+};
 
 export type PanelView =
   | { kind: 'empty' }
@@ -192,6 +198,7 @@ export const mountPropertiesPanel = (options: PropertiesPanelOptions): Propertie
     });
     button.setAttribute('aria-expanded', 'false');
     button.setAttribute('aria-controls', listId);
+    if (view.tokensFrom !== '') list.append(h('p', { class: 'dc-prop-tokens-from' }, view.tokensFrom));
     for (const token of view.tokens) {
       const choose = h(
         'button',
