@@ -26,12 +26,12 @@ test('the page toolbar holds every tool and no More; the rail trades tools for M
   assert.deepEqual(page.row, TOOLS.map((tool) => tool.id));
   assert.deepEqual(page.more, []);
   const wide = toolbarPlan('rail', RAIL_WIDE, 'edit');
-  assert.deepEqual(wide.row, ['select', 'hand', 'sticky', 'text', 'shape', 'connector']);
-  assert.deepEqual(wide.more, ['section', 'mindmap', 'comment']);
+  assert.deepEqual(wide.row, ['select', 'hand', 'sticky', 'text', 'draw', 'shape']);
+  assert.deepEqual(wide.more, ['section', 'eraser', 'connector', 'mindmap', 'table', 'stickers', 'comment']);
   const regular = toolbarPlan('rail', RAIL_NARROW, 'edit');
-  assert.deepEqual(regular.row, ['select', 'hand', 'sticky', 'text']);
+  assert.deepEqual(regular.row, ['select', 'sticky', 'text', 'draw']);
   const narrow = toolbarPlan('rail', 320, 'edit');
-  assert.deepEqual(narrow.row, ['select', 'sticky']);
+  assert.deepEqual(narrow.row, ['select', 'sticky', 'draw']);
   // Every tool is reachable at every width: row plus More is the whole set.
   for (const width of [320, 359, 360, 439, 440, 480, 700]) {
     const plan = toolbarPlan('rail', width, 'edit');
@@ -51,7 +51,13 @@ test('a view mount keeps Select and Hand and nothing that changes the board, on 
 test('each tool has a name, a key and a tooltip that names the key; keys do not repeat', () => {
   const keys = new Set<string>();
   for (const entry of [...TOOLS.filter((tool) => tool.id !== 'shape' && tool.id !== 'connector'), ...SHAPES, ...CONNECTORS]) {
-    assert.ok(entry.label.length > 0 && entry.key.length > 0, entry.label);
+    // Stickers has no key of its own: it opens its picker, and its tooltip is its name.
+    if (entry.key === '') {
+      assert.equal(entry.label, 'Stickers');
+      assert.equal(hintOf(entry.label, entry.key), 'Stickers');
+      continue;
+    }
+    assert.ok(entry.label.length > 0, entry.label);
     assert.equal(hintOf(entry.label, entry.key), `${entry.label} (${entry.key})`);
     assert.ok(!keys.has(entry.key), `key ${entry.key} used twice`);
     keys.add(entry.key);
@@ -197,11 +203,22 @@ test('when the agent removed the page its change was on, the notice names the re
   assert.equal(noticeView({ ...notice, pageTitle: '' }, pages).text, 'The agent removed a page');
 });
 
+test('one item changed and it was the one being edited: the notice says "The agent changed" once (browser round 1)', () => {
+  const view = noticeView({ kind: 'agent-change', id: 'n1', count: 1, pageId: 'p1', pageTitle: 'Page one', clashes: [clash('a', ['text'])], undoable: true, prunedUndo: true });
+  assert.equal(view.text, 'The agent changed 1 item on Page one');
+  assert.equal(view.detail, `You were editing it. Showing the agent’s version. ${PRUNED_SENTENCE}`);
+  assert.equal([view.text, view.detail].join(' ').split('The agent changed').length - 1, 1);
+  assert.equal(view.announce.split('The agent changed').length - 1, 1);
+  assert.equal(agentClashSentence(3, 3), 'You were editing them. Showing the agent’s version.');
+  assert.equal(agentClashSentence(1, 4), 'You were editing 1 of them. Showing the agent’s version.');
+});
+
 test('clashes are listed one by one, each with Use mine, plus one for all', () => {
   const view = noticeView({ kind: 'agent-change', id: 'n1', count: 5, pageId: 'p1', pageTitle: 'Ideas', clashes: [clash('a', ['position', 'text']), clash('b', ['removed'], 'Old note')], undoable: true, prunedUndo: true });
   assert.equal(view.tone, 'warning');
-  assert.equal(view.detail, `${agentClashSentence(2)} ${PRUNED_SENTENCE}`);
-  assert.equal(agentClashSentence(2), 'The agent changed 2 items you were editing. Showing the agent’s version.');
+  assert.equal(view.detail, `${agentClashSentence(2, 5)} ${PRUNED_SENTENCE}`);
+  // The heading already says what the agent changed, so the line says only which of them you were editing.
+  assert.equal(agentClashSentence(2, 5), 'You were editing 2 of them. Showing the agent’s version.');
   assert.equal(PRUNED_SENTENCE, 'Some earlier steps can’t be undone because the agent changed those items.');
   assert.deepEqual(view.clashes.map((c) => [c.id, c.what, c.action.label]), [['a', 'position and text', 'Use mine'], ['b', 'removed', 'Use mine']]);
   assert.ok(view.actions.some((a) => a.id === 'use-mine' && a.label === 'Use mine for all'));

@@ -21,6 +21,7 @@ import { launchMap } from '../board/mindmap/fixtures.ts';
 import { ServiceError } from './service-error.ts';
 import { registerBoardComments } from '../../../src/ui/whiteboard/editor/board-comments-port.ts';
 import { createFakeBoardComments, type FakeBoardCommentsHooks } from './fake-board-comments.ts';
+import { alignBoard, findBoard, linksBoard, manyBoard, pagesBoard, topicBoard } from './fake-organise-boards.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
 type Handler = (req: Req) => unknown;
@@ -45,6 +46,14 @@ export type FakeWhiteboardHooks = WhiteboardFakes & {
   lastPrompt: () => unknown;
   /** The boards' comments (the editor's comments client is this fake's; see fake-board-comments.ts). */
   comments: FakeBoardCommentsHooks;
+  /** List the media boards (W2): pictures, a missing one and a table; 200 pictures; a table board. */
+  seedMedia: () => void;
+  /** List the organising boards (W5): align-board, find-board, links-board, pages-board and many-board (600 notes). */
+  seedOrganise: () => void;
+  /** Every upload part fails with this sentence until set back to null (the Retry path). */
+  failUploads: (message: string | null) => void;
+  /** The next restore answers that these pictures or videos did not come back. */
+  restoreMissing: (missing: { count: number; message: string } | null) => void;
 };
 
 const UPDATED = '2026-12-18T10:00:00.000Z';
@@ -75,6 +84,67 @@ const retroBoard = (): string =>
         { id: 'st_risk2', type: 'sticky', x: 320, y: 80, w: 200, h: 200, text: 'Two people on leave in March', color: 'orange' },
         launchMap({ x: 640, y: 300 }),
       ] as BoardItem[],
+    },
+  ]);
+
+/** A PNG drawn here, as bytes (a sunset-like gradient with a label, so the board shows real pictures). */
+const pngBytes = (w: number, h: number, hue: number, label: string): Uint8Array => {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx !== null) {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, `hsl(${hue} 70% 62%)`);
+    sky.addColorStop(1, `hsl(${(hue + 40) % 360} 80% 82%)`);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = `hsl(${(hue + 180) % 360} 35% 30%)`;
+    ctx.beginPath();
+    ctx.arc(w * 0.7, h * 0.62, Math.min(w, h) * 0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(20, 20, 20, 0.75)';
+    ctx.font = `600 ${Math.round(h / 8)}px sans-serif`;
+    ctx.fillText(label, w * 0.06, h * 0.9);
+  }
+  const data = canvas.toDataURL('image/png').slice('data:image/png;base64,'.length);
+  const text = atob(data);
+  const out = new Uint8Array(text.length);
+  for (let n = 0; n < text.length; n += 1) out[n] = text.charCodeAt(n);
+  return out;
+};
+
+const mediaBoard = (): string =>
+  board([
+    {
+      id: 'p_media',
+      title: 'Moodboard',
+      items: [
+        { id: 'tx_mood', type: 'text', x: 40, y: 0, w: 600, h: 48, text: 'Launch moodboard', size: 'xl' },
+        { id: 'pic_sunset', type: 'image', x: 40, y: 80, w: 480, h: 320, src: 'assets/sunset.png', alt: 'Sunset over the bay' },
+        { id: 'pic_tall', type: 'image', x: 560, y: 80, w: 180, h: 320, src: 'assets/tall.png' },
+        { id: 'pic_gone', type: 'image', x: 780, y: 80, w: 320, h: 240, src: 'assets/gone.png', alt: 'Team photo' },
+        { id: 'tb_plan', type: 'table', x: 40, y: 460, w: 480, h: 160, header: { row: true }, rows: [['Week', 'Visits', 'Signups'], ['1', 1200, 48], ['2', 1850, 77], ['3', 2400, 131]], heat: { axis: 'col', index: 2, scale: 'green-red' } },
+      ] as BoardItem[],
+    },
+  ]);
+
+const PICTURES_200 = 200;
+const picturesBoard = (): string =>
+  board([
+    {
+      id: 'p_pics',
+      title: 'Pictures',
+      items: Array.from({ length: PICTURES_200 }, (_, n) => ({ id: `pic_${n + 1}`, type: 'image', x: (n % 20) * 340, y: Math.floor(n / 20) * 260, w: 320, h: 240, src: `assets/photo-${n + 1}.png`, alt: `Photo ${n + 1}` })) as BoardItem[],
+    },
+  ]);
+
+const tableBoard = (): string =>
+  board([
+    {
+      id: 'p_table',
+      title: 'Numbers',
+      items: [{ id: 'tb_q3', type: 'table', x: 40, y: 40, w: 480, h: 200, header: { row: true }, rows: [['Region', 'Q1', 'Q2', 'Q3'], ['North', 120, 140, 180], ['South', 90, 95, 70], ['East', 200, 260, 310], ['West', '=SUM(B2)', 40, 55]] }] as BoardItem[],
     },
   ]);
 
@@ -116,6 +186,8 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
   const pictures = new Map<string, { key: string; png: string }>();
   let patchCount = 0;
   let lastPrompt: unknown = null;
+  let uploadFailure: string | null = null;
+  let missingNext: { count: number; message: string } | null = null;
 
   const lane: FakeLane = {
     on: (key, handler) => {
@@ -215,6 +287,12 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
     };
   }
   // The real service names the newest version that reads when the file does not.
+  const part = ownHandlers['PUT /whiteboards/:slug/media-uploads/:uploadId/:index'];
+  ownHandlers['PUT /whiteboards/:slug/media-uploads/:uploadId/:index'] = (req) => {
+    if (uploadFailure !== null) throw new ServiceError('internal', uploadFailure);
+    return part?.(req);
+  };
+
   const read = ownHandlers['GET /whiteboards/:slug/board'];
   ownHandlers['GET /whiteboards/:slug/board'] = (req) => {
     const answer = read?.(req) as { state: string; lastGood: unknown } | undefined;
@@ -256,7 +334,9 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       // A restore is a `files` event with no file list (the doc merges it without an agent notice).
       deps.emitEvent({ slug, kind: 'files' });
       deps.emitEvent({ slug, kind: 'versions' });
-      return { restored, before };
+      const missing = missingNext;
+      missingNext = null;
+      return missing === null ? { restored, before } : { restored, before, missingMedia: missing };
     },
     'GET /designs/:slug/thumbnail': (req) => {
       const summary = summaries.get(req.params.slug ?? '');
@@ -295,6 +375,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
 
   const hooks: FakeWhiteboardHooks = {
     boards: fakes.boards,
+    media: fakes.media,
     agentWrite: (slug, text) => {
       fakes.agentWrite(slug, text);
       touch(slug);
@@ -316,6 +397,30 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       } catch {
         return null;
       }
+    },
+    seedMedia: () => {
+      if (summaries.has('media-board')) return;
+      add('media-board', 'Launch moodboard', mediaBoard());
+      fakes.media.agentAdd('media-board', 'assets/sunset.png', pngBytes(960, 640, 20, 'sunset.png'));
+      fakes.media.agentAdd('media-board', 'assets/tall.png', pngBytes(360, 640, 200, 'tall'));
+      add('pictures-board', '200 pictures', picturesBoard());
+      for (let n = 1; n <= PICTURES_200; n += 1) fakes.media.agentAdd('pictures-board', `assets/photo-${n}.png`, pngBytes(400, 300, (n * 37) % 360, `Photo ${n}`));
+      add('table-board', 'Quarterly numbers', tableBoard());
+    },
+    seedOrganise: () => {
+      if (summaries.has('find-board')) return;
+      add('align-board', 'Scattered notes', alignBoard());
+      add('find-board', 'Launch plan', findBoard());
+      add('links-board', 'Linked board', linksBoard());
+      add('pages-board', 'Nested pages', pagesBoard());
+      add('many-board', 'Many notes', manyBoard());
+      add('topic-board', 'Topics', topicBoard());
+    },
+    failUploads: (message) => {
+      uploadFailure = message;
+    },
+    restoreMissing: (missing) => {
+      missingNext = missing;
     },
     patches: () => patchCount,
     lastPrompt: () => lastPrompt,

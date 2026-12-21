@@ -1,0 +1,136 @@
+/* Whiteboard on a short window (a phone turned on its side, 667 x 375 up to 932 x 430; any window under 480 px tall that
+   is wider than it is tall). Height is the scarce thing: the bar above, the board and the tool bar take it in turns
+   instead of floating over each other, and the message box goes away until it is asked for.
+     - the tool bar is a docked strip under the board (the board stops where the strip starts), with the zoom control
+       at its right end;
+     - the message box is closed (below the frame) until Ask is tapped or the box has the keyboard, and is one row when
+       open: chip, field and Send side by side, over the strip;
+     - the bar above loses its padding.
+   Host tokens only (--oc-*, --oc-sdk-*) and the spacing scale (--dc-s1 to --dc-s6); no raw colour. The selectors are one
+   class longer than whiteboard.css's because that file is read after this one. */
+
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .dc-wb-frame {
+    position: relative;
+    overflow: hidden;
+    --dc-wb-tool-h: 36px;
+    /* The strip: a tool, the padding over and under it, its top line, and the home indicator's room when there is one. */
+    --dc-wb-dock: calc(var(--dc-wb-tool-h) + 2 * var(--dc-s1) + 1px + var(--dc-inset-bottom, 0px));
+    /* What the zoom control at the strip's right end needs, so the tools never run under it. */
+    --dc-wb-zoom-room: 9rem;
+  }
+  [data-dc-pointer='coarse'] .dc-wb-frame {
+    --dc-wb-tool-h: var(--dc-touch);
+  }
+
+  /* ---------------------------------------------------------------- the bar above */
+  .dc-wb-frame > .dc-wb-bar {
+    padding-block: var(--dc-s1);
+  }
+
+  /* ---------------------------------------------------------------- the tool bar, docked */
+  .dc-wb-frame .dc-wb-stage {
+    padding-bottom: var(--dc-wb-dock);
+    background: var(--oc-bg);
+  }
+  .dc-wb-frame .dc-wb-stage .dc-wb-chrome {
+    padding-bottom: var(--dc-inset-bottom, 0px);
+  }
+  .dc-wb-frame .dc-wb-stage .dc-wb-bottom .dc-wb-toolbar {
+    align-self: stretch;
+    justify-content: flex-start;
+    max-width: none;
+    margin-inline: calc(var(--dc-s2) * -1);
+    padding: var(--dc-s1) var(--dc-s2);
+    padding-inline-end: var(--dc-wb-zoom-room);
+    overflow-x: auto;
+    scrollbar-width: none;
+    border: 0;
+    border-top: 1px solid var(--dc-hair);
+    border-radius: 0;
+    background: var(--oc-bg);
+    box-shadow: none;
+  }
+  .dc-wb-frame .dc-wb-stage .dc-wb-bottom .dc-wb-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  /* The zoom control sits in the strip, at its right end (a rail and the phone show the value and Fit). */
+  .dc-wb-frame .dc-wb-stage .dc-wb-chrome .dc-wb-bottom .dc-wb-zoom {
+    position: absolute;
+    right: 0;
+    bottom: var(--dc-s1);
+    align-self: auto;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  /* ---------------------------------------------------------------- the message box, closed until asked for */
+  /* It sits on the strip, over the foot of the board, so the tools stay in reach while it is open. */
+  .dc-wb-frame > .dc-ask {
+    position: absolute;
+    right: 0;
+    bottom: var(--dc-wb-dock);
+    left: 0;
+    z-index: 6;
+    padding: var(--dc-s1) var(--dc-s2);
+    /* Below the frame (which cuts it off), still in the page for a keyboard and a screen reader. It waits a moment before
+       it goes: a tap that moved the focus to Send (a phone browser that does not focus buttons) still lands. */
+    opacity: 0;
+    transform: translateY(calc(100% + var(--dc-wb-dock) + var(--dc-s2)));
+    transition: transform 160ms ease-in 240ms, opacity 160ms ease-in 240ms;
+    box-shadow: var(--oc-sdk-float);
+  }
+  .dc-wb-frame > .dc-ask:is(:focus-within, :has(.dc-ask-status:not([hidden])), :has(.dc-ask-msg:not([hidden]))) {
+    opacity: 1;
+    transform: none;
+    transition: transform 160ms ease-out, opacity 160ms ease-out;
+  }
+  /* With the keyboard up on a phone the strip is gone (whiteboard.css) and the board has the room above the keyboard. */
+  [data-dc-form='phone'][data-dc-keyboard='up'] .dc-wb-frame {
+    --dc-wb-dock: 0px;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-box {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: none;
+    padding-block: var(--dc-s1);
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-chip {
+    flex: 0 1 40%;
+    flex-wrap: nowrap;
+    align-self: center;
+    padding-block: 0;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-chip-where {
+    display: none;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-input.oc-sdk-input {
+    flex: 1 1 10rem;
+    width: auto;
+    min-width: 0;
+  }
+  /* The foot (a note, the confirmation, the count and Send) joins the row. */
+  .dc-wb-frame > .dc-ask .dc-ask-foot {
+    display: contents;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-target[data-reason='none'] {
+    display: none;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-status,
+  .dc-wb-frame > .dc-ask .dc-ask-target[data-reason='limit'],
+  .dc-wb-frame > .dc-ask .dc-ask-target[data-reason='viewing'] {
+    flex: 0 1 12rem;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-msg {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (prefers-reduced-motion: reduce) {
+  .dc-wb-frame > .dc-ask,
+  .dc-wb-frame > .dc-ask:is(:focus-within, :has(.dc-ask-status:not([hidden])), :has(.dc-ask-msg:not([hidden]))) {
+    transition: none;
+  }
+}

@@ -890,7 +890,7 @@ export const REVIEW_UPDATES_APPLY_MAX = 200;
  * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
  * main agent with the measured size in the PR text.
  */
-export const PANEL_BUNDLE_MAX_BYTES = 2_000_000;
+export const PANEL_BUNDLE_MAX_BYTES = 2_210_000; // measured 2,007,123 bytes after the PR 4 merge into 6b, plus 10%, rounded up to the next 10,000
 
 // ---- end Phase 4: library and canvas ----
 

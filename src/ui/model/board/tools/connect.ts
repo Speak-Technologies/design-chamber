@@ -5,6 +5,7 @@
 // other end (`auto`). An end on empty board stays free. Pure.
 
 import type { BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
+import { shapeGeometry, shapeOutlineExit } from '../../../../shared/board/scene/shapes.ts';
 import type { JsonObject } from '../../../../shared/types.ts';
 import { centerOf, frameCorners, rotatePoint, roundUnit, toFrameSpace, type Frame, type Point } from '../geometry.ts';
 import { newId, type ToolItem } from './create.ts';
@@ -31,17 +32,23 @@ export type ConnectTarget = {
   /** The four side anchors, for the visible target. */
   anchors: readonly Anchor[];
   frame: Frame;
+  /** A shape's kind: its anchors sit on its drawn outline, not at its box (a pill's, a cloud's, a star's). */
+  shape?: string;
 };
 
-/** The middle of each side of a frame, turned with it. */
-export const sideAnchors = (frame: Frame): Anchor[] => {
+/**
+ * The middle of each side of a frame, turned with it. For a shape (`shape` is its kind) each point is where the middle
+ * line of that side meets the shape's drawn outline, which is where the scene ends a connector kept on that side.
+ */
+export const sideAnchors = (frame: Frame, shape?: string): Anchor[] => {
   const c = centerOf(frame);
-  const at = (x: number, y: number): Point => rotatePoint({ x, y }, c, frame.rotation);
+  const at = (p: Point): Point => rotatePoint(p, c, frame.rotation);
+  const outline = shape === undefined ? null : shapeGeometry(shape, { x: frame.x, y: frame.y, w: frame.w, h: frame.h }).connections;
   return [
-    { side: 'top', point: at(frame.x + frame.w / 2, frame.y) },
-    { side: 'right', point: at(frame.x + frame.w, frame.y + frame.h / 2) },
-    { side: 'bottom', point: at(frame.x + frame.w / 2, frame.y + frame.h) },
-    { side: 'left', point: at(frame.x, frame.y + frame.h / 2) },
+    { side: 'top', point: at(outline?.top ?? { x: frame.x + frame.w / 2, y: frame.y }) },
+    { side: 'right', point: at(outline?.right ?? { x: frame.x + frame.w, y: frame.y + frame.h / 2 }) },
+    { side: 'bottom', point: at(outline?.bottom ?? { x: frame.x + frame.w / 2, y: frame.y + frame.h }) },
+    { side: 'left', point: at(outline?.left ?? { x: frame.x, y: frame.y + frame.h / 2 }) },
   ];
 };
 
@@ -75,19 +82,24 @@ export const findConnectTarget = (world: Point, items: readonly ToolItem[], scal
     if (best === null || item.z > best.z) best = item;
   }
   if (best === null) return null;
-  const anchors = sideAnchors(best.frame);
+  const anchors = sideAnchors(best.frame, best.shape);
   const near = anchors
     .map((anchor) => ({ anchor, d: Math.hypot(anchor.point.x - world.x, anchor.point.y - world.y) }))
     .filter((entry) => entry.d <= ANCHOR_SNAP_PX / k)
     .sort((a, b) => a.d - b.d)[0];
-  if (near !== undefined) return { id: best.id, side: near.anchor.side, point: near.anchor.point, anchors, frame: best.frame };
-  return { id: best.id, side: 'auto', point: centerOf(best.frame), anchors, frame: best.frame };
+  const shape = best.shape === undefined ? {} : { shape: best.shape };
+  if (near !== undefined) return { id: best.id, side: near.anchor.side, point: near.anchor.point, anchors, frame: best.frame, ...shape };
+  return { id: best.id, side: 'auto', point: centerOf(best.frame), anchors, frame: best.frame, ...shape };
 };
 
-/** Where an `auto` end meets its item's box on the way to `toward` (what the scene draws, for the preview). */
-export const autoEndPoint = (frame: Frame, toward: Point): Point => {
+/** Where an `auto` end meets its item on the way to `toward` (what the scene draws, for the preview): the shape's outline, else its box. */
+export const autoEndPoint = (frame: Frame, toward: Point, shape?: string): Point => {
   const c = centerOf(frame);
   const q = toFrameSpace(frame, toward);
+  if (shape !== undefined) {
+    const exit = shapeOutlineExit(shape, { x: frame.x, y: frame.y, w: frame.w, h: frame.h }, q);
+    if (exit !== null) return rotatePoint(exit, c, frame.rotation);
+  }
   const dx = q.x - c.x;
   const dy = q.y - c.y;
   if (dx === 0 && dy === 0) return c;
@@ -102,7 +114,7 @@ export type EndSpec = { target: ConnectTarget } | { point: Point };
 /** The point an end is drawn at in the preview. */
 export const endPoint = (end: EndSpec, other: Point): Point => {
   if ('point' in end) return end.point;
-  return end.target.side === 'auto' ? autoEndPoint(end.target.frame, other) : end.target.point;
+  return end.target.side === 'auto' ? autoEndPoint(end.target.frame, other, end.target.shape) : end.target.point;
 };
 
 /** The file's form of an end. */
@@ -114,7 +126,7 @@ export const endJson = (end: EndSpec): JsonObject => {
 /** The other end of a click with no drag: from the item's right side, or the point, `CONNECT_CLICK_LENGTH` to the right. */
 export const clickEnds = (start: EndSpec): { from: EndSpec; to: EndSpec } => {
   if ('point' in start) return { from: start, to: { point: { x: start.point.x + CONNECT_CLICK_LENGTH, y: start.point.y } } };
-  const right = sideAnchors(start.target.frame).find((a) => a.side === 'right')?.point ?? centerOf(start.target.frame);
+  const right = sideAnchors(start.target.frame, start.target.shape).find((a) => a.side === 'right')?.point ?? centerOf(start.target.frame);
   const from: EndSpec = { target: { ...start.target, side: 'right', point: right } };
   return { from, to: { point: { x: right.x + CONNECT_CLICK_LENGTH, y: right.y } } };
 };

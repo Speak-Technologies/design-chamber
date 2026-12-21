@@ -1,0 +1,259 @@
+/* Find and replace on the whiteboard (WP-W5). A bar over the board: top right on the full-screen page, the board's full
+   width under the top row in the rail and on a phone. Host tokens only (--oc-*, --oc-sdk-*) and the spacing scale
+   (--dc-s1 to --dc-s6); no raw colour. Like the board's other chrome it is an overlay: the board never changes size
+   for it. The matches on the board are drawn on the canvas, in the host's colours (find-bar.ts). */
+
+.dc-wb-find {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--dc-find-top, 0px) + var(--dc-s3));
+  right: var(--dc-s2);
+  left: auto;
+  width: min(26rem, calc(100% - var(--dc-s2) * 2));
+  pointer-events: none;
+  --dc-find-h: 28px;
+}
+.dc-wb-find[data-layout='rail'],
+.dc-wb-find[data-layout='phone'] {
+  left: var(--dc-s2);
+  width: auto;
+}
+.dc-wb-find :is([hidden]) {
+  display: none;
+}
+
+.dc-wb-find-panel {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas:
+    'expand input count prev next close'
+    'options options options options options options'
+    'replace replace replace replace replace replace'
+    'msg msg msg msg msg msg';
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s1);
+  box-sizing: border-box;
+  padding: var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  color: var(--oc-elevated-fg);
+  font-size: 0.8125rem;
+  pointer-events: auto;
+}
+.dc-wb-find[data-open='true'] .dc-wb-find-panel {
+  animation: dc-wb-find-in 140ms ease-out;
+}
+@keyframes dc-wb-find-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--dc-s2) * -1));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dc-wb-find-expand {
+  grid-area: expand;
+}
+.dc-wb-find-input {
+  grid-area: input;
+  min-width: 0;
+  height: var(--dc-find-h);
+  padding: 0 var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font-family: inherit;
+  font-size: 0.8125rem;
+}
+.dc-wb-find-input::placeholder {
+  color: var(--oc-muted);
+}
+.dc-wb-find-input:focus-visible {
+  outline: none;
+  border-color: var(--oc-primary);
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-find-input[aria-invalid='true'] {
+  border-color: var(--oc-error);
+}
+.dc-wb-find-count {
+  grid-area: count;
+  padding: 0 var(--dc-s1);
+  color: var(--oc-fg);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dc-wb-find-step[data-direction='previous'] {
+  grid-area: prev;
+}
+.dc-wb-find-step[data-direction='next'] {
+  grid-area: next;
+}
+.dc-wb-find-close {
+  grid-area: close;
+}
+.dc-wb-find-step[data-direction='previous'] .dc-icon {
+  transform: rotate(180deg);
+}
+.dc-wb-find-expand .dc-icon {
+  transition: transform 120ms ease-out;
+}
+.dc-wb-find-expand[aria-expanded='false'] .dc-icon {
+  transform: rotate(-90deg);
+}
+
+/* Buttons: the board's own small buttons (`.dc-wb-fmt`, `.dc-wb-notice-btn`) in the same tokens. */
+.dc-wb-find-btn {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: var(--dc-find-h);
+  height: var(--dc-find-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font-family: inherit;
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease-out, color 120ms ease-out;
+}
+.dc-wb-find-btn:hover:not(:disabled) {
+  background: var(--oc-hover);
+}
+.dc-wb-find-btn:disabled {
+  color: var(--oc-muted);
+  cursor: default;
+  opacity: 0.55;
+}
+.dc-wb-find-btn:focus-visible,
+.dc-wb-find-link:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+
+.dc-wb-find-options {
+  grid-area: options;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-wb-find-opt,
+.dc-wb-find-act {
+  /* Tight sides, so the four options still share one row in a 320 px rail. */
+  padding: 0 calc(var(--dc-s2) - 2px);
+  border: 1px solid var(--oc-border);
+  white-space: nowrap;
+}
+[data-dc-pointer='coarse'] :is(.dc-wb-find-opt, .dc-wb-find-act) {
+  padding: 0 var(--dc-s3);
+}
+.dc-wb-find-opt[aria-pressed='true'] {
+  border-color: var(--oc-primary);
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
+.dc-wb-find-scope {
+  display: inline-flex;
+  margin-inline-start: auto;
+  gap: 2px;
+}
+.dc-wb-find-replace {
+  grid-area: replace;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-wb-find-with {
+  grid-area: auto;
+}
+.dc-wb-find-msg {
+  grid-area: msg;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--dc-s1) var(--dc-s2);
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-wb-find-msg[data-tone='warning'] .dc-wb-find-msg-text {
+  color: var(--oc-warning-text, var(--oc-warning));
+}
+.dc-wb-find-link {
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-primary-text, var(--oc-primary));
+  font-family: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Touch, and the phone: stacked rows (the field, then the count with the steps), 44 px targets. */
+[data-dc-pointer='coarse'] .dc-wb-find,
+.dc-wb-find[data-layout='phone'] {
+  --dc-find-h: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-find .dc-wb-find-panel,
+.dc-wb-find[data-layout='phone'] .dc-wb-find-panel {
+  grid-template-areas:
+    'expand input input input input close'
+    'count count count count prev next'
+    'options options options options options options'
+    'replace replace replace replace replace replace'
+    'msg msg msg msg msg msg';
+}
+[data-dc-pointer='coarse'] .dc-wb-find .dc-wb-find-count,
+.dc-wb-find[data-layout='phone'] .dc-wb-find-count {
+  justify-self: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-find[data-open='true'] .dc-wb-find-panel {
+    animation: none;
+  }
+  .dc-wb-find-btn,
+  .dc-wb-find-expand .dc-icon {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-wb-find-panel,
+  .dc-wb-find-input,
+  .dc-wb-find-opt,
+  .dc-wb-find-act {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+  .dc-wb-find-opt[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* The kit's own `.oc-sdk:focus-visible` clears the outline; one more class wins over it. */
+  .dc-wb-find .dc-wb-find-btn:focus-visible,
+  .dc-wb-find .dc-wb-find-input:focus-visible,
+  .dc-wb-find .dc-wb-find-link:focus-visible {
+    outline: 2px solid Highlight;
+    box-shadow: none;
+  }
+  .dc-wb-find-btn:disabled {
+    color: GrayText;
+    opacity: 1;
+  }
+}

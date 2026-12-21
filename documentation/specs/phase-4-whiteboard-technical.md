@@ -31,7 +31,7 @@ work packages. No production code: shapes and pseudocode only. Amendments to the
 | W1 | Whiteboard type, `board.json` contract, own canvas engine, page/rail/phone editor, core objects, patch saves with rebase, undo, notices, check with PNGs, thumbnails, comments on items, Ask the agent | `src/shared/board/**`, `src/service/whiteboard/**`, `src/guest/board/**`, `src/ui/whiteboard/**` | host code drawing agent data, writes under Documents |
 | W4 | Mind maps: tree model, tidy layout, keys, a11y tree | `src/shared/board/mindmap/**`, `src/ui/whiteboard/tools/mindmap.ts` | as W1 |
 | W2 | Pictures and video in place, disk-backed media uploads, previews, posters, versions that link media, tables | `src/service/whiteboard/media/**`, `versions.ts` media path, `src/shared/board/table/**` | uploads, file parsing, writes, versions |
-| W3 | Draw (brushes, pen, pressure, eraser), full shape menu, curved connectors, Connect to, stickers, emoji, dots, full text | `src/shared/board/ink/**`, `src/ui/whiteboard/tools/draw.ts` | input only |
+| W3 | Draw (brushes, pen, pressure, eraser), full shape menu, curved connectors, click-only Connect to, stickers, emoji picker, full text | `src/shared/board/ink/**`, `src/ui/whiteboard/tools/draw.ts` | input only |
 | W5 | Group, lock, tidy, align, snapping, find and replace, item links, nested pages, link cards, minimap, design system row | `src/ui/model/board/**`, `src/shared/board/find.ts` | none new |
 | W6 | Templates, export PNG/PDF/SVG/Board ZIP, Board ZIP import, copy, Present | Phase 3 job kinds, `src/service/whiteboard/export/**`, ZIP reader | writes, ZIP parsing |
 | W7 | Illustrations with layers, pinned style | `src/shared/board/vector.ts` (path grammar) | parsing agent vectors |
@@ -188,7 +188,6 @@ type BoardFile = {
   pages: BoardPage[];                    // 1..BOARD_PAGES_MAX, array order = menu order among siblings
   style?: PinnedStyle | null;            // W7
   settings?: { agentMarks?: boolean; grid?: 'none' | 'dots' | 'lines' };
-  dots?: { initials: string };           // W3, ≤ 3 letters
   // unknown keys kept in order
 };
 type BoardPage = {
@@ -330,7 +329,7 @@ type BoardOp =
   | { op: 'page-set'; id: BoardId; props: Record<string, JsonValue | null> }
   | { op: 'page-remove'; id: BoardId }
   | { op: 'page-move'; id: BoardId; parent: BoardId | null; index: number }
-  | { op: 'board-set'; props: Record<string, JsonValue | null> };          // style, settings, dots
+  | { op: 'board-set'; props: Record<string, JsonValue | null> };          // style, settings
 type OpMeta = { system?: true };    // AD-6 placement; never in undo or the ledger
 ```
 
@@ -401,8 +400,8 @@ changes are never dropped.
 sha already equals our base). With `origin: 'user'` and another writer it is the user's other surface: merged quietly,
 and only a clash shows "1 item also changed in your other Design Chamber view. Showing that version. · Use mine". With
 no origin it is the agent (or a program): the notice "The agent changed 14 items on Ideas · Show · Undo", plus the
-clash line when there are clashes ("The agent changed 2 items you were editing. Showing the agent's version. · Use
-mine"). Counts come from `diffBoards(base, theirs)` (pure). **Show** switches to the board page with the most changes
+clash line when there are clashes ("You were editing 2 of them. Showing the agent's version. · Use mine"; "it" or
+"them" when it was every changed item, so "The agent changed" is said once). Counts come from `diffBoards(base, theirs)` (pure). **Show** switches to the board page with the most changes
 and outlines the changed items for 3 s (a soft fade, none under reduced motion). On the rail and phone the notice is
 one line at the bottom, above the toolbar.
 
@@ -505,8 +504,8 @@ Insert sheet says "For big videos it's quicker to ask the agent to copy the file
 header dimensions (≤ 50 MP; animated GIF, APNG or animated WebP ≤ 8 MP per frame); SVG by text sniff, ≤ 5 MB, shown only
 as a picture; MP4 by an `ftyp`/`moov` box walk reading box headers only (≤ 2,000 boxes, `moov` found by seeking, never a
 whole read) for `mvhd` duration and the `stsd` codec (`avc1`, `av01` accepted; `hvc1`/`hev1` refused); WebM by EBML
-header, `DocType` `webm`, Segment Info duration and `CodecID` (`V_VP8`, `V_VP9`, `V_AV1`). Duration unknown or over 600 s
-is refused with the limit named. HEIC is refused with the spec sentence (Chromium does not decode it, §23 A6).
+header, `DocType` `webm`, Segment Info duration and `CodecID` (`V_VP8`, `V_VP9`, `V_AV1`). Duration over 600 s is refused
+with the limit named; unknown is accepted up to 100 MB. HEIC is refused with the spec sentence (Chromium does not decode it, §23 A6).
 
 **Reads.** `GET /whiteboards/:slug/media?rel&offset&length` answers `{ data: base64, total, sha }`, ≤
 `MEDIA_READ_CHUNK_BYTES` (4 MiB) per call, `rel` validated by `isSafeRel`, first segment `assets` (or `embeds` for an
@@ -750,7 +749,7 @@ included: pictures become placeholders with their alt text, said in the sheet).
 
 ### AD-23 Embeds (W8)
 
-**Built-in widgets** are host code: `counter` (counts stickies, dots or stickers in a chosen section or of a chosen
+**Built-in widgets** are host code: `counter` (counts stickies or stickers in a chosen section or of a chosen
 colour, from the model, live), `poll` (options and local vote counts saved in the item), `checklist` (ticks in the
 item), `timer` (a countdown kept in view state, never in the file). Drawn on the canvas with their controls as hit
 regions; their changes are ordinary user ops.

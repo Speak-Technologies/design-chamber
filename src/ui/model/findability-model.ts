@@ -39,11 +39,20 @@ export const restoreNotice = (result: RestoreVersionResponse, requested: { n: nu
   if (!before) return { title: `Restored v${requested.n}`, body: 'Your previous state is saved in Versions.', undoTo: null };
   if (before.treeHash === result.restored.treeHash) return { title: `v${requested.n} matches the current design`, body: 'Nothing changed.', undoTo: null };
   const undoTo = { id: before.id, n: before.n };
-  return {
-    title: `Restored v${requested.n}`,
-    body: result.restorePoint ? `Your previous state is saved as v${result.restorePoint.n}.` : `Your previous state is v${before.n} in Versions.`,
-    undoTo,
-  };
+  const saved = result.restorePoint ? `Your previous state is saved as v${result.restorePoint.n}.` : `Your previous state is v${before.n} in Versions.`;
+  return { title: `Restored v${requested.n}`, body: `${missingMediaWords(result)}${saved}`, undoTo };
+};
+
+/**
+ * A whiteboard version may have kept pictures or videos by reference only, and some are gone since: the service's
+ * sentence says which (it leads the body, so it is read first). Empty when everything came back.
+ */
+export const missingMediaWords = (result: Pick<RestoreVersionResponse, 'missingMedia'>): string => {
+  const missing = result.missingMedia;
+  if (missing === undefined || missing === null || !(missing.count > 0)) return '';
+  const said = typeof missing.message === 'string' ? missing.message.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+  const words = said !== '' ? said : missing.count === 1 ? "1 picture or video in this version is gone from the board’s files, so it shows as missing." : `${missing.count} pictures or videos in this version are gone from the board’s files, so they show as missing.`;
+  return /[.!?]$/.test(words) ? `${words} ` : `${words}. `;
 };
 
 /** The notice after Undo put `to` back. There is no Undo of the Undo; the restored version stays in the list. */

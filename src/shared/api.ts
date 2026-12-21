@@ -359,6 +359,11 @@ export type RestoreVersionResponse = {
   restored: VersionSummary;
   /** The version that holds the state from just before the restore: the restore point, or the newest version when the files already matched it. */
   before: VersionSummary;
+  /**
+   * Phase 4 (Whiteboard AD-11): media the version kept by reference only (the disk could neither clone, link nor copy
+   * it) that is gone since, so it wasn't brought back. Absent when everything came back.
+   */
+  missingMedia?: { count: number; message: string };
 };
 
 /** `screen`: canvas single-file export only; default the first screen. */
@@ -1287,8 +1292,11 @@ export type MediaListResponse = { files: (MediaAsset & { used: boolean })[]; byt
 /** `size` is one of `BOARD_PREVIEW_SIZES`. */
 export type MediaPreviewQuery = { rel: string; size: string };
 export type MediaPreviewResponse = { state: 'ready' | 'queued' | 'unavailable'; dataUrl: string | null; width: number | null; height: number | null };
-/** A video poster: WebP, ≤ `BOARD_POSTER_BYTES_MAX`, for the asset with this sha. */
-export type MediaPosterBody = { rel: string; sha: string; data: string };
+/**
+ * A video poster: WebP, ≤ `BOARD_POSTER_BYTES_MAX`, for the asset with this sha. `data` inline (base64) while the request stays under the host's body cap (about 44 KB of WebP); a larger poster goes
+ * through a bytes upload (`POST /uploads`) named by `uploadId`. One of the two, never both.
+ */
+export type MediaPosterBody = { rel: string; sha: string; data?: string; uploadId?: string };
 /** Unused files only, moved to `.trash`; `undoId` works for 30 s. */
 export type MediaCleanBody = { rels: string[] };
 export type MediaCleanResponse = { undoId: string; moved: number };

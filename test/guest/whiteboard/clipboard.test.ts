@@ -224,6 +224,34 @@ describe('paste', () => {
     assert.deepEqual(own.ok && own.assets, []);
   });
 
+  test('a copy names the pictures and videos it holds, with their fingerprints, so another board can bring the files', () => {
+    const sha = 'b'.repeat(64);
+    const board: BoardFile = {
+      schema: 'design-chamber/board@1',
+      pages: [{ id: 'pg_1', title: 'P', items: [
+        { id: 'sec_1', type: 'section', x: 0, y: 0, w: 900, h: 600, title: 'Shots' },
+        { id: 'img_1', type: 'image', x: 10, y: 10, w: 100, h: 100, src: 'assets/a.png', in: 'sec_1' },
+        { id: 'img_2', type: 'image', x: 200, y: 10, w: 100, h: 100, src: 'assets/a.png', in: 'sec_1' },
+        { id: 'vid_1', type: 'video', x: 400, y: 10, w: 160, h: 90, src: 'assets/clip.mp4', in: 'sec_1' },
+        { id: 'img_3', type: 'image', x: 600, y: 10, w: 100, h: 100, src: 'assets/unknown.png', in: 'sec_1' },
+      ] as unknown as BoardItem[] }],
+    };
+    const shas: Record<string, string> = { 'assets/a.png': sha, 'assets/clip.mp4': 'c'.repeat(64) };
+    const copied = copyItems(board, ['sec_1'], 'board-a', (rel) => shas[rel] ?? null);
+    assert.ok(copied.ok);
+    // Once per file, members of the section included; a file whose fingerprint is not known yet is left to the paste.
+    assert.deepEqual(JSON.parse(copied.copy.json).assets, [{ rel: 'assets/a.png', sha }, { rel: 'assets/clip.mp4', sha: 'c'.repeat(64) }]);
+    // Pasted on another board, every file the pasted items show is named for the copy (once each), known or not.
+    const pasted = pasteItems(BOARD, 'pg_1', copied.copy.json, { at: { x: 0, y: 0 } }, SLUG);
+    assert.ok(pasted.ok);
+    assert.deepEqual(
+      pasted.assets.map((asset) => [asset.source, asset.rel, asset.sha]),
+      [['board-a', 'assets/a.png', sha], ['board-a', 'assets/clip.mp4', 'c'.repeat(64)], ['board-a', 'assets/unknown.png', '']],
+    );
+    // Without fingerprints the copy still reads.
+    assert.ok(copyItems(board, ['img_1'], 'board-a').ok);
+  });
+
   test('topics: under a topic of a map with new ids, or as maps of their own', () => {
     const copied = copyTopics(BOARD, 'mm_1', ['t_2', 't_3'], SLUG);
     assert.ok(copied.ok);

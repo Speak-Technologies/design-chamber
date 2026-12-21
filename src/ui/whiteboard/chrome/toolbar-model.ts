@@ -3,9 +3,10 @@
 // which go under "More tools" for a width; `viewTools` is the short list a `view` mount keeps. Pure.
 //
 // Keys follow the requirement spec's shortcut table (S sticky, F section, R shape, Shift+L connector, L line, M mind
-// map, C comment, A ask). The key handler itself belongs to the tools (WP-W1-E2); this table only names them in tooltips.
+// map, Shift+T table, C comment, A ask). The key handler itself belongs to the tools (WP-W1-E2); this table only names them in tooltips.
 
 import type { IconName } from '../../components/icons.ts';
+import { labelOf } from '../../model/board/shapes-menu-model.ts';
 import type { BoardLayout, ChromeMode, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
 
 export type ToolDef = {
@@ -24,11 +25,19 @@ export const TOOLS: readonly ToolDef[] = Object.freeze([
   { id: 'text', label: 'Text', key: 'T', icon: 'text', edits: true },
   { id: 'sticky', label: 'Sticky note', key: 'S', icon: 'sticky', edits: true },
   { id: 'section', label: 'Section', key: 'F', icon: 'section', edits: true },
+  { id: 'draw', label: 'Draw', key: 'P', icon: 'draw', edits: true },
+  { id: 'eraser', label: 'Eraser', key: 'E', icon: 'eraser', edits: true },
   { id: 'shape', label: 'Shapes', key: 'R', icon: 'shape-rect', edits: true },
   { id: 'connector', label: 'Connector', key: 'Shift+L', icon: 'connector', edits: true },
   { id: 'mindmap', label: 'Mind map', key: 'M', icon: 'mindmap', edits: true },
+  { id: 'table', label: 'Table', key: 'Shift+T', icon: 'table', edits: true },
+  // Stickers has no key of its own (the spec gives it none): it opens its picker.
+  { id: 'stickers', label: 'Stickers', key: '', icon: 'stickers', edits: true },
   { id: 'comment', label: 'Comment', key: 'C', icon: 'comment', edits: true },
 ]);
+
+/** Insert is not a tool: it opens a menu with Picture or video (the file picker), Table and Emoji (the emoji picker). */
+export const INSERT = Object.freeze({ label: 'Insert', icon: 'image' as IconName, picture: 'Picture or video…', emoji: 'Emoji…' });
 
 /** Ask the agent is not a tool: it opens the ask bar. */
 export const ASK = Object.freeze({ label: 'Ask the agent', key: 'A', icon: 'sparkle' as IconName });
@@ -49,11 +58,12 @@ export const CONNECTORS: readonly ConnectorDef[] = Object.freeze([
   { id: 'line', label: 'Line', key: 'L', icon: 'line' },
 ]);
 
-export const shapeDef = (id: ShapeChoice): ShapeDef => SHAPES.find((shape) => shape.id === id) ?? SHAPES[0] ?? { id: 'rect', label: 'Rectangle', key: 'R', icon: 'shape-rect' };
+/** A shape of the menu as the Shapes button shows it: the first four keep their own icon and key, the rest are named in words and use R (the last shape). */
+export const shapeDef = (id: ShapeChoice): ShapeDef => SHAPES.find((shape) => shape.id === id) ?? { id, label: labelOf(id), key: 'R', icon: 'shape-more' };
 export const connectorDef = (id: ConnectorChoice): ConnectorDef => CONNECTORS.find((entry) => entry.id === id) ?? CONNECTORS[0] ?? { id: 'connector', label: 'Connector', key: 'Shift+L', icon: 'connector' };
 
 /** "Sticky note (S)", or with Cmd for a Mac key. Keys that start with Shift keep their spelling. */
-export const hintOf = (label: string, key: string): string => `${label} (${key})`;
+export const hintOf = (label: string, key: string): string => (key === '' ? label : `${label} (${key})`);
 
 /** Narrow rails: below this the row keeps the tools a thumb reaches first (WB §9). */
 export const RAIL_NARROW = 360;
@@ -67,17 +77,18 @@ export type ToolbarPlan = {
   more: readonly ToolId[];
 };
 
-const PAGE_ORDER: readonly ToolId[] = Object.freeze(['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'mindmap', 'comment']);
+const PAGE_ORDER: readonly ToolId[] = Object.freeze(['select', 'hand', 'text', 'sticky', 'section', 'draw', 'eraser', 'shape', 'connector', 'mindmap', 'table', 'stickers', 'comment']);
 
 /**
- * The row for a width. The page keeps every tool. The rail and the phone keep Select, Hand, Sticky and Text; at 480 px
- * Shapes and Connector join; below 360 px only Select and Sticky stay and Hand, Text and the rest go under More tools.
+ * The row for a width. The page keeps every tool. The rail and the phone keep Select, Sticky, Text and Draw; at
+ * 440 px and up Hand and Shapes join (a finger pans anyway); below 360 px only Select, Sticky and Draw stay and Text and
+ * the rest go under More tools.
  * A `view` mount keeps Select and Hand and nothing that changes the board.
  */
 export const toolbarPlan = (layout: BoardLayout, width: number, mode: ChromeMode): ToolbarPlan => {
   if (mode === 'view') return { row: ['select', 'hand'], more: [] };
   if (layout === 'page') return { row: PAGE_ORDER, more: [] };
-  const row: ToolId[] = width < RAIL_NARROW ? ['select', 'sticky'] : width < RAIL_WIDE ? ['select', 'hand', 'sticky', 'text'] : ['select', 'hand', 'sticky', 'text', 'shape', 'connector'];
+  const row: ToolId[] = width < RAIL_NARROW ? ['select', 'sticky', 'draw'] : width < RAIL_WIDE ? ['select', 'sticky', 'text', 'draw'] : ['select', 'hand', 'sticky', 'text', 'draw', 'shape'];
   const more = PAGE_ORDER.filter((id) => !row.includes(id));
   return { row, more };
 };
@@ -92,9 +103,13 @@ export const toolAnnouncement = (id: ToolId, option?: ShapeChoice | ConnectorCho
     text: 'Text tool. Click the board to type.',
     sticky: 'Sticky note tool. Click the board to add a note.',
     section: 'Section tool. Drag to draw a section.',
+    draw: 'Draw tool. Drag on the board to draw. Escape stops a line.',
+    eraser: 'Eraser tool. Drag over a line to erase it. Hold Alt to erase only part of it.',
+    stickers: 'Stickers tool. Click the board to place the sticker, or drag to size it.',
     shape: '',
     connector: '',
     mindmap: 'Mind map tool. Click the board to start a map, then press Tab to add a branch.',
+    table: 'Table tool. Click the board to add a table, then type in its cells.',
     comment: 'Comment tool. Click an item, or two corners of an area, to pin a comment there. Or select items and press Enter.',
   };
   return hints[id];

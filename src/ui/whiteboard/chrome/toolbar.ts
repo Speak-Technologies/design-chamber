@@ -5,10 +5,14 @@
 
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
-import { openMenu, type MenuEntry } from '../../components/kit.ts';
+import { openMenu, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
+import { stickerTiles } from '../../model/board/sticker-model.ts';
+import { openShapesMenu } from '../tools/shapes-menu.ts';
+import { openEmojiPicker } from '../tools/emoji-picker.ts';
+import { openStickerPicker } from '../tools/stickers.ts';
 import { selectionActions } from './format-model.ts';
 import type { ChromeActions, ChromeState, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
-import { ASK, CONNECTORS, SHAPES, connectorDef, hintOf, shapeDef, toolDef, toolbarPlan, type ToolbarPlan } from './toolbar-model.ts';
+import { ASK, CONNECTORS, INSERT, SHAPES, connectorDef, hintOf, shapeDef, toolDef, toolbarPlan, type ToolbarPlan } from './toolbar-model.ts';
 
 export type ToolbarHandle = {
   el: HTMLElement;
@@ -20,10 +24,15 @@ type Buttons = Map<string, HTMLButtonElement>;
 
 /** `coarse`: a touch screen, where More tools also lists Duplicate and Delete while something is selected. */
 /** The tools that make an item where the board is clicked (or in its middle, with Enter). */
-const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['sticky', 'text', 'shape', 'section', 'mindmap']);
+const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['sticky', 'text', 'shape', 'section', 'mindmap', 'table', 'stickers']);
 
-export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coarse = false): ToolbarHandle => {
+/** The tools whose button opens a picture picker (the shape menu, the stickers) when it is pressed. */
+const PICKERS: ReadonlySet<ToolId> = new Set<ToolId>(['shape', 'stickers']);
+
+export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coarse = false, popupHost?: () => HTMLElement): ToolbarHandle => {
   let state = initial;
+  let picker: PopoverHandle | null = null;
+  const host = (): HTMLElement => popupHost?.() ?? document.body;
   let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial));
   let planKey = '';
   let buttons: Buttons = new Map();
@@ -50,10 +59,68 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
   const labelFor = (id: ToolId): string => (id === 'shape' ? shapeDef(state.shape).label : id === 'connector' ? connectorDef(state.connector).label : toolDef(id).label);
   const keyFor = (id: ToolId): string => (id === 'shape' ? shapeDef(state.shape).key : id === 'connector' ? connectorDef(state.connector).key : toolDef(id).key);
 
-  /** The small menu behind Shapes and Connector. */
-  const openChoices = (anchor: HTMLElement, id: 'shape' | 'connector'): void => {
+  /** The shape menu or the sticker picker, hung from `anchor`. One at a time; the same call closes it again. */
+  const openPicker = (anchor: HTMLElement, id: 'shape' | 'stickers'): void => {
     closeMenu?.();
-    const entries: MenuEntry[] = id === 'shape' ? SHAPES.map((shape) => ({ id: shape.id, label: shape.label, hint: shape.key })) : CONNECTORS.map((entry) => ({ id: entry.id, label: entry.label, hint: entry.key }));
+    closeMenu = null;
+    if (picker !== null) {
+      picker.close(false);
+      return;
+    }
+    const done = (): void => {
+      picker = null;
+    };
+    picker =
+      id === 'shape'
+        ? openShapesMenu({
+            host: host(),
+            anchor,
+            current: state.shape,
+            coarse,
+            onClose: done,
+            onPick: (choice) => {
+              pick('shape', choice);
+              handOver('shape');
+            },
+          })
+        : openStickerPicker({
+            host: host(),
+            anchor,
+            current: state.sticker ?? null,
+            coarse,
+            onClose: done,
+            onPick: (name) => {
+              state = { ...state, sticker: name };
+              actions.pickSticker?.(name);
+              pick('stickers');
+              handOver('stickers');
+            },
+          });
+  };
+
+  /** The emoji picker, hung from the Insert button. One at a time; a pick puts the emoji in the middle of the board and gives the board the keyboard. */
+  const openEmoji = (anchor: HTMLElement): void => {
+    closeMenu?.();
+    closeMenu = null;
+    picker?.close(false);
+    picker = openEmojiPicker({
+      host: host(),
+      anchor,
+      coarse: coarse || state.layout === 'phone',
+      onClose: () => {
+        picker = null;
+      },
+      onPick: (char) => {
+        actions.placeEmoji?.(char);
+        actions.focusBoard();
+      },
+    });
+  };
+
+  /** The small menu behind Connector (a connector with an arrow, or a plain line). */
+  const openChoices = (anchor: HTMLElement, id: 'connector'): void => {
+    closeMenu?.();
+    const entries: MenuEntry[] = CONNECTORS.map((entry) => ({ id: entry.id, label: entry.label, hint: entry.key }));
     anchor.setAttribute('aria-label', `${toolDef(id).label} menu`);
     closeMenu = openMenu(anchor, entries, (choice) => {
       pick(id, choice as ShapeChoice | ConnectorChoice);
@@ -63,16 +130,21 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
 
   const toolButton = (id: ToolId): HTMLButtonElement => {
     const def = toolDef(id);
-    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-tool', 'data-tool': id, 'aria-keyshortcuts': def.key });
+    const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-tool', 'data-tool': id, ...(def.key === '' ? {} : { 'aria-keyshortcuts': def.key }) });
     const glyph = h('span', { class: 'dc-wb-tool-glyph' });
     button.append(glyph);
-    const hasMenu = id === 'shape' || id === 'connector';
+    const opensPicker = PICKERS.has(id);
+    const hasMenu = id === 'connector' || opensPicker;
     if (hasMenu) {
-      button.setAttribute('aria-haspopup', 'menu');
+      button.setAttribute('aria-haspopup', opensPicker ? 'dialog' : 'menu');
       button.append(h('span', { class: 'dc-wb-tool-caret', 'aria-hidden': 'true' }, icon('chevron', 10)));
     }
     button.addEventListener('click', (event) => {
-      if (hasMenu && state.tool === id) openChoices(button, id);
+      if (opensPicker) {
+        // The first press picks the tool and shows its pictures; a click on the board then places the last choice.
+        if (state.tool !== id) pick(id, id === 'shape' ? state.shape : undefined);
+        openPicker(button, id as 'shape' | 'stickers');
+      } else if (hasMenu && state.tool === id) openChoices(button, id as 'connector');
       else {
         pick(id);
         // detail 0: Enter or Space on the button, not a click.
@@ -83,13 +155,15 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       button.addEventListener('keydown', (event) => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
-          openChoices(button, id as 'shape' | 'connector');
+          if (opensPicker) openPicker(button, id as 'shape' | 'stickers');
+          else openChoices(button, id as 'connector');
         }
       });
       // A right click or a long press opens the choices without having to pick the tool first.
       button.addEventListener('contextmenu', (event) => {
         event.preventDefault();
-        openChoices(button, id as 'shape' | 'connector');
+        if (opensPicker) openPicker(button, id as 'shape' | 'stickers');
+        else openChoices(button, id as 'connector');
       });
     }
     return button;
@@ -110,17 +184,55 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       if (effectiveMode(state) === 'edit') for (const action of selectionActions(state.selection.items, coarse || state.layout === 'phone')) entries.push({ id: `selection:${action.id}`, label: action.aria, ...(action.id === 'delete' ? { destructive: true } : {}) });
       if (entries.length > 0) entries.push({ separator: true });
       for (const id of more) {
-        if (id === 'shape') for (const shape of SHAPES) entries.push({ id: `shape:${shape.id}`, label: shape.label, hint: shape.key });
+        if (id === 'shape') entries.push({ id: 'picker:shape', label: 'Shapes…', hint: toolDef('shape').key });
+        else if (id === 'stickers') entries.push({ id: 'picker:stickers', label: 'Stickers…' });
         else if (id === 'connector') for (const entry of CONNECTORS) entries.push({ id: `connector:${entry.id}`, label: entry.label, hint: entry.key });
-        else entries.push({ id, label: toolDef(id).label, hint: toolDef(id).key });
+        else entries.push({ id, label: toolDef(id).label, ...(toolDef(id).key === '' ? {} : { hint: toolDef(id).key }) });
       }
       closeMenu = openMenu(button, entries, (choice) => {
         if (choice === 'selection:duplicate') return actions.duplicateSelection();
         if (choice === 'selection:delete') return actions.deleteSelection();
+        if (choice === 'picker:shape' || choice === 'picker:stickers') {
+          const id = choice === 'picker:shape' ? 'shape' : 'stickers';
+          pick(id, id === 'shape' ? state.shape : undefined);
+          // The menu gives the focus back to this button when it closes; the picker opens after that.
+          picker?.close(false);
+          picker = null;
+          openPicker(button, id);
+          return;
+        }
         const [tool, option] = choice.split(':');
-        if (tool === 'shape' || tool === 'connector') pick(tool, option as ShapeChoice | ConnectorChoice);
+        if (tool === 'connector') pick(tool, option as ConnectorChoice);
         else pick(choice as ToolId);
-        handOver((tool === 'shape' || tool === 'connector' ? tool : choice) as ToolId);
+        handOver((tool === 'connector' ? tool : choice) as ToolId);
+      });
+    });
+    return button;
+  };
+
+  /** Insert: Picture or video (the file picker, opened inside the click), Table and Emoji (its picker). Only where the board can change. */
+  const insertButton = (): HTMLButtonElement => {
+    const button = h(
+      'button',
+      { type: 'button', class: 'oc-sdk dc-wb-tool', 'data-tool': 'insert', 'aria-label': INSERT.label, title: INSERT.label, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      h('span', { class: 'dc-wb-tool-glyph' }, icon(INSERT.icon, 18)),
+    );
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-expanded') === 'true') {
+        closeMenu?.();
+        closeMenu = null;
+        return;
+      }
+      closeMenu?.();
+      const entries: MenuEntry[] = [{ id: 'picture', label: INSERT.picture }, { id: 'table', label: toolDef('table').label, hint: toolDef('table').key }];
+      if (actions.placeEmoji !== undefined) entries.push({ id: 'emoji', label: INSERT.emoji });
+      closeMenu = openMenu(button, entries, (choice) => {
+        if (choice === 'picture') actions.insertMedia?.();
+        else if (choice === 'emoji') openEmoji(button);
+        else {
+          pick('table');
+          handOver('table');
+        }
       });
     });
     return button;
@@ -148,6 +260,11 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       buttons.set(id, button);
       nodes.push(button);
     }
+    if (effectiveMode(state) === 'edit' && actions.insertMedia !== undefined) {
+      const insert = insertButton();
+      buttons.set('insert', insert);
+      nodes.push(insert);
+    }
     if (plan.more.length > 0) {
       const more = moreButton(plan.more);
       buttons.set('more', more);
@@ -169,7 +286,8 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       button.setAttribute('aria-pressed', String(on));
       button.setAttribute('aria-label', label);
       button.title = hintOf(label, keyFor(id));
-      button.setAttribute('aria-keyshortcuts', keyFor(id));
+      if (keyFor(id) === '') button.removeAttribute('aria-keyshortcuts');
+      else button.setAttribute('aria-keyshortcuts', keyFor(id));
       const glyph = button.querySelector('.dc-wb-tool-glyph');
       const name = iconFor(id);
       if (glyph && glyph.getAttribute('data-icon') !== name) {
@@ -206,7 +324,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
   const update = (next: ChromeState): void => {
     state = next;
     plan = toolbarPlan(state.layout, state.width, effectiveMode(state));
-    const key = `${plan.row.join(',')}|${plan.more.join(',')}`;
+    const key = `${plan.row.join(',')}|${plan.more.join(',')}|${effectiveMode(state)}`;
     if (key !== planKey) {
       planKey = key;
       build();
@@ -219,6 +337,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     update,
     dispose: () => {
       closeMenu?.();
+      picker?.close(false);
       el.removeEventListener('keydown', onKeydown);
     },
   };

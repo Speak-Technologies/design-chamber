@@ -1,5 +1,5 @@
 // Release zip for "Settings → Extensions → Add from zip" (docs/SPEC.md §5):
-// package.json, dist/, rules/, LICENSE, README.md at the zip root → design-chamber-<version>.zip.
+// package.json, dist/, rules/, LICENSE, THIRD-PARTY.md, README.md at the zip root → design-chamber-<version>.zip.
 // One zip for every OS: dist/ is plain JS (IIFE guests + the ESM service OpenChamber runs with
 // its own Node), names are `/`-separated and sorted, OS cruft is left out.
 // Run `npm run build` first. Publishing the zip anywhere is owner-gated.
@@ -14,7 +14,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The same list is the install tree .github/workflows/release.yml commits to the `release` branch
 // (test/package-tree.test.ts keeps the two equal).
-const INCLUDE = ['package.json', 'dist', 'rules', 'LICENSE', 'README.md'];
+const INCLUDE = ['package.json', 'dist', 'rules', 'LICENSE', 'THIRD-PARTY.md', 'README.md'];
 
 // Desktop cruft a macOS or Windows checkout may hold; never part of the extension.
 const OS_CRUFT = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);

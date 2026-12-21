@@ -147,6 +147,17 @@ test('release.yml installs the same files scripts/pack.mjs zips', () => {
   assert.deepEqual(copied, packed);
 });
 
+test('the install tree carries THIRD-PARTY.md, so the font and emoji licence notices ship with the files they cover', () => {
+  const pack = /const INCLUDE = \[([^\]]+)\]/.exec(read('scripts/pack.mjs'))?.[1] ?? '';
+  const packed = [...pack.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  assert.ok(packed.includes('THIRD-PARTY.md'), 'scripts/pack.mjs INCLUDE lacks THIRD-PARTY.md');
+  const copied = /for item in ([^;]+);/.exec(releaseYml())?.[1]?.trim().split(/\s+/) ?? [];
+  assert.ok(copied.includes('THIRD-PARTY.md'), 'release.yml install tree lacks THIRD-PARTY.md');
+  const notice = read('THIRD-PARTY.md');
+  assert.match(notice, /## Whiteboard fonts/);
+  assert.match(notice, /## Emoji picker data/);
+});
+
 test('release.yml publishes the release branch and a release-v tag, and never pushes master', () => {
   const text = releaseYml();
   assert.match(text, /refs\/heads\/release"/);

@@ -560,6 +560,271 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
 
+### KI-301: Finger drawing is on only when no pen has been seen, and there is no switch for a pen user who also wants to draw with a finger
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/input/pointer-input.ts` (`downRoute` input) · owner: ui-ux-developer, with a product decision first
+**What:** after a pen touches the board, a finger only pans for half a second, then draws again. There is no setting to make a finger always pan or always draw.
+**Who:** a tablet user with a pen · **Seen:** a finger draws when they meant to scroll once the pen has been idle
+**Happens:** a finger touch more than 500 ms after the last pen event · rare · **Effect:** a stray line (one undo step)
+**Why not fixed now:** the spec only asks for the 500 ms rule; a setting is a product question
+**Fix prompt:**
+> Ask the owner whether the Draw options row should have a "Pen only" switch. If yes: add a `penOnly` flag to `DrawState`, a toggle button in `chrome/tool-options.ts`, and pass it to the input layer so a touch becomes a pan whenever it is on and a pen has been seen this session. Test in `test/ui/model/board/draw-model.test.ts` and extend the `draw` part of `test/ui/visual/scenarios/whiteboard-draw.mjs`.
+
+### KI-302: Undo of Arrange snaps back instead of sliding
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/arrange.ts` · owner: ui-ux-developer
+**What:** Align, Distribute and Tidy up slide the items to their new spots, but Undo (and Redo) put them back at once with no slide.
+**Who:** anyone arranging a selection · **Seen:** the items jump on Undo
+**Happens:** every Undo or Redo of an Arrange step · **Effect:** looks abrupt next to the slide on the way in; nothing is lost
+**Why not fixed now:** the slide is driven by the arrange action, and Undo comes from the board's history with no hook for it; polish
+**Fix prompt:**
+> In `src/ui/whiteboard/editor/board-editor.ts`, when an Undo or Redo changes only the positions of items that are in view, hand the old and new frames to the same slide the arrange part uses (skip it under reduced motion and over 200 items). Extend the `arrange` part of `test/ui/visual/scenarios/whiteboard-organise.mjs` with a frame at 100 ms after Undo.
+
+### KI-303: Tidy up chooses its column count by a simple rule and can lay a mixed selection out in a way the user did not expect
+🟣 Minor · found 2026-12-21 · `src/ui/model/board/tidy.ts` · owner: ui-ux-developer
+**What:** Tidy up picks the number of columns from the selection's overall shape. A selection of very different sizes (a wide banner among notes) can end up in a grid that is correct but not what the user pictured. Undo restores it.
+**Who:** anyone tidying a mixed selection · **Seen:** one wide item making a column wider than the rest
+**Happens:** selections with one or two items much larger than the others · **Effect:** an extra Undo and a manual drag
+**Why not fixed now:** the rule is the specified one; a better heuristic needs a product look at real boards
+**Fix prompt:**
+> Collect five real mixed selections from the owner's boards, add them as cases in `test/ui/board/align-tidy.test.ts`, and try grouping by size class before choosing columns in `src/ui/model/board/tidy.ts`. Keep the existing cases green.
+
+### KI-304: The minimap draws the items layer again when the contents change while the view is panned away from every item
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/minimap.ts` (`drawBase`) · owner: ui-ux-developer
+**What:** the items layer is redrawn on any change to the page's contents, including a change (the agent's write, a remote edit) that lands off the visible area. On a 3,000-item board a burst of such changes redraws the whole layer each time.
+**Who:** someone with a very large board open while the agent edits it · **Seen:** none in the harness at 3,000 items (one redraw takes a few milliseconds)
+**Happens:** each change notice while the minimap is on · **Effect:** a few dropped frames at worst
+**Why not fixed now:** not seen to matter; a guess at a threshold would be speculative
+**Fix prompt:**
+> In `src/ui/whiteboard/minimap.ts`, coalesce `drawBase` to one call per animation frame and skip it when the changed items' boxes are all inside the already drawn marks. Measure with the `perf` part of `test/ui/visual/scenarios/whiteboard-organise.mjs` plus a loop of 50 remote changes.
+
+### KI-305: The Tidy up notice covers the top of a large selection
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/arrange.ts` (the notice goes through `host.say`) · owner: ui-ux-developer
+**What:** "Already lined up. Nothing moved." and the other Arrange notices appear at the top centre of the board, over the top handles of a selection that reaches that high.
+**Who:** anyone arranging a large selection · **Seen:** the notice over the rotate handle
+**Happens:** every Arrange notice with a tall selection · **Effect:** the handle is covered until the notice goes (a few seconds, or close it)
+**Why not fixed now:** the notice position is shared by every board notice
+**Fix prompt:**
+> Move the board notice below the top row when the selection's top edge is within 60 px of it, in the notice host in `src/ui/whiteboard/chrome/chrome.ts`, or let the notice be dismissed by a click on the board. Check at 320, 480 and 1400 px in the `arrange` part of `test/ui/visual/scenarios/whiteboard-organise.mjs`.
+
+### KI-306: Moving a section that holds a locked item leaves that item pointing at the moved section, and the notice does not say it stayed
+🟣 Minor · found 2026-12-21 · `src/shared/board/pages.ts` (`moveItemsToPageOps`, about lines 285 to 311) · owner: backend-developer
+**What:** when a section moves to another page and one of the items inside it is locked, the locked item stays on the old page but its `in` still names the moved section. `skippedLocked` stays 0, so the notice ("N items moved.") does not say a locked item stayed, and `parseBoard` reports a non-fatal `board-missing-ref`.
+**Who:** anyone moving a section that holds a locked item · **Seen:** a quiet notice and a board warning
+**Happens:** every time a moved section has a locked member · **Effect:** the locked item is left loose on the old page; nothing is lost
+**Why not fixed now:** `src/shared` is not the UI lane
+**Fix prompt:**
+> In `moveItemsToPageOps` count a locked member of a moved section in `skippedLocked` and clear its `in` (a `set` op with `in` removed). Add a case to `test/shared/board/pages.test.ts`: the board parses with no `board-missing-ref` and `skippedLocked` is 1. Gates: `npm run typecheck`, `node --test test/shared/board/pages.test.ts`.
+
+### KI-307: A search that runs out of its text budget with no match says "No matches."
+🟣 Minor · found 2026-12-21 · `src/ui/model/board/find-model.ts` (`countView`, about lines 61 to 64) · owner: ui-ux-developer
+**What:** the search reads at most 4,000,000 characters. If that runs out with no match, `findText` returns `more: true` but the bar says "No matches.", as if the whole board had been read.
+**Who:** someone searching a board near the 5 MB size cap · **Seen:** "No matches." for a word that is further down
+**Happens:** only on a board near the cap · **Effect:** a missed match
+**Why not fixed now:** only a board near the cap is affected
+**Fix prompt:**
+> In `countView`, when `more` is true and there are zero matches, say the search stopped early (for example "Stopped searching early. Narrow the search or search one page."). Add a test in `test/ui/board/find-model.test.ts`. Gates: `npm run typecheck`, `node --test test/ui/board/find-model.test.ts`.
+
+### KI-308: The eraser rebuilds every stroke before any box test, once per coalesced point
+🟣 Minor · found 2026-12-21 · `src/shared/board/ink/` (`eraseTargets`, which calls `readStroke` on each stroke) · owner: backend-developer
+**What:** while the eraser drags, each coalesced pointer point makes `eraseTargets` rebuild every stroke on the page (`readStroke`) before it tests the stroke's stored box. With 1,500 strokes a frame costs about 43 ms, with 3,000 about 87 ms.
+**Who:** someone erasing on a page with more than about a thousand strokes · **Seen:** the eraser lags behind the pointer
+**Happens:** every eraser drag on such a page · **Effect:** a choppy eraser; nothing is lost
+**Why not fixed now:** `src/shared` is not the UI lane, and normal boards are far below this
+**Fix prompt:**
+> In `eraseTargets`, test the stored `x`, `y`, `w`, `h` of each stroke against the eraser's box before calling `readStroke`, or cache the rebuilt strokes for the length of one eraser drag. Add a test with 3,000 strokes that counts `readStroke` calls (only the strokes near the eraser) and extend the perf part of `test/ui/visual/scenarios/whiteboard-draw.mjs`.
+
+### KI-309: A drawing the board refused stays painted for up to 3 seconds, and the eraser says "Erased N drawings." without knowing it worked
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/draw.ts` (settling) and `src/ui/whiteboard/tools/eraser.ts` · owner: ui-ux-developer
+**What:** `ToolHost.commit` does not say whether the editor accepted the change. When a drawing is refused (a full board, a failed apply) the settled line is still painted for up to 3 seconds and then vanishes, and the eraser announces "Erased N drawings." even when nothing was removed.
+**Who:** someone drawing or erasing on a full board, or when saving fails · **Seen:** a line that disappears, or an announcement that is wrong
+**Happens:** only when a change is refused · **Effect:** a short confusing moment; the board is correct
+**Why not fixed now:** it needs a change to the tool host contract
+**Fix prompt:**
+> Make `ToolHost.commit` return the editor's boolean. In `draw.ts` drop the settling line at once when it is false (the editor already says why). In `tools/eraser.ts` announce only when it is true. Test both with a fake host in `test/ui/board/` and add a full-board case to the draw scenario.
+
+### KI-310: 1,000 elbow connectors take about 900 ms to route each time the region is rebuilt
+🟣 Minor · found 2026-12-21 · `src/shared/board/route.ts` · owner: backend-developer
+**What:** elbow connectors are routed again for every region rebuild. With 1,000 of them that is about 900 ms, so a board full of elbow connectors stalls on load and on a big move.
+**Who:** someone with hundreds of elbow connectors on one page · **Seen:** a pause when opening or moving
+**Happens:** each region rebuild on such a page · **Effect:** a slow board, no wrong result
+**Why not fixed now:** `src/shared` is not the UI lane, and it needs a cache with a clear rule for when a route is stale
+**Fix prompt:**
+> In `src/shared/board/route.ts` cache the route per connector, keyed by both ends' boxes and the connector's style, and drop an entry when either end moves. Test that a second build of 1,000 connectors makes no route calls and that moving one end routes only that connector. Measure with the page of 1,000 connectors in `test/shared/board/`.
+
+### KI-311: The emoji picker's group tabs scroll sideways at 320 px and nothing shows there are more
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/emoji-picker.ts`, `src/ui/styles/whiteboard-emoji.css` · owner: ui-ux-developer
+**What:** at 320 px (and the 390 px phone) six of the ten group tabs fit across; the rest scroll sideways with no fade or arrow.
+**Who:** someone on the narrow rail · **Seen:** Search still finds everything, so no emoji is out of reach
+**Happens:** every time the picker opens at 320 or 390 px · **Effect:** the Objects, Symbols and Flags tabs are easy to miss
+**Why not fixed now:** the picker is complete and usable; a fade needs the same scroll-edge treatment other strips use, which is a small polish pass of its own
+**Fix prompt:**
+> In `.dc-wb-emoji-tabs` add the edge fade other scroll strips use (see the pages strip in `whiteboard-organise-pages.css`), toggled from a scroll listener in `emoji-picker.ts`. Add a check to `whiteboard-emoji.mjs` rail part that a fade shows at 320 px and is gone at 480 px.
+
+### KI-312: The Recently used tab with only a few emoji leaves a tall empty grid
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-emoji.css` · owner: ui-ux-developer
+**What:** the grid box is six rows tall whatever it holds, so Recently used with two emoji shows a large blank area under them.
+**Who:** anyone with few recent emoji · **Seen:** the picker looks half empty
+**Happens:** Recently used with fewer than a row or two of emoji · **Effect:** looks unfinished, nothing breaks
+**Why not fixed now:** a fixed height keeps the picker from jumping while the user switches tabs; the better answer (a hint line in the blank) is a design choice
+**Fix prompt:**
+> When Recently used holds fewer than 2 rows, show a muted line under them ("Emoji you place show up here.") in `emoji-picker.ts`, using the empty-state classes already in `whiteboard-emoji.css`. Cover it in the `emoji` part of `whiteboard-emoji.mjs`.
+
+
+### KI-313: Pasting an emoji into the emoji picker search finds nothing
+🟡 Nit · found 2026-12-21 · `src/ui/model/board/emoji-model.ts:151` (`searchEmoji`) · owner: ui-ux-developer
+**What:** the picker's search matches words in an emoji's name and keywords, never the emoji character itself, so pasting an emoji into the search box gives no results.
+**Who:** someone pasting an emoji instead of typing its name · **Seen:** visible: **No emoji match "😃"**
+**Happens:** paste an emoji into the picker search box · rare · **Effect:** they have to type a word or pick from the grid
+**Why not fixed now:** QA polish finding not being fixed now; the spec does not ask for it
+**Fix prompt:**
+> In `src/ui/model/board/emoji-model.ts` `searchEmoji` (about line 151), try the lookup of the whole query first with `lookupEmoji`: when the whole query is an emoji this build knows, return that entry before the word search. Add a case to `test/ui/model/board/emoji-model.test.ts` and run `npm run check`.
+
+
+### KI-314: Pasting large videos from another board can time out, report every file missing, and leave unused copies
+🟣 Minor · found 2026-12-21 · `src/service/whiteboard/media/store.ts:475` (`copy`) · owner: backend-developer
+**What:** `POST /whiteboards/:slug/media/copy` copies, hashes and sniffs every file in one request, and checks the board's 250 MB media cap only after each file is fully copied into staging. Past the host's 20 second request limit the guest says every file is missing while the service keeps adding them, and copies saved under a `-2` name that nothing uses count against the cap until they are cleaned up.
+**Who:** an end user pasting pictures and videos from one board into another · **Seen:** visible: every pasted file reported missing, then a board that is nearly full
+**Happens:** pasting several large videos between boards · rare · **Effect:** the paste looks failed but partly worked; unused copies take up the board's media allowance
+**Why not fixed now:** rare; the paste works for normal sizes
+**Fix prompt:**
+> In `src/service/whiteboard/media/store.ts` `copy()`, before `stage(board)`, read `mediaTotals(board.dir)` and refuse the file with `mediaOverBoardCapMessage` when `totals.bytes + located.size > BOARD_MEDIA_BYTES_MAX`. Add a test case in `test/service/whiteboard/media-routes.test.ts` (a copy that would go over the cap is refused before anything is staged) and run `npm run check`.
+
+
+### KI-315: The three arrow stickers read the same: "Arrow pointing…" cut off
+🟣 Minor · found 2026-12-21 · `src/shared/board/stickers.ts:145`, `src/ui/whiteboard/tools/stickers.ts` · owner: ui-ux-developer
+**What:** the right, left, down and up arrows are named "Arrow pointing right", "Arrow pointing left" and so on, and in the Stickers picker's name line and tooltips the name is cut at the width, so the arrows all read "Arrow pointing…".
+**Who:** someone picking a sticker by its name, and a screen reader user only if the name is cut in what they hear · **Seen:** visible: three names that look identical
+**Happens:** the Stickers picker at 320 and 390 px · **Effect:** the picture is the only way to tell them apart
+**Why not fixed now:** polish found in browser testing; the stickers work and each button keeps its full name for a screen reader
+**Fix prompt:**
+> Show the whole name or a distinct short one in the Stickers picker (`src/ui/whiteboard/tools/stickers.ts`): let the name line wrap to two lines or put the full name in the button's `title`. If the labels in `src/shared/board/stickers.ts` are shortened ("Arrow right", "Arrow left", "Arrow down", "Arrow up") the backend owner changes them there. Add a check to the stickers part of `whiteboard-draw.mjs` that no two visible names are the same at 320 px.
+
+### KI-316: The phone Pages sheet shows about five of twenty rows and feels tight
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/pages-bar.ts`, `src/ui/styles/whiteboard-organise-pages.css` · owner: ui-ux-developer
+**What:** on the 390 px phone the Pages sheet lists 44 px rows under a header and a foot with Add page, so with 20 pages only about five rows are in view at once.
+**Who:** someone with many pages on a phone · **Seen:** visible: a short list that scrolls a lot
+**Happens:** a board with 14 or more pages on the phone · **Effect:** more scrolling to find a page; nothing breaks
+**Why not fixed now:** it scrolls and every page is reachable; the sheet's height is a design choice
+**Fix prompt:**
+> Let the Pages sheet take more of the phone's height (up to about 80%) and trim the sheet's head and foot padding in `whiteboard-organise-pages.css`, keeping the 44 px rows. Check with 20 pages at 390 x 844 in `whiteboard-organise-pages.mjs` that at least eight rows show.
+
+### KI-317: The rail's page strip with 50 pages shows only "Page 1", and Add page and Add inside… are greyed out without a reason
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/page-strip.ts`, `src/ui/whiteboard/pages-bar.ts` · owner: ui-ux-developer
+**What:** at 320 px the strip shows the open page and nothing says there are 49 more, and once the board has its 50 pages the Add page and Add inside… menu rows are disabled with no line saying why.
+**Who:** someone with a large board on the narrow rail · **Seen:** visible: one tab and two dead rows
+**Happens:** 50 pages at 320 px · **Effect:** they may not find the other pages, and think Add is broken
+**Why not fixed now:** reaching the pages through the Pages control works, and 50 pages is the cap
+**Fix prompt:**
+> In `page-strip.ts` show a count on the strip ("Page 1 of 50") when more than one page exists and the tabs do not all fit. In `pages-bar.ts` give the disabled Add page and Add inside… rows the menu kit's `reason` line ("A board has at most 50 pages."). Cover both in `whiteboard-organise-pages.mjs` at 320 px with 50 pages.
+
+### KI-318: Phone menus (table options, More tools with a selection) cut their last row with no sign that they scroll
+🟣 Minor · found 2026-12-21 · `src/ui/components/kit.ts` (`openMenu`), `src/ui/styles.css` (`.oc-sdk-popup`) · owner: ui-ux-developer
+**What:** a menu taller than the room it has scrolls, but the last row sits half cut at the edge and nothing hints there is more. The menu now never goes past the window's edge, so every row is reachable, but a cut row is still not a clear sign.
+**Who:** anyone on a phone opening a long menu · **Seen:** visible: a half row at the bottom
+**Happens:** the table options menu, and More tools while something is selected, on the phone and in landscape · **Effect:** a tool or an option can be missed
+**Why not fixed now:** the rows are all reachable by scrolling, so the harm is discoverability only
+**Fix prompt:**
+> In `openMenu` snap the menu's height down to a whole number of rows when it has to scroll (so the last visible row is never cut), and add a soft fade at the foot while there is more below (a mask on `.oc-sdk-popup[data-scrolls]`, removed at the end of the scroll). Cover it in `whiteboard-landscape.mjs` (the More tools menu at 667 x 375 shows only whole rows).
+
+### KI-319: Phone formatting row: a divider with an empty half after Connect to…, and the rail's "Replaced 8 in 7 items" notice is small and low contrast in light
+🟡 Nit · found 2026-12-21 · `src/ui/whiteboard/chrome/format-row.ts`, `src/ui/styles/whiteboard.css`, `src/ui/model/board/find-model.ts:115` · owner: ui-ux-developer
+**What:** on the phone, once Connect to… is in the formatting row, the Duplicate and Delete group wraps onto its own line with a divider that has nothing on its left. And on the rail at 320 px the notice after Replace all ("Replaced 8 in 7 items.") is small olive text that is hard to read in the light theme.
+**Who:** a phone user with one item selected; someone using Find and replace on the narrow rail · **Seen:** visible in both
+**Happens:** every time those two states show · **Effect:** looks untidy; the notice is harder to read than it should be
+**Why not fixed now:** nothing is lost; both are polish
+**Fix prompt:**
+> In `format-row.ts` drop the divider when it would be the first thing on a wrapped line. For the notice use the success tone's text colour with the normal 0.8125rem size in `whiteboard.css` and check its contrast against `--oc-elevated` in light and dark at 320 px in `whiteboard-organise-find.mjs`.
+
+### KI-320: Connect to… by keyboard takes eight keys from a selected item, and the first Tab picks the first item on the page, not one near the selection
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/connect-pick.ts`, `src/ui/model/board/connect-pick-model.ts` · owner: ui-ux-developer
+**What:** to connect two items without a pointer the user presses F6 to reach the formatting row, arrows to Connect to…, Enter, then Tab until the target is outlined. Tab starts at the first item in reading order on the page, which is rarely near the selected item.
+**Who:** keyboard users · **Seen:** visible: the outline starts far from the item
+**Happens:** every keyboard connection on a board with more than a few items · **Effect:** many Tab presses for a target that is next to the source
+**Why not fixed now:** it works and says each name; the owner asked for click only plus a keyboard route, not a short one
+**Fix prompt:**
+> In `connect-pick-model.ts` start the Tab order at the item nearest the selected one (by distance between their centres) and walk outward in reading order from there, Shift+Tab the other way. Add the check to the `connect` part of `whiteboard-emoji.mjs`: from a selected sticky the first Tab outlines a neighbour within 400 px.
+
+
+### KI-321: Five more file name cleaners lack the Windows device name rule
+🟣 Minor · found 2026-12-21 · `src/shared/data/data-json.ts:414`, `src/shared/system-json.ts:1717`, `src/shared/export-names.ts:12`, `src/service/references/types.ts:126` · owner: backend-developer
+**What:** on Windows a name whose first part (before the first dot, minus spaces before that dot) is a device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9`, `LPT0` to `LPT9`, and the superscript forms `COM¹`, `COM²`, `COM³`, `LPT¹`, `LPT²`, `LPT³`) is opened as the device, so a file saved as `CON .png` or `nul . x.csv` does not land on disk as a file. Commit `d4908153` added one helper, `isWindowsDeviceName` in `src/shared/file-name.ts`, and uses it for design reference names (`cleanReferenceName`) and whiteboard media names (`media-rel.ts`). These name cleaners do not use it yet: `src/shared/data/data-json.ts` line 414 (no trim of spaces before the dot), `src/shared/system-json.ts` lines 1717 and 1742 (no superscripts, no trim), `src/shared/export-names.ts` lines 12 and 28 (the whole stem is checked, so `CON .x` and the superscript forms pass), and `src/service/references/types.ts` line 126 `isReferenceName` (no device check).
+**Who:** a Windows user, or an agent writing on Windows, who names a data source, a design system file, an export or a reference that way · **Seen:** visible: the write fails or the file does not land on disk
+**Happens:** one of those names is written on Windows · **Effect:** a failed or lost write, not a wrong file elsewhere
+**Why not fixed now:** a small real bug in the name cleaners; the shared helper exists and can be adopted one cleaner at a time
+**Fix prompt:**
+> In each place call `isWindowsDeviceName` from `src/shared/file-name.ts` and give a refused name the same `-file` rename `cleanReferenceName` uses; add a hostile-name case (`CON .png`, `nul . x.csv`, `COM¹.txt`) to each cleaner's tests; one cleaner at a time, tests first.
+
+### KI-322: Landscape phone Pages sheet shows one page row and cuts the second
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-organise-pages.css`, `src/ui/whiteboard/pages-bar.ts` · owner: ui-ux-developer
+**What:** in landscape on a phone the Pages sheet is about 195 px tall, so it shows one page row plus Add page and cuts the second row off.
+**Who:** someone with several pages on a landscape phone · **Seen:** visible: only one page is in view and the next is half cut
+**Happens:** opening the Pages sheet on a phone in landscape · **Effect:** more scrolling and a cramped list; nothing breaks
+**Why not fixed now:** polish found in browser testing; every page is still reachable by scrolling
+**Fix prompt:**
+> Let the Pages sheet use more of the free height in landscape (or show a page count in its head) in `whiteboard-organise-pages.css` and `pages-bar.ts`, keeping the 44 px rows. Check in `whiteboard-landscape.mjs` with several pages at 844 x 390 (screenshot `bt6b3-p-844/p844-dark-chrome-01-pages.png`) that at least two whole rows show.
+
+### KI-323: Landscape message box after Send is squeezed to two lines and cuts its confirmation
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard.css`, `src/ui/whiteboard/chrome/chrome.ts` · owner: ui-ux-developer
+**What:** in landscape at 667 and 844 px, after Send the message field narrows to about 190 px, so the placeholder wraps to two lines and the confirmation is cut to "Started a new chat with your me…".
+**Who:** someone using Ask the agent on a landscape phone · **Seen:** visible: a two-line placeholder and a cut sentence
+**Happens:** sending a message from the ask bar in landscape · **Effect:** the confirmation cannot be read in full; cosmetic
+**Why not fixed now:** polish found in browser testing; the message is still sent
+**Fix prompt:**
+> Let the confirmation use a line of its own or shorten it in the ask bar (`src/ui/whiteboard/chrome/chrome.ts`, `src/ui/styles/whiteboard.css`) so the field keeps a readable width and "Started a new chat with your message." is not cut (screenshot `bt6b3-landscape/land-667-dark-wb-landscape-04-sent.png`). Check in `whiteboard-landscape.mjs` at 667 x 375 and 844 x 390 that the field does not wrap its placeholder and the confirmation is not cut.
+
+### KI-324: The More tools menu has no scroll cue when a row lines up with the edge
+🟣 Minor · found 2026-12-21 · `src/ui/components/kit.ts` (`openMenu`), `src/ui/styles.css` (`.oc-sdk-popup`) · owner: ui-ux-developer
+**What:** when the More tools menu has more rows than fit and a row boundary lines up with its bottom edge (at 844 px with a selection), the last rows are hidden with nothing to hint they are there.
+**Who:** someone on a phone or in landscape opening More tools · **Seen:** visible: the menu looks complete while rows are below
+**Happens:** More tools with a selection at 844 px · **Effect:** a tool can be missed
+**Why not fixed now:** the rows scroll and are reachable; discoverability only (same area as KI-318)
+**Fix prompt:**
+> Add a fade at the menu’s foot while it has more to scroll, or keep a half row visible at the edge, in `openMenu` (`src/ui/components/kit.ts`) and `.oc-sdk-popup[data-scrolls]` in `src/ui/styles.css` (screenshot `bt6b3-p-build/p844-dark-build-04-more.png`). Check in `whiteboard-landscape.mjs` that the More tools menu at 844 x 390 shows a scroll cue when more rows are below.
+
+### KI-325: More tools with a selection opens with Duplicate and Delete on top
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/toolbar.ts`, `src/ui/whiteboard/chrome/toolbar-model.ts` · owner: ui-ux-developer
+**What:** with an item selected the More tools menu lists Duplicate and Delete first, so on a short screen the real tools are pushed down and out of view.
+**Who:** someone using More tools while something is selected on a short phone screen · **Seen:** visible: the tools they opened the menu for are below the fold
+**Happens:** opening More tools with a selected item on a short screen · **Effect:** extra scrolling to reach the tools
+**Why not fixed now:** polish found in browser testing; every row is reachable
+**Fix prompt:**
+> Put Duplicate and Delete after the tool rows in the More tools menu (`toolbar.ts`, `toolbar-model.ts`) so the tools stay at the top on short screens, and update the toolbar model test and the menu order check in `whiteboard-landscape.mjs`.
+
+### KI-326: Emoji picker cuts its third grid row mid-cell at 640 x 360 and 667
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/tools/emoji-picker.ts`, `src/ui/styles/whiteboard.css` · owner: ui-ux-developer
+**What:** at 640 x 360 and 667 the emoji picker’s third grid row is cut mid-cell, and a clipped cell with a hover background shows as a pale pill at the edge.
+**Who:** someone picking an emoji on a landscape phone · **Seen:** visible: a half cell and a pale pill at the bottom edge
+**Happens:** opening the emoji picker at 640 x 360 or 667 · **Effect:** looks untidy; every emoji is still reachable by scrolling
+**Why not fixed now:** polish found in browser testing
+**Fix prompt:**
+> Snap the emoji grid’s height to whole rows in `emoji-picker.ts` / `whiteboard.css` so a row is never cut mid-cell, and clear the hover background on clipped cells (screenshot `bt6b3-p-640/p640-light-emoji-01-search.png`). Check in `whiteboard-emoji.mjs` at 640 x 360 and 667 that the grid’s last visible row sits flush with the edge.
+
+### KI-327: Landscape selection bar hides an item low on the board and the board does not scroll to keep it clear
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/format-row.ts`, `src/ui/whiteboard/editor/board-editor.ts`, `src/ui/styles/whiteboard.css` · owner: ui-ux-developer
+**What:** in landscape the 54 px selection bar sits on the bottom of the board, so a selected item low on the board is hidden while its bar is open, and the board does not scroll to keep it clear.
+**Who:** someone selecting an item near the bottom of a board in landscape · **Seen:** visible: the selected item is covered by the bar
+**Happens:** selecting an item low on the board on a landscape phone · **Effect:** the item cannot be seen while it is selected
+**Why not fixed now:** polish found in browser testing; deselecting shows it again
+**Fix prompt:**
+> When the selection bar opens in landscape, scroll or pan the board so the selected item stays clear above the bar in `board-editor.ts` / `format-row.ts` (screenshot `bt6b3-landscape/land-844-dark-wb-landscape-selected-01.png`). Add a check in `whiteboard-landscape.mjs`: select an item low on the board and assert its box sits above the bar’s top edge.
+
+### KI-328: The whiteboard-media phone-390 02-uploading shot catches the tile mid fade-in
+🟣 Minor · found 2026-12-21 · `test/ui/visual/scenarios/whiteboard-media.mjs` · owner: ui-ux-developer
+**What:** the phone-390 `02-uploading` screenshot is taken during the 160 ms tile fade-in, so the tile still looks translucent in the shot.
+**Who:** maintainers and reviewers reading the visual harness shots · **Seen:** visible in the screenshot only
+**Happens:** running `whiteboard-media` · always · **Effect:** the shot misrepresents the tile’s settled look; no user-facing bug
+**Why not fixed now:** test-only polish found in browser testing
+**Fix prompt:**
+> In `test/ui/visual/scenarios/whiteboard-media.mjs`, wait about 200 ms after the tile appears (before taking the phone-390 `02-uploading` shot) so the 160 ms fade-in has finished. Re-run `npm run build` and `node test/ui/visual/shoot.mjs '^whiteboard-media$' --out <scratch>`.
+
+### KI-329: No board has a Present button in landscape or on the phone yet
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/toolbar.ts`, `src/ui/whiteboard/chrome/page-strip.ts` · owner: ui-ux-developer
+**What:** no board has a Present button in landscape or anywhere on the phone yet. Present on a board is planned as W6 (`documentation/specs/phase-4-whiteboard-technical.md`) and `documentation/features/whiteboard.md` lists it with Templates and Board ZIP import as not built yet, so Present from the strip could not be tested.
+**Who:** someone wanting to present a board on a phone or in landscape · **Seen:** visible: no Present control on a board
+**Happens:** opening a board on a phone or in landscape · **Effect:** Present cannot be started from a board yet
+**Why not fixed now:** Present on a board is not built yet (W6)
+**Fix prompt:**
+> When W6 builds Present on a board (`src/shared/board/present.ts`, `src/ui/whiteboard/present.ts`), add the Present control to the board’s strip and More tools at every width including the phone and landscape, and add the check to `whiteboard-landscape.mjs` and the phone scenario.
+
 ### KI-401: The visual harness draws no embedded parts
 🟣 Minor · found 2026-12-21 · `src/guest/fake-services.ts`, `src/guest/fakes/data.ts` · owner: backend-developer
 **What:** the harness's fake renders return the design's HTML without the bundler, so an `<img data-dc-part>` shows its alt text there, not the picture the real service draws.

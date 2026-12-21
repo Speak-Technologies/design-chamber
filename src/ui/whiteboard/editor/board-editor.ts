@@ -12,22 +12,26 @@ import type { KnownArtifactSummary } from '../../../shared/api.ts';
 import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
-import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort } from '../../../guest/whiteboard/clipboard.ts';
+import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
 import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
 import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
-import { btn, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
+import { btn, confirmDialog, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
 import { createNotices } from '../../components/notices.ts';
 import { createRestoreFlow } from '../../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../../components/versions-drawer.ts';
-import { client, feed, flows, guestHost, store } from '../../guest.ts';
+import { client, feed, flows, guestHost, host as hostCalls, store } from '../../guest.ts';
+import { mountOrganise, type Organise } from '../organise.ts';
 import { askResultText } from '../../model/ask-bar-model.ts';
+import { drawSummary } from '../../model/board/draw-model.ts';
 import { isMacPlatform } from '../../model/board/keys.ts';
+import { isMenuShape } from '../../model/board/shapes-menu-model.ts';
 import { mountA11yTree } from '../a11y-tree.ts';
 import { initialChromeState, mountBoardChrome } from '../chrome/chrome.ts';
+import { mountItemControls } from './item-controls.ts';
 import { changeable } from '../chrome/format-model.ts';
 import { palettesFor } from '../chrome/palettes.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from '../chrome/port.ts';
@@ -36,6 +40,11 @@ import { isTyping } from '../input/pointer-input.ts';
 import { createBoardView } from '../render/board-surface.ts';
 import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
+import { createInsertTool, type InsertTool } from '../tools/insert.ts';
+import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
+import { leftUploadsSentence } from '../../model/board/media/insert-plan.ts';
+import { createCropController, type CropController } from '../media/crop.ts';
+import { notBroughtSentence, pasteChoice, retargetMedia } from '../../model/board/media/paste-plan.ts';
 import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ItemContext } from '../../types/registry.ts';
 import { mountBoardCommentsUi, type BoardComments } from './board-comments.ts';
@@ -83,7 +92,7 @@ import {
 } from './editor-model.ts';
 
 /** `parts`: what the editor is made of, for the visual harness's scenario (never read by the app). */
-export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc } };
+export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc; media: MediaLayer; insert: InsertTool; crop: CropController } };
 
 /** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
 const LEAVE_WAIT_MS = 4000;
@@ -272,15 +281,16 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   };
 
   /** Every edit of the user's goes here: an add past the board's cap is refused with the limit named, nothing changed. */
-  const commit = (ops: BoardOp[], label: string): void => {
-    if (ops.length === 0) return;
+  const commit = (ops: BoardOp[], label: string): boolean => {
+    if (ops.length === 0) return true;
     const full = capRefusal(doc.state().board, ops);
     if (full !== null) {
       say(full, 'warning', 'editor-board-full');
-      return;
+      return false;
     }
     const outcome = doc.apply(ops, label);
     if (!outcome.ok) say(outcome.message, 'warning');
+    return outcome.ok;
   };
 
   let takenCache: { board: BoardFile | null; taken: (id: string) => boolean } | null = null;
@@ -290,7 +300,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     return takenCache.taken(id);
   };
 
+  // Pictures, video and uploads (W2): made before the view, which draws pictures from it.
+  const media = createMediaLayer({ slug, client, doc: root.ownerDocument, coarse: ctx.device.coarse, phone: layout === 'phone', onTiles: () => paintChrome() });
+
   const view = createBoardView(stage, {
+    media: media.pictures,
     onOps: (ops, label) => commit(ops, OP_WORDS[label]),
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
@@ -301,6 +315,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onSelectionChange: () => {
       if (!live()) return;
       attachChip = true;
+      tools.table.sync();
       paintSelection();
     },
     onSchemeChange: (scheme) => {
@@ -310,6 +325,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (!live()) return;
       chrome.update({ zoom: camera.scale });
       chrome.refreshPins();
+      media.follow();
+      tools.table.followCamera();
+      crop.follow();
+      organise?.follow();
       // The screen-reader mirror re-sorts every item by distance from the middle: once the view rests, not every frame.
       clearTimeout(cameraRest);
       cameraRest = setTimeout(() => live() && a11y.update(), CAMERA_REST_MS);
@@ -322,10 +341,18 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     taken,
     gridOn: () => gridOf(doc.state().board) !== 'none',
     readOnly: () => readOnlyIn(doc.state()),
+    popupHost: () => ctx.actions.host,
+    // A table's cell and a colour change are said through the mirror's live region (made just below the tools).
+    announce: (text) => {
+      if (live()) a11y.announce(text);
+    },
+    onCrop: (id) => {
+      if (live() && mode === 'edit') crop.open(id);
+    },
     onToolChange: (tool, option) => {
       if (!live()) return;
       if (tool !== 'comment') comments?.stopTool();
-      chrome.update({ tool, ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) });
+      chrome.update({ tool, draw: tools.draw(), route: tools.route(), sticker: tools.sticker(), ...(tool === 'shape' && option !== 'connector' && option !== 'line' ? { shape: option } : {}), ...(tool === 'connector' && (option === 'connector' || option === 'line') ? { connector: option } : {}) });
     },
     onOtherTool: (tool) => {
       if (tool === 'comment' && live()) comments?.startTool();
@@ -364,7 +391,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       doc.undo();
       return true;
     },
+    say,
+    coarse: ctx.device.coarse,
+    // The agent removed a table while a cell was typed in: the words wait in the same notice as an item's.
+    onTableGone: (was, kept, words) => {
+      if (live()) waitFor({ kind: 'item', ...was, kept, words });
+    },
   });
+
+  media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
+  const crop = createCropController({ view, commit, readOnly: () => readOnlyIn(doc.state()), say, hold: (rel) => media.hold(rel), coarse: ctx.device.coarse });
+  const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say });
 
   // ---------------------------------------------------------------- the board's own menu (right click, long press)
   /** Where the menu opens: a point on the board the menu hangs from; focus that lands on it goes back to the board. */
@@ -419,10 +456,31 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (!outcome.ok) say(outcome.message, 'warning');
   };
 
-  const parts = viewActions(view, (tool, option) => tools.setTool(tool, option === 'rect' || option === 'rounded' || option === 'ellipse' || option === 'diamond' || option === 'connector' || option === 'line' ? option : undefined));
+  const parts = viewActions(view, (tool, option) => tools.setTool(tool, option === 'connector' || option === 'line' || isMenuShape(option) ? option : undefined));
+  /** The organising parts (arrange, minimap, find, links, nested pages): made once the view and the chrome exist. */
+  let organise: Organise | null = null;
   const actions: ChromeActions = {
     ...parts,
+    extraControls: (items) => [...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
+    say: (text) => say(text, 'info', 'editor-organise'),
     setTool: (tool, option) => tools.setTool(tool, option),
+    setDraw: (patch) => {
+      tools.setDraw(patch);
+      chrome.update({ draw: tools.draw() });
+      a11y.announce(drawSummary(tools.draw()));
+    },
+    setRoute: (route) => {
+      tools.setRoute(route);
+      chrome.update({ route: tools.route() });
+    },
+    pickSticker: (name) => {
+      tools.pickSticker(name);
+      chrome.update({ sticker: tools.sticker() });
+    },
+    swapShape: (choice) => {
+      tools.swapShape(choice);
+      chrome.update({ shape: tools.shape() });
+    },
     undo: undoOnce,
     redo: () => void doc.redo(),
     selectPage,
@@ -560,6 +618,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
+    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id) } : {}),
   };
 
   const chrome = mountBoardChrome({
@@ -572,6 +631,60 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   });
   stage.append(chrome.el, notices.el, screen, menuAnchor);
   const a11y = mountA11yTree(view, { mindmap: tools.mindmap, notes: () => commentNotes(comments?.comments() ?? [], pageId) });
+  // F6 into the selected item's toolbar (its table buttons, then the format row), F2 Alt text, Enter on a picture Crop.
+  const itemControls = mountItemControls({
+    element: view.element,
+    selected: selectedItems,
+    controls: () => [...tools.table.controls(), ...chrome.formatControls()],
+    tableMenu: () => tools.table.openMenu(),
+    crop: () => (readOnlyIn(doc.state()) ? null : (id: string) => crop.open(id)),
+    announce: (text) => a11y.announce(text),
+    // While Connect to… waits for a pick, Enter and F6 belong to it.
+    live: () => live() && !tools.connect.active(),
+  });
+
+  // Organising: arrange, minimap, find and replace, item links, nested pages (WP-W5). One port, see organise-host.ts.
+  organise = mountOrganise({
+    view,
+    stage,
+    layout,
+    coarse: ctx.device.coarse,
+    board: () => doc.state().board,
+    pageId: () => pageId,
+    selectPage,
+    readOnly: () => readOnlyIn(doc.state()),
+    commit,
+    say,
+    announce: (text) => a11y.announce(text),
+    popupHost: () => ctx.actions.host,
+    focusBoard: () => view.element.focus({ preventScroll: true }),
+    openExternal: (url) =>
+      confirmDialog(ctx.actions.host, {
+        title: 'Open this link in your browser?',
+        body: h('p', null, h('code', { class: 'dc-path' }, url)),
+        confirmLabel: 'Open in browser',
+        onConfirm: async () => {
+          await hostCalls.openUrl(url);
+        },
+      }),
+    goTo: (target) => {
+      if (target.page !== pageId) selectPage(target.page);
+      // A target inside a hidden section: the section is shown first (one undo step), so the jump has something to land on.
+      if (target.reveal !== null) {
+        if (readOnlyIn(doc.state())) say('That item is inside a hidden section. Show the section to see it.', 'info', 'editor-link-hidden');
+        else if (commit([{ op: 'set', id: target.reveal, props: { hidden: false } }], 'Show section')) say('Showed the hidden section that holds it.', 'info', 'editor-link-hidden');
+      }
+      if (target.item === null) view.fit('page');
+      else {
+        view.setSelection([target.item]);
+        if (target.topic !== null) tools.mindmap.setFocus({ map: target.item, topic: target.topic });
+        view.fit('selection');
+      }
+    },
+    focusTopic: (map, topic) => tools.mindmap.setFocus({ map, topic }),
+    selection: () => view.selection(),
+  });
+  chrome.setPagesEl(organise.pagesEl);
 
   // ---------------------------------------------------------------- doc to view and chrome
   const chromeOf = (state: BoardDocState): Partial<ChromeState> => {
@@ -583,7 +696,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       canRedo: state.canRedo && mode === 'edit',
       save: state.save,
       notices: [...state.notices, ...said],
-      empty: state.phase === 'ready' && page !== null && page.items.length === 0,
+      // An upload tile on an empty board is its first item on the way: the hint steps aside.
+      empty: state.phase === 'ready' && page !== null && page.items.length === 0 && media.tileCount() === 0,
       loading: state.phase === 'loading',
       readOnlyReason: mode === 'edit' ? state.readOnlyReason : null,
       selection: { items: selectedItems() },
@@ -656,6 +770,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (page !== null && (shown === null || shown.page !== page || shown.readOnly !== readOnly || shown.grid !== grid)) {
       view.setPage(page, { grid, readOnly });
       shown = { page, readOnly, grid };
+      media.sync();
+      tools.table.sync();
+      crop.sync();
       // An item came or went: the drawer says again which comments lost theirs.
       comments?.boardChanged();
     }
@@ -663,6 +780,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     chrome.update(chromeOf(state));
     a11y.update();
     paintSelection();
+    organise?.update();
+    tools.connect.refresh();
     askBar.el.hidden = state.board === null;
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
@@ -699,6 +818,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const items = selectedItems();
     chrome.update({ selection: { items } });
     a11y.update();
+    organise?.update();
+    tools.connect.refresh();
     const page = pageById(doc.state().board, pageId);
     askBar.setChipLabel(attachChip && page !== null ? { tag: '', text: boardAskChip(items, page.title), where: '' } : null);
   };
@@ -885,6 +1006,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let perLine = false;
   scope.listen(stage, 'compositionstart', () => void (composing = true));
   scope.listen(stage, 'compositionend', () => void (composing = false));
+  // Keys the organising parts own (find, minimap): anywhere in the editor, so Ctrl/Cmd+F is never the browser's find.
+  scope.listen(shell, 'keydown', (event: KeyboardEvent) => {
+    if (!event.defaultPrevented && organise?.key(event) === true) event.preventDefault();
+  });
   scope.listen(stage, 'keydown', (event: KeyboardEvent) => {
     perLine = event.shiftKey && (event.key === 'V' || event.key === 'v' || event.code === 'KeyV');
     if (event.defaultPrevented || mode !== 'edit') return;
@@ -909,7 +1034,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const board = doc.state().board;
     const ids = view.selection();
     if (port === null || board === null || ids.length === 0) return;
-    const copied = copyItems(board, ids, slug);
+    // In a table's cells: the cells as text a spreadsheet takes (no formula runs), not the table item.
+    const cells = tools.table.copy();
+    if (cells !== null) {
+      event.preventDefault();
+      port.setData('text/plain', cells);
+      if (cut && !readOnlyIn(doc.state())) tools.table.clearRange();
+      return;
+    }
+    const copied = copyItems(board, ids, slug, media.shaOf);
     if (!copied.ok) {
       say(copied.message, 'info');
       return;
@@ -924,9 +1057,27 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const port = clipboardOf(event);
     const board = doc.state().board;
     if (port === null || board === null || pageId === null || readOnlyIn(doc.state())) return;
-    const data = readPaste(port, memory);
+    // Files (a screenshot, pictures copied in a file manager, a CSV): uploaded or made into a table. A spreadsheet
+    // puts its cells and a picture of them together: the cells win (paste-plan.ts).
+    const files = [...(event.clipboardData?.files ?? [])];
+    const choice = pasteChoice({ plain: port.getData('text/plain'), html: port.getData('text/html'), files: files.length });
+    if (choice.kind === 'files') {
+      event.preventDefault();
+      insert.pasteFiles(files);
+      return;
+    }
+    if (choice.kind === 'table') {
+      event.preventDefault();
+      insert.pasteGrid(choice.grid);
+      return;
+    }
+    const read = readPaste(port, memory);
+    // One spreadsheet cell: its words, even when only the HTML carried them.
+    const data = choice.kind === 'text' ? { kind: 'text' as const, text: choice.text } : read;
     if (data === null) return;
     event.preventDefault();
+    // Spreadsheet cells: into the table being edited, else a new table.
+    if (data.kind === 'text' && insert.pasteCells(data.text)) return;
     const box = view.element.getBoundingClientRect();
     const middle = view.toWorld({ x: box.width / 2, y: box.height / 2 });
     let result;
@@ -935,7 +1086,13 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       const again = pasteRun !== null && pasteRun.json === data.json;
       const n = again && pasteRun !== null ? pasteRun.n + 1 : 0;
       pasteRun = { json: data.json, n };
-      result = again ? pasteItems(board, pageId, data.json, { offset: { dx: BOARD_DUPLICATE_OFFSET * n, dy: BOARD_DUPLICATE_OFFSET * n } }, slug) : pasteItems(board, pageId, data.json, { at: middle }, slug);
+      const place = again ? { offset: { dx: BOARD_DUPLICATE_OFFSET * n, dy: BOARD_DUPLICATE_OFFSET * n } } : { at: middle };
+      result = pasteItems(board, pageId, data.json, place, slug);
+      // Pictures and videos of another board: their files are brought first, then the items land (one undo step).
+      if (result.ok && result.assets.length > 0) {
+        void pasteWithMedia(pageId, data.json, place, result.assets);
+        return;
+      }
     } else result = pasteText(board, pageId, data.text, middle, { perLine });
     if (!result.ok) {
       say(result.message, 'info');
@@ -951,6 +1108,32 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
     if (!disposed && tools.editor.isOpen()) tools.editor.close('commit');
   });
+
+  /** A paste from another board that shows its files: copy them in, point the items at the copies, then paste. */
+  const pasteWithMedia = async (onPage: string, json: string, place: PastePlace, assets: readonly { source: string; rel: string }[]): Promise<void> => {
+    const from = assets[0]?.source ?? '';
+    const slow = setTimeout(() => live() && say(`Bringing ${assets.length === 1 ? 'a file' : `${assets.length} files`} from the other board…`, 'info', 'paste-media'), 600);
+    const copied = await media.copyFrom(from, assets.map((asset) => asset.rel));
+    clearTimeout(slow);
+    if (!live()) return;
+    // The board may have changed while the files came: the paste is made again on the board as it is now.
+    const board = doc.state().board;
+    const again = board === null ? null : pasteItems(board, onPage, json, place, slug);
+    if (again === null || !again.ok) {
+      if (again !== null && !again.ok) say(again.message, 'info');
+      return;
+    }
+    const ops = retargetMedia(again.ops, copied.brought, new Set(copied.missing.map((one) => one.rel)), media.has);
+    const outcome = doc.apply(ops, 'Paste');
+    if (!outcome.ok) {
+      say(outcome.message, 'warning');
+      return;
+    }
+    view.setSelection(again.ids);
+    const sentence = notBroughtSentence(copied.missing.map((one) => one.name));
+    if (sentence !== null) say(sentence, 'warning', 'paste-media');
+    else forgetSaid('paste-media');
+  };
 
   scope.listen(stage, 'copy', (event: ClipboardEvent) => copyOut(event, false));
   scope.listen(stage, 'cut', (event: ClipboardEvent) => copyOut(event, mode === 'edit'));
@@ -969,6 +1152,13 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   }
 
   scope.add(doc.subscribe((state) => sync(state)));
+  // A picture or video changed on disk (the agent wrote it, a restore brought it back): read it again.
+  scope.add(
+    feed.subscribe((batch) => {
+      if (!live()) return;
+      for (const event of batch.events) if (event.slug === slug && event.kind === 'files') media.filesChanged(event.files ?? null);
+    }),
+  );
   scope.add(
     store.subscribe(() => {
       paintTitle();
@@ -982,7 +1172,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   sync(doc.state());
 
   return {
-    parts: { view, tools, doc },
+    parts: { view, tools, doc, media, insert, crop },
     beforeLeave: async () => {
       // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
       // take the focus from the field, so it never closed by itself).
@@ -1022,8 +1212,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       drawer?.sheet.close();
       comments?.dispose();
       restoreFlow.dispose();
+      insert.dispose();
+      crop.dispose();
+      // Uploads still going stop with the board, and the user is told which way to finish them.
+      const stopped = media.dispose();
+      if (stopped > 0) toast('info', leftUploadsSentence(stopped));
       scope.dispose();
       askBar.dispose();
+      itemControls.dispose();
+      organise?.dispose();
       a11y.dispose();
       chrome.dispose();
       tools.dispose();

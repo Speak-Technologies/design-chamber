@@ -11,7 +11,9 @@ import { roundUnit } from '../../model/board/geometry.ts';
 import type { SnapGuide } from '../../model/board/snap.ts';
 import type { ShapeChoice } from '../chrome/port.ts';
 import type { BoardPointer, BoardTool, BoardView } from '../render/board-view-types.ts';
-import { drawGuides, snapCandidates, type ToolHost } from './tool-host.ts';
+import { shapeGeometry } from '../../../shared/board/scene/shapes.ts';
+import { keepsSquare, kindOf } from '../../model/board/shapes-menu-model.ts';
+import { drawGuides, snapCandidates, tracePath, type ToolHost } from './tool-host.ts';
 
 const LABELS: Readonly<Record<CreateKind, string>> = { sticky: 'Add sticky note', text: 'Add text', shape: 'Add shape', section: 'Add section' };
 
@@ -36,7 +38,7 @@ export const createBoxTool = (kind: CreateKind, host: ToolHost, shape: () => Sha
   const boxFrom = (p: BoardPointer): { box: Box; guides: SnapGuide[] } | null => {
     if (start === null) return null;
     const scale = host.view.camera().scale;
-    return dragBox({ kind, start: start.world, now: p.world, keepRatio: p.shift, fromCenter: p.alt, threshold: p.mod ? 0 : SNAP_PX / scale, grid: host.grid(), candidates });
+    return dragBox({ kind, start: start.world, now: p.world, keepRatio: p.shift || (kind === 'shape' && keepsSquare(shape())), fromCenter: p.alt, threshold: p.mod ? 0 : SNAP_PX / scale, grid: host.grid(), candidates });
   };
 
   const make = (box: Box, dragged: boolean, at: Point): void => {
@@ -118,16 +120,12 @@ export const createBoxTool = (kind: CreateKind, host: ToolHost, shape: () => Sha
       ctx.fillStyle = theme.selection;
       ctx.lineWidth = 1.5;
       ctx.setLineDash(kind === 'text' || kind === 'section' ? [6, 4] : []);
-      ctx.beginPath();
-      const s = shape();
-      if (kind === 'shape' && s === 'ellipse') ctx.ellipse(a.x + w / 2, a.y + hgt / 2, Math.max(0.5, w / 2), Math.max(0.5, hgt / 2), 0, 0, Math.PI * 2);
-      else if (kind === 'shape' && s === 'diamond') {
-        ctx.moveTo(a.x + w / 2, a.y);
-        ctx.lineTo(a.x + w, a.y + hgt / 2);
-        ctx.lineTo(a.x + w / 2, a.y + hgt);
-        ctx.lineTo(a.x, a.y + hgt / 2);
-        ctx.closePath();
-      } else ctx.roundRect(a.x, a.y, w, hgt, kind === 'shape' && s === 'rounded' ? Math.min(20 * view.camera().scale, w / 4, hgt / 4) : kind === 'section' ? 8 * view.camera().scale : 2);
+      const outline = kind === 'shape' ? shapeGeometry(kindOf(shape()), preview) : null;
+      if (outline !== null) tracePath(ctx, view, outline.path);
+      else {
+        ctx.beginPath();
+        ctx.roundRect(a.x, a.y, w, hgt, kind === 'section' ? 8 * view.camera().scale : 2);
+      }
       ctx.fill();
       ctx.stroke();
       ctx.restore();

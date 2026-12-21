@@ -37,6 +37,7 @@ Minimal `board.json`:
   (src, alt), `table` (rows), `linkcard` (design), `illustration` (layers).
 - Colours are names. Stickies, shapes, sections: yellow, orange, pink, green, blue, purple, gray, white. Text and
   lines: ink, terracotta, blue, green, purple, white.
+- A table cell takes a sticky colour: `{"text": "Done", "fill": "green"}`.
 - Text is a plain string shown exactly as written. For bold, lists or links:
   `{"blocks": [{"type": "li", "runs": [{"t": "Ship ", "b": true}, {"t": "Friday"}]}]}`.
 - Design Chamber writes `.chamber/` and `.versions/`; never touch them. Never put `design.json`, `index.html`,

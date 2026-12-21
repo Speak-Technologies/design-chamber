@@ -155,13 +155,23 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
     }
     tablist.replaceChildren(...nodes);
     el.dataset.single = String(state.pages.length <= 1 && !editing());
-    // Keep the selected tab in sight without scrolling anything but the strip.
+    reveal();
+  };
+
+  /** Keep the selected tab in sight without scrolling anything but the strip, clear of the edge fades. */
+  const reveal = (): void => {
     const current = tablist.querySelector<HTMLElement>('[data-selected="true"]');
     if (current && tablist.clientWidth > 0) {
       const left = current.offsetLeft;
       const right = left + current.offsetWidth;
+      if (current.offsetWidth + EDGE_FADE_PX * 2 > tablist.clientWidth) {
+        // Too narrow to clear both fades (a rail with the Pages button and the history group beside the strip): the open tab
+        // is kept whole in view, and a fade may lie over its edge.
+        if (left < tablist.scrollLeft) tablist.scrollLeft = left;
+        else if (right > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right - tablist.clientWidth;
+      }
       // Clear of the edge fades too (unless it is the first or the last thing in the strip, where no fade is drawn).
-      if (left - EDGE_FADE_PX < tablist.scrollLeft) tablist.scrollLeft = Math.max(0, left - EDGE_FADE_PX);
+      else if (left - EDGE_FADE_PX < tablist.scrollLeft) tablist.scrollLeft = Math.max(0, left - EDGE_FADE_PX);
       else if (right + EDGE_FADE_PX > tablist.scrollLeft + tablist.clientWidth) tablist.scrollLeft = right + EDGE_FADE_PX - tablist.clientWidth;
     }
     markEdges();
@@ -169,6 +179,10 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
 
   /** A tab cut by an edge fades out there, so the strip reads as one that scrolls (not as a clipped label). */
   const markEdges = watchScrollEdges(tablist, 'x');
+  // Beside the strip, the Pages button and the history group change width (a breadcrumb, a page added): the open tab is
+  // kept in sight when the strip's own width changes, not only when its tabs are drawn.
+  const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(() => reveal()) : null;
+  sizes?.observe(tablist);
 
   tablist.addEventListener('keydown', (event) => {
     if (event.target instanceof HTMLInputElement) return;
@@ -201,11 +215,14 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
     update: (next) => {
       const before = signature(state);
       state = next;
+      // A change of width marks the fades from the strip's own size watch; reading the scroll size here, on every camera
+      // change, would force a layout.
       if (signature(next) !== before) render();
-      // The width may have changed with the rail: the fades follow.
-      else markEdges();
     },
-    dispose: () => closeMenu?.(),
+    dispose: () => {
+      sizes?.disconnect();
+      closeMenu?.();
+    },
   };
 };
 
