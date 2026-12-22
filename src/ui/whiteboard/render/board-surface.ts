@@ -36,7 +36,7 @@ import { freeEndProps, opsForCommit } from '../../model/board/commit-ops.ts';
 import { changePoint } from '../../model/board/transform.ts';
 import { frameOffset } from '../../model/board/mindmap/geometry.ts';
 import { boxContains, boxesTouch, frameAabb, growBox, unionBox, type Box, type Frame, type Point } from '../../model/board/geometry.ts';
-import { GESTURE_SETTLE_MS } from '../../model/board/gesture.ts';
+import { GESTURE_SETTLE_MS, pointerKindOf } from '../../model/board/gesture.ts';
 import type { SpatialIndex } from '../../model/board/grid-index.ts';
 import { hitTest as hitAt } from '../../model/board/hit.ts';
 import type { BoardKeyAction } from '../../model/board/keys.ts';
@@ -96,11 +96,18 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const doc = host.ownerDocument;
   const win = doc.defaultView ?? window;
   const scene = options.scene ?? createBoardScene();
+  /** A clear layer over other content paints no background and no grid. */
+  const clear = options.transparent === true;
+  /** Set when another surface owns the wheel, the pan and the camera (`SharedBoardInput`). */
+  const shared = options.input;
 
   // ---- DOM ----
   const element = doc.createElement('div');
   element.className = 'dc-wb-surface';
-  element.tabIndex = 0;
+  // A layer is not a stop of its own: it takes the keyboard with the first press it takes.
+  element.tabIndex = shared === undefined ? 0 : -1;
+  if (clear) element.dataset.clear = '';
+  if (shared !== undefined) element.dataset.shared = '';
   const base = doc.createElement('canvas');
   base.className = 'dc-wb-canvas dc-wb-canvas-base';
   base.setAttribute('aria-hidden', 'true');
@@ -111,7 +118,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   domLayer.className = 'dc-wb-dom-layer';
   element.append(base, active, domLayer);
   host.append(element);
-  const baseCtx = base.getContext('2d', { alpha: false });
+  const baseCtx = base.getContext('2d', { alpha: clear });
   const activeCtx = active.getContext('2d');
 
   // ---- state ----
@@ -190,6 +197,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   const tiles = createTileLayer({
     backdrop: (ctx, rect, cam, ratio) => {
+      if (clear) {
+        ctx.clearRect(rect.x, rect.y, rect.w, rect.h);
+        return;
+      }
       ctx.fillStyle = theme.background;
       ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
       drawGrid(ctx, cam, ratio, rect, grid, theme.grid);
@@ -207,7 +218,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const shadows = scale >= 0.3 * dpr;
       for (const { s } of list) drawItem(ctx, s, { ...drawOptions(scale, shadows, s.id === editing), area: box });
     },
-  });
+  }, clear);
 
   const reindex = (): void => {
     const items: ViewItem[] = [];
@@ -417,6 +428,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   const animateTo = (to: Camera): void => {
     const target = clampBoardCamera(to);
+    if (shared !== undefined) {
+      shared.moveCamera?.(target);
+      return;
+    }
     if (reducedMotion()) {
       anim = null;
       setCameraNow(target, false);
@@ -477,9 +492,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (!baseCtx) return;
     baseCtx.setTransform(1, 0, 0, 1, 0, 0);
     if (level === null || page === null) {
-      baseCtx.fillStyle = theme.background;
-      baseCtx.fillRect(0, 0, base.width, base.height);
-      drawGrid(baseCtx, camera, dpr, { x: 0, y: 0, w: base.width, h: base.height }, grid, theme.grid);
+      if (clear) baseCtx.clearRect(0, 0, base.width, base.height);
+      else {
+        baseCtx.fillStyle = theme.background;
+        baseCtx.fillRect(0, 0, base.width, base.height);
+        drawGrid(baseCtx, camera, dpr, { x: 0, y: 0, w: base.width, h: base.height }, grid, theme.grid);
+      }
       composed = null;
       placeBase(null);
       tilesPending = false;
@@ -845,12 +863,16 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   });
 
   const setCursor = (cursor: string): void => {
-    if (element.style.cursor !== cursor) element.style.cursor = cursor;
+    if (cursorHost.style.cursor !== cursor) cursorHost.style.cursor = cursor;
   };
+  const cursorHost = shared?.target ?? element;
+  /** The cursor where the board has nothing: a shared surface shows its own. */
+  const restCursor = shared === undefined ? 'default' : '';
   const idleCursor = (): string => {
+    if (shared !== undefined && typeof tool !== 'object') return restCursor;
     if (input.spaceHeld() || tool === 'hand') return 'grab';
     if (typeof tool === 'object') return tool.cursor ?? 'crosshair';
-    return 'default';
+    return restCursor;
   };
 
   const input = createBoardInput(element, {
@@ -952,7 +974,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (p) coarse = p.kind === 'touch';
       if (typeof tool === 'object') {
         tool.hover?.(p ? boardPointerOf(p) : null, view);
-        setCursor(idleCursor());
+        setCursor(p === null && shared !== undefined ? restCursor : idleCursor());
         return;
       }
       hoverAt(p);
@@ -969,7 +991,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       options.onContextMenu?.({ screen: p.screen, world, id });
     },
     spaceChanged: () => setCursor(idleCursor()),
-  });
+  }, shared);
 
   const hoverAt = (p: InputPointer | null): void => {
     if (tool !== 'select' || input.spaceHeld()) {
@@ -983,7 +1005,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         return;
       }
     }
-    const h = p ? selectTool.hover(toolPointerOf(p)) : { id: null, handle: null, cursor: 'default' };
+    const h = p ? selectTool.hover(toolPointerOf(p)) : { id: null, handle: null, cursor: restCursor };
     if (h.id !== hoverId || h.handle !== hoverHandle) {
       hoverId = h.id;
       hoverHandle = h.handle;
@@ -1017,7 +1039,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     }
     const box = fitBox(what);
     if (!box) {
-      if (what !== 'selection') animateTo({ ...BOARD_DEFAULT_CAMERA, x: size.width / 2, y: size.height / 2 });
+      if (what !== 'selection' && shared === undefined) animateTo({ ...BOARD_DEFAULT_CAMERA, x: size.width / 2, y: size.height / 2 });
       return;
     }
     const fitted = fitFor(what, box, { width: size.width, height: Math.max(1, size.height - clear.top - clear.bottom) });
@@ -1025,6 +1047,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   const onAction = (action: BoardKeyAction): boolean => {
+    // A shared surface zooms and fits with its own keys, and gets the keys that have nothing to act on here.
+    if (shared !== undefined) {
+      if (action.type === 'zoom' || action.type === 'zoom-to' || action.type === 'fit') return false;
+      if (action.type === 'duplicate' && selection.ids.length === 0) return false;
+      if (action.type === 'select-all' && table.byId.size === 0) return false;
+    }
     switch (action.type) {
       case 'nudge': {
         if (readOnly || tool !== 'select' || selectTool.busy()) return selection.ids.length > 0;
@@ -1078,7 +1106,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const keys = createBoardKeys(element, {
     toolKey: (e) => (typeof tool === 'object' && tool.key ? tool.key(e, view) : false),
     action: (action) => onAction(action),
-  });
+  }, shared !== undefined);
 
   // ---- theme, size, fonts ----
   const onTheme = (): void => {
@@ -1145,7 +1173,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         const remembered = cameras.get(next.id);
         fitWaiting = null;
         openFitUntil = 0;
-        if (remembered) camera = remembered;
+        // On a shared surface the camera is the surface's: a page never brings its own.
+        if (shared !== undefined) camera = { ...camera };
+        else if (remembered) camera = remembered;
         else {
           const box = fitBox('page');
           if (!sized()) fitWaiting = 'page';
@@ -1166,7 +1196,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (opts.animate) animateTo(next);
       else {
         anim = null;
-        setCameraNow(next, false);
+        // A shared surface sends every step of its own pans and zooms here, so each counts as part of a gesture.
+        setCameraNow(next, shared !== undefined, shared !== undefined);
+      }
+      if (opts.now === true && raf !== 0) {
+        win.cancelAnimationFrame(raf);
+        frame(now());
       }
     },
     zoomBy: (factor, at) => animateTo(boardZoomBy(anim?.to ?? camera, factor, at ?? viewCenter(size))),
@@ -1206,6 +1241,18 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       return hit?.kind === 'line' ? hit.points : undefined;
     },
     hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale }),
+    catches: (screen, event) => {
+      if (tool === 'hand') return false;
+      if (typeof tool === 'object' || toolOwner !== null) return true;
+      const world = toWorld(camera, screen);
+      const hit = hitAt(table, index, world, { scale: camera.scale });
+      if (hit !== null && hit.part !== 'interior') return true;
+      const kind = event !== undefined && 'pointerType' in event ? pointerKindOf(event.pointerType) : 'mouse';
+      const at: BoardPointer = { id: 0, kind, button: 0, buttons: 1, screen, world, shift: false, alt: false, mod: false, pressure: 0.5, time: 0, coalesced: [] };
+      if (selectTool.hover({ world, screen, kind, shift: false, alt: false, mod: false }).handle !== null) return true;
+      for (const grab of grabs) if (grab.take(at, view) !== null) return true;
+      return false;
+    },
     toWorld: (screen) => toWorld(camera, screen),
     toScreen: (world) => toScreen(camera, world),
     requestOverlay: markOverlay,
@@ -1315,6 +1362,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       scenes.clear();
       overlays.clear();
       frameWatchers.clear();
+      if (shared !== undefined) setCursor(restCursor);
       element.remove();
     },
   };

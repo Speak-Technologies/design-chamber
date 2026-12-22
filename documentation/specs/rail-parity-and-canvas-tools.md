@@ -364,3 +364,33 @@ T1 writes the user's files: strongest models for build and QA.
 # Open questions
 
 None that block a start.
+
+## Notes from T3 for T4
+
+T3 built the options and tried them on the real wall (`test/ui/board/layer-harness-entry.ts` is a working example of the wiring).
+
+**To decide**
+
+- **Ink on screens.** Default ink follows the app's theme, so in dark mode words and lines are white and vanish on a light screen.
+- **Pins.** Comment pins are inside the wall's world, so a layer after `.dc-wall-world` covers them. They need to be lifted above it.
+
+**Wiring**
+
+- Put the layer's host inside the wall, after `.dc-wall-world`. `createBoardView(host, { transparent: true, input: { target: wall.el, wants, moveCamera } })`.
+- `wants` is `view.catches(at, event)`, but false over pins, labels, notes, popovers and buttons, while Space or the wall's pan tool is on, and in Play.
+- Call `view.setCamera(camera, { now: true })` from the wall's camera `apply()`, so the layer draws in the same frame. The page switch never moves the camera.
+- `moveCamera` is asked when a new item or the text field should come into view. Without it nothing moves.
+
+**Presses and keys**
+
+- A press the layer takes is marked `defaultPrevented` before any wall listener runs. The wall's capture listeners still hear it (they count fingers); its other listeners do not. `arrange-controller.ts` skips a marked press. A new capture listener must too.
+- A press the layer does not take clears no drawing selection: do that from the wall's own press. Picking a drawing likewise leaves a picked screen picked.
+- Keys act on the layer once it has the focus, which the first taken press gives it. `arrange-controller.ts` listens for keys in the capture phase, so it sees the arrows and Delete first when a screen is picked too.
+- `allowed` stops tools from starting, but paste and drop are in `insert.ts`: ask `toolGate(allowed).item(type)` there.
+
+**The row**
+
+- `mountToolbar(..., set)`, `mountFormatRow(..., set)` and `toolKeys(set)` take one `ToolSet`. A letter that is not in the set, or whose tool is not in `allowed`, is left for the wall.
+- With an Insert of its own, the row folds in a rail: Insert's entries go under More tools below 440 px, and Ask is its icon below 360 px. Six tools with More fit at 320 px that way.
+- Each tool has one letter. F as a second letter for Section has to be added to the map.
+- The wall's hint, minimap and small Ask button sit where the row goes.

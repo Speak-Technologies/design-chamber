@@ -9,8 +9,9 @@ import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../..
 import { ALIGN_LABELS, ARROW_LABELS, WEIGHTS, WEIGHT_LABELS, arrowPatch, lineTargets, lineValues, type Arrows, type Weight, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, altOps, formatControls, mediaTarget, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
 import { focusSwatchGrid, mountSwatchGrid, SWATCH_MIXED } from './swatch-grid.ts';
 import { openShapesMenu } from '../tools/shapes-menu.ts';
-import { optionButtons, optionKinds, optionsSignature, type OptionHooks } from './tool-options.ts';
+import { optionButtons, optionKinds, optionsSignature, optionTool, type OptionHooks } from './tool-options.ts';
 import { effectiveMode } from './toolbar.ts';
+import { BOARD_TOOL_SET, shapeTileKeys, toolDef, type ToolSet } from './toolbar-model.ts';
 import type { BoardFont, BoardItem } from '../../../shared/board/schema.ts';
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import type { ChromeActions, ChromeState, ExtraControl, FormatChange, Swatch } from './port.ts';
@@ -25,8 +26,8 @@ export type FormatRowHandle = {
 
 const ALIGNS: readonly Align[] = ['left', 'center', 'right'];
 
-/** `coarse`: a touch screen, where the row also has Duplicate and Delete (no Delete key or Ctrl+D there). */
-export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElement, initial: ChromeState, coarse = false): FormatRowHandle => {
+/** `coarse`: a touch screen, where the row also has Duplicate and Delete (no Delete key or Ctrl+D there). `set`: the tools whose options it shows. */
+export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElement, initial: ChromeState, coarse = false, set: ToolSet = BOARD_TOOL_SET): FormatRowHandle => {
   let state = initial;
   let popover: PopoverHandle | null = null;
   let closeMenu: (() => void) | null = null;
@@ -183,6 +184,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         anchor,
         current,
         coarse: coarse || state.layout === 'phone',
+        keys: shapeTileKeys(set),
         onPick: (choice) => {
           onPick(choice);
           backTo(key);
@@ -199,7 +201,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     drawn = signature(state) + extraKey(state);
     const items = state.selection.items;
     const controls = formatControls(items);
-    const kinds = effectiveMode(state) === 'edit' ? optionKinds(state.tool, items, state.connector) : [];
+    const kinds = effectiveMode(state) === 'edit' ? optionKinds(optionTool(state.tool, set), items, state.connector) : [];
     const touch = selectionActions(items, coarse || state.layout === 'phone');
     const media = mediaTarget(items);
     const extra = effectiveMode(state) === 'edit' && items.length > 0 ? (actions.extraControls?.(items) ?? []) : [];
@@ -214,7 +216,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
       el.replaceChildren();
       return;
     }
-    el.setAttribute('aria-label', items.length === 0 ? (state.tool === 'draw' ? 'Draw options' : 'Connector options') : `Format: ${selectionLabel(items).toLowerCase()}`);
+    el.setAttribute('aria-label', items.length === 0 ? `${toolDef(state.tool, set).label} options` : `Format: ${selectionLabel(items).toLowerCase()}`);
     const values = formatValues(items);
     const nodes: HTMLElement[] = [];
     // A tool's own options (brush, width and colour of the next line; how a connector runs; the shape) come first.
