@@ -162,8 +162,11 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     onOpenSystem: (id, target) => {
       const current = viewer;
       if (!current) {
-        // The system already on show only moves to what was asked for.
-        if (systemPage?.id === id) return openSystem(id, target);
+        // The system already on show only moves to what was asked for, and a Back still waiting for its answer is dropped.
+        if (systemPage?.id === id) {
+          wanted = null;
+          return openSystem(id, target);
+        }
         return leaveSystem(() => openSystem(id, target));
       }
       void current.handle.beforeLeave().then((leave) => {
@@ -267,7 +270,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     if (!systemsView) showSystems();
     if (!systemsView) return;
     systemsView.el.hidden = true;
-    const handle = mountSystemPage({ id, surface: 'panel', actions, onBack: closeSystemPage, backTo: fromLibrary ? 'library' : undefined });
+    const handle = mountSystemPage({ id, surface: 'panel', actions, onBack: closeSystemPage, leaveThrough: leaveSystem, backTo: fromLibrary ? 'library' : undefined });
     noteSystemOpened(id);
     systemPage = { id, handle, fromLibrary };
     app.append(handle.el);

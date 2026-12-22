@@ -165,6 +165,17 @@ export const run = async (h) => {
     design: 'return !doc.querySelector(".dc-syspg") && !!doc.querySelector(".dc-design")',
     build: 'return !doc.querySelector(".dc-syspg") && !doc.querySelector(".dc-design") && !!doc.querySelector(".dc-build-view")',
   };
+  /** What the chat asks to open while harbor has unsaved values; `same` is harbor itself. */
+  const fromChat = async (p, surface, kind, n) => {
+    const system = kind === 'same' ? 'harbor' : 'juniper';
+    if (kind === 'build') await p.host(chip(`system-build:${TICKET}:${n}`, { build: TICKET }));
+    else if (surface === 'page') await p.host(chip(`${kind}:${n}`, kind === 'design' ? { slug: 'coffee-subscription' } : { system }));
+    else {
+      if (kind === 'design') await p.route('DELETE /open-request', { status: 200, body: { request: { slug: 'coffee-subscription', intent: 'view', created: new Date().toISOString() } } });
+      await p.host(`${fake}.requestSystemOpen('${system}', 'page')`);
+    }
+    await p.settle(700);
+  };
   for (const surface of ['panel', 'page']) {
     for (const kind of ['system', 'design', 'build']) {
       const tag = `leave-${surface}-${kind}`;
@@ -180,16 +191,7 @@ export const run = async (h) => {
       }
       await dirtyColour(p, tag);
       let n = 0;
-      const ask = async () => {
-        n += 1;
-        if (kind === 'build') await p.host(chip(`system-build:${TICKET}:${n}`, { build: TICKET }));
-        else if (surface === 'page') await p.host(chip(`${kind}:${n}`, kind === 'system' ? { system: 'juniper' } : { slug: 'coffee-subscription' }));
-        else {
-          if (kind === 'design') await p.route('DELETE /open-request', { status: 200, body: { request: { slug: 'coffee-subscription', intent: 'view', created: new Date().toISOString() } } });
-          await p.host(`${fake}.requestSystemOpen('juniper', 'page')`);
-        }
-        await p.settle(700);
-      };
+      const ask = () => fromChat(p, surface, kind, (n += 1));
       await ask();
       check((await dialogs(p)) === 1, `${tag}: it asks before leaving`);
       await ask();
@@ -210,6 +212,57 @@ export const run = async (h) => {
       await checkSoon(() => p.guest(ARRIVED[kind]), `${tag}: Discard opens what was asked for`);
       await p.close();
     }
+  }
+
+  // Back, then something opened from chat while the question is up: the latest request wins.
+  for (const surface of ['panel', 'page']) {
+    for (const kind of ['system', 'design', 'build', 'same']) {
+      const tag = `back-${surface}-${kind}`;
+      if (only && !only.test(tag)) continue;
+      console.log(tag);
+      const p = await openPage({ width: surface === 'panel' ? 400 : 1400, height: 780, surface, theme: 'dark', label: tag });
+      await listReady(p);
+      if (surface === 'panel') await openSystem(p, 'harbor', tag);
+      else {
+        await p.host(chip('system:harbor', { system: 'harbor' }));
+        await checkSoon(() => p.guest('return !!doc.querySelector(".dc-syspg[data-state=\\"ready\\"]")'), `${tag}: harbor loads`);
+        await p.settle(600);
+      }
+      await dirtyColour(p, tag);
+      if (surface === 'panel') await back(p);
+      else await p.click('.dc-syspg-top .oc-sdk-btn', { text: 'Library' });
+      await p.settle(500);
+      check((await dialogs(p)) === 1, `${tag}: Back asks`);
+      await fromChat(p, surface, kind, 1);
+      check((await dialogs(p)) === 1, `${tag}: and the request joins that question`);
+      if ((await dialogs(p)) > 0) await p.click(`${DIALOG} button`, { text: 'Discard' });
+      await p.settle(900);
+      const there = kind === 'same' ? 'return doc.querySelector(".dc-syspg[data-state=\\"ready\\"] .dc-syspg-title, .dc-syspg[data-state=\\"ready\\"] .dc-syspg-h1")?.textContent.includes("Harbor") === true' : ARRIVED[kind];
+      await checkSoon(() => p.guest(there), `${tag}: Discard goes where the chat asked`);
+      await p.close();
+    }
+  }
+
+  // On a short rail the drawer makes way, so the previewed page can be seen.
+  for (const height of [440, 480, 560, 780]) {
+    const tag = `preview-400x${height}`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await openPage({ width: 400, height, surface: 'panel', theme: 'light', label: tag });
+    await listReady(p);
+    await p.host(`${fake}.systems.setRepoHome('tidepool', 'fresh')`);
+    await openSystem(p, 'tidepool', tag);
+    await p.click(ROW('overview'));
+    await p.settle(800);
+    await p.guest('doc.querySelector(".dc-dock .dc-syspg-railliving button")?.scrollIntoView({ block: "center" }); return 1');
+    await p.settle(200);
+    await p.click('.dc-dock .oc-sdk-btn', { text: 'Preview living page' });
+    await p.settle(1000);
+    const shown = await p.guest('const f = doc.querySelector(".dc-lpv-frame").getBoundingClientRect(); const s = doc.querySelector(".dc-syspg-stage").getBoundingClientRect(); return Math.round(Math.min(f.bottom, s.bottom) - f.top)');
+    check(shown >= 150, `${tag}: ${shown} px of the previewed page`);
+    check((await count(p, '.dc-dock .dc-sheet:not([data-dc-ghost])')) === (height >= 780 ? 1 : 0), `${tag}: the drawer ${height >= 780 ? 'stays, there is room' : 'makes way'}`);
+    await p.shot(`${tag}-1`);
+    await p.close();
   }
 
   // A preview opened from a full-height drawer is not left under it.
@@ -281,6 +334,8 @@ export const run = async (h) => {
     check((await p.guest('return doc.querySelector(".dc-bc-headbtn")?.getAttribute("aria-expanded")')) === 'true', `${tag}: Comments is open`);
     const list = await p.guest('return doc.querySelector(".dc-syspg-scroll").clientHeight');
     check(list >= 96, `${tag}: ${list} px of section list`);
+    const room = await p.guest('const bc = doc.querySelector(".dc-bc").getBoundingClientRect(); const view = doc.querySelector(".dc-bc-scroll").getBoundingClientRect(); const row = doc.querySelector(".dc-bc-list .dc-comment").getBoundingClientRect(); const send = [...doc.querySelectorAll(".dc-bc button")].find((b) => b.textContent.trim().startsWith("Send comments")).getBoundingClientRect(); return { shown: Math.round(Math.min(view.bottom, bc.bottom) - row.top), row: Math.round(row.height), send: send.bottom <= bc.bottom + 0.5 }');
+    check(room.shown >= room.row - 1 && room.send, `${tag}: one comment and Send fit in Comments (${JSON.stringify(room)})`);
     await p.guest(`doc.querySelector(${q(ROW('colours'))}).scrollIntoView({ block: 'center' }); return 1`);
     await p.settle(300);
     await p.shot(`${tag}-1`);

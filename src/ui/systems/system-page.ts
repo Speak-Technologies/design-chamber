@@ -109,6 +109,8 @@ export type SystemPageOptions = {
   surface: 'page' | 'panel';
   actions: ActionContext;
   onBack: () => void;
+  /** Back goes through the host's queue of ways out: unsaved values are asked about there, and the latest request wins. */
+  leaveThrough?: (go: () => void) => void;
   /** Where Back goes, when it is not the systems list (a chip or a tile opened this page from the library). */
   backTo?: 'library';
 };
@@ -159,6 +161,9 @@ const describeChange = (change: PendingChange): string => {
 
 /** A window wider than it is tall and under 480 px high (a phone on its side): the same query as `system-compact.css`. */
 const SHORT_WINDOW = '(max-height: 480px) and (min-aspect-ratio: 1/1)';
+
+/** The least of a living page worth showing under its bar and note, px. */
+const PREVIEW_MIN_PX = 150;
 
 export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle => {
   const { id, surface } = options;
@@ -823,9 +828,16 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     el.dataset.phoneView = phoneView;
     el.dataset.previewing = 'true';
     paintMobile();
-    // A drawer at full height covers the preview; closed first, so focus ends on the preview's close button.
-    if (body.dataset.drawer === 'full') drawer?.sheet.close();
     preview.open(target);
+    // The drawer makes way when it covers the preview (full height) or leaves the page too little to see (a short rail).
+    // Closed after the open, so focus stays on the preview's close button.
+    if (drawer !== null && (body.dataset.drawer === 'full' || previewRoom() < PREVIEW_MIN_PX)) drawer.sheet.close();
+  };
+
+  /** How much of the previewed page shows, px: the board's side of the panel clips it above a docked drawer. */
+  const previewRoom = (): number => {
+    const page = preview.el.querySelector('.dc-lpv-frame')?.getBoundingClientRect();
+    return page === undefined ? 0 : Math.min(page.bottom, stage.getBoundingClientRect().bottom) - page.top;
   };
 
   const stopRegenerating = (): void => {
@@ -1323,8 +1335,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     if (renaming) return;
     header.replaceChildren();
     const back = compact
-      ? iconBtn({ icon: 'back', label: options.backTo === 'library' ? 'Back to designs' : 'Back to design systems', onClick: () => void leave() })
-      : btn({ label: options.backTo === 'library' ? 'Library' : 'Design systems', variant: 'ghost', size: 'default', icon: 'back', onClick: () => void leave() }).el;
+      ? iconBtn({ icon: 'back', label: options.backTo === 'library' ? 'Back to designs' : 'Back to design systems', onClick: () => leave() })
+      : btn({ label: options.backTo === 'library' ? 'Library' : 'Design systems', variant: 'ghost', size: 'default', icon: 'back', onClick: () => leave() }).el;
     const titleText = detail?.name ?? 'Design system';
     const title = detail
       ? h('button', { type: 'button', class: 'dc-syspg-title', title: 'Rename', 'aria-label': `${titleText}. Rename`, onClick: () => startRename() }, titleText)
@@ -1867,8 +1879,9 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }));
   };
 
-  async function leave(): Promise<void> {
-    if (await beforeLeave()) options.onBack();
+  function leave(): void {
+    if (options.leaveThrough) options.leaveThrough(options.onBack);
+    else void beforeLeave().then((ok) => void (ok && options.onBack()));
   }
 
   // ------------------------------------------------------------ live updates

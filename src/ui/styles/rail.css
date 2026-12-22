@@ -286,18 +286,29 @@
   .dc-syspg[data-docks][data-drawer-open] .dc-syspg-home {
     display: none;
   }
+  /* The previewed page takes the section list's room too, until the preview is closed. */
+  .dc-syspg[data-docks][data-previewing='true'] .dc-syspg-stage {
+    flex: 1 1 0;
+  }
+  .dc-syspg[data-docks][data-previewing='true'] .dc-syspg-panel {
+    display: none;
+  }
 }
-/* The list keeps a few rows: Comments shrinks first (it scrolls itself), then the whole panel scrolls. */
+/* The list keeps a few rows; when it and Comments don't fit, the whole panel scrolls. */
 .dc-syspg[data-docks] .dc-syspg-panel {
   overflow-y: auto;
 }
 .dc-syspg[data-docks] .dc-syspg-scroll {
   min-height: 7rem;
 }
+/* Open, Comments keeps room for its head, one comment and Send, however short the rail: the panel scrolls instead. */
 .dc-syspg[data-docks] .dc-bc {
-  flex: 0 1 auto;
-  min-height: 5rem;
+  flex: none;
+  max-height: max(50%, 17.5rem);
   overflow: hidden;
+}
+.dc-syspg[data-docks] .dc-bc-scroll:has(.dc-bc-list) {
+  min-height: 6.5rem;
 }
 /* Folded, or holding the card of a comment being written: its own height. */
 .dc-syspg[data-docks] .dc-bc:has(> .dc-bc-body[hidden]) {
