@@ -92,7 +92,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     }
     // A tap on the empty board lets go; a tap outside a popup closes it.
     await show('n1'); await touch(await at('n1', 60, 60)); await touch(await mid(colour));
-    await touch(await at('n1', 60, 260));
+    // Left of the note: under it, on a phone, is the popup itself.
+    await touch(await at('n1', -60, 60));
     check(!(await open()), `${label}: a tap on the board closes the popup`);
     // A long press on the empty board opens its menu; lifting picks nothing; one tap on a line picks it.
     await show('n2');
