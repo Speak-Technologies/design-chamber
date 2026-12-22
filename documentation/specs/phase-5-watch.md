@@ -245,7 +245,7 @@ GuardAdapter<Edit> = {
 
 1. **Note.** After a user's save succeeds while a turn runs, the board store and the edit pipeline call `guard.note(slug, edit)`.
 2. **Hold.** Kept in `<item>/.chamber/held.json`, so a service stopped for being idle still knows. At most 500 edits and 1 MB per item;
-   past that the oldest go, and the list says "Some earlier changes are no longer protected."
+   past that the oldest go, `dropped` turns true, and the list says "Some earlier changes are no longer protected."
 3. **Check.** In `flushSlug` (`src/service/watch.ts`), after `dropEchoes` and before the event goes out, `await guard.settle(slug, files)`, at most
    1.5 s. With nothing held it returns at once. This is what keeps the agent's older copy from flashing on screen. Slower than
    that: the event goes out, and the put-back sends its own `files` event (`origin: 'user'`) when it lands, so no view stays on the old copy.
@@ -273,7 +273,12 @@ answer "Not built yet"). Until then there is nothing on a data page to overwrite
 **Not protected, on purpose:** the screen list (`design.json`: the agent's later write wins, owner, Phase 2), deleted screens, and source files. `layout.json` is
 ours alone, so the agent never touches positions.
 
-**Never a fight.** At most 20 put-backs per item per turn. Then the guard stops for that turn and says so in the list.
+**Never a fight.** At most 20 put-backs per item per turn. Then the guard stops for that turn, `stopped` turns true, and the list says
+"The agent keeps saving over your changes, so Design Chamber stopped putting them back for now. Your earlier versions are in Versions."
+
+**The two flags** are about the turn, not one edit, so they are on the answer and not on an entry. Both can be true, also with no entries: the bar
+then says "Some of your changes aren't protected". They are saved in `held.json`, and each sends one `kept` event when it turns true. They stay after the
+turn ends, until **Dismiss all** or the next turn. Dismissing `stopped` clears the message only: the guard stays off until the turn ends.
 
 ## Shapes
 
@@ -285,12 +290,18 @@ KeptEntry = {
   what: { kind: 'item' | 'text' | 'style' | 'token' | 'part', where: string, words: string }   // our sentences' slots; cleaned, 80 characters at most
   canUseAgents: boolean
 }
+KeptResponse = {
+  entries: KeptEntry[]                         // at most 100
+  more: number                                 // how many were left out
+  stopped: boolean                             // 20 put-backs reached: nothing more is put back this turn
+  dropped: boolean                             // over 500 edits or 1 MB: the oldest are no longer protected
+}
 ChangeKind += 'kept'
 ```
 
 | Route | Body and answer | Checks, in order |
 |---|---|---|
-| `GET /designs/:slug/kept` | `{ entries: KeptEntry[], more: number }`, at most 100 | token → slug pattern → folder with `resolveInside` → a type this build knows, else 409 |
+| `GET /designs/:slug/kept` | `KeptResponse` | token → slug pattern → folder with `resolveInside` → a type this build knows, else 409 |
 | `POST /designs/:slug/kept` | `{ id, action: 'use-agents' | 'dismiss' }` or `{ action: 'dismiss-all' }` → the new list | The same, then strict body keys. An unknown id: 404. The place has changed since: 409 "That part has changed since." |
 
 "Use the agent's" is a user's edit: version first, `origin: 'user'`, in the hand-edit ledger, and no longer held.
@@ -379,7 +390,7 @@ A file belongs to one task at a time.
 ### A1 Contract (Size M, High)
 **Agent:** backend-developer, on the main agent's go (WP0 files) · **Blocks:** all
 **Files:** `src/shared/{types,api,limits}.ts`, `src/shared/watch/types.ts` (new), `test/shared/api.test.ts`, `docs/SPEC.md` §7 (two routes)
-**Does:** `KeptEntry`, `ChangeKind` `kept`, `WatchStep`, the pace names, the two routes answering "Not built yet", guard caps.
+**Does:** `KeptEntry`, `KeptResponse`, `ChangeKind` `kept`, `WatchStep`, the pace names, the two routes answering "Not built yet", guard caps.
 **Acceptance:**
 - [ ] Types match part 3 and part 5; route count test updated; old events still parse.
 - [ ] Every existing `switch` on `ChangeKind` handles `kept` (typecheck proves it).
@@ -414,6 +425,7 @@ A file belongs to one task at a time.
 - [ ] After `turn-finished` the agent's write wins again. The turn version holds the user's edits.
 - [ ] A crash between note and write, a service restart, a link, a bad `held.json`, a full disk: no loss, no half file, no throw out of the watcher.
 - [ ] The guard never writes when hashes differ, never writes outside the item, and stops at 20.
+- [ ] `stopped` and `dropped` turn true at their caps, survive a restart, send one event each, and clear on `dismiss-all` or the next turn. Dismissing `stopped` does not restart the guard.
 - [ ] A design with nothing held takes the same path and time as before.
 
 ### B4 The agent's rules (M, Med)
@@ -457,7 +469,7 @@ Small changes: one save. Never wait, split or slow down for show.
 **Agent:** ui-ux-developer (Sonnet high) · **Depends:** B2, B3
 **Files:** `src/ui/components/kept-list.ts` (new), `src/ui/model/kept-model.ts` (new), `src/guest/fakes/kept.ts` (new), `test/ui/visual/scenarios/kept.mjs` (new). It hangs on a slot B2 leaves in the bar, so no view file changes.
 **Acceptance:**
-- [ ] Kept, lost, more than fits, 409 and offline each read plainly; Use the agent's can be undone.
+- [ ] Kept, lost, stopped, no longer protected (each with and without entries), more than fits, 409 and offline each read plainly; Use the agent's can be undone.
 - [ ] The list stays after the turn until dismissed. Keyboard and phone work.
 
 ### C5 Guard for screens and styles (M, High, risk surface)

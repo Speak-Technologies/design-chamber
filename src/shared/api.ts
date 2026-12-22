@@ -1241,8 +1241,18 @@ export type CaptureCheckResponse = { verdict: 'ok' | 'confirm-local' | 'refused'
 
 // ---- Watch the agent build (documentation/specs/phase-5-watch.md, part 5) ----
 
-/** The user's edits kept or lost while the agent worked (≤ `KEPT_LIST_MAX`); `more` counts the ones left out. */
-export type KeptResponse = { entries: KeptEntry[]; more: number };
+/**
+ * The user's edits kept or lost while the agent worked (≤ `KEPT_LIST_MAX`); `more` counts the ones left out. The two flags
+ * are about the whole turn, can both be true, and can be true with no entries. `dismiss-all` and the next turn clear them.
+ */
+export type KeptResponse = {
+  entries: KeptEntry[];
+  more: number;
+  /** `GUARD_PUT_BACKS_MAX` was reached: nothing more is put back this turn. Dismissing it does not start the guard again. */
+  stopped: boolean;
+  /** Held edits went over `GUARD_HELD_EDITS_MAX` or `GUARD_HELD_BYTES_MAX`: the oldest are no longer protected. */
+  dropped: boolean;
+};
 /** Strict keys. `use-agents` is a user's edit of its own: version first, `origin: 'user'`, no longer held. */
 export type KeptBody = { id: string; action: 'use-agents' | 'dismiss' } | { action: 'dismiss-all' };
 

@@ -1143,7 +1143,7 @@ that answer 500 `internal` "Not built yet." behind those checks until task B3.
 
 | Method & path | Request | Response | Module |
 |---|---|---|---|
-| `GET /designs/:slug/kept` | none | `KeptResponse { entries: KeptEntry[], more }` (≤ `KEPT_LIST_MAX` 100 entries, `more` counts the rest) | `routes/kept.ts` |
+| `GET /designs/:slug/kept` | none | `KeptResponse { entries: KeptEntry[], more, stopped, dropped }` (≤ `KEPT_LIST_MAX` 100 entries, `more` counts the rest; `stopped`: the put-back limit was reached this turn; `dropped`: the oldest held edits are no longer protected) | `routes/kept.ts` |
 | `POST /designs/:slug/kept` | `KeptBody`: `{ id, action: "use-agents" \| "dismiss" }` or `{ action: "dismiss-all" }`; strict keys | the new `KeptResponse`; 404 unknown id · 409 "That part has changed since." | same |
 
 `GET /changes` gains the kind `kept` (slug set, no data): the list changed, so its reader asks again. Other listeners

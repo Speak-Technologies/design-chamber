@@ -16,6 +16,7 @@ import {
   KEPT_LIST_MAX,
   KEPT_WORDS_MAX,
 } from '../../../src/shared/limits.ts';
+import type { KeptResponse } from '../../../src/shared/api.ts';
 import type { ChangeEvent, KeptEntry } from '../../../src/shared/types.ts';
 import { BEHIND_MS_MAX, PAUSED_STEPS_MAX, READY_WAIT_MS, SAVE_MS_MAX, SAVE_STEPS_MAX, STEP_MIN_MS, STEP_MS, TURN_TAIL_MS_MAX, type WatchStep } from '../../../src/shared/watch/types.ts';
 
@@ -37,4 +38,12 @@ test('the shapes survive the wire: a step, a kept entry, a kept event, and an ev
   const events: ChangeEvent[] = [{ seq: 1, slug: 'shop', kind: 'files', files: ['screens/home.html'] }, { seq: 2, slug: 'shop', kind: 'kept' }];
   assert.match(entry.id, EDIT_ID_PATTERN);
   assert.deepEqual(JSON.parse(JSON.stringify({ step, entry, events })), { step, entry, events });
+});
+
+test('the kept answer says when the guard stopped and when old edits lost protection, both at once and with no entries', () => {
+  const answer: KeptResponse = { entries: [], more: 0, stopped: true, dropped: true };
+  assert.deepEqual(JSON.parse(JSON.stringify(answer)), { entries: [], more: 0, stopped: true, dropped: true });
+  // @ts-expect-error: both flags are required, so no route or fake can leave one out.
+  const missing: KeptResponse = { entries: [], more: 0 };
+  assert.equal('stopped' in missing, false);
 });
