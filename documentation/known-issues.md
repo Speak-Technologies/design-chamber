@@ -2177,3 +2177,30 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** narrow timing gap; the file holds the old rule, only the box text and note are stale
 **Fix prompt:**
 > In `src/ui/wall/feature-layers.ts` `saveCode`, after a successful Save compare the re-read text with the `text` that was sent: when they differ, reset the box (bump `current.resetKey`, clear `current.saved`) and paint; when they are equal, leave it alone so the caret stays where it was. Add a case to `test/ui/visual/scenarios/canvas-live.mjs`: after Save, press Undo before the panel's re-read finishes and expect the box to hold the old rule with no "Saved." note. Run `npm run check`.
+
+### KI-476: What is typed in the last half second, and in the boxes with their own button, is lost when OpenChamber takes the whiteboard away
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`KEEP_TYPED_MS`, `keepTyped`) · owner: ui-ux-developer
+**What:** when the tab is closed by keyboard, the project changes, OpenChamber reloads or quits, the frame is removed at once: a message sent from `pagehide` never arrives, and the sandbox has no storage of its own. Words are copied out every 500 ms, so the last half second can be missing. The ask box, a comment on an area, Alt text, the link box, the diagram box and the Rename board dialog are not copied at all.
+**Who:** someone typing at the moment the app goes away · **Seen:** visible: the words are not there after reopening
+**Happens:** only with the focus still in the field; a click elsewhere in OpenChamber copies the words first · uncommon · **Effect:** a few letters, or one short text in one of those boxes, typed again
+**Why not fixed now:** the browser gives the frame no way to save once it is removed; those boxes save only with their own button
+**Fix prompt:**
+> The half second needs the host: ask OpenChamber for a "closing" message that waits for an answer before it removes an extension's frame, then call `settleTyping` and `doc.flush()` on it. For the ask box, keep its text per board through the same storage the comment cards use (`storedDrafts` in `src/ui/model/comment-drafts.ts`). For an area's comment, reopen its card from the stored key when the board opens, since no press can hit the same rectangle again. Extend `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-477: Escape while renaming a page in the Pages panel keeps the new name and closes the panel
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/pages-bar.ts` (`guardKey`), `src/ui/components/kit.ts` (`openPopover`) · owner: ui-ux-developer
+**What:** the panel's own Escape runs before the name field's. It closes the panel, the field loses the focus and saves. In the page strip Escape drops the name.
+**Who:** someone who starts renaming and changes their mind · **Seen:** visible: the page has the new name
+**Happens:** every time on the full page · **Effect:** Undo brings the old name back
+**Why not fixed now:** it was so before; found while checking that typed words are not lost
+**Fix prompt:**
+> In `guardKey` (`src/ui/whiteboard/pages-bar.ts`, a capture listener on the window that runs before the popover's) handle Escape when the target is `.dc-pg-rename`: stop the event and cancel the rename through a new `cancelRename` on the tree handle, leaving the panel open with the row focused. Then give the Pages panel field `drops: true` in `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check`.
+
+### KI-478: Opening a board for editing in a second window while the first is being typed in puts the half-typed words on the board
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`readDrafts`) · owner: backend-developer
+**What:** a view that opens takes in every draft of the board, and cannot tell a view that is gone from one still open. A draft now also holds words still being typed.
+**Who:** someone editing one board in two windows · **Seen:** visible: part of a sentence appears before it is finished
+**Happens:** the second window opens the board while a field is open in the first; the rail only looks and never does this · rare · **Effect:** closing the field in the first window writes the whole text; dropping it with Escape leaves the half-typed words, and Undo in the second window does not take them back
+**Why not fixed now:** the same was true of unsaved changes, which land a second later anyway
+**Fix prompt:**
+> Put the time in a draft that holds typed words and let `readDrafts` leave a draft alone while it is younger than a few seconds and its view is still writing it (read it again after that time and take it in only if it has not changed). Keep `BOARD_DRAFT_VERSION` readable both ways. Tests beside `two-drafts.test.ts`. Run `npm run check`.

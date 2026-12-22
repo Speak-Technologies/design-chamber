@@ -98,6 +98,8 @@ export type TableController = {
   enter: (id: string, cell?: Cell | Point, edit?: boolean) => boolean;
   /** The table and cell being edited now, or null. */
   active: () => { id: string; cell: Cell } | null;
+  /** The words typed so far in the open cell, as closing it would save them; empty when there are none, or it was emptied. */
+  typed: () => BoardOp[];
   /** Text pasted while in a table’s cells: fills cells from the active one. False when not in a table. */
   paste: (grid: TableGrid) => boolean;
   /** The range as safe tab-separated text (Ctrl+C in the cells), or null when not in a table. */
@@ -1055,6 +1057,10 @@ export const createTableController = (deps: TableDeps): TableController => {
       view.requestOverlay();
     },
     followCamera: placeDom,
+    typed: () => {
+      const item = field === null || mode === null ? null : tableOf(mode.id);
+      return item === null || field === null || input.value === field.original || input.value.trim() === '' ? [] : setCellOps(item, field.cell, input.value);
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;

@@ -354,6 +354,15 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   back and are being saved. If the agent changed or removed the same things while the board was
   closed, they are listed with **Use mine** and **Put back**, and the line says some changes
   couldn't be put back. The undo history starts empty after a reload.
+- **Words still being typed survive too.** OpenChamber can take the board away with no warning (the
+  tab closed, another project, a reload, an extension update, quitting), and nothing the board sends
+  from then on arrives. So the words in an open field (a sticky, text, shape, section, connector
+  label, mind map topic, table cell, page name or checklist) go into the draft about every half
+  second while they are typed, and at once when the focus leaves the field. They are not saved to
+  the board, and make no undo step, until the field closes or the board opens again. Escape takes
+  them out again. A field emptied to be typed again keeps the words the board has. A comment not
+  added yet comes back when its card is opened again on the same item; an area's comment doesn't
+  (KI-476). Collapsing the rail or changing its tab keeps the board as it is.
 - **Each view keeps its own draft.** The rail and the page store their unsaved changes separately,
   so one saving never clears the other's. A view that opens takes in every draft of the board it
   finds and clears each one only as it read it. The line it shows says "Changes that were not

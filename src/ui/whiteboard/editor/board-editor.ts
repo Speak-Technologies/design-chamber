@@ -108,6 +108,8 @@ export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promis
 
 /** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
 const LEAVE_WAIT_MS = 4000;
+/** How far behind the typing its copy in the draft may be: what a frame taken away can lose. */
+const KEEP_TYPED_MS = 500;
 /** A sentence of the editor's own (a refused paste, a cap) stays this long. */
 const SAY_MS = 8000;
 /** A double click on a template card: its second press must not open what the first one added. */
@@ -125,7 +127,7 @@ const gridOf = (board: BoardFile | null): BoardGrid => {
   return grid === 'dots' || grid === 'lines' || grid === 'none' ? grid : 'dots';
 };
 
-/** The host's extension storage as the doc's draft store (one value per view; the host caps a value at 64 KiB). */
+/** The host's extension storage for words not saved yet: the doc's drafts and the comment cards' (the host caps a value at 64 KiB). */
 const hostDrafts = (): DocDraftStore => {
   const storage = guestHost.client.storage;
   return {
@@ -172,7 +174,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const main = h('div', { class: 'dc-wb-frame-main' }, stage, dock);
 
   // ---------------------------------------------------------------- doc and view
-  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null });
+  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null, typed: () => typedOps() });
+  /** The words in the fields open now, as closing them would save them: the text field, a table's cell, a page's name, a checklist. */
+  const typedOps = (): BoardOp[] => {
+    const board = doc.state().board;
+    if (!live() || board === null) return [];
+    const name = chrome.typedName();
+    return [...tools.editor.typed(), ...tools.table.typed(), ...(name === null ? [] : renamePageOps(board, name.id, name.title)), ...(organise?.typed() ?? []), ...(widgets?.typed() ?? [])];
+  };
 
   let pageId: string | null = null;
   let shown: { page: BoardPage; readOnly: boolean; grid: BoardGrid } | null = null;
@@ -1094,6 +1103,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     selectPage,
     openPanel: openCommentsPanel,
     link,
+    storage: mode === 'edit' ? hostDrafts() : null,
     say,
     changes: (listener) => feed.subscribe(listener),
     onChange: (list) => {
@@ -1345,13 +1355,44 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (outcome.ok && result.cut === true) say(TEXT_CUT, 'warning');
   };
 
-  // The frame goes away with no Back (the rail closed, the app quit): no dispose runs, so the open field's words go on
-  // the board now; the doc keeps them in its draft, merged and saved the next time the board opens.
-  scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
-    if (disposed) return;
+  /** Every open field closes now and its words go on the board. A leave takes no focus away, so none closes by itself. */
+  const settleTyping = (): void => {
+    // A paste still waiting for its menu goes on the board too.
     diagrams.settle();
+    // A checklist saves when its box closes.
     widgets?.settle();
     if (tools.editor.isOpen()) tools.editor.close('commit');
+    // What is left is a cell or a page's name: they save when they lose the focus.
+    const field = root.ownerDocument.activeElement;
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur();
+  };
+
+  // OpenChamber takes the frame away with no word to it (the tab closed, another project, a reload, quitting): nothing
+  // sent from then on arrives, `pagehide` included. So what is being typed is kept in the draft while it is typed.
+  let keepTimer: ReturnType<typeof setTimeout> | null = null;
+  const keepTyped = (): void => {
+    if (keepTimer !== null) {
+      clearTimeout(keepTimer);
+      timers.delete(keepTimer);
+      keepTimer = null;
+    }
+    doc.keepTyped();
+    comments?.keepTyped();
+  };
+  for (const kind of ['input', 'keydown', 'click'] as const) {
+    scope.listen(root.ownerDocument, kind, () => {
+      if (disposed || keepTimer !== null) return;
+      keepTimer = setTimeout(keepTyped, KEEP_TYPED_MS);
+      timers.add(keepTimer);
+    }, { capture: true });
+  }
+  // The focus leaves the field (a press elsewhere in OpenChamber, which may take the frame away next): at once.
+  scope.listen(root.ownerDocument, 'focusout', () => {
+    if (!disposed) keepTyped();
+  }, { capture: true });
+
+  scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
+    if (!disposed) settleTyping();
   });
 
   /** A paste from another board that shows its files: copy them in, point the items at the copies, then paste. */
@@ -1419,13 +1460,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   return {
     parts: { view, tools, doc, media, insert, crop },
     beforeLeave: async () => {
-      // A paste still waiting for its menu goes on the board now, so it is saved with the rest.
-      diagrams.settle();
-      // A checklist being edited saves when its box closes: it closes now, ahead of the wait below.
-      widgets?.settle();
-      // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
-      // take the focus from the field, so it never closed by itself).
-      if (tools.editor.isOpen()) tools.editor.close('commit');
+      // First, so the wait for the last save below includes these words.
+      settleTyping();
       // Words typed into items the agent removed live only in this view: they go back on the board before it closes.
       if (mode === 'edit' && putBacks.size > 0) {
         let back = 0;
@@ -1454,9 +1490,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     dispose: () => {
       if (disposed) return;
-      // First, while the board is still whole: a waiting menu and a checklist being edited keep their words.
+      // First, while the board is still whole.
+      settleTyping();
       diagrams.dispose();
-      widgets?.settle();
       disposed = true;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
@@ -1482,6 +1518,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       tools.dispose();
       view.dispose();
       notices.dispose();
+      // Words given up a moment ago are not left behind in the draft.
+      doc.keepTyped();
       doc.dispose();
       shell.remove();
     },

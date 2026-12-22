@@ -14,6 +14,9 @@ export const tabLabel = (page: Pick<PageEntry, 'title'>): string => {
   return flat === '' ? 'Untitled page' : flat;
 };
 
+/** A page's new name while it is still being typed. */
+export type TypedName = { id: string; title: string };
+
 export type PageRename = { ok: true; title: string } | { ok: false; problem: string };
 
 /** The rule for a typed name: not empty, within the title cap, one line. Returns the cleaned title or the sentence. */

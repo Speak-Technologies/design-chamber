@@ -430,6 +430,11 @@ export const mountPages = (host: OrganiseHost): PagesPart => {
       paint();
       panel?.render();
     },
+    typed: () => {
+      const board = host.board();
+      const name = panelTree?.typedName() ?? null;
+      return board === null || name === null ? [] : renamePageOps(board, name.id, name.title);
+    },
     dispose: () => {
       window.removeEventListener('pointerdown', guardPointer, true);
       window.removeEventListener('keydown', guardKey, true);

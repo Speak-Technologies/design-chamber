@@ -56,5 +56,7 @@ export type OrganisePart = {
   follow?: () => void;
   controls?: (items: readonly BoardItem[]) => ExtraControl[];
   key?: (event: KeyboardEvent) => boolean;
+  /** What closing the part's open field now would save. */
+  typed?: () => BoardOp[];
   dispose: () => void;
 };

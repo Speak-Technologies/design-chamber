@@ -63,6 +63,8 @@ export type Widgets = {
   present: (ports: PresentPorts) => PresentControls;
   /** An open box closes now, so a checklist's typed words go on the board. Before the board goes away. */
   settle: () => void;
+  /** What closing a checklist being edited now would save; empty when that is nothing. */
+  typed: () => BoardOp[];
   dispose: () => void;
 };
 
@@ -88,6 +90,8 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
   /** The second each running timer last drew, so a tick redraws only when the digits change. */
   const drawn = new Map<string, string>();
   let popover: PopoverHandle | null = null;
+  /** The open checklist's changes. */
+  let listTyped: (() => BoardOp[]) | null = null;
   let closeMenu: (() => void) | null = null;
   /** Present, while it is on. */
   let stage: { ports: PresentPorts; box: Rect | null; buttons: Map<string, HTMLButtonElement> } | null = null;
@@ -285,6 +289,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
 
     const close = (): void => {
       popover = null;
+      listTyped = null;
       if (!dirty || disposed) return;
       const now = widget(id);
       if (now === undefined) return deps.say('That checklist was removed, so your changes to it weren’t saved.', 'warning', 'widget-gone');
@@ -294,6 +299,10 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     };
     const box = openPopover(deps.popupHost(), from ?? anchorAt(id), { title: 'Edit checklist', onClose: close });
     popover = box;
+    listTyped = () => {
+      const now = widget(id);
+      return !dirty || now === undefined ? [] : listOps(now, title.value, rows, BOARD_TITLE_MAX);
+    };
     paint();
     box.body.append(h('div', { class: 'dc-wb-widget-form' }, title, list, full, add.el));
     box.foot.append(btn({ label: 'Done', onClick: () => box.close() }).el);
@@ -565,6 +574,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     editList: (id) => editList(id),
     present,
     settle: () => popover?.close(false),
+    typed: () => listTyped?.() ?? [],
     dispose: () => {
       if (disposed) return;
       disposed = true;

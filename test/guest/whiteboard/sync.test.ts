@@ -13,7 +13,7 @@ import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { BOARD_PATCH_INLINE_CHARS_MAX, BOARD_REBASE_ATTEMPTS, BOARD_SAVE_DEBOUNCE_MS, BOARD_SAVE_MAX_WAIT_MS } from '../../../src/shared/limits.ts';
 import type { ChromeNotice, SaveState } from '../../../src/ui/whiteboard/chrome/port.ts';
 import { createRig, itemOf, moveTo, settle, setText, sha, SLUG, START, viewIsFile, WRITER, type Rig } from './rig.ts';
-import type { BoardDoc } from '../../../src/guest/whiteboard/doc.ts';
+import type { BoardDoc, DocDraftStore } from '../../../src/guest/whiteboard/doc.ts';
 
 const isPatch = (request: { method: string; path: string }): boolean => request.method === 'POST' && request.path.endsWith('/board/patch');
 const kinds = (notices: readonly DocNotice[]): string[] => notices.map((notice) => notice.kind);
@@ -987,6 +987,86 @@ describe('closing', () => {
       await settle();
       assert.equal(rig.clock.pending(), 0, mode);
     }
+  });
+});
+
+describe('words still being typed (the frame can go away with no word to it)', () => {
+  const text = (rig: Rig, id = 'st_1'): unknown => itemOf(rig.file(), id)?.text;
+
+  test('they are in the draft only: no save, no pending change, no undo step; a reopen puts them back and saves them', async () => {
+    const rig = createRig();
+    let typing: BoardOp[] = [];
+    // The frame was taken away, never disposed: nothing it sends from then on reaches the store.
+    let there = true;
+    const store: DocDraftStore = { ...rig.draft, set: async (key, value) => (there ? rig.draft.set(key, value) : undefined) };
+    const gone = await rig.open({ typed: () => typing, draft: store });
+    gone.apply([setText('st_2', 'Saved change')], 'Edit text');
+    await rig.drain(gone);
+    typing = [setText('st_1', 'Half a thou')];
+    gone.keepTyped();
+    typing = [setText('st_1', 'Half a thought')];
+    gone.keepTyped();
+    await rig.clock.advance(60_000);
+    assert.deepEqual([gone.state().pending, text(rig), gone.lastStep()?.label, rig.patches().length], [0, 'Pricing', 'Edit text', 1]);
+    there = false;
+    // Mutation: `writeDraft` without `typed`.
+    const again = await rig.open({ writer: 'w_nextview00001' });
+    await rig.drain(again);
+    assert.deepEqual([text(rig), text(rig, 'st_2')], ['Half a thought', 'Saved change']);
+    assert.equal(rig.draft.values.size, 0);
+  });
+
+  test('a change not saved yet is kept beside them, and one the draft cannot hold costs only itself', async () => {
+    const rig = createRig();
+    let typing: BoardOp[] = [setText('st_1', 'Being typed')];
+    const gone = await rig.open({ typed: () => typing });
+    gone.apply([setText('st_2', 'Not saved yet')], 'Edit text');
+    await settle();
+    const both = JSON.stringify([...rig.draft.values.values()]);
+    assert.ok(both.includes('Being typed') && both.includes('Not saved yet'));
+    // Mutations: store what does not read back (the reopen refuses the whole draft), or give up on both when both are too big.
+    for (const bad of [{ op: 'nonsense' } as unknown as BoardOp, setText('st_1', 'x'.repeat(70_000))]) {
+      typing = [bad];
+      gone.keepTyped();
+      await settle();
+      const kept = JSON.stringify([...rig.draft.values.values()]);
+      assert.ok(kept.includes('Not saved yet') && !kept.includes('Being typed'));
+    }
+  });
+
+  test('words given up leave nothing behind, and the same words again write nothing', async () => {
+    const rig = createRig();
+    let typing: BoardOp[] = [setText('st_1', 'Never mind')];
+    const doc = await rig.open({ typed: () => typing });
+    doc.keepTyped();
+    await settle();
+    assert.equal(rig.draft.values.size, 1);
+    let writes = 0;
+    const set = rig.draft.set;
+    rig.draft.set = async (key, value) => {
+      writes += 1;
+      await set(key, value);
+    };
+    doc.keepTyped();
+    await settle();
+    assert.equal(writes, 0);
+    typing = [];
+    doc.keepTyped();
+    await settle();
+    // Mutation: only ever add to the draft: words dropped with Escape come back at the next open.
+    assert.equal(rig.draft.values.size, 0);
+  });
+
+  test('someone else changed the same text since: theirs stays and the words are listed, not lost', async () => {
+    const rig = createRig();
+    const gone = await rig.open({ typed: () => [setText('st_1', 'Mine')] });
+    gone.keepTyped();
+    await settle();
+    rig.agent([setText('st_1', 'Theirs')]);
+    const again = await rig.open({ writer: 'w_nextview00001' });
+    await rig.drain(again);
+    assert.equal(text(rig), 'Theirs');
+    assert.ok(JSON.stringify(again.state().notices).includes('st_1'));
   });
 });
 

@@ -68,6 +68,12 @@ export type BoardDocOptions = {
   timers?: DocTimers;
   changes?: DocChanges;
   draft?: DocDraftStore | null;
+  /**
+   * What closing the fields open now would change (words still being typed). It goes into the draft only, never into a
+   * save: the frame can be taken away with no word to it, and nothing sent from then on arrives. Asked often: it must
+   * change and say nothing, and be empty once a field has closed.
+   */
+  typed?: () => BoardOp[];
 };
 
 // ---- what the editor and the chrome see ----
@@ -133,6 +139,8 @@ export type BoardDoc = {
   retry(): void;
   /** Save now. Resolves true when nothing is left unsaved, false when the save failed or the doc was closed. */
   flush(): Promise<boolean>;
+  /** The words being typed changed, or were given up: the draft follows. Writes nothing when it already says so. */
+  keepTyped(): void;
   dispose(): void;
 };
 
@@ -407,19 +415,40 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   // ---- the draft ----
 
-  const writeDraft = (): void => {
+  /** The draft of `txs`, or null when they are too many or too big for the store. */
+  const draftOf = (from: BoardFile, sha: string, txs: readonly PendingTx[]): unknown => {
+    if (txs.length > BOARD_DRAFT_TXS_MAX) return null;
+    if (baseIndex?.of !== from) baseIndex = { of: from, index: indexBoard(from) };
+    const value = encodeDraft(writer, sha, txs, draftWas(from, baseIndex.index, txs));
+    return utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX ? null : value;
+  };
+
+  /** The words still in an open field, as one more change for the draft; null when there are none. */
+  const typedTx = (): PendingTx | null => {
+    const ops = options.typed?.() ?? [];
+    // Checked here: one op that does not read back would cost the whole draft.
+    const checked = ops.length === 0 ? null : parseOps(ops);
+    return checked === null || !checked.ok ? null : { id: 'typed', ops: checked.ops };
+  };
+
+  /** `changedOnly`: nothing is sent when the draft stored last says the same. */
+  const writeDraft = (changedOnly = false): void => {
     if (draft === null || !draftLoaded) return;
     let value: unknown = null;
     let whole = true;
-    if (pending.length > 0 && base !== null && baseSha !== null) {
-      if (baseIndex?.of !== base) baseIndex = { of: base, index: indexBoard(base) };
-      value = encodeDraft(writer, baseSha, pending, draftWas(base, baseIndex.index, pending));
-      // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
-      if (pending.length > BOARD_DRAFT_TXS_MAX || utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX) {
-        value = encodeLostDraft(writer, baseSha, timers.now());
-        whole = false;
+    if (base !== null && baseSha !== null) {
+      const typed = typedTx();
+      if (typed !== null) value = draftOf(base, baseSha, [...pending, typed]);
+      if (value === null && pending.length > 0) {
+        value = draftOf(base, baseSha, pending);
+        // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
+        if (value === null) {
+          value = encodeLostDraft(writer, baseSha, timers.now());
+          whole = false;
+        }
       }
     }
+    if (changedOnly && (value === null ? null : JSON.stringify(value)) === draftText) return;
     // A draft taken in at open goes once its changes are saved, or are in this view's own draft.
     const release = whole ? adopted.splice(0) : [];
     if (value === null && !draftStored && release.length === 0) return;
@@ -1182,6 +1211,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       const done = new Promise<boolean>((resolve) => waiters.push(() => resolve(!disposed && pending.length === 0)));
       void pump();
       return done;
+    },
+    keepTyped: () => {
+      if (!disposed) writeDraft(true);
     },
     dispose: () => {
       if (disposed) return;

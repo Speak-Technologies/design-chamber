@@ -10,7 +10,7 @@ import { BOARD_TITLE_MAX } from '../../shared/limits.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import type { DropPlace, KeyMove, PageRow } from '../model/board/pages-model.ts';
-import { checkPageName } from './chrome/page-model.ts';
+import { checkPageName, type TypedName } from './chrome/page-model.ts';
 
 export type TreeIo = {
   rows: () => PageRow[];
@@ -39,6 +39,8 @@ export type TreeHandle = {
   active: () => string | null;
   focus: () => void;
   startRename: (id: string) => void;
+  /** The page name being typed, if any. */
+  typedName: () => TypedName | null;
   dispose: () => void;
 };
 
@@ -50,6 +52,8 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
   const line = h('div', { class: 'dc-pg-dropline', 'aria-hidden': 'true', hidden: true });
   let activeId: string | null = null;
   let renaming: string | null = null;
+  /** The name being typed: null when no field is open, or it is not a name a page can have. */
+  let typedName: () => TypedName | null = () => null;
   let dragging = false;
   let pending = false;
 
@@ -76,6 +80,10 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
     input.value = row.title === 'Untitled page' ? '' : row.title;
     const error = h('span', { class: 'dc-pg-rename-error', role: 'alert', hidden: true });
     let done = false;
+    typedName = () => {
+      const checked = done ? null : checkPageName(input.value);
+      return checked?.ok === true ? { id: row.id, title: checked.title } : null;
+    };
     const finish = (commit: boolean): void => {
       if (done) return;
       if (commit) {
@@ -411,6 +419,7 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
       if (id !== null) focusItem(id);
     },
     startRename,
+    typedName: () => typedName(),
     dispose: () => {
       dragging = false;
       el.remove();

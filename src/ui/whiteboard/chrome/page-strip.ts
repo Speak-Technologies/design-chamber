@@ -7,12 +7,12 @@ import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
 import { openMenu, type MenuEntry } from '../../components/kit.ts';
-import { PAGES_FULL_SENTENCE, canAddPage, checkPageName, pageMenuState, tabLabel } from './page-model.ts';
+import { PAGES_FULL_SENTENCE, canAddPage, checkPageName, pageMenuState, tabLabel, type TypedName } from './page-model.ts';
 import type { ChromeActions, ChromeState, PageEntry } from './port.ts';
 import { effectiveMode } from './toolbar.ts';
 import { watchScrollEdges } from './scroll-edges.ts';
 
-export type PageStripHandle = { el: HTMLElement; update: (state: ChromeState) => void; dispose: () => void };
+export type PageStripHandle = { el: HTMLElement; update: (state: ChromeState) => void; /** The page name being typed, if any. */ typedName: () => TypedName | null; dispose: () => void };
 
 /** How wide the fade at a cut edge is: `--dc-s5`, as `.dc-wb-tabs[data-more-*]` draws it. */
 const EDGE_FADE_PX = 24;
@@ -20,6 +20,8 @@ const EDGE_FADE_PX = 24;
 export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): PageStripHandle => {
   let state = initial;
   let renaming: string | null = null;
+  /** The name being typed: null when no field is open, or it is not a name a page can have. */
+  let typedName: () => TypedName | null = () => null;
   let closeMenu: (() => void) | null = null;
   const tablist = h('div', { class: 'dc-wb-tabs', role: 'tablist', 'aria-label': 'Board pages' });
   const el = h('div', { class: 'dc-wb-pages' }, tablist);
@@ -59,6 +61,10 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
     input.value = page.title;
     const error = h('span', { class: 'dc-wb-tab-error', role: 'alert', hidden: true });
     let done = false;
+    typedName = () => {
+      const checked = done ? null : checkPageName(input.value);
+      return checked?.ok === true ? { id: page.id, title: checked.title } : null;
+    };
     const finish = (commit: boolean): void => {
       if (done) return;
       if (commit) {
@@ -219,6 +225,7 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
       // change, would force a layout.
       if (signature(next) !== before) render();
     },
+    typedName: () => typedName(),
     dispose: () => {
       sizes?.disconnect();
       closeMenu?.();

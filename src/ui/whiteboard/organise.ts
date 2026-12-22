@@ -3,7 +3,7 @@
 // `update` when the board, page or selection changed, `follow` when the camera moved and `key` for the keys the parts
 // own. Each part is a mount function in its own file; adding one here is one import and one line in `parts`.
 
-import type { BoardItem } from '../../shared/board/schema.ts';
+import type { BoardItem, BoardOp } from '../../shared/board/schema.ts';
 import { mountArrange } from './arrange.ts';
 import { mountMinimap } from './minimap.ts';
 import type { ExtraControl } from './chrome/port.ts';
@@ -17,6 +17,8 @@ export type Organise = {
   controls: (items: readonly BoardItem[]) => ExtraControl[];
   /** A key one part owns: true when used. */
   key: (event: KeyboardEvent) => boolean;
+  /** What closing the field open in a part now would save. */
+  typed: () => BoardOp[];
   /** The Pages button and breadcrumb: the editor puts them beside the page strip (`chrome.setPagesEl`). */
   pagesEl: HTMLElement | null;
   update: () => void;
@@ -38,6 +40,7 @@ export const mountOrganise = (host: OrganiseHost): Organise => {
   return {
     controls: (items) => parts.flatMap((part) => part.controls?.(items) ?? []),
     key: (event) => parts.some((part) => part.key?.(event) === true),
+    typed: () => parts.flatMap((part) => part.typed?.() ?? []),
     pagesEl: pages.el,
     update: () => {
       for (const part of parts) part.update();
