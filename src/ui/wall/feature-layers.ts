@@ -39,17 +39,18 @@ import {
 import { agentIsWorking, STALE_TEXT } from '../model/edit-text-model.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { lockAnchorOf, lockOf, lockPlan, LOCK_COPY } from '../model/element-locks-model.ts';
-import { ancestorsOf, collapsedIndexes, describeError, LAYERS_COPY, probePoints, sameBox, treeKey, visibleRows, type VisibleRow } from '../model/layers-model.ts';
+import { ancestorsOf, collapsedIndexes, describeError, LAYERS_COPY, treeKey, visibleRows, type VisibleRow } from '../model/layers-model.ts';
 import { cropPreview, MEDIA_COPY, mediaTargetOf, replaceLabelOf, startFocus, type Crop } from '../model/media-model.ts';
 import { checkSource, HAND_STYLE_NOTICE_MS, PROPERTIES_COPY } from '../model/properties-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { mountCodePanel, type CodePanelHandle, type CodeView } from './code-panel.ts';
 import { createCropTool, type CropTool } from './crop-tool.ts';
-import { hitAt, outline, rectOf, scrolled } from './frame-probe.ts';
+import { outline } from './frame-probe.ts';
 import { mountLayersPanel, type LayersPanelHandle, type LayersView } from './layers-panel.ts';
 import { createMediaFlow, type MediaFlow } from './media-drop.ts';
 import { readPart, type Part } from './part-source.ts';
+import { selectPart } from './select-part.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { WallPick } from './wall.ts';
 import type { Board } from './wall-types.ts';
@@ -275,37 +276,9 @@ export const mount: FeatureMount = (ctx) => {
       paintLayers();
       return null;
     }
-    let rect = await rectOf(board, row.selector, row.tag);
-    if (rect === null) {
-      layersNote = { text: LAYERS_COPY.notOnBoard, tone: 'warning' };
-      paintLayers();
-      return null;
-    }
-    // A page, and a screen taller than its artboard, scroll in their frame: bring the part into view before pointing at it.
-    if ((rect.y < board.scroll.y || rect.y + Math.min(rect.h, 40) > board.scroll.y + board.art.rect.h)) {
-      board.main.post({ type: 'scroll-to', x: 0, y: Math.max(0, rect.y - 80) });
-      await scrolled(board);
-      rect = (await rectOf(board, row.selector, row.tag)) ?? rect;
-    }
-    for (const point of probePoints(rect)) {
-      const frame = { x: point.x - board.scroll.x, y: point.y - board.scroll.y };
-      if (frame.x < 0 || frame.y < 0 || frame.x > board.art.rect.w || frame.y > board.art.rect.h) continue;
-      const hit = await hitAt(board, frame);
-      if (hit === null || !sameBox(hit.rect, rect)) continue;
-      return await new Promise<WallPick | null>((resolve) => {
-        const offPick = wall.onPick((pick) => {
-          window.clearTimeout(timer);
-          offPick();
-          resolve(pick);
-        });
-        const timer = window.setTimeout(() => {
-          offPick();
-          resolve(null);
-        }, 2500);
-        wall.clickAt(board, frame);
-      });
-    }
-    layersNote = { text: LAYERS_COPY.covered, tone: 'warning' };
+    const found = await selectPart(wall, board, { selector: row.selector, tag: row.tag });
+    if (found !== 'missing' && found !== 'covered') return found;
+    layersNote = { text: found === 'missing' ? LAYERS_COPY.notOnBoard : LAYERS_COPY.covered, tone: 'warning' };
     paintLayers();
     return null;
   };
