@@ -15,16 +15,18 @@
 // - Connectors and groups have no box of their own; mind-map topics are never placed here (the map lays them out).
 //
 // `placementOps` turns a placement into the `set` ops the view saves as one **system** transaction (AD-8: never in
-// undo, never in the hand-changes ledger, and it loses to any position the agent writes meanwhile).
+// undo, never in the hand-changes ledger, and it loses to any position the agent writes meanwhile). The open board
+// (src/guest/whiteboard/doc.ts) saves it before the user's first edit on the page.
 
 import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { layoutLayered } from './layered.ts';
 import { layoutText } from './fonts/layout.ts';
 import { layoutMap, TOPIC_MIN_H, TOPIC_MIN_W } from './mindmap/layout.ts';
+import { applyOps } from './ops.ts';
 import { isObject, own } from './parse.ts';
 import { runsToPlain } from './rich-text.ts';
 import { textItemSize } from './scene/look.ts';
-import { BOARD_FONTS, BOARD_MAP_LAYOUTS, type BoardFont, type BoardItem, type BoardOp, type BoardPage, type BoardProps, type RichText } from './schema.ts';
+import { BOARD_FONTS, BOARD_MAP_LAYOUTS, type BoardFile, type BoardFont, type BoardItem, type BoardOp, type BoardPage, type BoardProps, type RichText } from './schema.ts';
 import { createGridIndex, type GridIndex, type SpatialBox } from './spatial.ts';
 import { illustrationArt } from './vector.ts';
 import { checklistHeight, tasksOf, WIDGET_SIZES, widgetKind } from './widgets.ts';
@@ -530,4 +532,32 @@ export const placementOps = (page: BoardPage, placement: Placement): BoardOp[] =
     if (Object.keys(props).length > 0) ops.push({ op: 'set', id: item.id, props });
   }
   return ops;
+};
+
+/** Whether a page has anything to place: an item without a position, or a section that grows to its items. */
+const needsPlacement = (page: BoardPage): boolean =>
+  page.items.some((item) => !UNBOXED.has(item.type) && (!hasPosition(item) || (item.type === 'section' && (positive(item.w) === undefined || positive(item.h) === undefined))));
+
+/** The ops that save a page as it is drawn now; none when the file already says where everything is. */
+export const missingPlacementOps = (page: BoardPage): BoardOp[] => (needsPlacement(page) ? placementOps(page, placeMissing(page)) : []);
+
+const BOX_KEYS: ReadonlySet<string> = new Set(['x', 'y', 'w', 'h']);
+
+/**
+ * `before` with the placement a save carries already in it, so that the hand-changes list (AD-20) counts only what the
+ * user did. In a save, the first `set` that gives an item its missing position (or a section that holds items its
+ * missing size) is Design Chamber's: the editor places a page before it applies an edit there. Later ones are the user's.
+ */
+export const withSavedPlacement = (before: BoardFile, ops: readonly BoardOp[]): BoardFile => {
+  const waiting = new Set<string>();
+  for (const page of before.pages) {
+    const holds = new Set(page.items.map((item) => item.in));
+    for (const item of page.items) {
+      if (UNBOXED.has(item.type)) continue;
+      if (!hasPosition(item) || (item.type === 'section' && holds.has(item.id) && (positive(item.w) === undefined || positive(item.h) === undefined))) waiting.add(item.id);
+    }
+  }
+  if (waiting.size === 0) return before;
+  const placing = ops.filter((op) => op.op === 'set' && Object.keys(op.props).every((key) => BOX_KEYS.has(key)) && waiting.delete(op.id));
+  return placing.length === 0 ? before : applyOps(before, placing).board;
 };

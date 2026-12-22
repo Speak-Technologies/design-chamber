@@ -12,6 +12,8 @@ import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 
 import { parseBoard } from '../../../src/shared/board/parse.ts';
+import { missingPlacementOps } from '../../../src/shared/board/placement.ts';
+import type { BoardPage } from '../../../src/shared/board/schema.ts';
 import { BOARD_FILE_BYTES_MAX } from '../../../src/shared/limits.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { replaceFileIfHashUnchanged } from '../../../src/service/paths.ts';
@@ -397,6 +399,35 @@ describe('board patch: the hand-changes ledger', () => {
     assert.equal(merged.moved, 1);
     assert.deepEqual(merged.deleted, [{ id: 'sec_1', text: 'Later' }]);
     assert.deepEqual(merged.added.map((item) => item.id), ['st_2']);
+  });
+
+  test('positions saved for items that had none are Design Chamber\'s, not moves of the user\'s; the user\'s own move is', async (t) => {
+    const text = `${JSON.stringify({
+      schema: 'design-chamber/board@1',
+      pages: [{ id: 'pg_1', title: 'Ideas', items: [{ id: 'sec', type: 'section', x: 0, y: 0, title: 'S' }, { id: 'st_1', type: 'sticky', text: 'A', in: 'sec' }, { id: 'st_2', type: 'sticky', text: 'B', in: 'sec' }, { id: 'st_3', type: 'sticky', text: 'C', x: 900, y: 0 }] }],
+    })}\n`;
+    const parsed = parseBoard(text);
+    assert.ok(parsed.ok);
+    const placing = missingPlacementOps(parsed.board.pages[0] as BoardPage);
+    assert.deepEqual(placing.map((op) => (op.op === 'set' ? op.id : op.op)), ['sec', 'st_1', 'st_2']);
+    const rig = await setup(t, text);
+    const store = storeOf(rig);
+    // Mutation: compare with the file as it was: moved is 2 and resized is 3.
+    const first = await store.patch(target(rig), { base: sha256(text), writer: WRITER, seq: 1, ops: [...placing, setText('st_1', 'New words')] });
+    const one = (await store.ledger.read(SLUG, rig.dir)).ledger[0];
+    assert.ok(one !== undefined && one.kind === 'board');
+    assert.deepEqual([one.moved, one.resized, one.restyled, one.text], [0, 0, 0, [{ id: 'st_1', before: 'A', after: 'New words' }]]);
+    // The user's own moves and resizes count, in the same save as the placement or a later one.
+    await store.patch(target(rig), { base: first.sha, writer: WRITER, seq: 2, ops: [{ op: 'set', id: 'st_2', props: { x: 400, y: 400 } }, { op: 'set', id: 'sec', props: { w: 1_500, h: 900 } }] });
+    const two = (await store.ledger.read(SLUG, rig.dir)).ledger[0];
+    assert.ok(two !== undefined && two.kind === 'board');
+    assert.deepEqual([two.moved, two.resized], [1, 1]);
+
+    const both = await setup(t, text);
+    await storeOf(both).patch(target(both), { base: sha256(text), writer: WRITER, seq: 1, ops: [...placing, { op: 'set', id: 'st_2', props: { x: 400, y: 400 } }, { op: 'set', id: 'st_3', props: { w: 300, h: 300 } }] });
+    const three = (await storeOf(both).ledger.read(SLUG, both.dir)).ledger[0];
+    assert.ok(three !== undefined && three.kind === 'board');
+    assert.deepEqual([three.moved, three.resized], [1, 1]);
   });
 
   test('a ledger that can\'t be written never fails the save', async (t) => {

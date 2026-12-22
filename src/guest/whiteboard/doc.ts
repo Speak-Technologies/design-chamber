@@ -21,12 +21,17 @@
 //   - A merged board is checked with the same parser as the file before the view gets it. One that breaks the rules
 //     is never shown: the changes that break it are left out and named in a notice.
 //
+// Items the agent left without a position are drawn where placement puts them, and where that is depends on everything
+// else on the page. So the user's first edit on a page saves those places first (`placementFor`, AD-6), as they were
+// before the edit, in a transaction of Design Chamber's own: no undo step, and it gives way to the agent (`rebase`).
+//
 // One thing runs at a time (`pump`): a read or a save, never both, so a merge never meets a save in flight.
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff } from '../../shared/board/diff.ts';
-import { applyOps, applyWithInverse, itemKey, pageKey } from '../../shared/board/ops.ts';
+import { applyOps, applyWithInverse, itemKey, opEntities, pageKey } from '../../shared/board/ops.ts';
 import { parseBoard, parseOps, utf8Length } from '../../shared/board/parse.ts';
+import { missingPlacementOps } from '../../shared/board/placement.ts';
 import { indexBoard, rebase, renameOp, useMineOps, type BoardClash, type BoardIndex, type PendingTx } from '../../shared/board/rebase.ts';
 import type { BoardFile, BoardOp, EntityKey } from '../../shared/board/schema.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
@@ -180,6 +185,18 @@ const DRAFT_TOO_BIG = 'Another view of this board had more unsaved changes than 
 const defaultTimers: DocTimers = { now: () => Date.now(), set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
 const stripEnd = (text: string): string => text.replace(/[.\s]+$/, '');
+
+/** The placement to save before `ops`: of each page with an item (or a topic) they touch, or that they add one to. */
+const placementFor = (board: BoardFile, ops: readonly BoardOp[]): BoardOp[] => {
+  const items = new Set<string>();
+  const pages = new Set<string>();
+  for (const op of ops) {
+    if (op.op === 'add' || op.op === 'move-to-page') pages.add(op.page);
+    if ('map' in op) items.add(op.map);
+    else for (const entity of opEntities(op)) if (entity.startsWith('item:')) items.add(entity.slice('item:'.length));
+  }
+  return board.pages.filter((page) => pages.has(page.id) || page.items.some((item) => items.has(item.id))).flatMap(missingPlacementOps);
+};
 
 /** The board checked as the file would be: the same parser the service runs before it writes. */
 const checkBoard = (board: BoardFile): { ok: true } | { ok: false; message: string } => {
@@ -407,15 +424,25 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   // ---- the draft ----
 
+  /** The queue as a draft, or null when it is more than the store takes. */
+  const draftOf = (from: BoardFile, sha: string, txs: readonly PendingTx[]): unknown => {
+    if (txs.length > BOARD_DRAFT_TXS_MAX) return null;
+    if (baseIndex?.of !== from) baseIndex = { of: from, index: indexBoard(from) };
+    const value = encodeDraft(writer, sha, txs, draftWas(from, baseIndex.index, txs));
+    return utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX ? null : value;
+  };
+
   const writeDraft = (): void => {
     if (draft === null || !draftLoaded) return;
     let value: unknown = null;
     let whole = true;
     if (pending.length > 0 && base !== null && baseSha !== null) {
-      if (baseIndex?.of !== base) baseIndex = { of: base, index: indexBoard(base) };
-      value = encodeDraft(writer, baseSha, pending, draftWas(base, baseIndex.index, pending));
+      value = draftOf(base, baseSha, pending);
+      // Placement can be a whole page of items: the user's own changes are kept without it before they are given up.
+      const own = pending.filter((tx) => tx.system !== true);
+      if (value === null && own.length > 0 && own.length < pending.length) value = draftOf(base, baseSha, own);
       // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
-      if (pending.length > BOARD_DRAFT_TXS_MAX || utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX) {
+      if (value === null && own.length > 0) {
         value = encodeLostDraft(writer, baseSha, timers.now());
         whole = false;
       }
@@ -987,14 +1014,18 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (reason !== null) return { ok: false, message: reason };
     const checked = parseOps(ops);
     if (!checked.ok) return { ok: false, message: checked.message };
-    const result = applyWithInverse(current, checked.ops);
-    if (result.board === current) return { ok: true, changed: false };
+    // Worked out on the page as it is before the edit, which is what the user sees.
+    const placing = system ? [] : placementFor(current, checked.ops);
+    const placed = applyOps(current, placing);
+    const result = applyWithInverse(placed.board, checked.ops);
+    if (result.board === placed.board) return { ok: true, changed: false };
     const check = checkBoard(result.board);
     if (!check.ok) return { ok: false, message: `That change can't be made: ${stripEnd(check.message)}.` };
     // Only the ops that did something: one skipped here (its id taken, its target gone) did nothing on screen, and
     // must not come to life when the change is merged onto another board, rebuilt from a draft or redone.
     const skippedAt = new Set(result.skipped.map((entry) => entry.index));
     const done = skippedAt.size === 0 ? checked.ops : checked.ops.filter((_, index) => !skippedAt.has(index));
+    if (placed.board !== current) pending.push({ id: `t${(txCount += 1)}`, ops: placing, system: true });
     const tx: PendingTx = { id: `t${(txCount += 1)}`, ops: done };
     if (system) tx.system = true;
     pending.push(tx);
@@ -1004,7 +1035,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (save.kind === 'saved') setSave({ kind: 'saving' });
     armSave();
     writeDraft();
-    emit(new Set(result.effects.map((effect) => effect.entity)));
+    emit(new Set([...placed.effects, ...result.effects].map((effect) => effect.entity)));
     return { ok: true, changed: true, inverse: result.inverse };
   };
 

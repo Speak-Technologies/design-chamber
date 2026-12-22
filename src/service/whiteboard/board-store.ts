@@ -25,6 +25,7 @@ import type { BoardPatchResponse, BoardProblem as ApiBoardProblem, BoardReadResp
 import { boardHandEdits } from '../../shared/board/diff.ts';
 import { applyOps } from '../../shared/board/ops.ts';
 import { parseBoard, parseOps, type BoardProblem, type ParseBoardResult } from '../../shared/board/parse.ts';
+import { withSavedPlacement } from '../../shared/board/placement.ts';
 import type { BoardFile, BoardOp } from '../../shared/board/schema.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
 import {
@@ -494,7 +495,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     // The file is saved; what follows only describes it, so a failure here is logged and never fails the save.
     const at: IsoDate = new Date(now()).toISOString();
     try {
-      const edits = boardHandEdits(plan.before, plan.after);
+      const edits = boardHandEdits(withSavedPlacement(plan.before, ops), plan.after);
       if (edits.length > 0) await ledger.update(board.slug, board.dir, (file) => appendBoardEdits(file, edits, { at, editId: `e_${randomBytes(10).toString('hex')}` }));
     } catch (error) {
       log.warn('board.ledger-not-saved', { slug: board.slug, code: error instanceof ApiError ? error.code : (codeOf(error) ?? 'error') });

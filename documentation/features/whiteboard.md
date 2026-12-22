@@ -41,6 +41,11 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
 - **Nothing unknown is dropped.** Keys and item types from a newer build survive a save.
 - **Items without a position are placed clear of each other.** A mind map takes the box it is drawn in,
   both sides of its central topic, and text takes the box its words are drawn in.
+- **Those places are saved with the first edit.** Opening a board writes nothing. The first time the user
+  changes something on a page, the places its unpositioned items are drawn at are saved with that change, so
+  an edit (typing topics into a mind map, dragging one item) moves nothing else. They are not an undo step:
+  Undo takes back the change and leaves the places. They are not counted as the user's moves in the board
+  changes sent to the agent, and a position the agent writes always wins.
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
 - **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber."
