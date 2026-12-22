@@ -28,7 +28,7 @@
 // One thing runs at a time (`pump`): a read or a save, never both, so a merge never meets a save in flight.
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
-import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff } from '../../shared/board/diff.ts';
+import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff, type BoardDiff } from '../../shared/board/diff.ts';
 import { applyOps, applyWithInverse, itemKey, opEntities, pageKey } from '../../shared/board/ops.ts';
 import { parseBoard, parseOps, utf8Length } from '../../shared/board/parse.ts';
 import { missingPlacementOps } from '../../shared/board/placement.ts';
@@ -67,6 +67,12 @@ export type DocDraftStore = { get(key: string): Promise<unknown>; set(key: strin
 /** Use mine on a change that still cannot be applied (the nesting limit, a loop): nothing changes and it stays listed. */
 export const USE_MINE_STILL_BLOCKED = "That change still doesn't fit the board as it is now, so it stays listed.";
 
+/**
+ * A change someone else than this user made, as it reached the board: the view before and after, and what differs. An
+ * item of the user's own that had to take another id is not among the additions.
+ */
+export type BoardDocForeign = { before: BoardFile; after: BoardFile; diff: BoardDiff };
+
 export type BoardDocOptions = {
   /** This view's writer id; a new one by default. */
   writer?: string;
@@ -79,6 +85,14 @@ export type BoardDocOptions = {
    * on arrives. Asked often: it must change and say nothing, and be null once the field has closed.
    */
   typed?: () => TypedWords | null;
+  /**
+   * The agent changed the board (watch the agent build). Called before any listener hears of it, so what is to appear
+   * step by step is held back before it is ever drawn. Never for this user's own change (this view's or another's), a
+   * restored version, the first load, or a feed that started over (whose change it was is not known then).
+   */
+  onForeign?: (change: BoardDocForeign) => void;
+  /** Asked at each merge: true while a turn runs, when the user's unsaved edits win over what was saved under them. */
+  keepMine?: () => boolean;
 };
 
 // ---- what the editor and the chrome see ----
@@ -298,6 +312,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   /** Shas another view of this user wrote, and whether a restore's event came: the next merge of those is quiet. */
   const quietShas: string[] = [];
   let quietNext = false;
+  /** The feed started over: the next merge may hold anyone's changes, so none are handed on as the agent's. */
+  let resetNext = false;
+  /** The agent's change of the merge just made, for `onForeign`. */
+  let foreignChange: BoardDocForeign | null = null;
   let draftLoaded = false;
   let draftChain: Promise<void> = Promise.resolve();
   /** Whether this view's own key holds something. */
@@ -594,11 +612,40 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     writeDraft();
   };
 
+  /** A callback of the view's: one that throws must never stop the board from being read or saved. */
+  const asked = <T>(ask: () => T, otherwise: T): T => {
+    try {
+      return ask();
+    } catch (error) {
+      console.error('Design Chamber: watching the agent build failed on this board', error);
+      return otherwise;
+    }
+  };
+
+  /** `merged` with the user's side of every clash put back as unsaved changes. What still does not fit stays a clash. */
+  const withMine = (merged: ReturnType<typeof rebased>): ReturnType<typeof rebased> => {
+    const { clashes } = merged.result;
+    if (clashes.length === 0 || options.keepMine === undefined || !asked(options.keepMine, false)) return merged;
+    let at = merged.board;
+    const made: { clash: BoardClash; tx: PendingTx }[] = [];
+    for (const clash of clashes) {
+      const done = applyWithInverse(at, useMineOps([clash]));
+      if (done.board === at) continue;
+      const skipped = new Set(done.skipped.map((entry) => entry.index));
+      made.push({ clash, tx: { id: `t${(txCount += 1)}`, ops: clash.useMine.filter((_, index) => !skipped.has(index)) } });
+      at = done.board;
+    }
+    if (made.length === 0) return merged;
+    const kept = checkBoard(at).ok ? { board: at, txs: made.map((entry) => entry.tx) } : keepValid(merged.board, made.map((entry) => entry.tx));
+    const settled = new Set(made.filter((entry) => kept.txs.includes(entry.tx)).map((entry) => entry.clash));
+    return { ...merged, board: kept.board, txs: [...merged.txs, ...kept.txs], result: { ...merged.result, clashes: clashes.filter((clash) => !settled.has(clash)) } };
+  };
+
   const merge = (theirs: BoardFile, sha: string, quiet: boolean): ReadonlySet<EntityKey> => {
     // `base` and `current` are set whenever a board is open; this runs only then.
     const from = base as BoardFile;
     const before = current as BoardFile;
-    const { result, board, txs, left, reason } = rebased(from, theirs, pending);
+    const { result, board, txs, left, reason } = withMine(rebased(from, theirs, pending));
     base = theirs;
     baseSha = sha;
     pending = txs;
@@ -652,6 +699,16 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // A new change after the agent's was taken back: the "undone" line is about the older one.
       dropNotices(isKind('agent-undone'));
     }
+    if (!quiet && !resetNext && options.onForeign !== undefined && !isEmptyDiff(diff)) {
+      const own = new Set(result.renamed.map((entry) => entry.to));
+      const others = <T extends { id: string }>(refs: readonly T[]): T[] => refs.filter((ref) => !own.has(ref.id));
+      foreignChange = {
+        before,
+        after: board,
+        diff: own.size === 0 ? diff : { ...diff, items: { ...diff.items, added: others(diff.items.added) }, topics: { ...diff.topics, added: others(diff.topics.added) }, pages: { ...diff.pages, added: diff.pages.added.filter((id) => !own.has(id)) } },
+      };
+    }
+    resetNext = false;
     afterQueueChange();
     return changed;
   };
@@ -794,7 +851,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const quiet = quietNext || quietShas.includes(read.sha);
     // Whatever the quiet event was about has been read now, changed or not.
     quietNext = false;
-    if (read.sha === baseSha) return wasBroken ? null : new Set();
+    if (read.sha === baseSha) {
+      resetNext = false;
+      return wasBroken ? null : new Set();
+    }
     return merge(read.board, read.sha, quiet);
   };
 
@@ -829,7 +889,12 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       readFailed = false;
       if (save.kind === 'failed' && pending.length > 0) setSave({ kind: 'saving' });
     }
-    emit(await takeRead(read));
+    const changed = await takeRead(read);
+    const foreign = foreignChange;
+    foreignChange = null;
+    if (disposed) return;
+    if (foreign !== null) asked(() => options.onForeign?.(foreign), undefined);
+    emit(changed);
   };
 
   // ---- saving ----
@@ -1135,6 +1200,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const onChanges = (batch: { reset: boolean; events: readonly ChangeEvent[] }): void => {
     if (disposed) return;
     let foreign = batch.reset;
+    if (batch.reset) resetNext = true;
     for (const event of batch.events) {
       if (event.slug !== slug || event.kind !== 'files') continue;
       if (event.files !== undefined && !event.files.includes(BOARD_FILE)) continue;
