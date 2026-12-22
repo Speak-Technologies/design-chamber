@@ -36,6 +36,11 @@ test('docHygiene is tolerant: BOM, upper case, attribute order, single quotes; c
   assert.ok(docHygiene(`<!-- <title>fake</title> <meta name="viewport"> -->${GOOD.replace('<title>Home</title>', '').replace('<meta name="viewport" content="width=device-width">', '')}`).includes('doc-title'));
 });
 
+test('tokenFindings: a colour at the very start of a block or attribute is counted too', () => {
+  const html = '<style>a{color:#123456}</style><p style="color:#123456">x</p>';
+  assert.deepEqual(tokenFindings({ tokensCss: ':root { --long-enough-name:            #1f6feb; }', html }).literals, ['#123456', '#123456']);
+});
+
 test('tokenFindings: redefinitions, hardcoded colours, and what is not counted', () => {
   const tokensCss = ':root { --bg: #fff; --fg: #111; --space: 8px; }';
   const html = '<style>:root{--bg:#000;--other:1} .a{color:#123456;background:rgb(1,2,3);border:1px solid #abc;margin:var(--space)} .b{color:var(--fg,#ff0000)}</style><p style="color:hsl(10 20% 30%)">';

@@ -22,6 +22,8 @@ export type FakeFind = {
   /** The text this fake changed for a screen, or undefined. */
   textOf: (slug: string, screen: string | null) => string | undefined;
   handle: (slug: string, body: Record<string, unknown>) => EditResponse;
+  /** Put a screen's (or the page's) new text in as one edit with Undo (the harness's `use-token`). */
+  write: (slug: string, screen: string | null, text: string, label: string) => EditResponse;
   /** Undo one of this fake's edits; false when the id is not one of them. */
   undo: (slug: string, id: string) => boolean;
 };
@@ -62,6 +64,15 @@ export const createFakeFind = (hooks: FakeFindHooks): FakeFind => {
       undos.set(id, { slug, before });
       hooks.changed(slug);
       return { edit: { id, label: plan.label, ...(plan.detail === undefined ? {} : { detail: plan.detail }), files: plan.touched, undoable: true }, version: null, coalesced: false, stamps: plan.stamps };
+    },
+    write: (slug, screen, text, label) => {
+      const before = new Map(changed.get(slug) ?? []);
+      changed.set(slug, new Map(before).set(key(screen), text));
+      seq += 1;
+      const id = `e_find${String(seq).padStart(4, '0')}`;
+      undos.set(id, { slug, before });
+      hooks.changed(slug);
+      return { edit: { id, label, files: [screen === null ? ENTRY_FILE : screenFileOf(screen)], undoable: true }, version: null, coalesced: false, stamps: {} };
     },
     undo: (slug, id) => {
       const kept = undos.get(id);

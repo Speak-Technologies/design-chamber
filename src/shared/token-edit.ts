@@ -353,7 +353,12 @@ export const resolveTokenSection = (recorded: TokenSection | null | undefined, c
  */
 export type ContextRules = 'system' | 'extraction';
 
-const DARK_MEDIA = '@media(prefers-color-scheme:dark)';
+// Asked for every token, so these two stop at the first character that differs: a long selector or condition is never copied for each.
+const DARK_MEDIA = /^\s*@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i;
+const isRoot = (selector: string): boolean => {
+  const text = selector.trim();
+  return text.length === ':root'.length && text.toLowerCase() === ':root';
+};
 const normaliseAtRule = (prelude: string): string => prelude.toLowerCase().replace(/\s*([():,])\s*/g, '$1').replace(/\s+/g, ' ').trim();
 /** Lower case, single spaces, attribute selectors without quotes or inner spaces (`[data-theme="dark"]` → `[data-theme=dark]`). */
 const normaliseSelector = (selector: string): string =>
@@ -373,8 +378,7 @@ const partsOf = (ctx: TokenContext): { atRules: readonly string[]; selectors: re
 const isLightParts = (atRules: readonly string[], selectors: readonly string[], rules: ContextRules): boolean => {
   const [selector] = selectors;
   if (atRules.length === 0 && selectors.length === 1 && selector !== undefined) {
-    const list = selectorList(selector);
-    return rules === 'system' ? list.length === 1 && list[0] === ':root' : list.every((one) => LIGHT_EXTRACTION.has(one));
+    return rules === 'system' ? isRoot(selector) : selectorList(selector).every((one) => LIGHT_EXTRACTION.has(one));
   }
   const [atRule] = atRules;
   return rules === 'extraction' && atRules.length === 1 && selectors.length === 0 && atRule !== undefined && normaliseAtRule(atRule) === '@theme';
@@ -384,11 +388,10 @@ const isDarkParts = (atRules: readonly string[], selectors: readonly string[], r
   const [selector] = selectors;
   const [atRule] = atRules;
   if (selectors.length !== 1 || selector === undefined) return false;
-  const list = selectorList(selector);
-  if (atRules.length === 1 && atRule !== undefined && normaliseAtRule(atRule) === DARK_MEDIA) {
-    return rules === 'system' ? list.length === 1 && list[0] === ':root' : list.every((one) => one === ':root' || one === 'html');
+  if (atRules.length === 1 && atRule !== undefined && DARK_MEDIA.test(atRule)) {
+    return rules === 'system' ? isRoot(selector) : selectorList(selector).every((one) => one === ':root' || one === 'html');
   }
-  return rules === 'extraction' && atRules.length === 0 && list.every((one) => DARK_TOP_EXTRACTION.has(one));
+  return rules === 'extraction' && atRules.length === 0 && selectorList(selector).every((one) => DARK_TOP_EXTRACTION.has(one));
 };
 
 export const isLightContext = (ctx: TokenContext, rules: ContextRules): boolean => {

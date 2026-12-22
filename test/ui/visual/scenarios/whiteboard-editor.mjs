@@ -459,7 +459,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(pin !== null, `${tag}: a comment pin is on the board`);
         if (pin !== null) await pressOn(pin);
         check((await caps()) === capsBefore, `${tag}: a press on a pin takes no board pointer`);
-        // Where the camera leaves the pin on screen, the press opened its comment: shut it, or it covers the Ask button.
+        // Where the camera leaves the pin on screen (and always on the phone, which opens the whole Comments sheet), the
+        // press opened its comment: shut it, or it covers the notice and the Ask button.
         await p.guest('for (const b of doc.querySelectorAll(".dc-sheet [aria-label^=Close], .dc-wb-comments-card [aria-label^=Close]")) b.click(); return true');
         await checkSoon(() => p.guest('return !doc.querySelector(".dc-sheet, .dc-wb-comments-card")'), `${tag}: the comment is shut again`);
         await p.guest(`${ED}.view.setSelection(["st_ship"]); return true`);
@@ -1152,8 +1153,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       };
       await tap(await at(p, 'st_ship'));
       const bar = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button[data-action]")].map((b) => { const r = b.getBoundingClientRect(); return { label: b.getAttribute("aria-label"), w: Math.round(r.width), h: Math.round(r.height) }; })');
-      // The organising buttons (Move to page, Link) sit in the same bar, so all four are 44 px targets.
-      check(same(bar.map((b) => b.label), ['Move this item to another page', 'Add link', 'Connect to another item', 'Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Move to page, Link, Connect to, Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
+      // The organising buttons (Move to page, Link, Order) sit in the same bar, so every one is a 44 px target.
+      check(same(bar.map((b) => b.label), ['Move this item to another page', 'Add link', 'Order: bring to front or send to back', 'Connect to another item', 'Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Move to page, Link, Order, Connect to, Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
       // With the organising buttons as icons, a sticky's whole bar takes two rows at most, and a picture less.
       const rows = await p.guest('return new Set([...doc.querySelectorAll(".dc-wb-format button")].map((b) => Math.round(b.getBoundingClientRect().top))).size');
       const worded = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button > svg + .dc-wb-fmt-text")].filter((n) => n.offsetWidth > 0).length');

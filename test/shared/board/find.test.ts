@@ -433,3 +433,19 @@ describe('properties (1,000 seeds)', () => {
     }
   });
 });
+
+describe('find and hidden items', () => {
+  test('a hidden item, what a hidden group holds and the lines to them are not found', () => {
+    const hidden = board([
+      page('p1', [
+        { id: 'a', type: 'sticky', text: 'k own', hidden: true, x: 0, y: 0 },
+        { id: 'g', type: 'group', hidden: true },
+        { id: 'b', type: 'sticky', in: 'g', text: 'k grouped', x: 0, y: 0 },
+        { id: 'c', type: 'sticky', text: 'k seen', x: 0, y: 0 },
+        { id: 'l', type: 'connector', label: 'k line', from: { item: 'a' }, to: { item: 'c' } },
+      ]),
+    ]);
+    assert.deepEqual(findText(hidden, 'k').matches.map((m) => m.item), ['c']);
+    assert.equal(findText(hidden, 'k', { includeHidden: true }).matches.length, 4);
+  });
+});

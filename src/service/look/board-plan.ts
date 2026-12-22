@@ -28,6 +28,8 @@ export type BoardLookIndex = {
   items: ReadonlyMap<string, { page: string; box: Rect; map: string | null }>;
   /** Groups with no member drawn on the page: real items with no box, so a look says so instead of "no such item". */
   empty?: ReadonlySet<string>;
+  /** Items the board hides, and the topics of hidden mind maps: there, but in no picture. */
+  hidden?: ReadonlySet<string>;
 };
 
 export type BoardLookPicture = { region: Rect; scale: number; width: number; height: number; tile: number | null };
@@ -121,6 +123,9 @@ export const planBoardLook = (index: BoardLookIndex, targets: readonly BoardWhat
   const seen = new Set<string>();
 
   for (const what of targets) {
+    const asked = what.kind === 'section' || what.kind === 'item' ? [what.id] : what.kind === 'items' ? what.ids : [];
+    const hidden = asked.find((id) => index.hidden?.has(id) === true);
+    if (hidden !== undefined) return { ok: false, message: `${quoted(hidden)} is hidden on the board, so there is nothing to picture.` };
     const text = boardWhatText(what);
     if (seen.has(text)) continue;
     seen.add(text);

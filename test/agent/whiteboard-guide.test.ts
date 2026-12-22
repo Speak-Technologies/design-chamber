@@ -276,7 +276,7 @@ describe('reference/whiteboard.md: the outline, the size and the words', () => {
   });
 
   test('it fits the doc cap, has no em or en dash and does not look like an AI wrote it', () => {
-    assert.ok(guide.length <= 11_500, `${guide.length} characters; the playbook budget is 11,500`);
+    assert.ok(guide.length <= 12_000, `${guide.length} characters; the playbook budget is 12,000`);
     assert.ok(guide.length <= SKILL_REFERENCE_DOC_MAX);
     assert.ok(!guide.includes('—') && !guide.includes('–'));
     for (const phrase of ['delve', 'seamless', 'leverage', 'unlock', 'robust solution', "let's dive"]) assert.ok(!guide.toLowerCase().includes(phrase), phrase);

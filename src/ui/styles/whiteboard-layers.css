@@ -1,0 +1,194 @@
+/* The whiteboard's layers list: the panel beside the board (page) or the bottom sheet (rail, phone) and its rows.
+   Host tokens (--oc-*) and the spacing scale (--dc-s1 to --dc-s6) only; no raw colour. */
+
+.dc-wl-dock {
+  width: 17.5rem;
+}
+@media (max-width: 899px) {
+  .dc-wl-dock {
+    width: min(17.5rem, 70%);
+  }
+}
+
+/* The list scrolls, not the sheet's body. */
+.dc-sheet[data-variant] .dc-sheet-body.dc-wl-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--dc-s1) 0 0;
+  gap: 0;
+}
+.dc-sheet[data-variant='bottom'] .dc-wl-body {
+  /* A fixed share of the sheet, so hiding or closing rows does not move the panel under a finger. */
+  height: var(--dc-sheet-max, 50%);
+}
+.dc-sheet[data-variant='dock'] .dc-wl-body {
+  flex: 1;
+}
+
+.dc-wl-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.dc-wl-list[data-dragging='true'],
+.dc-wl-list[data-dragging='true'] * {
+  cursor: grabbing;
+}
+.dc-wl-empty {
+  margin: 0;
+  padding: var(--dc-s3) var(--dc-s4);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+
+.dc-wl-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  height: var(--dc-wl-row);
+  padding: 0 var(--dc-s2) 0 var(--dc-s1);
+  font-size: 0.8125rem;
+  cursor: default;
+  user-select: none;
+  outline: none;
+}
+.dc-wl-row:hover {
+  background: var(--oc-hover);
+}
+.dc-wl-row[aria-selected='true'] {
+  background: var(--oc-muted-surface);
+  /* The bar says "selected" without relying on the tint. */
+  box-shadow: inset 2px 0 0 var(--oc-primary);
+}
+.dc-wl-row:focus-visible {
+  box-shadow: inset var(--dc-ring);
+}
+/* Where a dragged row will land: a line on that edge. */
+.dc-wl-row[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--oc-primary);
+}
+.dc-wl-row[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--oc-primary);
+}
+/* Not on the board: its icon and name are quiet, and the eye beside them is crossed out. */
+.dc-wl-row[data-off='true'] :is(.dc-wl-icon, .dc-wl-name) {
+  color: var(--oc-muted);
+  opacity: 0.7;
+}
+
+.dc-wl-twisty,
+.dc-wl-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r-lg);
+  background: none;
+  color: var(--oc-muted);
+}
+.dc-wl-twisty {
+  width: 1rem;
+  height: 100%;
+  /* One level further in: the grip before it stays in its own column. */
+  margin-left: var(--dc-wl-indent, 0px);
+}
+.dc-wl-twisty svg {
+  transform: rotate(-90deg);
+  transition: transform 120ms ease-out;
+}
+.dc-wl-twisty[data-open='true'] svg {
+  transform: none;
+}
+.dc-wl-toggle {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+button.dc-wl-twisty:not(:disabled),
+.dc-wl-toggle:not(:disabled) {
+  cursor: pointer;
+}
+.dc-wl-toggle:not(:disabled):hover {
+  color: var(--oc-fg);
+}
+.dc-wl-toggle[aria-pressed='true'] {
+  color: var(--oc-fg);
+}
+.dc-wl-toggle:disabled {
+  opacity: 0.45;
+}
+.dc-wl-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+
+.dc-wl-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  width: 1.5rem;
+  justify-content: center;
+  color: var(--oc-muted);
+  touch-action: none;
+}
+.dc-wl-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--oc-muted);
+}
+.dc-wl-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wl-field {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--dc-wl-row) - var(--dc-s1));
+  font-size: 0.8125rem;
+}
+.dc-wl-count {
+  flex: none;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A finger gets 44 px targets (px, not rem: the host may set a smaller root size). */
+@media (pointer: coarse) {
+  .dc-wl-twisty {
+    width: 24px;
+  }
+  .dc-wl-toggle {
+    width: 44px;
+    height: 44px;
+  }
+  .dc-wb-chrome .dc-wl-trigger {
+    min-width: 44px;
+  }
+}
+
+/* The button beside Pages: its word goes where Pages' does, and always on the phone, where the page's name needs the room. */
+.dc-wb-chrome[data-layout='phone'] .dc-wl-trigger .dc-pg-label {
+  display: none;
+}
+
+/* At 320 px the Layers button leaves no room for the passing "Saving…": it squeezed the page strip until the page on show
+   was cut off, on every save. A save that waits or fails still says so. */
+.dc-wb-chrome[data-layout='rail'][data-width='narrow'] .dc-wb-save[data-state='saving'] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wl-twisty svg {
+    transition: none;
+  }
+}

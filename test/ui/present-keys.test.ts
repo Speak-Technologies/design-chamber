@@ -38,6 +38,24 @@ describe('presentKeyAction: the requirement spec key table', () => {
   });
 });
 
+describe('presentKeyAction: L is the laser', () => {
+  test('on a canvas and on a page design, but not with Ctrl, Cmd or Alt', () => {
+    for (const k of ['l', 'L']) {
+      assert.deepEqual(key(k), { type: 'laser' }, k);
+      assert.deepEqual(key(k, { keys: 'scroll' }), { type: 'laser' }, `${k} on a page`);
+    }
+    assert.equal(key('l', { ctrl: true }), null);
+    assert.equal(key('l', { alt: true }), null);
+  });
+});
+
+describe('escapeAction: the laser goes off before anything else', () => {
+  test('then disarm, close the card, exit', () => {
+    assert.equal(escapeAction({ laser: true, armed: true, cardOpen: true }), 'laser-off');
+    assert.equal(escapeAction({ laser: false, armed: true, cardOpen: true }), 'disarm');
+  });
+});
+
 describe('escapeAction: disarm, else close the card, else exit', () => {
   test('in order', () => {
     assert.equal(escapeAction({ armed: true, cardOpen: true }), 'disarm');

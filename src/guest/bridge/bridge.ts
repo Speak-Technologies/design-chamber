@@ -25,7 +25,7 @@ import {
   type PresentKeys,
   type TokenVar,
 } from '../../shared/bridge-protocol.ts';
-import { BRIDGE_SIZE_THROTTLE_MS, BRIDGE_TITLE_MAX, PRESENT_ACTIVITY_THROTTLE_MS } from '../../shared/limits.ts';
+import { BRIDGE_COORD_MAX, BRIDGE_SIZE_THROTTLE_MS, BRIDGE_TITLE_MAX, PRESENT_ACTIVITY_THROTTLE_MS } from '../../shared/limits.ts';
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import type { Rect } from '../../shared/types.ts';
 import { elementText, openingTag, resolveAnchor } from './anchor.ts';
@@ -132,6 +132,14 @@ const start = (init: BridgeInit): void => {
     return value !== null && isBoardEntryKey(value) ? value : null;
   };
 
+  /** The parent's box, for the gaps shown while Alt is held. `<body>` and `<html>` are no useful container; a box too big for the page to accept is left out, so the rest of the hit still arrives. */
+  const containerOf = (element: Element): Rect | null => {
+    const parent = element.parentElement;
+    if (!parent || parent === document.body || parent === document.documentElement) return null;
+    const box = docRect(parent);
+    return [box.x, box.y, box.w, box.h].every((n) => Number.isFinite(n) && Math.abs(n) <= BRIDGE_COORD_MAX) ? box : null;
+  };
+
   const describe = (element: Element): HitElement => ({
     entry: entryOf(element),
     selector: buildSelector(element, document),
@@ -139,6 +147,7 @@ const start = (init: BridgeInit): void => {
     // Saved with a comment and sent to the chat agent: what the design wrote, not the controls we lend a video.
     html: openingTag(element, videoControls.added(element) ? 'controls' : null),
     rect: docRect(element),
+    container: containerOf(element),
     tag: tagNameOf(element).slice(0, 64) || 'element',
   });
 

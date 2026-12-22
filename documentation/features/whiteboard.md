@@ -163,6 +163,9 @@ never by writing a file itself.
   other end stays as it was. The toolbar sets straight, right angles or curved, the colour, the arrowheads, the
   thickness, dashed and the label, using fields older builds already read.
 - **Deleting a joined item** keeps the line, with that end free where it was. One Undo brings both back.
+- **By keyboard.** With one item selected, Ctrl/Cmd+arrow adds a connected shape; Alt+arrow moves between shapes.
+  Straight after a shape is made this way, the first character you type opens its text and goes into it. Esc or a
+  click elsewhere gives the tool letters back.
 - **How it runs.** Between two items a right-angle line first tries a plain way with one or two corners, and only goes
   searching when something is in the way or there is no room. A turned item is met on its outline as drawn, during a
   drag or a turn too. An arrow
@@ -276,6 +279,12 @@ session of edits is one line. The next message to the agent starts with:
 Moves are counted, never listed, and no position is ever sent. A long entry drops its quoted text,
 then its ids, to stay on one line. The entries are cleared once the message is delivered; changes
 made after the message was built are kept for the next one.
+
+## Layers and hiding
+Layers lists the page front first: select, show, hide, lock, rename, reorder.
+Undo and Redo work from the list too. Pointing at a row outlines its item on the board. Picking a row pans to its item and zooms out if that is needed to fit it, never in. Where Comments and Layers can't both fit beside the board (a page narrower than 1200 px, the rail and the phone), opening one closes the other.
+
+Any item can be hidden. It is then in no picture, PDF, SVG, Present step, check or `dc look`, and neither are the lines attached to it. Hiding a group hides what it holds. Hiding a section hides its contents and leaves a strip with its title and item count, which stays a Present step. Comments on hidden items are left out of the PDF and counted in its notice. A page with everything hidden can't be exported as PNG, PDF or SVG. The Board ZIP keeps hidden items. Older builds keep the settings but show the items.
 
 ## Asking and commenting
 - **Ask the agent** sends the user's words with the board page and the selected items (up to 200)
@@ -664,8 +673,8 @@ with no screen: the find bar, the page menu and the link picker call them. Code:
   another page is followed. A deleted page or item makes the link read "This page was deleted." or "This item was
   deleted." instead of failing, and Undo brings the link back. Following a link is one step: it never follows the
   target's own links, so two things that link to each other are fine.
-- **Go to** answers the board page, the item (or the mind map and topic), and the hidden section to open first, so the
-  jump shows what it points at.
+- **Go to** answers the board page, the item (or the mind map and topic), and what has to be shown first when it is
+  hidden, so the jump shows what it points at.
 - **Board pages** nest up to three levels and a board holds up to 50. The model gives the menu order, the trail of names
   above a page ("Plan › Q3 › Risks"), how many items sit on a page, and the changes: add (last in its parent), move
   inside another page or back to the top, move up, down, first or last among its siblings, delete (never the last page;
@@ -698,7 +707,11 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 ## What it does
 - **Arrange** (align left, centre, right, top, middle, bottom; distribute across and down; Tidy up) works on the
   selection and writes one list of `set` operations, so one choice is one Undo step.
+- **Stacking order.** The Order menu or `]`/`[` changes stacking; Ctrl/Cmd moves one step; sections keep their contents.
 - The **minimap** shows the page's items as small boxes and a frame for the view; a click or drag moves the camera.
+  It stays where it is when you select something.
+- **Gaps.** With something selected, hold Alt and point at another item to see the distance between them in board
+  units, or the space on each side when one holds the other. Nothing shows while you are typing.
 
 ## Rules it enforces
 - A locked item, or a locked item inside a moved section, refuses every Arrange entry with one sentence; nothing moves.

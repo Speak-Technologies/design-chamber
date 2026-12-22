@@ -48,7 +48,7 @@ export type FakeChecks = {
   summary: (slug: string) => ChecksSummary | null;
   prompt: (slug: string) => { text: string };
   /** Test hooks (shoot.mjs reaches them through `window.__dcFake.checks`). */
-  hooks: { setRunMs: (ms: number) => void; setFail: (on: boolean) => void; /** A `checks` change event for the design, as if the agent's CLI had just written a report. */ touch: (slug: string) => void; /** How many times the checks of a design were asked for. */ gets: (slug: string) => number };
+  hooks: { /** Findings added to a design's file check, told to the view as a `checks` event. */ setExtra: (slug: string, findings: CheckFindingData[]) => void; setRunMs: (ms: number) => void; setFail: (on: boolean) => void; /** A `checks` change event for the design, as if the agent's CLI had just written a report. */ touch: (slug: string) => void; /** How many times the checks of a design were asked for. */ gets: (slug: string) => number };
 };
 
 export const createFakeChecks = (deps: Deps): FakeChecks => {
@@ -56,6 +56,7 @@ export const createFakeChecks = (deps: Deps): FakeChecks => {
   const running = new Set<string>();
   let runMs = 800;
   let failing = false;
+  const extra = new Map<string, CheckFindingData[]>();
   const getCounts = new Map<string, number>();
   const ago = (ms: number): string => new Date(Date.now() - ms).toISOString();
 
@@ -80,7 +81,7 @@ export const createFakeChecks = (deps: Deps): FakeChecks => {
     if (failing && slug === 'launch-announcement') throw new ServiceError('internal', 'The local service didn’t answer.');
     const info = deps.info(slug);
     const message = (finding: CheckFindingData): CheckFinding => withMessage(finding, info.viewports);
-    const staticFindings = sortFindings(staticFor(slug, info).map(message));
+    const staticFindings = sortFindings([...staticFor(slug, info), ...(extra.get(slug) ?? [])].map(message));
     const report = reports.get(slug);
     const isRunning = running.has(slug);
     const state: ChecksRenderState = isRunning ? 'running' : (report?.state ?? 'none');
@@ -131,6 +132,10 @@ export const createFakeChecks = (deps: Deps): FakeChecks => {
       return { text: `[Design Chamber] Fix what the check found in "${slug}".\n${lines.join('\n')}` };
     },
     hooks: {
+      setExtra: (slug, findings) => {
+        extra.set(slug, findings);
+        deps.emit(slug, 'checks');
+      },
       setRunMs: (ms) => void (runMs = ms),
       setFail: (on) => void (failing = on),
       touch: (slug) => deps.emit(slug, 'checks'),

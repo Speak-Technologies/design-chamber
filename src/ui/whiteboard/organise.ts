@@ -5,7 +5,10 @@
 
 import type { BoardItem } from '../../shared/board/schema.ts';
 import { mountArrange } from './arrange.ts';
+import { mountLayers } from './layers.ts';
 import { mountMinimap } from './minimap.ts';
+import { mountGaps } from './gaps.ts';
+import { mountOrder } from './order.ts';
 import type { TypedName } from './chrome/page-model.ts';
 import type { ExtraControl } from './chrome/port.ts';
 import { mountFind } from './find-bar.ts';
@@ -24,17 +27,25 @@ export type Organise = {
   pagesEl: HTMLElement | null;
   update: () => void;
   follow: () => void;
+  /** The editor needs the room a part's panel takes. */
+  closePanels: () => void;
   dispose: () => void;
 };
 
 export const mountOrganise = (host: OrganiseHost): Organise => {
   const pages = mountPages(host);
+  const layers = mountLayers(host);
+  // Beside Pages: both are about what is on the board and where.
+  pages.el.querySelector('.dc-pg-trigger')?.after(layers.el);
   const parts: OrganisePart[] = [
     // <parts>
     pages,
+    layers,
     mountLinks(host),
     mountArrange(host),
+    mountOrder(host),
     mountMinimap(host),
+    mountGaps(host),
     mountFind(host),
   ];
   void host;
@@ -49,6 +60,7 @@ export const mountOrganise = (host: OrganiseHost): Organise => {
     follow: () => {
       for (const part of parts) part.follow?.();
     },
+    closePanels: () => layers.close(),
     dispose: () => {
       for (const part of parts) part.dispose();
     },

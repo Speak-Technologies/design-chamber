@@ -61,9 +61,10 @@ design: Present only reads, plus the comments you add or edit from it.
 | Home / End | First / last |
 | A number, then Enter | That screen. A number that is not a screen says "There is no screen 9." on the bar for a moment and is read out |
 | H | Show or hide pins (announced, remembered) |
+| L (held) | Laser pointer. Hold L or press Laser; Esc stops it |
 | Esc | Cancel Comment, else close the open card, else exit |
 
-A page design keeps only Esc and H; the other keys scroll the page. On a canvas, Enter on a link or button inside the design
+A page design keeps only Esc, H and L; the other keys scroll the page. On a canvas, Enter on a link or button inside the design
 (reached with Tab) follows the link or presses the button, unless a number was just typed: then it jumps to that
 screen. Space on a button still moves to the next screen. Swipe left or right on the screen or in the margin moves on a
 touch screen (a swipe on the design's own sideways scroller, such as a carousel, scrolls it instead). A sideways swipe
@@ -131,7 +132,7 @@ everything outside it is covered.
   file is ignored too.
 - **Leaving:** Esc or Exit. The view and the selection are as they were.
 - **If the board changes** (the agent writes), the steps follow. A removed section says so on the bar.
-- **Not built:** a laser pointer, and a link to another board page moving Present there.
+- **Not built:** a link to another board page moving Present there.
 
 The steps are the page's own `present` list, then the top-level sections it does not
 name, in reading order. A page with no sections is one step, the whole page. A section inside another is a step only when

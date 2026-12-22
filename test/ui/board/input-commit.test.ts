@@ -3,11 +3,13 @@ import { describe, test } from 'node:test';
 
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import { opsForCommit } from '../../../src/ui/model/board/commit-ops.ts';
+import { hiddenMoveOps } from '../../../src/ui/model/board/layers.ts';
 import { downRoute, pointerKindOf, wheelPixels, wheelZooms, type DownInput } from '../../../src/ui/model/board/gesture.ts';
 import { boardKeyAction, isMacPlatform, type BoardKeyInput } from '../../../src/ui/model/board/keys.ts';
 import { commitFromNudge } from '../../../src/ui/model/board/nudge.ts';
 import { EMPTY_SELECTION, type Selection } from '../../../src/ui/model/board/select.ts';
 import { createSelectTool, type SelectCommit, type SelectEffect, type ToolPointer } from '../../../src/ui/model/board/select-tool.ts';
+import { ROTATE_OFFSET_PX } from '../../../src/ui/model/board/transform.ts';
 import { board, item, line } from './helpers.ts';
 
 const key = (over: Partial<BoardKeyInput>): BoardKeyInput => ({ key: '', code: '', shift: false, ctrl: false, meta: false, alt: false, typing: false, composing: false, mac: false, ...over });
@@ -225,5 +227,66 @@ describe('board operations from gestures (AD-7)', () => {
     assert.deepEqual(opsForCommit({ commit: resize, table, raw }), [{ op: 'set', id: 't', props: { w: 160, h: 40, width: 'fixed' } }]);
     const turn: SelectCommit = { kind: 'rotate', frames: new Map([['t', { x: 600, y: 0, w: 100, h: 40, rotation: 0 }]]), starts: new Map([['t', { x: 600, y: 0, w: 100, h: 40, rotation: 30 }]]), delta: null };
     assert.deepEqual(opsForCommit({ commit: turn, table, raw }), [{ op: 'set', id: 't', props: { rotation: null } }]);
+  });
+});
+
+describe('a group resizes and turns what it holds', () => {
+  const stored = [
+    { id: 'g', type: 'group' },
+    { id: 'a', type: 'sticky', x: 0, y: 0, w: 100, h: 100, in: 'g' },
+    { id: 'b', type: 'sticky', x: 200, y: 0, w: 100, h: 100, in: 'g' },
+    { id: 'c', type: 'connector', from: { x: 0, y: 100 }, to: { x: 300, y: 100 }, in: 'g' },
+  ] as unknown as BoardItem[];
+
+  /** Select the group and drag one of its handles, then the operations that would be written. */
+  const drag = (from: [number, number], to: [number, number]) => {
+    const { table, index } = board([
+      item({ id: 'g', type: 'group', w: 300, hit: { kind: 'none' } }),
+      item({ id: 'a', parent: 'g' }),
+      item({ id: 'b', x: 200, parent: 'g' }),
+      line('c', [{ x: 0, y: 100 }, { x: 300, y: 100 }]),
+    ].map((one) => (one.id === 'c' ? { ...one, parent: 'g' } : one)));
+    let selection: Selection = { ids: ['g'], scope: null };
+    const tool = createSelectTool({ table: () => table, index: () => index, selection: () => selection, scale: () => 1, readOnly: () => false, grid: () => null, candidates: () => [] });
+    const at = ([x, y]: [number, number]): ToolPointer => ({ world: { x, y }, screen: { x, y }, kind: 'mouse', shift: false, alt: false, mod: true });
+    const effects = [...tool.down(at(from)), ...tool.move(at([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2])), ...tool.move(at(to)), ...tool.up(at(to))];
+    const commit = effects.flatMap((effect) => (effect.type === 'commit' ? [effect.commit] : []))[0];
+    assert.ok(commit, 'a commit');
+    // As the file would hold them.
+    return JSON.parse(JSON.stringify(opsForCommit({ commit, table, raw: new Map(stored.map((one) => [one.id, one])) }))) as unknown[];
+  };
+
+  test('a corner drag scales the members and the free ends of its lines; the group itself gets no size', () => {
+    assert.deepEqual(drag([300, 100], [600, 200]), [
+      { op: 'set', id: 'a', props: { w: 200, h: 200 } },
+      { op: 'set', id: 'b', props: { x: 400, w: 200, h: 200 } },
+      { op: 'set', id: 'c', props: { from: { x: 0, y: 200 }, to: { x: 600, y: 200 } } },
+    ]);
+  });
+
+  test('a half turn swaps the members over and turns each', () => {
+    // From the rotate handle, above the middle of the top edge, to the same distance below the centre: half a turn.
+    const ops = drag([150, -ROTATE_OFFSET_PX], [150, 100 + ROTATE_OFFSET_PX]);
+    assert.deepEqual(ops, [
+      { op: 'set', id: 'a', props: { x: 200, w: 100, h: 100, rotation: 180 } },
+      { op: 'set', id: 'b', props: { x: 0, w: 100, h: 100, rotation: 180 } },
+      { op: 'set', id: 'c', props: { from: { x: 300, y: 0 }, to: { x: 0, y: 0 } } },
+    ].map((op) => (op.id === 'c' ? op : { ...op, props: { x: op.props.x, rotation: 180 } })));
+  });
+});
+
+describe('a turned section that is only its title', () => {
+  // 400 by 400, a quarter turn: the title strip it is drawn as has its corner 182 px from the stored one.
+  const stored = [
+    { id: 'sec', type: 'section', x: 0, y: 0, w: 400, h: 400, title: 'S', rotation: 90, hidden: true },
+    { id: 'in', type: 'sticky', x: 20, y: 80, w: 100, h: 100, in: 'sec' },
+  ] as unknown as BoardItem[];
+
+  test('moved by 10, it and what it hides are saved 10 along', () => {
+    // The table as Align builds it: the strip's frame, and nothing that says it is one.
+    const { table } = board([item({ id: 'sec', type: 'section', x: 182, y: 182, w: 400, h: 36, rotation: 90 })]);
+    const ops = opsForCommit({ commit: commitFromNudge(table, ['sec'], 10, 0), table, raw: new Map(stored.map((one) => [one.id, one])) });
+    assert.deepEqual(ops, [{ op: 'set', id: 'sec', props: { x: 10 } }]);
+    assert.deepEqual(hiddenMoveOps({ id: 'p', title: 'P', items: stored }, ops), [{ op: 'set', id: 'in', props: { x: 30, y: 80 } }]);
   });
 });

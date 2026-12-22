@@ -809,10 +809,20 @@ export type CheckParams = {
   name?: string;
   /** `system-font` only: the first family of the `font-family` (≤ 80). */
   font?: string;
-  /** `system-colour-token` only: the colour as written, a hex or an rgb()/hsl() literal. */
+  /** `system-colour-token`, and `token-hardcoded` beside a `fix`: the colour as written, a hex or an rgb()/hsl() literal. */
   colour?: string;
   /** `system-colour-token` only: the token names that hold it, system order, ≤ 2. */
   tokens?: string[];
+  /**
+   * `system-colour-token` and `token-hardcoded`: the one token that is safe to use in place of `colour` (op `use-token`).
+   * Set only by the live file check. The `check.json` parser (`parseParams`) never reads it, so a forged report can't offer a fix.
+   */
+  fix?: string;
+  /**
+   * Beside `fix`: the token's value in dark, after the design's own overrides, only when it is not the light value. Design text on one
+   * line (≤ 80), a formula as written: show it, never use it as CSS. Live file check only and dropped by the parser, as `fix` is.
+   */
+  fixDark?: string;
   /** `system-off-scale` only: which scale (`count` is how many values are off it). */
   scale?: 'spacing' | 'radius' | 'font-size';
   /** `system-off-scale` only: the first value off the scale, a px or rem length. */

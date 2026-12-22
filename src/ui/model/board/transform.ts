@@ -39,7 +39,8 @@ export type SelectionFrame = { frame: Frame; single: string | null; minW: number
 export const selectionFrame = (table: ItemTable, ids: readonly string[]): SelectionFrame | null => {
   const items = ids.map((id) => table.byId.get(id)).filter((item) => item !== undefined);
   if (items.length === 0) return null;
-  const only = items.length === 1 ? items[0] : undefined;
+  // A group has no box of its own to resize or turn: it goes the way several items do, so what it holds goes with it.
+  const only = items.length === 1 && items[0]?.type !== 'group' ? items[0] : undefined;
   if (only !== undefined) {
     if (!isFramed(only)) return null;
     const min = minSizeOf(only.type);
@@ -186,6 +187,18 @@ export const rotateFrames = (starts: ReadonlyMap<string, Frame>, about: Point, d
     out.set(id, { x: c.x - f.w / 2, y: c.y - f.h / 2, w: f.w, h: f.h, rotation: normalizeDegrees(f.rotation + degrees) });
   }
   return out;
+};
+
+/** What a resize or a turn did to the selection's frame: whatever lies in it without a box to drag goes the same way. */
+export type FrameChange = { kind: 'scale'; from: Box; to: Box } | { kind: 'turn'; about: Point; degrees: number };
+
+export const changeFrames = (change: FrameChange, starts: ReadonlyMap<string, Frame>): Map<string, Frame> =>
+  change.kind === 'scale' ? scaleFrames(starts, change.from, change.to) : rotateFrames(starts, change.about, change.degrees);
+
+export const changePoint = (change: FrameChange, p: Point): Point => {
+  if (change.kind === 'turn') return rotatePoint(p, change.about, change.degrees);
+  const { from, to } = change;
+  return { x: to.x + (p.x - from.x) * (from.w > 0 ? to.w / from.w : 1), y: to.y + (p.y - from.y) * (from.h > 0 ? to.h / from.h : 1) };
 };
 
 /** The CSS cursor for a handle on a frame turned by `rotation`: the resize arrow nearest the handle's real direction. */

@@ -8,7 +8,7 @@ import type { Sheet } from './sheets.ts';
 
 export type SheetComments = { items: CommentsPageItem[]; spots: { x: number; y: number; number: number }[] };
 
-type Anchor = { kind: string; page: string; id?: string; rect: { x: number; y: number; w: number; h: number }; point: { x: number; y: number } };
+type Anchor = { kind: string; page: string; id?: string; ids?: string[]; rect: { x: number; y: number; w: number; h: number }; point: { x: number; y: number } };
 
 /** Where a comment's pin hangs, by the editor's rule: the top edge of its item as it is now, else of where it was. */
 const spotOf = (anchor: Anchor, sheet: Sheet): { x: number; y: number } => {
@@ -20,9 +20,9 @@ const spotOf = (anchor: Anchor, sheet: Sheet): { x: number; y: number } => {
 
 /**
  * Each listed comment on the first sheet that shows its spot, oldest first and numbered from 1 on every sheet, and how
- * many are on none of them. Resolved comments are never listed.
+ * many are on none of them. Resolved comments are never listed; one on a hidden item is on no sheet, as its item is.
  */
-export const commentsOnSheets = (comments: readonly TypedComment[], sheets: readonly Sheet[]): { bySheet: SheetComments[]; outside: number } => {
+export const commentsOnSheets = (comments: readonly TypedComment[], sheets: readonly Sheet[], hiddenOn: (page: string) => ReadonlySet<string>): { bySheet: SheetComments[]; outside: number } => {
   const bySheet = sheets.map((): SheetComments => ({ items: [], spots: [] }));
   let outside = 0;
   const listed = comments
@@ -31,7 +31,9 @@ export const commentsOnSheets = (comments: readonly TypedComment[], sheets: read
   for (const comment of listed) {
     // Safe: `parseBoardAnchor` built it, so every field is there and of its type.
     const anchor = comment.anchor as unknown as Anchor;
-    const at = sheets.findIndex((sheet) => {
+    const about = anchor.id === undefined ? (anchor.ids ?? []) : [anchor.id];
+    const hidden = hiddenOn(anchor.page);
+    const at = about.length > 0 && about.every((id) => hidden.has(id)) ? -1 : sheets.findIndex((sheet) => {
       if (sheet.page !== anchor.page) return false;
       const spot = spotOf(anchor, sheet);
       const { x, y, w, h } = sheet.region;

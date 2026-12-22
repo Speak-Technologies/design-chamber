@@ -11,11 +11,12 @@ import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText, rowProblemOf } from '../../shared/design-json.ts';
-import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, LAYOUT_JSON_MAX_BYTES, SCREEN_ID_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
+import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, LAYOUT_JSON_MAX_BYTES, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
 import { LAYOUT_FILE, type LayoutJson } from '../../shared/layout-json.ts';
 import { cleanDetail, FINDING_NAME_MAX, normalizeExternalUrl } from '../../shared/checks.ts';
-import { COPY_DIR, COPY_JSON_FILE, copyDrift } from '../../shared/system-copy.ts';
+import { COPY_DIR, COPY_JSON_FILE, copyDrift, tokenValues } from '../../shared/system-copy.ts';
 import { isReservedSystemId, parseSystemState, SYSTEMS_DIR } from '../../shared/system-json.ts';
+import { tokenFixer, usedColours, type TokenFix } from '../../shared/token-use.ts';
 import { readTweakValues } from '../../shared/tokens-css.ts';
 import type { CheckCode, CheckFindingData, CopyRecord, DesignJson, DesignKind, Tweak } from '../../shared/types.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type BundleInput } from '../bundle.ts';
@@ -25,6 +26,7 @@ import { readCopyRecord } from '../store.ts';
 import { hashCopyFolder } from '../systems/link.ts';
 import { capPerCode } from './analyze.ts';
 import { customDefinitions, dropDefinitions, dropVarFallbacks, firstTag, someTagHas, someTagIsFollowedByText, styleBlocks, withoutCssComments, withoutHtmlComments } from './css-scan.ts';
+import { loadedTokensOf } from './loaded-tokens.ts';
 import { startSystemFit, type SystemFitFinding, type SystemFitRun } from './system-fit.ts';
 import { layoutFindings, layoutOfFile, type LayoutFileText } from './layout-findings.ts';
 
@@ -93,8 +95,8 @@ export const tokenFindings = (input: { tokensCss: string; html: string }): Token
   // `/(--[A-Za-z0-9_-]+)\s*:([^;}]*)/g`
   for (const definition of customDefinitions(tokensCss, true)) {
     defined.add(definition.name);
-    COLOR_LITERAL.lastIndex = 0;
-    if (COLOR_LITERAL.test(definition.value)) tokensHaveColors = true;
+    // `search`, not `test`: `test` leaves `lastIndex` on the pattern, and `matchAll` below would start there in every block.
+    if (definition.value.search(COLOR_LITERAL) !== -1) tokensHaveColors = true;
   }
   const redefined = new Set<string>();
   const literals: string[] = [];
@@ -106,6 +108,16 @@ export const tokenFindings = (input: { tokensCss: string; html: string }): Token
     for (const match of bare.matchAll(COLOR_LITERAL)) literals.push(match[0]);
   }
   return { redefined: [...redefined], literals, tokensHaveColors };
+};
+
+/** For `token-hardcoded`: the most used colour that one of the design's own tokens may stand in for, and that token. */
+const ownTokenFix = (html: string, tokensCss: string | null, fixFor: (colour: string) => TokenFix | null): (TokenFix & { colour: string }) | Record<string, never> => {
+  const own = tokenValues(tokensCss);
+  for (const colour of usedColours(html)) {
+    const fix = fixFor(colour);
+    if (fix !== null && own.has(fix.fix)) return { colour, ...fix };
+  }
+  return {};
 };
 
 // ---- broken knobs (Phase 2 technical design §4.7) ----
@@ -248,7 +260,7 @@ export const systemFitData = (finding: SystemFitFinding): CheckFindingData => {
   const name = cleanDetail(params.name, FINDING_NAME_MAX);
   const where = { file: finding.file, screen: finding.screen, viewport: null };
   if (finding.code === 'system-font') return { code: 'system-font', ...where, params: { system: params.system, name, ...(params.font === undefined ? {} : { font: cleanDetail(params.font, FINDING_NAME_MAX) }) } };
-  if (finding.code === 'system-colour-token') return { code: 'system-colour-token', ...where, params: { system: params.system, name, ...(params.colour === undefined ? {} : { colour: params.colour }), ...(params.tokens === undefined ? {} : { tokens: params.tokens }) } };
+  if (finding.code === 'system-colour-token') return { code: 'system-colour-token', ...where, params: { system: params.system, name, ...(params.colour === undefined ? {} : { colour: params.colour }), ...(params.tokens === undefined ? {} : { tokens: params.tokens }), ...(params.fix === undefined ? {} : { fix: params.fix }), ...(params.fixDark === undefined ? {} : { fixDark: params.fixDark }) } };
   return {
     code: 'system-off-scale',
     ...where,
@@ -454,9 +466,11 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
       break;
     }
     const where = { file: entry.rel, screen: entry.screen, viewport: null };
+    let inputs: readonly BundleInput[];
     try {
       const bundle = await bundleDocument(source, entry.rel, { mode: 'export' });
-      keys.entries[entry.rel] = entryKeyOf(entry.rel, bundle.inputs);
+      inputs = bundle.inputs;
+      keys.entries[entry.rel] = entryKeyOf(entry.rel, inputs);
       for (const ref of bundle.missing) findings.push({ code: 'ref-missing', ...where, detail: cleanDetail(ref, CHECK_DETAIL_MAX) });
       for (const ref of bundle.blocked) findings.push({ code: 'ref-outside', ...where, detail: cleanDetail(ref, CHECK_DETAIL_MAX) });
       for (const url of bundle.external) findings.push({ code: 'remote-ref', ...where, detail: cleanDetail(normalizeExternalUrl(url) ?? url, CHECK_DETAIL_MAX) });
@@ -470,10 +484,15 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
     if (raw === null) continue;
     const text = raw.bytes.subarray(0, HYGIENE_BYTES).toString('utf8');
     for (const code of docHygiene(text)) findings.push({ code, ...where });
+    // Use this token (borrowed features, item 5b): offered from the whole file, as the service reads it before it writes.
+    // Only a listed screen has one: the op writes no other file.
+    const whole = definedCss === null || (kind === 'canvas' && entry.screen === null) || raw.bytes.length > SOURCE_TEXT_MAX ? null : raw.bytes.toString('utf8');
+    const loaded = whole === null ? null : await loadedTokensOf(source, entry.rel, whole, inputs).catch(() => null);
+    const fixFor = whole === null || loaded === null ? undefined : tokenFixer(whole, loaded);
     if (fit !== null) {
       // The sentence names a page by its title and a screen by its own title (an unlisted one by its file name).
       const title = kind === 'page' ? design.title : (design.screens.find((screen) => screen.id === entry.screen)?.title ?? path.posix.basename(entry.rel, '.html'));
-      fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text });
+      fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text, ...(fixFor === undefined ? {} : { fixFor }) });
     }
     if (definedCss !== null) {
       const tokens = tokenFindings({ tokensCss: definedCss, html: text });
@@ -485,7 +504,8 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
       }
       if (tokens.tokensHaveColors && tokens.literals.length >= CHECK_TOKEN_LITERALS_MIN) {
         const named = fromSystem?.tokensHaveColors === true ? systemParam : {};
-        findings.push({ code: 'token-hardcoded', ...where, params: { count: tokens.literals.length, ...named }, detail: cleanDetail(tokens.literals.slice(0, 3).join(', '), CHECK_DETAIL_MAX) });
+        const fix = whole === null || fixFor === undefined ? {} : ownTokenFix(whole, tokensCss, fixFor);
+        findings.push({ code: 'token-hardcoded', ...where, params: { count: tokens.literals.length, ...named, ...fix }, detail: cleanDetail(tokens.literals.slice(0, 3).join(', '), CHECK_DETAIL_MAX) });
       }
     }
   }

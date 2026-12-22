@@ -43,6 +43,7 @@ import {
   stageComments,
 } from '../model/present-model.ts';
 import type { WallHandle, WallOptions } from '../wall/wall.ts';
+import { createLaser } from './laser.ts';
 import { createPresentBar } from './present-bar.ts';
 import { createPresentStage } from './present-stage.ts';
 
@@ -156,10 +157,27 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     },
     onArmed: (next) => {
       armed = next;
+      if (next) laser.off();
       paint();
     },
   });
   const { wall, comment } = stage;
+  const laser = createLaser(stage.el, {
+    onChange: (on) => {
+      if (on) comment.disarm();
+      paint();
+    },
+  });
+  /** The frame L was pressed in: it gets the focus back when L comes up (the bridge has no key-up of its own). */
+  let laserFrom: HTMLIFrameElement | null = null;
+  const onLaserKeyUp = (event: KeyboardEvent): void => {
+    if (laserFrom === null || (event.key !== 'l' && event.key !== 'L')) return;
+    // Only while the keyboard is still where we parked it. A key-up the frame kept to itself leaves `laserFrom` behind,
+    // and an L typed later in a comment must not send the keyboard back to the design.
+    if (laserFrom.isConnected && document.activeElement === root) laserFrom.focus({ preventScroll: true });
+    laserFrom = null;
+  };
+  window.addEventListener('keyup', onLaserKeyUp, true);
   if (options.viewing) wall.setVersion(options.viewing.id, false);
   wall.setShowPins(choice.pins);
   const stopPageData = options.attachPageData(wall);
@@ -171,6 +189,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     onNext: () => move('next'),
     onPins: () => togglePins(),
     onComment: () => toggleComment(),
+    onLaser: () => laser.toggle(),
     onSize: (id) => setViewport(id),
     onOtherSize: () => {
       const other = otherSizeNow();
@@ -235,6 +254,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
         live: liveLine(),
         pins: { label: pinsLabel(open), shown: choice.pins, folded: foldsPins(surface, width()), offered: !readOnly },
         comment: { inBar: surface === 'page', offered: !readOnly, armed },
+        laser: laser.active(),
         sizes: pageSizes ? { value: viewportId(), options: options.detail().design.viewports.map((entry) => ({ id: entry.id, label: entry.label })) } : null,
         more: menuEntries().length > 0,
       }),
@@ -315,6 +335,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     const wasLinked = linked !== null;
     linked = null;
     if (next === index && !wasLinked) return;
+    laser.clear();
     index = next;
     clearRemoved();
     wall.setPresentTarget();
@@ -444,6 +465,9 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
       case 'pins':
         togglePins();
         return;
+      case 'laser':
+        laser.hold();
+        return;
       case 'digit':
         digits = pushDigit(digits, action.digit, Date.now());
         return;
@@ -457,8 +481,9 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
         return;
       }
       case 'escape': {
-        const what = escapeAction({ armed: comment.armed(), cardOpen: wall.cardEl() !== null });
-        if (what === 'disarm') comment.disarm();
+        const what = escapeAction({ laser: laser.active(), armed: comment.armed(), cardOpen: wall.cardEl() !== null });
+        if (what === 'laser-off') laser.off();
+        else if (what === 'disarm') comment.disarm();
         else if (what === 'close-card') {
           wall.closeCard();
           wall.focus();
@@ -499,6 +524,11 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
       case 'key': {
         // The bridge only forwards keys from outside the design's fields; every one of them is Present's on the stage.
         const action = presentKeyAction({ key: message.key, shift: message.shift, ctrl: message.ctrl, meta: message.meta, alt: false, keys: canvas ? 'sequence' : 'scroll' });
+        if (action?.type === 'laser' && document.activeElement instanceof HTMLIFrameElement) {
+          // Focus comes to us, so we hear L come up.
+          laserFrom = document.activeElement;
+          root.focus({ preventScroll: true });
+        }
         if (action) runKey(action);
         return true;
       }
@@ -593,6 +623,8 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     if (idleTimer !== null) clearTimeout(idleTimer);
     clearRemoved();
     resized.disconnect();
+    window.removeEventListener('keyup', onLaserKeyUp, true);
+    laser.dispose();
     document.removeEventListener('fullscreenchange', onFullscreen);
     root.removeEventListener('keydown', onKeyDown, true);
     stopDetail();
