@@ -337,3 +337,35 @@ test('a save that would leave the design too large to keep versions of is refuse
   assert.deepEqual(asked.map(([rel]) => rel), ['drawings.json']);
   assert.equal(await rig.now(), null);
 });
+
+test('Undo may put back a sticky and a far-off place this canvas held, seen by a read or a save; another canvas and a new item may not', async (t) => {
+  const sticky = { id: 'ag', type: 'sticky', x: 0, y: 0, w: 100, h: 100, text: 'x' };
+  const far = { id: 'far', type: 'text', x: 150_000, y: 0, w: 100, h: 40, text: 'x' };
+  const full = serializeBoard({ ...emptyDrawings(), pages: [{ id: 'main', title: 'Main', items: [sticky, far] as never }] });
+  const rig = await rigOf(t, full);
+  const sha = async (): Promise<string> => sha256((await rig.now()) ?? '');
+  await rig.saved(await sha(), [{ op: 'remove', id: 'ag' }, { op: 'set', id: 'far', props: { x: 0 } }]);
+  await rig.refused(await sha(), [{ op: 'add', page: 'main', item: { ...sticky, id: 'new' } }], 422, DRAWING_TYPE_MESSAGE);
+  await rig.refused(await sha(), [{ op: 'set', id: 'far', props: { x: 150_001 } }], 422, DRAWING_PLACE_MESSAGE);
+  await rig.saved(await sha(), [{ op: 'add', page: 'main', item: sticky }, { op: 'set', id: 'far', props: { x: 150_000 } }] as never);
+  const back = ((JSON.parse((await rig.now()) ?? '') as { pages: { items: { id: string; x: number }[] }[] }).pages[0]?.items ?? []).map((item) => `${item.id} ${item.x}`).sort();
+  assert.deepEqual(back, ['ag 0', 'far 150000']);
+
+  // Only read, then taken out by the agent: what a view showed can be put back too.
+  await writeFile(rig.file, serializeBoard({ ...emptyDrawings(), pages: [{ id: 'main', title: 'Main', items: [{ ...sticky, id: 'seen' }] as never }] }));
+  assert.equal((await rig.call('GET', '/shop/drawings')).status, 200);
+  await writeFile(rig.file, EMPTY);
+  await rig.saved(sha256(EMPTY), [{ op: 'add', page: 'main', item: { ...sticky, id: 'seen' } }]);
+});
+
+test('what one canvas held says nothing about another', async (t) => {
+  const sticky = { id: 'ag', type: 'sticky', x: 0, y: 0, w: 100, h: 100, text: 'x' };
+  const tmp = await useTmpRoot(t, 'dc-drawings-two-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  const one = await tmp.writeDesign('one', { 'design.json': DESIGN, 'screens/home.html': HOME, 'drawings.json': serializeBoard({ ...emptyDrawings(), pages: [{ id: 'main', title: 'Main', items: [sticky] as never }] }) });
+  const two = await tmp.writeDesign('two', { 'design.json': DESIGN, 'screens/home.html': HOME });
+  const store = createDrawingsStore(ctx);
+  await store.read({ slug: 'one', dir: one });
+  await assert.rejects(store.patch({ slug: 'two', dir: two }, { base: sha256(EMPTY), writer: WRITER, seq: 1, ops: [{ op: 'add', page: 'main', item: sticky }] }), (error) => error instanceof ApiError && error.message === DRAWING_TYPE_MESSAGE);
+});

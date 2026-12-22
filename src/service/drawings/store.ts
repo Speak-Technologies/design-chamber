@@ -11,7 +11,8 @@
 //     hand edits would not survive a board ledger's rewrite);
 //   - `design.json` and `layout.json` are read for the canvas's walls and never written.
 
-import { checkDrawingOps, DRAWINGS_FILE, emptyDrawings } from '../../shared/drawings.ts';
+import { checkDrawingOps, createDrawingsHeld, DRAWINGS_FILE, emptyDrawings } from '../../shared/drawings.ts';
+import type { BoardFile } from '../../shared/board/schema.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
 import { resolveWalls } from '../../shared/walls.ts';
 import type { ServiceContext } from '../context.ts';
@@ -38,10 +39,33 @@ export const DRAWINGS_CHUNK_STALE_MESSAGE = 'The drawings changed while they wer
 /** The hand changes made to a canvas's drawings; `.chamber` is never versioned, zipped or watched. */
 export const DRAWINGS_LEDGER_SEGMENTS: readonly string[] = ['.chamber', 'drawings-edits.json'];
 
-const rulesFor = (ctx: ServiceContext): BoardFileRules => ({
+/** Canvases whose drawings are remembered; the one read longest ago goes first. */
+const HELD_CANVASES_MAX = 50;
+
+/**
+ * What each canvas's file held since the service started, so Undo can put back an agent's sticky or a far-off place
+ * the user deleted or moved. In memory only: after a restart such an Undo is refused, and the view says so.
+ */
+const createHeldByCanvas = () => {
+  const held = new Map<string, ReturnType<typeof createDrawingsHeld>>();
+  return (slug: string, now: BoardFile): ReturnType<typeof createDrawingsHeld> => {
+    const one = held.get(slug) ?? createDrawingsHeld();
+    one.note(now);
+    held.delete(slug);
+    held.set(slug, one);
+    for (const old of held.keys()) {
+      if (held.size <= HELD_CANVASES_MAX) break;
+      held.delete(old);
+    }
+    return one;
+  };
+};
+
+const rulesFor = (ctx: ServiceContext, heldOf = createHeldByCanvas()): BoardFileRules => ({
   file: DRAWINGS_FILE,
   empty: serializeBoard(emptyDrawings()),
   ownsFolder: false,
+  seen: ({ slug }, now) => void heldOf(slug, now),
   check: async ({ slug }, ops, now) => {
     const { design, designJson, path: dir } = await ctx.store.get(slug);
     // The agent is half way through design.json: which walls there are is not known, so the save is tried again.
@@ -49,7 +73,7 @@ const rulesFor = (ctx: ServiceContext): BoardFileRules => ({
     const layout = (await readLayoutView(dir, ctx.log))?.layout ?? null;
     // The pages in the file count too: a wall that was removed keeps its drawings, and they can still change.
     const walls = [...resolveWalls(design, layout).walls.map((wall) => wall.id), ...now.pages.map((page) => page.id)];
-    const checked = checkDrawingOps(ops, walls);
+    const checked = checkDrawingOps(ops, walls, heldOf(slug, now));
     if (!checked.ok) throw new ApiError('invalid', checked.message);
   },
   fullMessage: DRAWINGS_FULL_MESSAGE,

@@ -5,7 +5,8 @@
 // before it opens, or plays the agent with `agentWrite`.
 
 import { serializeBoard } from '../../shared/board/serialize.ts';
-import { checkDrawingOps, DRAWINGS_FILE, emptyDrawings } from '../../shared/drawings.ts';
+import { parseBoard } from '../../shared/board/parse.ts';
+import { checkDrawingOps, createDrawingsHeld, DRAWINGS_FILE, emptyDrawings } from '../../shared/drawings.ts';
 import { LAYOUT_FILE, parseLayoutText } from '../../shared/layout-json.ts';
 import { resolveWalls } from '../../shared/walls.ts';
 import type { FakeLane } from './lane.ts';
@@ -14,9 +15,18 @@ import { registerBoardFile } from './whiteboard.ts';
 export type DrawingsFakes = {
   /** The agent writes drawings.json: the text is replaced as it is (valid or not) and a plain `files` event follows. */
   agentWrite(slug: string, text: string): void;
+  /** The service starts again: what the files held before is forgotten. */
+  forgetHeld(): void;
 };
 
 export const register = (fake: FakeLane): DrawingsFakes => {
+  const held = new Map<string, ReturnType<typeof createDrawingsHeld>>();
+  const heldOf = (slug: string): ReturnType<typeof createDrawingsHeld> => {
+    const one = held.get(slug) ?? createDrawingsHeld();
+    held.set(slug, one);
+    return one;
+  };
+
   registerBoardFile(fake, {
     file: DRAWINGS_FILE,
     routes: { read: 'GET /designs/:slug/drawings', chunk: 'GET /designs/:slug/drawings/chunk', patch: 'POST /designs/:slug/drawings/patch' },
@@ -33,7 +43,8 @@ export const register = (fake: FakeLane): DrawingsFakes => {
       const text = files[LAYOUT_FILE];
       const layout = text === undefined ? null : parseLayoutText(text);
       const walls = resolveWalls(design, layout?.state === 'ok' ? layout.layout : null).walls;
-      const checked = checkDrawingOps(ops, [...walls.map((wall) => wall.id), ...now.pages.map((page) => page.id)]);
+      heldOf(slug).note(now);
+      const checked = checkDrawingOps(ops, [...walls.map((wall) => wall.id), ...now.pages.map((page) => page.id)], heldOf(slug));
       return checked.ok ? null : checked.message;
     },
     full: 'This canvas holds as many drawings as it can. Nothing was saved.',
@@ -48,7 +59,11 @@ export const register = (fake: FakeLane): DrawingsFakes => {
   });
 
   return {
+    forgetHeld: () => held.clear(),
     agentWrite: (slug, text) => {
+      // As the service, which saw the file it replaces when the view read it.
+      const was = parseBoard(fake.get(slug).files[DRAWINGS_FILE] ?? '');
+      if (was.ok) heldOf(slug).note(was.board);
       fake.get(slug).files[DRAWINGS_FILE] = text;
       fake.emit(slug, 'files', [DRAWINGS_FILE]);
     },

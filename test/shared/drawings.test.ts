@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { parseBoard, parseOps } from '../../src/shared/board/parse.ts';
 import type { BoardFile, BoardOp } from '../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../src/shared/board/serialize.ts';
-import { checkDrawingOps, DRAWING_PLACE_MESSAGE, DRAWING_TYPE_MESSAGE, DRAWING_TYPES, DRAWING_WALL_MESSAGE, DRAWINGS_FILE, drawingsBounds, drawingsForWall, emptyDrawings } from '../../src/shared/drawings.ts';
+import { checkDrawingOps, createDrawingsHeld, DRAWING_PLACE_MESSAGE, DRAWING_TYPE_MESSAGE, DRAWING_TYPES, DRAWING_WALL_MESSAGE, DRAWINGS_FILE, drawingsBounds, drawingsForWall, emptyDrawings } from '../../src/shared/drawings.ts';
 import { LAYOUT_ID_PATTERN } from '../../src/shared/layout-json.ts';
 import { BOARD_ID_PATTERN, WORLD_HALF } from '../../src/shared/limits.ts';
 
@@ -114,4 +114,20 @@ test('a drawing stays on the wall: positions and the free ends of a line are wit
   ok({ op: 'set', id: 'd_1', props: { from: { item: 'd_2' }, to: { x: 5, y: 5 } } });
   refused({ op: 'set', id: 'd_1', props: { to: { x: 0, y: WORLD_HALF * 1.5 } } }, DRAWING_PLACE_MESSAGE);
   refused(add('connector', { from: { x: -WORLD_HALF * 3, y: 0 }, to: { item: 'd_2' } }), DRAWING_PLACE_MESSAGE);
+});
+
+test('what the file held may be put back, by id, type and exact place, and nothing else', () => {
+  const held = createDrawingsHeld();
+  const file = (...items: unknown[]): BoardFile => ({ ...emptyDrawings(), pages: [{ id: 'main', title: 'Main', items: items as never }] });
+  held.note(file({ id: 's', type: 'sticky', x: 0, y: 0 }, { id: 'far', type: 'text', x: 150_000, y: 0 }, { id: 'c', type: 'connector', from: { x: 0, y: -200_000 }, to: { item: 'far' } }));
+  held.note(file({ id: 'far', type: 'text', x: 0, y: 160_000 }));
+  const judged = (op: unknown) => checkDrawingOps([op as BoardOp], WALLS, held).ok;
+  const add = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ op: 'add', page: 'main', item: { id, type, x: 0, y: 0, ...extra } });
+  const set = (id: string, props: Record<string, unknown>) => ({ op: 'set', id, props });
+  for (const yes of [add('s', 'sticky'), add('s', 'sticky', { x: 5 }), set('far', { x: 150_000 }), set('far', { y: 160_000 }), add('far', 'text', { x: 150_000 }), set('c', { from: { x: 0, y: -200_000 } })]) assert.equal(judged(yes), true, JSON.stringify(yes));
+  for (const no of [add('s2', 'sticky'), add('s', 'image'), add('far', 'sticky'), add('s', 'sticky', { x: 150_000 }), set('far', { x: 150_001 }), set('far', { y: 150_000 }), set('d', { x: 150_000 }), set('c', { to: { x: 0, y: -200_000 } }), { op: 'add', page: 'gone', item: { id: 's', type: 'sticky' } }]) assert.equal(judged(no), false, JSON.stringify(no));
+  // It never grows without end: the items seen longest ago are forgotten first.
+  held.note(file(...Array.from({ length: 5_000 }, (_, n) => ({ id: `n_${n}`, type: 'sticky' }))));
+  assert.equal(judged(add('s', 'sticky')), false);
+  assert.equal(judged(add('n_0', 'sticky')), true);
 });

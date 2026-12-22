@@ -4,7 +4,8 @@
 //
 // An older service has no such route: the first read is a 404 and the doc's phase is `failed`.
 
-import { checkDrawingOps, drawingsForWall, DRAWINGS_FILE } from '../../shared/drawings.ts';
+import { checkDrawingOps, createDrawingsHeld, drawingsForWall, DRAWINGS_FILE, type DrawingsHeld } from '../../shared/drawings.ts';
+import { LAYOUT_FILE } from '../../shared/layout-json.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import type { ServiceClient } from '../service-client.ts';
 import { createBoardFileClient } from '../whiteboard/board-client.ts';
@@ -26,28 +27,42 @@ const client = createBoardFileClient({
   },
 });
 
-/** `walls`: the canvas's walls as they are now, asked at each change. */
-export const drawingsSource = (walls: () => readonly { id: string }[]): BoardSource => ({
-  ...client,
-  file: DRAWINGS_FILE,
-  draftKind: 'drawings-draft',
-  refuses: (ops, now: BoardFile) => {
-    // As the service judges it: the walls, and the pages the file has for walls that are gone.
-    const checked = checkDrawingOps(ops, [...walls().map((wall) => wall.id), ...now.pages.map((page) => page.id)]);
-    return checked.ok ? null : checked.message;
-  },
-  words: {
-    notOpen: "This canvas's drawings aren't open yet.",
-    newer: 'These drawings were made by a newer Design Chamber. You can look at them here, but not change them.',
-    broken: 'The drawings are read only until their file is fixed. Your unsaved changes are kept.',
-    cantRead: UNREADABLE,
-    grewTooLarge: 'the file is now bigger than 5 MB, the most it can hold',
-    draftPartly: "Some changes that were not saved yet couldn't be put back, because the drawings changed since.",
-    draftTooBig: 'Another view of this canvas had more unsaved drawings than could be kept. If it is still open they are saved from there. If it was closed, they were not saved.',
-    useMineBlocked: "That change still doesn't fit the drawings as they are now, so it stays listed.",
-    afterChange: 'the drawings after they changed',
-  },
-});
+/** For a change that was allowed when it was made: only the walls can have changed since. */
+const ALL_HELD: DrawingsHeld = { item: () => true, place: () => true };
+
+/** One canvas's drawings; not to be shared by two. `walls`: the canvas's walls as they are now, asked at each change. */
+export const drawingsSource = (walls: () => readonly { id: string }[]): BoardSource => {
+  const held = createDrawingsHeld();
+  return {
+    ...client,
+    read: async (service, slug) => {
+      const read = await client.read(service, slug);
+      if (read.state === 'ok') held.note(read.board);
+      return read;
+    },
+    file: DRAWINGS_FILE,
+    draftKind: 'drawings-draft',
+    rulesFrom: ['design.json', LAYOUT_FILE],
+    refuses: (ops, now: BoardFile, when) => {
+      if (when === 'new') held.note(now);
+      // As the service judges it: the walls, and the pages the file has for walls that are gone.
+      const checked = checkDrawingOps(ops, [...walls().map((wall) => wall.id), ...now.pages.map((page) => page.id)], when === 'new' ? held : when === 'queued' ? ALL_HELD : undefined);
+      // Said about a change on screen or in the queue, where "nothing was saved" would be about the rest too.
+      return checked.ok ? null : checked.message.replace(' Nothing was saved.', '');
+    },
+    words: {
+      notOpen: "This canvas's drawings aren't open yet.",
+      newer: 'These drawings were made by a newer Design Chamber. You can look at them here, but not change them.',
+      broken: 'The drawings are read only until their file is fixed. Your unsaved changes are kept.',
+      cantRead: UNREADABLE,
+      grewTooLarge: 'the file is now bigger than 5 MB, the most it can hold',
+      draftPartly: "Some changes that were not saved yet couldn't be put back, because the drawings changed since.",
+      draftTooBig: 'Another view of this canvas had more unsaved drawings than could be kept. If it is still open they are saved from there. If it was closed, they were not saved.',
+      useMineBlocked: "That change still doesn't fit the drawings as they are now, so it stays listed.",
+      afterChange: 'the drawings after they changed',
+    },
+  };
+};
 
 /** Opens a canvas's drawings. `options.source` is set here. */
 export const openDrawingsDoc = (service: ServiceClient, slug: string, walls: () => readonly { id: string }[], options: Omit<BoardDocOptions, 'source'> = {}): BoardDoc =>

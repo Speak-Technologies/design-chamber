@@ -5,7 +5,8 @@
 // and its title the wall's name. So the whiteboard's parser, operations, merge and drawing code read it as they are,
 // and everything the parser says about a board (caps, unknown keys and types kept) holds here too. What is narrower
 // is what a SAVE may do (`checkDrawingOps`): six item types, the canvas's own walls, inside the wall's world.
-// An item of another type that is already in the file (the agent wrote it) is kept and can be moved or removed.
+// An item of another type that is already in the file (the agent wrote it) is kept and can be moved or removed, and
+// put back by Undo: `createDrawingsHeld` remembers what a file held that a new drawing may not be.
 
 import { boardModel } from './board/check-rules.ts';
 import type { BoardFile, BoardOp, BoardPage } from './board/schema.ts';
@@ -40,27 +41,71 @@ export const drawingsBounds = (page: BoardPage): Rect | null => {
   return bounds === null ? null : { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
 };
 
+/** What a file has held that a new drawing may not be: asked before an item or a place is refused. */
+export type DrawingsHeld = {
+  /** The item was in the file as this type. */
+  item(id: unknown, type: unknown): boolean;
+  /** The item was at this place: `key` is `x`, `y`, or a line's end (`from.x`). */
+  place(id: unknown, key: string, value: number): boolean;
+};
+
+/** Items remembered per file; the ones remembered longest ago go first. */
+const HELD_ITEMS_MAX = 5_000;
+
+/**
+ * The items of other types and the places beyond the world a file has held, so taking back a delete or a move can put
+ * them back. By id and type, not by content: what comes back may have been changed since it was read.
+ */
+export const createDrawingsHeld = (): DrawingsHeld & { note(file: BoardFile): void } => {
+  const items = new Map<unknown, { type: unknown; places: Set<string> }>();
+  return {
+    note: (file) => {
+      for (const page of file.pages) {
+        for (const item of page.items) {
+          const far = farPlaces(item);
+          if (isDrawingType(item.type) && far.length === 0) continue;
+          const known = items.get(item.id);
+          const places = known?.places ?? new Set<string>();
+          for (const [key, value] of far) places.add(`${key}=${value}`);
+          items.delete(item.id);
+          items.set(item.id, { type: item.type, places });
+        }
+      }
+      for (const id of items.keys()) {
+        if (items.size <= HELD_ITEMS_MAX) break;
+        items.delete(id);
+      }
+    },
+    item: (id, type) => items.has(id) && items.get(id)?.type === type,
+    place: (id, key, value) => items.get(id)?.places.has(`${key}=${value}`) === true,
+  };
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const beyond = (value: unknown): boolean => typeof value === 'number' && Math.abs(value) > WORLD_HALF;
-const pointBeyond = (value: unknown): boolean => isRecord(value) && (beyond(value.x) || beyond(value.y));
-/** A place outside the wall's world: an item's own position, or a line's free end. */
-const placedBeyond = (props: Record<string, unknown>): boolean => pointBeyond(props) || pointBeyond(props.from) || pointBeyond(props.to);
+const beyond = (value: unknown): value is number => typeof value === 'number' && Math.abs(value) > WORLD_HALF;
+/** The places outside the wall's world: an item's own position, or a line's free end. */
+const farPlaces = (props: Record<string, unknown>): [key: string, value: number][] => {
+  const points: [string, unknown][] = [['', props], ['from.', props.from], ['to.', props.to]];
+  return points.flatMap(([at, point]) => (isRecord(point) ? (['x', 'y'] as const).flatMap((axis): [string, number][] => (beyond(point[axis]) ? [[`${at}${axis}`, point[axis]]] : [])) : []));
+};
 
 /**
  * Whether a save may make these changes. `ops` have passed `parseOps` (the shape); `wallIds` are the walls the canvas
  * has now, plus the pages already in the file, so drawings on a wall that was removed can still be changed.
- * One change that is not allowed refuses the whole list. The caps are the parser's, on the result.
+ * `held` is what this file had before: that may be put back. One change that is not allowed refuses the whole list.
+ * The caps are the parser's, on the result.
  */
-export const checkDrawingOps = (ops: readonly BoardOp[], wallIds: readonly string[]): { ok: true } | { ok: false; message: string } => {
+export const checkDrawingOps = (ops: readonly BoardOp[], wallIds: readonly string[], held?: DrawingsHeld): { ok: true } | { ok: false; message: string } => {
   const walls = new Set(wallIds);
+  const tooFar = (id: unknown, props: Record<string, unknown>): boolean => farPlaces(props).some(([key, value]) => held?.place(id, key, value) !== true);
   const problem = (op: BoardOp): string | null => {
     switch (op.op) {
       case 'add':
-        if (!isDrawingType(op.item.type)) return DRAWING_TYPE_MESSAGE;
+        if (!isDrawingType(op.item.type) && held?.item(op.item.id, op.item.type) !== true) return DRAWING_TYPE_MESSAGE;
         if (!walls.has(op.page)) return DRAWING_WALL_MESSAGE;
-        return placedBeyond(op.item) ? DRAWING_PLACE_MESSAGE : null;
+        return tooFar(op.item.id, op.item) ? DRAWING_PLACE_MESSAGE : null;
       case 'set':
-        return placedBeyond(op.props) ? DRAWING_PLACE_MESSAGE : null;
+        return tooFar(op.id, op.props) ? DRAWING_PLACE_MESSAGE : null;
       case 'move-to-page':
         return walls.has(op.page) ? null : DRAWING_WALL_MESSAGE;
       case 'page-add':

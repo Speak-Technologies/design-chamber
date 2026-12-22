@@ -14,7 +14,7 @@ import { applyOps } from '../../../src/shared/board/ops.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardFile, BoardOp } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
-import { DRAWING_TYPE_MESSAGE, DRAWING_WALL_MESSAGE, drawingsForWall, emptyDrawings } from '../../../src/shared/drawings.ts';
+import { DRAWING_TYPE_MESSAGE, drawingsForWall, emptyDrawings } from '../../../src/shared/drawings.ts';
 import type { ChangeEvent } from '../../../src/shared/types.ts';
 import { createClock, createDraftStore, settle, sha } from '../whiteboard/rig.ts';
 
@@ -51,7 +51,7 @@ const rigOf = async () => {
     return batch.events;
   };
   const open = async (writer: string, options: Partial<BoardDocOptions> = {}): Promise<BoardDoc> => {
-    const doc = openDrawingsDoc(client, slug, () => design.design.walls ?? [], {
+    const doc = openDrawingsDoc(client, slug, () => viewWalls ?? design.design.walls ?? [], {
       writer,
       timers: clock,
       draft,
@@ -71,12 +71,19 @@ const rigOf = async () => {
     }
     await deliver();
   };
+  /** A wall leaves the canvas: the service knows at once, the view when `viewWalls` says so. */
+  let viewWalls: { id: string; name: string }[] | null = null;
   const file = (): BoardFile => {
     const parsed = parseBoard(design.files['drawings.json'] ?? '');
     assert.ok(parsed.ok);
     return parsed.board;
   };
-  return { service, slug, design, client, clock, draft, paths, deliver, open, save, file, holdOn: (test: ((path: string) => boolean) | null) => (hold = test) };
+  /** design.json is written: the event the view and the doc both get. */
+  const agentDesign = async (): Promise<void> => {
+    for (const listener of [...listeners]) listener({ reset: false, events: [{ seq: 1, slug, kind: 'files', files: ['design.json'] } as never] });
+    await settle();
+  };
+  return { agentDesign, service, slug, design, client, clock, draft, paths, deliver, open, save, file, holdOn: (test: ((path: string) => boolean) | null) => (hold = test), viewSees: (walls: { id: string; name: string }[] | null) => (viewWalls = walls) };
 };
 
 const did = (outcome: { ok: boolean }): void => assert.equal(outcome.ok, true, JSON.stringify(outcome));
@@ -145,8 +152,8 @@ test('a change the service would refuse is refused before it is queued, so later
   const rig = await rigOf();
   const doc = await rig.open('w_view00000a');
   const sticky: BoardOp = { op: 'add', page: 'main', item: { id: 's', type: 'sticky', x: 0, y: 0, w: 100, h: 100, text: 'x' } as never };
-  assert.deepEqual(doc.apply([sticky], 'Sticky'), { ok: false, message: DRAWING_TYPE_MESSAGE });
-  assert.deepEqual(ensureWallPage(doc, { id: 'gone', name: 'Gone' }), { ok: false, message: DRAWING_WALL_MESSAGE });
+  assert.deepEqual(doc.apply([sticky], 'Sticky'), { ok: false, message: "That kind of item can't be drawn on a canvas." });
+  assert.deepEqual(ensureWallPage(doc, { id: 'gone', name: 'Gone' }), { ok: false, message: 'That wall is not on this canvas any more.' });
   assert.equal(doc.state().pending, 0);
   did(doc.apply([text('d_1', 'Fine')], 'Text'));
   await rig.save(doc);
@@ -204,4 +211,188 @@ test('a page design is refused by the fake as by the service', async () => {
   const entry = [...rig.service.designs.entries()].find(([, one]) => one.design.kind === 'page');
   assert.ok(entry !== undefined);
   await assert.rejects(rig.client.call('GET /designs/:slug/drawings', { params: { slug: entry[0] }, query: {} }), /Only a canvas can be drawn on/);
+});
+
+// ---- a change the canvas no longer takes never holds up the rest (QA, tests G and H) ----
+
+const MAIN = { id: 'main', name: 'Main' };
+const FLOWS = { id: 'flows', name: 'Flows' };
+const leftOut = (doc: BoardDoc): string[] => doc.state().notices.flatMap((notice) => (notice.kind === 'info' ? [notice.text] : []));
+const LEFT_OUT = 'One of your changes no longer fits the drawings after they changed, so it was left out: That wall is not on this canvas any more.';
+const itemOf = (id: string, type: string, extra: Record<string, unknown> = {}) => ({ id, type, x: 0, y: 0, w: 100, h: 100, text: 'x', ...extra }) as never;
+const agentFile = (...items: never[]): string => serializeBoard({ ...emptyDrawings(), pages: [{ id: 'main', title: 'Main', items }] });
+
+test('a wall removed before its first drawing was saved: that drawing goes with one notice, and what is drawn on main is saved', async () => {
+  const rig = await rigOf();
+  const doc = await rig.open('w_view00000a');
+  did(ensureWallPage(doc, FLOWS));
+  did(doc.apply([text('f_1', 'On flows', 'flows')], 'Text'));
+  did(doc.apply([{ op: 'set', id: 'f_1', props: { x: 50 } }], 'Move'));
+  did(doc.apply([text('m_0', 'Before')], 'Text'));
+  rig.design.design.walls = [MAIN];
+  await rig.save(doc);
+  did(doc.apply([text('m_1', 'After')], 'Text'));
+  await rig.save(doc);
+  assert.deepEqual(doc.state().save, { kind: 'saved' });
+  assert.deepEqual(wordsOf(rig.file()), ['Before', 'After']);
+  assert.equal(drawingsForWall(rig.file(), 'flows'), null);
+  assert.deepEqual(doc.state().board, rig.file(), 'the view shows what was saved');
+  assert.deepEqual(leftOut(doc), [LEFT_OUT]);
+  assert.deepEqual([...rig.draft.values.keys()], []);
+  // The two drawings on main can be undone, the one that is gone is not a step any more.
+  assert.equal(doc.undo(), true);
+  assert.equal(doc.undo(), true);
+  assert.equal(doc.state().canUndo, false);
+  assert.deepEqual(leftOut(doc), [LEFT_OUT]);
+});
+
+test('the same through a draft: a reload does not bring the jam back', async () => {
+  const rig = await rigOf();
+  rig.holdOn((path) => path.endsWith('/patch'));
+  const doc = await rig.open('w_view00000a');
+  did(ensureWallPage(doc, FLOWS));
+  did(doc.apply([text('f_1', 'On flows', 'flows')], 'Text'));
+  did(doc.apply([text('m_1', 'On main')], 'Text'));
+  await rig.clock.advance(5_000);
+  doc.dispose();
+  await settle();
+  rig.design.design.walls = [MAIN];
+  rig.holdOn(null);
+  const sent = rig.paths.length;
+  const again = await rig.open('w_view00000b');
+  assert.deepEqual(wordsOf(again.state().board), ['On main']);
+  assert.deepEqual(leftOut(again), [LEFT_OUT]);
+  await rig.save(again);
+  assert.deepEqual(again.state().save, { kind: 'saved' });
+  assert.deepEqual(wordsOf(rig.file()), ['On main']);
+  assert.equal(rig.paths.slice(sent).filter((path) => path.endsWith('/patch')).length, 1, 'left out before it was sent, not after a refusal');
+  assert.deepEqual([...rig.draft.values.keys()], []);
+});
+
+test('and through a merge: the agent writes the file after the wall went', async () => {
+  const rig = await rigOf();
+  const doc = await rig.open('w_view00000a');
+  did(ensureWallPage(doc, FLOWS));
+  did(doc.apply([text('f_1', 'On flows', 'flows'), text('m_1', 'Mine')], 'Text'));
+  did(doc.apply([{ op: 'set', id: 'f_1', props: { x: 50 } }], 'Move'));
+  did(doc.apply([text('m_2', 'Mine too')], 'Text'));
+  rig.design.design.walls = [MAIN];
+  // The save is held back, to see what the merge itself left in the queue.
+  rig.holdOn((path) => path.endsWith('/patch'));
+  rig.service.drawings.agentWrite(rig.slug, agentFile(itemOf('a_1', 'text', { text: 'The agent’s' })));
+  await rig.deliver();
+  assert.deepEqual(wordsOf(doc.state().board).sort(), ['Mine too', 'The agent’s'], 'one change goes whole or not at all');
+  assert.deepEqual(leftOut(doc), [LEFT_OUT]);
+  assert.equal(doc.state().pending, 1, 'the move of the drawing that went is gone with it');
+  rig.holdOn(null);
+  await rig.save(doc);
+  assert.deepEqual(wordsOf(rig.file()).sort(), ['Mine too', 'The agent’s']);
+});
+
+test('a view that still shows the removed wall says the save failed, and saves once it knows better', async () => {
+  for (const wake of ['event', 'drawing'] as const) {
+    const rig = await rigOf();
+    const doc = await rig.open('w_view00000a');
+    rig.viewSees([MAIN, FLOWS]);
+    did(ensureWallPage(doc, FLOWS));
+    did(doc.apply([text('f_1', 'On flows', 'flows')], 'Text'));
+    did(doc.apply([text('m_1', 'On main')], 'Text'));
+    rig.design.design.walls = [MAIN];
+    await rig.clock.advance(5_000);
+    assert.equal(doc.state().save.kind, 'failed', wake);
+    assert.equal(doc.state().pending, 3, 'nothing is thrown away on a guess');
+    if (wake === 'event') {
+      await rig.agentDesign();
+      rig.viewSees(null);
+      await rig.clock.advance(2_000);
+    } else {
+      rig.viewSees(null);
+      did(doc.apply([text('m_2', 'Later')], 'Text'));
+      await rig.save(doc);
+    }
+    assert.deepEqual(doc.state().save, { kind: 'saved' }, wake);
+    assert.deepEqual(wordsOf(rig.file()), wake === 'event' ? ['On main'] : ['On main', 'Later']);
+    assert.deepEqual(leftOut(doc), [LEFT_OUT]);
+  }
+});
+
+test('undoing the delete of the agent’s sticky puts it back, saved or not, and the drawing before it stays', async () => {
+  for (const saveBetween of [false, true]) {
+    const rig = await rigOf();
+    rig.design.files['drawings.json'] = agentFile(itemOf('ag', 'sticky'), itemOf('far', 'text', { x: 150_000 }));
+    const doc = await rig.open('w_view00000a');
+    const ids = (board: BoardFile | null): string[] => (board === null ? [] : (drawingsForWall(board, 'main')?.items ?? []).map((item) => item.id).sort());
+    did(doc.apply([text('mine', 'Mine')], 'Text'));
+    did(doc.apply([{ op: 'set', id: 'far', props: { x: 10 } }], 'Move'));
+    did(doc.apply([{ op: 'remove', id: 'ag' }], 'Delete'));
+    if (saveBetween) await rig.save(doc);
+    assert.deepEqual(ids(doc.state().board), ['far', 'mine']);
+    assert.equal(doc.undo(), true);
+    assert.deepEqual(ids(doc.state().board), ['ag', 'far', 'mine']);
+    assert.equal(doc.undo(), true);
+    await rig.save(doc);
+    assert.deepEqual(doc.state().save, { kind: 'saved' });
+    assert.deepEqual(ids(rig.file()), ['ag', 'far', 'mine']);
+    assert.equal(drawingsForWall(rig.file(), 'main')?.items.find((item) => item.id === 'far')?.x, 150_000);
+    assert.deepEqual(leftOut(doc), []);
+    // Still no way to a new one, nor to another far place.
+    assert.equal(doc.apply([{ op: 'add', page: 'main', item: itemOf('new', 'sticky') }], 'Sticky').ok, false);
+    assert.equal(doc.apply([{ op: 'set', id: 'far', props: { x: 150_001 } }], 'Move').ok, false);
+    assert.equal(doc.apply([{ op: 'set', id: 'mine', props: { x: 150_000 } }], 'Move').ok, false);
+  }
+});
+
+test('a sticky put back and not saved yet stays when the agent writes meanwhile', async () => {
+  const rig = await rigOf();
+  rig.design.files['drawings.json'] = agentFile(itemOf('ag', 'sticky'));
+  const doc = await rig.open('w_view00000a');
+  did(doc.apply([{ op: 'remove', id: 'ag' }], 'Delete'));
+  await rig.save(doc);
+  assert.equal(doc.undo(), true);
+  rig.service.drawings.agentWrite(rig.slug, agentFile(itemOf('a_1', 'text')));
+  await rig.save(doc);
+  assert.deepEqual(rig.file().pages[0]?.items.map((item) => item.id).sort(), ['a_1', 'ag']);
+  assert.deepEqual(leftOut(doc), []);
+});
+
+test('a step that can’t be undone or redone stops there and says so; the next one down waits for its own press', async () => {
+  for (const which of ['undo', 'redo'] as const) {
+    const rig = await rigOf();
+    const doc = await rig.open('w_view00000a');
+    did(ensureWallPage(doc, FLOWS));
+    const onMain = (): void => did(doc.apply([text('m_1', 'On main')], 'Text'));
+    if (which === 'undo') onMain();
+    did(doc.apply([text('f_1', 'On flows', 'flows')], 'Text'));
+    if (which === 'redo') onMain();
+    await rig.save(doc);
+    if (which === 'undo') did(doc.apply([{ op: 'remove', id: 'f_1' }], 'Delete'));
+    else assert.ok(doc.undo() && doc.undo());
+    await rig.save(doc);
+    // The wall goes, and the agent takes its empty page out of the file.
+    rig.design.design.walls = [MAIN];
+    rig.service.drawings.agentWrite(rig.slug, serializeBoard({ ...rig.file(), pages: rig.file().pages.filter((page) => page.id !== 'flows') }));
+    await rig.deliver();
+    const before = wordsOf(doc.state().board);
+    assert.equal(doc[which](), false);
+    assert.deepEqual(wordsOf(doc.state().board), before, 'the other step is not run instead');
+    assert.deepEqual(leftOut(doc), [`That step can't be ${which === 'undo' ? 'undone' : 'redone'}: That wall is not on this canvas any more.`]);
+    assert.equal(doc[which](), true, 'its own press');
+    assert.deepEqual(wordsOf(doc.state().board), which === 'undo' ? [] : ['On main']);
+  }
+});
+
+test('a change the service refuses for its kind, which no view here would make, is left out too', async () => {
+  const rig = await rigOf();
+  rig.design.files['drawings.json'] = agentFile(itemOf('ag', 'sticky'));
+  const doc = await rig.open('w_view00000a');
+  did(doc.apply([{ op: 'remove', id: 'ag' }], 'Delete'));
+  await rig.save(doc);
+  // The service was started again since: it never saw the sticky.
+  rig.service.drawings.forgetHeld();
+  assert.equal(doc.undo(), true);
+  did(doc.apply([text('m_1', 'On main')], 'Text'));
+  await rig.save(doc);
+  assert.deepEqual(doc.state().save, { kind: 'saved' });
+  assert.deepEqual(wordsOf(rig.file()), ['On main']);
+  assert.deepEqual(leftOut(doc), ["One of your changes no longer fits the drawings after they changed, so it was left out: That kind of item can't be drawn on a canvas."]);
 });

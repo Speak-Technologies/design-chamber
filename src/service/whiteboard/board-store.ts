@@ -81,6 +81,8 @@ export type BoardFileRules = {
    * applied; `now` is that file. Throws the refusal. Absent: any change `parseOps` takes.
    */
   check?: (board: BoardTarget, ops: readonly BoardOp[], now: BoardFile) => Promise<void>;
+  /** Told of every good file that is read for a view, so `check` can know what the file held. */
+  seen?: (board: BoardTarget, now: BoardFile) => void;
   /** The refusal of a save the caps cut short. `null`: what fits is saved, as a whiteboard does. */
   fullMessage: string | null;
   /** The refusal of a save that would leave the item too large to keep a version. Absent: not asked. */
@@ -452,6 +454,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     }
     const parsed = parseBoard(text);
     if (!parsed.ok) return { state: 'invalid', sha: file.sha, bytes, text: null, chunk: null, problems: problemsHere(parsed), lastGood: await lastGood(), media };
+    rules.seen?.(board, parsed.board);
     void keepFacts(board, { sha: file.sha, size: bytes, mtimeMs: file.mtimeMs, pages: parsed.counts.pages, items: parsed.counts.items + parsed.counts.topics });
     let chunk: BoardReadResponse['chunk'] = null;
     if (bytes > BOARD_READ_INLINE_BYTES_MAX) {

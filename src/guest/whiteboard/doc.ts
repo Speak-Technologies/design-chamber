@@ -74,10 +74,16 @@ export type BoardSource = BoardFileClient & {
   /** What the draft keys of one item start with, before the slug: no two sources share it. */
   draftKind: string;
   /**
-   * Why these changes can't be made here, or null. Asked before anything changes, so a change the service would refuse
-   * is never queued: one that is would keep every later change from being saved.
+   * Why these changes can't be made here, or null. A change the service would refuse must not sit in the queue: it
+   * would keep every later one from being saved. So this is asked
+   *   - `new`: about a change before it is made;
+   *   - `queued`: about a waiting change after what it was made on moved on. It was allowed once; what is allowed may
+   *     have changed since;
+   *   - `refused`: about a waiting change after the service refused the save, judged as if nothing had been held before.
    */
-  refuses?: (ops: readonly BoardOp[], now: BoardFile) => string | null;
+  refuses?: (ops: readonly BoardOp[], now: BoardFile, when: 'new' | 'queued' | 'refused') => string | null;
+  /** The files `refuses` depends on: a refused save is tried again after one of them changes. */
+  rulesFrom?: readonly string[];
   words: {
     notOpen: string;
     /** Read only: a newer build's file; a file that can't be read right now. */
@@ -189,6 +195,8 @@ const BUSY_WAIT_MS = 400;
 /** A save or read that got no answer is tried again after 2 s, doubling to 30 s. */
 const NET_WAIT_MIN_MS = 2_000;
 const NET_WAIT_MAX_MS = 30_000;
+/** After a file `refuses` depends on changed: the time the view has to read it before a refused save is tried again. */
+const RULES_WAIT_MS = 1_000;
 /**
  * One draft value: under the host's 64 KiB a storage value may hold (SDK API.md "Extension storage"), which is less
  * than the spec's `BOARD_DRAFT_BYTES_MAX`. Bigger drafts stay in memory only.
@@ -635,6 +643,44 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     info(left === 1 ? `One of your changes no longer fits ${words.afterChange}, so it was left out${why}.` : `${left} of your changes no longer fit ${words.afterChange}, so they were left out${why}.`, 'warning');
   };
 
+  /**
+   * Takes out of the queue what the source refuses, so the rest can still be saved. Each change is judged on the file
+   * plus the ones before it. Null when nothing is refused; else the entities that changed on screen. The user is told
+   * once, the steps of what went can't be undone any more, and the caller writes the draft. `answer`: what the service
+   * said, for `refused`: only a change refused in those words is the one it meant.
+   */
+  const sift = (when: 'queued' | 'refused', answer = ''): ReadonlySet<EntityKey> | null => {
+    const { refuses } = source;
+    if (refuses === undefined || base === null || current === null) return null;
+    let at = base;
+    let left = 0;
+    let reason: string | null = null;
+    const kept: PendingTx[] = [];
+    for (const tx of pending) {
+      const why = refuses(tx.ops, at, when);
+      if (why !== null && (when === 'queued' || answer.startsWith(stripEnd(why)))) {
+        // Our own step (a page made ready for a drawing) is not one of the user's changes.
+        if (tx.system !== true) left += 1;
+        reason ??= why;
+        continue;
+      }
+      const next = applyOps(at, tx.ops);
+      at = next.board;
+      // What did nothing without the ones that went (a move of a drawing that is gone) must not come to life later.
+      const skipped = new Set(reason === null ? [] : next.skipped.map((entry) => entry.index));
+      const ops = skipped.size === 0 ? tx.ops : tx.ops.filter((_, index) => !skipped.has(index));
+      if (ops.length > 0) kept.push(ops === tx.ops ? tx : { ...tx, ops });
+    }
+    if (reason === null) return null;
+    const valid = keepValid(base, kept);
+    const changed = diffEntities(diffBoards(current, valid.board));
+    pending = valid.txs;
+    current = valid.board;
+    undoStack.prune(changed);
+    leftOutNotice(left + valid.left, reason);
+    return changed;
+  };
+
   const afterQueueChange = (): void => {
     if (pending.length === 0) {
       firstUnsavedAt = null;
@@ -703,8 +749,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // A new change after the agent's was taken back: the "undone" line is about the older one.
       dropNotices(isKind('agent-undone'));
     }
+    // After the notice, which is about what the others changed.
+    const gone = sift('queued');
     afterQueueChange();
-    return changed;
+    return gone === null ? changed : new Set([...changed, ...gone]);
   };
 
   /**
@@ -745,6 +793,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     pending = txs;
     current = at;
+    const refused = sift('queued') !== null;
     if (pending.length > 0) {
       saveDue = true;
       firstUnsavedAt = timers.now();
@@ -761,7 +810,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     if (tooBig) info(words.draftTooBig, 'warning');
     if (left > 0 || !whole || clashes.length > 0) info(words.draftPartly, 'warning');
-    else if (pending.length > 0) info(DRAFT_RESTORED, 'info');
+    else if (pending.length > 0 && !refused) info(DRAFT_RESTORED, 'info');
   };
 
   // ---- reading ----
@@ -1005,6 +1054,14 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         return;
       }
       refusedRuns = 0;
+    } else if (failure.code === 'invalid') {
+      // One change the source no longer takes must not hold up the others: it goes, and the rest is sent.
+      const gone = sift('queued') ?? sift('refused', failure.message);
+      if (gone !== null) {
+        afterQueueChange();
+        emit(gone);
+        return;
+      }
     }
     setSave({ kind: 'failed', reason: failure.message });
     holdSave(null);
@@ -1098,14 +1155,14 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   // ---- changes from the user ----
 
-  const commit = (ops: BoardOp[], record: { label: string } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[] }) => {
+  const commit = (ops: BoardOp[], record: { label: string } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[]; refused?: true }) => {
     if (current === null || phase !== 'ready') return { ok: false, message: message ?? words.notOpen };
     const reason = readOnlyReason();
     if (reason !== null) return { ok: false, message: reason };
     const checked = parseOps(ops);
     if (!checked.ok) return { ok: false, message: checked.message };
-    const refusal = source.refuses?.(checked.ops, current) ?? null;
-    if (refusal !== null) return { ok: false, message: refusal };
+    const refusal = source.refuses?.(checked.ops, current, 'new') ?? null;
+    if (refusal !== null) return { ok: false, message: refusal, refused: true };
     // Worked out on the page as it is before the edit, which is what the user sees.
     const placing = system ? [] : placementFor(current, checked.ops);
     const placed = applyOps(current, placing);
@@ -1125,6 +1182,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (record !== null) undoStack.push({ label: record.label, forward: done, inverse: result.inverse, touched: touchedBy(done, result.inverse) });
     lastCommitAt = timers.now();
     if (save.kind === 'saved') setSave({ kind: 'saving' });
+    // A save that was refused is tried again with this change: what the source takes may be known better by now.
+    if (source.refuses !== undefined && save.kind === 'failed' && saveWaitTimer === null) releaseSave();
     armSave();
     writeDraft();
     emit(new Set([...placed.effects, ...result.effects].map((effect) => effect.entity)));
@@ -1141,6 +1200,13 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       }
       const ops = which === 'undo' ? entry.inverse : entry.forward;
       const done = commit(ops, null, false);
+      // A step that is not allowed any more stops here: the one before it is not what the user asked to take back.
+      if (!done.ok && done.refused === true) {
+        undoStack.prune(entry.touched);
+        info(`That step can't be ${which === 'undo' ? 'undone' : 'redone'}: ${stripEnd(done.message)}.`, 'warning');
+        emit();
+        return false;
+      }
       // A step that can no longer change anything (its items are gone) is dropped and the one before it is tried.
       if (!done.ok || !done.changed || done.inverse === undefined) continue;
       const back = { label: entry.label, forward: which === 'undo' ? done.inverse : ops, inverse: which === 'undo' ? ops : done.inverse, touched: touchedBy(ops, done.inverse) };
@@ -1151,7 +1217,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
   };
 
-  const plain = (outcome: ApplyOutcome): ApplyOutcome => (outcome.ok ? { ok: true, changed: outcome.changed } : outcome);
+  const plain = (outcome: ApplyOutcome): ApplyOutcome => (outcome.ok ? { ok: true, changed: outcome.changed } : { ok: false, message: outcome.message });
 
   const clashRecord = (noticeId: string): AgentRecord | OtherRecord | null => {
     const record = records.find((entry) => recordId(entry) === noticeId);
@@ -1188,7 +1254,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const onChanges = (batch: { reset: boolean; events: readonly ChangeEvent[] }): void => {
     if (disposed) return;
     let foreign = batch.reset;
+    let rules = false;
     for (const event of batch.events) {
+      if (event.slug === slug && event.files !== undefined && source.rulesFrom?.some((file) => event.files?.includes(file)) === true) rules = true;
       if (event.slug !== slug || event.kind !== 'files') continue;
       if (event.files !== undefined && !event.files.includes(source.file)) continue;
       // Our own save coming back: the answer to the save already told us everything.
@@ -1205,6 +1273,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       lastEventAt = timers.now();
       foreign = true;
     }
+    // A little later, when the view has read that file too.
+    if (rules && save.kind === 'failed' && saveWait && saveWaitTimer === null) holdSave(RULES_WAIT_MS);
     if (!foreign) return;
     needRead = true;
     // A save that was waiting for the file to settle, or failed, gets its next try now. One whose answer was lost is
