@@ -55,7 +55,8 @@ addEventListener('message', (e) => {
 
 type Results = Record<string, unknown> & {
   ready: { docWidth: number; docHeight: number; title: string } | null;
-  hit: { selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; tag: string };
+  hit: { selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; tag: string; container: unknown };
+  hitNested: { tag: string; rect: { x: number; y: number; w: number; h: number }; container: { x: number; y: number; w: number; h: number } | null };
 };
 
 const runScenario = async (browser: string): Promise<Results> => {
@@ -143,6 +144,12 @@ test('bridge e2e: real bridge in a sandboxed blob frame under the guest CSP', { 
   assert.equal(r.hit.html, '<h1 class="hero-title is-active" style="position:absolute;left:50px;top:100px;width:400px;height:60px;margin:0">');
   assert.deepEqual(r.hit.rect, { x: 50, y: 100, w: 400, h: 60 });
   assert.equal(r.hitEmpty, null, 'body/html are not commentable');
+  assert.equal(r.hit.container, null, 'a part that sits straight in <body> has no useful container');
+  const { rect: inner, container: outer } = r.hitNested;
+  assert.equal(r.hitNested.tag, 'p');
+  assert.ok(outer !== null, 'the parent box is reported');
+  assert.equal(outer.w, 600, 'the <section> fills the 600 px <main>');
+  assert.ok(outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.w >= inner.x + inner.w && outer.y + outer.h >= inner.y + inner.h);
 
   // Edit probe (Phase 2 §3.1): counts among same-text leaves, id, direction, document rect.
   assert.deepEqual(r.probeTitle, { tag: 'h1', id: null, leaf: true, text: 'Fresh roasts, every other Monday', truncated: false, sameIndex: 0, sameCount: 1, dir: 'ltr', rect: { x: 50, y: 100, w: 400, h: 60 } });

@@ -204,6 +204,9 @@ const run = async (): Promise<void> => {
   results.hit = hit?.element ?? 'none';
   channel.send({ type: 'hit-test', x: 900, y: 50 });
   results.hitEmpty = (await next('hit', (m) => m.x === 900))?.element ?? null;
+  // Gaps while Alt is held: a nested part also reports its parent's box; a part that sits in <body> reports none.
+  channel.send({ type: 'hit-test', x: 20, y: 322 });
+  results.hitNested = (await next('hit', (m) => m.x === 20))?.element ?? 'none';
 
   // Edit probe: counts, id, direction, document rect; nothing under the point → null.
   const probeAt = async (x: number, y: number): Promise<unknown> => {

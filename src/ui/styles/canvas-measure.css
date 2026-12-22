@@ -1,0 +1,68 @@
+/* Gaps inside a screen while Alt is held (wall/feature-measure.ts). Drawn in surface px, so lines and numbers keep one size
+   on screen at any zoom. Decorative and out of the pointer's way. */
+.dc-measure {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+.dc-measure[hidden] {
+  display: none;
+}
+/* The board's own screen: lines and outlines stop at its edge. */
+.dc-measure-clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+}
+.dc-measure-outline {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px dashed var(--oc-primary);
+}
+.dc-measure-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--oc-primary);
+}
+.dc-measure-line[data-axis='x'] {
+  height: 1px;
+}
+.dc-measure-line[data-axis='y'] {
+  width: 1px;
+}
+/* Beside its line, so a gap of a few pixels still shows. */
+.dc-measure-value {
+  position: absolute;
+  padding: 0 var(--dc-s1);
+  border-radius: 9999px;
+  background: var(--oc-primary);
+  color: var(--oc-primary-fg);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 2px));
+}
+.dc-measure-value[data-axis='y'] {
+  transform: translate(3px, -50%);
+}
+/* With a part selected these win: the gaps between boards stay out of the way while Alt is held. */
+[data-measure] .dc-arrange-layer .dc-guide[data-kind='distance'],
+[data-measure] .dc-arrange-layer .dc-distance {
+  display: none;
+}
+/* The comment card and the toolbar step back while measuring: the part under the picked one is often right beneath them. */
+[data-measure] :is(.dc-pop, .dc-seltoolbar) {
+  opacity: 0.12;
+}
+[data-measure] :is(.dc-pop, .dc-seltoolbar),
+[data-measure] :is(.dc-pop, .dc-seltoolbar) * {
+  /* The kit's own buttons set pointer-events, so this has to win outright. */
+  pointer-events: none !important;
+}
