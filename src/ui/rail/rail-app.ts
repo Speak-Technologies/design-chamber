@@ -136,7 +136,18 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
       });
       return;
     }
-    showViewer(slug, options);
+    leaveSystem(() => showViewer(slug, options));
+  };
+
+  /** A system page with unsaved values asks before anything takes its place. Only the latest request goes on. */
+  let wanted: (() => void) | null = null;
+  const leaveSystem = (go: () => void): void => {
+    const current = systemPage;
+    if (!current) return go();
+    wanted = go;
+    void current.handle.beforeLeave().then((leave) => {
+      if (leave && wanted === go && systemPage === current) go();
+    });
   };
 
   // The frame reloads when the extension updates; reopen the design that was open (an open request or the user's own choice wins).
@@ -150,7 +161,11 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     },
     onOpenSystem: (id, target) => {
       const current = viewer;
-      if (!current) return openSystem(id, target);
+      if (!current) {
+        // The system already on show only moves to what was asked for.
+        if (systemPage?.id === id) return openSystem(id, target);
+        return leaveSystem(() => openSystem(id, target));
+      }
       void current.handle.beforeLeave().then((leave) => {
         if (!leave || viewer !== current) return;
         closeViewer();
@@ -190,7 +205,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   const openBuild = (ticket: string): void => {
     if (buildView?.ticket === ticket) return;
     const current = viewer;
-    if (!current) return showBuild(ticket);
+    if (!current) return leaveSystem(() => showBuild(ticket));
     void current.handle.beforeLeave().then((leave) => {
       if (!leave || viewer !== current) return;
       closeViewer();

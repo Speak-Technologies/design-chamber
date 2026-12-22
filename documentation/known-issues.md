@@ -634,14 +634,14 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/systems/edits.ts`, give the `assetGroups` path its own sentence ("system.json can't be read, so the groups can't be changed here. Ask the agent to fix it.") and, when the file is absent and the stamp is null, create it as `{ "version": 1, "assetGroups": [...] }` like `withAssetEntries` does. Add both cases to `test/service/systems/asset-groups-routes.test.ts`. Run `npm run check` and `npm run guest-check`.
 
-### KI-136: The rail and a phone can't manage asset groups
+### KI-136: A phone can't manage asset groups
 🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
-**What:** the rail (320 to 480 px) and a phone (which shows the rail's layout) draw no section detail, as for every other section, so groups, uploads and the cover choice are only on the full-screen page. The rail shows the compact cover and the Assets count, and its hint says where values are changed.
-**Who:** the OpenChamber user working from the rail or a phone · **Seen:** visible
-**Happens:** every time on the rail · common · **Effect:** one extra trip to the full-screen page
+**What:** a phone (which shows the rail's layout) draws no section detail, as for every other section, so groups, uploads and the cover choice need a computer or a tablet. It shows the compact cover and the Assets count, and its hint says where values are changed.
+**Who:** the OpenChamber user working from a phone · **Seen:** visible
+**Happens:** every time on a phone · occasional · **Effect:** one trip to a computer
 **Why not fixed now:** the whole system page decides this for every section; changing it is a design call, not part of S5
 **Fix prompt:**
-> In `src/ui/systems/system-page.ts`, decide with the user whether the rail gets an Assets section detail (read only first: the cover and the groups' tiles, no menus). If yes, draw `assetsView.el` in compact mode with `locked` set to "Change groups in full screen." Add a scenario step in `test/ui/visual/scenarios/system-assets.mjs`. Run the four gates.
+> In `src/ui/systems/system-page.ts`, decide with the user whether a phone gets an Assets section detail (read only first: the cover and the groups' tiles, no menus). If yes, draw `assetsView.el` in compact mode with `locked` set to "Change groups on a computer." Add a scenario step in `test/ui/visual/scenarios/system-assets.mjs`. Run the four gates.
 
 ### KI-137: No way to pick a different cover, or clear it
 🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` · owner: backend-developer, then ui-ux-developer
@@ -679,14 +679,14 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Add `uploadStaged(file, purpose, onProgress, shouldStop)` to `src/guest/service-client.ts` (pieces of `BASE64_CHUNK_BYTES`, deleting the upload on a stop or failure) and use it from `src/ui/systems/media-upload.ts`. Add a test in `test/guest/`. Run the four gates.
 
-### KI-141: The rail and a phone can't show the Files list or the component groups
+### KI-141: A phone can't show the Files list or the component groups
 🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
-**What:** like the asset groups (KI-136), the Files list and the component groups are drawn only in the full-screen page. The rail and a phone show the counts ("12 components, 3 groups", the Assets count) and the hint says "To edit values, groups and files, open Design Chamber full screen".
-**Who:** the OpenChamber user in the rail or on a phone · **Seen:** visible
-**Happens:** every time on the rail · common · **Effect:** one trip to the full-screen page to clear a file or group a component
+**What:** like the asset groups (KI-136), the Files list and the component groups are not drawn on a phone. It shows the counts ("12 components, 3 groups", the Assets count) and the hint that says where to edit them.
+**Who:** the OpenChamber user on a phone · **Seen:** visible
+**Happens:** every time on a phone · occasional · **Effect:** one trip to a computer to clear a file or group a component
 **Why not fixed now:** the whole system page draws no section detail in the rail for every section; changing that is one design decision (see KI-136)
 **Fix prompt:**
-> Decide with the user whether the rail draws section detail (read only first). If yes, mount `filesUi.el` and `componentsView.el` in compact mode with `locked` set to the full-screen hint, and extend `railFlow` in `test/ui/visual/scenarios/system-files.mjs`.
+> Decide with the user whether a phone draws section detail (read only first). If yes, mount `filesUi.el` and `componentsView.el` in compact mode with `locked` set to the phone's hint, and extend the phone steps in `test/ui/visual/scenarios/system-files.mjs`.
 
 ### KI-142: The Files total and the row sizes use different megabytes
 🟣 Minor · found 2026-12-21 · `src/ui/model/system-files-model.ts` (`totalsText`) · owner: ui-ux-developer

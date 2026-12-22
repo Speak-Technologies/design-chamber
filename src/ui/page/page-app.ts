@@ -110,7 +110,18 @@ export const mountPage = (root: HTMLElement): void => {
       });
       return;
     }
-    showDesign(slug);
+    leaveSystem(() => showDesign(slug));
+  };
+
+  /** A system page with unsaved values asks before anything takes its place. Only the latest request goes on. */
+  let wanted: (() => void) | null = null;
+  const leaveSystem = (go: () => void): void => {
+    const current = systemPage;
+    if (!current) return go();
+    wanted = go;
+    void current.handle.beforeLeave().then((leave) => {
+      if (leave && wanted === go && systemPage === current) go();
+    });
   };
 
   // The frame reloads when the extension updates; reopen the design that was open (the user's own choice wins).
@@ -124,7 +135,11 @@ export const mountPage = (root: HTMLElement): void => {
     },
     onOpenSystem: (id, target) => {
       const current = open;
-      if (!current) return openSystem(id, target);
+      if (!current) {
+        // The system already on show only moves to what was asked for.
+        if (systemPage?.id === id) return openSystem(id, target);
+        return leaveSystem(() => openSystem(id, target));
+      }
       void current.handle.beforeLeave().then((leave) => {
         if (!leave || open !== current) return;
         closeDesign();
@@ -164,7 +179,7 @@ export const mountPage = (root: HTMLElement): void => {
   const openBuild = (ticket: string): void => {
     if (buildView?.ticket === ticket) return;
     const current = open;
-    if (!current) return showBuild(ticket);
+    if (!current) return leaveSystem(() => showBuild(ticket));
     void current.handle.beforeLeave().then((leave) => {
       if (!leave || open !== current) return;
       closeDesign();

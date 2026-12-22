@@ -273,6 +273,41 @@
 .dc-syspg[data-docks] .dc-dock .dc-sheet-body {
   padding: 0;
 }
+
+/* ---- short rails: the fields and the section list keep their room ---- */
+/* The drawer never gets so short that its title, Save bar or review leave no field to edit; the board gives way. */
+.dc-syspg[data-docks][data-drawer-open] .dc-dock {
+  min-height: min(100%, 19rem);
+}
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
+  overflow: hidden;
+}
+@media (max-height: 640px) {
+  .dc-syspg[data-docks][data-drawer-open] .dc-syspg-home {
+    display: none;
+  }
+}
+/* The list keeps a few rows: Comments shrinks first (it scrolls itself), then the whole panel scrolls. */
+.dc-syspg[data-docks] .dc-syspg-panel {
+  overflow-y: auto;
+}
+.dc-syspg[data-docks] .dc-syspg-scroll {
+  min-height: 7rem;
+}
+.dc-syspg[data-docks] .dc-bc {
+  flex: 0 1 auto;
+  min-height: 5rem;
+  overflow: hidden;
+}
+/* Folded, or holding the card of a comment being written: its own height. */
+.dc-syspg[data-docks] .dc-bc:has(> .dc-bc-body[hidden]) {
+  flex: none;
+  min-height: 0;
+}
+.dc-syspg[data-docks] .dc-bc:has(.dc-bc-dock:not(:empty)) {
+  flex: none;
+  max-height: none;
+}
 .dc-syspg[data-docks] .dc-dock .dc-sheet-foot {
   display: block;
   padding: 0;

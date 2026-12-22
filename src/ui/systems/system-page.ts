@@ -576,6 +576,11 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     (drawer?.sheet.body ?? panelScroll).querySelector<HTMLElement>('[aria-current="true"][data-entry]')?.scrollIntoView({ block: 'nearest' });
   }
 
+  /** A short rail's drawer has a CSS minimum (rail.css): the grip reports, and steps from, the height on screen. */
+  const matchGrip = (): void => {
+    if (dock.style.height !== '') dock.querySelector('.dc-drawer-grip')?.setAttribute('aria-valuenow', String(dock.offsetHeight));
+  };
+
   /** The rail's section, in the drawer docked under the board. It is opened empty; `paintPanel` fills it. */
   function openDrawer(): void {
     if (drawer !== null || load !== 'ready') return;
@@ -597,7 +602,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         if (at === null || at === document.body || sheet.el.contains(at)) panelScroll.querySelector<HTMLElement>(`[data-focus-key="row:${section}"]`)?.focus();
       },
     });
-    drawer = { sheet, stop: mountDrawerDock({ sheet, main: body, wallCol: stage, dock, view: el, size: drawerSize, onResize: () => undefined }) };
+    drawer = { sheet, stop: mountDrawerDock({ sheet, main: body, wallCol: stage, dock, view: el, size: drawerSize, onResize: matchGrip }) };
   }
 
   // ------------------------------------------------------------ editing
@@ -818,6 +823,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     el.dataset.phoneView = phoneView;
     el.dataset.previewing = 'true';
     paintMobile();
+    // A drawer at full height covers the preview; closed first, so focus ends on the preview's close button.
+    if (body.dataset.drawer === 'full') drawer?.sheet.close();
     preview.open(target);
   };
 
@@ -1711,6 +1718,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           saveButton.el,
         ),
       );
+      // The fields keep their room: the review comes back once they are saved or reset.
+      if (drawer !== null) return;
     }
     const foot = reviewFoot(detail, section);
     // The rail's buttons and hint stay under every section, including one the system doesn't cover.
@@ -1811,13 +1820,16 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   }
 
   // ------------------------------------------------------------ leaving
+  /** The question that is up: whoever else wants to leave waits for the same answer. */
+  let asking: Promise<boolean> | null = null;
   const beforeLeave = (): Promise<boolean> => {
     if (!dirty() || load !== 'ready') return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
+    return (asking ??= new Promise<boolean>((resolve) => {
       let settled = false;
       const done = (value: boolean): void => {
         if (settled) return;
         settled = true;
+        asking = null;
         resolve(value);
       };
       const sheet = openSheet(sheetHost, { title: `Save your changes to ${name()}?`, variant: 'dialog', onClose: () => done(false) });
@@ -1852,7 +1864,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       });
       sheet.foot.append(keep.el, discard.el, saveButton.el);
       saveButton.el.focus();
-    });
+    }));
   };
 
   async function leave(): Promise<void> {
