@@ -98,7 +98,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
     options,
     pageMode,
     present,
-    liveBudget: liveBudget(options.compact, currentDevice().form),
+    liveBudget: liveBudget(currentDevice().form),
     scope: createScope(),
     surface,
     world,

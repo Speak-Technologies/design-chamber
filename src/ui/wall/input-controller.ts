@@ -395,7 +395,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     if (board) hit.requestHit(board, screenToFrame(camera.get(), board.art.rect, at), 'edit');
   });
 
-  // A press on a row's first label may become a drag (the full-screen page's reorder). Buttons and status chips
+  // A press on a row's first label may become a drag (reorder). Buttons and status chips
   // in the label keep their own presses; a press that does not move is a click, so the double-click below still works.
   scope.listen<PointerEvent>(ctx.labels, 'pointerdown', (event) => {
     const target = event.target instanceof Element ? event.target : null;

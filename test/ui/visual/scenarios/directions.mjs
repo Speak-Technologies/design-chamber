@@ -1,7 +1,7 @@
 // Visual scenario for directions (Phase 2 feature 11, U4): page 1400 and rail 320 and 480, dark and light.
 // Per variant, on the coffee canvas (three screens, linked to the chat), with Pricing marked as having three
-// directions (A and B written, C not yet): the row (Current first, then A, B, C at one size; one line on the page,
-// the 2×2 grid on the rail), its header ("Pricing · 3 directions", Show at, ⋯), the board names, Keep this one
+// directions (A and B written, C not yet): the row (Current first, then A, B, C at one size; one line on the page
+// and in the rail), its header ("Pricing · 3 directions", Show at, ⋯), the board names, Keep this one
 // (a button on the page, the ⋯ menu's entry on the rail), C's Keep off with its reason, Try 3 directions off with
 // its reason, Show at (another size, kept), a Keep that is refused (the words, the wall refreshed), Keep B with its
 // notice and Undo, Keep the current one, an old version on show (no Keep, the layout stays), and two and four directions.
@@ -171,18 +171,13 @@ export const run = async (helpers) => {
     check(!(await box(board('pricing-a', 'phone'))), `${tag}: a direction has no phone board either`);
     const shown = (await names()).split('|');
     check(['Current · Laptop 1280×800', 'A · Bold', 'B · Editorial', 'C · Cards'].every((name) => shown.includes(name)), `${tag}: the boards are named Current, A · Bold, B · Editorial, C · Cards (${shown.join('|')})`);
-    // layout: one line on the page, Current/A over B/C on the rail
+    // layout: one line, in the rail as on the page
     const cur = await box(board('pricing'));
     const a = await box(board('pricing-a'));
     const b = await box(board('pricing-b'));
     const c = await box(board('pricing-c'));
-    if (rail) {
-      check(Math.abs(cur.y - a.y) < 1 && Math.abs(b.y - c.y) < 1 && b.y > cur.y + cur.h, `${tag}: the rail lays them out as a 2×2 grid (Current, A over B, C)`);
-      check(Math.abs(cur.x - b.x) < 1 && Math.abs(a.x - c.x) < 1 && a.x > cur.x + cur.w, `${tag}: the columns line up`);
-    } else {
-      check(Math.abs(cur.y - a.y) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(b.y - c.y) < 1, `${tag}: the page keeps them in one row`);
-      check(a.x > cur.x && b.x > a.x && c.x > b.x, `${tag}: Current, A, B, C left to right`);
-    }
+    check(Math.abs(cur.y - a.y) < 1 && Math.abs(a.y - b.y) < 1 && Math.abs(b.y - c.y) < 1, `${tag}: they are in one row`);
+    check(a.x > cur.x && b.x > a.x && c.x > b.x, `${tag}: Current, A, B, C left to right`);
     for (const [name, selector] of [['Current', board('pricing')], ['A', board('pricing-a')], ['B', board('pricing-b')], ['C', board('pricing-c')]]) {
       check(await inWall(selector), `${tag}: ${name} is on the wall after Fit (every direction at once)`);
     }
@@ -346,7 +341,7 @@ export const run = async (helpers) => {
     check(titles.split('|').sort().join('|') === 'Checkout · 4 directions|Home · 2 directions|Pricing · 3 directions', `${tag}: each row counts its own directions (${titles})`);
     const d = await box(board('checkout-d'));
     const ch = await box(board('checkout'));
-    check(!!d && (rail ? d.y > ch.y + ch.h && Math.abs(d.x - ch.x) < 1 : Math.abs(d.y - ch.y) < 1 && d.x > ch.x), `${tag}: four directions: ${rail ? 'D starts a third line, left-aligned' : 'D is the fifth board in the row'}`);
+    check(!!d && Math.abs(d.y - ch.y) < 1 && d.x > ch.x, `${tag}: four directions: D is the fifth board in the row`);
     check(await noOverflow(), `${tag}: no horizontal overflow with three rows`);
     await p.shot(`${tag}-9-three-rows`);
     await p.close();

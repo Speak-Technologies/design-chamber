@@ -1,10 +1,10 @@
-// Visual scenario for the free canvas on the rail and a phone (Phase 4 C-1, AD-C5, D-C4, D-C5), dark and light. The coffee
-// canvas is arranged before it opens (Home's laptop board moved far left of the rest). Per variant:
-//  - the arrangement shows: Home's laptop board sits left of Pricing's, as on the page (the rail drops its compact layout);
-//  - nothing moves: a drag on a board pans the wall, sends no layout edit, and leaves the board where it was on the wall;
-//  - there is no selection toolbar and no Tidy up;
-//  - the minimap: on the rail at 480 px, not at 320 px; a phone (the compact viewer at 390 px) follows the rail's rule.
-// And once on the rail 480 with no layout.json: the compact layout is exactly today's (Home and Pricing side by side rows).
+// Visual scenario for the free canvas on the rail and a phone (Phase 4 C-1, AD-C5, D-C5; rail parity row 4), dark and light.
+// The coffee canvas is arranged before it opens (Home's laptop board moved far left of the rest). Per variant:
+//  - the arrangement shows: Home's laptop board sits left of Pricing's, as on the page;
+//  - the rail arranges like the page (rail-parity.mjs drives it); on a phone nothing moves: a drag on a board pans the wall,
+//    sends no layout edit and leaves the board where it was, with no selection toolbar and no Tidy up;
+//  - the minimap: open on the rail at 480 px and the Map button at 320 px; a phone (390 px) shows none.
+// And once on the rail 480 with no layout.json: the agent's order top to bottom.
 // And the empty wall (a canvas with no screens yet) on the page, light and dark: "+ Screen", Tidy up off, no minimap.
 
 const SLUG = 'coffee-subscription';
@@ -42,42 +42,41 @@ export const run = async (helpers) => {
     const pricingBox = await board('pricing@laptop');
     check(home !== null && pricingBox !== null && home.x + home.w <= pricingBox.x, `${tag}: the arrangement shows (Home's laptop board is left of Pricing's)`);
 
-    // A drag on a board pans (the board keeps its place on the wall) and nothing is saved.
-    const placeBefore = await worldOf('pricing@laptop');
-    const pricing = await board('pricing@laptop');
-    const from = { x: pricing.x + pricing.w / 2, y: pricing.y + pricing.h / 2 };
     if (kind === 'phone') {
+      // A drag on a board pans (the board keeps its place on the wall) and nothing is saved.
+      const placeBefore = await worldOf('pricing@laptop');
+      const pricing = await board('pricing@laptop');
+      const from = { x: pricing.x + pricing.w / 2, y: pricing.y + pricing.h / 2 };
       await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
       for (let step = 1; step <= 6; step += 1) await p.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + step * 10, y: from.y + step * 8 }] });
       await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await p.settle(400);
+      check((await worldOf('pricing@laptop')) === placeBefore, `${tag}: the board keeps its place on the wall`);
+      check((await p.guest('return win.__dcFake.layout.sent()')) === 0, `${tag}: no layout edit is sent`);
+      check(!(await visible('.dc-arrange-bar')) && !(await visible('.dc-arrange-tidy')), `${tag}: no selection toolbar and no Tidy up`);
+      check(!(await p.guest('return doc.querySelector(".dc-wall")?.dataset.arrange === "edit"')), `${tag}: the wall is not in arranging mode`);
     } else {
-      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
-      await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
-      for (let step = 1; step <= 6; step += 1) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + step * 10, y: from.y + step * 8, button: 'left', buttons: 1 });
-      await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x + 60, y: from.y + 48, button: 'left', buttons: 0, clickCount: 1 });
+      check(await visible('.dc-arrange-tidy'), `${tag}: Tidy up is in the rail`);
+      check(await p.guest('return doc.querySelector(".dc-wall")?.dataset.arrange === "edit"'), `${tag}: the wall arranges`);
     }
-    await p.settle(400);
-    check((await worldOf('pricing@laptop')) === placeBefore, `${tag}: the board keeps its place on the wall`);
-    check((await p.guest('return win.__dcFake.layout.sent()')) === 0, `${tag}: no layout edit is sent`);
-    check(!(await visible('.dc-arrange-bar')) && !(await visible('.dc-arrange-tidy')), `${tag}: no selection toolbar and no Tidy up`);
-    check(!(await p.guest('return doc.querySelector(".dc-wall")?.dataset.arrange === "edit"')), `${tag}: the wall is not in arranging mode`);
     const mapShown = await visible('.dc-minimap-map');
     const wantMap = size.width >= 400;
-    check(mapShown === wantMap, `${tag}: the minimap is ${wantMap ? 'shown' : 'not shown'} (${mapShown})`);
+    check(mapShown === wantMap, `${tag}: the minimap is ${wantMap ? 'open' : 'not open'} (${mapShown})`);
+    check((await visible('.dc-minimap-show')) === (kind === 'rail' && !wantMap), `${tag}: ${kind === 'rail' && !wantMap ? 'the Map button is there' : 'no Map button'}`);
     await p.shot(`${tag}-arranged`);
     if (kind === 'rail' && size.width === 480) {
-      // The rail dragged narrower and back: the minimap goes below 400 px and comes back.
+      // The rail dragged narrower and back: the minimap turns into the Map button below 400 px and opens again.
       await p.send('Emulation.setDeviceMetricsOverride', { width: 340, height: size.height, deviceScaleFactor: 1, mobile: false });
       await p.settle(500);
-      check(!(await visible('.dc-minimap-map')), `${tag}: narrowed to 340 px, the minimap goes`);
+      check(!(await visible('.dc-minimap-map')) && (await visible('.dc-minimap-show')), `${tag}: narrowed to 340 px, it is the Map button`);
       await p.send('Emulation.setDeviceMetricsOverride', { width: 480, height: size.height, deviceScaleFactor: 1, mobile: false });
       await p.settle(500);
-      check(await visible('.dc-minimap-map'), `${tag}: widened to 480 px, it comes back`);
+      check(await visible('.dc-minimap-map'), `${tag}: widened to 480 px, the map is back`);
     }
     await p.close();
   }
 
-  // The rail with no layout.json keeps today's compact layout: rows of two, Home's laptop board above Pricing's.
+  // The rail with no layout.json: the agent's order top to bottom.
   const tag = 'rail-480-dark-surfaces-none';
   console.log(tag);
   const p = await openPage({ width: 480, height: 780, surface: 'panel', theme: 'dark', label: tag });

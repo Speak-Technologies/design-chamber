@@ -1,12 +1,12 @@
 // Phase 4 feature mount: the free canvas (documentation/features/free-canvas.md, technical AD-C1 to AD-C5). The wall moves
 // the boards and says what the user asked for (`wall.arrange`); this file sends each change as one `layout` edit through
 // `store.applyEdit`, shares the one undo slot (Ctrl or ⌘+Z), speaks the result through the notices region, and puts the
-// selection toolbar, the wall's Tidy up and the minimap on screen.
+// selection toolbar, the wall's Tidy up and the minimap on screen, in the rail and on the page alike.
 //
 // Every write starts from the user's own drag, key or click (E1). A failed save puts the boards back and says why; an
 // arrangement another window changed is shown as it is now; an unreadable layout.json is never written over until the user
-// says "Start a new arrangement" (the old one stays in Versions). The rail and a phone show the arrangement and the minimap
-// (the rail at 400 px and wider) and send nothing.
+// says "Start a new arrangement" (the old one stays in Versions). A phone shows the arrangement and the minimap (from 400 px)
+// and sends nothing.
 
 import type { EditResponse, LayoutEditRequest } from '../../shared/api.ts';
 import { isServiceError } from '../../guest/service-client.ts';
@@ -79,7 +79,7 @@ export const mount: FeatureMount = (ctx) => {
   }));
 
   if (!arrange.editable) {
-    // The rail and a phone: the arrangement and the minimap, nothing that writes.
+    // A phone: the arrangement and the minimap, nothing that writes.
     const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, () => wall.size().width);
     return () => {
       disposed = true;
@@ -227,18 +227,19 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- the wall's Tidy up, the toolbar and the minimap
 
+  // With boards selected the toolbar's Tidy up does only those; this one is the whole wall. In the rail it sits in the row
+  // beside Layers and Find (the rail's header has no status slot).
   const tidy = btn({
     label: 'Tidy up',
-    variant: 'ghost',
+    variant: ctx.surface === 'page' ? 'ghost' : 'outline',
     size: 'xs',
     title: 'Put every board back where the agent placed it',
     onClick: () => {
-      // With boards selected the toolbar's Tidy up does only those; this one is the whole wall.
       arrange.act({ type: 'tidy', whole: true });
     },
   });
   tidy.el.classList.add('dc-arrange-tidy');
-  ctx.slots.statusSlot.append(tidy.el);
+  (ctx.surface === 'page' ? ctx.slots.statusSlot : ctx.slots.railRowSlot).append(tidy.el);
   const paintTidy = (): void => {
     const off = arrange.offReason({ type: 'tidy', whole: true });
     tidy.set({ disabled: off !== null, title: off ?? 'Put every board back where the agent placed it' });
