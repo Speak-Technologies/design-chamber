@@ -8,6 +8,7 @@
 // its record after it worked; skip the version in `editData` (call apply without `userEdit`).
 
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -121,6 +122,24 @@ test('saved rows: a stale baseSha, or the agent writing between the read and the
   assert.deepEqual([one.status, two.status].sort(), [200, 409]);
   const rows = (JSON.parse(await readFile(savedFile(rig), 'utf8')) as { rows: unknown[] }).rows;
   assert.equal(rows.length, 3);
+});
+
+test('saved rows: the agent writing after the check and before the write keeps its rows, and the user is told', async (t) => {
+  // `now` is read once the rows were checked against baseSha, so the write lands in between.
+  let agentWrites: (() => void) | null = null;
+  const rig = await rigWith(t, { 'saved/targets.json': fileText([row('s_aaaaaaaaaa', { goal: 1 })]) }, SAVED_DEFINITION(), () => {
+    agentWrites?.();
+    agentWrites = null;
+    return Date.parse('2026-12-21T10:00:00.000Z');
+  });
+  const seen = (await saved(rig, { ops: [] })).json as SavedRowsResponse;
+  const agent = fileText([row('s_aaaaaaaaaa', { goal: 1 }), row('s_bbbbbbbbbb', { goal: 2 })]);
+  agentWrites = () => writeFileSync(savedFile(rig), agent);
+  const answer = await saved(rig, { baseSha: seen.sha, ops: [{ op: 'add', values: { goal: 3 } }] });
+  assert.equal(agentWrites, null, 'the agent wrote during the request');
+  assert.equal(answer.status, 409, answer.text);
+  assert.equal(message(answer.json), SAVED_SENTENCES.stale);
+  assert.equal(await readFile(savedFile(rig), 'utf8'), agent);
 });
 
 test('saved rows: a value that does not fit its column, an unknown column, a gone row, too many ops: refused, nothing written', async (t) => {

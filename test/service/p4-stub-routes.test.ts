@@ -534,7 +534,7 @@ test('data: every P4D path parameter refuses an encoded separator or NUL (traver
 
 /**
  * The routes WP-D1d built (§4 rows 1 to 10 and 19) and WP-D3 built (rows 20 to 22: hand edits, saved rows and their
- * undo); test/service/data/routes.test.ts and test/service/data/saved-routes.test.ts cover what each answers.
+ * undo); test/service/data/routes.test.ts and test/service/data/saved.test.ts cover what each answers.
  */
 const P4D_BUILT: readonly string[] = [
   'GET /data/:slug',
