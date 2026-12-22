@@ -46,6 +46,7 @@ import * as references from './feature-references.ts';
 import * as buildStrip from './feature-build-strip.ts';
 import { easeShift } from './shift-ease.ts';
 import * as checks from './feature-checks.ts';
+import * as checkMarkers from './feature-check-markers.ts';
 import * as directions from './feature-directions.ts';
 import * as editText from './feature-edit-text.ts';
 import * as findability from './feature-findability.ts';
@@ -57,6 +58,7 @@ import * as find from './feature-find.ts';
 import * as layers from './feature-layers.ts';
 import * as links from './feature-links.ts';
 import * as guides from './feature-guides.ts';
+import * as measure from './feature-measure.ts';
 import * as properties from './feature-properties.ts';
 import type { DrawerContent, DrawerKind, FeatureMount, FilledDrawerKind, ViewContext } from './view-context.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
@@ -1163,6 +1165,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       // After Edit text (its toolbar opens the panel; one undo slot) and the ask bar (Ask the agent fills it).
       mountFeature('properties', properties.mount),
       mountFeature('free canvas', arrangeFeature.mount),
+      // After Edit text (it reads the picked part) and the free canvas (its board gaps show when no part is picked).
+      mountFeature('measure', measure.mount),
       // After the free canvas: the notes' changes leave through its one pipeline, and its Add button sits next to Tidy up.
       mountFeature('notes', notesFeature.mount),
       // After the notes: link cards are notes, and their entry joins the Add menu.
@@ -1171,6 +1175,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('walls', wallsFeature.mount),
       // After the free canvas (its width and height edits leave through the one pipeline) and the screens feature (its ⋯ menu opens ours).
       mountFeature('sizes', sizesFeature.mount),
+      // After the checks badge (it reads its answer) and Layers (a marker selects its part the same way).
+      mountFeature('check markers', checkMarkers.mount),
       // Last: the notices it shows land after the ones the other features raise (their order is fixed by the notices region).
       mountFeature('saved page data', pageData.mount),
     ];

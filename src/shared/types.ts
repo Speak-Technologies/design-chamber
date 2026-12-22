@@ -813,6 +813,11 @@ export type CheckParams = {
   colour?: string;
   /** `system-colour-token` only: the token names that hold it, system order, ≤ 2. */
   tokens?: string[];
+  /**
+   * `system-colour-token` and `token-hardcoded`: the one token that is safe to use in place of `colour` (op `use-token`).
+   * Set only by the live file check. The `check.json` parser (`parseParams`) never reads it, so a forged report can't offer a fix.
+   */
+  fix?: string;
   /** `system-off-scale` only: which scale (`count` is how many values are off it). */
   scale?: 'spacing' | 'radius' | 'font-size';
   /** `system-off-scale` only: the first value off the scale, a px or rem length. */

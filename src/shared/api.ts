@@ -587,6 +587,8 @@ export type EditRequest =
   | { op: 'element'; screen: string | null; base: string; targets: ElementTarget[]; action: 'before' | 'after' | 'group' | 'ungroup' | 'delete'; neighbour?: ElementTarget }
   | { op: 'media'; screen: string | null; base: string; target: ElementTarget; upload: { uploadId: string; name: string } | null; crop?: { x: number; y: number; aspect: number | null } }
   | { op: 'goto'; screen: string; base: string; target: ElementTarget; to: string | null }
+  /** Borrowed features, item 5b: `colour` as written becomes `var(<token>)` everywhere it may in one screen file (`null` = the page). */
+  | { op: 'use-token'; screen: string | null; base: string; colour: string; token: string }
   | {
       op: 'replace-text';
       files: { file: string; base: string }[];
