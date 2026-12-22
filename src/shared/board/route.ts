@@ -8,7 +8,10 @@
 //   made of the obstacle edges, with a bend penalty. Obstacles are the items inside the ends' box grown by 200 units,
 //   the 40 nearest at most, each grown by 16; the end items and the sections either end sits in are not obstacles. An
 //   end item is left by a short stub along its side, so the line never doubles back through it. Past 2,000 expansions
-//   (or with no way through) the route is the plain 3-segment elbow. A connector's `lane` (1 to `BOARD_LANE_MAX`) grows
+//   (or with no way through) the route is the plain 3-segment elbow. An `auto` end leans to the side facing the other
+//   end, so the side does not flip while two ways are as short. A found route is then tidied: a jog between two parallel
+//   runs moves to their middle, and an end at a free point never finishes on a stretch too short for its arrowhead.
+//   A connector's `lane` (1 to `BOARD_LANE_MAX`) grows
 //   the obstacles by that many more steps, so links that go round the same shapes run beside each other instead of on
 //   one line. Without it nothing changes.
 //
@@ -50,6 +53,8 @@ export const ROUTE_EXPANSIONS_MAX = 2_000;
 export const ROUTE_BEND_PENALTY = 60;
 /** How far an elbow leaves an end item along its side before turning; the end item is kept this far clear. */
 export const ROUTE_STUB = 24;
+/** What leaving or entering an `auto` end by a side that does not face the other end costs (less than a bend). */
+export const ROUTE_FACING_BIAS = 40;
 /** Control points of a curve sit this share of the distance out from each end. */
 export const ROUTE_CURVE_SHARE = 0.4;
 const LOST_END_OFFSET = 80;
@@ -367,10 +372,63 @@ const DIRS: readonly Point[] = Object.freeze([
 const dirOf = (side: Side | null): number => (side === null ? 4 : side === 'right' ? 0 : side === 'left' ? 1 : side === 'bottom' ? 2 : 3);
 const opposite = (dir: number): number => (dir === 4 ? 4 : dir ^ 1);
 
+type Axis = 'x' | 'y';
+/** The axis a segment runs along. */
+const axisOf = (p: Point, q: Point): Axis => (p.y === q.y ? 'x' : 'y');
+
+/** Whether the path p0..pn passes through any of `boxes`. */
+const pathHits = (points: readonly Point[], boxes: readonly Box[]): boolean => points.some((q, i) => i > 0 && boxes.some((box) => segmentHits(points[i - 1] as Point, q, box)));
+
+/**
+ * A free point a few units off the line would end it on a stub too short for its head, pointing sideways: the step
+ * moves back to the middle of the long stretch before it. `points` run towards the free end.
+ */
+const liftShortEnd = (points: Point[], boxes: readonly Box[]): Point[] => {
+  const n = points.length;
+  const [a, b, end] = [points[n - 3], points[n - 2], points[n - 1]];
+  if (a === undefined || b === undefined || end === undefined) return points;
+  const along = axisOf(a, b);
+  const across: Axis = along === 'x' ? 'y' : 'x';
+  if (axisOf(b, end) !== across || Math.abs(end[across] - b[across]) >= ROUTE_STUB || Math.abs(end[along] - a[along]) < ROUTE_STUB * 2) return points;
+  const middle = (a[along] + end[along]) / 2;
+  const first = { ...a, [along]: middle };
+  const second = { ...end, [along]: middle };
+  return pathHits([a, first, second, end], boxes) ? points : [...points.slice(0, n - 2), first, second, end];
+};
+
+/** A jog between two runs going the same way sits half way along them, so no step crowds an arrowhead. */
+const centreJogs = (points: Point[], boxes: readonly Box[]): Point[] => {
+  const out = points.map((p) => ({ ...p }));
+  for (let i = 1; i + 2 < out.length; i += 1) {
+    const [a, b, c, d] = [out[i - 1], out[i], out[i + 1], out[i + 2]] as [Point, Point, Point, Point];
+    const along = axisOf(a, b);
+    if (axisOf(b, c) === along || axisOf(c, d) !== along || Math.sign(b[along] - a[along]) !== Math.sign(d[along] - c[along])) continue;
+    if (Math.abs(d[along] - a[along]) < ROUTE_STUB * 2) continue;
+    const middle = (a[along] + d[along]) / 2;
+    const first = { ...b, [along]: middle };
+    const second = { ...c, [along]: middle };
+    if (pathHits([a, first, second, d], boxes)) continue;
+    out[i] = first;
+    out[i + 1] = second;
+  }
+  return out;
+};
+
 const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>, limits: RouteLimits, lane: number): ConnectorRoute => {
   const starts = candidates(a);
   const goals = candidates(b);
   const blocks = routeObstacles(a, b, items, obstacles, lane);
+  // What a tidied route must stay clear of: the obstacles, and the end items themselves.
+  const clear: Box[] = [...blocks];
+  for (const end of [a, b]) if (end.item !== null) clear.push(end.item);
+  // What using each candidate end costs before the search: an `auto` end leans to the side facing the other end.
+  const lean = (end: EndSpec, other: EndSpec): ((candidate: End) => number) => {
+    if (end.item === null || end.side !== 'auto') return () => 0;
+    const facing = facingSide(end.item, roughPoint(other) ?? centre(end.item));
+    return (candidate) => (candidate.side === facing ? 0 : ROUTE_FACING_BIAS);
+  };
+  const startCost = lean(a, b);
+  const goalCost = lean(b, a);
   // The end items are kept clear by the stub's length, so the line never runs back through them.
   for (const end of [a, b]) if (end.item !== null) blocks.push(grow(end.item, ROUTE_STUB));
   const stubs = [...starts, ...goals].map(stubOf);
@@ -424,7 +482,7 @@ const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, ob
     const node = nodeOf(stub);
     if (node < 0 || blocked(stub)) continue;
     const state = node * 5 + dirOf(end.side);
-    const g = Math.abs(stub.x - end.point.x) + Math.abs(stub.y - end.point.y);
+    const g = Math.abs(stub.x - end.point.x) + Math.abs(stub.y - end.point.y) + startCost(end);
     if ((best.get(state) ?? Infinity) <= g) continue;
     best.set(state, g);
     startOf.set(state, end);
@@ -449,7 +507,7 @@ const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, ob
     const p = at(node);
     for (const goal of goalAt.get(node) ?? []) {
       const bend = goal.enter === 4 || dir === 4 || dir === goal.enter ? 0 : ROUTE_BEND_PENALTY;
-      const g = top.g + bend + Math.abs(goal.end.point.x - p.x) + Math.abs(goal.end.point.y - p.y);
+      const g = top.g + bend + goalCost(goal.end) + Math.abs(goal.end.point.x - p.x) + Math.abs(goal.end.point.y - p.y);
       finishes.push({ end: goal.end, from: top.state });
       heap.push(g, stateCount + finishes.length - 1, g);
     }
@@ -483,7 +541,11 @@ const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, ob
   nodes.reverse();
   const start = first ?? starts[0];
   if (start === undefined) return plainElbow(a, b);
-  return { points: simplify([start.point, ...nodes, found.finish.end.point]), curved: false };
+  let points = simplify([start.point, ...nodes, found.finish.end.point]);
+  if (found.finish.end.side === null) points = liftShortEnd(points, clear);
+  if (start.side === null) points = liftShortEnd([...points].reverse(), clear).reverse();
+  // A lane is what keeps links beside each other: their jogs stay where the lane put them.
+  return { points: lane > 0 ? points : simplify(centreJogs(points, clear)), curved: false };
 };
 
 /** A connector's lane as a whole number the search can use; 0 for anything else a file holds. */

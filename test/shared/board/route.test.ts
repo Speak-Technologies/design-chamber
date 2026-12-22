@@ -236,3 +236,36 @@ describe('createRouter', () => {
     assert.equal(result.points.length, 2);
   });
 });
+
+describe('elbows read cleanly', () => {
+  const segments = (points: readonly Point[]): number[] => points.slice(1).map((p, i) => Math.abs(p.x - (points[i] as Point).x) + Math.abs(p.y - (points[i] as Point).y));
+  const boxAt = (id: string, x: number, y: number, w: number, h: number): Record<string, unknown> => ({ id, type: 'shape', shape: 'rect', x, y, w, h });
+
+  test('a jog between two facing sides sits in the middle, not right before the arrowhead', () => {
+    // A table's top to a section's bottom, 20 apart sideways.
+    const items = [boxAt('table', 40, 400, 360, 120), boxAt('section', 100, 0, 200, 200)];
+    const points = route(items, { item: 'table', side: 'top' }, { item: 'section', side: 'bottom' }, 'elbow').points;
+    assert.ok(orthogonal([...points]));
+    assert.equal(points.length, 4, JSON.stringify(points));
+    assert.equal((points[1] as Point).y, 300, JSON.stringify(points));
+  });
+
+  test('a free end a few units off the line still ends pointing the way the line came', () => {
+    const items = [boxAt('a', 0, 0, 100, 100)];
+    for (const dy of [4, -4, 0]) {
+      const points = route(items, { item: 'a', side: 'right' }, { x: 500, y: 50 + dy }, 'elbow').points;
+      const n = points.length;
+      assert.equal((points[n - 2] as Point).y, (points[n - 1] as Point).y, `dy ${dy}: ${JSON.stringify(points)}`);
+      assert.ok((segments(points)[n - 2] as number) >= 24, `dy ${dy}: the last stretch is long enough for the head`);
+    }
+  });
+
+  test('an auto end keeps the side that faces the other end while either way is as short', () => {
+    const items = [boxAt('a', 0, 0, 200, 200)];
+    // Mostly to the right, a little below: the line leaves from the right, not the bottom.
+    for (const to of [{ x: 340, y: 160 }, { x: 420, y: 230 }, { x: 600, y: 300 }]) {
+      const points = route(items, { item: 'a' }, to, 'elbow').points;
+      assert.deepEqual(points[0], { x: 200, y: 100 }, `${JSON.stringify(to)}: ${JSON.stringify(points)}`);
+    }
+  });
+});
