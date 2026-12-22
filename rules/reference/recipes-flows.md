@@ -28,7 +28,7 @@ A note that a line runs through a shape: look at it on the board first. The app 
 
 They say: "an integration flow for Stripe to our database", "map our webhook logic with all the conditions".
 Make: a whiteboard, by import. Say: "I'll draw the flow on a whiteboard with every outcome as its own branch, failures and retries too, so you can move and change any of it."
-Layout: read the handler, the routes and the queue settings first, and name the files in your reply. Then:
+Layout: read the handler, the routes and the queue settings first, and name the files in your reply. No code to read? Draw the usual path for the services they name, start each guess with "Assumed:", and list the guesses in your reply. Then:
 - One `subgraph` per system or stage, in the order things happen.
 - One question per condition in the code, with a label on every line that leaves it. More than two outcomes is one question with three or four lines, not a chain of yes and no.
 - Always ask of each step: what if it's fake, arrives twice, fails, or is something we don't know?

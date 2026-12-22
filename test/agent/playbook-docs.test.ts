@@ -13,6 +13,7 @@ import { describe, test } from 'node:test';
 import { ARTIFACT_TYPES } from '../../src/shared/artifact-types.ts';
 import { buildAgentGuide, guideTypeLines, SKILL_DESCRIPTION } from '../../src/shared/agent/guide.ts';
 import { buildInstructions } from '../../src/shared/agent/instructions.ts';
+import { normalizeDesign } from '../../src/shared/design-json.ts';
 import {
   buildBundledSkill,
   buildSkillReferenceDocs,
@@ -184,6 +185,32 @@ describe('recipes and the words they use (B.5)', () => {
         assert.match(line, /\buntil\b/i, `${where} line ${index + 1} names the whiteboard in a build without it: ${line.slice(0, 120)}`);
       }
     }
+  });
+});
+
+describe('what ten test requests got wrong (2026-12-22)', () => {
+  const doc = (name: string): string => existingDocs.find((one) => one.name === name)?.text ?? '';
+  const design = (screens: unknown[]) =>
+    normalizeDesign(
+      { version: 1, kind: 'canvas', title: 'Ads', created: '2026-01-01T00:00:00Z', updated: '2026-01-01T00:00:00Z', viewports: [{ id: 'mpu', label: 'MPU', width: 300, height: 250 }, { id: 'lead', label: 'Leaderboard', width: 2184, height: 270 }], screens },
+      { kind: 'canvas', fallbackTitle: 'x', fallbackTime: '2026-01-01T00:00:00Z' },
+    );
+
+  test('R8 gives ads no row, because one file cannot be two screens (allow that in design-json.ts and one row per size becomes possible)', () => {
+    assert.ok(doc('recipes-social.md').includes('Give the screens no "row"'));
+    const twice = design([{ id: 'a-mpu', title: 'A', file: 'screens/a.html', viewports: ['mpu'] }, { id: 'a-lead', title: 'A', file: 'screens/a.html', viewports: ['lead'] }]);
+    assert.ok(twice.warnings.some((warning) => warning.field === 'screens[1].file'), JSON.stringify(twice.warnings));
+  });
+
+  test('the swipe stack in motion.md is a script that parses, moves by transform and has a way in for buttons', () => {
+    const script = [...doc('motion.md').matchAll(/^```js\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '').find((one) => one.includes('.stack')) ?? '';
+    assert.doesNotThrow(() => new Function(script));
+    for (const word of ['const swipe', 'setPointerCapture', 'onpointercancel', 'style.transform']) assert.ok(script.includes(word), word);
+  });
+
+  test('nothing tells an agent to start a design system itself: the builder waits for the user to run /design-system', () => {
+    assert.ok(doc('recipes-make.md').includes('ask them to run /design-system'));
+    assert.ok(!doc('recipes-social.md').includes('a system first'));
   });
 });
 

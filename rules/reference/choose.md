@@ -37,7 +37,7 @@ Not sure between two? Ask about the type only when two fit equally. Otherwise de
 
 One item per job, each in its own folder, each shown in your reply with a DesignCard. Ask before making more than two items in one turn: "I'd make three things: ... Start with all three, or just the canvas?"
 
-- A brand with no system, then its designs: make the system with `/design-system`, then the canvas or page that uses it.
+- A brand with no system, then its designs: ask the user to run `/design-system`, then the canvas or page that uses it.
 [whiteboard] - Find the story, then design it: a whiteboard for the plan, a canvas for the screens.
 [data] - Design with true numbers: a data page for the numbers, a canvas or deck that shows parts of it.
 

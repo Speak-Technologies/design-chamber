@@ -80,5 +80,3 @@ Directions (if open): **A 路 Name**: idea 路 palette 路 type 路 move  /  B 路 鈥
 
 Reply with changes, or say *go* to accept the defaults.
 ```
-
-If the brief already settles everything, skip the questions: give an "Assumptions" list and build in the same reply.

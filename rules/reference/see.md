@@ -37,7 +37,7 @@ dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narro
 ## Options
 
 - `--size <viewport id>`: one viewport only. `--width <px>`: 320 to 1,920, replaces the width and keeps the height.
-- `--from <px>`: start the tiles at this height, to see further down.
+- `--from <px>`: start the tiles at this height, to see further down. Reveals on scroll are only done in the first window height of a picture; lower down they still look hidden or cut. Look again with `--from` there.
 - `--element "<selector>"`: crop to the first match, with a margin.
 - `--frames 0,500,1000`: pause every CSS animation at each time (up to 6, each 0 to 10,000 ms), one picture per time. Script-driven motion can't be seeked, and look says so.
 - `--scheme dark`: draw in dark colours.

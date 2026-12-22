@@ -57,12 +57,12 @@ Rows, flows, directions, options, tweaks and decks are in "7. Canvas layout" abo
 
 - One responsive file per screen; the wall draws it at every viewport. A screen made for some sizes only lists them: `"viewports": ["slide"]`.
 - Each screen is one viewport tall; taller content scrolls inside it.
-- A screen's `description` is the user's note and the slide speaker note. Write one line.
+- A screen's `description` is the user's note and the slide speaker note. One line.
 - Common sizes: Laptop 1280×800, Phone 390×844, Tablet 834×1194, Desktop 1440×900, Slide 1920×1080, Instagram 4:5 1080×1350, Square 1080×1080, Story 1080×1920, A4 794×1123, Letter 816×1056. Start from the project's sizes, else Laptop and Phone.
 
 ## Walls
 
-A wall is a named group of screens, such as "Site" and "Admin". Most canvases need one; add more for separate parts or past 40 screens.
+A wall is a named group of screens, such as "Site" and "Admin". Add more for separate parts or past 40 screens.
 
 - Name them in design.json: `"walls": [{ "id": "site", "name": "Site" }, { "id": "admin", "name": "Admin" }]`. Ids follow screen ids; a name is 1 to 40 characters.
 - Put a screen on one with `"wall": "admin"`. With no `wall`, or an unlisted one, it is on the first wall you list. With no `walls` key there is one wall, `main`, called Main.
@@ -87,7 +87,7 @@ The user can change text, tweaks and the screen list by hand: reorder, duplicate
 
 A hand edit finds a part by where it sits in your file. So:
 
-- Write static content as HTML. A part a script builds or moves cannot be found, so the user has to ask you. A script that adds elements to a parent also blocks hand edits on its other children. Let scripts only toggle classes and text.
+- Write static content as HTML. A part a script builds or moves cannot be found, so the user has to ask you. A script that adds elements to a parent also blocks hand edits on its other children. Let scripts only toggle classes and text, or set a transform during a drag.
 - Avoid `!important` on a part's look; the user's inline style cannot beat it.
 - Put colours, fonts, sizes and spacing in tokens.css as `:root` custom properties and use `var(--name)`. Properties lists the linked system's tokens by name (your tokens.css values win), else your own tokens.css ones, and writes `var(--name)`.
 - With Code, the user can also edit CSS rules in your `<style>` blocks and stylesheets, though not in tokens.css, `assets/` or `system/`.

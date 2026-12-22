@@ -67,9 +67,13 @@ Uses: canvas, system, handoff
 
 **R52 Phone screen with swipes or a panel that opens**
 
-They say: "cards you can swipe", "a panel that opens from the card you tap", "a bottom sheet".
-Make: a canvas at 390×844. Say: "I'll make it move the way it should on a phone, and show the open state as its own screen."
-Layout: one "row": the screen at rest with working motion, then the open state. Swipe rows scroll and snap, with the next card showing at the edge. A panel grows out of the card that was tapped and shrinks back into it. Every swipe has a button too. The code is in reference/motion.md sections 4 and 5.
+They say: "cards you can swipe", "swipe left to skip, right to save", "a panel that opens from the card you tap", "a bottom sheet".
+Make: a canvas at 390×844. Say: "I'll make it move the way it should on a phone, so you can try it in Play."
+Layout: one screen with working motion. The code is in reference/motion.md sections 4 and 5.
+- A swipe row scrolls and snaps, with the next card showing at the edge.
+- A stack of cards: the top one follows the finger, leaves past a third of its width, else springs back. A tap opens its details; a drag never does. One button per direction does the same.
+- A panel grows out of the card that was tapped and shrinks back into it. It lives in the same file, closed: it is a state of the screen, not a variant.
+- Add the open state as a second screen, in one "row" with the first, only when they need a picture of it (export, hand off, pins). It is a copy with the panel open, so change both together.
 Check: dc check, then ask the user to try it in Play: click-started motion can't be pictured.
 They can then: try it in Play, comment.
 Way out: Present on a phone, or Hand off with INTERACTIONS.md.
@@ -94,7 +98,7 @@ Uses: canvas, references, handoff
 **R44 Review a design**
 
 They say: "review this", "what's wrong with my checkout", "give me feedback".
-Make: no files. Say: "I'll look at it first and tell you what I'd fix. I won't change anything yet."
+Make: no design files, and no changes to theirs. The report and pictures dc check saves in .chamber/ are fine. Say: "I'll look at it first and tell you what I'd fix. I won't change anything yet."
 Layout: run dc check and open every picture before you form a view, then dc look for what is too small to read. Reply with what works in one line, then at most eight findings, the worst first. Each has the screen and element, what a person would run into, and the fix. Mark which are facts (contrast 2.9:1, the button is off the screen) and which are your taste.
 They can then: say "fix 1, 3 and 4".
 Way out: none until they ask for changes.
