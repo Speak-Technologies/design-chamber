@@ -3,12 +3,14 @@
 // in its body.
 //
 // A page target runs in the wall's own artboard frame (`createFrameSlot`: `sandbox="allow-scripts"`, never
-// `allow-same-origin`, the render route's self-contained document), in Play mode, and nothing it says is listened to: no
-// navigation, no saved page data, no comments, no keys. A canvas target shows its picture only, and a page's HTML holds no
-// cards, so a card can never draw a card inside itself (A shows B, B shows A: one level). A card whose target is gone, is
-// no page or canvas, or isn't written yet says so in words. Target names and titles are agent text: `textContent` only.
+// `allow-same-origin`, the render route's self-contained document), in Play mode, and all but two things it says are
+// dropped: no navigation, no links out, no saved page data, no comments. Ctrl+wheel and the wall's keys are heard
+// (`linkFrameInput`). A canvas target shows its picture only, and a page's HTML holds no cards, so a card can never draw a
+// card inside itself (A shows B, B shows A: one level). A card whose target is gone, is no page or canvas, or isn't
+// written yet says so in words. Target names and titles are agent text: `textContent` only.
 // Under a running frame's place the target's picture (`mountThumb`) stays until the frame is ready.
 
+import { wheelZoom } from '../../guest/camera.ts';
 import { client, feed, isServiceError } from '../guest.ts';
 import type { DesignListResponse } from '../../shared/api.ts';
 import { h } from '../components/dom.ts';
@@ -17,7 +19,8 @@ import { btn } from '../components/kit.ts';
 import { mountThumb, type ThumbHandle } from '../components/thumb.ts';
 import type { Rect } from '../model/arrange-model.ts';
 import { createListeners } from '../model/listeners.ts';
-import { KIND_LABEL, LINK_COPY, linkFrameLayout, linkLiveBudget, linkLiveKeys, linkName, linkRuns, linkTargetOf, linkTitle, linkViewport, type LinkTarget } from '../model/link-card-model.ts';
+import { frameToScreen } from '../model/wall-model.ts';
+import { KIND_LABEL, LINK_COPY, linkFrameInput, linkFrameLayout, linkLiveBudget, linkLiveKeys, linkName, linkRuns, linkTargetOf, linkTitle, linkViewport, type LinkTarget } from '../model/link-card-model.ts';
 import type { CameraController } from './camera-controller.ts';
 import { createFrameSlot, type FrameSlot } from './frame-slot.ts';
 import type { WallContext } from './wall-context.ts';
@@ -86,7 +89,7 @@ const own = (button: HTMLElement): HTMLElement => {
   return button;
 };
 
-export const createLinkCards = (ctx: WallContext, camera: CameraController): LinkCards => {
+export const createLinkCards = (ctx: WallContext, camera: CameraController, shortcut: (key: string, shift: boolean) => void): LinkCards => {
   const cards = new Map<string, Card>();
   const changed = createListeners();
   let list: DesignListResponse | null = null;
@@ -294,6 +297,17 @@ export const createLinkCards = (ctx: WallContext, camera: CameraController): Lin
       },
     });
     card.slot = slot;
+    slot.channel.subscribe((message) => {
+      const target = found(card);
+      if (card.slot !== slot || card.box === null || target.state !== 'ok') return;
+      const heard = linkFrameInput(message, { input: ctx.mode === 'play' || ctx.readOnly(), focused: document.activeElement === slot.iframe });
+      if (heard === null) return;
+      if (heard.type === 'key') shortcut(heard.key, heard.shift);
+      else {
+        const { scale } = linkFrameLayout(card.box, linkViewport(target.design.viewports));
+        camera.set(wheelZoom(camera.get(), heard.deltaY, frameToScreen(camera.get(), card.box, { x: heard.x * scale, y: heard.y * scale })), true);
+      }
+    });
     card.media.append(slot.iframe);
     sizeFrame(card);
     void slot.load(null, null, 'index.html');

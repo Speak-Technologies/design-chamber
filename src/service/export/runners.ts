@@ -24,11 +24,13 @@ import {
   PDF_LINKS_PER_PAGE_MAX,
   PDF_PAGES_MAX,
   PPTX_SLIDES_MAX,
+  THUMB_WIDTH,
   VIEWPORT_ID_PATTERN,
   VIEWPORTS_MAX,
   WALL_EXPORT_PIXELS_MAX,
   WALL_EXPORT_SIDE_MAX,
 } from '../../shared/limits.ts';
+import { LINK_CARD_MISSING, LINK_CARD_UNSUPPORTED } from '../../shared/link-card.ts';
 import { presentSequence, type PresentStep } from '../../shared/present-sequence.ts';
 import type { Comment, DesignJson, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans, type ViewChoices } from '../../shared/wall-rows.ts';
@@ -39,12 +41,13 @@ import { DOCUMENT_ORIGIN, renderArtboards, type InspectPage, type InspectResult,
 import type { DesignRecord, DesignStore, Logger } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { resolveInside, resolvePlainTarget } from '../paths.ts';
-import { removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
+import { NotADesignError } from '../artifacts/registry.ts';
+import { pngSize, removeStaleWorkDirs, THUMB_FILE, thumbWorkParent } from '../thumbnails.ts';
 import type { VersionsService } from '../versions.ts';
 import { writeZipFile, type ZipSource } from '../zip.ts';
 import { captureArtboard, capturePrintPages, type CaptureSpec, type PictureSize } from './capture.ts';
 import { commentsForArtboard, commentsPageHtml } from './comments-page.ts';
-import type { PdfLink, PdfMarker, WallBoardFill } from './contracts.ts';
+import type { ArrangedWallInput, PdfLink, PdfMarker, WallBoardFill, WallLinkFill } from './contracts.ts';
 import { DeliveryError, saveFailedSentence, type Delivery } from './deliver.ts';
 import { JobFailed, NOTHING_RENDERED_SENTENCE, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from './jobs.ts';
 import { createPdfWriter } from './pdf-writer.ts';
@@ -848,6 +851,53 @@ const prepareWall = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody,
   return { src, response, wall };
 };
 
+/** A thumbnail is `THUMB_WIDTH` wide: anything far past that is not one, and is never handed to the browser. */
+const LINK_PICTURE_WIDTH_MAX = THUMB_WIDTH * 2;
+const LINK_PICTURE_HEIGHT_MAX = THUMB_WIDTH * 24;
+const LINK_PICTURE_BYTES_MAX = 4 * 1024 * 1024;
+
+/** The target's thumbnail as it stands on disk (never rendered here): a plain file, a PNG of a thumbnail's size. */
+const linkPicture = async (designDir: string): Promise<Buffer | null> => {
+  try {
+    const file = await resolvePlainTarget(designDir, [THUMB_FILE]);
+    if ((await lstat(file)).size > LINK_PICTURE_BYTES_MAX) return null;
+    const png = await readFile(file);
+    const size = pngSize(png);
+    return size === null || size.width > LINK_PICTURE_WIDTH_MAX || size.height > LINK_PICTURE_HEIGHT_MAX ? null : png;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What each link card of an arranged wall shows, by target: the design's title and thumbnail, looked up through the store
+ * (so only a design inside the designs folder is ever read). The target itself is never rendered or run.
+ */
+const linkFills = async (deps: PictureKindsDeps, links: ArrangedWallInput['links'], firstPicture: number, resources: Map<string, { mime: string; body: Buffer }>): Promise<Map<string, WallLinkFill>> => {
+  const fills = new Map<string, WallLinkFill>();
+  for (const { target } of links) {
+    if (fills.has(target)) continue;
+    try {
+      const record = await deps.store.get(target);
+      const png = await linkPicture(record.path);
+      if (png === null) fills.set(target, { title: record.design.title });
+      else {
+        const picture = wallPictureSrc(firstPicture + fills.size);
+        resources.set(picture, { mime: 'image/png', body: png });
+        fills.set(target, { title: record.design.title, picture });
+      }
+    } catch (error) {
+      if (error instanceof NotADesignError) fills.set(target, { title: target, say: LINK_CARD_UNSUPPORTED });
+      else if (error instanceof ApiError && error.code === 'not-found') fills.set(target, { title: target, say: LINK_CARD_MISSING });
+      else {
+        deps.log.warn('export.link-target-unreadable', { slug: target, error: error instanceof Error ? error.message : String(error) });
+        fills.set(target, { title: target });
+      }
+    }
+  }
+  return fills;
+};
+
 const runWall = async (deps: PictureKindsDeps, prep: WallPrep, job: JobRun): Promise<JobOutcome> => {
   const { src, wall } = prep;
   if ('error' in wall) throw new JobFailed('too-large', WALL_TOO_LARGE_SENTENCE);
@@ -866,12 +916,15 @@ const runWall = async (deps: PictureKindsDeps, prep: WallPrep, job: JobRun): Pro
     const counted = items.length;
     const composedIndex = items.length;
     const fills: WallBoardFill[] = [];
+    // The cards' pictures are numbered after the boards', so neither takes the other's address.
+    const cards = await linkFills(deps, wall.input.arranged?.links ?? [], wall.boards.length, resources);
     const composed: Viewport = { id: 'wall', label: 'Wall', width: wall.width, height: wall.height };
     items.push({
       art: { file: '.dc/wall.html', screen: null, viewport: composed, scale: 1 },
       trusted: true,
       html: () =>
         composeWallHtml(wall, {
+          link: (target) => cards.get(target) ?? { title: target },
           fill: (board, index) => {
             const item = boardItem.get(index);
             const fill: WallBoardFill =

@@ -14,7 +14,7 @@
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { ARTBOARD_LABEL_HEIGHT, WALL_EXPORT_PIXELS_MAX, WALL_EXPORT_SIDE_MAX, WALL_GAP } from '../../shared/limits.ts';
 import type { Screen, Viewport } from '../../shared/types.ts';
-import type { ArrangedWallInput, CssRect, WallBoardFill, WallBoardSlot, WallExportPlan, WallLayoutInput } from './contracts.ts';
+import type { ArrangedWallInput, CssRect, WallBoardFill, WallBoardSlot, WallExportPlan, WallLayoutInput, WallLinkFill } from './contracts.ts';
 
 /** The scale is at most 1 (a board never larger than its viewport) and at least this. */
 export const WALL_EXPORT_SCALE_MIN = 0.01;
@@ -55,7 +55,7 @@ const sizeText = (viewport: Viewport): string => `${viewport.label} ${viewport.w
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 type Caption = { box: CssRect; name: string; detail: string };
-type Layout = { width: number; height: number; boards: WallBoardSlot[]; heads: Caption[]; labels: Caption[]; chevrons: { x: number; y: number }[]; notes: { box: CssRect; text: string }[] };
+type Layout = { width: number; height: number; boards: WallBoardSlot[]; heads: Caption[]; labels: Caption[]; chevrons: { x: number; y: number }[]; notes: { box: CssRect; text: string }[]; links: ArrangedWallInput['links'] };
 
 const boardSize = (viewport: Viewport, scale: number): { width: number; height: number } => ({
   width: Math.max(1, Math.round(viewport.width * scale)),
@@ -151,7 +151,7 @@ const layoutAt = (input: WallLayoutInput, scale: number): Layout => {
   // The last row's trailing gap becomes the bottom margin; the title band is at least a readable width.
   const height = boards.length === 0 ? MARGIN * 2 + TITLE_BAND : y - gap + MARGIN;
   for (const caption of heads) right = Math.max(right, caption.box.x + caption.box.width);
-  return { width: Math.max(right, MARGIN + 320) + MARGIN, height, boards, heads, labels, chevrons, notes: [] };
+  return { width: Math.max(right, MARGIN + 320) + MARGIN, height, boards, heads, labels, chevrons, notes: [], links: [] };
 };
 
 /**
@@ -176,6 +176,7 @@ const arrangedAt = (wall: ArrangedWallInput, scale: number): Layout => {
   }
   const heads = wall.heads.map((head) => ({ box: { ...to(head.box), height: HEAD_BAND }, name: head.name, detail: head.detail }));
   const notes = wall.notes.map((note) => ({ box: to(note.box), text: note.text }));
+  const links = wall.links.map((card) => ({ box: to(card.box), target: card.target }));
   return {
     width: Math.max(2 * MARGIN + Math.max(1, Math.round(wall.bounds.width * scale)), 2 * MARGIN + 320),
     height: top + Math.max(1, Math.round(wall.bounds.height * scale)) + MARGIN,
@@ -184,6 +185,7 @@ const arrangedAt = (wall: ArrangedWallInput, scale: number): Layout => {
     labels,
     chevrons: [],
     notes,
+    links,
   };
 };
 
@@ -229,7 +231,7 @@ const STYLE = [
   '*{box-sizing:border-box;margin:0;padding:0}',
   `html,body{background:${PALETTE.ground};color:${PALETTE.text};overflow:hidden}`,
   `body{position:relative;font-family:${FONT}}`,
-  'h1,.l,.h,.b,.p,.c,.n{position:absolute}',
+  'h1,.l,.h,.b,.p,.c,.n,.k{position:absolute}',
   `h1{font-size:22px;line-height:32px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
   `.l,.h{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}`,
   `.l{font-size:13px;line-height:${LABEL_BAND}px}`,
@@ -241,14 +243,19 @@ const STYLE = [
   `.p{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;background:${PALETTE.placeholder};box-shadow:0 0 0 1px ${PALETTE.rule};color:${PALETTE.muted};font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}`,
   `.c{width:${CHEVRON}px;height:${CHEVRON}px}`,
   `.n{padding:8px;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule};color:${PALETTE.text};font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}`,
+  `.k{display:flex;flex-direction:column;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule};font-size:13px;line-height:18px;overflow:hidden}`,
+  '.k b{flex:none;padding:6px 8px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  '.k img{flex:1 1 0;min-height:0;width:100%;object-fit:cover;object-position:top}',
+  `.k span{padding:0 8px 8px;color:${PALETTE.muted};overflow-wrap:anywhere}`,
 ].join('');
 
 /**
  * The wall as one trusted HTML document, `plan.width` by `plan.height` CSS px. `fill` says what each
  * board shows, in `plan.boards` order: our in-memory picture (any other source throws) or a labelled
- * placeholder. The layout is recomputed from `plan.input` at `plan.scale`, so it is exactly the planned one.
+ * placeholder. `link` says what each link card shows (absent: its folder name alone). The layout is recomputed from
+ * `plan.input` at `plan.scale`, so it is exactly the planned one.
  */
-export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: WallBoardSlot, index: number) => WallBoardFill }): string => {
+export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: WallBoardSlot, index: number) => WallBoardFill; link?: (target: string) => WallLinkFill }): string => {
   const layout = layoutAt(plan.input, plan.scale);
   if (layout.boards.length !== plan.boards.length || layout.width !== plan.width || layout.height !== plan.height) {
     throw new WallComposeError('The wall plan does not match its input.');
@@ -282,6 +289,14 @@ export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: Wa
       parts.push(`<div class="p" style="${at(board.box)}">${escapeHtml(wallText(fill.text))}</div>`);
     }
   });
+  // Link cards lie over the boards, as on the wall.
+  for (const card of layout.links) {
+    const fill = labels.link?.(card.target) ?? { title: card.target };
+    if (fill.picture !== undefined && !WALL_PICTURE_SRC.test(fill.picture)) throw new WallComposeError('A wall picture must come from the in-memory host.');
+    const picture = fill.picture === undefined ? '' : `<img src="${escapeHtml(fill.picture)}" alt="">`;
+    const say = fill.say === undefined ? '' : `<span>${escapeHtml(wallText(fill.say))}</span>`;
+    parts.push(`<div class="k" style="${at(card.box)}"><b>${escapeHtml(wallText(fill.title))}</b>${picture}${say}</div>`);
+  }
   parts.push('</body></html>');
   return parts.join('\n');
 };

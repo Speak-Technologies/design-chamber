@@ -5,7 +5,9 @@
 // design.json are read), looked up in the library list by equality, never used as a key of an object.
 
 import type { DesignListResponse, LayoutPatchOp } from '../../shared/api.ts';
+import type { FrameToPageMessage } from '../../shared/bridge-protocol.ts';
 import type { LayoutBox } from '../../shared/layout-json.ts';
+import { LINK_CARD_MISSING, LINK_CARD_UNSUPPORTED } from '../../shared/link-card.ts';
 import { WORLD_HALF } from '../../shared/limits.ts';
 import type { DesignSummary, Viewport } from '../../shared/types.ts';
 import type { Camera } from '../../guest/camera.ts';
@@ -24,8 +26,8 @@ export const LINK_COPY = {
   retry: 'Try again',
   open: 'Open',
   remove: 'Remove card',
-  missing: 'This design isn’t there any more.',
-  unsupported: 'A card can only show a page or a canvas.',
+  missing: LINK_CARD_MISSING,
+  unsupported: LINK_CARD_UNSUPPORTED,
   waiting: 'Waiting for the agent.',
   frameFailed: 'This design didn’t load.',
   full: 'A canvas holds up to 50 link cards.',
@@ -108,6 +110,22 @@ export const linkViewport = (viewports: readonly Viewport[]): { width: number; h
 export const linkFrameLayout = (box: { w: number; h: number }, viewport: { width: number }): { width: number; height: number; scale: number } => {
   const scale = box.w / viewport.width;
   return { width: viewport.width, height: Math.max(1, Math.round(box.h / scale)), scale };
+};
+
+// ---- what a card's page may say ----
+
+export type LinkFrameInput = { type: 'zoom'; x: number; y: number; deltaY: number } | { type: 'key'; key: string; shift: boolean };
+
+/**
+ * The two things a card's page sends that the wall hears, so the canvas zooms over a card as it does over a board: Ctrl+wheel,
+ * and a wall key once the user has pressed in the card. Only while the page can take input at all (`input`: Play or an old
+ * version), so in Edit it is deaf. Every other message (navigate, open a link, saved data, files) is ignored.
+ */
+export const linkFrameInput = (message: FrameToPageMessage, state: { input: boolean; focused: boolean }): LinkFrameInput | null => {
+  if (!state.input) return null;
+  if (message.type === 'wheel') return message.ctrl ? { type: 'zoom', x: message.x, y: message.y, deltaY: message.deltaY } : null;
+  if (message.type !== 'key' || !state.focused || message.ctrl || message.meta || message.key === ' ') return null;
+  return { type: 'key', key: message.key, shift: message.shift };
 };
 
 // ---- new cards ----

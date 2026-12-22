@@ -311,7 +311,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const arrange = pageMode
     ? null
     : createArrangeController(ctx, { camera, boards, popovers, hit, reorder }, arrangeSurface({ compact: options.compact, phone: currentDevice().form === 'phone', kind: initialDetail.design.kind, present: ctx.present }) === 'edit');
-  const links = arrange === null ? null : createLinkCards(ctx, camera);
+  // Its keys go to the input controller made just below; a card's page can only send one long after.
+  const links = arrange === null ? null : createLinkCards(ctx, camera, (key, shift) => void inputController.shortcut(key, shift));
   const notes = arrange === null || links === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, links, onLink: options.onExternal });
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);

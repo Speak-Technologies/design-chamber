@@ -168,8 +168,9 @@ is selected. A canvas holds up to 50 cards.
 
 **What it shows.** A title bar with the design's name, Page or Canvas, and **Open**. A page runs inside the card in the
 same frame boards use (`sandbox="allow-scripts"`, never `allow-same-origin`, with the frame's CSP), laid out at the
-page's first size (a 1280 wide laptop if it lists none) and scaled to fit. Nothing it sends is listened to, so a link
-inside it goes nowhere and nothing it saves is kept. It runs only while the card is at least 160 px wide on screen and
+page's first size (a 1280 wide laptop if it lists none) and scaled to fit. A link inside it goes nowhere and nothing
+it saves is kept: the only things heard from it are Ctrl+wheel and the canvas keys (zoom, Fit, Esc), in Play or an old
+version, so the canvas zooms over a card as it does over a board. It runs only while the card is at least 160 px wide on screen and
 in view, and only a few at a time (a quarter of the board budget, at least one); otherwise the card shows the design's
 picture. A canvas always shows its picture, so a card never draws a wall inside a wall: two designs that link to each
 other stop after one level. In Edit mode a press selects the card; in Play mode the page inside can be used.
@@ -200,7 +201,9 @@ are canvas pixels. A card whose `target` isn't a folder name is ignored with a w
 link cards. `layout.json` is Design Chamber's own file, so `design_check` warns when it isn't in the form Design
 Chamber writes.
 
-Not yet: the check picture and the whole wall export leave link cards out.
+**In pictures.** The whole wall export draws each card with the design's name and its thumbnail as it stands (the
+design is never rendered or run for it): the name alone when there's no thumbnail yet, and the card's own sentence when
+the design is gone or isn't a page or canvas. The check picture draws a box that names the target's folder.
 
 Screens: `test/ui/visual/scenarios/link-cards.mjs`; rules: `test/ui/link-card-model.test.ts`.
 

@@ -101,5 +101,6 @@ export const arrangedWallOf = (placed: PlacedWall, viewports: readonly Viewport[
     return viewport === undefined ? [] : [{ screen: board.screen, title: titles.get(board.screen) ?? board.screen, viewport, box: board.box }];
   });
   const notes = placed.placement.notes.flatMap((note) => (note.kind === 'link' ? [] : [{ box: note.box, text: note.text }]));
-  return { bounds, boards, heads: placed.heads.map(({ box, name, detail }) => ({ box, name, detail })), notes };
+  const links = placed.placement.notes.flatMap((note) => (note.kind === 'link' ? [{ box: note.box, target: note.target }] : []));
+  return { bounds, boards, heads: placed.heads.map(({ box, name, detail }) => ({ box, name, detail })), notes, links };
 };

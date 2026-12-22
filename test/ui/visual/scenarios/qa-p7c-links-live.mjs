@@ -102,8 +102,7 @@ export const run = async (h) => {
     };
     check(await over('.dc-board', 'a board'), 'play: Ctrl+wheel over a board zooms the wall');
     await k.fit();
-    // KI-455: printed, not checked, until it is fixed (a board does both).
-    if (!(await over(`${of('link-1')} iframe.dc-frame`, 'a card'))) console.log('  KI-455: Ctrl+wheel over a card does not zoom the wall');
+    check(await over(`${of('link-1')} iframe.dc-frame`, 'a card'), 'play: Ctrl+wheel over a card zooms the wall (KI-455)');
     // a press in a frame, then a wall key
     const keyed = async (selector, what) => {
       await k.fit();
@@ -118,7 +117,7 @@ export const run = async (h) => {
       return from !== to;
     };
     check(await keyed('.dc-board', 'a board'), 'play: + zooms the wall after a press in a board');
-    if (!(await keyed(`${of('link-1')} iframe.dc-frame`, 'a card'))) console.log('  KI-455: wall keys do nothing after a press in a card');
+    check(await keyed(`${of('link-1')} iframe.dc-frame`, 'a card'), 'play: + zooms the wall after a press in a card (KI-455)');
     await p.close();
   }
 

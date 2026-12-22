@@ -87,7 +87,11 @@ export type ArrangedWallInput = {
   boards: readonly { screen: string; title: string; viewport: Viewport; box: CssRect }[];
   heads: readonly { box: CssRect; name: string; detail: string }[];
   notes: readonly { box: CssRect; text: string }[];
+  /** Link cards: where each sits and the folder name it points at. The job says what goes in it. */
+  links: readonly { box: CssRect; target: string }[];
 };
+/** What a link card shows: a title, then our in-memory picture of the target's thumbnail or a sentence, or the title alone. */
+export type WallLinkFill = { title: string; picture?: string; say?: string };
 /** `arranged` set: the picture is the placed wall, not `rows` (which stay for the plan's other uses). */
 export type WallLayoutInput = { title: string; rows: readonly WallRowPlan[]; viewports: readonly Viewport[]; arranged?: ArrangedWallInput };
 /** One board of the wall at the plan's scale: the job captures it at `viewport` with deviceScaleFactor `scale`. */

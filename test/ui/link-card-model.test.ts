@@ -11,10 +11,12 @@ import { ARTBOARD_SANDBOX } from '../../src/guest/frame-doc.ts';
 import { applyLayoutPatch, checkPatch, parseLayoutValue } from '../../src/shared/layout-json.ts';
 import { LINK_CARDS_MAX, WORLD_HALF } from '../../src/shared/limits.ts';
 import type { ArtifactSummary } from '../../src/shared/api.ts';
+import type { FrameToPageMessage } from '../../src/shared/bridge-protocol.ts';
 import type { DesignSummary, Viewport } from '../../src/shared/types.ts';
 import {
   addLinkOp,
   LINK_LIVE_MIN_PX,
+  linkFrameInput,
   linkFrameLayout,
   linkLiveBudget,
   linkLiveKeys,
@@ -93,8 +95,37 @@ describe('links between designs stop after one level', () => {
     assert.doesNotMatch(source, /h\('iframe'|createElement|allow-same-origin'|innerHTML/);
     // No detail, layout or wall of the target: nothing that could put its cards on this wall.
     assert.doesNotMatch(source, /loadDesign|createWall|createNotesLayer|GET \/designs\/:slug/);
-    // Nothing the framed page says is listened to.
-    assert.doesNotMatch(source, /\.channel\b|\.post\(/);
+    // One listener, and what it may hear is decided in `linkFrameInput` alone; nothing is sent to the page.
+    assert.equal(source.match(/\.channel\.subscribe\(/g)?.length, 1);
+    assert.match(source, /linkFrameInput\(message,/);
+    assert.doesNotMatch(source, /message\.type|\.post\(/);
+  });
+});
+
+describe('what a card’s page may say', () => {
+  const open = { input: true, focused: true };
+  const wheel = { type: 'wheel', deltaX: 0, deltaY: 60, x: 3, y: 4, ctrl: true } as FrameToPageMessage;
+  const key = (extra: object = {}) => ({ type: 'key', key: '+', ctrl: false, meta: false, shift: false, ...extra }) as FrameToPageMessage;
+
+  test('Ctrl+wheel zooms and a wall key is passed on', () => {
+    assert.deepEqual(linkFrameInput(wheel, open), { type: 'zoom', x: 3, y: 4, deltaY: 60 });
+    assert.deepEqual(linkFrameInput(key(), open), { type: 'key', key: '+', shift: false });
+  });
+
+  test('in Edit, where a card’s page takes no input, it is deaf', () => {
+    for (const message of [wheel, key()]) assert.equal(linkFrameInput(message, { input: false, focused: true }), null);
+  });
+
+  test('a key counts only from a card the user is in, without Ctrl or ⌘, and never Space', () => {
+    assert.equal(linkFrameInput(key(), { input: true, focused: false }), null);
+    for (const extra of [{ ctrl: true }, { meta: true }, { key: ' ' }]) assert.equal(linkFrameInput(key(extra), open), null, JSON.stringify(extra));
+    assert.equal(linkFrameInput({ ...wheel, ctrl: false } as FrameToPageMessage, open), null);
+  });
+
+  test('everything else a page can send is dropped', () => {
+    for (const type of ['navigate', 'open-external', 'storage-batch', 'drag-files', 'hit', 'ready', 'size', 'anchors', 'pick', 'present', 'contextmenu']) {
+      assert.equal(linkFrameInput({ type } as unknown as FrameToPageMessage, open), null, type); // Safe: only the type is read.
+    }
   });
 });
 
