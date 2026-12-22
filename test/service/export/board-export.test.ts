@@ -21,7 +21,9 @@ import { createRouter, createServiceServer, listenLoopback } from '../../../src/
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
 import { ensureArtifactVersions } from '../../../src/service/versions.ts';
 import { BOARD_FILE_LINK, BOARD_ZIP_TOO_BIG, BOARD_ZIP_TOO_MANY } from '../../../src/service/whiteboard/export/board-zip.ts';
-import { BOARD_UNREADABLE_SENTENCE } from '../../../src/service/whiteboard/export/kinds.ts';
+import { BOARD_NOT_WRITTEN_SENTENCE, BOARD_UNREADABLE_SENTENCE, svgFileBytes } from '../../../src/service/whiteboard/export/kinds.ts';
+import { UNTRUSTED_DOCUMENT_MESSAGE } from '../../../src/service/whiteboard/render.ts';
+import { SVG_NEEDS_BROWSER } from '../../../src/service/whiteboard/export/svg-pictures.ts';
 import { GONE } from '../../../src/service/whiteboard/export/sheets.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
@@ -73,7 +75,7 @@ const rig = async (t: TestContext, options: { board?: unknown; browser?: boolean
       seen.push({ file: art.file, html: loaded.html, trusted: loaded.trusted === true, width, height, transparent: art.transparent === true, resources: [...(deps.resources?.keys() ?? [])] });
       if (options.hold !== undefined) await options.hold;
       const page: InspectPage = {
-        evaluate: async () => height,
+        evaluate: async (expression) => (expression.includes('naturalWidth') ? !loaded.html.includes('/picture/2"') : height),
         scrollTo: async () => undefined,
         capture: async (clip) => solidPng(Math.round((clip.width ?? width) * (clip.scale ?? 1)), Math.round(clip.height * (clip.scale ?? 1)), [10, 120, 200]),
         save: async () => '',
@@ -343,4 +345,115 @@ test('a saved version exports as it was, with its number in the name', async (t)
   assert.match(name ?? '', /^ideas-v\d+-Second/);
   assert.ok((await readFile(path.join(r.out, name ?? ''), 'utf8')).includes(PNG.toString('base64')));
   assert.equal((await r.call('POST', '/export-jobs', { kind: 'board-svg', slug: SLUG, version: 'v_zzzzzzzzzz', options: opts(PAGE) })).status >= 400, true);
+});
+
+// ---- QA (qa-tester) ----
+
+test('QA: a board with nothing on it (as the service creates it) is never saved as a picture of nothing; its ZIP still is', async (t) => {
+  const r = await rig(t, { board: { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Page 1', parent: null, items: [] }] } });
+  const saved: string[] = [];
+  for (const kind of ['board-png', 'board-pdf', 'board-svg']) for (const what of [PAGE, ALL]) {
+    const started = await r.call('POST', '/export-jobs', { kind, slug: SLUG, options: opts(what) });
+    if (started.status !== 200) {
+      assert.match(started.message, /nothing on it to export yet/);
+      continue;
+    }
+    const { job } = started.json as ExportJobResponse;
+    let view = job;
+    for (let i = 0; i < 500 && (view.state === 'queued' || view.state === 'running'); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      view = ((await r.call('GET', `/export-jobs/${job.id}`)).json as ExportJobResponse).job;
+    }
+    if (view.state === 'done') saved.push(`${kind} ${what === ALL ? 'pages' : 'page'}`);
+  }
+  assert.deepEqual(saved, []);
+  assert.equal((await r.run({ kind: 'board-zip', slug: SLUG })).state, 'done');
+});
+
+test('QA: a picture whose name is not one of the board\'s (a web address, a bare name) is counted in the notice like a missing one', async (t) => {
+  const item = (id: string, src: string) => ({ id, type: 'image', x: 0, y: 0, w: 100, h: 100, src });
+  const r = await rig(t, { board: { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: [item('a', 'https://example.com/a.png'), item('b', 'photo.png')] }] } });
+  const job = await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
+  assert.match(JSON.stringify(job.result?.notes), /2 pictures or videos couldn't be read/);
+});
+
+test('QA: board.json written over and over while exports start: every saved file is whole, the rest are refused', async (t) => {
+  const whole = JSON.stringify({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: Array.from({ length: 30 }, (_, n) => ({ id: `s${n}`, type: 'sticky', x: n * 250, y: 0, text: `n${n}` })) }] });
+  const r = await rig(t, { board: whole });
+  const file = path.join(r.dir, 'board.json');
+  let stop = false;
+  const writer = (async () => {
+    while (!stop) for (const text of ['', whole.slice(0, 400), whole]) {
+      await writeFile(file, text);
+      await new Promise((resolve) => setTimeout(resolve, text === whole ? 10 : 3));
+    }
+  })();
+  try {
+    for (let n = 0; n < 25; n += 1) {
+      const started = await r.call('POST', '/export-jobs', { kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
+      if (started.status !== 200) assert.equal(started.message, BOARD_UNREADABLE_SENTENCE);
+      // One export per board at a time: the next one starts when this one has ended.
+      let view = started.status === 200 ? (started.json as ExportJobResponse).job : null;
+      while (view !== null && (view.state === 'queued' || view.state === 'running')) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        view = ((await r.call('GET', `/export-jobs/${view.id}`)).json as ExportJobResponse).job;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  } finally {
+    stop = true;
+    await writer;
+  }
+  for (const name of (await r.made()).filter((one) => one.endsWith('.svg'))) assert.ok((await readFile(path.join(r.out, name), 'utf8')).includes('>n29<'), name);
+});
+
+test('an SVG file is checked once more before it is saved', () => {
+  assert.match(svgFileBytes('<svg><rect/></svg>').toString('utf8'), /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<svg>/);
+  for (const bad of ['<svg><script>1</script></svg>', '<svg><image href="https://evil.example/x.png"/></svg>', '<svg><rect onload="1"/></svg>']) assert.throws(() => svgFileBytes(bad), { message: UNTRUSTED_DOCUMENT_MESSAGE });
+});
+
+test('an empty page: alone it is refused, among others it is fine, and a board emptied while the job waits fails with the sentence', async (t) => {
+  const r = await rig(t);
+  const svg = (what: unknown) => ({ kind: 'board-svg', slug: SLUG, options: opts(what) });
+  assert.equal((await r.call('POST', '/export-jobs', svg({ scope: 'page', page: 'pg_2' }))).message, BOARD_NOT_WRITTEN_SENTENCE);
+  assert.equal((await r.call('POST', '/export-jobs', svg({ scope: 'page', page: 'pg_9' }))).message, GONE.page);
+  assert.equal((await r.run(svg(ALL))).state, 'done');
+
+  let release = (): void => undefined;
+  const busy = await rig(t, { hold: new Promise<void>((resolve) => { release = resolve; }) });
+  // Another board's picture holds the queue while this one is emptied.
+  await busy.tmp.writeDesign('other', { 'artifact.json': ARTIFACT });
+  await busy.tmp.write('other/board.json', JSON.stringify(BOARD));
+  await busy.call('POST', '/export-jobs', { kind: 'board-png', slug: 'other', options: opts(PAGE) });
+  for (let i = 0; i < 500 && busy.seen.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  const started = await busy.call('POST', '/export-jobs', svg(PAGE));
+  assert.equal(started.status, 200, started.message);
+  assert.equal((started.json as ExportJobResponse).job.state, 'queued');
+  await busy.tmp.write(`${SLUG}/board.json`, JSON.stringify({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Page 1', items: [] }] }));
+  release();
+  let view = (started.json as ExportJobResponse).job;
+  for (let i = 0; i < 500 && (view.state === 'queued' || view.state === 'running'); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    view = ((await busy.call('GET', `/export-jobs/${view.id}`)).json as ExportJobResponse).job;
+  }
+  assert.equal(view.state, 'failed');
+  assert.ok(JSON.stringify(view).includes(BOARD_NOT_WRITTEN_SENTENCE), JSON.stringify(view));
+});
+
+test('SVG pictures in an SVG file: drawn PNGs, never SVG; one that fails, or no browser at all, is a grey box the notice counts', async (t) => {
+  const item = (id: string, x: number) => ({ id, type: 'image', x, y: 0, w: 100, h: 50, src: `assets/${id}.svg` });
+  const board = { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: [item('a', 0), item('b', 200)] }] };
+  for (const browser of [true, false]) {
+    const r = await rig(t, { board, browser });
+    for (const id of ['a', 'b']) await r.tmp.write(`${SLUG}/assets/${id}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" id="${id}"><script>alert(1)</script></svg>`);
+    const job = await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE, { scale: 2 }) });
+    assert.equal(job.state, 'done', JSON.stringify(job));
+    const text = await readFile(path.join(r.out, 'ideas.svg'), 'utf8');
+    assertInert(text);
+    assert.doesNotMatch(text, /svg\+xml|PHN2Zy/);
+    assert.equal(text.match(/data:image\/png;base64,/g)?.length ?? 0, browser ? 1 : 0);
+    assert.deepEqual(r.seen.map((one) => [one.width, one.height, one.trusted, one.transparent]), browser ? [[400, 200, true, true], [400, 200, true, true]] : []);
+    assert.deepEqual(job.result?.notes, browser ? ["1 SVG picture couldn't be drawn, so it shows as a grey box."] : ["2 SVG pictures couldn't be drawn, so they show as a grey box.", SVG_NEEDS_BROWSER]);
+    assert.deepEqual(await r.made(), ['ideas.svg']);
+  }
 });

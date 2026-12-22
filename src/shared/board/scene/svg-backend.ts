@@ -12,9 +12,9 @@
 //   `overflow="hidden"`), no style from the board: the one `<style>` holds fixed rules and the caller's fonts as
 //   `@font-face` with `data:font/woff2;base64,` URLs;
 // - pictures and video posters come only from the caller's `assets` map (file rel → `data:image/...;base64,`),
-//   never from a path or URL in the file. A missing or malformed one draws a plain grey box. Two things are off unless
-//   the caller asks (exports only): an SVG picture (`svgPictures`, shown as a picture, where a browser runs no script and
-//   loads nothing), and a picture at one of the exact addresses the caller serves from memory (`served`).
+//   never from a path or URL in the file. A missing or malformed one draws a plain grey box, and so
+//   does an SVG picture's `data:` URL: agent SVG is never put inside a file. Off unless the caller asks (exports only): a
+//   picture at one of the exact addresses the caller serves from memory (`served`).
 //
 // Shadows, picture corner radii, a highlighter's multiply blend and level of detail are canvas-only (a highlighter's paint
 // is see-through already, so the SVG shows it as a wash of colour); the SVG draws everything at full detail.
@@ -214,7 +214,6 @@ const lineSvg = (line: LaidLine, prim: SceneText, layout: TextLayout): string =>
 const textSvg = (prim: SceneText): string => prim.layout.lines.map((line) => lineSvg(line, prim, prim.layout)).join('');
 
 const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/]*={0,2}$/;
-const DATA_SVG = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]*={0,2}$/;
 const DATA_FONT = /^data:font\/woff2;base64,[A-Za-z0-9+/]*={0,2}$/;
 
 const missingBox = (b: Box): string =>
@@ -222,9 +221,9 @@ const missingBox = (b: Box): string =>
   el('path', [['d', pathData([['M', b.x, b.y], ['L', b.x + b.w, b.y + b.h], ['M', b.x + b.w, b.y], ['L', b.x, b.y + b.h]])], ['fill', 'none'], ...strokeAttrs({ paint: MISSING_INK, width: 1 })]);
 
 /** The caller's pictures, and what beyond a plain `data:` picture it lets a picture be. */
-type Pictures = { assets: ReadonlyMap<string, string>; svgPictures: boolean; served: ReadonlySet<string> | null };
+type Pictures = { assets: ReadonlyMap<string, string>; served: ReadonlySet<string> | null };
 
-const isPictureHref = (href: string, pictures: Pictures): boolean => DATA_IMAGE.test(href) || (pictures.svgPictures && DATA_SVG.test(href)) || pictures.served?.has(href) === true;
+const isPictureHref = (href: string, pictures: Pictures): boolean => DATA_IMAGE.test(href) || pictures.served?.has(href) === true;
 
 const pictureSvg = (prim: Extract<ScenePrim, { kind: 'image' }> | Extract<ScenePrim, { kind: 'video-poster' }>, pictures: Pictures): string => {
   const b = { x: prim.x, y: prim.y, w: prim.w, h: prim.h };
@@ -295,8 +294,6 @@ export type SvgOptions = {
   scale?: number;
   /** A board background drawn under everything; null or absent for none (transparent). */
   background?: Paint | null;
-  /** Also take an SVG picture (`data:image/svg+xml;base64,`); default no. */
-  svgPictures?: boolean;
   /** Exact addresses the caller serves pictures at itself (an offline render's memory map); default none. */
   served?: ReadonlySet<string>;
 };
@@ -315,7 +312,7 @@ export function sceneToSvg(scene: Scene, assets: ReadonlyMap<string, string>, fo
   const css = BASE_CSS + fontFaceCss(scene.faces, fonts);
   let body = el('style', [], xmlText(css));
   if (options.background !== undefined && options.background !== null) body += el('rect', [...box(region), ...fillAttrs(options.background)]);
-  const pictures: Pictures = { assets, svgPictures: options.svgPictures === true, served: options.served ?? null };
+  const pictures: Pictures = { assets, served: options.served ?? null };
   for (const item of scene.items) body += itemSvg(item, pictures);
   return el(
     'svg',

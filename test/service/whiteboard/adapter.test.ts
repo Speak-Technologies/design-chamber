@@ -191,6 +191,12 @@ describe('whiteboard render: the trusted document', () => {
     ]) {
       assert.throws(() => assertTrustedBoardDocument(svg(inner)), { message: UNTRUSTED_DOCUMENT_MESSAGE }, inner);
     }
+    // Only an export's own exact addresses are taken, and only when it names them.
+    const served = new Set(['https://design.invalid/board/1']);
+    const at = (href: string): string => svg(`<image href="${href}"/>`);
+    assert.doesNotThrow(() => assertTrustedBoardDocument(at('https://design.invalid/board/1'), served));
+    assert.throws(() => assertTrustedBoardDocument(at('https://design.invalid/board/1')), { message: UNTRUSTED_DOCUMENT_MESSAGE });
+    for (const other of ['https://design.invalid/board/2', 'https://design.invalid/board/1/x', 'https://evil.example/x.png']) assert.throws(() => assertTrustedBoardDocument(at(other), served), { message: UNTRUSTED_DOCUMENT_MESSAGE }, other);
     // A writer that let something through fails the picture; it never reaches the page.
     const leaky = createBoardRender({ renderTrusted: async () => ({ html: svg('<script>1</script>'), width: 100, height: 100 }) });
     await assert.rejects(leaky('/nowhere', SIGNAL), { message: UNTRUSTED_DOCUMENT_MESSAGE });

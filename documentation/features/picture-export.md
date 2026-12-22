@@ -146,8 +146,8 @@ background means a see-through PNG. Several pages come as `<slug>-pictures.zip`.
 section are not in it, and the notice says how many. With comments, open and sent ones show as numbered markers with a list
 page after; those on no page are counted in the notice. Text can't be selected. No background prints on white.
 
-**SVG** needs no browser. Pictures (up to 64 MB together) and fonts are inside the file. There is no script and no link
-out: an SVG picture that holds either shows as a grey box, and the notice says so.
+**SVG** needs no browser unless the board has SVG pictures. Pictures (up to 64 MB together) and fonts are inside the file.
+There is no script and no link out.
 
 **Board ZIP** holds one folder, `<slug>/`, with `artifact.json`, `board.json` and the pictures, videos and embeds the
 board uses. Unzip it into the designs folder and it is the same board. Comments, the linked chat, versions and unused files
@@ -155,7 +155,13 @@ are not in it. At most 300 MB and 1,000 files.
 
 **Rules and edge cases**
 - A file that is a link, or is shared with a file outside the board's folder, is never read. The notice counts it.
-- A missing picture shows as a grey box. So does a video that has no still picture yet: open the board once first.
-- No browser: PNG and PDF are refused with the same sentence as a design's pictures.
+- An SVG picture never goes into an SVG file as SVG, because a script or a link in it would work for whoever opens the
+  file. The offline browser draws it to a PNG at twice its drawn size (at most 8 million pixels), and that goes in. One
+  that can't be drawn, or any when there is no browser, shows as a grey box, and the notice says so.
+- A board page with nothing on it yet is refused for PNG, PDF and SVG ("This board has nothing on it to export yet."). With
+  every page chosen, that is only when all of them are empty. The Board ZIP still works.
+- A missing picture, or one named by a web address instead of a file of the board, shows as a grey box, and the notice
+  counts it. So does a video that has no still picture yet: open the board once first.
+- No browser: PNG and PDF are refused with the same sentence as a design's pictures. An SVG file is still made.
 - There is no plan for a board kind, and no ZIP import.
 

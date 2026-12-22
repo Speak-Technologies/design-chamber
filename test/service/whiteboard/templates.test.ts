@@ -179,3 +179,11 @@ test('a file in the folder that is not a template is left out, and stays', async
   assert.deepEqual((await r.call('GET', '/board-templates')).json, { templates: [] });
   assert.deepEqual((await readdir(r.folder)).sort(), [`${ID}.json`, 'notes.txt'].sort());
 });
+
+test('QA: delete takes only a template id, so another file in the folder is never removed', async (t) => {
+  const r = await rig(t);
+  await mkdir(r.folder, { recursive: true });
+  await writeFile(path.join(r.folder, 'notes.json'), '{}');
+  assert.equal((await r.call('DELETE', '/board-templates/notes')).status, 400);
+  assert.deepEqual(await readdir(r.folder), ['notes.json']);
+});
