@@ -38,14 +38,14 @@ describe('a turned item', () => {
 
 describe('a right-angle line between items that are close', () => {
   test('facing sides are joined by one step half way, not by a way round', () => {
-    const points = route([shape('a', 0, 0), shape('b', 140, 50)], { item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow');
-    assert.deepEqual(round(points), [[100, 30], [120, 30], [120, 80], [140, 80]]);
+    const points = route([shape('a', 0, 0), shape('b', 144, 50)], { item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow');
+    assert.deepEqual(round(points), [[100, 30], [122, 30], [122, 80], [144, 80]]);
   });
 
   test('when the gap is tight the end with the arrowhead gets the longer leg', () => {
-    const points = route([shape('a', 0, 0), shape('b', 126, 50)], { item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow');
+    const points = route([shape('a', 0, 0), shape('b', 132, 50)], { item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow');
     assert.equal(points.length, 4);
-    assert.ok(points[3]!.x - points[2]!.x >= 15.5, JSON.stringify(points));
+    assert.ok(points[3]!.x - points[2]!.x >= 20.75, JSON.stringify(points));
   });
 
   test('a shape in the way still sends the line round it', () => {

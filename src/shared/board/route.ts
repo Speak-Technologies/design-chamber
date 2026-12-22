@@ -21,7 +21,7 @@
 import { BOARD_COORD_MAX, BOARD_LANE_MAX, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { isObject, own } from './parse.ts';
 import { frameOf, rotatedBounds, type ConnectorRoute } from './scene/build.ts';
-import { hasCustomOutline, headSize, ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, shapeOutlineExit, shapeSidePoint, type Box, type Point } from './scene/shapes.ts';
+import { arrowGap, hasCustomOutline, headSize, ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, shapeOutlineExit, shapeSidePoint, type Box, type Point } from './scene/shapes.ts';
 import type { BoardItem, BoardPage } from './schema.ts';
 import { createGridIndex } from './spatial.ts';
 
@@ -500,12 +500,13 @@ const simpleElbow = (starts: readonly End[], goals: readonly End[], obstacles: r
   return best;
 };
 
-/** The shortest leg each end of a plain way may have: room for its head, a corner's worth without one. */
+/** The shortest leg each end of a plain way may have: room for its head and the gap before it, a corner's worth without one. */
 const legsOf = (connector: BoardItem): [number, number] => {
   const line = own(connector, 'line');
   const heads = own(connector, 'heads');
   const weight = isObject(line) ? own(line, 'weight') : undefined;
-  const head = headSize(weight === 1 ? 1.5 : weight === 4 ? 5 : 2.5);
+  const width = weight === 1 ? 1.5 : weight === 4 ? 5 : 2.5;
+  const head = headSize(width) + arrowGap(width);
   const start = isObject(heads) ? own(heads, 'start') : undefined;
   const end = isObject(heads) ? own(heads, 'end') : undefined;
   return [typeof start === 'string' && start !== 'none' ? head : ROUTE_BARE_LEG, end === 'none' ? ROUTE_BARE_LEG : head];

@@ -46,17 +46,17 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     await sleep(100);
   };
   /** A drag in steps, with a picture at the steps named in `frames` (1 to steps). */
-  const drag = async (p, from, to, { steps = 10, frames = [], name = '' } = {}) => {
+  const drag = async (p, from, to, { steps = 10, frames = [], name = '', modifiers = 0 } = {}) => {
     await hover(p, from);
-    await mouse(p, 'mousePressed', from);
+    await mouse(p, 'mousePressed', from, { modifiers });
     for (let i = 1; i <= steps; i += 1) {
-      await mouse(p, 'mouseMoved', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
+      await mouse(p, 'mouseMoved', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }, { modifiers });
       if (frames.includes(i)) {
         await sleep(120);
         await p.shot(`${name}-f${String(i).padStart(2, '0')}`);
       }
     }
-    await mouse(p, 'mouseReleased', to);
+    await mouse(p, 'mouseReleased', to, { modifiers });
     await sleep(350);
   };
   const clickAt = async (p, pt) => {
@@ -169,6 +169,52 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     }
 
     if (surface !== 'page') continue;
+
+    // An end dropped on an edge keeps that spot; with Ctrl (2) held it does not attach at all.
+    await look(p, scale, 620, 360);
+    const pickTool = async () => {
+      await p.guest(`${ED}.view.setSelection([]); ${ED}.tools.setTool('connector'); return true`);
+      await sleep(150);
+      await press('.dc-wb-format [data-key="route-elbow"]');
+    };
+    await pickTool();
+    await drag(p, await at(p, 660, 560), await at(p, 298, 490), { steps: 10, frames: [10], name: `${tag}-17-drop-on-edge` });
+    made = await connectors(p);
+    await check(made.at(-1).to.item === 'b' && made.at(-1).to.side === 'right' && Math.abs(made.at(-1).to.at - 0.15) < 0.02, `${tag}: the end keeps the spot on the edge it was dropped on (${JSON.stringify(made.at(-1).to)})`);
+    await pickTool();
+    await drag(p, await at(p, 660, 620), await at(p, 200, 600), { steps: 10, frames: [10], name: `${tag}-18-ctrl`, modifiers: 2 });
+    made = await connectors(p);
+    await check(made.at(-1).to.item === undefined && typeof made.at(-1).to.x === 'number', `${tag}: with Ctrl held the end stays free on top of an item (${JSON.stringify(made.at(-1).to)})`);
+    await p.guest(`${ED}.doc.undo(); ${ED}.doc.undo(); return true`);
+
+    // A turned shape: the line ends where the highlight showed, on the shape as it is drawn.
+    await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'box', props: { rotation: 30 } }], 'Turn'); return true`);
+    await sleep(250);
+    const turnedRight = { x: 490 + 70 * Math.cos(Math.PI / 6), y: 185 + 70 * Math.sin(Math.PI / 6) };
+    await pickTool();
+    await drag(p, await at(p, 700, 400), await at(p, turnedRight.x + 4, turnedRight.y + 2), { steps: 10, frames: [10], name: `${tag}-19-turned` });
+    made = await connectors(p);
+    await p.guest(`${ED}.view.setSelection([]); return true`);
+    const landed = (await tips(p, made.at(-1).id))[1];
+    const want = await at(p, turnedRight.x, turnedRight.y);
+    await check(made.at(-1).to.item === 'box' && made.at(-1).to.side === 'right' && Math.hypot(landed.x - want.x, landed.y - want.y) < 10 * scale, `${tag}: on a turned shape the tip lands by the highlighted point, no jump (${JSON.stringify([made.at(-1).to, landed, want])})`);
+    await sleep(200);
+    await p.shot(`${tag}-20-turned-done`);
+    await p.guest(`${ED}.doc.undo(); ${ED}.doc.undo(); return true`);
+
+    // Two items close together are joined by one clean step, and the head stops just short of the item.
+    await p.guest(`${ED}.doc.apply([{ op: 'add', page: ${ED}.view.page().id, item: { id: 'near', type: 'shape', shape: 'rect', x: 340, y: 500, w: 140, h: 90, color: 'green' } }], 'Add'); return true`);
+    await sleep(250);
+    await pickTool();
+    await drag(p, await at(p, 301, 500), await at(p, 340, 545), { steps: 6 });
+    made = await connectors(p);
+    await p.guest(`${ED}.view.setSelection([]); ${ED}.doc.apply([{ op: 'set', id: ${JSON.stringify(made.at(-1).id)}, props: { heads: { start: 'none', end: 'arrow' }, line: { weight: 2, style: 'solid' } } }, { op: 'remove', id: ${JSON.stringify(id)} }], 'Plain'); return true`);
+    await sleep(250);
+    const step = await p.guest(`return ${ED}.view.linePath(${JSON.stringify(made.at(-1).id)})`);
+    await check(step.length === 4 && step[1].x === step[2].x && step[1].x > 300 && step[1].x < 340, `${tag}: close items are joined by one step in the gap (${JSON.stringify(step)})`);
+    await p.shot(`${tag}-21-close-items`);
+    await p.guest(`${ED}.doc.undo(); ${ED}.doc.undo(); ${ED}.doc.undo(); return true`);
+    await sleep(200);
 
     // The dots stand clear of a table's own buttons, a shape's turn handle and a turned item's corners.
     await look(p, scale, 620, 360);
