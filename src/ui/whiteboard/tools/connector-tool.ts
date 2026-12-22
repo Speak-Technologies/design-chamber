@@ -86,7 +86,7 @@ export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoic
     hover: (p, view) => {
       if (start !== null) return;
       const next = p === null || p.mod ? null : findConnectTarget(p.world, host.items(), view.camera().scale);
-      const changed = (next?.id ?? null) !== (hover?.id ?? null) || (next?.side ?? null) !== (hover?.side ?? null);
+      const changed = next?.id !== hover?.id || next?.side !== hover?.side || next?.at !== hover?.at;
       hover = next;
       if (changed) view.requestOverlay();
     },
