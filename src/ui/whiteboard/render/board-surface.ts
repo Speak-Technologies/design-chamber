@@ -45,7 +45,7 @@ import { baseCanvasSize, baseComposition, baseTransform, boardDpr, nextLevel, TI
 import { buildItemTable, isFramed, withDescendants, type ItemTable, type ViewItem } from '../../model/board/view-items.ts';
 import { createBoardKeys } from '../input/key-input.ts';
 import { createBoardInput, type InputPointer } from '../input/pointer-input.ts';
-import type { BoardPointer, BoardTool, BoardView, BoardViewOptions, BoardViewStats } from './board-view-types.ts';
+import type { BoardPointer, BoardGrab, BoardTool, BoardView, BoardViewOptions, BoardViewStats } from './board-view-types.ts';
 import { createBoardScene, groupScene } from './board-scene.ts';
 import { ensureFaces } from './board-fonts.ts';
 import { drawItem } from './canvas-backend.ts';
@@ -173,16 +173,16 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const now = (): number => win.performance.now();
 
   // ---- scene ----
-  const sceneCtx = (frameOverride?: ReadonlyMap<string, Frame>): SceneContext => ({
+  const sceneCtx = (frameOverride?: ReadonlyMap<string, Frame>, resized = false): SceneContext => ({
     look,
     frameOf: (id) => frameOverride?.get(id) ?? scenes.get(id)?.frame,
     has: (id) => raw.has(id),
     // A preview (an item being dragged) draws its connectors the cheap way.
-    ...(frameOverride !== undefined ? { live: true } : {}),
+    ...(frameOverride !== undefined ? { live: true, drag: { resized } } : {}),
   });
   const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder, ...(options.media !== undefined ? { media: options.media } : {}) });
 
-  const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends });
+  const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends, ...(s.labelBox !== undefined ? { labelBox: s.labelBox } : {}) });
 
   const tiles = createTileLayer({
     backdrop: (ctx, rect, cam, ratio) => {
@@ -535,15 +535,18 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
     }
     activeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const selected = selectedItems();
-    const hover = hoverId !== null && !selectTool.busy() ? (table.byId.get(hoverId) ?? null) : null;
+    // A mind map with one of its branch topics picked shows that topic's ring, not a box round the whole map.
+    const picked = selectedItems();
+    const branchMap = picked.length === 1 && element.dataset.mapBranch === picked[0]?.id;
+    const selected = branchMap ? [] : picked;
+    const hover = hoverId !== null && !selectTool.busy() && !(branchMap && hoverId === element.dataset.mapBranch) ? (table.byId.get(hoverId) ?? null) : null;
     drawOverlay(
       activeCtx,
       camera,
       {
         hover,
         selected,
-        frame: overlayFrame(preview),
+        frame: branchMap ? null : overlayFrame(preview),
         showHandles: !readOnly && preview.handles && tool === 'select' && !selected.some((i) => i.locked),
         hoverHandle,
         activeHandle: preview.activeHandle,
@@ -553,9 +556,17 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       },
       theme,
     );
-    if (typeof tool === 'object' && tool.drawOverlay) {
+    if (tool === 'select' && grabbed === null && !selectTool.busy() && !held) {
+      for (const grab of grabs) {
+        activeCtx.save();
+        grab.draw(activeCtx, view);
+        activeCtx.restore();
+      }
+    }
+    const drawing = hooked();
+    if (drawing?.drawOverlay) {
       activeCtx.save();
-      tool.drawOverlay(activeCtx, view);
+      drawing.drawOverlay(activeCtx, view);
       activeCtx.restore();
     }
     for (const draw of overlays) {
@@ -604,12 +615,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     for (const watch of [...frameWatchers]) watch();
   };
 
-  const resize = (): void => {
+  /** True when the canvases were sized again, which also wipes them. */
+  const resize = (): boolean => {
     const r = element.getBoundingClientRect();
     const nextDpr = boardDpr(win.devicePixelRatio);
     const width = Math.max(1, Math.round(r.width));
     const height = Math.max(1, Math.round(r.height));
-    if (width === size.width && height === size.height && nextDpr === dpr) return;
+    if (width === size.width && height === size.height && nextDpr === dpr) return false;
     if (nextDpr !== dpr) tiles.clear();
     dpr = nextDpr;
     size = { width, height };
@@ -641,6 +653,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (box) setCameraNow(fitFor('page', box), false);
       openFitUntil = until;
     }
+    return true;
   };
 
   /** A view that is not laid out measures 1 x 1: a fit against that lands on the smallest zoom. */
@@ -658,6 +671,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (preview !== IDLE_PREVIEW && preview.frames.size > 0) {
       const pureMove = preview.delta !== null;
       if (pureMove) offset = preview.delta;
+      const ctx = sceneCtx(preview.frames, preview.activeHandle !== null && preview.activeHandle !== 'rotate');
       for (const [id, f] of preview.frames) {
         if (preview.duplicate) continue;
         nextHidden.add(id);
@@ -666,11 +680,11 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         if (item.type === 'connector') {
           // A connector moves by its free ends.
           const moved = offset ? shiftConnector(item, offset.dx, offset.dy) : item;
-          const built = scene.build(moved, placedOf.get(id), sceneCtx(preview.frames));
+          const built = scene.build(moved, placedOf.get(id), ctx);
           if (built) nextScenes.set(id, built);
         } else if (!pureMove) {
           const copy = { ...item, x: f.x, y: f.y, w: f.w, h: f.h, rotation: f.rotation };
-          const built = scene.build(copy, undefined, sceneCtx(preview.frames));
+          const built = scene.build(copy, undefined, ctx);
           if (built) nextScenes.set(id, built);
         }
       }
@@ -682,7 +696,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
             const item = raw.get(c);
             if (!item) continue;
             nextHidden.add(c);
-            const built = scene.build(item, placedOf.get(c), sceneCtx(preview.frames));
+            const built = scene.build(item, placedOf.get(c), ctx);
             if (built) nextScenes.set(c, built);
           }
         }
@@ -802,6 +816,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   // ---- input ----
   const modOf = (p: { ctrl: boolean; meta: boolean }): boolean => (keys.isMac ? p.meta : p.ctrl);
+  const grabs = new Set<BoardGrab>();
+  /** The handle gesture in progress (it owns the pointer as a tool's hook does). */
+  let grabbed: BoardTool | null = null;
+  const hooked = (): BoardTool | null => grabbed ?? (typeof tool === 'object' ? tool : null);
   const toolPointerOf = (p: InputPointer): ToolPointer => ({ world: toWorld(camera, p.screen), screen: p.screen, kind: p.kind, shift: p.shift, alt: p.alt, mod: modOf(p) });
   const boardPointerOf = (p: InputPointer): BoardPointer => ({
     id: p.id,
@@ -859,6 +877,16 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         if (toolOwner === null) toolPointer = null;
         return;
       }
+      if (tool === 'select') {
+        for (const grab of grabs) {
+          const taker = grab.take(boardPointerOf(p), view);
+          if (taker === null || !taker.down(boardPointerOf(p), view)) continue;
+          grabbed = taker;
+          toolOwner = 'hook';
+          markOverlay();
+          return;
+        }
+      }
       toolOwner = 'select';
       run(selectTool.down(toolPointerOf(p)));
       const preview = selectTool.preview();
@@ -867,8 +895,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     },
     toolMove: (p) => {
       if (p.id !== toolPointer) return;
-      if (toolOwner === 'hook' && typeof tool === 'object') {
-        tool.move?.(boardPointerOf(p), view);
+      if (toolOwner === 'hook') {
+        hooked()?.move?.(boardPointerOf(p), view);
         return;
       }
       if (toolOwner !== 'select') return;
@@ -881,8 +909,11 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       toolPointer = null;
       const owner = toolOwner;
       toolOwner = null;
-      if (owner === 'hook' && typeof tool === 'object') {
-        tool.up?.(boardPointerOf(p), view);
+      if (owner === 'hook') {
+        const taker = hooked();
+        grabbed = null;
+        taker?.up?.(boardPointerOf(p), view);
+        markOverlay();
         return;
       }
       if (owner !== 'select') return;
@@ -897,8 +928,11 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const owner = toolOwner;
       toolOwner = null;
       toolPointer = null;
-      if (owner === 'hook' && typeof tool === 'object') {
-        tool.cancel?.(view);
+      if (owner === 'hook') {
+        const taker = hooked();
+        grabbed = null;
+        taker?.cancel?.(view);
+        markOverlay();
         return;
       }
       if (owner !== 'select') return;
@@ -935,6 +969,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       setCursor(idleCursor());
       return;
     }
+    for (const grab of grabs) {
+      const cursor = grab.hover(p ? boardPointerOf(p) : null, view);
+      if (cursor !== null) {
+        setCursor(cursor);
+        return;
+      }
+    }
     const h = p ? selectTool.hover(toolPointerOf(p)) : { id: null, handle: null, cursor: 'default' };
     if (h.id !== hoverId || h.handle !== hoverHandle) {
       hoverId = h.id;
@@ -962,7 +1003,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   // ---- keys ----
-  const doFit = (what: 'page' | 'all' | 'selection', clear = { top: 0, bottom: 0 }): void => {
+  const doFit = (what: 'page' | 'all' | 'selection', clear = options.clearance?.() ?? { top: 0, bottom: 0 }): void => {
     if (!sized()) {
       fitWaiting = what;
       return;
@@ -1051,7 +1092,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
   const media = typeof win.matchMedia === 'function' ? [win.matchMedia('(forced-colors: active)'), win.matchMedia('(prefers-color-scheme: dark)')] : [];
   for (const m of media) m.addEventListener('change', onTheme);
-  const resizeObserver = new ResizeObserver(() => resize());
+  // Told of a new size just before the frame is painted, so it draws there and then: waiting for the next frame would
+  // show the wiped canvas (black) for one.
+  const resizeObserver = new ResizeObserver(() => {
+    if (!resize()) return;
+    if (raf !== 0) win.cancelAnimationFrame(raf);
+    frame(now());
+  });
   resizeObserver.observe(element);
   const fonts = doc.fonts;
   // A face arrived: the layout was measured from the font tables, so only the pixels change.
@@ -1150,10 +1197,44 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     scheme: () => theme.mode,
     item: (id) => raw.get(id),
     itemFrame: (id) => scenes.get(id)?.frame,
+    moving: (id) => !shown.duplicate && shown.frames.has(id),
+    lineEnds: (id) => (previewScenes.get(id) ?? scenes.get(id))?.tips,
+    labelBox: (id) => scenes.get(id)?.labelBox,
+    linePath: (id) => {
+      const hit = scenes.get(id)?.hit;
+      return hit?.kind === 'line' ? hit.points : undefined;
+    },
     hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale }),
     toWorld: (screen) => toWorld(camera, screen),
     toScreen: (world) => toScreen(camera, world),
     requestOverlay: markOverlay,
+    addGrab: (grab) => {
+      grabs.add(grab);
+      markOverlay();
+      return () => {
+        if (grabs.delete(grab)) markOverlay();
+      };
+    },
+    previewItem: (item, keep = false) => {
+      if (keep) {
+        holdShown();
+        return;
+      }
+      const boxes: Box[] = [];
+      for (const id of hidden) pushBox(boxes, id);
+      // Anything held from before is let go: its timer must not clear what is shown now.
+      if (holdPreview !== null) clearTimeout(holdPreview);
+      holdPreview = null;
+      held = false;
+      const built = item === null ? null : scene.build(item, placedOf.get(item.id), sceneCtx());
+      hidden = new Set(built === null || item === null ? [] : [item.id]);
+      previewScenes = new Map(built === null || item === null ? [] : [[item.id, built]]);
+      previewOffset = null;
+      shown = IDLE_PREVIEW;
+      for (const id of hidden) pushBox(boxes, id);
+      invalidate(boxes);
+      markOverlay();
+    },
     addOverlay: (draw) => {
       overlays.add(draw);
       markOverlay();

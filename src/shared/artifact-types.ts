@@ -253,6 +253,8 @@ export type ArtifactState = {
   sessionId: string | null;
   projectDirectory: string | null;
   provisional?: true;
+  /** Made empty by the person in the library, with nothing asked of the agent: it waits for nobody. */
+  byHand?: true;
   comments: TypedComment[];
   systemDecision?: 'ask' | 'none' | 'system' | 'project';
   systemChoiceSeen?: string;
@@ -380,6 +382,7 @@ export const parseArtifactState = (raw: unknown): ArtifactState | null => {
     comments: comments.slice(0, COMMENTS_MAX),
   };
   if (raw.provisional === true) state.provisional = true;
+  if (raw.byHand === true) state.byHand = true;
   const decision = raw.systemDecision;
   if (decision === 'ask' || decision === 'none' || decision === 'system' || decision === 'project') state.systemDecision = decision;
   if (typeof raw.systemChoiceSeen === 'string' && (raw.systemChoiceSeen === 'none' || SYSTEM_ID_PATTERN.test(raw.systemChoiceSeen))) state.systemChoiceSeen = raw.systemChoiceSeen;

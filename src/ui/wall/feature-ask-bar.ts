@@ -1,4 +1,4 @@
-// Phase 1 feature mount (seam S9): the docked ask bar. It fills the bottom dock (S3), listens to
+// Phase 1 feature mount (seam S9): the ask bar and the button that opens it. It fills the bottom dock (S3), listens to
 // the wall's element selection (S4) for the chip, and sends through `flows.ask`.
 
 import { createAskBar, type AskBarHandle } from '../components/ask-bar.ts';
@@ -64,6 +64,7 @@ export const mount: FeatureMount = (ctx) => {
   syncLink();
   syncViewing();
   syncQuiet();
+  if (bar.launcher) ctx.slots.bottomDock.append(bar.launcher);
   ctx.slots.bottomDock.append(bar.el);
   bars.set(ctx.wall, bar);
 

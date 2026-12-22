@@ -550,6 +550,24 @@ export function shapeTextBox(kind: string, b: Box): Box {
 
 // ---- connectors (AD-17) ----
 
+/** How far short of an item an arrow tip stops, for a line of `lineWidth` (the idea is Excalidraw's binding gap). */
+export const arrowGap = (lineWidth: number): number => 4 + lineWidth / 2;
+
+/**
+ * Pulls the start and end flagged in `gapped` back along their last stretch by `gap`. A stretch too short to spare it
+ * is left alone. Changes `points`.
+ */
+export const gapTips = (points: Point[], gapped: readonly [boolean, boolean], gap: number): void => {
+  [0, points.length - 1].forEach((i, end) => {
+    const tip = points[i];
+    const next = points[end === 0 ? 1 : points.length - 2];
+    if (!gapped[end] || tip === undefined || next === undefined) return;
+    const length = Math.hypot(next.x - tip.x, next.y - tip.y);
+    if (length <= gap * 3) return;
+    points[i] = { x: tip.x + ((next.x - tip.x) / length) * gap, y: tip.y + ((next.y - tip.y) / length) * gap };
+  });
+};
+
 /** A connector head's size in board units for a line of `lineWidth`. */
 export const headSize = (lineWidth: number): number => 8 + 3 * Math.max(0, Number.isFinite(lineWidth) ? lineWidth : 0);
 

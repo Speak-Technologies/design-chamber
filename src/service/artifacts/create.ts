@@ -4,7 +4,7 @@
 // state, artifact.json and the type's scaffold files are written, each atomically and each after containment.
 // Any failure removes the folder this call made, so a half-made item never appears in the library.
 
-import { mkdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ARTIFACT_JSON_FILE, ARTIFACT_SCHEMA, artifactTypeOf, type ArtifactState, type ArtifactTypeId } from '../../shared/artifact-types.ts';
@@ -15,7 +15,7 @@ import type { ChangeHub, Logger, SettingsStore } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { isSafeRel } from '../versions-index.ts';
 import { resolveInside, resolvePlainTarget, slugify, uniqueSlug, writeFileAtomic } from '../paths.ts';
-import { folderErrorSentence, isDirectory } from '../root.ts';
+import { folderErrorSentence } from '../root.ts';
 import { notShippedMessage, unsupportedMessage, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
 import { writeArtifactState, type ArtifactStore } from './store.ts';
 
@@ -50,6 +50,21 @@ export const assertCreatable = (registry: ArtifactRegistry, type: string, from: 
   return adapter;
 };
 
+/** The folder refuses writes, or its drive is full: worth saying in words. Any other failure is a bug, and stays one. */
+const FOLDER_REFUSES: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EDQUOT']);
+const sayFolderError = (error: unknown, root: string): unknown =>
+  FOLDER_REFUSES.has((error as NodeJS.ErrnoException | null)?.code ?? '') ? new ApiError('bad-path', folderErrorSentence(error, root)) : error;
+
+/** Whether anything holds the name: a folder, a file, or a link, even one that points nowhere. */
+const isTaken = (target: string): Promise<boolean> =>
+  lstat(target).then(
+    () => true,
+    (error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    },
+  );
+
 export type CreateDeps = {
   settings: SettingsStore;
   store: ArtifactStore;
@@ -82,7 +97,7 @@ export const createArtifact = async (deps: CreateDeps, input: CreateArtifactInpu
 
   // '\0create' can never be a slug, so no item's own lock serialises with creates.
   const slug = await deps.store.withLock('\0create', async () => {
-    const minted = await uniqueSlug(slugify(title), async (candidate) => isDirectory(path.join(root, candidate)));
+    const minted = await uniqueSlug(slugify(title), (candidate) => isTaken(path.join(root, candidate)));
     const dir = await resolveInside(root, [minted]);
     // Not recursive: a folder a design create made meanwhile is refused here, never shared (§A.4 rule 1).
     try {
@@ -93,6 +108,7 @@ export const createArtifact = async (deps: CreateDeps, input: CreateArtifactInpu
     }
     try {
       const state: ArtifactState = { version: 1, type, created: nowIso, brief, sessionId: input.sessionId, projectDirectory: input.projectDirectory, comments: [] };
+      if (input.from === 'library' && brief.trim() === '') state.byHand = true;
       await writeArtifactState(dir, state);
       const contract = { schema: ARTIFACT_SCHEMA, type, title, updated: nowIso };
       await writeFileAtomic(await resolvePlainTarget(dir, [ARTIFACT_JSON_FILE], { allowAbsent: true }), serializeJson(contract), { createDirs: false });
@@ -115,6 +131,8 @@ export const createArtifact = async (deps: CreateDeps, input: CreateArtifactInpu
       throw error;
     }
     return minted;
+  }).catch((error: unknown): never => {
+    throw sayFolderError(error, root);
   });
 
   // Made in Design Chamber: the user's own write, not the agent starting one (no "Writing" strip).

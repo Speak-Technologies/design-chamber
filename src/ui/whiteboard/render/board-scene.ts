@@ -8,7 +8,7 @@
 // (text, style, width), so moving an item, or a theme switch, lays out nothing again.
 
 import { LINE_HEIGHT, type TextLayout } from '../../../shared/board/fonts/layout.ts';
-import { createRouter } from '../../../shared/board/route.ts';
+import { createRouter, routeConnector, routeItems } from '../../../shared/board/route.ts';
 import { buildItem, type ItemContext, type SceneItem, type ScenePrim } from '../../../shared/board/scene/build.ts';
 import { sampleCubic } from '../../../shared/board/scene/shapes.ts';
 import { placeMissing } from '../../../shared/board/placement.ts';
@@ -109,6 +109,8 @@ const toItemScene = (item: BoardItem, node: SceneItem, ctx: SceneContext): ItemS
   aabb: node.bounds,
   hit: hitOf(item, node, ctx),
   ends: node.ends,
+  ...(node.tips !== undefined ? { tips: node.tips } : {}),
+  ...(node.labelBox !== undefined ? { labelBox: node.labelBox } : {}),
   locked: node.locked,
   parent: node.parent !== null && ctx.has(node.parent) ? node.parent : null,
   prims: node.prims,
@@ -153,6 +155,7 @@ export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene =>
   /** The page `place` last answered for, with placement applied, and the router made for it. */
   let placed: BoardPage | null = null;
   let router: ReturnType<typeof createRouter> | null = null;
+  let byId: Map<string, BoardItem> | null = null;
   let placedFor: { items: BoardPage['items']; placement: ReadonlyMap<string, Box> } | null = null;
 
   const route = (): ItemContext['route'] => {
@@ -162,6 +165,25 @@ export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene =>
     return router;
   };
 
+  /** A drag's route (`SceneContext.drag`): only the line's own two items, where they are shown now. */
+  const dragRoute =
+    (ctx: SceneContext, resized: boolean): ItemContext['route'] =>
+    (connector, from, to) => {
+      if (placed === null) return null;
+      byId ??= new Map(placed.items.map((item) => [item.id, item]));
+      const ends: BoardItem[] = [];
+      for (const end of [connector.from, connector.to]) {
+        const id = typeof end === 'object' && end !== null && 'item' in end && typeof end.item === 'string' ? end.item : null;
+        const item = id === null ? undefined : byId.get(id);
+        const frame = item === undefined ? undefined : ctx.frameOf(item.id);
+        if (item === undefined || frame === undefined) continue;
+        // A map's box is the one drawn, never its stored size.
+        const stored = !resized && item.type !== 'mindmap' && positive(item.w) && positive(item.h);
+        ends.push({ ...item, ...frame, ...(stored ? { w: item.w, h: item.h } : {}) });
+      }
+      return routeConnector(connector, routeItems({ ...placed, items: ends }), [], { from, to });
+    };
+
   return {
     place: (page) => {
       if (textCache.size > TEXT_CACHE_MAX) textCache.clear();
@@ -170,6 +192,7 @@ export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene =>
       const placement: ReadonlyMap<string, Box> = needsPlacement(page) ? placeMissing(page) : new Map();
       placed = placement.size === 0 ? page : { ...page, items: page.items.map((item) => placedItem(item, placement.get(item.id))) };
       router = null;
+      byId = null;
       placedFor = { items: page.items, placement };
       return placement;
     },
@@ -186,7 +209,7 @@ export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene =>
         ...(options.timer !== undefined ? { timer: options.timer } : {}),
         ...(options.part !== undefined ? { part: options.part } : {}),
         // A drag draws connectors the cheap way; the route is found again when the item lands.
-        ...(ctx.live === true ? {} : { route: route() }),
+        ...(ctx.drag !== undefined ? { route: dragRoute(ctx, ctx.drag.resized) } : ctx.live === true ? {} : { route: route() }),
       };
       const node = buildItem(withBox, itemCtx);
       return node === null ? null : toItemScene(withBox, node, ctx);

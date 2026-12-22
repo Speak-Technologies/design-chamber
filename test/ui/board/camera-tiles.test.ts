@@ -51,6 +51,16 @@ describe('board camera', () => {
     assert.deepEqual(boardPanBy(cam, Number.POSITIVE_INFINITY, 0), cam);
   });
 
+  test('one wheel notch zooms about 1.2x; a pinch\'s small steps add up smoothly', () => {
+    const cam = { x: 0, y: 0, scale: 1 };
+    for (const notch of [100, 120, 240]) {
+      assert.ok(Math.abs(boardWheelZoom(cam, -notch, { x: 0, y: 0 }).scale - 1.2) < 1e-9, `notch ${notch} in`);
+      assert.ok(Math.abs(boardWheelZoom(cam, notch, { x: 0, y: 0 }).scale - 1 / 1.2) < 1e-9, `notch ${notch} out`);
+    }
+    const pinch = boardWheelZoom(cam, -4, { x: 0, y: 0 }).scale;
+    assert.ok(pinch > 1.01 && pinch < 1.03, `pinch step ${pinch}`);
+  });
+
   test('Ctrl+wheel down zooms out, up zooms in; a plain wheel pans; Shift turns it sideways', () => {
     const cam = { x: 0, y: 0, scale: 1 };
     assert.ok(boardWheelZoom(cam, 100, { x: 0, y: 0 }).scale < 1);

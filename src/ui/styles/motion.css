@@ -74,6 +74,22 @@
   animation: dc-shrink var(--dc-motion-out) var(--dc-ease-exit) forwards;
 }
 
+/* ------------------------------------------------------------------ the ask bar: its box grows from the Ask button */
+
+.dc-ask-box {
+  --dc-grow-from: 0.6;
+}
+.dc-ask[data-dc-motion] .dc-ask-box {
+  animation: dc-grow var(--dc-motion-in-panel) var(--dc-ease-enter) backwards;
+}
+.dc-ask[data-dc-ghost] {
+  animation: dc-fade-out var(--dc-motion-out-panel) var(--dc-ease-exit) forwards;
+}
+.dc-ask[data-dc-ghost] .dc-ask-box {
+  flex: 1;
+  animation: dc-shrink var(--dc-motion-out-panel) var(--dc-ease-exit) forwards;
+}
+
 /* ------------------------------------------------------------------ sheets, dialogs and drawers */
 
 .dc-sheet-panel {
@@ -196,7 +212,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   pointer-events: none !important;
 }
 /* Nothing inside it starts over (a fade-in, a spinner): the copy shrinks as one piece. */
-[data-dc-ghost] *:not(.dc-sheet-panel, .dc-sheet-scrim) {
+[data-dc-ghost] *:not(.dc-sheet-panel, .dc-sheet-scrim, .dc-ask-box) {
   animation: none !important;
   transition: none !important;
 }

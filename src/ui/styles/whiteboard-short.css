@@ -65,7 +65,7 @@
     box-shadow: none;
   }
 
-  /* ---------------------------------------------------------------- the message box, closed until asked for */
+  /* ---------------------------------------------------------------- the message box, over the foot of the board */
   /* It sits on the strip, over the foot of the board, so the tools stay in reach while it is open. */
   .dc-wb-frame > .dc-ask {
     position: absolute;
@@ -74,17 +74,7 @@
     left: 0;
     z-index: 6;
     padding: var(--dc-s1) var(--dc-s2);
-    /* Below the frame (which cuts it off), still in the page for a keyboard and a screen reader. It waits a moment before
-       it goes: a tap that moved the focus to Send (a phone browser that does not focus buttons) still lands. */
-    opacity: 0;
-    transform: translateY(calc(100% + var(--dc-wb-dock) + var(--dc-s2)));
-    transition: transform 160ms ease-in 240ms, opacity 160ms ease-in 240ms;
     box-shadow: var(--oc-sdk-float);
-  }
-  .dc-wb-frame > .dc-ask:is(:focus-within, :has(.dc-ask-status:not([hidden])), :has(.dc-ask-msg:not([hidden]))) {
-    opacity: 1;
-    transform: none;
-    transition: transform 160ms ease-out, opacity 160ms ease-out;
   }
   /* With the keyboard up on a phone the strip is gone (whiteboard.css) and the board has the room above the keyboard. */
   [data-dc-form='phone'][data-dc-keyboard='up'] .dc-wb-frame {
@@ -126,11 +116,13 @@
   .dc-wb-frame > .dc-ask .dc-ask-msg {
     flex: 1 1 100%;
   }
-}
-
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (prefers-reduced-motion: reduce) {
-  .dc-wb-frame > .dc-ask,
-  .dc-wb-frame > .dc-ask:is(:focus-within, :has(.dc-ask-status:not([hidden])), :has(.dc-ask-msg:not([hidden]))) {
-    transition: none;
+  /* Close ends the row. */
+  .dc-wb-frame > .dc-ask .dc-ask-box > .dc-ask-close {
+    position: static;
+    order: 9;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-input.oc-sdk-input) {
+    margin-right: 0;
   }
 }
+

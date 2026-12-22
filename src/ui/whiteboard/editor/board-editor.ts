@@ -14,6 +14,7 @@ import { BLANK_TEMPLATE_ID, countFragmentItems, type BoardTemplate } from '../..
 import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
+import { freeEndOps } from '../../model/board/tools/item-ops.ts';
 import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
 import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
@@ -89,6 +90,7 @@ import {
   putBackAllSentence,
   madeOnly,
   madeTopicOnly,
+  namesNewTopic,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackOnLeaveSentence,
@@ -330,7 +332,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       say(full, 'warning', 'editor-board-full');
       return false;
     }
-    const outcome = doc.apply(ops, label);
+    const last = doc.lastStep();
+    const outcome = doc.apply(ops, label, { join: last !== null && namesNewTopic(last.ops, ops) });
     if (!outcome.ok) say(outcome.message, 'warning');
     return outcome.ok;
   };
@@ -379,6 +382,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onContextMenu: (at) => {
       if (live() && presenting === null) boardMenu(at);
     },
+    // Fit from the zoom control or the keys keeps what it shows clear of the floating bars.
+    clearance: () => (presenting === null ? clearOfBars() : { top: 0, bottom: 0 }),
     onSelectionChange: () => {
       if (!live()) return;
       // Nothing is selected on a board being presented: a long press picks the item under the finger before it is asked.
@@ -628,7 +633,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (patch !== null) tools.applyStyle(patch);
       else commit(ops, label);
     },
+    applyStyle: (patch) => tools.applyStyle(patch),
+    editLabel: (id) => tools.edit(id),
     askAgent: () => askBar.focus(),
+    toggleAsk: () => askBar.toggle(),
     openComment: (id) => {
       if (presenting === null) comments?.open(id);
     },
@@ -821,7 +829,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const itemControls = mountItemControls({
     element: view.element,
     selected: selectedItems,
-    controls: () => [...tools.table.controls(), ...chrome.formatControls()],
+    // Not those of a bar that stepped aside (a mind map branch topic is picked): they cannot take focus.
+    controls: () => [...tools.table.controls(), ...chrome.formatControls()].filter((button) => button.getClientRects().length > 0),
     tableMenu: () => tools.table.openMenu(),
     crop: () => (readOnlyIn(doc.state()) ? null : (id: string) => crop.open(id)),
     announce: (text) => a11y.announce(text),
@@ -969,7 +978,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     organise?.update();
     tools.connect.refresh();
     presenting?.update();
-    askBar.el.hidden = state.board === null;
+    askBar.setAvailable(state.board !== null);
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
       view.element.focus({ preventScroll: true });
@@ -988,6 +997,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       attachChip = false;
     },
     onLeave: () => view.element.focus(),
+    // The toolbar's own Ask the agent opens and closes it.
+    button: () => shell.querySelector<HTMLElement>('.dc-wb-ask'),
+    launcher: false,
+    onState: (ask) => chrome.update({ ask }),
   });
 
   /** The selection on this page, or the part of the page on show when nothing is selected. */
@@ -1340,7 +1353,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     event.preventDefault();
     writeCopy(port, copied.copy, memory);
     pasteRun = { json: copied.copy.json, n: 0 };
-    if (cut && !readOnlyIn(doc.state())) commit(removeOps(board, ids), 'Cut');
+    if (cut && !readOnlyIn(doc.state())) {
+      const removes = removeOps(board, ids);
+      const gone = new Set(removes.flatMap((op) => (op.op === 'remove' ? [op.id] : [])));
+      const shown = view.page();
+      commit([...(shown === null ? [] : freeEndOps(shown, gone, tools.drawnEnd)), ...removes], 'Cut');
+    }
   };
 
   const pasteIn = (event: ClipboardEvent): void => {

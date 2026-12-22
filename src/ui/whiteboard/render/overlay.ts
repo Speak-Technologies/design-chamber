@@ -32,9 +32,19 @@ const polygon = (ctx: CanvasRenderingContext2D, pts: readonly Point[]): void => 
 const outlineItem = (ctx: CanvasRenderingContext2D, camera: Camera, item: ViewItem): void => {
   if (item.hit.kind === 'line') {
     const pts = item.hit.points.map((p) => toScreen(camera, p));
+    ctx.save();
+    // A label sits on its line: the outline stops at its box instead of striking the words through.
+    if (item.labelBox !== undefined) {
+      const at = toScreen(camera, item.labelBox);
+      ctx.beginPath();
+      ctx.rect(-1e5, -1e5, 2e5, 2e5);
+      ctx.rect(at.x, at.y, item.labelBox.w * camera.scale, item.labelBox.h * camera.scale);
+      ctx.clip('evenodd');
+    }
     ctx.beginPath();
     pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
     ctx.stroke();
+    ctx.restore();
     return;
   }
   polygon(ctx, frameCorners(item.frame).map((p) => toScreen(camera, p)));

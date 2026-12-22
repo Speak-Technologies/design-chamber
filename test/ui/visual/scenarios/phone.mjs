@@ -106,6 +106,7 @@ const keyboardCases = async ({ PHONE, openPage, check, checkSoon, listReady, thu
     check((await shown('.dc-bottom-dock')) && (await p.guest('return doc.querySelector(".dc-composer textarea")?.value')) === 'Typed above the keyboard', `${tag}: the keyboard goes and the ask bar is back, the words kept`);
 
     // The ask bar stays when the keyboard is up for the ask bar itself.
+    await p.openAsk();
     await p.guest('doc.querySelector(".dc-ask-input").focus(); return true');
     await keyboard(keyboards[0]);
     check(await shown('.dc-ask-input'), `${tag}: typing in the ask bar keeps it, card open or not`);

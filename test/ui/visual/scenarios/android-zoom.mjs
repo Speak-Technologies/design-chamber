@@ -67,6 +67,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, wallRe
       if (name === 'phone-390') {
         await p.guest(`win.__dcFake.linkDesign(${q(SLUG)}, null)`);
         await p.waitFor('return doc.querySelector(".dc-ask-input")?.placeholder === "Ask the agent. This starts a new chat."', 'the ask bar to start a new chat', 6000);
+        await p.openAsk();
         await p.type('.dc-ask-input', 'Not working');
         await p.click('.dc-ask .oc-sdk-btn');
         const started = async () => JSON.parse(await p.host('JSON.stringify(window.__host.sessionsStarted)'));

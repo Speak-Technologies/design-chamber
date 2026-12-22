@@ -1056,11 +1056,16 @@ export const createFakeBackend = (): FakeBackend => {
       if (at >= 0) artifactList[at] = summary;
       emit(summary.slug, 'design');
     },
+    removeArtifact: (slug) => {
+      const at = artifactList.findIndex((item) => item.slug === slug);
+      if (at >= 0) artifactList.splice(at, 1);
+      emit(slug, 'removed');
+    },
   });
   // Safe: the board handlers answer the shapes `ApiRoutes` declares for their keys; the map loses the per-key link.
   const anyHandlers = handlers as Record<string, unknown>;
   Object.assign(anyHandlers, whiteboards.handlers);
-  for (const key of ['GET /designs/:slug', 'GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug'] as const) {
+  for (const key of ['GET /designs/:slug', 'GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug', 'DELETE /designs/:slug'] as const) {
     anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
   }
 

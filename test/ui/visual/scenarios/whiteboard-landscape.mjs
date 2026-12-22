@@ -146,8 +146,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
 
       // ------------------------------------------------------------ ask
       if (part('ask')) {
-        const closed = await p.guest(`const a = doc.querySelector('.dc-wb-frame > .dc-ask'); const r = a.getBoundingClientRect(); const b = doc.querySelector('.dc-wb-surface').getBoundingClientRect(); return { top: Math.round(r.top), vh: win.innerHeight, overBoard: r.top < b.bottom && r.bottom > b.top }`);
-        check(closed.top >= closed.vh - 1 && !closed.overBoard, `${tag}: the message box is out of the way until asked for (top ${closed.top} of ${closed.vh})`);
+        const closed = () => p.guest(`return getComputedStyle(doc.querySelector('.dc-wb-frame > .dc-ask:not([data-dc-ghost])')).display === 'none'`);
+        check(await closed(), `${tag}: the message box is out of the way until asked for`);
         // Tap 1: Ask. The box opens and has the keyboard.
         await tapOn(p, '.dc-wb-ask');
         await sleep(400);
@@ -166,11 +166,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(prompt?.purpose === 'ask' && prompt?.text === 'Group these into themes', `${tag}: it is the message that was typed (${prompt?.text})`);
         await checkSoon(() => p.guest('return /chat/i.test(doc.querySelector(".dc-ask-status")?.textContent ?? "") && doc.querySelector(".dc-ask-status").getBoundingClientRect().top < win.innerHeight'), `${tag}: the box says where the message went, in view`);
         await p.shot(`${tag}-04-sent`);
-        // Done: a tap on the board closes it again and the board has its room back.
-        const box = await p.guest('const r = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.45 }');
-        await tap(p, box);
-        // The confirmation stays for a few seconds, then the box is gone.
-        await checkSoon(() => p.guest('return doc.querySelector(".dc-wb-frame > .dc-ask").getBoundingClientRect().top >= win.innerHeight - 1'), `${tag}: a tap on the board and a few seconds later the message box is closed again`, 10000);
+        // Done: its × shuts it and the board has its room back.
+        await tapOn(p, '.dc-ask-close');
+        await checkSoon(closed, `${tag}: a tap on × shuts the message box`);
         const after = await room(p, 200, size.width * 0.6);
         check(after.wide >= size.width * 0.6 && after.high >= 200, `${tag}: with the box closed the board has its room (${after.wide} px wide, ${after.high} px tall)`);
       }

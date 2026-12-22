@@ -53,7 +53,7 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
   Neighbours never move. With something below and to the right, it can still cover one (KI-521).
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
-- **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber." A board an agent made links to its chat by itself ([Which chat a design belongs to](design-checks.md#which-chat-a-design-belongs-to)).
+- **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. The same route renames a board (body `{ "title": "…" }`): the name is kept in `artifact.json` beside the agent's own keys, and the folder keeps its name. The route takes `title` and `sessionId` only: a project change answers "Whiteboards can't do that in this version of Design Chamber.", and any other key is refused. A board an agent made links to its chat by itself ([Which chat a design belongs to](design-checks.md#which-chat-a-design-belongs-to)).
 
 ## Pictures and videos (W2)
 Pictures and videos live in the board's `assets/` folder. The editor adds them through the service,
@@ -150,6 +150,25 @@ never by writing a file itself.
 - **Colours and sizes** all come from the board palette and host tokens; strokes keep their own colour in forced colours,
   the cursor and handles use system colours.
 
+## Connectors
+- **Making one.** Drag with the Connector or Line tool, drag from a dot outside a selected item (mouse and pen only), or
+  use Connect to…. A click, or a drag that never leaves where it began, makes nothing and the tool stays picked.
+  A dot that would sit on a neighbouring item is not shown, so a click there selects the neighbour. An item lying on a
+  bigger one keeps its dots.
+- **Where an end goes.** It takes the item whose outline is nearest; a much smaller item lying over it wins when the
+  pointer is inside both. Near the middle of a side the end keeps the middle, elsewhere on the edge it keeps that spot,
+  and well inside the item it is free to slide to the side facing the other end. **Ctrl (Cmd on a Mac) held** leaves
+  the end where it is, attached to nothing.
+- **Changing one.** A selected connector has a handle on each end: drag it onto another item or onto empty board. The
+  other end stays as it was. The toolbar sets straight, right angles or curved, the colour, the arrowheads, the
+  thickness, dashed and the label, using fields older builds already read.
+- **Deleting a joined item** keeps the line, with that end free where it was. One Undo brings both back.
+- **How it runs.** Between two items a right-angle line first tries a plain way with one or two corners, and only goes
+  searching when something is in the way or there is no room. A turned item is met on its outline as drawn, during a
+  drag or a turn too. An arrow
+  tip stops a few units short of the item it points at. These are worked out when the board is drawn, so boards made
+  earlier may look slightly different.
+
 ## Emoji and Connect to… (PR 6b)
 - **An emoji is an `emoji` item**, the kind the board has had since W-T0: `{ "type": "emoji", "char": "😃", x, y, w: 64, h: 64, "by": "user" }`,
   optionally `in` a section. No new kind and no schema change, so an older build reads it as the same thing. It moves,
@@ -191,7 +210,7 @@ never by writing a file itself.
   grid gives way and shows at least two whole rows (16 whole cells at 844 x 390 and 667 x 375, 24 at 932 x 430). Other
   popovers keep their place beside their button; the shared popover only fills the window when it is asked to (`tall`) and
   neither side of its button has the room it needs. The More tools menu is cut to the room it has and scrolls, never past
-  the window's edge. The rest of the short layout (docked tool strip, closed message box) is in `pages/whiteboard.md`.
+  the window's edge. The rest of the short layout (docked tool strip, the message box) is in `pages/whiteboard.md`.
 
 ## Built-in widgets (WP-W8)
 - **Three widgets:** Counter, Checklist and Timer, added from Insert (3 clicks: Insert, the kind, done). Each is a
@@ -217,6 +236,26 @@ never by writing a file itself.
   says Undo brings the other back.
 - **A widget this version doesn't have** (for example `poll`) still opens. It is a grey box saying it isn't available,
   and it is saved back exactly as it was.
+
+## Mind maps with a mouse
+
+- **Adding.** The picked topic has a small + where the new topic will appear: one for a child, one for a sibling (none
+  for a sibling on the central topic). They act on the press, stay while a topic is typed in, and go when the board is
+  read only, the map is locked, or the zoom is under 45%. Phones keep the bar under the topic.
+- **Nothing over the topics.** While a topic other than the central one is picked, the board draws no box round the
+  whole map and hides the bar for the whole map (Move to page, Link, Connect to). Picking the central topic, or Escape,
+  brings them back. On a topic, the text formatting bar shows only while words are selected (touch screens keep it).
+- **Empty topics.** Enter or Tab in an empty topic with nothing under it finishes instead of adding another, and takes
+  back one just made. A + pressed there adds nothing either and the topic stays open. A double-click on a + adds one topic.
+- **One Undo for a new topic.** Adding a topic and typing its first words is one step, so Undo takes the topic away
+  and Redo brings it back with its words. Renaming it later is a step of its own.
+- **Dragging.** The whole branch rides below the pointer. The new parent is ringed, with a dashed empty slot or a line
+  between two siblings, and a sentence says the place ("Add under ...", "Under ..., before ...", "New main branch,
+  before ..."). The gap between two siblings counts as before or after the nearer one.
+  Dragging the whole map by its central topic hides the topic's ring and buttons until it lands.
+- **Colours stay.** An edit that would repaint a main branch also writes the colour it had into the file, in the same
+  undo step. A new main branch takes a colour no other has; a main branch moved under another takes that one's.
+- **Fit** (the button, the menu and the keys) keeps what it shows clear of the bars over the board.
 
 ## The agent's drawings (WP-W7)
 - An `illustration` item is drawn from its own paths, in the board's colours, on screen, in thumbnails, exports and

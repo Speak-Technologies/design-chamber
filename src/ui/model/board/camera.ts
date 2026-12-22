@@ -46,9 +46,16 @@ export const boardZoomAt = (camera: Camera, scale: number, at: Point): Camera =>
 
 export const boardZoomBy = (camera: Camera, factor: number, at: Point): Camera => (Number.isFinite(factor) && factor > 0 ? boardZoomAt(camera, camera.scale * factor, at) : camera);
 
-/** Ctrl/Cmd + wheel and the trackpad pinch (which Chrome sends as a Ctrl + wheel): zoom around the cursor. */
+/** The most one wheel event changes the zoom: a mouse notch (100 or more px) is 1.2x. */
+export const BOARD_WHEEL_STEP_MAX = 1.2;
+const WHEEL_DELTA_MAX = Math.log(BOARD_WHEEL_STEP_MAX) / WHEEL_ZOOM_RATE;
+
+/**
+ * Ctrl/Cmd + wheel and the trackpad pinch (which Chrome sends as a Ctrl + wheel): zoom around the cursor. A pinch comes
+ * as many small deltas and follows the fingers; a wheel notch is one big delta, held to `BOARD_WHEEL_STEP_MAX`.
+ */
 export const boardWheelZoom = (camera: Camera, deltaY: number, at: Point): Camera =>
-  Number.isFinite(deltaY) ? boardZoomAt(camera, camera.scale * Math.exp(-clamp(deltaY, -200, 200) * WHEEL_ZOOM_RATE), at) : camera;
+  Number.isFinite(deltaY) ? boardZoomAt(camera, camera.scale * Math.exp(-clamp(deltaY, -WHEEL_DELTA_MAX, WHEEL_DELTA_MAX) * WHEEL_ZOOM_RATE), at) : camera;
 
 /** Move by screen px. */
 export const boardPanBy = (camera: Camera, dx: number, dy: number): Camera =>

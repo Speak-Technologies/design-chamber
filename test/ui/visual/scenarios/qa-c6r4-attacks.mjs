@@ -37,6 +37,7 @@ export const run = async (helpers) => {
       }
     };
     await openDesign(p, true);
+    await p.openAsk();
     await p.type('.dc-ask-input', 'Half a message');
     await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
     await p.click('.oc-sdk-popup [role=menuitem]', { text: 'Find and replace' });

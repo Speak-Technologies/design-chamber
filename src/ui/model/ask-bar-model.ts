@@ -17,10 +17,10 @@ export type AskKey = { key: string; shift: boolean; ctrl: boolean; meta: boolean
  * What a key press in the textarea does. `newline` is the browser's own behaviour (the view does
  * not prevent it). Nothing special while an IME is composing: Enter there confirms a candidate.
  */
-export const askKeyAction = (press: AskKey, state: { hasChip: boolean }): 'send' | 'newline' | 'clear-chip' | 'leave' | null => {
+export const askKeyAction = (press: AskKey): 'send' | 'newline' | 'close' | null => {
   if (press.composing) return null;
   if (press.key === 'Enter') return press.shift ? 'newline' : 'send';
-  if (press.key === 'Escape') return state.hasChip ? 'clear-chip' : 'leave';
+  if (press.key === 'Escape') return 'close';
   return null;
 };
 

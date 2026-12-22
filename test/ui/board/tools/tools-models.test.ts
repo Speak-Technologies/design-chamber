@@ -5,7 +5,7 @@ import { applyOps, invertOps } from '../../../../src/shared/board/ops.ts';
 import type { BoardFile, BoardItem, BoardOp, BoardPage } from '../../../../src/shared/board/schema.ts';
 import { CONNECTORS, SHAPES, TOOLS } from '../../../../src/ui/whiteboard/chrome/toolbar-model.ts';
 import { clickBox, containerFor, dragBox, newItemOps, nextSectionTitle, pageTaken, toolTable, type ToolItem } from '../../../../src/ui/model/board/tools/create.ts';
-import { clickEnds, connectorOps, distinctEnds, endJson, findConnectTarget } from '../../../../src/ui/model/board/tools/connect.ts';
+import { connectorOps, endJson, findConnectTarget, tooShortToKeep } from '../../../../src/ui/model/board/tools/connect.ts';
 import { deleteOps, duplicateOps } from '../../../../src/ui/model/board/tools/item-ops.ts';
 import { frameOffset } from '../../../../src/ui/model/board/mindmap/geometry.ts';
 import { roundUnit } from '../../../../src/ui/model/board/geometry.ts';
@@ -162,29 +162,33 @@ describe('connectors (AD-17)', () => {
     assert.equal(findConnectTarget({ x: 50, y: 50 }, items, 1, 'a'), null);
   });
 
-  test('ends: attached (auto or fixed) or free; both ends on one item leave the second free', () => {
+  test('ends: attached (auto or fixed) or free', () => {
     const a = findConnectTarget({ x: 30, y: 30 }, items, 1);
     const b = findConnectTarget({ x: 350, y: 1 }, items, 1);
     assert.ok(a && b);
     assert.deepEqual(endJson({ target: a }), { item: 'a' });
     assert.deepEqual(endJson({ target: b }), { item: 'b', side: 'top', at: 0.5 });
     assert.deepEqual(endJson({ point: { x: 1.004, y: 2 } }), { x: 1, y: 2 });
-    const same = distinctEnds({ target: a }, { target: a }, { x: 70, y: 70 });
-    assert.deepEqual(same.to, { point: { x: 70, y: 70 } });
   });
 
-  test('a click makes a short arrow from the item’s right side', () => {
+  test('a drag that ends where it began makes no line', () => {
     const a = findConnectTarget({ x: 30, y: 30 }, items, 1);
-    assert.ok(a);
-    const ends = clickEnds({ target: a });
-    assert.deepEqual(endJson(ends.from), { item: 'a', side: 'right', at: 0.5 });
-    assert.deepEqual(endJson(ends.to), { x: 260, y: 50 });
+    const b = findConnectTarget({ x: 350, y: 1 }, items, 1);
+    assert.ok(a && b);
+    // Still on the start item, or a stub's length from it: nothing. Past that, or on another item: a line.
+    assert.equal(tooShortToKeep({ target: a }, { point: { x: 70, y: 70 } }), true);
+    assert.equal(tooShortToKeep({ target: a }, { point: { x: 120, y: 50 } }), true);
+    assert.equal(tooShortToKeep({ target: a }, { point: { x: 130, y: 50 } }), false);
+    assert.equal(tooShortToKeep({ target: a }, { target: a }), true);
+    assert.equal(tooShortToKeep({ target: a }, { target: b }), false);
+    assert.equal(tooShortToKeep({ point: { x: 0, y: 0 } }, { point: { x: 10, y: 10 } }), true);
+    assert.equal(tooShortToKeep({ point: { x: 0, y: 0 } }, { point: { x: 100, y: 0 } }), false);
   });
 
   test('the connector takes the last connector style and is one add', () => {
     const p = page([{ id: 'a', type: 'sticky', x: 0, y: 0 }, { id: 'b', type: 'sticky', x: 300, y: 0 }]);
     const style = rememberStyle(DEFAULT_TOOL_STYLE, new Set(['connector']), { lineStyle: 'dashed', headStart: 'circle' });
-    const made = connectorOps(p, { target: { id: 'a', side: 'auto', point: { x: 0, y: 0 }, anchors: [], frame: { x: 0, y: 0, w: 1, h: 1, rotation: 0 } } }, { point: { x: 500, y: 0 } }, style.connector, pageTaken(p));
+    const made = connectorOps(p, { target: { id: 'a', side: 'auto', at: 0.5, point: { x: 0, y: 0 }, anchors: [], frame: { x: 0, y: 0, w: 1, h: 1, rotation: 0 } } }, { point: { x: 500, y: 0 } }, style.connector, pageTaken(p));
     assert.deepEqual(made.item, { id: 'connector_1', type: 'connector', from: { item: 'a' }, to: { x: 500, y: 0 }, route: 'elbow', heads: { start: 'circle', end: 'arrow' }, line: { style: 'dashed' } });
     assert.equal(run(p, made.ops).items.length, 3);
     // A line is straight with no heads.
@@ -224,6 +228,18 @@ describe('delete and duplicate (one transaction each)', () => {
     assert.deepEqual(deleteOps(nested, ['outer'])[0], { op: 'set', id: 'keep', props: { in: null } });
     const after = run(nested, deleteOps(nested, ['outer']));
     assert.deepEqual(after.items.map((i) => [i.id, i.in ?? null]), [['keep', null]]);
+  });
+
+  test('deleting an item frees the connector ends on it where they were drawn, undone in one step', () => {
+    const tips: Record<string, { from: { x: number; y: number }; to: { x: number; y: number } }> = { c: { from: { x: 58, y: 34 }, to: { x: 300, y: 34 } }, d: { from: { x: 58, y: 34 }, to: { x: 900, y: 900 } } };
+    const ops = deleteOps(p, ['a'], (connector, end) => tips[connector.id]?.[end] ?? null);
+    assert.deepEqual(ops, [
+      { op: 'set', id: 'c', props: { from: { x: 58, y: 34 } } },
+      { op: 'set', id: 'd', props: { from: { x: 58, y: 34 } } },
+      { op: 'remove', id: 'a' },
+    ]);
+    const after = run(p, ops);
+    assert.deepEqual(run(after, invertOps(file(p), ops)).items, p.items);
   });
 
   test('duplicating keeps a section’s contents inside the copy and joins copied connectors to the copies', () => {

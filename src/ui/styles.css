@@ -1078,6 +1078,9 @@ body {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* Never scrolls, not even to reveal a focused field: the camera alone moves the content, and a scrolled wall would put
+     every press a little off what is under the pointer. It matters now that the stage gets shorter as the ask box opens. */
+  overflow: clip;
   outline: none;
   touch-action: none;
   user-select: none;
@@ -2117,7 +2120,7 @@ body {
 /* ===== end build strip ===== */
 
 /* ===== Phase 1: ask bar (feat/ask-bar-send-pin) ===== */
-/* The prompt docked under the design (seam S3). One box holds the chip, the text and Send. */
+/* The prompt docked under the design (seam S3), hidden until asked for. One box holds the chip, the text, Send and Close. */
 .dc-ask {
   padding: var(--dc-s3) var(--dc-s4);
   border-top: 1px solid var(--dc-hair);
@@ -2281,6 +2284,123 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+/* Close sits in the box's top corner; the chips and the text keep clear of it. */
+.dc-ask-box {
+  position: relative;
+}
+.dc-ask-box > .dc-ask-close {
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+}
+.dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra) {
+  margin-right: var(--dc-s6);
+}
+.dc-ask .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  width: auto;
+  margin-right: var(--dc-s6);
+}
+[data-dc-pointer='coarse'] .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra) {
+  margin-right: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-ask .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  min-height: var(--dc-touch);
+  margin-right: var(--dc-touch);
+}
+/* The small button that opens it, over the bottom right of the canvas: a line of no height holds it just above the box. */
+.dc-ask-corner {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  height: 0;
+}
+.dc-ask-corner[hidden] {
+  display: none;
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch {
+  position: absolute;
+  right: var(--dc-s3);
+  bottom: var(--dc-s3);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch[aria-expanded='true'] {
+  border-color: var(--oc-primary);
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch:focus-visible {
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-ask-corner > .oc-sdk-btn.dc-ask-launch {
+  min-height: var(--dc-touch);
+}
+/* The canvas's minimap shares that corner: it sits above the button. */
+.dc-design:has(.dc-ask-launch) .dc-minimap {
+  bottom: calc(var(--dc-s3) + var(--dc-s6) + var(--dc-s2));
+}
+[data-dc-pointer='coarse'] .dc-design:has(.dc-ask-launch) .dc-minimap {
+  bottom: calc(var(--dc-s3) + var(--dc-touch) + var(--dc-s2));
+}
+/* A short window (a phone on its side, a small tablet): with the box open the canvas is too low to hold the minimap,
+   which would cover the zoom controls above it. It steps aside until the box is shut. */
+@media (max-height: 620px) {
+  .dc-design:has(.dc-bottom-dock > .dc-ask:not([hidden])) .dc-minimap {
+    display: none;
+  }
+}
+/* An unsent message: a dot in the button's corner (its name says so too). */
+:is(.dc-wb-ask, .dc-syspg-askbtn)[data-draft] {
+  position: relative;
+}
+:is(.dc-ask-launch, .dc-wb-ask, .dc-syspg-askbtn)[data-draft]::after {
+  content: '';
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+  width: var(--dc-s2);
+  height: var(--dc-s2);
+  border-radius: 50%;
+  background: currentColor;
+}
+/* The small buttons' own padding would put the label under the dot. The tool bar's button has the room already. */
+.oc-sdk-btn:is(.dc-ask-launch, .dc-syspg-askbtn)[data-draft] {
+  padding-right: var(--dc-s4);
+}
+/* Short and touch screens (`data-compact`): one row. The chip and a refusal keep their own rows above it, and the
+   target line shows only when it has a reason to give, as in the rail. */
+.dc-ask[data-compact] {
+  padding: var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-msg) {
+  flex-basis: 100%;
+  margin-right: 0;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-right: 0;
+  order: 1;
+}
+.dc-ask[data-compact] .dc-ask-foot {
+  order: 2;
+}
+.dc-ask[data-compact] .dc-ask-target[data-reason='none'] {
+  display: none;
+}
+.dc-ask[data-compact] .dc-ask-foot:has(.dc-ask-target:not([data-reason='none'], [hidden])) {
+  flex-basis: 100%;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-close {
+  position: static;
+  order: 3;
 }
 /* ===== end ask bar ===== */
 

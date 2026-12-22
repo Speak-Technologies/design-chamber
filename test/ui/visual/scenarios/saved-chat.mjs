@@ -27,6 +27,7 @@ export const run = async ({ openPage, check, checkSoon, listReady }) => {
   };
 
   const ask = async (p, words) => {
+    await p.openAsk();
     await p.type('.dc-ask-input', words);
     await p.click('.dc-ask .oc-sdk-btn');
   };

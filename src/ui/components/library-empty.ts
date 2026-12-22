@@ -20,6 +20,8 @@ export type LibraryEmptyHandlers = {
    * that starts one from a system the project already has (the approved canvas's First run board).
    */
   firstRun?: { onNewSystem: () => void; onExistingSystem: () => void };
+  /** First run on the rail: a second action that opens an empty whiteboard (the page's tile row has its own). */
+  onBlankBoard?: () => void;
   /** First run on the page: the tile row stands in for the action and the system button (it has a Design system tile). */
   tiles?: HTMLElement;
 };
@@ -52,6 +54,10 @@ export const mountLibraryEmpty = (wrap: HTMLElement, model: LibraryEmpty, handle
     return;
   }
   mountEmpty(wrap, { title: model.title, body: model.body, action: { label: model.actionLabel ?? ACTION_LABEL[model.action], onClick: handlers.onAction } });
+  if (model.kind === 'no-designs' && handlers.onBlankBoard) {
+    const blank = btn({ label: 'Blank whiteboard', variant: 'outline', size: 'sm', icon: 'whiteboard', onClick: handlers.onBlankBoard });
+    (wrap.querySelector('.oc-sdk-empty-action') ?? wrap).append(blank.el);
+  }
   if (model.kind === 'no-designs' && handlers.firstRun) {
     const { onNewSystem, onExistingSystem } = handlers.firstRun;
     const more = btn({ label: 'Start a design system', variant: 'outline', size: 'sm', icon: 'system', onClick: onNewSystem });

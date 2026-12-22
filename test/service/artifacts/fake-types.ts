@@ -36,6 +36,8 @@ export const beforeDataRegistry = (): ArtifactRegistry => {
 export type FakeAdapterOptions = {
   /** Replaces the scaffold (a test of a bad path or a failing write). */
   scaffold?: ArtifactAdapter['scaffold'];
+  /** Replaces the card's facts (a test of what happens while the item is being read). */
+  summarize?: ArtifactAdapter['summarize'];
 };
 
 export const fakeAdapter = (types: readonly Readonly<ArtifactTypeSpec>[], id: FakeTypeId, options: FakeAdapterOptions = {}): ArtifactAdapter => {
@@ -43,10 +45,12 @@ export const fakeAdapter = (types: readonly Readonly<ArtifactTypeSpec>[], id: Fa
   if (spec === undefined) throw new Error(`no spec for ${id}`);
   return {
     spec,
-    summarize: async (dir) => {
-      const text = await readFile(path.join(dir, CONTENT_FILE[id]), 'utf8').catch(() => '');
-      return { pending: text.trim() === '', counts: [], warnings: [] };
-    },
+    summarize:
+      options.summarize ??
+      (async (dir) => {
+        const text = await readFile(path.join(dir, CONTENT_FILE[id]), 'utf8').catch(() => '');
+        return { pending: text.trim() === '', counts: [], warnings: [] };
+      }),
     scaffold: options.scaffold ?? (() => [{ rel: CONTENT_FILE[id], bytes: new TextEncoder().encode('') }]),
     check: {
       static: async () => ({ findings: [] }),

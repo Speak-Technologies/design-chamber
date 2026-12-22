@@ -15,7 +15,7 @@ import { BOARD_TEXT_MAX } from '../../../shared/limits.ts';
 import { LINE_HEIGHT } from '../../../shared/board/fonts/layout.ts';
 import { measureTopic } from '../../../shared/board/mindmap/layout.ts';
 import { toOutline } from '../../../shared/board/mindmap/outline.ts';
-import { addChild, addSibling, deleteTopic, flattenTopics, newTopicId, outdentTopic, reorderTopic, setCollapsed, setTopicText, type MapRef, type TopicEdit } from '../../../shared/board/mindmap/tree.ts';
+import { addChild, addSibling, deleteTopic, flattenTopics, isAncestor, newTopicId, outdentTopic, reorderTopic, setCollapsed, setTopicText, type MapRef, type TopicEdit } from '../../../shared/board/mindmap/tree.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { SceneLook } from '../../../shared/board/scene/build.ts';
 import { findTopic, freeId } from '../../../shared/board/ops.ts';
@@ -25,7 +25,8 @@ import { openMenu, type MenuEntry } from '../../components/kit.ts';
 import { visibleWorld } from '../../model/board/camera.ts';
 import { centerOf, type Box, type Point } from '../../model/board/geometry.ts';
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
-import { dropEdit, dropTarget, type DropTarget } from '../../model/board/mindmap/drop.ts';
+import { keepBranchColours } from '../../model/board/mindmap/colours.ts';
+import { dropEdit, dropTarget, landingOf, type DropTarget } from '../../model/board/mindmap/drop.ts';
 import { convertToStickies, keptTopicOps, newMapOps, pageTopicIds, pasteOutline } from '../../model/board/mindmap/edits.ts';
 import { badgeAt, mapGeometry, positionAt, togglePoint, topicAt, topicTextSize, typedBox, TOPIC_PADDING, type MapGeometry, type TopicGeo } from '../../model/board/mindmap/geometry.ts';
 import { keyInputOf, mapKeyAction, typingKeyAction, type MapKeyAction } from '../../model/board/mindmap/keys.ts';
@@ -40,6 +41,7 @@ import type { ChromeTheme } from '../render/chrome-theme.ts';
 import type { TextEditor } from '../text-editor/text-editor.ts';
 import { mountMapChrome } from './map-chrome.ts';
 import { drawDrag, drawMapScene, drawToggle, ringTopic, TOGGLE_GAP, TOGGLE_PX, type DragDraw } from './map-overlay.ts';
+import { plusSpots } from './plus-spots.ts';
 import { mapDraw, sceneOfMap } from './map-scene.ts';
 
 export type MapFocus = { map: string; topic: string };
@@ -93,6 +95,11 @@ export type MindMapController = {
 /** How long a new topic or map may take to come back from the doc before the controller stops waiting for it. */
 const MADE_WAIT_MS = 3000;
 const DOUBLE_MS = 400;
+/** A press this soon and this near after one on a + is the rest of a double-click (ms, screen px). */
+const PLUS_DOUBLE_MS = 500;
+const PLUS_DOUBLE_PX = 8;
+/** How far below the pointer a dragged branch rides (screen px). */
+const CARRY_GAP_PX = 18;
 /** Words of the central topic a new map starts with (selected, so typing replaces them). */
 export const NEW_MAP_TEXT = 'Main idea';
 export const DETACH_HINT = 'Let go to make it a new mind map';
@@ -182,7 +189,22 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     return null;
   };
 
+  /**
+   * Marks the board while a branch topic is picked: the view then draws no box round the whole map and the bar for the
+   * map steps aside (styles/whiteboard-mindmap.css), so nothing covers the topics.
+   */
+  const syncBranch = (): void => {
+    const f = currentFocus();
+    const topic = f === null ? undefined : geometryOf(f.map)?.byId.get(f.topic);
+    const next = f !== null && topic !== undefined && topic.parent !== null ? f.map : undefined;
+    if (element.dataset.mapBranch === next) return;
+    if (next === undefined) delete element.dataset.mapBranch;
+    else element.dataset.mapBranch = next;
+    view.requestOverlay();
+  };
+
   const notify = (): void => {
+    syncBranch();
     for (const listener of listeners) listener();
   };
 
@@ -202,8 +224,8 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
 
   // ---- changes ----
   const chrome = mountMapChrome(view.domLayer, {
-    addChild: () => runKey({ kind: 'add-child' }),
-    addSibling: () => runKey({ kind: 'add-sibling', where: 'after' }),
+    addChild: () => addFromButton('child'),
+    addSibling: () => addFromButton('sibling'),
     toggle: () => runKey({ kind: 'toggle' }),
     remove: () => runKey({ kind: 'delete' }),
     menu: (anchor) => openMapMenu(anchor),
@@ -240,13 +262,19 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     step();
   };
 
+  /** One step on `map`, with the branch colours it would repaint written down in it. */
+  const commitMap = (map: string, ops: BoardOp[], label: string): void => {
+    const item = mapItem(map);
+    deps.commit(item === undefined ? ops : [...ops, ...keepBranchColours(item, ops)], label);
+  };
+
   /** Commit a gesture's edit, or say why it can't be done. */
   const apply = (map: string, edit: TopicEdit, label: string, then: 'select' | 'edit' = 'select'): boolean => {
     if (!edit.ok) {
       say(edit.message);
       return false;
     }
-    if (edit.ops.length > 0) deps.commit(edit.ops, label);
+    if (edit.ops.length > 0) commitMap(map, edit.ops, label);
     // Only the adds open the new topic for typing (`then` 'edit'): it is one just made.
     if (edit.select !== null) whenShown(map, edit.select, then, then === 'edit');
     return true;
@@ -351,24 +379,52 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     if (action === null) return false;
     e.preventDefault();
     e.stopPropagation();
-    // Enter and Tab go on to the next topic: an empty one just made stays (it is where the next goes from).
-    chaining = action.kind === 'finish-and-add';
+    // Enter and Tab go on to the next topic, but never from an empty one: that finishes (and takes back one just
+    // made), so no blank bubbles are left behind.
+    const blank = e.target instanceof win.HTMLTextAreaElement && isBlankLeaf(map, id, e.target.value);
+    finishTyping(map, id, action.kind === 'finish-and-add' && !blank ? action.add : null);
+    return true;
+  };
+
+  /** An empty topic with nothing under it, other than the central one: nothing is added from it. */
+  const isBlankLeaf = (map: string, id: string, words: string): boolean => {
+    const topic = geometryOf(map)?.byId.get(id);
+    return words.trim() === '' && topic !== undefined && topic.parent !== null && topic.children === 0;
+  };
+
+  const addAction = (add: 'child' | 'sibling'): MapKeyAction => (add === 'child' ? { kind: 'add-child' } : { kind: 'add-sibling', where: 'after' });
+
+  /** Close the field of `id`, saving its words (their own undo step), and add one more topic from it when asked to. */
+  const finishTyping = (map: string, id: string, add: 'child' | 'sibling' | null): void => {
+    chaining = add !== null;
     blankTakenBack = false;
     try {
       deps.editor.close('commit');
     } finally {
       chaining = false;
     }
-    if (action.kind === 'finish') {
+    if (add === null) {
       // An empty topic just made went again: its parent is selected instead (whenBlank did that).
       if (!blankTakenBack) whenShown(map, id, 'select');
-      return true;
+      return;
     }
     setFocus({ map, topic: id });
-    // The topic's words are saved first (their own undo step), then the new topic is one more.
     if (view.selection().length !== 1 || view.selection()[0] !== map) view.setSelection([map]);
-    runKey(action.add === 'child' ? { kind: 'add-child' } : { kind: 'add-sibling', where: 'after' });
-    return true;
+    runKey(addAction(add));
+  };
+
+  /** A + was pressed. From an empty topic being typed in it adds nothing: that one stays open. */
+  const addFromButton = (add: 'child' | 'sibling'): void => {
+    const f = currentFocus();
+    if (f === null) return;
+    const field = mapDraw.editing(f.map) === f.topic ? view.domLayer.querySelector<HTMLTextAreaElement>('.dc-wb-editor[data-kind="topic"] .dc-wb-editor-input') : null;
+    if (field === null) {
+      if (deps.editor.isOpen()) deps.editor.close('commit');
+      runKey(addAction(add));
+      return;
+    }
+    if (isBlankLeaf(f.map, f.topic, field.value)) field.focus({ preventScroll: true });
+    else finishTyping(f.map, f.topic, add);
   };
 
   /** Enter or Tab is closing the field to add the next topic. */
@@ -536,8 +592,43 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     apply(item.id, setCollapsed(refOf(item), topic.id, !topic.collapsed), topic.collapsed ? 'Expand branch' : 'Collapse branch');
   };
 
+  /** The last press on a +, and whether the rest of its double-click is being swallowed. */
+  let plusPress: { time: number; x: number; y: number } | null = null;
+  let swallowDouble = false;
+
+  const swallow = (e: Event): void => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+
+  /**
+   * A + is taken here, on the board and ahead of the text field's own listener, which would close the field first. The
+   * second press of a double-click is dropped: by then the + has slid away and it would land on the board.
+   */
+  const plusTook = (e: PointerEvent): boolean => {
+    swallowDouble = plusPress !== null && e.timeStamp - plusPress.time <= PLUS_DOUBLE_MS && Math.hypot(e.clientX - plusPress.x, e.clientY - plusPress.y) <= PLUS_DOUBLE_PX;
+    if (swallowDouble) {
+      swallow(e);
+      return true;
+    }
+    plusPress = null;
+    const button = e.target instanceof win.Element ? e.target.closest<HTMLElement>('.dc-wb-map-plus') : null;
+    if (button === null) return false;
+    swallow(e);
+    if (e.button === 0) {
+      plusPress = { time: e.timeStamp, x: e.clientX, y: e.clientY };
+      addFromButton(button.dataset.add === 'child' ? 'child' : 'sibling');
+    }
+    return true;
+  };
+
+  const onDoubleClick = (e: MouseEvent): void => {
+    if (swallowDouble) swallow(e);
+    swallowDouble = false;
+  };
+
   const onPointerDown = (e: PointerEvent): void => {
-    if (disposed || e.button !== 0 || view.tool() !== 'select') return;
+    if (disposed || plusTook(e) || e.button !== 0 || view.tool() !== 'select') return;
     coarse = e.pointerType === 'touch' || (e.pointerType === '' && coarseMedia);
     // Controls in the DOM layer (the editor, the bars) are their own.
     if (!onBoard(e, element)) return;
@@ -604,8 +695,35 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     if (press === null || !press.dragging) return null;
     const geo = geometryOf(press.map);
     const topic = geo?.byId.get(press.topic);
-    if (geo === null || topic === undefined) return null;
-    return { topic, geo, target: press.target, ghost: { x: press.world.x + press.grab.x, y: press.world.y + press.grab.y, w: topic.box.w, h: topic.box.h } };
+    const item = mapItem(press.map);
+    if (geo === null || topic === undefined || item === undefined) return null;
+    const sources = geo.topics.filter((other) => isAncestor(geo.tree, topic.id, other.id));
+    // Where a drop keeps the place let go (a new map, free layout) the branch is shown exactly there. Else it rides
+    // just below the pointer, so the topic under the pointer and the slot it names stay in sight.
+    const exact = press.target.kind === 'detach' || press.target.kind === 'place';
+    const gap = CARRY_GAP_PX / view.camera().scale;
+    const top = sources.reduce((least, other) => Math.min(least, other.box.y), topic.box.y);
+    const ghost = exact
+      ? { x: press.world.x + press.grab.x, y: press.world.y + press.grab.y, w: topic.box.w, h: topic.box.h }
+      : { x: press.world.x + gap, y: press.world.y + gap + topic.box.y - top, w: topic.box.w, h: topic.box.h };
+    // The branch on its own, moved to the pointer: no line comes in, as its parent is not among them.
+    const only = { ...geo, topics: sources, byId: new Map(sources.map((other) => [other.id, other])) };
+    const at = new Map(sources.map((other) => [other.id, { x: other.box.x + ghost.x - topic.box.x, y: other.box.y + ghost.y - topic.box.y }]));
+    const carried = sceneOfMap(item, movedGeometry(only, at), { look: deps.look(), has: (other) => view.item(other) !== undefined });
+    return { topic, geo, target: press.target, ghost, carried, sources, landing: landingOf(geo, press.topic, press.target) };
+  };
+
+  /** Where the drop would go now, said by the pointer: the map may have changed under it since it last moved. */
+  const aim = (): void => {
+    if (press === null || !press.dragging) return;
+    const geo = geometryOf(press.map);
+    if (geo === null || !geo.byId.has(press.topic)) {
+      chrome.hint(null);
+      return;
+    }
+    press.target = dropTarget(geo, press.topic, press.world, { x: press.world.x + press.grab.x, y: press.world.y + press.grab.y });
+    // Above the pointer: the carried branch is below it.
+    chrome.hint(press.target.kind === 'detach' ? DETACH_HINT : (landingOf(geo, press.topic, press.target)?.words ?? null), view.toScreen(press.world));
   };
 
   const onPointerMove = (e: PointerEvent): void => {
@@ -622,10 +740,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
         press.dragging = true;
         lastClick = null;
       }
-      const geo = geometryOf(press.map);
-      if (geo === null) return;
-      press.target = dropTarget(geo, press.topic, world, { x: world.x + press.grab.x, y: world.y + press.grab.y });
-      chrome.hint(press.target.kind === 'detach' ? DETACH_HINT : null, screen);
+      aim();
       view.requestOverlay();
       return;
     }
@@ -678,6 +793,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     if (press === null || e.pointerId !== press.pointer) return;
     e.stopImmediatePropagation();
     const done = press;
+    aim();
     const drag = dragState();
     endPress();
     if (drag === null || !done.dragging) return;
@@ -695,7 +811,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     }
     if (done.target.kind === 'detach') {
       const added = edit.ops.find((op) => op.op === 'add');
-      if (edit.ops.length > 0) deps.commit(edit.ops, 'Detach topic');
+      if (edit.ops.length > 0) commitMap(done.map, edit.ops, 'Detach topic');
       const id = added !== undefined && added.op === 'add' && typeof added.item.id === 'string' ? added.item.id : null;
       if (id !== null) whenShown(id, done.topic, 'select');
       return;
@@ -782,6 +898,9 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   };
 
   // ---- drawing ----
+  /** The board itself is moving the map (a drag by its central topic): the rings and buttons wait until it lands. */
+  const carried = (map: string): boolean => view.moving?.(map) === true;
+
   const drawOverlay = (ctx: CanvasRenderingContext2D): void => {
     const theme = deps.theme();
     const camera = view.camera();
@@ -798,7 +917,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     const f = currentFocus();
     const scale = camera.scale;
     const toScreen = (p: Point): Point => view.toScreen(p);
-    if (hover !== null && (f === null || hover.map !== f.map || hover.topic !== f.topic) && press === null) {
+    if (hover !== null && (f === null || hover.map !== f.map || hover.topic !== f.topic) && press === null && !carried(hover.map)) {
       const geo = geometryOf(hover.map);
       const topic = geo?.byId.get(hover.topic);
       if (geo !== null && topic !== undefined && mapDraw.slide(hover.map) === null) {
@@ -808,17 +927,18 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       }
     }
     // The topic being typed in has the text field round it instead of a ring.
-    if (f !== null && mapDraw.slide(f.map) === null && mapDraw.editing(f.map) !== f.topic) {
+    if (f !== null && press?.dragging !== true && !carried(f.map) && mapDraw.slide(f.map) === null && mapDraw.editing(f.map) !== f.topic) {
       const geo = geometryOf(f.map);
       const topic = geo?.byId.get(f.topic);
       if (geo !== null && topic !== undefined) {
         ringTopic(ctx, toScreen, scale, topic, theme, true);
         const at = togglePoint(geo, topic, TOGGLE_GAP);
-        if (at !== null && !readOnly() && press?.dragging !== true) drawToggle(ctx, toScreen(at), theme, hover?.toggle === true && hover.topic === topic.id);
+        if (at !== null && !readOnly()) drawToggle(ctx, toScreen(at), theme, hover?.toggle === true && hover.topic === topic.id);
       }
     }
+    aim();
     const drag = dragState();
-    if (drag !== null) drawDrag(ctx, toScreen, scale, drag, theme);
+    if (drag !== null) drawDrag(ctx, camera, toScreen, drag, theme, deps.look());
     scheduleChrome();
   };
   const stopOverlay = view.addOverlay?.(drawOverlay) ?? null;
@@ -842,21 +962,46 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       focus = null;
       notify();
     }
-    const editing = deps.editor.isOpen();
-    if (item === undefined || editing || press?.dragging === true) {
-      chrome.update({ map: null, topic: null, phone: coarse, collapsed: null, central: false, readOnly: readOnly() });
+    syncBranch();
+    const off = { map: null, topic: null, plus: null, phone: coarse, collapsed: null, central: false, readOnly: readOnly() };
+    if (item === undefined || press?.dragging === true || carried(item.id)) {
+      chrome.update(off);
       return;
     }
     const geo = mapGeometry(item);
     const f = currentFocus();
     const topic = f === null ? undefined : geo.byId.get(f.topic);
+    const locked = readOnly() || item.lock === true;
+    const editing = deps.editor.isOpen();
+    let box = topic === undefined ? null : toScreenBox(topic.box);
+    if (editing) {
+      // Only the + stays while a topic of this map is typed in, round the field as it grows.
+      const field = f !== null && mapDraw.editing(f.map) === f.topic ? view.domLayer.querySelector('.dc-wb-editor[data-kind="topic"]') : null;
+      if (field === null || box === null || topic === undefined) {
+        chrome.update(off);
+        return;
+      }
+      const r = field.getBoundingClientRect();
+      const host = element.getBoundingClientRect();
+      const pad = TOPIC_PADDING[topic.shape];
+      const scale = view.camera().scale;
+      const x = Math.min(box.x, r.left - host.left - pad.x * scale);
+      const y = Math.min(box.y, r.top - host.top - pad.y * scale);
+      box = { x, y, w: Math.max(box.x + box.w, r.right - host.left + pad.x * scale) - x, h: Math.max(box.y + box.h, r.bottom - host.top + pad.y * scale) - y };
+    }
+    const plus = topic === undefined || box === null || locked || coarse || mapDraw.slide(item.id) !== null ? null : plusSpots(item, geo, topic, box, view.camera().scale);
+    if (editing) {
+      chrome.update({ ...off, plus });
+      return;
+    }
     chrome.update({
       map: toScreenBox(geo.bounds),
-      topic: topic === undefined ? null : toScreenBox(topic.box),
+      topic: box,
+      plus,
       phone: coarse,
       collapsed: topic === undefined || topic.children === 0 ? null : topic.collapsed,
       central: topic?.parent === null,
-      readOnly: readOnly() || item.lock === true,
+      readOnly: locked,
     });
   };
 
@@ -902,6 +1047,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   };
 
   element.addEventListener('pointerdown', onPointerDown, true);
+  element.addEventListener('dblclick', onDoubleClick, true);
   element.addEventListener('pointermove', onPointerMove, true);
   element.addEventListener('pointerup', onPointerUp, true);
   element.addEventListener('pointercancel', onPointerCancel, true);
@@ -909,6 +1055,8 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   element.addEventListener('keydown', onKeyDown, true);
   element.addEventListener('copy', onCopy, true);
   element.addEventListener('paste', onPaste, true);
+  // The + stays beside the field as what is typed widens it.
+  element.addEventListener('input', scheduleChrome, true);
 
   return {
     tool,
@@ -935,6 +1083,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       if (slideFrame !== 0) win.cancelAnimationFrame(slideFrame);
       if (chromeFrame !== 0) win.cancelAnimationFrame(chromeFrame);
       element.removeEventListener('pointerdown', onPointerDown, true);
+      element.removeEventListener('dblclick', onDoubleClick, true);
       element.removeEventListener('pointermove', onPointerMove, true);
       element.removeEventListener('pointerup', onPointerUp, true);
       element.removeEventListener('pointercancel', onPointerCancel, true);
@@ -942,6 +1091,8 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       element.removeEventListener('keydown', onKeyDown, true);
       element.removeEventListener('copy', onCopy, true);
       element.removeEventListener('paste', onPaste, true);
+      element.removeEventListener('input', scheduleChrome, true);
+      delete element.dataset.mapBranch;
       stopOverlay?.();
       chrome.dispose();
       mapDraw.setAnimator(null);

@@ -16,7 +16,6 @@
 
 import { mountBanner, mountSearchField, mountSelect } from '@openchamber/sdk/ui';
 
-import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
 import type { DesignSummary, SystemSummary } from '../../shared/types.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
 import { type ActionContext } from '../components/actions.ts';
@@ -24,7 +23,7 @@ import { mountDesignRow, type DesignRowView } from '../components/design-row.ts'
 import { currentDevice } from '../components/device.ts';
 import { loadOpened, openedTimes, subscribeOpened } from '../components/opened-store.ts';
 import { mountArtifactItem, mountUnknownItem } from '../components/unknown-card.ts';
-import { newEntries, newMenuEntries } from '../model/new-model.ts';
+import { BLANK_WHITEBOARD, newEntries, newMenuEntries, type NewId } from '../model/new-model.ts';
 import { createScope, h } from '../components/dom.ts';
 import { deleteFolder, mountUndoNotice, openNewFolder, openRenameFolder, type DesignMenuView, type FolderRef } from '../components/folder-actions.ts';
 import { folders as foldersStore, type FoldersState } from '../components/folders-store.ts';
@@ -96,8 +95,8 @@ import { foldBlock } from '../components/motion.ts';
 
 export type ListViewOptions = {
   actions: ActionContext;
-  /** Start a new item of a type, or Something else (`any`). */
-  onNew: (type: ArtifactTypeId | 'any') => void;
+  /** Start a new item of a type, a blank whiteboard, or Something else (`any`). */
+  onNew: (type: NewId) => void;
   onSettings: () => void;
   /** Opens the design systems list (Phase 2.5): from the header icon and from the entry under the list. */
   onSystems: () => void;
@@ -681,6 +680,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     if (empty) {
       const wrap = h('div');
       mountLibraryEmpty(wrap, empty, {
+        onBlankBoard: () => options.onNew(BLANK_WHITEBOARD),
         ...(systemsState.systems !== null && systemList.length === 0 && !systemsFailed ? { firstRun: { onNewSystem: () => newSystem(), onExistingSystem: () => newSystem('existing') } } : {}),
         onAction: () => {
           if (empty.action === 'new') options.onNew('canvas');
@@ -712,7 +712,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
             case 'design':
               return [mountDesignRow(item.design, { variant, view: { ...rowView, menu: menuFor(item.design) }, actions: options.actions, onOpen: fromList, thumbs, swatchOf: swatches, sort, opened: openedTimes() })];
             case 'artifact':
-              return [mountArtifactItem(item.artifact, variant, fromList)];
+              return [mountArtifactItem(item.artifact, variant, fromList, options.actions)];
             case 'unknown':
               return [mountUnknownItem(item.artifact, variant)];
             case 'system':

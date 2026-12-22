@@ -20,8 +20,8 @@ chrome, the screen-reader mirror, the message box and Versions; `editor-model.ts
 ## Opening a board
 
 A whiteboard opens from its card in the library like a design. Above the board is one bar: **Library** (back), the
-board's title, **Comments**, **Versions** and **Continue in chat** (icons on the rail and the phone). Under the board
-is the message box (**Ask the agent**). Every change is saved as it is made; the save status sits by Undo and Redo.
+board's title, **Comments**, **Versions** and **Continue in chat** (icons on the rail and the phone). The message box
+under the board is hidden until you press **Ask the agent** in the tool bar ([the ask box](../features/ask-box.md)). Every change is saved as it is made; the save status sits by Undo and Redo.
 
 | Where | What it can do |
 |---|---|
@@ -39,8 +39,8 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
 - **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
   Ideas", "1 emoji on Page 1"; every kind has its own word: pictures, videos, tables, stickers, drawings and so on); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
   message carries the page and the item ids, never their text. Removing the chip (its ×) sends the message without
-  them; Esc in the message box goes back to the board and keeps the chip.
-  The tool bar's **Ask the agent** moves to the message box.
+  them; Esc shuts the message box, goes back to where you were and keeps the chip.
+  The tool bar's **Ask the agent** and the A key open it; the button shuts it again.
 - **Versions:** the same drawer as a design, with **Restore** on each version (a board has no View or Compare yet).
   A restore says "Restored vN" with **Undo**, and never shows as an agent change.
 - **Comments:** **C** (or Comment in the tool bar) turns the Comment tool on; a hint at the top says "Click an item, or
@@ -123,10 +123,8 @@ the board the height instead of the chrome:
 
 - The tool bar is a **docked strip** under the board, not a bar floating over it, with the zoom at its right end. Every
   tool is still there, in the strip or under **More tools** (which takes the room the window has and scrolls).
-- The message box is **closed** until it is asked for. One tap on **Ask** opens it with the keyboard in it, as one row
-  (the chip, the field and Send) over the foot of the board and above the strip, so the tools stay in reach. A second
-  tap on **Send** sends it. It closes again when the focus leaves it (a tap on the board or a tool); what was typed is
-  kept for next time, and the confirmation stays a few seconds.
+- The message box opens as one row (the chip, the field, Send and ×) over the foot of the board and above the strip, so
+  the tools stay in reach. A tap on **Ask** and one on **Send** sends. It stays until its ×, Escape or **Ask** again.
 - The bar above is a little shorter. With the on-screen keyboard up on a phone the strip goes (the board has the room
   above the keyboard, as in portrait).
 - The emoji picker takes the window's height less a margin, covering the strip: the search and the group tabs stay in

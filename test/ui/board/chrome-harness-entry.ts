@@ -184,6 +184,7 @@ const harness: Harness = {
         commit(applySet(page, ops));
       },
       askAgent: () => record(harness.log, 'askAgent', view.selection()),
+      toggleAsk: () => record(harness.log, 'toggleAsk', view.selection()),
       openComment: (id) => record(harness.log, 'openComment', id),
       retrySave: () => {
         record(harness.log, 'retrySave');

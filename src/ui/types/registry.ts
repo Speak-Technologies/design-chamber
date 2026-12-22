@@ -11,9 +11,11 @@ import { openNewDialog } from '../components/new-dialog.ts';
 import { noteOpened } from '../components/opened-store.ts';
 import { store } from '../guest.ts';
 import type { Device } from '../model/device-model.ts';
+import { BLANK_WHITEBOARD, type NewId } from '../model/new-model.ts';
 import { typeOfSlugIn } from '../model/item-type-model.ts';
 import { openNewSystemSheet } from '../systems/new-system-sheet.ts';
 import { mountDesignView } from '../wall/design-view.ts';
+import { makeBlankBoard } from '../whiteboard/blank-board.ts';
 import { whiteboardTypeView } from '../whiteboard/type-view.ts';
 import { dataTypeView } from '../data/type-view.ts';
 
@@ -90,10 +92,17 @@ export const typeViewOf = (id: string): TypeView | undefined => {
   return spec?.shipped ? views.get(spec.id) : undefined;
 };
 
-/** Start a new item from a tile, New ▾ or an empty state: a type's own flow, or Something else (the New dialog with no type). */
-export const startNew = (id: ArtifactTypeId | 'any', ctx: NewContext, prefill?: NewPrefill): void => {
+/** Start a new item from a tile, New ▾ or an empty state: a type's own flow, a blank whiteboard, or Something else (the New dialog with no type). */
+export const startNew = (id: NewId, ctx: NewContext, prefill?: NewPrefill): void => {
   if (id === 'any') {
     openNewDialog(ctx.host, { kind: 'any', onCreated: ctx.onCreated, onSystems: ctx.onSystems });
+    return;
+  }
+  if (id === BLANK_WHITEBOARD) {
+    void makeBlankBoard((slug) => {
+      noteMadeType(slug, 'whiteboard');
+      ctx.onCreated(slug);
+    });
     return;
   }
   typeViewOf(id)?.newFlow(ctx, prefill);

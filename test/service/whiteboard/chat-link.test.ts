@@ -144,10 +144,27 @@ test('a hostile body is refused with 400 and nothing is written', async (t) => {
   assert.equal((await link({ sessionId: 'x'.repeat(128) })).status, 200);
 });
 
-test('a rename or a project change is still not offered for a board here', async (t) => {
+test('a rename is kept in artifact.json, trimmed, with the agent’s own keys; the board and the link stay', async (t) => {
+  const { rig, link, card } = await serve(t);
+  const file = path.join(rig.dir, 'artifact.json');
+  await rig.tmp.write(`${SLUG}/artifact.json`, { ...(JSON.parse(await readFile(file, 'utf8')) as object), mine: 'kept' });
+  assert.equal((await link({ sessionId: 'ses_x' })).status, 200);
+  const answer = await link({ title: '  Sprint ideas ' });
+  assert.equal(answer.status, 200, answer.text);
+  const saved = JSON.parse(await readFile(file, 'utf8')) as { title: string; mine: string };
+  assert.deepEqual([saved.title, saved.mine], ['Sprint ideas', 'kept']);
+  assert.deepEqual([(await card())?.title, (await card())?.sessionId], ['Sprint ideas', 'ses_x']);
+  assert.equal(await readFile(path.join(rig.dir, 'board.json'), 'utf8'), BOARD_TEXT);
+  const before = await snapshot(rig.tmp.root);
+  for (const title of ['', '   ', null, 5, ['x'], 'x'.repeat(121)]) assert.equal((await link({ title })).status, 400, JSON.stringify(title));
+  assert.equal((await link({ title: 'Good', sessionId: 'has space' })).status, 400, 'a bad link writes no name either');
+  assert.deepEqual(await snapshot(rig.tmp.root), before);
+});
+
+test('a project change is still not offered for a board here', async (t) => {
   const { rig, link } = await serve(t);
   const before = await snapshot(rig.tmp.root);
-  for (const body of [{ title: 'Renamed' }, { projectDirectory: '/tmp' }, { sessionId: 'ses_x', title: 'Renamed' }]) {
+  for (const body of [{ projectDirectory: '/tmp' }, { projectDirectory: '/tmp', title: 'Renamed' }]) {
     const answer = await link(body);
     assert.equal(answer.status, 409, answer.text);
     assert.equal((answer.json as { message: string }).message, "Whiteboards can't do that in this version of Design Chamber.");

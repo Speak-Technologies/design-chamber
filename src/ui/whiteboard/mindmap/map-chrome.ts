@@ -1,5 +1,5 @@
 // A mind map's controls in the board's DOM layer (requirement spec "Mind maps", WB AD-16): the map's ⋯ button at its
-// top right corner while it is selected; on a phone (a coarse pointer) a floating bar under the selected topic with
+// top right corner while it is selected; with a mouse, a + for a child and a sibling round the selected topic; on a phone (a coarse pointer) a floating bar under the selected topic with
 // Add child, Add sibling, Collapse or Expand, Delete and the ⋯ (44 px targets); a note under the topic when a key or a
 // drop is refused; and the hint while a topic is dragged off the map. Every word is set with `textContent`; nothing
 // from the map's text reaches this DOM.
@@ -7,6 +7,7 @@
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
 import type { Box, Point } from '../../model/board/geometry.ts';
+import type { PlusSpots } from './plus-spots.ts';
 
 export type MapChromeActions = {
   addChild: () => void;
@@ -21,6 +22,8 @@ export type MapChromeState = {
   map: Box | null;
   /** The selected topic's box on screen, or null. */
   topic: Box | null;
+  /** The selected topic's + buttons (a mouse), or null. */
+  plus: PlusSpots | null;
   /** Show the phone bar (a coarse pointer). */
   phone: boolean;
   /** The selected topic: null when it has nothing under it, else whether it is collapsed. */
@@ -67,7 +70,18 @@ export const mountMapChrome = (layer: HTMLElement, actions: MapChromeActions): M
   const bar = h('div', { class: 'dc-wb-map-bar', role: 'toolbar', 'aria-label': 'Topic actions', hidden: true }, child, sibling, fold, h('span', { class: 'dc-wb-map-sep', 'aria-hidden': 'true' }), remove, barMore);
   const note = h('div', { class: 'dc-wb-map-note', role: 'status', 'aria-live': 'polite', hidden: true });
   const hintEl = h('div', { class: 'dc-wb-map-hint', 'aria-hidden': 'true', hidden: true });
-  layer.append(more, bar, note, hintEl);
+  // A pointer press on a + is the controller's (on the board, ahead of the text field's listener).
+  const plusButton = (label: string, key: string, which: 'child' | 'sibling', run: () => void): HTMLButtonElement => {
+    const el = h('button', { type: 'button', class: 'dc-wb-map-plus', 'data-add': which, 'aria-label': label, title: `${label} (${key})`, hidden: true }, icon('plus', 12));
+    // The keyboard's click (no pointer press went before it).
+    el.addEventListener('click', (e) => {
+      if (e.detail === 0) run();
+    });
+    return el;
+  };
+  const plusChild = plusButton('Add child topic', 'Tab', 'child', actions.addChild);
+  const plusSibling = plusButton('Add sibling topic', 'Enter', 'sibling', actions.addSibling);
+  layer.append(more, plusChild, plusSibling, bar, note, hintEl);
 
   let noteTimer: ReturnType<typeof setTimeout> | null = null;
   let last = '';
@@ -86,6 +100,17 @@ export const mountMapChrome = (layer: HTMLElement, actions: MapChromeActions): M
     if (showMore && state.map !== null) {
       const size = 32;
       place(more, Math.max(EDGE, Math.min(lw - size - EDGE, state.map.x + state.map.w - size)), Math.max(EDGE, Math.min(lh - size - EDGE, state.map.y - size - 8)));
+    }
+    for (const [el, at] of [
+      [plusChild, state.plus?.child ?? null],
+      [plusSibling, state.plus?.sibling ?? null],
+    ] as const) {
+      el.hidden = at === null;
+      if (at === null) continue;
+      const size = (el === plusChild ? state.plus?.childSize : state.plus?.size) ?? 18;
+      el.style.width = `${size}px`;
+      el.style.height = `${size}px`;
+      place(el, at.x - size / 2, at.y - size / 2);
     }
     const showBar = state.phone && state.topic !== null && state.map !== null;
     bar.hidden = !showBar;
@@ -139,7 +164,9 @@ export const mountMapChrome = (layer: HTMLElement, actions: MapChromeActions): M
     }
     if (hintEl.textContent !== text) hintEl.textContent = text;
     hintEl.hidden = false;
-    place(hintEl, Math.max(EDGE, Math.min(layer.clientWidth - 240, at.x + 16)), Math.max(EDGE, at.y + 18));
+    // Above the pointer (the carried branch is under it), else below when there is no room.
+    const above = at.y - hintEl.offsetHeight - 22;
+    place(hintEl, Math.max(EDGE, Math.min(layer.clientWidth - hintEl.offsetWidth - EDGE, at.x + 12)), above >= EDGE ? above : at.y + 22);
   };
 
   return {
@@ -149,6 +176,8 @@ export const mountMapChrome = (layer: HTMLElement, actions: MapChromeActions): M
     dispose: () => {
       if (noteTimer !== null) clearTimeout(noteTimer);
       more.remove();
+      plusChild.remove();
+      plusSibling.remove();
       bar.remove();
       note.remove();
       hintEl.remove();

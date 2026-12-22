@@ -298,6 +298,13 @@
   bottom: var(--dc-s2);
   width: calc(100% - var(--dc-s2) * 2);
 }
+/* The ask box's button has that corner: the strip sits above it, so its Undo stays in reach. */
+.dc-design:has(.dc-ask-launch) .dc-notices.dc-find-toast {
+  bottom: calc(var(--dc-s3) + var(--dc-s6) + var(--dc-s2));
+}
+:where([data-dc-pointer='coarse']) .dc-design:has(.dc-ask-launch) .dc-notices.dc-find-toast {
+  bottom: calc(var(--dc-s3) + var(--dc-touch) + var(--dc-s2));
+}
 
 /* ---- A short window: a phone on its side (667 x 375 up to 932 x 430) or any window under 480 px high and wider than tall ----
    The wall has about a hundred pixels there, so the card cannot live inside it. It is a sheet over the view instead, in two columns:

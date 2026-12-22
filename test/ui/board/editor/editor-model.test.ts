@@ -525,6 +525,7 @@ test('a topic closed with nothing typed is taken back only when the newest step 
   assert.equal(madeTopicOnly([add('t_new', 'map_b')], 'map_a', 't_new'), false, 'another map');
   assert.equal(madeTopicOnly([add('t_new'), add('t_other')], 'map_a', 't_new'), false, 'it made more than the topic');
   assert.equal(madeTopicOnly([{ op: 'topic-set', map: 'map_a', id: 't_root', props: { text: 'x' } }, add('t_new')], 'map_a', 't_new'), false, 'it changed more than opening the parent');
+  assert.equal(madeTopicOnly([add('t_new'), { op: 'topic-set', map: 'map_a', id: 't_b', props: { color: 'green' } }], 'map_a', 't_new'), true, 'writing down a branch colour is part of the step');
   assert.equal(madeTopicOnly([], 'map_a', 't_new'), false);
 });
 

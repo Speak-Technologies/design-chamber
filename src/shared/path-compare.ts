@@ -60,6 +60,12 @@ export const isStrictlyInside = (base: string, target: string, p: PathModule, pl
  * no trailing separator, and case-insensitive when either side carries a Windows drive letter.
  * String-only (no path module), so frames can use it.
  */
+/**
+ * Where OpenChamber keeps a chat that has no project: `<its config folder>/chats/<date>/session-<id>`. A guest is told
+ * this folder as the open one, and it is nobody's project.
+ */
+export const isChatFolder = (directory: string): boolean => /[\\/]chats[\\/]\d{4}-\d{2}-\d{2}[\\/]session-[^\\/]+[\\/]?$/.test(directory);
+
 export const sameDirectory = (a: string, b: string): boolean => {
   const norm = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '');
   const left = norm(a);
