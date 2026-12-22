@@ -34,6 +34,7 @@ import {
   withChoice,
   firstSheetName,
   orderedSheets,
+  keepReadSizes,
   sheetMetaLine,
   xlsxPreview,
 } from '../../../src/ui/model/data-import-model.ts';
@@ -293,9 +294,9 @@ test('the file types line names XLSX and the cap', () => {
 
 describe('the workbook sheets', () => {
   const sheets = [
-    { name: 'Hidden', hidden: true, rows: 2, columns: 1 },
-    { name: 'Orders', hidden: false, rows: 12_400, columns: 6 },
-    { name: 'Targets', hidden: false, rows: 5, columns: 3 },
+    { name: 'Hidden', hidden: true, rows: 2, columns: 1, estimated: false },
+    { name: 'Orders', hidden: false, rows: 12_400, columns: 6, estimated: false },
+    { name: 'Targets', hidden: false, rows: 5, columns: 3, estimated: false },
   ];
 
   test('visible sheets come first in their order, hidden ones last', () => {
@@ -304,10 +305,23 @@ describe('the workbook sheets', () => {
     assert.equal(firstSheetName([{ name: 'Hidden', hidden: true }]), 'Hidden');
   });
 
+  test('a size taken from the sheet’s own claim says About', () => {
+    const claim = { name: 'Orders', hidden: false, rows: 12_400, columns: 6, estimated: true };
+    assert.equal(sheetMetaLine(claim, 'en-US'), 'About 12,400 rows · about 6 columns');
+    assert.equal(sheetMetaLine({ ...claim, hidden: true, rows: 1, columns: 1 }, 'en-US'), 'Hidden · about 1 row · about 1 column');
+    assert.equal(sheetMetaLine({ ...claim, estimated: false }, 'en-US'), '12,400 rows · 6 columns');
+  });
+
+  test('a sheet once read keeps its counts when the next answer only has its claim', () => {
+    const read = [{ name: 'Orders', hidden: false, rows: 3, columns: 2, estimated: false }, { name: 'Targets', hidden: false, rows: 90, columns: 9, estimated: true }];
+    const next = [{ name: 'Orders', hidden: false, rows: 1_048_575, columns: 16_384, estimated: true }, { name: 'Targets', hidden: false, rows: 5, columns: 3, estimated: false }];
+    assert.deepEqual(keepReadSizes(read, next), [read[0], next[1]]);
+  });
+
   test('a sheet line names hidden sheets, rows and columns in plain words', () => {
-    assert.equal(sheetMetaLine({ name: 'Orders', hidden: false, rows: 12_400, columns: 6 }, 'en-US'), '12,400 rows · 6 columns');
-    assert.equal(sheetMetaLine({ name: 'Targets', hidden: false, rows: 1, columns: 1 }, 'en-US'), '1 row · 1 column');
-    assert.equal(sheetMetaLine({ name: 'Notes', hidden: true, rows: 2, columns: 1 }, 'en-US'), 'Hidden · 2 rows · 1 column');
+    assert.equal(sheetMetaLine({ name: 'Orders', hidden: false, rows: 12_400, columns: 6, estimated: false }, 'en-US'), '12,400 rows · 6 columns');
+    assert.equal(sheetMetaLine({ name: 'Targets', hidden: false, rows: 1, columns: 1, estimated: false }, 'en-US'), '1 row · 1 column');
+    assert.equal(sheetMetaLine({ name: 'Notes', hidden: true, rows: 2, columns: 1, estimated: false }, 'en-US'), 'Hidden · 2 rows · 1 column');
     assert.equal(sheetMetaLine({ name: 'Plain', hidden: false }, 'en-US'), '');
   });
 
@@ -333,7 +347,7 @@ describe('the workbook sheets', () => {
     assert.equal(table.columns[1]?.type, 'money');
     assert.equal(view.caption, 'First 1 of 12,400 rows in the sheet.');
     assert.equal(columnsToAdd(table)[1]?.type, 'money');
-    const one = xlsxPreview(response, NO_CHOICES, { name: 'Orders', hidden: false, rows: 1, columns: 2 });
+    const one = xlsxPreview(response, NO_CHOICES, { name: 'Orders', hidden: false, rows: 1, columns: 2, estimated: false });
     assert.equal(one.view.caption, 'All 1 row in the sheet.');
   });
 

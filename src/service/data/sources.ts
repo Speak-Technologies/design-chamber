@@ -147,8 +147,8 @@ export const sniffFile = async (checked: { file: string; ino: number }, size: nu
 };
 
 type SheetList = NonNullable<DataPreviewResponse['sheets']>;
-/** A sheet's declared size counts its header row, so one row comes off. The picked sheet gets its read counts instead. */
-const sheetListOf = (sheets: readonly XlsxSheet[]): SheetList => sheets.map(({ name, hidden, rows, columns }) => ({ name, hidden, rows: rows === null ? null : Math.max(0, rows - 1), columns }));
+/** A sheet's declared size counts its header row, so one row comes off. A sheet that is read gets its counts instead. */
+const sheetListOf = (sheets: readonly XlsxSheet[]): SheetList => sheets.map(({ name, hidden, rows, columns }) => ({ name, hidden, rows: rows === null ? null : Math.max(0, rows - 1), columns, estimated: true }));
 type WorkbookRead = { ok: true; table: ReadTable; sheet: string; sheets: SheetList } | { ok: false; message: string; sheets: SheetList | null };
 
 /** Reads one sheet of a workbook whole, through the service's own reader, typed into the CSV reader's table. */
@@ -172,9 +172,9 @@ const readWorkbook = async (checked: { file: string; ino: number }, name: string
     const sheets = sheetListOf(result.sheets);
     if (result.parsed.refusal !== null) return { ok: false, message: result.parsed.refusal.message, sheets };
     const typed = await typeXlsxTable(result.parsed, columns, yieldNow);
-    if (!typed.ok) return { ok: false, message: typed.refusal.message, sheets };
-    const counts = { rows: typed.table.store.rowCount, columns: typed.table.columns.length };
-    return { ok: true, table: typed.table, sheet: result.sheet, sheets: sheets.map((one) => (one.name === result.sheet ? { ...one, ...counts } : one)) };
+    const readAs = (rows: number, columnCount: number): SheetList => sheets.map((one) => (one.name === result.sheet ? { ...one, rows, columns: columnCount, estimated: false } : one));
+    if (!typed.ok) return { ok: false, message: typed.refusal.message, sheets: typed.refusal.code === 'empty' ? readAs(0, 0) : sheets };
+    return { ok: true, table: typed.table, sheet: result.sheet, sheets: readAs(typed.table.store.rowCount, typed.table.columns.length) };
   } catch (error) {
     if (error instanceof XlsxRefused) return { ok: false, message: error.refusal.message, sheets: null };
     throw error;

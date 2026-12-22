@@ -33,8 +33,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
   const only = process.env.DATA_IMPORT ?? '';
   const part = (name) => only === '' || only === name;
 
-  const open = async ({ surface, width, height = 900, theme, label, device = null }) => {
-    const p = await openPage({ width, height, surface, theme, label, query: '&ship=data', storage: { 'library-view:page': 'tiles' }, ...(device ? { device } : {}) });
+  const open = async ({ surface, width, height = 900, theme, label, device = null, storage = {} }) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=data', storage: { 'library-view:page': 'tiles', ...storage }, ...(device ? { device } : {}) });
     await p.host(`${DATA}.seed(); true`);
     await p.waitFor('return !!doc.querySelector("[data-slug=\\"store-performance\\"]")', 'the data pages in the library');
     return p;
@@ -222,7 +222,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       check(await p.guest('return /Hidden/.test(doc.querySelector("[data-sheet=Notes]").textContent)'), `${tag}: a hidden sheet is marked in words`);
       check(await p.guest('const on = doc.querySelector(".dc-data-import [role=radio][aria-checked=true]"); return !!on && on.dataset.sheet === "Orders" && /Picked/.test(on.textContent)'), `${tag}: the picked sheet is marked`);
       check(straight(await p.guest('return doc.querySelector("[data-sheet=Orders]").textContent')).includes('12,400 rows · 3 columns'), `${tag}: each sheet names its rows and columns`);
-      check(straight(await p.guest('return doc.querySelector("[data-sheet=Targets]").textContent')).includes('5 rows · 3 columns'), `${tag}: the next sheet names its rows and columns`);
+      check(straight(await p.guest('return doc.querySelector("[data-sheet=Targets]").textContent')).includes('About 5 rows · about 3 columns'), `${tag}: a sheet not read yet says About`);
       check(await p.guest('const h = [...doc.querySelectorAll(".dc-data-import-table thead th .dc-data-import-name")].map((n) => n.textContent); return h.join() === "date,region,amount"'), `${tag}: the first rows preview like a CSV`);
       check(await p.guest('return doc.querySelectorAll(".dc-data-import-table tbody tr").length === 2'), `${tag}: the sheet's first rows show`);
       check(await p.guest('return [...doc.querySelectorAll(".dc-data-import-controls > .dc-data-import-control")].filter((n) => !n.hidden).map((n) => n.textContent.trim()).join() === "First row is the column names"'), `${tag}: a workbook's one reading choice is the header row`);
@@ -241,6 +241,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       check(await p.guest('return doc.querySelector(".dc-data-file-name").textContent === "sales-2026.xlsx"'), `${tag}: changing sheets keeps the file`);
       const mid = await p.host(`${DATA}.log()`);
       check(mid.uploads.length === 1 && mid.uploads[0].used === false && mid.uploads[0].deleted === false, `${tag}: the staged file stays while sheets change`);
+      check(straight(await p.guest('return doc.querySelector("[data-sheet=Orders]").textContent')).includes('12,400 rows · 3 columns') && !/About/.test(await p.guest('return doc.querySelector("[data-sheet=Orders]").textContent + doc.querySelector("[data-sheet=Targets]").textContent')), `${tag}: a sheet once read keeps its counts`);
       await p.shot(`${tag}-02-targets`);
       if (s.name === 'page-1400' && s.theme === 'dark') {
         await p.guest('doc.querySelector("[data-sheet=Targets]").focus(); return true');
@@ -250,6 +251,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
         await p.key('ArrowDown');
         await p.waitFor('return doc.querySelector("[data-sheet=Targets]").getAttribute("aria-checked") === "true"', 'Targets selected again');
       }
+      const note = () => p.host(`JSON.stringify(window.__host.storageGet('data-preview-page:${s.surface}') ?? null)`).then(JSON.parse);
+      check((await note())?.slug === 'sales-2026', `${tag}: the unstarted preview page is noted`);
       await p.type('.dc-data-question textarea', 'Which regions sold most?');
       await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
       await p.waitFor('return !!doc.querySelector(".dc-data-view[data-slug=sales-2026]")', 'the workbook data page', 15000);
@@ -259,6 +262,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       check(log.creates.length === 1 && log.creates[0].title === 'Sales 2026', `${tag}: the preview made one page, Start keeps it (${log.creates.length})`);
       check(last?.name === 'sales-2026.xlsx' && last.sheet === 'Targets' && last.columns.map((c) => c.name).join() === 'month,region,target', `${tag}: the picked sheet is added with its columns`);
       check(log.uploads.at(-1)?.used === true && log.uploads.length === 1, `${tag}: Start uses the staged workbook`);
+      check((await note()) === null, `${tag}: Start drops the note`);
       await p.dismissToasts();
       await p.shot(`${tag}-03-added`);
 
@@ -344,6 +348,30 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       check(await p.guest('return doc.querySelector(".dc-data-upload-failure").hidden'), `${tag}: choosing another file shows no failure`);
       await p.host(`${DATA}.slowUploads(0); true`);
       await checkSoon(() => p.guest('return doc.querySelector(".dc-data-import")?.dataset.state === "ready" && doc.querySelector(".dc-data-upload-failure").hidden'), `${tag}: the second file uploads once the first is freed`);
+      await p.close();
+    }
+
+    // A refused Add, then another sheet while sending the file again fails: the progress line goes.
+    {
+      const tag = 'page-1400-dark-data-xlsx-resend';
+      console.log(tag);
+      // A note left by a window that reloaded is swept at start (its page is already gone here).
+      const p = await open({ surface: 'page', width: 1400, theme: 'dark', label: tag, storage: { 'data-preview-page:page': { slug: 'gone-page', at: 0 } } });
+      await checkSoon(async () => (await p.host("window.__host.storageGet('data-preview-page:page') === null")) === true, `${tag}: a stale preview note is swept at start`);
+      await openData(p, 'churn-analysis');
+      await drag(p, '.dc-data-view', 'sales-2026.xlsx', 'PK');
+      await p.waitFor('return !!doc.querySelector(".dc-data-import-sheet .dc-data-import")', 'the import preview');
+      await previewReady(p);
+      await p.host(`${DATA}.failAdds(1, 'The file changed while it was read.'); true`);
+      await p.click('.dc-data-import-sheet .dc-sheet-foot button', { text: 'Add' });
+      await checkSoon(() => p.guest('return /Couldn.t add/.test(doc.querySelector(".dc-data-import-sheet .dc-data-upload-failure").textContent)'), `${tag}: the refused add says so`);
+      await p.host(`${DATA}.failUploads(1); true`);
+      await p.click('.dc-data-import [data-sheet="Targets"]');
+      await checkSoon(() => p.guest('return /Couldn.t read the workbook/.test(doc.querySelector(".dc-data-import-refusal").textContent) && doc.querySelector(".dc-data-import-sheet .dc-data-upload").hidden'), `${tag}: a failed second send leaves no progress line`);
+      await p.shot(`${tag}-01-failed`);
+      await p.click('.dc-data-import [data-sheet="Targets"]');
+      await previewReady(p);
+      await checkSoon(() => p.guest('return doc.querySelector(".dc-data-import").dataset.state === "ready"'), `${tag}: picking again sends and reads it`);
       await p.close();
     }
 

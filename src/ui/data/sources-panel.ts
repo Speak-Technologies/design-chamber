@@ -8,7 +8,7 @@
 // This build lists file, saved and calculated sources; web addresses and sources through the agent (refresh, approval,
 // history) join with their slices and add their own rows here.
 
-import type { DataPageResponse, DataPreviewBody, DatasetView } from '../../shared/api.ts';
+import type { DataPageResponse, DatasetView } from '../../shared/api.ts';
 import { DATA_UNDO_MS } from '../../shared/limits.ts';
 import { errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
@@ -195,8 +195,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   const sheetForReplace = async (dataset: DatasetView, name: string, uploadId: string): Promise<string | null | undefined> => {
     const stored = dataset.source.file?.sheet ?? null;
     if (stored === null) return undefined;
-    // Route 6 reads `name` from the body; the shared body type has not caught up yet.
-    const preview = await client.call('POST /data/:slug/sources/preview', { params: { slug: options.slug }, body: { uploadId, name } as DataPreviewBody });
+    const preview = await client.call('POST /data/:slug/sources/preview', { params: { slug: options.slug }, body: { uploadId, name } });
     if (preview.sheets === null || preview.sheets.some((sheet) => sheet.name === stored)) return undefined;
     if (closed) return null;
     replaceLine.clear();

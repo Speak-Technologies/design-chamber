@@ -71,6 +71,7 @@ export type FakeDataHooks = {
   slowUploads: (ms: number) => void;
   /** The next `n` source adds (and replaces) are refused with `message`. */
   failPreviews: (n: number) => void;
+  failUploads: (n: number) => void;
   failAdds: (n: number, message?: string) => void;
   /** Every `POST /artifacts` for a data page takes this long (ms) before it answers: the page is made at the end. */
   slowCreates: (ms: number) => void;
@@ -220,8 +221,9 @@ const refusedPreview = (message: string, sheets: DataPreviewResponse['sheets'] =
   duplicateNames: [],
 });
 
-const sheetsOf = (book: FakeSheet[]): DataPreviewResponse['sheets'] =>
-  book.map(({ name, hidden, rows, columns }) => ({ name, hidden, rows: columns.length === 0 ? null : rows, columns: columns.length === 0 ? null : columns.length }));
+/** Sizes as the service gives them: `read` is the sheet that was read, the others are their own claim. */
+const sheetsOf = (book: FakeSheet[], read?: FakeSheet): DataPreviewResponse['sheets'] =>
+  book.map((sheet) => ({ name: sheet.name, hidden: sheet.hidden, rows: sheet.columns.length === 0 && sheet !== read ? null : sheet.rows, columns: sheet.columns.length === 0 && sheet !== read ? null : sheet.columns.length, estimated: sheet !== read }));
 
 /** A small deterministic generator, so every run draws the same numbers. */
 const seeded = (seed: number): (() => number) => {
@@ -715,7 +717,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     'POST /data/:slug/sources/preview': (req) => {
       const slug = req.params.slug ?? '';
       pageOf(slug);
-      const body = (req.body ?? {}) as DataPreviewBody & { name?: string };
+      const body = (req.body ?? {}) as DataPreviewBody;
       if (typeof body.uploadId !== 'string') throw new ServiceError('bad-request', 'Preview an upload or one of the page’s sources, one of the two.');
       const upload = uploads.get(body.uploadId);
       if (upload === undefined || upload.deleted) throw new ServiceError('not-found', 'That upload is gone or has expired. Add the file again.');
@@ -730,7 +732,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const chosenName = body.sheet ?? book.find((sheet) => !sheet.hidden)?.name ?? book[0]?.name;
       const sheet = book.find((one) => one.name === chosenName);
       if (sheet === undefined) return refusedPreview("The sheet this data came from isn't in the file any more. Pick a sheet.", sheetsOf(book));
-      if (sheet.columns.length === 0) return refusedPreview('This file has no rows, so there is nothing to add.', sheetsOf(book));
+      if (sheet.columns.length === 0) return refusedPreview('This sheet has no rows.', sheetsOf(book, sheet));
       const asData = sheet.unsure === true && body.read?.header === false;
       const names = asData ? sheet.columns.map((_, n) => `Column ${n + 1}`) : sheet.columns.map((column) => column.name);
       const previewRows = asData ? [sheet.columns.map((column) => column.name), ...sheet.preview] : sheet.preview;
@@ -742,7 +744,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         headerSure: sheet.unsure !== true || body.read?.header !== undefined,
         decimal: '.',
         dateOrder: null,
-        sheets: sheetsOf(book),
+        sheets: sheetsOf(book, sheet),
         columns: sheet.columns.map((column, at) => {
           const type = body.columns?.find((one) => one.name === names[at])?.type ?? column.type;
           return { name: names[at] ?? '', type, bad: type === 'number' ? previewRows.filter((row) => Number.isNaN(Number(row[at]))).length : 0 };
@@ -825,6 +827,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   let slowChunk = 0;
   let addFailures = 0;
   let previewFailures = 0;
+  let uploadFailures = 0;
   let addFailMessage = 'The service couldn’t read the file.';
   let createFailures = 0;
   const log: FakeDataLog = { uploads: [], adds: [], replaces: [], removes: [], undos: [], creates: [], prompts: [] };
@@ -871,6 +874,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const id = req.params.id ?? '';
       const upload = uploads.get(id);
       if (upload === undefined || upload.deleted) throw new ServiceError('not-found', 'That upload is gone or has expired. Send the file again.');
+      if (uploadFailures > 0) {
+        uploadFailures -= 1;
+        throw new ServiceError('internal', 'The connection dropped.');
+      }
       const { data } = req.body as { data: string };
       if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new ServiceError('bad-request', 'This part of the file isn’t valid base64. Send the file again.');
       if (slowChunk > 0) await new Promise((resolve) => setTimeout(resolve, slowChunk));
@@ -988,6 +995,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   };
 
   const hooks: FakeDataHooks = {
+    failUploads: (n: number) => {
+      uploadFailures = n;
+    },
     failPreviews: (n: number) => {
       previewFailures = n;
     },

@@ -262,13 +262,13 @@ test('xlsx preview gives each sheet its data rows and columns, the header row no
     { name: 'Unsaid', rows: row(text('A1', 'Name')) },
   ]));
   assert.deepEqual((await previewOf(rig, { uploadId })).sheets, [
-    { name: 'One', hidden: false, rows: 1, columns: 2 },
-    { name: 'Two', hidden: false, rows: 3, columns: 3 },
-    { name: 'Unsaid', hidden: false, rows: null, columns: null },
+    { name: 'One', hidden: false, rows: 1, columns: 2, estimated: false },
+    { name: 'Two', hidden: false, rows: 3, columns: 3, estimated: true },
+    { name: 'Unsaid', hidden: false, rows: null, columns: null, estimated: true },
   ]);
   // The picked sheet's counts are what was read: its blank rows are not rows, and with no header the first row is one.
-  assert.deepEqual((await previewOf(rig, { uploadId, sheet: 'Two' })).sheets?.[1], { name: 'Two', hidden: false, rows: 1, columns: 3 });
-  assert.deepEqual((await previewOf(rig, { uploadId, read: { header: false } })).sheets?.[0], { name: 'One', hidden: false, rows: 2, columns: 2 });
+  assert.deepEqual((await previewOf(rig, { uploadId, sheet: 'Two' })).sheets?.[1], { name: 'Two', hidden: false, rows: 1, columns: 3, estimated: false });
+  assert.deepEqual((await previewOf(rig, { uploadId, read: { header: false } })).sheets?.[0], { name: 'One', hidden: false, rows: 2, columns: 2, estimated: false });
 });
 
 test('a sheet that cannot be read still lists the sheets, and another one adds', async (t) => {
@@ -282,6 +282,10 @@ test('a sheet that cannot be read still lists the sheets, and another one adds',
   for (const sheet of ['Cover', 'Broken']) {
     const refused = await previewOf(rig, { uploadId, sheet });
     assert.notEqual(refused.refused, null, sheet);
+    if (sheet === 'Cover') {
+      assert.equal(refused.refused, 'This sheet has no rows.');
+      assert.deepEqual(refused.sheets?.[0], { name: 'Cover', hidden: false, rows: 0, columns: 0, estimated: false });
+    }
     assert.deepEqual(refused.sheets?.map((one) => one.name), ['Cover', 'Broken', 'Data'], sheet);
   }
   const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'Book.xlsx', read: {}, columns: [], sheet: 'Data', baseSha: base });

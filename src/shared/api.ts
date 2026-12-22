@@ -1582,7 +1582,7 @@ export type DataPictureResponse = { svg: string; asOf: IsoDate | null; title: st
  */
 export type ApprovedWebAddress = Pick<WebSource, 'url' | 'format' | 'jsonPath'> & { hash: string; allowLoopback?: boolean };
 /** Route 6: exactly one of `uploadId`, `dataset` and `web`. With `web` the service fetches the address once. */
-export type DataPreviewBody = { uploadId?: string; dataset?: DataId; web?: ApprovedWebAddress; read?: ReadOptions; sheet?: string; columns?: { name: string; type: ColumnType }[] };
+export type DataPreviewBody = { uploadId?: string; dataset?: DataId; web?: ApprovedWebAddress; /** An upload's file name, which picks its reader. */ name?: string; read?: ReadOptions; sheet?: string; columns?: { name: string; type: ColumnType }[] };
 export type DataPreviewResponse = {
   refused: string | null;
   encoding: string;
@@ -1592,8 +1592,11 @@ export type DataPreviewResponse = {
   headerSure: boolean;
   decimal: '.' | ',';
   dateOrder: 'dmy' | 'mdy' | 'ymd' | null;
-  /** `rows` are data rows (no header row) and `columns` their width; null when the sheet doesn't say. */
-  sheets: { name: string; hidden: boolean; rows: number | null; columns: number | null }[] | null;
+  /**
+   * `rows` are data rows (no header row) and `columns` their width. `estimated`: the sheet was not read, so they are
+   * its own `dimension` claim less a header row (null when it claims none), which can be far from what it holds.
+   */
+  sheets: { name: string; hidden: boolean; rows: number | null; columns: number | null; estimated: boolean }[] | null;
   columns: { name: string; type: ColumnType; bad: number }[];
   /** ≤ `DATA_PREVIEW_ROWS`, as text. */
   rows: string[][];

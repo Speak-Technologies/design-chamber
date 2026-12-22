@@ -43,6 +43,7 @@ import {
   withChoice,
   firstSheetName,
   orderedSheets,
+  keepReadSizes,
   xlsxPreview,
   type ImportChoices,
   type ImportFormat,
@@ -303,14 +304,13 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
         return;
       }
       const columns = previewColumnHints(choices);
-      // Route 6 reads `name` from the body (src/service/routes/data.ts); the shared body type has not caught up yet.
-      const body = {
+      const body: DataPreviewBody = {
         uploadId,
         name: options.file.name,
         read: previewReadOptions(choices),
         ...(selectedSheet === null ? {} : { sheet: selectedSheet }),
         ...(columns.length === 0 ? {} : { columns: columns.map(({ name, type }) => ({ name, type })) }),
-      } as DataPreviewBody;
+      };
       response = await client.call('POST /data/:slug/sources/preview', { params: { slug: source.slug }, body });
     } catch (error) {
       if (mine !== seq || disposed) return;
@@ -320,7 +320,7 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     if (mine !== seq || disposed) return;
     // A refusal that still lists the sheets keeps the picker; one that can't keeps the last list.
     if (response.sheets !== null) {
-      xlsxSheets = orderedSheets(response.sheets);
+      xlsxSheets = orderedSheets(keepReadSizes(xlsxSheets, response.sheets));
       if (selectedSheet === null || !xlsxSheets.some((sheet) => sheet.name === selectedSheet)) selectedSheet = firstSheetName(xlsxSheets);
     }
     if (response.refused !== null) {
@@ -474,6 +474,7 @@ export const mountUploadLine = (options: { compact: boolean }): UploadLine => {
           failure.hidden = false;
           return null;
         }
+        progress.hidden = true;
         throw error;
       } finally {
         if (current === upload) current = null;

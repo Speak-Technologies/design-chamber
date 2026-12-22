@@ -32,6 +32,7 @@ import { currentDevice } from '../components/device.ts';
 import { fileSize, plural } from '../model/format.ts';
 import { noteMadeType, type NewContext, type NewPrefill } from '../types/registry.ts';
 import { freeUpload } from './data-upload.ts';
+import { holdPreview } from './preview-page.ts';
 import { mountImportPreview, mountUploadLine, type ImportPreviewHandle, type PreviewState } from './import-preview.ts';
 
 export const DATA_QUESTION_LABEL = 'What do you want to know?';
@@ -75,6 +76,13 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
   let previewStalled = false;
   /** The page was made only so the service could preview a workbook; Cancel removes it again. */
   let previewMadePage = false;
+  let dropPreviewNote: (() => void) | null = null;
+  /** The preview's page is used or removed: it is no longer this sheet's to clean up. */
+  const letPreviewPageGo = (): void => {
+    previewMadePage = false;
+    dropPreviewNote?.();
+    dropPreviewNote = null;
+  };
   /**
    * Closed (Cancel, Escape, the close button): Start stops where it is. During the upload nothing is made and the staged
    * file is freed. Once the file is in, the page is being made: it is finished with its file (a make that fails frees
@@ -97,7 +105,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
         const slug = made.slug;
         made.slug = null;
         made.title = null;
-        previewMadePage = false;
+        letPreviewPageGo();
         void client.call('DELETE /designs/:slug', { params: { slug } }).catch(() => undefined);
       }
       // A file sent by the preview or an earlier Start that never became a source (Try again was showing): free it now.
@@ -202,6 +210,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
         made.slug = created.slug;
         made.title = created.summary.title ?? pageTitleOf(next.name);
         previewMadePage = true;
+        dropPreviewNote = holdPreview(ctx.surface ?? 'page', created.slug);
       }
       const slug = made.slug;
       if (slug === null) return;
@@ -281,7 +290,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
       made.title = null;
       void client.call('DELETE /designs/:slug', { params: { slug } }).catch(() => undefined);
     }
-    previewMadePage = false;
+    letPreviewPageGo();
     file = next;
     format = accepted.format;
     // The old file's staged copy, if a preview or an earlier Start sent it and it never became a source, isn't needed now.
@@ -371,7 +380,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
       return;
     }
     // Start owns a page made for the workbook preview: Cancel after this point keeps it like any page Start made.
-    previewMadePage = false;
+    letPreviewPageGo();
     starting = true;
     start.set({ loading: true });
     change.set({ disabled: true });

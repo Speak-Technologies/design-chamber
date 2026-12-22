@@ -245,7 +245,9 @@ drawn in grey.
 
 **Workbooks.** An XLSX file goes up to the service first and is previewed by `POST /data/:slug/sources/preview`:
 **Which sheet?** lists the workbook's sheets, visible ones first, hidden ones marked ("Hidden"), each with its data
-rows and columns, and the picked one is marked "Picked". A workbook with one sheet asks nothing. Changing sheets keeps
+rows and columns, and the picked one is marked "Picked". A sheet not read yet shows the size the file claims for it,
+which can be far off, so it says "About 12,400 rows · about 6 columns"; a sheet that has been read keeps its real
+counts. A workbook with one sheet asks nothing. Changing sheets keeps
 the file and resets the column types and the header answer. The table, column types and caption are a CSV's; the one
 reading choice is **First row is the column names**, with the same question when the sheet doesn't show it. A header
 or type change reads the sheet again, so the counts of unreadable values follow. A sheet that can't be read (an empty
@@ -253,6 +255,8 @@ cover sheet) says why under the list, Add stays off and another sheet can be pic
 that no longer has the source's sheet asks **Which sheet?** on the source's row, with **Use this sheet** and
 **Cancel**; nothing changes until then. The picked sheet's name is stored on the source when it is added. New data page makes its page before the
 workbook preview and removes it again when the sheet closes before Start.
+If the window reloads first, the next start removes that page once it has been left for about a minute and still
+has no source.
 
 **The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at
 the next chunk, deletes what was sent and says "Stopped. Nothing was added." Once the file is in, Stop goes: there is

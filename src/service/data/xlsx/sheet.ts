@@ -354,5 +354,7 @@ export const typeXlsxTable = async (parsed: ParsedSource, columns?: readonly Col
     if (refused !== null) return { ok: false, refusal: refused };
     if (n % YIELD_ROWS === YIELD_ROWS - 1) await yieldTurn();
   }
-  return builder.finish(parsed.meta);
+  const table = builder.finish(parsed.meta);
+  // The CSV reader's sentence names the file; here it is one sheet of it that is empty.
+  return !table.ok && table.refusal.code === 'empty' ? { ok: false, refusal: { ...table.refusal, message: 'This sheet has no rows.' } } : table;
 };

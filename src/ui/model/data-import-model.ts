@@ -48,7 +48,11 @@ export const pickOneFile = <F>(files: readonly F[]): { kind: 'none' } | { kind: 
 };
 
 /** One sheet the workbook lists: hidden ones are marked, and optional sizes show when the service sends them. */
-export type PreviewSheet = { name: string; hidden: boolean; rows?: number | null; columns?: number | null };
+export type PreviewSheet = { name: string; hidden: boolean; rows?: number | null; columns?: number | null; estimated?: boolean };
+
+/** A sheet read earlier keeps its counts when the next answer read another and only has this one's claim. */
+export const keepReadSizes = (before: readonly PreviewSheet[], after: readonly PreviewSheet[]): PreviewSheet[] =>
+  after.map((sheet) => (sheet.estimated === true ? (before.find((one) => one.name === sheet.name && one.estimated === false) ?? sheet) : sheet));
 
 /** Visible sheets first, keeping their order; hidden ones after, as the workbook lists them. */
 export const orderedSheets = (sheets: readonly PreviewSheet[]): PreviewSheet[] => [...sheets.filter((sheet) => !sheet.hidden), ...sheets.filter((sheet) => sheet.hidden)];
@@ -60,8 +64,12 @@ export const firstSheetName = (sheets: readonly PreviewSheet[]): string | null =
 export const sheetMetaLine = (sheet: PreviewSheet, locale: string): string => {
   const parts: string[] = [];
   if (sheet.hidden) parts.push('Hidden');
-  if (typeof sheet.rows === 'number') parts.push(`${sheet.rows.toLocaleString(locale)} ${sheet.rows === 1 ? 'row' : 'rows'}`);
-  if (typeof sheet.columns === 'number') parts.push(`${sheet.columns.toLocaleString(locale)} ${sheet.columns === 1 ? 'column' : 'columns'}`);
+  const size = (count: number, one: string, many: string): void => {
+    const about = sheet.estimated !== true ? '' : parts.length === 0 ? 'About ' : 'about ';
+    parts.push(`${about}${count.toLocaleString(locale)} ${count === 1 ? one : many}`);
+  };
+  if (typeof sheet.rows === 'number') size(sheet.rows, 'row', 'rows');
+  if (typeof sheet.columns === 'number') size(sheet.columns, 'column', 'columns');
   return parts.join(' · ');
 };
 
