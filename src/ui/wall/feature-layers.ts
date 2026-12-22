@@ -87,6 +87,8 @@ type CodeSession = {
   stale: Set<string>;
   resetKey: number;
   busy: boolean;
+  /** From the moment Save is sent until the file has been read after its answer: the box takes no typing and no Revert. */
+  saving: boolean;
   /** Reload and try again (or a Revert under the file-changed sentence) is reading: the read lets stale drafts go. */
   reloading: boolean;
   /** Bumped by each new read, so a retry of an older one stops. */
@@ -508,7 +510,8 @@ export const mount: FeatureMount = (ctx) => {
       note,
       lockedWhy: off() ?? (lockedPart(current.pick.screen, current.part) ? CODE_COPY.lockedSentence : null),
       save: { disabled: save.disabled, reason: save.reason, busy: current.busy },
-      revert: current.typed.has(piece.id) && current.typed.get(piece.id) !== piece.text,
+      saving: current.saving,
+      revert: !current.saving && current.typed.has(piece.id) && current.typed.get(piece.id) !== piece.text,
       stale: stale || current.refusal?.stale === true,
       reloading: current.reloading,
       previewing: check.ok && !check.same && editable && !stale,
@@ -516,6 +519,12 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   const paintCode = (): void => panel?.code.paint(codeView(), leftover === null ? null : { ...leftover, note: leftoverNote });
+
+  /** A read has finished, whatever it found: after a Save's answer (not while it is on its way) the box takes typing again. */
+  const paintRead = (current: CodeSession): void => {
+    if (!current.busy) current.saving = false;
+    paintCode();
+  };
 
   /** Let go of these drafts: the words go to the "Your text" box (never to another piece), the session forgets them. */
   const giveBack = (current: CodeSession, ids: readonly string[], why: 'changed' | 'otherPart'): void => {
@@ -600,7 +609,7 @@ export const mount: FeatureMount = (ctx) => {
       current.reloading = false;
       current.stale = new Set(current.typed.keys());
       current.refusal = { text: CODE_COPY.noAnswer, stale: true, line: null };
-      paintCode();
+      paintRead(current);
       syncCodePreview(current);
       return;
     }
@@ -608,7 +617,7 @@ export const mount: FeatureMount = (ctx) => {
       current.reloading = false;
       current.phase = 'failed';
       current.failed = answer.sentence;
-      paintCode();
+      paintRead(current);
       return;
     }
     const { part } = answer;
@@ -637,7 +646,7 @@ export const mount: FeatureMount = (ctx) => {
         current.stale = new Set(plan.stale);
         if (current.refusal?.stale === true) current.refusal = null;
         current.reloading = false;
-        paintCode();
+        paintRead(current);
         syncCodePreview(current);
         return;
       }
@@ -678,7 +687,7 @@ export const mount: FeatureMount = (ctx) => {
       current.resetKey += 1;
       current.saved = false;
     }
-    paintCode();
+    paintRead(current);
     syncCodePreview(current);
   };
 
@@ -689,7 +698,7 @@ export const mount: FeatureMount = (ctx) => {
       // Words typed for the part that was open are not lost without a word: they go to the "Your text" box.
       giveBack(was, [...was.typed.keys()], 'otherPart');
     }
-    const current: CodeSession = { pick, phase: 'loading', part: null, failed: null, files: new Map(), pieces: [], activeId: 'own', typed: new Map(), typedFor: new Map(), stale: new Set(), resetKey: 0, busy: false, reloading: false, readSeq: 0, refusal: null, saved: false };
+    const current: CodeSession = { pick, phase: 'loading', part: null, failed: null, files: new Map(), pieces: [], activeId: 'own', typed: new Map(), typedFor: new Map(), stale: new Set(), resetKey: 0, busy: false, saving: false, reloading: false, readSeq: 0, refusal: null, saved: false };
     codeSession = current;
     paintCode();
     void readCode(current, false);
@@ -737,6 +746,7 @@ export const mount: FeatureMount = (ctx) => {
     const check = checkText(text, piece.text, baseDirOf(piece));
     if (!check.ok || check.same || !piece.editable || off() !== null) return;
     current.busy = true;
+    current.saving = true;
     current.refusal = null;
     paintCode();
     try {
@@ -765,6 +775,7 @@ export const mount: FeatureMount = (ctx) => {
     } catch (error) {
       if (disposed || codeSession !== current) return;
       current.busy = false;
+      current.saving = false;
       current.refusal = codeRefusalOf(describeError(error));
       paintCode();
     }
