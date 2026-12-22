@@ -5,6 +5,7 @@
 
 import { h } from '../components/dom.ts';
 import { btn, openMenu, type MenuEntry } from '../components/kit.ts';
+import { scrollRow } from '../components/scroll-row.ts';
 import { boardCount, toolbarSpot, type AlignHow } from '../model/arrange-model.ts';
 import type { ArrangeAction, ArrangeSeam } from './arrange-controller.ts';
 
@@ -81,7 +82,8 @@ export const mountArrangeToolbar = (host: HTMLElement, arrange: ArrangeSeam, sur
   const group = btn({ label: 'Group', variant: 'ghost', size: 'xs', onClick: () => arrange.act({ type: groupWants() }) });
   const lock = btn({ label: 'Lock', variant: 'ghost', size: 'xs', icon: 'lock', onClick: () => arrange.act({ type: 'lock' }) });
   const tidy = btn({ label: 'Tidy up', variant: 'ghost', size: 'xs', onClick: () => arrange.act({ type: 'tidy' }) });
-  const bar = h('div', { class: 'dc-arrange-bar', role: 'toolbar', 'aria-label': 'Selected boards', hidden: true }, count, align.el, group.el, lock.el, tidy.el);
+  const row = scrollRow(count, align.el, group.el, lock.el, tidy.el);
+  const bar = h('div', { class: 'dc-arrange-bar', role: 'toolbar', 'aria-label': 'Selected boards', hidden: true }, row.el);
   host.append(bar);
   const book = bookOf(host);
   const extraButtons = new Map<string, ReturnType<typeof btn>>();
@@ -126,7 +128,7 @@ export const mountArrangeToolbar = (host: HTMLElement, arrange: ArrangeSeam, sur
       if (handle === undefined) {
         const made = btn({ label: extra.label, variant: 'ghost', size: 'xs', chevron: true, onClick: () => extra.press(made.el) });
         extraButtons.set(extra.id, made);
-        bar.append(made.el);
+        row.el.append(made.el);
         handle = made;
       }
       state(handle, extra.label, extra.offReason(), extra.title());
@@ -135,6 +137,7 @@ export const mountArrangeToolbar = (host: HTMLElement, arrange: ArrangeSeam, sur
     const spot = toolbarSpot(rect, { w: bar.offsetWidth, h: bar.offsetHeight }, { w: size.width, h: size.height });
     bar.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
     bar.dataset.side = spot.side;
+    row.mark();
   };
   // A camera move or a drag repaints many times a frame: once per frame is enough.
   const queue = (): void => {

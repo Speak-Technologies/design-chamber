@@ -329,14 +329,10 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await title()) === 'Subscribe · 20 steps', `${tag}: twenty steps (${await title()})`);
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(600);
-    // 20 laptop steps are about 27,400 px wide. The page fits them; the rail would need about 1 % at 320 px, under the camera's 5 %
-    // floor (CAMERA_SCALE_MIN), so Fit stops at 5 % with the middle of the wall in view.
-    if (!rail) {
-      for (const id of ['home', 'step-20']) check(await inWall(board(id)), `${tag}: ${id} is on the wall after Fit`);
-      check(await inWall(FLOW_HEAD), `${tag}: the header still shows at Fit on the page`);
-    } else {
-      check((await text('.dc-zoom-label')) === '5%', `${tag}: Fit goes as far out as the camera allows (${await text('.dc-zoom-label')})`);
-    }
+    // 20 laptop steps are about 27,400 px wide: the rail needs about 1 %, under the 5 % zoom floor, and Fit alone goes there.
+    for (const id of ['home', 'step-20']) check(await inWall(board(id)), `${tag}: ${id} is on the wall after Fit`);
+    if (!rail) check(await inWall(FLOW_HEAD), `${tag}: the header still shows at Fit on the page`);
+    else check(Number.parseInt(await text('.dc-zoom-label'), 10) < 5, `${tag}: Fit goes below the zoom floor to show them (${await text('.dc-zoom-label')})`);
     const longArrows = await p.guest(`const a = [...doc.querySelectorAll('.dc-flow-arrow')]; return { total: a.length, shown: a.filter((n) => !n.hidden).length }`);
     check(longArrows.total === 19, `${tag}: nineteen gaps, nineteen chevrons made (${JSON.stringify(longArrows)})`);
     if (rail) check(longArrows.shown === 0, `${tag}: zoomed out on the rail, the chevrons give way (${longArrows.shown} shown)`);

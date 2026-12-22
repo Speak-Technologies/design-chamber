@@ -93,23 +93,27 @@ test('row 16: drawers dock under the wall in the rail of a computer or tablet on
 });
 
 test('row 16: a docked drawer is half height, full on a short rail, and dragging stays in bounds', () => {
-  assert.equal(drawerHeight({ wanted: null, room: 600, hostHeight: 780 }), 300);
-  assert.equal(drawerHeight({ wanted: 'full', room: 600, hostHeight: 780 }), 600);
-  assert.equal(drawerHeight({ wanted: null, room: 300, hostHeight: 419 }), 300);
-  assert.equal(drawerHeight({ wanted: 420, room: 600, hostHeight: 780 }), 420);
-  assert.equal(drawerHeight({ wanted: 40, room: 600, hostHeight: 780 }), 160);
-  assert.equal(drawerHeight({ wanted: 590, room: 600, hostHeight: 780 }), 504);
+  assert.equal(drawerHeight({ wanted: null, room: 800 }), 400);
+  // Half too small for a list: what a list needs, or all of it when that leaves no strip of wall.
+  assert.equal(drawerHeight({ wanted: null, room: 600 }), 340);
+  assert.equal(drawerHeight({ wanted: null, room: 420 }), 420);
+  assert.equal(drawerHeight({ wanted: null, room: 306 }), 306);
+  assert.equal(drawerHeight({ wanted: 'full', room: 600 }), 600);
+  assert.equal(drawerHeight({ wanted: null, room: 300 }), 300);
+  assert.equal(drawerHeight({ wanted: 420, room: 600 }), 420);
+  assert.equal(drawerHeight({ wanted: 40, room: 600 }), 160);
+  assert.equal(drawerHeight({ wanted: 590, room: 600 }), 504);
 });
 
 test('row 16: a resize never takes a docked drawer over a field being typed in', () => {
   // A tablet's keyboard leaves the rail short: with no field in use the drawer is full, with one it stays part.
-  assert.equal(drawerHeight({ wanted: null, room: 270, hostHeight: 380 }), 270);
-  assert.equal(drawerHeight({ wanted: null, room: 270, hostHeight: 380, typing: true }), 135);
+  assert.equal(drawerHeight({ wanted: null, room: 270 }), 270);
+  assert.equal(drawerHeight({ wanted: null, room: 270, typing: true }), 135);
   // A very small room, where the 160 px minimum reaches all of it, and a drawer that had been at full height.
-  assert.equal(drawerHeight({ wanted: 300, room: 150, hostHeight: 380 }), 160);
-  assert.equal(drawerHeight({ wanted: 300, room: 150, hostHeight: 380, typing: true }), 54);
-  assert.equal(drawerHeight({ wanted: 'full', room: 270, hostHeight: 380, typing: true }), 135);
-  assert.equal(drawerHeight({ wanted: null, room: 60, hostHeight: 200, typing: true }), 0);
+  assert.equal(drawerHeight({ wanted: 300, room: 150 }), 160);
+  assert.equal(drawerHeight({ wanted: 300, room: 150, typing: true }), 54);
+  assert.equal(drawerHeight({ wanted: 'full', room: 270, typing: true }), 135);
+  assert.equal(drawerHeight({ wanted: null, room: 60, typing: true }), 0);
   // The dock asks for it on a resize only: the user's own press or drag still goes all the way.
   const dock = source('components/drawer-dock.ts');
   assert.match(dock, /typing: field !== null/);

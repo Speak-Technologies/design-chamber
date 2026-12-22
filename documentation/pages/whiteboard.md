@@ -120,7 +120,8 @@ row in full when the window has room for it, above or below the button; with les
 ### A short screen
 
 A window under 480 px tall that is wider than it is tall (a phone on its side, 844 x 390, 667 x 375, 932 x 430) gives
-the board the height instead of the chrome:
+the board the height instead of the chrome. This needs 560 px of width: a short rail on a computer keeps the usual
+floating tools, with the zoom above the tool bar.
 
 - The tool bar is a **docked strip** under the board, not a bar floating over it, with the zoom at its right end. Every
   tool is still there, in the strip or under **More tools** (which takes the room the window has and scrolls).

@@ -19,7 +19,6 @@ export const mountDrawerDock = (input: {
   main: HTMLElement;
   wallCol: HTMLElement;
   dock: HTMLElement;
-  view: HTMLElement;
   size: DrawerSize;
   onResize: () => void;
 }): (() => void) => {
@@ -44,7 +43,7 @@ export const mountDrawerDock = (input: {
     const room = main.clientHeight;
     if (room === 0) return;
     const field = asked ? null : fieldInUse();
-    let height = drawerHeight({ wanted: size.wanted, room, hostHeight: input.view.clientHeight, typing: field !== null });
+    let height = drawerHeight({ wanted: size.wanted, room, typing: field !== null });
     const full = height >= room;
     // A drawer with a minimum height of its own gives it up too (rail.css).
     main.toggleAttribute('data-typing', field !== null);
@@ -77,17 +76,18 @@ export const mountDrawerDock = (input: {
     apply(true);
   };
 
-  let drag: number | null = null;
+  // The pointer that holds the bar, and how far below the drawer's top edge it took hold: the edge does not jump to it.
+  let drag: { id: number; below: number } | null = null;
   grip.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
     // The heading under it is what a finger swipes to close: this drag is not that.
     event.stopPropagation();
-    drag = event.pointerId;
+    drag = { id: event.pointerId, below: dock.getBoundingClientRect().height - (main.getBoundingClientRect().bottom - event.clientY) };
     grip.setPointerCapture(event.pointerId);
   });
   grip.addEventListener('pointermove', (event) => {
-    if (drag === event.pointerId) set(Math.round(main.getBoundingClientRect().bottom - event.clientY));
+    if (drag?.id === event.pointerId) set(Math.round(main.getBoundingClientRect().bottom - event.clientY + drag.below));
   });
   const release = (): void => void (drag = null);
   grip.addEventListener('pointerup', release);

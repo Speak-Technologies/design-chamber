@@ -607,7 +607,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         if (at === null || at === document.body || sheet.el.contains(at)) panelScroll.querySelector<HTMLElement>(`[data-focus-key="row:${section}"]`)?.focus();
       },
     });
-    drawer = { sheet, stop: mountDrawerDock({ sheet, main: body, wallCol: stage, dock, view: el, size: drawerSize, onResize: matchGrip }) };
+    drawer = { sheet, stop: mountDrawerDock({ sheet, main: body, wallCol: stage, dock, size: drawerSize, onResize: matchGrip }) };
   }
 
   // ------------------------------------------------------------ editing

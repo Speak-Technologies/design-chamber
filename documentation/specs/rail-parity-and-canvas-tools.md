@@ -132,7 +132,7 @@ keeps what it has, so coming back is instant. An offscreen screen is still let g
   saved on top.
 - **The rail is resized during a drag or a text edit.** The gesture goes on; the layout settles on release. A field being
   typed in is never closed by a resize.
-- **A short rail** (under 420 px high). A docked drawer opens full height instead of half.
+- **A short rail.** A docked drawer whose half would be under 340 px opens 340 px high, or full height when that leaves no strip of wall above (at the start this was: under 420 px high, full height).
 - **Theme switch mid-drag.** Colours are live tokens; nothing is rebuilt.
 - **Service restarts.** Unsaved nudges stay in view and are retried by the existing pipeline. The usual notice shows.
 - **An unknown or newer item.** Still the inert card, in the rail too.

@@ -1099,7 +1099,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       },
     });
     dock.hidden = compact && !fullRail;
-    if (fullRail) undock = mountDrawerDock({ sheet, main, wallCol: stage, dock, view: shell, size: drawerSize, onResize: () => undefined });
+    if (fullRail) undock = mountDrawerDock({ sheet, main, wallCol: stage, dock, size: drawerSize, onResize: () => undefined });
     return sheet;
   };
 

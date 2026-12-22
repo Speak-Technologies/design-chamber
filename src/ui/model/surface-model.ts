@@ -32,24 +32,28 @@ export const keepAsButton = (form: FormFactor, labelPx: number): boolean => hasF
 /** The rail of a computer or tablet docks its drawers under the wall; a phone keeps its sheets, the page its side dock. */
 export const railDocksDrawers = (form: FormFactor, surface: 'panel' | 'page'): boolean => surface === 'panel' && hasFullTools(form);
 
-/** Under this rail height a docked drawer opens at full height: half of it would show too little. */
-export const DRAWER_SHORT_PX = 420;
+/** What a docked drawer needs to hold a list worth reading under its bar and head, px. */
+export const DRAWER_LIST_PX = 340;
 /** The lowest a docked drawer is dragged, and what stays of the wall above one dragged tall, px. */
 export const DRAWER_MIN_PX = 160;
 export const DRAWER_WALL_MIN_PX = 96;
 
 /**
- * A docked drawer's height in the `room` it shares with the wall. `wanted` is what the user dragged it to; null is half.
+ * A docked drawer's height in the `room` it shares with the wall. `wanted` is what the user dragged it to. Null is their
+ * not having chosen: half, unless half would hold too little to use, then `DRAWER_LIST_PX`, or the whole height when that
+ * leaves no strip of wall above.
  * `typing`: a field above the drawer is in use and the room changed under it (a tablet's keyboard came up), so the drawer
  * stays part of the height, however little room there is, and never covers it.
  */
-export const drawerHeight = (input: { wanted: number | 'full' | null; room: number; hostHeight: number; typing?: boolean }): number => {
+export const drawerHeight = (input: { wanted: number | 'full' | null; room: number; typing?: boolean }): number => {
   const { wanted, room } = input;
   const typing = input.typing === true;
-  if (!typing && (wanted === 'full' || (wanted === null && input.hostHeight < DRAWER_SHORT_PX))) return room;
-  const height =
-    wanted === null || wanted === 'full'
-      ? Math.round(room / 2)
-      : Math.round(Math.min(Math.max(wanted, DRAWER_MIN_PX), Math.max(DRAWER_MIN_PX, room - DRAWER_WALL_MIN_PX)));
+  const half = Math.round(room / 2);
+  if (!typing && wanted === 'full') return room;
+  if (!typing && wanted === null) {
+    if (half >= DRAWER_LIST_PX) return half;
+    return room - DRAWER_LIST_PX >= DRAWER_WALL_MIN_PX ? DRAWER_LIST_PX : room;
+  }
+  const height = typeof wanted === 'number' ? Math.round(Math.min(Math.max(wanted, DRAWER_MIN_PX), Math.max(DRAWER_MIN_PX, room - DRAWER_WALL_MIN_PX))) : half;
   return typing ? Math.max(0, Math.min(height, room - DRAWER_WALL_MIN_PX)) : height;
 };

@@ -7,6 +7,7 @@ import type { NoteSize, StickyColor } from '../../shared/types.ts';
 import type { PlacedArrow, PlacedNote } from '../../shared/wall-place.ts';
 import { h } from '../components/dom.ts';
 import { btn, openMenu, type MenuEntry } from '../components/kit.ts';
+import { scrollRow } from '../components/scroll-row.ts';
 import { toolbarSpot, type Rect } from '../model/arrange-model.ts';
 import { COLOR_LABEL, NOTE_SIZES, NOTE_LABEL, SIZE_LABEL, STICKY_COLORS } from '../model/note-model.ts';
 
@@ -76,7 +77,8 @@ export const mountNotesBar = (host: HTMLElement, surfaceSize: () => { width: num
   const lock = btn({ label: 'Lock', variant: 'ghost', size: 'xs', icon: 'lock', onClick: () => actions.lock() });
   const remove = btn({ label: 'Remove', variant: 'ghost', size: 'xs', onClick: () => actions.remove() });
 
-  const bar = h('div', { class: 'dc-arrange-bar dc-notes-bar', role: 'toolbar', 'aria-label': 'Selected note', hidden: true }, title, edit.el, size.el, colour.el, shape.el, arrow.el, lock.el, remove.el);
+  const row = scrollRow(title, edit.el, size.el, colour.el, shape.el, arrow.el, lock.el, remove.el);
+  const bar = h('div', { class: 'dc-arrange-bar dc-notes-bar', role: 'toolbar', 'aria-label': 'Selected note', hidden: true }, row.el);
   host.append(bar);
   // The bar floats inside the wall: a press on it is the bar's, never a pan or a comment.
   for (const type of ['pointerdown', 'dblclick', 'wheel'] as const) bar.addEventListener(type, (event) => event.stopPropagation());
@@ -105,6 +107,7 @@ export const mountNotesBar = (host: HTMLElement, surfaceSize: () => { width: num
     const spot = toolbarSpot(rect, { w: bar.offsetWidth, h: bar.offsetHeight }, { w: area.width, h: area.height });
     bar.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
     bar.dataset.side = spot.side;
+    row.mark();
   };
 
   return {

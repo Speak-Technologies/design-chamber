@@ -47,7 +47,7 @@ Screenshots are taken in the OpenChamber dark and light themes at 320 px and 480
 
 On a computer or tablet the rail has everything the page's header has. A phone is unchanged.
 
-- **Drawers** (Properties, Layers, Comments, Versions, References, Tweaks) dock under the wall at half height, and the wall stays live above. Drag the bar on top (or use the arrow keys on it) to change the height; the button at its end goes to full height and back. A rail under 420 px high opens them full height. While you are typing in a field above the drawer (on a tablet, with the keyboard up), a shorter rail never takes the drawer over it.
+- **Drawers** (Properties, Layers, Comments, Versions, References, Tweaks) dock under the wall at half height, and the wall stays live above. Drag the bar on top (or use the arrow keys on it) to change the height; the button at its end goes to full height and back. Where half would be under 340 px (a short rail), a drawer opens 340 px high, or full height when that leaves no strip of wall above. While you are typing in a field above the drawer (on a tablet, with the keyboard up), a shorter rail never takes the drawer over it.
 - **Rename:** press the title. The field takes the whole header row; Enter saves, Escape keeps the old name.
 - **Sizes** is one button with the device sizes and their ticks. **Add** (notes, stickies, sections, arrows, link cards) is an icon beside it.
 - **Present** is in ⋯ with its size and direction choices under it below 400 px, and a split button from 400 px. **Pins** is in ⋯ while a canvas plays.

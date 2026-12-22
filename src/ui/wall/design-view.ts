@@ -1048,7 +1048,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       // The bottom sheet lives in the rail's own host and leaves the wall live above it: an empty dock beside the wall would squeeze it.
       dock.hidden = !fullRail && variant === 'bottom';
       const stop = fullRail
-        ? mountDrawerDock({ sheet, main, wallCol, dock, view: el, size: drawerSize, onResize: () => wall.refit() })
+        ? mountDrawerDock({ sheet, main, wallCol, dock, size: drawerSize, onResize: () => wall.refit() })
         : variant === 'bottom' ? trackBottomSheet(options.actions.host, sheet, () => wall.refit()) : null;
       drawer = { kind, sheet, handle, stop };
       paintCommentsNote(wall.externalRefs().length > 0);

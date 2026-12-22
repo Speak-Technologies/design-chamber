@@ -1213,7 +1213,7 @@ inputs; the guest caches thumbnails by key in memory.
 - `camera.ts` — pure wall math ported from design-canvas
   `viewer-client/src/canvas-controller.js:881-892,1063` (`zoomTo` around a point, wheel zoom
   `scale *= exp(-deltaY*0.005)`, pan by deltas) + `fitAll`, `focusArtboard`, clamps scale
-  0.05–4 and pan ±1e6; `layoutWall(screens, viewports, gap)` → artboard rects (rows = screens,
+  0.05–4 (Fit alone goes down to 0.01) and pan ±1e6; `layoutWall(screens, viewports, gap)` → artboard rects (rows = screens,
   columns = viewports, column width = max viewport width in that column, gap 96 px, label 28 px).
 - `frame-doc.ts` — builds the artboard document: `BRIDGE_PLACEHOLDER` (exported by
   `src/shared/bridge-protocol.ts`; the service bundler emits it in render mode) is replaced in place by
