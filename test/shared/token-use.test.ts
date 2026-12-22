@@ -122,7 +122,7 @@ describe('planTokenUse: colours that show only in dark', () => {
     '@scope (.dark)',
   ]) never(prelude, `${prelude} { .a { color: #1f6feb; } }`);
   never('dark media around or inside another condition', '@media (prefers-color-scheme: dark) { @supports (color: red) { .a { color: #1f6feb; } } } @media (min-width: 1px) { @layer x { @media (prefers-color-scheme: dark) { .a { color: #1f6feb; } } } }');
-  for (const selector of ['.dark', '.dark .a', 'html.dark .a', '.site-header.is-dark .nav a', '.a, .dark .b', '.theme-dark .a', '.dark-mode .a', 'body.darkMode .a', '[data-theme=dark] .a', ":root[data-theme='dark'] .a", '[ data-mode = "DARK" i ] .a', '[data-bs-theme="dark"]', '[data-dark] .a', ':root:not([data-theme="light"]) .a', ':is(.x, .dark) .a', '.dark\\:x:where(.dark, .dark *)']) {
+  for (const selector of ['.dark', '.dark .a', 'html.dark .a', '.site-header.is-dark .nav a', '.a, .dark .b', '.theme-dark .a', '.dark-mode .a', 'body.darkMode .a', '[data-theme=dark] .a', ":root[data-theme='dark'] .a", '[ data-mode = "DARK" i ] .a', '[data-bs-theme="dark"]', '[data-dark] .a', ':root:not([data-theme="light"]) .a', ':is(.x, .dark) .a', '.dark\\:x:where(.dark, .dark *)', '.theme--dark .a', '.v-theme--dark .a', '.color-scheme-dark .a', '#dark .a', '#theme-dark .a', '#dark:checked ~ .a', '[data-theme="acme-dark"] .a', '[data-theme=dark-blue] .a', '[data-mode="high contrast dark"] .a', "[data-color-scheme='dark_dimmed'] .a", '[theme~="dark"] .a', ':root:not([data-theme="acme-light"]) .a', 'html:not(.theme--light) .a', 'a\\"b .dark c\\"']) {
     never(`the dark selector ${selector}`, `${selector} { color: #1f6feb; }`);
   }
   never('light-dark()', 'b { color: light-dark(#fff, #1f6feb); }', '<p style="color: light-dark(#1f6feb, #000)">a</p>');
@@ -137,7 +137,7 @@ describe('planTokenUse: colours that show only in dark', () => {
     for (const rule of ['@media (prefers-color-scheme: light) { .a', '@media not all and (prefers-color-scheme: dark) { .a', '@media (not (prefers-color-scheme: dark)) { .a', '@supports (color-scheme: dark) { .a']) {
       assert.equal(planned(page(`${rule} { color: ${HEX}; } }`)).count, 1, rule);
     }
-    for (const selector of ['html:not(.dark) .a', '.light .a', '[data-theme=light] .a', '.btn-dark', '.darker', '.dark\\:x', '[title="a .dark b"]', '[href="/dark/x"]', '.x:not(.a, .dark)', '.a:not(.b) .c']) {
+    for (const selector of ['html:not(.dark) .a', '.light .a', '[data-theme=light] .a', '.btn-dark', '.darker', '.dark\\:x', '[title="a .dark b"]', '[href="/dark/x"]', '.x:not(.a, .dark)', '.text-dark', '.bg-dark', '.nav-dark-blue', '#btn-dark', '#darker', '[data-label="go dark"]', '[data-model="acme-dark"]', '[data-theme="darker"]', '[data-theme="acme-light"] .a', '[data-theme=ocean] .a', 'html:not([data-theme="acme-dark"]) .a', '.theme--light .a', '.a:not(.b) .c']) {
       assert.equal(planned(page(`${selector} { color: ${HEX}; }`)).count, 1, selector);
     }
   });
@@ -159,7 +159,7 @@ describe('planTokenUse: refusals', () => {
   test('hostile text stays linear', () => {
     const started = performance.now();
     const n = 200_000;
-    for (const text of ['a:b;', 'border-a:b;', 'background-a:b;', 'url(', 'rgb(', 'var(', '/*', `${TOKEN}/*`, '#1', '--', '<p style="', `<p style='rgb(`, 'a{', '"', '.dark\\\\', '[a=b ', ':not(', 'not ']) {
+    for (const text of ['a:b;', 'border-a:b;', 'background-a:b;', 'url(', 'rgb(', 'var(', '/*', `${TOKEN}/*`, '#1', '--', '<p style="', `<p style='rgb(`, 'a{', '"', '.dark\\\\', '[a=b ', ':not(', 'not ', '\\"', "\\'", '#dark\\"', '#theme--', '.v-theme--dark-', '[data-theme="dark- ', "[data-theme='", '[data-theme="a-dark-b\\"', '[data-theme=dark-', '[data-theme="darker"']) {
       const hostile = text.repeat(Math.floor(n / text.length));
       for (const source of [page(hostile), page('', hostile), page(`${hostile.replace(/[{};]/g, '')} { color: red; }`), page(`@media ${hostile.replace(/[{};]/g, '')} { a { color: red; } }`), page('', `<p style="${hostile.replaceAll('"', '')}">`)]) planTokenUse(source, HEX, TOKEN, ['body > p:nth-of-type(1)']);
       setsToken(hostile, TOKEN);

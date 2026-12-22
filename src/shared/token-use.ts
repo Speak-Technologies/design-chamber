@@ -223,11 +223,18 @@ const hasOddUrl = (css: string): boolean => {
 
 // ---- what shows only in dark ----
 
-/** A class, an attribute or its value that names a theme: `dark`, `is-dark`, `theme-dark`, `dark-mode`, `data-dark`, `darkMode`. Not `btn-dark`. */
-const THEME_NAME = /^(?:(?:data|is|theme|mode|scheme)[-_])?(dark|light)(?:[-_]?(?:mode|theme|scheme))?$/i;
-/** Strings, `:not(`, brackets, commas, a media `not`, a feature's `: dark)`, classes (escapes included) and plain attribute selectors. */
+/** A class, an id, an attribute or its value that names a theme: `dark`, `is-dark`, `theme--dark`, `v-theme--dark`, `dark-mode`, `data-dark`, `darkMode`. Not `btn-dark`. */
+const THEME_NAME = /^(?:(?:data|is|(?:v-)?theme|mode|(?:color-)?scheme)[-_]{1,2})?(dark|light)(?:[-_]{0,2}(?:mode|theme|scheme))?$/i;
+/** An attribute that holds a theme's name: `data-theme`, `data-bs-theme`, `data-mode`, `data-color-scheme`. Not `data-model`. */
+const THEME_ATTRIBUTE = /(?:theme|mode|scheme)(?![a-z])/i;
+/** In such an attribute the word counts anywhere in the value: `acme-dark`, `dark-blue`. Not `darker`. */
+const THEME_WORD = { dark: /(?<![a-z0-9])dark(?![a-z0-9])/i, light: /(?<![a-z0-9])light(?![a-z0-9])/i };
+/**
+ * Escapes, strings, `:not(`, brackets, commas, a media `not`, a feature's `: dark)`, classes and ids (escapes included) and plain
+ * attribute selectors. Escapes come first: a quote written `\"` opens no string, and many of them would each be searched to the end.
+ */
 const THEME_PARTS =
-  /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|:not\(|[(),]|(?<=^|[\s(,])not(?=\s)|:\s*(dark|light)\s*(?=\))|\.((?:[\w-]|[^\x00-\x7f]|\\.)+)|\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*["']?([\w-]+)["']?\s*(?:[is]\s*)?)?\]/gis;
+  /\\.|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|:not\(|[(),]|(?<=^|[\s(,])not(?=\s)|:\s*(dark|light)\s*(?=\))|[.#]((?:[\w-]|[^\x00-\x7f]|\\.)+)|\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*(?:"([^"\\]*)"|'([^'\\]*)'|([\w-]+))\s*(?:[is]\s*)?)?\]/gis;
 
 /**
  * Whether a selector or a media condition asks for dark, or for "not light". One such part is enough (`.a, .dark .b`, `dark or print`):
@@ -237,7 +244,7 @@ const asksForDark = (text: string): boolean => {
   const outer: boolean[] = [];
   let negated = false;
   for (const part of text.matchAll(THEME_PARTS)) {
-    const [whole, feature, className, attribute, value] = part;
+    const [whole, feature, name, attribute, doubleQuoted, singleQuoted, bare] = part;
     const lower = whole.toLowerCase();
     if (lower === '(' || lower === ':not(') {
       outer.push(negated);
@@ -246,8 +253,10 @@ const asksForDark = (text: string): boolean => {
     else if (lower === ',') negated = outer.length > 0 && negated;
     else if (lower === 'not') negated = !negated;
     else {
-      const theme = THEME_NAME.exec(feature ?? className ?? value ?? attribute ?? '')?.[1]?.toLowerCase();
-      if (theme === (negated ? 'light' : 'dark')) return true;
+      const wanted = negated ? 'light' : 'dark';
+      const value = doubleQuoted ?? singleQuoted ?? bare;
+      if (THEME_NAME.exec(feature ?? name ?? value ?? attribute ?? '')?.[1]?.toLowerCase() === wanted) return true;
+      if (attribute !== undefined && value !== undefined && THEME_ATTRIBUTE.test(attribute) && THEME_WORD[wanted].test(value)) return true;
     }
   }
   return false;
