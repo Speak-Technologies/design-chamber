@@ -277,3 +277,30 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the plugin leaves the variable out on purpose (OpenCode's own environment may differ from the service's), so this needs both sides to agree on one folder
 **Fix prompt:**
 > In Design Chamber, make the service and the OpenCode plugin agree on the app-data folder on Linux. In `src/plugin/run-cli.ts`, when `~/.config/design-chamber/runtime.json` is missing and `XDG_CONFIG_HOME` is an absolute path, read `<XDG_CONFIG_HOME>/design-chamber/runtime.json`, and pass `XDG_CONFIG_HOME` to the child only in that case so `dc` reads the same settings. Failing tests first in `test/plugin/check-tool.test.ts`, then run all four gates.
+
+### KI-552: A message waiting for the linked chat can be lost, or an old one sent unchecked, in rare moments
+🟣 Minor · found 2026-12-22 (QA of 0.10.3) · `src/guest/flows.ts` (`takeAndDeliver`, `sendThroughOutbox`), `src/service/outbox.ts` · owner: backend-developer
+**What:** four gaps around the one-slot outbox. (1) Leaving the linked chat in the instant a frame takes the message puts it back with a new time, so an old message can later be sent without the check it should get. (2) Putting it back can overwrite a newer message. (3) If the service fails at that instant, or while a new message replaces an old one, the text is lost. (4) The slot is in memory only, so a service restart drops a waiting message.
+**Who:** end user sending from the full-screen page to a chat that is not selected · **Seen:** silent
+**Happens:** switching chats at the moment of delivery, or the service failing or restarting while a message waits · rare · **Effect:** a message never arrives, or one older than 10 minutes goes out without being put in the composer first
+**Why not fixed now:** each needs a narrow moment, and closing them changes the route body and adds a stored file, too much for the hotfix
+**Fix prompt:**
+> In Design Chamber, make the outbox keep every waiting message. Add an optional `created` to `PutOutboxBody` (`src/shared/api.ts`, a WP0 file, through the main agent), validated in `src/service/routes/outbox.ts` as a time in the past; a PUT that carries it is stored only into an empty slot, so putting a message back in `takeAndDeliver` (`src/guest/flows.ts`) keeps its age and never overwrites a newer one. When putting back or replacing fails in `takeAndDeliver` or `sendThroughOutbox`, call `offerCopy` with the text. Keep the slot in the service data folder, written atomically, and read it at start (`src/service/outbox.ts`). Failing tests first in `test/guest/flows.test.ts` and `test/service/core/uploads-outbox.test.ts`, then run all four gates.
+
+### KI-553: The design tools refuse when Node's program is not named exactly `node`
+🟣 Minor · found 2026-12-22 (QA of 0.10.3) · `src/plugin/run-cli.ts` (`runsOnNode`) · owner: backend-developer
+**What:** outside Electron only a program named `node` (or `node.exe`) counts as Node. With a versioned name such as `node-22` (likely how Fedora names it, not checked), `design_check`, `design_list` and `design_read` all refuse.
+**Who:** the chat agent of someone running `openchamber serve` on such a Node · **Seen:** visible in the chat
+**Happens:** every design tool call in that setup · edge case · **Effect:** the agent falls back to the check command in the Designs folder's AGENTS.md
+**Why not fixed now:** the fallback works, and no such setup has been seen yet
+**Fix prompt:**
+> In `src/plugin/run-cli.ts` `runsOnNode`, match the program's name with `/^node(js)?(-?\d+(\.\d+)*)?(\.exe)?$/i`. Failing tests first in `test/plugin/check-tool.test.ts` (`runsOnNode`): `node-22`, `node22` and `nodejs` are accepted; `opencode` and anything running on Bun stay refused. Then run all four gates.
+
+### KI-554: Comments still waiting for the linked chat can be shown as sent
+🟣 Minor · found 2026-12-22 (QA of 0.10.3) · `src/ui/model/comments-model.ts` (`sendResultCopy`) · owner: ui-ux-developer
+**What:** for the outcome `outbox` the notice says "Comment 2 sent to the chat." while the message is only waiting to be delivered in the linked chat.
+**Who:** end user sending comments to a chat that is not selected · **Seen:** visible
+**Happens:** sending comments while another chat is selected, where Design Chamber stays on screen · edge case · **Effect:** the notice says sent next to the one that says the linked chat is opening, so a message that still waits looks delivered
+**Why not fixed now:** the other notice already says what to do, and the comments stay open until the message is delivered
+**Fix prompt:**
+> In `src/ui/model/comments-model.ts` `sendResultCopy`, return null for the outcome `outbox`, as `askRequestToast` in `src/ui/model/ask-bar-model.ts` does, because the flow already told the user. Do the same for the `outbox` notice in `src/ui/model/board-comments-model.ts`. Update the model tests first (`test/ui/comments-versions-model.test.ts`, `test/ui/board-comments-model.test.ts`), then run all four gates.
