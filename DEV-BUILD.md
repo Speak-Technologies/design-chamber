@@ -1,10 +1,10 @@
-# Dev build 7 (version 0.11.0-dev.7)
+# Dev build 8 (version 0.11.0-dev.8)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/dev at cb301ce932a9235cb31cc125ecb7992201001fd2
+- Source: origin/dev at 4ad6a91d190c85e1091433553b92497b75dbeb88
 - Merged on top: nothing
-- Built: 2026-12-22T14:45:47.372Z
+- Built: 2026-12-22T16:04:12.914Z
 - Node: v26.13.0
 - CI when it was built: local build and SDK package check only; no tests run
 
@@ -18,6 +18,11 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+4ad6a91d Merge pull request #75 from Speak-Technologies/fix/chat-card-other-types
+2c7b91b5 test(board): sizing a dropped picture never decodes a GIF with a huge frame; KI-558 for a GIF inside an SVG (not verified)
+165831b5 Merge branch 'fix/board-gif-bounds' into fix/chat-card-other-types
+198d0b6d fix(chat card): a whiteboard, data page, design system or unknown item shows as what it is instead of "isn't responding"; Open, Present and Work Status take them; Updated follows the board file; thumbnails frame the whole board with no dark edge; the zoom bar keeps clear of the toolbar
+36931d86 fix(board): a GIF is bounded by every frame, not its screen only (KI-206)
 cb301ce9 Merge pull request #74 from Speak-Technologies/fix/dev-saved-chat
 d501c1b4 fix: Open chat on a design system that did not load reads its saved chat first, never taking it for none
 01f64060 fix: a whiteboard or data page links to the chat that made it (KI-556)
@@ -43,9 +48,4 @@ b10d723b Merge pull request #72 from Speak-Technologies/feat/p4-7-ways-out
 44c6dd31 fix(#69): a chip left on another project's chat no longer takes over a design's link
 c407cec4 docs(p4-7): measured panel bundle size after the second motion merge
 a0559970 Merge branch 'feat/p4-7-motion2' into feat/p4-7-final2
-ff346338 test(p4-7): picture the new motion part way through, and let a leaving notice close before the board checks read it
-c5529c02 fix(p4-7): side panels slide from their edge, notices and foldable parts open and close by height, the library sidebar slides, spinners wait 200 ms and busy buttons keep their width (notices above a design wall: KI-540)
-921a4a27 test(p4-7): a block or status frame counts as mounted once its fake service is there, so a first seed can't fail without a word
-31f7e4c1 docs(p4-7): measured panel bundle size after the whiteboard data part merge
-82335c5f docs(p4-7): guide sizes with the whiteboard's data part lines
 ```

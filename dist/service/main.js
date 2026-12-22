@@ -131,6 +131,7 @@ var STATUS_ROWS_MAX = 5;
 var STATUS_RECENT_MS = 7 * 864e5;
 var STATUS_INDEX_WAIT_MS = 1500;
 var STATUS_CHECK_READ_MS = 1500;
+var STATUS_ITEMS_TTL_MS = 2e3;
 var DIRECTION_OPTIONS_MIN = 2;
 var DIRECTION_OPTIONS_MAX = 4;
 var EDIT_ID_PATTERN = /^e_[a-z0-9]{8,24}$/;
@@ -28326,6 +28327,7 @@ var createDataAdapter = (deps = {}) => {
   return {
     spec,
     fileClass: dataFileClass,
+    contentFile: DATA_JSON_FILE,
     summarize: (dir) => summarizeData(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); data.json follows.
     scaffold: () => [{ rel: DATA_JSON_FILE, bytes: new TextEncoder().encode(scaffoldDataText()) }],
@@ -29572,6 +29574,192 @@ import { constants as fsConstants2 } from "node:fs";
 import { copyFile, link, lstat as lstat7, mkdir as mkdir6, open as open6, readdir as readdir5, readFile as readFile6, rename as rename3, rm as rm3, rmdir, stat as stat5, unlink, writeFile as writeFile3 } from "node:fs/promises";
 import path14 from "node:path";
 
+// src/shared/media-sniff.ts
+var CANVAS_MEDIA_EXTENSION = Object.freeze({
+  png: "png",
+  jpeg: "jpg",
+  webp: "webp",
+  gif: "gif",
+  svg: "svg",
+  mp4: "mp4",
+  webm: "webm"
+});
+var kindOfCanvasMedia = (type) => type === "mp4" || type === "webm" ? "video" : "picture";
+var shownMediaName = (name) => {
+  const base2 = stripDisplayControls(name.split(/[\\/]/).at(-1) ?? "").replace(/\s+/g, " ").trim();
+  const shown6 = base2 === "" ? "That file" : base2;
+  return shown6.length > 60 ? `${shown6.slice(0, 59)}\u2026` : shown6;
+};
+var mediaTypeMessage = (name) => `${shownMediaName(name)} isn't a picture Design Chamber can use (png, jpg, webp, gif, svg, mp4, webm).`;
+var mediaPictureTooLargeMessage = (name) => `${shownMediaName(name)} is too large. Pictures can be up to 10 MB.`;
+var mediaVideoTooLargeMessage = (name) => `${shownMediaName(name)} is too large. Videos can be up to 32 MB.`;
+var mediaPixelsMessage = (name) => `${shownMediaName(name)} is too large. Pictures can be up to 64 megapixels and 16,384 pixels on a side.`;
+var mediaFramesMessage = (name) => `${shownMediaName(name)} has too many frames. A moving picture can have up to ${GIF_FRAMES_MAX.toLocaleString("en-US")}.`;
+var startsWith2 = (bytes, signature, at2 = 0) => bytes.length >= at2 + signature.length && signature.every((byte2, index) => bytes[at2 + index] === byte2);
+var ascii = (text6) => [...text6].map((char) => char.charCodeAt(0));
+var u16be = (bytes, at2) => (bytes[at2] ?? 0) << 8 | (bytes[at2 + 1] ?? 0);
+var u16le = (bytes, at2) => (bytes[at2] ?? 0) | (bytes[at2 + 1] ?? 0) << 8;
+var u24le = (bytes, at2) => (bytes[at2] ?? 0) | (bytes[at2 + 1] ?? 0) << 8 | (bytes[at2 + 2] ?? 0) << 16;
+var u32be = (bytes, at2) => (bytes[at2] ?? 0) * 16777216 + ((bytes[at2 + 1] ?? 0) << 16 | (bytes[at2 + 2] ?? 0) << 8 | (bytes[at2 + 3] ?? 0));
+var PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+var JPEG = [255, 216, 255];
+var EBML = [26, 69, 223, 163];
+var isJpegFrame = (marker) => marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
+var pngSize = (bytes) => bytes.length >= 24 && startsWith2(bytes, ascii("IHDR"), 12) ? { width: u32be(bytes, 16), height: u32be(bytes, 20) } : null;
+var jpegSize = (bytes) => {
+  let at2 = 2;
+  for (let steps = 0; at2 + 4 <= bytes.length && steps < 1e4; steps += 1) {
+    if (bytes[at2] !== 255) return null;
+    const marker = bytes[at2 + 1] ?? 0;
+    if (marker === 255) {
+      at2 += 1;
+      continue;
+    }
+    if (isJpegFrame(marker)) return at2 + 9 <= bytes.length ? { width: u16be(bytes, at2 + 7), height: u16be(bytes, at2 + 5) } : null;
+    if (marker === 216 || marker === 1 || marker >= 208 && marker <= 215) at2 += 2;
+    else {
+      const length = u16be(bytes, at2 + 2);
+      if (length < 2) return null;
+      at2 += 2 + length;
+    }
+  }
+  return null;
+};
+var webpSize = (bytes) => {
+  if (startsWith2(bytes, ascii("VP8 "), 12) && bytes.length >= 30 && startsWith2(bytes, [157, 1, 42], 23)) return { width: u16le(bytes, 26) & 16383, height: u16le(bytes, 28) & 16383 };
+  if (startsWith2(bytes, ascii("VP8L"), 12) && bytes.length >= 25 && bytes[20] === 47) {
+    const [b0 = 0, b1 = 0, b2 = 0, b3 = 0] = bytes.subarray(21, 25);
+    return { width: 1 + (b0 | (b1 & 63) << 8), height: 1 + (b1 >> 6 | b2 << 2 | (b3 & 15) << 10) };
+  }
+  if (startsWith2(bytes, ascii("VP8X"), 12) && bytes.length >= 30) return { width: 1 + u24le(bytes, 24), height: 1 + u24le(bytes, 27) };
+  return null;
+};
+var GIF_STEPS_MAX = 5e6;
+var GIF_FRAMES_MAX = 2e3;
+var gifTableBytes = (packed) => (packed & 128) !== 0 ? 3 * 2 ** ((packed & 7) + 1) : 0;
+var gifSize = (bytes) => {
+  if (bytes.length < 13) return null;
+  let width = u16le(bytes, 6);
+  let height = u16le(bytes, 8);
+  let at2 = 13 + gifTableBytes(bytes[10] ?? 0);
+  let frames = 0;
+  let steps = 0;
+  const skipSubBlocks = () => {
+    for (; ; ) {
+      if (at2 >= bytes.length || (steps += 1) > GIF_STEPS_MAX) return false;
+      const size2 = bytes[at2] ?? 0;
+      at2 += 1 + size2;
+      if (size2 === 0) return true;
+    }
+  };
+  for (; ; ) {
+    if (at2 >= bytes.length || (steps += 1) > GIF_STEPS_MAX) return null;
+    const block2 = bytes[at2];
+    if (block2 === 59) break;
+    if (block2 === 33) {
+      at2 += 2;
+      if (!skipSubBlocks()) return null;
+    } else if (block2 === 44) {
+      if (at2 + 11 > bytes.length) return null;
+      frames += 1;
+      if (frames > GIF_FRAMES_MAX) return "frames";
+      width = Math.max(width, u16le(bytes, at2 + 1) + u16le(bytes, at2 + 5));
+      height = Math.max(height, u16le(bytes, at2 + 3) + u16le(bytes, at2 + 7));
+      at2 += 10 + gifTableBytes(bytes[at2 + 9] ?? 0) + 1;
+      if (!skipSubBlocks()) return null;
+    } else {
+      return null;
+    }
+  }
+  return frames === 0 ? null : { width, height, frames };
+};
+var utf8Text = (bytes) => {
+  if (bytes.includes(0)) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+};
+var isSvgBytes = (bytes) => {
+  const text6 = utf8Text(bytes);
+  if (text6 === null) return false;
+  let rest = text6.charCodeAt(0) === 65279 ? text6.slice(1) : text6;
+  for (let steps = 0; steps < 1e3; steps += 1) {
+    rest = rest.replace(/^\s+/, "");
+    let end = -1;
+    if (rest.startsWith("<?xml")) end = rest.indexOf("?>") + (rest.includes("?>") ? 2 : 0);
+    else if (rest.startsWith("<!--")) end = rest.indexOf("-->", 4) + (rest.includes("-->", 4) ? 3 : 0);
+    else if (/^<!doctype/i.test(rest)) end = rest.indexOf(">") + (rest.includes(">") ? 1 : 0);
+    else return /^<svg[\s>/]/.test(rest);
+    if (end <= 0) return false;
+    rest = rest.slice(end);
+  }
+  return false;
+};
+var MP4_BRANDS = /* @__PURE__ */ new Set(["isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "dash", "msnv", "mmp4", "M4V ", "av01"]);
+var isMp4 = (bytes) => {
+  if (!startsWith2(bytes, ascii("ftyp"), 4)) return false;
+  const size2 = u32be(bytes, 0);
+  if (size2 < 16 || size2 > 4096 || size2 > bytes.length) return false;
+  const brand = (at2) => String.fromCharCode(...bytes.subarray(at2, at2 + 4));
+  if (MP4_BRANDS.has(brand(8))) return true;
+  for (let at2 = 16; at2 + 4 <= size2; at2 += 4) if (MP4_BRANDS.has(brand(at2))) return true;
+  return false;
+};
+var isWebm = (bytes) => {
+  if (!startsWith2(bytes, EBML)) return false;
+  const head = bytes.subarray(0, Math.min(bytes.length, 64));
+  for (let at2 = 4; at2 + 7 <= head.length; at2 += 1) {
+    if (head[at2] === 66 && head[at2 + 1] === 130 && head[at2 + 2] === 132 && startsWith2(head, ascii("webm"), at2 + 3)) return true;
+  }
+  return false;
+};
+var canvasMediaTypeOf = (bytes) => {
+  if (startsWith2(bytes, PNG)) return "png";
+  if (startsWith2(bytes, JPEG)) return "jpeg";
+  if (startsWith2(bytes, ascii("RIFF")) && startsWith2(bytes, ascii("WEBP"), 8)) return "webp";
+  if (startsWith2(bytes, ascii("GIF87a")) || startsWith2(bytes, ascii("GIF89a"))) return "gif";
+  if (isMp4(bytes)) return "mp4";
+  if (isWebm(bytes)) return "webm";
+  if (isSvgBytes(bytes)) return "svg";
+  return null;
+};
+var sniffCanvasMedia = (bytes, name) => {
+  const type = canvasMediaTypeOf(bytes);
+  if (type === null) return { ok: false, reason: mediaTypeMessage(name) };
+  const kind = kindOfCanvasMedia(type);
+  if (kind === "video") {
+    if (bytes.length > DESIGN_VIDEO_BYTES_MAX) return { ok: false, reason: mediaVideoTooLargeMessage(name) };
+    return { ok: true, facts: { type, kind, extension: CANVAS_MEDIA_EXTENSION[type], width: null, height: null } };
+  }
+  if (bytes.length > DESIGN_PICTURE_BYTES_MAX) return { ok: false, reason: mediaPictureTooLargeMessage(name) };
+  if (type === "svg") return { ok: true, facts: { type, kind, extension: "svg", width: null, height: null } };
+  const size2 = type === "png" ? pngSize(bytes) : type === "jpeg" ? jpegSize(bytes) : type === "webp" ? webpSize(bytes) : gifSize(bytes);
+  if (size2 === "frames") return { ok: false, reason: mediaFramesMessage(name) };
+  if (size2 === null || size2.width < 1 || size2.height < 1) return { ok: false, reason: mediaTypeMessage(name) };
+  if (size2.width > MEDIA_SIDE_MAX || size2.height > MEDIA_SIDE_MAX || size2.width * size2.height > MEDIA_PIXELS_MAX) return { ok: false, reason: mediaPixelsMessage(name) };
+  return { ok: true, facts: { type, kind, extension: CANVAS_MEDIA_EXTENSION[type], width: size2.width, height: size2.height } };
+};
+var mediaFileName = (name, type, taken2) => {
+  const base2 = name.split(/[\\/]/).at(-1) ?? "";
+  const dot = base2.lastIndexOf(".");
+  let stem = (dot > 0 ? base2.slice(0, dot) : base2).normalize("NFKC").replace(/[^A-Za-z0-9._-]/g, "-").replace(/([._-])\1+/g, "$1").replace(/^[._-]+/, "").replace(/[._-]+$/, "");
+  if (stem === "") stem = "picture";
+  const dotAt = stem.indexOf(".");
+  const head = dotAt === -1 ? stem : stem.slice(0, dotAt);
+  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i.test(head)) stem = `${head}-file${stem.slice(head.length)}`;
+  const extension = `.${CANVAS_MEDIA_EXTENSION[type]}`;
+  const fit = (tail) => `${stem.slice(0, 80 - extension.length - tail.length).replace(/[._-]+$/, "") || "picture"}${tail}${extension}`;
+  const folded = new Set(taken2.map((one) => one.normalize("NFC").toLowerCase()));
+  for (let n2 = 1; n2 <= 99; n2 += 1) {
+    const candidate = fit(n2 === 1 ? "" : `-${n2}`);
+    if (!folded.has(candidate.toLowerCase())) return candidate;
+  }
+  return null;
+};
+var isMediaAssetRel = (rel) => /^assets\/[A-Za-z0-9_][A-Za-z0-9._-]{0,79}$/.test(rel) && !rel.endsWith(".") && /\.(png|jpg|webp|gif|svg|mp4|webm)$/.test(rel) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(rel.slice("assets/".length));
+
 // src/shared/board/media-sniff.ts
 var BOARD_MEDIA_MIME = Object.freeze({
   png: "image/png",
@@ -29624,26 +29812,27 @@ var mediaSentences = {
   videoBytes: (name) => `${mediaDisplayName(name)} is too large. Videos can be up to ${BOARD_VIDEO_BYTES_MAX / MB} MB.`,
   pixels: (name, width, height) => `${mediaDisplayName(name)} is too large: ${width} \xD7 ${height} pixels. Pictures can be up to ${megapixels(BOARD_PICTURE_PIXELS_MAX)} megapixels.`,
   animatedPixels: (name, width, height) => `${mediaDisplayName(name)} is too large: ${width} \xD7 ${height} pixels. Moving pictures can be up to ${megapixels(BOARD_ANIMATED_PIXELS_MAX)} megapixels.`,
+  frames: (name) => `${mediaDisplayName(name)} has too many frames. A moving picture can have up to ${GIF_FRAMES_MAX.toLocaleString("en-US")}.`,
   tooLong: (name, seconds) => `${mediaDisplayName(name)} is too long (${Math.ceil(seconds / 60)} minutes). Videos can be up to ${BOARD_VIDEO_SECONDS_MAX / 60} minutes.`,
   codec: (name, codec) => `${mediaDisplayName(name)} uses a video format Design Chamber can't play (${codec}). Save it as MP4 (H.264) or WebM first.`,
   damaged: (name) => `${mediaDisplayName(name)} looks damaged, so it wasn't added.`
 };
-var u16be = (b, at2) => (b[at2] ?? 0) << 8 | (b[at2 + 1] ?? 0);
-var u32be = (b, at2) => (b[at2] ?? 0) * 16777216 + ((b[at2 + 1] ?? 0) << 16 | (b[at2 + 2] ?? 0) << 8 | (b[at2 + 3] ?? 0)) >>> 0;
-var u16le = (b, at2) => (b[at2] ?? 0) | (b[at2 + 1] ?? 0) << 8;
-var u24le = (b, at2) => (b[at2] ?? 0) | (b[at2 + 1] ?? 0) << 8 | (b[at2 + 2] ?? 0) << 16;
+var u16be2 = (b, at2) => (b[at2] ?? 0) << 8 | (b[at2 + 1] ?? 0);
+var u32be2 = (b, at2) => (b[at2] ?? 0) * 16777216 + ((b[at2 + 1] ?? 0) << 16 | (b[at2 + 2] ?? 0) << 8 | (b[at2 + 3] ?? 0)) >>> 0;
+var u16le2 = (b, at2) => (b[at2] ?? 0) | (b[at2 + 1] ?? 0) << 8;
+var u24le2 = (b, at2) => (b[at2] ?? 0) | (b[at2 + 1] ?? 0) << 8 | (b[at2 + 2] ?? 0) << 16;
 var u64be = (b, at2) => {
-  const high = u32be(b, at2);
-  const low = u32be(b, at2 + 4);
+  const high = u32be2(b, at2);
+  const low = u32be2(b, at2 + 4);
   if (high >= 2097152) return null;
   return high * 4294967296 + low;
 };
-var ascii = (b, at2, length) => {
+var ascii2 = (b, at2, length) => {
   let out = "";
   for (let n2 = 0; n2 < length; n2 += 1) out += String.fromCharCode(b[at2 + n2] ?? 0);
   return out;
 };
-var startsWith2 = (b, signature, at2 = 0) => b.length >= at2 + signature.length && signature.every((byte2, n2) => b[at2 + n2] === byte2);
+var startsWith3 = (b, signature, at2 = 0) => b.length >= at2 + signature.length && signature.every((byte2, n2) => b[at2 + n2] === byte2);
 var readExact = async (source, offset, length) => {
   if (offset < 0 || length < 0 || offset + length > source.size) return null;
   const bytes = await source.read(offset, length);
@@ -29653,22 +29842,21 @@ var HEAD_BYTES = 64;
 var BOX_WALK_MAX = 2e3;
 var EBML_MASTER_READ_MAX = 256 * 1024;
 var STTS_ENTRIES_MAX = 2e5;
-var GIF_STEPS_MAX = 5e6;
-var PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+var PNG2 = [137, 80, 78, 71, 13, 10, 26, 10];
 var sniffPng = async (source, name) => {
   const ihdr2 = await readExact(source, 8, 25);
-  if (ihdr2 === null || u32be(ihdr2, 0) !== 13 || ascii(ihdr2, 4, 4) !== "IHDR") return { refused: mediaSentences.damaged(name) };
-  const width = u32be(ihdr2, 8);
-  const height = u32be(ihdr2, 12);
+  if (ihdr2 === null || u32be2(ihdr2, 0) !== 13 || ascii2(ihdr2, 4, 4) !== "IHDR") return { refused: mediaSentences.damaged(name) };
+  const width = u32be2(ihdr2, 8);
+  const height = u32be2(ihdr2, 12);
   let animated = false;
   let at2 = 8 + 25;
   for (let step = 0; step < BOX_WALK_MAX; step += 1) {
     const head = await readExact(source, at2, 8);
     if (head === null) break;
-    const kind = ascii(head, 4, 4);
+    const kind = ascii2(head, 4, 4);
     if (kind === "acTL") animated = true;
     if (kind === "IDAT" || kind === "IEND") break;
-    at2 += 12 + u32be(head, 0);
+    at2 += 12 + u32be2(head, 0);
   }
   return { type: "png", width, height, animated };
 };
@@ -29688,12 +29876,12 @@ var sniffJpeg = async (source, name) => {
       continue;
     }
     if (marker === 217 || marker === 218) break;
-    const length = u16be(head, 2);
+    const length = u16be2(head, 2);
     if (length < 2) return { refused: mediaSentences.damaged(name) };
     if (isSof(marker)) {
       const sof = await readExact(source, at2 + 4, 5);
       if (sof === null) return { refused: mediaSentences.damaged(name) };
-      return { type: "jpeg", width: u16be(sof, 3), height: u16be(sof, 1), animated: false };
+      return { type: "jpeg", width: u16be2(sof, 3), height: u16be2(sof, 1), animated: false };
     }
     at2 += 2 + length;
   }
@@ -29702,11 +29890,11 @@ var sniffJpeg = async (source, name) => {
 var sniffWebp = async (source, name) => {
   const head = await readExact(source, 12, Math.min(18, source.size - 12));
   if (head === null || head.length < 13) return { refused: mediaSentences.damaged(name) };
-  const chunk2 = ascii(head, 0, 4);
+  const chunk2 = ascii2(head, 0, 4);
   if (chunk2 !== "VP8L" && head.length < 18) return { refused: mediaSentences.damaged(name) };
   if (chunk2 === "VP8 ") {
-    if (!startsWith2(head, [157, 1, 42], 11)) return { refused: mediaSentences.damaged(name) };
-    return { type: "webp", width: u16le(head, 14) & 16383, height: u16le(head, 16) & 16383, animated: false };
+    if (!startsWith3(head, [157, 1, 42], 11)) return { refused: mediaSentences.damaged(name) };
+    return { type: "webp", width: u16le2(head, 14) & 16383, height: u16le2(head, 16) & 16383, animated: false };
   }
   if (chunk2 === "VP8L") {
     if (head[8] !== 47) return { refused: mediaSentences.damaged(name) };
@@ -29719,54 +29907,23 @@ var sniffWebp = async (source, name) => {
   }
   if (chunk2 === "VP8X") {
     const flags = head[8] ?? 0;
-    return { type: "webp", width: 1 + u24le(head, 12), height: 1 + u24le(head, 15), animated: (flags & 2) !== 0 };
+    return { type: "webp", width: 1 + u24le2(head, 12), height: 1 + u24le2(head, 15), animated: (flags & 2) !== 0 };
   }
   return { refused: mediaSentences.damaged(name) };
 };
 var sniffGif = async (source, name) => {
   if (source.size > BOARD_PICTURE_BYTES_MAX) return { refused: mediaSentences.pictureBytes(name) };
-  const b = await readExact(source, 0, source.size);
-  if (b === null || b.length < 13) return { refused: mediaSentences.damaged(name) };
-  const width = u16le(b, 6);
-  const height = u16le(b, 8);
-  const packed = b[10] ?? 0;
-  let at2 = 13 + ((packed & 128) !== 0 ? 3 * 2 ** ((packed & 7) + 1) : 0);
-  let frames = 0;
-  let steps = 0;
-  const skipSubBlocks = () => {
-    for (; ; ) {
-      if (at2 >= b.length || (steps += 1) > GIF_STEPS_MAX) return false;
-      const size2 = b[at2] ?? 0;
-      at2 += 1 + size2;
-      if (size2 === 0) return true;
-    }
-  };
-  for (; ; ) {
-    if (at2 >= b.length || (steps += 1) > GIF_STEPS_MAX) return { refused: mediaSentences.damaged(name) };
-    const block2 = b[at2];
-    if (block2 === 59) break;
-    if (block2 === 33) {
-      at2 += 2;
-      if (!skipSubBlocks()) return { refused: mediaSentences.damaged(name) };
-    } else if (block2 === 44) {
-      if (at2 + 10 > b.length) return { refused: mediaSentences.damaged(name) };
-      const local = b[at2 + 9] ?? 0;
-      at2 += 10 + ((local & 128) !== 0 ? 3 * 2 ** ((local & 7) + 1) : 0);
-      at2 += 1;
-      if (!skipSubBlocks()) return { refused: mediaSentences.damaged(name) };
-      frames += 1;
-    } else {
-      return { refused: mediaSentences.damaged(name) };
-    }
-  }
-  if (frames === 0) return { refused: mediaSentences.damaged(name) };
-  return { type: "gif", width, height, animated: frames > 1 };
+  const bytes = await readExact(source, 0, source.size);
+  const gif = bytes === null ? null : gifSize(bytes);
+  if (gif === "frames") return { refused: mediaSentences.frames(name) };
+  if (gif === null) return { refused: mediaSentences.damaged(name) };
+  return { type: "gif", width: gif.width, height: gif.height, animated: gif.frames > 1 };
 };
 var boxAt = async (source, at2, limit) => {
   const head = await readExact(source, at2, Math.min(16, limit - at2));
   if (head === null || head.length < 8) return null;
-  let size2 = u32be(head, 0);
-  const type = ascii(head, 4, 4);
+  let size2 = u32be2(head, 0);
+  const type = ascii2(head, 4, 4);
   let content = at2 + 8;
   if (size2 === 1) {
     if (head.length < 16) return null;
@@ -29797,8 +29954,8 @@ var ftypBrands = async (source, box3) => {
   const length = Math.min(box3.end - box3.content, 4 * 64);
   const bytes = await readExact(source, box3.content, length);
   if (bytes === null || bytes.length < 8) return [];
-  const brands = [ascii(bytes, 0, 4)];
-  for (let at2 = 8; at2 + 4 <= bytes.length; at2 += 4) brands.push(ascii(bytes, at2, 4));
+  const brands = [ascii2(bytes, 0, 4)];
+  for (let at2 = 8; at2 + 4 <= bytes.length; at2 += 4) brands.push(ascii2(bytes, at2, 4));
   return brands;
 };
 var HEIF_BRANDS = /* @__PURE__ */ new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
@@ -29815,8 +29972,8 @@ var sniffAvif = async (source, name, top, animated, budget) => {
     if (box3.type !== "ispe") continue;
     const bytes = await readExact(source, box3.content, 12);
     if (bytes === null) continue;
-    const w = u32be(bytes, 4);
-    const h = u32be(bytes, 8);
+    const w = u32be2(bytes, 4);
+    const h = u32be2(bytes, 8);
     if (w * h > width * height) {
       width = w;
       height = h;
@@ -29830,10 +29987,10 @@ var timing = async (source, box3) => {
   if (bytes === null || bytes.length < 20) return null;
   if (bytes[0] === 1) {
     if (bytes.length < 32) return null;
-    return [u32be(bytes, 20), u64be(bytes, 24) ?? 0];
+    return [u32be2(bytes, 20), u64be(bytes, 24) ?? 0];
   }
-  const duration = u32be(bytes, 16);
-  return [u32be(bytes, 12), duration === 4294967295 ? 0 : duration];
+  const duration = u32be2(bytes, 16);
+  return [u32be2(bytes, 12), duration === 4294967295 ? 0 : duration];
 };
 var lengthOf2 = (floor, whole) => floor > BOARD_VIDEO_SECONDS_MAX || whole && floor > 0 ? floor : null;
 var VIDEO_CODECS = { avc1: "avc1", avc3: "avc1", av01: "av01", vp09: "vp09" };
@@ -29852,7 +30009,7 @@ var sniffMp4 = async (source, name, top, budget) => {
   if (mvex !== void 0) {
     const mehd = findBox(await childBoxes(source, mvex.content, mvex.end, budget), "mehd");
     const bytes = mehd === void 0 ? null : await readExact(source, mehd.content, Math.min(12, mehd.end - mehd.content));
-    const fragment = bytes === null || bytes.length < 8 ? null : bytes[0] === 1 ? bytes.length < 12 ? null : u64be(bytes, 4) : u32be(bytes, 4);
+    const fragment = bytes === null || bytes.length < 8 ? null : bytes[0] === 1 ? bytes.length < 12 ? null : u64be(bytes, 4) : u32be2(bytes, 4);
     if (fragment === null || movie === null || movie[0] === 0 || fragment === 0 || fragment === 4294967295) whole = false;
     else seconds = Math.max(seconds, fragment / movie[0]);
   }
@@ -29870,27 +30027,27 @@ var sniffMp4 = async (source, name, top, budget) => {
     if (track !== null && track[0] > 0) seconds = Math.max(seconds, track[1] / track[0]);
     const hdlr = findBox(inMdia, "hdlr");
     const handler = hdlr === void 0 ? null : await readExact(source, hdlr.content + 8, 4);
-    if (handler === null || ascii(handler, 0, 4) !== "vide") continue;
+    if (handler === null || ascii2(handler, 0, 4) !== "vide") continue;
     const minf = findBox(inMdia, "minf");
     const stbl = minf === void 0 ? void 0 : findBox(await childBoxes(source, minf.content, minf.end, budget), "stbl");
     const inStbl = stbl === void 0 ? null : await childBoxes(source, stbl.content, stbl.end, budget);
     const stsd = findBox(inStbl, "stsd");
     const entry = stsd === void 0 ? null : await readExact(source, stsd.content, Math.min(44, stsd.end - stsd.content));
     if (entry === null || entry.length < 16) return { ok: false, reason: mediaSentences.damaged(name) };
-    const format = ascii(entry, 12, 4);
+    const format = ascii2(entry, 12, 4);
     const known = Object.hasOwn(VIDEO_CODECS, format) ? VIDEO_CODECS[format] : void 0;
     if (known === void 0) refusedCodec = (Object.hasOwn(CODEC_NAMES, format) ? CODEC_NAMES[format] : void 0) ?? format.replace(/[^\x20-\x7e]/g, "?");
     else {
       codec = known;
       if (entry.length >= 44) {
-        width = u16be(entry, 40);
-        height = u16be(entry, 42);
+        width = u16be2(entry, 40);
+        height = u16be2(entry, 42);
       }
     }
     const stts = findBox(inStbl, "stts");
     if (stts !== void 0 && track !== null && track[0] > 0) {
       const head = await readExact(source, stts.content, 8);
-      const count5 = head === null ? 0 : u32be(head, 4);
+      const count5 = head === null ? 0 : u32be2(head, 4);
       if (stts.content + 8 + count5 * 8 > stts.end) return { ok: false, reason: mediaSentences.damaged(name) };
       if (count5 > STTS_ENTRIES_MAX) {
         whole = false;
@@ -29899,7 +30056,7 @@ var sniffMp4 = async (source, name, top, budget) => {
       const table = count5 === 0 ? new Uint8Array(0) : await readExact(source, stts.content + 8, count5 * 8);
       if (table === null) return { ok: false, reason: mediaSentences.damaged(name) };
       let units = 0;
-      for (let at2 = 0; at2 < table.length; at2 += 8) units += u32be(table, at2) * u32be(table, at2 + 4);
+      for (let at2 = 0; at2 < table.length; at2 += 8) units += u32be2(table, at2) * u32be2(table, at2 + 4);
       seconds = Math.max(seconds, units / track[0]);
     }
   }
@@ -30085,12 +30242,12 @@ var isSvgPicture = (bytes) => {
   return false;
 };
 var mediaTypeOfHead = (head) => {
-  if (startsWith2(head, PNG)) return "png";
-  if (startsWith2(head, [255, 216, 255])) return "jpeg";
-  if (ascii(head, 0, 4) === "RIFF" && ascii(head, 8, 4) === "WEBP") return "webp";
-  if (ascii(head, 0, 6) === "GIF87a" || ascii(head, 0, 6) === "GIF89a") return "gif";
-  if (ascii(head, 4, 4) === "ftyp") return "iso";
-  if (startsWith2(head, [26, 69, 223, 163])) return "webm";
+  if (startsWith3(head, PNG2)) return "png";
+  if (startsWith3(head, [255, 216, 255])) return "jpeg";
+  if (ascii2(head, 0, 4) === "RIFF" && ascii2(head, 8, 4) === "WEBP") return "webp";
+  if (ascii2(head, 0, 6) === "GIF87a" || ascii2(head, 0, 6) === "GIF89a") return "gif";
+  if (ascii2(head, 4, 4) === "ftyp") return "iso";
+  if (startsWith3(head, [26, 69, 223, 163])) return "webm";
   if (head.length > 0 && !head.includes(0)) return "svg?";
   return null;
 };
@@ -31147,7 +31304,9 @@ var createArtifactStore = (options) => {
     const spec = specOf(type);
     const adapter = adapterOf(type);
     const typeFacts = await summarize(adapter, dir, state, slug);
-    return { as: "known", read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime } };
+    const content = adapter.contentFile === void 0 ? null : await lstat6(path12.join(dir, adapter.contentFile)).catch(() => null);
+    const contentTime = content?.isFile() ? isoOf(content.mtimeMs) : null;
+    return { as: "known", read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime, contentTime } };
   };
   const thumbOf = (slug) => {
     try {
@@ -31156,12 +31315,16 @@ var createArtifactStore = (options) => {
       return { state: "unavailable", key: null };
     }
   };
+  const updatedOf = ({ parsed, artifactTime, contentTime }) => {
+    const named3 = parsed.contract.updated ?? artifactTime;
+    return contentTime !== null && Date.parse(contentTime) > Date.parse(named3) ? contentTime : named3;
+  };
   const summaryOf2 = (read2) => ({
     slug: read2.slug,
     type: read2.type,
     title: read2.parsed.contract.title,
     created: read2.state.created,
-    updated: read2.parsed.contract.updated ?? read2.artifactTime,
+    updated: updatedOf(read2),
     pending: read2.facts.pending,
     sessionId: read2.state.sessionId,
     projectDirectory: read2.state.projectDirectory,
@@ -34216,192 +34379,6 @@ var stylesheetRefusal = (file) => {
   if (first === "tokens.css" && segments.length === 1) return TOKENS_FILE_MESSAGE;
   return STYLESHEET_NOT_ALLOWED_MESSAGE;
 };
-
-// src/shared/media-sniff.ts
-var CANVAS_MEDIA_EXTENSION = Object.freeze({
-  png: "png",
-  jpeg: "jpg",
-  webp: "webp",
-  gif: "gif",
-  svg: "svg",
-  mp4: "mp4",
-  webm: "webm"
-});
-var kindOfCanvasMedia = (type) => type === "mp4" || type === "webm" ? "video" : "picture";
-var shownMediaName = (name) => {
-  const base2 = stripDisplayControls(name.split(/[\\/]/).at(-1) ?? "").replace(/\s+/g, " ").trim();
-  const shown6 = base2 === "" ? "That file" : base2;
-  return shown6.length > 60 ? `${shown6.slice(0, 59)}\u2026` : shown6;
-};
-var mediaTypeMessage = (name) => `${shownMediaName(name)} isn't a picture Design Chamber can use (png, jpg, webp, gif, svg, mp4, webm).`;
-var mediaPictureTooLargeMessage = (name) => `${shownMediaName(name)} is too large. Pictures can be up to 10 MB.`;
-var mediaVideoTooLargeMessage = (name) => `${shownMediaName(name)} is too large. Videos can be up to 32 MB.`;
-var mediaPixelsMessage = (name) => `${shownMediaName(name)} is too large. Pictures can be up to 64 megapixels and 16,384 pixels on a side.`;
-var mediaFramesMessage = (name) => `${shownMediaName(name)} has too many frames. A moving picture can have up to ${GIF_FRAMES_MAX.toLocaleString("en-US")}.`;
-var startsWith3 = (bytes, signature, at2 = 0) => bytes.length >= at2 + signature.length && signature.every((byte2, index) => bytes[at2 + index] === byte2);
-var ascii2 = (text6) => [...text6].map((char) => char.charCodeAt(0));
-var u16be2 = (bytes, at2) => (bytes[at2] ?? 0) << 8 | (bytes[at2 + 1] ?? 0);
-var u16le2 = (bytes, at2) => (bytes[at2] ?? 0) | (bytes[at2 + 1] ?? 0) << 8;
-var u24le2 = (bytes, at2) => (bytes[at2] ?? 0) | (bytes[at2 + 1] ?? 0) << 8 | (bytes[at2 + 2] ?? 0) << 16;
-var u32be2 = (bytes, at2) => (bytes[at2] ?? 0) * 16777216 + ((bytes[at2 + 1] ?? 0) << 16 | (bytes[at2 + 2] ?? 0) << 8 | (bytes[at2 + 3] ?? 0));
-var PNG2 = [137, 80, 78, 71, 13, 10, 26, 10];
-var JPEG = [255, 216, 255];
-var EBML = [26, 69, 223, 163];
-var isJpegFrame = (marker) => marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
-var pngSize = (bytes) => bytes.length >= 24 && startsWith3(bytes, ascii2("IHDR"), 12) ? { width: u32be2(bytes, 16), height: u32be2(bytes, 20) } : null;
-var jpegSize = (bytes) => {
-  let at2 = 2;
-  for (let steps = 0; at2 + 4 <= bytes.length && steps < 1e4; steps += 1) {
-    if (bytes[at2] !== 255) return null;
-    const marker = bytes[at2 + 1] ?? 0;
-    if (marker === 255) {
-      at2 += 1;
-      continue;
-    }
-    if (isJpegFrame(marker)) return at2 + 9 <= bytes.length ? { width: u16be2(bytes, at2 + 7), height: u16be2(bytes, at2 + 5) } : null;
-    if (marker === 216 || marker === 1 || marker >= 208 && marker <= 215) at2 += 2;
-    else {
-      const length = u16be2(bytes, at2 + 2);
-      if (length < 2) return null;
-      at2 += 2 + length;
-    }
-  }
-  return null;
-};
-var webpSize = (bytes) => {
-  if (startsWith3(bytes, ascii2("VP8 "), 12) && bytes.length >= 30 && startsWith3(bytes, [157, 1, 42], 23)) return { width: u16le2(bytes, 26) & 16383, height: u16le2(bytes, 28) & 16383 };
-  if (startsWith3(bytes, ascii2("VP8L"), 12) && bytes.length >= 25 && bytes[20] === 47) {
-    const [b0 = 0, b1 = 0, b2 = 0, b3 = 0] = bytes.subarray(21, 25);
-    return { width: 1 + (b0 | (b1 & 63) << 8), height: 1 + (b1 >> 6 | b2 << 2 | (b3 & 15) << 10) };
-  }
-  if (startsWith3(bytes, ascii2("VP8X"), 12) && bytes.length >= 30) return { width: 1 + u24le2(bytes, 24), height: 1 + u24le2(bytes, 27) };
-  return null;
-};
-var GIF_STEPS_MAX2 = 5e6;
-var GIF_FRAMES_MAX = 2e3;
-var gifTableBytes = (packed) => (packed & 128) !== 0 ? 3 * 2 ** ((packed & 7) + 1) : 0;
-var gifSize = (bytes) => {
-  if (bytes.length < 13) return null;
-  let width = u16le2(bytes, 6);
-  let height = u16le2(bytes, 8);
-  let at2 = 13 + gifTableBytes(bytes[10] ?? 0);
-  let frames = 0;
-  let steps = 0;
-  const skipSubBlocks = () => {
-    for (; ; ) {
-      if (at2 >= bytes.length || (steps += 1) > GIF_STEPS_MAX2) return false;
-      const size2 = bytes[at2] ?? 0;
-      at2 += 1 + size2;
-      if (size2 === 0) return true;
-    }
-  };
-  for (; ; ) {
-    if (at2 >= bytes.length || (steps += 1) > GIF_STEPS_MAX2) return null;
-    const block2 = bytes[at2];
-    if (block2 === 59) break;
-    if (block2 === 33) {
-      at2 += 2;
-      if (!skipSubBlocks()) return null;
-    } else if (block2 === 44) {
-      if (at2 + 11 > bytes.length) return null;
-      frames += 1;
-      if (frames > GIF_FRAMES_MAX) return "frames";
-      width = Math.max(width, u16le2(bytes, at2 + 1) + u16le2(bytes, at2 + 5));
-      height = Math.max(height, u16le2(bytes, at2 + 3) + u16le2(bytes, at2 + 7));
-      at2 += 10 + gifTableBytes(bytes[at2 + 9] ?? 0) + 1;
-      if (!skipSubBlocks()) return null;
-    } else {
-      return null;
-    }
-  }
-  return frames === 0 ? null : { width, height };
-};
-var utf8Text = (bytes) => {
-  if (bytes.includes(0)) return null;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-};
-var isSvgBytes = (bytes) => {
-  const text6 = utf8Text(bytes);
-  if (text6 === null) return false;
-  let rest = text6.charCodeAt(0) === 65279 ? text6.slice(1) : text6;
-  for (let steps = 0; steps < 1e3; steps += 1) {
-    rest = rest.replace(/^\s+/, "");
-    let end = -1;
-    if (rest.startsWith("<?xml")) end = rest.indexOf("?>") + (rest.includes("?>") ? 2 : 0);
-    else if (rest.startsWith("<!--")) end = rest.indexOf("-->", 4) + (rest.includes("-->", 4) ? 3 : 0);
-    else if (/^<!doctype/i.test(rest)) end = rest.indexOf(">") + (rest.includes(">") ? 1 : 0);
-    else return /^<svg[\s>/]/.test(rest);
-    if (end <= 0) return false;
-    rest = rest.slice(end);
-  }
-  return false;
-};
-var MP4_BRANDS = /* @__PURE__ */ new Set(["isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "dash", "msnv", "mmp4", "M4V ", "av01"]);
-var isMp4 = (bytes) => {
-  if (!startsWith3(bytes, ascii2("ftyp"), 4)) return false;
-  const size2 = u32be2(bytes, 0);
-  if (size2 < 16 || size2 > 4096 || size2 > bytes.length) return false;
-  const brand = (at2) => String.fromCharCode(...bytes.subarray(at2, at2 + 4));
-  if (MP4_BRANDS.has(brand(8))) return true;
-  for (let at2 = 16; at2 + 4 <= size2; at2 += 4) if (MP4_BRANDS.has(brand(at2))) return true;
-  return false;
-};
-var isWebm = (bytes) => {
-  if (!startsWith3(bytes, EBML)) return false;
-  const head = bytes.subarray(0, Math.min(bytes.length, 64));
-  for (let at2 = 4; at2 + 7 <= head.length; at2 += 1) {
-    if (head[at2] === 66 && head[at2 + 1] === 130 && head[at2 + 2] === 132 && startsWith3(head, ascii2("webm"), at2 + 3)) return true;
-  }
-  return false;
-};
-var canvasMediaTypeOf = (bytes) => {
-  if (startsWith3(bytes, PNG2)) return "png";
-  if (startsWith3(bytes, JPEG)) return "jpeg";
-  if (startsWith3(bytes, ascii2("RIFF")) && startsWith3(bytes, ascii2("WEBP"), 8)) return "webp";
-  if (startsWith3(bytes, ascii2("GIF87a")) || startsWith3(bytes, ascii2("GIF89a"))) return "gif";
-  if (isMp4(bytes)) return "mp4";
-  if (isWebm(bytes)) return "webm";
-  if (isSvgBytes(bytes)) return "svg";
-  return null;
-};
-var sniffCanvasMedia = (bytes, name) => {
-  const type = canvasMediaTypeOf(bytes);
-  if (type === null) return { ok: false, reason: mediaTypeMessage(name) };
-  const kind = kindOfCanvasMedia(type);
-  if (kind === "video") {
-    if (bytes.length > DESIGN_VIDEO_BYTES_MAX) return { ok: false, reason: mediaVideoTooLargeMessage(name) };
-    return { ok: true, facts: { type, kind, extension: CANVAS_MEDIA_EXTENSION[type], width: null, height: null } };
-  }
-  if (bytes.length > DESIGN_PICTURE_BYTES_MAX) return { ok: false, reason: mediaPictureTooLargeMessage(name) };
-  if (type === "svg") return { ok: true, facts: { type, kind, extension: "svg", width: null, height: null } };
-  const size2 = type === "png" ? pngSize(bytes) : type === "jpeg" ? jpegSize(bytes) : type === "webp" ? webpSize(bytes) : gifSize(bytes);
-  if (size2 === "frames") return { ok: false, reason: mediaFramesMessage(name) };
-  if (size2 === null || size2.width < 1 || size2.height < 1) return { ok: false, reason: mediaTypeMessage(name) };
-  if (size2.width > MEDIA_SIDE_MAX || size2.height > MEDIA_SIDE_MAX || size2.width * size2.height > MEDIA_PIXELS_MAX) return { ok: false, reason: mediaPixelsMessage(name) };
-  return { ok: true, facts: { type, kind, extension: CANVAS_MEDIA_EXTENSION[type], width: size2.width, height: size2.height } };
-};
-var mediaFileName = (name, type, taken2) => {
-  const base2 = name.split(/[\\/]/).at(-1) ?? "";
-  const dot = base2.lastIndexOf(".");
-  let stem = (dot > 0 ? base2.slice(0, dot) : base2).normalize("NFKC").replace(/[^A-Za-z0-9._-]/g, "-").replace(/([._-])\1+/g, "$1").replace(/^[._-]+/, "").replace(/[._-]+$/, "");
-  if (stem === "") stem = "picture";
-  const dotAt = stem.indexOf(".");
-  const head = dotAt === -1 ? stem : stem.slice(0, dotAt);
-  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i.test(head)) stem = `${head}-file${stem.slice(head.length)}`;
-  const extension = `.${CANVAS_MEDIA_EXTENSION[type]}`;
-  const fit = (tail) => `${stem.slice(0, 80 - extension.length - tail.length).replace(/[._-]+$/, "") || "picture"}${tail}${extension}`;
-  const folded = new Set(taken2.map((one) => one.normalize("NFC").toLowerCase()));
-  for (let n2 = 1; n2 <= 99; n2 += 1) {
-    const candidate = fit(n2 === 1 ? "" : `-${n2}`);
-    if (!folded.has(candidate.toLowerCase())) return candidate;
-  }
-  return null;
-};
-var isMediaAssetRel = (rel) => /^assets\/[A-Za-z0-9_][A-Za-z0-9._-]{0,79}$/.test(rel) && !rel.endsWith(".") && /\.(png|jpg|webp|gif|svg|mp4|webm)$/.test(rel) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(rel.slice("assets/".length));
 
 // src/shared/layout-json.ts
 var LAYOUT_FILE = "layout.json";
@@ -42458,6 +42435,7 @@ var pictureDataUrl = async (dir, rel, caseOf2) => {
     if (await caseOf2(rel) === "case") return null;
     const bytes = await readSmallFile(file, Math.min(INLINE_PICTURE_BYTES_MAX, capOf(type.kind)));
     if (bytes === null || !type.matches(bytes)) return null;
+    if (!(await sniffMedia(bytesSource(bytes), rel)).ok) return null;
     return { url: `data:${type.mime};base64,${bytes.toString("base64")}`, bytes: bytes.length };
   } catch {
     return null;
@@ -42506,6 +42484,15 @@ var checkPart2 = (part) => {
 var FONTS_READY = "(async () => { try { await document.fonts.ready; } catch (e) {} return true; })()";
 var pictureDocument = (svg, background) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board picture</title><link rel="icon" href="data:,"><style>html,body{margin:0;padding:0;overflow:hidden;background:${background === null ? "transparent" : HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND}}svg{display:block}</style></head><body>${svg}</body></html>`;
 var asExported = (page, look, textCache) => drawPage(page, look, textCache).scene;
+var THUMB_ASPECT = 16 / 10;
+var thumbRegion = (bounds) => {
+  if (bounds === null) return { x: 0, y: 0, w: 960, h: 600 };
+  const margin = Math.max(24, Math.max(bounds.w, bounds.h) * 0.05);
+  const w = bounds.w + margin * 2;
+  const own11 = bounds.h + margin * 2;
+  const h = Math.max(own11, w / THUMB_ASPECT);
+  return { x: bounds.x - margin, y: bounds.y - margin - (h - own11) / 2, w, h };
+};
 var createWhiteboardCheck = (deps) => {
   let memo = null;
   let darkMemo = null;
@@ -42577,7 +42564,7 @@ var createWhiteboardCheck = (deps) => {
     let checked;
     if (part === void 0) {
       if (first === void 0) throw new Error("The board has no pages.");
-      const region = first.scene.bounds ?? { x: 0, y: 0, w: 800, h: 600 };
+      const region = thumbRegion(first.scene.bounds);
       const scale = Math.min(1, THUMB_WIDTH / Math.max(1, region.w));
       checked = { kind: "page", page: first.page.id, section: null, region, scale, tile: null, name: "thumb", width: Math.max(1, Math.round(region.w * scale)), height: Math.max(1, Math.round(region.h * scale)), readable: false, scheme: "light" };
     } else checked = checkPart2(part);
@@ -42808,6 +42795,7 @@ var createWhiteboardAdapter = (deps) => {
   const check = createWhiteboardCheck(deps);
   return {
     spec,
+    contentFile: BOARD_FILE,
     summarize: (dir) => summarizeBoard(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); the board follows.
     scaffold: () => [{ rel: BOARD_FILE, bytes: new TextEncoder().encode(scaffoldBoardText()) }],
@@ -59337,9 +59325,9 @@ var createArtifact = async (deps, input) => {
 };
 
 // src/service/routes/chat.ts
-import { randomBytes as randomBytes20 } from "node:crypto";
-import { lstat as lstat44, mkdir as mkdir30, readFile as readFile37, rename as rename7, rm as rm21, stat as stat32, writeFile as writeFile11 } from "node:fs/promises";
-import path69 from "node:path";
+import { randomBytes as randomBytes16 } from "node:crypto";
+import { lstat as lstat41, mkdir as mkdir25, readFile as readFile34, rename as rename7, rm as rm16, stat as stat28, writeFile as writeFile10 } from "node:fs/promises";
+import path62 from "node:path";
 
 // src/shared/agent/revision-prompt.ts
 var SHORT_TEXT_MAX = 40;
@@ -61925,138 +61913,1716 @@ function registerWhiteboardsRoutes(router, ctx) {
   });
 }
 
-// src/shared/data/trace-ref.ts
+// src/service/references/store.ts
+import { randomBytes as randomBytes15 } from "node:crypto";
+import { constants as fsConstants8 } from "node:fs";
+import { lstat as lstat40, mkdir as mkdir24, open as open20, readdir as readdir30, rm as rm15, rmdir as rmdir2, writeFile as writeFile9 } from "node:fs/promises";
+import path61 from "node:path";
+
+// src/service/references/record.ts
+var REFERENCES_SCHEMA = "design-chamber/references@1";
+var namesMap = () => /* @__PURE__ */ Object.create(null);
+var emptyRecord = () => ({ files: namesMap(), ledger: { seq: 0, entries: [] } });
+var isObject12 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isIso5 = (value) => typeof value === "string" && value.length <= 40 && !Number.isNaN(Date.parse(value));
+var isSeq = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+var sourceOf2 = (value) => {
+  if (!isObject12(value)) return null;
+  const { url, capturedAt, width } = value;
+  if (typeof url !== "string" || url.length > 2e3 || !/^https?:\/\//i.test(url)) return null;
+  if (!isIso5(capturedAt) || typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > 1e5) return null;
+  return { url, capturedAt, width };
+};
+var parseReferencesRecord = (text6) => {
+  let raw;
+  try {
+    raw = JSON.parse(text6.charCodeAt(0) === 65279 ? text6.slice(1) : text6);
+  } catch {
+    return null;
+  }
+  if (!isObject12(raw) || raw.schema !== REFERENCES_SCHEMA || !isObject12(raw.files) || !isObject12(raw.ledger)) return null;
+  const record2 = emptyRecord();
+  for (const [name, value] of Object.entries(raw.files)) {
+    if (!isReferenceName(name) || !isObject12(value)) continue;
+    const note = typeof value.note === "string" ? cleanNote(value.note) : "";
+    record2.files[name] = { note, source: sourceOf2(value.source), added: isIso5(value.added) ? value.added : (/* @__PURE__ */ new Date(0)).toISOString() };
+  }
+  const { seq, entries } = raw.ledger;
+  record2.ledger.seq = isSeq(seq) ? seq : 0;
+  if (Array.isArray(entries)) {
+    for (const entry of entries) {
+      if (!isObject12(entry) || !isSeq(entry.seq) || entry.seq > record2.ledger.seq || !isReferenceName(entry.name)) continue;
+      if (entry.change !== "added" && entry.change !== "removed" && entry.change !== "note") continue;
+      const note = typeof entry.note === "string" ? cleanNote(entry.note) : "";
+      record2.ledger.entries.push({ seq: entry.seq, change: entry.change, name: entry.name, note });
+    }
+    record2.ledger.entries.sort((a, b) => a.seq - b.seq);
+    record2.ledger.entries = record2.ledger.entries.slice(-REFERENCES_LEDGER_MAX);
+  }
+  return record2;
+};
+var serializeReferencesRecord = (record2) => `${JSON.stringify({ schema: REFERENCES_SCHEMA, files: record2.files, ledger: record2.ledger }, null, 2)}
+`;
+var appendChange = (record2, change, name, note) => {
+  const key = nameKey3(name);
+  const pending = record2.ledger.entries.find((entry) => nameKey3(entry.name) === key);
+  const others = record2.ledger.entries.filter((entry) => entry !== pending);
+  const seq = record2.ledger.seq + 1;
+  let next;
+  if (change === "removed") {
+    next = pending?.change === "added" ? null : { seq, change: "removed", name, note: "" };
+  } else if (change === "note") {
+    next = pending?.change === "added" ? { seq, change: "added", name, note } : { seq, change: "note", name, note };
+  } else {
+    next = { seq, change: "added", name, note };
+  }
+  const entries = next === null ? others : [...others, next];
+  return { files: record2.files, ledger: { seq, entries: entries.slice(-REFERENCES_LEDGER_MAX) } };
+};
+var clearTold = (record2, upTo2) => ({
+  files: record2.files,
+  ledger: { seq: record2.ledger.seq, entries: record2.ledger.entries.filter((entry) => entry.seq > upTo2) }
+});
+var reconcile = (record2, onDisk, complete = true) => {
+  let next = record2;
+  let changed = false;
+  const files2 = namesMap();
+  for (const [name, info] of Object.entries(record2.files)) {
+    if (onDisk.has(name) || !complete) files2[name] = info;
+    else {
+      next = appendChange(next, "removed", name, "");
+      changed = true;
+    }
+  }
+  for (const [name, at2] of onDisk) {
+    if (Object.hasOwn(files2, name)) continue;
+    files2[name] = { note: "", source: null, added: at2 };
+    next = appendChange(next, "added", name, "");
+    changed = true;
+  }
+  return { record: { files: files2, ledger: next.ledger }, changed };
+};
+
+// src/service/references/store.ts
+var DESIGN_GONE_MESSAGE2 = "This design isn't there any more.";
+var UNDO_GONE_MESSAGE2 = "That can't be undone any more.";
+var LINKED_FOLDER_MESSAGE = "This design's references folder is a link, so Design Chamber can't add to it.";
+var NOTE_SAVE_FAILED_MESSAGE = "Couldn't save the note. Try again.";
+var referenceGoneMessage = (name) => `${displayName(name)} isn't in this design's references any more.`;
+var RECORD_SEGMENTS = [".chamber", "references.json"];
+var RECORD_READ_MAX_BYTES = 4 * 1024 * 1024;
+var NAME_ATTEMPTS2 = 3;
+var errorCode4 = (error) => error?.code;
+var scanReferences = async (designDir) => {
+  const lexical = path61.join(designDir, REFERENCES_DIR);
+  const info = await lstat40(lexical).catch((error) => {
+    if (errorCode4(error) === "ENOENT") return null;
+    throw error;
+  });
+  if (info === null) return { state: "absent", files: [], complete: true };
+  if (info.isSymbolicLink() || !info.isDirectory()) return { state: "link", files: [], complete: true };
+  const real = await resolveInside(designDir, [REFERENCES_DIR]);
+  if (!samePath2(real, lexical)) return { state: "link", files: [], complete: true };
+  let entries;
+  try {
+    entries = await readdir30(lexical, { withFileTypes: true });
+  } catch (error) {
+    if (errorCode4(error) === "ENOENT") return { state: "absent", files: [], complete: true };
+    throw error;
+  }
+  const files2 = [];
+  const looked = entries.slice(0, REFERENCES_SCAN_MAX);
+  for (const entry of looked) {
+    if (!entry.isFile() || !isReferenceName(entry.name)) continue;
+    const stat36 = await lstat40(path61.join(lexical, entry.name)).catch(() => null);
+    if (stat36 === null || !stat36.isFile()) continue;
+    files2.push({ name: entry.name, bytes: stat36.size, mtime: stat36.mtime.toISOString() });
+  }
+  return { state: "ok", files: files2, complete: entries.length <= REFERENCES_SCAN_MAX };
+};
+var takenNames = async (designDir) => readdir30(path61.join(designDir, REFERENCES_DIR)).catch(() => []);
+var readRecord3 = async (designDir) => {
+  let file;
+  try {
+    file = await resolvePlainTarget(designDir, [...RECORD_SEGMENTS]);
+  } catch (error) {
+    const code2 = errorCode4(error);
+    if (code2 === "ENOENT" || code2 === "ENOTDIR") return { record: emptyRecord(), unreadable: false };
+    return { record: emptyRecord(), unreadable: true };
+  }
+  try {
+    const handle = await open20(file, fsConstants8.O_RDONLY | (fsConstants8.O_NOFOLLOW ?? 0));
+    try {
+      const stat36 = await handle.stat();
+      if (!stat36.isFile() || stat36.size > RECORD_READ_MAX_BYTES) return { record: emptyRecord(), unreadable: true };
+      const parsed = parseReferencesRecord((await handle.readFile()).toString("utf8"));
+      return parsed === null ? { record: emptyRecord(), unreadable: true } : { record: parsed, unreadable: false };
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (errorCode4(error) === "ENOENT") return { record: emptyRecord(), unreadable: false };
+    return { record: emptyRecord(), unreadable: true };
+  }
+};
+var ensurePlainFolder2 = async (designDir, name, refusal2) => {
+  const lexical = path61.join(designDir, name);
+  try {
+    await mkdir24(lexical);
+  } catch (error) {
+    if (errorCode4(error) !== "EEXIST") throw error;
+  }
+  const info = await lstat40(lexical);
+  const real = await resolveInside(designDir, [name]);
+  if (!info.isDirectory() || info.isSymbolicLink() || !samePath2(real, lexical)) throw new ApiError("invalid", refusal2);
+  return lexical;
+};
+var writeRecord2 = async (designDir, record2) => {
+  await ensurePlainFolder2(designDir, ".chamber", "This design's .chamber entry is not a normal folder, so Design Chamber can't save the reference notes.");
+  const target = await resolvePlainTarget(designDir, [...RECORD_SEGMENTS], { allowAbsent: true });
+  await writeFileAtomic(target, serializeReferencesRecord(record2), { createDirs: false });
+};
+var onDiskOf = (scan2) => new Map(scan2.files.map((file) => [file.name, file.mtime]));
+var viewOf2 = (file, info) => {
+  const type = referenceTypeOf(file.name);
+  if (type === null) return null;
+  return {
+    name: file.name,
+    path: `${REFERENCES_DIR}/${file.name}`,
+    bytes: file.bytes,
+    type,
+    note: info?.note ?? "",
+    source: info?.source ?? null,
+    added: info?.added ?? file.mtime
+  };
+};
+var byAdded = (a, b) => a.added === b.added ? a.name < b.name ? -1 : a.name > b.name ? 1 : 0 : a.added < b.added ? -1 : 1;
+var listReferenceViews = async (designDir) => {
+  const scan2 = await scanReferences(designDir);
+  if (scan2.state !== "ok") return { views: [], totalBytes: 0, scan: scan2 };
+  const { record: record2 } = await readRecord3(designDir);
+  const views = scan2.files.flatMap((file) => viewOf2(file, Object.hasOwn(record2.files, file.name) ? record2.files[file.name] : void 0) ?? []).sort(byAdded);
+  return { views, totalBytes: scan2.files.reduce((sum, file) => sum + file.bytes, 0), scan: scan2 };
+};
+var stampOf3 = (date) => {
+  const two = (n2) => String(n2).padStart(2, "0");
+  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
+};
+var reasonOf = (error) => {
+  const code2 = errorCode4(error);
+  if (code2 === "EACCES" || code2 === "EPERM") return "Design Chamber isn't allowed to move it";
+  if (code2 === "EBUSY") return "another program is using it";
+  if (code2 === "ENOSPC") return "the disk is full";
+  if (code2 === "EXDEV") return "it is on another drive than the Designs folder";
+  return error instanceof ApiError ? error.message.replace(/\.$/, "") : "something went wrong";
+};
+var createReferences = (ctx, deps = {}) => {
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const newUndoId = deps.randomId ?? (() => `ru_${randomBytes15(9).toString("base64url")}`);
+  const locks = /* @__PURE__ */ new Map();
+  const undos = /* @__PURE__ */ new Map();
+  const withLock = async (slug, fn) => {
+    const previous = locks.get(slug) ?? Promise.resolve();
+    const run2 = previous.catch(() => void 0).then(fn);
+    const tail = run2.catch(() => void 0);
+    locks.set(slug, tail);
+    try {
+      return await run2;
+    } finally {
+      if (locks.get(slug) === tail) locks.delete(slug);
+    }
+  };
+  const designDir = async (slug) => {
+    try {
+      return await ctx.store.dir(slug);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "not-found") throw new ApiError("not-found", DESIGN_GONE_MESSAGE2);
+      throw error;
+    }
+  };
+  const listOf6 = async (dir) => {
+    const { views, totalBytes } = await listReferenceViews(dir);
+    return { references: views.slice(0, REFERENCES_FILES_MAX), more: Math.max(0, views.length - REFERENCES_FILES_MAX), totalBytes, folder: path61.join(dir, REFERENCES_DIR) };
+  };
+  const recordFor = async (slug, dir, scan2) => {
+    const read2 = await readRecord3(dir);
+    if (read2.unreadable) ctx.log.warn("references.record-unreadable", { slug });
+    if (scan2.state === "link") return { record: read2.record, changed: read2.unreadable };
+    const reconciled = reconcile(read2.record, onDiskOf(scan2), scan2.complete);
+    return { record: reconciled.record, changed: reconciled.changed || read2.unreadable };
+  };
+  const refused2 = (name, reason) => ({ reference: null, refused: { name: displayName(name), reason } });
+  const addUnderLock2 = async (slug, input) => {
+    const dir = await designDir(slug);
+    const scan2 = await scanReferences(dir);
+    if (scan2.state === "link") return refused2(input.name, LINKED_FOLDER_MESSAGE);
+    const check = checkReference(input.name, input.bytes);
+    if (!check.ok) return refused2(input.name, check.reason);
+    if (scan2.files.length >= REFERENCES_FILES_MAX) return refused2(input.name, `This design already has ${REFERENCES_FILES_MAX} references. Remove one to add another.`);
+    const held = scan2.files.reduce((sum, file) => sum + file.bytes, 0);
+    if (held + input.bytes.length > REFERENCES_BYTES_MAX) return refused2(input.name, `${displayName(input.name)} would take this design's references over 100 MB.`);
+    const clean5 = cleanReferenceName(input.name);
+    if (referenceTypeOf(clean5) !== check.type) return refused2(input.name, `${displayName(input.name)} isn't a picture, PDF or text file, so it wasn't added.`);
+    await ensurePlainFolder2(dir, REFERENCES_DIR, LINKED_FOLDER_MESSAGE);
+    const taken2 = await takenNames(dir);
+    let added = null;
+    for (let attempt = 0; attempt < NAME_ATTEMPTS2 && added === null; attempt += 1) {
+      const finalName = uniqueReferenceName(clean5, taken2);
+      if (finalName === null) return refused2(input.name, `There are already too many references called ${displayName(clean5)}.`);
+      const target = await resolvePlainTarget(dir, [REFERENCES_DIR, finalName], { allowAbsent: true });
+      const tmp = atomicTempPath(target);
+      try {
+        await writeFile9(tmp, input.bytes, { flag: "wx" });
+        const outcome = await moveNoReplace(tmp, target);
+        if (outcome === "busy") throw new ApiError("conflict", "Another program is using this design's references folder. Close it and try again.");
+        if (outcome === "moved") added = finalName;
+        else taken2.push(finalName);
+      } finally {
+        await rm15(tmp, { force: true }).catch(() => void 0);
+      }
+    }
+    if (added === null) throw new ApiError("conflict", "Files keep appearing in this design's references folder while Design Chamber adds one. Try again.");
+    const at2 = now().toISOString();
+    const info = { note: input.note, source: input.source, added: at2 };
+    try {
+      const { record: record2 } = await recordFor(slug, dir, scan2);
+      const withFile = { files: Object.assign(namesMap(), record2.files, { [added]: info }), ledger: record2.ledger };
+      await writeRecord2(dir, appendChange(withFile, "added", added, input.note));
+    } catch (error) {
+      ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
+      info.note = "";
+      info.added = at2;
+    }
+    const stat36 = await lstat40(path61.join(dir, REFERENCES_DIR, added));
+    const view = viewOf2({ name: added, bytes: stat36.size, mtime: stat36.mtime.toISOString() }, info);
+    if (view === null) throw new Error("references: an added file has no type.");
+    return { reference: view, refused: null };
+  };
+  const emit = (slug) => {
+    ctx.hub.emit({ slug, kind: "references" });
+  };
+  const sweepUndos2 = () => {
+    const at2 = now().getTime();
+    for (const [id2, undo] of undos) if (undo.until <= at2) undos.delete(id2);
+  };
+  return {
+    async list(slug) {
+      return listOf6(await designDir(slug));
+    },
+    async add(slug, input) {
+      await designDir(slug);
+      const meta = checkReferenceMeta(input.name, 0);
+      const bytes = ctx.uploads.takeBytes(input.uploadId);
+      if (!meta.ok) return refused2(input.name, meta.reason);
+      const answer = await withLock(slug, () => addUnderLock2(slug, { name: input.name, bytes, note: input.note, source: null }));
+      if (answer.reference !== null) emit(slug);
+      return answer;
+    },
+    async addBytes(slug, input) {
+      const answer = await withLock(slug, () => addUnderLock2(slug, input));
+      if (answer.reference !== null) emit(slug);
+      return answer;
+    },
+    async setNote(slug, name, note) {
+      const answer = await withLock(slug, async () => {
+        const dir = await designDir(slug);
+        await resolvePlainTarget(dir, [REFERENCES_DIR, name]).catch((error) => {
+          if (errorCode4(error) === "ENOENT" || errorCode4(error) === "ENOTDIR") throw new ApiError("not-found", referenceGoneMessage(name));
+          throw error;
+        });
+        const scan2 = await scanReferences(dir);
+        const { record: record2, changed } = await recordFor(slug, dir, scan2);
+        const current = Object.hasOwn(record2.files, name) ? record2.files[name] : void 0;
+        const info = current ?? { note: "", source: null, added: now().toISOString() };
+        if (info.note !== note || current === void 0 || changed) {
+          const next = { files: Object.assign(namesMap(), record2.files, { [name]: { ...info, note } }), ledger: record2.ledger };
+          try {
+            await writeRecord2(dir, info.note === note ? next : appendChange(next, "note", name, note));
+          } catch (error) {
+            ctx.log.warn("references.note-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
+            throw new ApiError("internal", NOTE_SAVE_FAILED_MESSAGE);
+          }
+        }
+        return listOf6(dir);
+      });
+      emit(slug);
+      return answer;
+    },
+    async preview(slug, name) {
+      const dir = await designDir(slug);
+      const type = referenceTypeOf(name);
+      const file = await resolvePlainTarget(dir, [REFERENCES_DIR, name]).catch((error) => {
+        if (errorCode4(error) === "ENOENT" || errorCode4(error) === "ENOTDIR") throw new ApiError("not-found", referenceGoneMessage(name));
+        throw error;
+      });
+      if (type === null || type === "md" || type === "txt") return { dataUrl: null, pages: null };
+      const cap = GROUP_OF_TYPE[type] === "picture" ? REFERENCE_PREVIEW_BYTES_MAX : REFERENCE_PDF_COUNT_BYTES_MAX;
+      const handle = await open20(file, fsConstants8.O_RDONLY | (fsConstants8.O_NOFOLLOW ?? 0)).catch((error) => {
+        if (errorCode4(error) === "ENOENT") throw new ApiError("not-found", referenceGoneMessage(name));
+        throw error;
+      });
+      try {
+        const stat36 = await handle.stat();
+        if (!stat36.isFile() || stat36.size > cap) return { dataUrl: null, pages: null };
+        const bytes = Buffer.alloc(stat36.size);
+        let filled = 0;
+        while (filled < bytes.length) {
+          const { bytesRead } = await handle.read(bytes, filled, bytes.length - filled, filled);
+          if (bytesRead === 0) break;
+          filled += bytesRead;
+        }
+        const read2 = bytes.subarray(0, filled);
+        if (type === "pdf") return { dataUrl: null, pages: matchesType("pdf", read2) ? countPdfPages(read2) : null };
+        if (!matchesType(type, read2)) return { dataUrl: null, pages: null };
+        return { dataUrl: `data:${MIME_OF_TYPE[type]};base64,${read2.toString("base64")}`, pages: null };
+      } finally {
+        await handle.close();
+      }
+    },
+    async remove(slug, name) {
+      const answer = await withLock(slug, async () => {
+        const dir = await designDir(slug);
+        const file = await resolvePlainTarget(dir, [REFERENCES_DIR, name]).catch((error) => {
+          if (errorCode4(error) === "ENOENT" || errorCode4(error) === "ENOTDIR") throw new ApiError("not-found", referenceGoneMessage(name));
+          throw error;
+        });
+        const root = ctx.settings.root();
+        let trashed;
+        try {
+          const trashRoot = await resolveInside(root, [".trash"]);
+          await mkdir24(trashRoot, { recursive: true });
+          const base2 = `${slug}-references-${stampOf3(now())}`;
+          let folderName = base2;
+          for (let suffix = 2; ; suffix += 1) {
+            try {
+              await mkdir24(path61.join(trashRoot, folderName));
+              break;
+            } catch (error) {
+              if (errorCode4(error) !== "EEXIST" || suffix > 99) throw error;
+              folderName = `${base2}-${suffix}`;
+            }
+          }
+          const folder = await resolveInside(root, [".trash", folderName]);
+          const target = path61.join(folder, name);
+          const outcome = await moveNoReplace(file, target);
+          if (outcome !== "moved") {
+            await rmdir2(folder).catch(() => void 0);
+            throw new ApiError("conflict", outcome === "busy" ? "another program is using it" : "the trash already holds a file of that name");
+          }
+          trashed = { folder, target };
+        } catch (error) {
+          ctx.log.warn("references.remove-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
+          throw new ApiError("internal", `Couldn't remove ${displayName(name)}: ${reasonOf(error)}.`);
+        }
+        const scan2 = await scanReferences(dir);
+        const read2 = await readRecord3(dir);
+        const info = Object.hasOwn(read2.record.files, name) ? read2.record.files[name] ?? null : null;
+        const before = read2.record.ledger.entries.find((entry) => nameKey3(entry.name) === nameKey3(name)) ?? null;
+        const { record: record2 } = await recordFor(slug, dir, scan2);
+        const removal = record2.ledger.entries.find((entry) => entry.change === "removed" && nameKey3(entry.name) === nameKey3(name)) ?? null;
+        try {
+          await writeRecord2(dir, record2);
+        } catch (error) {
+          ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
+        }
+        const undoId = newUndoId();
+        sweepUndos2();
+        undos.set(undoId, { slug, root, folder: trashed.folder, trashed: trashed.target, name, info, before, removalSeq: removal?.seq ?? null, until: now().getTime() + REFERENCE_UNDO_MS });
+        return { undoId };
+      });
+      emit(slug);
+      return answer;
+    },
+    async undo(slug, undoId) {
+      sweepUndos2();
+      const undo = undos.get(undoId);
+      if (undo === void 0 || undo.slug !== slug || !samePath2(undo.root, ctx.settings.root())) throw new ApiError("not-found", UNDO_GONE_MESSAGE2);
+      const answer = await withLock(slug, async () => {
+        if (!undos.delete(undoId)) throw new ApiError("not-found", UNDO_GONE_MESSAGE2);
+        const dir = await designDir(slug);
+        const trashed = await resolvePlainTarget(undo.root, [".trash", path61.basename(undo.folder), undo.name]).catch(() => null);
+        if (trashed === null || !samePath2(trashed, undo.trashed)) throw new ApiError("not-found", UNDO_GONE_MESSAGE2);
+        const scan2 = await scanReferences(dir);
+        if (scan2.state === "link") throw new ApiError("invalid", LINKED_FOLDER_MESSAGE);
+        await ensurePlainFolder2(dir, REFERENCES_DIR, LINKED_FOLDER_MESSAGE);
+        const taken2 = await takenNames(dir);
+        let back = null;
+        for (let attempt = 0; attempt < NAME_ATTEMPTS2 && back === null; attempt += 1) {
+          const finalName = uniqueReferenceName(undo.name, taken2);
+          if (finalName === null) break;
+          const target = await resolvePlainTarget(dir, [REFERENCES_DIR, finalName], { allowAbsent: true });
+          const outcome = await moveNoReplace(trashed, target);
+          if (outcome === "busy") throw new ApiError("conflict", "Another program is using this design's references folder. Close it and try again.");
+          if (outcome === "moved") back = finalName;
+          else taken2.push(finalName);
+        }
+        if (back === null) throw new ApiError("conflict", "Couldn't put the reference back. Try again.");
+        await rmdir2(undo.folder).catch(() => void 0);
+        const { record: record2 } = await recordFor(slug, dir, scan2);
+        const info = undo.info ?? { note: "", source: null, added: now().toISOString() };
+        let next = { files: Object.assign(namesMap(), record2.files, { [back]: info }), ledger: record2.ledger };
+        const pending = next.ledger.entries.find((entry) => nameKey3(entry.name) === nameKey3(undo.name)) ?? null;
+        const removalPending = pending !== null && pending.change === "removed" && pending.seq === undo.removalSeq;
+        if (back === undo.name && removalPending) {
+          next = { files: next.files, ledger: { seq: next.ledger.seq, entries: next.ledger.entries.filter((entry) => entry !== pending) } };
+          if (undo.before !== null) next = appendChange(next, undo.before.change, back, undo.before.note);
+        } else if (back === undo.name && pending === null && undo.removalSeq !== null) {
+          next = appendChange(next, "added", back, info.note);
+        } else if (back === undo.name && pending === null && undo.before !== null) {
+          next = appendChange(next, undo.before.change, back, undo.before.note);
+        } else if (back !== undo.name) {
+          next = appendChange(next, "added", back, info.note);
+        }
+        try {
+          await writeRecord2(dir, next);
+        } catch (error) {
+          ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
+        }
+        return listOf6(dir);
+      });
+      emit(slug);
+      return answer;
+    },
+    async told(slug, upTo2) {
+      await withLock(slug, async () => {
+        const dir = await designDir(slug);
+        const read2 = await readRecord3(dir);
+        if (read2.unreadable) return;
+        if (!read2.record.ledger.entries.some((entry) => entry.seq <= upTo2)) return;
+        await writeRecord2(dir, clearTold(read2.record, upTo2));
+      });
+    },
+    async pending(slug) {
+      return withLock(slug, async () => {
+        const dir = await designDir(slug);
+        const scan2 = await scanReferences(dir);
+        const { record: record2, changed } = await recordFor(slug, dir, scan2);
+        if (changed) {
+          try {
+            await writeRecord2(dir, record2);
+          } catch (error) {
+            ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
+          }
+        }
+        return record2.ledger.entries;
+      });
+    }
+  };
+};
+var instances17 = /* @__PURE__ */ new WeakMap();
+var ensureReferences = (ctx, deps) => {
+  const existing = instances17.get(ctx);
+  if (existing) return existing;
+  const created = createReferences(ctx, deps);
+  instances17.set(ctx, created);
+  return created;
+};
+
+// src/service/routes/chat.ts
 var isRec10 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var label = (value) => typeof value === "string" && value.length <= DATA_LABEL_MAX;
-var SLOTS3 = /* @__PURE__ */ new Set(["value", "compare", "target", "point", "cell"]);
-var KEYS = /* @__PURE__ */ new Set(["series", "x", "row", "column", "members", "rest"]);
-var parseTraceRef = (value) => {
-  if (!isRec10(value) || Object.keys(value).some((k) => k !== "part" && k !== "slot" && k !== "key")) return { refused: 'A number is named with { "part", "slot", "key" }.' };
-  if (typeof value.part !== "string" || !DATA_ID_PATTERN.test(value.part)) return { refused: "That isn't a part name." };
-  const slot = value.slot;
-  if (typeof slot !== "string" || !SLOTS3.has(slot)) return { refused: "That isn't a place a number can be." };
-  const key = value.key === void 0 ? {} : value.key;
-  if (!isRec10(key) || Object.keys(key).some((k) => !KEYS.has(k))) return { refused: "That number's key isn't one Design Chamber reads." };
-  const out = {};
-  if (key.series !== void 0) {
-    if (!label(key.series)) return { refused: "That number's series is too long." };
-    out.series = key.series;
-  }
-  if (key.x !== void 0) {
-    if (!label(key.x) && !(typeof key.x === "number" && Number.isFinite(key.x))) return { refused: "That number's place isn't one Design Chamber reads." };
-    out.x = key.x;
-  }
-  if (key.row !== void 0) {
-    if (!label(key.row)) return { refused: "That number's row is too long." };
-    out.row = key.row;
-  }
-  if (key.column !== void 0) {
-    if (!label(key.column)) return { refused: "That number's column is too long." };
-    out.column = key.column;
-  }
-  if (key.members !== void 0) {
-    const members = key.members;
-    if (!Array.isArray(members) || members.length > DATA_DONUT_SLICES_MAX || !members.every(label)) {
-      return { refused: `A grouped slice names at most ${DATA_DONUT_SLICES_MAX} groups, each as short text.` };
+var bodyOf3 = (body, what) => {
+  if (!isRec10(body)) throw new ApiError("bad-request", `Send ${what} as a JSON object.`);
+  return body;
+};
+var optionalText2 = (record2, key, max, label4) => {
+  const value = record2[key];
+  if (value === void 0 || value === null) return null;
+  if (typeof value !== "string" || value.length > max) throw new ApiError("bad-request", `The ${label4} must be text of at most ${max} characters.`);
+  return value;
+};
+var projectDirectoryOf = (value) => {
+  if (value === void 0 || value === null) return null;
+  if (typeof value !== "string" || value.length > PROJECT_DIRECTORY_MAX) throw new ApiError("bad-request", `The project folder must be text of at most ${PROJECT_DIRECTORY_MAX} characters.`);
+  if (value.trim() === "") return null;
+  if (value.includes("\0") || !path62.isAbsolute(value)) throw new ApiError("bad-path", "The project folder must be an absolute path.");
+  return value;
+};
+var chipSystemOf = (value) => {
+  if (value === void 0 || value === null) return null;
+  if (typeof value === "string" && (value === "none" || value === "ask" || value === PROJECT_CHOICE || SYSTEM_ID_PATTERN.test(value))) return value;
+  throw new ApiError("bad-request", "That is not a design system choice. Pick Use the project, a design system, No design system or Ask me in chat.");
+};
+var FILING_UNREADABLE = "Design Chamber couldn't read the folders to file this design in. Nothing was made.";
+var parseChipFiling = (value) => {
+  if (value === void 0 || value === null) return null;
+  if (!isRec10(value)) throw new ApiError("bad-request", FILING_UNREADABLE);
+  const list3 = (key, max, itemMax) => {
+    const items2 = value[key];
+    if (items2 === void 0 || items2 === null) return [];
+    if (!Array.isArray(items2) || items2.length > max || !items2.every((item2) => typeof item2 === "string" && item2.length >= 1 && item2.length <= itemMax)) {
+      throw new ApiError("bad-request", FILING_UNREADABLE);
     }
-    out.members = [...new Set(members)];
+    return items2;
+  };
+  const folders = list3("folders", FOLDERS_MAX, 64);
+  const projects = list3("projects", FILING_PROJECTS_MAX, PROJECT_DIRECTORY_MAX);
+  if (folders.length + projects.length > MEMBERSHIP_CHANGES_MAX) throw new ApiError("bad-request", FILING_UNREADABLE);
+  return [...folders.map((id2) => ({ kind: "folder", id: id2 })), ...projects.map((directory) => ({ kind: "project", directory }))];
+};
+var FILING_FAILED_MESSAGE = "Folders couldn't be updated. Try again.";
+var chipRequestOf = (record2) => {
+  const { kind, anyType } = record2;
+  if (anyType !== void 0 && typeof anyType !== "boolean") throw new ApiError("bad-request", '"anyType" is true or false.');
+  if (anyType === true) {
+    if (kind !== void 0) throw new ApiError("bad-request", 'Send either a type or "anyType", not both.');
+    return { as: "any" };
   }
-  if (key.rest !== void 0) {
-    if (key.rest !== true) return { refused: "That number's key isn't one Design Chamber reads." };
-    out.rest = true;
+  if (kind === "canvas" || kind === "page") return { as: "design", kind };
+  if (typeof kind === "string" && ARTIFACT_TYPE_PATTERN.test(kind)) return { as: "type", type: kind };
+  throw new ApiError("bad-request", 'Say whether the design is a "canvas" or a "page".');
+};
+var ANY_TYPE_NO_BRIEF_MESSAGE = "Say what you want made, so the agent can pick the type.";
+var chipBriefOf = (record2) => {
+  const brief = (optionalText2(record2, "brief", Number.MAX_SAFE_INTEGER, "brief") ?? "").trim();
+  if (brief.length > BRIEF_MAX) {
+    throw new ApiError("invalid", `The brief is ${brief.length} characters; Design Chamber keeps ${BRIEF_MAX}. Shorten it, or send the extra detail in the chat after the command.`);
   }
-  return { ref: { part: value.part, slot, key: out } };
+  return brief;
 };
-
-// src/service/data/export-kinds.ts
-import { open as open23, readFile as readFile36, rm as rm18, stat as stat31 } from "node:fs/promises";
-
-// src/shared/data/csv-write.ts
-var CSV_BOM = "\uFEFF";
-var CSV_EOL = "\r\n";
-var FORMULA_START = /^[=+\-@\t\r\uff1d\uff0b\uff0d\uff20]/;
-var NEEDS_QUOTES = /[",\r\n]/;
-var guardText = (text6) => FORMULA_START.test(text6) ? `'${text6}` : text6;
-var csvText = (text6) => {
-  const cell = guardText(text6.includes("\0") ? text6.replace(/\u0000/g, "") : text6);
-  return NEEDS_QUOTES.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+var parseChipBody = (body) => {
+  const record2 = bodyOf3(body, "the new design");
+  const request = chipRequestOf(record2);
+  if (request.as === "any") {
+    const brief2 = chipBriefOf(record2);
+    if (brief2 === "") throw new ApiError("bad-request", ANY_TYPE_NO_BRIEF_MESSAGE);
+    const sessionId = optionalText2(record2, "sessionId", SESSION_ID_MAX, "chat id");
+    return { as: "any-type", brief: brief2, sessionId, projectDirectory: projectDirectoryOf(record2.projectDirectory) };
+  }
+  if (request.as !== "design") return { ...request, brief: chipBriefOf(record2), projectDirectory: projectDirectoryOf(record2.projectDirectory) };
+  const { kind } = request;
+  const brief = chipBriefOf(record2);
+  const preset = optionalText2(record2, "preset", 60, "style preset");
+  if (preset !== null && !PRESET_ID_PATTERN.test(preset)) throw new ApiError("bad-request", "That is not a style preset id.");
+  optionalText2(record2, "sessionId", SESSION_ID_MAX, "chat id");
+  return { kind, brief, preset, projectDirectory: projectDirectoryOf(record2.projectDirectory), system: chipSystemOf(record2.system), filing: parseChipFiling(record2.filing) };
 };
-var numberText = (value) => Number.isFinite(value) ? String(Object.is(value, -0) ? 0 : value) : "";
-var instantText = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+var ANCHOR_STATES = /* @__PURE__ */ new Set(["exact", "moved", "detached"]);
+var parseAnchorStates = (value) => {
+  if (value === void 0 || value === null) return {};
+  const entries = isRec10(value) ? Object.entries(value) : null;
+  if (entries === null || entries.length > COMMENTS_MAX || !entries.every(([id2, state]) => COMMENT_ID_PATTERN.test(id2) && ANCHOR_STATES.has(state))) {
+    throw new ApiError("bad-request", "The pin states are not valid.");
+  }
+  return Object.fromEntries(entries);
 };
-var csvValue = (value, type) => {
-  if (value === null) return "";
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) return "";
-    switch (type) {
-      case "date":
-        return Number.isInteger(value) ? isoOfDay(value) : "";
-      case "datetime":
-        return instantText(value);
-      case "number":
-      case "money":
-      case "percent":
-        return numberText(value);
-      default:
-        return numberText(value);
+var parsePromptBody = (body) => {
+  const record2 = bodyOf3(body, "the prompt request");
+  const { purpose, commentIds } = record2;
+  if (purpose !== "revision" && purpose !== "continue" && purpose !== "offline" && purpose !== "checks" && purpose !== "ask" && purpose !== "restyle" && purpose !== "system-update") {
+    throw new ApiError("bad-request", 'The prompt purpose must be "revision", "continue", "offline", "checks", "ask", "restyle" or "system-update".');
+  }
+  if (purpose === "ask") {
+    if (typeof record2.text !== "string" || record2.text.trim() === "") throw new ApiError("bad-request", "Write what you want the agent to do.");
+    const text6 = record2.text.trim();
+    if (text6.length > ASK_TEXT_MAX) {
+      throw new ApiError("invalid", `Your message is ${text6.length - ASK_TEXT_MAX} characters over the limit of ${ASK_TEXT_MAX}. Shorten it and send again.`);
     }
+    const element = record2.element === void 0 || record2.element === null ? null : parseElement(record2.element);
+    return { purpose, commentIds: null, anchorStates: {}, text: text6, element, before: null };
   }
-  return csvText(value);
+  if (purpose === "restyle" || purpose === "system-update") {
+    if (typeof record2.before !== "string" || !VERSION_ID_PATTERN.test(record2.before)) throw new ApiError("bad-request", "Say which version holds the previous copy.");
+    return { purpose, commentIds: null, anchorStates: {}, text: "", element: null, before: record2.before };
+  }
+  const anchorStates = parseAnchorStates(record2.anchorStates);
+  const base2 = { purpose, anchorStates, text: "", element: null, before: null };
+  if (commentIds === void 0) return { ...base2, commentIds: null };
+  const ids = Array.isArray(commentIds) ? commentIds.filter((id2) => typeof id2 === "string" && COMMENT_ID_PATTERN.test(id2)) : [];
+  if (!Array.isArray(commentIds) || commentIds.length > COMMENTS_MAX || ids.length !== commentIds.length) throw new ApiError("bad-request", "The comment list is not valid.");
+  return { ...base2, commentIds: ids };
 };
-var csvLine = (cells) => `${cells.join(",")}${CSV_EOL}`;
-var csvHeader = (columns2) => csvLine(columns2.map((column) => csvText(column.name)));
-var csvRow = (columns2, row) => csvLine(columns2.map((column, index) => csvValue(row[index] ?? null, column.type)));
+var parseFromMessageBody = (body) => {
+  const record2 = bodyOf3(body, "the message");
+  const { uploadId, sessionId, sessionTitle, messageId } = record2;
+  if (typeof uploadId !== "string" || !UPLOAD_ID_PATTERN.test(uploadId)) throw new ApiError("bad-request", "The message upload id is not valid.");
+  if (typeof sessionId !== "string" || sessionId.length < 1 || sessionId.length > SESSION_ID_MAX) throw new ApiError("bad-request", "The chat id is not valid.");
+  if (typeof messageId !== "string" || messageId.length < 1 || messageId.length > 256) throw new ApiError("bad-request", "The message id is not valid.");
+  if (typeof sessionTitle !== "string" || sessionTitle.length > 1e3) throw new ApiError("bad-request", "The chat title is not valid.");
+  if (record2.open !== void 0 && typeof record2.open !== "boolean") throw new ApiError("bad-request", "open must be true or false.");
+  return { uploadId, sessionId, sessionTitle, directory: projectDirectoryOf(record2.directory), open: record2.open === true };
+};
+var parseOpenRequestBody = (body) => {
+  const record2 = bodyOf3(body, "the open request");
+  if (Object.hasOwn(record2, "system")) {
+    const { system, target } = record2;
+    if (Object.hasOwn(record2, "slug") || Object.hasOwn(record2, "intent")) throw new ApiError("bad-request", "Send a design folder name or a design system, not both.");
+    if (typeof system !== "string" || !SYSTEM_ID_PATTERN.test(system)) throw new ApiError("bad-slug", "That is not a design system name.");
+    if (target !== void 0 && target !== "page" && target !== "board" && target !== "preview") throw new ApiError("bad-request", 'The target must be "page", "board" or "preview".');
+    return { system, target: target ?? "page" };
+  }
+  const { slug, intent } = record2;
+  if (typeof slug !== "string" || !SLUG_PATTERN.test(slug)) throw new ApiError("bad-slug", "That is not a design folder name.");
+  if (intent !== void 0 && intent !== "view" && intent !== "comment" && intent !== "present") throw new ApiError("bad-request", 'The intent must be "view", "comment" or "present".');
+  return { slug, intent: intent ?? "view" };
+};
+var isMissing2 = (error) => error?.code === "ENOENT";
+var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var tmpCounter = 0;
+var writeRulesFile = async (folder, text6, what = "design") => {
+  const dir = path62.join(folder, ".chamber");
+  const info = await lstat41(dir).catch((error) => {
+    if (isMissing2(error)) return null;
+    throw error;
+  });
+  if (info !== null && (info.isSymbolicLink() || !info.isDirectory())) {
+    throw new ApiError("internal", `This ${what}'s .chamber entry is not a normal folder, so Design Chamber cannot write the agent instructions there. Remove it and try again.`);
+  }
+  await mkdir25(dir, { recursive: true });
+  const target = path62.join(dir, "RULES.md");
+  if (await readFile34(target, "utf8").catch(() => null) === text6) return;
+  tmpCounter += 1;
+  const tmp = `${target}.${process.pid}.${tmpCounter}.tmp`;
+  await writeFile10(tmp, text6, "utf8");
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await rename7(tmp, target);
+        return;
+      } catch (error) {
+        const code2 = error.code;
+        if (attempt >= 4 || code2 !== "EPERM" && code2 !== "EBUSY" && code2 !== "EACCES") throw error;
+        await sleep3(40 * attempt);
+      }
+    }
+  } catch (error) {
+    await rm16(tmp, { force: true });
+    throw error;
+  }
+};
+var isFile2 = (file) => stat28(file).then((info) => info.isFile(), () => false);
+var DISCOVERY_CACHE_MS = 15e3;
+var DISCOVERY_CACHE_MAX = 8;
+var DISCOVERY_DEADLINE_MS = DISCOVERY_TIME_MAX_MS + 1e3;
+var discoveryKeyOf = (directory, platform = process.platform) => foldsCase2(platform === "win32" ? path62.win32 : path62.posix, platform) ? directory.toLowerCase() : directory;
+var createInstructions = (ctx) => {
+  const scans = /* @__PURE__ */ new Map();
+  const discover = (directory) => {
+    if (directory === null) return Promise.resolve(noProject("no project folder was given"));
+    const key = discoveryKeyOf(directory);
+    const cached = scans.get(key);
+    if (cached && Date.now() - cached.at < DISCOVERY_CACHE_MS) return cached.result;
+    const result = withDeadline(
+      discoverProjectRules(directory, { designsRoot: ctx.settings.root() }),
+      DISCOVERY_DEADLINE_MS,
+      { ...noProject("the folder did not answer in time", directory), state: "unreadable" }
+    );
+    scans.delete(key);
+    scans.set(key, { at: Date.now(), result });
+    for (const oldest of scans.keys()) {
+      if (scans.size <= DISCOVERY_CACHE_MAX) break;
+      scans.delete(oldest);
+    }
+    return result;
+  };
+  const loadPreset = async (id2) => {
+    if (id2 === null) return null;
+    const found = await readPreset(ctx.packageRoot, id2);
+    if (found === null) ctx.log.warn("agent.preset-missing", { preset: id2 });
+    return found === null ? null : { id: found.preset.id, name: found.preset.name, text: found.text };
+  };
+  const referencesOf2 = async (record2) => {
+    try {
+      const { views } = await listReferenceViews(record2.path);
+      return { count: views.length, files: views.map((view) => ({ name: view.name, note: view.note })) };
+    } catch (error) {
+      ctx.log.warn("agent.references-unreadable", { slug: record2.slug, error: error instanceof ApiError ? error.code : error?.code ?? "unknown" });
+      return { count: 0, files: [] };
+    }
+  };
+  return {
+    discover,
+    async prepare(record2) {
+      const { design } = record2;
+      const [files2, preset, project, hasDesignMd, hasTokensCss, checkCommand, system, references] = await Promise.all([
+        readRulesDocs(ctx.packageRoot),
+        loadPreset(design.preset),
+        discover(design.projectDirectory),
+        isFile2(path62.join(record2.path, "DESIGN.md")),
+        isFile2(path62.join(record2.path, "tokens.css")),
+        ensureLauncherService(ctx).commandFor(ctx.settings.root(), record2.slug),
+        // Phase 2.5 §8.1: the design's system (linked, ask, none or unset) for the precedence layer.
+        agentSystemOf({ systems: ensureSystemStore(ctx), settings: () => ctx.settings.read(), log: ctx.log }, record2),
+        // Phase 3 AD-15, B17-3: the references the RULES.md line and the continue chip name. A read only; unreadable reads as none.
+        referencesOf2(record2)
+      ]);
+      const context = {
+        title: design.title,
+        kind: design.kind,
+        folder: record2.path,
+        designsRoot: ctx.settings.root(),
+        brief: design.brief,
+        project,
+        preset,
+        viewports: design.viewports,
+        screenIds: design.screens.map((screen) => screen.id),
+        pending: record2.pending,
+        designSystem: { confirmed: design.designSystem.confirmed, hasDesignMd, hasTokensCss },
+        checkCommand,
+        system,
+        references
+      };
+      return { context, text: buildRulesDoc(context, files2) };
+    }
+  };
+};
+var capExternal = (raw) => {
+  const seen = /* @__PURE__ */ new Set();
+  const urls = [];
+  let more = 0;
+  for (const entry of raw) {
+    const href = normalizeExternalUrl(entry);
+    if (href === null || seen.has(href)) continue;
+    seen.add(href);
+    if (urls.length < PROMPT_EXTERNAL_MAX) urls.push(clip(href, PROMPT_EXTERNAL_URL_MAX));
+    else more += 1;
+  }
+  return { urls, more };
+};
+var errorText4 = (error) => error instanceof Error ? error.message : String(error);
+var collectExternal = async (ctx, record2) => {
+  const { design, files: files2 } = record2;
+  const targets = design.kind === "page" ? files2.entry?.exists === true ? [{}] : [] : design.screens.filter((screen) => files2.screens[screen.id]?.exists === true).map((screen) => ({ screen: screen.id }));
+  const started = Date.now();
+  const found = [];
+  for (const [index, query] of targets.entries()) {
+    const remaining = PROMPT_EXTERNAL_SCAN_MS - (Date.now() - started);
+    let meta = null;
+    if (remaining > 0) {
+      try {
+        meta = await withDeadline(ctx.renders.render(record2.slug, query), remaining, null);
+      } catch (error) {
+        ctx.log.warn("agent.external-scan-skipped", { slug: record2.slug, screen: query.screen ?? null, error: errorText4(error) });
+        continue;
+      }
+    }
+    if (meta === null) {
+      ctx.log.warn("agent.external-scan-timeout", { slug: record2.slug, unscanned: targets.length - index });
+      break;
+    }
+    found.push(...meta.external);
+  }
+  return capExternal(found);
+};
+var selectComments = (all, ids) => {
+  const picked = ids === null ? all.filter((comment) => comment.status === "open") : all.filter((comment) => ids.includes(comment.id));
+  if (picked.length === 0) throw new ApiError("invalid", ids === null ? "There are no open comments to send." : "None of those comments exist any more.");
+  return picked;
+};
+var BLOCK_SEPARATOR = "\n\n";
+var blockTexts = (blocks2) => [...blocks2.hand === null ? [] : [blocks2.hand.text], ...blocks2.refs === null ? [] : [blocks2.refs.text]];
+var budgetFor = (blocks2) => REVISION_TEXT_MAX - blockTexts(blocks2).reduce((sum, text6) => sum + text6.length + BLOCK_SEPARATOR.length, 0);
+var withBlocks = (blocks2, text6) => [...blockTexts(blocks2), text6].join(BLOCK_SEPARATOR);
+var handEditsOf = (blocks2) => blocks2.hand === null ? null : { upTo: blocks2.hand.upTo, count: blocks2.hand.count };
+var referencesOf = (blocks2) => blocks2.refs === null ? null : { upTo: blocks2.refs.upTo };
+var blockLadder = (full, compact, dropAll) => {
+  const steps = [full];
+  const push = (step) => {
+    if (!steps.some((one) => one.hand === step.hand && one.refs === step.refs)) steps.push(step);
+  };
+  push({ hand: compact.hand, refs: full.refs });
+  push({ hand: compact.hand, refs: compact.refs });
+  push({ hand: compact.hand, refs: null });
+  if (dropAll) push({ hand: null, refs: null });
+  return steps;
+};
+function registerChatRoutes(router, ctx) {
+  const instructions = createInstructions(ctx);
+  const filePages = createFilePageImporter({ settings: ctx.settings, store: ctx.store, designIndex: ctx.designIndex, selfWrites: ctx.selfWrites, log: ctx.log });
+  let openRequest = null;
+  const leaveOpenRequest = (slug, intent) => {
+    openRequest = { request: { slug, intent, created: (/* @__PURE__ */ new Date()).toISOString() }, at: Date.now() };
+  };
+  const leaveSystemRequest = (system, target) => {
+    openRequest = { request: { system, target, created: (/* @__PURE__ */ new Date()).toISOString() }, at: Date.now() };
+  };
+  try {
+    ctx.onDispose(
+      ctx.store.onCreate(async (record2) => {
+        const { text: text6 } = await instructions.prepare(record2);
+        await writeRulesFile(record2.path, text6);
+      })
+    );
+  } catch (error) {
+    ctx.log.warn("agent.rules-hook-unavailable", { error: error instanceof Error ? error.message : String(error) });
+  }
+  const applySystemChoice = async (slug, choice) => {
+    if (choice.choice === "none-silent") return;
+    if (choice.choice === "system") {
+      try {
+        await ensureLinkService(ctx).link(slug, { to: choice.id, by: "creation", reason: "system-change" });
+        return;
+      } catch (error) {
+        ctx.log.warn("systems.creation-link-failed", { slug, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    const decision = choice.choice === "none" ? "none" : choice.choice === "project" || choice.choice === "system" && choice.why === "project" ? "project" : "ask";
+    await ctx.store.updateSystemState(slug, (state) => ({ ...state, systemDecision: decision })).catch((error) => {
+      ctx.log.warn("systems.creation-decision-failed", { slug, error: error instanceof Error ? error.message : String(error) });
+    });
+  };
+  const fileNewDesign = async (slug, targets) => {
+    if (targets.length === 0) return [];
+    try {
+      return (await ensureFoldersService(ctx).changeMany(targets.map((target) => ({ target, add: [slug], remove: [] })), { atomic: false })).results;
+    } catch (error) {
+      ctx.log.warn("folders.creation-filing-failed", { targets: targets.length, error: error instanceof ApiError ? error.code : "internal" });
+      const message = error instanceof ApiError ? error.message : FILING_FAILED_MESSAGE;
+      return targets.map((target) => ({ target, ok: false, code: "invalid", message }));
+    }
+  };
+  router.on("POST /chip", async ({ body }) => {
+    const input = parseChipBody(body);
+    if ("as" in input) {
+      if (input.as === "any-type") {
+        const root = ctx.settings.root();
+        const chip2 = buildAnyTypeChip({
+          brief: input.brief,
+          designsRoot: root,
+          sessionId: input.sessionId,
+          checkCommand: await ensureLauncherService(ctx).commandFor(root, "<slug>"),
+          nonce: randomBytes16(6).toString("hex")
+        });
+        return { slug: "", chip: chip2 };
+      }
+      const adapter = assertCreatable(ensureArtifactStore(ctx).registry, input.type, "chip");
+      if (adapter.spec.id === "whiteboard") return createBoardChip(ctx, { brief: input.brief, projectDirectory: input.projectDirectory });
+      if (adapter.spec.id === "data") return createDataChip(ctx, { brief: input.brief, projectDirectory: input.projectDirectory });
+      throw new ApiError("internal", "Not built yet.");
+    }
+    if (input.preset !== null && await readPreset(ctx.packageRoot, input.preset) === null) {
+      throw new ApiError("bad-request", "That style preset is not available. Pick another or start without one.");
+    }
+    const systems = choiceSystemsOf(await ensureSystemStore(ctx).list());
+    if (input.system !== null && input.system !== "none" && input.system !== "ask" && input.system !== PROJECT_CHOICE) {
+      const picked = systems.find((one) => one.id === input.system);
+      if (picked === void 0) throw new ApiError("invalid", LINK_SYSTEM_GONE_MESSAGE);
+      if (picked.status !== "ready") throw new ApiError("invalid", linkDraftMessage(picked.name));
+    }
+    const project = await instructions.discover(input.projectDirectory);
+    const choice = effectiveSystemChoice({
+      explicit: input.system,
+      projectDirectory: input.projectDirectory,
+      project: { state: project.state, found: project.sources.length > 0 },
+      designsRoot: ctx.settings.root(),
+      settings: ctx.settings.read(),
+      systems,
+      foldsCase: foldsCase2()
+    });
+    const created = await ctx.store.create({
+      kind: input.kind,
+      title: titleFromBrief(input.brief, input.kind),
+      brief: input.brief,
+      preset: input.preset,
+      projectDirectory: input.projectDirectory
+    });
+    const filing = input.filing === null ? void 0 : { results: await fileNewDesign(created.slug, input.filing) };
+    await applySystemChoice(created.slug, choice);
+    const record2 = choice.choice === "none-silent" ? created : await ctx.store.get(created.slug);
+    const { context, text: text6 } = await instructions.prepare(record2);
+    await writeRulesFile(record2.path, text6);
+    const chip = buildChip(context, { slug: record2.slug, mode: "new", created: record2.state.created });
+    return filing === void 0 ? { slug: record2.slug, chip } : { slug: record2.slug, chip, filing };
+  });
+  router.on("POST /designs/:slug/prompt", async ({ params, body }) => {
+    const board = await whiteboardOrNull(ctx, params.slug);
+    if (board !== null) return boardPrompt(ctx, board, body);
+    const data = await dataPageOrNull(ctx, params.slug);
+    if (data !== null) return dataPrompt(ctx, data, body);
+    const input = parsePromptBody(body);
+    const record2 = await ctx.store.get(params.slug);
+    const { context, text: rulesText } = await instructions.prepare(record2);
+    try {
+      await writeRulesFile(record2.path, rulesText);
+    } catch (error) {
+      ctx.log.warn("agent.rules-refresh-failed", { slug: record2.slug, error: error instanceof Error ? error.message : String(error) });
+    }
+    const chip = buildChip(context, { slug: record2.slug, mode: "continue", created: record2.state.created });
+    const { design } = record2;
+    if (input.purpose === "continue") {
+      const openComments2 = design.comments.filter((comment) => comment.status === "open").length;
+      return { text: buildContinuePrompt({ title: design.title, kind: design.kind, folder: record2.path, openComments: openComments2 }), commentIds: [], omitted: [], chip, handEdits: null, references: null };
+    }
+    const edits = await ensureEditService(ctx).editsFile.read(record2.slug, record2.path);
+    const ledger = await ensureReferences(ctx).pending(record2.slug).catch((error) => {
+      ctx.log.warn("agent.references-pending-failed", { slug: record2.slug, error: error instanceof ApiError ? error.code : error?.code ?? "unknown" });
+      return [];
+    });
+    const block2 = { hand: buildHandEditsBlock(edits.ledger, edits.dropped), refs: buildReferencesBlock(ledger) };
+    const compact = {
+      hand: block2.hand === null ? null : buildHandEditsBlock(edits.ledger, edits.dropped, { compact: true }),
+      refs: block2.refs === null ? null : buildReferencesBlock(ledger, { compact: true })
+    };
+    if (input.purpose === "restyle" || input.purpose === "system-update") {
+      const before = input.before;
+      const { source } = await ensureVersionsService(ctx).readTree(record2.slug, before);
+      const oldCopyBytes = await source.read(`${COPY_DIR}/COPY.json`);
+      const oldCopy = oldCopyBytes === null ? null : parseCopyRecordText(oldCopyBytes.bytes.toString("utf8"));
+      const nowCopy = await readCopyRecord(record2.path);
+      const from = oldCopy?.name ?? null;
+      const to = nowCopy.kind === "ok" ? nowCopy.record.name : null;
+      if (input.purpose === "restyle") {
+        if (from === null && to === null) throw new ApiError("invalid", "This design's design system didn't change.");
+        const text7 = buildDesignRestylePrompt({ title: design.title, kind: design.kind, folder: record2.path, from, to, maxChars: budgetFor(block2) });
+        return { text: withBlocks(block2, text7), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block2), references: referencesOf(block2) };
+      }
+      if (nowCopy.kind !== "ok") throw new ApiError("invalid", LINK_NO_COPY_MESSAGE);
+      const oldCss = await source.read(`${COPY_DIR}/tokens.css`);
+      const oldJson = await source.read(`${COPY_DIR}/system.json`);
+      const nowCss = await readTokensFile(record2.path, [COPY_DIR, "tokens.css"]);
+      const nowJson = await readTokensFile(record2.path, [COPY_DIR, "system.json"], SYSTEM_JSON_MAX_BYTES);
+      const tokens = tokenDiff(oldCss === null ? null : oldCss.bytes.toString("utf8"), nowCss.kind === "read" ? nowCss.text : null);
+      const components = componentDiff(oldJson === null ? null : oldJson.bytes.toString("utf8"), nowJson.kind === "read" ? nowJson.text : null);
+      const changed = tokens.changed.length + tokens.added.length + tokens.removed.length + components.changed.length + components.added.length + components.removed.length;
+      if (changed === 0) throw new ApiError("invalid", "Nothing changed between the two copies; the design is already up to date.");
+      const text6 = buildDesignSystemUpdatePrompt({
+        title: design.title,
+        kind: design.kind,
+        folder: record2.path,
+        name: nowCopy.record.name,
+        revision: nowCopy.record.revision,
+        tokens: { added: tokens.added, changed: tokens.changed.map((change) => change.name), removed: tokens.removed },
+        components,
+        maxChars: budgetFor(block2)
+      });
+      return { text: withBlocks(block2, text6), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block2), references: referencesOf(block2) };
+    }
+    if (input.purpose === "offline") {
+      const external = await collectExternal(ctx, record2);
+      if (external.urls.length === 0) throw new ApiError("invalid", "This design doesn't load anything from the internet.");
+      const text6 = buildOfflinePrompt({ title: design.title, kind: design.kind, folder: record2.path, external, maxChars: budgetFor(block2) });
+      return { text: withBlocks(block2, text6), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block2), references: referencesOf(block2) };
+    }
+    if (input.purpose === "ask") {
+      const { element } = input;
+      if (element !== null) {
+        if (element.screen !== null && !design.screens.some((screen) => screen.id === element.screen)) {
+          throw new ApiError("bad-request", "That element is on a screen this design does not have.");
+        }
+        if (element.viewport !== PAGE_FILL_VIEWPORT_ID && !design.viewports.some((viewport) => viewport.id === element.viewport)) {
+          throw new ApiError("bad-request", "That element was picked at a viewport this design does not have.");
+        }
+      }
+      let over = 0;
+      for (const use of blockLadder(block2, compact, true)) {
+        try {
+          const { text: text6 } = buildAskPrompt({ title: design.title, kind: design.kind, folder: record2.path, screens: design.screens, viewports: design.viewports, text: input.text, element, maxChars: budgetFor(use) });
+          return { text: withBlocks(use, text6), commentIds: [], omitted: [], chip, handEdits: handEditsOf(use), references: referencesOf(use) };
+        } catch (error) {
+          if (!(error instanceof AskTooLongError)) throw error;
+          over = error.over;
+        }
+      }
+      throw new ApiError("invalid", `Your message is ${over} characters too long for the chat. Shorten it and send again.`);
+    }
+    if (input.purpose === "checks") {
+      const checks2 = await ensureChecksService(ctx).forPrompt(record2.slug);
+      const counted = checks2.findings.filter((finding) => finding.severity !== "info");
+      if (counted.length === 0) throw new ApiError("invalid", "There is nothing to fix.");
+      const base3 = {
+        title: design.title,
+        kind: design.kind,
+        folder: record2.path,
+        findings: sortFindings(counted),
+        renderStale: checks2.renderStale,
+        checkCommand: context.checkCommand
+      };
+      let used2 = block2;
+      let prompt2 = buildChecksPrompt({ ...base3, maxChars: budgetFor(used2) });
+      for (const step of blockLadder(block2, compact, false).slice(1)) {
+        if (prompt2.omitted === 0) break;
+        used2 = step;
+        prompt2 = buildChecksPrompt({ ...base3, maxChars: budgetFor(used2) });
+      }
+      return { text: withBlocks(used2, prompt2.text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(used2), references: referencesOf(used2) };
+    }
+    const comments = selectComments(design.comments, input.commentIds);
+    const base2 = {
+      title: design.title,
+      kind: design.kind,
+      folder: record2.path,
+      screens: design.screens,
+      viewports: design.viewports,
+      comments,
+      anchorStates: input.anchorStates,
+      external: await collectExternal(ctx, record2)
+    };
+    let used = block2;
+    let prompt = buildRevisionPrompt({ ...base2, maxChars: budgetFor(used) });
+    for (const step of blockLadder(block2, compact, false).slice(1)) {
+      const needed = step.refs === used.refs ? 2 : 3;
+      if (prompt.level < needed) break;
+      used = step;
+      prompt = buildRevisionPrompt({ ...base2, maxChars: budgetFor(used) });
+    }
+    return { text: withBlocks(used, prompt.text), commentIds: prompt.commentIds, omitted: prompt.omitted, chip, handEdits: handEditsOf(used), references: referencesOf(used) };
+  });
+  router.on("POST /pages/from-message", async ({ body }) => {
+    const input = parseFromMessageBody(body);
+    const messageText = ctx.uploads.take(input.uploadId);
+    const html = extractHtml(messageText);
+    if (html === null) throw new ApiError("no-html", "This message has no HTML code block to open as a page.");
+    const record2 = await ctx.store.create({
+      kind: "page",
+      title: derivePageTitle(messageText, html, input.sessionTitle),
+      brief: "",
+      preset: null,
+      projectDirectory: input.directory,
+      sessionId: input.sessionId,
+      html
+    });
+    if (input.open) leaveOpenRequest(record2.slug, "view");
+    return { slug: record2.slug, title: record2.design.title };
+  });
+  router.on("POST /pages/from-file", async ({ body }) => {
+    const result = await filePages.open(body);
+    leaveOpenRequest(result.slug, "view");
+    ctx.hub.emit({ slug: result.slug, kind: "open" });
+    return result;
+  });
+  router.on("POST /open-request", async ({ body }) => {
+    const parsed = parseOpenRequestBody(body);
+    if ("system" in parsed) {
+      try {
+        await ensureSystemStore(ctx).dir(parsed.system);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "not-found") throw new ApiError("not-found", SYSTEM_GONE_MESSAGE);
+        throw error;
+      }
+      leaveSystemRequest(parsed.system, parsed.target);
+      ctx.hub.emit({ slug: null, kind: "open" });
+      return { ok: true };
+    }
+    const { slug, intent } = parsed;
+    try {
+      await ctx.store.dir(slug);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "not-found") throw new ApiError("not-found", "That design is no longer in your Designs folder.");
+      if (!(error instanceof NotADesignError)) throw error;
+      await ensureArtifactStore(ctx).assertKnownType(slug);
+    }
+    leaveOpenRequest(slug, intent);
+    ctx.hub.emit({ slug, kind: "open" });
+    return { ok: true };
+  });
+  router.on("DELETE /open-request", () => {
+    const taken2 = openRequest !== null && Date.now() - openRequest.at <= OPEN_REQUEST_TTL_MS ? openRequest.request : null;
+    openRequest = null;
+    return { request: taken2 };
+  });
+}
 
-// src/shared/export-names.ts
-var EXPORT_NAME_STEM_MAX = 120;
-var DEVICE_NAME2 = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
-var cleanFileStem = (raw) => {
-  let stem = raw.normalize("NFC").replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g, "-").replace(/-{2,}/g, "-").replace(/^[\s.-]+|[\s.-]+$/g, "");
-  if (stem.length > EXPORT_NAME_STEM_MAX) stem = stem.slice(0, EXPORT_NAME_STEM_MAX).replace(/[\s.-]+$/g, "");
-  if (stem === "") stem = "export";
-  if (DEVICE_NAME2.test(stem)) stem = `${stem}-file`;
-  return stem;
-};
-var versionPart = (version) => typeof version === "number" && Number.isInteger(version) && version > 0 ? `-v${version}` : "";
-var boardPart = (parts) => [parts.screen ?? null, parts.letter ? parts.letter.toLowerCase() : null, parts.viewport ?? null].filter((part) => typeof part === "string" && part !== "").join("-");
-var exportFileName = (kind, parts) => {
-  const board = boardPart(parts);
-  const head = `${parts.slug}${versionPart(parts.version)}`;
-  switch (kind) {
-    case "png":
-      return `${cleanFileStem(board === "" ? head : `${head}-${board}`)}.png`;
-    case "pdf":
-      return `${cleanFileStem(board === "" ? head : `${head}-${board}`)}.pdf`;
-    case "wall":
-      return `${cleanFileStem(`${head}-wall`)}.png`;
-    case "pictures":
-      return `${cleanFileStem(`${head}-pictures`)}.zip`;
-    case "pptx":
-      return `${cleanFileStem(head)}.pptx`;
-    case "handoff":
-      return `${cleanFileStem(`${parts.slug}-handoff`)}.zip`;
+// src/service/routes/artifacts.ts
+var BODY_KEYS = /* @__PURE__ */ new Set(["type", "title", "brief", "projectDirectory", "sessionId"]);
+var parseCreateArtifactBody = (body) => {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) throw new ApiError("bad-request", "The new-item request must be a JSON object.");
+  const record2 = body;
+  const extra = Object.keys(record2).find((key) => !BODY_KEYS.has(key));
+  if (extra !== void 0) throw new ApiError("bad-request", `The new-item request has a field Design Chamber doesn't know: "${extra.slice(0, 40)}".`);
+  const { type, title, brief, sessionId } = record2;
+  if (typeof type !== "string" || !ARTIFACT_TYPE_PATTERN.test(type)) throw new ApiError("bad-request", "Say which type to make.");
+  if (typeof title !== "string" || title.trim().length === 0 || title.length > TITLE_MAX) throw new ApiError("bad-request", `The title must be 1 to ${TITLE_MAX} characters of text.`);
+  if (typeof brief !== "string" || brief.length > BRIEF_MAX) throw new ApiError("bad-request", `The brief must be text of at most ${BRIEF_MAX} characters.`);
+  if (!Object.hasOwn(record2, "projectDirectory")) throw new ApiError("bad-request", "Say which project this belongs to, or null for none.");
+  const projectDirectory = projectDirectoryOf(record2.projectDirectory);
+  if (sessionId !== void 0 && sessionId !== null && (typeof sessionId !== "string" || sessionId.length < 1 || sessionId.length > SESSION_ID_MAX)) {
+    throw new ApiError("bad-request", "That is not a chat session id.");
   }
+  return { type, title: title.trim(), brief, projectDirectory, sessionId: typeof sessionId === "string" ? sessionId : null };
 };
-var pictureEntryName = (parts, scale) => `${cleanFileStem(boardPart({ slug: "", ...parts }) || "picture")}@${scale}x.png`;
+function registerArtifactsRoutes(router, ctx) {
+  router.on("POST /artifacts", async ({ body }) => {
+    const input = parseCreateArtifactBody(body);
+    const store = ensureArtifactStore(ctx);
+    const slug = await createArtifact(
+      { settings: ctx.settings, store, log: ctx.log, hub: ctx.hub },
+      { ...input, from: "library" }
+    );
+    return { slug, summary: await store.summary(slug) };
+  });
+}
+
+// src/service/whiteboard/templates.ts
+import { randomBytes as randomBytes17 } from "node:crypto";
+import { lstat as lstat42, mkdir as mkdir26, readdir as readdir31, unlink as unlink4 } from "node:fs/promises";
+import path63 from "node:path";
+
+// src/shared/board/templates/kit.ts
+var TITLE_BAND = 72;
+var GAP = 40;
+var NOTE = 200;
+var section = (id2, title, place2, more = {}) => ({ id: id2, type: "section", ...place2, title, ...more });
+var sticky = (id2, holder, x, y, text6, color2) => ({ id: id2, type: "sticky", x, y, w: NOTE, h: NOTE, in: holder, text: text6, color: color2 });
+var label = (id2, holder, place2, text6, size2 = "m", align = "left") => ({ id: id2, type: "text", ...place2, in: holder, text: text6, size: size2, width: "fixed", align });
+var shape = (id2, holder, kind, place2, text6, color2) => ({ id: id2, type: "shape", shape: kind, ...place2, in: holder, text: text6, color: color2 });
+var arrow = (id2, holder, from, to, more = {}) => ({
+  id: id2,
+  type: "connector",
+  in: holder,
+  from: { item: from, side: more.fromSide ?? "auto" },
+  to: { item: to, side: more.toSide ?? "auto" },
+  route: "elbow",
+  heads: { end: more.head ?? "arrow" },
+  ...more.label === void 0 ? {} : { label: more.label }
+});
+var topic = (id2, text6, children = []) => ({ id: id2, text: text6, ...children.length === 0 ? {} : { children } });
+var template = (id2, title, hint, items2) => ({
+  id: id2,
+  title,
+  hint,
+  fragment: { schema: BOARD_FRAGMENT_SCHEMA, items: items2, topics: [], assets: [], source: null }
+});
+
+// src/shared/board/templates/diagrams.ts
+var X = 260;
+var W = 220;
+var STEP_H = 90;
+var DECISION_H = 160;
+var DOWN = 70;
+var y1 = TITLE_BAND + 20;
+var y2 = y1 + STEP_H + DOWN;
+var y3 = y2 + STEP_H + DOWN;
+var y4 = y3 + DECISION_H + DOWN;
+var y5 = y4 + STEP_H + DOWN;
+var SIDE_X = X + W + 160;
+var flowchart = template("flowchart", "Flowchart", "Start, steps, a decision and an end", [
+  section("fc", "Flowchart", { x: 0, y: 0, w: SIDE_X + W + GAP * 2, h: y5 + STEP_H + GAP }),
+  shape("fc_start", "fc", "ellipse", { x: X, y: y1, w: W, h: STEP_H }, "Start", "green"),
+  shape("fc_step", "fc", "rounded", { x: X, y: y2, w: W, h: STEP_H }, "Do the first step", "blue"),
+  shape("fc_check", "fc", "diamond", { x: X - 20, y: y3, w: W + 40, h: DECISION_H }, "Is it ready?", "yellow"),
+  shape("fc_fix", "fc", "rounded", { x: SIDE_X, y: y3 + (DECISION_H - STEP_H) / 2, w: W, h: STEP_H }, "Fix what is missing", "orange"),
+  shape("fc_share", "fc", "rounded", { x: X, y: y4, w: W, h: STEP_H }, "Share it", "blue"),
+  shape("fc_end", "fc", "ellipse", { x: X, y: y5, w: W, h: STEP_H }, "End", "gray"),
+  arrow("fc_a1", "fc", "fc_start", "fc_step", { fromSide: "bottom", toSide: "top" }),
+  arrow("fc_a2", "fc", "fc_step", "fc_check", { fromSide: "bottom", toSide: "top" }),
+  arrow("fc_a3", "fc", "fc_check", "fc_share", { fromSide: "bottom", toSide: "top", label: "Yes" }),
+  arrow("fc_a4", "fc", "fc_check", "fc_fix", { fromSide: "right", toSide: "left", label: "No" }),
+  arrow("fc_a5", "fc", "fc_fix", "fc_step", { fromSide: "top", toSide: "right" }),
+  arrow("fc_a6", "fc", "fc_share", "fc_end", { fromSide: "bottom", toSide: "top" })
+]);
+var mindMap = template("mind-map", "Mind map", "One topic with branches on both sides", [
+  section("mm", "Mind map", { x: 0, y: 0, w: 1100, h: 560 }),
+  {
+    id: "mm_map",
+    type: "mindmap",
+    x: 460,
+    y: 270,
+    in: "mm",
+    layout: "both",
+    root: topic("mm_root", "Main topic", [
+      topic("mm_who", "Who it is for", [topic("mm_who_1", "People who use it"), topic("mm_who_2", "People who pay")]),
+      topic("mm_what", "What it does", [topic("mm_what_1", "The main job"), topic("mm_what_2", "Nice extras")]),
+      topic("mm_how", "How we make it", [topic("mm_how_1", "First steps"), topic("mm_how_2", "What we need")]),
+      topic("mm_risk", "What could go wrong", [topic("mm_risk_1", "Too slow"), topic("mm_risk_2", "Too much")])
+    ])
+  }
+]);
+
+// src/shared/board/templates/ideas.ts
+var columns = (outer, names, top, height) => {
+  const width = NOTE + GAP * 2;
+  return names.flatMap(({ id: id2, title, color: color2, notes }, index) => {
+    const x = GAP + index * (width + GAP);
+    return [
+      section(id2, title, { x, y: top, w: width, h: height }, { in: outer, color: color2 }),
+      ...notes.map((text6, n2) => sticky(`${id2}_${n2 + 1}`, id2, x + GAP, top + TITLE_BAND + n2 * (NOTE + GAP), text6, color2))
+    ];
+  });
+};
+var columnsWidth = (count5) => GAP + count5 * (NOTE + GAP * 3);
+var stackHeight = (notes) => TITLE_BAND + notes * (NOTE + GAP);
+var BRAINSTORM_TOP = TITLE_BAND + 80 + GAP;
+var brainstorm = template("brainstorm", "Brainstorm", "A question, room for ideas, a place to park", [
+  section("bs", "Brainstorm", { x: 0, y: 0, w: columnsWidth(4), h: BRAINSTORM_TOP + stackHeight(2) + GAP }),
+  label("bs_question", "bs", { x: GAP, y: TITLE_BAND, w: columnsWidth(4) - GAP * 2, h: 60 }, "What are we trying to solve?", "l"),
+  ...columns(
+    "bs",
+    [
+      { id: "bs_quick", title: "Quick wins", color: "yellow", notes: ["Something we could do this week", "Another small idea"] },
+      { id: "bs_big", title: "Big ideas", color: "blue", notes: ["Something worth a month of work", "What if we started over?"] },
+      { id: "bs_odd", title: "Wild cards", color: "pink", notes: ["An idea nobody expects", "The opposite of what we do now"] },
+      { id: "bs_parked", title: "Parked", color: "gray", notes: ["Good, but not now"] }
+    ],
+    BRAINSTORM_TOP,
+    stackHeight(2)
+  )
+]);
+var retro = template("retro", "Retro", "What went well, what didn't, what to do next", [
+  section("rt", "Retro", { x: 0, y: 0, w: columnsWidth(3), h: TITLE_BAND + stackHeight(2) + GAP }),
+  ...columns(
+    "rt",
+    [
+      { id: "rt_well", title: "Went well", color: "green", notes: ["Something to keep doing", "Someone to thank"] },
+      { id: "rt_not", title: "Didn't go well", color: "orange", notes: ["Something that slowed us down", "A surprise we could have seen coming"] },
+      { id: "rt_actions", title: "Actions", color: "blue", notes: ["Who does what, by when"] }
+    ],
+    TITLE_BAND,
+    stackHeight(2)
+  )
+]);
+var quarters = (outer, names, left, top, w, h) => names.flatMap(({ id: id2, title, color: color2, note }, index) => {
+  const x = left + index % 2 * (w + GAP);
+  const y = top + Math.floor(index / 2) * (h + GAP);
+  return [section(id2, title, { x, y, w, h }, { in: outer, color: color2 }), sticky(`${id2}_1`, id2, x + GAP, y + TITLE_BAND, note, color2)];
+});
+var QUARTER_W = 480;
+var QUARTER_H = TITLE_BAND + NOTE + GAP;
+var MATRIX_LEFT = 180;
+var matrix = template("two-by-two", "2 \xD7 2 matrix", "Sort ideas by impact and effort", [
+  section("mx", "Impact and effort", { x: 0, y: 0, w: MATRIX_LEFT + QUARTER_W * 2 + GAP * 2, h: TITLE_BAND + QUARTER_H * 2 + GAP * 2 + 60 }),
+  label("mx_high", "mx", { x: GAP, y: TITLE_BAND + QUARTER_H / 2 - 20, w: 120, h: 56 }, "High impact"),
+  label("mx_low", "mx", { x: GAP, y: TITLE_BAND + QUARTER_H * 1.5 + GAP - 20, w: 120, h: 56 }, "Low impact"),
+  ...quarters(
+    "mx",
+    [
+      { id: "mx_do", title: "Do first", color: "green", note: "Easy, and people will notice" },
+      { id: "mx_plan", title: "Plan", color: "blue", note: "Worth it, but needs time" },
+      { id: "mx_fill", title: "Fill in", color: "yellow", note: "Nice when there is a spare hour" },
+      { id: "mx_skip", title: "Skip", color: "gray", note: "Hard work for little gain" }
+    ],
+    MATRIX_LEFT,
+    TITLE_BAND,
+    QUARTER_W,
+    QUARTER_H
+  ),
+  label("mx_easy", "mx", { x: MATRIX_LEFT, y: TITLE_BAND + QUARTER_H * 2 + GAP * 1.5, w: QUARTER_W, h: 36 }, "Low effort", "m", "center"),
+  label("mx_hard", "mx", { x: MATRIX_LEFT + QUARTER_W + GAP, y: TITLE_BAND + QUARTER_H * 2 + GAP * 1.5, w: QUARTER_W, h: 36 }, "High effort", "m", "center")
+]);
+var swot = template("swot", "SWOT", "Strengths, weaknesses, opportunities, threats", [
+  section("sw", "SWOT", { x: 0, y: 0, w: GAP * 3 + QUARTER_W * 2, h: TITLE_BAND + QUARTER_H * 2 + GAP * 2 }),
+  ...quarters(
+    "sw",
+    [
+      { id: "sw_s", title: "Strengths", color: "green", note: "What we do better than others" },
+      { id: "sw_w", title: "Weaknesses", color: "orange", note: "Where we lose people" },
+      { id: "sw_o", title: "Opportunities", color: "blue", note: "A change we could use" },
+      { id: "sw_t", title: "Threats", color: "pink", note: "What could go wrong around us" }
+    ],
+    GAP,
+    TITLE_BAND,
+    QUARTER_W,
+    QUARTER_H
+  )
+]);
+var STAGES = [
+  { id: "find", title: "Finds us", does: "Searches, or hears from a friend", feels: "Curious", fix: "Say what it does in one line" },
+  { id: "try", title: "Tries it", does: "Opens it and looks around", feels: "A little lost", fix: "Start with an example" },
+  { id: "use", title: "Uses it", does: "Gets the first thing done", feels: "Pleased", fix: "Show what to do next" },
+  { id: "return", title: "Comes back", does: "Picks up where they stopped", feels: "At home", fix: "Remember their choices" }
+];
+var JOURNEY_LEFT = 180;
+var ROWS = [
+  { key: "does", title: "What they do", color: "yellow" },
+  { key: "feels", title: "How it feels", color: "pink" },
+  { key: "fix", title: "What we could fix", color: "green" }
+];
+var HEAD_H = 80;
+var rowY = (row) => TITLE_BAND + HEAD_H + GAP + row * (NOTE + GAP);
+var stageX = (stage) => JOURNEY_LEFT + stage * (NOTE + GAP);
+var journey = template("user-journey", "User journey", "Each step someone takes, and how it feels", [
+  section("uj", "User journey", { x: 0, y: 0, w: stageX(STAGES.length), h: rowY(ROWS.length) }),
+  ...STAGES.map((stage, n2) => shape(`uj_${stage.id}`, "uj", "rounded", { x: stageX(n2), y: TITLE_BAND, w: NOTE, h: HEAD_H }, stage.title, "blue")),
+  ...ROWS.flatMap((row, r) => [
+    label(`uj_row_${row.key}`, "uj", { x: GAP, y: rowY(r) + 72, w: 120, h: 56 }, row.title),
+    ...STAGES.map((stage, n2) => sticky(`uj_${row.key}_${stage.id}`, "uj", stageX(n2), rowY(r), stage[row.key], row.color))
+  ])
+]);
+
+// src/shared/board/templates/plans.ts
+var columnsWidth2 = (count5) => GAP + count5 * (NOTE + GAP * 3);
+var stackHeight2 = (notes) => TITLE_BAND + notes * (NOTE + GAP);
+var roadmap = template("roadmap", "Roadmap", "Now, next and later, by quarter", [
+  section("rm", "Roadmap", { x: 0, y: 0, w: columnsWidth2(3), h: TITLE_BAND + stackHeight2(2) + GAP }),
+  ...columns(
+    "rm",
+    [
+      { id: "rm_now", title: "Now (this quarter)", color: "green", notes: ["What we are building", "What we promised"] },
+      { id: "rm_next", title: "Next quarter", color: "blue", notes: ["Ready to start", "Needs a decision"] },
+      { id: "rm_later", title: "Later", color: "gray", notes: ["An idea we like", "A question to answer first"] }
+    ],
+    TITLE_BAND,
+    stackHeight2(2)
+  )
+]);
+var kanban = template("kanban", "Kanban", "To do, doing, done", [
+  section("kb", "Kanban", { x: 0, y: 0, w: columnsWidth2(3), h: TITLE_BAND + stackHeight2(3) + GAP }),
+  ...columns(
+    "kb",
+    [
+      { id: "kb_todo", title: "To do", color: "yellow", notes: ["First task", "Second task", "Third task"] },
+      { id: "kb_doing", title: "Doing", color: "blue", notes: ["The one thing in progress"] },
+      { id: "kb_done", title: "Done", color: "green", notes: ["Something finished"] }
+    ],
+    TITLE_BAND,
+    stackHeight2(3)
+  )
+]);
+var MILESTONES = [
+  { id: "start", date: "January", text: "We start", color: "blue" },
+  { id: "draft", date: "February", text: "First version to show", color: "yellow" },
+  { id: "test", date: "March", text: "People try it", color: "orange" },
+  { id: "launch", date: "April", text: "We launch", color: "green" },
+  { id: "look-back", date: "May", text: "We look back", color: "purple" }
+];
+var STEP2 = 260;
+var LINE_Y = TITLE_BAND + 160;
+var DOT = 24;
+var TIMELINE_W = GAP * 2 + MILESTONES.length * STEP2;
+var milestone = ({ id: id2, date, text: text6, color: color2 }, n2) => {
+  const x = GAP + n2 * STEP2;
+  const centre3 = x + STEP2 / 2;
+  return [
+    label(`tl_date_${id2}`, "tl", { x: centre3 - 100, y: LINE_Y - 80, w: 200, h: 36 }, date, "m", "center"),
+    { id: `tl_dot_${id2}`, type: "dot", x: centre3 - DOT / 2, y: LINE_Y - DOT / 2, w: DOT, h: DOT, in: "tl", color: color2 },
+    shape(`tl_card_${id2}`, "tl", "rounded", { x: centre3 - 100, y: LINE_Y + 50, w: 200, h: 100 }, text6, color2)
+  ];
+};
+var timeline = template("timeline", "Timeline", "Dates and milestones on one line", [
+  section("tl", "Timeline", { x: 0, y: 0, w: TIMELINE_W, h: LINE_Y + 50 + 100 + GAP }),
+  ...MILESTONES.slice(1).map(
+    ({ id: id2 }, n2) => ({
+      id: `tl_line_${id2}`,
+      type: "connector",
+      in: "tl",
+      from: { item: `tl_dot_${MILESTONES[n2]?.id ?? id2}`, side: "right" },
+      to: { item: `tl_dot_${id2}`, side: "left" },
+      route: "straight",
+      heads: { end: "none" },
+      line: { weight: 4 }
+    })
+  ),
+  ...MILESTONES.flatMap(milestone)
+]);
+
+// src/shared/board/templates/index.ts
+var BLANK_TEMPLATE_ID = "blank";
+var BOARD_TEMPLATES = Object.freeze([
+  template(BLANK_TEMPLATE_ID, "Blank", "An empty board", []),
+  brainstorm,
+  retro,
+  flowchart,
+  roadmap,
+  timeline,
+  mindMap,
+  kanban,
+  matrix,
+  journey,
+  swot
+]);
+var topicsUnder = (topic2) => (topic2.children ?? []).reduce((sum, child) => sum + 1 + topicsUnder(child), 0);
+var countFragmentItems = (items2) => items2.reduce((sum, item2) => {
+  const root = item2.type === "mindmap" ? item2.root : void 0;
+  return sum + 1 + (typeof root === "object" && root !== null ? 1 + topicsUnder(root) : 0);
+}, 0);
+
+// src/service/whiteboard/templates.ts
+var BOARD_TEMPLATE_SCHEMA = "design-chamber/board-template@1";
+var BOARD_TEMPLATE_ID_PATTERN = /^bt_[A-Za-z0-9_-]{16}$/;
+var FOLDER = [".chamber", "board-templates"];
+var FILE_BYTES_MAX = BOARD_TEMPLATE_BYTES_MAX + 4 * 1024;
+var ENTRIES_MAX2 = 1e3;
+var TEMPLATES_FULL_MESSAGE = `You have ${BOARD_TEMPLATES_MAX} templates, the most Design Chamber keeps. Delete one first.`;
+var TEMPLATE_GONE_MESSAGE = "That template isn't there any more.";
+var TEMPLATE_TOO_BIG_MESSAGE = `That is too big for a template. A template can be up to ${BOARD_TEMPLATE_BYTES_MAX / 1024} KB.`;
+var TEMPLATE_EMPTY_MESSAGE = "There is nothing in that section to save as a template.";
+var TEMPLATE_TITLE_MESSAGE = `Give the template a name of up to ${BOARD_TITLE_MAX} characters.`;
+var TEMPLATES_FOLDER_MESSAGE = "The templates folder is a link or not a normal folder, so Design Chamber can't keep templates in it.";
+var BAD_BODY = "That template request is not valid.";
+var isObject13 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var cleanTitle = (value) => {
+  if (typeof value !== "string" || value.length > BOARD_TITLE_MAX * 4) return null;
+  const title = stripDisplayControls(value.replace(/\s+/g, " ")).trim();
+  return title === "" || title.length > BOARD_TITLE_MAX ? null : title;
+};
+var MEDIA_LABEL = { image: "Picture", video: "Video", embed: "Embed" };
+var PLACE_KEYS = ["x", "y", "w", "h", "rotation", "in", "lock"];
+var withoutMedia = (item2) => {
+  const label4 = Object.hasOwn(MEDIA_LABEL, item2.type) ? MEDIA_LABEL[item2.type] : void 0;
+  if (label4 === void 0) return item2;
+  const alt = item2.alt;
+  const text6 = typeof alt === "string" ? stripDisplayControls(alt.replace(/\s+/g, " ")).trim() : "";
+  const box3 = { id: item2.id, type: "shape", shape: "rect", color: "gray", text: text6 === "" ? label4 : text6 };
+  for (const key of PLACE_KEYS) if (item2[key] !== void 0) box3[key] = item2[key];
+  return box3;
+};
+var templateFragment = (fragment) => ({
+  schema: BOARD_FRAGMENT_SCHEMA,
+  items: fragment.items.map(withoutMedia),
+  topics: fragment.topics,
+  assets: [],
+  source: null
+});
+var readStored = (id2, text6) => {
+  let value;
+  try {
+    value = JSON.parse(text6);
+  } catch {
+    return null;
+  }
+  if (!isObject13(value) || value.schema !== BOARD_TEMPLATE_SCHEMA) return null;
+  const title = cleanTitle(value.title);
+  if (title === null || !isIsoDate(value.created) || !isObject13(value.fragment)) return null;
+  const fragment = JSON.stringify(value.fragment);
+  const parsed = parseFragment(fragment);
+  if (!parsed.ok) return null;
+  return { view: { id: id2, title, items: countFragmentItems(parsed.fragment.items), created: value.created }, fragment };
+};
+var createBoardTemplates = (deps) => {
+  const { uploads, log: log2 } = deps;
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const known = /* @__PURE__ */ new Map();
+  let turn = Promise.resolve();
+  const inTurn = (run2) => {
+    const next = turn.then(run2, run2);
+    turn = next.catch(() => void 0);
+    return next;
+  };
+  const folderOf2 = async (root) => {
+    const chamber = await chamberFolderOf(root);
+    if (chamber === "absent") return null;
+    if (chamber === "refused") throw new ApiError("invalid", TEMPLATES_FOLDER_MESSAGE);
+    const info = await lstat42(path63.join(root, ...FOLDER)).catch(() => null);
+    if (info === null) return null;
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new ApiError("invalid", TEMPLATES_FOLDER_MESSAGE);
+    return resolveInside(root, FOLDER);
+  };
+  const ensureFolder2 = async (root) => {
+    try {
+      await ensureChamberFolder(root);
+    } catch (error) {
+      throw error instanceof Error && error.message === CHAMBER_REFUSED ? new ApiError("invalid", TEMPLATES_FOLDER_MESSAGE) : error;
+    }
+    if (await folderOf2(root) !== null) return;
+    await mkdir26(await resolveInside(root, FOLDER)).catch((error) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+    await folderOf2(root);
+  };
+  const idsIn = async (root) => {
+    const folder = await folderOf2(root);
+    if (folder === null) return [];
+    const names = await readdir31(folder, { withFileTypes: true });
+    return names.slice(0, ENTRIES_MAX2).filter((entry) => entry.isFile() && entry.name.endsWith(".json") && BOARD_TEMPLATE_ID_PATTERN.test(entry.name.slice(0, -5))).map((entry) => entry.name.slice(0, -5));
+  };
+  const read2 = async (root, id2) => {
+    const file = await readPlainBounded(root, [...FOLDER, `${id2}.json`], FILE_BYTES_MAX);
+    const stored = file.kind === "ok" ? readStored(id2, file.text) : null;
+    if (stored === null && file.kind !== "absent") log2.warn("board.template-unreadable", { id: id2 });
+    return stored;
+  };
+  const viewOf4 = async (root, id2) => {
+    const info = await lstat42(path63.join(root, ...FOLDER, `${id2}.json`)).catch(() => null);
+    if (info === null) return null;
+    const slot = `${root}\0${id2}`;
+    const key = `${info.size}|${info.mtimeMs}|${info.ino}`;
+    const cached = known.get(slot);
+    if (cached?.key === key) return cached.view;
+    const stored = await read2(root, id2);
+    if (stored === null) return null;
+    known.set(slot, { key, view: stored.view });
+    return stored.view;
+  };
+  return {
+    async list(id2) {
+      const root = deps.root();
+      if (id2 !== null) {
+        if (!BOARD_TEMPLATE_ID_PATTERN.test(id2)) throw new ApiError("bad-request", "That is not a template id.");
+        if (await folderOf2(root) === null) throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
+        const stored = await read2(root, id2);
+        if (stored === null) throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
+        return { templates: [stored.view], fragment: stored.fragment };
+      }
+      const views = [];
+      for (const one of await idsIn(root)) {
+        const view = await viewOf4(root, one);
+        if (view !== null) views.push(view);
+      }
+      return { templates: views.sort((a, b) => a.created < b.created ? 1 : a.created > b.created ? -1 : a.id < b.id ? -1 : 1) };
+    },
+    create: (body) => inTurn(async () => {
+      if (!isObject13(body) || Object.keys(body).some((key) => key !== "title" && key !== "uploadId")) throw new ApiError("bad-request", BAD_BODY);
+      const { uploadId } = body;
+      if (typeof uploadId !== "string" || !UPLOAD_ID_PATTERN.test(uploadId)) throw new ApiError("bad-request", BAD_BODY);
+      const title = cleanTitle(body.title);
+      if (title === null) throw new ApiError("bad-request", TEMPLATE_TITLE_MESSAGE);
+      const root = deps.root();
+      const text6 = uploads.take(uploadId);
+      if ((await idsIn(root)).length >= BOARD_TEMPLATES_MAX) throw new ApiError("conflict", TEMPLATES_FULL_MESSAGE);
+      const parsed = parseFragment(text6);
+      if (!parsed.ok) throw new ApiError("invalid", parsed.message);
+      const fragment = templateFragment(parsed.fragment);
+      if (fragment.items.length === 0 && fragment.topics.length === 0) throw new ApiError("invalid", TEMPLATE_EMPTY_MESSAGE);
+      if (Buffer.byteLength(JSON.stringify(fragment), "utf8") > BOARD_TEMPLATE_BYTES_MAX) throw new ApiError("too-large", TEMPLATE_TOO_BIG_MESSAGE);
+      const id2 = `bt_${randomBytes17(12).toString("base64url")}`;
+      const created = now().toISOString();
+      await ensureFolder2(root);
+      const file = await resolvePlainTarget(root, [...FOLDER, `${id2}.json`], { allowAbsent: true });
+      await writeFileAtomic(file, `${JSON.stringify({ schema: BOARD_TEMPLATE_SCHEMA, title, created, fragment })}
+`, { createDirs: false });
+      return { id: id2, title, items: countFragmentItems(fragment.items), created };
+    }),
+    remove: (id2) => inTurn(async () => {
+      if (id2 === void 0 || !BOARD_TEMPLATE_ID_PATTERN.test(id2)) throw new ApiError("bad-request", "That is not a template id.");
+      const root = deps.root();
+      if (await folderOf2(root) === null) throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
+      try {
+        await unlink4(await resolvePlainTarget(root, [...FOLDER, `${id2}.json`]));
+      } catch (error) {
+        if (error.code === "ENOENT") throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
+        throw error;
+      }
+      known.delete(`${root}\0${id2}`);
+    })
+  };
+};
+var instances18 = /* @__PURE__ */ new WeakMap();
+var ensureBoardTemplates = (ctx) => {
+  let made = instances18.get(ctx);
+  if (made === void 0) {
+    made = createBoardTemplates({ root: () => ctx.settings.root(), uploads: ctx.uploads, log: ctx.log });
+    instances18.set(ctx, made);
+  }
+  return made;
+};
+
+// src/service/routes/board-templates.ts
+function registerBoardTemplatesRoutes(router, ctx) {
+  router.on("GET /board-templates", async ({ query }) => ensureBoardTemplates(ctx).list(query.get("id")));
+  router.on("POST /board-templates", async ({ body }) => ensureBoardTemplates(ctx).create(body));
+  router.on("DELETE /board-templates/:templateId", async ({ params }) => {
+    await ensureBoardTemplates(ctx).remove(params.templateId);
+    return { ok: true };
+  });
+}
+
+// src/service/routes/capture.ts
+import os12 from "node:os";
+
+// src/service/capture/run.ts
+import { lstat as lstat44, mkdir as mkdir30, mkdtemp as mkdtemp5, open as open24, readdir as readdir33, readFile as readFile37, rm as rm20 } from "node:fs/promises";
+import { lookup as dnsLookup2 } from "node:dns/promises";
+import { isIP as isIP3 } from "node:net";
+import os11 from "node:os";
+import path67 from "node:path";
+
+// src/service/export/capture.ts
+var PDF_IMAGE_SCALE = 2;
+var wantedLength = (viewport, length, docHeight) => length === "visible" ? viewport.height : Math.max(viewport.height, Math.ceil(docHeight ?? viewport.height));
+var pictureSize2 = (input) => {
+  const { viewport, scale } = input;
+  const sideMax = input.sideMax ?? EXPORT_PICTURE_SIDE_MAX;
+  const pixelsMax = input.pixelsMax ?? EXPORT_PICTURE_PIXELS_MAX;
+  const cssWidth = viewport.width;
+  const width = Math.max(1, Math.round(cssWidth * scale));
+  const wanted = wantedLength(viewport, input.length, input.docHeight);
+  const rowsAllowed = Math.max(1, Math.min(sideMax, Math.floor(pixelsMax / width)));
+  const cssHeight = Math.max(1, Math.min(wanted, Math.floor(rowsAllowed / scale)));
+  return { cssWidth, cssHeight, width, height: Math.max(1, Math.round(cssHeight * scale)), scale, cut: cssHeight < wanted };
+};
+var pdfPictureSize = (input) => {
+  const sideMax = input.sideMax ?? EXPORT_PICTURE_SIDE_MAX;
+  const pixelsMax = input.pixelsMax ?? EXPORT_PICTURE_PIXELS_MAX;
+  const cssWidth = input.viewport.width;
+  const wanted = wantedLength(input.viewport, input.length, input.docHeight);
+  const cssHeight = Math.max(1, Math.min(wanted, PDF_PAGE_CSS_PX_MAX));
+  let scale = Math.min(PDF_IMAGE_SCALE, sideMax / cssWidth, sideMax / cssHeight, Math.sqrt(pixelsMax / (cssWidth * cssHeight)));
+  while (Math.round(cssWidth * scale) * Math.round(cssHeight * scale) > pixelsMax || Math.round(cssWidth * scale) > sideMax || Math.round(cssHeight * scale) > sideMax) scale *= 0.999;
+  return { cssWidth, cssHeight, width: Math.max(1, Math.round(cssWidth * scale)), height: Math.max(1, Math.round(cssHeight * scale)), scale, cut: cssHeight < wanted };
+};
+var stripPlan = (cssHeight, scale, stripPx = EXPORT_STRIP_DEVICE_PX) => {
+  const step = Math.max(1, Math.floor(stripPx / scale));
+  const strips = [];
+  for (let y = 0; y < cssHeight; y += step) strips.push({ y, height: Math.min(step, cssHeight - y) });
+  return strips;
+};
+var stripRows = (strip, scale) => Math.round((strip.y + strip.height) * scale) - Math.round(strip.y * scale);
+var fitRows = (decoded2, width, rows) => {
+  const rowBytes = width * decoded2.channels;
+  const out = [];
+  for (let y = 0; y < rows; y += 1) {
+    const source = decoded2.rows[Math.min(y, decoded2.rows.length - 1)];
+    if (source === void 0) {
+      out.push(Buffer.alloc(rowBytes, 255));
+      continue;
+    }
+    if (source.length === rowBytes) {
+      out.push(source);
+      continue;
+    }
+    const row = Buffer.alloc(rowBytes, 255);
+    source.copy(row, 0, 0, Math.min(rowBytes, source.length));
+    out.push(row);
+  }
+  return out;
+};
+var DOC_HEIGHT_EXPRESSION = "Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)";
+var captureArtboard = async (page, spec, open34) => {
+  let probe = null;
+  if (spec.probe !== null) {
+    probe = await page.evaluate(`${spec.probe.source};__dcExportProbe.collect(${JSON.stringify(spec.probe.options)})`, { awaitPromise: false });
+  }
+  const measured2 = await page.evaluate(DOC_HEIGHT_EXPRESSION, { awaitPromise: false });
+  const docHeight = typeof measured2 === "number" && Number.isFinite(measured2) && measured2 > 0 ? measured2 : null;
+  const caps = { ...spec.sideMax !== void 0 ? { sideMax: spec.sideMax } : {}, ...spec.pixelsMax !== void 0 ? { pixelsMax: spec.pixelsMax } : {} };
+  const size2 = spec.mode === "pdf" ? pdfPictureSize({ viewport: spec.viewport, length: spec.length, docHeight, ...caps }) : pictureSize2({ viewport: spec.viewport, length: spec.length, docHeight, scale: spec.deviceScale, ...caps });
+  const sink = await open34(size2);
+  await page.scrollTo(0);
+  const clipScale = size2.scale / spec.deviceScale;
+  const stripPx = Math.max(1, Math.min(spec.stripPx ?? EXPORT_STRIP_DEVICE_PX, Math.floor(PNG_STITCH_PIXELS_MAX / size2.width)));
+  for (const strip of stripPlan(size2.cssHeight, size2.scale, stripPx)) {
+    const png = await page.capture({ y: strip.y, height: strip.height, x: 0, width: size2.cssWidth, scale: clipScale, beyond: strip.y + strip.height > spec.viewport.height });
+    const decoded2 = decodePng(png);
+    await sink.writeRows(fitRows(decoded2, size2.width, stripRows(strip, size2.scale)), decoded2.channels);
+  }
+  return { ...size2, docHeight, probe };
+};
+var printExportPages = (input) => {
+  const pageHeight = input.viewport.height;
+  const total = input.length === "visible" ? 1 : printPageCount(input.docHeight ?? pageHeight, pageHeight);
+  const pages = Math.max(1, Math.min(total, input.pagesMax ?? PRINT_EXPORT_PAGES_MAX));
+  const size2 = pdfPictureSize({ viewport: input.viewport, length: "visible", docHeight: pageHeight });
+  return { pages, total, cut: pages < total, size: size2 };
+};
+var capturePrintPages = async (page, spec, open34) => {
+  let probe = null;
+  if (spec.probe !== null) {
+    probe = await page.evaluate(`${spec.probe.source};__dcExportProbe.collect(${JSON.stringify(spec.probe.options)})`, { awaitPromise: false });
+  }
+  const measured2 = await page.evaluate(DOC_HEIGHT_EXPRESSION, { awaitPromise: false });
+  const docHeight = typeof measured2 === "number" && Number.isFinite(measured2) && measured2 > 0 ? measured2 : null;
+  const plan = printExportPages({ viewport: spec.viewport, length: spec.length, docHeight, ...spec.pagesMax !== void 0 ? { pagesMax: spec.pagesMax } : {} });
+  const { size: size2 } = plan;
+  await page.scrollTo(0);
+  const clipScale = size2.scale / spec.deviceScale;
+  const stripPx = Math.max(1, Math.min(spec.stripPx ?? EXPORT_STRIP_DEVICE_PX, Math.floor(PNG_STITCH_PIXELS_MAX / size2.width)));
+  for (let index = 0; index < plan.pages; index += 1) {
+    const top = index * spec.viewport.height;
+    const sink = await open34(index, size2);
+    for (const strip of stripPlan(size2.cssHeight, size2.scale, stripPx)) {
+      const y = top + strip.y;
+      const png = await page.capture({ y, height: strip.height, x: 0, width: size2.cssWidth, scale: clipScale, beyond: y + strip.height > spec.viewport.height });
+      const decoded2 = decodePng(png);
+      await sink.writeRows(fitRows(decoded2, size2.width, stripRows(strip, size2.scale)), decoded2.channels);
+    }
+    await sink.done();
+  }
+  return { size: size2, pages: plan.pages, total: plan.total, cut: plan.cut, docHeight, probe };
+};
 
 // src/service/export/jobs.ts
-import { randomBytes as randomBytes16 } from "node:crypto";
+import { randomBytes as randomBytes19 } from "node:crypto";
 
 // src/service/export/deliver.ts
-import { randomBytes as randomBytes15 } from "node:crypto";
-import { mkdir as mkdir25, readdir as readdir30, rm as rm16, stat as stat29 } from "node:fs/promises";
-import path62 from "node:path";
+import { randomBytes as randomBytes18 } from "node:crypto";
+import { mkdir as mkdir28, readdir as readdir32, rm as rm18, stat as stat30 } from "node:fs/promises";
+import path65 from "node:path";
 
 // src/service/export.ts
 import { existsSync as existsSync2 } from "node:fs";
-import { mkdir as mkdir24, readFile as readFile34, rm as rm15, stat as stat28, writeFile as writeFile9 } from "node:fs/promises";
-import path61 from "node:path";
+import { mkdir as mkdir27, readFile as readFile35, rm as rm17, stat as stat29, writeFile as writeFile11 } from "node:fs/promises";
+import path64 from "node:path";
 
 // src/service/zip.ts
-import { open as open20 } from "node:fs/promises";
+import { open as open21 } from "node:fs/promises";
 import { promisify as promisify2 } from "node:util";
 import zlib from "node:zlib";
 var ZIP_ENTRY_MAX_BYTES = 512 * 1024 * 1024;
@@ -62126,7 +63692,7 @@ var writeAt = async (handle, bytes, position) => {
 var writeZipFile = async (target, sources2, options = {}) => {
   const { time, day } = dosDateTime(options.now ?? /* @__PURE__ */ new Date());
   const maxEntryBytes = options.maxEntryBytes ?? ZIP_ENTRY_MAX_BYTES;
-  const handle = await open20(target, "wx");
+  const handle = await open21(target, "wx");
   try {
     const centrals = [];
     const seen = /* @__PURE__ */ new Set();
@@ -62205,10 +63771,10 @@ var NAME_COLLISION_TRIES = 1e3;
 var defaultDownloads = () => userDir("DOWNLOAD");
 var destinationDir = async (deps) => {
   const preferred = deps.downloadsDir ? deps.downloadsDir() : deps.settings.read().downloadsDir ?? defaultDownloads();
-  const fallback = path61.join(deps.settings.root(), ".exports");
+  const fallback = path64.join(deps.settings.root(), ".exports");
   for (const candidate of [preferred, fallback]) {
     try {
-      await mkdir24(candidate, { recursive: true });
+      await mkdir27(candidate, { recursive: true });
       if (existsSync2(candidate)) return candidate;
     } catch {
     }
@@ -62217,12 +63783,12 @@ var destinationDir = async (deps) => {
 };
 var reservationKey = (target) => foldsCase2() ? target.toLowerCase() : target;
 var uniqueTarget = (dir, baseName4, reserved) => {
-  const ext = path61.extname(baseName4);
+  const ext = path64.extname(baseName4);
   const stem = baseName4.slice(0, baseName4.length - ext.length);
   const taken2 = (candidate2) => existsSync2(candidate2) || reserved.has(reservationKey(candidate2));
-  let candidate = path61.join(dir, baseName4);
+  let candidate = path64.join(dir, baseName4);
   for (let n2 = 2; taken2(candidate) && n2 <= NAME_COLLISION_TRIES; n2 += 1) {
-    candidate = path61.join(dir, `${stem} (${n2})${ext}`);
+    candidate = path64.join(dir, `${stem} (${n2})${ext}`);
   }
   if (taken2(candidate)) throw new ApiError("conflict", "Too many files with this name already exist in the export folder.");
   return candidate;
@@ -62261,11 +63827,11 @@ var writeZipExport = async (slug, record2, rels, tmpPath, maxEntryBytes) => {
     name: `${slug}/${rel}`,
     label: rel,
     read: async () => {
-      const file = path61.join(record2.path, ...rel.split("/"));
-      const info = await stat28(file).catch(() => null);
+      const file = path64.join(record2.path, ...rel.split("/"));
+      const info = await stat29(file).catch(() => null);
       if (info === null) return null;
       if (info.size > maxEntryBytes) throw new ZipError(entryTooLargeSentence(rel, maxEntryBytes));
-      return readFile34(file).catch(() => null);
+      return readFile35(file).catch(() => null);
     }
   }));
   const result = await writeZipFile(tmpPath, sources2, { maxEntryBytes });
@@ -62295,7 +63861,7 @@ var createExportService = (deps) => {
       await renameWithRetry(tmp, target);
       return { target, bytes };
     } catch (error) {
-      await rm15(tmp, { force: true }).catch(() => void 0);
+      await rm17(tmp, { force: true }).catch(() => void 0);
       if (error instanceof ApiError) throw error;
       if (error instanceof ZipError) throw new ApiError("too-large", error.message);
       const code2 = error.code;
@@ -62332,7 +63898,7 @@ var createExportService = (deps) => {
         const dir = await destinationDir(deps);
         const baseName4 = screenId2 === null ? `${slug}.html` : `${slug}-${screenId2}.html`;
         written = await deliver(dir, baseName4, async (tmp) => {
-          await writeFile9(tmp, html);
+          await writeFile11(tmp, html);
           return html.length;
         });
       }
@@ -62359,9 +63925,9 @@ var codeOf18 = (error) => error?.code;
 var UNWRITABLE = /* @__PURE__ */ new Set(["EACCES", "EPERM", "EROFS", "ENOENT", "ENOTDIR"]);
 var saveFailedSentence = (error, folder) => folderErrorSentence(error, folder);
 var makeStaging = async (dir) => {
-  const name = `${STAGING_PREFIX3}${randomBytes15(8).toString("hex")}${STAGING_SUFFIX}`;
+  const name = `${STAGING_PREFIX3}${randomBytes18(8).toString("hex")}${STAGING_SUFFIX}`;
   const staging = await resolveInside(dir, [name]);
-  await mkdir25(staging);
+  await mkdir28(staging);
   return staging;
 };
 var openDelivery = async (deps) => {
@@ -62376,10 +63942,10 @@ var openDelivery = async (deps) => {
   try {
     staging = await makeStaging(dir);
   } catch (error) {
-    const fallback = path62.join(deps.settings.root(), ".exports");
+    const fallback = path65.join(deps.settings.root(), ".exports");
     if (!UNWRITABLE.has(codeOf18(error) ?? "") || samePath2(dir, fallback)) throw new DeliveryError(saveFailedSentence(error, dir));
     try {
-      await mkdir25(fallback, { recursive: true });
+      await mkdir28(fallback, { recursive: true });
       staging = await makeStaging(fallback);
     } catch {
       throw new DeliveryError(saveFailedSentence(error, dir));
@@ -62400,7 +63966,7 @@ var openDelivery = async (deps) => {
       if (baseName4.includes("/") || baseName4.includes("\\") || baseName4.startsWith(".")) throw new Error("An export name must be a plain file name.");
       for (let attempt = 1; ; attempt += 1) {
         const target = uniqueTarget(folder, baseName4, deps.reserved);
-        if (!samePath2(path62.dirname(target), folder)) throw new Error("An export target left its folder.");
+        if (!samePath2(path65.dirname(target), folder)) throw new Error("An export target left its folder.");
         const key = reservationKey(target);
         deps.reserved.add(key);
         try {
@@ -62424,26 +63990,26 @@ var openDelivery = async (deps) => {
     cleanup: async () => {
       if (cleaned) return;
       cleaned = true;
-      await rm16(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
+      await rm18(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
     }
   };
 };
 var sweepStaging = async (dir, nowMs = Date.now()) => {
-  const entries = await readdir30(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir32(dir, { withFileTypes: true }).catch(() => []);
   let removed = 0;
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith(STAGING_PREFIX3) || !entry.name.endsWith(STAGING_SUFFIX)) continue;
-    const target = path62.join(dir, entry.name);
-    const info = await stat29(target).catch(() => null);
+    const target = path65.join(dir, entry.name);
+    const info = await stat30(target).catch(() => null);
     if (info === null || nowMs - info.mtimeMs < STAGING_STALE_MS) continue;
-    await rm16(target, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
+    await rm18(target, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
     removed += 1;
   }
   return removed;
 };
 
 // src/service/export/png-stream.ts
-import { open as open21 } from "node:fs/promises";
+import { open as open22 } from "node:fs/promises";
 import { once } from "node:events";
 import { createDeflate } from "node:zlib";
 var SIGNATURE2 = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -62601,7 +64167,7 @@ var createPngWriter = async (handle, width, height, options = {}) => {
   };
 };
 var readEncodedRows = async (file) => {
-  const handle = await open21(file, "r");
+  const handle = await open22(file, "r");
   try {
     const head = Buffer.alloc(8 + 8 + 13);
     const { bytesRead } = await handle.read(head, 0, head.length, 0);
@@ -62615,7 +64181,7 @@ var readEncodedRows = async (file) => {
   }
 };
 async function* idatChunks(file) {
-  const handle = await open21(file, "r");
+  const handle = await open22(file, "r");
   try {
     let at2 = 8;
     const header4 = Buffer.alloc(8);
@@ -62675,7 +64241,7 @@ var notBuiltKinds = () => {
   };
   return Object.fromEntries(WAYS_OUT_KINDS.map((kind) => [kind, entry]));
 };
-var newJobId = () => `j_${randomBytes16(12).toString("base64url")}`;
+var newJobId = () => `j_${randomBytes19(12).toString("base64url")}`;
 var createExportJobs = (deps) => {
   const clock2 = deps.clock ?? Date.now;
   const now = deps.now ?? (() => /* @__PURE__ */ new Date());
@@ -62860,6 +64426,303 @@ var createExportJobs = (deps) => {
   };
 };
 
+// src/service/export/plan.ts
+var PNG_BYTES_PER_PIXEL_1X = 0.2;
+var PAGE_OVERHEAD_BYTES = 4096;
+var UNMEASURED_LENGTH_FACTOR = 3;
+var NO_BROWSER_SENTENCE = "Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.";
+var TOO_LARGE_SENTENCE2 = "This export would be over 500 MB. Export fewer screens or use 1x.";
+var PDF_PAGES_SENTENCE = `This PDF would have more than ${PDF_PAGES_MAX.toLocaleString("en-US")} pages. Export fewer screens or one wall at a time.`;
+var TOO_MANY_SENTENCE = `This export would make more than ${EXPORT_ARTBOARDS_MAX} pictures. Export fewer screens or sizes.`;
+var NO_SCREENS_SENTENCE = "This canvas has no screens yet.";
+var NOTHING_WRITTEN_SENTENCE = "None of these screens is written yet, so there's nothing to export.";
+var NO_PAGE_SENTENCE = "This page has no HTML yet, so there's nothing to export.";
+var pngBytesPerPixel = (scale) => PNG_BYTES_PER_PIXEL_1X / Math.max(1, Number.isFinite(scale) ? scale : 1);
+var pictureBytes = (size2) => Math.round(size2.width * size2.height * pngBytesPerPixel(size2.scale)) + PAGE_OVERHEAD_BYTES;
+var docHeightKey = (screen, viewport) => `${screen ?? ""}@${viewport}`;
+var wallOrder = (design) => {
+  const ordered2 = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (screen) => {
+    if (seen.has(screen.id)) return;
+    seen.add(screen.id);
+    ordered2.push(screen);
+  };
+  for (const row of wallRowPlans(design.screens, planWall(design.screens, design.viewports, NO_CHOICES))) {
+    if (row.kind === "screen") add(row.screen);
+    else if (row.kind === "directions") [row.row.root, ...row.row.members].forEach(add);
+    else if (row.kind === "flow") row.row.steps.forEach(add);
+    else row.row.members.forEach(add);
+  }
+  for (const screen of design.screens) add(screen);
+  return ordered2;
+};
+var exportOrder = (design, what, walls) => {
+  if (what.scope === "wall") return wallOrder({ ...design, screens: screensOfWall(design.screens, walls, what.wall) });
+  if (walls.walls.length <= 1) return wallOrder(design);
+  return walls.walls.flatMap((wall) => wallOrder({ ...design, screens: wallMembers(design.screens, walls, wall.id) }));
+};
+var shownAt = (screen, viewport) => screen.viewports === void 0 || screen.viewports.includes(viewport.id);
+var refusal = (reason, message) => ({ reason, message });
+var planExport = (input) => {
+  const { design } = input;
+  const chosen = design.viewports.filter((viewport) => input.viewports.includes(viewport.id));
+  const artboards = [];
+  const unwritten = [];
+  const missingSize = [];
+  if (design.kind === "page") {
+    if (input.exists(ENTRY_FILE)) {
+      for (const viewport of chosen) artboards.push({ file: ENTRY_FILE, screen: null, title: design.title, viewport, letter: null, nameScreen: null, label: viewport.label });
+    } else {
+      unwritten.push(design.title);
+    }
+  } else {
+    const wanted = input.what.scope === "screens" ? new Set(input.what.screens) : null;
+    const byId = new Map(design.screens.map((screen) => [screen.id, screen]));
+    for (const screen of exportOrder(design, input.what, input.walls ?? resolveWalls(design, null))) {
+      if (wanted !== null && !wanted.has(screen.id)) continue;
+      const file = screenFileOf(screen.id);
+      if (!input.exists(file)) {
+        unwritten.push(screen.title);
+        continue;
+      }
+      const mark = screen.direction;
+      const root = mark === void 0 ? void 0 : byId.get(mark.of);
+      for (const viewport of chosen) {
+        if (!shownAt(screen, viewport)) {
+          missingSize.push(`${screen.title}, ${viewport.label}`);
+          continue;
+        }
+        const named3 = mark === void 0 ? screen.title : `${root?.title ?? screen.title} ${mark.letter}`;
+        artboards.push({
+          file,
+          screen: screen.id,
+          title: screen.title,
+          viewport,
+          letter: mark?.letter ?? null,
+          nameScreen: mark === void 0 ? screen.id : root?.id ?? screen.id,
+          label: `${named3}, ${viewport.label}`
+        });
+      }
+    }
+  }
+  let estimate = 0;
+  let pdfPages = 0;
+  for (const artboard of artboards) {
+    const measured2 = input.docHeights?.get(docHeightKey(artboard.screen, artboard.viewport.id));
+    const docHeight = measured2 ?? artboard.viewport.height * UNMEASURED_LENGTH_FACTOR;
+    if (input.kind === "pdf" && artboard.viewport.kind === "print") {
+      const print = printExportPages({ viewport: artboard.viewport, length: input.length, docHeight });
+      estimate += pictureBytes(print.size) * print.pages;
+      pdfPages += print.pages;
+      continue;
+    }
+    const size2 = input.kind === "pdf" ? pdfPictureSize({ viewport: artboard.viewport, length: input.length, docHeight }) : pictureSize2({ viewport: artboard.viewport, length: input.length, docHeight, scale: input.scale });
+    estimate += pictureBytes(size2);
+    pdfPages += 1;
+  }
+  const nothing = artboards.length === 0;
+  const noScreensMessage = design.kind === "page" ? NO_PAGE_SENTENCE : design.screens.length === 0 ? NO_SCREENS_SENTENCE : NOTHING_WRITTEN_SENTENCE;
+  const refused2 = nothing ? refusal("no-screens", noScreensMessage) : input.browser === "missing" ? refusal("no-browser", NO_BROWSER_SENTENCE) : artboards.length > EXPORT_ARTBOARDS_MAX ? refusal("too-many", TOO_MANY_SENTENCE) : input.kind === "pdf" && pdfPages > PDF_PAGES_MAX ? refusal("too-many", PDF_PAGES_SENTENCE) : estimate > EXPORT_FILE_BYTES_MAX ? refusal("too-large", TOO_LARGE_SENTENCE2) : null;
+  return {
+    artboards,
+    response: {
+      browser: input.browser,
+      artboards: artboards.length,
+      files: nothing ? 0 : 1,
+      pages: input.kind === "pdf" ? pdfPages : 0,
+      estimateBytes: estimate,
+      refusal: refused2,
+      skipped: { unwritten, missingSize }
+    }
+  };
+};
+
+// src/service/export/runners.ts
+import { lstat as lstat43, mkdir as mkdir29, mkdtemp as mkdtemp4, open as open23, readFile as readFile36, rm as rm19, stat as stat31 } from "node:fs/promises";
+import os10 from "node:os";
+import path66 from "node:path";
+
+// src/shared/export-names.ts
+var EXPORT_NAME_STEM_MAX = 120;
+var DEVICE_NAME2 = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
+var cleanFileStem = (raw) => {
+  let stem = raw.normalize("NFC").replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f؜‎‏‪-‮⁦-⁩]/g, "-").replace(/-{2,}/g, "-").replace(/^[\s.-]+|[\s.-]+$/g, "");
+  if (stem.length > EXPORT_NAME_STEM_MAX) stem = stem.slice(0, EXPORT_NAME_STEM_MAX).replace(/[\s.-]+$/g, "");
+  if (stem === "") stem = "export";
+  if (DEVICE_NAME2.test(stem)) stem = `${stem}-file`;
+  return stem;
+};
+var versionPart = (version) => typeof version === "number" && Number.isInteger(version) && version > 0 ? `-v${version}` : "";
+var boardPart = (parts) => [parts.screen ?? null, parts.letter ? parts.letter.toLowerCase() : null, parts.viewport ?? null].filter((part) => typeof part === "string" && part !== "").join("-");
+var exportFileName = (kind, parts) => {
+  const board = boardPart(parts);
+  const head = `${parts.slug}${versionPart(parts.version)}`;
+  switch (kind) {
+    case "png":
+      return `${cleanFileStem(board === "" ? head : `${head}-${board}`)}.png`;
+    case "pdf":
+      return `${cleanFileStem(board === "" ? head : `${head}-${board}`)}.pdf`;
+    case "wall":
+      return `${cleanFileStem(`${head}-wall`)}.png`;
+    case "pictures":
+      return `${cleanFileStem(`${head}-pictures`)}.zip`;
+    case "pptx":
+      return `${cleanFileStem(head)}.pptx`;
+    case "handoff":
+      return `${cleanFileStem(`${parts.slug}-handoff`)}.zip`;
+  }
+};
+var pictureEntryName = (parts, scale) => `${cleanFileStem(boardPart({ slug: "", ...parts }) || "picture")}@${scale}x.png`;
+
+// src/shared/link-card.ts
+var LINK_CARD_MISSING = "This design isn\u2019t there any more.";
+var LINK_CARD_UNSUPPORTED = "A card can only show a page or a canvas.";
+
+// src/shared/present-sequence.ts
+var madeAt = (screen, viewport) => screen.viewports === void 0 || screen.viewports.includes(viewport.id);
+var presentSequence = (input) => {
+  const viewport = input.viewports.find((entry) => entry.id === input.viewport) ?? input.viewports[0] ?? null;
+  const skipped = { unwritten: [], missingSize: [] };
+  if (viewport === null) return { steps: [], viewport, skipped };
+  if (input.kind === "page") {
+    const steps2 = input.isWritten(ENTRY_FILE) ? [{ screen: null, file: ENTRY_FILE, title: input.title, letter: null }] : [];
+    return { steps: steps2, viewport, skipped };
+  }
+  const wallOrdered = (screens) => {
+    const out = [];
+    for (const row of wallRowPlans(screens, planWall(screens, input.viewports, NO_CHOICES))) {
+      switch (row.kind) {
+        case "screen":
+          out.push(row.screen);
+          break;
+        case "flow":
+          out.push(...row.row.steps);
+          break;
+        case "row":
+          out.push(...row.row.members);
+          break;
+        case "directions":
+          out.push(row.row.root);
+          if (input.includeDirections) out.push(...row.row.members);
+          break;
+      }
+    }
+    return out;
+  };
+  const walls = input.walls;
+  const ordered2 = walls === void 0 ? wallOrdered(input.screens) : [walls.open, ...walls.includeOthers ? walls.resolution.walls.map((wall) => wall.id).filter((id2) => id2 !== walls.open) : []].flatMap(
+    (id2) => wallOrdered(screensOfWall(input.screens, walls.resolution, id2))
+  );
+  if (input.order !== void 0) {
+    const rank = new Map(input.order.map((id2, index) => [id2, index]));
+    const at2 = (screen) => rank.get(screen.id) ?? input.order?.length ?? 0;
+    ordered2.splice(0, ordered2.length, ...ordered2.map((screen, index) => ({ screen, index })).sort((a, b) => at2(a.screen) - at2(b.screen) || a.index - b.index).map(({ screen }) => screen));
+  }
+  const steps = [];
+  for (const screen of ordered2) {
+    if (!input.isWritten(screen.file)) skipped.unwritten.push(screen.id);
+    else if (!madeAt(screen, viewport)) skipped.missingSize.push(screen.id);
+    else steps.push({ screen: screen.id, file: screen.file, title: screen.title, letter: screen.direction?.letter ?? null });
+  }
+  return { steps, viewport, skipped };
+};
+
+// src/service/export/comments-page.ts
+var COMMENTS_PAGE_WIDTH = 816;
+var COMMENTS_PAGE_HEIGHT = 1056;
+var COMMENTS_TITLE_MAX = 200;
+var MARGIN2 = 48;
+var HEADING_HEIGHT = 72;
+var ITEM_HEAD = 26;
+var LINE_HEIGHT2 = 21;
+var ITEM_GAP = 18;
+var CHARS_PER_LINE_AT_LETTER = 62;
+var MONTHS2 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var escapeHtml2 = (text6) => text6.replace(/[&<>"']/g, (char) => char === "&" ? "&amp;" : char === "<" ? "&lt;" : char === ">" ? "&gt;" : char === '"' ? "&quot;" : "&#39;");
+var cleanLine = (text6, max) => [...stripDisplayControls(text6.replace(/\s+/g, " ")).trim()].slice(0, max).join("");
+var cleanBody = (text6) => {
+  const lines = text6.replace(/\r\n?/g, "\n").split("\n").map((line2) => stripDisplayControls(line2.replace(/\t/g, " ")).trimEnd());
+  const joined = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return [...joined].slice(0, COMMENT_BODY_MAX).join("");
+};
+var commentDate = (iso2) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso2);
+  if (match === null) return "";
+  const month = MONTHS2[Number(match[2]) - 1];
+  const day = Number(match[3]);
+  if (month === void 0 || day < 1 || day > 31) return "";
+  return `${day} ${month} ${match[1]}`;
+};
+var statusWord = (status) => status === "open" ? "Open" : status === "sent" ? "Sent" : "Resolved";
+var commentsForArtboard = (comments, screen, viewport) => comments.filter((comment) => comment.screen === screen && comment.viewport === viewport && (comment.status === "open" || comment.status === "sent")).sort((a, b) => a.created < b.created ? -1 : a.created > b.created ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map((comment, index) => ({ comment, item: { number: index + 1, status: comment.status, created: comment.created, body: comment.body } }));
+var itemHeight = (body, width) => {
+  const perLine = Math.max(16, Math.floor(CHARS_PER_LINE_AT_LETTER * (width - 2 * MARGIN2) / (COMMENTS_PAGE_WIDTH - 2 * MARGIN2)));
+  const lines = body.split("\n").reduce((sum, line2) => sum + Math.max(1, Math.ceil([...line2].length / perLine)), 0);
+  return ITEM_HEAD + lines * LINE_HEIGHT2 + ITEM_GAP;
+};
+var STYLE = [
+  "*{box-sizing:border-box;margin:0;padding:0}",
+  "html,body{background:#ffffff;color:#18181b}",
+  `body{font:15px/${LINE_HEIGHT2}px system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;padding:${MARGIN2}px;min-height:${COMMENTS_PAGE_HEIGHT}px}`,
+  `header{height:${HEADING_HEIGHT - 16}px;margin-bottom:16px;border-bottom:1px solid #d4d4d8}`,
+  "h1{font-size:20px;line-height:28px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+  "header p{color:#71717a;font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+  "ol{list-style:none}",
+  `li{display:grid;grid-template-columns:32px 1fr;column-gap:12px;margin-bottom:${ITEM_GAP}px;break-inside:avoid}`,
+  ".n{width:24px;height:24px;border-radius:50%;background:#1d4ed8;color:#ffffff;font-size:12px;line-height:24px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}",
+  `.meta{color:#71717a;font-size:13px;line-height:${ITEM_HEAD - 4}px}`,
+  ".body{white-space:pre-wrap;overflow-wrap:anywhere}"
+].join("");
+var pageDocument = (title, subtitle, items2, width) => {
+  const rows = items2.map((item2) => {
+    const date = commentDate(item2.created);
+    const meta = date === "" ? statusWord(item2.status) : `${statusWord(item2.status)} \xB7 ${date}`;
+    return `<li><span class="n">${escapeHtml2(String(item2.number))}</span><div><p class="meta">${escapeHtml2(meta)}</p><p class="body">${escapeHtml2(cleanBody(item2.body))}</p></div></li>`;
+  });
+  return [
+    "<!doctype html>",
+    '<html lang="en"><head><meta charset="utf-8">',
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
+    `<meta name="viewport" content="width=${width}">`,
+    `<title>${escapeHtml2(title)}</title>`,
+    `<style>${STYLE}body{width:${width}px}</style>`,
+    "</head><body>",
+    `<header><h1>${escapeHtml2(title)}</h1><p>${escapeHtml2(subtitle)}</p></header>`,
+    `<ol>${rows.join("")}</ol>`,
+    "</body></html>"
+  ].join("\n");
+};
+var commentsPageHtml = (input, width) => {
+  if (input.items.length === 0) return [];
+  const pageWidth = Number.isFinite(width) ? Math.min(2048, Math.max(320, Math.round(width))) : COMMENTS_PAGE_WIDTH;
+  const place2 = input.place ?? "screen";
+  const screen = cleanLine(input.screenTitle, COMMENTS_TITLE_MAX) || `Untitled ${place2}`;
+  const viewport = cleanLine(input.viewportLabel, COMMENTS_TITLE_MAX);
+  const heading = viewport === "" ? `Comments on ${screen}` : `Comments on ${screen}, ${viewport}`;
+  const room = COMMENTS_PAGE_HEIGHT - 2 * MARGIN2 - HEADING_HEIGHT;
+  const groups = [];
+  let current = [];
+  let used = 0;
+  for (const item2 of input.items) {
+    const height = itemHeight(cleanBody(item2.body), pageWidth);
+    if (current.length > 0 && used + height > room) {
+      groups.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(item2);
+    used += height;
+  }
+  groups.push(current);
+  const count5 = input.items.length;
+  return groups.map((items2, index) => {
+    const part = groups.length > 1 ? `, page ${index + 1} of ${groups.length}` : "";
+    const subtitle = `${count5} ${count5 === 1 ? "comment" : "comments"}${part}. Numbers match the markers on the ${place2} before.`;
+    return pageDocument(heading, subtitle, items2, pageWidth);
+  });
+};
+
 // src/service/export/pdf-writer.ts
 var PT_PER_CSS_PX = 0.75;
 var PDF_URI_MAX = 2e3;
@@ -62882,7 +64745,7 @@ var pdfNumber = (value) => {
   return fixed === "-0" || fixed === "" ? "0" : fixed;
 };
 var LONE_SURROGATE2 = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-var cleanTitle = (text6, max = PDF_TITLE_MAX) => {
+var cleanTitle2 = (text6, max = PDF_TITLE_MAX) => {
   const flat = stripDisplayControls(text6.replace(/\s+/g, " ")).replace(LONE_SURROGATE2, "\uFFFD").trim();
   return [...flat].slice(0, max).join("");
 };
@@ -62907,7 +64770,7 @@ var safeUri = (raw) => {
   return href.length <= PDF_URI_MAX && PRINTABLE_ASCII.test(href) && !href.includes(" ") ? href : null;
 };
 var placeholderSentence = (text6) => {
-  const clean5 = cleanTitle(text6);
+  const clean5 = cleanTitle2(text6);
   return clean5 !== "" && PRINTABLE_ASCII.test(clean5) ? clean5 : PLACEHOLDER_FALLBACK;
 };
 var pdfRect = (rect, pageWidth, pageHeight) => {
@@ -63141,14 +65004,14 @@ var createPdfWriter = (handle) => {
         outlinesObj = allocate();
         const itemIds = marked.map(() => allocate());
         for (const [at2, { page, index }] of marked.entries()) {
-          const name = cleanTitle(page.bookmark ?? "") || `Page ${index + 1}`;
+          const name = cleanTitle2(page.bookmark ?? "") || `Page ${index + 1}`;
           const prev = at2 > 0 ? ` /Prev ${itemIds[at2 - 1]} 0 R` : "";
           const next = at2 < itemIds.length - 1 ? ` /Next ${itemIds[at2 + 1]} 0 R` : "";
           await writeObject(itemIds[at2], `<< /Title ${utf16Hex(name)} /Parent ${outlinesObj} 0 R${prev}${next} /Dest [${page.pageObj} 0 R /XYZ 0 ${pdfNumber(page.cssHeight * PT_PER_CSS_PX)} null] >>`);
         }
         await writeObject(outlinesObj, `<< /Type /Outlines /First ${itemIds[0]} 0 R /Last ${itemIds[itemIds.length - 1]} 0 R /Count ${itemIds.length} >>`);
       }
-      const cleanName2 = cleanTitle(title);
+      const cleanName2 = cleanTitle2(title);
       const infoObj = allocate();
       await writeObject(infoObj, `<< ${cleanName2 === "" ? "" : `/Title ${utf16Hex(cleanName2)} `}/Producer ${asciiLiteral(PRODUCER)} >>`);
       const catalogObj = allocate();
@@ -63170,375 +65033,6 @@ var createPdfWriter = (handle) => {
     return result;
   };
   return { addImagePage, addPlaceholderPage, bytes: () => offset, finish };
-};
-
-// src/service/export/capture.ts
-var PDF_IMAGE_SCALE = 2;
-var wantedLength = (viewport, length, docHeight) => length === "visible" ? viewport.height : Math.max(viewport.height, Math.ceil(docHeight ?? viewport.height));
-var pictureSize2 = (input) => {
-  const { viewport, scale } = input;
-  const sideMax = input.sideMax ?? EXPORT_PICTURE_SIDE_MAX;
-  const pixelsMax = input.pixelsMax ?? EXPORT_PICTURE_PIXELS_MAX;
-  const cssWidth = viewport.width;
-  const width = Math.max(1, Math.round(cssWidth * scale));
-  const wanted = wantedLength(viewport, input.length, input.docHeight);
-  const rowsAllowed = Math.max(1, Math.min(sideMax, Math.floor(pixelsMax / width)));
-  const cssHeight = Math.max(1, Math.min(wanted, Math.floor(rowsAllowed / scale)));
-  return { cssWidth, cssHeight, width, height: Math.max(1, Math.round(cssHeight * scale)), scale, cut: cssHeight < wanted };
-};
-var pdfPictureSize = (input) => {
-  const sideMax = input.sideMax ?? EXPORT_PICTURE_SIDE_MAX;
-  const pixelsMax = input.pixelsMax ?? EXPORT_PICTURE_PIXELS_MAX;
-  const cssWidth = input.viewport.width;
-  const wanted = wantedLength(input.viewport, input.length, input.docHeight);
-  const cssHeight = Math.max(1, Math.min(wanted, PDF_PAGE_CSS_PX_MAX));
-  let scale = Math.min(PDF_IMAGE_SCALE, sideMax / cssWidth, sideMax / cssHeight, Math.sqrt(pixelsMax / (cssWidth * cssHeight)));
-  while (Math.round(cssWidth * scale) * Math.round(cssHeight * scale) > pixelsMax || Math.round(cssWidth * scale) > sideMax || Math.round(cssHeight * scale) > sideMax) scale *= 0.999;
-  return { cssWidth, cssHeight, width: Math.max(1, Math.round(cssWidth * scale)), height: Math.max(1, Math.round(cssHeight * scale)), scale, cut: cssHeight < wanted };
-};
-var stripPlan = (cssHeight, scale, stripPx = EXPORT_STRIP_DEVICE_PX) => {
-  const step = Math.max(1, Math.floor(stripPx / scale));
-  const strips = [];
-  for (let y = 0; y < cssHeight; y += step) strips.push({ y, height: Math.min(step, cssHeight - y) });
-  return strips;
-};
-var stripRows = (strip, scale) => Math.round((strip.y + strip.height) * scale) - Math.round(strip.y * scale);
-var fitRows = (decoded2, width, rows) => {
-  const rowBytes = width * decoded2.channels;
-  const out = [];
-  for (let y = 0; y < rows; y += 1) {
-    const source = decoded2.rows[Math.min(y, decoded2.rows.length - 1)];
-    if (source === void 0) {
-      out.push(Buffer.alloc(rowBytes, 255));
-      continue;
-    }
-    if (source.length === rowBytes) {
-      out.push(source);
-      continue;
-    }
-    const row = Buffer.alloc(rowBytes, 255);
-    source.copy(row, 0, 0, Math.min(rowBytes, source.length));
-    out.push(row);
-  }
-  return out;
-};
-var DOC_HEIGHT_EXPRESSION = "Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)";
-var captureArtboard = async (page, spec, open34) => {
-  let probe = null;
-  if (spec.probe !== null) {
-    probe = await page.evaluate(`${spec.probe.source};__dcExportProbe.collect(${JSON.stringify(spec.probe.options)})`, { awaitPromise: false });
-  }
-  const measured2 = await page.evaluate(DOC_HEIGHT_EXPRESSION, { awaitPromise: false });
-  const docHeight = typeof measured2 === "number" && Number.isFinite(measured2) && measured2 > 0 ? measured2 : null;
-  const caps = { ...spec.sideMax !== void 0 ? { sideMax: spec.sideMax } : {}, ...spec.pixelsMax !== void 0 ? { pixelsMax: spec.pixelsMax } : {} };
-  const size2 = spec.mode === "pdf" ? pdfPictureSize({ viewport: spec.viewport, length: spec.length, docHeight, ...caps }) : pictureSize2({ viewport: spec.viewport, length: spec.length, docHeight, scale: spec.deviceScale, ...caps });
-  const sink = await open34(size2);
-  await page.scrollTo(0);
-  const clipScale = size2.scale / spec.deviceScale;
-  const stripPx = Math.max(1, Math.min(spec.stripPx ?? EXPORT_STRIP_DEVICE_PX, Math.floor(PNG_STITCH_PIXELS_MAX / size2.width)));
-  for (const strip of stripPlan(size2.cssHeight, size2.scale, stripPx)) {
-    const png = await page.capture({ y: strip.y, height: strip.height, x: 0, width: size2.cssWidth, scale: clipScale, beyond: strip.y + strip.height > spec.viewport.height });
-    const decoded2 = decodePng(png);
-    await sink.writeRows(fitRows(decoded2, size2.width, stripRows(strip, size2.scale)), decoded2.channels);
-  }
-  return { ...size2, docHeight, probe };
-};
-var printExportPages = (input) => {
-  const pageHeight = input.viewport.height;
-  const total = input.length === "visible" ? 1 : printPageCount(input.docHeight ?? pageHeight, pageHeight);
-  const pages = Math.max(1, Math.min(total, input.pagesMax ?? PRINT_EXPORT_PAGES_MAX));
-  const size2 = pdfPictureSize({ viewport: input.viewport, length: "visible", docHeight: pageHeight });
-  return { pages, total, cut: pages < total, size: size2 };
-};
-var capturePrintPages = async (page, spec, open34) => {
-  let probe = null;
-  if (spec.probe !== null) {
-    probe = await page.evaluate(`${spec.probe.source};__dcExportProbe.collect(${JSON.stringify(spec.probe.options)})`, { awaitPromise: false });
-  }
-  const measured2 = await page.evaluate(DOC_HEIGHT_EXPRESSION, { awaitPromise: false });
-  const docHeight = typeof measured2 === "number" && Number.isFinite(measured2) && measured2 > 0 ? measured2 : null;
-  const plan = printExportPages({ viewport: spec.viewport, length: spec.length, docHeight, ...spec.pagesMax !== void 0 ? { pagesMax: spec.pagesMax } : {} });
-  const { size: size2 } = plan;
-  await page.scrollTo(0);
-  const clipScale = size2.scale / spec.deviceScale;
-  const stripPx = Math.max(1, Math.min(spec.stripPx ?? EXPORT_STRIP_DEVICE_PX, Math.floor(PNG_STITCH_PIXELS_MAX / size2.width)));
-  for (let index = 0; index < plan.pages; index += 1) {
-    const top = index * spec.viewport.height;
-    const sink = await open34(index, size2);
-    for (const strip of stripPlan(size2.cssHeight, size2.scale, stripPx)) {
-      const y = top + strip.y;
-      const png = await page.capture({ y, height: strip.height, x: 0, width: size2.cssWidth, scale: clipScale, beyond: y + strip.height > spec.viewport.height });
-      const decoded2 = decodePng(png);
-      await sink.writeRows(fitRows(decoded2, size2.width, stripRows(strip, size2.scale)), decoded2.channels);
-    }
-    await sink.done();
-  }
-  return { size: size2, pages: plan.pages, total: plan.total, cut: plan.cut, docHeight, probe };
-};
-
-// src/service/export/plan.ts
-var PNG_BYTES_PER_PIXEL_1X = 0.2;
-var PAGE_OVERHEAD_BYTES = 4096;
-var UNMEASURED_LENGTH_FACTOR = 3;
-var NO_BROWSER_SENTENCE = "Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.";
-var TOO_LARGE_SENTENCE2 = "This export would be over 500 MB. Export fewer screens or use 1x.";
-var PDF_PAGES_SENTENCE = `This PDF would have more than ${PDF_PAGES_MAX.toLocaleString("en-US")} pages. Export fewer screens or one wall at a time.`;
-var TOO_MANY_SENTENCE = `This export would make more than ${EXPORT_ARTBOARDS_MAX} pictures. Export fewer screens or sizes.`;
-var NO_SCREENS_SENTENCE = "This canvas has no screens yet.";
-var NOTHING_WRITTEN_SENTENCE = "None of these screens is written yet, so there's nothing to export.";
-var NO_PAGE_SENTENCE = "This page has no HTML yet, so there's nothing to export.";
-var pngBytesPerPixel = (scale) => PNG_BYTES_PER_PIXEL_1X / Math.max(1, Number.isFinite(scale) ? scale : 1);
-var pictureBytes = (size2) => Math.round(size2.width * size2.height * pngBytesPerPixel(size2.scale)) + PAGE_OVERHEAD_BYTES;
-var docHeightKey = (screen, viewport) => `${screen ?? ""}@${viewport}`;
-var wallOrder = (design) => {
-  const ordered2 = [];
-  const seen = /* @__PURE__ */ new Set();
-  const add = (screen) => {
-    if (seen.has(screen.id)) return;
-    seen.add(screen.id);
-    ordered2.push(screen);
-  };
-  for (const row of wallRowPlans(design.screens, planWall(design.screens, design.viewports, NO_CHOICES))) {
-    if (row.kind === "screen") add(row.screen);
-    else if (row.kind === "directions") [row.row.root, ...row.row.members].forEach(add);
-    else if (row.kind === "flow") row.row.steps.forEach(add);
-    else row.row.members.forEach(add);
-  }
-  for (const screen of design.screens) add(screen);
-  return ordered2;
-};
-var exportOrder = (design, what, walls) => {
-  if (what.scope === "wall") return wallOrder({ ...design, screens: screensOfWall(design.screens, walls, what.wall) });
-  if (walls.walls.length <= 1) return wallOrder(design);
-  return walls.walls.flatMap((wall) => wallOrder({ ...design, screens: wallMembers(design.screens, walls, wall.id) }));
-};
-var shownAt = (screen, viewport) => screen.viewports === void 0 || screen.viewports.includes(viewport.id);
-var refusal = (reason, message) => ({ reason, message });
-var planExport = (input) => {
-  const { design } = input;
-  const chosen = design.viewports.filter((viewport) => input.viewports.includes(viewport.id));
-  const artboards = [];
-  const unwritten = [];
-  const missingSize = [];
-  if (design.kind === "page") {
-    if (input.exists(ENTRY_FILE)) {
-      for (const viewport of chosen) artboards.push({ file: ENTRY_FILE, screen: null, title: design.title, viewport, letter: null, nameScreen: null, label: viewport.label });
-    } else {
-      unwritten.push(design.title);
-    }
-  } else {
-    const wanted = input.what.scope === "screens" ? new Set(input.what.screens) : null;
-    const byId = new Map(design.screens.map((screen) => [screen.id, screen]));
-    for (const screen of exportOrder(design, input.what, input.walls ?? resolveWalls(design, null))) {
-      if (wanted !== null && !wanted.has(screen.id)) continue;
-      const file = screenFileOf(screen.id);
-      if (!input.exists(file)) {
-        unwritten.push(screen.title);
-        continue;
-      }
-      const mark = screen.direction;
-      const root = mark === void 0 ? void 0 : byId.get(mark.of);
-      for (const viewport of chosen) {
-        if (!shownAt(screen, viewport)) {
-          missingSize.push(`${screen.title}, ${viewport.label}`);
-          continue;
-        }
-        const named3 = mark === void 0 ? screen.title : `${root?.title ?? screen.title} ${mark.letter}`;
-        artboards.push({
-          file,
-          screen: screen.id,
-          title: screen.title,
-          viewport,
-          letter: mark?.letter ?? null,
-          nameScreen: mark === void 0 ? screen.id : root?.id ?? screen.id,
-          label: `${named3}, ${viewport.label}`
-        });
-      }
-    }
-  }
-  let estimate = 0;
-  let pdfPages = 0;
-  for (const artboard of artboards) {
-    const measured2 = input.docHeights?.get(docHeightKey(artboard.screen, artboard.viewport.id));
-    const docHeight = measured2 ?? artboard.viewport.height * UNMEASURED_LENGTH_FACTOR;
-    if (input.kind === "pdf" && artboard.viewport.kind === "print") {
-      const print = printExportPages({ viewport: artboard.viewport, length: input.length, docHeight });
-      estimate += pictureBytes(print.size) * print.pages;
-      pdfPages += print.pages;
-      continue;
-    }
-    const size2 = input.kind === "pdf" ? pdfPictureSize({ viewport: artboard.viewport, length: input.length, docHeight }) : pictureSize2({ viewport: artboard.viewport, length: input.length, docHeight, scale: input.scale });
-    estimate += pictureBytes(size2);
-    pdfPages += 1;
-  }
-  const nothing = artboards.length === 0;
-  const noScreensMessage = design.kind === "page" ? NO_PAGE_SENTENCE : design.screens.length === 0 ? NO_SCREENS_SENTENCE : NOTHING_WRITTEN_SENTENCE;
-  const refused2 = nothing ? refusal("no-screens", noScreensMessage) : input.browser === "missing" ? refusal("no-browser", NO_BROWSER_SENTENCE) : artboards.length > EXPORT_ARTBOARDS_MAX ? refusal("too-many", TOO_MANY_SENTENCE) : input.kind === "pdf" && pdfPages > PDF_PAGES_MAX ? refusal("too-many", PDF_PAGES_SENTENCE) : estimate > EXPORT_FILE_BYTES_MAX ? refusal("too-large", TOO_LARGE_SENTENCE2) : null;
-  return {
-    artboards,
-    response: {
-      browser: input.browser,
-      artboards: artboards.length,
-      files: nothing ? 0 : 1,
-      pages: input.kind === "pdf" ? pdfPages : 0,
-      estimateBytes: estimate,
-      refusal: refused2,
-      skipped: { unwritten, missingSize }
-    }
-  };
-};
-
-// src/service/export/runners.ts
-import { lstat as lstat40, mkdir as mkdir26, mkdtemp as mkdtemp4, open as open22, readFile as readFile35, rm as rm17, stat as stat30 } from "node:fs/promises";
-import os10 from "node:os";
-import path63 from "node:path";
-
-// src/shared/link-card.ts
-var LINK_CARD_MISSING = "This design isn\u2019t there any more.";
-var LINK_CARD_UNSUPPORTED = "A card can only show a page or a canvas.";
-
-// src/shared/present-sequence.ts
-var madeAt = (screen, viewport) => screen.viewports === void 0 || screen.viewports.includes(viewport.id);
-var presentSequence = (input) => {
-  const viewport = input.viewports.find((entry) => entry.id === input.viewport) ?? input.viewports[0] ?? null;
-  const skipped = { unwritten: [], missingSize: [] };
-  if (viewport === null) return { steps: [], viewport, skipped };
-  if (input.kind === "page") {
-    const steps2 = input.isWritten(ENTRY_FILE) ? [{ screen: null, file: ENTRY_FILE, title: input.title, letter: null }] : [];
-    return { steps: steps2, viewport, skipped };
-  }
-  const wallOrdered = (screens) => {
-    const out = [];
-    for (const row of wallRowPlans(screens, planWall(screens, input.viewports, NO_CHOICES))) {
-      switch (row.kind) {
-        case "screen":
-          out.push(row.screen);
-          break;
-        case "flow":
-          out.push(...row.row.steps);
-          break;
-        case "row":
-          out.push(...row.row.members);
-          break;
-        case "directions":
-          out.push(row.row.root);
-          if (input.includeDirections) out.push(...row.row.members);
-          break;
-      }
-    }
-    return out;
-  };
-  const walls = input.walls;
-  const ordered2 = walls === void 0 ? wallOrdered(input.screens) : [walls.open, ...walls.includeOthers ? walls.resolution.walls.map((wall) => wall.id).filter((id2) => id2 !== walls.open) : []].flatMap(
-    (id2) => wallOrdered(screensOfWall(input.screens, walls.resolution, id2))
-  );
-  if (input.order !== void 0) {
-    const rank = new Map(input.order.map((id2, index) => [id2, index]));
-    const at2 = (screen) => rank.get(screen.id) ?? input.order?.length ?? 0;
-    ordered2.splice(0, ordered2.length, ...ordered2.map((screen, index) => ({ screen, index })).sort((a, b) => at2(a.screen) - at2(b.screen) || a.index - b.index).map(({ screen }) => screen));
-  }
-  const steps = [];
-  for (const screen of ordered2) {
-    if (!input.isWritten(screen.file)) skipped.unwritten.push(screen.id);
-    else if (!madeAt(screen, viewport)) skipped.missingSize.push(screen.id);
-    else steps.push({ screen: screen.id, file: screen.file, title: screen.title, letter: screen.direction?.letter ?? null });
-  }
-  return { steps, viewport, skipped };
-};
-
-// src/service/export/comments-page.ts
-var COMMENTS_PAGE_WIDTH = 816;
-var COMMENTS_PAGE_HEIGHT = 1056;
-var COMMENTS_TITLE_MAX = 200;
-var MARGIN2 = 48;
-var HEADING_HEIGHT = 72;
-var ITEM_HEAD = 26;
-var LINE_HEIGHT2 = 21;
-var ITEM_GAP = 18;
-var CHARS_PER_LINE_AT_LETTER = 62;
-var MONTHS2 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var escapeHtml2 = (text6) => text6.replace(/[&<>"']/g, (char) => char === "&" ? "&amp;" : char === "<" ? "&lt;" : char === ">" ? "&gt;" : char === '"' ? "&quot;" : "&#39;");
-var cleanLine = (text6, max) => [...stripDisplayControls(text6.replace(/\s+/g, " ")).trim()].slice(0, max).join("");
-var cleanBody = (text6) => {
-  const lines = text6.replace(/\r\n?/g, "\n").split("\n").map((line2) => stripDisplayControls(line2.replace(/\t/g, " ")).trimEnd());
-  const joined = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return [...joined].slice(0, COMMENT_BODY_MAX).join("");
-};
-var commentDate = (iso2) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso2);
-  if (match === null) return "";
-  const month = MONTHS2[Number(match[2]) - 1];
-  const day = Number(match[3]);
-  if (month === void 0 || day < 1 || day > 31) return "";
-  return `${day} ${month} ${match[1]}`;
-};
-var statusWord = (status) => status === "open" ? "Open" : status === "sent" ? "Sent" : "Resolved";
-var commentsForArtboard = (comments, screen, viewport) => comments.filter((comment) => comment.screen === screen && comment.viewport === viewport && (comment.status === "open" || comment.status === "sent")).sort((a, b) => a.created < b.created ? -1 : a.created > b.created ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map((comment, index) => ({ comment, item: { number: index + 1, status: comment.status, created: comment.created, body: comment.body } }));
-var itemHeight = (body, width) => {
-  const perLine = Math.max(16, Math.floor(CHARS_PER_LINE_AT_LETTER * (width - 2 * MARGIN2) / (COMMENTS_PAGE_WIDTH - 2 * MARGIN2)));
-  const lines = body.split("\n").reduce((sum, line2) => sum + Math.max(1, Math.ceil([...line2].length / perLine)), 0);
-  return ITEM_HEAD + lines * LINE_HEIGHT2 + ITEM_GAP;
-};
-var STYLE = [
-  "*{box-sizing:border-box;margin:0;padding:0}",
-  "html,body{background:#ffffff;color:#18181b}",
-  `body{font:15px/${LINE_HEIGHT2}px system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;padding:${MARGIN2}px;min-height:${COMMENTS_PAGE_HEIGHT}px}`,
-  `header{height:${HEADING_HEIGHT - 16}px;margin-bottom:16px;border-bottom:1px solid #d4d4d8}`,
-  "h1{font-size:20px;line-height:28px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-  "header p{color:#71717a;font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-  "ol{list-style:none}",
-  `li{display:grid;grid-template-columns:32px 1fr;column-gap:12px;margin-bottom:${ITEM_GAP}px;break-inside:avoid}`,
-  ".n{width:24px;height:24px;border-radius:50%;background:#1d4ed8;color:#ffffff;font-size:12px;line-height:24px;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}",
-  `.meta{color:#71717a;font-size:13px;line-height:${ITEM_HEAD - 4}px}`,
-  ".body{white-space:pre-wrap;overflow-wrap:anywhere}"
-].join("");
-var pageDocument = (title, subtitle, items2, width) => {
-  const rows = items2.map((item2) => {
-    const date = commentDate(item2.created);
-    const meta = date === "" ? statusWord(item2.status) : `${statusWord(item2.status)} \xB7 ${date}`;
-    return `<li><span class="n">${escapeHtml2(String(item2.number))}</span><div><p class="meta">${escapeHtml2(meta)}</p><p class="body">${escapeHtml2(cleanBody(item2.body))}</p></div></li>`;
-  });
-  return [
-    "<!doctype html>",
-    '<html lang="en"><head><meta charset="utf-8">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">`,
-    `<meta name="viewport" content="width=${width}">`,
-    `<title>${escapeHtml2(title)}</title>`,
-    `<style>${STYLE}body{width:${width}px}</style>`,
-    "</head><body>",
-    `<header><h1>${escapeHtml2(title)}</h1><p>${escapeHtml2(subtitle)}</p></header>`,
-    `<ol>${rows.join("")}</ol>`,
-    "</body></html>"
-  ].join("\n");
-};
-var commentsPageHtml = (input, width) => {
-  if (input.items.length === 0) return [];
-  const pageWidth = Number.isFinite(width) ? Math.min(2048, Math.max(320, Math.round(width))) : COMMENTS_PAGE_WIDTH;
-  const place2 = input.place ?? "screen";
-  const screen = cleanLine(input.screenTitle, COMMENTS_TITLE_MAX) || `Untitled ${place2}`;
-  const viewport = cleanLine(input.viewportLabel, COMMENTS_TITLE_MAX);
-  const heading = viewport === "" ? `Comments on ${screen}` : `Comments on ${screen}, ${viewport}`;
-  const room = COMMENTS_PAGE_HEIGHT - 2 * MARGIN2 - HEADING_HEIGHT;
-  const groups = [];
-  let current = [];
-  let used = 0;
-  for (const item2 of input.items) {
-    const height = itemHeight(cleanBody(item2.body), pageWidth);
-    if (current.length > 0 && used + height > room) {
-      groups.push(current);
-      current = [];
-      used = 0;
-    }
-    current.push(item2);
-    used += height;
-  }
-  groups.push(current);
-  const count5 = input.items.length;
-  return groups.map((items2, index) => {
-    const part = groups.length > 1 ? `, page ${index + 1} of ${groups.length}` : "";
-    const subtitle = `${count5} ${count5 === 1 ? "comment" : "comments"}${part}. Numbers match the markers on the ${place2} before.`;
-    return pageDocument(heading, subtitle, items2, pageWidth);
-  });
 };
 
 // src/service/export/probe-sanitize.ts
@@ -63865,7 +65359,7 @@ var WALL_TEXT_MAX = 200;
 var WALL_PICTURE_SRC = /^https:\/\/design\.invalid\/wall\/\d{1,5}\.png$/;
 var wallPictureSrc = (index) => `https://design.invalid/wall/${index}.png`;
 var MARGIN3 = 48;
-var TITLE_BAND = 56;
+var TITLE_BAND2 = 56;
 var LABEL_BAND = 28;
 var HEAD_BAND = 40;
 var GAP_MIN = 16;
@@ -63903,7 +65397,7 @@ var layoutAt = (input, scale) => {
   const labels = [];
   const chevrons = [];
   let right = MARGIN3;
-  let y = MARGIN3 + TITLE_BAND;
+  let y = MARGIN3 + TITLE_BAND2;
   const place2 = (screen, viewport, x, top, label4) => {
     const size2 = boardSize(viewport, scale);
     labels.push({ box: { x, y: top, width: size2.width, height: LABEL_BAND }, ...label4 });
@@ -63959,12 +65453,12 @@ var layoutAt = (input, scale) => {
       y += lines * (LABEL_BAND + size2.height + gap);
     }
   }
-  const height = boards.length === 0 ? MARGIN3 * 2 + TITLE_BAND : y - gap + MARGIN3;
+  const height = boards.length === 0 ? MARGIN3 * 2 + TITLE_BAND2 : y - gap + MARGIN3;
   for (const caption of heads) right = Math.max(right, caption.box.x + caption.box.width);
   return { width: Math.max(right, MARGIN3 + 320) + MARGIN3, height, boards, heads, labels, chevrons, notes: [], links: [] };
 };
 var arrangedAt = (wall, scale) => {
-  const top = MARGIN3 + TITLE_BAND + LABEL_BAND;
+  const top = MARGIN3 + TITLE_BAND2 + LABEL_BAND;
   const to = (box3) => ({
     x: MARGIN3 + Math.round((box3.x - wall.bounds.x) * scale),
     y: top + Math.round((box3.y - wall.bounds.y) * scale),
@@ -64115,9 +65609,9 @@ var measuredHeights = async (designDir) => {
   const heights = /* @__PURE__ */ new Map();
   try {
     const file = await resolvePlainTarget(designDir, [".chamber", "check.json"]);
-    const info = await lstat40(file);
+    const info = await lstat43(file);
     if (!info.isFile() || info.size > CHECK_FILE_MAX_BYTES) return heights;
-    const report = parseCheckReportText(await readFile35(file, "utf8"));
+    const report = parseCheckReportText(await readFile36(file, "utf8"));
     for (const artboard of report?.render?.artboards ?? []) {
       if (artboard.ok && artboard.docHeight > 0) heights.set(docHeightKey(artboard.screen, artboard.viewport), artboard.docHeight);
     }
@@ -64148,7 +65642,7 @@ var isDocumentOrigin = (url) => {
     return false;
   }
 };
-var reasonOf = (code2, detail) => {
+var reasonOf2 = (code2, detail) => {
   if (code2 === "render-timeout") return `It took longer than ${EXPORT_ARTBOARD_TIMEOUT_MS / 1e3} seconds to render.`;
   if (detail === "over 60 MB") return "It's too large to render.";
   return "It couldn't be rendered.";
@@ -64159,14 +65653,14 @@ var defaultLaunch = (deps) => async (browserPath, designDir) => {
   let parent = thumbWorkParent(platform, designDir, tmp);
   if (parent !== tmp) {
     parent = await resolveInside(designDir, [".chamber"]);
-    await mkdir26(parent, { recursive: true });
+    await mkdir29(parent, { recursive: true });
     await removeStaleWorkDirs(parent, WORK_PREFIX4);
   }
-  const workDir = await mkdtemp4(path63.join(parent, WORK_PREFIX4));
+  const workDir = await mkdtemp4(path66.join(parent, WORK_PREFIX4));
   const isRoot = deps.isRoot?.() ?? process.getuid?.() === 0;
   return {
-    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir, platform, isRoot, join: path63.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
-    close: () => rm17(workDir, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0)
+    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir, platform, isRoot, join: path66.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
+    close: () => rm19(workDir, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0)
   };
 };
 var SAVE_FAILURE_CODES = /* @__PURE__ */ new Set(["ENOSPC", "EDQUOT", "EACCES", "EPERM", "EROFS", "EIO", "EFBIG"]);
@@ -64185,7 +65679,7 @@ var saving = async (delivery, write2) => {
 var discard = async (writer, handle, file) => {
   writer?.abort();
   await handle?.close().catch(() => void 0);
-  await rm17(file, { force: true }).catch(() => void 0);
+  await rm19(file, { force: true }).catch(() => void 0);
 };
 var renderItems = async (deps, input) => {
   const { src, items: items2, job, delivery } = input;
@@ -64235,7 +65729,7 @@ var renderItems = async (deps, input) => {
         if (input.printPagesMax !== void 0 && printPages > input.printPagesMax) throw new JobFailed("too-large", PDF_PAGES_SENTENCE);
         const file = await delivery.staged(`${stem}-${at2 + 1}.png`);
         current.file = file;
-        const handle = await open22(file, "wx");
+        const handle = await open23(file, "wx");
         current.handle = handle;
         const writer = await createPngWriter(handle, size2.width, size2.height);
         current.writer = writer;
@@ -64249,7 +65743,7 @@ var renderItems = async (deps, input) => {
             current.writer = null;
             staged.push({ staged: file, size: size2 });
             if (input.bytesMax !== void 0) {
-              written += (await stat30(file)).size;
+              written += (await stat31(file)).size;
               if (written > input.bytesMax) throw new PictureTooLarge("bytes");
             }
           }
@@ -64259,7 +65753,7 @@ var renderItems = async (deps, input) => {
       return { findings: [], docHeight: result.docHeight ?? art.viewport.height, pngs: [] };
     } catch (error) {
       if (current.file !== null) await discard(current.writer, current.handle, current.file);
-      for (const one of staged) await rm17(one.staged, { force: true }).catch(() => void 0);
+      for (const one of staged) await rm19(one.staged, { force: true }).catch(() => void 0);
       if (error instanceof PngStitchError || error instanceof PngStreamError) return null;
       throw asSaveFailure(error, delivery);
     }
@@ -64281,7 +65775,7 @@ var renderItems = async (deps, input) => {
     let writer = null;
     try {
       const result = await captureArtboard(page, spec, async (size2) => {
-        handle = await open22(file, "wx");
+        handle = await open23(file, "wx");
         writer = await createPngWriter(handle, size2.width, size2.height, spec.alpha === true ? { alpha: true } : {});
         const target = writer;
         return { writeRows: (rows, channels2) => target.writeRows(rows, channels2) };
@@ -64292,7 +65786,7 @@ var renderItems = async (deps, input) => {
       await handle?.close();
       handle = null;
       if (input.bytesMax !== void 0) {
-        written += (await stat30(file)).size;
+        written += (await stat31(file)).size;
         if (written > input.bytesMax) throw new PictureTooLarge("bytes");
       }
       done.set(index, { staged: file, png: null, size: result, probe: result.probe });
@@ -64327,7 +65821,7 @@ var renderItems = async (deps, input) => {
     plan.forEach((art, index) => {
       if (done.has(index)) return;
       const finding = outcome.findings.find((one) => (one.code === "render-timeout" || one.code === "render-failed") && one.file === art.file && one.viewport === art.viewport.id);
-      if (finding !== void 0) reasons.set(index, reasonOf(finding.code, finding.detail));
+      if (finding !== void 0) reasons.set(index, reasonOf2(finding.code, finding.detail));
       else if (outcome.stoppedBy === "budget") reasons.set(index, `Stopped at ${EXPORT_JOB_BUDGET_MS / 6e4} minutes.`);
       else if (outcome.stoppedBy === "failures") reasons.set(index, "The browser kept failing, so it wasn't tried.");
       else reasons.set(index, "It couldn't be rendered.");
@@ -64435,14 +65929,14 @@ var runPictures = async (deps, prep, job) => {
       baseName4 = exportFileName("png", pageOneSize ? { slug: src.record.slug, version: src.versionNumber } : { slug: src.record.slug, screen: only.artboard.nameScreen, letter: only.artboard.letter, viewport: only.artboard.viewport.id, version: src.versionNumber });
     } else {
       let total = 0;
-      for (const entry of made) total += (await stat30(entry.done.staged)).size;
+      for (const entry of made) total += (await stat31(entry.done.staged)).size;
       if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
       const names = /* @__PURE__ */ new Set();
       const sources2 = made.map((entry) => {
         let name = pictureEntryName({ screen: entry.artboard.nameScreen, letter: entry.artboard.letter, viewport: entry.artboard.viewport.id }, scale);
         if (names.has(name)) name = name.replace(/\.png$/, `-${entry.index + 1}.png`);
         names.add(name);
-        return { name, read: () => readFile35(entry.done.staged) };
+        return { name, read: () => readFile36(entry.done.staged) };
       });
       staged = await delivery.staged("pictures.zip");
       const zipped = staged;
@@ -64451,7 +65945,7 @@ var runPictures = async (deps, prep, job) => {
       baseName4 = exportFileName("pictures", { slug: src.record.slug, version: src.versionNumber });
     }
     if (job.signal.aborted) throw new JobFailed("aborted", "The export was stopped.");
-    const bytes = (await stat30(staged)).size;
+    const bytes = (await stat31(staged)).size;
     const target = await delivery.place(staged, baseName4);
     return { path: target, bytes, failed, notes };
   } finally {
@@ -64487,7 +65981,7 @@ var writePrintPages = async (writer, artboard, made, total, rawProbe, entries, f
     const pageMarkers = markers.filter((marker) => onPage(marker.y) === index).map((marker) => ({ ...marker, y: marker.y - top }));
     const image = await readEncodedRows(page.staged);
     await writer.addImagePage({ cssWidth: page.size.cssWidth, cssHeight: page.size.cssHeight, bookmark: index === 0 ? artboard.label : null, links: pageLinks, markers: pageMarkers }, image);
-    await rm17(page.staged, { force: true });
+    await rm19(page.staged, { force: true });
   }
 };
 var runPdf = async (deps, prep, job) => {
@@ -64558,7 +66052,7 @@ var runPdf = async (deps, prep, job) => {
     const failed = [];
     const notes = [];
     const file = await delivery.staged("export.pdf");
-    const handle = await saving(delivery, () => open22(file, "wx"));
+    const handle = await saving(delivery, () => open23(file, "wx"));
     let bytes = 0;
     try {
       const writer = createPdfWriter(handle);
@@ -64599,7 +66093,7 @@ var runPdf = async (deps, prep, job) => {
         }
         const image = await readEncodedRows(done.staged);
         await writer.addImagePage({ cssWidth: size2.cssWidth, cssHeight: size2.cssHeight, bookmark: page.kind === "board" ? artboard.label : null, links, markers }, image);
-        await rm17(done.staged, { force: true });
+        await rm19(done.staged, { force: true });
         if (writer.bytes() > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
       }
       bytes = (await writer.finish(src.design.title)).bytes;
@@ -64655,8 +66149,8 @@ var LINK_PICTURE_BYTES_MAX = 4 * 1024 * 1024;
 var linkPicture = async (designDir) => {
   try {
     const file = await resolvePlainTarget(designDir, [THUMB_FILE]);
-    if ((await lstat40(file)).size > LINK_PICTURE_BYTES_MAX) return null;
-    const png = await readFile35(file);
+    if ((await lstat43(file)).size > LINK_PICTURE_BYTES_MAX) return null;
+    const png = await readFile36(file);
     const size2 = pngSize2(png);
     return size2 === null || size2.width > LINK_PICTURE_WIDTH_MAX || size2.height > LINK_PICTURE_HEIGHT_MAX ? null : png;
   } catch {
@@ -64749,7 +66243,7 @@ var runWall = async (deps, prep, job) => {
     const scaleNote = wallScaleNote(wall.scale);
     if (scaleNote !== null) notes.push(scaleNote);
     notes.push(...commonNotes(run2, delivery, failed.length, "screens"));
-    const bytes = (await stat30(picture.staged)).size;
+    const bytes = (await stat31(picture.staged)).size;
     const target = await delivery.place(picture.staged, exportFileName("wall", { slug: src.record.slug, version: src.versionNumber }));
     return { path: target, bytes, failed, notes };
   } finally {
@@ -64851,16 +66345,16 @@ var runPptx = async (deps, prep, job) => {
         const slide = slideOfFile.get(link2.target);
         return slide === void 0 || slide === index ? [] : [{ rect: link2.rect, slide }];
       });
-      return { ...base2, picture: { read: () => readFile35(staged) }, links };
+      return { ...base2, picture: { read: () => readFile36(staged) }, links };
     });
     let total = 0;
-    for (const slide of steps.map((_, index) => run2.done.get(index)?.staged).filter((staged) => typeof staged === "string")) total += (await stat30(slide)).size;
+    for (const slide of steps.map((_, index) => run2.done.get(index)?.staged).filter((staged) => typeof staged === "string")) total += (await stat31(slide)).size;
     if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
     const deck = { title: src.design.title, cssWidth: viewport.width, cssHeight: viewport.height, notes: options.notes, slides, now: new Date((deps.clock ?? Date.now)()) };
     const file = await delivery.staged("deck.pptx");
     await saving(delivery, () => writeZipFile(file, buildPptxEntries(deck)));
     if (job.signal.aborted) throw new JobFailed("aborted", "The export was stopped.");
-    const bytes = (await stat30(file)).size;
+    const bytes = (await stat31(file)).size;
     if (bytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
     const notes = [PPTX_PICTURES_NOTE];
     if (slideSize(viewport.width, viewport.height).letterboxed) notes.push(`A slide can't be as long and thin as ${viewport.label}, so each picture has white bars beside it.`);
@@ -64914,3273 +66408,6 @@ var createPictureKinds = (deps) => {
     }
   };
 };
-
-// src/service/data/export-view.ts
-var VIEW_FILE_READ_MAX2 = 16 * 1024;
-var serviceZone3 = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-};
-var readView2 = async (viewFile) => {
-  if (viewFile === null) return { themes: {}, locale: null };
-  const read2 = await readOwnFileBounded(viewFile, VIEW_FILE_READ_MAX2).catch(() => null);
-  if (read2 === null || read2.kind !== "ok") return { themes: {}, locale: null };
-  try {
-    const raw = JSON.parse(read2.text);
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { themes: {}, locale: null };
-    const record2 = raw;
-    return { themes: parseViewThemes(record2.themes), locale: viewLocaleOf(record2.locale) };
-  } catch {
-    return { themes: {}, locale: null };
-  }
-};
-var exportLook = async (source, page, timeZone = serviceZone3()) => {
-  const { themes, locale } = await readView2(source.viewFile());
-  const appearance = page.definition.appearance;
-  const scheme = appearance === "light" || appearance === "dark" ? appearance : themes.last ?? "light";
-  const css = await readSystemTokensCss(page.dir);
-  const system = css === null ? null : systemTokensOfCss(css);
-  return { scheme, tokens: resolveChromeTokens(scheme, themes[scheme]).tokens, system: system !== null && system.length > 0 ? system : null, locale: dataCheckLocale(locale).locale, timeZone };
-};
-var storySteps = (page) => Math.min((page.definition.story ?? []).length, DATA_STORY_STEPS_MAX);
-var viewsOf = (page, view) => view === "dashboard" ? [{ kind: "dashboard" }] : Array.from({ length: storySteps(page) }, (_, i) => ({ kind: "step", step: i + 1 }));
-var planView = async (source, page, input, view, width, look) => {
-  let results = [];
-  if (view.kind === "dashboard") results = (await source.engine().query({ ...input, body: { filters: {}, view: "dashboard" } })).results;
-  else if (view.kind === "step") {
-    const step = (page.definition.story ?? [])[view.step - 1];
-    if (step !== void 0) results = (await source.engine().query({ ...input, body: { filters: {}, view: "story", step: step.id } })).results;
-  }
-  const plan = planDataView({ slug: page.slug, title: page.title, definition: page.definition, results, width, view, locale: look.locale, timeZone: look.timeZone });
-  return { plan, results };
-};
-var htmlOptions = (look) => ({ scheme: look.scheme, tokens: look.tokens, system: look.system, locale: look.locale, timeZone: look.timeZone });
-var viewDocument = (view, look) => {
-  const html = viewPlanHtml(view.plan, view.results, htmlOptions(look));
-  assertTrustedDataDocument(html);
-  return html;
-};
-var cutPlanIntoPages = (plan, gridMax) => {
-  if (plan.empty !== null || plan.rows.length === 0) return [plan];
-  const groups = [];
-  let current = [];
-  let top = 0;
-  for (const row of plan.rows) {
-    if (current.length > 0 && row.y + row.height - top + plan.padding > gridMax) {
-      groups.push(current);
-      current = [];
-    }
-    if (current.length === 0) top = row.y - plan.padding;
-    current.push(row);
-  }
-  if (current.length > 0) groups.push(current);
-  if (groups.length <= 1) return [plan];
-  return groups.map((rows, index) => {
-    const first = rows[0];
-    const last = rows[rows.length - 1];
-    const shift3 = (first?.y ?? plan.padding) - plan.padding;
-    const end = (last?.y ?? 0) + (last?.height ?? 0) - shift3 + plan.padding;
-    const ids = new Set(rows.flatMap((row) => row.parts));
-    return {
-      ...plan,
-      rows: rows.map((row) => ({ ...row, y: row.y - shift3 })),
-      parts: plan.parts.filter((part) => ids.has(part.id)).map((part) => ({ ...part, box: { ...part.box, y: part.box.y - shift3 } })),
-      height: end,
-      omitted: index === groups.length - 1 ? plan.omitted : { parts: 0, hidden: plan.omitted.hidden }
-    };
-  });
-};
-var snapshotLine = (at2, look) => {
-  let when;
-  try {
-    when = new Intl.DateTimeFormat(look.locale, { dateStyle: "long", timeStyle: "short", timeZone: look.timeZone }).format(at2);
-  } catch {
-    when = at2.toISOString().slice(0, 16).replace("T", " ");
-  }
-  return `Snapshot from ${when.replace(/[\u202f\u00a0]/g, " ")}. Numbers don't update.`;
-};
-var stepsLeftOutSentence = (left, capMb) => `${left} story ${left === 1 ? "step isn't" : "steps aren't"} in this file, because it would be over ${capMb} MB.`;
-var snapshotDocument = (views, look, extra) => {
-  const options = htmlOptions(look);
-  const kept = [];
-  let bytes = 0;
-  for (const view of views) {
-    const size2 = Buffer.byteLength(snapshotHtml([view], options, { title: extra.title, notes: [] }), "utf8");
-    if (kept.length > 0 && bytes + size2 > extra.bytesMax) break;
-    kept.push(view);
-    bytes += size2;
-  }
-  const left = views.length - kept.length;
-  const notes = [extra.line, ...left > 0 ? [stepsLeftOutSentence(left, extra.capMb)] : []];
-  const html = snapshotHtml(kept, options, { title: extra.title, notes });
-  assertTrustedDataDocument(html);
-  return { html, left };
-};
-
-// src/service/data/export-kinds.ts
-var DATA_IN_FILE_NOTE = "This file contains your data.";
-var NOT_SET_UP_SENTENCE = "Data pages can't be exported in this version of Design Chamber.";
-var DATASET_GONE_SENTENCE = "That dataset isn't on this page any more.";
-var PART_GONE_SENTENCE = "That part isn't on this page any more.";
-var PART_NO_ROWS_SENTENCE = "That part has no rows behind it to export.";
-var NO_STORY_SENTENCE = "This page has no story yet. Ask the agent to write one.";
-var CSV_TOO_LARGE_SENTENCE = "This CSV would be over 500 MB, so it was not saved. Ask the agent to group the data first.";
-var STOPPED_SENTENCE = "The export was stopped.";
-var sources = /* @__PURE__ */ new WeakMap();
-var setDataExportSource = (ctx, source) => {
-  sources.set(ctx, source);
-};
-var prepared2 = (title, total, label4, run2) => ({ title, total, label: label4, run: run2 });
-var sourceOf2 = (deps) => {
-  const source = sources.get(deps.ctx);
-  if (source === void 0) throw new ApiError("invalid", NOT_SET_UP_SENTENCE);
-  return source;
-};
-var UNREADABLE_SENTENCE = "data.json can't be read, so there is nothing to export.";
-var loadPage = async (source, slug) => {
-  const item2 = await source.locate(slug);
-  const page = await source.read(item2.slug, item2.dir);
-  if (page.parsed.definition === null) throw new ApiError("conflict", page.parsed.warnings[0]?.message ?? UNREADABLE_SENTENCE);
-  return page;
-};
-var loadDrawnPage = async (source, slug) => {
-  const page = await loadPage(source, slug);
-  if (dashboardIsEmpty(page.definition)) throw new ApiError("conflict", NOTHING_LAID_OUT_SENTENCE);
-  return page;
-};
-var stopIfAborted = (job) => {
-  if (job.signal.aborted) throw new JobFailed("aborted", STOPPED_SENTENCE);
-};
-var yieldNow = () => new Promise((resolve) => setImmediate(resolve));
-var saving2 = async (delivery, write2) => {
-  try {
-    return await write2();
-  } catch (error) {
-    throw asSaveFailure(error, delivery);
-  }
-};
-var fileName = (slug, rest, ext) => `${cleanFileStem(rest === null ? slug : `${slug}-${rest}`)}.${ext}`;
-var baseNotes = (delivery) => [DATA_IN_FILE_NOTE, ...delivery.note !== null ? [delivery.note] : []];
-var csvDataset = (page, options) => {
-  if ("dataset" in options) {
-    if (!page.definition.datasets.some((one) => one.id === options.dataset)) throw new ApiError("not-found", DATASET_GONE_SENTENCE);
-    return options.dataset;
-  }
-  const part = page.definition.parts.find((one) => one.id === options.part);
-  if (part === void 0) throw new ApiError("not-found", PART_GONE_SENTENCE);
-  const dataset = "dataset" in part && typeof part.dataset === "string" ? part.dataset : part.kind === "number" ? part.sparkline?.dataset ?? null : null;
-  if (dataset === null) throw new ApiError("invalid", PART_NO_ROWS_SENTENCE);
-  if (!page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError("not-found", DATASET_GONE_SENTENCE);
-  return dataset;
-};
-var CSV_CHUNK_CHARS = 512 * 1024;
-var runCsv = async (deps, slug, options, job) => {
-  const source = sourceOf2(deps);
-  const page = await loadPage(source, slug);
-  let dataset;
-  try {
-    dataset = csvDataset(page, options);
-  } catch (error) {
-    throw error instanceof ApiError ? new JobFailed("gone", error.message) : error;
-  }
-  const loaded = await source.engine().table(await source.input(page), dataset);
-  if (!loaded.ok) throw new JobFailed("no-rows", loaded.message);
-  const table = loaded.table;
-  const columns2 = table.columns;
-  const total = table.store.rowCount;
-  const perSlice = Math.max(1, deps.csvRowsPerSlice ?? 2e3);
-  const bytesMax = deps.csvBytesMax ?? EXPORT_FILE_BYTES_MAX;
-  const delivery = await deps.openDelivery();
-  try {
-    const file = await delivery.staged("export.csv");
-    const handle = await saving2(delivery, () => open23(file, "wx"));
-    let bytes = 0;
-    try {
-      let chunk2 = CSV_BOM + csvHeader(columns2);
-      const flush = async () => {
-        if (chunk2 === "") return;
-        const buffer = Buffer.from(chunk2, "utf8");
-        chunk2 = "";
-        bytes += buffer.length;
-        if (bytes > bytesMax) throw new JobFailed("too-large", CSV_TOO_LARGE_SENTENCE);
-        await saving2(delivery, () => handle.writeFile(buffer));
-      };
-      for (let row = 0; row < total; row += 1) {
-        chunk2 += csvRow(columns2, table.store.row(row));
-        if (chunk2.length >= CSV_CHUNK_CHARS) await flush();
-        if ((row + 1) % perSlice === 0) {
-          stopIfAborted(job);
-          job.progress(row + 1, total, `Exporting ${(row + 1).toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows`);
-          await yieldNow();
-        }
-      }
-      await flush();
-    } finally {
-      await handle.close();
-    }
-    stopIfAborted(job);
-    const name = fileName(page.slug, "dataset" in options ? dataset : options.part, "csv");
-    const target = await delivery.place(file, name);
-    return { path: target, bytes, failed: [], notes: baseNotes(delivery) };
-  } finally {
-    await delivery.cleanup();
-  }
-};
-var VIEWPORT_HEIGHT2 = { 1280: 800, 390: 844 };
-var DATA_PDF_WIDTH = 1280;
-var DATA_PDF_GRID_MAX = 1600;
-var viewportOf2 = (width) => ({ id: `w${width}`, label: width === 390 ? "Phone" : "Computer", width, height: VIEWPORT_HEIGHT2[width] ?? 800 });
-var requireBrowser2 = (deps) => {
-  const browserPath = deps.browserPath();
-  if (browserPath === null) throw new JobFailed("no-browser", NO_BROWSER_SENTENCE);
-  return browserPath;
-};
-var viewName = (view) => view.kind === "step" ? `Story step ${view.step}` : "The dashboard";
-var viewStem = (view) => view.kind === "step" ? `step-${view.step}` : null;
-var drawViews = async (source, page, views, width, look, job) => {
-  const input = await source.input(page);
-  const out = [];
-  for (const view of views) {
-    stopIfAborted(job);
-    out.push(await planView(source, page, input, view, width, look));
-  }
-  return out;
-};
-var renderDocs = async (deps, input) => {
-  const browserPath = requireBrowser2(deps);
-  const items2 = input.docs.map((doc, index) => ({
-    art: { file: `.dc/data-${index}.html`, screen: null, viewport: input.viewport, scale: input.mode === "pdf" ? 1 : input.scale, scheme: input.scheme },
-    html: () => doc.html,
-    trusted: true,
-    output: { kind: "file", stagedName: `${input.mode === "pdf" ? "p" : "a"}${index}.png`, spec: { viewport: input.viewport, length: "full", deviceScale: input.mode === "pdf" ? 1 : input.scale, mode: input.mode, probe: null } }
-  }));
-  return renderItems(deps, {
-    // Only documents Design Chamber wrote are rendered: the folder is named for the browser profile, never read.
-    src: { record: { path: input.dir }, design: { kind: "page" }, source: createLiveFileSource(input.dir), live: false },
-    items: items2,
-    job: input.job,
-    delivery: input.delivery,
-    browserPath,
-    counted: items2.length,
-    ...input.mode === "picture" ? { bytesMax: EXPORT_FILE_BYTES_MAX } : {},
-    progressLabel: (done, total) => `Exporting ${Math.min(done + 1, total)} of ${total} ${total === 1 ? input.noun : `${input.noun}s`}`
-  });
-};
-var runNotes = (run2, delivery, notMade, noun) => {
-  const notes = baseNotes(delivery);
-  if (run2.stoppedByBudget && notMade > 0) notes.push(`Stopped at ${EXPORT_JOB_BUDGET_MS / 6e4} minutes. ${notMade} ${noun}${notMade === 1 ? " wasn't" : "s weren't"} made.`);
-  return notes;
-};
-var failedOf = (docs, run2, viewport) => docs.flatMap((doc, index) => run2.done.get(index)?.staged != null ? [] : [{ screen: doc.title, viewport: viewport.label, reason: run2.reasons.get(index) ?? "It couldn't be rendered." }]);
-var runPng = async (deps, slug, options, job) => {
-  const source = sourceOf2(deps);
-  const page = await loadDrawnPage(source, slug);
-  const views = viewsOf(page, options.view);
-  if (views.length === 0) throw new JobFailed("no-story", NO_STORY_SENTENCE);
-  const look = await exportLook(source, page, deps.timeZone);
-  const drawn = await drawViews(source, page, views, options.width, look, job);
-  const docs = drawn.map((one, index) => ({ view: views[index] ?? { kind: "dashboard" }, html: viewDocument(one, look), title: viewName(views[index] ?? { kind: "dashboard" }) }));
-  const viewport = viewportOf2(options.width);
-  const delivery = await deps.openDelivery();
-  try {
-    const run2 = await renderDocs(deps, { dir: page.dir, docs, viewport, scale: options.scale, mode: "picture", scheme: look.scheme, job, delivery, noun: "picture" });
-    stopIfAborted(job);
-    const made = docs.map((doc, index) => ({ doc, done: run2.done.get(index) })).filter((entry) => entry.done?.staged != null);
-    if (made.length === 0) throw new JobFailed("nothing-rendered", NOTHING_RENDERED_SENTENCE);
-    const failed = failedOf(docs, run2, viewport);
-    const notes = runNotes(run2, delivery, failed.length, "picture");
-    for (const entry of made) if (entry.done.size?.cut === true) notes.push(`${entry.doc.title} is taller than this picture allows, so it stops at ${entry.done.size.cssHeight.toLocaleString("en-US")} px.`);
-    let staged;
-    let name;
-    if (docs.length === 1 && made[0] !== void 0) {
-      staged = made[0].done.staged;
-      name = fileName(page.slug, viewStem(made[0].doc.view), "png");
-    } else {
-      let total = 0;
-      for (const entry of made) total += (await stat31(entry.done.staged)).size;
-      if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
-      const zipped = made.map((entry) => ({ name: `${cleanFileStem(viewStem(entry.doc.view) ?? "dashboard")}@${options.scale}x.png`, read: () => readFile36(entry.done.staged) }));
-      staged = await delivery.staged("pictures.zip");
-      const file = staged;
-      const { bytes: zipBytes } = await saving2(delivery, () => writeZipFile(file, zipped));
-      if (zipBytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
-      name = fileName(page.slug, "story", "zip");
-    }
-    stopIfAborted(job);
-    const bytes = (await stat31(staged)).size;
-    const target = await delivery.place(staged, name);
-    return { path: target, bytes, failed, notes };
-  } finally {
-    await delivery.cleanup();
-  }
-};
-var runPdf2 = async (deps, slug, options, job) => {
-  const source = sourceOf2(deps);
-  const page = await loadDrawnPage(source, slug);
-  const views = viewsOf(page, options.view);
-  if (views.length === 0) throw new JobFailed("no-story", NO_STORY_SENTENCE);
-  const look = await exportLook(source, page, deps.timeZone);
-  const drawn = await drawViews(source, page, views, DATA_PDF_WIDTH, look, job);
-  const docs = [];
-  drawn.forEach((one, index) => {
-    const view = views[index] ?? { kind: "dashboard" };
-    const pages = view.kind === "dashboard" ? cutPlanIntoPages(one.plan, DATA_PDF_GRID_MAX) : [one.plan];
-    pages.forEach((plan, at2) => docs.push({ view, html: viewDocument({ plan, results: one.results }, look), title: pages.length > 1 ? `${viewName(view)}, page ${at2 + 1}` : viewName(view) }));
-  });
-  const viewport = viewportOf2(DATA_PDF_WIDTH);
-  const delivery = await deps.openDelivery();
-  try {
-    const run2 = await renderDocs(deps, { dir: page.dir, docs, viewport, scale: 1, mode: "pdf", scheme: look.scheme, job, delivery, noun: "page" });
-    stopIfAborted(job);
-    if (!docs.some((_, index) => run2.done.get(index)?.staged != null)) throw new JobFailed("nothing-rendered", NOTHING_RENDERED_SENTENCE);
-    const failed = failedOf(docs, run2, viewport);
-    const notes = runNotes(run2, delivery, failed.length, "page");
-    const file = await delivery.staged("export.pdf");
-    const handle = await saving2(delivery, () => open23(file, "wx"));
-    let bytes = 0;
-    try {
-      const writer = createPdfWriter(handle);
-      for (const [index, doc] of docs.entries()) {
-        stopIfAborted(job);
-        const done = run2.done.get(index);
-        if (done?.staged == null || done.size === null) {
-          await writer.addPlaceholderPage({ cssWidth: viewport.width, cssHeight: viewport.height, bookmark: doc.title, links: [], markers: [] }, `Couldn't draw ${doc.title}`);
-          continue;
-        }
-        if (done.size.cut) notes.push(`${doc.title} is taller than a PDF page allows, so its page stops at ${done.size.cssHeight.toLocaleString("en-US")} px.`);
-        await writer.addImagePage({ cssWidth: done.size.cssWidth, cssHeight: done.size.cssHeight, bookmark: doc.title, links: [], markers: [] }, await readEncodedRows(done.staged));
-        await rm18(done.staged, { force: true });
-        if (writer.bytes() > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
-      }
-      bytes = (await writer.finish(page.title)).bytes;
-      if (bytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
-    } catch (error) {
-      throw asSaveFailure(error, delivery);
-    } finally {
-      await handle.close();
-    }
-    stopIfAborted(job);
-    const target = await delivery.place(file, fileName(page.slug, options.view === "story" ? "story" : null, "pdf"));
-    return { path: target, bytes, failed, notes };
-  } finally {
-    await delivery.cleanup();
-  }
-};
-var runSnapshot = async (deps, slug, job) => {
-  const source = sourceOf2(deps);
-  const page = await loadDrawnPage(source, slug);
-  const look = await exportLook(source, page, deps.timeZone);
-  const views = [{ kind: "dashboard" }, ...viewsOf(page, "story")];
-  const drawn = [];
-  const input = await source.input(page);
-  for (const [index, view] of views.entries()) {
-    stopIfAborted(job);
-    job.progress(index, views.length, `Drawing ${index + 1} of ${views.length} ${views.length === 1 ? "view" : "views"}`);
-    drawn.push(await planView(source, page, input, view, DATA_PDF_WIDTH, look));
-  }
-  const line2 = snapshotLine((deps.now ?? (() => /* @__PURE__ */ new Date()))(), look);
-  const capMb = Math.round(DATA_SNAPSHOT_BYTES_MAX / (1024 * 1024));
-  const { html, left } = snapshotDocument(drawn, look, { title: page.title, line: line2, bytesMax: DATA_SNAPSHOT_BYTES_MAX, capMb });
-  const bytes = Buffer.from(html, "utf8");
-  const delivery = await deps.openDelivery();
-  try {
-    const file = await delivery.staged("snapshot.html");
-    await saving2(delivery, async () => {
-      const handle = await open23(file, "wx");
-      try {
-        await handle.writeFile(bytes);
-      } finally {
-        await handle.close();
-      }
-    });
-    stopIfAborted(job);
-    const target = await delivery.place(file, fileName(page.slug, "snapshot", "html"));
-    const notes = [line2, ...baseNotes(delivery)];
-    if (left > 0) notes.push(`${left} story ${left === 1 ? "step isn't" : "steps aren't"} in the file, because it would be over ${capMb} MB.`);
-    return { path: target, bytes: bytes.length, failed: [], notes };
-  } finally {
-    await delivery.cleanup();
-  }
-};
-var preparePage = async (deps, body, kind) => {
-  if (body.kind !== kind) throw new ApiError("bad-request", "That is not this kind of export.");
-  return (kind === "data-csv" ? loadPage : loadDrawnPage)(sourceOf2(deps), body.slug);
-};
-var createDataExportKinds = (deps) => ({
-  "data-png": {
-    lane: "export",
-    prepare: async (body) => {
-      const page = await preparePage(deps, body, "data-png");
-      if (body.kind !== "data-png") throw new ApiError("bad-request", "That is not this kind of export.");
-      if (deps.browserPath() === null) throw new ApiError("invalid", NO_BROWSER_SENTENCE);
-      const total = viewsOf(page, body.options.view).length;
-      if (total === 0) throw new ApiError("invalid", NO_STORY_SENTENCE);
-      const options = body.options;
-      return prepared2(page.title, total, `Waiting to export ${total} ${total === 1 ? "picture" : "pictures"}`, (job) => runPng(deps, page.slug, options, job));
-    }
-  },
-  "data-pdf": {
-    lane: "export",
-    prepare: async (body) => {
-      const page = await preparePage(deps, body, "data-pdf");
-      if (body.kind !== "data-pdf") throw new ApiError("bad-request", "That is not this kind of export.");
-      if (deps.browserPath() === null) throw new ApiError("invalid", NO_BROWSER_SENTENCE);
-      const total = viewsOf(page, body.options.view).length;
-      if (total === 0) throw new ApiError("invalid", NO_STORY_SENTENCE);
-      const options = body.options;
-      return prepared2(page.title, total, "Waiting to export the PDF", (job) => runPdf2(deps, page.slug, options, job));
-    }
-  },
-  "data-html": {
-    lane: "export",
-    prepare: async (body) => {
-      const page = await preparePage(deps, body, "data-html");
-      return prepared2(page.title, 1 + viewsOf(page, "story").length, "Waiting to make the snapshot", (job) => runSnapshot(deps, page.slug, job));
-    }
-  },
-  "data-csv": {
-    lane: "export",
-    prepare: async (body) => {
-      const page = await preparePage(deps, body, "data-csv");
-      if (body.kind !== "data-csv") throw new ApiError("bad-request", "That is not this kind of export.");
-      csvDataset(page, body.options);
-      const options = body.options;
-      return prepared2(page.title, 1, "Waiting to export the CSV", (job) => runCsv(deps, page.slug, options, job));
-    }
-  }
-});
-
-// src/service/data/key.ts
-import { randomBytes as randomBytes17 } from "node:crypto";
-import { constants as constants6, lstat as lstat41, mkdir as mkdir27, open as open24, rm as rm19 } from "node:fs/promises";
-import path64 from "node:path";
-var DATA_KEY_FILE = "data-key";
-var DATA_KEY_MODE = 384;
-var dataKeyFilePath = (env = process.env, platform = process.platform, homeDir) => path64.join(path64.dirname(settingsFilePath(env, platform, homeDir)), DATA_KEY_FILE);
-var codeOf19 = (error) => error?.code;
-var readDataKey = async (file) => {
-  const info = await lstat41(file).catch((error) => {
-    if (codeOf19(error) === "ENOENT" || codeOf19(error) === "ENOTDIR") return null;
-    throw error;
-  });
-  if (info === null || !info.isFile() || info.size !== DATA_KEY_BYTES) return null;
-  let handle;
-  try {
-    handle = await open24(file, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0) | (constants6.O_NONBLOCK ?? 0));
-  } catch (error) {
-    if (codeOf19(error) === "ELOOP" || codeOf19(error) === "ENOENT" || codeOf19(error) === "EMLINK") return null;
-    throw error;
-  }
-  try {
-    const opened = await handle.stat();
-    if (!opened.isFile() || opened.size !== DATA_KEY_BYTES) return null;
-    if (process.platform !== "win32" && (opened.mode & 63) !== 0) await handle.chmod(DATA_KEY_MODE).catch(() => void 0);
-    const key = Buffer.alloc(DATA_KEY_BYTES);
-    let filled = 0;
-    while (filled < key.length) {
-      const { bytesRead } = await handle.read(key, filled, key.length - filled, filled);
-      if (bytesRead === 0) break;
-      filled += bytesRead;
-    }
-    return filled === DATA_KEY_BYTES ? key : null;
-  } finally {
-    await handle.close();
-  }
-};
-var DataKeyError = class extends Error {
-};
-var ensureDataKey = async (file) => {
-  const existing = await readDataKey(file);
-  if (existing !== null) return existing;
-  const present = await lstat41(file).catch(() => null);
-  if (present !== null) throw new DataKeyError("its key file isn't one Design Chamber made");
-  await mkdir27(path64.dirname(file), { recursive: true, mode: 448 });
-  const temp = path64.join(path64.dirname(file), `.${DATA_KEY_FILE}.${randomBytes17(6).toString("hex")}.tmp`);
-  const handle = await open24(temp, constants6.O_WRONLY | constants6.O_CREAT | constants6.O_EXCL | (constants6.O_NOFOLLOW ?? 0), DATA_KEY_MODE);
-  try {
-    try {
-      await handle.writeFile(randomBytes17(DATA_KEY_BYTES));
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    const moved = await moveNoReplace(temp, file);
-    if (moved === "busy") throw new DataKeyError("its key file is in use");
-  } finally {
-    await rm19(temp, { force: true }).catch(() => void 0);
-  }
-  const key = await readDataKey(file);
-  if (key === null) throw new DataKeyError("its key file couldn't be read back");
-  return key;
-};
-
-// src/service/data/live.ts
-import { createHmac, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
-import path65 from "node:path";
-var LIVE_SEGMENTS = Object.freeze([".chamber", "data", "live.json"]);
-var LIVE_FILE_BYTES_MAX = 1024 * 1024;
-var LIVE_SCHEMA_PATTERN = /^design-chamber\/data-live@([1-9][0-9]{0,5})$/;
-var MAC_PATTERN = /^[0-9a-f]{64}$/;
-var DATA_NEWER_WRITE = "Update Design Chamber to change this data page.";
-var CACHE_AGES2 = /* @__PURE__ */ new Set(["15m", "1h", "6h", "1d", "1w", "never"]);
-var HISTORY_WHAT = /* @__PURE__ */ new Set(["approved", "declined", "removed-approval", "refreshed", "failed", "held", "discarded"]);
-var HISTORY_BY = /* @__PURE__ */ new Set(["click", "open", "approve", "agent", "scheduled-task"]);
-var ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
-var isRec11 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var own10 = (rec, key) => Object.hasOwn(rec, key) ? rec[key] : void 0;
-var dict = () => /* @__PURE__ */ Object.create(null);
-var emptyLive = () => ({
-  schema: DATA_LIVE_SCHEMA,
-  settings: { cacheAge: null, cacheAgeBySource: dict(), refreshOnOpen: false },
-  approvals: dict(),
-  rows: dict(),
-  held: dict(),
-  history: [],
-  refreshChat: null,
-  noticeShown: false
-});
-var canonicalJson = (value) => {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
-  if (Array.isArray(value)) return `[${value.map((one) => canonicalJson(one)).join(",")}]`;
-  const rec = value;
-  const keys = Object.keys(rec).filter((key) => rec[key] !== void 0).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(rec[key])}`).join(",")}}`;
-};
-var macOf = (key, slug, record2) => {
-  const { mac: _mac, ...rest } = record2;
-  return createHmac("sha256", key).update(`data-live@1
-${slug}
-${canonicalJson(rest)}`).digest("hex");
-};
-var macMatches = (key, slug, record2) => {
-  const mac = own10(record2, "mac");
-  if (typeof mac !== "string" || !MAC_PATTERN.test(mac)) return false;
-  const expected = Buffer.from(macOf(key, slug, record2), "hex");
-  return timingSafeEqual2(expected, Buffer.from(mac, "hex"));
-};
-var settingsOf = (raw) => {
-  const out = emptyLive().settings;
-  if (!isRec11(raw)) return out;
-  const cacheAge = own10(raw, "cacheAge");
-  if (typeof cacheAge === "string" && CACHE_AGES2.has(cacheAge)) out.cacheAge = cacheAge;
-  const bySource = own10(raw, "cacheAgeBySource");
-  if (isRec11(bySource)) {
-    for (const id2 of Object.keys(bySource).slice(0, 200)) {
-      const value = bySource[id2];
-      if (DATA_ID_PATTERN.test(id2) && typeof value === "string" && CACHE_AGES2.has(value)) out.cacheAgeBySource[id2] = value;
-    }
-  }
-  if (own10(raw, "refreshOnOpen") === true) out.refreshOnOpen = true;
-  return out;
-};
-var historyOf = (raw) => {
-  if (!Array.isArray(raw)) return [];
-  const out = [];
-  for (const entry of raw.slice(0, DATA_HISTORY_MAX)) {
-    if (!isRec11(entry)) continue;
-    const at2 = own10(entry, "at");
-    const what = own10(entry, "what");
-    const dataset = own10(entry, "dataset");
-    const by = own10(entry, "by");
-    const result = own10(entry, "result");
-    if (typeof at2 !== "string" || !ISO.test(at2) || typeof what !== "string" || !HISTORY_WHAT.has(what) || typeof dataset !== "string" || !DATA_ID_PATTERN.test(dataset) || typeof by !== "string" || !HISTORY_BY.has(by)) continue;
-    out.push({
-      at: at2,
-      what,
-      dataset,
-      by,
-      ...typeof result === "string" ? { result: result.slice(0, 200) } : {}
-    });
-  }
-  return out;
-};
-var readLive = async (dir, slug, key) => {
-  const empty = (state, approvalsDropped = false) => ({ state, live: emptyLive(), kept: {}, approvalsDropped });
-  const read2 = await readPlainBytes(dir, LIVE_SEGMENTS, LIVE_FILE_BYTES_MAX);
-  if (read2.kind === "missing") return empty("absent");
-  if (read2.kind !== "ok") return empty("unreadable");
-  let raw;
-  try {
-    raw = JSON.parse(read2.bytes.toString("utf8"));
-  } catch {
-    return empty("unverified");
-  }
-  if (!isRec11(raw)) return empty("unverified");
-  const schema = own10(raw, "schema");
-  const match = typeof schema === "string" ? LIVE_SCHEMA_PATTERN.exec(schema) : null;
-  if (match === null) return empty("unverified");
-  if (Number(match[1]) > 1) return empty("newer");
-  if (key === null || !macMatches(key, slug, raw)) {
-    const approvals2 = own10(raw, "approvals");
-    return empty("unverified", isRec11(approvals2) && Object.keys(approvals2).length > 0);
-  }
-  const live = emptyLive();
-  live.settings = settingsOf(own10(raw, "settings"));
-  live.history = historyOf(own10(raw, "history"));
-  live.noticeShown = own10(raw, "noticeShown") === true;
-  const approvals = own10(raw, "approvals");
-  if (isRec11(approvals)) live.approvals = approvals;
-  const rows = own10(raw, "rows");
-  if (isRec11(rows)) live.rows = rows;
-  const held = own10(raw, "held");
-  if (isRec11(held)) live.held = held;
-  const chat = own10(raw, "refreshChat");
-  if (isRec11(chat)) live.refreshChat = chat;
-  return { state: "ok", live, kept: raw, approvalsDropped: false };
-};
-var liveFolderRefused = () => new ApiError("invalid", "This data page's .chamber folder is a link or not a folder, so Design Chamber can't save its settings. Ask the agent to remove it.");
-var writeLive = async (dir, slug, key, before, live) => {
-  if (before.state === "newer") throw new ApiError("conflict", DATA_NEWER_WRITE);
-  if (before.state === "unreadable") throw new ApiError("invalid", "This data page's settings file is a link or too large, so Design Chamber won't write over it. Ask the agent to remove .chamber/data/live.json.");
-  try {
-    await ensureChamberFolder(dir);
-    await ensurePlainFolder(path65.join(dir, ".chamber"), "data");
-  } catch (error) {
-    if (error instanceof Error && error.message === CHAMBER_REFUSED || error instanceof FolderRefusedError) throw liveFolderRefused();
-    if (error.code === "ENOENT") throw new ApiError("not-found", "This data page isn't there any more.");
-    throw error;
-  }
-  const target = await resolvePlainTarget(dir, LIVE_SEGMENTS, { allowAbsent: true });
-  const record2 = { ...before.state === "ok" ? before.kept : {}, ...live };
-  delete record2.mac;
-  record2.mac = macOf(key, slug, record2);
-  await writeFileAtomic(target, `${JSON.stringify(record2, null, 2)}
-`, { createDirs: false });
-};
-
-// src/service/data/part-picture.ts
-import { createHash as createHash42 } from "node:crypto";
-import { realpathSync } from "node:fs";
-import path66 from "node:path";
-var PICTURE_SIDE_MIN = 40;
-var SIDE = /^[1-9][0-9]{0,4}$/;
-var pictureSizeOf = (query) => {
-  for (const key of Object.keys(query)) {
-    if (key !== "scheme" && key !== "width" && key !== "height") throw new ApiError("bad-request", `A part picture has no "${key.slice(0, 40)}".`);
-  }
-  const { scheme, width, height } = query;
-  if (scheme !== "light" && scheme !== "dark") throw new ApiError("bad-request", 'Ask for a "light" or "dark" picture.');
-  const side3 = (value, name) => {
-    const n2 = typeof value === "string" && SIDE.test(value) ? Number(value) : Number.NaN;
-    if (!Number.isInteger(n2) || n2 < PICTURE_SIDE_MIN || n2 > DATA_EMBED_SIDE_MAX) throw new ApiError("bad-request", `The ${name} is a whole number from ${PICTURE_SIDE_MIN} to ${DATA_EMBED_SIDE_MAX}.`);
-    return n2;
-  };
-  return { scheme, width: side3(width, "width"), height: side3(height, "height") };
-};
-var partPicture = async (engine, query, partId, size2) => {
-  const part = query.definition.parts.find((one) => one.id === partId);
-  if (part === void 0) throw new ApiError("not-found", "That part isn't on this page.");
-  if (part.kind === "text" || part.kind === "filter") throw new ApiError("invalid", TEXT_PART_PICTURE);
-  const answer = await engine.query({ ...query, body: { view: "dashboard", parts: [partId] } });
-  return drawPartPicture(part, answer.results.find((one) => one.part === partId), size2, { inset: PART_PICTURE_INSET });
-};
-var pageRevision = (page, query) => createHash42("sha256").update(
-  JSON.stringify([
-    page.sha,
-    query.datasets.map((one) => [one.id, one.source?.key ?? null, one.source?.kind === "file" ? one.source.localeDateOrder ?? null : null, one.failed ?? null])
-  ])
-).digest("hex");
-var GONE_REV = "gone";
-var EMBED_MEMO_ENTRIES = 64;
-var EMBED_MEMO_BYTES = 16 * 1024 * 1024;
-var bytesOf = (svgs) => Buffer.byteLength(svgs.light, "utf8") + Buffer.byteLength(svgs.dark, "utf8");
-var createPartPictures = (deps) => {
-  let rootSeen = null;
-  const rootsNow = () => {
-    const root = path66.resolve(deps.root());
-    if (rootSeen?.root === root) return [root, rootSeen.real];
-    try {
-      rootSeen = { root, real: realpathSync.native(root) };
-      return [root, rootSeen.real];
-    } catch {
-      return [root];
-    }
-  };
-  const memo = /* @__PURE__ */ new Map();
-  let memoBytes = 0;
-  const remember3 = (key, svgs) => {
-    const old = memo.get(key);
-    if (old !== void 0) {
-      memo.delete(key);
-      memoBytes -= bytesOf(old);
-    }
-    memo.set(key, svgs);
-    memoBytes += bytesOf(svgs);
-    for (const [oldKey, oldValue] of memo) {
-      if (memo.size <= EMBED_MEMO_ENTRIES && memoBytes <= EMBED_MEMO_BYTES) break;
-      memo.delete(oldKey);
-      memoBytes -= bytesOf(oldValue);
-    }
-  };
-  const message = (sentence, size2) => ({
-    light: drawPartMessage(sentence, { scheme: "light", ...size2 }),
-    dark: drawPartMessage(sentence, { scheme: "dark", ...size2 })
-  });
-  const goneSvgs = (size2) => ({ ...message(PART_GONE2, size2), asOf: null, gone: true });
-  const gone2 = { rev: GONE_REV, draw: async (_part, size2) => goneSvgs(size2) };
-  return {
-    claims: (designDir) => {
-      const parent = path66.dirname(path66.resolve(designDir));
-      return rootsNow().some((root) => samePath2(parent, root));
-    },
-    message,
-    ...deps.asOfLine === void 0 ? {} : { asOfLine: deps.asOfLine },
-    async page(slug) {
-      if (!SLUG_PATTERN.test(slug)) return gone2;
-      const item2 = await deps.locate(slug);
-      if (item2 === null) return gone2;
-      const files2 = await deps.read(item2.slug, item2.dir);
-      if (files2.parsed.definition === null) return { ...gone2, rev: `${GONE_REV}:${files2.sha}` };
-      const query = await deps.input(files2);
-      const rev = pageRevision(files2, query);
-      return {
-        rev,
-        async draw(partId, size2, options = {}) {
-          const part = DATA_ID_PATTERN.test(partId) ? query.definition.parts.find((one) => one.id === partId) : void 0;
-          if (part === void 0) return goneSvgs(size2);
-          if (part.kind === "text" || part.kind === "filter") return message(TEXT_PART_PICTURE, size2);
-          const inset = options.inset ?? 0;
-          const exact = options.exact === true;
-          const key = `${rev}\0${partId}\0${size2.width}x${size2.height}+${inset}${exact ? "!" : ""}`;
-          const known = memo.get(key);
-          if (known !== void 0) return known;
-          const answer = await deps.engine().query({ ...query, body: { view: "dashboard", parts: [partId] } });
-          const result = answer.results.find((one) => one.part === partId);
-          const light = drawPartPicture(part, result, { scheme: "light", ...size2 }, { drawnOnly: true, inset, exact });
-          const svgs = { light: light.svg, dark: drawPartPicture(part, result, { scheme: "dark", ...size2 }, { drawnOnly: true, inset, exact }).svg, asOf: light.asOf, ...light.cut === true ? { cut: true } : {} };
-          if (result !== void 0 && result.state !== "error") remember3(key, svgs);
-          return svgs;
-        }
-      };
-    }
-  };
-};
-
-// src/service/data/sources.ts
-import { createHash as createHash43, randomBytes as randomBytes18 } from "node:crypto";
-import { lstat as lstat42, mkdir as mkdir28, readdir as readdir31, rmdir as rmdir2 } from "node:fs/promises";
-import path67 from "node:path";
-
-// src/shared/data/source-names.ts
-var datasetIdFor = (name, taken2) => {
-  const stem = name.replace(/\.[A-Za-z0-9]{1,10}$/, "");
-  let base2 = stem.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!/^[a-z]/.test(base2)) base2 = base2 === "" ? "data" : `data-${base2}`;
-  base2 = base2.slice(0, 40).replace(/-+$/, "");
-  const used = new Set(taken2);
-  for (let n2 = 1; ; n2 += 1) {
-    const id2 = n2 === 1 ? base2 : `${base2}-${n2}`;
-    if (DATA_ID_PATTERN.test(id2) && !used.has(id2)) return id2;
-  }
-};
-var datasetTitleFor = (name) => {
-  const stem = stripDisplayControls(String(name).replace(/\.[A-Za-z0-9]{1,10}$/, "")).replace(/\s+/g, " ").trim();
-  return Array.from(stem === "" ? "Data" : stem).slice(0, DATA_LABEL_MAX).join("");
-};
-
-// src/shared/data/sniff.ts
-var SNIFF_BYTES = 64 * 1024;
-var SNIFF_EMPTY = "This file is empty, so there is nothing to add.";
-var SNIFF_WORKBOOK = "This looks like an Excel workbook or a zip file. Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.";
-var SNIFF_BINARY = "This file isn't text, so Design Chamber can't read it as a table. Save it as CSV first, then add it.";
-var SNIFF_MARKUP = "This file is a web page or XML, not a table. Save the data as CSV first, then add it.";
-var startsWith6 = (bytes, lead) => bytes.length >= lead.length && lead.every((byte2, n2) => bytes[n2] === byte2);
-var WORKBOOK_MAGIC = [
-  [80, 75, 3, 4],
-  [80, 75, 5, 6],
-  [80, 75, 7, 8],
-  [208, 207, 17, 224, 161, 177, 26, 225]
-];
-var BINARY_MAGIC = [
-  [37, 80, 68, 70, 45],
-  [137, 80, 78, 71],
-  [71, 73, 70, 56],
-  [255, 216, 255],
-  [31, 139],
-  [55, 122, 188, 175],
-  [82, 97, 114, 33, 26],
-  [127, 69, 76, 70],
-  [83, 81, 76, 105, 116, 101, 32, 102]
-];
-var CONTROL_SHARE_MAX = 0.01;
-var isControl2 = (code2) => code2 < 32 && code2 !== 9 && code2 !== 10 && code2 !== 13 && code2 !== 12 || code2 === 127;
-var sniffDataFile = (head, complete) => {
-  if (head.length === 0) return { ok: false, code: "empty", message: SNIFF_EMPTY };
-  if (WORKBOOK_MAGIC.some((magic) => startsWith6(head, magic))) return { ok: false, code: "workbook", message: SNIFF_WORKBOOK };
-  if (BINARY_MAGIC.some((magic) => startsWith6(head, magic))) return { ok: false, code: "binary", message: SNIFF_BINARY };
-  const sample = head.subarray(0, SNIFF_BYTES);
-  const bom = bomOf(sample);
-  if ((bom === null || bom.encoding === "utf-8") && sample.includes(0)) return { ok: false, code: "binary", message: SNIFF_BINARY };
-  const detected = detectEncoding(sample, complete && head.length <= SNIFF_BYTES);
-  const text6 = createDecoder(detected.encoding).decode(sample.subarray(detected.bomBytes), complete && head.length <= SNIFF_BYTES);
-  if (text6.length === 0) return { ok: false, code: "empty", message: SNIFF_EMPTY };
-  let controls = 0;
-  for (let at2 = 0; at2 < text6.length; at2 += 1) {
-    const code2 = text6.charCodeAt(at2);
-    if (code2 === 0) return { ok: false, code: "binary", message: SNIFF_BINARY };
-    if (isControl2(code2)) controls += 1;
-  }
-  if (controls > Math.max(0, text6.length * CONTROL_SHARE_MAX)) return { ok: false, code: "binary", message: SNIFF_BINARY };
-  const lead = text6.trimStart();
-  if (lead.length === 0) return { ok: false, code: "empty", message: SNIFF_EMPTY };
-  if (lead.startsWith("<")) return { ok: false, code: "markup", message: SNIFF_MARKUP };
-  if (lead.startsWith("[") || lead.startsWith("{")) return { ok: true, format: "json", encoding: detected.encoding };
-  const format = detectDelimiter(text6, complete && head.length <= SNIFF_BYTES) === "	" ? "tsv" : "csv";
-  return { ok: true, format, encoding: detected.encoding };
-};
-
-// src/service/data/sources.ts
-var SOURCES_DIR = "sources";
-var SOURCES_LINKED = "This page's sources folder is a link or not a folder, so Design Chamber won't put files in it. Ask the agent to make it a plain folder.";
-var PAGE_CHANGED_ADD = "The agent changed this page. Add the file again.";
-var PAGE_CHANGED = "The agent changed this page while you were working. Try again.";
-var DATA_JSON_BROKEN = "data.json can't be read right now, so Design Chamber won't change it. Ask the agent to fix it, then try again.";
-var UNDO_GONE2 = "That can no longer be undone.";
-var DATASET_GONE = "That source isn't on this page any more.";
-var SHEETS_LATER = "Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.";
-var DATASETS_FULL = `This page already has ${DATA_DATASETS_MAX} sources, the most it can hold. Remove one first.`;
-var undoIdPattern = /^du_[0-9a-f]{20}$/;
-var busySentence = (name) => `${shownName(name)} is open in another app. Close it and try again.`;
-var codeOf20 = (error) => error?.code;
-var isRec12 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var EXTENSION = { csv: "csv", tsv: "tsv", json: "json" };
-var sourceNameFor = (name, format) => {
-  const clean5 = cleanReferenceName(typeof name === "string" ? name : "");
-  const dot = clean5.lastIndexOf(".");
-  const stem = (dot > 0 ? clean5.slice(0, dot) : clean5).replace(/[. ]+$/, "");
-  const candidate = `${stem === "" ? "data" : stem}.${EXTENSION[format]}`;
-  return isSourcePath(`${SOURCES_DIR}/${candidate}`) ? candidate : `data.${EXTENSION[format]}`;
-};
-var COLUMN_TYPES4 = /* @__PURE__ */ new Set(["number", "money", "percent", "date", "datetime", "text", "yesno"]);
-var READ_KEYS = {
-  header: /* @__PURE__ */ new Set([true, false]),
-  delimiter: /* @__PURE__ */ new Set([",", ";", "	", "|"]),
-  decimal: /* @__PURE__ */ new Set([".", ","]),
-  dateOrder: /* @__PURE__ */ new Set(["dmy", "mdy", "ymd"]),
-  encoding: /* @__PURE__ */ new Set(["utf-8", "utf-16le", "utf-16be", "windows-1252"])
-};
-var readOptionsOf = (value) => {
-  if (value === void 0) return {};
-  if (!isRec12(value)) throw new ApiError("bad-request", "The read options are not an object.");
-  const out = {};
-  for (const key of Object.keys(value)) {
-    const allowed = Object.hasOwn(READ_KEYS, key) ? READ_KEYS[key] : void 0;
-    if (allowed === void 0 || !allowed.has(value[key])) throw new ApiError("bad-request", `The read option "${key.slice(0, 40)}" isn't one Design Chamber knows.`);
-    out[key] = value[key];
-  }
-  return out;
-};
-var columnHintsOf = (value) => {
-  if (value === void 0) return [];
-  if (!Array.isArray(value) || value.length > DATA_COLUMNS_MAX) throw new ApiError("bad-request", `The columns are a list of at most ${DATA_COLUMNS_MAX}.`);
-  return value.map((one) => {
-    if (!isRec12(one) || typeof one.name !== "string" || one.name.length === 0 || one.name.length > DATA_LABEL_MAX || typeof one.type !== "string" || !COLUMN_TYPES4.has(one.type)) {
-      throw new ApiError("bad-request", 'Each column is { "name", "type" } with a type Design Chamber knows.');
-    }
-    return { name: one.name, type: one.type };
-  });
-};
-var hashing2 = (source, hash) => ({
-  async *[Symbol.asyncIterator]() {
-    for await (const chunk2 of source) {
-      hash.update(chunk2);
-      yield chunk2;
-    }
-  }
-});
-var yieldNow2 = () => new Promise((resolve) => setImmediate(resolve));
-var sniffFile = async (checked, size2) => {
-  const head = await plainFileHead(checked, SNIFF_BYTES);
-  const sniffed = sniffDataFile(head, size2 <= SNIFF_BYTES);
-  return sniffed.ok ? { ok: true, format: sniffed.format } : { ok: false, message: sniffed.message };
-};
-var readWhole = async (checked, name, size2, read2, columns2) => {
-  const hash = createHash43("sha256");
-  const result = await readSourceFile(hashing2(plainFileBytes(checked, DATA_FILE_BYTES_MAX), hash), { name, declaredBytes: size2, read: read2, columns: columns2, yieldBetweenChunks: yieldNow2 });
-  if (!result.ok) return { ok: false, message: result.refusal.message };
-  return { ok: true, table: result.table, sha: hash.digest("hex") };
-};
-var refusedPreview = (message) => ({ refused: message, encoding: "utf-8", delimiter: null, header: true, decimal: ".", dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
-var previewSource = (checked, format, size2) => {
-  if (format === "json" || size2 <= DATA_PREVIEW_BYTES) return plainFileBytes(checked, DATA_FILE_BYTES_MAX);
-  return {
-    async *[Symbol.asyncIterator]() {
-      const head = await plainFileHead(checked, DATA_PREVIEW_BYTES);
-      const cut = Math.max(head.lastIndexOf(10), head.lastIndexOf(13));
-      yield cut > 0 ? head.subarray(0, cut + 1) : head;
-    }
-  };
-};
-var previewFile = async (checked, name, size2, read2, localeDateOrder) => {
-  const sniffed = await sniffFile(checked, size2);
-  if (!sniffed.ok) return refusedPreview(sniffed.message);
-  const named3 = sourceNameFor(name, sniffed.format);
-  const result = await readSourceFile(previewSource(checked, sniffed.format, size2), {
-    name: named3,
-    declaredBytes: sniffed.format === "json" || size2 <= DATA_PREVIEW_BYTES ? size2 : DATA_PREVIEW_BYTES,
-    read: read2,
-    yieldBetweenChunks: yieldNow2,
-    // The order it answers (`dateOrder`) is this one when no date in the file decides it.
-    ...localeDateOrder === void 0 ? {} : { localeDateOrder }
-  });
-  if (!result.ok) return refusedPreview(result.refusal.message);
-  const table = result.table;
-  return {
-    refused: null,
-    encoding: table.encoding,
-    delimiter: table.delimiter,
-    header: table.header,
-    decimal: table.decimal,
-    dateOrder: table.dateOrder,
-    sheets: null,
-    columns: table.columns.map((column) => ({ name: column.name, type: column.type, bad: column.bad })),
-    rows: table.preview.slice(0, DATA_PREVIEW_ROWS),
-    duplicateNames: table.duplicateNames
-  };
-};
-var rawDefinitionOf = (page) => {
-  if (page.data.kind === "missing") return { raw: { schema: "design-chamber/data@1", datasets: [], parts: [] }, datasets: [] };
-  if (page.data.kind !== "ok" || page.parsed.definition === null) throw new ApiError("conflict", DATA_JSON_BROKEN);
-  if (page.parsed.readOnly) throw new ApiError("conflict", DATA_NEWER_WRITE);
-  let raw;
-  try {
-    raw = JSON.parse(dataJsonText(page.data.bytes));
-  } catch {
-    throw new ApiError("conflict", DATA_JSON_BROKEN);
-  }
-  if (!isRec12(raw)) throw new ApiError("conflict", DATA_JSON_BROKEN);
-  const datasets = Array.isArray(raw.datasets) ? raw.datasets : [];
-  return { raw, datasets };
-};
-var datasetIdsOf = (datasets) => datasets.flatMap((one) => isRec12(one) && typeof one.id === "string" ? [one.id] : []);
-var definitionBytes = (raw) => {
-  const bytes = Buffer.from(`${JSON.stringify(raw, null, 2)}
-`, "utf8");
-  if (bytes.byteLength > DATA_JSON_MAX_BYTES) throw new ApiError("invalid", `data.json would be larger than ${DATA_JSON_MAX_BYTES / (1024 * 1024)} MB with this change, so it wasn't made.`);
-  return bytes;
-};
-var writeDefinition = async (deps, page, bytes, staleMessage) => {
-  const file = await resolvePlainTarget(page.dir, [DATA_JSON_FILE], { allowAbsent: true });
-  recordOwnWrite(deps.ctx.selfWrites, page.slug, DATA_JSON_FILE, bytes);
-  for (const pause of [0, 50, 150, 400]) {
-    if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
-    const outcome = await replaceFileIfHashUnchanged(file, page.sha === "" ? null : page.sha, bytes);
-    if (outcome === "replaced") return;
-    if (outcome === "changed") {
-      deps.ctx.selfWrites.forget(page.slug, DATA_JSON_FILE);
-      throw new ApiError("stale", staleMessage);
-    }
-  }
-  deps.ctx.selfWrites.forget(page.slug, DATA_JSON_FILE);
-  throw new ApiError("conflict", busySentence(DATA_JSON_FILE));
-};
-var sourcesFolder = async (dir) => {
-  try {
-    await ensurePlainFolder(dir, SOURCES_DIR);
-  } catch (error) {
-    if (error instanceof FolderRefusedError) throw new ApiError("invalid", SOURCES_LINKED);
-    if (codeOf20(error) === "ENOENT") throw new ApiError("not-found", "This data page isn't there any more.");
-    throw error;
-  }
-  await resolveInside(dir, [SOURCES_DIR]);
-};
-var sourceNames = async (dir) => {
-  const folder = path67.join(dir, SOURCES_DIR);
-  const info = await lstat42(folder).catch(() => null);
-  if (info === null || !info.isDirectory()) return [];
-  return readdir31(folder).catch(() => []);
-};
-var plannedName = (wanted, taken2) => uniqueReferenceName(wanted, [...taken2]) ?? wanted;
-var moveIntoSources = async (dir, from, wanted) => {
-  await sourcesFolder(dir);
-  const taken2 = await readdir31(path67.join(dir, SOURCES_DIR)).catch(() => []);
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const name = uniqueReferenceName(wanted, taken2);
-    if (name === null || !isSourcePath(`${SOURCES_DIR}/${name}`)) break;
-    const target = await resolvePlainTarget(dir, [SOURCES_DIR, name], { allowAbsent: true });
-    const outcome = await moveNoReplace(from, target);
-    if (outcome === "moved") return name;
-    if (outcome === "busy") throw new ApiError("conflict", busySentence(wanted));
-    taken2.push(name);
-  }
-  throw new ApiError("conflict", "Couldn't find a free name for this file in the sources folder. Try again.");
-};
-var stampOf3 = (date) => {
-  const two = (n2) => String(n2).padStart(2, "0");
-  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
-};
-var trashSource = async (deps, slug, file, name) => {
-  const root = deps.ctx.settings.root();
-  const trashRoot = await resolveInside(root, [".trash"]);
-  await mkdir28(trashRoot, { recursive: true });
-  const base2 = `${slug}-sources-${stampOf3(new Date(deps.now()))}`;
-  let folderName = base2;
-  for (let suffix = 2; ; suffix += 1) {
-    try {
-      await mkdir28(path67.join(trashRoot, folderName));
-      break;
-    } catch (error) {
-      if (codeOf20(error) !== "EEXIST" || suffix > 99) throw error;
-      folderName = `${base2}-${suffix}`;
-    }
-  }
-  const folder = await resolveInside(root, [".trash", folderName]);
-  const target = path67.join(folder, name);
-  const outcome = await moveNoReplace(file, target);
-  if (outcome !== "moved") {
-    await rmdir2(folder).catch(() => void 0);
-    throw new ApiError("conflict", outcome === "busy" ? busySentence(name) : "Couldn't move the old file to the trash. Try again.");
-  }
-  return { folder, target };
-};
-var forgetPage = (deps, page, files2) => {
-  deps.forget(page.slug);
-  deps.ctx.hub.emit({ slug: page.slug, kind: "files", files: files2, origin: "user", writer: "data" });
-};
-var takeUpload = async (deps, uploadId, name, read2, columns2) => {
-  if (typeof uploadId !== "string") throw new ApiError("bad-request", 'Name the upload with "uploadId".');
-  const claimed = await deps.staged.claim(uploadId, "data-file");
-  try {
-    const sniffed = await sniffFile(claimed, claimed.size);
-    if (!sniffed.ok) throw new ApiError("invalid", sniffed.message);
-    const finalName = sourceNameFor(name, sniffed.format);
-    const whole = await readWhole(claimed, finalName, claimed.size, read2, columns2);
-    if (!whole.ok) throw new ApiError("invalid", whole.message);
-    return { claimed, format: sniffed.format, name: finalName, table: whole.table, sha: whole.sha };
-  } catch (error) {
-    await claimed.release();
-    throw error;
-  }
-};
-var pageSourceSizes = async (page, except) => {
-  const sizes = [];
-  for (const dataset of page.definition.datasets) {
-    if (dataset.id === except || dataset.source.kind !== "file") continue;
-    const found = await statPlain(page.dir, dataset.source.path.split("/"));
-    if (found.kind === "ok") sizes.push(found.size);
-  }
-  return sizes;
-};
-var withPath = (datasets, datasetId, name) => datasets.map((one) => isRec12(one) && one.id === datasetId && isRec12(one.source) ? { ...one, source: { ...one.source, path: `${SOURCES_DIR}/${name}` } } : one);
-var newDatasetEntry = (id2, title, name, table, read2, hints) => {
-  const columns2 = table.columns.map((column) => {
-    const picked = hints.find((hint) => hint.name.toLowerCase() === column.name.toLowerCase());
-    const type = picked?.type ?? column.type;
-    return { name: column.name, type, ...type === "money" && column.currency !== void 0 ? { currency: column.currency } : {} };
-  });
-  return { id: id2, title, columns: columns2, source: { kind: "file", path: `${SOURCES_DIR}/${name}`, ...Object.keys(read2).length > 0 ? { read: read2 } : {} } };
-};
-var addSource = async (deps, slug, dir, body) => {
-  let release = null;
-  try {
-    if (typeof body.baseSha !== "string" || !/^([0-9a-f]{64})?$/.test(body.baseSha)) throw new ApiError("bad-request", 'Say which data.json you saw with "baseSha".');
-    if (typeof body.name !== "string" || body.name.length === 0 || body.name.length > 255) throw new ApiError("bad-request", "Give the file's name (at most 255 characters).");
-    if (body.sheet !== void 0) throw new ApiError("invalid", SHEETS_LATER);
-    const read2 = readOptionsOf(body.read);
-    const hints = columnHintsOf(body.columns);
-    const name = body.name;
-    const baseSha = body.baseSha;
-    await deps.versions.userEdit(slug, "user-edit", {
-      staleMessage: PAGE_CHANGED_ADD,
-      precheck: async () => {
-        const page = await readPage(slug, dir);
-        if (page.sha !== baseSha) throw new ApiError("stale", PAGE_CHANGED_ADD);
-        const raw = rawDefinitionOf(page);
-        if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError("invalid", DATASETS_FULL);
-        const taken2 = await takeUpload(deps, body.uploadId, name, read2, hints);
-        release = taken2.claimed.release;
-        const pageCap = checkPageSourcesBytes([...await pageSourceSizes(page, null), taken2.claimed.size]);
-        if (pageCap !== null) throw new ApiError("invalid", pageCap.message);
-        const planned = plannedName(taken2.name, await sourceNames(dir));
-        definitionBytes({ ...raw.raw, datasets: [...raw.datasets, newDatasetEntry(datasetIdFor(planned, datasetIdsOf(raw.datasets)), datasetTitleFor(name), planned, taken2.table, read2, hints)] });
-        return { page, raw, taken: taken2 };
-      },
-      apply: async ({ page, raw, taken: taken2 }) => {
-        const saved = await moveIntoSources(dir, taken2.claimed.file, taken2.name);
-        const id2 = datasetIdFor(saved, datasetIdsOf(raw.datasets));
-        raw.raw.datasets = [...raw.datasets, newDatasetEntry(id2, datasetTitleFor(name), saved, taken2.table, read2, hints)];
-        let bytes;
-        try {
-          bytes = definitionBytes(raw.raw);
-        } catch (error) {
-          await moveNoReplace(path67.join(dir, SOURCES_DIR, saved), taken2.claimed.file).catch(() => void 0);
-          throw error;
-        }
-        try {
-          await writeDefinition(deps, page, bytes, PAGE_CHANGED_ADD);
-        } finally {
-          forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`]);
-        }
-        return { response: { id: id2 }, written: [[DATA_JSON_FILE, bytes]] };
-      }
-    });
-  } finally {
-    if (release !== null) await release();
-    else if (typeof body.uploadId === "string") await deps.staged.discard(body.uploadId);
-  }
-};
-var replaceSource = async (deps, slug, dir, datasetId, body) => {
-  let release = null;
-  try {
-    await deps.versions.userEdit(slug, "user-edit", {
-      staleMessage: PAGE_CHANGED,
-      precheck: async () => {
-        const page = await readPage(slug, dir);
-        const dataset = page.definition.datasets.find((one) => one.id === datasetId);
-        if (dataset === void 0) throw new ApiError("not-found", DATASET_GONE);
-        if (dataset.source.kind !== "file") throw new ApiError("invalid", "Only a file source can be replaced with a file.");
-        if (page.parsed.readOnly) throw new ApiError("conflict", DATA_NEWER_WRITE);
-        const oldName = sourceFileName(dataset.source.path);
-        const read2 = dataset.source.read ?? {};
-        const hints = dataset.columns.map((column) => ({ name: column.name, type: column.type, ...column.currency !== void 0 ? { currency: column.currency } : {} }));
-        const taken2 = await takeUpload(deps, body.uploadId, oldName, read2, hints);
-        release = taken2.claimed.release;
-        const pageCap = checkPageSourcesBytes([...await pageSourceSizes(page, datasetId), taken2.claimed.size]);
-        if (pageCap !== null) throw new ApiError("invalid", pageCap.message);
-        const raw = nameKey3(taken2.name) === nameKey3(oldName) ? null : rawDefinitionOf(page);
-        if (raw !== null) definitionBytes({ ...raw.raw, datasets: withPath(raw.datasets, datasetId, plannedName(taken2.name, (await sourceNames(dir)).filter((one) => nameKey3(one) !== nameKey3(oldName)))) });
-        return { page, oldName, taken: taken2, raw };
-      },
-      apply: async ({ page, oldName, taken: taken2, raw }) => {
-        await sourcesFolder(dir);
-        const old = await statPlain(dir, [SOURCES_DIR, oldName]);
-        if (old.kind === "link") throw new ApiError("invalid", `${shownName(oldName)} is a link, so Design Chamber won't replace it. Ask the agent to make it a plain file.`);
-        const trashed = old.kind === "ok" ? await trashSource(deps, slug, old.file, oldName) : null;
-        let saved;
-        try {
-          saved = await moveIntoSources(dir, taken2.claimed.file, raw === null ? oldName : taken2.name);
-        } catch (error) {
-          if (trashed !== null && old.kind === "ok") {
-            await moveNoReplace(trashed.target, old.file).catch(() => void 0);
-            await rmdir2(trashed.folder).catch(() => void 0);
-          }
-          throw error;
-        }
-        const written = [];
-        if (raw !== null || saved !== oldName) {
-          try {
-            const definition = raw ?? rawDefinitionOf(page);
-            definition.raw.datasets = withPath(definition.datasets, datasetId, saved);
-            const bytes = definitionBytes(definition.raw);
-            await writeDefinition(deps, page, bytes, PAGE_CHANGED);
-            written.push([DATA_JSON_FILE, bytes]);
-          } catch (error) {
-            await moveNoReplace(path67.join(dir, SOURCES_DIR, saved), taken2.claimed.file).catch(() => void 0);
-            if (trashed !== null && old.kind === "ok") {
-              await moveNoReplace(trashed.target, old.file).catch(() => void 0);
-              await rmdir2(trashed.folder).catch(() => void 0);
-            }
-            throw error;
-          } finally {
-            forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`, `${SOURCES_DIR}/${oldName}`]);
-          }
-        } else {
-          forgetPage(deps, page, [`${SOURCES_DIR}/${saved}`]);
-        }
-        return { response: { saved }, written };
-      }
-    });
-  } finally {
-    if (release !== null) await release();
-    else if (typeof body.uploadId === "string") await deps.staged.discard(body.uploadId);
-  }
-};
-var sweepUndos = (undos, now) => {
-  for (const [id2, undo] of undos) if (undo.until < now) undos.delete(id2);
-};
-var removeSource = async (deps, undos, slug, dir, datasetId, body) => {
-  if (typeof body.baseSha !== "string" || !/^[0-9a-f]{64}$/.test(body.baseSha)) throw new ApiError("bad-request", 'Say which data.json you saw with "baseSha".');
-  const baseSha = body.baseSha;
-  const result = await deps.versions.userEdit(slug, "user-edit", {
-    staleMessage: PAGE_CHANGED,
-    precheck: async () => {
-      const page = await readPage(slug, dir);
-      if (page.sha !== baseSha) throw new ApiError("stale", PAGE_CHANGED);
-      const raw = rawDefinitionOf(page);
-      const index = raw.datasets.findIndex((one) => isRec12(one) && one.id === datasetId);
-      const dataset = page.definition.datasets.find((one) => one.id === datasetId);
-      if (index < 0 || dataset === void 0) throw new ApiError("not-found", DATASET_GONE);
-      const rel = dataset.source.kind === "file" ? dataset.source.path : dataset.source.kind === "saved" ? `saved/${datasetId}.json` : null;
-      const entry = raw.datasets[index];
-      const bytes = definitionBytes({ ...raw.raw, datasets: raw.datasets.filter((_one, at2) => at2 !== index) });
-      return { page, entry, index, rel, bytes };
-    },
-    apply: async ({ page, entry, index, rel, bytes }) => {
-      let trashed = null;
-      if (rel !== null) {
-        const found = await statPlain(dir, rel.split("/"));
-        if (found.kind === "link") throw new ApiError("invalid", `${shownName(sourceFileName(rel))} is a link, so Design Chamber won't move it. Ask the agent to remove it.`);
-        if (found.kind === "ok") trashed = { ...await trashSource(deps, slug, found.file, sourceFileName(rel)), name: sourceFileName(rel), rel };
-      }
-      try {
-        await writeDefinition(deps, page, bytes, PAGE_CHANGED);
-      } catch (error) {
-        if (trashed !== null) {
-          await moveNoReplace(trashed.target, path67.join(dir, ...trashed.rel.split("/"))).catch(() => void 0);
-          await rmdir2(trashed.folder).catch(() => void 0);
-        }
-        throw error;
-      }
-      forgetPage(deps, page, [DATA_JSON_FILE, ...rel === null ? [] : [rel]]);
-      const now = deps.now();
-      sweepUndos(undos, now);
-      const undoId = `du_${randomBytes18(10).toString("hex")}`;
-      undos.set(undoId, { slug, root: deps.ctx.settings.root(), entry, index, trashed, until: now + DATA_UNDO_MS });
-      const written = [[DATA_JSON_FILE, bytes]];
-      if (rel !== null) written.push([rel, null]);
-      return { response: { undoId }, written };
-    }
-  });
-  return result.response;
-};
-var undoRemove = async (deps, undos, slug, dir, body) => {
-  if (typeof body.undoId !== "string" || !undoIdPattern.test(body.undoId)) throw new ApiError("not-found", UNDO_GONE2);
-  const undoId = body.undoId;
-  sweepUndos(undos, deps.now());
-  const undo = undos.get(undoId);
-  if (undo === void 0 || undo.slug !== slug || !samePath2(undo.root, deps.ctx.settings.root())) throw new ApiError("not-found", UNDO_GONE2);
-  try {
-    await undoSteps(deps, undos, undoId, undo, slug, dir);
-  } catch (error) {
-    if (!(error instanceof ApiError && error.message === UNDO_GONE2) && !undos.has(undoId)) undos.set(undoId, undo);
-    throw error;
-  }
-};
-var undoSteps = async (deps, undos, undoId, undo, slug, dir) => {
-  await deps.versions.userEdit(slug, "user-edit", {
-    staleMessage: PAGE_CHANGED,
-    precheck: async () => {
-      if (!undos.delete(undoId)) throw new ApiError("not-found", UNDO_GONE2);
-      const page = await readPage(slug, dir);
-      const raw = rawDefinitionOf(page);
-      const entry = isRec12(undo.entry) ? { ...undo.entry } : null;
-      if (entry === null) throw new ApiError("not-found", UNDO_GONE2);
-      if (datasetIdsOf(raw.datasets).includes(String(entry.id))) throw new ApiError("conflict", "A source with that name was added meanwhile, so the old one can't come back.");
-      if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError("invalid", DATASETS_FULL);
-      let trashed = null;
-      if (undo.trashed !== null) {
-        const root = undo.root;
-        trashed = await resolvePlainTarget(root, [".trash", path67.basename(undo.trashed.folder), undo.trashed.name]).catch(() => null);
-        if (trashed === null || !samePath2(trashed, undo.trashed.target)) throw new ApiError("not-found", UNDO_GONE2);
-      }
-      return { page, raw, entry, trashed };
-    },
-    apply: async ({ page, raw, entry, trashed }) => {
-      const written = [];
-      let restored = null;
-      if (trashed !== null && undo.trashed !== null) {
-        if (undo.trashed.rel.startsWith(`${SOURCES_DIR}/`)) {
-          const back = await moveIntoSources(dir, trashed, undo.trashed.name);
-          restored = path67.join(dir, SOURCES_DIR, back);
-          if (back !== undo.trashed.name && isRec12(entry.source)) entry.source = { ...entry.source, path: `${SOURCES_DIR}/${back}` };
-        } else {
-          await ensurePlainFolder(dir, "saved").catch((error) => {
-            throw error instanceof FolderRefusedError ? new ApiError("invalid", "This page's saved folder is a link or not a folder.") : error;
-          });
-          const target = await resolvePlainTarget(dir, undo.trashed.rel.split("/"), { allowAbsent: true });
-          const outcome = await moveNoReplace(trashed, target);
-          if (outcome !== "moved") throw new ApiError("conflict", "The saved rows were written again meanwhile, so the old ones stay in the trash.");
-          restored = target;
-        }
-      }
-      const datasets = [...raw.datasets];
-      datasets.splice(Math.min(undo.index, datasets.length), 0, entry);
-      raw.raw.datasets = datasets;
-      let bytes;
-      try {
-        bytes = definitionBytes(raw.raw);
-        await writeDefinition(deps, page, bytes, PAGE_CHANGED);
-      } catch (error) {
-        if (restored !== null && trashed !== null) await moveNoReplace(restored, trashed).catch(() => void 0);
-        throw error;
-      }
-      if (undo.trashed !== null) await rmdir2(undo.trashed.folder).catch(() => void 0);
-      written.push([DATA_JSON_FILE, bytes]);
-      forgetPage(deps, page, [DATA_JSON_FILE]);
-      return { response: null, written };
-    }
-  });
-};
-var previewUpload = async (staged, uploadId, read2, name, localeDateOrder) => {
-  const file = await staged.peek(uploadId, "data-file");
-  return previewFile(file, name, file.size, read2, localeDateOrder);
-};
-var previewDataset = async (page, datasetId, read2, localeDateOrder) => {
-  const dataset = page.definition.datasets.find((one) => one.id === datasetId);
-  if (dataset === void 0) throw new ApiError("not-found", DATASET_GONE);
-  if (dataset.source.kind !== "file") throw new ApiError("invalid", "Only a file source has a file to preview.");
-  const name = sourceFileName(dataset.source.path);
-  const found = await statPlain(page.dir, dataset.source.path.split("/"));
-  if (found.kind === "missing") return refusedPreview(`${shownName(name)} isn't in this page's sources folder.`);
-  if (found.kind !== "ok") return refusedPreview(`${shownName(name)} is a link or not a plain file, so Design Chamber won't read it.`);
-  return previewFile(found, name, found.size, { ...dataset.source.read ?? {}, ...read2 }, localeDateOrder);
-};
-
-// src/service/data/service.ts
-var byContext2 = /* @__PURE__ */ new WeakMap();
-var ensureDataService = (ctx, options) => {
-  const existing = byContext2.get(ctx);
-  if (existing !== void 0) return existing;
-  const engine = options.engine ?? createDataEngine({ yieldNow: setImmediateYield });
-  const chains = /* @__PURE__ */ new Map();
-  const service2 = {
-    engine,
-    staged: ensureStagedUploads(ctx),
-    versions: ensureArtifactVersions(ctx),
-    undos: /* @__PURE__ */ new Map(),
-    keyFile: options.keyFile,
-    dateOrder: () => windowDateOrder(options.viewFile === void 0 ? viewFileBeside(options.keyFile) : options.viewFile),
-    now: options.now ?? Date.now,
-    locked(slug, fn) {
-      const previous = chains.get(slug) ?? Promise.resolve();
-      const run2 = previous.then(fn, fn);
-      const settled = run2.catch(() => void 0);
-      chains.set(slug, settled);
-      void settled.then(() => {
-        if (chains.get(slug) === settled) chains.delete(slug);
-      });
-      return run2;
-    }
-  };
-  const unsubscribe = ctx.hub.subscribe((event) => {
-    if (event.kind === "root") engine.store.drop();
-    else if (event.slug !== null && (event.kind === "files" || event.kind === "removed" || event.kind === "added" || event.kind === "versions")) engine.store.drop(pageKeyPrefix(event.slug));
-  });
-  const offRoot = ctx.settings.onRootChange(() => {
-    engine.store.drop();
-    engine.clear();
-    service2.undos.clear();
-  });
-  ctx.onDispose(() => {
-    unsubscribe();
-    offRoot();
-  });
-  byContext2.set(ctx, service2);
-  return service2;
-};
-
-// src/service/routes/data.ts
-var NOT_A_DATA_PAGE_MESSAGE = "That item isn't a data page.";
-var assertDataPage = async (ctx, slug) => {
-  const item2 = await ensureArtifactStore(ctx).assertKnownType(slug);
-  if (item2.as !== "artifact" || item2.type !== "data") throw new ApiError("conflict", NOT_A_DATA_PAGE_MESSAGE);
-  return item2;
-};
-var assertDataId = (value) => {
-  if (!DATA_ID_PATTERN.test(value)) throw new ApiError("bad-request", "That isn't a dataset or part name.");
-  return value;
-};
-var assertRunId = (value) => {
-  if (!DATA_RUN_ID_PATTERN.test(value)) throw new ApiError("bad-request", "That isn't a refresh run.");
-  return value;
-};
-var isRec13 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var bodyOf3 = (body, allowed) => {
-  if (body === void 0 || body === null) return {};
-  if (!isRec13(body)) throw new ApiError("bad-request", "The request body must be an object.");
-  for (const key of Object.keys(body)) {
-    if (!allowed.includes(key)) throw new ApiError("bad-request", `This request has no "${key.slice(0, 40)}".`);
-  }
-  return body;
-};
-var idOf4 = (value, what) => {
-  if (typeof value !== "string" || !DATA_ID_PATTERN.test(value)) throw new ApiError("bad-request", `That isn't a ${what} name.`);
-  return value;
-};
-var label2 = (value) => typeof value === "string" && value.length <= DATA_LABEL_MAX;
-var isoDay2 = (value) => value === void 0 || typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-var filtersOf = (value) => {
-  if (value === void 0) return {};
-  if (!isRec13(value)) throw new ApiError("bad-request", "The filters are an object of filter values.");
-  const keys = Object.keys(value);
-  if (keys.length > DATA_FILTERS_MAX) throw new ApiError("bad-request", `A page has at most ${DATA_FILTERS_MAX} filters.`);
-  const out = /* @__PURE__ */ Object.create(null);
-  for (const key of keys) {
-    idOf4(key, "filter");
-    const one = value[key];
-    if (label2(one)) out[key] = one;
-    else if (Array.isArray(one) && one.length <= DATA_FILTER_OPTIONS_MAX && one.every(label2)) out[key] = [...one];
-    else if (isRec13(one) && Object.keys(one).every((k) => k === "from" || k === "to") && isoDay2(one.from) && isoDay2(one.to)) {
-      out[key] = { ...typeof one.from === "string" ? { from: one.from } : {}, ...typeof one.to === "string" ? { to: one.to } : {} };
-    } else throw new ApiError("bad-request", "That filter value isn't one Design Chamber reads.");
-  }
-  return out;
-};
-var clicksOf = (value) => {
-  if (value === void 0) return void 0;
-  if (!Array.isArray(value) || value.length > DATA_FILTERS_MAX) throw new ApiError("bad-request", "The clicks are a short list.");
-  return value.map((one) => {
-    if (!isRec13(one) || Object.keys(one).some((k) => k !== "column" && k !== "value") || !label2(one.column) || !label2(one.value)) throw new ApiError("bad-request", 'A click is { "column", "value" }.');
-    return { column: one.column, value: one.value };
-  });
-};
-var traceRefOf = (value) => {
-  const parsed = parseTraceRef(value);
-  if ("refused" in parsed) throw new ApiError("bad-request", parsed.refused);
-  return parsed.ref;
-};
-var refuseVersion = (value) => {
-  if (value !== void 0) throw new ApiError("invalid", "Numbers for an older version can't be shown in this version of Design Chamber.");
-};
-var optionsOf = (page, datasets) => ({ definition: page.definition, datasets });
-var engineInput = async (page, localeDateOrder) => optionsOf(page, await pageDatasets(page, localeDateOrder));
-function registerDataRoutes(router, ctx, options) {
-  const service2 = () => ensureDataService(ctx, options);
-  const sourceDeps = () => {
-    const data = service2();
-    return { ctx, staged: data.staged, versions: data.versions, forget: (slug) => data.engine.store.drop(pageKeyPrefix(slug)), now: data.now };
-  };
-  const inputOf = async (page) => engineInput(page, await service2().dateOrder());
-  const keyNow = async () => readDataKey(service2().keyFile).catch(() => null);
-  const pageNow = async (item2) => {
-    const page = await readPage(item2.slug, item2.dir);
-    return pageResponse(page, await readLive(item2.dir, item2.slug, await keyNow()), service2().engine.store, await service2().dateOrder());
-  };
-  const offParts = registerPartPictures(
-    createPartPictures({
-      root: () => ctx.settings.root(),
-      locate: async (slug) => {
-        try {
-          const item2 = await assertDataPage(ctx, slug);
-          return { slug: item2.slug, dir: item2.dir };
-        } catch (error) {
-          if (error instanceof ApiError) return null;
-          throw error;
-        }
-      },
-      read: readPage,
-      input: inputOf,
-      engine: () => service2().engine,
-      asOfLine: async (iso2) => asOfLine(iso2, { locale: dataCheckLocale(await readWindowLocale(viewFileBeside(options.keyFile))).locale, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
-    })
-  );
-  ctx.onDispose(offParts);
-  setDataExportSource(ctx, {
-    locate: async (slug) => {
-      const item2 = await assertDataPage(ctx, slug);
-      return { slug: item2.slug, dir: item2.dir };
-    },
-    read: readPage,
-    input: inputOf,
-    engine: () => service2().engine,
-    viewFile: () => viewFileBeside(options.keyFile)
-  });
-  router.on("GET /data/:slug", async ({ params }) => pageNow(await assertDataPage(ctx, params.slug)));
-  router.on("POST /data/:slug/query", async ({ params, body }) => {
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["filters", "clicks", "version", "parts", "view", "step"]);
-    const filters = filtersOf(input.filters);
-    const clicks = clicksOf(input.clicks);
-    refuseVersion(input.version);
-    const view = input.view ?? "dashboard";
-    if (view !== "dashboard" && view !== "story") throw new ApiError("bad-request", 'Ask for the "dashboard" or the "story".');
-    let parts;
-    if (input.parts !== void 0) {
-      if (!Array.isArray(input.parts) || input.parts.length > DATA_PARTS_MAX) throw new ApiError("bad-request", `Ask for at most ${DATA_PARTS_MAX} parts.`);
-      parts = input.parts.map((one) => idOf4(one, "part"));
-    }
-    const step = input.step === void 0 ? void 0 : idOf4(input.step, "story step");
-    const page = await readPage(item2.slug, item2.dir);
-    return service2().engine.query({
-      ...await inputOf(page),
-      body: { filters, view, ...clicks !== void 0 ? { clicks } : {}, ...parts !== void 0 ? { parts } : {}, ...step !== void 0 ? { step } : {} }
-    });
-  });
-  router.on("POST /data/:slug/trace", async ({ params, body }) => {
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["ref", "filters", "version"]);
-    const ref = traceRefOf(input.ref);
-    const filters = filtersOf(input.filters);
-    refuseVersion(input.version);
-    const page = await readPage(item2.slug, item2.dir);
-    const traced = await service2().engine.trace({ ...await inputOf(page), body: { filters, view: "dashboard" } }, ref);
-    if (!traced.ok) throw new ApiError("not-found", traced.message);
-    const trace = traced.trace;
-    const dataset = page.definition.datasets.find((one) => one.id === trace.dataset.id);
-    const source = dataset?.source;
-    const text6 = source === void 0 ? trace.dataset.title : source.kind === "file" ? sourceFileName(source.path) : source.kind === "saved" ? "Rows saved in this page" : source.kind === "calc" ? `Worked out from ${page.definition.datasets.find((one) => one.id === source.from)?.title ?? source.from}` : trace.dataset.title;
-    return {
-      // A value that can't be worked out shows why beside it; otherwise the reason is the engine's alone.
-      shown: trace.raw === null && trace.reason !== null ? `${trace.shown} (${trace.reason})` : trace.shown,
-      raw: trace.raw,
-      dataset: trace.dataset,
-      columns: trace.columns,
-      rowsUsed: trace.rowsUsed,
-      rowsTotal: trace.rowsTotal,
-      filters: trace.filters,
-      formula: trace.formula,
-      source: { kind: source?.kind ?? "file", text: text6, lines: text6.split("\n").length, age: null, mark: null },
-      ...trace.group === void 0 ? {} : { group: trace.group }
-    };
-  });
-  router.on("POST /data/:slug/rows", async ({ params, body }) => {
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["dataset", "ref", "filters", "offset", "limit"]);
-    const dataset = input.dataset === void 0 ? void 0 : idOf4(input.dataset, "dataset");
-    const ref = input.ref === void 0 ? void 0 : traceRefOf(input.ref);
-    if (dataset === void 0 && ref === void 0) throw new ApiError("bad-request", "Ask for the rows of a dataset or of a number.");
-    const filters = filtersOf(input.filters);
-    const offset = input.offset;
-    const limit = input.limit;
-    if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0 || offset > DATA_ROWS_MAX) throw new ApiError("bad-request", "The offset is a whole number from 0.");
-    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > DATA_TABLE_PAGE_ROWS) throw new ApiError("bad-request", `Ask for 1 to ${DATA_TABLE_PAGE_ROWS} rows at a time.`);
-    if (ref !== void 0 && offset >= DATA_SHOW_ROWS_MAX) throw new ApiError("bad-request", `A number shows its first ${DATA_SHOW_ROWS_MAX} rows.`);
-    const page = await readPage(item2.slug, item2.dir);
-    if (dataset !== void 0 && !page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError("not-found", "That dataset isn't on this page.");
-    const rows = await service2().engine.rows({ ...await inputOf(page), body: { filters, view: "dashboard" } }, { ...dataset !== void 0 ? { dataset } : {}, ...ref !== void 0 ? { ref } : {}, offset, limit });
-    if (!rows.ok) throw new ApiError("invalid", rows.message);
-    return { columns: rows.columns, rows: rows.rows, total: rows.total, ...rows.text === void 0 ? {} : { text: rows.text } };
-  });
-  router.on("GET /data/:slug/parts/:part/picture", async ({ params, query }) => {
-    assertDataId(params.part);
-    const item2 = await assertDataPage(ctx, params.slug);
-    const asked = {};
-    for (const key of new Set(query.keys())) {
-      if (query.getAll(key).length > 1) throw new ApiError("bad-request", `Give "${key.slice(0, 40)}" once.`);
-      asked[key] = query.get(key) ?? void 0;
-    }
-    const size2 = pictureSizeOf(asked);
-    const page = await readPage(item2.slug, item2.dir);
-    return partPicture(service2().engine, await inputOf(page), params.part, size2);
-  });
-  router.on("POST /data/:slug/sources/preview", async ({ params, body }) => {
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["uploadId", "dataset", "read", "sheet", "name"]);
-    if (input.uploadId === void 0 === (input.dataset === void 0)) throw new ApiError("bad-request", "Preview an upload or one of the page's sources, one of the two.");
-    if (input.sheet !== void 0) throw new ApiError("invalid", "Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.");
-    const read2 = readOptionsOf(input.read);
-    const uploadId = input.uploadId;
-    if (uploadId !== void 0 && (typeof uploadId !== "string" || !UPLOAD_ID_PATTERN.test(uploadId))) throw new ApiError("not-found", "That upload is gone or has expired. Add the file again.");
-    const dataset = input.dataset === void 0 ? void 0 : idOf4(input.dataset, "dataset");
-    const name = typeof input.name === "string" && input.name.length <= 255 ? input.name : "data.csv";
-    const order = await service2().dateOrder();
-    if (typeof uploadId === "string") return previewUpload(service2().staged, uploadId, read2, name, order);
-    return previewDataset(await readPage(item2.slug, item2.dir), dataset, read2, order);
-  });
-  router.on("POST /data/:slug/sources", async ({ params, body }) => {
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["uploadId", "name", "read", "sheet", "columns", "baseSha"]);
-    await addSource(sourceDeps(), item2.slug, item2.dir, { uploadId: input.uploadId, name: input.name, read: input.read, columns: input.columns, baseSha: input.baseSha, ...input.sheet !== void 0 ? { sheet: input.sheet } : {} });
-    return pageNow(item2);
-  });
-  router.on("POST /data/:slug/sources/:dataset/replace", async ({ params, body }) => {
-    assertDataId(params.dataset);
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["uploadId"]);
-    await replaceSource(sourceDeps(), item2.slug, item2.dir, params.dataset, { uploadId: input.uploadId });
-    return pageNow(item2);
-  });
-  router.on("POST /data/:slug/sources/:dataset/remove", async ({ params, body }) => {
-    assertDataId(params.dataset);
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["baseSha"]);
-    return removeSource(sourceDeps(), service2().undos, item2.slug, item2.dir, params.dataset, { baseSha: input.baseSha });
-  });
-  router.on("POST /data/:slug/sources/undo", async ({ params, body }) => {
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["undoId"]);
-    await undoRemove(sourceDeps(), service2().undos, item2.slug, item2.dir, { undoId: input.undoId });
-    return pageNow(item2);
-  });
-  router.on("GET /data/:slug/approvals", async ({ params }) => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("POST /data/:slug/approvals", async ({ params }) => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("DELETE /data/:slug/approvals/:dataset", async ({ params }) => {
-    assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("POST /data/:slug/held/:dataset", async ({ params }) => {
-    assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("POST /data/:slug/refresh", async ({ params }) => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("GET /data/:slug/refresh", async ({ params }) => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("DELETE /data/:slug/refresh/:runId", async ({ params }) => {
-    assertRunId(params.runId);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("POST /data/:slug/refresh/:runId/wait", async ({ params }) => {
-    assertRunId(params.runId);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("PATCH /data/:slug/settings", async ({ params, body }) => {
-    const item2 = await assertDataPage(ctx, params.slug);
-    const input = bodyOf3(body, ["cacheAge", "cacheAgeBySource", "refreshOnOpen", "noticeShown"]);
-    if (Object.keys(input).length === 0) throw new ApiError("bad-request", "Say which setting to change.");
-    const age = (value) => {
-      if (value === null) return null;
-      if (typeof value !== "string" || !CACHE_AGES2.has(value)) throw new ApiError("bad-request", "That isn't a cache age Design Chamber knows.");
-      return value;
-    };
-    const cacheAge = input.cacheAge === void 0 ? void 0 : age(input.cacheAge);
-    let bySource;
-    if (input.cacheAgeBySource !== void 0) {
-      if (!isRec13(input.cacheAgeBySource) || Object.keys(input.cacheAgeBySource).length > DATA_DATASETS_MAX) throw new ApiError("bad-request", "The cache ages are an object of source names.");
-      bySource = /* @__PURE__ */ Object.create(null);
-      for (const [id2, value] of Object.entries(input.cacheAgeBySource)) bySource[idOf4(id2, "dataset")] = age(value);
-    }
-    if (input.refreshOnOpen !== void 0 && typeof input.refreshOnOpen !== "boolean") throw new ApiError("bad-request", '"refreshOnOpen" is true or false.');
-    if (input.noticeShown !== void 0 && input.noticeShown !== true) throw new ApiError("bad-request", '"noticeShown" can only be set to true.');
-    const data = service2();
-    await data.locked(item2.slug, async () => {
-      const page = await readPage(item2.slug, item2.dir);
-      if (bySource !== void 0) {
-        for (const id2 of Object.keys(bySource)) {
-          if (!page.definition.datasets.some((one) => one.id === id2)) throw new ApiError("not-found", "That source isn't on this page any more.");
-        }
-      }
-      let key;
-      try {
-        key = await ensureDataKey(data.keyFile);
-      } catch (error) {
-        const reason = error instanceof DataKeyError ? error.message : "its settings folder could not be written";
-        ctx.log.warn("data.key-unavailable", { slug: item2.slug, code: error instanceof DataKeyError ? "key" : error.code ?? "error" });
-        throw new ApiError(error instanceof DataKeyError ? "invalid" : "internal", `Design Chamber couldn't save your settings: ${reason}.`);
-      }
-      const before = await readLive(item2.dir, item2.slug, key);
-      const next = { ...before.live, settings: { ...before.live.settings, cacheAgeBySource: { ...before.live.settings.cacheAgeBySource } } };
-      if (cacheAge !== void 0) next.settings.cacheAge = cacheAge;
-      if (bySource !== void 0) {
-        for (const [id2, value] of Object.entries(bySource)) {
-          if (value === null) delete next.settings.cacheAgeBySource[id2];
-          else next.settings.cacheAgeBySource[id2] = value;
-        }
-      }
-      if (input.refreshOnOpen !== void 0) next.settings.refreshOnOpen = input.refreshOnOpen === true;
-      if (input.noticeShown === true) next.noticeShown = true;
-      await writeLive(item2.dir, item2.slug, key, before, next);
-    });
-    ctx.hub.emit({ slug: item2.slug, kind: "data", dataChange: "settings" });
-    return pageNow(item2);
-  });
-  router.on("POST /data/:slug/edits", async ({ params }) => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("PATCH /data/:slug/saved/:dataset", async ({ params }) => {
-    assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("POST /data/:slug/saved/:dataset/undo", async ({ params }) => {
-    assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-  router.on("POST /data/:slug/duplicate", async ({ params }) => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
-}
-
-// src/service/references/store.ts
-import { randomBytes as randomBytes19 } from "node:crypto";
-import { constants as fsConstants8 } from "node:fs";
-import { lstat as lstat43, mkdir as mkdir29, open as open25, readdir as readdir32, rm as rm20, rmdir as rmdir3, writeFile as writeFile10 } from "node:fs/promises";
-import path68 from "node:path";
-
-// src/service/references/record.ts
-var REFERENCES_SCHEMA = "design-chamber/references@1";
-var namesMap = () => /* @__PURE__ */ Object.create(null);
-var emptyRecord = () => ({ files: namesMap(), ledger: { seq: 0, entries: [] } });
-var isObject12 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isIso5 = (value) => typeof value === "string" && value.length <= 40 && !Number.isNaN(Date.parse(value));
-var isSeq = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
-var sourceOf3 = (value) => {
-  if (!isObject12(value)) return null;
-  const { url, capturedAt, width } = value;
-  if (typeof url !== "string" || url.length > 2e3 || !/^https?:\/\//i.test(url)) return null;
-  if (!isIso5(capturedAt) || typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > 1e5) return null;
-  return { url, capturedAt, width };
-};
-var parseReferencesRecord = (text6) => {
-  let raw;
-  try {
-    raw = JSON.parse(text6.charCodeAt(0) === 65279 ? text6.slice(1) : text6);
-  } catch {
-    return null;
-  }
-  if (!isObject12(raw) || raw.schema !== REFERENCES_SCHEMA || !isObject12(raw.files) || !isObject12(raw.ledger)) return null;
-  const record2 = emptyRecord();
-  for (const [name, value] of Object.entries(raw.files)) {
-    if (!isReferenceName(name) || !isObject12(value)) continue;
-    const note = typeof value.note === "string" ? cleanNote(value.note) : "";
-    record2.files[name] = { note, source: sourceOf3(value.source), added: isIso5(value.added) ? value.added : (/* @__PURE__ */ new Date(0)).toISOString() };
-  }
-  const { seq, entries } = raw.ledger;
-  record2.ledger.seq = isSeq(seq) ? seq : 0;
-  if (Array.isArray(entries)) {
-    for (const entry of entries) {
-      if (!isObject12(entry) || !isSeq(entry.seq) || entry.seq > record2.ledger.seq || !isReferenceName(entry.name)) continue;
-      if (entry.change !== "added" && entry.change !== "removed" && entry.change !== "note") continue;
-      const note = typeof entry.note === "string" ? cleanNote(entry.note) : "";
-      record2.ledger.entries.push({ seq: entry.seq, change: entry.change, name: entry.name, note });
-    }
-    record2.ledger.entries.sort((a, b) => a.seq - b.seq);
-    record2.ledger.entries = record2.ledger.entries.slice(-REFERENCES_LEDGER_MAX);
-  }
-  return record2;
-};
-var serializeReferencesRecord = (record2) => `${JSON.stringify({ schema: REFERENCES_SCHEMA, files: record2.files, ledger: record2.ledger }, null, 2)}
-`;
-var appendChange = (record2, change, name, note) => {
-  const key = nameKey3(name);
-  const pending = record2.ledger.entries.find((entry) => nameKey3(entry.name) === key);
-  const others = record2.ledger.entries.filter((entry) => entry !== pending);
-  const seq = record2.ledger.seq + 1;
-  let next;
-  if (change === "removed") {
-    next = pending?.change === "added" ? null : { seq, change: "removed", name, note: "" };
-  } else if (change === "note") {
-    next = pending?.change === "added" ? { seq, change: "added", name, note } : { seq, change: "note", name, note };
-  } else {
-    next = { seq, change: "added", name, note };
-  }
-  const entries = next === null ? others : [...others, next];
-  return { files: record2.files, ledger: { seq, entries: entries.slice(-REFERENCES_LEDGER_MAX) } };
-};
-var clearTold = (record2, upTo2) => ({
-  files: record2.files,
-  ledger: { seq: record2.ledger.seq, entries: record2.ledger.entries.filter((entry) => entry.seq > upTo2) }
-});
-var reconcile = (record2, onDisk, complete = true) => {
-  let next = record2;
-  let changed = false;
-  const files2 = namesMap();
-  for (const [name, info] of Object.entries(record2.files)) {
-    if (onDisk.has(name) || !complete) files2[name] = info;
-    else {
-      next = appendChange(next, "removed", name, "");
-      changed = true;
-    }
-  }
-  for (const [name, at2] of onDisk) {
-    if (Object.hasOwn(files2, name)) continue;
-    files2[name] = { note: "", source: null, added: at2 };
-    next = appendChange(next, "added", name, "");
-    changed = true;
-  }
-  return { record: { files: files2, ledger: next.ledger }, changed };
-};
-
-// src/service/references/store.ts
-var DESIGN_GONE_MESSAGE2 = "This design isn't there any more.";
-var UNDO_GONE_MESSAGE2 = "That can't be undone any more.";
-var LINKED_FOLDER_MESSAGE = "This design's references folder is a link, so Design Chamber can't add to it.";
-var NOTE_SAVE_FAILED_MESSAGE = "Couldn't save the note. Try again.";
-var referenceGoneMessage = (name) => `${displayName(name)} isn't in this design's references any more.`;
-var RECORD_SEGMENTS = [".chamber", "references.json"];
-var RECORD_READ_MAX_BYTES = 4 * 1024 * 1024;
-var NAME_ATTEMPTS2 = 3;
-var errorCode4 = (error) => error?.code;
-var scanReferences = async (designDir) => {
-  const lexical = path68.join(designDir, REFERENCES_DIR);
-  const info = await lstat43(lexical).catch((error) => {
-    if (errorCode4(error) === "ENOENT") return null;
-    throw error;
-  });
-  if (info === null) return { state: "absent", files: [], complete: true };
-  if (info.isSymbolicLink() || !info.isDirectory()) return { state: "link", files: [], complete: true };
-  const real = await resolveInside(designDir, [REFERENCES_DIR]);
-  if (!samePath2(real, lexical)) return { state: "link", files: [], complete: true };
-  let entries;
-  try {
-    entries = await readdir32(lexical, { withFileTypes: true });
-  } catch (error) {
-    if (errorCode4(error) === "ENOENT") return { state: "absent", files: [], complete: true };
-    throw error;
-  }
-  const files2 = [];
-  const looked = entries.slice(0, REFERENCES_SCAN_MAX);
-  for (const entry of looked) {
-    if (!entry.isFile() || !isReferenceName(entry.name)) continue;
-    const stat36 = await lstat43(path68.join(lexical, entry.name)).catch(() => null);
-    if (stat36 === null || !stat36.isFile()) continue;
-    files2.push({ name: entry.name, bytes: stat36.size, mtime: stat36.mtime.toISOString() });
-  }
-  return { state: "ok", files: files2, complete: entries.length <= REFERENCES_SCAN_MAX };
-};
-var takenNames = async (designDir) => readdir32(path68.join(designDir, REFERENCES_DIR)).catch(() => []);
-var readRecord3 = async (designDir) => {
-  let file;
-  try {
-    file = await resolvePlainTarget(designDir, [...RECORD_SEGMENTS]);
-  } catch (error) {
-    const code2 = errorCode4(error);
-    if (code2 === "ENOENT" || code2 === "ENOTDIR") return { record: emptyRecord(), unreadable: false };
-    return { record: emptyRecord(), unreadable: true };
-  }
-  try {
-    const handle = await open25(file, fsConstants8.O_RDONLY | (fsConstants8.O_NOFOLLOW ?? 0));
-    try {
-      const stat36 = await handle.stat();
-      if (!stat36.isFile() || stat36.size > RECORD_READ_MAX_BYTES) return { record: emptyRecord(), unreadable: true };
-      const parsed = parseReferencesRecord((await handle.readFile()).toString("utf8"));
-      return parsed === null ? { record: emptyRecord(), unreadable: true } : { record: parsed, unreadable: false };
-    } finally {
-      await handle.close();
-    }
-  } catch (error) {
-    if (errorCode4(error) === "ENOENT") return { record: emptyRecord(), unreadable: false };
-    return { record: emptyRecord(), unreadable: true };
-  }
-};
-var ensurePlainFolder2 = async (designDir, name, refusal2) => {
-  const lexical = path68.join(designDir, name);
-  try {
-    await mkdir29(lexical);
-  } catch (error) {
-    if (errorCode4(error) !== "EEXIST") throw error;
-  }
-  const info = await lstat43(lexical);
-  const real = await resolveInside(designDir, [name]);
-  if (!info.isDirectory() || info.isSymbolicLink() || !samePath2(real, lexical)) throw new ApiError("invalid", refusal2);
-  return lexical;
-};
-var writeRecord2 = async (designDir, record2) => {
-  await ensurePlainFolder2(designDir, ".chamber", "This design's .chamber entry is not a normal folder, so Design Chamber can't save the reference notes.");
-  const target = await resolvePlainTarget(designDir, [...RECORD_SEGMENTS], { allowAbsent: true });
-  await writeFileAtomic(target, serializeReferencesRecord(record2), { createDirs: false });
-};
-var onDiskOf = (scan2) => new Map(scan2.files.map((file) => [file.name, file.mtime]));
-var viewOf2 = (file, info) => {
-  const type = referenceTypeOf(file.name);
-  if (type === null) return null;
-  return {
-    name: file.name,
-    path: `${REFERENCES_DIR}/${file.name}`,
-    bytes: file.bytes,
-    type,
-    note: info?.note ?? "",
-    source: info?.source ?? null,
-    added: info?.added ?? file.mtime
-  };
-};
-var byAdded = (a, b) => a.added === b.added ? a.name < b.name ? -1 : a.name > b.name ? 1 : 0 : a.added < b.added ? -1 : 1;
-var listReferenceViews = async (designDir) => {
-  const scan2 = await scanReferences(designDir);
-  if (scan2.state !== "ok") return { views: [], totalBytes: 0, scan: scan2 };
-  const { record: record2 } = await readRecord3(designDir);
-  const views = scan2.files.flatMap((file) => viewOf2(file, Object.hasOwn(record2.files, file.name) ? record2.files[file.name] : void 0) ?? []).sort(byAdded);
-  return { views, totalBytes: scan2.files.reduce((sum, file) => sum + file.bytes, 0), scan: scan2 };
-};
-var stampOf4 = (date) => {
-  const two = (n2) => String(n2).padStart(2, "0");
-  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
-};
-var reasonOf2 = (error) => {
-  const code2 = errorCode4(error);
-  if (code2 === "EACCES" || code2 === "EPERM") return "Design Chamber isn't allowed to move it";
-  if (code2 === "EBUSY") return "another program is using it";
-  if (code2 === "ENOSPC") return "the disk is full";
-  if (code2 === "EXDEV") return "it is on another drive than the Designs folder";
-  return error instanceof ApiError ? error.message.replace(/\.$/, "") : "something went wrong";
-};
-var createReferences = (ctx, deps = {}) => {
-  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
-  const newUndoId = deps.randomId ?? (() => `ru_${randomBytes19(9).toString("base64url")}`);
-  const locks = /* @__PURE__ */ new Map();
-  const undos = /* @__PURE__ */ new Map();
-  const withLock = async (slug, fn) => {
-    const previous = locks.get(slug) ?? Promise.resolve();
-    const run2 = previous.catch(() => void 0).then(fn);
-    const tail = run2.catch(() => void 0);
-    locks.set(slug, tail);
-    try {
-      return await run2;
-    } finally {
-      if (locks.get(slug) === tail) locks.delete(slug);
-    }
-  };
-  const designDir = async (slug) => {
-    try {
-      return await ctx.store.dir(slug);
-    } catch (error) {
-      if (error instanceof ApiError && error.code === "not-found") throw new ApiError("not-found", DESIGN_GONE_MESSAGE2);
-      throw error;
-    }
-  };
-  const listOf6 = async (dir) => {
-    const { views, totalBytes } = await listReferenceViews(dir);
-    return { references: views.slice(0, REFERENCES_FILES_MAX), more: Math.max(0, views.length - REFERENCES_FILES_MAX), totalBytes, folder: path68.join(dir, REFERENCES_DIR) };
-  };
-  const recordFor = async (slug, dir, scan2) => {
-    const read2 = await readRecord3(dir);
-    if (read2.unreadable) ctx.log.warn("references.record-unreadable", { slug });
-    if (scan2.state === "link") return { record: read2.record, changed: read2.unreadable };
-    const reconciled = reconcile(read2.record, onDiskOf(scan2), scan2.complete);
-    return { record: reconciled.record, changed: reconciled.changed || read2.unreadable };
-  };
-  const refused2 = (name, reason) => ({ reference: null, refused: { name: displayName(name), reason } });
-  const addUnderLock2 = async (slug, input) => {
-    const dir = await designDir(slug);
-    const scan2 = await scanReferences(dir);
-    if (scan2.state === "link") return refused2(input.name, LINKED_FOLDER_MESSAGE);
-    const check = checkReference(input.name, input.bytes);
-    if (!check.ok) return refused2(input.name, check.reason);
-    if (scan2.files.length >= REFERENCES_FILES_MAX) return refused2(input.name, `This design already has ${REFERENCES_FILES_MAX} references. Remove one to add another.`);
-    const held = scan2.files.reduce((sum, file) => sum + file.bytes, 0);
-    if (held + input.bytes.length > REFERENCES_BYTES_MAX) return refused2(input.name, `${displayName(input.name)} would take this design's references over 100 MB.`);
-    const clean5 = cleanReferenceName(input.name);
-    if (referenceTypeOf(clean5) !== check.type) return refused2(input.name, `${displayName(input.name)} isn't a picture, PDF or text file, so it wasn't added.`);
-    await ensurePlainFolder2(dir, REFERENCES_DIR, LINKED_FOLDER_MESSAGE);
-    const taken2 = await takenNames(dir);
-    let added = null;
-    for (let attempt = 0; attempt < NAME_ATTEMPTS2 && added === null; attempt += 1) {
-      const finalName = uniqueReferenceName(clean5, taken2);
-      if (finalName === null) return refused2(input.name, `There are already too many references called ${displayName(clean5)}.`);
-      const target = await resolvePlainTarget(dir, [REFERENCES_DIR, finalName], { allowAbsent: true });
-      const tmp = atomicTempPath(target);
-      try {
-        await writeFile10(tmp, input.bytes, { flag: "wx" });
-        const outcome = await moveNoReplace(tmp, target);
-        if (outcome === "busy") throw new ApiError("conflict", "Another program is using this design's references folder. Close it and try again.");
-        if (outcome === "moved") added = finalName;
-        else taken2.push(finalName);
-      } finally {
-        await rm20(tmp, { force: true }).catch(() => void 0);
-      }
-    }
-    if (added === null) throw new ApiError("conflict", "Files keep appearing in this design's references folder while Design Chamber adds one. Try again.");
-    const at2 = now().toISOString();
-    const info = { note: input.note, source: input.source, added: at2 };
-    try {
-      const { record: record2 } = await recordFor(slug, dir, scan2);
-      const withFile = { files: Object.assign(namesMap(), record2.files, { [added]: info }), ledger: record2.ledger };
-      await writeRecord2(dir, appendChange(withFile, "added", added, input.note));
-    } catch (error) {
-      ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
-      info.note = "";
-      info.added = at2;
-    }
-    const stat36 = await lstat43(path68.join(dir, REFERENCES_DIR, added));
-    const view = viewOf2({ name: added, bytes: stat36.size, mtime: stat36.mtime.toISOString() }, info);
-    if (view === null) throw new Error("references: an added file has no type.");
-    return { reference: view, refused: null };
-  };
-  const emit = (slug) => {
-    ctx.hub.emit({ slug, kind: "references" });
-  };
-  const sweepUndos2 = () => {
-    const at2 = now().getTime();
-    for (const [id2, undo] of undos) if (undo.until <= at2) undos.delete(id2);
-  };
-  return {
-    async list(slug) {
-      return listOf6(await designDir(slug));
-    },
-    async add(slug, input) {
-      await designDir(slug);
-      const meta = checkReferenceMeta(input.name, 0);
-      const bytes = ctx.uploads.takeBytes(input.uploadId);
-      if (!meta.ok) return refused2(input.name, meta.reason);
-      const answer = await withLock(slug, () => addUnderLock2(slug, { name: input.name, bytes, note: input.note, source: null }));
-      if (answer.reference !== null) emit(slug);
-      return answer;
-    },
-    async addBytes(slug, input) {
-      const answer = await withLock(slug, () => addUnderLock2(slug, input));
-      if (answer.reference !== null) emit(slug);
-      return answer;
-    },
-    async setNote(slug, name, note) {
-      const answer = await withLock(slug, async () => {
-        const dir = await designDir(slug);
-        await resolvePlainTarget(dir, [REFERENCES_DIR, name]).catch((error) => {
-          if (errorCode4(error) === "ENOENT" || errorCode4(error) === "ENOTDIR") throw new ApiError("not-found", referenceGoneMessage(name));
-          throw error;
-        });
-        const scan2 = await scanReferences(dir);
-        const { record: record2, changed } = await recordFor(slug, dir, scan2);
-        const current = Object.hasOwn(record2.files, name) ? record2.files[name] : void 0;
-        const info = current ?? { note: "", source: null, added: now().toISOString() };
-        if (info.note !== note || current === void 0 || changed) {
-          const next = { files: Object.assign(namesMap(), record2.files, { [name]: { ...info, note } }), ledger: record2.ledger };
-          try {
-            await writeRecord2(dir, info.note === note ? next : appendChange(next, "note", name, note));
-          } catch (error) {
-            ctx.log.warn("references.note-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
-            throw new ApiError("internal", NOTE_SAVE_FAILED_MESSAGE);
-          }
-        }
-        return listOf6(dir);
-      });
-      emit(slug);
-      return answer;
-    },
-    async preview(slug, name) {
-      const dir = await designDir(slug);
-      const type = referenceTypeOf(name);
-      const file = await resolvePlainTarget(dir, [REFERENCES_DIR, name]).catch((error) => {
-        if (errorCode4(error) === "ENOENT" || errorCode4(error) === "ENOTDIR") throw new ApiError("not-found", referenceGoneMessage(name));
-        throw error;
-      });
-      if (type === null || type === "md" || type === "txt") return { dataUrl: null, pages: null };
-      const cap = GROUP_OF_TYPE[type] === "picture" ? REFERENCE_PREVIEW_BYTES_MAX : REFERENCE_PDF_COUNT_BYTES_MAX;
-      const handle = await open25(file, fsConstants8.O_RDONLY | (fsConstants8.O_NOFOLLOW ?? 0)).catch((error) => {
-        if (errorCode4(error) === "ENOENT") throw new ApiError("not-found", referenceGoneMessage(name));
-        throw error;
-      });
-      try {
-        const stat36 = await handle.stat();
-        if (!stat36.isFile() || stat36.size > cap) return { dataUrl: null, pages: null };
-        const bytes = Buffer.alloc(stat36.size);
-        let filled = 0;
-        while (filled < bytes.length) {
-          const { bytesRead } = await handle.read(bytes, filled, bytes.length - filled, filled);
-          if (bytesRead === 0) break;
-          filled += bytesRead;
-        }
-        const read2 = bytes.subarray(0, filled);
-        if (type === "pdf") return { dataUrl: null, pages: matchesType("pdf", read2) ? countPdfPages(read2) : null };
-        if (!matchesType(type, read2)) return { dataUrl: null, pages: null };
-        return { dataUrl: `data:${MIME_OF_TYPE[type]};base64,${read2.toString("base64")}`, pages: null };
-      } finally {
-        await handle.close();
-      }
-    },
-    async remove(slug, name) {
-      const answer = await withLock(slug, async () => {
-        const dir = await designDir(slug);
-        const file = await resolvePlainTarget(dir, [REFERENCES_DIR, name]).catch((error) => {
-          if (errorCode4(error) === "ENOENT" || errorCode4(error) === "ENOTDIR") throw new ApiError("not-found", referenceGoneMessage(name));
-          throw error;
-        });
-        const root = ctx.settings.root();
-        let trashed;
-        try {
-          const trashRoot = await resolveInside(root, [".trash"]);
-          await mkdir29(trashRoot, { recursive: true });
-          const base2 = `${slug}-references-${stampOf4(now())}`;
-          let folderName = base2;
-          for (let suffix = 2; ; suffix += 1) {
-            try {
-              await mkdir29(path68.join(trashRoot, folderName));
-              break;
-            } catch (error) {
-              if (errorCode4(error) !== "EEXIST" || suffix > 99) throw error;
-              folderName = `${base2}-${suffix}`;
-            }
-          }
-          const folder = await resolveInside(root, [".trash", folderName]);
-          const target = path68.join(folder, name);
-          const outcome = await moveNoReplace(file, target);
-          if (outcome !== "moved") {
-            await rmdir3(folder).catch(() => void 0);
-            throw new ApiError("conflict", outcome === "busy" ? "another program is using it" : "the trash already holds a file of that name");
-          }
-          trashed = { folder, target };
-        } catch (error) {
-          ctx.log.warn("references.remove-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
-          throw new ApiError("internal", `Couldn't remove ${displayName(name)}: ${reasonOf2(error)}.`);
-        }
-        const scan2 = await scanReferences(dir);
-        const read2 = await readRecord3(dir);
-        const info = Object.hasOwn(read2.record.files, name) ? read2.record.files[name] ?? null : null;
-        const before = read2.record.ledger.entries.find((entry) => nameKey3(entry.name) === nameKey3(name)) ?? null;
-        const { record: record2 } = await recordFor(slug, dir, scan2);
-        const removal = record2.ledger.entries.find((entry) => entry.change === "removed" && nameKey3(entry.name) === nameKey3(name)) ?? null;
-        try {
-          await writeRecord2(dir, record2);
-        } catch (error) {
-          ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
-        }
-        const undoId = newUndoId();
-        sweepUndos2();
-        undos.set(undoId, { slug, root, folder: trashed.folder, trashed: trashed.target, name, info, before, removalSeq: removal?.seq ?? null, until: now().getTime() + REFERENCE_UNDO_MS });
-        return { undoId };
-      });
-      emit(slug);
-      return answer;
-    },
-    async undo(slug, undoId) {
-      sweepUndos2();
-      const undo = undos.get(undoId);
-      if (undo === void 0 || undo.slug !== slug || !samePath2(undo.root, ctx.settings.root())) throw new ApiError("not-found", UNDO_GONE_MESSAGE2);
-      const answer = await withLock(slug, async () => {
-        if (!undos.delete(undoId)) throw new ApiError("not-found", UNDO_GONE_MESSAGE2);
-        const dir = await designDir(slug);
-        const trashed = await resolvePlainTarget(undo.root, [".trash", path68.basename(undo.folder), undo.name]).catch(() => null);
-        if (trashed === null || !samePath2(trashed, undo.trashed)) throw new ApiError("not-found", UNDO_GONE_MESSAGE2);
-        const scan2 = await scanReferences(dir);
-        if (scan2.state === "link") throw new ApiError("invalid", LINKED_FOLDER_MESSAGE);
-        await ensurePlainFolder2(dir, REFERENCES_DIR, LINKED_FOLDER_MESSAGE);
-        const taken2 = await takenNames(dir);
-        let back = null;
-        for (let attempt = 0; attempt < NAME_ATTEMPTS2 && back === null; attempt += 1) {
-          const finalName = uniqueReferenceName(undo.name, taken2);
-          if (finalName === null) break;
-          const target = await resolvePlainTarget(dir, [REFERENCES_DIR, finalName], { allowAbsent: true });
-          const outcome = await moveNoReplace(trashed, target);
-          if (outcome === "busy") throw new ApiError("conflict", "Another program is using this design's references folder. Close it and try again.");
-          if (outcome === "moved") back = finalName;
-          else taken2.push(finalName);
-        }
-        if (back === null) throw new ApiError("conflict", "Couldn't put the reference back. Try again.");
-        await rmdir3(undo.folder).catch(() => void 0);
-        const { record: record2 } = await recordFor(slug, dir, scan2);
-        const info = undo.info ?? { note: "", source: null, added: now().toISOString() };
-        let next = { files: Object.assign(namesMap(), record2.files, { [back]: info }), ledger: record2.ledger };
-        const pending = next.ledger.entries.find((entry) => nameKey3(entry.name) === nameKey3(undo.name)) ?? null;
-        const removalPending = pending !== null && pending.change === "removed" && pending.seq === undo.removalSeq;
-        if (back === undo.name && removalPending) {
-          next = { files: next.files, ledger: { seq: next.ledger.seq, entries: next.ledger.entries.filter((entry) => entry !== pending) } };
-          if (undo.before !== null) next = appendChange(next, undo.before.change, back, undo.before.note);
-        } else if (back === undo.name && pending === null && undo.removalSeq !== null) {
-          next = appendChange(next, "added", back, info.note);
-        } else if (back === undo.name && pending === null && undo.before !== null) {
-          next = appendChange(next, undo.before.change, back, undo.before.note);
-        } else if (back !== undo.name) {
-          next = appendChange(next, "added", back, info.note);
-        }
-        try {
-          await writeRecord2(dir, next);
-        } catch (error) {
-          ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
-        }
-        return listOf6(dir);
-      });
-      emit(slug);
-      return answer;
-    },
-    async told(slug, upTo2) {
-      await withLock(slug, async () => {
-        const dir = await designDir(slug);
-        const read2 = await readRecord3(dir);
-        if (read2.unreadable) return;
-        if (!read2.record.ledger.entries.some((entry) => entry.seq <= upTo2)) return;
-        await writeRecord2(dir, clearTold(read2.record, upTo2));
-      });
-    },
-    async pending(slug) {
-      return withLock(slug, async () => {
-        const dir = await designDir(slug);
-        const scan2 = await scanReferences(dir);
-        const { record: record2, changed } = await recordFor(slug, dir, scan2);
-        if (changed) {
-          try {
-            await writeRecord2(dir, record2);
-          } catch (error) {
-            ctx.log.warn("references.record-write-failed", { slug, error: errorCode4(error) ?? (error instanceof ApiError ? error.code : "unknown") });
-          }
-        }
-        return record2.ledger.entries;
-      });
-    }
-  };
-};
-var instances17 = /* @__PURE__ */ new WeakMap();
-var ensureReferences = (ctx, deps) => {
-  const existing = instances17.get(ctx);
-  if (existing) return existing;
-  const created = createReferences(ctx, deps);
-  instances17.set(ctx, created);
-  return created;
-};
-
-// src/service/routes/chat.ts
-var isRec14 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var bodyOf4 = (body, what) => {
-  if (!isRec14(body)) throw new ApiError("bad-request", `Send ${what} as a JSON object.`);
-  return body;
-};
-var optionalText2 = (record2, key, max, label4) => {
-  const value = record2[key];
-  if (value === void 0 || value === null) return null;
-  if (typeof value !== "string" || value.length > max) throw new ApiError("bad-request", `The ${label4} must be text of at most ${max} characters.`);
-  return value;
-};
-var projectDirectoryOf = (value) => {
-  if (value === void 0 || value === null) return null;
-  if (typeof value !== "string" || value.length > PROJECT_DIRECTORY_MAX) throw new ApiError("bad-request", `The project folder must be text of at most ${PROJECT_DIRECTORY_MAX} characters.`);
-  if (value.trim() === "") return null;
-  if (value.includes("\0") || !path69.isAbsolute(value)) throw new ApiError("bad-path", "The project folder must be an absolute path.");
-  return value;
-};
-var chipSystemOf = (value) => {
-  if (value === void 0 || value === null) return null;
-  if (typeof value === "string" && (value === "none" || value === "ask" || value === PROJECT_CHOICE || SYSTEM_ID_PATTERN.test(value))) return value;
-  throw new ApiError("bad-request", "That is not a design system choice. Pick Use the project, a design system, No design system or Ask me in chat.");
-};
-var FILING_UNREADABLE = "Design Chamber couldn't read the folders to file this design in. Nothing was made.";
-var parseChipFiling = (value) => {
-  if (value === void 0 || value === null) return null;
-  if (!isRec14(value)) throw new ApiError("bad-request", FILING_UNREADABLE);
-  const list3 = (key, max, itemMax) => {
-    const items2 = value[key];
-    if (items2 === void 0 || items2 === null) return [];
-    if (!Array.isArray(items2) || items2.length > max || !items2.every((item2) => typeof item2 === "string" && item2.length >= 1 && item2.length <= itemMax)) {
-      throw new ApiError("bad-request", FILING_UNREADABLE);
-    }
-    return items2;
-  };
-  const folders = list3("folders", FOLDERS_MAX, 64);
-  const projects = list3("projects", FILING_PROJECTS_MAX, PROJECT_DIRECTORY_MAX);
-  if (folders.length + projects.length > MEMBERSHIP_CHANGES_MAX) throw new ApiError("bad-request", FILING_UNREADABLE);
-  return [...folders.map((id2) => ({ kind: "folder", id: id2 })), ...projects.map((directory) => ({ kind: "project", directory }))];
-};
-var FILING_FAILED_MESSAGE = "Folders couldn't be updated. Try again.";
-var chipRequestOf = (record2) => {
-  const { kind, anyType } = record2;
-  if (anyType !== void 0 && typeof anyType !== "boolean") throw new ApiError("bad-request", '"anyType" is true or false.');
-  if (anyType === true) {
-    if (kind !== void 0) throw new ApiError("bad-request", 'Send either a type or "anyType", not both.');
-    return { as: "any" };
-  }
-  if (kind === "canvas" || kind === "page") return { as: "design", kind };
-  if (typeof kind === "string" && ARTIFACT_TYPE_PATTERN.test(kind)) return { as: "type", type: kind };
-  throw new ApiError("bad-request", 'Say whether the design is a "canvas" or a "page".');
-};
-var ANY_TYPE_NO_BRIEF_MESSAGE = "Say what you want made, so the agent can pick the type.";
-var chipBriefOf = (record2) => {
-  const brief = (optionalText2(record2, "brief", Number.MAX_SAFE_INTEGER, "brief") ?? "").trim();
-  if (brief.length > BRIEF_MAX) {
-    throw new ApiError("invalid", `The brief is ${brief.length} characters; Design Chamber keeps ${BRIEF_MAX}. Shorten it, or send the extra detail in the chat after the command.`);
-  }
-  return brief;
-};
-var parseChipBody = (body) => {
-  const record2 = bodyOf4(body, "the new design");
-  const request = chipRequestOf(record2);
-  if (request.as === "any") {
-    const brief2 = chipBriefOf(record2);
-    if (brief2 === "") throw new ApiError("bad-request", ANY_TYPE_NO_BRIEF_MESSAGE);
-    const sessionId = optionalText2(record2, "sessionId", SESSION_ID_MAX, "chat id");
-    return { as: "any-type", brief: brief2, sessionId, projectDirectory: projectDirectoryOf(record2.projectDirectory) };
-  }
-  if (request.as !== "design") return { ...request, brief: chipBriefOf(record2), projectDirectory: projectDirectoryOf(record2.projectDirectory) };
-  const { kind } = request;
-  const brief = chipBriefOf(record2);
-  const preset = optionalText2(record2, "preset", 60, "style preset");
-  if (preset !== null && !PRESET_ID_PATTERN.test(preset)) throw new ApiError("bad-request", "That is not a style preset id.");
-  optionalText2(record2, "sessionId", SESSION_ID_MAX, "chat id");
-  return { kind, brief, preset, projectDirectory: projectDirectoryOf(record2.projectDirectory), system: chipSystemOf(record2.system), filing: parseChipFiling(record2.filing) };
-};
-var ANCHOR_STATES = /* @__PURE__ */ new Set(["exact", "moved", "detached"]);
-var parseAnchorStates = (value) => {
-  if (value === void 0 || value === null) return {};
-  const entries = isRec14(value) ? Object.entries(value) : null;
-  if (entries === null || entries.length > COMMENTS_MAX || !entries.every(([id2, state]) => COMMENT_ID_PATTERN.test(id2) && ANCHOR_STATES.has(state))) {
-    throw new ApiError("bad-request", "The pin states are not valid.");
-  }
-  return Object.fromEntries(entries);
-};
-var parsePromptBody = (body) => {
-  const record2 = bodyOf4(body, "the prompt request");
-  const { purpose, commentIds } = record2;
-  if (purpose !== "revision" && purpose !== "continue" && purpose !== "offline" && purpose !== "checks" && purpose !== "ask" && purpose !== "restyle" && purpose !== "system-update") {
-    throw new ApiError("bad-request", 'The prompt purpose must be "revision", "continue", "offline", "checks", "ask", "restyle" or "system-update".');
-  }
-  if (purpose === "ask") {
-    if (typeof record2.text !== "string" || record2.text.trim() === "") throw new ApiError("bad-request", "Write what you want the agent to do.");
-    const text6 = record2.text.trim();
-    if (text6.length > ASK_TEXT_MAX) {
-      throw new ApiError("invalid", `Your message is ${text6.length - ASK_TEXT_MAX} characters over the limit of ${ASK_TEXT_MAX}. Shorten it and send again.`);
-    }
-    const element = record2.element === void 0 || record2.element === null ? null : parseElement(record2.element);
-    return { purpose, commentIds: null, anchorStates: {}, text: text6, element, before: null };
-  }
-  if (purpose === "restyle" || purpose === "system-update") {
-    if (typeof record2.before !== "string" || !VERSION_ID_PATTERN.test(record2.before)) throw new ApiError("bad-request", "Say which version holds the previous copy.");
-    return { purpose, commentIds: null, anchorStates: {}, text: "", element: null, before: record2.before };
-  }
-  const anchorStates = parseAnchorStates(record2.anchorStates);
-  const base2 = { purpose, anchorStates, text: "", element: null, before: null };
-  if (commentIds === void 0) return { ...base2, commentIds: null };
-  const ids = Array.isArray(commentIds) ? commentIds.filter((id2) => typeof id2 === "string" && COMMENT_ID_PATTERN.test(id2)) : [];
-  if (!Array.isArray(commentIds) || commentIds.length > COMMENTS_MAX || ids.length !== commentIds.length) throw new ApiError("bad-request", "The comment list is not valid.");
-  return { ...base2, commentIds: ids };
-};
-var parseFromMessageBody = (body) => {
-  const record2 = bodyOf4(body, "the message");
-  const { uploadId, sessionId, sessionTitle, messageId } = record2;
-  if (typeof uploadId !== "string" || !UPLOAD_ID_PATTERN.test(uploadId)) throw new ApiError("bad-request", "The message upload id is not valid.");
-  if (typeof sessionId !== "string" || sessionId.length < 1 || sessionId.length > SESSION_ID_MAX) throw new ApiError("bad-request", "The chat id is not valid.");
-  if (typeof messageId !== "string" || messageId.length < 1 || messageId.length > 256) throw new ApiError("bad-request", "The message id is not valid.");
-  if (typeof sessionTitle !== "string" || sessionTitle.length > 1e3) throw new ApiError("bad-request", "The chat title is not valid.");
-  if (record2.open !== void 0 && typeof record2.open !== "boolean") throw new ApiError("bad-request", "open must be true or false.");
-  return { uploadId, sessionId, sessionTitle, directory: projectDirectoryOf(record2.directory), open: record2.open === true };
-};
-var parseOpenRequestBody = (body) => {
-  const record2 = bodyOf4(body, "the open request");
-  if (Object.hasOwn(record2, "system")) {
-    const { system, target } = record2;
-    if (Object.hasOwn(record2, "slug") || Object.hasOwn(record2, "intent")) throw new ApiError("bad-request", "Send a design folder name or a design system, not both.");
-    if (typeof system !== "string" || !SYSTEM_ID_PATTERN.test(system)) throw new ApiError("bad-slug", "That is not a design system name.");
-    if (target !== void 0 && target !== "page" && target !== "board" && target !== "preview") throw new ApiError("bad-request", 'The target must be "page", "board" or "preview".');
-    return { system, target: target ?? "page" };
-  }
-  const { slug, intent } = record2;
-  if (typeof slug !== "string" || !SLUG_PATTERN.test(slug)) throw new ApiError("bad-slug", "That is not a design folder name.");
-  if (intent !== void 0 && intent !== "view" && intent !== "comment" && intent !== "present") throw new ApiError("bad-request", 'The intent must be "view", "comment" or "present".');
-  return { slug, intent: intent ?? "view" };
-};
-var isMissing2 = (error) => error?.code === "ENOENT";
-var sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-var tmpCounter = 0;
-var writeRulesFile = async (folder, text6, what = "design") => {
-  const dir = path69.join(folder, ".chamber");
-  const info = await lstat44(dir).catch((error) => {
-    if (isMissing2(error)) return null;
-    throw error;
-  });
-  if (info !== null && (info.isSymbolicLink() || !info.isDirectory())) {
-    throw new ApiError("internal", `This ${what}'s .chamber entry is not a normal folder, so Design Chamber cannot write the agent instructions there. Remove it and try again.`);
-  }
-  await mkdir30(dir, { recursive: true });
-  const target = path69.join(dir, "RULES.md");
-  if (await readFile37(target, "utf8").catch(() => null) === text6) return;
-  tmpCounter += 1;
-  const tmp = `${target}.${process.pid}.${tmpCounter}.tmp`;
-  await writeFile11(tmp, text6, "utf8");
-  try {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        await rename7(tmp, target);
-        return;
-      } catch (error) {
-        const code2 = error.code;
-        if (attempt >= 4 || code2 !== "EPERM" && code2 !== "EBUSY" && code2 !== "EACCES") throw error;
-        await sleep3(40 * attempt);
-      }
-    }
-  } catch (error) {
-    await rm21(tmp, { force: true });
-    throw error;
-  }
-};
-var isFile2 = (file) => stat32(file).then((info) => info.isFile(), () => false);
-var DISCOVERY_CACHE_MS = 15e3;
-var DISCOVERY_CACHE_MAX = 8;
-var DISCOVERY_DEADLINE_MS = DISCOVERY_TIME_MAX_MS + 1e3;
-var discoveryKeyOf = (directory, platform = process.platform) => foldsCase2(platform === "win32" ? path69.win32 : path69.posix, platform) ? directory.toLowerCase() : directory;
-var createInstructions = (ctx) => {
-  const scans = /* @__PURE__ */ new Map();
-  const discover = (directory) => {
-    if (directory === null) return Promise.resolve(noProject("no project folder was given"));
-    const key = discoveryKeyOf(directory);
-    const cached = scans.get(key);
-    if (cached && Date.now() - cached.at < DISCOVERY_CACHE_MS) return cached.result;
-    const result = withDeadline(
-      discoverProjectRules(directory, { designsRoot: ctx.settings.root() }),
-      DISCOVERY_DEADLINE_MS,
-      { ...noProject("the folder did not answer in time", directory), state: "unreadable" }
-    );
-    scans.delete(key);
-    scans.set(key, { at: Date.now(), result });
-    for (const oldest of scans.keys()) {
-      if (scans.size <= DISCOVERY_CACHE_MAX) break;
-      scans.delete(oldest);
-    }
-    return result;
-  };
-  const loadPreset = async (id2) => {
-    if (id2 === null) return null;
-    const found = await readPreset(ctx.packageRoot, id2);
-    if (found === null) ctx.log.warn("agent.preset-missing", { preset: id2 });
-    return found === null ? null : { id: found.preset.id, name: found.preset.name, text: found.text };
-  };
-  const referencesOf2 = async (record2) => {
-    try {
-      const { views } = await listReferenceViews(record2.path);
-      return { count: views.length, files: views.map((view) => ({ name: view.name, note: view.note })) };
-    } catch (error) {
-      ctx.log.warn("agent.references-unreadable", { slug: record2.slug, error: error instanceof ApiError ? error.code : error?.code ?? "unknown" });
-      return { count: 0, files: [] };
-    }
-  };
-  return {
-    discover,
-    async prepare(record2) {
-      const { design } = record2;
-      const [files2, preset, project, hasDesignMd, hasTokensCss, checkCommand, system, references] = await Promise.all([
-        readRulesDocs(ctx.packageRoot),
-        loadPreset(design.preset),
-        discover(design.projectDirectory),
-        isFile2(path69.join(record2.path, "DESIGN.md")),
-        isFile2(path69.join(record2.path, "tokens.css")),
-        ensureLauncherService(ctx).commandFor(ctx.settings.root(), record2.slug),
-        // Phase 2.5 §8.1: the design's system (linked, ask, none or unset) for the precedence layer.
-        agentSystemOf({ systems: ensureSystemStore(ctx), settings: () => ctx.settings.read(), log: ctx.log }, record2),
-        // Phase 3 AD-15, B17-3: the references the RULES.md line and the continue chip name. A read only; unreadable reads as none.
-        referencesOf2(record2)
-      ]);
-      const context = {
-        title: design.title,
-        kind: design.kind,
-        folder: record2.path,
-        designsRoot: ctx.settings.root(),
-        brief: design.brief,
-        project,
-        preset,
-        viewports: design.viewports,
-        screenIds: design.screens.map((screen) => screen.id),
-        pending: record2.pending,
-        designSystem: { confirmed: design.designSystem.confirmed, hasDesignMd, hasTokensCss },
-        checkCommand,
-        system,
-        references
-      };
-      return { context, text: buildRulesDoc(context, files2) };
-    }
-  };
-};
-var capExternal = (raw) => {
-  const seen = /* @__PURE__ */ new Set();
-  const urls = [];
-  let more = 0;
-  for (const entry of raw) {
-    const href = normalizeExternalUrl(entry);
-    if (href === null || seen.has(href)) continue;
-    seen.add(href);
-    if (urls.length < PROMPT_EXTERNAL_MAX) urls.push(clip(href, PROMPT_EXTERNAL_URL_MAX));
-    else more += 1;
-  }
-  return { urls, more };
-};
-var errorText4 = (error) => error instanceof Error ? error.message : String(error);
-var collectExternal = async (ctx, record2) => {
-  const { design, files: files2 } = record2;
-  const targets = design.kind === "page" ? files2.entry?.exists === true ? [{}] : [] : design.screens.filter((screen) => files2.screens[screen.id]?.exists === true).map((screen) => ({ screen: screen.id }));
-  const started = Date.now();
-  const found = [];
-  for (const [index, query] of targets.entries()) {
-    const remaining = PROMPT_EXTERNAL_SCAN_MS - (Date.now() - started);
-    let meta = null;
-    if (remaining > 0) {
-      try {
-        meta = await withDeadline(ctx.renders.render(record2.slug, query), remaining, null);
-      } catch (error) {
-        ctx.log.warn("agent.external-scan-skipped", { slug: record2.slug, screen: query.screen ?? null, error: errorText4(error) });
-        continue;
-      }
-    }
-    if (meta === null) {
-      ctx.log.warn("agent.external-scan-timeout", { slug: record2.slug, unscanned: targets.length - index });
-      break;
-    }
-    found.push(...meta.external);
-  }
-  return capExternal(found);
-};
-var selectComments = (all, ids) => {
-  const picked = ids === null ? all.filter((comment) => comment.status === "open") : all.filter((comment) => ids.includes(comment.id));
-  if (picked.length === 0) throw new ApiError("invalid", ids === null ? "There are no open comments to send." : "None of those comments exist any more.");
-  return picked;
-};
-var BLOCK_SEPARATOR = "\n\n";
-var blockTexts = (blocks2) => [...blocks2.hand === null ? [] : [blocks2.hand.text], ...blocks2.refs === null ? [] : [blocks2.refs.text]];
-var budgetFor = (blocks2) => REVISION_TEXT_MAX - blockTexts(blocks2).reduce((sum, text6) => sum + text6.length + BLOCK_SEPARATOR.length, 0);
-var withBlocks = (blocks2, text6) => [...blockTexts(blocks2), text6].join(BLOCK_SEPARATOR);
-var handEditsOf = (blocks2) => blocks2.hand === null ? null : { upTo: blocks2.hand.upTo, count: blocks2.hand.count };
-var referencesOf = (blocks2) => blocks2.refs === null ? null : { upTo: blocks2.refs.upTo };
-var blockLadder = (full, compact, dropAll) => {
-  const steps = [full];
-  const push = (step) => {
-    if (!steps.some((one) => one.hand === step.hand && one.refs === step.refs)) steps.push(step);
-  };
-  push({ hand: compact.hand, refs: full.refs });
-  push({ hand: compact.hand, refs: compact.refs });
-  push({ hand: compact.hand, refs: null });
-  if (dropAll) push({ hand: null, refs: null });
-  return steps;
-};
-function registerChatRoutes(router, ctx) {
-  const instructions = createInstructions(ctx);
-  const filePages = createFilePageImporter({ settings: ctx.settings, store: ctx.store, designIndex: ctx.designIndex, selfWrites: ctx.selfWrites, log: ctx.log });
-  let openRequest = null;
-  const leaveOpenRequest = (slug, intent) => {
-    openRequest = { request: { slug, intent, created: (/* @__PURE__ */ new Date()).toISOString() }, at: Date.now() };
-  };
-  const leaveSystemRequest = (system, target) => {
-    openRequest = { request: { system, target, created: (/* @__PURE__ */ new Date()).toISOString() }, at: Date.now() };
-  };
-  try {
-    ctx.onDispose(
-      ctx.store.onCreate(async (record2) => {
-        const { text: text6 } = await instructions.prepare(record2);
-        await writeRulesFile(record2.path, text6);
-      })
-    );
-  } catch (error) {
-    ctx.log.warn("agent.rules-hook-unavailable", { error: error instanceof Error ? error.message : String(error) });
-  }
-  const applySystemChoice = async (slug, choice) => {
-    if (choice.choice === "none-silent") return;
-    if (choice.choice === "system") {
-      try {
-        await ensureLinkService(ctx).link(slug, { to: choice.id, by: "creation", reason: "system-change" });
-        return;
-      } catch (error) {
-        ctx.log.warn("systems.creation-link-failed", { slug, error: error instanceof Error ? error.message : String(error) });
-      }
-    }
-    const decision = choice.choice === "none" ? "none" : choice.choice === "project" || choice.choice === "system" && choice.why === "project" ? "project" : "ask";
-    await ctx.store.updateSystemState(slug, (state) => ({ ...state, systemDecision: decision })).catch((error) => {
-      ctx.log.warn("systems.creation-decision-failed", { slug, error: error instanceof Error ? error.message : String(error) });
-    });
-  };
-  const fileNewDesign = async (slug, targets) => {
-    if (targets.length === 0) return [];
-    try {
-      return (await ensureFoldersService(ctx).changeMany(targets.map((target) => ({ target, add: [slug], remove: [] })), { atomic: false })).results;
-    } catch (error) {
-      ctx.log.warn("folders.creation-filing-failed", { targets: targets.length, error: error instanceof ApiError ? error.code : "internal" });
-      const message = error instanceof ApiError ? error.message : FILING_FAILED_MESSAGE;
-      return targets.map((target) => ({ target, ok: false, code: "invalid", message }));
-    }
-  };
-  router.on("POST /chip", async ({ body }) => {
-    const input = parseChipBody(body);
-    if ("as" in input) {
-      if (input.as === "any-type") {
-        const root = ctx.settings.root();
-        const chip2 = buildAnyTypeChip({
-          brief: input.brief,
-          designsRoot: root,
-          sessionId: input.sessionId,
-          checkCommand: await ensureLauncherService(ctx).commandFor(root, "<slug>"),
-          nonce: randomBytes20(6).toString("hex")
-        });
-        return { slug: "", chip: chip2 };
-      }
-      const adapter = assertCreatable(ensureArtifactStore(ctx).registry, input.type, "chip");
-      if (adapter.spec.id === "whiteboard") return createBoardChip(ctx, { brief: input.brief, projectDirectory: input.projectDirectory });
-      if (adapter.spec.id === "data") return createDataChip(ctx, { brief: input.brief, projectDirectory: input.projectDirectory });
-      throw new ApiError("internal", "Not built yet.");
-    }
-    if (input.preset !== null && await readPreset(ctx.packageRoot, input.preset) === null) {
-      throw new ApiError("bad-request", "That style preset is not available. Pick another or start without one.");
-    }
-    const systems = choiceSystemsOf(await ensureSystemStore(ctx).list());
-    if (input.system !== null && input.system !== "none" && input.system !== "ask" && input.system !== PROJECT_CHOICE) {
-      const picked = systems.find((one) => one.id === input.system);
-      if (picked === void 0) throw new ApiError("invalid", LINK_SYSTEM_GONE_MESSAGE);
-      if (picked.status !== "ready") throw new ApiError("invalid", linkDraftMessage(picked.name));
-    }
-    const project = await instructions.discover(input.projectDirectory);
-    const choice = effectiveSystemChoice({
-      explicit: input.system,
-      projectDirectory: input.projectDirectory,
-      project: { state: project.state, found: project.sources.length > 0 },
-      designsRoot: ctx.settings.root(),
-      settings: ctx.settings.read(),
-      systems,
-      foldsCase: foldsCase2()
-    });
-    const created = await ctx.store.create({
-      kind: input.kind,
-      title: titleFromBrief(input.brief, input.kind),
-      brief: input.brief,
-      preset: input.preset,
-      projectDirectory: input.projectDirectory
-    });
-    const filing = input.filing === null ? void 0 : { results: await fileNewDesign(created.slug, input.filing) };
-    await applySystemChoice(created.slug, choice);
-    const record2 = choice.choice === "none-silent" ? created : await ctx.store.get(created.slug);
-    const { context, text: text6 } = await instructions.prepare(record2);
-    await writeRulesFile(record2.path, text6);
-    const chip = buildChip(context, { slug: record2.slug, mode: "new", created: record2.state.created });
-    return filing === void 0 ? { slug: record2.slug, chip } : { slug: record2.slug, chip, filing };
-  });
-  router.on("POST /designs/:slug/prompt", async ({ params, body }) => {
-    const board = await whiteboardOrNull(ctx, params.slug);
-    if (board !== null) return boardPrompt(ctx, board, body);
-    const data = await dataPageOrNull(ctx, params.slug);
-    if (data !== null) return dataPrompt(ctx, data, body);
-    const input = parsePromptBody(body);
-    const record2 = await ctx.store.get(params.slug);
-    const { context, text: rulesText } = await instructions.prepare(record2);
-    try {
-      await writeRulesFile(record2.path, rulesText);
-    } catch (error) {
-      ctx.log.warn("agent.rules-refresh-failed", { slug: record2.slug, error: error instanceof Error ? error.message : String(error) });
-    }
-    const chip = buildChip(context, { slug: record2.slug, mode: "continue", created: record2.state.created });
-    const { design } = record2;
-    if (input.purpose === "continue") {
-      const openComments2 = design.comments.filter((comment) => comment.status === "open").length;
-      return { text: buildContinuePrompt({ title: design.title, kind: design.kind, folder: record2.path, openComments: openComments2 }), commentIds: [], omitted: [], chip, handEdits: null, references: null };
-    }
-    const edits = await ensureEditService(ctx).editsFile.read(record2.slug, record2.path);
-    const ledger = await ensureReferences(ctx).pending(record2.slug).catch((error) => {
-      ctx.log.warn("agent.references-pending-failed", { slug: record2.slug, error: error instanceof ApiError ? error.code : error?.code ?? "unknown" });
-      return [];
-    });
-    const block2 = { hand: buildHandEditsBlock(edits.ledger, edits.dropped), refs: buildReferencesBlock(ledger) };
-    const compact = {
-      hand: block2.hand === null ? null : buildHandEditsBlock(edits.ledger, edits.dropped, { compact: true }),
-      refs: block2.refs === null ? null : buildReferencesBlock(ledger, { compact: true })
-    };
-    if (input.purpose === "restyle" || input.purpose === "system-update") {
-      const before = input.before;
-      const { source } = await ensureVersionsService(ctx).readTree(record2.slug, before);
-      const oldCopyBytes = await source.read(`${COPY_DIR}/COPY.json`);
-      const oldCopy = oldCopyBytes === null ? null : parseCopyRecordText(oldCopyBytes.bytes.toString("utf8"));
-      const nowCopy = await readCopyRecord(record2.path);
-      const from = oldCopy?.name ?? null;
-      const to = nowCopy.kind === "ok" ? nowCopy.record.name : null;
-      if (input.purpose === "restyle") {
-        if (from === null && to === null) throw new ApiError("invalid", "This design's design system didn't change.");
-        const text7 = buildDesignRestylePrompt({ title: design.title, kind: design.kind, folder: record2.path, from, to, maxChars: budgetFor(block2) });
-        return { text: withBlocks(block2, text7), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block2), references: referencesOf(block2) };
-      }
-      if (nowCopy.kind !== "ok") throw new ApiError("invalid", LINK_NO_COPY_MESSAGE);
-      const oldCss = await source.read(`${COPY_DIR}/tokens.css`);
-      const oldJson = await source.read(`${COPY_DIR}/system.json`);
-      const nowCss = await readTokensFile(record2.path, [COPY_DIR, "tokens.css"]);
-      const nowJson = await readTokensFile(record2.path, [COPY_DIR, "system.json"], SYSTEM_JSON_MAX_BYTES);
-      const tokens = tokenDiff(oldCss === null ? null : oldCss.bytes.toString("utf8"), nowCss.kind === "read" ? nowCss.text : null);
-      const components = componentDiff(oldJson === null ? null : oldJson.bytes.toString("utf8"), nowJson.kind === "read" ? nowJson.text : null);
-      const changed = tokens.changed.length + tokens.added.length + tokens.removed.length + components.changed.length + components.added.length + components.removed.length;
-      if (changed === 0) throw new ApiError("invalid", "Nothing changed between the two copies; the design is already up to date.");
-      const text6 = buildDesignSystemUpdatePrompt({
-        title: design.title,
-        kind: design.kind,
-        folder: record2.path,
-        name: nowCopy.record.name,
-        revision: nowCopy.record.revision,
-        tokens: { added: tokens.added, changed: tokens.changed.map((change) => change.name), removed: tokens.removed },
-        components,
-        maxChars: budgetFor(block2)
-      });
-      return { text: withBlocks(block2, text6), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block2), references: referencesOf(block2) };
-    }
-    if (input.purpose === "offline") {
-      const external = await collectExternal(ctx, record2);
-      if (external.urls.length === 0) throw new ApiError("invalid", "This design doesn't load anything from the internet.");
-      const text6 = buildOfflinePrompt({ title: design.title, kind: design.kind, folder: record2.path, external, maxChars: budgetFor(block2) });
-      return { text: withBlocks(block2, text6), commentIds: [], omitted: [], chip, handEdits: handEditsOf(block2), references: referencesOf(block2) };
-    }
-    if (input.purpose === "ask") {
-      const { element } = input;
-      if (element !== null) {
-        if (element.screen !== null && !design.screens.some((screen) => screen.id === element.screen)) {
-          throw new ApiError("bad-request", "That element is on a screen this design does not have.");
-        }
-        if (element.viewport !== PAGE_FILL_VIEWPORT_ID && !design.viewports.some((viewport) => viewport.id === element.viewport)) {
-          throw new ApiError("bad-request", "That element was picked at a viewport this design does not have.");
-        }
-      }
-      let over = 0;
-      for (const use of blockLadder(block2, compact, true)) {
-        try {
-          const { text: text6 } = buildAskPrompt({ title: design.title, kind: design.kind, folder: record2.path, screens: design.screens, viewports: design.viewports, text: input.text, element, maxChars: budgetFor(use) });
-          return { text: withBlocks(use, text6), commentIds: [], omitted: [], chip, handEdits: handEditsOf(use), references: referencesOf(use) };
-        } catch (error) {
-          if (!(error instanceof AskTooLongError)) throw error;
-          over = error.over;
-        }
-      }
-      throw new ApiError("invalid", `Your message is ${over} characters too long for the chat. Shorten it and send again.`);
-    }
-    if (input.purpose === "checks") {
-      const checks2 = await ensureChecksService(ctx).forPrompt(record2.slug);
-      const counted = checks2.findings.filter((finding) => finding.severity !== "info");
-      if (counted.length === 0) throw new ApiError("invalid", "There is nothing to fix.");
-      const base3 = {
-        title: design.title,
-        kind: design.kind,
-        folder: record2.path,
-        findings: sortFindings(counted),
-        renderStale: checks2.renderStale,
-        checkCommand: context.checkCommand
-      };
-      let used2 = block2;
-      let prompt2 = buildChecksPrompt({ ...base3, maxChars: budgetFor(used2) });
-      for (const step of blockLadder(block2, compact, false).slice(1)) {
-        if (prompt2.omitted === 0) break;
-        used2 = step;
-        prompt2 = buildChecksPrompt({ ...base3, maxChars: budgetFor(used2) });
-      }
-      return { text: withBlocks(used2, prompt2.text), commentIds: [], omitted: [], chip, handEdits: handEditsOf(used2), references: referencesOf(used2) };
-    }
-    const comments = selectComments(design.comments, input.commentIds);
-    const base2 = {
-      title: design.title,
-      kind: design.kind,
-      folder: record2.path,
-      screens: design.screens,
-      viewports: design.viewports,
-      comments,
-      anchorStates: input.anchorStates,
-      external: await collectExternal(ctx, record2)
-    };
-    let used = block2;
-    let prompt = buildRevisionPrompt({ ...base2, maxChars: budgetFor(used) });
-    for (const step of blockLadder(block2, compact, false).slice(1)) {
-      const needed = step.refs === used.refs ? 2 : 3;
-      if (prompt.level < needed) break;
-      used = step;
-      prompt = buildRevisionPrompt({ ...base2, maxChars: budgetFor(used) });
-    }
-    return { text: withBlocks(used, prompt.text), commentIds: prompt.commentIds, omitted: prompt.omitted, chip, handEdits: handEditsOf(used), references: referencesOf(used) };
-  });
-  router.on("POST /pages/from-message", async ({ body }) => {
-    const input = parseFromMessageBody(body);
-    const messageText = ctx.uploads.take(input.uploadId);
-    const html = extractHtml(messageText);
-    if (html === null) throw new ApiError("no-html", "This message has no HTML code block to open as a page.");
-    const record2 = await ctx.store.create({
-      kind: "page",
-      title: derivePageTitle(messageText, html, input.sessionTitle),
-      brief: "",
-      preset: null,
-      projectDirectory: input.directory,
-      sessionId: input.sessionId,
-      html
-    });
-    if (input.open) leaveOpenRequest(record2.slug, "view");
-    return { slug: record2.slug, title: record2.design.title };
-  });
-  router.on("POST /pages/from-file", async ({ body }) => {
-    const result = await filePages.open(body);
-    leaveOpenRequest(result.slug, "view");
-    ctx.hub.emit({ slug: result.slug, kind: "open" });
-    return result;
-  });
-  router.on("POST /open-request", async ({ body }) => {
-    const parsed = parseOpenRequestBody(body);
-    if ("system" in parsed) {
-      try {
-        await ensureSystemStore(ctx).dir(parsed.system);
-      } catch (error) {
-        if (error instanceof ApiError && error.code === "not-found") throw new ApiError("not-found", SYSTEM_GONE_MESSAGE);
-        throw error;
-      }
-      leaveSystemRequest(parsed.system, parsed.target);
-      ctx.hub.emit({ slug: null, kind: "open" });
-      return { ok: true };
-    }
-    const { slug, intent } = parsed;
-    try {
-      await ctx.store.dir(slug);
-    } catch (error) {
-      if (error instanceof ApiError && error.code === "not-found") throw new ApiError("not-found", "That design is no longer in your Designs folder.");
-      if (!(error instanceof NotADesignError)) throw error;
-      await assertDataPage(ctx, slug);
-    }
-    leaveOpenRequest(slug, intent);
-    ctx.hub.emit({ slug, kind: "open" });
-    return { ok: true };
-  });
-  router.on("DELETE /open-request", () => {
-    const taken2 = openRequest !== null && Date.now() - openRequest.at <= OPEN_REQUEST_TTL_MS ? openRequest.request : null;
-    openRequest = null;
-    return { request: taken2 };
-  });
-}
-
-// src/service/routes/artifacts.ts
-var BODY_KEYS = /* @__PURE__ */ new Set(["type", "title", "brief", "projectDirectory", "sessionId"]);
-var parseCreateArtifactBody = (body) => {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) throw new ApiError("bad-request", "The new-item request must be a JSON object.");
-  const record2 = body;
-  const extra = Object.keys(record2).find((key) => !BODY_KEYS.has(key));
-  if (extra !== void 0) throw new ApiError("bad-request", `The new-item request has a field Design Chamber doesn't know: "${extra.slice(0, 40)}".`);
-  const { type, title, brief, sessionId } = record2;
-  if (typeof type !== "string" || !ARTIFACT_TYPE_PATTERN.test(type)) throw new ApiError("bad-request", "Say which type to make.");
-  if (typeof title !== "string" || title.trim().length === 0 || title.length > TITLE_MAX) throw new ApiError("bad-request", `The title must be 1 to ${TITLE_MAX} characters of text.`);
-  if (typeof brief !== "string" || brief.length > BRIEF_MAX) throw new ApiError("bad-request", `The brief must be text of at most ${BRIEF_MAX} characters.`);
-  if (!Object.hasOwn(record2, "projectDirectory")) throw new ApiError("bad-request", "Say which project this belongs to, or null for none.");
-  const projectDirectory = projectDirectoryOf(record2.projectDirectory);
-  if (sessionId !== void 0 && sessionId !== null && (typeof sessionId !== "string" || sessionId.length < 1 || sessionId.length > SESSION_ID_MAX)) {
-    throw new ApiError("bad-request", "That is not a chat session id.");
-  }
-  return { type, title: title.trim(), brief, projectDirectory, sessionId: typeof sessionId === "string" ? sessionId : null };
-};
-function registerArtifactsRoutes(router, ctx) {
-  router.on("POST /artifacts", async ({ body }) => {
-    const input = parseCreateArtifactBody(body);
-    const store = ensureArtifactStore(ctx);
-    const slug = await createArtifact(
-      { settings: ctx.settings, store, log: ctx.log, hub: ctx.hub },
-      { ...input, from: "library" }
-    );
-    return { slug, summary: await store.summary(slug) };
-  });
-}
-
-// src/service/whiteboard/templates.ts
-import { randomBytes as randomBytes21 } from "node:crypto";
-import { lstat as lstat45, mkdir as mkdir31, readdir as readdir33, unlink as unlink4 } from "node:fs/promises";
-import path70 from "node:path";
-
-// src/shared/board/templates/kit.ts
-var TITLE_BAND2 = 72;
-var GAP = 40;
-var NOTE = 200;
-var section = (id2, title, place2, more = {}) => ({ id: id2, type: "section", ...place2, title, ...more });
-var sticky = (id2, holder, x, y, text6, color2) => ({ id: id2, type: "sticky", x, y, w: NOTE, h: NOTE, in: holder, text: text6, color: color2 });
-var label3 = (id2, holder, place2, text6, size2 = "m", align = "left") => ({ id: id2, type: "text", ...place2, in: holder, text: text6, size: size2, width: "fixed", align });
-var shape = (id2, holder, kind, place2, text6, color2) => ({ id: id2, type: "shape", shape: kind, ...place2, in: holder, text: text6, color: color2 });
-var arrow = (id2, holder, from, to, more = {}) => ({
-  id: id2,
-  type: "connector",
-  in: holder,
-  from: { item: from, side: more.fromSide ?? "auto" },
-  to: { item: to, side: more.toSide ?? "auto" },
-  route: "elbow",
-  heads: { end: more.head ?? "arrow" },
-  ...more.label === void 0 ? {} : { label: more.label }
-});
-var topic = (id2, text6, children = []) => ({ id: id2, text: text6, ...children.length === 0 ? {} : { children } });
-var template = (id2, title, hint, items2) => ({
-  id: id2,
-  title,
-  hint,
-  fragment: { schema: BOARD_FRAGMENT_SCHEMA, items: items2, topics: [], assets: [], source: null }
-});
-
-// src/shared/board/templates/diagrams.ts
-var X = 260;
-var W = 220;
-var STEP_H = 90;
-var DECISION_H = 160;
-var DOWN = 70;
-var y1 = TITLE_BAND2 + 20;
-var y2 = y1 + STEP_H + DOWN;
-var y3 = y2 + STEP_H + DOWN;
-var y4 = y3 + DECISION_H + DOWN;
-var y5 = y4 + STEP_H + DOWN;
-var SIDE_X = X + W + 160;
-var flowchart = template("flowchart", "Flowchart", "Start, steps, a decision and an end", [
-  section("fc", "Flowchart", { x: 0, y: 0, w: SIDE_X + W + GAP * 2, h: y5 + STEP_H + GAP }),
-  shape("fc_start", "fc", "ellipse", { x: X, y: y1, w: W, h: STEP_H }, "Start", "green"),
-  shape("fc_step", "fc", "rounded", { x: X, y: y2, w: W, h: STEP_H }, "Do the first step", "blue"),
-  shape("fc_check", "fc", "diamond", { x: X - 20, y: y3, w: W + 40, h: DECISION_H }, "Is it ready?", "yellow"),
-  shape("fc_fix", "fc", "rounded", { x: SIDE_X, y: y3 + (DECISION_H - STEP_H) / 2, w: W, h: STEP_H }, "Fix what is missing", "orange"),
-  shape("fc_share", "fc", "rounded", { x: X, y: y4, w: W, h: STEP_H }, "Share it", "blue"),
-  shape("fc_end", "fc", "ellipse", { x: X, y: y5, w: W, h: STEP_H }, "End", "gray"),
-  arrow("fc_a1", "fc", "fc_start", "fc_step", { fromSide: "bottom", toSide: "top" }),
-  arrow("fc_a2", "fc", "fc_step", "fc_check", { fromSide: "bottom", toSide: "top" }),
-  arrow("fc_a3", "fc", "fc_check", "fc_share", { fromSide: "bottom", toSide: "top", label: "Yes" }),
-  arrow("fc_a4", "fc", "fc_check", "fc_fix", { fromSide: "right", toSide: "left", label: "No" }),
-  arrow("fc_a5", "fc", "fc_fix", "fc_step", { fromSide: "top", toSide: "right" }),
-  arrow("fc_a6", "fc", "fc_share", "fc_end", { fromSide: "bottom", toSide: "top" })
-]);
-var mindMap = template("mind-map", "Mind map", "One topic with branches on both sides", [
-  section("mm", "Mind map", { x: 0, y: 0, w: 1100, h: 560 }),
-  {
-    id: "mm_map",
-    type: "mindmap",
-    x: 460,
-    y: 270,
-    in: "mm",
-    layout: "both",
-    root: topic("mm_root", "Main topic", [
-      topic("mm_who", "Who it is for", [topic("mm_who_1", "People who use it"), topic("mm_who_2", "People who pay")]),
-      topic("mm_what", "What it does", [topic("mm_what_1", "The main job"), topic("mm_what_2", "Nice extras")]),
-      topic("mm_how", "How we make it", [topic("mm_how_1", "First steps"), topic("mm_how_2", "What we need")]),
-      topic("mm_risk", "What could go wrong", [topic("mm_risk_1", "Too slow"), topic("mm_risk_2", "Too much")])
-    ])
-  }
-]);
-
-// src/shared/board/templates/ideas.ts
-var columns = (outer, names, top, height) => {
-  const width = NOTE + GAP * 2;
-  return names.flatMap(({ id: id2, title, color: color2, notes }, index) => {
-    const x = GAP + index * (width + GAP);
-    return [
-      section(id2, title, { x, y: top, w: width, h: height }, { in: outer, color: color2 }),
-      ...notes.map((text6, n2) => sticky(`${id2}_${n2 + 1}`, id2, x + GAP, top + TITLE_BAND2 + n2 * (NOTE + GAP), text6, color2))
-    ];
-  });
-};
-var columnsWidth = (count5) => GAP + count5 * (NOTE + GAP * 3);
-var stackHeight = (notes) => TITLE_BAND2 + notes * (NOTE + GAP);
-var BRAINSTORM_TOP = TITLE_BAND2 + 80 + GAP;
-var brainstorm = template("brainstorm", "Brainstorm", "A question, room for ideas, a place to park", [
-  section("bs", "Brainstorm", { x: 0, y: 0, w: columnsWidth(4), h: BRAINSTORM_TOP + stackHeight(2) + GAP }),
-  label3("bs_question", "bs", { x: GAP, y: TITLE_BAND2, w: columnsWidth(4) - GAP * 2, h: 60 }, "What are we trying to solve?", "l"),
-  ...columns(
-    "bs",
-    [
-      { id: "bs_quick", title: "Quick wins", color: "yellow", notes: ["Something we could do this week", "Another small idea"] },
-      { id: "bs_big", title: "Big ideas", color: "blue", notes: ["Something worth a month of work", "What if we started over?"] },
-      { id: "bs_odd", title: "Wild cards", color: "pink", notes: ["An idea nobody expects", "The opposite of what we do now"] },
-      { id: "bs_parked", title: "Parked", color: "gray", notes: ["Good, but not now"] }
-    ],
-    BRAINSTORM_TOP,
-    stackHeight(2)
-  )
-]);
-var retro = template("retro", "Retro", "What went well, what didn't, what to do next", [
-  section("rt", "Retro", { x: 0, y: 0, w: columnsWidth(3), h: TITLE_BAND2 + stackHeight(2) + GAP }),
-  ...columns(
-    "rt",
-    [
-      { id: "rt_well", title: "Went well", color: "green", notes: ["Something to keep doing", "Someone to thank"] },
-      { id: "rt_not", title: "Didn't go well", color: "orange", notes: ["Something that slowed us down", "A surprise we could have seen coming"] },
-      { id: "rt_actions", title: "Actions", color: "blue", notes: ["Who does what, by when"] }
-    ],
-    TITLE_BAND2,
-    stackHeight(2)
-  )
-]);
-var quarters = (outer, names, left, top, w, h) => names.flatMap(({ id: id2, title, color: color2, note }, index) => {
-  const x = left + index % 2 * (w + GAP);
-  const y = top + Math.floor(index / 2) * (h + GAP);
-  return [section(id2, title, { x, y, w, h }, { in: outer, color: color2 }), sticky(`${id2}_1`, id2, x + GAP, y + TITLE_BAND2, note, color2)];
-});
-var QUARTER_W = 480;
-var QUARTER_H = TITLE_BAND2 + NOTE + GAP;
-var MATRIX_LEFT = 180;
-var matrix = template("two-by-two", "2 \xD7 2 matrix", "Sort ideas by impact and effort", [
-  section("mx", "Impact and effort", { x: 0, y: 0, w: MATRIX_LEFT + QUARTER_W * 2 + GAP * 2, h: TITLE_BAND2 + QUARTER_H * 2 + GAP * 2 + 60 }),
-  label3("mx_high", "mx", { x: GAP, y: TITLE_BAND2 + QUARTER_H / 2 - 20, w: 120, h: 56 }, "High impact"),
-  label3("mx_low", "mx", { x: GAP, y: TITLE_BAND2 + QUARTER_H * 1.5 + GAP - 20, w: 120, h: 56 }, "Low impact"),
-  ...quarters(
-    "mx",
-    [
-      { id: "mx_do", title: "Do first", color: "green", note: "Easy, and people will notice" },
-      { id: "mx_plan", title: "Plan", color: "blue", note: "Worth it, but needs time" },
-      { id: "mx_fill", title: "Fill in", color: "yellow", note: "Nice when there is a spare hour" },
-      { id: "mx_skip", title: "Skip", color: "gray", note: "Hard work for little gain" }
-    ],
-    MATRIX_LEFT,
-    TITLE_BAND2,
-    QUARTER_W,
-    QUARTER_H
-  ),
-  label3("mx_easy", "mx", { x: MATRIX_LEFT, y: TITLE_BAND2 + QUARTER_H * 2 + GAP * 1.5, w: QUARTER_W, h: 36 }, "Low effort", "m", "center"),
-  label3("mx_hard", "mx", { x: MATRIX_LEFT + QUARTER_W + GAP, y: TITLE_BAND2 + QUARTER_H * 2 + GAP * 1.5, w: QUARTER_W, h: 36 }, "High effort", "m", "center")
-]);
-var swot = template("swot", "SWOT", "Strengths, weaknesses, opportunities, threats", [
-  section("sw", "SWOT", { x: 0, y: 0, w: GAP * 3 + QUARTER_W * 2, h: TITLE_BAND2 + QUARTER_H * 2 + GAP * 2 }),
-  ...quarters(
-    "sw",
-    [
-      { id: "sw_s", title: "Strengths", color: "green", note: "What we do better than others" },
-      { id: "sw_w", title: "Weaknesses", color: "orange", note: "Where we lose people" },
-      { id: "sw_o", title: "Opportunities", color: "blue", note: "A change we could use" },
-      { id: "sw_t", title: "Threats", color: "pink", note: "What could go wrong around us" }
-    ],
-    GAP,
-    TITLE_BAND2,
-    QUARTER_W,
-    QUARTER_H
-  )
-]);
-var STAGES = [
-  { id: "find", title: "Finds us", does: "Searches, or hears from a friend", feels: "Curious", fix: "Say what it does in one line" },
-  { id: "try", title: "Tries it", does: "Opens it and looks around", feels: "A little lost", fix: "Start with an example" },
-  { id: "use", title: "Uses it", does: "Gets the first thing done", feels: "Pleased", fix: "Show what to do next" },
-  { id: "return", title: "Comes back", does: "Picks up where they stopped", feels: "At home", fix: "Remember their choices" }
-];
-var JOURNEY_LEFT = 180;
-var ROWS = [
-  { key: "does", title: "What they do", color: "yellow" },
-  { key: "feels", title: "How it feels", color: "pink" },
-  { key: "fix", title: "What we could fix", color: "green" }
-];
-var HEAD_H = 80;
-var rowY = (row) => TITLE_BAND2 + HEAD_H + GAP + row * (NOTE + GAP);
-var stageX = (stage) => JOURNEY_LEFT + stage * (NOTE + GAP);
-var journey = template("user-journey", "User journey", "Each step someone takes, and how it feels", [
-  section("uj", "User journey", { x: 0, y: 0, w: stageX(STAGES.length), h: rowY(ROWS.length) }),
-  ...STAGES.map((stage, n2) => shape(`uj_${stage.id}`, "uj", "rounded", { x: stageX(n2), y: TITLE_BAND2, w: NOTE, h: HEAD_H }, stage.title, "blue")),
-  ...ROWS.flatMap((row, r) => [
-    label3(`uj_row_${row.key}`, "uj", { x: GAP, y: rowY(r) + 72, w: 120, h: 56 }, row.title),
-    ...STAGES.map((stage, n2) => sticky(`uj_${row.key}_${stage.id}`, "uj", stageX(n2), rowY(r), stage[row.key], row.color))
-  ])
-]);
-
-// src/shared/board/templates/plans.ts
-var columnsWidth2 = (count5) => GAP + count5 * (NOTE + GAP * 3);
-var stackHeight2 = (notes) => TITLE_BAND2 + notes * (NOTE + GAP);
-var roadmap = template("roadmap", "Roadmap", "Now, next and later, by quarter", [
-  section("rm", "Roadmap", { x: 0, y: 0, w: columnsWidth2(3), h: TITLE_BAND2 + stackHeight2(2) + GAP }),
-  ...columns(
-    "rm",
-    [
-      { id: "rm_now", title: "Now (this quarter)", color: "green", notes: ["What we are building", "What we promised"] },
-      { id: "rm_next", title: "Next quarter", color: "blue", notes: ["Ready to start", "Needs a decision"] },
-      { id: "rm_later", title: "Later", color: "gray", notes: ["An idea we like", "A question to answer first"] }
-    ],
-    TITLE_BAND2,
-    stackHeight2(2)
-  )
-]);
-var kanban = template("kanban", "Kanban", "To do, doing, done", [
-  section("kb", "Kanban", { x: 0, y: 0, w: columnsWidth2(3), h: TITLE_BAND2 + stackHeight2(3) + GAP }),
-  ...columns(
-    "kb",
-    [
-      { id: "kb_todo", title: "To do", color: "yellow", notes: ["First task", "Second task", "Third task"] },
-      { id: "kb_doing", title: "Doing", color: "blue", notes: ["The one thing in progress"] },
-      { id: "kb_done", title: "Done", color: "green", notes: ["Something finished"] }
-    ],
-    TITLE_BAND2,
-    stackHeight2(3)
-  )
-]);
-var MILESTONES = [
-  { id: "start", date: "January", text: "We start", color: "blue" },
-  { id: "draft", date: "February", text: "First version to show", color: "yellow" },
-  { id: "test", date: "March", text: "People try it", color: "orange" },
-  { id: "launch", date: "April", text: "We launch", color: "green" },
-  { id: "look-back", date: "May", text: "We look back", color: "purple" }
-];
-var STEP2 = 260;
-var LINE_Y = TITLE_BAND2 + 160;
-var DOT = 24;
-var TIMELINE_W = GAP * 2 + MILESTONES.length * STEP2;
-var milestone = ({ id: id2, date, text: text6, color: color2 }, n2) => {
-  const x = GAP + n2 * STEP2;
-  const centre3 = x + STEP2 / 2;
-  return [
-    label3(`tl_date_${id2}`, "tl", { x: centre3 - 100, y: LINE_Y - 80, w: 200, h: 36 }, date, "m", "center"),
-    { id: `tl_dot_${id2}`, type: "dot", x: centre3 - DOT / 2, y: LINE_Y - DOT / 2, w: DOT, h: DOT, in: "tl", color: color2 },
-    shape(`tl_card_${id2}`, "tl", "rounded", { x: centre3 - 100, y: LINE_Y + 50, w: 200, h: 100 }, text6, color2)
-  ];
-};
-var timeline = template("timeline", "Timeline", "Dates and milestones on one line", [
-  section("tl", "Timeline", { x: 0, y: 0, w: TIMELINE_W, h: LINE_Y + 50 + 100 + GAP }),
-  ...MILESTONES.slice(1).map(
-    ({ id: id2 }, n2) => ({
-      id: `tl_line_${id2}`,
-      type: "connector",
-      in: "tl",
-      from: { item: `tl_dot_${MILESTONES[n2]?.id ?? id2}`, side: "right" },
-      to: { item: `tl_dot_${id2}`, side: "left" },
-      route: "straight",
-      heads: { end: "none" },
-      line: { weight: 4 }
-    })
-  ),
-  ...MILESTONES.flatMap(milestone)
-]);
-
-// src/shared/board/templates/index.ts
-var BLANK_TEMPLATE_ID = "blank";
-var BOARD_TEMPLATES = Object.freeze([
-  template(BLANK_TEMPLATE_ID, "Blank", "An empty board", []),
-  brainstorm,
-  retro,
-  flowchart,
-  roadmap,
-  timeline,
-  mindMap,
-  kanban,
-  matrix,
-  journey,
-  swot
-]);
-var topicsUnder = (topic2) => (topic2.children ?? []).reduce((sum, child) => sum + 1 + topicsUnder(child), 0);
-var countFragmentItems = (items2) => items2.reduce((sum, item2) => {
-  const root = item2.type === "mindmap" ? item2.root : void 0;
-  return sum + 1 + (typeof root === "object" && root !== null ? 1 + topicsUnder(root) : 0);
-}, 0);
-
-// src/service/whiteboard/templates.ts
-var BOARD_TEMPLATE_SCHEMA = "design-chamber/board-template@1";
-var BOARD_TEMPLATE_ID_PATTERN = /^bt_[A-Za-z0-9_-]{16}$/;
-var FOLDER = [".chamber", "board-templates"];
-var FILE_BYTES_MAX = BOARD_TEMPLATE_BYTES_MAX + 4 * 1024;
-var ENTRIES_MAX2 = 1e3;
-var TEMPLATES_FULL_MESSAGE = `You have ${BOARD_TEMPLATES_MAX} templates, the most Design Chamber keeps. Delete one first.`;
-var TEMPLATE_GONE_MESSAGE = "That template isn't there any more.";
-var TEMPLATE_TOO_BIG_MESSAGE = `That is too big for a template. A template can be up to ${BOARD_TEMPLATE_BYTES_MAX / 1024} KB.`;
-var TEMPLATE_EMPTY_MESSAGE = "There is nothing in that section to save as a template.";
-var TEMPLATE_TITLE_MESSAGE = `Give the template a name of up to ${BOARD_TITLE_MAX} characters.`;
-var TEMPLATES_FOLDER_MESSAGE = "The templates folder is a link or not a normal folder, so Design Chamber can't keep templates in it.";
-var BAD_BODY = "That template request is not valid.";
-var isObject13 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var cleanTitle2 = (value) => {
-  if (typeof value !== "string" || value.length > BOARD_TITLE_MAX * 4) return null;
-  const title = stripDisplayControls(value.replace(/\s+/g, " ")).trim();
-  return title === "" || title.length > BOARD_TITLE_MAX ? null : title;
-};
-var MEDIA_LABEL = { image: "Picture", video: "Video", embed: "Embed" };
-var PLACE_KEYS = ["x", "y", "w", "h", "rotation", "in", "lock"];
-var withoutMedia = (item2) => {
-  const label4 = Object.hasOwn(MEDIA_LABEL, item2.type) ? MEDIA_LABEL[item2.type] : void 0;
-  if (label4 === void 0) return item2;
-  const alt = item2.alt;
-  const text6 = typeof alt === "string" ? stripDisplayControls(alt.replace(/\s+/g, " ")).trim() : "";
-  const box3 = { id: item2.id, type: "shape", shape: "rect", color: "gray", text: text6 === "" ? label4 : text6 };
-  for (const key of PLACE_KEYS) if (item2[key] !== void 0) box3[key] = item2[key];
-  return box3;
-};
-var templateFragment = (fragment) => ({
-  schema: BOARD_FRAGMENT_SCHEMA,
-  items: fragment.items.map(withoutMedia),
-  topics: fragment.topics,
-  assets: [],
-  source: null
-});
-var readStored = (id2, text6) => {
-  let value;
-  try {
-    value = JSON.parse(text6);
-  } catch {
-    return null;
-  }
-  if (!isObject13(value) || value.schema !== BOARD_TEMPLATE_SCHEMA) return null;
-  const title = cleanTitle2(value.title);
-  if (title === null || !isIsoDate(value.created) || !isObject13(value.fragment)) return null;
-  const fragment = JSON.stringify(value.fragment);
-  const parsed = parseFragment(fragment);
-  if (!parsed.ok) return null;
-  return { view: { id: id2, title, items: countFragmentItems(parsed.fragment.items), created: value.created }, fragment };
-};
-var createBoardTemplates = (deps) => {
-  const { uploads, log: log2 } = deps;
-  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
-  const known = /* @__PURE__ */ new Map();
-  let turn = Promise.resolve();
-  const inTurn = (run2) => {
-    const next = turn.then(run2, run2);
-    turn = next.catch(() => void 0);
-    return next;
-  };
-  const folderOf2 = async (root) => {
-    const chamber = await chamberFolderOf(root);
-    if (chamber === "absent") return null;
-    if (chamber === "refused") throw new ApiError("invalid", TEMPLATES_FOLDER_MESSAGE);
-    const info = await lstat45(path70.join(root, ...FOLDER)).catch(() => null);
-    if (info === null) return null;
-    if (!info.isDirectory() || info.isSymbolicLink()) throw new ApiError("invalid", TEMPLATES_FOLDER_MESSAGE);
-    return resolveInside(root, FOLDER);
-  };
-  const ensureFolder2 = async (root) => {
-    try {
-      await ensureChamberFolder(root);
-    } catch (error) {
-      throw error instanceof Error && error.message === CHAMBER_REFUSED ? new ApiError("invalid", TEMPLATES_FOLDER_MESSAGE) : error;
-    }
-    if (await folderOf2(root) !== null) return;
-    await mkdir31(await resolveInside(root, FOLDER)).catch((error) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    await folderOf2(root);
-  };
-  const idsIn = async (root) => {
-    const folder = await folderOf2(root);
-    if (folder === null) return [];
-    const names = await readdir33(folder, { withFileTypes: true });
-    return names.slice(0, ENTRIES_MAX2).filter((entry) => entry.isFile() && entry.name.endsWith(".json") && BOARD_TEMPLATE_ID_PATTERN.test(entry.name.slice(0, -5))).map((entry) => entry.name.slice(0, -5));
-  };
-  const read2 = async (root, id2) => {
-    const file = await readPlainBounded(root, [...FOLDER, `${id2}.json`], FILE_BYTES_MAX);
-    const stored = file.kind === "ok" ? readStored(id2, file.text) : null;
-    if (stored === null && file.kind !== "absent") log2.warn("board.template-unreadable", { id: id2 });
-    return stored;
-  };
-  const viewOf4 = async (root, id2) => {
-    const info = await lstat45(path70.join(root, ...FOLDER, `${id2}.json`)).catch(() => null);
-    if (info === null) return null;
-    const slot = `${root}\0${id2}`;
-    const key = `${info.size}|${info.mtimeMs}|${info.ino}`;
-    const cached = known.get(slot);
-    if (cached?.key === key) return cached.view;
-    const stored = await read2(root, id2);
-    if (stored === null) return null;
-    known.set(slot, { key, view: stored.view });
-    return stored.view;
-  };
-  return {
-    async list(id2) {
-      const root = deps.root();
-      if (id2 !== null) {
-        if (!BOARD_TEMPLATE_ID_PATTERN.test(id2)) throw new ApiError("bad-request", "That is not a template id.");
-        if (await folderOf2(root) === null) throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
-        const stored = await read2(root, id2);
-        if (stored === null) throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
-        return { templates: [stored.view], fragment: stored.fragment };
-      }
-      const views = [];
-      for (const one of await idsIn(root)) {
-        const view = await viewOf4(root, one);
-        if (view !== null) views.push(view);
-      }
-      return { templates: views.sort((a, b) => a.created < b.created ? 1 : a.created > b.created ? -1 : a.id < b.id ? -1 : 1) };
-    },
-    create: (body) => inTurn(async () => {
-      if (!isObject13(body) || Object.keys(body).some((key) => key !== "title" && key !== "uploadId")) throw new ApiError("bad-request", BAD_BODY);
-      const { uploadId } = body;
-      if (typeof uploadId !== "string" || !UPLOAD_ID_PATTERN.test(uploadId)) throw new ApiError("bad-request", BAD_BODY);
-      const title = cleanTitle2(body.title);
-      if (title === null) throw new ApiError("bad-request", TEMPLATE_TITLE_MESSAGE);
-      const root = deps.root();
-      const text6 = uploads.take(uploadId);
-      if ((await idsIn(root)).length >= BOARD_TEMPLATES_MAX) throw new ApiError("conflict", TEMPLATES_FULL_MESSAGE);
-      const parsed = parseFragment(text6);
-      if (!parsed.ok) throw new ApiError("invalid", parsed.message);
-      const fragment = templateFragment(parsed.fragment);
-      if (fragment.items.length === 0 && fragment.topics.length === 0) throw new ApiError("invalid", TEMPLATE_EMPTY_MESSAGE);
-      if (Buffer.byteLength(JSON.stringify(fragment), "utf8") > BOARD_TEMPLATE_BYTES_MAX) throw new ApiError("too-large", TEMPLATE_TOO_BIG_MESSAGE);
-      const id2 = `bt_${randomBytes21(12).toString("base64url")}`;
-      const created = now().toISOString();
-      await ensureFolder2(root);
-      const file = await resolvePlainTarget(root, [...FOLDER, `${id2}.json`], { allowAbsent: true });
-      await writeFileAtomic(file, `${JSON.stringify({ schema: BOARD_TEMPLATE_SCHEMA, title, created, fragment })}
-`, { createDirs: false });
-      return { id: id2, title, items: countFragmentItems(fragment.items), created };
-    }),
-    remove: (id2) => inTurn(async () => {
-      if (id2 === void 0 || !BOARD_TEMPLATE_ID_PATTERN.test(id2)) throw new ApiError("bad-request", "That is not a template id.");
-      const root = deps.root();
-      if (await folderOf2(root) === null) throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
-      try {
-        await unlink4(await resolvePlainTarget(root, [...FOLDER, `${id2}.json`]));
-      } catch (error) {
-        if (error.code === "ENOENT") throw new ApiError("not-found", TEMPLATE_GONE_MESSAGE);
-        throw error;
-      }
-      known.delete(`${root}\0${id2}`);
-    })
-  };
-};
-var instances18 = /* @__PURE__ */ new WeakMap();
-var ensureBoardTemplates = (ctx) => {
-  let made = instances18.get(ctx);
-  if (made === void 0) {
-    made = createBoardTemplates({ root: () => ctx.settings.root(), uploads: ctx.uploads, log: ctx.log });
-    instances18.set(ctx, made);
-  }
-  return made;
-};
-
-// src/service/routes/board-templates.ts
-function registerBoardTemplatesRoutes(router, ctx) {
-  router.on("GET /board-templates", async ({ query }) => ensureBoardTemplates(ctx).list(query.get("id")));
-  router.on("POST /board-templates", async ({ body }) => ensureBoardTemplates(ctx).create(body));
-  router.on("DELETE /board-templates/:templateId", async ({ params }) => {
-    await ensureBoardTemplates(ctx).remove(params.templateId);
-    return { ok: true };
-  });
-}
-
-// src/service/routes/capture.ts
-import os12 from "node:os";
-
-// src/service/capture/run.ts
-import { lstat as lstat46, mkdir as mkdir32, mkdtemp as mkdtemp5, open as open26, readdir as readdir34, readFile as readFile38, rm as rm22 } from "node:fs/promises";
-import { lookup as dnsLookup2 } from "node:dns/promises";
-import { isIP as isIP3 } from "node:net";
-import os11 from "node:os";
-import path71 from "node:path";
 
 // src/service/capture/address-policy.ts
 import { isIP } from "node:net";
@@ -68876,9 +67103,9 @@ var checkCapture = async (text6, deps) => {
   return { verdict: "ok", url: target.href, message: null, target };
 };
 var chamberDir2 = async (designDir) => {
-  const lexical = path71.join(designDir, ".chamber");
-  await mkdir32(lexical, { recursive: true });
-  const info = await lstat46(lexical);
+  const lexical = path67.join(designDir, ".chamber");
+  await mkdir30(lexical, { recursive: true });
+  const info = await lstat44(lexical);
   const real = await resolveInside(designDir, [".chamber"]);
   if (!info.isDirectory() || info.isSymbolicLink() || !samePath2(real, lexical)) throw new JobFailed("chamber-link", "This design's .chamber entry is not a normal folder, so Design Chamber can't capture into it.");
   return lexical;
@@ -69030,7 +67257,7 @@ var captureOnePage = async (input) => {
     let writer = null;
     try {
       const result = await captureArtboard(page, { viewport: size2.viewport, length: "full", deviceScale: 1, mode: "picture", sideMax: CAPTURE_HEIGHT_MAX, probe: null }, async (picture) => {
-        handle = await open26(input.stagedFile, "wx");
+        handle = await open24(input.stagedFile, "wx");
         writer = await createPngWriter(handle, picture.width, picture.height, { maxBytes: REFERENCE_PICTURE_BYTES_MAX });
         const opened = writer;
         return { writeRows: (rows, channels2) => opened.writeRows(rows, channels2) };
@@ -69102,10 +67329,10 @@ var runCapture = async (deps, plan, job) => {
       parent = chamber;
       await removeStaleWorkDirs(parent, WORK_NAME);
     }
-    workDir = await mkdtemp5(path71.join(parent, WORK_PREFIX5));
-    staging = await mkdtemp5(path71.join(chamber, STAGING_PREFIX4));
+    workDir = await mkdtemp5(path67.join(parent, WORK_PREFIX5));
+    staging = await mkdtemp5(path67.join(chamber, STAGING_PREFIX4));
     const isRoot = deps.isRoot?.() ?? process.getuid?.() === 0;
-    const args = captureBrowserArgs({ workDir, platform, isRoot, join: path71.join, proxyPort: proxy.port });
+    const args = captureBrowserArgs({ workDir, platform, isRoot, join: path67.join, proxyPort: proxy.port });
     const launch = launchOpenOptions({ signal: stop.signal }, BROWSER_START_MS4);
     try {
       session = deps.openBrowser !== void 0 ? await deps.openBrowser(plan.browserPath, args, { signal: stop.signal }) : await openCdp(plan.browserPath, args, launch);
@@ -69133,7 +67360,7 @@ var runCapture = async (deps, plan, job) => {
     const pageHop = hostPortOf(target.href);
     for (const [index, size2] of plan.sizes.entries()) {
       job.progress(index, total, total === 1 ? `Capturing ${target.display}` : `Capturing ${target.display} at ${size2.viewport.label}`);
-      const stagedFile = path71.join(staging, `${index}.png`);
+      const stagedFile = path67.join(staging, `${index}.png`);
       let outcome;
       try {
         outcome = await captureOnePage({ session: opened, proxy, target, size: size2, stagedFile, loadBy, clock: clock2, stopped: () => stopReason });
@@ -69152,7 +67379,7 @@ var runCapture = async (deps, plan, job) => {
         continue;
       }
       if (job.signal.aborted) throw new Error("cancelled");
-      const bytes = await readFile38(stagedFile);
+      const bytes = await readFile37(stagedFile);
       const added = await deps.references.addBytes(plan.slug, { name: size2.name, bytes, note: "", source: { url: target.href, capturedAt: now().toISOString(), width: size2.viewport.width } });
       if (added.reference === null) {
         failed.push({ screen: target.display, viewport: size2.viewport.label, reason: added.refused?.reason ?? couldNotSentence(target.display) });
@@ -69188,8 +67415,8 @@ var runCapture = async (deps, plan, job) => {
     job.signal.removeEventListener("abort", onJobAbort);
     await session?.close().catch(() => void 0);
     await proxy?.close().catch(() => void 0);
-    if (workDir !== null) await rm22(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => void 0);
-    if (staging !== null) await rm22(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
+    if (workDir !== null) await rm20(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => void 0);
+    if (staging !== null) await rm20(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
   }
   if (saved.length === 0) throw new JobFailed("nothing-saved", failed[0]?.reason ?? couldNotSentence(target.display));
   if (saved.length > 1) notes.unshift(`Saved ${saved.map((one) => one.name).join(", ")} to references.`);
@@ -69228,12 +67455,12 @@ var createCaptureKind = (deps) => ({
 });
 var sweepCaptureLeftovers = async (input) => {
   await removeStaleWorkDirs(input.tmpdir, WORK_NAME);
-  const designs = await readdir34(input.root, { withFileTypes: true }).catch(() => []);
+  const designs = await readdir33(input.root, { withFileTypes: true }).catch(() => []);
   for (const design of designs) {
     if (!design.isDirectory()) continue;
     try {
-      const lexical = path71.join(input.root, design.name, ".chamber");
-      if (!(await lstat46(lexical)).isDirectory()) continue;
+      const lexical = path67.join(input.root, design.name, ".chamber");
+      if (!(await lstat44(lexical)).isDirectory()) continue;
       const real = await resolveInside(input.root, [design.name, ".chamber"]);
       await removeStaleWorkDirs(real, WORK_NAME);
       await removeStaleWorkDirs(real, STAGING_NAME);
@@ -69247,11 +67474,11 @@ var servicePortFromEnv = (env = process.env) => {
 };
 
 // src/service/export/engine.ts
-import path81 from "node:path";
+import path77 from "node:path";
 
 // src/service/routes/export.ts
-import { stat as stat33 } from "node:fs/promises";
-import path74 from "node:path";
+import { stat as stat32 } from "node:fs/promises";
+import path70 from "node:path";
 
 // src/shared/token-export.ts
 var isSelfContained = (text6) => {
@@ -69582,15 +67809,15 @@ ${leftOut.map((one) => `  ${one.name} (${one.mode})
 // src/service/reveal.ts
 import { spawn as spawn3 } from "node:child_process";
 import { existsSync as existsSync3 } from "node:fs";
-import { lstat as lstat47 } from "node:fs/promises";
-import path72 from "node:path";
+import { lstat as lstat45 } from "node:fs/promises";
+import path68 from "node:path";
 import { pathToFileURL as pathToFileURL2 } from "node:url";
 var SYSTEM_REVEAL_TARGETS = ["folder", "repo", "living-page"];
 var REGISTRY_MAX = 1e3;
 var LINUX_OPENER_WAIT_MS = 5e3;
 var normalizePathKey = (value, platform) => {
-  const resolved = path72.resolve(value);
-  return foldsCase2(platform === "win32" ? path72.win32 : path72.posix, platform) ? resolved.toLowerCase() : resolved;
+  const resolved = path68.resolve(value);
+  return foldsCase2(platform === "win32" ? path68.win32 : path68.posix, platform) ? resolved.toLowerCase() : resolved;
 };
 var createRevealRegistry = (platform = process.platform) => {
   const issued = /* @__PURE__ */ new Set();
@@ -69627,7 +67854,7 @@ var showItemsArg = (target) => `['${pathToFileURL2(target).href.replace(/'/g, "%
 var revealPlan = (resolved, platform) => {
   if (platform === "win32") return [{ command: "explorer.exe", args: [`/select,${resolved}`], wait: false }];
   if (platform === "darwin") return [{ command: "open", args: ["-R", resolved], wait: false }];
-  const dir = path72.dirname(resolved);
+  const dir = path68.dirname(resolved);
   return [
     { command: "xdg-open", args: [dir], wait: true },
     { command: "gio", args: ["open", dir], wait: true },
@@ -69652,10 +67879,10 @@ var revealPlan = (resolved, platform) => {
 var linuxOpenerEnv = (env, exists2 = existsSync3) => {
   const next = { ...env };
   const runtimeDir = env.XDG_RUNTIME_DIR;
-  if (typeof runtimeDir !== "string" || !path72.posix.isAbsolute(runtimeDir)) return next;
-  const bus = path72.posix.join(runtimeDir, "bus");
+  if (typeof runtimeDir !== "string" || !path68.posix.isAbsolute(runtimeDir)) return next;
+  const bus = path68.posix.join(runtimeDir, "bus");
   if (!next.DBUS_SESSION_BUS_ADDRESS && exists2(bus)) next.DBUS_SESSION_BUS_ADDRESS = `unix:path=${bus}`;
-  if (!next.WAYLAND_DISPLAY && exists2(path72.posix.join(runtimeDir, "wayland-0"))) next.WAYLAND_DISPLAY = "wayland-0";
+  if (!next.WAYLAND_DISPLAY && exists2(path68.posix.join(runtimeDir, "wayland-0"))) next.WAYLAND_DISPLAY = "wayland-0";
   return next;
 };
 var createRevealService = (deps) => {
@@ -69675,7 +67902,7 @@ var createRevealService = (deps) => {
       throw new ApiError("bad-path", "That is not a path Design Chamber can open.");
     }
     if (requested.includes("\0")) throw new ApiError("bad-path", "That is not a path Design Chamber can open.");
-    const resolved = path72.resolve(requested);
+    const resolved = path68.resolve(requested);
     const normalized = normalizePathKey(resolved, platform);
     if (deps.registry.has(normalized) || await isDesignFolder2(normalized)) return resolved;
     throw new ApiError("bad-path", "Design Chamber only opens the folders and export files it created itself.");
@@ -69706,9 +67933,9 @@ var createRevealService = (deps) => {
     const state = await systems.readState(id2);
     const home = state.home;
     if (home === void 0 || home.kind !== "repo") throw new ApiError("invalid", `${state.name} lives in Design Chamber, not in a repo.`);
-    const repoName = path72.basename(home.directory) || home.directory;
+    const repoName = path68.basename(home.directory) || home.directory;
     const rel = target === "repo" ? home.folder : home.livingPage;
-    const repoInfo = await lstat47(home.directory).catch(() => null);
+    const repoInfo = await lstat45(home.directory).catch(() => null);
     if (repoInfo === null || !repoInfo.isDirectory()) throw new ApiError("not-found", `${repoName} isn't at ${home.directory} anymore.`);
     let resolved;
     try {
@@ -69716,7 +67943,7 @@ var createRevealService = (deps) => {
     } catch {
       throw new ApiError("bad-path", `That path leaves ${repoName}, so Design Chamber won't open it.`);
     }
-    const info = await lstat47(resolved).catch(() => null);
+    const info = await lstat45(resolved).catch(() => null);
     if (target === "repo") {
       if (info === null || !info.isDirectory()) throw new ApiError("not-found", `${rel} isn't in ${repoName} yet.`);
     } else if (info === null || !info.isFile()) {
@@ -69745,7 +67972,7 @@ var createRevealService = (deps) => {
 };
 
 // src/service/data/export-zip.ts
-import path73 from "node:path";
+import path69 from "node:path";
 var NO_FILES_SENTENCE = "This data page has no files to export yet.";
 var zipUnreadableSentence = (rel) => `${rel === "" ? "The page's folder" : rel} can't be read, so the ZIP wasn't saved. Close any program that has it open, or check its permissions, then export again.`;
 var isPageContent = (rel, caseFolds) => dataFileClass(caseFolds ? rel.toLowerCase() : rel, caseFolds) === "design";
@@ -69794,7 +68021,7 @@ var exportDataZip = async (owner, deps, item2) => {
       throw error;
     }
     if (written.entries === 0) throw new ApiError("no-html", NO_FILES_SENTENCE);
-    const target = await delivery.place(staged, `${path73.basename(item2.slug)}.zip`).catch((error) => {
+    const target = await delivery.place(staged, `${path69.basename(item2.slug)}.zip`).catch((error) => {
       throw error instanceof DeliveryError ? new ApiError("bad-path", error.message) : error;
     });
     return { path: target, bytes: written.bytes };
@@ -69857,7 +68084,7 @@ var NO_TOKENS_TO_EXPORT = "This design system has no tokens to export yet.";
 var BAD_EXPORT_BODY = 'The export takes a list of formats: "dtcg", "css" or "tailwind", each once.';
 var ALL_FORMATS = ["dtcg", "css", "tailwind"];
 var TAILWIND_CONFIG_NAMES = ["js", "cjs", "mjs", "ts"].map((ext) => `tailwind.config.${ext}`);
-var isFile3 = async (file) => (await stat33(file).catch(() => null))?.isFile() === true;
+var isFile3 = async (file) => (await stat32(file).catch(() => null))?.isFile() === true;
 var usesTailwind = async (state, detail) => {
   if (detail.agentDrift?.kinds.includes("tailwind-config") === true) return true;
   const code2 = state.sources.code;
@@ -69865,9 +68092,9 @@ var usesTailwind = async (state, detail) => {
   if (code2.tailwind === true) return true;
   if (code2.forAgent?.some((file) => TAILWIND_CONFIG2.test(file.path.split(/[\\/]/).at(-1) ?? "")) === true) return true;
   for (const folder of [code2.directory, code2.project]) {
-    if (folder === void 0 || !path74.isAbsolute(folder) || folder.includes("\0")) continue;
+    if (folder === void 0 || !path70.isAbsolute(folder) || folder.includes("\0")) continue;
     for (const name of TAILWIND_CONFIG_NAMES) {
-      if (await isFile3(path74.join(folder, name))) return true;
+      if (await isFile3(path70.join(folder, name))) return true;
     }
   }
   return false;
@@ -69918,9 +68145,489 @@ function registerSystemExportRoutes(router, ctx) {
   });
 }
 
+// src/service/data/export-kinds.ts
+import { open as open25, readFile as readFile38, rm as rm21, stat as stat33 } from "node:fs/promises";
+
+// src/shared/data/csv-write.ts
+var CSV_BOM = "\uFEFF";
+var CSV_EOL = "\r\n";
+var FORMULA_START = /^[=+\-@\t\r\uff1d\uff0b\uff0d\uff20]/;
+var NEEDS_QUOTES = /[",\r\n]/;
+var guardText = (text6) => FORMULA_START.test(text6) ? `'${text6}` : text6;
+var csvText = (text6) => {
+  const cell = guardText(text6.includes("\0") ? text6.replace(/\u0000/g, "") : text6);
+  return NEEDS_QUOTES.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+};
+var numberText = (value) => Number.isFinite(value) ? String(Object.is(value, -0) ? 0 : value) : "";
+var instantText = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+};
+var csvValue = (value, type) => {
+  if (value === null) return "";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return "";
+    switch (type) {
+      case "date":
+        return Number.isInteger(value) ? isoOfDay(value) : "";
+      case "datetime":
+        return instantText(value);
+      case "number":
+      case "money":
+      case "percent":
+        return numberText(value);
+      default:
+        return numberText(value);
+    }
+  }
+  return csvText(value);
+};
+var csvLine = (cells) => `${cells.join(",")}${CSV_EOL}`;
+var csvHeader = (columns2) => csvLine(columns2.map((column) => csvText(column.name)));
+var csvRow = (columns2, row) => csvLine(columns2.map((column, index) => csvValue(row[index] ?? null, column.type)));
+
+// src/service/data/export-view.ts
+var VIEW_FILE_READ_MAX2 = 16 * 1024;
+var serviceZone3 = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
+var readView2 = async (viewFile) => {
+  if (viewFile === null) return { themes: {}, locale: null };
+  const read2 = await readOwnFileBounded(viewFile, VIEW_FILE_READ_MAX2).catch(() => null);
+  if (read2 === null || read2.kind !== "ok") return { themes: {}, locale: null };
+  try {
+    const raw = JSON.parse(read2.text);
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { themes: {}, locale: null };
+    const record2 = raw;
+    return { themes: parseViewThemes(record2.themes), locale: viewLocaleOf(record2.locale) };
+  } catch {
+    return { themes: {}, locale: null };
+  }
+};
+var exportLook = async (source, page, timeZone = serviceZone3()) => {
+  const { themes, locale } = await readView2(source.viewFile());
+  const appearance = page.definition.appearance;
+  const scheme = appearance === "light" || appearance === "dark" ? appearance : themes.last ?? "light";
+  const css = await readSystemTokensCss(page.dir);
+  const system = css === null ? null : systemTokensOfCss(css);
+  return { scheme, tokens: resolveChromeTokens(scheme, themes[scheme]).tokens, system: system !== null && system.length > 0 ? system : null, locale: dataCheckLocale(locale).locale, timeZone };
+};
+var storySteps = (page) => Math.min((page.definition.story ?? []).length, DATA_STORY_STEPS_MAX);
+var viewsOf = (page, view) => view === "dashboard" ? [{ kind: "dashboard" }] : Array.from({ length: storySteps(page) }, (_, i) => ({ kind: "step", step: i + 1 }));
+var planView = async (source, page, input, view, width, look) => {
+  let results = [];
+  if (view.kind === "dashboard") results = (await source.engine().query({ ...input, body: { filters: {}, view: "dashboard" } })).results;
+  else if (view.kind === "step") {
+    const step = (page.definition.story ?? [])[view.step - 1];
+    if (step !== void 0) results = (await source.engine().query({ ...input, body: { filters: {}, view: "story", step: step.id } })).results;
+  }
+  const plan = planDataView({ slug: page.slug, title: page.title, definition: page.definition, results, width, view, locale: look.locale, timeZone: look.timeZone });
+  return { plan, results };
+};
+var htmlOptions = (look) => ({ scheme: look.scheme, tokens: look.tokens, system: look.system, locale: look.locale, timeZone: look.timeZone });
+var viewDocument = (view, look) => {
+  const html = viewPlanHtml(view.plan, view.results, htmlOptions(look));
+  assertTrustedDataDocument(html);
+  return html;
+};
+var cutPlanIntoPages = (plan, gridMax) => {
+  if (plan.empty !== null || plan.rows.length === 0) return [plan];
+  const groups = [];
+  let current = [];
+  let top = 0;
+  for (const row of plan.rows) {
+    if (current.length > 0 && row.y + row.height - top + plan.padding > gridMax) {
+      groups.push(current);
+      current = [];
+    }
+    if (current.length === 0) top = row.y - plan.padding;
+    current.push(row);
+  }
+  if (current.length > 0) groups.push(current);
+  if (groups.length <= 1) return [plan];
+  return groups.map((rows, index) => {
+    const first = rows[0];
+    const last = rows[rows.length - 1];
+    const shift3 = (first?.y ?? plan.padding) - plan.padding;
+    const end = (last?.y ?? 0) + (last?.height ?? 0) - shift3 + plan.padding;
+    const ids = new Set(rows.flatMap((row) => row.parts));
+    return {
+      ...plan,
+      rows: rows.map((row) => ({ ...row, y: row.y - shift3 })),
+      parts: plan.parts.filter((part) => ids.has(part.id)).map((part) => ({ ...part, box: { ...part.box, y: part.box.y - shift3 } })),
+      height: end,
+      omitted: index === groups.length - 1 ? plan.omitted : { parts: 0, hidden: plan.omitted.hidden }
+    };
+  });
+};
+var snapshotLine = (at2, look) => {
+  let when;
+  try {
+    when = new Intl.DateTimeFormat(look.locale, { dateStyle: "long", timeStyle: "short", timeZone: look.timeZone }).format(at2);
+  } catch {
+    when = at2.toISOString().slice(0, 16).replace("T", " ");
+  }
+  return `Snapshot from ${when.replace(/[\u202f\u00a0]/g, " ")}. Numbers don't update.`;
+};
+var stepsLeftOutSentence = (left, capMb) => `${left} story ${left === 1 ? "step isn't" : "steps aren't"} in this file, because it would be over ${capMb} MB.`;
+var snapshotDocument = (views, look, extra) => {
+  const options = htmlOptions(look);
+  const kept = [];
+  let bytes = 0;
+  for (const view of views) {
+    const size2 = Buffer.byteLength(snapshotHtml([view], options, { title: extra.title, notes: [] }), "utf8");
+    if (kept.length > 0 && bytes + size2 > extra.bytesMax) break;
+    kept.push(view);
+    bytes += size2;
+  }
+  const left = views.length - kept.length;
+  const notes = [extra.line, ...left > 0 ? [stepsLeftOutSentence(left, extra.capMb)] : []];
+  const html = snapshotHtml(kept, options, { title: extra.title, notes });
+  assertTrustedDataDocument(html);
+  return { html, left };
+};
+
+// src/service/data/export-kinds.ts
+var DATA_IN_FILE_NOTE = "This file contains your data.";
+var NOT_SET_UP_SENTENCE = "Data pages can't be exported in this version of Design Chamber.";
+var DATASET_GONE_SENTENCE = "That dataset isn't on this page any more.";
+var PART_GONE_SENTENCE = "That part isn't on this page any more.";
+var PART_NO_ROWS_SENTENCE = "That part has no rows behind it to export.";
+var NO_STORY_SENTENCE = "This page has no story yet. Ask the agent to write one.";
+var CSV_TOO_LARGE_SENTENCE = "This CSV would be over 500 MB, so it was not saved. Ask the agent to group the data first.";
+var STOPPED_SENTENCE = "The export was stopped.";
+var sources = /* @__PURE__ */ new WeakMap();
+var setDataExportSource = (ctx, source) => {
+  sources.set(ctx, source);
+};
+var prepared2 = (title, total, label4, run2) => ({ title, total, label: label4, run: run2 });
+var sourceOf3 = (deps) => {
+  const source = sources.get(deps.ctx);
+  if (source === void 0) throw new ApiError("invalid", NOT_SET_UP_SENTENCE);
+  return source;
+};
+var UNREADABLE_SENTENCE = "data.json can't be read, so there is nothing to export.";
+var loadPage = async (source, slug) => {
+  const item2 = await source.locate(slug);
+  const page = await source.read(item2.slug, item2.dir);
+  if (page.parsed.definition === null) throw new ApiError("conflict", page.parsed.warnings[0]?.message ?? UNREADABLE_SENTENCE);
+  return page;
+};
+var loadDrawnPage = async (source, slug) => {
+  const page = await loadPage(source, slug);
+  if (dashboardIsEmpty(page.definition)) throw new ApiError("conflict", NOTHING_LAID_OUT_SENTENCE);
+  return page;
+};
+var stopIfAborted = (job) => {
+  if (job.signal.aborted) throw new JobFailed("aborted", STOPPED_SENTENCE);
+};
+var yieldNow = () => new Promise((resolve) => setImmediate(resolve));
+var saving2 = async (delivery, write2) => {
+  try {
+    return await write2();
+  } catch (error) {
+    throw asSaveFailure(error, delivery);
+  }
+};
+var fileName = (slug, rest, ext) => `${cleanFileStem(rest === null ? slug : `${slug}-${rest}`)}.${ext}`;
+var baseNotes = (delivery) => [DATA_IN_FILE_NOTE, ...delivery.note !== null ? [delivery.note] : []];
+var csvDataset = (page, options) => {
+  if ("dataset" in options) {
+    if (!page.definition.datasets.some((one) => one.id === options.dataset)) throw new ApiError("not-found", DATASET_GONE_SENTENCE);
+    return options.dataset;
+  }
+  const part = page.definition.parts.find((one) => one.id === options.part);
+  if (part === void 0) throw new ApiError("not-found", PART_GONE_SENTENCE);
+  const dataset = "dataset" in part && typeof part.dataset === "string" ? part.dataset : part.kind === "number" ? part.sparkline?.dataset ?? null : null;
+  if (dataset === null) throw new ApiError("invalid", PART_NO_ROWS_SENTENCE);
+  if (!page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError("not-found", DATASET_GONE_SENTENCE);
+  return dataset;
+};
+var CSV_CHUNK_CHARS = 512 * 1024;
+var runCsv = async (deps, slug, options, job) => {
+  const source = sourceOf3(deps);
+  const page = await loadPage(source, slug);
+  let dataset;
+  try {
+    dataset = csvDataset(page, options);
+  } catch (error) {
+    throw error instanceof ApiError ? new JobFailed("gone", error.message) : error;
+  }
+  const loaded = await source.engine().table(await source.input(page), dataset);
+  if (!loaded.ok) throw new JobFailed("no-rows", loaded.message);
+  const table = loaded.table;
+  const columns2 = table.columns;
+  const total = table.store.rowCount;
+  const perSlice = Math.max(1, deps.csvRowsPerSlice ?? 2e3);
+  const bytesMax = deps.csvBytesMax ?? EXPORT_FILE_BYTES_MAX;
+  const delivery = await deps.openDelivery();
+  try {
+    const file = await delivery.staged("export.csv");
+    const handle = await saving2(delivery, () => open25(file, "wx"));
+    let bytes = 0;
+    try {
+      let chunk2 = CSV_BOM + csvHeader(columns2);
+      const flush = async () => {
+        if (chunk2 === "") return;
+        const buffer = Buffer.from(chunk2, "utf8");
+        chunk2 = "";
+        bytes += buffer.length;
+        if (bytes > bytesMax) throw new JobFailed("too-large", CSV_TOO_LARGE_SENTENCE);
+        await saving2(delivery, () => handle.writeFile(buffer));
+      };
+      for (let row = 0; row < total; row += 1) {
+        chunk2 += csvRow(columns2, table.store.row(row));
+        if (chunk2.length >= CSV_CHUNK_CHARS) await flush();
+        if ((row + 1) % perSlice === 0) {
+          stopIfAborted(job);
+          job.progress(row + 1, total, `Exporting ${(row + 1).toLocaleString("en-US")} of ${total.toLocaleString("en-US")} rows`);
+          await yieldNow();
+        }
+      }
+      await flush();
+    } finally {
+      await handle.close();
+    }
+    stopIfAborted(job);
+    const name = fileName(page.slug, "dataset" in options ? dataset : options.part, "csv");
+    const target = await delivery.place(file, name);
+    return { path: target, bytes, failed: [], notes: baseNotes(delivery) };
+  } finally {
+    await delivery.cleanup();
+  }
+};
+var VIEWPORT_HEIGHT2 = { 1280: 800, 390: 844 };
+var DATA_PDF_WIDTH = 1280;
+var DATA_PDF_GRID_MAX = 1600;
+var viewportOf2 = (width) => ({ id: `w${width}`, label: width === 390 ? "Phone" : "Computer", width, height: VIEWPORT_HEIGHT2[width] ?? 800 });
+var requireBrowser2 = (deps) => {
+  const browserPath = deps.browserPath();
+  if (browserPath === null) throw new JobFailed("no-browser", NO_BROWSER_SENTENCE);
+  return browserPath;
+};
+var viewName = (view) => view.kind === "step" ? `Story step ${view.step}` : "The dashboard";
+var viewStem = (view) => view.kind === "step" ? `step-${view.step}` : null;
+var drawViews = async (source, page, views, width, look, job) => {
+  const input = await source.input(page);
+  const out = [];
+  for (const view of views) {
+    stopIfAborted(job);
+    out.push(await planView(source, page, input, view, width, look));
+  }
+  return out;
+};
+var renderDocs = async (deps, input) => {
+  const browserPath = requireBrowser2(deps);
+  const items2 = input.docs.map((doc, index) => ({
+    art: { file: `.dc/data-${index}.html`, screen: null, viewport: input.viewport, scale: input.mode === "pdf" ? 1 : input.scale, scheme: input.scheme },
+    html: () => doc.html,
+    trusted: true,
+    output: { kind: "file", stagedName: `${input.mode === "pdf" ? "p" : "a"}${index}.png`, spec: { viewport: input.viewport, length: "full", deviceScale: input.mode === "pdf" ? 1 : input.scale, mode: input.mode, probe: null } }
+  }));
+  return renderItems(deps, {
+    // Only documents Design Chamber wrote are rendered: the folder is named for the browser profile, never read.
+    src: { record: { path: input.dir }, design: { kind: "page" }, source: createLiveFileSource(input.dir), live: false },
+    items: items2,
+    job: input.job,
+    delivery: input.delivery,
+    browserPath,
+    counted: items2.length,
+    ...input.mode === "picture" ? { bytesMax: EXPORT_FILE_BYTES_MAX } : {},
+    progressLabel: (done, total) => `Exporting ${Math.min(done + 1, total)} of ${total} ${total === 1 ? input.noun : `${input.noun}s`}`
+  });
+};
+var runNotes = (run2, delivery, notMade, noun) => {
+  const notes = baseNotes(delivery);
+  if (run2.stoppedByBudget && notMade > 0) notes.push(`Stopped at ${EXPORT_JOB_BUDGET_MS / 6e4} minutes. ${notMade} ${noun}${notMade === 1 ? " wasn't" : "s weren't"} made.`);
+  return notes;
+};
+var failedOf = (docs, run2, viewport) => docs.flatMap((doc, index) => run2.done.get(index)?.staged != null ? [] : [{ screen: doc.title, viewport: viewport.label, reason: run2.reasons.get(index) ?? "It couldn't be rendered." }]);
+var runPng = async (deps, slug, options, job) => {
+  const source = sourceOf3(deps);
+  const page = await loadDrawnPage(source, slug);
+  const views = viewsOf(page, options.view);
+  if (views.length === 0) throw new JobFailed("no-story", NO_STORY_SENTENCE);
+  const look = await exportLook(source, page, deps.timeZone);
+  const drawn = await drawViews(source, page, views, options.width, look, job);
+  const docs = drawn.map((one, index) => ({ view: views[index] ?? { kind: "dashboard" }, html: viewDocument(one, look), title: viewName(views[index] ?? { kind: "dashboard" }) }));
+  const viewport = viewportOf2(options.width);
+  const delivery = await deps.openDelivery();
+  try {
+    const run2 = await renderDocs(deps, { dir: page.dir, docs, viewport, scale: options.scale, mode: "picture", scheme: look.scheme, job, delivery, noun: "picture" });
+    stopIfAborted(job);
+    const made = docs.map((doc, index) => ({ doc, done: run2.done.get(index) })).filter((entry) => entry.done?.staged != null);
+    if (made.length === 0) throw new JobFailed("nothing-rendered", NOTHING_RENDERED_SENTENCE);
+    const failed = failedOf(docs, run2, viewport);
+    const notes = runNotes(run2, delivery, failed.length, "picture");
+    for (const entry of made) if (entry.done.size?.cut === true) notes.push(`${entry.doc.title} is taller than this picture allows, so it stops at ${entry.done.size.cssHeight.toLocaleString("en-US")} px.`);
+    let staged;
+    let name;
+    if (docs.length === 1 && made[0] !== void 0) {
+      staged = made[0].done.staged;
+      name = fileName(page.slug, viewStem(made[0].doc.view), "png");
+    } else {
+      let total = 0;
+      for (const entry of made) total += (await stat33(entry.done.staged)).size;
+      if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
+      const zipped = made.map((entry) => ({ name: `${cleanFileStem(viewStem(entry.doc.view) ?? "dashboard")}@${options.scale}x.png`, read: () => readFile38(entry.done.staged) }));
+      staged = await delivery.staged("pictures.zip");
+      const file = staged;
+      const { bytes: zipBytes } = await saving2(delivery, () => writeZipFile(file, zipped));
+      if (zipBytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
+      name = fileName(page.slug, "story", "zip");
+    }
+    stopIfAborted(job);
+    const bytes = (await stat33(staged)).size;
+    const target = await delivery.place(staged, name);
+    return { path: target, bytes, failed, notes };
+  } finally {
+    await delivery.cleanup();
+  }
+};
+var runPdf2 = async (deps, slug, options, job) => {
+  const source = sourceOf3(deps);
+  const page = await loadDrawnPage(source, slug);
+  const views = viewsOf(page, options.view);
+  if (views.length === 0) throw new JobFailed("no-story", NO_STORY_SENTENCE);
+  const look = await exportLook(source, page, deps.timeZone);
+  const drawn = await drawViews(source, page, views, DATA_PDF_WIDTH, look, job);
+  const docs = [];
+  drawn.forEach((one, index) => {
+    const view = views[index] ?? { kind: "dashboard" };
+    const pages = view.kind === "dashboard" ? cutPlanIntoPages(one.plan, DATA_PDF_GRID_MAX) : [one.plan];
+    pages.forEach((plan, at2) => docs.push({ view, html: viewDocument({ plan, results: one.results }, look), title: pages.length > 1 ? `${viewName(view)}, page ${at2 + 1}` : viewName(view) }));
+  });
+  const viewport = viewportOf2(DATA_PDF_WIDTH);
+  const delivery = await deps.openDelivery();
+  try {
+    const run2 = await renderDocs(deps, { dir: page.dir, docs, viewport, scale: 1, mode: "pdf", scheme: look.scheme, job, delivery, noun: "page" });
+    stopIfAborted(job);
+    if (!docs.some((_, index) => run2.done.get(index)?.staged != null)) throw new JobFailed("nothing-rendered", NOTHING_RENDERED_SENTENCE);
+    const failed = failedOf(docs, run2, viewport);
+    const notes = runNotes(run2, delivery, failed.length, "page");
+    const file = await delivery.staged("export.pdf");
+    const handle = await saving2(delivery, () => open25(file, "wx"));
+    let bytes = 0;
+    try {
+      const writer = createPdfWriter(handle);
+      for (const [index, doc] of docs.entries()) {
+        stopIfAborted(job);
+        const done = run2.done.get(index);
+        if (done?.staged == null || done.size === null) {
+          await writer.addPlaceholderPage({ cssWidth: viewport.width, cssHeight: viewport.height, bookmark: doc.title, links: [], markers: [] }, `Couldn't draw ${doc.title}`);
+          continue;
+        }
+        if (done.size.cut) notes.push(`${doc.title} is taller than a PDF page allows, so its page stops at ${done.size.cssHeight.toLocaleString("en-US")} px.`);
+        await writer.addImagePage({ cssWidth: done.size.cssWidth, cssHeight: done.size.cssHeight, bookmark: doc.title, links: [], markers: [] }, await readEncodedRows(done.staged));
+        await rm21(done.staged, { force: true });
+        if (writer.bytes() > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
+      }
+      bytes = (await writer.finish(page.title)).bytes;
+      if (bytes > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
+    } catch (error) {
+      throw asSaveFailure(error, delivery);
+    } finally {
+      await handle.close();
+    }
+    stopIfAborted(job);
+    const target = await delivery.place(file, fileName(page.slug, options.view === "story" ? "story" : null, "pdf"));
+    return { path: target, bytes, failed, notes };
+  } finally {
+    await delivery.cleanup();
+  }
+};
+var runSnapshot = async (deps, slug, job) => {
+  const source = sourceOf3(deps);
+  const page = await loadDrawnPage(source, slug);
+  const look = await exportLook(source, page, deps.timeZone);
+  const views = [{ kind: "dashboard" }, ...viewsOf(page, "story")];
+  const drawn = [];
+  const input = await source.input(page);
+  for (const [index, view] of views.entries()) {
+    stopIfAborted(job);
+    job.progress(index, views.length, `Drawing ${index + 1} of ${views.length} ${views.length === 1 ? "view" : "views"}`);
+    drawn.push(await planView(source, page, input, view, DATA_PDF_WIDTH, look));
+  }
+  const line2 = snapshotLine((deps.now ?? (() => /* @__PURE__ */ new Date()))(), look);
+  const capMb = Math.round(DATA_SNAPSHOT_BYTES_MAX / (1024 * 1024));
+  const { html, left } = snapshotDocument(drawn, look, { title: page.title, line: line2, bytesMax: DATA_SNAPSHOT_BYTES_MAX, capMb });
+  const bytes = Buffer.from(html, "utf8");
+  const delivery = await deps.openDelivery();
+  try {
+    const file = await delivery.staged("snapshot.html");
+    await saving2(delivery, async () => {
+      const handle = await open25(file, "wx");
+      try {
+        await handle.writeFile(bytes);
+      } finally {
+        await handle.close();
+      }
+    });
+    stopIfAborted(job);
+    const target = await delivery.place(file, fileName(page.slug, "snapshot", "html"));
+    const notes = [line2, ...baseNotes(delivery)];
+    if (left > 0) notes.push(`${left} story ${left === 1 ? "step isn't" : "steps aren't"} in the file, because it would be over ${capMb} MB.`);
+    return { path: target, bytes: bytes.length, failed: [], notes };
+  } finally {
+    await delivery.cleanup();
+  }
+};
+var preparePage = async (deps, body, kind) => {
+  if (body.kind !== kind) throw new ApiError("bad-request", "That is not this kind of export.");
+  return (kind === "data-csv" ? loadPage : loadDrawnPage)(sourceOf3(deps), body.slug);
+};
+var createDataExportKinds = (deps) => ({
+  "data-png": {
+    lane: "export",
+    prepare: async (body) => {
+      const page = await preparePage(deps, body, "data-png");
+      if (body.kind !== "data-png") throw new ApiError("bad-request", "That is not this kind of export.");
+      if (deps.browserPath() === null) throw new ApiError("invalid", NO_BROWSER_SENTENCE);
+      const total = viewsOf(page, body.options.view).length;
+      if (total === 0) throw new ApiError("invalid", NO_STORY_SENTENCE);
+      const options = body.options;
+      return prepared2(page.title, total, `Waiting to export ${total} ${total === 1 ? "picture" : "pictures"}`, (job) => runPng(deps, page.slug, options, job));
+    }
+  },
+  "data-pdf": {
+    lane: "export",
+    prepare: async (body) => {
+      const page = await preparePage(deps, body, "data-pdf");
+      if (body.kind !== "data-pdf") throw new ApiError("bad-request", "That is not this kind of export.");
+      if (deps.browserPath() === null) throw new ApiError("invalid", NO_BROWSER_SENTENCE);
+      const total = viewsOf(page, body.options.view).length;
+      if (total === 0) throw new ApiError("invalid", NO_STORY_SENTENCE);
+      const options = body.options;
+      return prepared2(page.title, total, "Waiting to export the PDF", (job) => runPdf2(deps, page.slug, options, job));
+    }
+  },
+  "data-html": {
+    lane: "export",
+    prepare: async (body) => {
+      const page = await preparePage(deps, body, "data-html");
+      return prepared2(page.title, 1 + viewsOf(page, "story").length, "Waiting to make the snapshot", (job) => runSnapshot(deps, page.slug, job));
+    }
+  },
+  "data-csv": {
+    lane: "export",
+    prepare: async (body) => {
+      const page = await preparePage(deps, body, "data-csv");
+      if (body.kind !== "data-csv") throw new ApiError("bad-request", "That is not this kind of export.");
+      csvDataset(page, body.options);
+      const options = body.options;
+      return prepared2(page.title, 1, "Waiting to export the CSV", (job) => runCsv(deps, page.slug, options, job));
+    }
+  }
+});
+
 // src/service/handoff/build.ts
-import { mkdir as mkdir34, readFile as readFile39, realpath as realpath10, rm as rm24, stat as stat34, writeFile as writeFile12 } from "node:fs/promises";
-import path77 from "node:path";
+import { mkdir as mkdir32, readFile as readFile39, realpath as realpath10, rm as rm23, stat as stat34, writeFile as writeFile12 } from "node:fs/promises";
+import path73 from "node:path";
 
 // src/shared/agent/handoff-prompt.ts
 var HOME_PATHS = /(?:\b[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s"'`<>]+|(?<![\w.~-])\/(?:home|Users)\/[^/\s"'`<>]+|(?<![\w.~-])\/root(?=[/\s"'`<>]|$))/gi;
@@ -70200,10 +68907,10 @@ var interactionsMd = (input) => {
 };
 
 // src/service/handoff/plan.ts
-import { createHash as createHash44 } from "node:crypto";
+import { createHash as createHash42 } from "node:crypto";
 var NOTHING_TO_HAND_OFF = "Nothing to hand off yet.";
 var madeAt2 = (screen, viewports) => screen.viewports === void 0 ? [...viewports] : viewports.filter((viewport) => screen.viewports?.includes(viewport.id));
-var sha25623 = (bytes) => createHash44("sha256").update(bytes).digest("hex");
+var sha25623 = (bytes) => createHash42("sha256").update(bytes).digest("hex");
 var orderedScreens = (design) => {
   const screens = [];
   const directions = [];
@@ -70282,19 +68989,19 @@ var changedSince = (plan, last) => {
 };
 
 // src/service/handoff/swap.ts
-import { randomBytes as randomBytes22 } from "node:crypto";
-import { lstat as lstat48, mkdir as mkdir33, readdir as readdir35, rm as rm23 } from "node:fs/promises";
-import path75 from "node:path";
+import { randomBytes as randomBytes20 } from "node:crypto";
+import { lstat as lstat46, mkdir as mkdir31, readdir as readdir34, rm as rm22 } from "node:fs/promises";
+import path71 from "node:path";
 var BUNDLE_DIR = "handoff";
 var STAGING_PREFIX5 = "handoff-staging-";
 var OLD_PREFIX = "handoff-old-";
 var COMPLETE_MARKER = "HANDOFF.md";
 var HANDOFF_LINK_SENTENCE = "This design's handoff folder is a link, so Design Chamber can't replace it.";
 var HANDOFF_NOT_FOLDER_SENTENCE = "This design has a file called handoff, so Design Chamber can't put the bundle there. Rename or remove it, then hand off again.";
-var codeOf21 = (error) => error?.code;
+var codeOf19 = (error) => error?.code;
 var bundleFolderKind = async (designDir) => {
-  const info = await lstat48(path75.join(designDir, BUNDLE_DIR)).catch((error) => {
-    if (codeOf21(error) === "ENOENT") return null;
+  const info = await lstat46(path71.join(designDir, BUNDLE_DIR)).catch((error) => {
+    if (codeOf19(error) === "ENOENT") return null;
     throw error;
   });
   if (info !== null && info.isSymbolicLink()) return "link";
@@ -70307,16 +69014,16 @@ var assertReplaceable = async (designDir) => {
   if (kind === "link") throw new ApiError("invalid", HANDOFF_LINK_SENTENCE);
   if (kind === "file") throw new ApiError("invalid", HANDOFF_NOT_FOLDER_SENTENCE);
 };
-var rand = () => randomBytes22(8).toString("hex");
+var rand = () => randomBytes20(8).toString("hex");
 var makeStaging2 = async (designDir) => {
   await chamberDir(designDir);
   const staging = await resolveInside(designDir, [".chamber", `${STAGING_PREFIX5}${rand()}`]);
-  await mkdir33(staging);
+  await mkdir31(staging);
   return staging;
 };
 var swapIntoPlace = async (designDir, staging) => {
   await assertReplaceable(designDir);
-  const live = path75.join(designDir, BUNDLE_DIR);
+  const live = path71.join(designDir, BUNDLE_DIR);
   const kind = await bundleFolderKind(designDir);
   let old = null;
   if (kind === "folder") {
@@ -70333,19 +69040,19 @@ var swapIntoPlace = async (designDir, staging) => {
     if (old !== null) await renameWithRetry(old, live).catch(() => void 0);
     throw new ApiError("conflict", LINK_SWAP_BUSY_MESSAGE);
   }
-  if (old !== null) await rm23(old, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
+  if (old !== null) await rm22(old, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
   return live;
 };
 var isWhole = async (staging) => {
-  const info = await lstat48(path75.join(staging, COMPLETE_MARKER)).catch(() => null);
+  const info = await lstat46(path71.join(staging, COMPLETE_MARKER)).catch(() => null);
   return info !== null && info.isFile();
 };
 var recoverHandoff = async (designDir) => {
-  const chamber = path75.join(designDir, ".chamber");
-  const info = await lstat48(chamber).catch(() => null);
+  const chamber = path71.join(designDir, ".chamber");
+  const info = await lstat46(chamber).catch(() => null);
   if (info === null || !info.isDirectory() || info.isSymbolicLink()) return;
-  const entries = await readdir35(chamber, { withFileTypes: true }).catch(() => []);
-  const withPrefix = (prefix) => entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => path75.join(chamber, entry.name));
+  const entries = await readdir34(chamber, { withFileTypes: true }).catch(() => []);
+  const withPrefix = (prefix) => entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => path71.join(chamber, entry.name));
   const staged = withPrefix(STAGING_PREFIX5);
   const old = withPrefix(OLD_PREFIX);
   if (staged.length === 0 && old.length === 0) return;
@@ -70358,15 +69065,15 @@ var recoverHandoff = async (designDir) => {
       }
     }
     used ??= old[0] ?? null;
-    if (used !== null) await renameWithRetry(used, path75.join(designDir, BUNDLE_DIR));
+    if (used !== null) await renameWithRetry(used, path71.join(designDir, BUNDLE_DIR));
   }
   for (const leftover of [...staged, ...old]) {
-    if (leftover !== used) await rm23(leftover, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
+    if (leftover !== used) await rm22(leftover, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
   }
 };
 
 // src/service/handoff/repo-system.ts
-import path76 from "node:path";
+import path72 from "node:path";
 var readRepoSystem2 = (systems) => async (systemId) => {
   try {
     const state = await systems.readState(systemId);
@@ -70375,14 +69082,14 @@ var readRepoSystem2 = (systems) => async (systemId) => {
     const folder = home.folder.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
     const detail = await systems.detail(systemId).catch(() => null);
     const tokens = (detail?.tokens ?? []).map((token2) => ({ name: token2.name, light: token2.light?.text ?? null }));
-    return { directory: home.directory, repo: path76.basename(home.directory), folder, tokens };
+    return { directory: home.directory, repo: path72.basename(home.directory), folder, tokens };
   } catch {
     return null;
   }
 };
 var folderInProject = (system, projectReal) => {
   if (!isInsideOrEqual2(projectReal, system.directory)) return null;
-  const rel = [path76.relative(projectReal, system.directory).split(path76.sep).join("/"), system.folder].filter((part) => part !== "").join("/");
+  const rel = [path72.relative(projectReal, system.directory).split(path72.sep).join("/"), system.folder].filter((part) => part !== "").join("/");
   return rel === "" ? "./" : `${rel}/`;
 };
 var systemTokensOf = (system, folder) => system.tokens.map((token2) => ({ name: token2.name, light: token2.light, file: folder, system: true }));
@@ -70523,7 +69230,7 @@ var remember2 = (ctx, built) => {
     map2.delete(oldest);
   }
 };
-var bundlePathOf = (designDir) => path77.join(designDir, BUNDLE_DIR);
+var bundlePathOf = (designDir) => path73.join(designDir, BUNDLE_DIR);
 var currentVersion = async (ctx, slug) => {
   try {
     const listed2 = await ensureVersionsService(ctx).list(slug);
@@ -70566,7 +69273,7 @@ var stagingWriter = (staging) => {
       bytes += buffer.length;
       if (bytes > HANDOFF_BUNDLE_BYTES_MAX) throw new JobFailed("too-large", BUNDLE_TOO_LARGE);
       const target = await resolveInside(staging, rel.split("/"));
-      await mkdir34(path77.dirname(target), { recursive: true });
+      await mkdir32(path73.dirname(target), { recursive: true });
       await writeFile12(target, buffer, { flag: "wx" });
       written.push(rel);
     }
@@ -70647,7 +69354,7 @@ var run = async (deps, prep, job) => {
             }
             const name = uniqueBundleName(names, pictureName(screen, viewport.id));
             await out.put(name, await readFile39(done.staged));
-            await rm24(done.staged, { force: true });
+            await rm23(done.staged, { force: true });
             pictures.set(`${screen.file}@${viewport.id}`, name);
             const probe = sanitizeExportProbe(done.probe, { files: files2, width: done.size.cssWidth, height: done.size.cssHeight, anchorIds: /* @__PURE__ */ new Set() });
             sizes.push({ label: viewport.label, copy: probe.copy });
@@ -70741,7 +69448,7 @@ var run = async (deps, prep, job) => {
       prompt: promptAt(where),
       title: design.title,
       kind: design.kind,
-      project: project === null ? null : path77.basename(project),
+      project: project === null ? null : path73.basename(project),
       date: now.toISOString(),
       version: version?.n ?? null,
       viewports: design.viewports,
@@ -70793,7 +69500,7 @@ var run = async (deps, prep, job) => {
     job.progress(total, total, "Handoff ready");
     return { path: zipPath ?? bundlePath, bytes: zipBytes, failed, notes };
   } catch (error) {
-    await rm24(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
+    await rm23(staging, { recursive: true, force: true, maxRetries: 3 }).catch(() => void 0);
     if (error instanceof JobFailed) throw error;
     if (error instanceof ApiError) throw new JobFailed("handoff-failed", `Couldn't prepare the handoff: ${error.message}`);
     ctx.log.warn("handoff.build-failed", { slug: record2.slug, error: error instanceof Error ? error.name : "unknown", code: error?.code ?? null });
@@ -70811,20 +69518,20 @@ var createHandoffKind = (deps) => ({
 });
 
 // src/service/whiteboard/export/kinds.ts
-import { open as open28, readFile as readFile42, rm as rm25, stat as stat35 } from "node:fs/promises";
+import { open as open27, readFile as readFile42, rm as rm24, stat as stat35 } from "node:fs/promises";
 
 // src/service/whiteboard/export/board-zip.ts
-import { lstat as lstat51, readdir as readdir37 } from "node:fs/promises";
-import path80 from "node:path";
+import { lstat as lstat49, readdir as readdir36 } from "node:fs/promises";
+import path76 from "node:path";
 
 // src/service/whiteboard/export/files.ts
-import { createHash as createHash46 } from "node:crypto";
-import { lstat as lstat50, readdir as readdir36 } from "node:fs/promises";
-import path79 from "node:path";
+import { createHash as createHash44 } from "node:crypto";
+import { lstat as lstat48, readdir as readdir35 } from "node:fs/promises";
+import path75 from "node:path";
 
 // src/service/whiteboard/media/previews.ts
-import { lstat as lstat49, mkdir as mkdir35, readFile as readFile40 } from "node:fs/promises";
-import path78 from "node:path";
+import { lstat as lstat47, mkdir as mkdir33, readFile as readFile40 } from "node:fs/promises";
+import path74 from "node:path";
 
 // src/shared/board/media-messages.ts
 var MEDIA_GONE_MESSAGE = (rel) => `${mediaDisplayName(rel)} isn't in this board any more.`;
@@ -70866,16 +69573,16 @@ var createMediaPreviews = (deps) => {
       throw error;
     }
     const folder = await resolveInside(dir, PREVIEW_SEGMENTS);
-    const info = await lstat49(path78.join(dir, ...PREVIEW_SEGMENTS)).catch(() => null);
-    if (info === null) await mkdir35(folder).catch(() => void 0);
-    const again = await lstat49(path78.join(dir, ...PREVIEW_SEGMENTS));
+    const info = await lstat47(path74.join(dir, ...PREVIEW_SEGMENTS)).catch(() => null);
+    if (info === null) await mkdir33(folder).catch(() => void 0);
+    const again = await lstat47(path74.join(dir, ...PREVIEW_SEGMENTS));
     if (!again.isDirectory() || again.isSymbolicLink()) throw new ApiError("invalid", "This board's previews folder is a link, so Design Chamber can't keep previews in it.");
     return folder;
   };
   const cached = async (dir, name) => {
     const file = await resolvePlainTarget(dir, [...PREVIEW_SEGMENTS, name]).catch(() => null);
     if (file === null) return null;
-    const info = await lstat49(file).catch(() => null);
+    const info = await lstat47(file).catch(() => null);
     if (info === null || !info.isFile() || info.size > PREVIEW_READ_MAX) return null;
     const bytes = await readFile40(file).catch(() => null);
     if (bytes === null || !isWebp(bytes)) return null;
@@ -70907,7 +69614,7 @@ var createMediaPreviews = (deps) => {
             const bytes = await make({ file: located, type: asset.facts.type, width: size2, height: size2, size: asset.size });
             if (bytes === null || !isWebp(bytes)) return;
             const folder = await folderOf2(board.dir);
-            await writeFileAtomic(path78.join(folder, name), bytes, { createDirs: false });
+            await writeFileAtomic(path74.join(folder, name), bytes, { createDirs: false });
           } catch (error) {
             log2.warn("board.media-preview-failed", { slug: board.slug, code: error?.code ?? "error" });
           } finally {
@@ -70947,9 +69654,9 @@ var createMediaPreviews = (deps) => {
 };
 
 // src/service/whiteboard/media/sniff.ts
-import { createHash as createHash45 } from "node:crypto";
-import { constants as constants7 } from "node:fs";
-import { open as open27 } from "node:fs/promises";
+import { createHash as createHash43 } from "node:crypto";
+import { constants as constants6 } from "node:fs";
+import { open as open26 } from "node:fs/promises";
 var handleSource = (handle, size2) => ({
   size: size2,
   read: async (offset, length) => {
@@ -70964,8 +69671,8 @@ var handleSource = (handle, size2) => ({
     return buffer.subarray(0, filled);
   }
 });
-var openNoFollow2 = (file) => open27(file, constants7.O_RDONLY | (constants7.O_NOFOLLOW ?? 0));
-var sniffFile2 = async (file, name) => {
+var openNoFollow2 = (file) => open26(file, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
+var sniffFile = async (file, name) => {
   const handle = await openNoFollow2(file);
   try {
     const info = await handle.stat();
@@ -70978,7 +69685,7 @@ var sniffFile2 = async (file, name) => {
 var sha256OfFile2 = async (file) => {
   const handle = await openNoFollow2(file);
   try {
-    const hash = createHash45("sha256");
+    const hash = createHash43("sha256");
     for await (const chunk2 of handle.createReadStream({ autoClose: false })) hash.update(chunk2);
     return hash.digest("hex");
   } finally {
@@ -70990,7 +69697,7 @@ var sha256OfFile2 = async (file) => {
 var ARTIFACT_FILE = "artifact.json";
 var mayRead = (rel) => rel === BOARD_FILE || rel === ARTIFACT_FILE || isBoardMediaRel(rel, { allowEmbeds: true });
 var shaOfHandle = async (handle) => {
-  const hash = createHash46("sha256");
+  const hash = createHash44("sha256");
   for await (const chunk2 of handle.createReadStream({ autoClose: false, start: 0 })) hash.update(chunk2);
   return hash.digest("hex");
 };
@@ -71000,19 +69707,19 @@ var namesInside = async (dir, file) => {
   let left = LINK_SCAN_MAX;
   let found = 0n;
   const walk2 = async (folder) => {
-    for (const entry of await readdir36(folder, { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await readdir35(folder, { withFileTypes: true }).catch(() => [])) {
       if ((left -= 1) < 0) return;
-      const full = path79.join(folder, entry.name);
+      const full = path75.join(folder, entry.name);
       if (entry.isDirectory()) await walk2(full);
       else if (entry.isFile()) {
-        const info = await lstat50(full, { bigint: true }).catch(() => null);
+        const info = await lstat48(full, { bigint: true }).catch(() => null);
         if (info !== null && sameFile(info, file)) found += 1n;
       }
     }
   };
   for (const name of ["assets", "embeds"]) {
-    const top = path79.join(dir, name);
-    const info = await lstat50(top).catch(() => null);
+    const top = path75.join(dir, name);
+    const info = await lstat48(top).catch(() => null);
     if (info?.isDirectory() === true) await walk2(top);
   }
   return found;
@@ -71021,7 +69728,7 @@ var onlyOwnLinks = async (dir, handle, file) => {
   if (file.nlink <= 1n) return true;
   const sha4 = await shaOfHandle(handle);
   const object = await resolvePlainTarget(dir, [".versions", "objects", sha4.slice(0, 2), sha4]).catch(() => null);
-  const stored = object === null ? null : await lstat50(object, { bigint: true }).catch(() => null);
+  const stored = object === null ? null : await lstat48(object, { bigint: true }).catch(() => null);
   if (stored === null || !sameFile(stored, file)) return false;
   return file.nlink === 1n + await namesInside(dir, file);
 };
@@ -71132,9 +69839,9 @@ var namedRels = (board) => {
 var embedRels = async (dir, embed) => {
   const out = [];
   const walk2 = async (rel, depth2) => {
-    const info = await lstat51(path80.join(dir, ...rel.split("/"))).catch(() => null);
+    const info = await lstat49(path76.join(dir, ...rel.split("/"))).catch(() => null);
     if (info === null || !info.isDirectory() || depth2 > EMBED_DEPTH_MAX) return;
-    for (const entry of await readdir37(path80.join(dir, ...rel.split("/")), { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await readdir36(path76.join(dir, ...rel.split("/")), { withFileTypes: true }).catch(() => [])) {
       if (out.length > BOARD_ZIP_ENTRIES_MAX) return;
       const child = `${rel}/${entry.name}`;
       if (!isBoardMediaRel(child, { allowEmbeds: true })) continue;
@@ -71142,7 +69849,7 @@ var embedRels = async (dir, embed) => {
       else if (entry.isFile()) out.push(child);
     }
   };
-  const top = await lstat51(path80.join(dir, "embeds")).catch(() => null);
+  const top = await lstat49(path76.join(dir, "embeds")).catch(() => null);
   if (top?.isDirectory() === true) await walk2(embed, 0);
   return out;
 };
@@ -71511,7 +70218,7 @@ var runPdf3 = async (deps, slug, version, options, job) => {
     if (!pages.some((page) => page.kind === "board" && run2.done.get(page.item)?.staged != null)) throw new JobFailed("nothing-rendered", NOTHING_RENDERED_SENTENCE);
     const failed = [];
     const file = await delivery.staged("export.pdf");
-    const handle = await saving3(delivery, () => open28(file, "wx"));
+    const handle = await saving3(delivery, () => open27(file, "wx"));
     try {
       const writer = createPdfWriter(handle);
       for (const page of pages) {
@@ -71533,7 +70240,7 @@ var runPdf3 = async (deps, slug, version, options, job) => {
           { cssWidth: done.size.cssWidth, cssHeight: done.size.cssHeight, bookmark: page.kind === "board" ? name : null, links: [], markers: comments === void 0 ? [] : markersOf(comments, sheet.region, size2.scale) },
           await readEncodedRows(done.staged)
         );
-        await rm25(done.staged, { force: true });
+        await rm24(done.staged, { force: true });
         if (writer.bytes() > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
       }
       const { bytes } = await writer.finish(cleanLine(loaded.title, 200));
@@ -71581,7 +70288,7 @@ var runSvg = async (deps, slug, version, options, job) => {
       if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge("bytes");
       const file = await delivery.staged(`s${index}.svg`);
       await saving3(delivery, async () => {
-        const handle = await open28(file, "wx");
+        const handle = await open27(file, "wx");
         try {
           await handle.writeFile(bytes);
         } finally {
@@ -71712,7 +70419,7 @@ var ensureExportJobs = (ctx, overrides = {}) => {
   instances19.set(ctx, jobs);
   void (async () => {
     const preferred = overrides.downloadsDir?.() ?? ctx.settings.read().downloadsDir ?? defaultDownloads();
-    for (const dir of [preferred, path81.join(ctx.settings.root(), ".exports")]) await sweepStaging(dir).catch(() => 0);
+    for (const dir of [preferred, path77.join(ctx.settings.root(), ".exports")]) await sweepStaging(dir).catch(() => 0);
   })();
   return jobs;
 };
@@ -71775,8 +70482,8 @@ function registerChangesRoutes(router, ctx) {
 }
 
 // src/service/artifacts/checks.ts
-import { lstat as lstat52, readFile as readFile43 } from "node:fs/promises";
-import path82 from "node:path";
+import { lstat as lstat50, readFile as readFile43 } from "node:fs/promises";
+import path78 from "node:path";
 var noChecksMessage = (item2) => `This ${item2.spec.name.one.toLowerCase()} has no checks yet.`;
 var checkOf2 = (item2) => {
   const check = item2.adapter.check;
@@ -71826,12 +70533,12 @@ var createItemChecks = (ctx, deps = {}) => {
     return started;
   };
   const readReport = async (item2) => {
-    const chamber = path82.join(item2.dir, ".chamber");
+    const chamber = path78.join(item2.dir, ".chamber");
     try {
-      const dir = await lstat52(chamber);
+      const dir = await lstat50(chamber);
       if (dir.isSymbolicLink() || !dir.isDirectory()) return null;
-      const file = path82.join(chamber, "check.json");
-      const info = await lstat52(file);
+      const file = path78.join(chamber, "check.json");
+      const info = await lstat50(file);
       if (info.isSymbolicLink() || !info.isFile() || info.size > CHECK_FILE_MAX_BYTES) return null;
       const report = parseCheckReportText(await readFile43(file, "utf8"));
       return report !== null && report.kind === item2.type && report.slug === item2.slug ? report : null;
@@ -71927,6 +70634,1287 @@ function registerChecksRoutes(router, ctx) {
     const item2 = await ensureArtifactStore(ctx).assertKnownType(params.slug);
     if (item2.as !== "design" && wall !== void 0) throw new ApiError("invalid", "Only a canvas has walls to check.");
     return item2.as === "design" ? ensureChecksService(ctx).run(params.slug, wall === void 0 ? {} : { wall }) : ensureItemChecks(ctx).run(item2);
+  });
+}
+
+// src/service/data/key.ts
+import { randomBytes as randomBytes21 } from "node:crypto";
+import { constants as constants7, lstat as lstat51, mkdir as mkdir34, open as open28, rm as rm25 } from "node:fs/promises";
+import path79 from "node:path";
+var DATA_KEY_FILE = "data-key";
+var DATA_KEY_MODE = 384;
+var dataKeyFilePath = (env = process.env, platform = process.platform, homeDir) => path79.join(path79.dirname(settingsFilePath(env, platform, homeDir)), DATA_KEY_FILE);
+var codeOf20 = (error) => error?.code;
+var readDataKey = async (file) => {
+  const info = await lstat51(file).catch((error) => {
+    if (codeOf20(error) === "ENOENT" || codeOf20(error) === "ENOTDIR") return null;
+    throw error;
+  });
+  if (info === null || !info.isFile() || info.size !== DATA_KEY_BYTES) return null;
+  let handle;
+  try {
+    handle = await open28(file, constants7.O_RDONLY | (constants7.O_NOFOLLOW ?? 0) | (constants7.O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (codeOf20(error) === "ELOOP" || codeOf20(error) === "ENOENT" || codeOf20(error) === "EMLINK") return null;
+    throw error;
+  }
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.size !== DATA_KEY_BYTES) return null;
+    if (process.platform !== "win32" && (opened.mode & 63) !== 0) await handle.chmod(DATA_KEY_MODE).catch(() => void 0);
+    const key = Buffer.alloc(DATA_KEY_BYTES);
+    let filled = 0;
+    while (filled < key.length) {
+      const { bytesRead } = await handle.read(key, filled, key.length - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    return filled === DATA_KEY_BYTES ? key : null;
+  } finally {
+    await handle.close();
+  }
+};
+var DataKeyError = class extends Error {
+};
+var ensureDataKey = async (file) => {
+  const existing = await readDataKey(file);
+  if (existing !== null) return existing;
+  const present = await lstat51(file).catch(() => null);
+  if (present !== null) throw new DataKeyError("its key file isn't one Design Chamber made");
+  await mkdir34(path79.dirname(file), { recursive: true, mode: 448 });
+  const temp = path79.join(path79.dirname(file), `.${DATA_KEY_FILE}.${randomBytes21(6).toString("hex")}.tmp`);
+  const handle = await open28(temp, constants7.O_WRONLY | constants7.O_CREAT | constants7.O_EXCL | (constants7.O_NOFOLLOW ?? 0), DATA_KEY_MODE);
+  try {
+    try {
+      await handle.writeFile(randomBytes21(DATA_KEY_BYTES));
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    const moved = await moveNoReplace(temp, file);
+    if (moved === "busy") throw new DataKeyError("its key file is in use");
+  } finally {
+    await rm25(temp, { force: true }).catch(() => void 0);
+  }
+  const key = await readDataKey(file);
+  if (key === null) throw new DataKeyError("its key file couldn't be read back");
+  return key;
+};
+
+// src/shared/data/trace-ref.ts
+var isRec11 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var label2 = (value) => typeof value === "string" && value.length <= DATA_LABEL_MAX;
+var SLOTS3 = /* @__PURE__ */ new Set(["value", "compare", "target", "point", "cell"]);
+var KEYS = /* @__PURE__ */ new Set(["series", "x", "row", "column", "members", "rest"]);
+var parseTraceRef = (value) => {
+  if (!isRec11(value) || Object.keys(value).some((k) => k !== "part" && k !== "slot" && k !== "key")) return { refused: 'A number is named with { "part", "slot", "key" }.' };
+  if (typeof value.part !== "string" || !DATA_ID_PATTERN.test(value.part)) return { refused: "That isn't a part name." };
+  const slot = value.slot;
+  if (typeof slot !== "string" || !SLOTS3.has(slot)) return { refused: "That isn't a place a number can be." };
+  const key = value.key === void 0 ? {} : value.key;
+  if (!isRec11(key) || Object.keys(key).some((k) => !KEYS.has(k))) return { refused: "That number's key isn't one Design Chamber reads." };
+  const out = {};
+  if (key.series !== void 0) {
+    if (!label2(key.series)) return { refused: "That number's series is too long." };
+    out.series = key.series;
+  }
+  if (key.x !== void 0) {
+    if (!label2(key.x) && !(typeof key.x === "number" && Number.isFinite(key.x))) return { refused: "That number's place isn't one Design Chamber reads." };
+    out.x = key.x;
+  }
+  if (key.row !== void 0) {
+    if (!label2(key.row)) return { refused: "That number's row is too long." };
+    out.row = key.row;
+  }
+  if (key.column !== void 0) {
+    if (!label2(key.column)) return { refused: "That number's column is too long." };
+    out.column = key.column;
+  }
+  if (key.members !== void 0) {
+    const members = key.members;
+    if (!Array.isArray(members) || members.length > DATA_DONUT_SLICES_MAX || !members.every(label2)) {
+      return { refused: `A grouped slice names at most ${DATA_DONUT_SLICES_MAX} groups, each as short text.` };
+    }
+    out.members = [...new Set(members)];
+  }
+  if (key.rest !== void 0) {
+    if (key.rest !== true) return { refused: "That number's key isn't one Design Chamber reads." };
+    out.rest = true;
+  }
+  return { ref: { part: value.part, slot, key: out } };
+};
+
+// src/service/data/live.ts
+import { createHmac, timingSafeEqual as timingSafeEqual2 } from "node:crypto";
+import path80 from "node:path";
+var LIVE_SEGMENTS = Object.freeze([".chamber", "data", "live.json"]);
+var LIVE_FILE_BYTES_MAX = 1024 * 1024;
+var LIVE_SCHEMA_PATTERN = /^design-chamber\/data-live@([1-9][0-9]{0,5})$/;
+var MAC_PATTERN = /^[0-9a-f]{64}$/;
+var DATA_NEWER_WRITE = "Update Design Chamber to change this data page.";
+var CACHE_AGES2 = /* @__PURE__ */ new Set(["15m", "1h", "6h", "1d", "1w", "never"]);
+var HISTORY_WHAT = /* @__PURE__ */ new Set(["approved", "declined", "removed-approval", "refreshed", "failed", "held", "discarded"]);
+var HISTORY_BY = /* @__PURE__ */ new Set(["click", "open", "approve", "agent", "scheduled-task"]);
+var ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+var isRec12 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var own10 = (rec, key) => Object.hasOwn(rec, key) ? rec[key] : void 0;
+var dict = () => /* @__PURE__ */ Object.create(null);
+var emptyLive = () => ({
+  schema: DATA_LIVE_SCHEMA,
+  settings: { cacheAge: null, cacheAgeBySource: dict(), refreshOnOpen: false },
+  approvals: dict(),
+  rows: dict(),
+  held: dict(),
+  history: [],
+  refreshChat: null,
+  noticeShown: false
+});
+var canonicalJson = (value) => {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map((one) => canonicalJson(one)).join(",")}]`;
+  const rec = value;
+  const keys = Object.keys(rec).filter((key) => rec[key] !== void 0).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(rec[key])}`).join(",")}}`;
+};
+var macOf = (key, slug, record2) => {
+  const { mac: _mac, ...rest } = record2;
+  return createHmac("sha256", key).update(`data-live@1
+${slug}
+${canonicalJson(rest)}`).digest("hex");
+};
+var macMatches = (key, slug, record2) => {
+  const mac = own10(record2, "mac");
+  if (typeof mac !== "string" || !MAC_PATTERN.test(mac)) return false;
+  const expected = Buffer.from(macOf(key, slug, record2), "hex");
+  return timingSafeEqual2(expected, Buffer.from(mac, "hex"));
+};
+var settingsOf = (raw) => {
+  const out = emptyLive().settings;
+  if (!isRec12(raw)) return out;
+  const cacheAge = own10(raw, "cacheAge");
+  if (typeof cacheAge === "string" && CACHE_AGES2.has(cacheAge)) out.cacheAge = cacheAge;
+  const bySource = own10(raw, "cacheAgeBySource");
+  if (isRec12(bySource)) {
+    for (const id2 of Object.keys(bySource).slice(0, 200)) {
+      const value = bySource[id2];
+      if (DATA_ID_PATTERN.test(id2) && typeof value === "string" && CACHE_AGES2.has(value)) out.cacheAgeBySource[id2] = value;
+    }
+  }
+  if (own10(raw, "refreshOnOpen") === true) out.refreshOnOpen = true;
+  return out;
+};
+var historyOf = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const entry of raw.slice(0, DATA_HISTORY_MAX)) {
+    if (!isRec12(entry)) continue;
+    const at2 = own10(entry, "at");
+    const what = own10(entry, "what");
+    const dataset = own10(entry, "dataset");
+    const by = own10(entry, "by");
+    const result = own10(entry, "result");
+    if (typeof at2 !== "string" || !ISO.test(at2) || typeof what !== "string" || !HISTORY_WHAT.has(what) || typeof dataset !== "string" || !DATA_ID_PATTERN.test(dataset) || typeof by !== "string" || !HISTORY_BY.has(by)) continue;
+    out.push({
+      at: at2,
+      what,
+      dataset,
+      by,
+      ...typeof result === "string" ? { result: result.slice(0, 200) } : {}
+    });
+  }
+  return out;
+};
+var readLive = async (dir, slug, key) => {
+  const empty = (state, approvalsDropped = false) => ({ state, live: emptyLive(), kept: {}, approvalsDropped });
+  const read2 = await readPlainBytes(dir, LIVE_SEGMENTS, LIVE_FILE_BYTES_MAX);
+  if (read2.kind === "missing") return empty("absent");
+  if (read2.kind !== "ok") return empty("unreadable");
+  let raw;
+  try {
+    raw = JSON.parse(read2.bytes.toString("utf8"));
+  } catch {
+    return empty("unverified");
+  }
+  if (!isRec12(raw)) return empty("unverified");
+  const schema = own10(raw, "schema");
+  const match = typeof schema === "string" ? LIVE_SCHEMA_PATTERN.exec(schema) : null;
+  if (match === null) return empty("unverified");
+  if (Number(match[1]) > 1) return empty("newer");
+  if (key === null || !macMatches(key, slug, raw)) {
+    const approvals2 = own10(raw, "approvals");
+    return empty("unverified", isRec12(approvals2) && Object.keys(approvals2).length > 0);
+  }
+  const live = emptyLive();
+  live.settings = settingsOf(own10(raw, "settings"));
+  live.history = historyOf(own10(raw, "history"));
+  live.noticeShown = own10(raw, "noticeShown") === true;
+  const approvals = own10(raw, "approvals");
+  if (isRec12(approvals)) live.approvals = approvals;
+  const rows = own10(raw, "rows");
+  if (isRec12(rows)) live.rows = rows;
+  const held = own10(raw, "held");
+  if (isRec12(held)) live.held = held;
+  const chat = own10(raw, "refreshChat");
+  if (isRec12(chat)) live.refreshChat = chat;
+  return { state: "ok", live, kept: raw, approvalsDropped: false };
+};
+var liveFolderRefused = () => new ApiError("invalid", "This data page's .chamber folder is a link or not a folder, so Design Chamber can't save its settings. Ask the agent to remove it.");
+var writeLive = async (dir, slug, key, before, live) => {
+  if (before.state === "newer") throw new ApiError("conflict", DATA_NEWER_WRITE);
+  if (before.state === "unreadable") throw new ApiError("invalid", "This data page's settings file is a link or too large, so Design Chamber won't write over it. Ask the agent to remove .chamber/data/live.json.");
+  try {
+    await ensureChamberFolder(dir);
+    await ensurePlainFolder(path80.join(dir, ".chamber"), "data");
+  } catch (error) {
+    if (error instanceof Error && error.message === CHAMBER_REFUSED || error instanceof FolderRefusedError) throw liveFolderRefused();
+    if (error.code === "ENOENT") throw new ApiError("not-found", "This data page isn't there any more.");
+    throw error;
+  }
+  const target = await resolvePlainTarget(dir, LIVE_SEGMENTS, { allowAbsent: true });
+  const record2 = { ...before.state === "ok" ? before.kept : {}, ...live };
+  delete record2.mac;
+  record2.mac = macOf(key, slug, record2);
+  await writeFileAtomic(target, `${JSON.stringify(record2, null, 2)}
+`, { createDirs: false });
+};
+
+// src/service/data/part-picture.ts
+import { createHash as createHash45 } from "node:crypto";
+import { realpathSync } from "node:fs";
+import path81 from "node:path";
+var PICTURE_SIDE_MIN = 40;
+var SIDE = /^[1-9][0-9]{0,4}$/;
+var pictureSizeOf = (query) => {
+  for (const key of Object.keys(query)) {
+    if (key !== "scheme" && key !== "width" && key !== "height") throw new ApiError("bad-request", `A part picture has no "${key.slice(0, 40)}".`);
+  }
+  const { scheme, width, height } = query;
+  if (scheme !== "light" && scheme !== "dark") throw new ApiError("bad-request", 'Ask for a "light" or "dark" picture.');
+  const side3 = (value, name) => {
+    const n2 = typeof value === "string" && SIDE.test(value) ? Number(value) : Number.NaN;
+    if (!Number.isInteger(n2) || n2 < PICTURE_SIDE_MIN || n2 > DATA_EMBED_SIDE_MAX) throw new ApiError("bad-request", `The ${name} is a whole number from ${PICTURE_SIDE_MIN} to ${DATA_EMBED_SIDE_MAX}.`);
+    return n2;
+  };
+  return { scheme, width: side3(width, "width"), height: side3(height, "height") };
+};
+var partPicture = async (engine, query, partId, size2) => {
+  const part = query.definition.parts.find((one) => one.id === partId);
+  if (part === void 0) throw new ApiError("not-found", "That part isn't on this page.");
+  if (part.kind === "text" || part.kind === "filter") throw new ApiError("invalid", TEXT_PART_PICTURE);
+  const answer = await engine.query({ ...query, body: { view: "dashboard", parts: [partId] } });
+  return drawPartPicture(part, answer.results.find((one) => one.part === partId), size2, { inset: PART_PICTURE_INSET });
+};
+var pageRevision = (page, query) => createHash45("sha256").update(
+  JSON.stringify([
+    page.sha,
+    query.datasets.map((one) => [one.id, one.source?.key ?? null, one.source?.kind === "file" ? one.source.localeDateOrder ?? null : null, one.failed ?? null])
+  ])
+).digest("hex");
+var GONE_REV = "gone";
+var EMBED_MEMO_ENTRIES = 64;
+var EMBED_MEMO_BYTES = 16 * 1024 * 1024;
+var bytesOf = (svgs) => Buffer.byteLength(svgs.light, "utf8") + Buffer.byteLength(svgs.dark, "utf8");
+var createPartPictures = (deps) => {
+  let rootSeen = null;
+  const rootsNow = () => {
+    const root = path81.resolve(deps.root());
+    if (rootSeen?.root === root) return [root, rootSeen.real];
+    try {
+      rootSeen = { root, real: realpathSync.native(root) };
+      return [root, rootSeen.real];
+    } catch {
+      return [root];
+    }
+  };
+  const memo = /* @__PURE__ */ new Map();
+  let memoBytes = 0;
+  const remember3 = (key, svgs) => {
+    const old = memo.get(key);
+    if (old !== void 0) {
+      memo.delete(key);
+      memoBytes -= bytesOf(old);
+    }
+    memo.set(key, svgs);
+    memoBytes += bytesOf(svgs);
+    for (const [oldKey, oldValue] of memo) {
+      if (memo.size <= EMBED_MEMO_ENTRIES && memoBytes <= EMBED_MEMO_BYTES) break;
+      memo.delete(oldKey);
+      memoBytes -= bytesOf(oldValue);
+    }
+  };
+  const message = (sentence, size2) => ({
+    light: drawPartMessage(sentence, { scheme: "light", ...size2 }),
+    dark: drawPartMessage(sentence, { scheme: "dark", ...size2 })
+  });
+  const goneSvgs = (size2) => ({ ...message(PART_GONE2, size2), asOf: null, gone: true });
+  const gone2 = { rev: GONE_REV, draw: async (_part, size2) => goneSvgs(size2) };
+  return {
+    claims: (designDir) => {
+      const parent = path81.dirname(path81.resolve(designDir));
+      return rootsNow().some((root) => samePath2(parent, root));
+    },
+    message,
+    ...deps.asOfLine === void 0 ? {} : { asOfLine: deps.asOfLine },
+    async page(slug) {
+      if (!SLUG_PATTERN.test(slug)) return gone2;
+      const item2 = await deps.locate(slug);
+      if (item2 === null) return gone2;
+      const files2 = await deps.read(item2.slug, item2.dir);
+      if (files2.parsed.definition === null) return { ...gone2, rev: `${GONE_REV}:${files2.sha}` };
+      const query = await deps.input(files2);
+      const rev = pageRevision(files2, query);
+      return {
+        rev,
+        async draw(partId, size2, options = {}) {
+          const part = DATA_ID_PATTERN.test(partId) ? query.definition.parts.find((one) => one.id === partId) : void 0;
+          if (part === void 0) return goneSvgs(size2);
+          if (part.kind === "text" || part.kind === "filter") return message(TEXT_PART_PICTURE, size2);
+          const inset = options.inset ?? 0;
+          const exact = options.exact === true;
+          const key = `${rev}\0${partId}\0${size2.width}x${size2.height}+${inset}${exact ? "!" : ""}`;
+          const known = memo.get(key);
+          if (known !== void 0) return known;
+          const answer = await deps.engine().query({ ...query, body: { view: "dashboard", parts: [partId] } });
+          const result = answer.results.find((one) => one.part === partId);
+          const light = drawPartPicture(part, result, { scheme: "light", ...size2 }, { drawnOnly: true, inset, exact });
+          const svgs = { light: light.svg, dark: drawPartPicture(part, result, { scheme: "dark", ...size2 }, { drawnOnly: true, inset, exact }).svg, asOf: light.asOf, ...light.cut === true ? { cut: true } : {} };
+          if (result !== void 0 && result.state !== "error") remember3(key, svgs);
+          return svgs;
+        }
+      };
+    }
+  };
+};
+
+// src/service/data/sources.ts
+import { createHash as createHash46, randomBytes as randomBytes22 } from "node:crypto";
+import { lstat as lstat52, mkdir as mkdir35, readdir as readdir37, rmdir as rmdir3 } from "node:fs/promises";
+import path82 from "node:path";
+
+// src/shared/data/source-names.ts
+var datasetIdFor = (name, taken2) => {
+  const stem = name.replace(/\.[A-Za-z0-9]{1,10}$/, "");
+  let base2 = stem.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!/^[a-z]/.test(base2)) base2 = base2 === "" ? "data" : `data-${base2}`;
+  base2 = base2.slice(0, 40).replace(/-+$/, "");
+  const used = new Set(taken2);
+  for (let n2 = 1; ; n2 += 1) {
+    const id2 = n2 === 1 ? base2 : `${base2}-${n2}`;
+    if (DATA_ID_PATTERN.test(id2) && !used.has(id2)) return id2;
+  }
+};
+var datasetTitleFor = (name) => {
+  const stem = stripDisplayControls(String(name).replace(/\.[A-Za-z0-9]{1,10}$/, "")).replace(/\s+/g, " ").trim();
+  return Array.from(stem === "" ? "Data" : stem).slice(0, DATA_LABEL_MAX).join("");
+};
+
+// src/shared/data/sniff.ts
+var SNIFF_BYTES = 64 * 1024;
+var SNIFF_EMPTY = "This file is empty, so there is nothing to add.";
+var SNIFF_WORKBOOK = "This looks like an Excel workbook or a zip file. Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.";
+var SNIFF_BINARY = "This file isn't text, so Design Chamber can't read it as a table. Save it as CSV first, then add it.";
+var SNIFF_MARKUP = "This file is a web page or XML, not a table. Save the data as CSV first, then add it.";
+var startsWith6 = (bytes, lead) => bytes.length >= lead.length && lead.every((byte2, n2) => bytes[n2] === byte2);
+var WORKBOOK_MAGIC = [
+  [80, 75, 3, 4],
+  [80, 75, 5, 6],
+  [80, 75, 7, 8],
+  [208, 207, 17, 224, 161, 177, 26, 225]
+];
+var BINARY_MAGIC = [
+  [37, 80, 68, 70, 45],
+  [137, 80, 78, 71],
+  [71, 73, 70, 56],
+  [255, 216, 255],
+  [31, 139],
+  [55, 122, 188, 175],
+  [82, 97, 114, 33, 26],
+  [127, 69, 76, 70],
+  [83, 81, 76, 105, 116, 101, 32, 102]
+];
+var CONTROL_SHARE_MAX = 0.01;
+var isControl2 = (code2) => code2 < 32 && code2 !== 9 && code2 !== 10 && code2 !== 13 && code2 !== 12 || code2 === 127;
+var sniffDataFile = (head, complete) => {
+  if (head.length === 0) return { ok: false, code: "empty", message: SNIFF_EMPTY };
+  if (WORKBOOK_MAGIC.some((magic) => startsWith6(head, magic))) return { ok: false, code: "workbook", message: SNIFF_WORKBOOK };
+  if (BINARY_MAGIC.some((magic) => startsWith6(head, magic))) return { ok: false, code: "binary", message: SNIFF_BINARY };
+  const sample = head.subarray(0, SNIFF_BYTES);
+  const bom = bomOf(sample);
+  if ((bom === null || bom.encoding === "utf-8") && sample.includes(0)) return { ok: false, code: "binary", message: SNIFF_BINARY };
+  const detected = detectEncoding(sample, complete && head.length <= SNIFF_BYTES);
+  const text6 = createDecoder(detected.encoding).decode(sample.subarray(detected.bomBytes), complete && head.length <= SNIFF_BYTES);
+  if (text6.length === 0) return { ok: false, code: "empty", message: SNIFF_EMPTY };
+  let controls = 0;
+  for (let at2 = 0; at2 < text6.length; at2 += 1) {
+    const code2 = text6.charCodeAt(at2);
+    if (code2 === 0) return { ok: false, code: "binary", message: SNIFF_BINARY };
+    if (isControl2(code2)) controls += 1;
+  }
+  if (controls > Math.max(0, text6.length * CONTROL_SHARE_MAX)) return { ok: false, code: "binary", message: SNIFF_BINARY };
+  const lead = text6.trimStart();
+  if (lead.length === 0) return { ok: false, code: "empty", message: SNIFF_EMPTY };
+  if (lead.startsWith("<")) return { ok: false, code: "markup", message: SNIFF_MARKUP };
+  if (lead.startsWith("[") || lead.startsWith("{")) return { ok: true, format: "json", encoding: detected.encoding };
+  const format = detectDelimiter(text6, complete && head.length <= SNIFF_BYTES) === "	" ? "tsv" : "csv";
+  return { ok: true, format, encoding: detected.encoding };
+};
+
+// src/service/data/sources.ts
+var SOURCES_DIR = "sources";
+var SOURCES_LINKED = "This page's sources folder is a link or not a folder, so Design Chamber won't put files in it. Ask the agent to make it a plain folder.";
+var PAGE_CHANGED_ADD = "The agent changed this page. Add the file again.";
+var PAGE_CHANGED = "The agent changed this page while you were working. Try again.";
+var DATA_JSON_BROKEN = "data.json can't be read right now, so Design Chamber won't change it. Ask the agent to fix it, then try again.";
+var UNDO_GONE2 = "That can no longer be undone.";
+var DATASET_GONE = "That source isn't on this page any more.";
+var SHEETS_LATER = "Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.";
+var DATASETS_FULL = `This page already has ${DATA_DATASETS_MAX} sources, the most it can hold. Remove one first.`;
+var undoIdPattern = /^du_[0-9a-f]{20}$/;
+var busySentence = (name) => `${shownName(name)} is open in another app. Close it and try again.`;
+var codeOf21 = (error) => error?.code;
+var isRec13 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var EXTENSION = { csv: "csv", tsv: "tsv", json: "json" };
+var sourceNameFor = (name, format) => {
+  const clean5 = cleanReferenceName(typeof name === "string" ? name : "");
+  const dot = clean5.lastIndexOf(".");
+  const stem = (dot > 0 ? clean5.slice(0, dot) : clean5).replace(/[. ]+$/, "");
+  const candidate = `${stem === "" ? "data" : stem}.${EXTENSION[format]}`;
+  return isSourcePath(`${SOURCES_DIR}/${candidate}`) ? candidate : `data.${EXTENSION[format]}`;
+};
+var COLUMN_TYPES4 = /* @__PURE__ */ new Set(["number", "money", "percent", "date", "datetime", "text", "yesno"]);
+var READ_KEYS = {
+  header: /* @__PURE__ */ new Set([true, false]),
+  delimiter: /* @__PURE__ */ new Set([",", ";", "	", "|"]),
+  decimal: /* @__PURE__ */ new Set([".", ","]),
+  dateOrder: /* @__PURE__ */ new Set(["dmy", "mdy", "ymd"]),
+  encoding: /* @__PURE__ */ new Set(["utf-8", "utf-16le", "utf-16be", "windows-1252"])
+};
+var readOptionsOf = (value) => {
+  if (value === void 0) return {};
+  if (!isRec13(value)) throw new ApiError("bad-request", "The read options are not an object.");
+  const out = {};
+  for (const key of Object.keys(value)) {
+    const allowed = Object.hasOwn(READ_KEYS, key) ? READ_KEYS[key] : void 0;
+    if (allowed === void 0 || !allowed.has(value[key])) throw new ApiError("bad-request", `The read option "${key.slice(0, 40)}" isn't one Design Chamber knows.`);
+    out[key] = value[key];
+  }
+  return out;
+};
+var columnHintsOf = (value) => {
+  if (value === void 0) return [];
+  if (!Array.isArray(value) || value.length > DATA_COLUMNS_MAX) throw new ApiError("bad-request", `The columns are a list of at most ${DATA_COLUMNS_MAX}.`);
+  return value.map((one) => {
+    if (!isRec13(one) || typeof one.name !== "string" || one.name.length === 0 || one.name.length > DATA_LABEL_MAX || typeof one.type !== "string" || !COLUMN_TYPES4.has(one.type)) {
+      throw new ApiError("bad-request", 'Each column is { "name", "type" } with a type Design Chamber knows.');
+    }
+    return { name: one.name, type: one.type };
+  });
+};
+var hashing2 = (source, hash) => ({
+  async *[Symbol.asyncIterator]() {
+    for await (const chunk2 of source) {
+      hash.update(chunk2);
+      yield chunk2;
+    }
+  }
+});
+var yieldNow2 = () => new Promise((resolve) => setImmediate(resolve));
+var sniffFile2 = async (checked, size2) => {
+  const head = await plainFileHead(checked, SNIFF_BYTES);
+  const sniffed = sniffDataFile(head, size2 <= SNIFF_BYTES);
+  return sniffed.ok ? { ok: true, format: sniffed.format } : { ok: false, message: sniffed.message };
+};
+var readWhole = async (checked, name, size2, read2, columns2) => {
+  const hash = createHash46("sha256");
+  const result = await readSourceFile(hashing2(plainFileBytes(checked, DATA_FILE_BYTES_MAX), hash), { name, declaredBytes: size2, read: read2, columns: columns2, yieldBetweenChunks: yieldNow2 });
+  if (!result.ok) return { ok: false, message: result.refusal.message };
+  return { ok: true, table: result.table, sha: hash.digest("hex") };
+};
+var refusedPreview = (message) => ({ refused: message, encoding: "utf-8", delimiter: null, header: true, decimal: ".", dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
+var previewSource = (checked, format, size2) => {
+  if (format === "json" || size2 <= DATA_PREVIEW_BYTES) return plainFileBytes(checked, DATA_FILE_BYTES_MAX);
+  return {
+    async *[Symbol.asyncIterator]() {
+      const head = await plainFileHead(checked, DATA_PREVIEW_BYTES);
+      const cut = Math.max(head.lastIndexOf(10), head.lastIndexOf(13));
+      yield cut > 0 ? head.subarray(0, cut + 1) : head;
+    }
+  };
+};
+var previewFile = async (checked, name, size2, read2, localeDateOrder) => {
+  const sniffed = await sniffFile2(checked, size2);
+  if (!sniffed.ok) return refusedPreview(sniffed.message);
+  const named3 = sourceNameFor(name, sniffed.format);
+  const result = await readSourceFile(previewSource(checked, sniffed.format, size2), {
+    name: named3,
+    declaredBytes: sniffed.format === "json" || size2 <= DATA_PREVIEW_BYTES ? size2 : DATA_PREVIEW_BYTES,
+    read: read2,
+    yieldBetweenChunks: yieldNow2,
+    // The order it answers (`dateOrder`) is this one when no date in the file decides it.
+    ...localeDateOrder === void 0 ? {} : { localeDateOrder }
+  });
+  if (!result.ok) return refusedPreview(result.refusal.message);
+  const table = result.table;
+  return {
+    refused: null,
+    encoding: table.encoding,
+    delimiter: table.delimiter,
+    header: table.header,
+    decimal: table.decimal,
+    dateOrder: table.dateOrder,
+    sheets: null,
+    columns: table.columns.map((column) => ({ name: column.name, type: column.type, bad: column.bad })),
+    rows: table.preview.slice(0, DATA_PREVIEW_ROWS),
+    duplicateNames: table.duplicateNames
+  };
+};
+var rawDefinitionOf = (page) => {
+  if (page.data.kind === "missing") return { raw: { schema: "design-chamber/data@1", datasets: [], parts: [] }, datasets: [] };
+  if (page.data.kind !== "ok" || page.parsed.definition === null) throw new ApiError("conflict", DATA_JSON_BROKEN);
+  if (page.parsed.readOnly) throw new ApiError("conflict", DATA_NEWER_WRITE);
+  let raw;
+  try {
+    raw = JSON.parse(dataJsonText(page.data.bytes));
+  } catch {
+    throw new ApiError("conflict", DATA_JSON_BROKEN);
+  }
+  if (!isRec13(raw)) throw new ApiError("conflict", DATA_JSON_BROKEN);
+  const datasets = Array.isArray(raw.datasets) ? raw.datasets : [];
+  return { raw, datasets };
+};
+var datasetIdsOf = (datasets) => datasets.flatMap((one) => isRec13(one) && typeof one.id === "string" ? [one.id] : []);
+var definitionBytes = (raw) => {
+  const bytes = Buffer.from(`${JSON.stringify(raw, null, 2)}
+`, "utf8");
+  if (bytes.byteLength > DATA_JSON_MAX_BYTES) throw new ApiError("invalid", `data.json would be larger than ${DATA_JSON_MAX_BYTES / (1024 * 1024)} MB with this change, so it wasn't made.`);
+  return bytes;
+};
+var writeDefinition = async (deps, page, bytes, staleMessage) => {
+  const file = await resolvePlainTarget(page.dir, [DATA_JSON_FILE], { allowAbsent: true });
+  recordOwnWrite(deps.ctx.selfWrites, page.slug, DATA_JSON_FILE, bytes);
+  for (const pause of [0, 50, 150, 400]) {
+    if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
+    const outcome = await replaceFileIfHashUnchanged(file, page.sha === "" ? null : page.sha, bytes);
+    if (outcome === "replaced") return;
+    if (outcome === "changed") {
+      deps.ctx.selfWrites.forget(page.slug, DATA_JSON_FILE);
+      throw new ApiError("stale", staleMessage);
+    }
+  }
+  deps.ctx.selfWrites.forget(page.slug, DATA_JSON_FILE);
+  throw new ApiError("conflict", busySentence(DATA_JSON_FILE));
+};
+var sourcesFolder = async (dir) => {
+  try {
+    await ensurePlainFolder(dir, SOURCES_DIR);
+  } catch (error) {
+    if (error instanceof FolderRefusedError) throw new ApiError("invalid", SOURCES_LINKED);
+    if (codeOf21(error) === "ENOENT") throw new ApiError("not-found", "This data page isn't there any more.");
+    throw error;
+  }
+  await resolveInside(dir, [SOURCES_DIR]);
+};
+var sourceNames = async (dir) => {
+  const folder = path82.join(dir, SOURCES_DIR);
+  const info = await lstat52(folder).catch(() => null);
+  if (info === null || !info.isDirectory()) return [];
+  return readdir37(folder).catch(() => []);
+};
+var plannedName = (wanted, taken2) => uniqueReferenceName(wanted, [...taken2]) ?? wanted;
+var moveIntoSources = async (dir, from, wanted) => {
+  await sourcesFolder(dir);
+  const taken2 = await readdir37(path82.join(dir, SOURCES_DIR)).catch(() => []);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const name = uniqueReferenceName(wanted, taken2);
+    if (name === null || !isSourcePath(`${SOURCES_DIR}/${name}`)) break;
+    const target = await resolvePlainTarget(dir, [SOURCES_DIR, name], { allowAbsent: true });
+    const outcome = await moveNoReplace(from, target);
+    if (outcome === "moved") return name;
+    if (outcome === "busy") throw new ApiError("conflict", busySentence(wanted));
+    taken2.push(name);
+  }
+  throw new ApiError("conflict", "Couldn't find a free name for this file in the sources folder. Try again.");
+};
+var stampOf4 = (date) => {
+  const two = (n2) => String(n2).padStart(2, "0");
+  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
+};
+var trashSource = async (deps, slug, file, name) => {
+  const root = deps.ctx.settings.root();
+  const trashRoot = await resolveInside(root, [".trash"]);
+  await mkdir35(trashRoot, { recursive: true });
+  const base2 = `${slug}-sources-${stampOf4(new Date(deps.now()))}`;
+  let folderName = base2;
+  for (let suffix = 2; ; suffix += 1) {
+    try {
+      await mkdir35(path82.join(trashRoot, folderName));
+      break;
+    } catch (error) {
+      if (codeOf21(error) !== "EEXIST" || suffix > 99) throw error;
+      folderName = `${base2}-${suffix}`;
+    }
+  }
+  const folder = await resolveInside(root, [".trash", folderName]);
+  const target = path82.join(folder, name);
+  const outcome = await moveNoReplace(file, target);
+  if (outcome !== "moved") {
+    await rmdir3(folder).catch(() => void 0);
+    throw new ApiError("conflict", outcome === "busy" ? busySentence(name) : "Couldn't move the old file to the trash. Try again.");
+  }
+  return { folder, target };
+};
+var forgetPage = (deps, page, files2) => {
+  deps.forget(page.slug);
+  deps.ctx.hub.emit({ slug: page.slug, kind: "files", files: files2, origin: "user", writer: "data" });
+};
+var takeUpload = async (deps, uploadId, name, read2, columns2) => {
+  if (typeof uploadId !== "string") throw new ApiError("bad-request", 'Name the upload with "uploadId".');
+  const claimed = await deps.staged.claim(uploadId, "data-file");
+  try {
+    const sniffed = await sniffFile2(claimed, claimed.size);
+    if (!sniffed.ok) throw new ApiError("invalid", sniffed.message);
+    const finalName = sourceNameFor(name, sniffed.format);
+    const whole = await readWhole(claimed, finalName, claimed.size, read2, columns2);
+    if (!whole.ok) throw new ApiError("invalid", whole.message);
+    return { claimed, format: sniffed.format, name: finalName, table: whole.table, sha: whole.sha };
+  } catch (error) {
+    await claimed.release();
+    throw error;
+  }
+};
+var pageSourceSizes = async (page, except) => {
+  const sizes = [];
+  for (const dataset of page.definition.datasets) {
+    if (dataset.id === except || dataset.source.kind !== "file") continue;
+    const found = await statPlain(page.dir, dataset.source.path.split("/"));
+    if (found.kind === "ok") sizes.push(found.size);
+  }
+  return sizes;
+};
+var withPath = (datasets, datasetId, name) => datasets.map((one) => isRec13(one) && one.id === datasetId && isRec13(one.source) ? { ...one, source: { ...one.source, path: `${SOURCES_DIR}/${name}` } } : one);
+var newDatasetEntry = (id2, title, name, table, read2, hints) => {
+  const columns2 = table.columns.map((column) => {
+    const picked = hints.find((hint) => hint.name.toLowerCase() === column.name.toLowerCase());
+    const type = picked?.type ?? column.type;
+    return { name: column.name, type, ...type === "money" && column.currency !== void 0 ? { currency: column.currency } : {} };
+  });
+  return { id: id2, title, columns: columns2, source: { kind: "file", path: `${SOURCES_DIR}/${name}`, ...Object.keys(read2).length > 0 ? { read: read2 } : {} } };
+};
+var addSource = async (deps, slug, dir, body) => {
+  let release = null;
+  try {
+    if (typeof body.baseSha !== "string" || !/^([0-9a-f]{64})?$/.test(body.baseSha)) throw new ApiError("bad-request", 'Say which data.json you saw with "baseSha".');
+    if (typeof body.name !== "string" || body.name.length === 0 || body.name.length > 255) throw new ApiError("bad-request", "Give the file's name (at most 255 characters).");
+    if (body.sheet !== void 0) throw new ApiError("invalid", SHEETS_LATER);
+    const read2 = readOptionsOf(body.read);
+    const hints = columnHintsOf(body.columns);
+    const name = body.name;
+    const baseSha = body.baseSha;
+    await deps.versions.userEdit(slug, "user-edit", {
+      staleMessage: PAGE_CHANGED_ADD,
+      precheck: async () => {
+        const page = await readPage(slug, dir);
+        if (page.sha !== baseSha) throw new ApiError("stale", PAGE_CHANGED_ADD);
+        const raw = rawDefinitionOf(page);
+        if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError("invalid", DATASETS_FULL);
+        const taken2 = await takeUpload(deps, body.uploadId, name, read2, hints);
+        release = taken2.claimed.release;
+        const pageCap = checkPageSourcesBytes([...await pageSourceSizes(page, null), taken2.claimed.size]);
+        if (pageCap !== null) throw new ApiError("invalid", pageCap.message);
+        const planned = plannedName(taken2.name, await sourceNames(dir));
+        definitionBytes({ ...raw.raw, datasets: [...raw.datasets, newDatasetEntry(datasetIdFor(planned, datasetIdsOf(raw.datasets)), datasetTitleFor(name), planned, taken2.table, read2, hints)] });
+        return { page, raw, taken: taken2 };
+      },
+      apply: async ({ page, raw, taken: taken2 }) => {
+        const saved = await moveIntoSources(dir, taken2.claimed.file, taken2.name);
+        const id2 = datasetIdFor(saved, datasetIdsOf(raw.datasets));
+        raw.raw.datasets = [...raw.datasets, newDatasetEntry(id2, datasetTitleFor(name), saved, taken2.table, read2, hints)];
+        let bytes;
+        try {
+          bytes = definitionBytes(raw.raw);
+        } catch (error) {
+          await moveNoReplace(path82.join(dir, SOURCES_DIR, saved), taken2.claimed.file).catch(() => void 0);
+          throw error;
+        }
+        try {
+          await writeDefinition(deps, page, bytes, PAGE_CHANGED_ADD);
+        } finally {
+          forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`]);
+        }
+        return { response: { id: id2 }, written: [[DATA_JSON_FILE, bytes]] };
+      }
+    });
+  } finally {
+    if (release !== null) await release();
+    else if (typeof body.uploadId === "string") await deps.staged.discard(body.uploadId);
+  }
+};
+var replaceSource = async (deps, slug, dir, datasetId, body) => {
+  let release = null;
+  try {
+    await deps.versions.userEdit(slug, "user-edit", {
+      staleMessage: PAGE_CHANGED,
+      precheck: async () => {
+        const page = await readPage(slug, dir);
+        const dataset = page.definition.datasets.find((one) => one.id === datasetId);
+        if (dataset === void 0) throw new ApiError("not-found", DATASET_GONE);
+        if (dataset.source.kind !== "file") throw new ApiError("invalid", "Only a file source can be replaced with a file.");
+        if (page.parsed.readOnly) throw new ApiError("conflict", DATA_NEWER_WRITE);
+        const oldName = sourceFileName(dataset.source.path);
+        const read2 = dataset.source.read ?? {};
+        const hints = dataset.columns.map((column) => ({ name: column.name, type: column.type, ...column.currency !== void 0 ? { currency: column.currency } : {} }));
+        const taken2 = await takeUpload(deps, body.uploadId, oldName, read2, hints);
+        release = taken2.claimed.release;
+        const pageCap = checkPageSourcesBytes([...await pageSourceSizes(page, datasetId), taken2.claimed.size]);
+        if (pageCap !== null) throw new ApiError("invalid", pageCap.message);
+        const raw = nameKey3(taken2.name) === nameKey3(oldName) ? null : rawDefinitionOf(page);
+        if (raw !== null) definitionBytes({ ...raw.raw, datasets: withPath(raw.datasets, datasetId, plannedName(taken2.name, (await sourceNames(dir)).filter((one) => nameKey3(one) !== nameKey3(oldName)))) });
+        return { page, oldName, taken: taken2, raw };
+      },
+      apply: async ({ page, oldName, taken: taken2, raw }) => {
+        await sourcesFolder(dir);
+        const old = await statPlain(dir, [SOURCES_DIR, oldName]);
+        if (old.kind === "link") throw new ApiError("invalid", `${shownName(oldName)} is a link, so Design Chamber won't replace it. Ask the agent to make it a plain file.`);
+        const trashed = old.kind === "ok" ? await trashSource(deps, slug, old.file, oldName) : null;
+        let saved;
+        try {
+          saved = await moveIntoSources(dir, taken2.claimed.file, raw === null ? oldName : taken2.name);
+        } catch (error) {
+          if (trashed !== null && old.kind === "ok") {
+            await moveNoReplace(trashed.target, old.file).catch(() => void 0);
+            await rmdir3(trashed.folder).catch(() => void 0);
+          }
+          throw error;
+        }
+        const written = [];
+        if (raw !== null || saved !== oldName) {
+          try {
+            const definition = raw ?? rawDefinitionOf(page);
+            definition.raw.datasets = withPath(definition.datasets, datasetId, saved);
+            const bytes = definitionBytes(definition.raw);
+            await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+            written.push([DATA_JSON_FILE, bytes]);
+          } catch (error) {
+            await moveNoReplace(path82.join(dir, SOURCES_DIR, saved), taken2.claimed.file).catch(() => void 0);
+            if (trashed !== null && old.kind === "ok") {
+              await moveNoReplace(trashed.target, old.file).catch(() => void 0);
+              await rmdir3(trashed.folder).catch(() => void 0);
+            }
+            throw error;
+          } finally {
+            forgetPage(deps, page, [DATA_JSON_FILE, `${SOURCES_DIR}/${saved}`, `${SOURCES_DIR}/${oldName}`]);
+          }
+        } else {
+          forgetPage(deps, page, [`${SOURCES_DIR}/${saved}`]);
+        }
+        return { response: { saved }, written };
+      }
+    });
+  } finally {
+    if (release !== null) await release();
+    else if (typeof body.uploadId === "string") await deps.staged.discard(body.uploadId);
+  }
+};
+var sweepUndos = (undos, now) => {
+  for (const [id2, undo] of undos) if (undo.until < now) undos.delete(id2);
+};
+var removeSource = async (deps, undos, slug, dir, datasetId, body) => {
+  if (typeof body.baseSha !== "string" || !/^[0-9a-f]{64}$/.test(body.baseSha)) throw new ApiError("bad-request", 'Say which data.json you saw with "baseSha".');
+  const baseSha = body.baseSha;
+  const result = await deps.versions.userEdit(slug, "user-edit", {
+    staleMessage: PAGE_CHANGED,
+    precheck: async () => {
+      const page = await readPage(slug, dir);
+      if (page.sha !== baseSha) throw new ApiError("stale", PAGE_CHANGED);
+      const raw = rawDefinitionOf(page);
+      const index = raw.datasets.findIndex((one) => isRec13(one) && one.id === datasetId);
+      const dataset = page.definition.datasets.find((one) => one.id === datasetId);
+      if (index < 0 || dataset === void 0) throw new ApiError("not-found", DATASET_GONE);
+      const rel = dataset.source.kind === "file" ? dataset.source.path : dataset.source.kind === "saved" ? `saved/${datasetId}.json` : null;
+      const entry = raw.datasets[index];
+      const bytes = definitionBytes({ ...raw.raw, datasets: raw.datasets.filter((_one, at2) => at2 !== index) });
+      return { page, entry, index, rel, bytes };
+    },
+    apply: async ({ page, entry, index, rel, bytes }) => {
+      let trashed = null;
+      if (rel !== null) {
+        const found = await statPlain(dir, rel.split("/"));
+        if (found.kind === "link") throw new ApiError("invalid", `${shownName(sourceFileName(rel))} is a link, so Design Chamber won't move it. Ask the agent to remove it.`);
+        if (found.kind === "ok") trashed = { ...await trashSource(deps, slug, found.file, sourceFileName(rel)), name: sourceFileName(rel), rel };
+      }
+      try {
+        await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+      } catch (error) {
+        if (trashed !== null) {
+          await moveNoReplace(trashed.target, path82.join(dir, ...trashed.rel.split("/"))).catch(() => void 0);
+          await rmdir3(trashed.folder).catch(() => void 0);
+        }
+        throw error;
+      }
+      forgetPage(deps, page, [DATA_JSON_FILE, ...rel === null ? [] : [rel]]);
+      const now = deps.now();
+      sweepUndos(undos, now);
+      const undoId = `du_${randomBytes22(10).toString("hex")}`;
+      undos.set(undoId, { slug, root: deps.ctx.settings.root(), entry, index, trashed, until: now + DATA_UNDO_MS });
+      const written = [[DATA_JSON_FILE, bytes]];
+      if (rel !== null) written.push([rel, null]);
+      return { response: { undoId }, written };
+    }
+  });
+  return result.response;
+};
+var undoRemove = async (deps, undos, slug, dir, body) => {
+  if (typeof body.undoId !== "string" || !undoIdPattern.test(body.undoId)) throw new ApiError("not-found", UNDO_GONE2);
+  const undoId = body.undoId;
+  sweepUndos(undos, deps.now());
+  const undo = undos.get(undoId);
+  if (undo === void 0 || undo.slug !== slug || !samePath2(undo.root, deps.ctx.settings.root())) throw new ApiError("not-found", UNDO_GONE2);
+  try {
+    await undoSteps(deps, undos, undoId, undo, slug, dir);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.message === UNDO_GONE2) && !undos.has(undoId)) undos.set(undoId, undo);
+    throw error;
+  }
+};
+var undoSteps = async (deps, undos, undoId, undo, slug, dir) => {
+  await deps.versions.userEdit(slug, "user-edit", {
+    staleMessage: PAGE_CHANGED,
+    precheck: async () => {
+      if (!undos.delete(undoId)) throw new ApiError("not-found", UNDO_GONE2);
+      const page = await readPage(slug, dir);
+      const raw = rawDefinitionOf(page);
+      const entry = isRec13(undo.entry) ? { ...undo.entry } : null;
+      if (entry === null) throw new ApiError("not-found", UNDO_GONE2);
+      if (datasetIdsOf(raw.datasets).includes(String(entry.id))) throw new ApiError("conflict", "A source with that name was added meanwhile, so the old one can't come back.");
+      if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError("invalid", DATASETS_FULL);
+      let trashed = null;
+      if (undo.trashed !== null) {
+        const root = undo.root;
+        trashed = await resolvePlainTarget(root, [".trash", path82.basename(undo.trashed.folder), undo.trashed.name]).catch(() => null);
+        if (trashed === null || !samePath2(trashed, undo.trashed.target)) throw new ApiError("not-found", UNDO_GONE2);
+      }
+      return { page, raw, entry, trashed };
+    },
+    apply: async ({ page, raw, entry, trashed }) => {
+      const written = [];
+      let restored = null;
+      if (trashed !== null && undo.trashed !== null) {
+        if (undo.trashed.rel.startsWith(`${SOURCES_DIR}/`)) {
+          const back = await moveIntoSources(dir, trashed, undo.trashed.name);
+          restored = path82.join(dir, SOURCES_DIR, back);
+          if (back !== undo.trashed.name && isRec13(entry.source)) entry.source = { ...entry.source, path: `${SOURCES_DIR}/${back}` };
+        } else {
+          await ensurePlainFolder(dir, "saved").catch((error) => {
+            throw error instanceof FolderRefusedError ? new ApiError("invalid", "This page's saved folder is a link or not a folder.") : error;
+          });
+          const target = await resolvePlainTarget(dir, undo.trashed.rel.split("/"), { allowAbsent: true });
+          const outcome = await moveNoReplace(trashed, target);
+          if (outcome !== "moved") throw new ApiError("conflict", "The saved rows were written again meanwhile, so the old ones stay in the trash.");
+          restored = target;
+        }
+      }
+      const datasets = [...raw.datasets];
+      datasets.splice(Math.min(undo.index, datasets.length), 0, entry);
+      raw.raw.datasets = datasets;
+      let bytes;
+      try {
+        bytes = definitionBytes(raw.raw);
+        await writeDefinition(deps, page, bytes, PAGE_CHANGED);
+      } catch (error) {
+        if (restored !== null && trashed !== null) await moveNoReplace(restored, trashed).catch(() => void 0);
+        throw error;
+      }
+      if (undo.trashed !== null) await rmdir3(undo.trashed.folder).catch(() => void 0);
+      written.push([DATA_JSON_FILE, bytes]);
+      forgetPage(deps, page, [DATA_JSON_FILE]);
+      return { response: null, written };
+    }
+  });
+};
+var previewUpload = async (staged, uploadId, read2, name, localeDateOrder) => {
+  const file = await staged.peek(uploadId, "data-file");
+  return previewFile(file, name, file.size, read2, localeDateOrder);
+};
+var previewDataset = async (page, datasetId, read2, localeDateOrder) => {
+  const dataset = page.definition.datasets.find((one) => one.id === datasetId);
+  if (dataset === void 0) throw new ApiError("not-found", DATASET_GONE);
+  if (dataset.source.kind !== "file") throw new ApiError("invalid", "Only a file source has a file to preview.");
+  const name = sourceFileName(dataset.source.path);
+  const found = await statPlain(page.dir, dataset.source.path.split("/"));
+  if (found.kind === "missing") return refusedPreview(`${shownName(name)} isn't in this page's sources folder.`);
+  if (found.kind !== "ok") return refusedPreview(`${shownName(name)} is a link or not a plain file, so Design Chamber won't read it.`);
+  return previewFile(found, name, found.size, { ...dataset.source.read ?? {}, ...read2 }, localeDateOrder);
+};
+
+// src/service/data/service.ts
+var byContext2 = /* @__PURE__ */ new WeakMap();
+var ensureDataService = (ctx, options) => {
+  const existing = byContext2.get(ctx);
+  if (existing !== void 0) return existing;
+  const engine = options.engine ?? createDataEngine({ yieldNow: setImmediateYield });
+  const chains = /* @__PURE__ */ new Map();
+  const service2 = {
+    engine,
+    staged: ensureStagedUploads(ctx),
+    versions: ensureArtifactVersions(ctx),
+    undos: /* @__PURE__ */ new Map(),
+    keyFile: options.keyFile,
+    dateOrder: () => windowDateOrder(options.viewFile === void 0 ? viewFileBeside(options.keyFile) : options.viewFile),
+    now: options.now ?? Date.now,
+    locked(slug, fn) {
+      const previous = chains.get(slug) ?? Promise.resolve();
+      const run2 = previous.then(fn, fn);
+      const settled = run2.catch(() => void 0);
+      chains.set(slug, settled);
+      void settled.then(() => {
+        if (chains.get(slug) === settled) chains.delete(slug);
+      });
+      return run2;
+    }
+  };
+  const unsubscribe = ctx.hub.subscribe((event) => {
+    if (event.kind === "root") engine.store.drop();
+    else if (event.slug !== null && (event.kind === "files" || event.kind === "removed" || event.kind === "added" || event.kind === "versions")) engine.store.drop(pageKeyPrefix(event.slug));
+  });
+  const offRoot = ctx.settings.onRootChange(() => {
+    engine.store.drop();
+    engine.clear();
+    service2.undos.clear();
+  });
+  ctx.onDispose(() => {
+    unsubscribe();
+    offRoot();
+  });
+  byContext2.set(ctx, service2);
+  return service2;
+};
+
+// src/service/routes/data.ts
+var NOT_A_DATA_PAGE_MESSAGE = "That item isn't a data page.";
+var assertDataPage = async (ctx, slug) => {
+  const item2 = await ensureArtifactStore(ctx).assertKnownType(slug);
+  if (item2.as !== "artifact" || item2.type !== "data") throw new ApiError("conflict", NOT_A_DATA_PAGE_MESSAGE);
+  return item2;
+};
+var assertDataId = (value) => {
+  if (!DATA_ID_PATTERN.test(value)) throw new ApiError("bad-request", "That isn't a dataset or part name.");
+  return value;
+};
+var assertRunId = (value) => {
+  if (!DATA_RUN_ID_PATTERN.test(value)) throw new ApiError("bad-request", "That isn't a refresh run.");
+  return value;
+};
+var isRec14 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var bodyOf4 = (body, allowed) => {
+  if (body === void 0 || body === null) return {};
+  if (!isRec14(body)) throw new ApiError("bad-request", "The request body must be an object.");
+  for (const key of Object.keys(body)) {
+    if (!allowed.includes(key)) throw new ApiError("bad-request", `This request has no "${key.slice(0, 40)}".`);
+  }
+  return body;
+};
+var idOf4 = (value, what) => {
+  if (typeof value !== "string" || !DATA_ID_PATTERN.test(value)) throw new ApiError("bad-request", `That isn't a ${what} name.`);
+  return value;
+};
+var label3 = (value) => typeof value === "string" && value.length <= DATA_LABEL_MAX;
+var isoDay2 = (value) => value === void 0 || typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+var filtersOf = (value) => {
+  if (value === void 0) return {};
+  if (!isRec14(value)) throw new ApiError("bad-request", "The filters are an object of filter values.");
+  const keys = Object.keys(value);
+  if (keys.length > DATA_FILTERS_MAX) throw new ApiError("bad-request", `A page has at most ${DATA_FILTERS_MAX} filters.`);
+  const out = /* @__PURE__ */ Object.create(null);
+  for (const key of keys) {
+    idOf4(key, "filter");
+    const one = value[key];
+    if (label3(one)) out[key] = one;
+    else if (Array.isArray(one) && one.length <= DATA_FILTER_OPTIONS_MAX && one.every(label3)) out[key] = [...one];
+    else if (isRec14(one) && Object.keys(one).every((k) => k === "from" || k === "to") && isoDay2(one.from) && isoDay2(one.to)) {
+      out[key] = { ...typeof one.from === "string" ? { from: one.from } : {}, ...typeof one.to === "string" ? { to: one.to } : {} };
+    } else throw new ApiError("bad-request", "That filter value isn't one Design Chamber reads.");
+  }
+  return out;
+};
+var clicksOf = (value) => {
+  if (value === void 0) return void 0;
+  if (!Array.isArray(value) || value.length > DATA_FILTERS_MAX) throw new ApiError("bad-request", "The clicks are a short list.");
+  return value.map((one) => {
+    if (!isRec14(one) || Object.keys(one).some((k) => k !== "column" && k !== "value") || !label3(one.column) || !label3(one.value)) throw new ApiError("bad-request", 'A click is { "column", "value" }.');
+    return { column: one.column, value: one.value };
+  });
+};
+var traceRefOf = (value) => {
+  const parsed = parseTraceRef(value);
+  if ("refused" in parsed) throw new ApiError("bad-request", parsed.refused);
+  return parsed.ref;
+};
+var refuseVersion = (value) => {
+  if (value !== void 0) throw new ApiError("invalid", "Numbers for an older version can't be shown in this version of Design Chamber.");
+};
+var optionsOf = (page, datasets) => ({ definition: page.definition, datasets });
+var engineInput = async (page, localeDateOrder) => optionsOf(page, await pageDatasets(page, localeDateOrder));
+function registerDataRoutes(router, ctx, options) {
+  const service2 = () => ensureDataService(ctx, options);
+  const sourceDeps = () => {
+    const data = service2();
+    return { ctx, staged: data.staged, versions: data.versions, forget: (slug) => data.engine.store.drop(pageKeyPrefix(slug)), now: data.now };
+  };
+  const inputOf = async (page) => engineInput(page, await service2().dateOrder());
+  const keyNow = async () => readDataKey(service2().keyFile).catch(() => null);
+  const pageNow = async (item2) => {
+    const page = await readPage(item2.slug, item2.dir);
+    return pageResponse(page, await readLive(item2.dir, item2.slug, await keyNow()), service2().engine.store, await service2().dateOrder());
+  };
+  const offParts = registerPartPictures(
+    createPartPictures({
+      root: () => ctx.settings.root(),
+      locate: async (slug) => {
+        try {
+          const item2 = await assertDataPage(ctx, slug);
+          return { slug: item2.slug, dir: item2.dir };
+        } catch (error) {
+          if (error instanceof ApiError) return null;
+          throw error;
+        }
+      },
+      read: readPage,
+      input: inputOf,
+      engine: () => service2().engine,
+      asOfLine: async (iso2) => asOfLine(iso2, { locale: dataCheckLocale(await readWindowLocale(viewFileBeside(options.keyFile))).locale, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+    })
+  );
+  ctx.onDispose(offParts);
+  setDataExportSource(ctx, {
+    locate: async (slug) => {
+      const item2 = await assertDataPage(ctx, slug);
+      return { slug: item2.slug, dir: item2.dir };
+    },
+    read: readPage,
+    input: inputOf,
+    engine: () => service2().engine,
+    viewFile: () => viewFileBeside(options.keyFile)
+  });
+  router.on("GET /data/:slug", async ({ params }) => pageNow(await assertDataPage(ctx, params.slug)));
+  router.on("POST /data/:slug/query", async ({ params, body }) => {
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["filters", "clicks", "version", "parts", "view", "step"]);
+    const filters = filtersOf(input.filters);
+    const clicks = clicksOf(input.clicks);
+    refuseVersion(input.version);
+    const view = input.view ?? "dashboard";
+    if (view !== "dashboard" && view !== "story") throw new ApiError("bad-request", 'Ask for the "dashboard" or the "story".');
+    let parts;
+    if (input.parts !== void 0) {
+      if (!Array.isArray(input.parts) || input.parts.length > DATA_PARTS_MAX) throw new ApiError("bad-request", `Ask for at most ${DATA_PARTS_MAX} parts.`);
+      parts = input.parts.map((one) => idOf4(one, "part"));
+    }
+    const step = input.step === void 0 ? void 0 : idOf4(input.step, "story step");
+    const page = await readPage(item2.slug, item2.dir);
+    return service2().engine.query({
+      ...await inputOf(page),
+      body: { filters, view, ...clicks !== void 0 ? { clicks } : {}, ...parts !== void 0 ? { parts } : {}, ...step !== void 0 ? { step } : {} }
+    });
+  });
+  router.on("POST /data/:slug/trace", async ({ params, body }) => {
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["ref", "filters", "version"]);
+    const ref = traceRefOf(input.ref);
+    const filters = filtersOf(input.filters);
+    refuseVersion(input.version);
+    const page = await readPage(item2.slug, item2.dir);
+    const traced = await service2().engine.trace({ ...await inputOf(page), body: { filters, view: "dashboard" } }, ref);
+    if (!traced.ok) throw new ApiError("not-found", traced.message);
+    const trace = traced.trace;
+    const dataset = page.definition.datasets.find((one) => one.id === trace.dataset.id);
+    const source = dataset?.source;
+    const text6 = source === void 0 ? trace.dataset.title : source.kind === "file" ? sourceFileName(source.path) : source.kind === "saved" ? "Rows saved in this page" : source.kind === "calc" ? `Worked out from ${page.definition.datasets.find((one) => one.id === source.from)?.title ?? source.from}` : trace.dataset.title;
+    return {
+      // A value that can't be worked out shows why beside it; otherwise the reason is the engine's alone.
+      shown: trace.raw === null && trace.reason !== null ? `${trace.shown} (${trace.reason})` : trace.shown,
+      raw: trace.raw,
+      dataset: trace.dataset,
+      columns: trace.columns,
+      rowsUsed: trace.rowsUsed,
+      rowsTotal: trace.rowsTotal,
+      filters: trace.filters,
+      formula: trace.formula,
+      source: { kind: source?.kind ?? "file", text: text6, lines: text6.split("\n").length, age: null, mark: null },
+      ...trace.group === void 0 ? {} : { group: trace.group }
+    };
+  });
+  router.on("POST /data/:slug/rows", async ({ params, body }) => {
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["dataset", "ref", "filters", "offset", "limit"]);
+    const dataset = input.dataset === void 0 ? void 0 : idOf4(input.dataset, "dataset");
+    const ref = input.ref === void 0 ? void 0 : traceRefOf(input.ref);
+    if (dataset === void 0 && ref === void 0) throw new ApiError("bad-request", "Ask for the rows of a dataset or of a number.");
+    const filters = filtersOf(input.filters);
+    const offset = input.offset;
+    const limit = input.limit;
+    if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0 || offset > DATA_ROWS_MAX) throw new ApiError("bad-request", "The offset is a whole number from 0.");
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > DATA_TABLE_PAGE_ROWS) throw new ApiError("bad-request", `Ask for 1 to ${DATA_TABLE_PAGE_ROWS} rows at a time.`);
+    if (ref !== void 0 && offset >= DATA_SHOW_ROWS_MAX) throw new ApiError("bad-request", `A number shows its first ${DATA_SHOW_ROWS_MAX} rows.`);
+    const page = await readPage(item2.slug, item2.dir);
+    if (dataset !== void 0 && !page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError("not-found", "That dataset isn't on this page.");
+    const rows = await service2().engine.rows({ ...await inputOf(page), body: { filters, view: "dashboard" } }, { ...dataset !== void 0 ? { dataset } : {}, ...ref !== void 0 ? { ref } : {}, offset, limit });
+    if (!rows.ok) throw new ApiError("invalid", rows.message);
+    return { columns: rows.columns, rows: rows.rows, total: rows.total, ...rows.text === void 0 ? {} : { text: rows.text } };
+  });
+  router.on("GET /data/:slug/parts/:part/picture", async ({ params, query }) => {
+    assertDataId(params.part);
+    const item2 = await assertDataPage(ctx, params.slug);
+    const asked = {};
+    for (const key of new Set(query.keys())) {
+      if (query.getAll(key).length > 1) throw new ApiError("bad-request", `Give "${key.slice(0, 40)}" once.`);
+      asked[key] = query.get(key) ?? void 0;
+    }
+    const size2 = pictureSizeOf(asked);
+    const page = await readPage(item2.slug, item2.dir);
+    return partPicture(service2().engine, await inputOf(page), params.part, size2);
+  });
+  router.on("POST /data/:slug/sources/preview", async ({ params, body }) => {
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["uploadId", "dataset", "read", "sheet", "name"]);
+    if (input.uploadId === void 0 === (input.dataset === void 0)) throw new ApiError("bad-request", "Preview an upload or one of the page's sources, one of the two.");
+    if (input.sheet !== void 0) throw new ApiError("invalid", "Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.");
+    const read2 = readOptionsOf(input.read);
+    const uploadId = input.uploadId;
+    if (uploadId !== void 0 && (typeof uploadId !== "string" || !UPLOAD_ID_PATTERN.test(uploadId))) throw new ApiError("not-found", "That upload is gone or has expired. Add the file again.");
+    const dataset = input.dataset === void 0 ? void 0 : idOf4(input.dataset, "dataset");
+    const name = typeof input.name === "string" && input.name.length <= 255 ? input.name : "data.csv";
+    const order = await service2().dateOrder();
+    if (typeof uploadId === "string") return previewUpload(service2().staged, uploadId, read2, name, order);
+    return previewDataset(await readPage(item2.slug, item2.dir), dataset, read2, order);
+  });
+  router.on("POST /data/:slug/sources", async ({ params, body }) => {
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["uploadId", "name", "read", "sheet", "columns", "baseSha"]);
+    await addSource(sourceDeps(), item2.slug, item2.dir, { uploadId: input.uploadId, name: input.name, read: input.read, columns: input.columns, baseSha: input.baseSha, ...input.sheet !== void 0 ? { sheet: input.sheet } : {} });
+    return pageNow(item2);
+  });
+  router.on("POST /data/:slug/sources/:dataset/replace", async ({ params, body }) => {
+    assertDataId(params.dataset);
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["uploadId"]);
+    await replaceSource(sourceDeps(), item2.slug, item2.dir, params.dataset, { uploadId: input.uploadId });
+    return pageNow(item2);
+  });
+  router.on("POST /data/:slug/sources/:dataset/remove", async ({ params, body }) => {
+    assertDataId(params.dataset);
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["baseSha"]);
+    return removeSource(sourceDeps(), service2().undos, item2.slug, item2.dir, params.dataset, { baseSha: input.baseSha });
+  });
+  router.on("POST /data/:slug/sources/undo", async ({ params, body }) => {
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["undoId"]);
+    await undoRemove(sourceDeps(), service2().undos, item2.slug, item2.dir, { undoId: input.undoId });
+    return pageNow(item2);
+  });
+  router.on("GET /data/:slug/approvals", async ({ params }) => {
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("POST /data/:slug/approvals", async ({ params }) => {
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("DELETE /data/:slug/approvals/:dataset", async ({ params }) => {
+    assertDataId(params.dataset);
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("POST /data/:slug/held/:dataset", async ({ params }) => {
+    assertDataId(params.dataset);
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("POST /data/:slug/refresh", async ({ params }) => {
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("GET /data/:slug/refresh", async ({ params }) => {
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("DELETE /data/:slug/refresh/:runId", async ({ params }) => {
+    assertRunId(params.runId);
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("POST /data/:slug/refresh/:runId/wait", async ({ params }) => {
+    assertRunId(params.runId);
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("PATCH /data/:slug/settings", async ({ params, body }) => {
+    const item2 = await assertDataPage(ctx, params.slug);
+    const input = bodyOf4(body, ["cacheAge", "cacheAgeBySource", "refreshOnOpen", "noticeShown"]);
+    if (Object.keys(input).length === 0) throw new ApiError("bad-request", "Say which setting to change.");
+    const age = (value) => {
+      if (value === null) return null;
+      if (typeof value !== "string" || !CACHE_AGES2.has(value)) throw new ApiError("bad-request", "That isn't a cache age Design Chamber knows.");
+      return value;
+    };
+    const cacheAge = input.cacheAge === void 0 ? void 0 : age(input.cacheAge);
+    let bySource;
+    if (input.cacheAgeBySource !== void 0) {
+      if (!isRec14(input.cacheAgeBySource) || Object.keys(input.cacheAgeBySource).length > DATA_DATASETS_MAX) throw new ApiError("bad-request", "The cache ages are an object of source names.");
+      bySource = /* @__PURE__ */ Object.create(null);
+      for (const [id2, value] of Object.entries(input.cacheAgeBySource)) bySource[idOf4(id2, "dataset")] = age(value);
+    }
+    if (input.refreshOnOpen !== void 0 && typeof input.refreshOnOpen !== "boolean") throw new ApiError("bad-request", '"refreshOnOpen" is true or false.');
+    if (input.noticeShown !== void 0 && input.noticeShown !== true) throw new ApiError("bad-request", '"noticeShown" can only be set to true.');
+    const data = service2();
+    await data.locked(item2.slug, async () => {
+      const page = await readPage(item2.slug, item2.dir);
+      if (bySource !== void 0) {
+        for (const id2 of Object.keys(bySource)) {
+          if (!page.definition.datasets.some((one) => one.id === id2)) throw new ApiError("not-found", "That source isn't on this page any more.");
+        }
+      }
+      let key;
+      try {
+        key = await ensureDataKey(data.keyFile);
+      } catch (error) {
+        const reason = error instanceof DataKeyError ? error.message : "its settings folder could not be written";
+        ctx.log.warn("data.key-unavailable", { slug: item2.slug, code: error instanceof DataKeyError ? "key" : error.code ?? "error" });
+        throw new ApiError(error instanceof DataKeyError ? "invalid" : "internal", `Design Chamber couldn't save your settings: ${reason}.`);
+      }
+      const before = await readLive(item2.dir, item2.slug, key);
+      const next = { ...before.live, settings: { ...before.live.settings, cacheAgeBySource: { ...before.live.settings.cacheAgeBySource } } };
+      if (cacheAge !== void 0) next.settings.cacheAge = cacheAge;
+      if (bySource !== void 0) {
+        for (const [id2, value] of Object.entries(bySource)) {
+          if (value === null) delete next.settings.cacheAgeBySource[id2];
+          else next.settings.cacheAgeBySource[id2] = value;
+        }
+      }
+      if (input.refreshOnOpen !== void 0) next.settings.refreshOnOpen = input.refreshOnOpen === true;
+      if (input.noticeShown === true) next.noticeShown = true;
+      await writeLive(item2.dir, item2.slug, key, before, next);
+    });
+    ctx.hub.emit({ slug: item2.slug, kind: "data", dataChange: "settings" });
+    return pageNow(item2);
+  });
+  router.on("POST /data/:slug/edits", async ({ params }) => {
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("PATCH /data/:slug/saved/:dataset", async ({ params }) => {
+    assertDataId(params.dataset);
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("POST /data/:slug/saved/:dataset/undo", async ({ params }) => {
+    assertDataId(params.dataset);
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
+  });
+  router.on("POST /data/:slug/duplicate", async ({ params }) => {
+    await assertDataPage(ctx, params.slug);
+    return notBuilt();
   });
 }
 
@@ -75132,6 +75120,21 @@ var createStatusDesigns = (ctx, deps) => {
     if (latest !== void 0) lastFiles.set(event.slug, { file: basename(latest), at: at2 });
   });
   ctx.onDispose(off);
+  const items2 = { at: Number.NEGATIVE_INFINITY, rows: [], loading: null };
+  const itemRows = async () => {
+    if (deps.items === void 0) return [];
+    if (items2.loading === null && now() - items2.at >= STATUS_ITEMS_TTL_MS) {
+      items2.loading = deps.items().then(
+        (all) => void (items2.rows = all.map(({ slug, type, title, updated, pending, openComments: openComments2, sessionId, projectDirectory }) => ({ slug, kind: type, title, updated, pending, openComments: openComments2, sessionId, projectDirectory }))),
+        (error) => ctx.log.warn("status.items-failed", { error: error instanceof Error ? error.message : String(error) })
+      ).finally(() => {
+        items2.at = now();
+        items2.loading = null;
+      });
+    }
+    if (items2.loading !== null) await within3(items2.loading, checkReadMs);
+    return items2.rows;
+  };
   const checksOf = async (design) => {
     if (design.pending) return null;
     const read2 = await within3(deps.checksFor(design.slug), checkReadMs);
@@ -75142,7 +75145,7 @@ var createStatusDesigns = (ctx, deps) => {
       try {
         if (!await ctx.designIndex.ready(indexWaitMs)) return NONE3;
         const at2 = now();
-        const { picked, total } = pickStatusDesigns(ctx.designIndex.all(), {
+        const { picked, total } = pickStatusDesigns([...ctx.designIndex.all(), ...await itemRows()], {
           directory: query.directory === void 0 || query.directory === "" ? null : query.directory,
           sessionId: query.session === void 0 || query.session === "" ? null : query.session,
           working: new Set(ctx.activity.working().map((activity) => activity.sessionId)),
@@ -75176,7 +75179,17 @@ var createStatusDesigns = (ctx, deps) => {
 
 // src/service/routes/status.ts
 function registerStatusRoutes(router, ctx) {
-  const status = createStatusDesigns(ctx, { checksFor: (slug) => ensureChecksService(ctx).get(slug) });
+  const status = createStatusDesigns(ctx, {
+    checksFor: async (slug) => {
+      const item2 = await ensureArtifactStore(ctx).assertKnownType(slug);
+      return item2.as === "design" ? ensureChecksService(ctx).get(slug) : ensureItemChecks(ctx).get(item2);
+    },
+    items: async () => {
+      const store = ensureArtifactStore(ctx);
+      const listed2 = new Set(store.registry.types.filter((spec) => spec.shipped && spec.capabilities.mentions).map((spec) => spec.id));
+      return (await store.list()).flatMap((item2) => item2.type !== "unknown" && listed2.has(item2.type) ? [item2] : []);
+    }
+  });
   router.on("GET /status/designs", ({ query }) => {
     const directory = query.get("directory");
     const session = query.get("session");
@@ -78630,7 +78643,7 @@ var createMediaUploads = (deps) => {
       if (upload.received.size !== upload.chunks || upload.writing > 0) throw new ApiError("conflict", UPLOAD_INCOMPLETE_MESSAGE);
       const run2 = (async () => {
         try {
-          const sniffed = await sniffFile2(upload.file, upload.name);
+          const sniffed = await sniffFile(upload.file, upload.name);
           if (sniffed.size !== upload.bytes) return { asset: null, refused: { name: mediaDisplayName(upload.name), reason: UPLOAD_INCOMPLETE_MESSAGE } };
           if (!sniffed.ok) return { asset: null, refused: { name: mediaDisplayName(upload.name), reason: sniffed.reason } };
           const sha4 = await sha256OfFile2(upload.file);

@@ -17593,8 +17593,11 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   opacity: 1;
 }
 [data-picture='ready'] {
-  border-style: solid;
   overflow: hidden;
+}
+/* Only the small thumbnails have a line all round (dashed while they hold a mark); a card's picture has none. */
+:is(.dc-unknown-thumb-row, .dc-rail-mark-thumb)[data-picture='ready'] {
+  border-style: solid;
 }
 [data-picture='ready'] > .dc-unknown-mark,
 [data-picture='ready'] > svg {
@@ -21448,6 +21451,11 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   position: absolute;
   right: 0;
   bottom: 0;
+}
+/* No room beside the toolbar (chrome.ts `placeZoom`): its own row above, still the minimap's anchor. */
+.dc-wb-chrome[data-layout='page'][data-zoom='above'] .dc-wb-zoom {
+  position: relative;
+  align-self: flex-end;
 }
 .dc-wb-chrome:not([data-layout='page']) .dc-wb-zoom {
   align-self: flex-end;

@@ -289,6 +289,8 @@ var BOARD_ILLUSTRATION_LAYER_BYTES_MAX = 200 * 1024;
 var BOARD_ILLUSTRATION_PATHS_MAX = 2e3;
 var BOARD_VECTOR_COMMANDS_MAX = 2e4;
 var BOARD_PICTURE_BYTES_MAX = 20 * 1024 * 1024;
+var BOARD_PICTURE_PIXELS_MAX = 5e7;
+var BOARD_ANIMATED_PIXELS_MAX = 8e6;
 var BOARD_SVG_PICTURE_BYTES_MAX = 5 * 1024 * 1024;
 var BOARD_VIDEO_BYTES_MAX = 100 * 1024 * 1024;
 var BOARD_VIDEO_SECONDS_MAX = 600;
@@ -25336,6 +25338,7 @@ var createDataAdapter = (deps = {}) => {
   return {
     spec,
     fileClass: dataFileClass,
+    contentFile: DATA_JSON_FILE,
     summarize: (dir) => summarizeData(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); data.json follows.
     scaffold: () => [{ rel: DATA_JSON_FILE, bytes: new TextEncoder().encode(scaffoldDataText()) }],
@@ -26152,6 +26155,58 @@ var createLiveFileSource = (designDir) => {
 // src/service/versions.ts
 import { createHash as createHash7, randomBytes as randomBytes3 } from "node:crypto";
 
+// src/shared/media-sniff.ts
+var CANVAS_MEDIA_EXTENSION = Object.freeze({
+  png: "png",
+  jpeg: "jpg",
+  webp: "webp",
+  gif: "gif",
+  svg: "svg",
+  mp4: "mp4",
+  webm: "webm"
+});
+var u16le = (bytes, at) => (bytes[at] ?? 0) | (bytes[at + 1] ?? 0) << 8;
+var GIF_STEPS_MAX = 5e6;
+var GIF_FRAMES_MAX = 2e3;
+var gifTableBytes = (packed) => (packed & 128) !== 0 ? 3 * 2 ** ((packed & 7) + 1) : 0;
+var gifSize = (bytes) => {
+  if (bytes.length < 13) return null;
+  let width = u16le(bytes, 6);
+  let height = u16le(bytes, 8);
+  let at = 13 + gifTableBytes(bytes[10] ?? 0);
+  let frames = 0;
+  let steps = 0;
+  const skipSubBlocks = () => {
+    for (; ; ) {
+      if (at >= bytes.length || (steps += 1) > GIF_STEPS_MAX) return false;
+      const size2 = bytes[at] ?? 0;
+      at += 1 + size2;
+      if (size2 === 0) return true;
+    }
+  };
+  for (; ; ) {
+    if (at >= bytes.length || (steps += 1) > GIF_STEPS_MAX) return null;
+    const block = bytes[at];
+    if (block === 59) break;
+    if (block === 33) {
+      at += 2;
+      if (!skipSubBlocks()) return null;
+    } else if (block === 44) {
+      if (at + 11 > bytes.length) return null;
+      frames += 1;
+      if (frames > GIF_FRAMES_MAX) return "frames";
+      width = Math.max(width, u16le(bytes, at + 1) + u16le(bytes, at + 5));
+      height = Math.max(height, u16le(bytes, at + 3) + u16le(bytes, at + 7));
+      at += 10 + gifTableBytes(bytes[at + 9] ?? 0) + 1;
+      if (!skipSubBlocks()) return null;
+    } else {
+      return null;
+    }
+  }
+  return frames === 0 ? null : { width, height, frames };
+};
+var isMediaAssetRel = (rel) => /^assets\/[A-Za-z0-9_][A-Za-z0-9._-]{0,79}$/.test(rel) && !rel.endsWith(".") && /\.(png|jpg|webp|gif|svg|mp4|webm)$/.test(rel) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(rel.slice("assets/".length));
+
 // src/shared/board/media-sniff.ts
 var BOARD_MEDIA_MIME = Object.freeze({
   png: "image/png",
@@ -26173,8 +26228,520 @@ var BOARD_MEDIA_EXTENSION = Object.freeze({
   mp4: "mp4",
   webm: "webm"
 });
+var mediaDisplayName = (name) => {
+  const base2 = stripDisplayControls(name.split(/[\\/]/).at(-1) ?? "").trim();
+  const shown3 = base2 === "" ? "This file" : base2;
+  return shown3.length > 80 ? `${shown3.slice(0, 79)}\u2026` : shown3;
+};
 var MB = 1024 * 1024;
+var megapixels = (pixels) => String(Math.round(pixels / 1e6));
+var mediaSentences = {
+  notMedia: (name) => `${mediaDisplayName(name)} isn't a picture or video Design Chamber can show. Use PNG, JPEG, WebP, GIF, AVIF, SVG, MP4 or WebM.`,
+  heic: (name) => `${mediaDisplayName(name)} isn't a picture Design Chamber can show. Save it as JPEG or PNG first.`,
+  pictureBytes: (name) => `${mediaDisplayName(name)} is too large. Pictures can be up to ${BOARD_PICTURE_BYTES_MAX / MB} MB.`,
+  svgBytes: (name) => `${mediaDisplayName(name)} is too large. SVG pictures can be up to ${BOARD_SVG_PICTURE_BYTES_MAX / MB} MB.`,
+  videoBytes: (name) => `${mediaDisplayName(name)} is too large. Videos can be up to ${BOARD_VIDEO_BYTES_MAX / MB} MB.`,
+  pixels: (name, width, height) => `${mediaDisplayName(name)} is too large: ${width} \xD7 ${height} pixels. Pictures can be up to ${megapixels(BOARD_PICTURE_PIXELS_MAX)} megapixels.`,
+  animatedPixels: (name, width, height) => `${mediaDisplayName(name)} is too large: ${width} \xD7 ${height} pixels. Moving pictures can be up to ${megapixels(BOARD_ANIMATED_PIXELS_MAX)} megapixels.`,
+  frames: (name) => `${mediaDisplayName(name)} has too many frames. A moving picture can have up to ${GIF_FRAMES_MAX.toLocaleString("en-US")}.`,
+  tooLong: (name, seconds) => `${mediaDisplayName(name)} is too long (${Math.ceil(seconds / 60)} minutes). Videos can be up to ${BOARD_VIDEO_SECONDS_MAX / 60} minutes.`,
+  codec: (name, codec) => `${mediaDisplayName(name)} uses a video format Design Chamber can't play (${codec}). Save it as MP4 (H.264) or WebM first.`,
+  damaged: (name) => `${mediaDisplayName(name)} looks damaged, so it wasn't added.`
+};
+var u16be = (b, at) => (b[at] ?? 0) << 8 | (b[at + 1] ?? 0);
+var u32be = (b, at) => (b[at] ?? 0) * 16777216 + ((b[at + 1] ?? 0) << 16 | (b[at + 2] ?? 0) << 8 | (b[at + 3] ?? 0)) >>> 0;
+var u16le2 = (b, at) => (b[at] ?? 0) | (b[at + 1] ?? 0) << 8;
+var u24le = (b, at) => (b[at] ?? 0) | (b[at + 1] ?? 0) << 8 | (b[at + 2] ?? 0) << 16;
+var u64be = (b, at) => {
+  const high = u32be(b, at);
+  const low = u32be(b, at + 4);
+  if (high >= 2097152) return null;
+  return high * 4294967296 + low;
+};
+var ascii = (b, at, length) => {
+  let out2 = "";
+  for (let n3 = 0; n3 < length; n3 += 1) out2 += String.fromCharCode(b[at + n3] ?? 0);
+  return out2;
+};
+var startsWith2 = (b, signature, at = 0) => b.length >= at + signature.length && signature.every((byte2, n3) => b[at + n3] === byte2);
+var readExact = async (source, offset, length) => {
+  if (offset < 0 || length < 0 || offset + length > source.size) return null;
+  const bytes = await source.read(offset, length);
+  return bytes.length === length ? bytes : null;
+};
+var HEAD_BYTES = 64;
+var BOX_WALK_MAX = 2e3;
 var EBML_MASTER_READ_MAX = 256 * 1024;
+var STTS_ENTRIES_MAX = 2e5;
+var PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+var sniffPng = async (source, name) => {
+  const ihdr = await readExact(source, 8, 25);
+  if (ihdr === null || u32be(ihdr, 0) !== 13 || ascii(ihdr, 4, 4) !== "IHDR") return { refused: mediaSentences.damaged(name) };
+  const width = u32be(ihdr, 8);
+  const height = u32be(ihdr, 12);
+  let animated = false;
+  let at = 8 + 25;
+  for (let step = 0; step < BOX_WALK_MAX; step += 1) {
+    const head = await readExact(source, at, 8);
+    if (head === null) break;
+    const kind = ascii(head, 4, 4);
+    if (kind === "acTL") animated = true;
+    if (kind === "IDAT" || kind === "IEND") break;
+    at += 12 + u32be(head, 0);
+  }
+  return { type: "png", width, height, animated };
+};
+var isSof = (marker) => marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
+var sniffJpeg = async (source, name) => {
+  let at = 2;
+  for (let step = 0; step < BOX_WALK_MAX; step += 1) {
+    const head = await readExact(source, at, 4);
+    if (head === null || head[0] !== 255) return { refused: mediaSentences.damaged(name) };
+    const marker = head[1] ?? 0;
+    if (marker === 255) {
+      at += 1;
+      continue;
+    }
+    if (marker >= 208 && marker <= 216 || marker === 1) {
+      at += 2;
+      continue;
+    }
+    if (marker === 217 || marker === 218) break;
+    const length = u16be(head, 2);
+    if (length < 2) return { refused: mediaSentences.damaged(name) };
+    if (isSof(marker)) {
+      const sof = await readExact(source, at + 4, 5);
+      if (sof === null) return { refused: mediaSentences.damaged(name) };
+      return { type: "jpeg", width: u16be(sof, 3), height: u16be(sof, 1), animated: false };
+    }
+    at += 2 + length;
+  }
+  return { refused: mediaSentences.damaged(name) };
+};
+var sniffWebp = async (source, name) => {
+  const head = await readExact(source, 12, Math.min(18, source.size - 12));
+  if (head === null || head.length < 13) return { refused: mediaSentences.damaged(name) };
+  const chunk2 = ascii(head, 0, 4);
+  if (chunk2 !== "VP8L" && head.length < 18) return { refused: mediaSentences.damaged(name) };
+  if (chunk2 === "VP8 ") {
+    if (!startsWith2(head, [157, 1, 42], 11)) return { refused: mediaSentences.damaged(name) };
+    return { type: "webp", width: u16le2(head, 14) & 16383, height: u16le2(head, 16) & 16383, animated: false };
+  }
+  if (chunk2 === "VP8L") {
+    if (head[8] !== 47) return { refused: mediaSentences.damaged(name) };
+    const b1 = head[10] ?? 0;
+    const b2 = head[11] ?? 0;
+    const b3 = head[12] ?? 0;
+    const width = 1 + ((head[9] ?? 0) | (b1 & 63) << 8);
+    const height = 1 + (b1 >> 6 | b2 << 2 | (b3 & 15) << 10);
+    return { type: "webp", width, height, animated: false };
+  }
+  if (chunk2 === "VP8X") {
+    const flags = head[8] ?? 0;
+    return { type: "webp", width: 1 + u24le(head, 12), height: 1 + u24le(head, 15), animated: (flags & 2) !== 0 };
+  }
+  return { refused: mediaSentences.damaged(name) };
+};
+var sniffGif = async (source, name) => {
+  if (source.size > BOARD_PICTURE_BYTES_MAX) return { refused: mediaSentences.pictureBytes(name) };
+  const bytes = await readExact(source, 0, source.size);
+  const gif = bytes === null ? null : gifSize(bytes);
+  if (gif === "frames") return { refused: mediaSentences.frames(name) };
+  if (gif === null) return { refused: mediaSentences.damaged(name) };
+  return { type: "gif", width: gif.width, height: gif.height, animated: gif.frames > 1 };
+};
+var boxAt = async (source, at, limit) => {
+  const head = await readExact(source, at, Math.min(16, limit - at));
+  if (head === null || head.length < 8) return null;
+  let size2 = u32be(head, 0);
+  const type = ascii(head, 4, 4);
+  let content = at + 8;
+  if (size2 === 1) {
+    if (head.length < 16) return null;
+    const large = u64be(head, 8);
+    if (large === null) return null;
+    size2 = large;
+    content = at + 16;
+  } else if (size2 === 0) {
+    size2 = limit - at;
+  }
+  if (size2 < content - at || at + size2 > limit) return null;
+  return { type, start: at, content, end: at + size2 };
+};
+var childBoxes = async (source, from, to, budget) => {
+  const boxes = [];
+  let at = from;
+  while (at < to) {
+    if ((budget.left -= 1) < 0) return null;
+    const box3 = await boxAt(source, at, to);
+    if (box3 === null) return null;
+    boxes.push(box3);
+    at = box3.end;
+  }
+  return boxes;
+};
+var findBox = (boxes, type) => boxes?.find((box3) => box3.type === type);
+var ftypBrands = async (source, box3) => {
+  const length = Math.min(box3.end - box3.content, 4 * 64);
+  const bytes = await readExact(source, box3.content, length);
+  if (bytes === null || bytes.length < 8) return [];
+  const brands = [ascii(bytes, 0, 4)];
+  for (let at = 8; at + 4 <= bytes.length; at += 4) brands.push(ascii(bytes, at, 4));
+  return brands;
+};
+var HEIF_BRANDS = /* @__PURE__ */ new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
+var AVIF_BRANDS = /* @__PURE__ */ new Set(["avif", "avis"]);
+var sniffAvif = async (source, name, top, animated, budget) => {
+  const meta = findBox(top, "meta");
+  if (meta === void 0) return { refused: mediaSentences.damaged(name) };
+  const iprp = findBox(await childBoxes(source, meta.content + 4, meta.end, budget), "iprp");
+  const ipco = iprp === void 0 ? void 0 : findBox(await childBoxes(source, iprp.content, iprp.end, budget), "ipco");
+  const props = ipco === void 0 ? null : await childBoxes(source, ipco.content, ipco.end, budget);
+  let width = 0;
+  let height = 0;
+  for (const box3 of props ?? []) {
+    if (box3.type !== "ispe") continue;
+    const bytes = await readExact(source, box3.content, 12);
+    if (bytes === null) continue;
+    const w = u32be(bytes, 4);
+    const h = u32be(bytes, 8);
+    if (w * h > width * height) {
+      width = w;
+      height = h;
+    }
+  }
+  if (width === 0 || height === 0) return { refused: mediaSentences.damaged(name) };
+  return { type: "avif", width, height, animated };
+};
+var timing = async (source, box3) => {
+  const bytes = await readExact(source, box3.content, Math.min(32, box3.end - box3.content));
+  if (bytes === null || bytes.length < 20) return null;
+  if (bytes[0] === 1) {
+    if (bytes.length < 32) return null;
+    return [u32be(bytes, 20), u64be(bytes, 24) ?? 0];
+  }
+  const duration = u32be(bytes, 16);
+  return [u32be(bytes, 12), duration === 4294967295 ? 0 : duration];
+};
+var lengthOf2 = (floor, whole) => floor > BOARD_VIDEO_SECONDS_MAX || whole && floor > 0 ? floor : null;
+var VIDEO_CODECS = { avc1: "avc1", avc3: "avc1", av01: "av01", vp09: "vp09" };
+var CODEC_NAMES = { hvc1: "HEVC", hev1: "HEVC", mp4v: "MPEG-4 Part 2", apcn: "ProRes", apch: "ProRes" };
+var sniffMp4 = async (source, name, top, budget) => {
+  const moov = findBox(top, "moov");
+  if (moov === void 0) return { ok: false, reason: mediaSentences.damaged(name) };
+  const inMoov = await childBoxes(source, moov.content, moov.end, budget);
+  if (inMoov === null) return { ok: false, reason: mediaSentences.damaged(name) };
+  let seconds = 0;
+  let whole = true;
+  const mvhd = findBox(inMoov, "mvhd");
+  const movie = mvhd === void 0 ? null : await timing(source, mvhd);
+  if (movie !== null && movie[0] > 0) seconds = Math.max(seconds, movie[1] / movie[0]);
+  const mvex = findBox(inMoov, "mvex");
+  if (mvex !== void 0) {
+    const mehd = findBox(await childBoxes(source, mvex.content, mvex.end, budget), "mehd");
+    const bytes = mehd === void 0 ? null : await readExact(source, mehd.content, Math.min(12, mehd.end - mehd.content));
+    const fragment = bytes === null || bytes.length < 8 ? null : bytes[0] === 1 ? bytes.length < 12 ? null : u64be(bytes, 4) : u32be(bytes, 4);
+    if (fragment === null || movie === null || movie[0] === 0 || fragment === 0 || fragment === 4294967295) whole = false;
+    else seconds = Math.max(seconds, fragment / movie[0]);
+  }
+  let codec = null;
+  let refusedCodec = null;
+  let width = null;
+  let height = null;
+  for (const trak of inMoov.filter((box3) => box3.type === "trak")) {
+    const inTrak = await childBoxes(source, trak.content, trak.end, budget);
+    const mdia = findBox(inTrak, "mdia");
+    const inMdia = mdia === void 0 ? null : await childBoxes(source, mdia.content, mdia.end, budget);
+    if (inMdia === null) return { ok: false, reason: mediaSentences.damaged(name) };
+    const mdhd = findBox(inMdia, "mdhd");
+    const track = mdhd === void 0 ? null : await timing(source, mdhd);
+    if (track !== null && track[0] > 0) seconds = Math.max(seconds, track[1] / track[0]);
+    const hdlr = findBox(inMdia, "hdlr");
+    const handler = hdlr === void 0 ? null : await readExact(source, hdlr.content + 8, 4);
+    if (handler === null || ascii(handler, 0, 4) !== "vide") continue;
+    const minf = findBox(inMdia, "minf");
+    const stbl = minf === void 0 ? void 0 : findBox(await childBoxes(source, minf.content, minf.end, budget), "stbl");
+    const inStbl = stbl === void 0 ? null : await childBoxes(source, stbl.content, stbl.end, budget);
+    const stsd = findBox(inStbl, "stsd");
+    const entry = stsd === void 0 ? null : await readExact(source, stsd.content, Math.min(44, stsd.end - stsd.content));
+    if (entry === null || entry.length < 16) return { ok: false, reason: mediaSentences.damaged(name) };
+    const format = ascii(entry, 12, 4);
+    const known = Object.hasOwn(VIDEO_CODECS, format) ? VIDEO_CODECS[format] : void 0;
+    if (known === void 0) refusedCodec = (Object.hasOwn(CODEC_NAMES, format) ? CODEC_NAMES[format] : void 0) ?? format.replace(/[^\x20-\x7e]/g, "?");
+    else {
+      codec = known;
+      if (entry.length >= 44) {
+        width = u16be(entry, 40);
+        height = u16be(entry, 42);
+      }
+    }
+    const stts = findBox(inStbl, "stts");
+    if (stts !== void 0 && track !== null && track[0] > 0) {
+      const head = await readExact(source, stts.content, 8);
+      const count2 = head === null ? 0 : u32be(head, 4);
+      if (stts.content + 8 + count2 * 8 > stts.end) return { ok: false, reason: mediaSentences.damaged(name) };
+      if (count2 > STTS_ENTRIES_MAX) {
+        whole = false;
+        continue;
+      }
+      const table = count2 === 0 ? new Uint8Array(0) : await readExact(source, stts.content + 8, count2 * 8);
+      if (table === null) return { ok: false, reason: mediaSentences.damaged(name) };
+      let units = 0;
+      for (let at = 0; at < table.length; at += 8) units += u32be(table, at) * u32be(table, at + 4);
+      seconds = Math.max(seconds, units / track[0]);
+    }
+  }
+  if (codec === null) return { ok: false, reason: refusedCodec === null ? mediaSentences.notMedia(name) : mediaSentences.codec(name, refusedCodec) };
+  if (refusedCodec !== null) return { ok: false, reason: mediaSentences.codec(name, refusedCodec) };
+  return { ok: true, facts: { kind: "video", type: "mp4", width, height, seconds: lengthOf2(seconds, whole), codec, animated: false } };
+};
+var ebmlAt = async (source, at, limit) => {
+  const head = await readExact(source, at, Math.min(12, limit - at));
+  if (head === null || head.length < 2) return null;
+  const first = head[0] ?? 0;
+  const idLength = first >= 128 ? 1 : first >= 64 ? 2 : first >= 32 ? 3 : first >= 16 ? 4 : 0;
+  if (idLength === 0 || head.length < idLength + 1) return null;
+  let id2 = 0;
+  for (let n3 = 0; n3 < idLength; n3 += 1) id2 = id2 * 256 + (head[n3] ?? 0);
+  const sizeFirst = head[idLength] ?? 0;
+  let sizeLength = 0;
+  for (let mask = 128; mask > 0 && sizeLength < 8; mask >>= 1) {
+    sizeLength += 1;
+    if ((sizeFirst & mask) !== 0) break;
+  }
+  if ((sizeFirst & 256 >> sizeLength) === 0 || head.length < idLength + sizeLength) return null;
+  let size2 = sizeFirst & (256 >> sizeLength) - 1;
+  let allOnes = size2 === (256 >> sizeLength) - 1;
+  for (let n3 = 1; n3 < sizeLength; n3 += 1) {
+    const byte2 = head[idLength + n3] ?? 0;
+    if (byte2 !== 255) allOnes = false;
+    size2 = size2 * 256 + byte2;
+  }
+  const content = at + idLength + sizeLength;
+  if (allOnes) return { id: id2, size: null, content, end: null };
+  if (!Number.isSafeInteger(size2) || content + size2 > limit) return null;
+  return { id: id2, size: size2, content, end: content + size2 };
+};
+var EBML_HEADER = 440786851;
+var EBML_DOCTYPE = 17026;
+var SEGMENT = 408125543;
+var INFO = 357149030;
+var TIMESTAMP_SCALE = 2807729;
+var DURATION = 17545;
+var TRACKS = 374648427;
+var TRACK_ENTRY = 174;
+var TRACK_TYPE = 131;
+var CODEC_ID = 134;
+var CLUSTER = 524531317;
+var CLUSTER_TIMESTAMP = 231;
+var PIXEL_WIDTH = 176;
+var PIXEL_HEIGHT = 186;
+var VIDEO = 224;
+var uintOf = (bytes) => bytes.reduce((sum, byte2) => sum * 256 + byte2, 0);
+var floatOf = (bytes) => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length === 4) return view.getFloat32(0);
+  if (bytes.length === 8) return view.getFloat64(0);
+  return null;
+};
+var ebmlChildren = (bytes) => {
+  const out2 = [];
+  let at = 0;
+  let steps = 0;
+  while (at < bytes.length) {
+    if ((steps += 1) > BOX_WALK_MAX) return null;
+    const first = bytes[at] ?? 0;
+    const idLength = first >= 128 ? 1 : first >= 64 ? 2 : first >= 32 ? 3 : first >= 16 ? 4 : 0;
+    if (idLength === 0 || at + idLength >= bytes.length) return null;
+    let id2 = 0;
+    for (let n3 = 0; n3 < idLength; n3 += 1) id2 = id2 * 256 + (bytes[at + n3] ?? 0);
+    const sizeFirst = bytes[at + idLength] ?? 0;
+    let sizeLength = 0;
+    for (let mask = 128; mask > 0 && sizeLength < 8; mask >>= 1) {
+      sizeLength += 1;
+      if ((sizeFirst & mask) !== 0) break;
+    }
+    if ((sizeFirst & 256 >> sizeLength) === 0) return null;
+    let size2 = sizeFirst & (256 >> sizeLength) - 1;
+    for (let n3 = 1; n3 < sizeLength; n3 += 1) size2 = size2 * 256 + (bytes[at + idLength + n3] ?? 0);
+    const content = at + idLength + sizeLength;
+    if (content + size2 > bytes.length) return null;
+    out2.push({ id: id2, data: bytes.subarray(content, content + size2) });
+    at = content + size2;
+  }
+  return out2;
+};
+var WEBM_CODECS = /* @__PURE__ */ new Set(["V_VP8", "V_VP9", "V_AV1"]);
+var sniffWebm = async (source, name) => {
+  const header = await ebmlAt(source, 0, source.size);
+  if (header === null || header.id !== EBML_HEADER || header.end === null || header.end - header.content > 4096) return { ok: false, reason: mediaSentences.damaged(name) };
+  const headerBytes = await readExact(source, header.content, header.end - header.content);
+  const docType = (ebmlChildren(headerBytes ?? new Uint8Array(0)) ?? []).find((child) => child.id === EBML_DOCTYPE);
+  if (docType === void 0 || new TextDecoder().decode(docType.data).replace(/\0+$/, "") !== "webm") return { ok: false, reason: mediaSentences.notMedia(name) };
+  const segment = await ebmlAt(source, header.end, source.size);
+  if (segment === null || segment.id !== SEGMENT) return { ok: false, reason: mediaSentences.damaged(name) };
+  const segmentEnd = segment.end ?? source.size;
+  let scale = 1e6;
+  let duration = null;
+  let latestCluster = 0;
+  let codec = null;
+  let refusedCodec = null;
+  let width = null;
+  let height = null;
+  let at = segment.content;
+  for (let steps = 0; at < segmentEnd; steps += 1) {
+    if (steps > BOX_WALK_MAX) break;
+    const element = await ebmlAt(source, at, segmentEnd);
+    if (element === null) return { ok: false, reason: mediaSentences.damaged(name) };
+    if (element.id === INFO || element.id === TRACKS) {
+      if (element.end === null || element.end - element.content > EBML_MASTER_READ_MAX) return { ok: false, reason: mediaSentences.damaged(name) };
+      const bytes = await readExact(source, element.content, element.end - element.content);
+      const children = bytes === null ? null : ebmlChildren(bytes);
+      if (children === null) return { ok: false, reason: mediaSentences.damaged(name) };
+      if (element.id === INFO) {
+        for (const child of children) {
+          if (child.id === TIMESTAMP_SCALE && child.data.length >= 1 && child.data.length <= 8) scale = uintOf(child.data);
+          if (child.id === DURATION) duration = floatOf(child.data);
+        }
+      } else {
+        for (const entry of children.filter((child) => child.id === TRACK_ENTRY)) {
+          const fields = ebmlChildren(entry.data);
+          if (fields === null) return { ok: false, reason: mediaSentences.damaged(name) };
+          const type = fields.find((field2) => field2.id === TRACK_TYPE);
+          if (type === void 0 || uintOf(type.data) !== 1) continue;
+          const id2 = fields.find((field2) => field2.id === CODEC_ID);
+          const codecId = id2 === void 0 ? "" : new TextDecoder().decode(id2.data).replace(/\0+$/, "");
+          if (WEBM_CODECS.has(codecId)) {
+            codec = codecId;
+            const video = fields.find((field2) => field2.id === VIDEO);
+            const dims = video === void 0 ? null : ebmlChildren(video.data);
+            const w = dims?.find((field2) => field2.id === PIXEL_WIDTH);
+            const h = dims?.find((field2) => field2.id === PIXEL_HEIGHT);
+            if (w !== void 0 && h !== void 0) {
+              width = uintOf(w.data);
+              height = uintOf(h.data);
+            }
+          } else refusedCodec = codecId.replace(/[^\x20-\x7e]/g, "?").slice(0, 24) || "unknown";
+        }
+      }
+    }
+    if (element.id === CLUSTER) {
+      const first = await ebmlAt(source, element.content, element.end ?? segmentEnd);
+      if (first !== null && first.id === CLUSTER_TIMESTAMP && first.size !== null && first.size >= 1 && first.size <= 8) {
+        const bytes = await readExact(source, first.content, first.size);
+        if (bytes !== null) latestCluster = Math.max(latestCluster, uintOf(bytes));
+      }
+    }
+    if (element.end === null) break;
+    at = element.end;
+  }
+  if (codec === null) return { ok: false, reason: refusedCodec === null ? mediaSentences.notMedia(name) : mediaSentences.codec(name, refusedCodec) };
+  if (refusedCodec !== null) return { ok: false, reason: mediaSentences.codec(name, refusedCodec) };
+  if (scale <= 0) return { ok: false, reason: mediaSentences.damaged(name) };
+  const said2 = duration !== null && Number.isFinite(duration) && duration > 0 ? duration : null;
+  const seconds = Math.max(said2 ?? 0, latestCluster) * (scale / 1e9);
+  if (!Number.isFinite(seconds)) return { ok: false, reason: mediaSentences.damaged(name) };
+  return { ok: true, facts: { kind: "video", type: "webm", width, height, seconds: lengthOf2(seconds, said2 !== null), codec, animated: false } };
+};
+var isSvgPicture = (bytes) => {
+  if (bytes.includes(0)) return false;
+  let text6;
+  try {
+    text6 = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return false;
+  }
+  let rest = text6.charCodeAt(0) === 65279 ? text6.slice(1) : text6;
+  for (let steps = 0; steps < 1e3; steps += 1) {
+    rest = rest.replace(/^\s+/, "");
+    if (rest.startsWith("<?xml")) {
+      const end = rest.indexOf("?>");
+      if (end < 0) return false;
+      rest = rest.slice(end + 2);
+    } else if (rest.startsWith("<!--")) {
+      const end = rest.indexOf("-->", 4);
+      if (end < 0) return false;
+      rest = rest.slice(end + 3);
+    } else if (/^<!doctype/i.test(rest)) {
+      const end = rest.indexOf(">");
+      if (end < 0) return false;
+      rest = rest.slice(end + 1);
+    } else {
+      return /^<svg[\s>/]/.test(rest);
+    }
+  }
+  return false;
+};
+var mediaTypeOfHead = (head) => {
+  if (startsWith2(head, PNG)) return "png";
+  if (startsWith2(head, [255, 216, 255])) return "jpeg";
+  if (ascii(head, 0, 4) === "RIFF" && ascii(head, 8, 4) === "WEBP") return "webp";
+  if (ascii(head, 0, 6) === "GIF87a" || ascii(head, 0, 6) === "GIF89a") return "gif";
+  if (ascii(head, 4, 4) === "ftyp") return "iso";
+  if (startsWith2(head, [26, 69, 223, 163])) return "webm";
+  if (head.length > 0 && !head.includes(0)) return "svg?";
+  return null;
+};
+var sniffMedia = async (source, name) => {
+  if (source.size === 0) return { ok: false, reason: mediaSentences.notMedia(name) };
+  const head = await source.read(0, Math.min(HEAD_BYTES, source.size));
+  const guess = mediaTypeOfHead(head);
+  if (guess === null) return { ok: false, reason: mediaSentences.notMedia(name) };
+  const budget = { left: BOX_WALK_MAX };
+  if (guess === "svg?") {
+    if (source.size > BOARD_SVG_PICTURE_BYTES_MAX) {
+      const start = new TextDecoder().decode(head).replace(/^\ufeff/, "").trimStart();
+      return { ok: false, reason: start.startsWith("<") ? mediaSentences.svgBytes(name) : mediaSentences.notMedia(name) };
+    }
+    const bytes = await readExact(source, 0, source.size);
+    if (bytes === null || !isSvgPicture(bytes)) return { ok: false, reason: mediaSentences.notMedia(name) };
+    return { ok: true, facts: { kind: "picture", type: "svg", width: null, height: null, seconds: null, codec: null, animated: false } };
+  }
+  if (guess === "webm") {
+    if (source.size > BOARD_VIDEO_BYTES_MAX) return { ok: false, reason: mediaSentences.videoBytes(name) };
+    return capVideo(await sniffWebm(source, name), name);
+  }
+  let picture;
+  if (guess === "iso") {
+    const ftyp = await boxAt(source, 0, source.size);
+    if (ftyp === null || ftyp.type !== "ftyp") return { ok: false, reason: mediaSentences.damaged(name) };
+    const brands = await ftypBrands(source, ftyp);
+    const isAvif = brands.some((brand) => AVIF_BRANDS.has(brand));
+    if (!isAvif && brands.some((brand) => HEIF_BRANDS.has(brand))) return { ok: false, reason: mediaSentences.heic(name) };
+    if (isAvif && source.size > BOARD_PICTURE_BYTES_MAX) return { ok: false, reason: mediaSentences.pictureBytes(name) };
+    if (!isAvif && source.size > BOARD_VIDEO_BYTES_MAX) return { ok: false, reason: mediaSentences.videoBytes(name) };
+    const top = await childBoxes(source, 0, source.size, budget);
+    if (top === null) return { ok: false, reason: mediaSentences.damaged(name) };
+    if (isAvif) {
+      picture = await sniffAvif(source, name, top, brands[0] === "avis" || brands.includes("avis") && !brands.includes("avif"), budget);
+    } else {
+      return capVideo(await sniffMp4(source, name, top, budget), name);
+    }
+  } else {
+    if (source.size > BOARD_PICTURE_BYTES_MAX) return { ok: false, reason: mediaSentences.pictureBytes(name) };
+    picture = guess === "png" ? await sniffPng(source, name) : guess === "jpeg" ? await sniffJpeg(source, name) : guess === "webp" ? await sniffWebp(source, name) : await sniffGif(source, name);
+  }
+  if (picture === null) return { ok: false, reason: mediaSentences.notMedia(name) };
+  if ("refused" in picture) return { ok: false, reason: picture.refused };
+  const { width, height, animated } = picture;
+  if (width <= 0 || height <= 0) return { ok: false, reason: mediaSentences.damaged(name) };
+  const pixels = width * height;
+  if (animated && pixels > BOARD_ANIMATED_PIXELS_MAX) return { ok: false, reason: mediaSentences.animatedPixels(name, width, height) };
+  if (pixels > BOARD_PICTURE_PIXELS_MAX) return { ok: false, reason: mediaSentences.pixels(name, width, height) };
+  return { ok: true, facts: { kind: "picture", type: picture.type, width, height, seconds: null, codec: null, animated } };
+};
+var capVideo = (sniff, name) => {
+  if (!sniff.ok) return sniff;
+  const { seconds } = sniff.facts;
+  if (seconds === null) return sniff;
+  if (!Number.isFinite(seconds) || seconds < 0) return { ok: false, reason: mediaSentences.damaged(name) };
+  if (seconds > BOARD_VIDEO_SECONDS_MAX) return { ok: false, reason: mediaSentences.tooLong(name, seconds) };
+  return { ok: true, facts: { ...sniff.facts, seconds: Math.round(seconds * 1e3) / 1e3 } };
+};
+var bytesSource = (bytes) => ({
+  size: bytes.length,
+  read: async (offset, length) => bytes.subarray(Math.max(0, offset), Math.max(0, Math.min(bytes.length, offset + length)))
+});
 
 // src/service/artifacts/store.ts
 import { lstat as lstat4, mkdir as mkdir5, readdir as readdir3 } from "node:fs/promises";
@@ -26451,7 +27018,9 @@ var createArtifactStore = (options) => {
     const spec = specOf(type);
     const adapter = adapterOf(type);
     const typeFacts = await summarize(adapter, dir, state, slug);
-    return { as: "known", read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime } };
+    const content = adapter.contentFile === void 0 ? null : await lstat4(path9.join(dir, adapter.contentFile)).catch(() => null);
+    const contentTime = content?.isFile() ? isoOf(content.mtimeMs) : null;
+    return { as: "known", read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime, contentTime } };
   };
   const thumbOf = (slug) => {
     try {
@@ -26460,12 +27029,16 @@ var createArtifactStore = (options) => {
       return { state: "unavailable", key: null };
     }
   };
+  const updatedOf = ({ parsed, artifactTime, contentTime }) => {
+    const named2 = parsed.contract.updated ?? artifactTime;
+    return contentTime !== null && Date.parse(contentTime) > Date.parse(named2) ? contentTime : named2;
+  };
   const summaryOf = (read2) => ({
     slug: read2.slug,
     type: read2.type,
     title: read2.parsed.contract.title,
     created: read2.state.created,
-    updated: read2.parsed.contract.updated ?? read2.artifactTime,
+    updated: updatedOf(read2),
     pending: read2.facts.pending,
     sessionId: read2.state.sessionId,
     projectDirectory: read2.state.projectDirectory,
@@ -26929,29 +27502,17 @@ var GROUP_ATTRIBUTE = "data-dc-group";
 var GROUP_OPEN = `<div ${GROUP_ATTRIBUTE}="">`;
 
 // src/shared/css-edit.ts
-var SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
+var SEGMENT2 = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 var WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i;
 var isDesignStylesheetRel = (rel) => {
   if (rel.length > 260 || !rel.toLowerCase().endsWith(".css")) return false;
   const segments = rel.split("/");
-  const plain2 = (segment) => SEGMENT.test(segment) && !segment.endsWith(".") && !WINDOWS_DEVICE.test(segment.split(".")[0] ?? "");
+  const plain2 = (segment) => SEGMENT2.test(segment) && !segment.endsWith(".") && !WINDOWS_DEVICE.test(segment.split(".")[0] ?? "");
   if (segments.length > 8 || !segments.every(plain2)) return false;
   const first = (segments[0] ?? "").toLowerCase();
   if (segments.length === 1) return first !== "tokens.css";
   return !["system", "references", "handoff", "assets", "node_modules"].includes(first);
 };
-
-// src/shared/media-sniff.ts
-var CANVAS_MEDIA_EXTENSION = Object.freeze({
-  png: "png",
-  jpeg: "jpg",
-  webp: "webp",
-  gif: "gif",
-  svg: "svg",
-  mp4: "mp4",
-  webm: "webm"
-});
-var isMediaAssetRel = (rel) => /^assets\/[A-Za-z0-9_][A-Za-z0-9._-]{0,79}$/.test(rel) && !rel.endsWith(".") && /\.(png|jpg|webp|gif|svg|mp4|webm)$/.test(rel) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(rel.slice("assets/".length));
 
 // src/shared/layout-json.ts
 var LAYOUT_FILE = "layout.json";
@@ -30284,8 +30845,8 @@ var TOO_LARGE_OF_GROUP = {
   document: "Documents can be up to 32 MB.",
   video: "Videos can be up to 32 MB."
 };
-var startsWith2 = (bytes, signature, at = 0) => bytes.length >= at + signature.length && signature.every((byte2, index) => bytes[at + index] === byte2);
-var ascii = (text6) => [...text6].map((char) => char.charCodeAt(0));
+var startsWith3 = (bytes, signature, at = 0) => bytes.length >= at + signature.length && signature.every((byte2, index) => bytes[at + index] === byte2);
+var ascii2 = (text6) => [...text6].map((char) => char.charCodeAt(0));
 var utf8Text = (bytes) => {
   if (bytes.includes(0)) return null;
   try {
@@ -30318,36 +30879,36 @@ var isSvgText = (bytes) => {
   }
 };
 var isMp4Head = (bytes) => {
-  if (!startsWith2(bytes, ascii("ftyp"), 4) || bytes.length < 12) return false;
-  const size2 = u32be(bytes, 0);
+  if (!startsWith3(bytes, ascii2("ftyp"), 4) || bytes.length < 12) return false;
+  const size2 = u32be2(bytes, 0);
   if (size2 < 8 || size2 > 4096) return false;
   const brand = String.fromCharCode(...bytes.subarray(8, 12));
   return /^[\x20-\x7e]{4}$/.test(brand) && brand !== "qt  ";
 };
 var isWebmHead = (bytes) => {
-  if (!startsWith2(bytes, [26, 69, 223, 163])) return false;
+  if (!startsWith3(bytes, [26, 69, 223, 163])) return false;
   const head = bytes.subarray(0, Math.min(bytes.length, 64));
   for (let at = 4; at + 7 <= head.length; at += 1) {
-    if (head[at] === 66 && head[at + 1] === 130 && head[at + 2] === 132) return startsWith2(head, ascii("webm"), at + 3);
+    if (head[at] === 66 && head[at + 1] === 130 && head[at + 2] === 132) return startsWith3(head, ascii2("webm"), at + 3);
   }
   return false;
 };
-var PNG = [137, 80, 78, 71, 13, 10, 26, 10];
+var PNG2 = [137, 80, 78, 71, 13, 10, 26, 10];
 var JPEG = [255, 216, 255];
-var jpeg = { group: "image", label: "JPEG", matches: (bytes) => startsWith2(bytes, JPEG) };
+var jpeg = { group: "image", label: "JPEG", matches: (bytes) => startsWith3(bytes, JPEG) };
 var text5 = (label) => ({ group: "document", label, matches: (bytes) => utf8Text(bytes) !== null });
 var TYPES = {
-  woff2: { group: "font", label: "WOFF2", matches: (bytes) => startsWith2(bytes, ascii("wOF2")) },
-  woff: { group: "font", label: "WOFF", matches: (bytes) => startsWith2(bytes, ascii("wOFF")) },
-  ttf: { group: "font", label: "TrueType", matches: (bytes) => startsWith2(bytes, [0, 1, 0, 0]) || startsWith2(bytes, ascii("true")) },
-  otf: { group: "font", label: "OpenType", matches: (bytes) => startsWith2(bytes, ascii("OTTO")) },
-  png: { group: "image", label: "PNG", matches: (bytes) => startsWith2(bytes, PNG) },
+  woff2: { group: "font", label: "WOFF2", matches: (bytes) => startsWith3(bytes, ascii2("wOF2")) },
+  woff: { group: "font", label: "WOFF", matches: (bytes) => startsWith3(bytes, ascii2("wOFF")) },
+  ttf: { group: "font", label: "TrueType", matches: (bytes) => startsWith3(bytes, [0, 1, 0, 0]) || startsWith3(bytes, ascii2("true")) },
+  otf: { group: "font", label: "OpenType", matches: (bytes) => startsWith3(bytes, ascii2("OTTO")) },
+  png: { group: "image", label: "PNG", matches: (bytes) => startsWith3(bytes, PNG2) },
   jpg: jpeg,
   jpeg,
-  webp: { group: "image", label: "WebP", matches: (bytes) => startsWith2(bytes, ascii("RIFF")) && startsWith2(bytes, ascii("WEBP"), 8) },
+  webp: { group: "image", label: "WebP", matches: (bytes) => startsWith3(bytes, ascii2("RIFF")) && startsWith3(bytes, ascii2("WEBP"), 8) },
   svg: { group: "image", label: "SVG", matches: isSvgText },
-  gif: { group: "image", label: "GIF", matches: (bytes) => startsWith2(bytes, ascii("GIF87a")) || startsWith2(bytes, ascii("GIF89a")) },
-  pdf: { group: "document", label: "PDF", matches: (bytes) => startsWith2(bytes, ascii("%PDF-")) },
+  gif: { group: "image", label: "GIF", matches: (bytes) => startsWith3(bytes, ascii2("GIF87a")) || startsWith3(bytes, ascii2("GIF89a")) },
+  pdf: { group: "document", label: "PDF", matches: (bytes) => startsWith3(bytes, ascii2("%PDF-")) },
   mp4: { group: "video", label: "MP4", matches: isMp4Head },
   webm: { group: "video", label: "WebM", matches: isWebmHead },
   md: text5("Markdown"),
@@ -30389,7 +30950,7 @@ var checkAsset = (name, kind, bytes) => {
   }
   return meta;
 };
-var u32be = (bytes, at) => (bytes[at] ?? 0) * 16777216 + ((bytes[at + 1] ?? 0) << 16 | (bytes[at + 2] ?? 0) << 8 | (bytes[at + 3] ?? 0));
+var u32be2 = (bytes, at) => (bytes[at] ?? 0) * 16777216 + ((bytes[at + 1] ?? 0) << 16 | (bytes[at + 2] ?? 0) << 8 | (bytes[at + 3] ?? 0));
 
 // src/service/check/analyze.ts
 var WIDE_MAX = 20;
@@ -32141,6 +32702,7 @@ var pictureDataUrl = async (dir, rel, caseOf2) => {
     if (await caseOf2(rel) === "case") return null;
     const bytes = await readSmallFile(file, Math.min(INLINE_PICTURE_BYTES_MAX, capOf(type.kind)));
     if (bytes === null || !type.matches(bytes)) return null;
+    if (!(await sniffMedia(bytesSource(bytes), rel)).ok) return null;
     return { url: `data:${type.mime};base64,${bytes.toString("base64")}`, bytes: bytes.length };
   } catch {
     return null;
@@ -32189,6 +32751,15 @@ var checkPart2 = (part) => {
 var FONTS_READY = "(async () => { try { await document.fonts.ready; } catch (e) {} return true; })()";
 var pictureDocument = (svg, background) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board picture</title><link rel="icon" href="data:,"><style>html,body{margin:0;padding:0;overflow:hidden;background:${background === null ? "transparent" : HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND}}svg{display:block}</style></head><body>${svg}</body></html>`;
 var asExported = (page, look, textCache) => drawPage(page, look, textCache).scene;
+var THUMB_ASPECT = 16 / 10;
+var thumbRegion = (bounds) => {
+  if (bounds === null) return { x: 0, y: 0, w: 960, h: 600 };
+  const margin = Math.max(24, Math.max(bounds.w, bounds.h) * 0.05);
+  const w = bounds.w + margin * 2;
+  const own9 = bounds.h + margin * 2;
+  const h = Math.max(own9, w / THUMB_ASPECT);
+  return { x: bounds.x - margin, y: bounds.y - margin - (h - own9) / 2, w, h };
+};
 var createWhiteboardCheck = (deps) => {
   let memo = null;
   let darkMemo = null;
@@ -32260,7 +32831,7 @@ var createWhiteboardCheck = (deps) => {
     let checked;
     if (part === void 0) {
       if (first === void 0) throw new Error("The board has no pages.");
-      const region = first.scene.bounds ?? { x: 0, y: 0, w: 800, h: 600 };
+      const region = thumbRegion(first.scene.bounds);
       const scale = Math.min(1, THUMB_WIDTH / Math.max(1, region.w));
       checked = { kind: "page", page: first.page.id, section: null, region, scale, tile: null, name: "thumb", width: Math.max(1, Math.round(region.w * scale)), height: Math.max(1, Math.round(region.h * scale)), readable: false, scheme: "light" };
     } else checked = checkPart2(part);
@@ -32491,6 +33062,7 @@ var createWhiteboardAdapter = (deps) => {
   const check = createWhiteboardCheck(deps);
   return {
     spec,
+    contentFile: BOARD_FILE,
     summarize: (dir) => summarizeBoard(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); the board follows.
     scaffold: () => [{ rel: BOARD_FILE, bytes: new TextEncoder().encode(scaffoldBoardText()) }],
@@ -41920,7 +42492,7 @@ var isAskew = (sides, points) => {
   if (sides === void 0 || start === void 0 || second === void 0 || before === void 0 || end === void 0) return false;
   return !leavesBy(sides.from, start, second) || !leavesBy(sides.to, end, before);
 };
-var lengthOf2 = (points) => points.reduce((sum, p, n3) => n3 === 0 ? 0 : sum + Math.abs(p.x - points[n3 - 1].x) + Math.abs(p.y - points[n3 - 1].y), 0);
+var lengthOf3 = (points) => points.reduce((sum, p, n3) => n3 === 0 ? 0 : sum + Math.abs(p.x - points[n3 - 1].x) + Math.abs(p.y - points[n3 - 1].y), 0);
 var clearLines = (route, links, first, shapes, budget) => {
   const index = createGridIndex();
   for (const [key, box3] of shapes) index.set(key, { x: box3.x + 1, y: box3.y + 1, w: box3.w - 2, h: box3.h - 2 });
@@ -41935,7 +42507,7 @@ var clearLines = (route, links, first, shapes, budget) => {
     }
     return found.size;
   };
-  const wayOf = (sides, points, link) => ({ sides, points, box: boundsOf(points), through: through(points, link), askew: isAskew(sides, points), own: lengthOf2(points) * costs.length + points.length * costs.bend });
+  const wayOf = (sides, points, link) => ({ sides, points, box: boundsOf(points), through: through(points, link), askew: isAskew(sides, points), own: lengthOf3(points) * costs.length + points.length * costs.bend });
   const memo = /* @__PURE__ */ new Map();
   const way = (n3, sides) => {
     const key = `${n3} ${sides === void 0 ? "" : `${sides.from} ${sides.to} ${sides.fromAt ?? 0.5} ${sides.toAt ?? 0.5} ${sides.lane ?? 0}`}`;

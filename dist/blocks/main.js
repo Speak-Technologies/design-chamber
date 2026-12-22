@@ -3555,6 +3555,7 @@ ${GUEST_UI_LOOK_CSS}`;
     // Something else: open corners around a plus, a type still to be picked.
     something: ["M4 8V5a1 1 0 0 1 1-1h3", "M16 4h3a1 1 0 0 1 1 1v3", "M20 16v3a1 1 0 0 1-1 1h-3", "M8 20H5a1 1 0 0 1-1-1v-3", "M12 9v6", "M9 12h6"]
   };
+  var markIcon = (mark, size = 16) => icon2(Object.hasOwn(ICONS, mark) ? mark : "unknown", size);
   var icon2 = (name, size = 16) => {
     const svg = document.createElementNS(SVG_NS2, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -3687,6 +3688,130 @@ ${GUEST_UI_LOOK_CSS}`;
         return `Row "${name}" asks for a number of screens per line Design Chamber can't use (a whole number from 1 to ${ROW_COLUMNS_MAX}), so it shows on one line.`;
     }
   };
+
+  // src/shared/artifact-types.ts
+  var DESIGN_CAPABILITIES = {
+    create: { page: true, rail: true, phone: false },
+    surfaces: { page: "edit", rail: "edit", phone: "view" },
+    versions: "turn+manual",
+    comments: "element",
+    checks: "design",
+    exports: ["zip", "html", "png", "wall", "pdf", "pptx"],
+    present: true,
+    handoff: true,
+    systems: "copy",
+    thumbnail: "render-html",
+    projectsAndFolders: "both",
+    linkedChat: true,
+    references: true,
+    mentions: true,
+    trash: true,
+    rename: true
+  };
+  var ARTIFACT_TYPES = Object.freeze([
+    {
+      id: "canvas",
+      contract: "design-json",
+      name: { one: "Canvas", many: "Canvases" },
+      hint: "several screens",
+      mark: "canvas",
+      order: 1,
+      shipped: true,
+      capabilities: DESIGN_CAPABILITIES
+    },
+    {
+      id: "page",
+      contract: "design-json",
+      name: { one: "Page", many: "Pages" },
+      hint: "one HTML page",
+      mark: "page",
+      order: 2,
+      shipped: true,
+      capabilities: { ...DESIGN_CAPABILITIES, exports: ["zip", "html", "png", "pdf", "pptx"] }
+    },
+    {
+      id: "system",
+      contract: "system-json",
+      name: { one: "Design system", many: "Design systems" },
+      hint: "colours, type and components",
+      mark: "system",
+      order: 3,
+      shipped: true,
+      capabilities: {
+        create: { page: true, rail: true, phone: false },
+        surfaces: { page: "edit", rail: "view", phone: "view" },
+        versions: "turn+manual",
+        comments: "board",
+        checks: "system",
+        exports: ["tokens"],
+        present: false,
+        handoff: false,
+        systems: "none",
+        thumbnail: "plate",
+        projectsAndFolders: "project",
+        linkedChat: true,
+        references: false,
+        mentions: false,
+        trash: true,
+        rename: true
+      }
+    },
+    {
+      id: "data",
+      contract: "artifact-json",
+      name: { one: "Data", many: "Data pages" },
+      hint: "numbers, charts and tables",
+      mark: "chart",
+      order: 4,
+      shipped: true,
+      capabilities: {
+        create: { page: true, rail: true, phone: false },
+        surfaces: { page: "edit", rail: "edit", phone: "edit" },
+        versions: "turn+manual",
+        comments: "type-anchor",
+        checks: "type",
+        exports: ["zip", "data-html", "data-png", "data-pdf", "data-csv"],
+        present: true,
+        handoff: false,
+        systems: "copy",
+        thumbnail: "render-trusted",
+        projectsAndFolders: "both",
+        linkedChat: true,
+        references: false,
+        mentions: true,
+        trash: true,
+        rename: true
+      }
+    },
+    {
+      id: "whiteboard",
+      contract: "artifact-json",
+      name: { one: "Whiteboard", many: "Whiteboards" },
+      hint: "Ideas, maps and flows on one board",
+      mark: "whiteboard",
+      order: 5,
+      shipped: true,
+      capabilities: {
+        create: { page: true, rail: true, phone: false },
+        surfaces: { page: "edit", rail: "edit", phone: "edit" },
+        versions: "turn+manual",
+        comments: "type-anchor",
+        checks: "type",
+        exports: ["board-png", "board-pdf", "board-svg", "board-zip"],
+        present: true,
+        handoff: false,
+        systems: "none",
+        thumbnail: "render-trusted",
+        projectsAndFolders: "both",
+        linkedChat: true,
+        references: false,
+        mentions: true,
+        trash: true,
+        rename: true
+      }
+    }
+  ]);
+  var artifactTypeOf = (id, types = ARTIFACT_TYPES) => types.find((spec) => spec.id === id);
 
   // src/shared/wall-place.ts
   var NOTE_DEFAULT_SIZE = Object.freeze({
@@ -4861,6 +4986,14 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var renderStatement = (summary) => summary.render.state === "stale" ? "Rendering was checked before your latest changes." : "Rendering hasn\u2019t been checked yet.";
 
+  // src/ui/model/list-model.ts
+  var FOLDER_NAME_CONTROL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]", "u");
+  var systemFilterStorageKey = (surface) => `list-system:${surface}`;
+  var railSystemStorageKey = systemFilterStorageKey("panel");
+  var capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+  var unknownSentence = (reason) => reason === "unreadable" ? "Its type file can\u2019t be read. Fix it in the folder, or ask your agent to." : "Made with a newer Design Chamber. Update to open it.";
+  var unknownTypeName = (artifact) => artifact.reason !== "unreadable" && artifact.declared !== null ? capitalised(artifact.declared) : "Unknown";
+
   // src/ui/model/block-view-model.ts
   var answerText = (option) => clipText(`${option.letter}: ${option.label} (${option.slug})`, GUEST_BLOCK_ANSWER_MAX);
   var ANSWER_PREFIX = /^([A-D]): /;
@@ -4910,16 +5043,58 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var cardView = (detail, checks) => {
     const { design } = detail;
-    const title = clipText(design.title, BLOCK_TITLE_MAX);
     const canvas = design.kind === "canvas";
     const detailLine = canvas ? design.screens.length === 0 ? "No screens yet" : listLine("Screens", design.screens.map((screen) => screen.title)) : listLine("Viewports", design.viewports.map((viewport) => viewport.label));
     return {
-      title: title === "" ? detail.slug : title,
-      kind: design.kind,
+      title: cardTitle(design.title, detail.slug),
+      fullTitle: design.title,
+      mark: design.kind,
       kindLabel: canvas ? "Canvas" : "Page",
       detailLine,
-      badge: checks === null ? null : badgeOf(checks, null, false)
+      badge: checks === null ? null : badgeOf(checks, null, false),
+      intents: ["view", "comment", "present"]
     };
+  };
+  var cardTitle = (title, slug) => {
+    const clipped = clipText(title, BLOCK_TITLE_MAX);
+    return clipped === "" ? slug : clipped;
+  };
+  var itemCardView = (item, checks) => {
+    const spec = artifactTypeOf(item.type);
+    const warning = item.facts.warnings[0]?.message;
+    const counts = item.facts.counts.map((count) => `${count.n} ${count.label}`).join(", ");
+    return {
+      title: cardTitle(item.title, item.slug),
+      fullTitle: item.title,
+      mark: spec?.mark ?? "unknown",
+      kindLabel: spec?.name.one ?? "Item",
+      detailLine: item.pending ? "Nothing on it yet" : warning !== void 0 ? curlyApostrophes(warning) : counts,
+      badge: checks === null || item.pending ? null : badgeOf(checks, null, false),
+      intents: spec?.capabilities.present === true ? ["view", "present"] : ["view"]
+    };
+  };
+  var systemCardView = (system) => ({
+    title: cardTitle(system.name, system.id),
+    fullTitle: system.name,
+    mark: "system",
+    kindLabel: "Design system",
+    detailLine: [system.status === "ready" ? "Ready" : "Draft", `revision ${system.revision}`, ...system.components.length > 0 ? [plural(system.components.length, "component")] : []].join(" \xB7 "),
+    badge: null,
+    intents: ["view"]
+  });
+  var unknownCardView = (item) => ({
+    title: cardTitle(item.title ?? "", item.slug),
+    fullTitle: item.title ?? item.slug,
+    mark: "unknown",
+    kindLabel: unknownTypeName(item),
+    detailLine: unknownSentence(item.reason),
+    badge: null,
+    intents: []
+  });
+  var cardErrorView = (error, device2, panelOnPhone) => {
+    if (error.reason === "paused") return { text: "Design Chamber is paused.", detail: "Turn it back on in Settings \u2192 Extensions, then try again." };
+    if (error.reason === "problem") return { text: "This card couldn\u2019t load.", detail: error.message };
+    return device2.form === "phone" ? { text: openHelp(device2, panelOnPhone).serviceDown } : { text: "Design Chamber isn\u2019t responding.", detail: "It may still be starting." };
   };
   var commentOffered = (device2, panelOnPhone) => device2.form !== "phone" || panelOnPhone;
   var pickerView = (state, options) => {
@@ -4938,6 +5113,12 @@ ${GUEST_UI_LOOK_CSS}`;
   };
 
   // src/ui/blocks/block-data.ts
+  var NO_ANSWER = /* @__PURE__ */ new Set(["NO_SERVICE", "SERVICE_FAILED", "HOST_TIMEOUT", "REQUEST_FAILED", "HOST_UNAVAILABLE"]);
+  var errorRead = (error) => {
+    if (isServiceError(error, "DISABLED")) return { state: "error", reason: "paused", message: "" };
+    if (isServiceError(error) && NO_ANSWER.has(error.code)) return { state: "error", reason: "down", message: "" };
+    return { state: "error", reason: "problem", message: errorText2(error) };
+  };
   var readCard = async (client, slug) => {
     const checks = client.call("GET /designs/:slug/checks", { params: { slug } }).then(
       (answer) => ({ counts: answer.counts, render: { state: answer.render.state }, canRun: answer.canRun, browser: answer.browser }),
@@ -4947,8 +5128,26 @@ ${GUEST_UI_LOOK_CSS}`;
       const detail = await client.call("GET /designs/:slug", { params: { slug } });
       return { state: "ready", detail, checks: await checks };
     } catch (error) {
-      if (isServiceError(error, "not-found")) return { state: "gone" };
-      return { state: "error", paused: isServiceError(error, "DISABLED") };
+      try {
+        if (isServiceError(error, "conflict")) return await readItem(client, slug, checks);
+        if (isServiceError(error, "not-found")) return await readSystem(client, slug);
+        return errorRead(error);
+      } catch (second) {
+        return errorRead(second);
+      }
+    }
+  };
+  var readItem = async (client, slug, checks) => {
+    const item = (await client.call("GET /designs")).artifacts?.find((entry) => entry.slug === slug);
+    if (item === void 0) return { state: "gone" };
+    return item.type === "unknown" ? { state: "unknown", item } : { state: "item", item, checks: await checks };
+  };
+  var readSystem = async (client, id) => {
+    try {
+      return { state: "system", system: await client.call("GET /systems/:id", { params: { id } }) };
+    } catch (error) {
+      if (isServiceError(error, "not-found") || isServiceError(error, "bad-slug")) return { state: "gone" };
+      throw error;
     }
   };
   var createPicker = (answer, options, onChange) => {
@@ -4983,6 +5182,7 @@ ${GUEST_UI_LOOK_CSS}`;
   };
 
   // src/ui/blocks/preview.ts
+  var markPreview = (mark) => h("div", { class: "dcb-preview", "data-state": "mark", "aria-hidden": "true" }, markIcon(mark, 28));
   var mountPreview = (options) => {
     const el2 = h("div", { class: "dcb-preview", "data-state": "loading", "aria-hidden": "true" });
     let disposed = false;
@@ -5004,8 +5204,7 @@ ${GUEST_UI_LOOK_CSS}`;
         return;
       }
       el2.dataset.state = view2.reason === "missing" ? "missing" : "note";
-      const glyph = view2.reason === "missing" ? "alert" : options.kind ?? "image";
-      el2.replaceChildren(h("span", { class: "dcb-preview-note" }, icon2(glyph, 20), h("span", { class: "dcb-preview-text" }, view2.text)));
+      el2.replaceChildren(h("span", { class: "dcb-preview-note" }, view2.reason === "missing" ? icon2("alert", 20) : options.mark === null ? icon2("image", 20) : markIcon(options.mark, 20), h("span", { class: "dcb-preview-text" }, view2.text)));
       options.onView?.(view2);
     };
     const read = (attempt) => {
@@ -5038,6 +5237,7 @@ ${GUEST_UI_LOOK_CSS}`;
 
   // src/ui/blocks/design-card.ts
   var TONES = { success: "success", warning: "warning", error: "error", neutral: "neutral" };
+  var BUTTON_LABELS = { view: "Open", comment: "Comment", present: "Present" };
   var GONE_TEXT = "This design is no longer in your Designs folder.";
   var mountDesignCard = (root2, ctx2, slug) => {
     let disposed = false;
@@ -5052,15 +5252,9 @@ ${GUEST_UI_LOOK_CSS}`;
       clear();
       root2.append(notice({ icon: "folder", text: GONE_TEXT, detail: "It may have been renamed or moved to the trash." }));
     };
-    const showError = (paused) => {
+    const showError = (error) => {
       clear();
-      const device2 = ctx2.device();
-      const down2 = device2.form === "phone" ? { text: openHelp(device2, ctx2.panelOnPhone).serviceDown } : { text: "Design Chamber isn\u2019t responding.", detail: "It may still be starting." };
-      root2.append(
-        notice(
-          paused ? { icon: "alert", text: "Design Chamber is paused.", detail: "Turn it back on in Settings \u2192 Extensions, then try again.", action: { label: "Try again", onClick: load } } : { icon: "alert", ...down2, action: { label: "Try again", onClick: load } }
-        )
-      );
+      root2.append(notice({ icon: "alert", ...cardErrorView(error, ctx2.device(), ctx2.panelOnPhone), action: { label: "Try again", onClick: load } }));
     };
     const showLoading = () => {
       clear();
@@ -5082,10 +5276,9 @@ ${GUEST_UI_LOOK_CSS}`;
       );
       mountSpinner(spot, { size: "sm" });
     };
-    const showReady = (read) => {
+    const showReady = (view2, picture, openItem) => {
       clear();
-      const view2 = cardView(read.detail, read.checks);
-      preview = mountPreview({ client: ctx2.client, slug, kind: view2.kind });
+      if (picture) preview = mountPreview({ client: ctx2.client, slug, mark: view2.mark });
       const titleId = `dcb-title-${slug}`;
       const badgeSlot = h("span", { class: "dcb-checks" });
       if (view2.badge) {
@@ -5093,20 +5286,19 @@ ${GUEST_UI_LOOK_CSS}`;
         badgeSlot.append(visible, h("span", { class: "dcb-sr" }, view2.badge.ariaLabel));
         mountBadge(visible, { label: view2.badge.label, tone: TONES[view2.badge.tone] });
       }
-      const openSlot = h("span", { class: "dcb-action" });
-      const commentSlot = commentOffered(ctx2.device(), ctx2.panelOnPhone) ? h("span", { class: "dcb-action" }) : null;
-      const presentSlot = h("span", { class: "dcb-action" });
+      const intents = view2.intents.filter((intent) => intent !== "comment" || commentOffered(ctx2.device(), ctx2.panelOnPhone));
+      const actions = h("div", { class: "dcb-actions" });
       const article = h(
         "article",
         { class: "dcb-block dcb-card", "data-state": "ready", "aria-labelledby": titleId },
-        preview.el,
+        preview?.el ?? markPreview(view2.mark),
         h(
           "div",
           { class: "dcb-card-body" },
-          h("div", { class: "dcb-card-head" }, h("h2", { class: "dcb-card-title", id: titleId, title: read.detail.design.title }, view2.title), h("span", { class: "dcb-kind" }, view2.kindLabel)),
-          h("p", { class: "dcb-card-line" }, view2.detailLine),
+          h("div", { class: "dcb-card-head" }, h("h2", { class: "dcb-card-title", id: titleId, title: view2.fullTitle }, view2.title), h("span", { class: "dcb-kind" }, view2.kindLabel)),
+          view2.detailLine === "" ? null : h("p", { class: "dcb-card-line" }, view2.detailLine),
           view2.badge ? badgeSlot : null,
-          h("div", { class: "dcb-actions" }, openSlot, commentSlot, presentSlot)
+          intents.length === 0 ? null : actions
         )
       );
       root2.append(article);
@@ -5120,36 +5312,53 @@ ${GUEST_UI_LOOK_CSS}`;
         mine?.update({ loading: true });
         for (const other of others) other?.update({ disabled: true });
         try {
-          const outcome = await openInRail({ client: ctx2.client, host: ctx2.host }, slug, intent);
+          const outcome = await openItem(intent);
           if (outcome === "gone") {
             showGone();
             return;
           }
           if (outcome === "not-here") ctx2.toast("info", openHelp(ctx2.device(), ctx2.panelOnPhone).notHere);
         } catch (error) {
-          ctx2.toast("error", `Couldn\u2019t open the design. ${errorText2(error)}`);
+          ctx2.toast("error", `Couldn\u2019t open ${view2.title}. ${errorText2(error)}`);
         } finally {
           busy = false;
           mine?.update({ loading: false });
           for (const other of others) other?.update({ disabled: false });
         }
       };
-      buttons.view = mountButton(openSlot, { label: "Open", variant: "default", size: "sm", onClick: () => void open("view") });
-      if (commentSlot) buttons.comment = mountButton(commentSlot, { label: "Comment", variant: "outline", size: "sm", onClick: () => void open("comment") });
-      buttons.present = mountButton(presentSlot, { label: "Present", variant: "outline", size: "sm", onClick: () => void open("present") });
-      openSlot.querySelector("button")?.setAttribute("data-emphasis", "primary");
-      openSlot.querySelector("button")?.setAttribute("aria-describedby", titleId);
-      commentSlot?.querySelector("button")?.setAttribute("aria-describedby", titleId);
-      presentSlot.querySelector("button")?.setAttribute("aria-describedby", titleId);
+      for (const intent of intents) {
+        const slot = h("span", { class: "dcb-action" });
+        actions.append(slot);
+        buttons[intent] = mountButton(slot, { label: BUTTON_LABELS[intent], variant: intent === "view" ? "default" : "outline", size: "sm", onClick: () => void open(intent) });
+        const button2 = slot.querySelector("button");
+        if (intent === "view") button2?.setAttribute("data-emphasis", "primary");
+        button2?.setAttribute("aria-describedby", titleId);
+      }
+    };
+    const show = (read) => {
+      const deps = { client: ctx2.client, host: ctx2.host };
+      const openHere = (intent) => openInRail(deps, slug, intent);
+      switch (read.state) {
+        case "ready":
+          return showReady(cardView(read.detail, read.checks), true, openHere);
+        case "item":
+          return showReady(itemCardView(read.item, read.checks), true, openHere);
+        case "system":
+          return showReady(systemCardView(read.system), false, () => openSystemInRail(deps, read.system.id, "page"));
+        case "unknown":
+          return showReady(unknownCardView(read.item), false, openHere);
+        case "gone":
+          return showGone();
+        case "error":
+          return showError(read);
+      }
     };
     function load() {
       const mine = ++generation;
       showLoading();
       void readCard(ctx2.client, slug).then((read) => {
         if (disposed || mine !== generation) return;
-        if (read.state === "ready") showReady(read);
-        else if (read.state === "gone") showGone();
-        else showError(read.paused);
+        show(read);
       });
     }
     load();
@@ -5533,7 +5742,7 @@ ${GUEST_UI_LOOK_CSS}`;
       const preview = mountPreview({
         client: ctx2.client,
         slug: option.slug,
-        kind: null,
+        mark: null,
         onView: (view2) => {
           tile.missing = view2?.state === "note" && view2.reason === "missing";
           el2.setAttribute("aria-label", nameOf(option, tile));
@@ -6577,7 +6786,7 @@ ${GUEST_UI_LOOK_CSS}`;
       render();
       return verdict;
     };
-    const readSystem = async () => {
+    const readSystem2 = async () => {
       if (roundOne || answeredText !== null || sending) return "again";
       let next;
       let verdict = "later";
@@ -6606,7 +6815,7 @@ ${GUEST_UI_LOOK_CSS}`;
       render();
       return verdict;
     };
-    const read = () => roundOne ? readTicket() : readSystem();
+    const read = () => roundOne ? readTicket() : readSystem2();
     render();
     if (answeredText === null) poll = startRefetch(read, SYSTEM_ASK_POLL_MS);
     return {
