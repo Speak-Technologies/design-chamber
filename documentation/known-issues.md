@@ -2375,3 +2375,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the browser test asked for upright; a sideways list would sit over the slide and needs a design
 **Fix prompt:**
 > In `src/ui/whiteboard/present.ts` `frameStep`, find a place for the dock on a wide, short stage (beside the slide, with the fit leaving its width), reusing the dock `widgets.ts` already fills. Extend the `part-link-polish` scenario at 844 by 390. Run the four gates.
+
+### KI-540: A notice above a design's wall vanishes at once when it goes
+🟣 Minor · found 2026-12-22 · `src/ui/components/notices.ts`, `src/ui/wall/shift-ease.ts` · owner: ui-ux-developer
+**What:** every other notice opens and closes by its height. Above a design's wall the notice itself is gone in one frame, and only the wall eases into the room.
+**Who:** anyone who closes a notice or lets one time out on a design · **Seen:** visible
+**Happens:** every time a notice goes there · **Effect:** a small snap; nothing is lost or blocked
+**Why not fixed now:** closing it by height made the boards jump 20 px on one frame when a notice appeared (`wall-shift`, page 1400 dark), and the boards must stay still
+**Fix prompt:**
+> Give the design view's notices (`createNotices({ still: true })` in `src/ui/wall/design-view.ts`) a leaving animation that does not change layout frame by frame, or make `easeShift` in `src/ui/wall/shift-ease.ts` and the camera follow a height animation without a late frame. `node test/ui/visual/shoot.mjs '^wall-shift$' --out <dir>` must stay green, then run the four gates.

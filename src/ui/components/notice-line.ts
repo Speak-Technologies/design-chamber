@@ -7,6 +7,7 @@ import type { BannerTone } from '@openchamber/sdk/ui';
 import { h, type Child } from './dom.ts';
 import { icon } from './icons.ts';
 import { bannerWithActions } from './kit.ts';
+import { foldBlock } from './motion.ts';
 
 export type NoticeLine = {
   tone: BannerTone;
@@ -36,14 +37,15 @@ export const noticeLine = (input: NoticeLine): HTMLElement => {
   const paint = (): void => {
     toggle.setAttribute('aria-expanded', String(open));
     toggle.title = open ? 'Show less' : input.title;
-    body.hidden = !open;
   };
   toggle.addEventListener('click', () => {
     open = !open;
     paint();
+    foldBlock(body, open);
     input.onToggle(open);
   });
   title.replaceChildren(toggle);
+  body.hidden = !open;
   paint();
   return el;
 };

@@ -947,8 +947,9 @@ body {
   gap: 6px;
   padding: 0 var(--dc-s3);
 }
-.dc-notices:not(:empty) {
-  padding-top: var(--dc-s2);
+/* The space above the first one is its own margin, so it closes with it (components/motion.ts). */
+.dc-notices > :first-child {
+  margin-top: var(--dc-s2);
 }
 .dc-viewing {
   display: flex;
@@ -3340,11 +3341,30 @@ summary.dc-checks-group-title:focus-visible {
   border-right: 1px solid var(--dc-hair);
   background: var(--oc-bg);
 }
+/* Closed, it is out of the layout and off to the left, so the designs have its room at once while it slides away. */
 .dc-library-body[data-sidebar='closed'] > .dc-side {
-  display: none;
+  position: absolute;
+  z-index: 30;
+  inset: 0 auto 0 0;
+  transform: translateX(-100%);
+  visibility: hidden;
+}
+/* `data-slide`: opened or closed by hand (library-view.ts). */
+.dc-library-body[data-slide='true'] > .dc-side {
+  transition: transform var(--dc-motion-in-panel) var(--dc-ease-enter);
+}
+.dc-library-body[data-slide='true'][data-sidebar='closed'] > .dc-side {
+  transition:
+    transform var(--dc-motion-out-panel) var(--dc-ease-exit),
+    visibility 0s var(--dc-motion-out-panel);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-library-body[data-slide='true'] > .dc-side {
+    transition: none !important;
+  }
 }
 /* Under 900 px the sidebar floats over the grid instead of squeezing it. */
-.dc-library-body[data-narrow='true'][data-sidebar='open'] > .dc-side {
+.dc-library-body[data-narrow='true'] > .dc-side {
   position: absolute;
   z-index: 30;
   inset: 0 auto 0 0;

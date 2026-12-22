@@ -16,6 +16,7 @@ import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
 import type { NewPrefill } from '../types/registry.ts';
 import type { DesignSummary } from '../../shared/types.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
+import { markMoving } from '../components/motion.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
 import { designPlate, designSystemChip, mountDesignRow, type DesignRowView } from '../components/design-row.ts';
 import { createScope, h } from '../components/dom.ts';
@@ -266,7 +267,10 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
   };
   const setSidebar = (open: boolean): void => {
     sidebarWanted = open;
+    // It slides when it is opened or closed by hand, not when the window's width decides (styles.css).
+    body.dataset.slide = 'true';
     paintSidebarState();
+    markMoving(sidebar.el);
   };
   const toggleSidebar = (): void => {
     setSidebar(!sidebarOpen());
@@ -277,6 +281,7 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
     const next = width > 0 && width < SIDEBAR_MIN_PAGE_WIDTH;
     if (next === narrow) return;
     narrow = next;
+    delete body.dataset.slide;
     paintSidebarState();
   });
   sizeWatcher.observe(el);

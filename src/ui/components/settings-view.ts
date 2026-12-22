@@ -43,6 +43,7 @@ import { append, createScope, errorText, h } from './dom.ts';
 import { textField } from './fields.ts';
 import { banner, btn, loadingRow } from './kit.ts';
 import { systems as systemsStore, type SystemsState } from './systems-store.ts';
+import { foldDetails } from './motion.ts';
 
 export type SettingsHandle = { dispose: () => void };
 
@@ -404,7 +405,9 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
       );
     }
     // Native <details>: keyboard and screen reader behaviour for free. Its open state survives a repaint (Copy repaints).
-    const outside = h('details', { class: 'dc-more', 'data-agent-outside': '' }, h('summary', { class: 'dc-more-summary' }, OUTSIDE_TITLE), h('div', { class: 'dc-more-body' }, h('p', { class: 'dc-settings-p' }, OUTSIDE_TEXT), guide, snippetBlock));
+    const outsideBody = h('div', { class: 'dc-more-body' }, h('p', { class: 'dc-settings-p' }, OUTSIDE_TEXT), guide, snippetBlock);
+    const outside = h('details', { class: 'dc-more', 'data-agent-outside': '' }, h('summary', { class: 'dc-more-summary' }, OUTSIDE_TITLE), outsideBody);
+    foldDetails(outside, outsideBody);
     outside.open = outsideOpen;
     outside.addEventListener('toggle', () => {
       outsideOpen = outside.open;

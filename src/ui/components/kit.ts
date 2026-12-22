@@ -37,7 +37,16 @@ export const btn = (options: BtnOptions): BtnHandle => {
   const ring = h('span', { class: 'oc-sdk-spinner-ring', 'aria-hidden': 'true' });
   let glyph: SVGElement | null = options.icon ? icon(options.icon, 14) : null;
   let glyphName = options.icon;
+  let widthHeld = false;
   const paint = (): void => {
+    // A button keeps the width it had when it got busy, whatever its label says while it works.
+    if (state.loading && el.dataset.loading !== 'true' && el.isConnected) {
+      el.style.minWidth = `${el.offsetWidth}px`;
+      widthHeld = true;
+    } else if (!state.loading && widthHeld) {
+      el.style.minWidth = '';
+      widthHeld = false;
+    }
     if (state.icon !== glyphName) {
       const next = state.icon ? icon(state.icon, 14) : null;
       if (glyph && next) glyph.replaceWith(next);
@@ -54,6 +63,9 @@ export const btn = (options: BtnOptions): BtnHandle => {
     if (state.title) el.title = state.title;
     else el.removeAttribute('title');
     ring.hidden = !state.loading;
+    // The ring takes the icon's place; with no icon it sits over the label, which keeps its room and its name.
+    glyph?.toggleAttribute('data-dc-busy-hidden', Boolean(state.loading));
+    el.toggleAttribute('data-ring-over', Boolean(state.loading) && glyph === null);
   };
   append(el, ring, glyph, label, options.chevron ? icon('chevron', 14) : null);
   el.addEventListener('click', (event) => {
@@ -387,6 +399,9 @@ const installModalKeys = (): void => {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+/** Docks whose sheet closed in the task that is running. */
+const emptied = new WeakSet<HTMLElement>();
+
 /**
  * A panel over (`full`, `side`, `dialog`, `bottom`) or inside (`dock`) `host`. Modal variants trap Tab, close on
  * Escape and on a scrim click (a `dialog` only while nothing in it has been edited), and give focus back to what
@@ -415,12 +430,18 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   const el = h('div', { class: 'dc-sheet', 'data-variant': options.variant }, scrim, panel);
 
   const scope = createScope();
+  // A dock emptied in this same task is being refilled: the next drawer takes the old one's place without sliding in.
+  const refills = options.variant === 'dock' && emptied.has(host);
   let closed = false;
   let swiped = false;
   const dismiss = (): void => {
     if (closed) return;
     closed = true;
     scope.dispose();
+    if (options.variant === 'dock') {
+      emptied.add(host);
+      queueMicrotask(() => emptied.delete(host));
+    }
     leaveMotion(el, 'sheet', { target: panel, trigger: boxOf(from.element), lift: options.variant === 'dock', swiped });
     options.onClose?.();
     if (modal) returnFocus?.focus();
@@ -475,7 +496,7 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   queueMicrotask(() => {
     if (closed) return;
     // Now that the caller has put its content in: the panel is at its size and can be measured.
-    enterMotion(el, 'sheet', from.box, panel);
+    if (!refills) enterMotion(el, 'sheet', from.box, panel);
     // The first control that can really take focus: a hidden file input (the References drawer has one) would swallow the call.
     const first = [...body.querySelectorAll<HTMLElement>('input,textarea,select,button')].find((node) => !node.hidden && !(node instanceof HTMLInputElement && node.type === 'hidden') && !(node as HTMLButtonElement).disabled);
     (first ?? panel).focus({ preventScroll: true });

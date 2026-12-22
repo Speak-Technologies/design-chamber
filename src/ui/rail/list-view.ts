@@ -92,6 +92,7 @@ import { designCountLabel } from '../model/settings-model.ts';
 import { swatchLookup } from '../model/systems-model.ts';
 import { openNewSystemSheet } from '../systems/new-system-sheet.ts';
 import { toast } from '../components/actions.ts';
+import { foldBlock } from '../components/motion.ts';
 
 export type ListViewOptions = {
   actions: ActionContext;
@@ -400,8 +401,10 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const newSystem = (source?: 'existing'): void => openNewSystemSheet(options.actions.host, { ...(source ? { source } : {}), onMade: (result) => options.actions.onOpenSystem?.(result.id) });
 
   const setFiltersOpen = (open: boolean): void => {
+    const changes = filtersOpen !== open;
     filtersOpen = open;
-    filterArea.hidden = !open;
+    if (changes) foldBlock(filterArea, open);
+    else filterArea.hidden = !open;
     filtersButton.setAttribute('aria-expanded', String(open));
     syncChips();
   };

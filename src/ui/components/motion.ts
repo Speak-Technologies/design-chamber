@@ -152,6 +152,131 @@ export const leaveMotion = (el: HTMLElement, kind: MotionKind, options: LeaveOpt
   });
 };
 
+/** Say that `el` is moving by a transition of its own, until it has stopped (anything waiting for the interface to be still looks for this). */
+export const markMoving = (el: HTMLElement): void => {
+  el.setAttribute('data-dc-motion', 'slide');
+  whenStill(el, () => el.removeAttribute('data-dc-motion'));
+};
+
+// ---------------------------------------------------------------- opening and closing by height
+
+/** The times and curves of styles/motion.css, for the animations started from here. */
+const FOLD_IN = { duration: 170, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' };
+const FOLD_OUT = { duration: 130, easing: 'cubic-bezier(0.4, 0, 1, 1)' };
+
+const folding = new WeakMap<HTMLElement, Animation>();
+
+/** The size of a block as it is now (part way through, if it is moving). */
+const sizeOf = (el: HTMLElement): Record<string, string> => {
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+  if (!style) return {};
+  const { height, paddingTop, paddingBottom, borderTopWidth, borderBottomWidth, marginTop, marginBottom, opacity } = style;
+  // The computed height keeps its fraction and ignores any scale the element is under; `auto` only for an inline box.
+  return { height: height.endsWith('px') ? height : `${el.offsetHeight}px`, minHeight: '0px', paddingTop, paddingBottom, borderTopWidth, borderBottomWidth, marginTop, marginBottom, opacity };
+};
+
+/** The gap a flex or grid column still keeps for a block that has folded to nothing. */
+const gapBeside = (el: HTMLElement): number => {
+  const parent = el.parentElement;
+  const view = el.ownerDocument.defaultView;
+  if (!parent || !view) return 0;
+  const style = view.getComputedStyle(parent);
+  const column = (style.display.includes('flex') && style.flexDirection.startsWith('column')) || style.display.includes('grid');
+  const gap = column ? parseFloat(style.rowGap) || 0 : 0;
+  const shares = [...parent.children].some((child) => child !== el && view.getComputedStyle(child).display !== 'none' && view.getComputedStyle(child).position !== 'absolute');
+  return shares ? gap : 0;
+};
+
+/** Open `el` from nothing, or close it to nothing, then `done`. At once with reduced motion or off the page. */
+const fold = (el: HTMLElement, opening: boolean, done: () => void, from?: Record<string, string>): void => {
+  const running = folding.get(el);
+  const now = from ?? (running ? sizeOf(el) : null);
+  running?.cancel();
+  folding.delete(el);
+  const rest = (): void => {
+    el.style.overflow = '';
+    el.style.boxSizing = '';
+    el.removeAttribute('data-dc-motion');
+  };
+  if (reducedMotion(el) || !el.isConnected || typeof el.animate !== 'function') {
+    rest();
+    return done();
+  }
+  el.style.boxSizing = 'border-box';
+  const whole = sizeOf(el);
+  const folded = { height: '0px', minHeight: '0px', paddingTop: '0px', paddingBottom: '0px', borderTopWidth: '0px', borderBottomWidth: '0px', marginTop: `${-gapBeside(el)}px`, marginBottom: '0px', opacity: '0' };
+  el.style.overflow = 'clip';
+  el.setAttribute('data-dc-motion', 'fold');
+  const animation = el.animate([now ?? (opening ? folded : whole), opening ? whole : folded], { ...(opening ? FOLD_IN : FOLD_OUT), id: 'dc-collapse', fill: 'forwards' });
+  folding.set(el, animation);
+  const end = (): void => {
+    if (folding.get(el) !== animation) return;
+    clearTimeout(timer);
+    folding.delete(el);
+    rest();
+    done();
+    animation.cancel();
+  };
+  const timer = setTimeout(end, GHOST_TIMEOUT_MS);
+  void animation.finished.then(end, () => undefined);
+};
+
+/** Out of reach while it is closing: not clicked, not focused, not read. */
+const reach = (el: HTMLElement, on: boolean): void => {
+  el.inert = !on;
+  if (on) el.removeAttribute('aria-hidden');
+  else el.setAttribute('aria-hidden', 'true');
+};
+
+/** Show or hide a block (its `hidden` flag) by its height. */
+export const foldBlock = (el: HTMLElement, open: boolean): void => {
+  if (open) el.hidden = false;
+  reach(el, open);
+  fold(el, open, () => {
+    el.hidden = !open;
+    reach(el, true);
+  });
+};
+
+/** A `<details>` whose content opens and closes by its height. It stays `open` until the content has closed. */
+export const foldDetails = (details: HTMLDetailsElement, content: HTMLElement): void => {
+  details.querySelector(':scope > summary')?.addEventListener('click', (event) => {
+    if (event.defaultPrevented || reducedMotion(details)) return;
+    event.preventDefault();
+    const open = !details.open || details.hasAttribute('data-dc-closing');
+    details.toggleAttribute('data-dc-closing', !open);
+    if (open) details.open = true;
+    reach(content, open);
+    fold(content, open, () => {
+      reach(content, true);
+      if (open) return;
+      details.open = false;
+      details.removeAttribute('data-dc-closing');
+    });
+  });
+};
+
+/** A notice that has just been put in place opens where it sits. */
+export const foldIn = (el: HTMLElement): void => fold(el, true, () => undefined);
+
+/** A notice repainted while it was still opening: the new one carries on from where the old one had got to. */
+export const foldSwap = (old: HTMLElement, next: HTMLElement): void => {
+  const running = folding.get(old);
+  const from = running ? sizeOf(old) : null;
+  running?.cancel();
+  folding.delete(old);
+  old.replaceWith(next);
+  if (from) fold(next, true, () => undefined, from);
+};
+
+/** A notice leaving: a copy with no names, out of reach, closes where it was. */
+export const foldOut = (el: HTMLElement): void => {
+  if (!el.isConnected || reducedMotion(el) || typeof el.animate !== 'function') return el.remove();
+  const { ghost } = copyOf(el, [el, ...el.querySelectorAll<HTMLElement>('*')]);
+  el.replaceWith(ghost);
+  fold(ghost, false, () => ghost.remove());
+};
+
 // ---------------------------------------------------------------- swipe a bottom sheet away
 
 /** How far a finger moves before a press on the sheet's heading counts as a drag. */
