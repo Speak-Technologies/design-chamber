@@ -695,7 +695,7 @@ export const run = async (helpers) => {
       const pin = await m.world(pins[0].x, pins[0].y);
       const { s } = await t.camera();
       const scale = size === RAIL ? Math.max(0.5, s) : s;
-      const at = { x: pin.x - 60, y: Math.round(pin.y + 46 / scale) };
+      const at = { x: pin.x - 60, y: Math.round(pin.y + 80 / scale) };
       await m.write([words(at, 'Under a pin')]);
       await p.settle(500);
       await m.double(await m.screen(at.x + 20, at.y + 14));
