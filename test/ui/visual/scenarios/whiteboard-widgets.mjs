@@ -7,6 +7,8 @@
 //   insert   Insert, Counter / Checklist / Timer
 //   rail     320 and 480 px
 //   phone    390 px, coarse pointer: a tap ticks a row and starts the timer
+//   present  ticks and timers work while presenting, by mouse, keyboard and finger, and nothing else does; Present's keys
+//            and swipes are its own; a locked widget and a read-only board stay as they are (a timer still runs)
 // Light and dark. WB_WIDGETS=<part> runs one part (development only).
 
 const ITEM = 'window.frames[0].__dcFake.whiteboards';
@@ -34,13 +36,35 @@ const BOARD = JSON.stringify({
   ],
 });
 
+// Two sections to present, with the widgets in them, and a checklist that is in neither.
+const list = (id, x, y, title, inside, extra = {}) => ({ id, type: 'widget', widget: 'checklist', x, y, w: 300, title, tasks: [{ text: 'Book the room', done: true }, { text: 'Send the invites' }], ...(inside === null ? {} : { in: inside }), ...extra });
+const SHOW = {
+  schema: 'design-chamber/board@1',
+  pages: [
+    {
+      id: 'p_w',
+      title: 'Workshop',
+      items: [
+        { id: 'sec_a', type: 'section', x: 0, y: 0, w: 640, h: 420, title: 'Agenda', color: 'gray' },
+        { ...note('n1', 30, 250, 'pink', 'Faster sign up'), in: 'sec_a' },
+        { id: 'w_count', type: 'widget', widget: 'counter', x: 30, y: 60, w: 240, h: 160, section: 'sec_a', in: 'sec_a' },
+        list('w_list', 310, 60, 'Before Friday', 'sec_a'),
+        { id: 'sec_b', type: 'section', x: 760, y: 0, w: 640, h: 420, title: 'Time box', color: 'blue' },
+        { id: 'w_timer', type: 'widget', widget: 'timer', x: 790, y: 60, w: 260, h: 176, seconds: 90, in: 'sec_b' },
+        list('w_locked', 1070, 60, 'Agreed', 'sec_b', { lock: true }),
+        list('w_out', 0, 700, 'Not on a slide', null),
+      ],
+    },
+  ],
+};
+
 export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   const only = process.env.WB_WIDGETS ?? '';
   const part = (name) => only === '' || only === name;
 
-  const open = async (surface, width, height, theme, label, extra = {}) => {
+  const open = async (surface, width, height, theme, label, extra = {}, board = BOARD) => {
     const p = await openPage({ width, height, surface, theme, label, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' }, ...extra });
-    await p.host(`${ITEM}.seed(); ${ITEM}.agentWrite('blank-board', ${JSON.stringify(BOARD)}); true`);
+    await p.host(`${ITEM}.seed(); ${ITEM}.agentWrite('blank-board', ${JSON.stringify(board)}); true`);
     await p.waitFor('return !!doc.querySelector("[data-slug=\\"blank-board\\"]")', 'the board in the library');
     await p.click('[data-slug="blank-board"] button');
     await p.waitFor('return !!doc.querySelector(".dc-wb-chrome") && doc.querySelector(".dc-wb-chrome").getAttribute("aria-busy") === "false" && !doc.querySelector(".dc-wb-chrome").hidden', 'the board to load');
@@ -82,6 +106,36 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   const names = (p) => p.guest('return [...doc.querySelectorAll("[aria-label]")].map((n) => n.getAttribute("aria-label")).filter((l) => /^(Counter|Checklist|Timer|Widget)/.test(l))');
   const timerText = async (p) => (await names(p)).find((n) => n.startsWith('Timer')) ?? '';
   const buttonText = (p, key) => p.guest(`return doc.querySelector('[data-key="${key}"]')?.textContent ?? null`);
+
+  // ---- Present ----
+  const presenting = (p) => p.guest('return !!doc.querySelector(".dc-wb-frame[data-presenting]")');
+  const startPresent = async (p, surface) => {
+    if (surface === 'page') await p.click('.dc-wb-bar button', { text: 'Present' });
+    else {
+      await p.click('.dc-wb-bar [aria-label="More board actions"]', { wait: 300 });
+      await p.click('[role=menu] [role=menuitem]', { text: 'Present' });
+    }
+    await p.waitFor('return !!doc.querySelector(".dc-wb-frame[data-presenting]")', 'Present');
+    await sleep(700);
+  };
+  const counter = (p) => p.guest('return doc.querySelector(".dc-wb-present .dc-present-counter")?.textContent ?? ""');
+  const onSection = async (p, n) => (await counter(p))?.startsWith(`${n} `);
+  const controls = (p) => p.guest('return [...doc.querySelectorAll(".dc-wb-present-control")].map((b) => b.getAttribute("aria-label") + (b.hasAttribute("aria-checked") ? (b.getAttribute("aria-checked") === "true" ? " [x]" : " [ ]") : "")).join(" | ")');
+  const focused = (p) => p.guest('return doc.activeElement?.getAttribute("aria-label") ?? doc.activeElement?.className ?? ""');
+  const enter = async (p) => {
+    await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await sleep(250);
+  };
+  const swipe = async (p, from, dx) => {
+    await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
+    for (let n = 1; n <= 6; n += 1) await p.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (dx * n) / 6, y: from.y }] });
+    await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(700);
+  };
+  const done = async (p, id) => (await fileItem(p, id))?.tasks?.map((task) => (task.done === true ? 'x' : '-')).join('') ?? '';
+  const covered = (p, point) => p.guest(`const c = doc.querySelector('.dc-wb-present-cover').getBoundingClientRect(); return !(${point.x} >= c.left && ${point.x} <= c.right && ${point.y} >= c.top && ${point.y} <= c.bottom)`);
+  const row = (p, id, n) => at(p, id, 150, 52 + n * 44 + 22);
 
   for (const theme of ['dark', 'light']) {
     const p = await open('page', 1400, 900, theme, `widgets page ${theme}`);
@@ -202,6 +256,136 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await r.shot(`wb-widgets-rail-${width}-${theme}-3-edit-list`);
         await r.close();
       }
+    }
+
+    if (part('present')) {
+      const tag = `wb-widgets-present-${theme}`;
+      const s = await open('page', 1400, 900, theme, `widgets present ${theme}`, {}, JSON.stringify(SHOW));
+      await s.guest(`${ED}.view.fit('all'); return true`);
+      await sleep(500);
+      await startPresent(s, 'page');
+      check(await onSection(s, 1), `${theme}: Present starts at the first section (${await counter(s)})`);
+      check((await controls(s)) === 'Book the room, Before Friday [x] | Send the invites, Before Friday [ ]', `${theme}: only this section’s controls are offered (${await controls(s)})`);
+      const whole = await items(s);
+      // The mouse.
+      const second = await row(s, 'w_list', 1);
+      await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: second.x, y: second.y });
+      await sleep(150);
+      check((await s.guest(`return ${ED}.view.element.style.cursor`)) === 'pointer', `${theme}: a hand over a row`);
+      await click(s, second);
+      await checkSoon(async () => (await done(s, 'w_list')) === 'xx', `${theme}: a click ticks a row while presenting, and it is saved`);
+      check((await controls(s)).includes('Send the invites, Before Friday [x]'), `${theme}: its button says it is ticked`);
+      // Nothing else is touched: a note, a double click, a drag from a row.
+      await click(s, await at(s, 'n1', 60, 60));
+      check((await s.guest(`return ${ED}.view.selection().length`)) === 0, `${theme}: a click on a note selects nothing`);
+      const from = await row(s, 'w_list', 0);
+      await drag(s, from, { x: from.x + 40, y: from.y + 30 });
+      check((await done(s, 'w_list')) === 'xx' && (await fileItem(s, 'w_list'))?.x === 310 && (await onSection(s, 1)), `${theme}: a drag from a row moves and ticks nothing`);
+      // A swipe with the mouse that starts on a row turns the section and ticks nothing.
+      await drag(s, from, { x: from.x - 260, y: from.y + 6 });
+      await checkSoon(() => onSection(s, 2), `${theme}: a swipe from a widget goes to the next section`);
+      check((await done(s, 'w_list')) === 'xx', `${theme}: and ticks nothing`);
+      await s.key('ArrowLeft');
+      await sleep(700);
+      // The keyboard: Tab to the controls, Space and Enter press them, the arrows stay Present's.
+      await s.guest('doc.querySelector(".dc-wb-present").focus(); return true');
+      await s.key('Tab');
+      check((await focused(s)) === 'Book the room, Before Friday', `${theme}: Tab reaches the first row (${await focused(s)})`);
+      await s.key(' ', { code: 'Space' });
+      await checkSoon(async () => (await done(s, 'w_list')) === '-x', `${theme}: Space unticks it`);
+      check((await onSection(s, 1)) && (await focused(s)) === 'Book the room, Before Friday', `${theme}: without turning the section or losing the keys`);
+      await enter(s);
+      await checkSoon(async () => (await done(s, 'w_list')) === 'xx', `${theme}: Enter ticks it again`);
+      await s.shot(`${tag}-01-keyboard`);
+      await s.key('ArrowRight');
+      await checkSoon(() => onSection(s, 2), `${theme}: the right arrow still goes on from a widget’s button`);
+      await sleep(700);
+      check((await focused(s)).startsWith('Present: '), `${theme}: and Present keeps the keyboard when that button goes (${await focused(s)})`);
+      check((await controls(s)) === 'Start timer | Reset timer | Book the room, Agreed [x] | Send the invites, Agreed [ ]', `${theme}: the second section’s controls (${await controls(s)})`);
+      // The timer, and a locked checklist beside it.
+      await click(s, await at(s, 'w_timer', 70, 176 - 34));
+      await checkSoon(async () => (await controls(s)).startsWith('Pause timer'), `${theme}: a click starts the timer`);
+      await click(s, await row(s, 'w_locked', 1));
+      await checkSoon(async () => (await s.guest('return doc.querySelector(".dc-wb-present .dc-present-bar").textContent')).includes('Unlock the widget to change it.'), `${theme}: a locked widget says why, on the bar`);
+      check((await done(s, 'w_locked')) === 'x-', `${theme}: and stays as it was`);
+      await sleep(1200);
+      await s.shot(`${tag}-02-timer-and-locked`);
+      await s.guest('doc.querySelector(\'.dc-wb-present-control[aria-label="Reset timer"]\').focus(); return true');
+      await enter(s);
+      await checkSoon(async () => (await controls(s)).startsWith('Start timer'), `${theme}: Enter on Reset starts over`);
+      // The checklist that is on no section can't be reached.
+      const out = await row(s, 'w_out', 1);
+      if (out.y < 900) {
+        check(await covered(s, out), `${theme}: the other checklist is covered`);
+        await click(s, out);
+      }
+      check((await done(s, 'w_out')) === 'x-', `${theme}: and nothing covered can be pressed`);
+      const after = await items(s);
+      // Saving may write an item's keys in another order, so they're compared sorted.
+      const plain = (item) => JSON.stringify(item, (_, v) => (v !== null && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
+      const changed = after.flatMap((item, n) => (plain(item) === plain(whole[n]) ? [] : [`${item.id}: ${plain(whole[n])} -> ${plain(item)}`]));
+      check(after.length === whole.length && changed.length === 1 && changed[0].startsWith('w_list: '), `${theme}: only the ticked checklist changed (${changed.join(' ; ')})`);
+      await s.key('Escape');
+      await checkSoon(async () => !(await presenting(s)), `${theme}: Escape leaves Present`);
+      check((await s.guest('return doc.querySelectorAll(".dc-wb-present-control").length')) === 0, `${theme}: and the buttons are gone`);
+      await sleep(400);
+      // The last tick is one step of Undo.
+      await s.guest(`${ED}.view.element.focus(); return true`);
+      await s.key('z', { code: 'KeyZ', ctrl: true });
+      await checkSoon(async () => (await done(s, 'w_list')) === '-x', `${theme}: one Undo takes back one tick`);
+      await s.close();
+
+      // A board that can't be changed: a tick is refused, a timer still runs.
+      const brief = SHOW.pages.map((page) => ({ ...page, items: page.items.map((item) => (item.id === 'w_timer' ? { ...item, seconds: 8 } : item)) }));
+      const r = await open('page', 1400, 900, theme, `widgets present read-only ${theme}`, {}, JSON.stringify({ ...SHOW, schema: 'design-chamber/board@2', pages: brief }));
+      await r.guest(`${ED}.view.fit('all'); return true`);
+      await sleep(500);
+      await startPresent(r, 'page');
+      await click(r, await row(r, 'w_list', 1));
+      await checkSoon(async () => (await r.guest('return doc.querySelector(".dc-wb-present .dc-present-bar").textContent')).includes('This board can’t be changed right now.'), `${theme}: a read-only board says why`);
+      check((await done(r, 'w_list')) === 'x-', `${theme}: and stays read-only`);
+      await r.shot(`${tag}-03-read-only`);
+      await r.key('ArrowRight', { focus: '.dc-wb-present' });
+      await sleep(700);
+      await click(r, await at(r, 'w_timer', 70, 176 - 34));
+      await checkSoon(async () => (await controls(r)).startsWith('Pause timer'), `${theme}: its timer still runs`);
+      // The pointer rests, the bar goes away, and the end of the countdown brings it back to say so.
+      await r.waitFor('return doc.querySelector(".dc-wb-present").dataset.bar === "hidden"', 'the idle bar to hide');
+      await r.waitFor('return doc.querySelector(".dc-wb-present .dc-present-bar").textContent.includes("Time’s up.")', 'the timer to end', 12000);
+      check((await r.guest('return doc.querySelector(".dc-wb-present").dataset.bar')) === 'shown', `${theme}: a hidden bar comes back to say time’s up`);
+      check((await controls(r)).startsWith('Start timer'), `${theme}: and the button offers Start again`);
+      await r.close();
+
+      // The narrow rail: the same rows, scaled down.
+      const rail = await open('panel', 320, 720, theme, `widgets present rail ${theme}`, {}, JSON.stringify(SHOW));
+      await rail.guest(`${ED}.view.fit('all'); return true`);
+      await sleep(500);
+      await startPresent(rail, 'panel');
+      await click(rail, await row(rail, 'w_list', 1));
+      await checkSoon(async () => (await done(rail, 'w_list')) === 'xx', `${theme}: a click ticks a row on the 320 px rail`);
+      await rail.guest('doc.querySelector(".dc-wb-present").focus(); return true');
+      await rail.key('Tab');
+      check((await focused(rail)) === 'Book the room, Before Friday', `${theme}: and Tab reaches it there`);
+      await rail.shot(`${tag}-06-rail-320`);
+      await rail.close();
+
+      // A finger, on a phone.
+      const t = await open('page', 390, 780, theme, `widgets present phone ${theme}`, { device: PHONE.device }, JSON.stringify(SHOW));
+      await t.guest(`${ED}.view.fit('all'); return true`);
+      await sleep(500);
+      await startPresent(t, 'panel');
+      await tap(t, await row(t, 'w_list', 1));
+      await checkSoon(async () => (await done(t, 'w_list')) === 'xx', `${theme}: a tap ticks a row on a phone`);
+      check(await onSection(t, 1), `${theme}: and stays on the section`);
+      await t.shot(`${tag}-04-phone`);
+      await swipe(t, await row(t, 'w_list', 0), -200);
+      await checkSoon(() => onSection(t, 2), `${theme}: a swipe from a widget turns the section`);
+      check((await done(t, 'w_list')) === 'xx', `${theme}: and ticks nothing`);
+      await tap(t, await at(t, 'w_timer', 70, 176 - 34));
+      await checkSoon(async () => (await controls(t)).startsWith('Pause timer'), `${theme}: a tap starts the timer`);
+      await sleep(1200);
+      await t.shot(`${tag}-05-phone-timer`);
+      await t.close();
     }
 
     if (part('phone')) {

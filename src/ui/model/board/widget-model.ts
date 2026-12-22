@@ -11,13 +11,14 @@ import {
   WIDGET_TASK_TEXT_MAX,
   WIDGET_TASKS_MAX,
   widgetControls,
+  widgetKind,
   type TimerShown,
   type WidgetControl,
   type WidgetTask,
 } from '../../../shared/board/widgets.ts';
 import type { JsonObject } from '../../../shared/types.ts';
 import { dropContainer } from './commit-ops.ts';
-import { boxHasPoint, roundUnit, toFrameSpace, type Frame, type Point } from './geometry.ts';
+import { boxHasPoint, centerOf, rotatePoint, roundUnit, toFrameSpace, type Box, type Frame, type Point } from './geometry.ts';
 import { newId, toolTable, type ToolItem } from './tools/create.ts';
 
 export const WIDGET_WORDS: Readonly<Record<BoardWidgetKind, string>> = Object.freeze({ counter: 'Counter', checklist: 'Checklist', timer: 'Timer' });
@@ -52,6 +53,34 @@ export const controlAt = (item: BoardItem, frame: Frame, point: Point): WidgetCo
   const local = toFrameSpace(frame, point);
   return widgetControls(item, frame).find((control) => boxHasPoint(control.box, local)) ?? null;
 };
+
+// ---- Present ----
+
+/** A control of a widget on the section being presented: its middle and size in board units, and the item's turn. */
+export type StageControl = { id: string; control: WidgetControl['id']; center: Point; w: number; h: number; rotation: number };
+
+/** What is covered while presenting takes no press: `box` is the section on show, null for the whole board page. */
+export const onStage = (box: Box | null, point: Point): boolean => box === null || boxHasPoint(box, point);
+
+/** The controls on show, in reading order (widgets by top then left, each one's controls as drawn). */
+export const stageControls = (items: readonly BoardItem[], frameOf: (id: string) => Frame | undefined, box: Box | null): StageControl[] =>
+  items
+    .flatMap((item) => {
+      const frame = widgetKind(item) === null ? undefined : frameOf(item.id);
+      return frame === undefined ? [] : [{ item, frame }];
+    })
+    .sort((a, b) => a.frame.y - b.frame.y || a.frame.x - b.frame.x)
+    .flatMap(({ item, frame }) =>
+      widgetControls(item, frame).map((control) => ({
+        id: item.id,
+        control: control.id,
+        center: rotatePoint(centerOf(control.box), centerOf(frame), frame.rotation),
+        w: control.box.w,
+        h: control.box.h,
+        rotation: frame.rotation,
+      })),
+    )
+    .filter((control) => onStage(box, control.center));
 
 // ---- edits ----
 

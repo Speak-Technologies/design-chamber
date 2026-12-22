@@ -199,6 +199,7 @@ never by writing a file itself.
 - **Keyboard:** select a widget and press Enter: a timer starts or pauses, a checklist opens its list, a counter opens
   its section menu.
 - **Locked or read only:** nothing can be ticked or changed; a timer still runs.
+- **While presenting:** ticks and timers work on the section on show ([Present](present-and-slides.md)).
 - **Editing at the same time as the agent:** if a checklist changed while its list was open, yours is saved and a message
   says Undo brings the other back.
 - **A widget this version doesn't have** (for example `poll`) still opens. It is a grey box saying it isn't available,

@@ -20,12 +20,14 @@ import {
   type TimerShown,
   type WidgetControl,
 } from '../../../shared/board/widgets.ts';
+import type { Rect } from '../../../shared/types.ts';
 import { h } from '../../components/dom.ts';
 import { btn, openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
 import { icon } from '../../components/icons.ts';
 import type { Point } from '../../model/board/geometry.ts';
-import { controlAt, draftTasks, lengthOps, listOps, parseLength, readTimers, runTimer, scopeOps, timerShown, toggleTaskOps, type TaskDraft, type Timers } from '../../model/board/widget-model.ts';
+import { controlAt, draftTasks, lengthOps, listOps, onStage, parseLength, readTimers, runTimer, scopeOps, stageControls, timerShown, toggleTaskOps, type TaskDraft, type Timers } from '../../model/board/widget-model.ts';
 import type { ExtraControl } from '../chrome/port.ts';
+import type { PresentControls, PresentPorts } from '../present.ts';
 import type { BoardView } from '../render/board-view-types.ts';
 
 export type WidgetsDeps = {
@@ -54,6 +56,11 @@ export type Widgets = {
   activate: (id: string, world: Point) => boolean;
   /** Open a checklist's editor (a new one starts there). */
   editList: (id: string) => void;
+  /**
+   * Present (WB AD-22): ticks and timers keep working on the section on show, and nothing else does. A finger or the
+   * mouse presses the drawn control; the keyboard and screen readers get a button over each one.
+   */
+  present: (ports: PresentPorts) => PresentControls;
   dispose: () => void;
 };
 
@@ -80,6 +87,12 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
   const drawn = new Map<string, string>();
   let popover: PopoverHandle | null = null;
   let closeMenu: (() => void) | null = null;
+  /** Present, while it is on. */
+  let stage: { ports: PresentPorts; box: Rect | null; buttons: Map<string, HTMLButtonElement> } | null = null;
+
+  // Presenting, the editor's notices and its screen reader region are away: Present's bar says it instead.
+  const note = (text: string, tone: 'info' | 'warning', key?: string): void => (stage === null ? deps.say(text, tone, key) : stage.ports.say(text));
+  const tell = (text: string): void => (stage === null ? deps.announce(text) : stage.ports.announce(text));
 
   const anchor = h('span', { class: 'dc-wb-widget-anchor', tabindex: '-1', 'aria-label': 'Widget' });
   anchor.addEventListener('focus', () => element.focus({ preventScroll: true }));
@@ -106,7 +119,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
   const edit = (item: BoardItem, ops: BoardOp[], label: string): boolean => {
     const why = locked(item);
     if (why !== null) {
-      deps.say(why, 'info', 'widget-locked');
+      note(why, 'info', 'widget-locked');
       return false;
     }
     return ops.length === 0 || deps.commit(ops, label);
@@ -134,10 +147,11 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
       if (before === text) continue;
       drawn.set(id, text);
       view.refresh?.([id]);
+      sync();
       // Said once, and only for one that ran out while the board was open; not for a widget since removed or set to another length.
       const item = shown.phase === 'done' && before?.startsWith('running') === true ? deps.find(id) : undefined;
       if (item !== undefined && timerSecondsOf(item) === entry.seconds) {
-        deps.say('Time’s up.', 'info', 'widget-timer');
+        note('Time’s up.', 'info', 'widget-timer');
         deps.changed();
       }
     }
@@ -160,7 +174,8 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     drawn.set(id, `${shown?.phase ?? 'idle'} ${shown?.seconds ?? 0}`);
     save();
     view.refresh?.([id]);
-    deps.announce(shown?.phase === 'paused' ? `Timer paused with ${formatClock(shown.seconds)} left` : `Timer running, ${formatClock(shown?.seconds ?? 0)} left`);
+    sync();
+    tell(shown?.phase === 'paused' ? `Timer paused with ${formatClock(shown.seconds)} left` : `Timer running, ${formatClock(shown?.seconds ?? 0)} left`);
     watch();
     deps.changed();
   };
@@ -173,7 +188,8 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     drawn.delete(id);
     save();
     view.refresh?.([id]);
-    deps.announce(`Timer reset to ${formatClock(timerSecondsOf(item))}`);
+    sync();
+    tell(`Timer reset to ${formatClock(timerSecondsOf(item))}`);
     deps.changed();
   };
 
@@ -195,7 +211,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     if (item === undefined) return;
     const task = tasksOf(item)[index];
     if (task === undefined || !edit(item, toggleTaskOps(item, index), task.done ? 'Untick item' : 'Tick item')) return;
-    deps.announce(`${task.text}, ${task.done ? 'not done' : 'done'}`);
+    tell(`${task.text}, ${task.done ? 'not done' : 'done'}`);
   };
 
   const editList = (id: string, from?: HTMLElement): void => {
@@ -386,12 +402,102 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
   };
 
   // ---------------------------------------------------------------- presses on the drawn controls
+  const press = (id: string, control: WidgetControl['id']): void => {
+    if (control === 'run') run(id);
+    else if (control === 'reset') reset(id);
+    else tickTask(id, Number(control.slice('task:'.length)));
+  };
+
+  // ---------------------------------------------------------------- Present's buttons
+  const nameOf = (item: BoardItem, control: WidgetControl['id']): { label: string; checked: boolean | null } => {
+    const title = widgetTitle(item);
+    const of = title === '' ? '' : `, ${title}`;
+    if (control === 'run') return { label: `${timerRunLabel(timer(item.id)?.phase ?? 'idle')} timer${of}`, checked: null };
+    if (control === 'reset') return { label: `Reset timer${of}`, checked: null };
+    const index = Number(control.slice('task:'.length));
+    const task = tasksOf(item)[index];
+    return { label: `${task?.text || `Item ${index + 1}`}${of}`, checked: task?.done === true };
+  };
+
+  /** Puts a button over each control on show, keeping the ones already there so the focus stays. */
+  const sync = (): void => {
+    if (stage === null) return;
+    const { ports, box, buttons } = stage;
+    const wanted = stageControls(view.page()?.items ?? [], (id) => view.itemFrame(id), box);
+    const keys = new Set(wanted.map((at) => `${at.id} ${at.control}`));
+    for (const [name, button] of buttons) {
+      if (keys.has(name)) continue;
+      if (doc.activeElement === button) ports.home.focus({ preventScroll: true });
+      button.remove();
+      buttons.delete(name);
+    }
+    if (wanted.length === 0) return;
+    const board = element.getBoundingClientRect();
+    const layer = ports.layer.getBoundingClientRect();
+    const scale = view.camera().scale;
+    const focused = doc.activeElement as HTMLElement | null;
+    wanted.forEach((at, n) => {
+      const item = widget(at.id);
+      if (item === undefined) return;
+      const name = `${at.id} ${at.control}`;
+      let button = buttons.get(name);
+      if (button === undefined) {
+        const made = h('button', { type: 'button', class: 'dc-wb-present-control' }) as HTMLButtonElement;
+        made.addEventListener('click', () => press(at.id, at.control));
+        // A key held down presses once, not over and over.
+        made.addEventListener('keydown', (event) => {
+          if (event.repeat) event.preventDefault();
+        });
+        buttons.set(name, made);
+        button = made;
+      }
+      const { label, checked } = nameOf(item, at.control);
+      if (button.getAttribute('aria-label') !== label) button.setAttribute('aria-label', label);
+      if (checked !== null) {
+        button.setAttribute('role', 'checkbox');
+        button.setAttribute('aria-checked', String(checked));
+      }
+      // Still reachable when it can't be changed: pressing it says why.
+      if (at.control.startsWith('task:') && locked(item) !== null) button.setAttribute('aria-disabled', 'true');
+      else button.removeAttribute('aria-disabled');
+      const middle = view.toScreen(at.center);
+      const width = at.w * scale;
+      const height = at.h * scale;
+      Object.assign(button.style, { left: `${board.left - layer.left + middle.x - width / 2}px`, top: `${board.top - layer.top + middle.y - height / 2}px`, width: `${width}px`, height: `${height}px`, transform: at.rotation === 0 ? '' : `rotate(${at.rotation}deg)` });
+      if (ports.layer.children[n] !== button) ports.layer.insertBefore(button, ports.layer.children[n] ?? null);
+    });
+    // Moving a button in the list takes its focus away: give it back.
+    if (focused !== null && focused !== doc.activeElement && focused.parentElement === ports.layer) focused.focus({ preventScroll: true });
+  };
+
+  const present = (ports: PresentPorts): PresentControls => {
+    closeMenu?.();
+    closeMenu = null;
+    popover?.close(false);
+    popover = null;
+    const mine = { ports, box: null as Rect | null, buttons: new Map<string, HTMLButtonElement>() };
+    stage = mine;
+    return {
+      place: (box) => {
+        mine.box = box;
+        sync();
+      },
+      dispose: () => {
+        for (const button of mine.buttons.values()) button.remove();
+        if (stage === mine) stage = null;
+      },
+    };
+  };
+
   const localPoint = (e: { clientX: number; clientY: number }): Point => {
     const r = element.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
+  /** A press reaches a control with the Select tool, and while presenting (whose tool is Present's own). */
+  const pressable = (): boolean => view.tool() === (stage === null ? 'select' : 'present');
   const under = (e: PointerEvent): { id: string; control: WidgetControl } | null => {
     const screen = localPoint(e);
+    if (stage !== null && !onStage(stage.box, view.toWorld(screen))) return null;
     const hit = view.hitTest(screen);
     const item = hit === null ? undefined : widget(hit.id);
     const frame = item === undefined ? undefined : view.itemFrame(item.id);
@@ -400,29 +506,27 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     return control === null ? null : { id: item.id, control };
   };
 
-  let press: { pointer: number; id: string; control: WidgetControl['id']; x: number; y: number; time: number; slop: number } | null = null;
+  let held: { pointer: number; id: string; control: WidgetControl['id']; x: number; y: number; time: number; slop: number } | null = null;
   const onDown = (e: PointerEvent): void => {
     // A second finger is a pinch, never a press.
-    const second = press !== null;
-    press = null;
-    if (disposed || second || e.target !== element || e.button !== 0 || view.tool() !== 'select' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    const second = held !== null;
+    held = null;
+    if (disposed || second || e.target !== element || e.button !== 0 || !pressable() || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     const found = under(e);
-    if (found !== null) press = { pointer: e.pointerId, id: found.id, control: found.control.id, x: e.clientX, y: e.clientY, time: e.timeStamp, slop: e.pointerType === 'touch' ? SLOP_TOUCH : SLOP_MOUSE };
+    if (found !== null) held = { pointer: e.pointerId, id: found.id, control: found.control.id, x: e.clientX, y: e.clientY, time: e.timeStamp, slop: e.pointerType === 'touch' ? SLOP_TOUCH : SLOP_MOUSE };
   };
   const onMove = (e: PointerEvent): void => {
-    if (press !== null && e.pointerId === press.pointer && Math.hypot(e.clientX - press.x, e.clientY - press.y) > press.slop) press = null;
+    if (held !== null && e.pointerId === held.pointer && Math.hypot(e.clientX - held.x, e.clientY - held.y) > held.slop) held = null;
     // A hand over a control (the view sets the cursor first; this comes after it).
-    else if (e.buttons === 0 && e.target === element && view.tool() === 'select' && under(e) !== null) element.style.cursor = 'pointer';
+    else if (e.buttons === 0 && e.target === element && pressable() && under(e) !== null) element.style.cursor = 'pointer';
   };
   const onUp = (e: PointerEvent): void => {
-    const done = press;
-    press = null;
+    const done = held;
+    held = null;
     if (disposed || done === null || e.pointerId !== done.pointer || e.timeStamp - done.time > PRESS_MS) return;
-    if (done.control === 'run') run(done.id);
-    else if (done.control === 'reset') reset(done.id);
-    else tickTask(done.id, Number(done.control.slice('task:'.length)));
+    press(done.id, done.control);
   };
-  const onCancel = (): void => void (press = null);
+  const onCancel = (): void => void (held = null);
 
   // ---------------------------------------------------------------- keys
   const onKey = (e: KeyboardEvent): void => {
@@ -457,6 +561,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
       return true;
     },
     editList: (id) => editList(id),
+    present,
     dispose: () => {
       if (disposed) return;
       disposed = true;

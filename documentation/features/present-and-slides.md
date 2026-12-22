@@ -117,8 +117,15 @@ everything outside it is covered.
   swipe left or right. A move glides, and cuts under reduced motion.
 - **The bar** is the one designs use: the counter, the section's name, **Pins** when there are open comments (also H),
   ⋯ with Full screen, and Exit. On the full-screen page it hides when idle.
-- **Leaving:** Esc or Exit. The view and the selection are as they were. Nothing on the board changes while presenting: a paste
-  or a dropped file is ignored too.
+- **Widgets keep working** on the section on show: click or tap a checklist row to tick it, and press a timer's Start,
+  Pause or Reset. A counter keeps counting. With the keyboard, Tab goes to each row and button and Space or Enter presses
+  it; the arrows, Page Up and Down, Home, End and Esc still belong to Present. A swipe that starts on a widget turns the
+  section and presses nothing.
+- **A tick is saved** as usual, and after leaving, Undo takes back one tick at a time.
+- **A locked widget or a board that can't be changed** stays as it is and the bar says why. A timer still runs.
+- **Nothing else on the board can be changed** while presenting: nothing is selected or moved, and a paste or a dropped
+  file is ignored too.
+- **Leaving:** Esc or Exit. The view and the selection are as they were.
 - **If the board changes** (the agent writes), the steps follow. A removed section says so on the bar.
 - **Not built:** a laser pointer, and a link to another board page moving Present there.
 
@@ -131,4 +138,4 @@ the list names it. Ids that are gone or aren't sections are skipped. The board P
 `documentation/specs/phase-3-technical.md` AD-6, AD-10, AD-11 · `documentation/specs/phase-3-ways-out.md` §15
 
 ---
-*Last updated: 2026-12-22: Present on a whiteboard (WP-W6); Slides (PPTX) section (Phase 3 WP-D); first version (Phase 3 WP-C2).*
+*Last updated: 2026-12-22: widgets work while presenting; Present on a whiteboard (WP-W6); Slides (PPTX) section (Phase 3 WP-D); first version (Phase 3 WP-C2).*

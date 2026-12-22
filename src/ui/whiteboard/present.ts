@@ -27,6 +27,24 @@ const TAP_SLOP_PX = 8;
 const PADDING_PAGE_PX = 24;
 const PADDING_COMPACT_PX = 8;
 
+/** What Present lends to what stays usable on a presented section (the widgets): it keeps its keys and its swipes. */
+export type PresentPorts = {
+  /** Where the keyboard's buttons go: over the board, before the bar in the Tab order. */
+  layer: HTMLElement;
+  /** Where the focus goes when a button under it goes away. */
+  home: HTMLElement;
+  /** A sentence shown on the bar (the editor's notices are away), and said. */
+  say: (text: string) => void;
+  /** Said to screen readers only. */
+  announce: (text: string) => void;
+};
+
+export type PresentControls = {
+  /** The section on show (null: the whole board page), or the camera or the board moved. */
+  place: (box: Rect | null) => void;
+  dispose: () => void;
+};
+
 export type BoardPresentOptions = {
   surface: 'page' | 'rail';
   /** The editor's own box: it is marked as presenting, and the bar goes into it. */
@@ -45,6 +63,8 @@ export type BoardPresentOptions = {
   /** Present has ended; the editor puts its tool, selection and camera back. */
   onExit: () => void;
   onMessage: (text: string) => void;
+  /** Controls that keep working while presenting (checklist rows, timer buttons). */
+  controls?: (ports: PresentPorts) => PresentControls;
 };
 
 export type BoardPresent = {
@@ -100,7 +120,9 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     },
     onExit: () => exit(),
   });
-  const root = h('section', { class: 'dc-present dc-wb-present', 'data-surface': options.surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, bar.el, live);
+  const layer = h('div', { class: 'dc-wb-present-controls' });
+  const root = h('section', { class: 'dc-present dc-wb-present', 'data-surface': options.surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, layer, bar.el, live);
+  let controls: PresentControls | null = null;
   const fullscreenOffered = (): boolean => frame.ownerDocument.fullscreenEnabled === true && typeof frame.requestFullscreen === 'function';
 
   const step = (): BoardPresentStep | undefined => steps[index];
@@ -155,6 +177,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
 
   const placeCover = (): void => {
     const box = step()?.box ?? null;
+    controls?.place(box);
     cover.hidden = box === null;
     if (box === null) return;
     const from = view.toScreen({ x: box.x, y: box.y });
@@ -373,6 +396,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    controls?.dispose();
     if (idleTimer !== null) clearTimeout(idleTimer);
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     resized.disconnect();
@@ -400,6 +424,12 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   };
 
   paint();
+  // A widget's notice (time's up, a locked widget) brings a hidden bar back, or it would be said where nobody sees it.
+  const sayShown = (text: string): void => {
+    idle = false;
+    say(text);
+  };
+  controls = options.controls?.({ layer, home: root, say: sayShown, announce }) ?? null;
   frameStep(false);
   resized.observe(stage);
   queueMicrotask(() => {

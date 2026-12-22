@@ -65,3 +65,24 @@
   width: var(--dc-touch);
   height: var(--dc-touch);
 }
+
+/* Present: a button over each drawn control, for the keyboard and screen readers. A finger or the mouse goes through to
+   the board, so a swipe that starts on a widget still turns the page. */
+.dc-wb-present-controls {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.dc-wb-present-control {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  pointer-events: none;
+}
+.dc-wb-present-control:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}

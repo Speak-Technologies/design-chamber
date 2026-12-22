@@ -10,7 +10,7 @@ import { duplicateItems } from '../../src/guest/whiteboard/clipboard.ts';
 import { renameOp } from '../../src/shared/board/rebase.ts';
 import type { BoardFile, BoardItem, BoardPage } from '../../src/shared/board/schema.ts';
 import { duplicateOps } from '../../src/ui/model/board/tools/item-ops.ts';
-import { controlAt, draftTasks, lengthOps, listOps, newWidgetOps, parseLength, readTimers, runTimer, timerShown, toggleTaskOps } from '../../src/ui/model/board/widget-model.ts';
+import { controlAt, draftTasks, lengthOps, listOps, newWidgetOps, parseLength, readTimers, runTimer, stageControls, timerShown, toggleTaskOps } from '../../src/ui/model/board/widget-model.ts';
 import type { ToolItem } from '../../src/ui/model/board/tools/create.ts';
 
 const as = (item: Record<string, unknown>): BoardItem => item as unknown as BoardItem;
@@ -108,4 +108,24 @@ test('a counter copied without its section keeps it, and a widget this version d
   assert.equal(kept, 'sec');
   const renamed = renameOp(new Map([['sec', 'sec-2']]), { op: 'add', page: 'p1', item: { ...(poll as unknown as Record<string, string | number>) } });
   assert.equal(renamed.op === 'add' && renamed.item.section, 'sec');
+});
+
+// Mutations that must turn it red: ignore the box (a covered widget could be pressed); forget the item's turn; list in z-order.
+test('while presenting only the controls on the section show, in reading order, where the turned widget has them', () => {
+  const list = (id: string, extra: Record<string, unknown> = {}): BoardItem => as({ id, type: 'widget', widget: 'checklist', tasks: [{ text: 'a' }, { text: 'b' }], ...extra });
+  const items = [list('below'), as({ id: 't', type: 'widget', widget: 'timer' }), as({ id: 'n', type: 'widget', widget: 'counter' }), as({ id: 'p', type: 'widget', widget: 'poll' }), list('outside')];
+  const frames: Record<string, { x: number; y: number; w: number; h: number; rotation: number }> = {
+    below: { x: 0, y: 400, w: 280, h: 148, rotation: 0 },
+    t: { x: 0, y: 0, w: 260, h: 176, rotation: 0 },
+    n: { x: 300, y: 0, w: 240, h: 160, rotation: 0 },
+    p: { x: 300, y: 200, w: 240, h: 160, rotation: 0 },
+    outside: { x: 2000, y: 0, w: 280, h: 148, rotation: 0 },
+  };
+  const at = (box: { x: number; y: number; w: number; h: number } | null): string[] => stageControls(items, (id) => frames[id], box).map((c) => `${c.id} ${c.control}`);
+  assert.deepEqual(at({ x: -20, y: -20, w: 700, h: 600 }), ['t run', 't reset', 'below task:0', 'below task:1']);
+  assert.deepEqual(at(null), ['t run', 't reset', 'outside task:0', 'outside task:1', 'below task:0', 'below task:1']);
+  // A control whose middle is off the section is not offered, though part of its widget shows.
+  assert.deepEqual(at({ x: -20, y: -20, w: 700, h: 100 }), []);
+  const turned = stageControls([list('below')], () => ({ x: 0, y: 0, w: 280, h: 148, rotation: 180 }), null);
+  assert.deepEqual(turned.map((c) => [Math.round(c.center.x), Math.round(c.center.y), c.rotation]), [[140, 74, 180], [140, 30, 180]]);
 });

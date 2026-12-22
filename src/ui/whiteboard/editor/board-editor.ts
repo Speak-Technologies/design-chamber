@@ -1135,6 +1135,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         (presentButton ?? view.element).focus({ preventScroll: true });
       },
       onMessage: (text) => say(text, 'info', 'editor-present'),
+      controls: widgets?.present,
     });
     if (presenting === null) back();
   };
