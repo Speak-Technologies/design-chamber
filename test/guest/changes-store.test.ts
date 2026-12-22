@@ -417,7 +417,7 @@ test('source cache: a files event drops only the entries whose file it names; ot
   const calls = r.calls.length;
   r.cache.applyChanges(batchOfEvents([ev(1, 'y', 'files', ['screens/home.html'])])); // another design
   r.cache.applyChanges(batchOfEvents([ev(2, 'x', 'files', ['tokens.css', 'assets/a.png', 'DESIGN.md'])])); // the HTML source is unchanged
-  r.cache.applyChanges(batchOfEvents([ev(3, 'x', 'comments'), ev(4, 'x', 'versions'), ev(5, 'x', 'thumb'), ev(6, 'x', 'page-state'), ev(7, null, 'loose')]));
+  r.cache.applyChanges(batchOfEvents([ev(3, 'x', 'comments'), ev(4, 'x', 'versions'), ev(5, 'x', 'thumb'), ev(6, 'x', 'page-state'), ev(7, null, 'loose'), ev(8, 'x', 'kept')]));
   await r.cache.get('x', 'home');
   await r.cache.get('x', 'pricing');
   await r.cache.get('y', null);
@@ -774,5 +774,8 @@ test('store: a new picture for an item of another type reads the list again, so 
   assert.equal(lists, 2);
   // A design's picture is read on its own, without the list.
   await store.applyChanges({ reset: false, epoch: 'e', seq: 2, events: [{ seq: 2, slug: 'coffee-subscription', kind: 'thumb' }] });
+  assert.equal(lists, 2);
+  // The list of kept edits has its own reader (Watch the agent build): the store asks for nothing.
+  await store.applyChanges({ reset: false, epoch: 'e', seq: 3, events: [{ seq: 3, slug: 'coffee-subscription', kind: 'kept' }] });
   assert.equal(lists, 2);
 });

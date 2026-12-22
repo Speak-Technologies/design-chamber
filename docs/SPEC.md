@@ -1135,6 +1135,20 @@ bearer check, body cap, error shape and handler budget.
 `follow-default` and refuses `default`; `POST /chip` `system` takes `"@project"`; `GET /designs/:slug/system`
 `status` gains `{ state: "project" }`.
 
+**Watch the agent build routes** (`documentation/specs/phase-5-watch.md` part 5; typed in `src/shared/api.ts`, owner
+`'WATCH'` in `ROUTE_OWNERS`; 2 routes, counted in `test/shared/api.test.ts`). Same bearer check, body cap, error shape and
+handler budget. Both first check the slug pattern, that the folder is inside the designs root (404 when there is none) and
+that this build knows its type (409 when it does not); they serve designs, boards and data pages alike. Both are stubs
+that answer 500 `internal` "Not built yet." behind those checks until task B3.
+
+| Method & path | Request | Response | Module |
+|---|---|---|---|
+| `GET /designs/:slug/kept` | none | `KeptResponse { entries: KeptEntry[], more }` (≤ `KEPT_LIST_MAX` 100 entries, `more` counts the rest) | `routes/kept.ts` |
+| `POST /designs/:slug/kept` | `KeptBody`: `{ id, action: "use-agents" \| "dismiss" }` or `{ action: "dismiss-all" }`; strict keys | the new `KeptResponse`; 404 unknown id · 409 "That part has changed since." | same |
+
+`GET /changes` gains the kind `kept` (slug set, no data): the list changed, so its reader asks again. Other listeners
+ignore it.
+
 **Phase 4 whiteboard routes** (WB §5, `documentation/specs/phase-4-whiteboard-technical.md`; typed in
 `src/shared/api.ts`, owner `'P4W'` in `ROUTE_OWNERS`; 24 routes, **125 → 149**, the total `ROUTE_KEYS` holds,
 asserted in `test/shared/api.test.ts`; the Phase 3 and Phase 4 library routes between 93 and 125 are listed in

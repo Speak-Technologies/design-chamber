@@ -127,9 +127,24 @@ export const createSourceCache = ({ load, maxEntries = SOURCE_CACHE_MAX_ENTRIES 
           if (slug !== null) invalidate((s) => s === slug);
           break;
         }
-        default:
-          // comments, versions, thumb, checks, open, activity, page-state, loose: no source change.
+        case 'comments':
+        case 'versions':
+        case 'thumb':
+        case 'checks':
+        case 'open':
+        case 'activity':
+        case 'page-state':
+        case 'loose':
+        case 'system':
+        case 'folders':
+        case 'references':
+        case 'data':
+        case 'kept':
+          // No source change.
           break;
+        default:
+          // A new ChangeKind fails typecheck here until it is placed above.
+          event.kind satisfies never;
       }
     }
   };

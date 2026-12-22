@@ -37,6 +37,7 @@ import { registerExportRoutes } from './routes/export.ts';
 import { registerExportJobRoutes } from './routes/export-jobs.ts';
 import { registerFoldersRoutes } from './routes/folders.ts';
 import { registerHandoffRoutes } from './routes/handoff.ts';
+import { registerKeptRoutes } from './routes/kept.ts';
 import { registerMembershipsRoutes } from './routes/memberships.ts';
 import { registerSystemRegisterRoutes } from './routes/system-register.ts';
 import { ensureFoldersService } from './folders.ts';
@@ -354,6 +355,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerHandoffRoutes(router, ctx);
   registerReferencesRoutes(router, ctx);
   registerCaptureRoutes(router, ctx);
+  // Watch the agent build (documentation/specs/phase-5-watch.md, part 5); stubs until B3.
+  registerKeptRoutes(router, ctx);
   // Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §E). `POST /artifacts`
   // is a T0 stub until WP-L1; the layout and system stubs register with their lanes (versions, systems).
   registerArtifactsRoutes(router, ctx);
