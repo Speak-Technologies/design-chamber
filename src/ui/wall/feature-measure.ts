@@ -151,7 +151,13 @@ export const mount: FeatureMount = (ctx) => {
   );
   scope.add(
     wall.onSelection((event) => {
-      if (event.type !== 'selected') drop();
+      if (event.type === 'selected') return;
+      const was = pick;
+      stop();
+      // A check marker or a Layers row closes the comment box and rings the part again in one go: it is still picked then.
+      queueMicrotask(() => {
+        if (was !== null && pick === was && was.board.selected.hidden) drop();
+      });
     }),
   );
   scope.add(

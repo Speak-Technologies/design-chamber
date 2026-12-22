@@ -1,0 +1,55 @@
+// Check markers, Alt gaps and the Ask button together on one canvas: a part picked from a marker can be measured from, the
+// check card and markers step back while Alt is held, and no marker sits under the Ask button.
+const EXTRA = [{ code: 'ref-missing', file: 'screens/home.html', screen: 'home', viewport: null, detail: 'assets/steam.png', selector: 'h1' }];
+
+export const run = async ({ openPage, check, checkSoon, listReady, wallReady, thumbsReady }) => {
+  for (const [surface, width, theme] of [['page', 1400, 'dark'], ['page', 1400, 'light'], ['panel', 480, 'light']]) {
+    const rail = surface === 'panel';
+    const tag = `marks-measure-${surface}-${width}-${theme}`;
+    const p = await openPage({ width, height: rail ? 780 : 900, surface, theme, label: tag });
+    console.log(tag);
+    await listReady(p);
+    await thumbsReady(p);
+    await p.click(rail ? '.dc-row[data-slug="coffee-subscription"] .dc-row-main' : '.dc-card[data-slug="coffee-subscription"] .dc-card-main');
+    await wallReady(p, 2);
+    await p.settle(500);
+    await p.host(`window.frames[0].__dcFake.checks.setExtra('coffee-subscription', ${JSON.stringify(EXTRA)})`);
+    await p.waitFor(`return !!doc.querySelector('.dc-checkmark')`, 'markers');
+    await p.settle(800);
+    const overlaps = () =>
+      p.guest(`const a = doc.querySelector('.dc-ask-launch')?.getBoundingClientRect(); if (!a) return 'no launcher';
+        return [...doc.querySelectorAll('.dc-checkmark')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.left < a.right && a.left < r.right && r.top < a.bottom && a.top < r.bottom; }).length;`);
+    check((await overlaps()) === 0, `${tag}: no marker under the Ask button at Fit (${await overlaps()})`);
+    await p.shot(`${tag}-1-fit`);
+    for (let step = 0; step < 8; step += 1) {
+      const at = await p.guest(`const r = doc.querySelector('.dc-board iframe').getBoundingClientRect(); return { x: r.x + r.width * 0.3, y: r.y + r.height * 0.4 };`);
+      if (step >= 3 && (await p.guest(`return [...doc.querySelectorAll('.dc-checkmark')].some((el) => el.dataset.edge !== 'true' && el.getAttribute('aria-label').includes('links to a file'))`))) break;
+      await p.wheel(at.x, at.y, 0, -100, { ctrl: true });
+      await p.settle(300);
+    }
+    check((await overlaps()) === 0, `${tag}: no marker under the Ask button zoomed in (${await overlaps()})`);
+    await p.click(`.dc-checkmark[aria-label*="links to a file"]`);
+    await p.waitFor(`return !!doc.querySelector('.dc-checkcard')`, 'the card');
+    await p.settle(1500);
+    const ringed = await p.guest(`return [...doc.querySelectorAll('.dc-board .dc-selected')].some((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0)`);
+    check(ringed, `${tag}: the marker rings its element`);
+    const to = await p.guest(`const r = doc.querySelector('.dc-board iframe').getBoundingClientRect(); const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const c = doc.querySelector('.dc-checkcard').getBoundingClientRect(); const x = Math.min(r.x + r.width * 0.3, w.right - 20); const y = Math.min(r.y + r.height * 0.8, w.bottom - 20); return { x, y, card: { x: c.x, y: c.y, w: c.width, h: c.height } };`);
+    await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, modifiers: 1 });
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, modifiers: 1 });
+    await p.settle(200);
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x + 2, y: to.y, modifiers: 1 });
+    await p.settle(600);
+    await checkSoon(() => p.guest(`return !!doc.querySelector('.dc-measure:not([hidden]) .dc-measure-value')`), `${tag}: Alt measures from the part a marker picked`);
+    const faded = await p.guest(`return ['.dc-checkcard', '.dc-checkmarks'].map((s) => getComputedStyle(doc.querySelector(s)).opacity)`);
+    check(faded.every((value) => Number(value) < 0.5), `${tag}: the check card and markers step back (${faded})`);
+    await p.shot(`${tag}-2-alt`);
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, modifiers: 0 });
+    await p.settle(300);
+    check(await p.guest(`return getComputedStyle(doc.querySelector('.dc-checkcard')).opacity === '1'`), `${tag}: they come back`);
+    await p.click('.dc-checkcard [aria-label="Close"]');
+    await p.click('.dc-ask-launch');
+    await p.settle(600);
+    check((await overlaps()) === 0, `${tag}: no marker under the Ask button with the box open`);
+    await p.shot(`${tag}-3-ask-open`);
+  }
+};

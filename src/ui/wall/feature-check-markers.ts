@@ -25,7 +25,7 @@ import type { FeatureMount } from './view-context.ts';
 import type { Board } from './wall-types.ts';
 
 /** Floating chrome an edge pin or a marker must not sit under. */
-const OBSTACLES = '.dc-minimap, .dc-arrange-bar, .dc-arrange-hint, .dc-notes-hint, .dc-seltoolbar, .dc-floor-hint';
+const OBSTACLES = '.dc-minimap, .dc-arrange-bar, .dc-arrange-hint, .dc-notes-hint, .dc-seltoolbar, .dc-floor-hint, .dc-ask-launch, .dc-ask';
 const CARD_GAP = 8;
 /** A wall narrower than this (the rail) can't hold the card beside a marker without covering what it marks: it docks. */
 const DOCK_UNDER = 420;

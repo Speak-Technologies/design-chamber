@@ -57,12 +57,12 @@
 [data-measure] .dc-arrange-layer .dc-distance {
   display: none;
 }
-/* The comment card and the toolbar step back while measuring: the part under the picked one is often right beneath them. */
-[data-measure] :is(.dc-pop, .dc-seltoolbar) {
+/* Cards, the toolbar and check markers step back while measuring: the part under the picked one is often right beneath them. */
+[data-measure] :is(.dc-pop, .dc-seltoolbar, .dc-checkcard, .dc-checkmarks) {
   opacity: 0.12;
 }
-[data-measure] :is(.dc-pop, .dc-seltoolbar),
-[data-measure] :is(.dc-pop, .dc-seltoolbar) * {
+[data-measure] :is(.dc-pop, .dc-seltoolbar, .dc-checkcard, .dc-checkmarks),
+[data-measure] :is(.dc-pop, .dc-seltoolbar, .dc-checkcard, .dc-checkmarks) * {
   /* The kit's own buttons set pointer-events, so this has to win outright. */
   pointer-events: none !important;
 }
