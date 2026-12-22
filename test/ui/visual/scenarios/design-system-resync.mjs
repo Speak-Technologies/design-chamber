@@ -93,7 +93,8 @@ const flow = async (h, surface, width, theme) => {
   await h.checkSoon(async () => (await text(p, '.dc-notices')).includes('Re-synced Tidepool'), `${tag}: the notice says what changed (${await text(p, '.dc-notices')})`);
   const body = (await pageLog(p)).resyncs.at(-1);
   h.check(!!body && body.remove?.includes('--danger') && body.useCode?.includes('--text-muted') && !JSON.stringify(body).includes('#'), `${tag}: the request names tokens and carries no values`);
-  h.check(!(await p.guest(`return !!doc.querySelector("${SHEET}")`)), `${tag}: the sheet closes`);
+  // The sheet itself is gone at once; the inert copy that shrinks away for a moment (components/motion.ts) is not the sheet.
+  h.check(!(await p.guest(`return !!doc.querySelector("${SHEET}:not([data-dc-ghost])")`)), `${tag}: the sheet closes`);
   const buttons = await p.guest('return [...doc.querySelectorAll(".dc-notices .oc-sdk-btn")].map((b) => b.textContent.trim()).join("|")');
   h.check(buttons.includes('Undo') && buttons.includes('Ask the agent to update notes'), `${tag}: the notice offers Undo and Ask the agent (${buttons})`);
   await p.shot(`${tag}-3-applied`);

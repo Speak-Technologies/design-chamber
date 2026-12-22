@@ -393,6 +393,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
         await p.click('.dc-popup [role="menuitem"]', { text: 'Sources' });
       } else await p.click('.dc-data-sources-btn');
       await p.waitFor('return doc.querySelectorAll(".dc-data-source").length === 3', 'the three sources');
+      // Sizes are measured below: the sheet has to have finished growing in.
+      await p.waitFor('return !doc.querySelector("[data-dc-motion]")', 'the sheet to land');
       const order = await p.guest('return [...doc.querySelectorAll(".dc-data-source")].map((n) => n.dataset.source)');
       check(order.join() === 'targets,orders,by-region', `${tag}: a source that needs a look comes first (${order.join(', ')})`);
       check(await p.guest('return /changed on disk/.test(doc.querySelector(".dc-data-source[data-source=targets] .dc-data-source-problem").textContent)'), `${tag}: the problem is a plain sentence on its row`);
