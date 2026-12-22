@@ -758,6 +758,10 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) => (f.params?.field === 'name' ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} is not the kind of file its name says.`),
   },
   'board-media-cap': { severity: 'warning', sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
+  'board-part-missing': {
+    severity: 'warning',
+    sentence: (f) => `A data part points at a ${f.params?.field === 'page' ? 'data page' : 'part'} that isn't there. Use "ref": "<data page>#<part>" with a page and part that exist, or remove the item.`,
+  },
   'board-fonts-missing': { severity: 'warning', sentence: () => "The board fonts couldn't be read, so text in the pictures may wrap differently from the board." },
   'board-pictures-partial': {
     severity: 'info',

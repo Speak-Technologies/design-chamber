@@ -18,7 +18,8 @@ import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMe
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
 import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
 import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
-import type { ItemLink } from '../../../guest/flows.ts';
+import { openInRail, type ItemLink } from '../../../guest/flows.ts';
+import { createPartOpener, partOpenNotice } from '../../../guest/open-part.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
@@ -29,6 +30,7 @@ import { mountVersions, type VersionsHandle } from '../../components/versions-dr
 import { client, feed, flows, guestHost, host as hostCalls, store } from '../../guest.ts';
 import { mountOrganise, type Organise } from '../organise.ts';
 import { askResultText } from '../../model/ask-bar-model.ts';
+import { openHelp } from '../../model/device-model.ts';
 import { drawSummary } from '../../model/board/draw-model.ts';
 import { isMacPlatform } from '../../model/board/keys.ts';
 import { isMenuShape } from '../../model/board/shapes-menu-model.ts';
@@ -48,6 +50,7 @@ import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import { createInsertTool, type InsertTool } from '../tools/insert.ts';
 import { createDiagramPaste } from '../diagram-paste.ts';
 import { TEXT_CUT } from '../../model/board/diagram-paste.ts';
+import { createDataParts, type DataParts } from '../media/data-parts.ts';
 import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
 import { openBoardExportSheet } from '../export-sheet.ts';
 import { mountExportNotices } from '../../export/export-notices.ts';
@@ -344,15 +347,33 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   /** Counter, Checklist and Timer: made once the view exists, asked by its scene. */
   let widgets: Widgets | null = null;
 
+  /** Parts of data pages: their pictures, how old the numbers are, and Open. Asked by the scene and the canvas. */
+  const openPart = createPartOpener({ client, open: (target) => openInRail({ client, host: guestHost.client }, target, 'view') });
+  const dataParts: DataParts = createDataParts({
+    client,
+    view: () => (started ? view : null),
+    open: (ref) => {
+      openPart(ref).then(
+        (outcome) => {
+          const notice = partOpenNotice(outcome, openHelp(ctx.device, false).notHere);
+          if (notice !== null && live()) say(notice, 'info', 'data-part-open');
+        },
+        (error: unknown) => live() && say(`Couldn’t open that data page. ${errorText(error)}`, 'warning', 'data-part-open'),
+      );
+    },
+    time: () => ({ locale: hostCalls.snapshot()?.locale ?? '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+  });
+
   const view = createBoardView(stage, {
-    media: media.pictures,
-    scene: createBoardScene({ timer: (id) => widgets?.timer(id) }),
+    media: { picture: (rel, px) => dataParts.picture(rel) ?? media.pictures.picture(rel, px), poster: (rel) => media.pictures.poster(rel) },
+    scene: createBoardScene({ timer: (id) => widgets?.timer(id), part: (name) => dataParts.shown(name) }),
     onOps: (ops, label) => commit(ops, OP_WORDS[label]),
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
     onActivate: (id, world) => {
       // Not the second press of a double click on a template card, which lands on what that card has just added.
-      if (presenting === null && performance.now() >= activateFrom && widgets?.activate(id, world) !== true) tools.activate(id, world);
+      if (presenting !== null || performance.now() < activateFrom || dataParts.activate(view.item(id))) return;
+      if (widgets?.activate(id, world) !== true) tools.activate(id, world);
     },
     onContextMenu: (at) => {
       if (live() && presenting === null) boardMenu(at);
@@ -548,7 +569,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let organise: Organise | null = null;
   const actions: ChromeActions = {
     ...parts,
-    extraControls: (items) => [...(widgets?.controls(items) ?? []), ...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
+    extraControls: (items) => [...dataParts.controls(items), ...(widgets?.controls(items) ?? []), ...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
     say: (text) => say(text, 'info', 'editor-organise'),
     setTool: (tool, option) => tools.setTool(tool, option),
     setDraw: (patch) => {
@@ -1453,11 +1474,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     );
   }
 
-  scope.add(doc.subscribe((state) => sync(state)));
+  scope.add(
+    doc.subscribe((state) => {
+      sync(state);
+      dataParts.itemsChanged();
+    }),
+  );
   // A picture or video changed on disk (the agent wrote it, a restore brought it back): read it again.
   scope.add(
     feed.subscribe((batch) => {
       if (!live()) return;
+      dataParts.changed(batch);
       for (const event of batch.events) if (event.slug === slug && event.kind === 'files') media.filesChanged(event.files ?? null);
     }),
   );
@@ -1521,6 +1548,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       restoreFlow.dispose();
       insert.dispose();
       widgets?.dispose();
+      dataParts.dispose();
       crop.dispose();
       // Uploads still going stop with the board, and the user is told which way to finish them.
       const stopped = media.dispose();

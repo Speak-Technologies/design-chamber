@@ -23,7 +23,9 @@ import type { TypedComment } from '../../../shared/artifact-types.ts';
 import { parseBoard } from '../../../shared/board/parse.ts';
 import { darkLook, lightLook } from '../../../shared/board/scene/look.ts';
 import { sceneToSvg } from '../../../shared/board/scene/svg-backend.ts';
-import type { BoardFile } from '../../../shared/board/schema.ts';
+import { BOARD_PARTS_DRAWN_MAX, partAskOf } from '../../../shared/board/data-part.ts';
+import type { Scene, SceneLook } from '../../../shared/board/scene/build.ts';
+import type { BoardFile, BoardItem } from '../../../shared/board/schema.ts';
 import { cleanFileStem } from '../../../shared/export-names.ts';
 import { BOARD_FILE, BOARD_FILE_BYTES_MAX, BOARD_MEDIA_BYTES_MAX, EXPORT_FILE_BYTES_MAX, EXPORT_JOB_BUDGET_MS, EXPORT_PICTURE_PIXELS_MAX, EXPORT_PICTURE_SIDE_MAX, PDF_PAGE_CSS_PX_MAX } from '../../../shared/limits.ts';
 import { ensureArtifactStore, readArtifactState, typedCommentsOf } from '../../artifacts/store.ts';
@@ -41,6 +43,7 @@ import { assertWhiteboard } from '../../routes/whiteboards.ts';
 import { ensureArtifactVersions } from '../../versions.ts';
 import { writeZipFile, ZipError, type ZipSource } from '../../zip.ts';
 import { loadFonts, pictureDocument } from '../check.ts';
+import { drawBoardParts, withBoardParts, type BoardParts } from '../parts.ts';
 import { assertTrustedBoardDocument } from '../render.ts';
 import { boardZipSources, BOARD_FILE_LINK } from './board-zip.ts';
 import { commentsOnSheets, markersOf, type SheetComments } from './comments.ts';
@@ -169,6 +172,14 @@ const entryNames = (sheets: readonly Sheet[], suffix: string): string[] => {
   });
 };
 
+/** The sheets with every data part drawn as it is now, a saved version's too: a board keeps the link, never the numbers. */
+const withParts = async (loaded: LoadedBoard, sheets: readonly Sheet[], look: SceneLook, job: JobRun): Promise<{ sheets: Sheet[]; parts: BoardParts | null }> => {
+  const items = new Map(loaded.board.pages.map((page) => [page.id, new Map<string, BoardItem>(page.items.map((item) => [item.id, item]))]));
+  const itemOf = (scene: Scene, id: string): BoardItem | undefined => items.get(scene.page)?.get(id);
+  const parts = await drawBoardParts(loaded.dir, sheets.map((sheet) => sheet.scene), itemOf, look.theme, { stop: () => stopIfAborted(job) });
+  return { sheets: sheets.map((sheet) => ({ ...sheet, scene: withBoardParts(sheet.scene, itemOf, look, parts) })), parts };
+};
+
 type Drawing = { loaded: LoadedBoard; sheets: Sheet[]; pictures: LoadedPictures; fonts: Map<string, string>; notes: string[]; background: string | null };
 
 /** The board read again now (it may have changed while the job waited), its sheets built and their pictures loaded. */
@@ -176,11 +187,12 @@ const draw = async (deps: BoardExportKindsDeps, slug: string, version: string | 
   const loaded = await loadBoard(deps.ctx, slug, version);
   stopIfAborted(job);
   const look = options.theme === 'dark' ? darkLook : lightLook;
-  const built = sheetsOf(loaded.board, options.what, look, { bySection: how.bySection });
+  const laidOut = sheetsOf(loaded.board, options.what, look, { bySection: how.bySection });
   requireItems(loaded.board, options.what);
+  const { sheets: built, parts } = await withParts(loaded, laidOut, look, job);
   const snapshots = snapshotsOf(loaded.board);
   const wanted = picturesOf(built.map((sheet) => sheet.scene), snapshots);
-  const pictures = await loadPictures(loaded.files, wanted, { as: how.as, bytesMax: how.as === 'served' ? BOARD_MEDIA_BYTES_MAX : SVG_PICTURES_BYTES_MAX, stop: () => stopIfAborted(job), ...(how.as === 'inline' ? { drawSvg: how.drawSvg(loaded.dir) } : {}) });
+  const pictures = await loadPictures(loaded.files, wanted, { as: how.as, bytesMax: how.as === 'served' ? BOARD_MEDIA_BYTES_MAX : SVG_PICTURES_BYTES_MAX, stop: () => stopIfAborted(job), ...(parts === null ? {} : { parts: parts.svgs }), ...(how.as === 'inline' ? { drawSvg: how.drawSvg(loaded.dir) } : {}) });
   pictures.leftOut.missing += misnamedCount(loaded.board, built);
   const { fonts, missing } = await loadFonts(deps.fontsDir);
   const background = options.background === 'none' ? null : options.background === 'white' ? WHITE : look.background;
@@ -451,7 +463,19 @@ const runSvg = async (deps: BoardExportKindsDeps, slug: string, version: string 
 // ---- Board ZIP ----
 
 const runZip = async (deps: BoardExportKindsDeps, slug: string, job: JobRun): Promise<JobOutcome> => {
-  const { files, board, bytes, dir } = await loadBoard(deps.ctx, slug, undefined);
+  const loaded = await loadBoard(deps.ctx, slug, undefined);
+  const { files, board, bytes, dir } = loaded;
+  // board.json holds only the link, so whoever opens the ZIP elsewhere gets a still of each data part beside it.
+  const stills = new Map<string, Buffer>();
+  const refs = new Set(board.pages.flatMap((page) => page.items.flatMap((item) => (item.type === 'data-part' ? [String(item.ref)] : []))));
+  if (refs.size > 0) {
+    const { parts } = await withParts(loaded, sheetsOf(board, { scope: 'pages' }, lightLook, { bySection: false }), lightLook, job);
+    for (const [name, svg] of parts?.svgs ?? []) {
+      const ask = partAskOf(name);
+      const rel = ask === null ? null : `parts/${ask.slug}/${ask.part}.svg`;
+      if (rel !== null && !stills.has(rel)) stills.set(rel, Buffer.from(svg, 'utf8'));
+    }
+  }
   const delivery = await deps.openDelivery();
   try {
     const { sources, missing } = await boardZipSources({
@@ -460,6 +484,7 @@ const runZip = async (deps: BoardExportKindsDeps, slug: string, job: JobRun): Pr
       files,
       board,
       boardBytes: bytes,
+      stills,
       onRead: (done, total) => {
         stopIfAborted(job);
         job.progress(done, total, `Adding ${done + 1} of ${total} ${total === 1 ? 'file' : 'files'}`);
@@ -473,6 +498,8 @@ const runZip = async (deps: BoardExportKindsDeps, slug: string, job: JobRun): Pr
     }
     const left = missing();
     const notes = left > 0 ? [`${left} ${left === 1 ? "file the board uses isn't" : "files the board uses aren't"} in the ZIP: missing, or a link to somewhere else. Run Check to see which.`] : [];
+    const undrawn = refs.size - stills.size;
+    if (undrawn > 0) notes.push(`${undrawn} ${undrawn === 1 ? "data part isn't" : "data parts aren't"} in the ZIP as a picture: not found, too big or slow to draw, or past the first ${BOARD_PARTS_DRAWN_MAX}.`);
     notes.push(...endNotes(null, delivery, 0, 'file'));
     return { ...(await place(delivery, staged, `${cleanFileStem(slug)}.zip`, job)), failed: [], notes };
   } finally {

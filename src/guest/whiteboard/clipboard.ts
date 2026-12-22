@@ -13,6 +13,7 @@ import { BOARD_FRAGMENT_SCHEMA, CONTAINER_TYPES, isObject, own, parseFragment, t
 import { defaultSize } from '../../shared/board/placement.ts';
 import { cleanText, runsToPlain, safeLink } from '../../shared/board/rich-text.ts';
 import type { BoardFile, BoardItem, BoardOp, BoardPage, Topic } from '../../shared/board/schema.ts';
+import { partRefOfText } from '../../shared/data/part-ref.ts';
 import { BOARD_CLIPBOARD_ITEMS_MAX, BOARD_COORD_MAX, BOARD_ITEMS_MAX, BOARD_TEXT_MAX } from '../../shared/limits.ts';
 import type { JsonObject } from '../../shared/types.ts';
 
@@ -408,10 +409,20 @@ export const duplicateItems = (board: BoardFile, ids: readonly string[], offset:
 
 /**
  * Plain text from another app as a sticky note with its middle on `at`; with `perLine`, one sticky per line that has
- * text, in rows. Control characters are dropped and the text is cut to what one item may hold.
+ * text, in rows. Control characters are dropped and the text is cut to what one item may hold. A data page's part link
+ * (Copy part link) is the part itself; with `perLine`, words like any others.
  */
 export const pasteText = (board: BoardFile, pageId: string, text: string, at: { x: number; y: number }, options: { perLine?: boolean } = {}): PasteResult => {
   if (!board.pages.some((page) => page.id === pageId)) return { ok: false, message: NO_PAGE };
+  const ref = options.perLine === true || typeof text !== 'string' ? null : partRefOfText(text);
+  if (ref !== null) {
+    if (countOf(board) + 1 > BOARD_ITEMS_MAX) return { ok: false, message: boardRoomSentence(BOARD_ITEMS_MAX - countOf(board), 'pasted') };
+    const ids = boardIds(board);
+    const id = freeId('dp_paste', (candidate) => ids.has(candidate));
+    const { w, h } = defaultSize({ id, type: 'data-part' });
+    const item = { id, type: 'data-part', x: clampCoord((isNumber(at.x) ? at.x : 0) - w / 2), y: clampCoord((isNumber(at.y) ? at.y : 0) - h / 2), w, h, ref };
+    return { ok: true, ops: [{ op: 'add', page: pageId, item }], ids: [id], assets: [] };
+  }
   const clean = cleanText(typeof text === 'string' ? text.replace(/\r\n?/g, '\n') : '');
   const whole = (options.perLine === true ? clean.split('\n') : [clean]).map((part) => part.trim()).filter((part) => part !== '');
   const parts = whole.slice(0, BOARD_PASTE_LINES_MAX).map((part) => part.slice(0, BOARD_TEXT_MAX));

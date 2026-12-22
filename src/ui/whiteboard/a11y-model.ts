@@ -4,6 +4,7 @@
 // agent-written text; it is cut to a length and stripped of control characters here, and the tree sets it as an
 // attribute and `textContent`, never as markup.
 
+import { partTargetOf } from '../../shared/data/part-ref.ts';
 import { readStroke } from '../../shared/board/ink/stroke.ts';
 import { counterReading, formatClock, tasksOf, timerSecondsOf, widgetKind, widgetTitle } from '../../shared/board/widgets.ts';
 import { stickerOf } from '../../shared/board/stickers.ts';
@@ -129,6 +130,10 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
       }
       if (kind === 'timer') return `Timer${title ? ` ${title}` : ''}, ${formatClock(timerSecondsOf(item))}${locked}`;
       return `Widget that isn’t available${locked}`;
+    }
+    case 'data-part': {
+      const target = partTargetOf(item.ref);
+      return target === null ? `Data part that isn’t there any more${locked}` : `Data part: ${target.part} on ${target.slug}${locked}`;
     }
     case 'group':
       return `Group${locked}`;

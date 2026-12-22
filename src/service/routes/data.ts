@@ -24,6 +24,7 @@ import type {
   RemoveDataSourceResponse,
   SavedRowsResponse,
 } from '../../shared/api.ts';
+import { asOfLine } from '../../shared/data/as-of.ts';
 import { parseTraceRef } from '../../shared/data/trace-ref.ts';
 import type { CacheAge, DataId, FilterValue, TraceRef } from '../../shared/data/types.ts';
 import {
@@ -43,7 +44,8 @@ import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import type { EngineQuery } from '../data/engine.ts';
-import { viewFileBeside } from '../data/date-order.ts';
+import { dataCheckLocale } from '../data/check-adapter.ts';
+import { readWindowLocale, viewFileBeside } from '../data/date-order.ts';
 import { setDataExportSource } from '../data/export-kinds.ts';
 import { DataKeyError, ensureDataKey, readDataKey } from '../data/key.ts';
 import { CACHE_AGES, readLive, writeLive } from '../data/live.ts';
@@ -209,6 +211,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
       read: readPage,
       input: inputOf,
       engine: () => service().engine,
+      asOfLine: async (iso) => asOfLine(iso, { locale: dataCheckLocale(await readWindowLocale(viewFileBeside(options.keyFile))).locale, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     }),
   );
   ctx.onDispose(offParts);

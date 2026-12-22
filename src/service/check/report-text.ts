@@ -866,6 +866,12 @@ export const boardSentence = (finding: CheckFinding, page: string, slug: string)
       if (p.field === 'colour') return `${a} uses colours the board doesn't have (${detail}), so they are drawn in ink. Use palette names or #rrggbb.`;
       return `${a} shows as a grey box. ${detail.replace(/\.$/, '')}. Fix its paths.`;
     }
+    case 'board-part-missing': {
+      const ref = finding.detail === undefined ? '' : ` (${cleanDetail(stripInvisible(finding.detail), 120)})`;
+      return p.field === 'page'
+        ? `${a} points at a data page that isn't there${ref}. Fix its "ref", or remove the item.`
+        : `${a} points at a part its data page doesn't have${ref}. Fix its "ref", or remove the item.`;
+    }
     case 'board-media-cap': {
       const what = p.field === 'video' ? 'a video' : p.field === 'svg' ? 'an SVG picture' : 'a picture';
       if (p.field === 'files') return `The board names ${plainNum(p.count)} pictures and videos, over the limit of ${plainNum(p.max)}. Remove some, so new uploads aren't refused.`;

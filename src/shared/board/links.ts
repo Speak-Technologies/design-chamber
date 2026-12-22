@@ -8,6 +8,7 @@
 // hop only: resolving never reads the target's own links, so two items that link to each other, an item that links to
 // itself or a section that holds its own link cannot loop. Pure and total on a hostile board.
 
+import { partTargetOf } from '../data/part-ref.ts';
 import { cleanText, localLinkTarget, runsToPlain, safeLink, toBlocks } from './rich-text.ts';
 import { findInText } from './find.ts';
 import { CONTAINER_TYPES, isObject, own } from './parse.ts';
@@ -96,6 +97,10 @@ export const itemLabel = (item: unknown): string => {
   if (type === 'linkcard') {
     const design = own(item, 'design');
     if (typeof design === 'string' && design !== '') return clip(design);
+  }
+  if (type === 'data-part') {
+    const target = partTargetOf(own(item, 'ref'));
+    return target === null ? 'data part' : clip(`${target.part} on ${target.slug}`);
   }
   if (type === 'mindmap') {
     const root = own(item, 'root');

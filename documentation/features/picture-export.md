@@ -159,7 +159,8 @@ page after; those on no page are counted in the notice. Text can't be selected. 
 There is no script and no link out.
 
 **Board ZIP** holds one folder, `<slug>/`, with `artifact.json`, `board.json` and the pictures, videos and embeds the
-board uses. Unzip it into the designs folder and it is the same board. Comments, the linked chat, versions and unused files
+board uses, and a still of each data part (`parts/<data page>/<part>.svg`), because the data page itself isn't in it.
+Unzip it into the designs folder and it is the same board. Comments, the linked chat, versions and unused files
 are not in it. At most 300 MB and 1,000 files.
 
 **Rules and edge cases**

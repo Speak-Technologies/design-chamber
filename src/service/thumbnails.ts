@@ -109,8 +109,10 @@ export type ThumbnailDeps = {
 };
 
 type ArtifactThumbnail = 'render-html' | 'render-trusted' | 'plate' | 'none';
+/** `dataPages`: the data pages whose parts it shows; a change to one draws it again. */
+type DrawnItem = { html: string; width: number; height: number; dataPages?: string[] };
 /** A shipped type's trusted render with no part: the thumbnail document (adapter `renderTrusted`). */
-export type TrustedRender = (dir: string, signal: AbortSignal) => Promise<{ html: string; width: number; height: number }>;
+export type TrustedRender = (dir: string, signal: AbortSignal) => Promise<DrawnItem>;
 export type ItemOf = { as: 'design' } | { as: 'artifact'; thumbnail: ArtifactThumbnail; dir: string; render?: TrustedRender };
 
 /** How long a browser told to stop is given before it is killed outright (one that ignores the signal never ends). */
@@ -275,6 +277,10 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
 
   type MemoryState = { state: ThumbState; key: string | null; message?: string; width?: number; height?: number };
   const memory = new Map<string, MemoryState>();
+  /** The data pages each board's picture shows, as last drawn. */
+  const dataPagesOf = new Map<string, ReadonlySet<string>>();
+  /** Items drawn in this run, so the picture on disk was checked. Not read from `memory`: the library's list fills that in (`peek`). */
+  const checkedItems = new Set<string>();
 
   // Queue: newest-first, deduped by slug, one job at a time.
   const queue: string[] = [];
@@ -578,7 +584,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
   };
 
   /** The render with a deadline: a render that never answers does not hold the queue. */
-  const renderItem = async (render: TrustedRender, dir: string): Promise<{ html: string; width: number; height: number }> => {
+  const renderItem = async (render: TrustedRender, dir: string): Promise<DrawnItem> => {
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_, reject) => {
@@ -603,7 +609,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
       return;
     }
-    let drawn: { html: string; width: number; height: number };
+    checkedItems.add(slug);
+    let drawn: DrawnItem;
     try {
       drawn = await renderItem(item.render, item.dir);
     } catch (error) {
@@ -615,6 +622,8 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       hub.emit({ slug, kind: 'thumb' });
       return;
     }
+    if (drawn.dataPages === undefined) dataPagesOf.delete(slug);
+    else dataPagesOf.set(slug, new Set(drawn.dataPages));
     const html = withThumbCsp(drawn.html);
     const width = Math.round(drawn.width);
     const height = Math.round(drawn.height);
@@ -658,7 +667,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       return { state: 'pending', key: null };
     }
     // The picture on disk is shown; the first ask of a run draws the item again to check it is still current.
-    if (known === undefined) schedule(slug);
+    if (!checkedItems.has(slug)) schedule(slug);
     return ready;
   };
 
@@ -697,26 +706,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
 
   // Content events re-run the capture, debounced (§9.5).
   const debounceTimers = new Map<string, NodeJS.Timeout>();
-  const unsubscribe = hub.subscribe((event) => {
-    if (event.kind === 'root') {
-      for (const timer of debounceTimers.values()) clearTimeout(timer);
-      debounceTimers.clear();
-      memory.clear();
-      browserCache = null;
-      return;
-    }
-    if (event.slug === null) return;
-    const slug = event.slug;
-    if (event.kind === 'removed') {
-      const timer = debounceTimers.get(slug);
-      if (timer) clearTimeout(timer);
-      debounceTimers.delete(slug);
-      memory.delete(slug);
-      return;
-    }
-    if (event.kind !== 'files' && event.kind !== 'design' && event.kind !== 'added') return;
-    // Only the design's own files redraw it (AD-8): references and the handoff bundle never do.
-    if (event.kind === 'files' && !touchesDesign(event.files, foldsCase())) return;
+  const scheduleSoon = (slug: string): void => {
     const existing = debounceTimers.get(slug);
     if (existing) clearTimeout(existing);
     debounceTimers.set(
@@ -726,6 +716,36 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
         schedule(slug);
       }, THUMB_DEBOUNCE_MS),
     );
+  };
+  const unsubscribe = hub.subscribe((event) => {
+    if (event.kind === 'root') {
+      for (const timer of debounceTimers.values()) clearTimeout(timer);
+      debounceTimers.clear();
+      memory.clear();
+      dataPagesOf.clear();
+      checkedItems.clear();
+      browserCache = null;
+      return;
+    }
+    if (event.slug === null) return;
+    const slug = event.slug;
+    // A board that shows a part of this data page is drawn again; the same picture is not taken twice.
+    if (event.kind === 'data' || event.kind === 'removed' || event.kind === 'added' || event.kind === 'files') {
+      for (const [board, pages] of dataPagesOf) if (pages.has(slug)) scheduleSoon(board);
+    }
+    if (event.kind === 'removed') {
+      dataPagesOf.delete(slug);
+      checkedItems.delete(slug);
+      const timer = debounceTimers.get(slug);
+      if (timer) clearTimeout(timer);
+      debounceTimers.delete(slug);
+      memory.delete(slug);
+      return;
+    }
+    if (event.kind !== 'files' && event.kind !== 'design' && event.kind !== 'added') return;
+    // Only the design's own files redraw it (AD-8): references and the handoff bundle never do.
+    if (event.kind === 'files' && !touchesDesign(event.files, foldsCase())) return;
+    scheduleSoon(slug);
   });
 
   deps.onDispose(() => {

@@ -46,7 +46,7 @@ export const assertTrustedBoardDocument = (html: string, served: ReadonlySet<str
   }
 };
 
-export type BoardRender = (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
+export type BoardRender = (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number; dataPages?: string[] }>;
 
 /**
  * The adapter's `renderTrusted`. No part: the thumbnail, board page 1 fit to `THUMB_WIDTH`. A part: that page,

@@ -80,6 +80,7 @@ const TYPE_SIZES: Readonly<Record<string, { w: number; h: number }>> = Object.fr
   dot: { w: 24, h: 24 },
   linkcard: { w: 320, h: 120 },
   embed: { w: 480, h: 320 },
+  'data-part': { w: 480, h: 320 },
   other: { w: 240, h: 160 },
 });
 

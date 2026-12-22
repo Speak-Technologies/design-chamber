@@ -112,7 +112,7 @@ test('pictures are told by their bytes, capped together, and counted once per pl
   // Nobody to draw it: an SVG picture is left out and counted, never put in as it is.
   assert.equal(inline.assets.has('assets/evil.svg'), false);
   assert.match(inline.assets.get('assets/a.png') ?? '', /^data:image\/png;base64,/);
-  assert.deepEqual(inline.leftOut, { missing: 1, tooMuch: 0, undrawn: 1, noPoster: 0 });
+  assert.deepEqual(inline.leftOut, { missing: 1, tooMuch: 0, undrawn: 1, noPoster: 0, parts: 0 });
   assert.deepEqual(leftOutNotes(inline.leftOut), ["1 picture or video couldn't be read, so it shows as a grey box. Run Check to see which.", "1 SVG picture couldn't be drawn, so it shows as a grey box."]);
   // One copy fits, two do not: the SVG file writes it twice, the browser is served it once.
   assert.equal((await load('inline', png.length * 2 - 1)).leftOut.tooMuch, 1);

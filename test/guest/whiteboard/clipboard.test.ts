@@ -287,6 +287,23 @@ describe('paste', () => {
     const flood = pasteText(BOARD, 'pg_2', Array.from({ length: 500 }, (_, n) => `line ${n}`).join('\n'), { x: 0, y: 0 }, { perLine: true });
     assert.equal(flood.ok && flood.ops.length, BOARD_PASTE_LINES_MAX);
     assert.deepEqual(pasteText(BOARD, 'pg_2', ' \n\u0000', { x: 0, y: 0 }), { ok: false, message: 'There is no text to paste.' });
+  });
+
+  // Mutations: take any text as a link; ignore the room left on the board; keep the ref as typed.
+  test('a part link is the part itself, in the middle of where it is pasted; anything else is words', () => {
+    const one = pasteText(BOARD, 'pg_2', ' dc-part:store-performance#revenue\n', { x: 500, y: 400 });
+    assert.ok(one.ok);
+    assert.deepEqual(one.ops, [{ op: 'add', page: 'pg_2', item: { id: one.ids[0], type: 'data-part', x: 260, y: 240, w: 480, h: 320, ref: 'store-performance#revenue' } }]);
+    const applied = applyOps(BOARD, one.ops);
+    const again = duplicateItems(applied.board, one.ids);
+    assert.ok(again.ok && again.ids[0] !== one.ids[0], 'a duplicate is another item with the same ref');
+    assert.match(JSON.stringify(again.ops), /"ref":"store-performance#revenue"/);
+    for (const text of ['dc-part:../secret#a', 'dc-part:store#', 'see dc-part:store#revenue', 'dc-part:store#revenue dc-part:store#orders', 'dc-part:store#a\ndc-part:store#b', 'https://x.test/#dc-part:store#a']) {
+      const words = pasteText(BOARD, 'pg_2', text, { x: 0, y: 0 });
+      assert.ok(words.ok && words.ops.every((op) => op.op === 'add' && (op.item as BoardItem).type !== 'data-part'), text);
+    }
+    const lines = pasteText(BOARD, 'pg_2', 'dc-part:store#revenue', { x: 0, y: 0 }, { perLine: true });
+    assert.ok(lines.ok && lines.ops.every((op) => op.op === 'add' && (op.item as BoardItem).type === 'sticky'), 'asked for as text it stays text');
     assert.equal(pasteText(BOARD, 'pg_gone', 'x', { x: 0, y: 0 }).ok, false);
   });
 

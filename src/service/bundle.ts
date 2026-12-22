@@ -138,14 +138,23 @@ export const dataUrlOf = (rel: string, bytes: Buffer): string => `data:${mimeOf(
 
 /** An embed's size in CSS px, whole, from `PART_SIDE_MIN` to `DATA_EMBED_SIDE_MAX`. */
 export type PartSize = { width: number; height: number };
-/** One part's picture in both schemes, SVG text drawn only from what the part shows. */
-export type PartSvgs = { light: string; dark: string };
+/**
+ * For a whiteboard's card; a design's embed has neither. `inset`: the room left round the part inside the picture.
+ * `exact`: a table too big for the size is cut at its edge, as the open board shows it, and not a larger picture.
+ */
+export type PartDrawOptions = { inset?: number; exact?: boolean };
+/**
+ * One part's picture in both schemes, SVG text drawn only from what the part shows. `asOf`: when its numbers are from.
+ * `gone`: the page or the part isn't there, so the picture is the quiet sentence. `cut`: an `exact` picture that left
+ * rows or columns out.
+ */
+export type PartSvgs = { light: string; dark: string; asOf?: string | null; gone?: true; cut?: true };
 
 /**
  * A data page as one bundle sees it. `rev` changes whenever its pictures may (data.json and every dataset's file or
  * rows); `draw` never throws: a part that is gone or can't be drawn is a picture with its sentence.
  */
-export type EmbeddedPage = { rev: string; draw(part: string, size: PartSize): Promise<PartSvgs> };
+export type EmbeddedPage = { rev: string; draw(part: string, size: PartSize, options?: PartDrawOptions): Promise<PartSvgs> };
 
 export type PartPictures = {
   /** Whether this provider serves documents of `designDir` (a design folder directly in its designs root). */
@@ -154,6 +163,8 @@ export type PartPictures = {
   page(slug: string): Promise<EmbeddedPage>;
   /** The quiet picture with one sentence of ours, for a link the bundler can't follow. */
   message(sentence: string, size: PartSize): PartSvgs;
+  /** When a part's numbers are from, in the window's own way of writing it; absent, the caller's plain default. */
+  asOfLine?(iso: string | null): Promise<string | null>;
 };
 
 const partProviders = new Set<PartPictures>();

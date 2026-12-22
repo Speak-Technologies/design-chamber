@@ -214,6 +214,7 @@ const TYPE_NAMES: Readonly<Record<string, [string, string]>> = Object.freeze({
   stroke: ['Drawing', 'drawings'],
   illustration: ['Illustration', 'illustrations'],
   widget: ['Widget', 'widgets'],
+  'data-part': ['Data part', 'data parts'],
 });
 
 export const typeName = (type: string, many = false): string => {

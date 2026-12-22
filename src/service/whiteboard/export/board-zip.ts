@@ -1,6 +1,7 @@
 // The Board ZIP (documentation/specs/phase-4-whiteboard-technical.md AD-22): one folder, `<slug>/`, that is the same
 // board when it is unzipped into the designs folder. It holds `artifact.json` and `board.json` byte for byte, every
-// picture and video the board names, and each embed's own folder. Never in it: `.chamber/` (the service's state, where
+// picture and video the board names, each embed's own folder, and a still of each data part (`parts/`), because the data
+// page itself is not in it. Never in it: `.chamber/` (the service's state, where
 // the comments and the linked chat are), `.versions/`, files the board does not use, a link, or a file that is also
 // somewhere outside the board (`files.ts` reads every byte). There is no import in this build, so nothing here reads a ZIP.
 
@@ -70,15 +71,16 @@ export type BoardZipResult = { sources: ZipSource[]; missing: () => number };
  * The entries of the ZIP, read one at a time as it is written. `onRead` runs before each file (progress, and the stop
  * when the job is cancelled). `missing()` is how many files the board names that are not in the ZIP, once it is written.
  */
-export const boardZipSources = async (input: { slug: string; dir: string; files: BoardFiles; board: BoardFile; boardBytes: Buffer; onRead: (done: number, total: number) => void }): Promise<BoardZipResult> => {
+export const boardZipSources = async (input: { slug: string; dir: string; files: BoardFiles; board: BoardFile; boardBytes: Buffer; /** Pictures of the data parts, by their place in the ZIP (`parts/<data page>/<part>.svg`). */ stills?: ReadonlyMap<string, Buffer>; onRead: (done: number, total: number) => void }): Promise<BoardZipResult> => {
   const { slug, dir, files } = input;
   const named = namedRels(input.board);
   const rels = new Set(named.rels);
   for (const embed of named.embeds) for (const rel of await embedRels(dir, embed)) rels.add(rel);
-  if (rels.size + 2 > BOARD_ZIP_ENTRIES_MAX) throw new ApiError('too-large', BOARD_ZIP_TOO_MANY);
+  const stills = [...(input.stills ?? [])];
+  if (rels.size + stills.length + 2 > BOARD_ZIP_ENTRIES_MAX) throw new ApiError('too-large', BOARD_ZIP_TOO_MANY);
   const artifact = await files.read(ARTIFACT_FILE, ARTIFACT_JSON_MAX_BYTES);
   if (artifact.kind !== 'ok') throw new ApiError('invalid', artifact.kind === 'link' ? BOARD_FILE_LINK : BOARD_FILE_GONE);
-  let held = artifact.bytes.length + input.boardBytes.length;
+  let held = artifact.bytes.length + input.boardBytes.length + stills.reduce((sum, [, bytes]) => sum + bytes.length, 0);
   let missing = named.badNames;
   const sorted = [...rels].sort();
   const entry = (rel: string, read: () => Promise<Buffer | null>): ZipSource => ({ name: `${slug}/${rel}`, label: rel, read });
@@ -86,6 +88,7 @@ export const boardZipSources = async (input: { slug: string; dir: string; files:
     entry(ARTIFACT_FILE, async () => artifact.bytes),
     // The bytes the file list was made from, so the ZIP always agrees with itself.
     entry(BOARD_FILE, async () => input.boardBytes),
+    ...stills.map(([rel, bytes]) => entry(rel, async () => bytes)),
     ...sorted.map((rel, index) =>
       entry(rel, async () => {
         input.onRead(index, sorted.length);
