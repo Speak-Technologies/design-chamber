@@ -21,7 +21,8 @@ import { createRouter, createServiceServer, listenLoopback } from '../../../src/
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
 import { ensureArtifactVersions } from '../../../src/service/versions.ts';
 import { BOARD_FILE_LINK, BOARD_ZIP_TOO_BIG, BOARD_ZIP_TOO_MANY } from '../../../src/service/whiteboard/export/board-zip.ts';
-import { BOARD_UNREADABLE_SENTENCE } from '../../../src/service/whiteboard/export/kinds.ts';
+import { BOARD_NOT_WRITTEN_SENTENCE, BOARD_UNREADABLE_SENTENCE, svgFileBytes } from '../../../src/service/whiteboard/export/kinds.ts';
+import { UNTRUSTED_DOCUMENT_MESSAGE } from '../../../src/service/whiteboard/render.ts';
 import { GONE } from '../../../src/service/whiteboard/export/sheets.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
@@ -386,12 +387,54 @@ test('QA: board.json written over and over while exports start: every saved file
       await new Promise((resolve) => setTimeout(resolve, text === whole ? 10 : 3));
     }
   })();
-  for (let n = 0; n < 25; n += 1) {
-    const started = await r.call('POST', '/export-jobs', { kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
-    if (started.status !== 200) assert.equal(started.message, BOARD_UNREADABLE_SENTENCE);
-    await new Promise((resolve) => setTimeout(resolve, 15));
+  try {
+    for (let n = 0; n < 25; n += 1) {
+      const started = await r.call('POST', '/export-jobs', { kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
+      if (started.status !== 200) assert.equal(started.message, BOARD_UNREADABLE_SENTENCE);
+      // One export per board at a time: the next one starts when this one has ended.
+      let view = started.status === 200 ? (started.json as ExportJobResponse).job : null;
+      while (view !== null && (view.state === 'queued' || view.state === 'running')) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        view = ((await r.call('GET', `/export-jobs/${view.id}`)).json as ExportJobResponse).job;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+  } finally {
+    stop = true;
+    await writer;
   }
-  stop = true;
-  await writer;
   for (const name of (await r.made()).filter((one) => one.endsWith('.svg'))) assert.ok((await readFile(path.join(r.out, name), 'utf8')).includes('>n29<'), name);
+});
+
+test('an SVG file is checked once more before it is saved', () => {
+  assert.match(svgFileBytes('<svg><rect/></svg>').toString('utf8'), /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<svg>/);
+  for (const bad of ['<svg><script>1</script></svg>', '<svg><image href="https://evil.example/x.png"/></svg>', '<svg><rect onload="1"/></svg>']) assert.throws(() => svgFileBytes(bad), { message: UNTRUSTED_DOCUMENT_MESSAGE });
+});
+
+test('an empty page: alone it is refused, among others it is fine, and a board emptied while the job waits fails with the sentence', async (t) => {
+  const r = await rig(t);
+  const svg = (what: unknown) => ({ kind: 'board-svg', slug: SLUG, options: opts(what) });
+  assert.equal((await r.call('POST', '/export-jobs', svg({ scope: 'page', page: 'pg_2' }))).message, BOARD_NOT_WRITTEN_SENTENCE);
+  assert.equal((await r.call('POST', '/export-jobs', svg({ scope: 'page', page: 'pg_9' }))).message, GONE.page);
+  assert.equal((await r.run(svg(ALL))).state, 'done');
+
+  let release = (): void => undefined;
+  const busy = await rig(t, { hold: new Promise<void>((resolve) => { release = resolve; }) });
+  // Another board's picture holds the queue while this one is emptied.
+  await busy.tmp.writeDesign('other', { 'artifact.json': ARTIFACT });
+  await busy.tmp.write('other/board.json', JSON.stringify(BOARD));
+  await busy.call('POST', '/export-jobs', { kind: 'board-png', slug: 'other', options: opts(PAGE) });
+  for (let i = 0; i < 500 && busy.seen.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  const started = await busy.call('POST', '/export-jobs', svg(PAGE));
+  assert.equal(started.status, 200, started.message);
+  assert.equal((started.json as ExportJobResponse).job.state, 'queued');
+  await busy.tmp.write(`${SLUG}/board.json`, JSON.stringify({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Page 1', items: [] }] }));
+  release();
+  let view = (started.json as ExportJobResponse).job;
+  for (let i = 0; i < 500 && (view.state === 'queued' || view.state === 'running'); i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    view = ((await busy.call('GET', `/export-jobs/${view.id}`)).json as ExportJobResponse).job;
+  }
+  assert.equal(view.state, 'failed');
+  assert.ok(JSON.stringify(view).includes(BOARD_NOT_WRITTEN_SENTENCE), JSON.stringify(view));
 });

@@ -141,7 +141,12 @@ are not in it. At most 300 MB and 1,000 files.
 
 **Rules and edge cases**
 - A file that is a link, or is shared with a file outside the board's folder, is never read. The notice counts it.
-- A missing picture shows as a grey box. So does a video that has no still picture yet: open the board once first.
+- An SVG picture goes into an SVG file only when it is plainly harmless. A script, a link out, a backslash or web page
+  elements inside it make it a grey box, and the notice says so.
+- A board page with nothing on it yet is refused for PNG, PDF and SVG ("This board has nothing on it to export yet."). With
+  every page chosen, that is only when all of them are empty. The Board ZIP still works.
+- A missing picture, or one named by a web address instead of a file of the board, shows as a grey box, and the notice
+  counts it. So does a video that has no still picture yet: open the board once first.
 - No browser: PNG and PDF are refused with the same sentence as a design's pictures.
 - There is no plan for a board kind, and no ZIP import.
 

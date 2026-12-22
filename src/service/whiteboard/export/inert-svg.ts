@@ -18,8 +18,10 @@ const REFUSED: readonly RegExp[] = [
   // Makes `#a` a link to somewhere else.
   /\bxml:base\b/i,
   /javascript\s*:/i,
-  // A CSS escape can spell any of the above.
-  /\\[0-9a-f]/i,
+  // A CSS escape can spell any of the above (`@\import` is `@import`), and a plain picture has no use for a backslash.
+  /\\/,
+  // Web page elements inside the picture load things in ways of their own (`poster`, `srcset`, a refresh).
+  /http:\/\/www\.w3\.org\/1999\/xhtml/i,
   // Not text we can judge: another encoding, or bytes that are not UTF-8.
   /[\0\ufffd]/,
   /<\?xml[^>]*encoding\s*=\s*["'](?!utf-8["']|us-ascii["'])/i,

@@ -17,7 +17,7 @@
 
 import { open, readFile, rm, stat } from 'node:fs/promises';
 
-import type { BoardExportKind, BoardExportOptions, ExportJobBody } from '../../../shared/api.ts';
+import type { BoardExportKind, BoardExportOptions, BoardExportWhat, ExportJobBody } from '../../../shared/api.ts';
 import type { TypedComment } from '../../../shared/artifact-types.ts';
 import { parseBoard } from '../../../shared/board/parse.ts';
 import { darkLook, lightLook } from '../../../shared/board/scene/look.ts';
@@ -44,7 +44,7 @@ import { assertTrustedBoardDocument } from '../render.ts';
 import { boardZipSources, BOARD_FILE_LINK } from './board-zip.ts';
 import { commentsOnSheets, markersOf, type SheetComments } from './comments.ts';
 import { liveBoardFiles, versionBoardFiles, type BoardFiles } from './files.ts';
-import { leftOutNotes, loadPictures, picturesOf, type LoadedPictures } from './pictures.ts';
+import { leftOutNotes, loadPictures, misnamedCount, picturesOf, type LoadedPictures } from './pictures.ts';
 import { fitScale, sheetCount, sheetsOf, snapshotsOf, withSnapshots, type Sheet } from './sheets.ts';
 
 /** The kinds built here; `board-import` stays refused. */
@@ -122,6 +122,12 @@ const loadBoard = async (ctx: ServiceContext, slug: string, version: string | un
   return { slug: item.slug, dir: item.dir, title: title ?? item.slug, board: parsed.board, bytes: read.bytes, files, versionPart, comments: typedCommentsOf(item.adapter, state?.comments ?? []) };
 };
 
+/** A new board is one page with nothing on it: refused, never a blank picture called done. Some empty pages among others are fine. */
+const requireItems = (board: BoardFile, what: BoardExportWhat): void => {
+  const pages = what.scope === 'pages' ? board.pages : board.pages.filter((page) => page.id === what.page);
+  if (!pages.some((page) => page.items.length > 0)) throw new ApiError('invalid', BOARD_NOT_WRITTEN_SENTENCE);
+};
+
 const shown = (sheet: Sheet, index: number): string => {
   if (sheet.kind === 'selection') return 'The selection';
   return cleanLine(sheet.title, TITLE_SHOWN_MAX) || (sheet.kind === 'section' ? 'A section without a name' : `Board page ${index + 1}`);
@@ -169,11 +175,13 @@ const draw = async (deps: BoardExportKindsDeps, slug: string, version: string | 
   stopIfAborted(job);
   const look = options.theme === 'dark' ? darkLook : lightLook;
   const built = sheetsOf(loaded.board, options.what, look, { bySection: how.bySection });
+  requireItems(loaded.board, options.what);
   const wanted = picturesOf(built.map((sheet) => sheet.scene));
   const snapshots = snapshotsOf(loaded.board);
   const drawnIds = new Set(built.flatMap((sheet) => sheet.scene.items.map((node) => node.id)));
   for (const [id, rel] of snapshots) if (drawnIds.has(id) && !wanted.some((one) => one.rel === rel)) wanted.push({ rel, kind: 'snapshot', uses: 1 });
   const pictures = await loadPictures(loaded.files, wanted, { as: how.as, bytesMax: how.as === 'served' ? BOARD_MEDIA_BYTES_MAX : SVG_PICTURES_BYTES_MAX, stop: () => stopIfAborted(job) });
+  pictures.leftOut.missing += misnamedCount(loaded.board, built);
   const { fonts, missing } = await loadFonts(deps.fontsDir);
   const background = options.background === 'none' ? null : options.background === 'white' ? WHITE : look.background;
   return { loaded, sheets: built.map((sheet) => withSnapshots(sheet, snapshots, pictures.assets)), pictures, fonts, notes: [...(missing.length > 0 ? [BOARD_FONTS_SENTENCE] : []), ...leftOutNotes(pictures.leftOut)], background };
@@ -394,6 +402,12 @@ const pageOf = (loaded: LoadedBoard, id: string): Sheet | undefined => {
 
 // ---- SVG ----
 
+/** The SVG file around the writer's SVG; one that holds anything the writer never makes is refused, not saved. */
+export const svgFileBytes = (svg: string): Buffer => {
+  assertTrustedBoardDocument(svg);
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`, 'utf8');
+};
+
 const runSvg = async (deps: BoardExportKindsDeps, slug: string, version: string | undefined, options: BoardExportOptions, job: JobRun): Promise<JobOutcome> => {
   // The pictures of every sheet together stay within one file's cap, so a ZIP of pages is bounded too.
   const drawing = await draw(deps, slug, version, options, job, { bySection: false, as: 'inline' });
@@ -406,8 +420,7 @@ const runSvg = async (deps: BoardExportKindsDeps, slug: string, version: string 
       stopIfAborted(job);
       job.progress(index, sheets.length, `Exporting ${index + 1} of ${sheets.length} ${sheets.length === 1 ? 'file' : 'files'}`);
       const svg = sceneToSvg(sheet.scene, pictures.assets, fonts, { region: sheet.region, scale: options.scale ?? 1, background, svgPictures: true });
-      assertTrustedBoardDocument(svg);
-      const bytes = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`, 'utf8');
+      const bytes = svgFileBytes(svg);
       total += bytes.length;
       if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');
       const file = await delivery.staged(`s${index}.svg`);
@@ -481,6 +494,7 @@ const pictureKind = (deps: BoardExportKindsDeps, kind: PictureBody['kind'], how:
     const { version, options } = body as PictureBody;
     const { slug, title, board } = await loadBoard(deps.ctx, body.slug, version);
     const total = sheetCount(board, options.what, { bySection: how.bySection });
+    requireItems(board, options.what);
     if (how.browser && deps.browserPath() === null) throw new ApiError('invalid', NO_BROWSER_SENTENCE);
     return prepared(title, total, `Waiting to export ${total} ${total === 1 ? how.noun : `${how.noun}s`}`, (job) => run(deps, slug, version, options, job));
   },

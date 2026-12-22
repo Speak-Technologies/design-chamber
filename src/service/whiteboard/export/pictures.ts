@@ -7,11 +7,13 @@
 // placed five hundred times can't make a file no program could open (or a string this one could not hold).
 
 import { BOARD_MEDIA_MIME, bytesSource, sniffMedia } from '../../../shared/board/media-sniff.ts';
+import type { BoardFile } from '../../../shared/board/schema.ts';
 import type { Scene, ScenePrim } from '../../../shared/board/scene/build.ts';
 import { BOARD_PICTURE_BYTES_MAX } from '../../../shared/limits.ts';
 import { DOCUMENT_ORIGIN } from '../../check/render.ts';
 import type { BoardFiles } from './files.ts';
 import { isInertSvg } from './inert-svg.ts';
+import type { Sheet } from './sheets.ts';
 
 export type LeftOut = { missing: number; tooMuch: number; unsafe: number; noPoster: number };
 
@@ -46,6 +48,23 @@ export const picturesOf = (scenes: readonly Scene[]): Wanted[] => {
   };
   for (const scene of scenes) for (const item of scene.items) item.prims.forEach(visit);
   return [...wanted.values()];
+};
+
+/**
+ * Pictures and videos the scene draws as "not found" because their `src` can't be a file of the board (a web address,
+ * a bare name, nothing): `picturesOf` never sees them, so they are counted here, each name once like a missing file.
+ */
+export const misnamedCount = (board: BoardFile, sheets: readonly Sheet[]): number => {
+  const names = new Set<string>();
+  for (const sheet of sheets) {
+    const items = new Map(board.pages.find((page) => page.id === sheet.page)?.items.map((item) => [item.id, item]));
+    for (const node of sheet.scene.items) {
+      if ((node.type !== 'image' && node.type !== 'video') || node.prims.some((prim) => prim.kind === 'image' || prim.kind === 'video-poster')) continue;
+      const src: unknown = items.get(node.id)?.src;
+      names.add(typeof src === 'string' && src !== '' ? `src ${src}` : `item ${sheet.page} ${node.id}`);
+    }
+  }
+  return names.size;
 };
 
 export const loadPictures = async (files: BoardFiles, wanted: readonly Wanted[], options: PictureOptions): Promise<LoadedPictures> => {

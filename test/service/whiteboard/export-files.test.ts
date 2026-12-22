@@ -124,6 +124,8 @@ test('isInertSvg: a plain picture passes; anything that runs, loads or could hid
     svg('<a h&#114;ef="x"/><image href="&#104;ttps://evil.example"/>'),
     svg('<set attributeName="href" to="javascript:alert(1)"/>'),
     svg('<animate attributeName="xlink:href" values="https://evil.example"/>'),
+    svg('<style>@&#92;import &quot;x&quot;;</style>'),
+    svg('<x:p xmlns:x="http://www.w3.org/1999&#x2f;xhtml"/>'),
     svg('<g xml:base="https://evil.example/"><use href="#x"/></g>'),
     svg('<style>.a{fill:src("https://evil.example/x")}</style>'),
     svg('<style>.a{fill:image-set("https://evil.example/x" 1x)}</style>'),
