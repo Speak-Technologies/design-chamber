@@ -51,6 +51,7 @@ On a computer or tablet the rail has everything the page's header has. A phone i
 - **Rename:** press the title. The field takes the whole header row; Enter saves, Escape keeps the old name.
 - **Sizes** is one button with the device sizes and their ticks. **Add** (notes, stickies, sections, arrows, link cards) is an icon beside it.
 - **Present** is in ⋯ with its size and direction choices under it below 400 px, and a split button from 400 px. **Pins** is in ⋯ while a canvas plays.
+- **Design systems** open with the page's tools: a section docks under the board for editing, and Screens is the page's wall ([design systems](design-systems.md)).
 - **Export** is an icon beside Versions from 440 px. The **Checks** badge and the design system show words from 400 px.
 - **Walls:** Manage adds, renames, copies, reorders and deletes. On a row, F2 renames, Alt and the arrow keys move it, Shift+F10 opens its menu, and a mouse can drag it.
 

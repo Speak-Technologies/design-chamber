@@ -499,12 +499,18 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   });
   // Non-modal docks close on Escape only while focus is inside them; modal sheets use the shared document handler below.
   if (!modal) {
-    panel.addEventListener('keydown', (event) => {
+    const onEscape = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
         dismiss();
       }
-    });
+    };
+    panel.addEventListener('keydown', onEscape);
+    // A docked drawer of the rail closes on Escape from the button that opened it too, as the sheet it replaced did.
+    if (options.docked === true && returnFocus?.matches('button, [role="button"]')) {
+      returnFocus.addEventListener('keydown', onEscape);
+      scope.add(() => returnFocus.removeEventListener('keydown', onEscape));
+    }
   } else {
     const entry: ModalEntry = { panel, dismiss };
     modalStack.push(entry);

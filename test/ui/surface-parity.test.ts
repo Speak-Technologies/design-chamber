@@ -197,3 +197,17 @@ test('row 28: full screen is off with the way out when the host refuses, and onl
   const entry = menu.find((item) => 'id' in item && item.id === 'fullscreen');
   assert.ok(entry && 'id' in entry && entry.disabled === true && entry.reason === RAIL_FULLSCREEN_OFF);
 });
+
+// A design system's page, and where the rail of a computer or tablet has it (rows 22 to 24).
+const SYSTEM_ACTIONS: [action: string, file: string, inTheRail: RegExp][] = [
+  ['Edit values, with Save and Undo', 'systems/system-page.ts', /dirty\(\) && tools/],
+  ['The section docked under the board', 'systems/system-page.ts', /mountDrawerDock/],
+  ['Asset groups and files', 'systems/system-page.ts', /tools && section === 'assets'/],
+  ['Re-sync', 'systems/system-page.ts', /canResync = \(\): boolean => tools/],
+  ['Reveal', 'systems/system-page.ts', /id: 'reveal'/],
+  ['Every screen on one wall, 12 live', 'systems/system-screens.ts', /oneAtATime \? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX/],
+];
+
+test('every action of a design system page has a place in the rail', () => {
+  for (const [action, file, inTheRail] of SYSTEM_ACTIONS) assert.match(source(file), inTheRail, `${action}: not in the rail (${file})`);
+});

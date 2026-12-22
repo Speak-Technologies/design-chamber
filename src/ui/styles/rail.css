@@ -101,23 +101,23 @@
 }
 
 /* ---- the drawer docked under the wall ---- */
-:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main) {
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main, .dc-syspg[data-docks] .dc-syspg-body) {
   flex-direction: column;
 }
-:is(.dc-design, .dc-wb-frame)[data-docks] .dc-dock {
+:is(.dc-design, .dc-wb-frame, .dc-syspg)[data-docks] .dc-dock {
   position: static;
   width: auto;
   border-top: 1px solid var(--oc-border);
   border-left: 0;
   box-shadow: none;
 }
-:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main)[data-drawer='full'] .dc-dock {
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main, .dc-syspg[data-docks] .dc-syspg-body)[data-drawer='full'] .dc-dock {
   position: absolute;
   inset: 0;
   z-index: 10;
   border-top: 0;
 }
-:is(.dc-design, .dc-wb-frame)[data-docks] .dc-dock > .dc-sheet:not([data-dc-ghost]) {
+:is(.dc-design, .dc-wb-frame, .dc-syspg)[data-docks] .dc-dock > .dc-sheet:not([data-dc-ghost]) {
   position: static;
   flex: 1;
   min-height: 0;
@@ -249,4 +249,46 @@
   .dc-present[data-surface='rail'][data-hides] .dc-present-foot {
     transition: none;
   }
+}
+
+/* ---- a design system's section docks under its board the same way; the section list steps aside while it is open ---- */
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-body {
+  position: relative;
+  flex-direction: column;
+}
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-panel {
+  display: none;
+}
+/* A comment being written on the board needs its card, which lives in the list: the drawer waits behind it. */
+.dc-syspg[data-docks][data-drawer-open]:has(.dc-bc-dock:not(:empty)) .dc-syspg-panel {
+  display: flex;
+}
+.dc-syspg[data-docks][data-drawer-open]:has(.dc-bc-dock:not(:empty)) .dc-dock {
+  display: none;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-body {
+  padding: 0;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-foot {
+  display: block;
+  padding: 0;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-foot:empty {
+  display: none;
+}
+
+/* The screens wall's list, over the wall and under its bar. */
+.dc-sysscr[data-list-open] .dc-sysscr-listwrap {
+  display: block;
+  position: absolute;
+  inset: var(--dc-sysscr-bar, 36px) 0 0;
+  z-index: 8;
+  background: var(--oc-bg);
+}
+.dc-sysscr-listbtn[aria-expanded='true'] {
+  background: var(--oc-hover);
 }
