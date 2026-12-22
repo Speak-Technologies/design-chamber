@@ -35,6 +35,7 @@ import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
 import { createFakeFind, sourceHash, type FakeFind } from './fake-find.ts';
+import { planTokenUse } from '../../../src/shared/token-use.ts';
 import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
 import { createFakeData, type FakeDataHooks } from './fake-data.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
@@ -980,6 +981,15 @@ export const createFakeBackend = (): FakeBackend => {
       const rec = get(params.slug);
       if (body.op === 'reorder' || body.op === 'duplicate' || body.op === 'trash-screen' || body.op === 'keep-direction') return screenEdit(params.slug ?? '', rec, body);
       if (body.op === 'replace-text' || body.op === 'goto') return findEdits.handle(params.slug ?? '', body);
+      // Use this token (borrowed features, 5b): the service's own planner on the sample screen.
+      if (body.op === 'use-token') {
+        const now = findEdits.textOf(params.slug ?? '', body.screen) ?? docBody(params.slug ?? '', rec, body.screen ?? undefined, undefined);
+        if (sourceHash(now) !== body.base) throw new ServiceError('stale', 'This file changed. Try again.');
+        const plan = planTokenUse(now, body.colour, body.token, []);
+        if (typeof plan === 'string') throw new ServiceError('invalid', 'There is nothing here that can be changed safely.');
+        const where = rec.design.screens.find((one) => one.id === body.screen)?.title ?? rec.design.title;
+        return findEdits.write(params.slug ?? '', body.screen, plan.text, `Used ${body.token} in ${plan.count} ${plan.count === 1 ? 'place' : 'places'} in ${where}.`);
+      }
       if (body.op === 'token-reset') return designSystem.resetTokens(params.slug ?? '', body.base, body.names);
       if (body.op === 'tokens') return tokens.edit(params.slug ?? '', body.base, body.values, rec.design.tweaks);
       throw new ServiceError('internal', 'This part of Design Chamber (edits) is not built yet.');
