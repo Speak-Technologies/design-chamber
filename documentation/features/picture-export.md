@@ -94,7 +94,7 @@ wall's Show at choices (`showAt`). The rules (names, limits, what a picture hold
 ## Data pages (WP-D8)
 A data page goes out through the same job engine and the same delivery (staged in the export folder, moved into place
 under a name that never replaces a file, nothing left behind on cancel or failure, one export per item at a time).
-The service side is built; the data page's Export menu is a UI task still to come. The kinds, all with
+The data page's Export menu starts them ([Data pages](data-pages.md), "The Export menu"). The kinds, all with
 `POST /export-jobs`:
 
 - **`data-png`** `{ view: "dashboard" | "story", width: 1280 | 390, scale: 1 | 2 }`: the dashboard as one picture, or

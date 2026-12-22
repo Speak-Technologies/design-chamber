@@ -81,6 +81,12 @@ const boardFile = (slug: string, board: BoardFile | null, body: BoardBody): stri
   return typeof title === 'string' && title.trim() !== '' ? `${slug}-${title.trim().replace(/\s+/g, '-')}${ext}` : `${slug}${ext}`;
 };
 
+/** Phase 4 Data (WP-D8): what every data export says in its notes, as the service does (`DATA_IN_FILE_NOTE`). */
+const DATA_NOTE = 'This file contains your data.';
+type DataBody = Extract<ExportJobBody, { kind: 'data-png' | 'data-pdf' | 'data-html' | 'data-csv' }>;
+const isDataBody = (body: ExportJobBody): body is DataBody => isDataKind(body.kind);
+const isDataKind = (kind: string): kind is 'data-png' | 'data-pdf' | 'data-html' | 'data-csv' => kind === 'data-png' || kind === 'data-pdf' || kind === 'data-html' || kind === 'data-csv';
+
 export const createFakeExports = (deps: {
   design: (slug: string) => DesignJson;
   written: (slug: string, screen: string) => boolean;
@@ -88,6 +94,8 @@ export const createFakeExports = (deps: {
   captured?: CapturedPicture;
   /** A whiteboard as the harness holds it (null when the slug is not a board that reads). */
   board?: (slug: string) => { title: string; board: BoardFile } | null;
+  /** A data page's title, null when there is no such page. */
+  dataTitle?: (slug: string) => string | null;
 }): FakeExports => {
   const jobs = new Map<string, { view: ExportJobView; body: ExportJobBody; end: FakeExportEnd }>();
   const started: ExportJobBody[] = [];
@@ -161,7 +169,17 @@ export const createFakeExports = (deps: {
     if (isBoardBody(body)) return free(boardFile(job.slug, deps.board?.(job.slug)?.board ?? null, body));
     const version = 'version' in body && typeof body.version === 'string' ? `-${body.version}` : '';
     const base =
-      body.kind === 'handoff'
+      body.kind === 'data-csv'
+        ? `${job.slug}-${'dataset' in body.options ? body.options.dataset : body.options.part}.csv`
+        : body.kind === 'data-html'
+          ? `${job.slug}-snapshot.html`
+          : body.kind === 'data-png'
+            ? job.progress.total > 1
+              ? `${job.slug}-pictures.zip`
+              : `${job.slug}.png`
+            : body.kind === 'data-pdf'
+              ? `${job.slug}.pdf`
+              : body.kind === 'handoff'
         ? `${job.slug}-handoff.zip`
         : body.kind === 'pptx'
           ? `${job.slug}${version}.pptx`
@@ -181,7 +199,7 @@ export const createFakeExports = (deps: {
     if (held || (entry.view.state !== 'running' && entry.view.state !== 'queued')) return;
     const total = entry.view.progress.total;
     const done = entry.view.progress.done + 1;
-    const noun = entry.view.kind === 'pdf' ? 'pages' : entry.view.kind === 'pptx' ? 'slides' : isBoardBody(entry.body) ? `${boardNoun(entry.view.kind)}s` : 'pictures';
+    const noun = entry.view.kind === 'pdf' || entry.view.kind === 'data-pdf' ? 'pages' : entry.view.kind === 'pptx' ? 'slides' : isBoardBody(entry.body) ? `${boardNoun(entry.view.kind)}s` : 'pictures';
     if (done < total) {
       entry.view = { ...entry.view, state: 'running', progress: { done, total, label: entry.body.kind === 'handoff' ? HANDOFF_LABEL(done, total) : `Exporting ${done + 1} of ${total} ${noun}` } };
       return;
@@ -229,7 +247,7 @@ export const createFakeExports = (deps: {
     const path = `${DOWNLOADS}\\${fileName(entry.view, entry.body)}`;
     switch (entry.end) {
       case 'none':
-        entry.view = { ...entry.view, state: 'failed', error: 'Nothing could be rendered. Run Check to see why.', finished };
+        entry.view = { ...entry.view, state: 'failed', error: isDataKind(entry.view.kind) && entry.view.kind === 'data-csv' ? 'Orders couldn’t be read, so there are no rows to export.' : 'Nothing could be rendered. Run Check to see why.', finished };
         return;
       case 'deleted':
         entry.view = { ...entry.view, state: 'failed', error: 'This design was deleted while exporting.', finished };
@@ -255,7 +273,8 @@ export const createFakeExports = (deps: {
         };
         return;
       default: {
-        const notes = entry.view.kind === 'pptx' ? ["Slides are pictures of each screen. Text isn't editable in PowerPoint."] : entry.view.kind === 'wall' ? ['Saved at 32% so the whole wall fits.'] : entry.end === 'notes' ? ["Files from the internet aren't in the export: fonts.example.com/inter.css."] : [];
+        const dataNotes = isDataKind(entry.view.kind) ? [DATA_NOTE, ...(entry.end === 'notes' ? ["1 story step isn't in the file, because it would be over 30 MB."] : [])] : null;
+        const notes = dataNotes ?? (entry.view.kind === 'pptx' ? ["Slides are pictures of each screen. Text isn't editable in PowerPoint."] : entry.view.kind === 'wall' ? ['Saved at 32% so the whole wall fits.'] : entry.end === 'notes' ? ["Files from the internet aren't in the export: fonts.example.com/inter.css."] : []);
         entry.view = { ...entry.view, state: 'done', progress: { done: total, total, label: `Exported ${total} of ${total}` }, result: { path, bytes: total * 900_000, failed: [], notes }, finished };
       }
     }
@@ -269,6 +288,22 @@ export const createFakeExports = (deps: {
       },
       'POST /export-jobs': ({ body }) => {
         if (isBoardBody(body)) return startBoard(body);
+        // Phase 4 Data (WP-D8): a data page has no design record; its jobs are named by its title.
+        if (isDataBody(body)) {
+          const title = deps.dataTitle?.(body.slug) ?? null;
+          if (title === null) throw new ServiceError('not-found', 'That data page isn’t there any more.');
+          if ([...jobs.values()].some((job) => job.view.slug === body.slug && job.view.kind !== 'capture' && (job.view.state === 'queued' || job.view.state === 'running'))) throw new ServiceError('conflict', 'An export of this design is already running.');
+          if ((body.kind === 'data-png' || body.kind === 'data-pdf') && refusal === 'no-browser') throw new ServiceError('invalid', NO_BROWSER);
+          started.push(structuredClone(body));
+          counter += 1;
+          const story = (body.kind === 'data-png' || body.kind === 'data-pdf') && body.options.view === 'story';
+          const total = body.kind === 'data-pdf' ? (story ? 4 : 2) : body.kind === 'data-png' && story ? 4 : 1;
+          const noun = body.kind === 'data-pdf' ? 'pages' : 'pictures';
+          const view: ExportJobView = { id: `j_fake${counter.toString().padStart(8, '0')}`, kind: body.kind, slug: body.slug, title, state: 'running', progress: { done: 0, total, label: `Exporting 1 of ${total} ${noun}` }, result: null, error: null, started: new Date().toISOString(), finished: null };
+          jobs.set(view.id, { view, body: structuredClone(body), end: nextEnd });
+          nextEnd = 'done';
+          return { job: structuredClone(view) };
+        }
         const design = deps.design(body.slug);
         const isCapture = body.kind === 'capture';
         // A capture has its own lane: one at a time per design, never behind an export.
@@ -297,8 +332,6 @@ export const createFakeExports = (deps: {
           nextEnd = 'done';
           return { job: structuredClone(view) };
         }
-        // Phase 4 Data (C23): the data kinds likewise until WP-D8.
-        if (body.kind === 'data-png' || body.kind === 'data-pdf' || body.kind === 'data-html' || body.kind === 'data-csv') throw new ServiceError('internal', 'Not built yet.');
         const planned = plan(body.slug, body);
         if (planned.refusal) throw new ServiceError('invalid', planned.refusal.message);
         started.push(structuredClone(body));

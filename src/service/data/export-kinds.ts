@@ -25,7 +25,7 @@ import { open, readFile, rm, stat } from 'node:fs/promises';
 import type { DataExportKind, ExportJobBody } from '../../shared/api.ts';
 import { CSV_BOM, csvHeader, csvRow } from '../../shared/data/csv-write.ts';
 import type { DrawnView } from '../../shared/data/view-html.ts';
-import type { ViewPlanView } from '../../shared/data/view-plan.ts';
+import { dashboardIsEmpty, NOTHING_LAID_OUT_SENTENCE, type ViewPlanView } from '../../shared/data/view-plan.ts';
 import { cleanFileStem } from '../../shared/export-names.ts';
 import { DATA_SNAPSHOT_BYTES_MAX, EXPORT_FILE_BYTES_MAX, EXPORT_JOB_BUDGET_MS } from '../../shared/limits.ts';
 import type { Viewport } from '../../shared/types.ts';
@@ -83,10 +83,28 @@ const sourceOf = (deps: DataExportKindsDeps): DataExportSource => {
   return source;
 };
 
-/** The page, read under the data guard: 404 for no item, 409 for another type or one this build can't read. */
+/** Said when data.json can't be read and carries no sentence of its own. */
+export const UNREADABLE_SENTENCE = "data.json can't be read, so there is nothing to export.";
+
+/**
+ * The page, read under the data guard: 404 for no item, 409 for another type, one this build can't read, or a data.json
+ * that can't be read (half written, too big, a link, none yet): reading that gives an empty definition. A data.json that
+ * reads well can still have nothing on it (every new page): `loadDrawnPage` refuses that for the kinds that draw. The ZIP
+ * is not one of these kinds: it copies the files whatever data.json says, and is refused only when a file can't be read
+ * (`export-zip.ts`).
+ */
 const loadPage = async (source: DataExportSource, slug: string): Promise<PageFiles> => {
   const item = await source.locate(slug);
-  return source.read(item.slug, item.dir);
+  const page = await source.read(item.slug, item.dir);
+  if (page.parsed.definition === null) throw new ApiError('conflict', page.parsed.warnings[0]?.message ?? UNREADABLE_SENTENCE);
+  return page;
+};
+
+/** The page for a kind that draws it (snapshot, picture, PDF): 409 while nothing shows on it. The CSV needs only a source. */
+const loadDrawnPage = async (source: DataExportSource, slug: string): Promise<PageFiles> => {
+  const page = await loadPage(source, slug);
+  if (dashboardIsEmpty(page.definition)) throw new ApiError('conflict', NOTHING_LAID_OUT_SENTENCE);
+  return page;
 };
 
 const stopIfAborted = (job: JobRun): void => {
@@ -251,7 +269,7 @@ type PdfBody = Extract<ExportJobBody, { kind: 'data-pdf' }>;
 
 const runPng = async (deps: DataExportKindsDeps, slug: string, options: PictureBody['options'], job: JobRun): Promise<JobOutcome> => {
   const source = sourceOf(deps);
-  const page = await loadPage(source, slug);
+  const page = await loadDrawnPage(source, slug);
   const views = viewsOf(page, options.view);
   if (views.length === 0) throw new JobFailed('no-story', NO_STORY_SENTENCE);
   const look = await exportLook(source, page, deps.timeZone);
@@ -294,7 +312,7 @@ const runPng = async (deps: DataExportKindsDeps, slug: string, options: PictureB
 
 const runPdf = async (deps: DataExportKindsDeps, slug: string, options: PdfBody['options'], job: JobRun): Promise<JobOutcome> => {
   const source = sourceOf(deps);
-  const page = await loadPage(source, slug);
+  const page = await loadDrawnPage(source, slug);
   const views = viewsOf(page, options.view);
   if (views.length === 0) throw new JobFailed('no-story', NO_STORY_SENTENCE);
   const look = await exportLook(source, page, deps.timeZone);
@@ -350,7 +368,7 @@ const runPdf = async (deps: DataExportKindsDeps, slug: string, options: PdfBody[
 
 const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun): Promise<JobOutcome> => {
   const source = sourceOf(deps);
-  const page = await loadPage(source, slug);
+  const page = await loadDrawnPage(source, slug);
   const look = await exportLook(source, page, deps.timeZone);
   const views: ViewPlanView[] = [{ kind: 'dashboard' }, ...viewsOf(page, 'story')];
   const drawn: DrawnView[] = [];
@@ -390,7 +408,7 @@ const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun)
 /** Check the body's kind, then the page (and what it names) before the job is queued; nothing is written. */
 const preparePage = async (deps: DataExportKindsDeps, body: ExportJobBody, kind: DataExportKind): Promise<PageFiles> => {
   if (body.kind !== kind) throw new ApiError('bad-request', 'That is not this kind of export.');
-  return loadPage(sourceOf(deps), body.slug);
+  return (kind === 'data-csv' ? loadPage : loadDrawnPage)(sourceOf(deps), body.slug);
 };
 
 /** `data-png`, `data-pdf`, `data-html` and `data-csv` for `createExportJobs` (they replace the "Not built yet." entries). */

@@ -29,26 +29,30 @@
 import { mountTabs } from '@openchamber/sdk/ui';
 import { mountChecksBadge } from '../components/checks-badge.ts';
 import type { DataPageResponse, PartResult } from '../../shared/api.ts';
-import { chartPalette, paletteCssVars } from '../../shared/data/scene/palette.ts';
+import { paletteCssVars } from '../../shared/data/scene/palette.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
 import { dataViewCssVars } from '../../shared/data/view-css.ts';
-import { dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
+import { dashboardIsEmpty, dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
-import { attachMenu, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
-import { copyPath, revealDesign } from '../components/actions.ts';
+import { attachMenu, banner, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { createNotices } from '../components/notices.ts';
+import { copyPath, exportDesign, reveal, revealDesign } from '../components/actions.ts';
+import { isBusy, startExport } from '../export/export-jobs.ts';
+import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
 import { addedLine, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, parseDataExportId, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
 import { dragCarriesData, filesOf } from './data-new.ts';
 import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, pageProblemsOf, partName, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, headerChips, pageProblemsOf, partName, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { ColumnType, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
@@ -60,7 +64,7 @@ import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-tr
 import { omittedNote } from '../../shared/data/view-html.ts';
 import { whenIdle } from './idle.ts';
 import { presentReason, presentSlidesOf } from '../model/data-present-model.ts';
-import { NO_STORY_ASK, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName } from '../model/data-story-model.ts';
+import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName } from '../model/data-story-model.ts';
 import { isReading, type ScriptItem } from '../model/read-aloud-model.ts';
 import { mountDataPresent, type DataPresent } from './data-present.ts';
 import { createReadAloud, type ReadAloud } from './read-aloud.ts';
@@ -71,6 +75,8 @@ import { markRefKey } from '../model/data-marks-model.ts';
 export const DATA_GONE_MESSAGE = 'This data page isn’t there any more.';
 /** The speech check waits this long after the page opens, so it never sits between the numbers and their drawing. */
 const READ_ALOUD_PROBE_DELAY_MS = 400;
+/** How long "Export saved" for a ZIP stays (it holds while the pointer or focus is on it). */
+const ZIP_SAVED_NOTICE_MS = 15_000;
 const LOAD_FAILED = 'Couldn’t open this data page.';
 const QUERY_FAILED = 'Couldn’t work out the numbers.';
 
@@ -146,6 +152,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   sourcesButton.classList.add('dc-data-sources-btn');
   sourcesButton.setAttribute('aria-haspopup', 'dialog');
   const moreButton = iconBtn({ icon: 'more', label: 'More actions', onClick: () => undefined });
+  // Export: a labelled button on the page; the rail and the phone have the same rows in ⋯ (ways out, below).
+  const exportButton = btn({ label: 'Export', variant: 'ghost', size: 'sm', icon: 'download', chevron: true, onClick: () => undefined });
+  exportButton.el.classList.add('dc-data-export-btn');
+  // Named for screen readers even where a narrower page shows the icon alone.
+  exportButton.el.setAttribute('aria-label', 'Export');
   // The Checks badge, as on a page or canvas (design-checks.md, "A data page"): what the last check found, the findings
   // on a click, and "Ask the agent to fix it" through the chat's checks ask. The service keeps a data page's checks.
   const checks = mountChecksBadge({ slug, surface: ctx.surface, host: ctx.actions.host, renders: 'picture' });
@@ -160,7 +171,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         'header',
         { class: 'dc-toolbar dc-data-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, viewHost, meta, checks.el, presentButton.el, readButton.el, sourcesButton, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
+        h('div', { class: 'dc-toolbar-group' }, viewHost, meta, checks.el, presentButton.el, readButton.el, sourcesButton, exportButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
       );
   const chips = h('ul', { class: 'dc-data-chips', 'aria-label': 'Filters on this page', hidden: true });
   const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
@@ -174,22 +185,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   // The notice under the bar (a file was added: Ask the agent), the file picker, and what a drag over the page shows.
   const notice = mountUndoNotice({ local: true });
   notice.el.classList.add('dc-data-notice');
+  // The export notice (progress with Cancel, the saved file with Show in folder, or what went wrong with Export again): the same one a design shows.
+  const exportNotices = createNotices();
+  exportNotices.el.classList.add('dc-data-export-notices');
   const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
   const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
   // What the service says about data.json: the broken-file banner, or the notices about parts it left out.
   const problems = h('div', { class: 'dc-banner dc-data-problems', hidden: true });
-  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, problems, chips, status, scroll, tip, picker, dropCover);
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, chips, status, scroll, tip, picker, dropCover);
   // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
   // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
   for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
-
-  // ---------------------------------------------------------------- the chart colours, from the host theme
-  const stopReady = host.onReady((context) => {
-    const palette = chartPalette({ system: null, host: hostPaletteTokens(context.theme?.tokens), scheme: context.theme?.mode === 'dark' ? 'dark' : 'light' });
-    for (const [name, value] of paletteCssVars(palette)) root.style.setProperty(name, value);
-    root.dataset.scheme = palette.scheme;
-  });
-  scope.add(stopReady);
 
   // ---------------------------------------------------------------- state
   let phase: Phase = { kind: 'loading' };
@@ -679,6 +685,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       broken = read.blocked;
       // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
       if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) page = answer;
+      repaintPaletteIfChanged();
       phase = { kind: 'ready' };
       paintProblems();
       paintSourcesButton();
@@ -752,6 +759,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const pageChanged = (next: DataPageResponse): void => {
     if (disposed) return;
     page = next;
+    repaintPaletteIfChanged();
     broken = pageProblemsOf(next.warnings).blocked;
     phase = { kind: 'ready' };
     paintProblems();
@@ -939,6 +947,31 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     draw();
   });
 
+  // ---------------------------------------------------------------- the chart colours
+  // The page's design system copy (`systemTokensCss`, the text of its `system/tokens.css`) first, else the host theme. The
+  // colours are CSS variables on the window, so a theme switch or a new page repaints the drawn charts without a query.
+  let hostTheme: { tokens: unknown; dark: boolean } | null = null;
+  let paintedTokens: string | undefined;
+  const paintPalette = (): void => {
+    if (hostTheme === null) return;
+    const css = page?.systemTokensCss;
+    paintedTokens = css;
+    const palette = dataPaletteOf({ hostTokens: hostTheme.tokens, dark: hostTheme.dark, systemTokensCss: css });
+    for (const [name, value] of paletteCssVars(palette)) root.style.setProperty(name, value);
+    root.dataset.scheme = palette.scheme;
+    root.dataset.palette = palette.source;
+  };
+  /** The page was read again: the colours are worked out again only when its design system copy is not the one on show. */
+  const repaintPaletteIfChanged = (): void => {
+    if (page?.systemTokensCss !== paintedTokens) paintPalette();
+  };
+  scope.add(
+    host.onReady((context) => {
+      hostTheme = { tokens: context.theme?.tokens, dark: context.theme?.mode === 'dark' };
+      paintPalette();
+    }),
+  );
+
   // ---------------------------------------------------------------- Read aloud
   /** The story step being read, which moves on when a step has been said. */
   let readStep = 0;
@@ -1043,6 +1076,78 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     }
   };
 
+  // ---------------------------------------------------------------- Export
+  // The ways out (documentation/features/data-pages.md "Ways out"): the page's Export button, and the same rows in the rail's
+  // and the phone's ⋯. Each row is a job through the design export flow (`ui/export/export-jobs.ts`), so the notice at the top
+  // shows its progress with Cancel, the saved file with Show in folder, or what went wrong with Export again. The menu says
+  // "This file contains your data." itself, because the ZIP's answer has no notes of its own.
+  // Whether a browser is set comes from Settings, read again after the first draw (it may have changed there).
+  const cancelSettingsRead = whenIdle(() => void store.loadSettings().catch(() => undefined));
+  scope.add(cancelSettingsRead);
+  const browserSet = (): boolean | null => {
+    const settings = store.getState().settings.data;
+    return settings ? settings.chrome.path !== null : null;
+  };
+  let zipping = false;
+  const exportInput = (): DataExportInput => ({
+    phone: layout === 'phone',
+    browser: browserSet(),
+    busy: isBusy(slug) || zipping,
+    broken: broken !== null,
+    missing: page?.warnings.find((warning) => warning.code === 'data-missing')?.message ?? null,
+    empty: page !== null && dashboardIsEmpty(page.definition),
+    story: page !== null && storyStepsOf(page.definition).length > 0,
+    datasets: (page?.datasets ?? []).map((dataset) => ({ id: dataset.id, title: dataset.title })),
+  });
+  const focusExport = (): void => (compact ? moreButton : exportButton.el).focus({ preventScroll: true });
+  const exportNoticesHandle = mountExportNotices({
+    slug,
+    notices: exportNotices,
+    // "Run check" after nothing could be drawn opens the Checks badge, where the check runs.
+    onRunCheck: () => checks.el.querySelector<HTMLElement>('.dc-checks-badge')?.click(),
+    focusWall: focusExport,
+  });
+  scope.add(() => {
+    exportNoticesHandle.dispose();
+    exportNotices.dispose();
+  });
+  /** The page's folder as a ZIP: not a job (the service answers at once), so its notice is made here. */
+  const exportZip = async (): Promise<void> => {
+    if (zipping) return;
+    zipping = true;
+    try {
+      const done = await exportDesign(slug, 'zip');
+      if (done !== null && !disposed) {
+        const { path } = done;
+        exportNotices.setTransient('export', banner({ tone: 'success', title: 'Export saved', body: `${DATA_EXPORT_SENTENCE} ${path}`, action: { label: 'Show in folder', onClick: () => void reveal(path) } }), ZIP_SAVED_NOTICE_MS);
+      }
+    } finally {
+      zipping = false;
+    }
+  };
+  const startDataExport = async (id: string): Promise<void> => {
+    if (id === DATA_EXPORT_OFF_ID) return;
+    const choice = parseDataExportId(id);
+    if (choice === null || disposed) return;
+    // The service does not know the device: a phone has no way to start an export, and says why.
+    if (layout === 'phone') {
+      void host.toast({ kind: 'info', message: DATA_EXPORT_PHONE_REASON });
+      return;
+    }
+    if (choice.kind === 'zip') {
+      await exportZip();
+      return;
+    }
+    const body = dataExportBody(choice, slug);
+    if (body === null) return;
+    try {
+      await startExport(body);
+    } catch (error) {
+      void host.toast({ kind: 'error', message: `Couldn’t export. ${errorText(error)}` });
+    }
+  };
+  attachMenu(exportButton.el, () => dataExportEntries(exportInput()), (id) => void startDataExport(id), () => dataExportNotes(exportInput()));
+
   /** The buttons settle in an idle moment: working out Present's slides must not sit between the numbers and their drawing. */
   let actionsIdle: (() => void) | null = null;
   const paintActionsLater = (): void => {
@@ -1059,6 +1164,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (disposed) return;
     const why = presentOff();
     presentButton.set({ disabled: why !== null || present !== null, title: why ?? '' });
+    exportButton.set({ disabled: page === null, title: page === null ? 'Export is ready when the page has loaded.' : 'Export' });
     const support = readAloud?.support() ?? 'checking';
     const reading = readAloud !== null && isReading(readAloud.state());
     const readable = canShowStory() && broken === null;
@@ -1080,6 +1186,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         sourcesInMenu: compact && window.matchMedia(NARROW_RAIL_QUERY).matches,
         present: compact ? { reason: presentOff() } : null,
         readAloud: { support: readAloud?.support() ?? 'checking', reading: readAloud !== null && isReading(readAloud.state()) },
+        exports: compact ? dataExportEntries(exportInput()) : null,
       }),
     (id) => {
       if (id === 'chat') void continueChat();
@@ -1088,7 +1195,9 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       else if (id === 'sources') openSources();
       else if (id === 'reveal') void revealDesign(slug);
       else if (id === 'path') void copyPath(slug);
+      else if (id.startsWith('data-')) void startDataExport(id);
     },
+    () => (compact ? dataExportNotes(exportInput()) : {}),
   );
 
   void load();

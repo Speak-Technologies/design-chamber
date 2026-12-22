@@ -10,7 +10,8 @@
 //
 // Written like every export job's file: staged in the export folder, moved into place under a name that never replaces
 // a file, the staging removed whatever happens (`deliver.ts`). Every file is read through the no-link reader, bounded
-// by the ZIP's entry cap before a byte is held.
+// by the ZIP's entry cap before a byte is held. A file or folder that is there but can't be read (permissions, a lock)
+// fails the export by name: a ZIP never says it was saved while a file of the page is silently missing from it.
 
 import path from 'node:path';
 
@@ -25,6 +26,8 @@ import { dataFileClass } from './adapter.ts';
 import { readPlainBytes } from './files.ts';
 
 export const NO_FILES_SENTENCE = 'This data page has no files to export yet.';
+/** A file or folder of the page that is there but can't be read (`rel` from the page's folder). */
+export const zipUnreadableSentence = (rel: string): string => `${rel === '' ? "The page's folder" : rel} can't be read, so the ZIP wasn't saved. Close any program that has it open, or check its permissions, then export again.`;
 
 /**
  * The page's own content, by `dataFileClass`, with the whole path folded first on a disk that folds case: there
@@ -39,11 +42,13 @@ export const dataZipIncludes = (rel: string, caseFolds: boolean = foldsCase()): 
   return exportIncludes(rel, null, caseFolds);
 };
 
-/** The page's files for the ZIP, sorted. Directories are walked only when they could hold one (a link is never followed). */
+/** The page's files for the ZIP, sorted. Directories are walked only when they could hold one (a link is never followed); one that can't be listed is refused by name. */
 export const dataZipRels = async (dir: string): Promise<string[]> => {
   const folds = foldsCase();
   // The walk keeps a folder when its own path is the page's content (so `.chamber` and `incoming` are never entered).
-  const rels = await listTracked(dir, (rel) => isPageContent(rel, folds));
+  const unreadable: string[] = [];
+  const rels = await listTracked(dir, (rel) => isPageContent(rel, folds), (relDir) => unreadable.push(relDir));
+  if (unreadable[0] !== undefined) throw new ApiError('conflict', zipUnreadableSentence(unreadable[0]));
   return rels.filter((rel) => dataZipIncludes(rel, folds));
 };
 
@@ -72,6 +77,7 @@ export const exportDataZip = async (owner: object, deps: DataZipDeps, item: { sl
       read: async () => {
         const read = await readPlainBytes(item.dir, rel.split('/'), maxEntryBytes);
         if (read.kind === 'too-large') throw new ZipError(entryTooLargeSentence(rel, maxEntryBytes));
+        if (read.kind === 'unreadable') throw new ApiError('conflict', zipUnreadableSentence(rel));
         // Gone, or turned into a link since the walk: the ZIP simply lacks it.
         return read.kind === 'ok' ? read.bytes : null;
       },

@@ -91,6 +91,14 @@ Only what the part can do: **Where this number comes from** on a drawn headline 
 has rows (a chart, a donut, a table, or a part that has too many rows to draw). A part with nothing to offer has no
 ⋯ button. Copy as picture comes with the pictures work.
 
+## Export
+
+The full-screen page has an **Export** button in the bar (an icon on a page narrower than 1,320 px); the rail has the
+same rows at the end of ⋯, and a phone has one switched-off **Export** row that says why. The menu ends with "This file
+contains your data." While a file is being made, a notice under the bar shows progress with **Cancel export**; then it
+shows where the file is with **Show in folder**, or what went wrong with **Export again**. The rows and rules are in
+[features/data-pages.md](../features/data-pages.md), "The Export menu".
+
 ## States
 
 | State | What the user sees | The one action |
@@ -186,7 +194,7 @@ Built in WP-D1e E2. The service's routes for it are in the same slice; the visua
 (see "Wired and fake (adding)" below).
 
 **The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
-path). On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
+path), with **Export** beside Sources. On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
 Continue in chat; below 360 px the Sources button leaves the bar and is in **⋯** instead. When a source needs a look
 (it failed, couldn't be read or its rows were held back) the Sources button carries a dot and its name says so. On a
 phone, Show in folder and Copy path are left out.

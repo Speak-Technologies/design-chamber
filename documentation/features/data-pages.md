@@ -4,9 +4,9 @@ Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`):
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
 the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
-saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The service side of the exports
-(PNG, PDF, a single file, CSV, ZIP; "Ways out" below) is built; the Export menu that starts them is not yet. Story,
-Present and Read aloud are built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
+saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The exports (PNG, PDF, a single
+file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
+built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
 are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
@@ -342,12 +342,48 @@ The service writes a data page out five ways, each through the export job engine
   `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
   stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's
   pictures), `incoming/`, `.versions/`, `references/`, `handoff/`, a link or a Mac metadata file; on a disk that folds
-  case, a differently cased `.Chamber` is still left out. AD-D19's `rows/` (live rows) has nothing to copy until live
-  sources ship (Phase 5); the ZIP adds it then. The answer has no notes field, so the menu shows "This file contains your data."
+  case, a differently cased `.Chamber` is still left out. A file that goes while the ZIP is made is left out too. A file
+  or folder that is there but can't be read (permissions, another program's lock) fails the export with a sentence that
+  names it ("sources/orders.csv can't be read, so the ZIP wasn't saved. ..."), and nothing is saved. AD-D19's `rows/`
+  (live rows) has nothing to copy until live sources ship (Phase 5); the ZIP adds it then. The answer has no notes field, so the menu shows "This file contains your data."
   itself.
 - **The palette.** `GET /data/:slug` carries `systemTokensCss`, the text of the page's `system/tokens.css` (a plain
   file of at most 256 KB of UTF-8 with no NUL, never through a link, never a path), for the window's chart palette;
-  the exports read the same file.
+  the exports read the same file. The window works the colours out again when the page is read again with a different
+  copy and on a theme switch; neither asks for a number again. Without a copy the charts use the host theme's colours
+  (KI-410, KI-423).
+
+#### The Export menu
+
+- **Where it is.** The full-screen page has an **Export** button in the bar (icon only on a page narrower than
+  1,240 px, so the bar stays on one line). The rail has the same rows at the end of ⋯. A phone has one row,
+  **Export**, switched off with "Exports save a file on the computer that runs OpenChamber."
+- **Rows.** Download CSV (one row per dataset, named when there is more than one), Snapshot (one HTML file), Picture
+  and PDF of the dashboard, the story's pictures and PDF when the page has a story, and Export ZIP. Picture and PDF
+  rows are off, with their reason, when no browser is set. While an export of the page runs, every row is off and the
+  menu says so. A long dataset name wraps in its row.
+- **A page that can't be drawn.** While `data.json` can't be read (half written, too big, a link), every row but
+  Export ZIP is off and the menu's top line says so. The service refuses those exports too, so an empty file is never
+  saved. A page with no `data.json` yet is the same, and the top line reads "The agent hasn't laid out this page yet."
+  When the file itself can't be opened, the ZIP is refused as well, with the file's name.
+- **A page with nothing laid out.** A new page, or one with sources and no visible part (a filter doesn't count), has
+  nothing to draw: the snapshot, picture and PDF rows are off, the story's too, and the top line reads "Nothing is laid
+  out on this page yet, so there is no snapshot, picture or PDF to save." The service refuses them with the same
+  sentence, when the export is asked for and again when it runs. Download CSV stays on for each source, and so does
+  Export ZIP.
+- **The sentence.** The menu's last line is "This file contains your data.", kept in view while the rows scroll.
+- **What happens next.** Every kind but the ZIP is a job with the same notice a design's pictures have: progress and
+  Cancel, then the saved file with Show in folder, or what went wrong with Export again. A cancelled export leaves no
+  file. The ZIP is written at once and gets an "Export saved" notice that repeats the sentence.
+- **Steps.** Every way out is two: open Export (or ⋯), pick the row.
+
+### In chat: the DataCard block
+
+The agent can show one part of a data page in its reply with `DataCard("<slug>", "<part id>")`: the part's picture
+(drawn by the same route that draws embeds, `GET /data/:slug/parts/:part/picture`), "As of <date, time>" in the data
+page's own wording, and **Open**, which opens the data page in the rail. It follows the page live (one read for a
+burst of changes, no timer), says plainly when the numbers are stale, the source failed or the service is down, and
+a part or page that is gone shows one sentence and no buttons. Details: [Chat blocks](chat-blocks.md#datacard).
 
 ### Where it lives
 

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import type { ExportJobResponse, ExportJobView } from '../../../src/shared/api.ts';
+import { NOTHING_LAID_OUT_SENTENCE } from '../../../src/shared/data/view-plan.ts';
 import type { CheckFindingData } from '../../../src/shared/types.ts';
 import { createArtifactRegistry } from '../../../src/service/artifacts/registry.ts';
 import { configureArtifactRegistry } from '../../../src/service/artifacts/store.ts';
@@ -258,12 +259,16 @@ test('QA: a source file that is gone: the CSV says so plainly, the snapshot is s
   assert.deepEqual(await outFiles(r.out), ['sales-snapshot.html']);
 });
 
-test('QA: a page with no parts and no rows still makes a snapshot, a PDF and a header-only CSV', async (t) => {
+test('QA: a page with no parts and no rows makes a header-only CSV, and no snapshot, picture or PDF of nothing', async (t) => {
   const r = await rig(t, { files: { 'sources/orders.csv': 'region,note,revenue\n' }, definition: definition({ parts: [] }) });
-  for (const body of [{ kind: 'data-html', slug: SLUG }, { kind: 'data-pdf', slug: SLUG, options: { view: 'dashboard' } }, { kind: 'data-csv', slug: SLUG, options: { dataset: 'orders' } }]) {
-    const job = await r.run(body);
-    assert.equal(job.state, 'done', `${body.kind}: ${job.error ?? ''}`);
+  for (const body of [{ kind: 'data-html', slug: SLUG }, { kind: 'data-png', slug: SLUG, options: { view: 'dashboard', width: 1280, scale: 1 } }, { kind: 'data-pdf', slug: SLUG, options: { view: 'dashboard' } }]) {
+    const refused = await r.call('POST', '/export-jobs', body);
+    assert.equal(refused.status, 409, `${body.kind}: ${refused.text}`);
+    assert.ok(refused.text.includes(NOTHING_LAID_OUT_SENTENCE), refused.text);
   }
+  const job = await r.run({ kind: 'data-csv', slug: SLUG, options: { dataset: 'orders' } });
+  assert.equal(job.state, 'done', job.error ?? '');
+  assert.deepEqual(await outFiles(r.out), ['sales-orders.csv']);
   assert.equal(await readFile(path.join(r.out, 'sales-orders.csv'), 'utf8'), '﻿region,note,revenue\r\n');
 });
 

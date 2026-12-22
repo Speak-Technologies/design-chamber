@@ -183,7 +183,7 @@
         },
         {
           "name": "DataCard",
-          "description": "Card for one part of a data page: a number or chart, live. slug: the data page folder name; part: the part id",
+          "description": "One number or chart from a data page, live, with its age and Open. slug: the data page folder name; part: the part id",
           "args": [
             "slug",
             "part"

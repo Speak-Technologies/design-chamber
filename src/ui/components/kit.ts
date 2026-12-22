@@ -120,10 +120,10 @@ export type MenuNotes = {
 type ActionEntry = Extract<MenuEntry, { id: string }>;
 const actionsOf = (items: readonly MenuEntry[]): ActionEntry[] => items.filter((item): item is ActionEntry => 'id' in item);
 
-let openMenuClose: (() => void) | null = null;
+/** The least a menu is squeezed to in a very short window: about two rows, so there is always something to read and scroll. */
+const MENU_MIN_HEIGHT = 96;
 
-/** The least a menu is cut down to when the window leaves it little room (two rows and a bit), so it is still usable. */
-const MENU_MIN_HEIGHT = 88;
+let openMenuClose: (() => void) | null = null;
 
 /** Opens a menu under `anchor`. Returns its closer. One menu at a time. */
 export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSelect: (id: string) => void, notes: MenuNotes = {}): (() => void) => {
@@ -235,10 +235,11 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   const room = Math.max(below, rect.top - 8) - 4;
   const whole = popup.scrollHeight + (popup.offsetHeight - popup.clientHeight);
   const fits = Math.round(Math.min(whole, room));
-  // Taller than the room it has (a short window, the kit's cap being more than is left): it takes the room and scrolls,
-  // never past the window's edge (the last tools of More tools were out of reach on a phone on its side).
-  if (popup.offsetHeight > fits) popup.style.maxHeight = `${Math.max(fits, MENU_MIN_HEIGHT)}px`;
-  else if (whole > popup.offsetHeight) popup.style.maxHeight = `${Math.max(popup.offsetHeight, fits)}px`;
+  // Cut short by the kit's cap with room to spare: it grows into the room.
+  if (whole > popup.offsetHeight && popup.offsetHeight <= fits) popup.style.maxHeight = `${fits}px`;
+  // A window shorter than the whole menu (a phone held sideways), or the kit's cap being more than is left: the menu takes
+  // the room there is and scrolls inside its own box, never past the window's edge (the last tools of More tools).
+  else if (whole > room) popup.style.maxHeight = `${Math.max(MENU_MIN_HEIGHT, Math.round(room))}px`;
   const height = popup.offsetHeight;
   if (height > below && rect.top - 8 > below) popup.style.top = `${Math.max(8, Math.round(rect.top - 4 - height))}px`;
   const overflow = rect.left + popup.offsetWidth - window.innerWidth + 8;

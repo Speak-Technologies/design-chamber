@@ -872,14 +872,14 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Add `parts?: boolean` to `BundleOptions` in `src/service/bundle.ts` (default true); when false, `embedPart` leaves the tag as authored and reads nothing. Pass `parts: false` from `inputsOf` in `src/service/handoff/plan.ts` and from the inputs-only bundle in `src/service/check/static.ts`. Test in `test/service/render/bundle-parts.test.ts`: with `parts: false` the provider is never asked and the HTML is byte for byte. Gates: `npm run check`, `npm run guest-check`.
 
-### KI-410: A data page can't use its design system's chart colours yet
-🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts` (`chartPalette({ system: null })`), `src/shared/data/scene/palette.ts` (`systemTokensOfCss`) · owner: backend-developer
-**What:** the chart palette is worked out in light and dark from a design system's tokens (`systemTokensOfCss` over the system's `tokens.css`), but no service route hands a data page its design system's copy and the service doesn't link a data page to a system, so the page passes `system: null` and uses the host theme's colours.
-**Who:** someone who made a data page with a design system in mind · **Seen:** charts in the host's colours, not the system's
-**Happens:** every data page · **Effect:** the colours follow the theme (light and dark) but not the system's brand
-**Why not fixed now:** WP-D6 is the UI lane; the route is `src/shared/api.ts` and `src/service/**`
+### KI-410: A data page takes a design system's chart colours only from a copy, and only some colour formats
+🟣 Minor · found 2026-12-21 · `src/shared/color.ts` (`parseCssColor`), `src/shared/data/scene/palette.ts` (`readColour`, `systemTokensOfCss`) · owner: backend-developer
+**What:** the window now takes the chart colours from the page's copy of a design system's tokens (`GET /data/:slug` `systemTokensCss`), but the copy exists only when the agent has put the system's tokens file in the page folder as `system/tokens.css` (nothing links a data page to a design system yet, KI-423). Even then `parseCssColor` reads only hex, `rgb()` and `color(srgb)`, so a token value written as `oklch()`, `hsl()`, `var()` or `color-mix()` is silently skipped, although `rules/system-reference/foundations.md:8-9` allows all four.
+**Who:** someone whose data page should use a design system's colours · **Seen:** charts in the host theme's colours, or a system with some of its colours missing
+**Happens:** a data page with no copy, or a copy whose colours use those functions · **Effect:** the palette falls back to the host theme (or a shorter system set); nothing says which values were skipped
+**Why not fixed now:** `parseCssColor` is shared code that the contrast figures use too, outside the UI lane
 **Fix prompt:**
-> Add a `system` field to the data page's `GET /data/:slug` answer (the linked system's `tokens.css` text, capped at `SYSTEM_CSS_READ_MAX`, or null), filled from the data page's linked system the way a design's copy is read. In `src/ui/data/data-view.ts` pass `system: page?.system ? systemTokensOfCss(page.system) : null` to `chartPalette` and redraw the palette when the page is read again. Tests: a page with a system answers its tokens; the view's palette uses them in light and dark (`test/ui/data/` plus the `data-story` visual scenario, dark and light). Gates: `npm run check`, `npm run guest-check`.
+> In `src/shared/color.ts` teach `parseCssColor` (or a palette-only reader in `src/shared/data/scene/palette.ts`) `hsl()`, `oklch()` and `oklab()`, and resolve `var()` and `color-mix()` against the other tokens of the same file before the palette reads them (`systemTokensOfCss`; mind the 64-character limit in `readColour`). `rules/system-reference/foundations.md:8-9` allows `oklch()`, `hsl()`, `var()` and `color-mix()` in token values, and today they are silently skipped. Tests in `test/shared/data/scene/palette.test.ts` and `test/shared/color.test.ts`: each form gives the right colour, a cycle of `var()` gives none without hanging. Gates: `npm run check`, `npm run guest-check`.
 
 ### KI-411: A data page's `appearance` and a Light, Dark or Follow control are not built
 🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts`, `src/shared/data/types.ts` (`DataJson.appearance`) · owner: ui-ux-developer
@@ -997,6 +997,87 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the WP-D6 QA; it costs one fetch
 **Fix prompt:**
 > In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-430: A DataCard's Open opens the data page, not the part
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`open`), `src/shared/api.ts` (`DesignOpenRequest`, `OpenRequestBody`) · owner: backend-developer, then ui-ux-developer
+**What:** BD-4 says Open "opens the data page at that part". The open request carries only a slug and an intent, so the rail opens the data page and nothing scrolls to or lights the part. The `open-part` click in an embed has the same limit.
+**Who:** someone pressing Open on a card of one part of a long data page · **Seen:** the page opens at the top
+**Happens:** every Open · **Effect:** the user has to find the part (its title is on the card)
+**Why not fixed now:** it needs a new field on a shared type and the open-request route (the WP0 interface files), and a part focus in the data view (`src/ui/data/`); neither is in this block's lane
+**Fix prompt:**
+> Add an optional `part` (checked with `DATA_ID_PATTERN`, only honoured for a data page) to `OpenRequestBody` and `DesignOpenRequest`, validate it in `parseOpenRequestBody` (`src/service/routes/chat.ts`), hand it to the rail's open path and have the data view scroll to that part card and give it the brief highlight the pin jump uses. Pass `part` from `src/ui/blocks/data-card.ts` and from `src/guest/open-part.ts`. Tests: the route keeps `part` for a data page and drops or refuses it for a design; a scenario opens a card and checks the part is in view. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-431: A DataCard reads twice per refresh because the picture answer has no `stale`
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card-data.ts` (`readPart`), `src/shared/api.ts` (`DataPictureResponse`) · owner: backend-developer
+**What:** `DataPictureResponse` carries the svg, the title, the age and the state, but not whether the numbers are stale or the failure's sentence. The card asks `POST /data/:slug/query` for the one part, in parallel with the picture, only to read `stale` and `message`. The engine memoises the result, so the second read is cheap, but it is a second request per change. The query route also returns the page's formulas, filter options and read-aloud lines, which the card never shows; this is not a leak, because the block frame is our own trusted code and the host proxies the answer anyway.
+**Who:** anyone with a DataCard on screen · **Seen:** silent (two requests, not one)
+**Happens:** each read of a card · **Effect:** one extra loopback request; the card is right
+**Why not fixed now:** the response type is a WP0 interface file and the route count and shape are pinned; the task forbade a change there
+**Fix prompt:**
+> Add `stale: boolean` and `message: string | null` to `DataPictureResponse` (`src/shared/api.ts`), fill them in `drawPartPicture` (`src/shared/data/part-picture-svg.ts`) from the part's result, keep embeds unchanged (they ignore them), update `src/guest/fakes/data.ts` and `test/ui/visual/fake-data.ts`, then drop the `POST /data/:slug/query` call and the `stale`/`message` plumbing from `readPart` (`src/ui/blocks/data-card-data.ts`) and its tests. Gates: `npm run check`, `npm run guest-check`, scenarios `data-card`, `data-view`.
+
+### KI-432: The DataCard writes "As of" itself instead of sharing the data page's formatter
+🟣 Minor · found 2026-12-21 · `src/ui/model/block-data-card-model.ts` (`asOfLine`), `src/shared/data/view-plan.ts` (`dateFormat`, `asOfText`) · owner: ui-ux-developer
+**What:** the data page builds "As of 19 Dec 2026, 09:40" with two private functions in `view-plan.ts`. The card repeats the same Intl options so it reads the same, but a change to the page's wording would not reach it.
+**Who:** anyone changing the data page's date wording · **Seen:** silent until the two differ
+**Happens:** only after such a change · **Effect:** a card and its page would word the age differently
+**Why not fixed now:** `src/shared/**` is outside the block's lane, and the data view is being changed in parallel
+**Fix prompt:**
+> Export `asOfText` and `dateFormat` (or one `asOfLine(iso, locale, timeZone)`) from `src/shared/data/view-plan.ts`, use it in `asOfLine` in `src/ui/model/block-data-card-model.ts` and keep its tests in `test/ui/data-card-model.test.ts`. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/ui/data-card-model.test.ts test/shared/data/view-plan.test.ts`.
+
+### KI-433: Each DataCard on screen runs its own change feed
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`createChangeFeed`) · owner: ui-ux-developer
+**What:** every chat block is its own frame, so each DataCard starts its own long-poll on `GET /changes` (15 second waits, paused while the frame is hidden, stopped when the card goes). A chat with many data cards holds that many open polls on the local service.
+**Who:** a long chat with many DataCards · **Seen:** silent; more open loopback requests
+**Happens:** one per card shown · **Effect:** a little service load; the cards stay correct
+**Why not fixed now:** frames cannot share a feed, and the host mounts a block only once it is finished and on screen, which keeps the number small
+**Fix prompt:**
+> Measure the service with 10 DataCards on screen. If it matters, have the card read once after the first answer and follow changes only while the frame is visible (it already pauses while hidden), or have the host's `ready` carry a change signal. Tests: a scenario with several cards counts `GET /changes` hits. Gates: `npm run check`.
+
+### KI-434: The first change feed answer is taken as "synced", so a change in the first few milliseconds can be missed
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`synced`) · owner: ui-ux-developer
+**What:** the feed's first answer always says "reset" and only tells where the feed is. The card ignores it, because it has just read. A change that lands between that read and the first answer is not seen until the next change. A card that mounted while the service was still starting is not affected: it asks again when the feed's first answer comes, and once more if the first read failed after the feed had answered (scenario `data-card-recover`).
+**Who:** a card that mounts at the moment the agent writes the page · **Seen:** a picture one change behind
+**Happens:** a window of a few milliseconds at mount · **Effect:** the card shows the numbers from just before the write until the next change or a reload
+**Why not fixed now:** closing it means a second read at mount on every card, which costs more than the window is worth
+**Fix prompt:**
+> After the first feed answer, compare the page's `definitionSha` or the picture's `asOf` with the first read and read again only when they differ, or start the feed before the first read. Tests: a harness hook that writes the page between the read and the first feed answer, and a check that the card catches up. Gates: `npm run check`.
+
+### KI-435: Esc stops a reading instead of closing the first sheet opened in a session
+🟣 Minor · found 2026-12-21 · `src/ui/data/read-aloud.ts` (`onKey`, added to the document when a reading starts), `src/ui/components/kit.ts` (`installModalKeys`, added when the first sheet opens) · owner: ui-ux-developer
+**What:** both listen for Esc on the document, and the one added first runs first. If a reading starts before any sheet has been opened in the session, Read aloud hears Esc first, stops the reading and marks the key handled, so the sheet stays open.
+**Who:** someone who starts Read aloud and then opens Sources for the first time · **Seen:** the first Esc stops the reading, a second one closes the sheet
+**Happens:** only for the first sheet of a session · **Effect:** one extra key press and the reading has to be started again
+**Why not fixed now:** found by the data ways out QA; nothing is lost
+**Fix prompt:**
+> Make the order independent of who listened first: in `src/ui/data/read-aloud.ts`, ignore Esc while a modal sheet or dialog is open (or listen on `window`, which runs after every document listener). Test in the `data-story` or `present-data` visual scenario: reload, start Read aloud, open Sources, press Esc once; the sheet closes and the reading goes on. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-436: Focus falls to the page body when a reading is stopped on a page that just broke
+🟣 Minor · found 2026-12-21 · `src/ui/data/read-aloud.ts` (`paint`, `returnFocus`), `src/ui/data/data-view.ts` (`returnFocus`, `paintActions`) · owner: ui-ux-developer
+**What:** stopping a reading gives focus back to Read aloud. When `data.json` broke while the page was being read, that button is already off, so it can't take focus and focus lands on the page body. The rail is not affected (focus goes to ⋯).
+**Who:** a keyboard user on the full-screen page whose page breaks while it is read · **Seen:** the focus ring disappears after Stop or Esc
+**Happens:** only when a reading is stopped on a broken page · rare · **Effect:** the next Tab starts from the top of the window
+**Why not fixed now:** found by the data ways out QA; it needs a broken file and a reading at the same moment
+**Fix prompt:**
+> In `src/ui/data/data-view.ts`, have `returnFocus` give the Read aloud button only when it is shown and enabled, else the Export button, else the bar's first button. Test in a data visual scenario: start reading from the keyboard, `breakJson` the page, press Esc; `document.activeElement` is a button in the bar. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-437: In a short window the menu row the arrow keys are on can sit under the foot note
+🟣 Minor · found 2026-12-21 · `src/ui/styles/data-export.css` (the sticky `.dc-menu-note[data-kind='foot']`), `src/ui/components/kit.ts` (`setActive`, `scrollIntoView`) · owner: ui-ux-developer
+**What:** the foot note "This file contains your data." stays stuck to the bottom of a scrolling menu. Moving down with the arrow keys scrolls the current row only to the menu's bottom edge, which is behind the note.
+**Who:** a keyboard user with a window shorter than the Export menu · **Seen:** the highlighted row is hidden or half hidden behind the sentence
+**Happens:** windows of about 420 px tall or less · **Effect:** they can't see what Enter will pick
+**Why not fixed now:** found by the data ways out QA; it needs a very short window
+**Fix prompt:**
+> In `src/ui/styles/data-export.css`, give a popup that has a sticky foot note `scroll-padding-bottom` of the note's height (`.dc-popup:has(.dc-menu-note[data-kind='foot'])`), so `scrollIntoView` stops above it. Test in the `data-export` scenario at 1400 x 300: after each ArrowDown the active row's bottom is above the note's top. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-438: A running CSV or snapshot notice says "Exporting…" twice
+🟣 Minor · found 2026-12-21 · `src/ui/model/export-sheet-model.ts` (`RUNNING_TITLE`), `src/ui/export/export-notices.ts` (the progress label falls back to the title) · owner: ui-ux-developer
+**What:** these two kinds have no step name, so the progress bar's label falls back to the notice's title and "Exporting…" shows once as the title and again over the bar.
+**Who:** someone watching a CSV or snapshot export · **Seen:** the same word twice
+**Happens:** every such export long enough to show · **Effect:** looks like a mistake; the export is fine
+**Why not fixed now:** found by the data ways out QA; wording only
+**Fix prompt:**
+> In `src/ui/model/export-sheet-model.ts`, give `data-csv` and `data-html` a step line of their own (the job's `progress.label`, cleaned with `plainLine`, as the handoff model does, so a CSV reads "Exporting 2,000 of 10,000 rows"), or title them "Exporting the CSV…" and "Making the snapshot…" with a different bar label. Test in `test/ui/` that the title and the step of a running `data-csv` job are not the same text. Gates: `npm run typecheck`, `npm run build`, `npm test`.
 
 ### KI-450: A slow but healthy load shows "This didn't load" after 12 s, then recovers (issue #54)
 🔵 FYI, a documented change · found 2026-12-21 · `src/ui/wall/frame-slot.ts`, `src/ui/model/wall-model.ts` · owner: ui-ux-developer

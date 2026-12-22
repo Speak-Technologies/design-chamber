@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 
 import type { PartResult } from '../../../src/shared/api.ts';
 import {
+  dashboardIsEmpty,
   DATA_VIEW_MEDIUM_MIN,
   DATA_VIEW_METRICS,
   DATA_VIEW_PAIR_MIN,
@@ -349,6 +350,17 @@ describe('the page states', () => {
     const laidOut = planDataView(input({ definition: { ...DEFINITION, parts: [] } }));
     assert.deepEqual(laidOut.empty, { kind: 'no-parts', message: 'The agent hasn’t laid out this page yet.' });
     assert.equal(planDataView(input()).empty, null);
+  });
+
+  test('dashboardIsEmpty is the plan’s own rule: no visible part other than a filter', () => {
+    const filter = { id: 'pick', kind: 'filter', filter: 'region' };
+    const text = { id: 'intro', kind: 'text', text: 'Notes' };
+    for (const parts of [[], [filter], [{ ...text, hidden: true }], [filter, { ...text, hidden: true }], undefined, 'no']) assert.equal(dashboardIsEmpty({ ...DEFINITION, parts }), true, JSON.stringify(parts));
+    for (const definition of [null, 7, []]) assert.equal(dashboardIsEmpty(definition), true);
+    // One part that shows is enough, even one of a kind only a newer build draws.
+    for (const parts of [[text], [filter, text], [{ id: 'x', kind: 'from-the-future', title: 'X' }]]) assert.equal(dashboardIsEmpty({ ...DEFINITION, parts }), planDataView(input({ definition: { ...DEFINITION, parts } })).empty !== null, JSON.stringify(parts));
+    assert.equal(dashboardIsEmpty({ ...DEFINITION, parts: [text] }), false);
+    assert.equal(dashboardIsEmpty(DEFINITION), false);
   });
 
   test('a definition that is not an object plans as an empty page', () => {

@@ -32,6 +32,8 @@ const GUIDE_PATH = path.join(REPO_RULES, 'reference', 'data.md');
 const EXAMPLE = path.join(REPO_RULES, 'examples', 'data-kpi');
 
 const raw = (await readFile(GUIDE_PATH, 'utf8')).replace(/\r\n?/g, '\n');
+/** Colours and showing a part elsewhere: the guide's second file, so the guide itself stays within its cap. */
+const show = (await readFile(path.join(REPO_RULES, 'reference', 'data-show.md'), 'utf8')).replace(/\r\n?/g, '\n');
 
 /** The two builds the doc ships in: this one (file, saved and calc sources) and the one with web addresses and sources through the agent. */
 const D1: ShippedTypes = { whiteboard: false, data: true, dataWeb: false, dataAgent: false };
@@ -80,8 +82,14 @@ describe('reference/data.md: size, outline and words', () => {
     assert.match(typeDocOutlineProblem('data.md', raw.replace('## Common mistakes', '## Mistakes')) ?? '', /needs the heading "## Common mistakes"/);
   });
 
+  test('the guide points at its second file, which holds the colours and how to show a part in a design or the chat', () => {
+    // Mutation: drop the pointer line from data.md, or a section from data-show.md.
+    for (const text of [d1, full]) assert.ok(text.includes('reference/data-show.md'));
+    for (const heading of ['## Chart colours from a design system', '## Showing a part in a design', '## Showing a part in the chat']) assert.ok(show.includes(`\n${heading}\n`), heading);
+  });
+
   test('no em dash, no en dash, no phrase that sounds written by a machine', () => {
-    for (const text of [raw, full]) {
+    for (const text of [raw, full, show]) {
       assert.ok(!text.includes('—') && !text.includes('–'));
       for (const phrase of ['delve', 'seamless', 'leverage', 'unlock', 'robust solution', "let's dive", 'in conclusion']) assert.ok(!text.toLowerCase().includes(phrase), phrase);
     }
@@ -381,6 +389,7 @@ describe('what ships when data ships (the real build steps, a scratch dist, both
     await buildDesignChamberSkill({ packageRoot: ROOT, distDir: off, types: only(false) });
     assert.deepEqual(await buildExamples({ packageRoot: ROOT, distDir: off, types: only(false) }), ['canvas-flow', 'deck', 'page-landing']);
     assert.equal(await exists(path.join(skillAt(off), 'reference', 'data.md')), false);
+    assert.equal(await exists(path.join(skillAt(off), 'reference', 'data-show.md')), false);
     assert.equal(await exists(path.join(skillAt(off), 'examples', 'data-kpi')), false);
     const skillOff = await readFile(path.join(skillAt(off), 'SKILL.md'), 'utf8');
     assert.ok(!skillOff.includes('data.md') && !skillOff.includes('/data'), 'SKILL.md names no data doc and no /data');
@@ -389,6 +398,7 @@ describe('what ships when data ships (the real build steps, a scratch dist, both
     await buildDesignChamberSkill({ packageRoot: ROOT, distDir: on, types: only(true), dataSources: [...DATA_SOURCE_KINDS_SHIPPED] });
     assert.deepEqual(await buildExamples({ packageRoot: ROOT, distDir: on, types: only(true) }), ['canvas-flow', 'data-kpi', 'deck', 'page-landing']);
     assert.equal(await readFile(path.join(skillAt(on), 'reference', 'data.md'), 'utf8'), d1, 'the doc for this build, word for word');
+    assert.equal(await readFile(path.join(skillAt(on), 'reference', 'data-show.md'), 'utf8'), show);
     assert.equal(await readFile(path.join(skillAt(on), 'examples', 'data-kpi', 'sources', 'orders.csv'), 'utf8'), await readFile(path.join(EXAMPLE, 'sources', 'orders.csv'), 'utf8'));
     const skillOn = await readFile(path.join(skillAt(on), 'SKILL.md'), 'utf8');
     assert.ok(skillOn.includes('reference/data.md') && skillOn.includes('/data starts a data page.'));

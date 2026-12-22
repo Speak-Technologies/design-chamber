@@ -12,6 +12,8 @@ A data page draws numbers, charts and tables from the user's own data. Every num
 
 Not for: a dashboard screen for their app with sample numbers (a canvas), a landing page quoting a few stats (a page), a slide (a canvas deck). If unsure, ask: "Real data, or a design with sample numbers?"
 
+To use a design system's colours, or to show a part in a design or the chat, also read reference/data-show.md.
+
 ## Files
 
 ```
@@ -84,7 +86,7 @@ What they change in Design Chamber: saved rows, edited text, hidden or moved par
 
 ## Worked example
 
-A weekly sales dashboard from a CSV (copy examples/data-kpi next to this file): three headline numbers with compares, revenue by week and region, paid revenue by plan as a donut, a 3-column top customers table, a region filter and a three-step story.
+A weekly sales dashboard from a CSV (copy examples/data-kpi next to this file). Its README says what to look at.
 
 ## Common mistakes
 
@@ -106,7 +108,7 @@ dc check <slug> (or design_check) saves pictures of the dashboard at full width 
 
 ## Before you say done
 
-- artifact.json says "type": "data" and nothing else sits at the top of the folder.
+- artifact.json says "type": "data" and there is no design.json, index.html or screens/.
 - Every dataset has typed columns and its rows load.
 - Every number comes from a formula or a dataset.
 - Every chart has a summary and every formula an explain.

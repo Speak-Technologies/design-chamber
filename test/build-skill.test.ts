@@ -211,6 +211,7 @@ const syntheticRules = async (t: TestContext, change: Record<string, string | nu
     'reference/see.md': PLAIN_DOC('see'),
     'reference/whiteboard.md': typeDoc('Whiteboard'),
     'reference/data.md': typeDoc('Data page', '[data-web] A web source.\n[data-agent] An agent source.\n'),
+    'reference/data-show.md': PLAIN_DOC('data-show'),
   };
   for (const [name, text] of Object.entries(change)) {
     if (text === null) delete files[name];
@@ -254,7 +255,7 @@ describe('the build follows the shipped types (playbook B.4)', () => {
     await buildDesignChamberSkill({ packageRoot, distDir, types: typesWith(false), dataSources: [] });
     assert.deepEqual(await referenceNames(distDir), skillReferenceDocs({ whiteboard: false, data: false, dataWeb: false, dataAgent: false }).sort());
     const skill = await readFile(path.join(skillFolder(distDir), 'SKILL.md'), 'utf8');
-    assert.ok(!skill.includes('whiteboard.md') && !skill.includes('data.md') && !skill.includes('Whiteboard: a board') && !skill.includes('/board'));
+    assert.ok(!skill.includes('whiteboard.md') && !skill.includes('data.md') && !skill.includes('data-show.md') && !skill.includes('Whiteboard: a board') && !skill.includes('/board'));
     const questions = await readFile(path.join(skillFolder(distDir), SKILL_REFERENCE_FOLDER, 'questions.md'), 'utf8');
     assert.equal(questions, '# Questions\n\nAsk once.\n');
   });
@@ -264,7 +265,7 @@ describe('the build follows the shipped types (playbook B.4)', () => {
     const distDir = await distWith(t, []);
     await buildDesignChamberSkill({ packageRoot, distDir, types: typesWith(true), dataSources: ['web', 'agent'] });
     const names = await referenceNames(distDir);
-    assert.ok(names.includes('whiteboard.md') && names.includes('data.md'));
+    assert.ok(names.includes('whiteboard.md') && names.includes('data.md') && names.includes('data-show.md'));
     const data = await readFile(path.join(skillFolder(distDir), SKILL_REFERENCE_FOLDER, 'data.md'), 'utf8');
     assert.ok(data.includes('\nA web source.\nA web source.'.slice(0, 0) + 'A web source.\nAn agent source.\n') && !data.includes('[data'));
     const skill = await readFile(path.join(skillFolder(distDir), 'SKILL.md'), 'utf8');
