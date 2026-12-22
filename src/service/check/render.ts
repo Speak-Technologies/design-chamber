@@ -259,14 +259,28 @@ type Page = {
   scheme: 'light' | 'dark';
   /** Whether the page has nothing behind it now (`PlannedArtboard.transparent`). */
   transparent: boolean;
+  /** Its document asked to leave and was kept (`STAY_ON_PAGE`). It may ask again at any time, so the tab is not used for the next artboard. */
+  stayed: boolean;
 };
+
+/**
+ * Whether a paused request (`Fetch.requestPaused`) would load another document in the tab itself; a page target's
+ * main frame has the target's id. Once the page to picture is there, such a request is answered with
+ * `STAY_ON_PAGE`: a splash screen that moves on, or a reload, would take away the page under the picture.
+ */
+export const isMainDocument = (params: Record<string, unknown>, targetId: string): boolean => params.resourceType === 'Document' && params.frameId === targetId;
+/**
+ * 204 No Content: the browser drops the navigation and the page stays. A failed one shows an error page instead.
+ * A page that asked while it was still loading stops loading and gets no load event: `Page.frameStoppedLoading` ends the wait.
+ */
+export const STAY_ON_PAGE = Object.freeze({ responseCode: 204 });
 
 type Serving = { url: string; html: Buffer; served: boolean; blocked: string[]; trusted: boolean };
 
 const openPage = async (session: CdpSession, serving: { current: Serving | null }, resources?: ReadonlyMap<string, { mime: string; body: Buffer }>): Promise<Page> => {
   const { targetId } = await session.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await session.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-  const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light', transparent: false };
+  const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light', transparent: false, stayed: false };
   await page.send('Page.enable');
   await page.send('Runtime.enable');
   await page.send('Log.enable');
@@ -311,6 +325,15 @@ const openPage = async (session: CdpSession, serving: { current: Serving | null 
         ],
         body: resource.body.toString('base64'),
       });
+      return;
+    }
+    // Another document in the tab is never loaded. Before this artboard's own is served, it is the last one's that asks.
+    if (isMainDocument(event.params, targetId)) {
+      if (current?.served === true) {
+        page.stayed = true;
+        current.blocked.push(url);
+      }
+      respond('Fetch.fulfillRequest', STAY_ON_PAGE);
       return;
     }
     if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('about:')) {
@@ -387,6 +410,9 @@ const renderOne = async (
   const offs = [
     session.on('Page.loadEventFired', (event) => {
       if (event.sessionId === page.sessionId) loaded();
+    }),
+    session.on('Page.frameStoppedLoading', (event) => {
+      if (event.sessionId === page.sessionId && event.params.frameId === page.targetId && page.stayed) loaded();
     }),
     session.on('Runtime.exceptionThrown', (event: CdpEvent) => {
       if (event.sessionId !== page.sessionId) return;
@@ -867,6 +893,10 @@ export const renderArtboards = async (deps: RenderDeps): Promise<RenderOutcome> 
       consecutiveFailures = 0;
       outcome.artboards.push(result.value.check);
       outcome.findings.push(...result.value.findings);
+      if (current.stayed) {
+        await session.send('Target.closeTarget', { targetId: current.targetId }, { timeoutMs: 3000 }).catch(() => undefined);
+        page = null;
+      }
     }
   } finally {
     await session.close();

@@ -58,6 +58,16 @@ const startSite = async (t: TestContext) => {
       response.writeHead(200, { 'content-type': 'text/html' }).end(page('<h1>Slow</h1><img src="/hang" width="10" height="10">'));
       return;
     }
+    if (url.pathname === '/splash') {
+      // Moves on when its entrance ends, to a page of its own or to a private address.
+      const entrance = '<div id="splash" style="height:1200px;background:#00f;animation:in 60s"></div><style>@keyframes in{from{opacity:0}}</style>';
+      response.writeHead(200, { 'content-type': 'text/html' }).end(page(`${entrance}<script>document.getElementById('splash').addEventListener('animationend', () => { location.href = '/home'; setTimeout(() => { location.href = 'http://10.0.0.1/'; }, 50); });</script>`));
+      return;
+    }
+    if (url.pathname === '/script-redirect') {
+      response.writeHead(200, { 'content-type': 'text/html' }).end(page('<script>location.replace("/after-redirect");</script><img src="/hang">'));
+      return;
+    }
     if (url.pathname === '/empty') {
       response.writeHead(200, { 'content-type': 'text/html' }).end('');
       return;
@@ -298,6 +308,28 @@ describe('URL capture with a browser', () => {
     assert.equal(job.state, 'done', job.error ?? '');
     assert.ok(job.result?.notes.includes('site.test was still loading, so the picture shows the page as it was then.'), JSON.stringify(job.result?.notes));
     assert.equal((await references(h)).references.length, 1);
+  });
+
+  test('a splash screen that moves on when its entrance is ended is pictured, and where it goes is never asked for', async (t) => {
+    const browser = chromeOrSkip(t);
+    if (browser === null) return;
+    const h = await harness(t, browser);
+    const job = await started(h, { url: 'http://site.test/splash' });
+    assert.equal(job.state, 'done', job.error ?? '');
+    const png = decodePng(await readFile(path.join(h.tmp.root, 'd', 'references', 'site.test.png')));
+    assert.equal(png.height, 1200);
+    assert.deepEqual([...(png.rows[0] ?? Buffer.alloc(0)).subarray(0, 3)], [0, 0, 255]);
+    assert.equal(h.site.hits.get('/home'), undefined);
+    assert.deepEqual(privateConnects(h), []);
+  });
+
+  test('a page that sends the visitor on while it loads is still followed', async (t) => {
+    const browser = chromeOrSkip(t);
+    if (browser === null) return;
+    const h = await harness(t, browser);
+    const job = await started(h, { url: 'http://site.test/script-redirect' });
+    assert.equal(job.state, 'done', job.error ?? '');
+    assert.equal(h.site.hits.get('/after-redirect'), 1);
   });
 
   test('an empty page keeps nothing', async (t) => {

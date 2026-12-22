@@ -58,7 +58,7 @@ const remembered = async (h) => {
   await p.waitFor('return !!doc.querySelector(".dc-filters-btn")', 'the rail');
   await p.settle(700);
   h.check(await p.guest('return doc.querySelector("ul.dc-rows[aria-label=\\"Designs\\"]").dataset.view === "titles"'), `${tag}: the Titles view is kept`);
-  // Every sample design has a project, so this scope is empty: the empty state must name it (KI-454: no chip there).
+  // Every sample design has a project, so this scope is empty: the empty state must name it (KI-470: no chip there).
   h.check(await p.guest('return (doc.querySelector(".oc-sdk-empty-title")?.textContent ?? "").includes("No project")'), `${tag}: a remembered No project scope is named by the empty list`);
   await p.shot(`${tag}`);
   await p.close();

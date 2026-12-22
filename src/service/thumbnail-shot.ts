@@ -7,8 +7,15 @@ import path from 'node:path';
 
 import type { Viewport } from '../shared/types.ts';
 import { checkBrowserArgs, openCdp, type CdpSession } from './check/cdp.ts';
-import { renderMediaFeatures, SETTLE_EXPRESSION } from './check/render.ts';
+import { isMainDocument, renderMediaFeatures, SETTLE_EXPRESSION, STAY_ON_PAGE } from './check/render.ts';
 import { STILL_EXPRESSION } from './check/still.ts';
+
+/**
+ * How long after the load a thumbnail waits for what a script brings in on a timer, as the one-shot command's
+ * virtual time budget does. Waited for in the page, so closing the browser ends it.
+ */
+const LATE_CONTENT_MS = 1500;
+const LATE_CONTENT_EXPRESSION = `new Promise((resolve) => setTimeout(resolve, ${LATE_CONTENT_MS}))`;
 
 export type DrivenShotInput = {
   browserPath: string;
@@ -46,7 +53,24 @@ const picture = async (session: CdpSession, input: DrivenShotInput): Promise<Buf
   session.on('Page.javascriptDialogOpening', (event) => {
     if (event.sessionId === sessionId) send('Page.handleJavaScriptDialog', { accept: false }).catch(() => undefined);
   });
+  // Only documents are paused, and the first one in the tab is the design: it, and every frame's, goes on as it would.
+  let served = false;
+  let stayed = false;
+  session.on('Fetch.requestPaused', (event) => {
+    if (event.sessionId !== sessionId) return;
+    const { requestId } = event.params;
+    const main = isMainDocument(event.params, targetId);
+    const stay = main && served;
+    served ||= main;
+    stayed ||= stay;
+    send(stay ? 'Fetch.fulfillRequest' : 'Fetch.continueRequest', stay ? { requestId, ...STAY_ON_PAGE } : { requestId }).catch(() => undefined);
+  });
+  // Asked to leave while it was still loading: the load event never comes (`STAY_ON_PAGE`).
+  session.on('Page.frameStoppedLoading', (event) => {
+    if (event.sessionId === sessionId && event.params.frameId === targetId && stayed) loaded();
+  });
   await send('Page.enable');
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
   await send('Emulation.setEmulatedMedia', { features: renderMediaFeatures('light') });
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const navigation = await send<{ frameId: string; errorText?: string }>('Page.navigate', { url: input.url });
@@ -56,10 +80,10 @@ const picture = async (session: CdpSession, input: DrivenShotInput): Promise<Buf
   await Promise.race([loadFired, new Promise<void>((resolve) => (timer = setTimeout(resolve, input.timeoutMs / 2)))]);
   clearTimeout(timer);
 
-  // A page that left for another one takes its world with it: it is then pictured as it is.
+  // A world that is gone (the page wrote itself anew) or a script cut short: the page is pictured as it is.
   try {
     const { executionContextId } = await send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: navigation.frameId, worldName: 'dc-thumb' });
-    for (const expression of [SETTLE_EXPRESSION, STILL_EXPRESSION]) {
+    for (const expression of [LATE_CONTENT_EXPRESSION, SETTLE_EXPRESSION, STILL_EXPRESSION]) {
       await send('Runtime.evaluate', { expression, contextId: executionContextId, awaitPromise: true, returnByValue: true });
     }
   } catch {

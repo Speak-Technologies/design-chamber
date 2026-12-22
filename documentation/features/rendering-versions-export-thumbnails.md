@@ -143,11 +143,16 @@ pictured half faded, or not at all.
 
 - Finite CSS animations, transitions and Web Animations are finished, also inside open shadow roots.
 - Endless ones are cancelled, so the element shows its own resting style (a spinner unturned, a marquee at its
-  start).
+  start). If that style would hide something that was showing (a CSS slideshow whose slides rest at opacity 0,
+  scaled to nothing, clipped away or moved off their box), it is held at the frame it was on instead.
 - Paused ones are left alone, since holding one frame is on purpose (a gauge drawn with a negative delay), and so
   are ones driven by scrolling.
 - It happens again before each picture, so what scrolling starts is finished too. A page that keeps starting new
   animations gets three passes and is then pictured as it is.
+- A page that goes somewhere else or reloads stays where it is while it is pictured, so a splash screen that moves
+  on when its entrance ends is pictured as the splash. A check still reports where it wanted to go as a blocked
+  request. A web page capture follows redirects until the page has loaded, and from then on it stays too.
+- A thumbnail waits 1.5 s after the page has loaded, so it shows what a script brings in on a short timer.
 - Motion a script draws itself, frame by frame, isn't touched.
 - `design_look` with `frames`, the motion check's frames, Present and Play are unchanged.
 
