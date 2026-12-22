@@ -179,7 +179,7 @@ const runCsv = async (deps: DataExportKindsDeps, slug: string, options: CsvBody[
         bytes += buffer.length;
         // Checked before the bytes go to disk, so the staging folder never holds more than the cap and a chunk.
         if (bytes > bytesMax) throw new JobFailed('too-large', CSV_TOO_LARGE_SENTENCE);
-        await saving(delivery, () => handle.write(buffer));
+        await saving(delivery, () => handle.writeFile(buffer));
       };
       for (let row = 0; row < total; row += 1) {
         chunk += csvRow(columns, table.store.row(row));
@@ -388,7 +388,7 @@ const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun)
     await saving(delivery, async () => {
       const handle = await open(file, 'wx');
       try {
-        await handle.write(bytes);
+        await handle.writeFile(bytes);
       } finally {
         await handle.close();
       }

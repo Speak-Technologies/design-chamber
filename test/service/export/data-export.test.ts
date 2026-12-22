@@ -7,7 +7,7 @@
 // (tracked files only: never `.chamber/`, `incoming/` or the agent's system reference), and nothing left behind.
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile, type FileHandle } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -287,6 +287,64 @@ test('a CSV of a dataset or part that is gone, or a part with no rows, says so p
   assert.equal(messageOf(text.json), PART_NO_ROWS_SENTENCE);
   assert.deepEqual(await outFiles(r.out), []);
 });
+
+// ---- a disk that takes less than it was given ----
+
+type Write = (this: FileHandle, buffer: Buffer, ...rest: unknown[]) => Promise<{ bytesWritten: number; buffer: Buffer }>;
+type WriteFile = (this: FileHandle, data: Buffer, ...rest: unknown[]) => Promise<void>;
+type HandleMethods = { write: Write; writeFile: WriteFile };
+
+const handleMethods = async (tmp: TmpRoot): Promise<HandleMethods> => {
+  const probe = await open(path.join(tmp.root, '.probe'), 'w');
+  await probe.close();
+  return Object.getPrototypeOf(probe) as HandleMethods;
+};
+
+const startsWith = (start: string) => (data: unknown): boolean => Buffer.isBuffer(data) && data.subarray(0, start.length * 3).toString('utf8').startsWith(start);
+
+const TEXT_EXPORTS = [
+  { name: 'CSV', body: { kind: 'data-csv', slug: SLUG, options: { dataset: 'orders' } }, file: 'sales-orders.csv', isExport: startsWith('\ufeff') },
+  { name: 'snapshot', body: { kind: 'data-html', slug: SLUG }, file: 'sales-snapshot.html', isExport: startsWith('<!') },
+];
+
+/** Enough rows that the CSV is written in more than one chunk. */
+const LONG_CSV = ['region,note,revenue', ...Array.from({ length: 30_000 }, (_, i) => `EU,row ${i} ${'x'.repeat(40)},${i}`)].join('\n');
+
+for (const { name, body, file, isExport } of TEXT_EXPORTS) {
+  test(`the ${name} is complete when a single write comes back short`, async (t) => {
+    const r = await rig(t, { files: { 'sources/orders.csv': LONG_CSV } });
+    const proto = await handleMethods(r.tmp);
+    const real = proto.write;
+    let shortened = false;
+    t.mock.method(proto, 'write', function (this: FileHandle, buffer: Buffer, ...rest: unknown[]) {
+      if (shortened || !isExport(buffer)) return real.call(this, buffer, ...rest);
+      shortened = true;
+      return real.call(this, buffer.subarray(0, buffer.length >> 1));
+    });
+    const job = await r.run(body);
+    assert.equal(job.state, 'done', job.error ?? '');
+    const text = await readFile(path.join(r.out, file), 'utf8');
+    if (name === 'CSV') {
+      assert.equal(text.split('\r\n').length, 30_002, 'the header, every row and the last line end');
+      assert.ok(text.endsWith(`,29999\r\n`));
+    } else assert.ok(text.trimEnd().endsWith('</html>'), 'the whole document');
+  });
+
+  test(`a ${name} that fills the disk partway fails and places no file`, async (t) => {
+    const r = await rig(t);
+    const proto = await handleMethods(r.tmp);
+    const real = proto.writeFile;
+    t.mock.method(proto, 'writeFile', async function (this: FileHandle, data: Buffer, ...rest: unknown[]) {
+      if (!isExport(data)) return real.call(this, data, ...rest);
+      await real.call(this, data.subarray(0, data.length >> 1));
+      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+    });
+    const job = await r.run(body);
+    assert.equal(job.state, 'failed');
+    assert.equal(job.error, `The drive holding ${r.out} is full. Free some space or pick another drive.`);
+    assert.deepEqual(await outFiles(r.out), [], 'no half file and no staging folder');
+  });
+}
 
 // ---- the snapshot ----
 
