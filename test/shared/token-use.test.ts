@@ -1,0 +1,152 @@
+// "Use this token", the pure half (documentation/specs/borrowed-features.md, item 5b). A risk surface: this plans a write
+// to the user's screen, so every "never" of the spec has its own test here, byte for byte.
+// Mutation proved: drop the `--` check in `colourPlacesOf` and "a custom property definition" goes red.
+
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { FIND_MATCHES_MAX } from '../../src/shared/find-text.ts';
+import { colourKey, planTokenUse, setsToken, tokenFixer, type LoadedTokens } from '../../src/shared/token-use.ts';
+
+const HEX = '#1f6feb';
+const TOKEN = '--brand-500';
+const page = (css: string, body = '<p>Hi</p>'): string => `<!doctype html><html><head><style>${css}</style></head><body>${body}</body></html>`;
+const planned = (source: string, locks: string[] = [], colour = HEX) => {
+  const plan = planTokenUse(source, colour, TOKEN, locks);
+  assert.ok(typeof plan === 'object', `refused: ${String(plan)}`);
+  return plan;
+};
+/** The colour here is never replaced: next to one that is, only that one changes. */
+const never = (name: string, css: string, body?: string): void => {
+  test(`never: ${name}`, () => {
+    assert.equal(planTokenUse(page(css, body), HEX, TOKEN, []), 'none');
+    const both = planned(page(`.ok { color: ${HEX}; } ${css}`, body));
+    assert.equal(both.count, 1);
+    assert.equal(both.text, page(`.ok { color: var(${TOKEN}); } ${css}`, body));
+  });
+};
+
+describe('planTokenUse: what it changes', () => {
+  test('declarations in style blocks and style attributes, in shorthands and functions, any hex case', () => {
+    const css = (c: string, d: string): string => `a { color: ${c}; border: 1px solid ${d} !important }\n@media (min-width: 40em) { .b { background: linear-gradient(90deg, ${c} 0%, rgba(0,0,0,.2)), url(x.png); } }`;
+    const body = (c: string): string => `<p style="color:${c}">a</p><i style='fill: ${c}'>b</i><b style=color:${c}>c</b><svg><path style="stroke:${c}"/></svg>`;
+    const plan = planned(page(css(HEX, '#1F6FEB'), body(HEX)));
+    const v = `var(${TOKEN})`;
+    assert.equal(plan.text, page(css(v, v), body(v)));
+    assert.equal(plan.count, 7);
+    assert.equal(plan.locked, 0);
+    assert.equal(plan.splices.length, 7);
+  });
+
+  test('rgb() is compared by its numbers, never with the spaces dropped', () => {
+    assert.equal(planned(page('a { color: rgb( 1 , 11 , 1 ); }'), [], 'rgb(1,11,1)').text, page(`a { color: var(${TOKEN}); }`));
+    assert.equal(planTokenUse(page('a { color: rgb(11 1 1); }'), 'rgb(1 11 1)', TOKEN, []), 'none');
+    assert.notEqual(colourKey('rgb(1 11 1)'), colourKey('rgb(11 1 1)'));
+  });
+
+  test('CRLF, a BOM and every other byte stay', () => {
+    const source = `\uFEFF${page(`a {\r\n\tcolor : ${HEX} ;\r\n}\r\n/* é 漢 */`)}\r\n`;
+    assert.equal(planned(source).text, source.replace(HEX, () => `var(${TOKEN})`));
+  });
+
+  test('a longer hash or name that starts the same is another value', () => {
+    assert.equal(planTokenUse(page(`a { color: ${HEX}ff; background: ${HEX}-x; } b { x: a${HEX}é; }`), HEX, TOKEN, []), 'none');
+  });
+});
+
+describe('planTokenUse: what it never changes', () => {
+  never('a selector', '#1f6feb { margin: 0; } a[href="#1f6feb"] { margin: 0; }');
+  never('a comment', '/* #1f6feb */ b { margin: 0; /* color: #1f6feb; */ padding: 0 /* #1f6feb */; }');
+  never('a string', 'b::after { content: "#1f6feb"; quotes: \'#1f6feb\' "x"; }');
+  never('url()', 'b { background: url(#1f6feb); mask: url("#1f6feb"); }');
+  never('a custom property definition', ':root { --mine: #1f6feb; } b { --other : 1px solid #1f6feb; }');
+  never('a var() fallback', 'b { color: var(--x, #1f6feb); border-color: var(--x, var(--y, #1f6feb)); }');
+  never('an at-rule prelude', '@supports (color: #1f6feb) { b { margin: 0; } } @container style(--x: #1f6feb) { b { margin: 0; } }');
+  never('an at-rule descriptor', '@property --c { syntax: "<color>"; inherits: true; initial-value: #1f6feb; } @font-face { font-family: x; src: local(x); color: #1f6feb; }');
+  never('keyframes', '@keyframes k { from { color: #1f6feb; } }');
+  never('a nested rule', '.card { color: #1f6feb; &:hover { color: #1f6feb; } }');
+  never('a declaration written with an escape', 'b { color: #1f6feb\\9; }');
+  never('a declaration the browser drops: a missing semicolon, an old vendor value', 'b { color: #1f6feb margin: 0; } i { filter: progid:X(a=#1f6feb); } u { background: -moz-linear-gradient(#1f6feb, red); }');
+  never('an attribute holding &', 'b { margin: 0; }', '<p style="color: #1f6feb; content: &quot;x&quot;">a</p>');
+  never('an attribute that cannot be read', 'b { margin: 0; }', '<p style="color: #1f6feb; width: calc(1px">a</p><p style="color: #1f6feb } x">a</p>');
+  never('a script, other attributes, text and html comments', 'b { margin: 0; }', '<script>const c = "color: #1f6feb"; el.innerHTML = \'<p style="color:#1f6feb">\';</script><a href="#1f6feb" data-c="#1f6feb">#1f6feb</a><font color="#1f6feb">x</font><!-- <p style="color:#1f6feb"> -->');
+  never('a template or an SVG style block', 'b { margin: 0; }', '<template><style>p { color: #1f6feb; }</style><p style="color: #1f6feb">x</p></template><svg><style>path { fill: #1f6feb; }</style></svg>');
+
+  test('never: a locked part, or anything inside it; the rest changes and the locked places are counted', () => {
+    const body = (c: string): string => `<div style="color:${c}"><p style="color:#1f6feb">a</p></div><div style="color:#1f6feb"><b style="color:#1f6feb">b</b></div>`;
+    const locks = ['body > div:nth-of-type(1) > p:nth-of-type(1)', 'body > div:nth-of-type(2)'];
+    const plan = planned(page('', body(HEX)), locks);
+    assert.equal(plan.text, page('', body(`var(${TOKEN})`)));
+    assert.deepEqual([plan.count, plan.locked], [1, 3]);
+    assert.equal(planTokenUse(page('', body(HEX)), HEX, TOKEN, ['body > div:nth-of-type(1)', 'body > div:nth-of-type(2)']), 'locked');
+  });
+});
+
+describe('planTokenUse: refusals', () => {
+  test('CSS that cannot be read with certainty changes nothing', () => {
+    for (const css of [`a { color: ${HEX}; } /* open`, `a { color: ${HEX}; } }`, `a { color: ${HEX}; background: url(a'b); content: '${HEX}' ' '; }`, `a { color: ${HEX}; background: url(a/*b); } /* c */`]) {
+      assert.equal(planTokenUse(page(css), HEX, TOKEN, []), 'unreadable', css);
+    }
+  });
+
+  test('more places than one Replace may hold', () => {
+    const many = (n: number): string => page(`a{color:${HEX}}`.repeat(n));
+    assert.equal(planned(many(FIND_MATCHES_MAX)).count, FIND_MATCHES_MAX);
+    assert.equal(planTokenUse(many(FIND_MATCHES_MAX + 1), HEX, TOKEN, []), 'too-many');
+  });
+
+  test('hostile text stays linear', () => {
+    const started = performance.now();
+    const n = 200_000;
+    for (const text of ['url(', 'rgb(', 'var(', '/*', `${TOKEN}/*`, '#1', '--', '<p style="', `<p style='rgb(`, 'a{', '"']) {
+      const hostile = text.repeat(Math.floor(n / text.length));
+      for (const source of [page(hostile), page('', hostile), page('', `<p style="${hostile.replaceAll('"', '')}">`)]) planTokenUse(source, HEX, TOKEN, ['body > p:nth-of-type(1)']);
+      setsToken(hostile, TOKEN);
+    }
+    assert.ok(performance.now() - started < 8_000, `took ${Math.round(performance.now() - started)} ms`);
+  });
+});
+
+describe('tokenFixer: when a token is safe', () => {
+  const loaded = (over: Partial<LoadedTokens> = {}): LoadedTokens => ({ system: ':root { --brand-500: #1F6FEB; }', design: null, designLast: true, others: [], ...over });
+  const source = page(`a { color: ${HEX}; }`);
+  const fix = (over: Partial<LoadedTokens> = {}, html = source, colour = HEX): string | null => tokenFixer(html, loaded(over))(colour);
+
+  test('the light value equals the colour', () => {
+    assert.equal(fix(), TOKEN);
+    assert.equal(fix({}, source, '#123456'), null);
+    assert.equal(fix({ system: null, design: ':root { --own: #1f6feb; }' }), '--own');
+  });
+
+  test('a token that only matches in dark is not', () => {
+    assert.equal(fix({ system: ':root { --brand-500: #fff; } @media (prefers-color-scheme: dark) { :root { --brand-500: #1f6feb; } }' }), null);
+    assert.equal(fix({ system: '@media (prefers-color-scheme: dark) { :root { --brand-500: #1f6feb; } }' }), null);
+    assert.equal(fix({ system: ':root { --brand-500: #1f6feb; } @media (prefers-color-scheme: dark) { :root { --brand-500: #58a6ff; } }' }), TOKEN, 'a dark value of its own is fine');
+  });
+
+  test("the design's override decides, and only when it comes last", () => {
+    assert.equal(fix({ design: ':root { --brand-500: #ff0000; }' }), null);
+    assert.equal(fix({ system: ':root { --brand-500: #ff0000; }', design: ':root { --brand-500: #1f6feb; }' }), TOKEN);
+    assert.equal(fix({ system: ':root { --brand-500: #ff0000; }', design: ':root { --brand-500: #1f6feb; }', designLast: false }), null);
+  });
+
+  test('a token the screen, another stylesheet or a script sets again is not', () => {
+    assert.equal(fix({}, page(`.card { --brand-500 /* x */ : red; } a { color: ${HEX}; }`)), null);
+    assert.equal(fix({}, page(`a { color: ${HEX}; }`, '<div style="--brand-500:red">x</div>')), null);
+    assert.equal(fix({}, page(`a { color: ${HEX}; }`, '<script>r.style.setProperty("--brand-500", c)</script>')), null);
+    assert.equal(fix({ others: ['.dark-card { --brand-500: red; }'] }), null);
+    assert.equal(fix({ system: ':root { --brand-500: #1f6feb; } .card { --brand-500: red; }' }), null);
+    assert.equal(fix({ others: ['b { color: var(--brand-500); --brand-500-soft: red; }'] }, page(`a { color: ${HEX}; background: var(--brand-500); }`)), TOKEN, 'using it, or a longer name, is not setting it');
+  });
+
+  test('the first of two; three with the same value are not guessed between', () => {
+    assert.equal(fix({ system: ':root { --a: #1f6feb; --b: #1f6feb; }' }), '--a');
+    assert.equal(fix({ system: ':root { --a: #1f6feb; --b: #1f6feb; --c: #1f6feb; }' }), null);
+    assert.equal(fix({ system: ':root { --a: #1f6feb; --b: #1f6feb; }' }, page(`:root { --a: red; } a { color: ${HEX}; }`)), '--b');
+  });
+
+  test('a formula is not a match, and nothing to change means nothing to offer', () => {
+    assert.equal(fix({ system: ':root { --x: #1f6feb; --brand-500: var(--x); }' }), '--x');
+    assert.equal(fix({}, page('b { color: var(--q, #1f6feb); }')), null);
+  });
+});

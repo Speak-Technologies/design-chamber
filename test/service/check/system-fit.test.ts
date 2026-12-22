@@ -97,6 +97,21 @@ describe('system fit: colours', () => {
     assert.deepEqual(systemFitFindings(system(), [doc(page(css))]), []);
   });
 
+  test('rgb() with its numbers split another way is another colour', () => {
+    const css = ':root { --one: rgb(1 11 1); }';
+    assert.deepEqual(systemFitFindings(system({ copyCss: css }), [doc(page('a { color: rgb(11 1 1); }'))]), []);
+    assert.equal(systemFitFindings(system({ copyCss: css }), [doc(page('a { color: rgb( 1  11 1 ); }'))]).length, 1);
+  });
+
+  test('Use this token is offered only when the screen says the token is safe, and only for one of the system\'s own', () => {
+    const html = page('a { color: #1f6feb; }');
+    const fixOf = (fixFor?: (colour: string) => string | null) => systemFitFindings(system(), [{ ...doc(html), ...(fixFor === undefined ? {} : { fixFor }) }])[0]?.params.fix;
+    assert.equal(fixOf((colour) => (colour === '#1f6feb' ? '--brand-500' : null)), '--brand-500');
+    assert.equal(fixOf(), undefined);
+    assert.equal(fixOf(() => null), undefined);
+    assert.equal(fixOf(() => '--of-the-design'), undefined);
+  });
+
   test('the same colour twice on one screen is named once', () => {
     assert.equal(systemFitFindings(system(), [doc(page('a { color: #1f6feb; } b { color: #1F6FEB; }'))]).length, 1);
   });

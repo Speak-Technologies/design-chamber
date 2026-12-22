@@ -124,8 +124,8 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 // `css` and `media` are built (WP-C5b, edits-css.test.ts and edits-media.test.ts; below each is refused for a wrong
 // token and a bad body, and a Replace runs once end to end through the real upload store). `goto` and `replace-text`
 // are built (WP-C6, edits-goto.test.ts and edits-replace.test.ts; below each is refused for a wrong token and a bad
-// body, and runs once end to end). `use-token` (borrowed features, item 5b) is the one stub: a good request behind the
-// token answers "not built yet" and writes nothing.
+// body, and runs once end to end). `use-token` (borrowed features, item 5b, test/service/edits/ops-use-token.test.ts)
+// is refused for a wrong token and a path, and runs once end to end.
 const BUILT_OPS = ['goto', 'replace-text'] as const;
 
 test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
@@ -149,15 +149,20 @@ test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that
     const none = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: null });
     assert.equal(none.status, 401, `${op} no token`);
   }
-  // Op `use-token`: a stub until its task lands. Refused before a version is saved or a file is written.
-  const tokenBody = { op: 'use-token', screen: 'home', base: createHash('sha256').update('<h1>Home</h1>').digest('hex'), colour: '#1f6feb', token: '--brand-500' };
-  for (const token of ['wrong', null]) assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: tokenBody, token })).status, 401, 'use-token without the token');
-  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { ...tokenBody, screen: '../home' } })).status, 400, 'use-token traversal');
-  const notBuilt = await service.request('/designs/demo/edits', { method: 'POST', body: tokenBody });
-  assert.equal(notBuilt.status, 500);
-  assert.deepEqual(await notBuilt.json(), { error: 'internal', message: NOT_BUILT_MESSAGE });
-  assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
-  await assert.rejects(readFile(path.join(root, 'demo', '.chamber', 'edits.json')), { code: 'ENOENT' });
+  // Op `use-token` once end to end, on a design of its own, behind the token.
+  const used = path.join(root, 'used');
+  const usedHtml = '<!doctype html><html><head><link rel="stylesheet" href="../tokens.css"></head><body><h1 style="color:#1f6feb">Home</h1></body></html>';
+  await mkdir(path.join(used, 'screens'), { recursive: true });
+  await writeFile(path.join(used, 'design.json'), json);
+  await writeFile(path.join(used, 'tokens.css'), ':root { --brand-500: #1f6feb; }');
+  await writeFile(path.join(used, 'screens', 'home.html'), usedHtml);
+  const tokenBody = { op: 'use-token', screen: 'home', base: createHash('sha256').update(usedHtml).digest('hex'), colour: '#1f6feb', token: '--brand-500' };
+  for (const token of ['wrong', null]) assert.equal((await service.request('/designs/used/edits', { method: 'POST', body: tokenBody, token })).status, 401, 'use-token without the token');
+  assert.equal((await service.request('/designs/used/edits', { method: 'POST', body: { ...tokenBody, screen: '../home' } })).status, 400, 'use-token traversal');
+  assert.equal(await readFile(path.join(used, 'screens', 'home.html'), 'utf8'), usedHtml);
+  const usedAnswer = await service.request('/designs/used/edits', { method: 'POST', body: tokenBody });
+  assert.equal(usedAnswer.status, 200, await usedAnswer.clone().text());
+  assert.equal(await readFile(path.join(used, 'screens', 'home.html'), 'utf8'), usedHtml.replace('#1f6feb', 'var(--brand-500)'));
   // Op `replace-text` (WP-C6) once end to end, behind the token: the screen's text changes, nothing else, and the
   // same request again (the base moved) is the stale sentence.
   const replaceBody = { op: 'replace-text', files: [{ file: 'screens/home.html', base: createHash('sha256').update('<h1>Home</h1>').digest('hex') }], find: 'home', replace: 'Start', matchCase: false, wholeWord: true, expectCount: 1, notes: [] };
