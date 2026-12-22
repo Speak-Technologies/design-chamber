@@ -2,8 +2,9 @@
 
 Whiteboards ship from Phase 4 PR 3: the library lists and makes them, `/board` starts one from a chat, and
 `dc check`, `dc look` and `dc read` cover them. A build from before that release shows a whiteboard folder as a card
-from a newer Design Chamber, and every route there refuses it without reading or writing anything. Imports and embeds
-are not built (their routes answer "Not built yet." and nothing in the UI calls them). The
+from a newer Design Chamber, and every route there refuses it without reading or writing anything. The import and embed
+routes are not built (they answer "Not built yet." and nothing in the UI calls them). Pasted and dropped diagrams and
+outlines need no route: the editor reads them itself. The
 screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 
 ## What it does

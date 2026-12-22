@@ -19,7 +19,9 @@ export const IMPORT_STICKIES_MAX = 500;
 
 export type OutlineRow = { depth: number; heading: boolean; text: string; more: string[] };
 
-export type OutlineRead = { ok: true; rows: OutlineRow[]; notes: string[] } | { ok: false };
+export type OutlineRead =
+  /** `marks`: headings and bullets that have words. `prose`: paragraph lines of their own (a paste weighs one against the other). */
+  { ok: true; rows: OutlineRow[]; notes: string[]; marks: number; prose: number } | { ok: false };
 
 const MARKER = /^(?:[-*+]|\d{1,9}[.)])(?=$|[ \t])/;
 const RULE = /^(?:-{3,}|\*{3,}|_{3,})$/;
@@ -36,6 +38,8 @@ export const readOutline = (source: string): OutlineRead => {
   const headings: number[] = [];
   let bullets: number[] = [];
   let marked = false;
+  let marks = 0;
+  let prose = 0;
   let fenced = false;
   let code = false;
   for (const raw of source.split('\n')) {
@@ -65,6 +69,7 @@ export const readOutline = (source: string): OutlineRead => {
       bullets = [];
       marked = true;
       rows.push({ depth, heading: true, text: tidy(title), more: [] });
+      if (rows[rows.length - 1]?.text !== '') marks += 1;
       continue;
     }
     const marker = MARKER.exec(content);
@@ -74,6 +79,7 @@ export const readOutline = (source: string): OutlineRead => {
       bullets.push(indent);
       marked = true;
       rows.push({ depth, heading: false, text: tidy(content.slice(marker[0].length)), more: [] });
+      if (rows[rows.length - 1]?.text !== '') marks += 1;
       continue;
     }
     const last = rows[rows.length - 1];
@@ -83,10 +89,11 @@ export const readOutline = (source: string): OutlineRead => {
     }
     // A paragraph ends the list and sits under the heading above it.
     bullets = [];
+    prose += 1;
     rows.push({ depth: headings.length, heading: false, text: tidy(content), more: [] });
   }
   if (!marked) return { ok: false };
-  return { ok: true, rows, notes: code ? ['Code blocks were left out.'] : [] };
+  return { ok: true, rows, notes: code ? ['Code blocks were left out.'] : [], marks, prose };
 };
 
 /** The rows as one topic tree, through the mind map's own outline reader (its caps and its sentences). */
@@ -115,17 +122,28 @@ const stickyHeight = (text: string): number => {
   return Math.max(STICKY_W, Math.ceil((laid.height + pad) / 8) * 8);
 };
 
-export type StickiesResult = { ok: true; ops: BoardOp[]; ids: string[] } | { ok: false; message: string };
+export type StickiesResult =
+  /** `notes`: sentences for anything cut. */
+  { ok: true; ops: BoardOp[]; ids: string[]; notes: string[] } | { ok: false; message: string };
 
-/** One section per heading, its bullets as stickies in three columns; lines before the first heading stand alone. */
+const TEXT_WAS_CUT = `Some text was longer than ${BOARD_TEXT_MAX.toLocaleString('en-US')} characters and was cut.`;
+
+/**
+ * One section per heading, its bullets as stickies in three columns; lines before the first heading stand alone. A
+ * heading too long for a section title is also the section's first sticky, in full.
+ */
 export const outlineToStickies = (rows: readonly OutlineRow[], place: { page: string; origin: { x: number; y: number }; mint: (base: string) => string }): StickiesResult => {
   const groups: Group[] = [];
   let count = 0;
+  let clipped = false;
   for (const row of rows) {
-    const text = cut([row.text, ...row.more].filter((part) => part !== '').join('\n'), BOARD_TEXT_MAX);
+    const whole = [row.text, ...row.more].filter((part) => part !== '').join('\n');
+    const text = cut(whole, BOARD_TEXT_MAX);
+    if (text !== whole) clipped = true;
     if (row.heading) {
-      groups.push({ title: cut(text, BOARD_TITLE_MAX), texts: [] });
-      count += 1;
+      const texts = text.length > BOARD_TITLE_MAX ? [text] : [];
+      groups.push({ title: cut(text, BOARD_TITLE_MAX), texts });
+      count += 1 + texts.length;
       continue;
     }
     if (text === '') continue;
@@ -175,5 +193,5 @@ export const outlineToStickies = (rows: readonly OutlineRow[], place: { page: st
     x += width + SECTION_GAP;
     tallest = Math.max(tallest, height);
   }
-  return { ok: true, ops, ids };
+  return { ok: true, ops, ids, notes: clipped ? [TEXT_WAS_CUT] : [] };
 };

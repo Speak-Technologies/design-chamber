@@ -11,7 +11,7 @@ import { boardIds, freeId, topicIds } from '../ops.ts';
 import { own } from '../parse.ts';
 import { frameOf } from '../scene/build.ts';
 import type { Box, Point } from '../scene/shapes.ts';
-import type { BoardFile, BoardId, BoardOp, BoardPage, Topic } from '../schema.ts';
+import type { BoardFile, BoardId, BoardItem, BoardOp, BoardPage, Topic } from '../schema.ts';
 import { flowOps } from './flow-layout.ts';
 import { MERMAID_ONLY, mermaidWord, parseMermaid, type MindNode } from './mermaid.ts';
 import { outlineToStickies, outlineToTopic, readOutline } from './outline.ts';
@@ -36,14 +36,14 @@ export const IMPORT_ONLY = 'Design Chamber can import Mermaid flowcharts, mind m
 const GAP_BELOW = 240;
 
 /** Mermaid's other diagram kinds, so their refusal names Mermaid. */
-const OTHER_DIAGRAMS: ReadonlySet<string> = new Set([
+export const OTHER_DIAGRAMS: ReadonlySet<string> = new Set([
   'sequenceDiagram', 'classDiagram', 'classDiagram-v2', 'stateDiagram', 'stateDiagram-v2', 'erDiagram', 'journey', 'gantt', 'pie', 'gitGraph',
   'quadrantChart', 'requirementDiagram', 'timeline', 'zenuml', 'sankey-beta', 'xychart-beta', 'block-beta', 'packet-beta', 'kanban',
   'architecture-beta', 'C4Context', 'C4Container', 'C4Component', 'C4Dynamic', 'C4Deployment',
 ]);
 
 /** Line ends made `\n`, a byte order mark and a surrounding ``` fence (plain, `mermaid` or `markdown`) taken off. */
-const normalise = (input: string): string => {
+export const importSource = (input: string): string => {
   const text = input.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').trim();
   const first = text.indexOf('\n');
   const last = text.lastIndexOf('\n');
@@ -58,11 +58,19 @@ const mermaidKind = (word: string): 'flowchart' | 'mindmap' | null => (word === 
 /** What a text looks like, for a paste that offers to import it; null when it is none of them. */
 export const importKind = (input: string): ImportKind | null => {
   if (input.length > BOARD_MERMAID_CHARS_MAX) return null;
-  const text = normalise(input);
+  const text = importSource(input);
   const word = mermaidWord(text);
   const mermaid = mermaidKind(word);
   if (mermaid !== null) return mermaid;
   return !OTHER_DIAGRAMS.has(word) && !word.startsWith('%%{') && readOutline(text).ok ? 'outline' : null;
+};
+
+/** The room an item takes: its frame, or for a mind map everything its branches reach. Null for a link between items. */
+export const extentOf = (item: BoardItem): Box | null => {
+  const box = frameOf(item);
+  if (box === null || item.type !== 'mindmap') return box;
+  const bounds = layoutMap(own(item, 'root'), {}).bounds;
+  return { x: box.x + bounds.x, y: box.y + bounds.y, w: bounds.w, h: bounds.h };
 };
 
 /** The top left corner for new content: under everything on the page, at its left edge. */
@@ -70,11 +78,7 @@ const originBelow = (page: BoardPage): Point => {
   let left = Number.POSITIVE_INFINITY;
   let bottom = Number.NEGATIVE_INFINITY;
   for (const item of page.items) {
-    let box: Box | null = frameOf(item);
-    if (box !== null && item.type === 'mindmap') {
-      const bounds = layoutMap(own(item, 'root'), {}).bounds;
-      box = { x: box.x + bounds.x, y: box.y + bounds.y, w: bounds.w, h: bounds.h };
-    }
+    const box = extentOf(item);
     if (box === null) continue;
     left = Math.min(left, box.x);
     bottom = Math.max(bottom, box.y + box.h);
@@ -143,7 +147,7 @@ const convert = (input: string, options: ImportOptions): ImportResult => {
   if (input.length > BOARD_MERMAID_CHARS_MAX) return { ok: false, message: `That is too long to import. The most is ${BOARD_MERMAID_CHARS_MAX.toLocaleString('en-US')} characters.` };
   const page = options.board.pages.find((each) => each.id === options.page);
   if (page === undefined) return { ok: false, message: "That board page isn't there." };
-  const text = normalise(input);
+  const text = importSource(input);
   const word = mermaidWord(text);
   if (OTHER_DIAGRAMS.has(word)) return { ok: false, message: MERMAID_ONLY };
   if (hasFrontMatter(text)) return { ok: false, message: "Line 1: the settings block between the --- lines can't be imported. Delete it and try again." };
@@ -181,7 +185,7 @@ const convert = (input: string, options: ImportOptions): ImportResult => {
     const stickies = outlineToStickies(outline.rows, { page: page.id, origin, mint });
     if (!stickies.ok) return stickies;
     if (stickies.ids.length > left) return full(stickies.ids.length);
-    return { ok: true, kind: 'outline', ops: stickies.ops, ids: stickies.ids, notes: outline.notes };
+    return { ok: true, kind: 'outline', ops: stickies.ops, ids: stickies.ids, notes: [...outline.notes, ...stickies.notes] };
   }
   const id = mint('map');
   if (left < 2) return full(2);

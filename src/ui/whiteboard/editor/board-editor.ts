@@ -45,6 +45,8 @@ import { createWidgets, type Widgets } from '../widgets/widgets.ts';
 import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import { createInsertTool, type InsertTool } from '../tools/insert.ts';
+import { createDiagramPaste } from '../diagram-paste.ts';
+import { TEXT_CUT } from '../../model/board/diagram-paste.ts';
 import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
 import { openBoardExportSheet } from '../export-sheet.ts';
 import { mountExportNotices } from '../../export/export-notices.ts';
@@ -446,7 +448,23 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   });
   media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
   const crop = createCropController({ view, commit, readOnly: () => readOnlyIn(doc.state()), say, hold: (rel) => media.hold(rel), coarse: ctx.device.coarse });
-  const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say, dropZone: stage });
+  const insert = createInsertTool({ view, media, table: tools.table, diagrams: (files, at) => diagrams.files(files, at), readOnly: () => readOnlyIn(doc.state()), say, dropZone: stage });
+  // Pasted, dropped and typed-in diagrams and outlines (W9).
+  const diagrams = createDiagramPaste({
+    view,
+    stage,
+    board: () => doc.state().board,
+    pageId: () => pageId,
+    readOnly: () => readOnlyIn(doc.state()),
+    presenting: () => presenting !== null,
+    commit,
+    pointer: insert.pointer,
+    bars: () => clearOfBars(),
+    say,
+    popupHost: () => ctx.actions.host,
+    compact,
+    coarse: ctx.device.coarse,
+  });
 
   // ---------------------------------------------------------------- the board's own menu (right click, long press)
   /** Where the menu opens: a point on the board the menu hangs from; focus that lands on it goes back to the board. */
@@ -665,7 +683,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
-    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), insertWidget: (kind: BoardWidgetKind) => {
+    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), insertDiagram: () => diagrams.open(), insertWidget: (kind: BoardWidgetKind) => {
       const id = tools.placeWidget(kind);
       // A new checklist opens for its words.
       if (id !== null && kind === 'checklist') window.requestAnimationFrame(() => widgets?.editList(id));
@@ -1113,6 +1131,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   const startPresent = (): void => {
     if (presenting !== null || pageId === null || doc.state().board === null) return;
+    diagrams.settle();
     if (tools.editor.isOpen()) tools.editor.close('commit');
     drawer?.sheet.close();
     comments?.closeDrawer();
@@ -1270,7 +1289,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const pasteIn = (event: ClipboardEvent): void => {
     const port = clipboardOf(event);
     const board = doc.state().board;
-    if (port === null || board === null || pageId === null || readOnlyIn(doc.state())) return;
+    if (port === null || board === null || pageId === null) return;
+    if (readOnlyIn(doc.state())) {
+      // Nothing goes on a board that can't change; a diagram or outline is told so.
+      if (diagrams.paste(port.getData('text/plain'))) event.preventDefault();
+      return;
+    }
     // Files (a screenshot, pictures copied in a file manager, a CSV): uploaded or made into a table. A spreadsheet
     // puts its cells and a picture of them together: the cells win (paste-plan.ts).
     const files = [...(event.clipboardData?.files ?? [])];
@@ -1290,6 +1314,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const data = choice.kind === 'text' ? { kind: 'text' as const, text: choice.text } : read;
     if (data === null) return;
     event.preventDefault();
+    // A diagram or outline is offered as what it draws. Before the cells below: indented Mermaid can look like cells.
+    // Not with Ctrl/Cmd+Shift+V (one sticky per line was asked for), nor into a table's cells.
+    if (data.kind === 'text' && !perLine && tools.table.active() === null && diagrams.paste(data.text)) return;
     // Spreadsheet cells: into the table being edited, else a new table.
     if (data.kind === 'text' && insert.pasteCells(data.text)) return;
     const box = view.element.getBoundingClientRect();
@@ -1315,12 +1342,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const outcome = doc.apply(result.ops, 'Paste');
     if (!outcome.ok) say(outcome.message, 'warning');
     else view.setSelection(result.ids);
+    if (outcome.ok && result.cut === true) say(TEXT_CUT, 'warning');
   };
 
   // The frame goes away with no Back (the rail closed, the app quit): no dispose runs, so the open field's words go on
   // the board now; the doc keeps them in its draft, merged and saved the next time the board opens.
   scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
-    if (!disposed && tools.editor.isOpen()) tools.editor.close('commit');
+    if (disposed) return;
+    diagrams.settle();
+    if (tools.editor.isOpen()) tools.editor.close('commit');
   });
 
   /** A paste from another board that shows its files: copy them in, point the items at the copies, then paste. */
@@ -1388,6 +1418,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   return {
     parts: { view, tools, doc, media, insert, crop },
     beforeLeave: async () => {
+      // A paste still waiting for its menu goes on the board now, so it is saved with the rest.
+      diagrams.settle();
       // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
       // take the focus from the field, so it never closed by itself).
       if (tools.editor.isOpen()) tools.editor.close('commit');
@@ -1419,6 +1451,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     dispose: () => {
       if (disposed) return;
+      // First, while the board is still whole: a waiting menu keeps its words.
+      diagrams.dispose();
       disposed = true;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();

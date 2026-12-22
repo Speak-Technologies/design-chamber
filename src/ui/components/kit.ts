@@ -111,6 +111,8 @@ export type MenuEntry =
 
 /** Muted, non-interactive lines at the top and the bottom of a menu. */
 export type MenuNotes = {
+  /** A muted line naming what the menu is about, for a menu that opens by itself (a paste). */
+  title?: string;
   /** The top line, in the warning tone: the agent is working on this design, so a hand edit may be written over. */
   lead?: string;
   /** The bottom line: one sentence that explains several disabled rows (the screen cap). */
@@ -125,8 +127,11 @@ const MENU_MIN_HEIGHT = 96;
 
 let openMenuClose: (() => void) | null = null;
 
-/** Opens a menu under `anchor`. Returns its closer. One menu at a time. */
-export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSelect: (id: string) => void, notes: MenuNotes = {}): (() => void) => {
+/**
+ * Opens a menu under `anchor`. Returns its closer. One menu at a time. `onDismiss` runs when it closes with nothing
+ * picked (Escape, Tab, a press outside, the window resized or left, another menu, the closer).
+ */
+export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSelect: (id: string) => void, notes: MenuNotes = {}, onDismiss?: () => void): (() => void) => {
   openMenuClose?.();
   const uid = nextId('dc-menu');
   const popup = h('div', { class: 'oc-sdk oc-sdk-popup dc-popup', role: 'menu', tabindex: '-1', 'aria-label': anchor.getAttribute('aria-label') ?? undefined });
@@ -146,18 +151,20 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   };
 
   let closed = false;
+  let picked = false;
   const close = (restoreFocus = true): void => {
     if (closed) return;
     closed = true;
     document.removeEventListener('pointerdown', onOutside, true);
-    window.removeEventListener('resize', onDismiss);
-    window.removeEventListener('blur', onDismiss);
+    window.removeEventListener('resize', onWindowGone);
+    window.removeEventListener('blur', onWindowGone);
     popup.remove();
     anchor.setAttribute('aria-expanded', 'false');
     if (openMenuClose === close) openMenuClose = null;
     if (restoreFocus) anchor.focus();
+    if (!picked) onDismiss?.();
   };
-  const onDismiss = (): void => close(false);
+  const onWindowGone = (): void => close(false);
   const onOutside = (event: PointerEvent): void => {
     if (event.target instanceof Node && (popup.contains(event.target) || anchor.contains(event.target))) return;
     close(false);
@@ -165,12 +172,14 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   const pick = (id: string): void => {
     // A row that explains why it is off does nothing and leaves the menu open.
     if (states.get(id)?.inert) return;
+    picked = true;
     close();
     onSelect(id);
   };
 
   const note = (kind: 'lead' | 'foot', text: string): HTMLElement =>
     h('div', { class: 'dc-menu-note', role: 'presentation', 'data-kind': kind, 'data-tone': kind === 'lead' ? 'warning' : null, id: `${uid}-${kind}` }, text);
+  if (notes.title) popup.append(h('div', { class: 'dc-menu-note', role: 'presentation', 'data-kind': 'title', id: `${uid}-title` }, notes.title));
   if (notes.lead) popup.append(note('lead', notes.lead), h('div', { class: 'oc-sdk-separator', 'data-labeled': 'false' }));
 
   for (const item of items) {
@@ -204,7 +213,7 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
     popup.append(row);
   }
   if (notes.foot) popup.append(h('div', { class: 'oc-sdk-separator', 'data-labeled': 'false' }), note('foot', notes.foot));
-  const describedBy = [notes.lead ? `${uid}-lead` : null, notes.foot ? `${uid}-foot` : null].filter((id): id is string => id !== null);
+  const describedBy = [notes.title ? `${uid}-title` : null, notes.lead ? `${uid}-lead` : null, notes.foot ? `${uid}-foot` : null].filter((id): id is string => id !== null);
   if (describedBy.length > 0) popup.setAttribute('aria-describedby', describedBy.join(' '));
 
   /** The SDK skips `disabled` items: a row with a reason is reachable, so it goes in as enabled. */
@@ -246,8 +255,8 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   if (overflow > 0) popup.style.left = `${Math.max(8, Math.round(rect.left - overflow))}px`;
 
   document.addEventListener('pointerdown', onOutside, true);
-  window.addEventListener('resize', onDismiss);
-  window.addEventListener('blur', onDismiss);
+  window.addEventListener('resize', onWindowGone);
+  window.addEventListener('blur', onWindowGone);
   anchor.setAttribute('aria-haspopup', 'menu');
   anchor.setAttribute('aria-expanded', 'true');
   openMenuClose = close;

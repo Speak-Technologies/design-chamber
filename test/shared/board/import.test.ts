@@ -374,6 +374,30 @@ describe('mind maps and outlines', () => {
     assert.equal(lines(items[0]?.root as Node, 0).join(' '), 'Release .Build ..Tag the version ...Run the checks ..Publish/with the notes .Tell people ..Post in chat ..Email **customers**');
   });
 
+  test('a heading over the title cap is also the first sticky, in full, and counts towards the cap', () => {
+    const heading = 'word '.repeat(60).trim();
+    const { result, items } = imported(`# ${heading}\n- one`, { outlineAs: 'stickies' });
+    const [section, first] = items;
+    assert.equal(section?.title, heading.slice(0, 200));
+    assert.equal(first?.text, heading);
+    assert.equal(first?.in, section?.id);
+    assert.deepEqual(result.notes, []);
+    // Section, full heading and 498 lines are the 500 allowed; one more line is refused.
+    const full = (n: number): string => `# ${heading}\n${'- x\n'.repeat(n)}`;
+    assert.equal(imported(full(498), { outlineAs: 'stickies' }).items.length, 500);
+    const over = importText(full(499), { board: empty(), page: 'pg_1', outlineAs: 'stickies' });
+    assert.ok(!over.ok && /too long for stickies/.test(over.message));
+  });
+
+  test('text over what a sticky holds is cut with a note, in a heading too', () => {
+    const long = 'x'.repeat(10_001);
+    for (const text of [`# ${long}\n- one`, `- ${long}\n- two`]) {
+      const { result } = imported(`${text}\n\n\`\`\`\ncode\n\`\`\``, { outlineAs: 'stickies' });
+      assert.deepEqual(result.notes, ['Code blocks were left out.', 'Some text was longer than 10,000 characters and was cut.']);
+    }
+    assert.deepEqual(imported(`- ${'x'.repeat(10_000)}`, { outlineAs: 'stickies' }).result.notes, []);
+  });
+
   test('an outline becomes stickies in a section per heading, none overlapping', () => {
     const long = 'a sentence that goes on and on '.repeat(12);
     const { items, board: file } = imported(`${OUTLINE}- ${long}\n- x\n- y\n- z\n`, { outlineAs: 'stickies' });
