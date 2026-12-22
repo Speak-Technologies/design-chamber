@@ -86,4 +86,22 @@ const openRequests = async ({ openPage, check, checkSoon, wallReady }) => {
   await wallReady(v, 1);
   check(await v.guest('return ![...doc.querySelectorAll(".dc-toolbar-compact [aria-pressed=true]")].some((n) => (n.textContent || "").includes("Comment"))'), `${view}: intent "view" keeps a page in Play`);
   await v.close();
+
+  // A design system asked for before the list loads: the remembered design must not replace its page.
+  const system = 'rail-place-request-system-360-dark';
+  const s = await openPage({
+    width: 360,
+    height: 700,
+    surface: 'panel',
+    theme: 'dark',
+    label: system,
+    storage: { [PLACE]: { slug: 'coffee-subscription' } },
+    routes: { 'DELETE /open-request': { status: 200, body: { request: { system: 'field-notes', target: 'page', created: new Date().toISOString() } } } },
+  });
+  console.log(system);
+  await s.waitFor('return !!doc.querySelector(".dc-syspg")', 'the system page');
+  await s.settle(1500);
+  check(await s.guest('return !!doc.querySelector(".dc-syspg") && !doc.querySelector(".dc-toolbar-compact .dc-title-text")'), `${system}: the requested system stays, the remembered design does not replace it`);
+  await s.shot(system);
+  await s.close();
 };

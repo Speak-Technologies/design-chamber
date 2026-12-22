@@ -48,6 +48,8 @@ export const mountPage = (root: HTMLElement): void => {
   };
 
   const showDesign = (slug: string): void => {
+    // Said now, not on mount: an open that waits for the list must not lose to the remembered design meanwhile.
+    place.giveUp();
     open?.handle.dispose();
     open = null;
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
@@ -144,6 +146,7 @@ export const mountPage = (root: HTMLElement): void => {
     syncView();
   };
   const showBuild = (ticket: string): void => {
+    place.giveUp();
     systemPage?.handle.dispose();
     systemPage = null;
     systemsView?.dispose();
@@ -179,6 +182,7 @@ export const mountPage = (root: HTMLElement): void => {
   };
   const showSystems = (): void => {
     if (systemsView) return;
+    place.giveUp();
     buildView?.handle.dispose();
     buildView = null;
     systemsView = mountSystemsList({ surface: 'page', actions, onBack: () => closeSystems(), onOpen: (id) => openSystem(id), onShowDesigns: showDesignsOf });

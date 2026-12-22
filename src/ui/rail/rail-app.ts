@@ -66,6 +66,8 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   };
 
   const showViewer = (slug: string, options: { startIn?: 'view' | 'comment' | 'present' }): void => {
+    // Said now, not on mount: an open that waits for the list must not lose to the remembered design meanwhile.
+    place.giveUp();
     viewer?.handle.dispose();
     viewer = null;
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
@@ -170,6 +172,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     syncView();
   };
   const showBuild = (ticket: string): void => {
+    place.giveUp();
     systemPage?.handle.dispose();
     systemPage = null;
     systemsView?.dispose();
@@ -205,6 +208,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   };
   const showSystems = (): void => {
     if (systemsView) return;
+    place.giveUp();
     buildView?.handle.dispose();
     buildView = null;
     systemsView = mountSystemsList({ surface: 'panel', actions, onBack: () => closeSystems(), onOpen: (id) => openSystem(id), onShowDesigns: showDesignsOf });
