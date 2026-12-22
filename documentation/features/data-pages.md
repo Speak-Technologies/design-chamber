@@ -269,7 +269,7 @@ cut at 200 characters, for the file's first 20 rows, so the page's first rows sh
 rows and the rows behind a traced number don't carry it.
 Hand edits, saved rows and their Undo (routes 20 to 22) are built in the service and have no screens yet:
 `features/saved-rows.md`. Approvals (routes 11 to 13) are built in the service and have no screens yet:
-`features/data-sources-and-refresh.md`. Held rows, refresh runs and duplicate answer "Not built yet." until their packages.
+`features/data-sources-and-refresh.md`. Duplicate is built in the service; its menu item isn't yet.
 Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters; XLSX import
 is built in the service and its sheet picker is still to come.
 
