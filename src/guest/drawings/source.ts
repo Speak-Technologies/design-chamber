@@ -8,7 +8,7 @@ import type { BoardPatchBody } from '../../shared/api.ts';
 import { checkDrawingOps, createDrawingsHeld, drawingsForWall, DRAWINGS_FILE, type DrawingsHeld } from '../../shared/drawings.ts';
 import { LAYOUT_FILE } from '../../shared/layout-json.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
-import type { ServiceClient } from '../service-client.ts';
+import { isServiceError, type ServiceClient } from '../service-client.ts';
 import { createBoardFileClient, type BoardFileCalls } from '../whiteboard/board-client.ts';
 import { openBoardDoc, type ApplyOutcome, type BoardDoc, type BoardDocOptions, type BoardSource } from '../whiteboard/doc.ts';
 
@@ -42,6 +42,21 @@ export const readDrawingsVersion = async (service: ServiceClient, slug: string, 
   if (read.state === 'ok') return read.board;
   if (read.state === 'missing') return null;
   throw new Error('The drawings of this version can’t be read, so it shows without them.');
+};
+
+/**
+ * The drawings as they are in the file, for Find: what the open doc shows can hold changes that are not saved yet, and a
+ * Replace is made on the file's own `sha`. `error` is a sentence to show; null when the service has no drawings (an older one).
+ */
+export const readDrawingsForFind = async (service: ServiceClient, slug: string): Promise<{ sha: string; board: BoardFile } | { error: string } | null> => {
+  try {
+    const read = await client.read(service, slug);
+    if (read.state === 'ok') return { sha: read.sha, board: read.board };
+    return { error: read.state === 'invalid' ? `${UNREADABLE}.` : read.message };
+  } catch (error) {
+    if (!isServiceError(error)) throw error;
+    return error.status === 404 ? null : { error: error.message };
+  }
 };
 
 /** For a change that was allowed when it was made: only the walls can have changed since. */

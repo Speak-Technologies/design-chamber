@@ -493,6 +493,9 @@ export const createFakeBackend = (): FakeBackend => {
     design: (slug) => get(slug).design,
     base: (slug, screenId) => docBody(slug, get(slug), screenId ?? undefined, undefined),
     written: (slug, screenId) => get(slug).written.has(screenId),
+    // Made further down; only asked for once a request arrives.
+    drawings: (slug) => drawings.hooks.text(slug),
+    writeDrawings: (slug, text) => drawings.hooks.userWrite(slug, text),
     changed: (slug) => {
       touch(get(slug));
       emit(slug, 'design');

@@ -4,18 +4,25 @@
 
 import { toast } from '../components/actions.ts';
 import { plural } from '../model/format.ts';
+import { frameAabb } from '../model/board/geometry.ts';
+import { revealPan } from '../model/screens-model.ts';
+import { panBy } from '../../guest/camera.ts';
 import { canvasKeyAction, canvasToolSet } from '../model/canvas-tools-model.ts';
 import { BOARD_DUPLICATE_OFFSET } from '../../guest/whiteboard/clipboard.ts';
 import type { ChromeActions, ChromeState } from '../whiteboard/chrome/port.ts';
 import { palettesFor } from '../whiteboard/chrome/palettes.ts';
 import { isTyping } from '../whiteboard/input/pointer-input.ts';
 import { createDrawingLayer, type DrawingLayer } from './drawing-layer.ts';
-import { setDrawingSeam } from './drawing-seam.ts';
+import { setDrawingFind, setDrawingSeam } from './drawing-seam.ts';
 import { askBarFor } from './feature-ask-bar.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { mountToolRow, type ToolRow } from './tool-row.ts';
 import type { FeatureMount } from './view-context.ts';
 
+/** How long Find waits for unsaved drawings to go out, ms. */
+const FLUSH_WAIT_MS = 4000;
+/** Room kept round a drawing Find brought into view, px. */
+const FOUND_MARGIN = 24;
 /** Where a letter is the control's own: a button that has the keyboard still lets the row's letters through. */
 const KEEPS_LETTERS = 'select, [role="combobox"], [role="listbox"], [role="menu"], [role="dialog"], .dc-pop, .dc-composer, .dc-thread';
 
@@ -152,9 +159,63 @@ export const mount: FeatureMount = (ctx) => {
     covered: () => row?.height() ?? 0,
   });
   const drawings = layer;
+
+  /** The drawing Find picked, while it is still the one picked. */
+  let found: string | null = null;
+  const hideFound = (): void => {
+    const picked = drawings.view.selection();
+    if (found !== null && picked.length === 1 && picked[0] === found) drawings.view.setSelection([]);
+    found = null;
+  };
+  setDrawingFind(wall, {
+    flush: async () => {
+      // Never for long: a save that can't go out leaves the file as it is, and Replace is refused if it changes later.
+      if (drawings.doc.state().pending > 0) await Promise.race([drawings.doc.flush(), new Promise((done) => setTimeout(done, FLUSH_WAIT_MS))]);
+    },
+    show: (wallId, itemId, cover) => {
+      if (ctx.walls.open() !== wallId) ctx.walls.switchTo(wallId);
+      // In Play and on an old version no drawings show, so there is nothing to bring into view.
+      if (wall.el.dataset.mode === 'play' || ctx.viewing() !== null) return;
+      if (drawings.tool() !== 'select') drawings.setTool('select');
+      drawings.view.setSelection([itemId]);
+      // What got picked: a drawing in a group picks its group.
+      found = drawings.view.selection()[0] ?? null;
+      const frame = drawings.view.itemFrame(itemId);
+      const camera = wall.getCamera();
+      if (frame === undefined) return;
+      const box = frameAabb(frame);
+      const area = wall.el.getBoundingClientRect();
+      // The find card is over the top of a narrow wall and down the right of a wide one.
+      const wide = cover !== null && cover.width > area.width * 0.6;
+      const top = cover !== null && wide ? Math.max(0, Math.min(cover.bottom - area.top, area.height * 0.7)) : 0;
+      const right = cover !== null && !wide ? Math.max(0, area.right - cover.left) : 0;
+      // The formatting bar of the drawing just picked sits above the row.
+      const format = row?.el.querySelector('.dc-wb-format')?.getBoundingClientRect();
+      const bottom = format !== undefined && format.height > 0 ? Math.min(area.height * 0.4, Math.max(0, area.bottom - format.top)) : (row?.height() ?? 0);
+      const pan = revealPan(
+        { x: camera.x + box.x * camera.scale, y: camera.y + box.y * camera.scale - top, w: box.w * camera.scale, h: box.h * camera.scale },
+        { w: area.width - right, h: area.height - top - bottom },
+        FOUND_MARGIN,
+      );
+      if (pan.dx !== 0 || pan.dy !== 0) wall.setCamera(panBy(camera, pan.dx, pan.dy));
+    },
+    hide: hideFound,
+    onChange: (listener) => {
+      let board = drawings.doc.state().board;
+      return drawings.doc.subscribe(() => {
+        const next = drawings.doc.state().board;
+        if (next === board) return;
+        board = next;
+        listener();
+      });
+    },
+  });
   if (!editable) {
     paint();
-    return () => drawings.dispose();
+    return () => {
+      setDrawingFind(wall, null);
+      drawings.dispose();
+    };
   }
 
   const design = wall.el.closest<HTMLElement>('.dc-design');
@@ -228,6 +289,7 @@ export const mount: FeatureMount = (ctx) => {
     stopNotes();
     stopUndo();
     setDrawingSeam(wall, null);
+    setDrawingFind(wall, null);
     bar.dispose();
     drawings.dispose();
     // A nudge still waiting for its pause goes out now, while the free canvas feature still listens.
