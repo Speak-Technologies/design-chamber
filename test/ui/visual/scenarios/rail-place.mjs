@@ -11,7 +11,12 @@ export const run = async (helpers) => {
   await reload(helpers);
   await storedStates(helpers);
   await openRequests(helpers);
+  await systemReplacesDesign(helpers);
 };
+
+const SYSTEM_CHIP = JSON.stringify({ providerId: 'design-chamber', id: 'system:field-notes', title: 'Field notes', url: '', text: 'Write this design system.', data: { system: 'field-notes' } });
+/** What `.dc-app` has on screen, by first class: a single name when a single view is in the window. */
+const onScreen = (p) => p.guest('return [...doc.querySelector(".dc-app").children].filter((n) => n.getClientRects().length > 0).map((n) => n.classList[0]).join("|")');
 
 const inViewer = (p) => p.guest('return !!doc.querySelector(".dc-toolbar-compact") && doc.querySelector(".dc-list-view")?.hidden === true');
 const title = (p) => p.guest('return doc.querySelector(".dc-toolbar-compact .dc-title-text")?.textContent?.trim() ?? null');
@@ -104,4 +109,80 @@ const openRequests = async ({ openPage, check, checkSoon, wallReady }) => {
   check(await s.guest('return !!doc.querySelector(".dc-syspg") && !doc.querySelector(".dc-toolbar-compact .dc-title-text")'), `${system}: the requested system stays, the remembered design does not replace it`);
   await s.shot(system);
   await s.close();
+};
+
+// A design system asked for while a design is open takes its place. Calling the system page directly left both in the
+// window, half each.
+const systemReplacesDesign = async ({ openPage, check, checkSoon, listReady, thumbsReady, wallReady }) => {
+  const late = 'rail-place-late-system-360-dark';
+  const p = await openPage({
+    width: 360,
+    height: 700,
+    surface: 'panel',
+    theme: 'dark',
+    label: late,
+    storage: { [PLACE]: { slug: 'coffee-subscription' } },
+    routes: { 'DELETE /open-request': { status: 200, delayMs: 2500, body: { request: { system: 'field-notes', target: 'page', created: new Date().toISOString() } } } },
+  });
+  console.log(late);
+  await p.waitFor('return !!doc.querySelector(".dc-toolbar-compact .dc-title-text")', 'the remembered design to open');
+  check((await title(p)) === 'Coffee subscription', `${late}: the remembered design is open before the request answers (${await title(p)})`);
+  await p.waitFor('return !!doc.querySelector(".dc-syspg")', 'the system page');
+  await p.settle(1000);
+  check((await onScreen(p)) === 'dc-syspg', `${late}: the system page is the only view in the window (${await onScreen(p)})`);
+  await p.shot(late);
+  await p.click('.dc-syspg .dc-iconbtn[aria-label="Back to designs"]');
+  await checkSoon(async () => (await onScreen(p)) === 'dc-list-view', `${late}: Back shows the list alone`);
+  await p.close();
+
+  const page = 'rail-place-chip-system-page-1400-light';
+  const q = await openPage({ width: 1400, height: 900, surface: 'page', theme: 'light', label: page });
+  console.log(page);
+  await listReady(q);
+  await q.click('.dc-card[data-slug="coffee-subscription"] .dc-card-main');
+  await wallReady(q, 6);
+  await q.host(`window.__host.setItem(${SYSTEM_CHIP})`);
+  await q.waitFor('return !!doc.querySelector(".dc-syspg")', 'the system page');
+  await q.settle(500);
+  check((await onScreen(q)) === 'dc-syspg', `${page}: a system chip over an open design leaves the system page alone in the window (${await onScreen(q)})`);
+  await q.shot(page);
+  await q.click('.dc-syspg-top .oc-sdk-btn', { text: 'Library' });
+  await q.settle(500);
+  check((await onScreen(q)).split('|').every((name) => name.startsWith('dc-library')) && !(await q.guest('return !!doc.querySelector(".dc-syspg, .dc-design")')), `${page}: Back shows the library alone (${await onScreen(q)})`);
+  await q.close();
+
+  // Unsaved tweaks ask first, as going Back does.
+  const tweaks = 'rail-place-chip-system-tweaks-480-dark';
+  const t = await openPage({ width: 480, height: 780, surface: 'panel', theme: 'dark', label: tweaks });
+  console.log(tweaks);
+  await listReady(t);
+  await thumbsReady(t);
+  await t.click('.dc-row[data-slug="coffee-subscription"] .dc-row-main');
+  await wallReady(t, 2);
+  await t.settle(500);
+  await t.click('.dc-tweaks-btn');
+  await t.waitFor('return !!doc.querySelector(".dc-knob[data-knob=\\"--radius\\"] input[type=range]")', 'the radius slider');
+  await t.settle(250);
+  await t.key('End', { focus: '.dc-knob[data-knob="--radius"] input[type=range]' });
+  await t.settle(300);
+  const asks = () => t.guest('return doc.querySelector(".dc-sheet[data-variant=\\"dialog\\"] .dc-sheet-title")?.textContent?.trim() === "Save your tweaks?"');
+  const chip = async () => {
+    // The same chip twice in a row is one click to the frame: clear it first.
+    await t.host('window.__host.setItem(null)');
+    await t.host(`window.__host.setItem(${SYSTEM_CHIP})`);
+  };
+  await chip();
+  await checkSoon(asks, `${tweaks}: a system chip with unsaved tweaks asks "Save your tweaks?"`);
+  await t.click('.dc-sheet[data-variant="dialog"] .oc-sdk-btn', { text: 'Keep editing' });
+  await t.settle(500);
+  check(!(await t.guest('return !!doc.querySelector(".dc-syspg")')) && (await title(t)) === 'Coffee subscription', `${tweaks}: Keep editing stays on the design (${await onScreen(t)})`);
+  await chip();
+  await checkSoon(asks, `${tweaks}: and the next chip asks again`);
+  await t.click('.dc-sheet[data-variant="dialog"] .oc-sdk-btn', { text: 'Discard' });
+  await t.waitFor('return !!doc.querySelector(".dc-syspg")', 'the system page');
+  await t.settle(500);
+  check((await onScreen(t)) === 'dc-syspg', `${tweaks}: Discard leaves the system page alone in the window (${await onScreen(t)})`);
+  await t.click('.dc-syspg .dc-iconbtn[aria-label="Back to designs"]');
+  await checkSoon(async () => (await onScreen(t)) === 'dc-list-view', `${tweaks}: Back shows the list alone`);
+  await t.close();
 };

@@ -269,9 +269,10 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   });
   app.append(list.el);
 
-  // A chip click or "Open as page" opens the viewer here.
+  // A chip click or "Open as page" opens the viewer here. A system goes through `actions.onOpenSystem`, which closes an
+  // open design first (unsaved tweaks ask), so the two are never in the window together.
   flows.watchItems(
-    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? openSystem(target.system, target.target) : openViewer(target.slug)),
+    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? actions.onOpenSystem?.(target.system, target.target) : openViewer(target.slug)),
     (error) => toast('error', `Couldn’t open that design. ${errorText(error)}`),
   );
   // "Open as page" (background frame), a Work Status row or a chat block leaves a design for us to open.
@@ -282,6 +283,6 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     (listener) => feed.subscribe(listener),
     // `present` (Phase 3 B15-1) opens the design and starts Present on the rail.
     (target) => openViewer(target.slug, { startIn: target.intent ?? 'view' }),
-    (target) => openSystem(target.system, target.target),
+    (target) => actions.onOpenSystem?.(target.system, target.target),
   );
 };
