@@ -135,7 +135,7 @@ export const mountPage = (root: HTMLElement): void => {
 
   const openSettings = (): void => {
     let settings: SettingsHandle | null = null;
-    const sheet = openSheet(app, { title: 'Settings', variant: 'side', onClose: () => settings?.dispose() });
+    const sheet = openSheet(app, { title: 'Settings', variant: 'side', keep: () => settings?.typing() === true, onClose: () => settings?.dispose() });
     settings = mountSettings(sheet.body);
   };
 

@@ -7439,7 +7439,8 @@ button.dc-sp-value:focus-visible {
 .dc-bc-layer > .dc-temp-pin {
   pointer-events: none;
 }
-.dc-sys-board:not([data-state='ready']) .dc-bc-layer {
+/* Pins hide while the board redraws. An open comment card stays: hiding it would drop the focus from what is being typed. */
+.dc-sys-board:not([data-state='ready']) .dc-bc-layer > :not(.dc-bc-card) {
   display: none;
 }
 .dc-bc-pin {

@@ -9,7 +9,7 @@
 
 import { mountSelect } from '@openchamber/sdk/ui';
 
-import { createScope, h, nextId } from '../components/dom.ts';
+import { createScope, h, nextId, replaceKeeping } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { btn, iconBtn, nameSelect, openMenu, type MenuEntry } from '../components/kit.ts';
 import { countText, droppedOrder, hiddenLine, nameProblem, suggestedWallName, type WallsView } from '../model/walls-model.ts';
@@ -55,8 +55,8 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
   const { actions } = options;
   let view: WallsView | null = null;
   let busy = false;
-  /** A name being typed: a rename of this wall, or a new wall (`id` null). */
-  let editing: { id: string | null; value: string } | null = null;
+  /** A name being typed: a rename of this wall (`was`: its name when the field opened), or a new wall (`id` null). */
+  let editing: { id: string | null; value: string; was: string } | null = null;
   let problem: string | null = null;
   let focusAfter: string | null = null;
   /** A typed name is being sent: the tabs are not drawn again under it (a second field would send it twice). */
@@ -92,13 +92,13 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
   const startRename = (id: string): void => {
     const wall = view?.walls.find((one) => one.id === id);
     if (!wall || busy || options.off() !== null) return;
-    editing = { id, value: wall.name };
+    editing = { id, value: wall.name, was: wall.name };
     say(null);
     paint();
   };
   const startAdd = (): void => {
     if (view === null || busy || options.off() !== null || options.addOff() !== null) return;
-    editing = { id: null, value: suggestedWallName(view) };
+    editing = { id: null, value: suggestedWallName(view), was: '' };
     say(null);
     paint();
     tabs.scrollTo({ left: tabs.scrollWidth, behavior: 'auto' });
@@ -110,8 +110,12 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
     paint();
   };
 
+  /** The open name field: a repaint (an agent's change) keeps this node, with what is typed in it and its caret. */
+  let held: { id: string | null; el: HTMLElement } | null = null;
+
   const field = (): HTMLElement => {
     const state = editing;
+    if (held !== null && held.id === state?.id && held.el.isConnected) return held.el;
     const input = h('input', { class: 'dc-wall-input', type: 'text', maxlength: '80', spellcheck: 'false', autocomplete: 'off', 'aria-label': state?.id === null ? 'Name of the new wall' : 'Wall name' });
     input.value = state?.value ?? '';
     const commit = async (): Promise<void> => {
@@ -167,7 +171,7 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
     input.addEventListener('blur', () => {
       // A change that was not sent is sent when the field is left; an unchanged or empty field just closes.
       queueMicrotask(() => {
-        if (editing !== state || committing || !input.isConnected) return;
+        if (editing === null || editing.id !== state?.id || committing || !input.isConnected) return;
         if (input.value.trim() === '' || (state?.id !== null && input.value.trim() === (view?.walls.find((one) => one.id === state?.id)?.name ?? ''))) stopEditing(null);
         else if (problem === null) void commit();
       });
@@ -176,7 +180,9 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
       input.focus();
       input.select();
     });
-    return h('div', { class: 'dc-wall-tab', 'data-editing': 'true' }, input);
+    const box = h('div', { class: 'dc-wall-tab', 'data-editing': 'true' }, input);
+    held = { id: state?.id ?? null, el: box };
+    return box;
   };
 
   // ---------------------------------------------------------------- dragging a tab
@@ -342,10 +348,12 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
     const hadFocus = el.contains(document.activeElement);
     const off = options.off();
     el.hidden = false;
-    tabs.replaceChildren(
+    if (editing === null) held = null;
+    const drawn = [
       ...view.walls.map((wall) => (editing !== null && editing.id === wall.id ? field() : tab(wall, wall.id === view?.open))),
       ...(editing !== null && editing.id === null ? [field()] : []),
-    );
+    ];
+    replaceKeeping(tabs, drawn, held?.el ?? null);
     tabs.dataset.busy = busy ? 'true' : 'false';
     const current = view.walls.find((wall) => wall.id === view?.open);
     more.disabled = busy || editing !== null;
@@ -379,6 +387,8 @@ export const mountWallStrip = (options: WallStripOptions): WallStrip => {
       view = next;
       // A wall that is being renamed or that is gone ends the typing.
       if (editing !== null && editing.id !== null && !next.walls.some((wall) => wall.id === editing?.id)) editing = null;
+      // Renamed by someone else (not by the name being sent from here): their name stands.
+      if (editing !== null && !committing && next.walls.some((wall) => wall.id === editing?.id && wall.name !== editing.was)) editing = null;
       paint();
     },
     setBusy: (next) => {

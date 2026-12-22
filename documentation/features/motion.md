@@ -32,6 +32,7 @@ controls. Designs, their frames, the canvas and whiteboard drawing are not touch
   behave as they always have. What shrinks is an inert copy that cannot be clicked and has no names or roles.
 - Only `transform` and `opacity` move, so nothing around them shifts.
 - A very large sheet (over 1,500 elements) closes without the shrink.
+- A dialog or sheet opened from a menu drops the menu's shrinking copy at once, so it is never drawn over the dialog.
 - Times and curves are set once, in `src/ui/styles/motion.css`.
 
 The harness scenario `test/ui/visual/scenarios/motion.mjs` pictures each kind part way through. After a click, a key

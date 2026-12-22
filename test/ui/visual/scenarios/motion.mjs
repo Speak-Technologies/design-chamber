@@ -126,6 +126,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
     await p.waitFor('return !!doc.querySelector(".dc-popup [role=menuitem]")', 'the New menu');
     await sleep(250);
     await frozen(p, press('.dc-popup [role="menuitem"]', 'Canvas'), 0.3);
+    check(await p.guest('return !doc.querySelector(".dc-popup[data-dc-ghost]")'), `${tag}: no closing menu is left drawn over the dialog`);
     // The menu hands focus back to New before the dialog opens, so that is what the dialog grows out of.
     const from = await p.guest('const panel = doc.querySelector(".dc-sheet-panel"); const t = [...doc.querySelectorAll(".dc-rail-head .oc-sdk-btn")].find((b) => b.textContent.includes("New")).getBoundingClientRect(); const left = panel.offsetLeft + panel.offsetParent.getBoundingClientRect().left; const top = panel.offsetTop + panel.offsetParent.getBoundingClientRect().top; const [x, y] = panel.style.transformOrigin.split(" ").map(parseFloat); return { x: left + x, y: top + y, t: [t.left, t.right, t.top, t.bottom] }');
     check(from.x >= from.t[0] - 2 && from.x <= from.t[1] + 2 && from.y >= from.t[2] - 2 && from.y <= from.t[3] + 2, `${tag}: the dialog grows out of the New button (${q(from)})`);

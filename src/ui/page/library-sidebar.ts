@@ -246,7 +246,11 @@ export const mountSidebar = (options: SidebarOptions): SidebarHandle => {
     return row;
   };
 
+  /** The open rename row, kept through repaints so the typed name and the caret stay. */
+  let held: { id: string; row: HTMLLIElement; input: HTMLInputElement } | null = null;
+
   const renameRow = (folder: FolderView): HTMLLIElement => {
+    if (held?.id === folder.id) return held.row;
     const state = renaming;
     const input = h('input', { class: 'oc-sdk oc-sdk-input dc-side-input', type: 'text', 'aria-label': `New name for ${folder.name}`, value: state?.draft ?? folder.name, autocomplete: 'off', spellcheck: 'false', disabled: state?.busy ? true : null });
     input.value = state?.draft ?? folder.name;
@@ -254,6 +258,7 @@ export const mountSidebar = (options: SidebarOptions): SidebarHandle => {
     const form = h('form', { class: 'dc-side-create', novalidate: true }, input, error);
     const stop = (): void => {
       renaming = null;
+      held = null;
       if (model) paint(model, false);
       lists.querySelector<HTMLElement>(`[data-scope="folder:${folder.id}"] .dc-side-main`)?.focus();
     };
@@ -305,7 +310,9 @@ export const mountSidebar = (options: SidebarOptions): SidebarHandle => {
         submit();
       }
     });
-    return h('li', { class: 'dc-side-row dc-side-row-edit', 'data-scope': `folder:${folder.id}` }, form);
+    const row = h('li', { class: 'dc-side-row dc-side-row-edit', 'data-scope': `folder:${folder.id}` }, form);
+    held = { id: folder.id, row, input };
+    return row;
   };
 
   // ---- paint ----
@@ -313,6 +320,7 @@ export const mountSidebar = (options: SidebarOptions): SidebarHandle => {
   const paint = (next: SidebarModel, keepFocus = false): void => {
     model = next;
     const hadCreateFocus = document.activeElement === createInput;
+    const hadRenameFocus = held !== null && document.activeElement === held.input;
     const focusedScope = keepFocus ? null : (document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>('.dc-side-row')?.dataset.scope ?? null : null);
     const { scope, counts, groups, folders: list } = next;
     const projectRows = groups.map((group) =>
@@ -350,6 +358,7 @@ export const mountSidebar = (options: SidebarOptions): SidebarHandle => {
     );
     painting = false;
     if (hadCreateFocus && !createSlot.hidden) createInput.focus();
+    else if (hadRenameFocus) held?.input.focus();
     else if (focusedScope !== null) lists.querySelector<HTMLElement>(`[data-scope="${CSS.escape(focusedScope)}"] .dc-side-main`)?.focus();
     else if (keepFocus) lists.querySelector<HTMLInputElement>('.dc-side-row-edit input')?.focus();
   };
