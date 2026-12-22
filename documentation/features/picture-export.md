@@ -167,8 +167,9 @@ are not in it. At most 300 MB and 1,000 files.
 - An SVG picture never goes into an SVG file as SVG, because a script or a link in it would work for whoever opens the
   file. The offline browser draws it to a PNG at twice its drawn size (at most 8 million pixels), and that goes in. One
   that can't be drawn, or any when there is no browser, shows as a grey box, and the notice says so.
-- A board page with nothing on it yet is refused for PNG, PDF and SVG ("This board has nothing on it to export yet."). With
-  every page chosen, that is only when all of them are empty. The Board ZIP still works.
+- A board page with nothing on it yet is refused for PNG, PDF and SVG ("This board has nothing on it to export yet."):
+  the window says so and its button is off. With every page chosen, that is only when all of them are empty. The
+  Board ZIP still works.
 - A missing picture, or one named by a web address instead of a file of the board, shows as a grey box, and the notice
   counts it. So does a video that has no still picture yet: open the board once first.
 - No browser: PNG and PDF are refused with the same sentence as a design's pictures. An SVG file is still made.

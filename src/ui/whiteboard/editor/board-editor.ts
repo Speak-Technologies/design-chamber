@@ -415,7 +415,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
   const crop = createCropController({ view, commit, readOnly: () => readOnlyIn(doc.state()), say, hold: (rel) => media.hold(rel), coarse: ctx.device.coarse });
-  const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say });
+  const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say, dropZone: stage });
 
   // ---------------------------------------------------------------- the board's own menu (right click, long press)
   /** Where the menu opens: a point on the board the menu hangs from; focus that lands on it goes back to the board. */

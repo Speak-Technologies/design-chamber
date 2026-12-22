@@ -1543,9 +1543,11 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     console.log(tag);
     const p = await open('page', 1400, 900, 'dark', tag);
     await openBoard(p, 'blank-board');
-    check(/Press S, then Enter or click, for a sticky note/.test(await p.guest('return doc.querySelector(".dc-wb-chrome")?.textContent ?? ""')), `${tag}: the empty hint names the keys`);
+    const hintText = () => p.guest('return doc.querySelector(".dc-wb-empty-text")?.textContent ?? ""');
+    check((await hintText()) === 'Pick a template, add a sticky with S, or ask the agent.', `${tag}: the empty hint names the key (${await hintText()})`);
     await p.guest('doc.querySelector(".dc-wb-surface").focus(); return true');
     await letter(p, 's');
+    await checkSoon(async () => /Press S, then Enter or click, for a sticky note/.test(await hintText()), `${tag}: with the sticky tool armed the hint says how to place one`);
     await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
     await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'sticky').length === 1, `${tag}: S then Enter makes a sticky`);
     const middle = await p.guest(`const it = ${ED}.view.page().items[0]; const f = ${ED}.view.itemFrame(it.id); const v = ${ED}.view; const s = v.toScreen({ x: f.x + f.w / 2, y: f.y + f.h / 2 }); const r = v.element.getBoundingClientRect(); return Math.abs(s.x - r.width / 2) < 2 && Math.abs(s.y - r.height / 2) < 2`);

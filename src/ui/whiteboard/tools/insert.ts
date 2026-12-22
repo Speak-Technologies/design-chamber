@@ -27,6 +27,8 @@ export type InsertDeps = {
   table: TableController;
   readOnly: () => boolean;
   say: (text: string, tone: 'info' | 'warning') => void;
+  /** Where files may be dropped: an element holding the view and what floats over it. Absent: the view. */
+  dropZone?: HTMLElement;
 };
 
 export type InsertTool = {
@@ -156,10 +158,11 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
   const onOut = (): void => {
     last = null;
   };
-  view.element.addEventListener('dragenter', onEnter);
-  view.element.addEventListener('dragover', onOver);
-  view.element.addEventListener('dragleave', onLeave);
-  view.element.addEventListener('drop', onDrop);
+  const dropZone = deps.dropZone ?? view.element;
+  dropZone.addEventListener('dragenter', onEnter);
+  dropZone.addEventListener('dragover', onOver);
+  dropZone.addEventListener('dragleave', onLeave);
+  dropZone.addEventListener('drop', onDrop);
   view.element.addEventListener('pointermove', onMove);
   view.element.addEventListener('pointerleave', onOut);
 
@@ -207,10 +210,10 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      view.element.removeEventListener('dragenter', onEnter);
-      view.element.removeEventListener('dragover', onOver);
-      view.element.removeEventListener('dragleave', onLeave);
-      view.element.removeEventListener('drop', onDrop);
+      dropZone.removeEventListener('dragenter', onEnter);
+      dropZone.removeEventListener('dragover', onOver);
+      dropZone.removeEventListener('dragleave', onLeave);
+      dropZone.removeEventListener('drop', onDrop);
       view.element.removeEventListener('pointermove', onMove);
       view.element.removeEventListener('pointerleave', onOut);
       input.remove();

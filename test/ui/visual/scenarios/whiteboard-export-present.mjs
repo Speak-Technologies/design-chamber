@@ -27,6 +27,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.waitFor('return doc.querySelector(".dc-wb-chrome")?.getAttribute("aria-busy") === "false"', `${slug} to load`);
     await sleep(300);
   };
+  /** A picture file dragged onto the middle of an element and let go, as the browser sends it. */
+  const dropPicture = (p, selector) =>
+    p.guest(`return (async () => { const c = doc.createElement('canvas'); c.width = 40; c.height = 30; const blob = await new Promise((r) => c.toBlob(r, 'image/png')); const dt = new DataTransfer(); dt.items.add(new File([blob], 'drop.png', { type: 'image/png' })); const el = doc.querySelector(${JSON.stringify(selector)}); const box = el.getBoundingClientRect(); const at = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }; el.dispatchEvent(new DragEvent('dragenter', at)); el.dispatchEvent(new DragEvent('dragover', at)); el.dispatchEvent(new DragEvent('drop', at)); return true; })()`);
   /** A second section on the sample board (it has one), so Present has somewhere to go. */
   const twoSections = async (p) => {
     const board = await p.host(`${ITEM}.board('sprint-retro')`);
@@ -93,6 +96,17 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
           await checkSoon(() => p.guest('const s = doc.querySelector(".dc-wb-empty .dc-wb-templates"); const last = s.lastElementChild.getBoundingClientRect(); return last.right <= s.getBoundingClientRect().right + 1'), `${tag}: a mouse wheel reaches the last card`);
           await p.wheel(stripAt.x, stripAt.y, 0, -4000);
         }
+        // The strip gets out of the way of an armed tool, and a picture dropped on a card still lands on the board.
+        const stripShown = () => p.guest('return !doc.querySelector(".dc-wb-empty-extra").hidden');
+        await p.guest(`${ED}.tools.setTool('table'); return true`);
+        await checkSoon(async () => !(await stripShown()), `${tag}: with a tool armed the strip is out of the way`);
+        await p.guest(`${ED}.tools.setTool('select'); return true`);
+        await checkSoon(stripShown, `${tag}: and back with Select`);
+        await dropPicture(p, '.dc-wb-template[data-template="kanban"]');
+        await checkSoon(async () => (await items(p)).some((one) => one.type === 'image'), `${tag}: a picture dropped on a card lands on the board`);
+        await p.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
+        await checkSoon(async () => (await items(p)).length === 0 && (await stripShown()), `${tag}: undo takes the picture away and the strip is back`);
+
         await p.click('.dc-wb-template[data-template="kanban"]');
         await sleep(700);
         const added = await items(p);
@@ -171,6 +185,33 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         const sent = await p.host('window.frames[0].__dcFake.exports.started().at(-1)');
         check(sent.kind === 'board-png' && sent.options.what.scope === 'section' && sent.options.what.section === 'sec_went' && sent.options.scale === 1, `${tag}: the service got the section at 1x (${JSON.stringify(sent.options)})`);
         await p.close();
+
+        // A board with nothing on it: no picture or document, and the Board ZIP still works.
+        const blank = await open(size.surface, size.width, size.height, theme, `${tag}-empty`);
+        await openBoard(blank, 'blank-board');
+        await openExport(blank, surface);
+        const off = () => blank.guest('return [...doc.querySelectorAll(".dc-wb-export-sheet .dc-sheet-foot button")].at(-1).disabled');
+        for (const format of ['png', 'pdf', 'svg']) {
+          await pick(blank, 'format', format);
+          check((await off()) && (await summary(blank)) === 'This board has nothing on it to export yet.', `${tag}: an empty board has no ${format} to make (${await summary(blank)})`);
+        }
+        await blank.shot(`${tag}-09-empty`);
+        await pick(blank, 'format', 'zip');
+        check(!(await off()), `${tag}: the Board ZIP of an empty board can still be made`);
+        await blank.close();
+
+        // The board is emptied while the sheet is open: the service refuses, and the sheet says why.
+        const late = await open(size.surface, size.width, size.height, theme, `${tag}-emptied`);
+        await openBoard(late, 'sprint-retro');
+        await openExport(late, surface);
+        await pick(late, 'format', 'png');
+        const gone = await late.host(`${ITEM}.board('sprint-retro')`);
+        gone.pages[0].items = [];
+        await late.host(`${ITEM}.agentWrite('sprint-retro', ${JSON.stringify(JSON.stringify(gone))}); true`);
+        await sleep(400);
+        await late.click('.dc-wb-export-sheet button', { text: 'Export PNG' });
+        await checkSoon(() => late.guest('const e = doc.querySelector(".dc-wb-export-sheet .dc-form-error"); return !!e && !e.hidden && e.textContent === "This board has nothing on it to export yet."'), `${tag}: the service's refusal stays in the sheet`);
+        await late.close();
       }
 
       // ------------------------------------------------------------ present
@@ -211,6 +252,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.key('s', { code: 'KeyS', focus: '.dc-wb-present' });
         await sleep(200);
         check((await items(p)).length === held, `${tag}: the board does not change while presenting`);
+        await dropPicture(p, '.dc-wb-surface');
+        await p.guest(`const dt = new DataTransfer(); dt.setData('text/plain', 'Pasted while presenting'); const el = doc.querySelector('.dc-wb-surface'); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true`);
+        await sleep(600);
+        check((await items(p)).length === held, `${tag}: a dropped file or a paste adds nothing while presenting`);
         await p.key('Escape', { focus: '.dc-wb-present' });
         await checkSoon(async () => !(await presenting(p)), `${tag}: Escape leaves Present`);
         await sleep(400);
@@ -229,6 +274,19 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       }
     }
 
+    // ------------------------------------------------------------ a phone on its side
+    if (part('phone')) {
+      const tag = `phone-844-landscape-${theme}-wb-w6`;
+      console.log(tag);
+      const p = await open('page', 844, 390, theme, tag, { device: PHONE.device });
+      await openBoard(p, 'blank-board');
+      await p.shot(`${tag}-01-strip`);
+      await noSidewaysScroll(p, tag);
+      const fit = await p.guest('const stage = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); const parts = [".dc-wb-empty-text", ".dc-wb-empty .dc-wb-templates"].map((s) => doc.querySelector(s).getBoundingClientRect()); return { top: Math.min(...parts.map((r) => r.top)) - stage.top, bottom: stage.bottom - Math.max(...parts.map((r) => r.bottom)) }');
+      check(fit.top >= 0 && fit.bottom >= 0, `${tag}: the hint and the whole strip are inside the board (${Math.round(fit.top)}, ${Math.round(fit.bottom)})`);
+      await p.close();
+    }
+
     // ------------------------------------------------------------ phone
     if (part('phone')) {
       const tag = `phone-390-${theme}-wb-w6`;
@@ -237,6 +295,19 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await openBoard(p, 'blank-board');
       await p.shot(`${tag}-01-strip`);
       await noSidewaysScroll(p, tag);
+      // A finger moves along the strip.
+      const strip = await p.guest('const r = doc.querySelector(".dc-wb-empty .dc-wb-templates").getBoundingClientRect(); return { x: r.left + r.width * 0.8, y: r.top + r.height / 2 }');
+      const finger = (type, x) => p.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: strip.y }] });
+      await finger('touchStart', strip.x);
+      for (let i = 1; i <= 10; i += 1) {
+        await finger('touchMove', strip.x - i * 22);
+        await sleep(16);
+      }
+      await finger('touchEnd', 0);
+      const after = () => p.guest('const s = doc.querySelector(".dc-wb-empty .dc-wb-templates"); const c = win.getComputedStyle(s); return { left: s.scrollLeft, more: s.scrollWidth - s.clientWidth, overflow: c.overflowX, touch: c.touchAction }');
+      await sleep(500);
+      const moved = await after();
+      check(moved.left > 100, `${tag}: a finger scrolls the strip (${JSON.stringify(moved)})`);
       await p.click('.dc-wb-bar [aria-label="More board actions"]');
       await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the ⋯ menu');
       check(await p.guest('return ![...doc.querySelectorAll("[role=menu] [role=menuitem]")].some((i) => i.textContent.includes("Export"))'), `${tag}: a phone offers no file export`);
