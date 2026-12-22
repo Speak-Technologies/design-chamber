@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 
 import { PAGE_LIVE_FRAMES_MAX } from '../../src/shared/limits.ts';
 import { arrangeSurface } from '../../src/ui/model/arrange-model.ts';
-import { viewerMenuEntries, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
+import { dataViewerMenuEntries, viewerMenuEntries, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
+import { mapDefaults, mapShown } from '../../src/ui/model/board/minimap-model.ts';
+import { barHides, fullscreenOffReason, presentMenuEntries, RAIL_FULLSCREEN_OFF } from '../../src/ui/model/present-model.ts';
 import { boardTakesHandles, drawerHeight, hasFullTools, HANDLE_MIN_BOARD_PX, keepAsButton, minimapPlan, railDocksDrawers } from '../../src/ui/model/surface-model.ts';
 import { liveBudget, PHONE_LIVE_FRAMES_MAX } from '../../src/ui/model/wall-model.ts';
 
@@ -150,4 +152,48 @@ test('every action of the page has a place in the rail', () => {
 test('row 8: the wall decides Keep by the label, not by the rail', () => {
   assert.doesNotMatch(source('wall/board-set.ts'), /onPage = !options\.compact/);
   assert.match(source('wall/board-set.ts'), /keepAsButton/);
+});
+
+// ---------------------------------------------------------------- R5: whiteboard, data page, Present
+
+test('row 25: the whiteboard minimap starts open in the rail, and as the button under 400 px', () => {
+  assert.deepEqual(mapDefaults('rail'), { available: true, on: true });
+  assert.deepEqual(mapDefaults('phone'), { available: false, on: false });
+  assert.equal(mapShown({ startsClosed: false, wanted: true, visit: null }), true);
+  assert.equal(mapShown({ startsClosed: false, wanted: false, visit: null }), false, 'Hide is kept');
+  assert.equal(mapShown({ startsClosed: true, wanted: true, visit: null }), false, 'narrow: the button');
+  assert.equal(mapShown({ startsClosed: true, wanted: true, visit: true }), true, 'opened for this visit');
+  assert.equal(mapShown({ startsClosed: false, wanted: true, visit: false }), false);
+  assert.match(source('whiteboard/minimap.ts'), /minimapPlan/);
+});
+
+test('row 26: the whiteboard docks its drawers as the canvas does', () => {
+  const editor = source('whiteboard/editor/board-editor.ts');
+  assert.match(editor, /railDocksDrawers/);
+  assert.match(editor, /mountDrawerDock/);
+});
+
+test("row 27: the data page's rail menu holds every action of the page", () => {
+  const input = { phone: false, sourcesInMenu: true, present: { reason: null }, readAloud: { support: 'yes' as const, reading: false }, exports: [{ id: 'export:pdf', label: 'PDF' }] };
+  const rail = dataViewerMenuEntries({ ...input, compact: true }).flatMap((entry) => ('id' in entry ? [entry.id] : []));
+  for (const id of ['chat', 'sources', 'present', 'read-aloud', 'export:pdf', 'path', 'reveal']) assert.ok(rail.includes(id), `no ${id}`);
+});
+
+test('row 28: the Present bar hides in the rail as on the page, never on a phone, never while in use', () => {
+  const idle = { idle: true, focusInside: false, menuOpen: false, cardOpen: false, armed: false, hovered: false };
+  assert.equal(barHides({ ...idle, phone: false }), true);
+  assert.equal(barHides({ ...idle, phone: true }), false);
+  assert.equal(barHides({ ...idle, phone: false, focusInside: true }), false);
+  assert.equal(barHides({ ...idle, phone: false, menuOpen: true }), false);
+});
+
+test('row 28: full screen is off with the way out when the host refuses, and only in the rail of a computer or tablet', () => {
+  assert.equal(RAIL_FULLSCREEN_OFF, 'Open the full-screen page to present full screen.');
+  assert.equal(fullscreenOffReason({ surface: 'rail', phone: false, allowed: false }), RAIL_FULLSCREEN_OFF);
+  assert.equal(fullscreenOffReason({ surface: 'rail', phone: false, allowed: true }), null);
+  assert.equal(fullscreenOffReason({ surface: 'rail', phone: true, allowed: false }), null);
+  assert.equal(fullscreenOffReason({ surface: 'page', phone: false, allowed: false }), null);
+  const menu = presentMenuEntries({ surface: 'rail', viewports: [], viewport: 'laptop', canvas: true, hasDirections: false, includeDirections: false, pinsFolded: false, pinsShown: true, comment: true, fullscreen: false, fullscreenOff: RAIL_FULLSCREEN_OFF, inFullscreen: false });
+  const entry = menu.find((item) => 'id' in item && item.id === 'fullscreen');
+  assert.ok(entry && 'id' in entry && entry.disabled === true && entry.reason === RAIL_FULLSCREEN_OFF);
 });

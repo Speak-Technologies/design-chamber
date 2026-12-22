@@ -1,5 +1,5 @@
 // The minimap (requirement spec "Zoom, fit, minimap": the whole board page small, with a frame for the visible area;
-// click or drag to move there; on by default on the full-screen page, off on the rail). Pure: where boxes land on the
+// click or drag to move there; on by default, as a button on a rail under 400 px). Pure: where boxes land on the
 // map and where a click on the map sends the camera. The drawing is `whiteboard/minimap.ts`.
 
 import { clampBoardCamera, type Camera, type ViewSize } from './camera.ts';
@@ -78,8 +78,14 @@ export const mapKey = (key: string, shift: boolean, view: ViewSize): MapKeyActio
 
 export type MapDefaults = { /** There is a minimap on this layout at all. */ available: boolean; /** It starts open. */ on: boolean };
 
-/** The page opens with it on, the rail with it off (one button turns it on), the phone has none. */
-export const mapDefaults = (layout: 'page' | 'rail' | 'phone'): MapDefaults => (layout === 'page' ? { available: true, on: true } : layout === 'rail' ? { available: true, on: false } : { available: false, on: false });
+/** The page and the rail of a computer or tablet open with it on (a narrow rail as a button), the phone has none. */
+export const mapDefaults = (layout: 'page' | 'rail' | 'phone'): MapDefaults => (layout === 'page' ? { available: true, on: true } : layout === 'rail' ? { available: true, on: true } : { available: false, on: false });
+
+/**
+ * Whether the map is open. `visit` is what was pressed since the board opened; before that a narrow rail shows only the
+ * button, and a wider one does what was kept (`wanted`).
+ */
+export const mapShown = (input: { startsClosed: boolean; wanted: boolean; visit: boolean | null }): boolean => input.visit ?? (input.startsClosed ? false : input.wanted);
 
 export const MAP_NAME = 'Minimap';
 export const mapToggleLabel = (on: boolean): string => (on ? 'Hide minimap' : 'Show minimap');

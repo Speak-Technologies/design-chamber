@@ -101,23 +101,23 @@
 }
 
 /* ---- the drawer docked under the wall ---- */
-.dc-design[data-docks] .dc-design-main {
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main) {
   flex-direction: column;
 }
-.dc-design[data-docks] .dc-dock {
+:is(.dc-design, .dc-wb-frame)[data-docks] .dc-dock {
   position: static;
   width: auto;
   border-top: 1px solid var(--oc-border);
   border-left: 0;
   box-shadow: none;
 }
-.dc-design[data-docks] .dc-design-main[data-drawer='full'] .dc-dock {
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main)[data-drawer='full'] .dc-dock {
   position: absolute;
   inset: 0;
   z-index: 10;
   border-top: 0;
 }
-.dc-design[data-docks] .dc-dock > .dc-sheet:not([data-dc-ghost]) {
+:is(.dc-design, .dc-wb-frame)[data-docks] .dc-dock > .dc-sheet:not([data-dc-ghost]) {
   position: static;
   flex: 1;
   min-height: 0;
@@ -226,4 +226,27 @@
 }
 .dc-row-titles .dc-row-main[data-static='true'] {
   cursor: default;
+}
+
+/* ---- Present in the rail of a computer or tablet: the bar goes quiet when idle, as on the page. It keeps its own strip
+   under the stage: across the whole rail it would cover the foot of the screen, which is often fitted to the full height. ---- */
+.dc-present[data-surface='rail'][data-hides] .dc-present-foot {
+  transition: opacity 180ms ease-out;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] .dc-present-foot {
+  opacity: 0;
+  pointer-events: none;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] .dc-present-foot:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'],
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] * {
+  cursor: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-present[data-surface='rail'][data-hides] .dc-present-foot {
+    transition: none;
+  }
 }

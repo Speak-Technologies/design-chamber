@@ -182,12 +182,18 @@ export const PRESENT_FOLD_WIDTH = 320;
 export const foldsPins = (surface: PresentSurface, width: number): boolean => surface === 'rail' && width > 0 && width < PRESENT_FOLD_WIDTH;
 
 /**
- * The page's bar hides after `PRESENT_BAR_IDLE_MS` without activity (AD-10), never while something in it is in use:
- * focus inside it, a menu open from it, the comment card open, Comment armed, or the pointer over it. The rail and the
- * phone never hide theirs.
+ * The bar hides after `PRESENT_BAR_IDLE_MS` without activity (AD-10), on the page and in the rail of a computer or tablet,
+ * never while something in it is in use: focus inside it, a menu open from it, the comment card open, Comment armed, or
+ * the pointer over it. A phone never hides its bar.
  */
-export const barHides = (input: { surface: PresentSurface; idle: boolean; focusInside: boolean; menuOpen: boolean; cardOpen: boolean; armed: boolean; hovered: boolean }): boolean =>
-  input.surface === 'page' && input.idle && !input.focusInside && !input.menuOpen && !input.cardOpen && !input.armed && !input.hovered;
+export const barHides = (input: { phone: boolean; idle: boolean; focusInside: boolean; menuOpen: boolean; cardOpen: boolean; armed: boolean; hovered: boolean }): boolean =>
+  !input.phone && input.idle && !input.focusInside && !input.menuOpen && !input.cardOpen && !input.armed && !input.hovered;
+
+export const RAIL_FULLSCREEN_OFF = 'Open the full-screen page to present full screen.';
+
+/** Why Full screen is offered off in the rail (the host's frame refuses it); null: not the rail's case, offer it as usual. */
+export const fullscreenOffReason = (input: { surface: PresentSurface; phone: boolean; allowed: boolean }): string | null =>
+  input.surface === 'rail' && !input.phone && !input.allowed ? RAIL_FULLSCREEN_OFF : null;
 
 // ---------------------------------------------------------------- the ⋯ menu
 
@@ -208,6 +214,8 @@ export type PresentMenuInput = {
   /** `document.fullscreenEnabled`, and whether the stage is full screen now. */
   fullscreen: boolean;
   inFullscreen: boolean;
+  /** Full screen is listed but off, with this reason (`fullscreenOffReason`). */
+  fullscreenOff?: string | null;
 };
 
 /** Menu ids: `size:<viewport id>`, `directions`, `pins`, `comment`, `fullscreen`. */
@@ -220,7 +228,8 @@ export const presentMenuEntries = (input: PresentMenuInput): MenuEntry[] => {
   }
   if (input.canvas && input.hasDirections) entries.push({ id: 'directions', label: input.includeDirections ? 'Current directions only' : 'Include directions' });
   if (input.surface === 'rail' && input.comment) entries.push({ id: 'comment', label: 'Comment' });
-  if (input.fullscreen) entries.push({ id: 'fullscreen', label: input.inFullscreen ? 'Leave full screen' : 'Full screen' });
+  if (input.fullscreenOff) entries.push({ id: 'fullscreen', label: 'Full screen', disabled: true, reason: input.fullscreenOff });
+  else if (input.fullscreen) entries.push({ id: 'fullscreen', label: input.inFullscreen ? 'Leave full screen' : 'Full screen' });
   return entries;
 };
 
