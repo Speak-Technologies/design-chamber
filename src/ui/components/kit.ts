@@ -337,7 +337,14 @@ export const loadingRow = (label: string): HTMLElement => {
  */
 export type SheetVariant = 'full' | 'side' | 'dialog' | 'dock' | 'bottom';
 
-export type SheetOptions = { title: string; variant: SheetVariant; onClose?: () => void; subtitle?: string };
+export type SheetOptions = {
+  title: string;
+  variant: SheetVariant;
+  onClose?: () => void;
+  subtitle?: string;
+  /** A press beside the sheet leaves it open while this is true (words typed in it and not yet applied). */
+  keep?: () => boolean;
+};
 
 export type SheetHandle = {
   el: HTMLElement;
@@ -389,7 +396,8 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea
 
 /**
  * A panel over (`full`, `side`, `dialog`, `bottom`) or inside (`dock`) `host`. Modal variants trap Tab, close on
- * Escape and on a scrim click (a `dialog` only while nothing in it has been edited), and give focus back to what
+ * Escape and on a scrim click (a `dialog` only while nothing in it has been edited, and no sheet while its `keep` says
+ * it holds typed words), and give focus back to what
  * opened them; the non-modal ones (`dock`, `bottom`) close on Escape while focus is inside, and their opener gives
  * focus back itself.
  */
@@ -398,6 +406,8 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   // What it grows out of, measured before the sheet changes the layout around that control.
   const from = openingFrom(document);
   settleMotion('sheet');
+  // Opened from a menu: the menu's closing copy sits above the sheet, so it goes now instead of fading over it.
+  settleMotion('menu');
   const titleId = nextId('dc-sheet-title');
   const modal = options.variant !== 'dock' && options.variant !== 'bottom';
   const title = h('h2', { class: 'dc-sheet-title', id: titleId }, options.title);
@@ -446,7 +456,7 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   // An edited dialog stays. A mouse closes on the press; a finger or a pen on the tap itself (its click), so the dimmed
   // area takes it and nothing under it is pressed too. The press has to start there as well: a finger that slides a few
   // pixels from the panel onto the dimmed area still counts as a tap.
-  const kept = (): boolean => options.variant === 'dialog' && touched;
+  const kept = (): boolean => (options.variant === 'dialog' && touched) || options.keep?.() === true;
   let pressedScrim = false;
   el.addEventListener('pointerdown', (event) => void (pressedScrim = event.target === scrim), true);
   scrim?.addEventListener('pointerdown', (event) => {

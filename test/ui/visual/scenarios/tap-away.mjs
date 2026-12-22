@@ -127,6 +127,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
     await p.close();
   }
 
+  /** Settings with a half typed folder path: a press beside it must not drop the words. */
+  const settingsKeepsPath = async (p, press, tag) => {
+    await p.click('.dc-library-bar .dc-iconbtn[aria-label="Settings"]');
+    await p.waitFor(`return !!doc.querySelector('${SIDE} .dc-settings-section input')`, 'Settings');
+    await sleep(300);
+    await p.landed();
+    const path = `${SIDE} .dc-settings-section input`;
+    await p.type(path, '/home/me/Half');
+    const beside = await underScrim(p, SIDE, `${tag}: Settings with a typed path`);
+    await press(beside.x, beside.y);
+    await sleep(600);
+    check((await p.guest(`return doc.querySelector(${q(path)})?.value ?? null`)) === '/home/me/Half', `${tag}: Settings stays open with the typed path after a press beside it`);
+    check((await heard(p)) === '', `${tag}: and nothing under it is pressed`);
+    await p.guest('doc.querySelector(".dc-probe")?.remove(); return true');
+    await p.click(`${SIDE} [aria-label="Close settings"]`);
+    await checkSoon(async () => !(await has(p, SIDE)), `${tag}: its close button still closes it`);
+  };
+
   // ------------------------------------------------------------ a tablet: side sheet, a design frame under a menu, popover
   {
     const tag = 'tablet-1180-dark-tap-away';
@@ -141,6 +159,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
     await p.landed();
     const side = await underScrim(p, SIDE, `${tag}: side sheet`);
     await tapCloses(p, side, SIDE, `${tag}: side sheet`);
+    await p.guest('doc.querySelector(".dc-probe")?.remove(); return true');
+    await settingsKeepsPath(p, (x, y) => p.tap(x, y), tag);
 
     await p.guest('doc.querySelector(".dc-probe")?.remove(); return true');
     await p.click('.dc-card[data-slug="northwind-pricing"] .dc-card-main');
@@ -179,6 +199,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
     const p = await openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: tag, storage: { 'library-view:page': 'tiles' } });
     await listReady(p);
     await thumbsReady(p);
+
+    await settingsKeepsPath(p, (x, y) => p.clickAt(x, y), tag);
 
     const newDialog = async () => {
       await p.click('.dc-make-tile[data-type="canvas"]');

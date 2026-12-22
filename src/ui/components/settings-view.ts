@@ -44,7 +44,8 @@ import { textField } from './fields.ts';
 import { banner, btn, loadingRow } from './kit.ts';
 import { systems as systemsStore, type SystemsState } from './systems-store.ts';
 
-export type SettingsHandle = { dispose: () => void };
+/** `typing`: a path has been typed and not yet applied, so closing the sheet would drop it. */
+export type SettingsHandle = { typing: () => boolean; dispose: () => void };
 
 /** How long "Saved" and "Copied" stay on their buttons. */
 const ACK_MS = 2000;
@@ -490,6 +491,10 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
   void store.loadSettings();
   paint();
   return {
+    typing: () => {
+      const current = store.getState().settings.data?.root;
+      return (rootDraft !== null && current !== undefined && !isSameRootInput(rootDraft, current)) || (chromeDraft ?? '').trim() !== '';
+    },
     dispose: () => {
       scope.dispose();
       for (const timer of timers) clearTimeout(timer);
