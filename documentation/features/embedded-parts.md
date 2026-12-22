@@ -83,13 +83,16 @@ drawn as gone; it is never turned into a path or a request.
 - **On screen** the board asks the picture route for each part the canvas draws, three at a time, at the item's size and
   in the board's light or dark look. The answer is checked again and shown in an `<img>`, which runs
   and loads nothing. At most 60 pictures are kept, those of the page on show; a part past that says "Too many data parts
-  to draw here. Open the data page to see this one." When the service doesn't answer, the picture already there stays.
+  to draw here. Open the data page to see this one.", and is drawn once others are deleted. When the service doesn't answer, the picture already there stays.
+- **A table with more rows or columns than its box** is cut at the box's edge, the same on the board, in thumbnails and in
+  exports. The line under it then says "More on the data page" after the date, when the box is wide enough for both. What
+  is past the edge isn't in an exported file. (A design's embed of a table is drawn whole.)
 - **The library thumbnail** draws the parts too, and is drawn again when one of those data pages changes.
 - **Exports** draw each part as it is when the file is made, a saved version's too (a board never holds the numbers).
   PNG and PDF hold the picture; an SVG file holds it as a flat PNG, which needs Chrome, else the part is a grey box and
   the export says so.
   The Board ZIP holds board.json as it is, plus a still of each part in light at `parts/<data page>/<part>.svg`, because
-  the data page isn't in the ZIP.
+  the data page isn't in the ZIP. The export says how many parts have no still.
 - **Limits for one thumbnail or export:** 60 different pictures, 512 KB each, 8 MB together (a part shown twice counts
   twice) and 15 seconds. A part past one of them is a box with one sentence. Check looks at up to 60 data pages.
 - A picture on a board holds only what is drawn, as in a design: no summary and no value from a column that isn't shown.

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 
 import { ServiceError } from '../../../src/guest/service-client.ts';
-import { BOARD_PART_GONE, BOARD_PART_NOT_DRAWN, BOARD_PART_TOO_MANY, BOARD_PARTS_DRAWN_MAX, partNameFor } from '../../../src/shared/board/data-part.ts';
+import { BOARD_PART_GONE, BOARD_PART_NOT_DRAWN, BOARD_PART_TOO_MANY, BOARD_PARTS_DRAWN_MAX, partFootText, partNameFor } from '../../../src/shared/board/data-part.ts';
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import type { ChangeEvent } from '../../../src/shared/types.ts';
 import { createDataParts } from '../../../src/ui/whiteboard/media/data-parts.ts';
@@ -144,6 +144,41 @@ test('a page of hundreds of parts asks for so many, three at a time, and the res
   parts.picture(last);
   await wait();
   assert.equal(asks.at(-1)?.part, 'p299');
+});
+
+test('deleting parts makes room for the refused ones by itself; with none refused an edit costs nothing', async (t) => {
+  const { parts, asks, put, refreshed } = rig(t);
+  const count = BOARD_PARTS_DRAWN_MAX + 2;
+  const names = put(...Array.from({ length: count }, (_, n): [string, number, number] => [`sales#p${n}`, 480, 320]));
+  for (const name of names) parts.picture(name);
+  await wait(300);
+  const last = names.at(-1) ?? '';
+  assert.deepEqual(parts.shown(last), { kind: 'message', text: BOARD_PART_TOO_MANY });
+  // An edit that frees nothing leaves the sentence.
+  parts.itemsChanged();
+  await wait(400);
+  assert.deepEqual(parts.shown(last), { kind: 'message', text: BOARD_PART_TOO_MANY });
+  put([`sales#p${count - 1}`, 480, 320]);
+  refreshed.length = 0;
+  for (let n = 0; n < 5; n += 1) parts.itemsChanged();
+  await wait(400);
+  assert.deepEqual(parts.shown(last), { kind: 'picture', asOf: null });
+  assert.deepEqual(refreshed, ['dp_0'], 'drawn again once');
+  parts.picture(last);
+  await wait();
+  assert.equal(asks.at(-1)?.part, `p${count - 1}`);
+  refreshed.length = 0;
+  parts.itemsChanged();
+  await wait(400);
+  assert.deepEqual(refreshed, []);
+});
+
+test('a table larger than its box says there is more, on a card with room for the words', () => {
+  assert.equal(partFootText({ kind: 'picture', asOf: 'As of today', cut: true }, 480), 'As of today · More on the data page');
+  assert.equal(partFootText({ kind: 'picture', asOf: 'As of today', cut: true }, 300), 'As of today');
+  assert.equal(partFootText({ kind: 'picture', asOf: null, cut: true }, 300), 'More on the data page');
+  assert.equal(partFootText({ kind: 'picture', asOf: 'As of today' }, 480), 'As of today');
+  assert.equal(partFootText({ kind: 'picture', asOf: null }, 480), null);
 });
 
 test('Open is on one selected data part, by its button and by activating it', (t) => {

@@ -1465,7 +1465,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     );
   }
 
-  scope.add(doc.subscribe((state) => sync(state)));
+  scope.add(
+    doc.subscribe((state) => {
+      sync(state);
+      dataParts.itemsChanged();
+    }),
+  );
   // A picture or video changed on disk (the agent wrote it, a restore brought it back): read it again.
   scope.add(
     feed.subscribe((batch) => {

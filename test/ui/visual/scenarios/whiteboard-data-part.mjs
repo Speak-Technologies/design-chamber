@@ -1,6 +1,6 @@
 // Visual scenario for data parts on a whiteboard (WP-D7, documentation/specs/phase-4-data-technical.md AD-D18), on the
 // real editor over the fake board and data routes:
-//   look     a number, a chart, a table and a small one, a part that is gone, a page that is gone and a ref that is no
+//   look     a number, a chart, a small one, a table with more rows than its box, a part that is gone, a page that is gone and a ref that is no
 //            link, beside a sticky note; each picture is asked for once
 //   open     Open on the toolbar and a double click open the data page
 //   change   move, resize (one new picture, at the size it ends at), duplicate, delete, undo
@@ -27,6 +27,7 @@ const BOARD = JSON.stringify({
         { id: 'st_note', type: 'sticky', x: 0, y: 0, w: 200, h: 200, text: 'Ask why orders dipped' },
         part('dp_chart', 240, 0, 480, 320, 'store-performance#orders-by-day'),
         part('dp_number', 760, 0, 320, 200, 'store-performance#revenue'),
+        part('dp_table', 1100, 0, 480, 320, 'store-performance#orders-table'),
         part('dp_small', 760, 230, 150, 90, 'store-performance#revenue'),
         part('dp_gone', 0, 360, 320, 200, 'store-performance#nothing-here'),
         part('dp_nopage', 360, 360, 320, 200, 'no-such-page#revenue'),
@@ -79,7 +80,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const e = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e.defaultPrevented`);
   const types = async (p) => p.guest(`return ${ED}.view.page().items.map((i) => i.type).sort().join(',')`);
   const notices = (p) => p.guest('return [...doc.querySelectorAll(".dc-wb-notice")].map((n) => n.textContent).join(" | ")');
-  const ALL = { x: 0, y: 0, w: 1080, h: 560 };
+  const ALL = { x: 0, y: 0, w: 1580, h: 560 };
 
   for (const theme of ['dark', 'light']) {
     if (wants('look') || wants('change')) {
@@ -87,12 +88,15 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       console.log(tag);
       const p = await open('page', 1400, 900, theme, tag);
       await camera(p, ALL);
-      // Two of revenue at two sizes, the chart, the gone part and the gone page; the ref that is no link asks nothing.
-      await checkSoon(async () => (await asked(p)) === 5, `${tag}: each part is asked for once, a bad ref never (${await asked(p)})`);
+      // Two of revenue at two sizes, the chart, the table, the gone part and the gone page; the ref that is no link asks nothing.
+      await checkSoon(async () => (await asked(p)) === 6, `${tag}: each part is asked for once, a bad ref never (${await asked(p)})`);
       await sleep(500);
       const names = await p.guest('return [...doc.querySelectorAll("[role=application] [aria-label^=\\"Data part\\"]")].map((n) => n.getAttribute("aria-label"))');
-      check(names.length === 6, `${tag}: a screen reader hears each one (${names.join(' | ')})`);
+      check(names.length === 7, `${tag}: a screen reader hears each one (${names.join(' | ')})`);
       await p.shot(`${tag}-1-board`);
+      await camera(p, { x: 1090, y: 0, w: 500, h: 320 });
+      await p.shot(`${tag}-1-table`);
+      await camera(p, ALL);
       await select(p, 'dp_chart');
       check(await p.guest('return !!doc.querySelector("[data-key=data-part-open]")'), `${tag}: Open is on the selected part's toolbar`);
       await p.shot(`${tag}-2-selected`);
@@ -131,13 +135,13 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await undo(p);
       await select(p, 'dp_number');
       await p.key('d', { code: 'KeyD', ctrl: true, focus: '.dc-wb-surface' });
-      await checkSoon(async () => (await types(p)).split(',').filter((type) => type === 'data-part').length === 7, `${tag}: Ctrl+D makes another`);
+      await checkSoon(async () => (await types(p)).split(',').filter((type) => type === 'data-part').length === 8, `${tag}: Ctrl+D makes another`);
       await undo(p);
       await select(p, 'dp_number');
       await p.key('Delete', { focus: '.dc-wb-surface' });
-      await checkSoon(async () => (await types(p)).split(',').filter((type) => type === 'data-part').length === 5, `${tag}: Delete takes it away`);
+      await checkSoon(async () => (await types(p)).split(',').filter((type) => type === 'data-part').length === 6, `${tag}: Delete takes it away`);
       await undo(p);
-      check((await types(p)).split(',').filter((type) => type === 'data-part').length === 6, `${tag}: and Undo brings it back`);
+      check((await types(p)).split(',').filter((type) => type === 'data-part').length === 7, `${tag}: and Undo brings it back`);
       await p.close();
     }
 
@@ -192,7 +196,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const tag = `page-1400-${theme}-wb-data-part-follow`;
       const p = await open('page', 1400, 900, theme, tag);
       await camera(p, ALL);
-      await checkSoon(async () => (await asked(p)) === 5, `${tag}: five pictures`);
+      await checkSoon(async () => (await asked(p)) === 6, `${tag}: six pictures`);
       await sleep(700);
       const before = await asked(p);
       await p.host(`${DATA}.agentWrite('support-desk', 'Support desk')`);
@@ -200,11 +204,11 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check((await asked(p)) === before, `${tag}: another data page changing asks for nothing`);
       await p.host(`${DATA}.agentWrite('store-performance', 'Store performance', { nudge: 40 }); ${DATA}.agentWrite('store-performance', 'Store performance', { nudge: 80 })`);
       await sleep(1_200);
-      check((await asked(p)) === before + 4, `${tag}: a burst of changes reads that page's four pictures once each (${(await asked(p)) - before})`);
+      check((await asked(p)) === before + 5, `${tag}: a burst of changes reads that page's five pictures once each (${(await asked(p)) - before})`);
       await p.host(`${DATA}.dropPart('store-performance', 'orders-by-day')`);
       await sleep(1_000);
       await p.shot(`${tag}-1-part-dropped`);
-      check((await p.guest(`return ${ED}.view.page().items.length`)) === 7, `${tag}: the item stays on the board`);
+      check((await p.guest(`return ${ED}.view.page().items.length`)) === 8, `${tag}: the item stays on the board`);
       await p.close();
     }
 
@@ -250,9 +254,11 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(await p.guest('return doc.documentElement.scrollWidth <= win.innerWidth'), `${tag}: nothing is wider than the window`);
         await p.shot(`${tag}-3-box`);
         await p.click('.dc-wb-diagram-sheet [data-choice=text]');
-        await checkSoon(async () => (await types(p)).split(',').filter((type) => type === 'data-part').length === 7, `${tag}: and adds it`);
+        await checkSoon(async () => (await types(p)).split(',').filter((type) => type === 'data-part').length === 8, `${tag}: and adds it`);
         await sleep(700);
         await p.shot(`${tag}-4-added`);
+        await camera(p, { x: 1090, y: 0, w: 500, h: 320 }, 150);
+        await p.shot(`${tag}-5-table`);
         await p.close();
       }
     }

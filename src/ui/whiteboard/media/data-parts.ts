@@ -28,6 +28,8 @@ type Entry = {
   ask: PartAsk;
   image: HTMLImageElement | null;
   asOf: string | null;
+  /** The picture is larger than asked: a table whose rows or columns the board cuts at the edge. */
+  cut: boolean;
   /** A sentence instead of the picture. */
   message: string | null;
   state: 'waiting' | 'queued' | 'reading' | 'settled';
@@ -51,6 +53,8 @@ export type DataParts = {
   /** For the canvas: the picture by its name, or null when the name is not a part's. The first ask starts the read. */
   picture: (name: string) => PictureDraw | null;
   changed: (batch: Pick<ChangeBatch, 'reset' | 'events'>) => void;
+  /** The board's items changed: there may be room for the parts that were refused. */
+  itemsChanged: () => void;
   /** Open, on the toolbar of one selected data part. */
   controls: (items: readonly BoardItem[]) => ExtraControl[];
   /** A double click, Enter, or a tap on the selected item: true when it is a data part. */
@@ -117,17 +121,19 @@ export const createDataParts = (deps: DataPartsDeps): DataParts => {
     const { slug, part, width, height, scheme, ref } = entry.ask;
     entry.state = 'reading';
     entry.again = false;
-    let next: Pick<Entry, 'image' | 'asOf' | 'message'>;
+    const words = (message: string): Pick<Entry, 'image' | 'asOf' | 'cut' | 'message'> => ({ image: null, asOf: null, cut: false, message });
+    let next: Pick<Entry, 'image' | 'asOf' | 'cut' | 'message'>;
     try {
       const picture = await deps.client.call('GET /data/:slug/parts/:part/picture', { params: { slug, part }, query: { scheme, width: String(width), height: String(height) } });
       const src = pictureSrc(picture.svg);
-      next = src === null ? { image: null, asOf: null, message: BOARD_PART_NOT_DRAWN } : { image: await load(src), asOf: picture.asOf, message: null };
+      const image = src === null ? null : await load(src);
+      next = image === null ? words(BOARD_PART_NOT_DRAWN) : { image, asOf: picture.asOf, cut: image.naturalWidth > width || image.naturalHeight > height, message: null };
     } catch (error) {
       const failure = pictureFailure(error);
-      if (failure === 'missing' || failure.state === 'unavailable') next = { image: null, asOf: null, message: BOARD_PART_GONE };
-      else if (failure.state === 'no-picture') next = { image: null, asOf: null, message: failure.text };
+      if (failure === 'missing' || failure.state === 'unavailable') next = words(BOARD_PART_GONE);
+      else if (failure.state === 'no-picture') next = words(failure.text);
       // The service did not answer: what is on the board stays. The change feed starting over reads it again.
-      else next = entry.image !== null ? { image: entry.image, asOf: entry.asOf, message: null } : { image: null, asOf: null, message: BOARD_PART_NOT_DRAWN };
+      else next = entry.image !== null ? { image: entry.image, asOf: entry.asOf, cut: entry.cut, message: null } : words(BOARD_PART_NOT_DRAWN);
     }
     if (disposed || entries.get(name) !== entry) return;
     Object.assign(entry, next);
@@ -184,7 +190,7 @@ export const createDataParts = (deps: DataPartsDeps): DataParts => {
       later(0, () => redraw(ask.ref));
       return;
     }
-    const entry: Entry = { ask, image: null, asOf: null, message: null, state: 'waiting', again: false };
+    const entry: Entry = { ask, image: null, asOf: null, cut: false, message: null, state: 'waiting', again: false };
     entries.set(name, entry);
     if (!resized) {
       enqueue(name, entry);
@@ -205,7 +211,7 @@ export const createDataParts = (deps: DataPartsDeps): DataParts => {
     if (own !== undefined && own.message !== null) return { kind: 'message', text: own.message };
     if (own === undefined && refused.has(name)) return { kind: 'message', text: BOARD_PART_TOO_MANY };
     const best = own !== undefined && own.image !== null ? own : stand(ask);
-    return { kind: 'picture', asOf: asOfLine(best?.asOf ?? null, deps.time()) };
+    return { kind: 'picture', asOf: asOfLine(best?.asOf ?? null, deps.time()), ...(best?.cut === true ? { cut: true } : {}) };
   };
 
   const picture = (name: string): PictureDraw | null => {
@@ -232,12 +238,23 @@ export const createDataParts = (deps: DataPartsDeps): DataParts => {
     });
   };
 
+  let sweeping = false;
+  const itemsChanged = (): void => {
+    if (disposed || sweeping || refused.size === 0) return;
+    sweeping = true;
+    later(SETTLE_MS, () => {
+      sweeping = false;
+      sweep();
+    });
+  };
+
   const isPart = (item: BoardItem | undefined): item is BoardItem => item?.type === 'data-part';
 
   return {
     shown,
     picture,
     changed,
+    itemsChanged,
     controls: (items) => {
       const [item] = items;
       if (items.length !== 1 || !isPart(item)) return [];

@@ -20,8 +20,11 @@ export const BOARD_PART_TOO_MANY = 'Too many data parts to draw here. Open the d
 
 /** What a drawer knows of one picture. */
 export type PartShown =
-  /** The picture, by its name (`partPictureName`); `asOf` is null while it is being read, or when its numbers have no date. */
-  | { kind: 'picture'; asOf: string | null }
+  /**
+   * The picture, by its name (`partPictureName`); `asOf` is null while it is being read, or when its numbers have no
+   * date. `cut`: a table with more rows or columns than the picture shows.
+   */
+  | { kind: 'picture'; asOf: string | null; cut?: boolean }
   /** One sentence instead. */
   | { kind: 'message'; text: string };
 
@@ -34,6 +37,16 @@ const FOOT_MIN_W = 180;
 const FOOT_MIN_H = 130;
 
 export const PART_TEXT_SIZE = 12;
+
+/** Said after the "As of" line of a table that is cut off, on a card wide enough for both. */
+export const BOARD_PART_CUT = 'More on the data page';
+const CUT_MIN_W = 340;
+
+/** The words under a picture `width` wide, or null for none. */
+export const partFootText = (shown: Extract<PartShown, { kind: 'picture' }>, width: number): string | null => {
+  const cut = shown.cut === true && (shown.asOf === null || width >= CUT_MIN_W) ? BOARD_PART_CUT : null;
+  return shown.asOf === null ? cut : cut === null ? shown.asOf : `${shown.asOf} · ${cut}`;
+};
 
 export type PartBoxes = { picture: Rect; foot: Rect | null };
 

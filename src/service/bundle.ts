@@ -138,13 +138,17 @@ export const dataUrlOf = (rel: string, bytes: Buffer): string => `data:${mimeOf(
 
 /** An embed's size in CSS px, whole, from `PART_SIDE_MIN` to `DATA_EMBED_SIDE_MAX`. */
 export type PartSize = { width: number; height: number };
-/** `inset`: the room left round the part inside the picture (a whiteboard's card); a design's embed has none. */
-export type PartDrawOptions = { inset?: number };
+/**
+ * For a whiteboard's card; a design's embed has neither. `inset`: the room left round the part inside the picture.
+ * `exact`: a table too big for the size is cut at its edge, as the open board shows it, and not a larger picture.
+ */
+export type PartDrawOptions = { inset?: number; exact?: boolean };
 /**
  * One part's picture in both schemes, SVG text drawn only from what the part shows. `asOf`: when its numbers are from.
- * `gone`: the page or the part isn't there, so the picture is the quiet sentence.
+ * `gone`: the page or the part isn't there, so the picture is the quiet sentence. `cut`: an `exact` picture that left
+ * rows or columns out.
  */
-export type PartSvgs = { light: string; dark: string; asOf?: string | null; gone?: true };
+export type PartSvgs = { light: string; dark: string; asOf?: string | null; gone?: true; cut?: true };
 
 /**
  * A data page as one bundle sees it. `rev` changes whenever its pictures may (data.json and every dataset's file or

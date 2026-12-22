@@ -23,7 +23,7 @@ import type { TypedComment } from '../../../shared/artifact-types.ts';
 import { parseBoard } from '../../../shared/board/parse.ts';
 import { darkLook, lightLook } from '../../../shared/board/scene/look.ts';
 import { sceneToSvg } from '../../../shared/board/scene/svg-backend.ts';
-import { partAskOf } from '../../../shared/board/data-part.ts';
+import { BOARD_PARTS_DRAWN_MAX, partAskOf } from '../../../shared/board/data-part.ts';
 import type { Scene, SceneLook } from '../../../shared/board/scene/build.ts';
 import type { BoardFile, BoardItem } from '../../../shared/board/schema.ts';
 import { cleanFileStem } from '../../../shared/export-names.ts';
@@ -467,7 +467,8 @@ const runZip = async (deps: BoardExportKindsDeps, slug: string, job: JobRun): Pr
   const { files, board, bytes, dir } = loaded;
   // board.json holds only the link, so whoever opens the ZIP elsewhere gets a still of each data part beside it.
   const stills = new Map<string, Buffer>();
-  if (board.pages.some((page) => page.items.some((item) => item.type === 'data-part'))) {
+  const refs = new Set(board.pages.flatMap((page) => page.items.flatMap((item) => (item.type === 'data-part' ? [String(item.ref)] : []))));
+  if (refs.size > 0) {
     const { parts } = await withParts(loaded, sheetsOf(board, { scope: 'pages' }, lightLook, { bySection: false }), lightLook, job);
     for (const [name, svg] of parts?.svgs ?? []) {
       const ask = partAskOf(name);
@@ -497,6 +498,8 @@ const runZip = async (deps: BoardExportKindsDeps, slug: string, job: JobRun): Pr
     }
     const left = missing();
     const notes = left > 0 ? [`${left} ${left === 1 ? "file the board uses isn't" : "files the board uses aren't"} in the ZIP: missing, or a link to somewhere else. Run Check to see which.`] : [];
+    const undrawn = refs.size - stills.size;
+    if (undrawn > 0) notes.push(`${undrawn} ${undrawn === 1 ? "data part isn't" : "data parts aren't"} in the ZIP as a picture: not found, too big or slow to draw, or past the first ${BOARD_PARTS_DRAWN_MAX}.`);
     notes.push(...endNotes(null, delivery, 0, 'file'));
     return { ...(await place(delivery, staged, `${cleanFileStem(slug)}.zip`, job)), failed: [], notes };
   } finally {

@@ -26,7 +26,7 @@ import { UNTRUSTED_DOCUMENT_MESSAGE } from '../../../src/service/whiteboard/rend
 import { SVG_NEEDS_BROWSER } from '../../../src/service/whiteboard/export/svg-pictures.ts';
 import { GONE } from '../../../src/service/whiteboard/export/sheets.ts';
 import { registerPartPictures } from '../../../src/service/bundle.ts';
-import { BOARD_PART_GONE } from '../../../src/shared/board/data-part.ts';
+import { BOARD_PART_GONE, BOARD_PARTS_DRAWN_MAX } from '../../../src/shared/board/data-part.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { readZip } from '../render/zip-reader.ts';
@@ -512,12 +512,25 @@ test('data parts: every way out holds the part as it is now, a gone one is a sen
   assert.doesNotMatch(svg, /dc-part:|secret/);
 
   asked.length = 0;
-  assert.equal((await r.run({ kind: 'board-zip', slug: SLUG })).state, 'done');
+  const zipped = await r.run({ kind: 'board-zip', slug: SLUG });
+  assert.equal(zipped.state, 'done');
+  assert.match(JSON.stringify(zipped), /2 data parts aren't in the ZIP as a picture/, 'the gone one and the ref that is no link');
   const entries = readZip(await readFile(path.join(r.out, 'ideas.zip')));
   assert.deepEqual(entries.map((entry) => entry.name).sort(), ['ideas/artifact.json', 'ideas/board.json', 'ideas/parts/sales/revenue.svg']);
   assert.equal(entries.find((entry) => entry.name.endsWith('.svg'))?.data.toString('utf8'), PART_SVG);
   assert.equal(entries.find((entry) => entry.name.endsWith('board.json'))?.data.toString('utf8'), JSON.stringify(PART_BOARD));
   assert.deepEqual([...new Set(claimed)], ['sales'], 'a ref that steps out is never asked for');
+});
+
+test('data parts past the most a ZIP draws: left out with one note; with all of them in, no note', async (t) => {
+  t.after(registerPartPictures({ claims: () => true, message: () => ({ light: '', dark: '' }), page: async () => ({ rev: 'r', draw: async () => ({ light: PART_SVG, dark: PART_SVG, asOf: null }) }) }));
+  const boardWith = (count: number) => ({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: Array.from({ length: count }, (_, n) => ({ id: `d${n}`, type: 'data-part', x: n * 500, y: 0, w: 480, h: 320, ref: `sales#p${n}` })) }] });
+  const many = await rig(t, { board: boardWith(BOARD_PARTS_DRAWN_MAX + 1) });
+  assert.match(JSON.stringify(await many.run({ kind: 'board-zip', slug: SLUG })), /1 data part isn't in the ZIP as a picture/);
+  const all = await rig(t, { board: boardWith(2) });
+  const job = JSON.stringify(await all.run({ kind: 'board-zip', slug: SLUG }));
+  assert.match(job, /"done"/);
+  assert.doesNotMatch(job, /as a picture/);
 });
 
 test('data parts in an SVG with no browser: a grey box and a note, never a hole', async (t) => {

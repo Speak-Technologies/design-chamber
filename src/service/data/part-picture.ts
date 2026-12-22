@@ -151,13 +151,14 @@ export const createPartPictures = (deps: PartPicturesDeps): PartPictures => {
           if (part === undefined) return goneSvgs(size);
           if (part.kind === 'text' || part.kind === 'filter') return message(TEXT_PART_PICTURE, size);
           const inset = options.inset ?? 0;
-          const key = `${rev}\u0000${partId}\u0000${size.width}x${size.height}+${inset}`;
+          const exact = options.exact === true;
+          const key = `${rev}\u0000${partId}\u0000${size.width}x${size.height}+${inset}${exact ? '!' : ''}`;
           const known = memo.get(key);
           if (known !== undefined) return known;
           const answer = await deps.engine().query({ ...query, body: { view: 'dashboard', parts: [partId] } });
           const result = answer.results.find((one) => one.part === partId);
-          const light = drawPartPicture(part, result, { scheme: 'light', ...size }, { drawnOnly: true, inset });
-          const svgs: PartSvgs = { light: light.svg, dark: drawPartPicture(part, result, { scheme: 'dark', ...size }, { drawnOnly: true, inset }).svg, asOf: light.asOf };
+          const light = drawPartPicture(part, result, { scheme: 'light', ...size }, { drawnOnly: true, inset, exact });
+          const svgs: PartSvgs = { light: light.svg, dark: drawPartPicture(part, result, { scheme: 'dark', ...size }, { drawnOnly: true, inset, exact }).svg, asOf: light.asOf, ...(light.cut === true ? { cut: true } : {}) };
           // A part that failed (the work budget, a source that couldn't be read) is drawn again next time.
           if (result !== undefined && result.state !== 'error') remember(key, svgs);
           return svgs;

@@ -20,7 +20,7 @@ import { faceMetrics } from '../fonts/metrics.ts';
 import { brushOf } from '../ink/brushes.ts';
 import { strokeRenderPlan } from '../ink/stroke.ts';
 import { chartPalette } from '../../data/scene/palette.ts';
-import { BOARD_PART_GONE, PART_TEXT_SIZE, partBoxes, partNameFor, type PartShown } from '../data-part.ts';
+import { BOARD_PART_GONE, PART_TEXT_SIZE, partBoxes, partFootText, partNameFor, type PartShown } from '../data-part.ts';
 import { defaultSize } from '../placement.ts';
 import { stickerLayers } from '../stickers.ts';
 import { tablePrims } from './table.ts';
@@ -550,8 +550,9 @@ const partPrims = (item: BoardItem, frame: Box, ctx: ItemContext): ScenePrim[] =
     { kind: 'rect', ...frame, radius: look.radius.picture, fill, stroke: { paint: look.edge ?? line, width: look.lineWidth(1) } },
     { kind: 'image', ...picture, rel: name, alt: 'Data part', crop: null, radius: 0, flipX: false, flipY: false },
   ];
-  if (foot !== null && shown.asOf !== null) {
-    const layout = cachedLayout(ctx, shown.asOf, { font: 'sans', size: PART_TEXT_SIZE }, null);
+  const words = partFootText(shown, frame.w);
+  if (foot !== null && words !== null) {
+    const layout = cachedLayout(ctx, words, { font: 'sans', size: PART_TEXT_SIZE }, null);
     prims.push({ kind: 'group-clip', ...foot, prims: [textPrim(look, foot.x + 12, foot.y + (foot.h - layout.height) / 2 - 2, layout, ink)] });
   }
   return prims;

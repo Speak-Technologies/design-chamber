@@ -98,7 +98,7 @@ export const drawBoardParts = async (
     }
     try {
       const read = await withinTime(page, deadline);
-      const drawn = read === LATE ? LATE : await withinTime(read.draw(ask.part, { width: ask.width, height: ask.height }, { inset: PART_PICTURE_INSET }), deadline);
+      const drawn = read === LATE ? LATE : await withinTime(read.draw(ask.part, { width: ask.width, height: ask.height }, { inset: PART_PICTURE_INSET, exact: true }), deadline);
       if (drawn === LATE) {
         say(name, BOARD_PART_TOO_SLOW);
         continue;
@@ -117,7 +117,7 @@ export const drawBoardParts = async (
       held += bytes * uses;
       svgs.set(name, svg);
       const asOf = drawn.asOf ?? null;
-      shown.set(name, { kind: 'picture', asOf: provider.asOfLine === undefined ? asOfLine(asOf, { locale: 'en-US', timeZone: 'UTC' }) : await provider.asOfLine(asOf) });
+      shown.set(name, { kind: 'picture', cut: drawn.cut === true, asOf: provider.asOfLine === undefined ? asOfLine(asOf, { locale: 'en-US', timeZone: 'UTC' }) : await provider.asOfLine(asOf) });
     } catch {
       say(name, BOARD_PART_NOT_DRAWN);
     }

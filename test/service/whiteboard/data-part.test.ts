@@ -4,7 +4,7 @@
 //
 // Mutations that must turn these red (each run for WP-D7): drop `drawnOnly` in `createPartPictures`; drop the
 // `partTargetOf` check in `missingParts`; follow a linked folder (`isRealFolder`); drop the count or byte bound in
-// `drawBoardParts`.
+// `drawBoardParts`; do not pass `exact`, or leave it out of the memo's key.
 
 import assert from 'node:assert/strict';
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -15,7 +15,7 @@ import { BOARD_PART_GONE, BOARD_PART_TOO_BIG, BOARD_PART_TOO_MANY, BOARD_PART_TO
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import { lightLook } from '../../../src/shared/board/scene/look.ts';
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
-import { registerPartPictures, type PartPictures } from '../../../src/service/bundle.ts';
+import { partPicturesFor, registerPartPictures, type PartPictures } from '../../../src/service/bundle.ts';
 import { createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
 import { createBoardRender } from '../../../src/service/whiteboard/render.ts';
 import { drawBoardParts, withBoardParts } from '../../../src/service/whiteboard/parts.ts';
@@ -57,6 +57,32 @@ test('thumbnail: the part is drawn as it is now, with its age, and nothing it do
   const gone = await render(dir, SIGNAL);
   assert.deepEqual(pictures(gone.html), []);
   assert.match(words(gone.html), /This part isn’t there any more\./);
+});
+
+test('a table bigger than its box is cut at the edge, never squashed: the picture is exactly the box, and says there is more', async (t) => {
+  const csv = `region,month,revenue\n${Array.from({ length: 20 }, (_, n) => `Region ${String(n + 1).padStart(2, '0')},2024-01-01,${n + 1}\n`).join('')}`;
+  const rig = await serveData(t, { files: { 'sources/sales.csv': csv } });
+  const dir = await rig.tmp.writeDesign('ideas', { 'artifact.json': ARTIFACT, 'board.json': boardOf(part('dp_1', `${SALES}#rows`)) });
+  const render = createBoardRender(adapter());
+  const first = await render(dir, SIGNAL);
+  const [svg = ''] = pictures(first.html);
+  const root = /^<svg[^>]*>/.exec(svg)?.[0] ?? '';
+  assert.match(root, / width="474"/);
+  assert.match(root, / height="288"/);
+  assert.match(root, / viewBox="-12 -12 474 288"/);
+  assert.match(svg, /Region 01/);
+  assert.doesNotMatch(svg, /Region 20/, 'a row past the edge is not in the file either');
+  assert.match(words(first.html), /As of .* · More on the data page/);
+  // A design's embed of the same part, the same size: the whole table, as before, and never the board's picture from the memo.
+  const page = await partPicturesFor(dir)?.page(SALES);
+  const embed = await page?.draw('rows', { width: 474, height: 288 }, { inset: 12 });
+  assert.match(embed?.light ?? '', /Region 20/);
+  assert.equal(embed?.cut, undefined);
+  // Few enough rows to fit: nothing is said.
+  await writeFile(path.join(rig.dir, 'sources', 'sales.csv'), 'region,month,revenue\nNorway,2024-01-01,9\n');
+  const small = await render(dir, SIGNAL);
+  assert.match(pictures(small.html)[0] ?? '', /viewBox="-12 -12 474 288"/);
+  assert.doesNotMatch(words(small.html), /More on/);
 });
 
 test('hostile titles and values stay text in the picture and in the document round it', async (t) => {
