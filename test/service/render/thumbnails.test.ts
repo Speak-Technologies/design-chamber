@@ -227,20 +227,6 @@ describe('thumbnails with the real browser', () => {
     assert.equal(meta.scheme, 'light');
   });
 
-  test('with reduced motion on: a 3 s fade its styles switch off is pictured finished; one that ignores it is caught on its way', { timeout: 90_000 }, async (t) => {
-    const chrome = chromeOrSkip(t);
-    if (!chrome) return;
-    const { tmp, thumbs } = await setup(t, () => ({ path: chrome, source: 'detected' }));
-    const fade = (rest: string): string => `<!doctype html><html><head><style>body{margin:0;background:#fff}div{position:fixed;inset:0;background:#000;${rest}}</style></head><body><div></div></body></html>`;
-    await tmp.writeDesign('calm', pageDesign({ 'index.html': fade('animation:in 3s}@keyframes in{from{opacity:0}}@media (prefers-reduced-motion: reduce){div{animation:none}') }));
-    await tmp.writeDesign('ignores', pageDesign({ 'index.html': fade('animation:in 30s linear}@keyframes in{from{opacity:0}') }));
-    await thumbs.get('calm');
-    assert.deepEqual(firstPixel(Buffer.from((await pollReady(thumbs, 'calm')).png ?? '', 'base64')), [0, 0, 0]);
-    await thumbs.get('ignores');
-    const [shade] = firstPixel(Buffer.from((await pollReady(thumbs, 'ignores')).png ?? '', 'base64'));
-    assert.ok(shade !== undefined && shade > 100, `still fading in, got ${shade}`);
-  });
-
   test('a canvas captures its first existing screen', { timeout: 60_000 }, async (t) => {
     const chrome = chromeOrSkip(t);
     if (!chrome) return;

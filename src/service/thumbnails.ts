@@ -172,7 +172,6 @@ export const captureArgs = (input: CaptureArgsInput): string[] => [
   `--force-device-scale-factor=${input.scale}`,
   '--virtual-time-budget=1500',
   '--blink-settings=preferredColorScheme=1', // 1 = light (Blink's enum: 0 dark, 1 light)
-  '--force-prefers-reduced-motion', // an entrance is not caught half way when the design has reduced-motion styles (as exports)
   `--screenshot=${input.out}`,
   ...OFFLINE_NETWORK_ARGS,
   input.url,

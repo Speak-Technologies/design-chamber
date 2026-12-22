@@ -222,8 +222,6 @@ export type RenderDeps = {
    * started when a launch and one artboard still fit. Defaults to `CHECK_RUN_DEADLINE_MS` from now.
    */
   deadlineAt?: number;
-  /** `reduce`: the pages are rendered with reduced motion on (exports, so an entrance is not caught half way); absent: motion as designed. */
-  motion?: 'reduce';
 };
 
 /**
@@ -259,7 +257,7 @@ type Page = {
 
 type Serving = { url: string; html: Buffer; served: boolean; blocked: string[]; trusted: boolean };
 
-const openPage = async (session: CdpSession, serving: { current: Serving | null }, resources?: ReadonlyMap<string, { mime: string; body: Buffer }>, motion?: 'reduce'): Promise<Page> => {
+const openPage = async (session: CdpSession, serving: { current: Serving | null }, resources?: ReadonlyMap<string, { mime: string; body: Buffer }>): Promise<Page> => {
   const { targetId } = await session.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await session.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
   const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light', transparent: false };
@@ -267,7 +265,7 @@ const openPage = async (session: CdpSession, serving: { current: Serving | null 
   await page.send('Runtime.enable');
   await page.send('Log.enable');
   await page.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-  await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures('light', motion) });
+  await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures('light') });
   // The storage stand-in (Phase 2 technical design §8.5): every artboard runs with empty, unsaved
   // localStorage/sessionStorage, in place before any design script so a design that legitimately
   // uses storage renders instead of failing with a console error. Registered once per page: it runs
@@ -466,7 +464,7 @@ const renderOne = async (
     // Only an artboard that asks for another scheme changes it, so a design's artboards send what they always did.
     const scheme = art.scheme ?? 'light';
     if (scheme !== page.scheme) {
-      await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures(scheme, deps.motion) });
+      await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures(scheme) });
       guard();
       page.scheme = scheme;
     }
@@ -807,7 +805,7 @@ export const renderArtboards = async (deps: RenderDeps): Promise<RenderOutcome> 
         }
       }
       try {
-        page ??= await openPage(session, serving, deps.resources, deps.motion);
+        page ??= await openPage(session, serving, deps.resources);
       } catch (error) {
         if (error instanceof CdpUnavailable || error instanceof CdpError) {
           failed('render-failed', 'The browser could not open a page.');

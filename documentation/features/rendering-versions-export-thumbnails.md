@@ -136,17 +136,6 @@ Files land in `~/Downloads` (or a configured downloads folder, falling back to
 OS file manager — but only for paths the service itself issued this run, or a design folder;
 every other path is refused.
 
-## Still pictures and motion
-Exports (PNG, PDF, slides, and every other picture the export jobs make, a handoff's included) and design
-thumbnails are rendered with `prefers-reduced-motion: reduce`, so a design whose reduced-motion styles show the
-finished state is pictured finished, not half way through an entrance. Nothing else is done to the page: no script
-is added and no animation is touched.
-
-- A design with no reduced-motion styles is pictured as it is a moment after it loads, so a slow entrance can still
-  be caught on its way (KI-473).
-- Checks, `design_look` (with or without `frames`), Play, Present and web page captures keep the motion as designed.
-- A thumbnail already on disk is redrawn when the design next changes.
-
 ## Thumbnails
 One-shot headless Chrome/Edge screenshots (no debugging protocol): 320 px wide, the design's
 first viewport, network blocked and in the light colour scheme (like the wall's artboards, whatever the OS

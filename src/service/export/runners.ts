@@ -352,7 +352,6 @@ export const renderItems = async (
         throw new Error('Export renders never save check slices.');
       },
       inspect,
-      motion: 'reduce',
       signal: job.signal,
       artboardTimeoutMs: deps.artboardTimeoutMs ?? EXPORT_ARTBOARD_TIMEOUT_MS,
       runBudgetMs: EXPORT_JOB_BUDGET_MS,
