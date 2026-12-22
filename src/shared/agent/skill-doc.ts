@@ -201,7 +201,7 @@ const toolLines = (shipped: ShippedTypes): string[] => [
   `- ${CHECK_TOOL_NAME}: render a design, save PNGs and list what to fix.`,
   `- ${LOOK_TOOL_NAME}: picture one screen, row, wall, section or part of a design up close, at a size you can read. Use it after ${CHECK_TOOL_NAME}.`,
   `- /design and /page start a design with the rules attached.${shipped.whiteboard ? ' /board starts a whiteboard.' : ''}${shipped.data ? ' /data starts a data page.' : ''} To build a design system with the user, use /design-system or the design-system-builder skill.`,
-  `- When the user says "this", "the selected one" or "my comments", call ${READ_TOOL_NAME} first. Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.`,
+  `- When the user says "this", "the selected one" or "my comments", call ${READ_TOOL_NAME} first. No match? Ask which design; never guess. Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.`,
 ];
 
 const workflow = (presets: BundledSkillInput['presets']): string[] => [

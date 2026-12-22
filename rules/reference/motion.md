@@ -1,6 +1,6 @@
 # Motion: animation, swipes, glow and video
 
-Open this when something moves. It covers pages, app screens, posts and the MP4 at the end.
+Open this when something moves.
 
 ## 1. The user's words win
 
@@ -23,6 +23,8 @@ Then write it down: `--duration-*` and `--ease-*` in tokens.css, and a Motion pa
 | Showy | one scene of 1 to 3 s per view | big type, depth, scenes tied to scrolling; around it, lively |
 
 Things arrive with `cubic-bezier(0.2, 0, 0, 1)` and leave with `cubic-bezier(0.4, 0, 1, 1)`, in about two thirds of the time. An overshoot is `cubic-bezier(0.34, 1.4, 0.64, 1)`. One big moment per view beats ten small ones.
+
+A scene may run 1 to 3 s, but the headline, text and buttons are in place by 0.4 s (section 9).
 
 ## 4. Panels grow from what opened them
 
@@ -50,7 +52,35 @@ The panel is `position: fixed`. A small menu starts at `scale(.9)`. Escape close
 
 - A row to swipe is a scroller, not a script: `overflow-x: auto; scroll-snap-type: x mandatory` on the row, `scroll-snap-align: start; flex: 0 0 280px` on each card. Let the next card show at the edge, so people see there is more.
 - A card or sheet you drag follows the finger with no easing. Past a third of the way it finishes, else it springs back in 200 ms.
-- Every swipe has a button that does the same: `row.scrollBy({ left: 292, behavior: 'smooth' })`.
+- For a stack of cards the script sets a transform while the finger is down; the times stay in the CSS.
+- Every swipe has a button that does the same: `row.scrollBy({ left: 292, behavior: 'smooth' })`, or `swipe(-1)` and `swipe(1)` for the stack below. Say what is there when the last card has gone.
+
+```css
+.stack { display: grid; }
+.card { grid-area: 1 / 1; touch-action: pan-y; user-select: none; transition: transform 200ms, visibility 0s 200ms; }
+.card.drag { transition: none; }
+.card.gone { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+```
+```js
+const stack = document.querySelector('.stack');
+const top = () => [...stack.querySelectorAll('.card:not(.gone)')].at(-1); // the last card in the HTML lies on top
+let card = null, startX = 0, dx = 0, moved = false;
+const swipe = (way) => { const one = top(); if (!one) return; // -1 left, 1 right: the buttons call this too
+  one.classList.add('gone'); one.style.transform = `translateX(${way * 120}vw) rotate(${way * 12}deg)`; };
+stack.onpointerdown = (e) => { moved = false; const one = top();
+  if (e.isPrimary && one?.contains(e.target)) { card = one; startX = e.clientX; dx = 0; } };
+stack.onpointermove = (e) => { if (!card) return; dx = e.clientX - startX;
+  if (!moved && Math.abs(dx) < 8) return; // still a tap
+  if (!moved) { moved = true; card.setPointerCapture(e.pointerId); card.classList.add('drag'); }
+  card.style.transform = `translateX(${dx}px) rotate(${dx / 20}deg)`; };
+const drop = (e) => { if (!card) return; const one = card; card = null; one.classList.remove('drag');
+  if (e.type === 'pointerup' && Math.abs(dx) > one.offsetWidth / 3) swipe(Math.sign(dx)); else one.style.transform = ''; };
+stack.onpointerup = stack.onpointercancel = drop;
+stack.onclick = (e) => { if (!moved && top()?.contains(e.target)) open(top()); }; // a drag also ends in a click
+```
+
+`open` is the panel from section 4.
 
 ## 6. Glow
 
@@ -59,26 +89,35 @@ Glow points at one thing: the main button, something live, the chosen card on a 
 ## 7. No jank
 
 - Animate `transform` and `opacity`. Never width, height, top, left or a shadow. Never `transition: all`.
-- Nothing jumps when it ends: the last frame is the resting state.
+- Nothing jumps. Something that plays once ends on its resting state. A loop ends where it began, so the first and last frames match.
 - Nothing blocks a click while it moves. Stop loops that are off screen.
+- A loop that moves content people read, such as a ticker or slides that change by themselves, has a visible Pause button, and stops on hover and focus. A slow glow or background needs none.
 
 ## 8. Reduced motion
 
-Every file that moves has a `prefers-reduced-motion: reduce` block: movement becomes a short fade or nothing, loops stop, smooth scrolling becomes `auto`.
+Every file that moves has a `prefers-reduced-motion: reduce` block: movement becomes a short fade or nothing, everything is in place and visible at once, loops stop, smooth scrolling becomes `auto`.
 
 ## 9. The still picture must be right
 
-The check and every export picture a screen about 0.4 s after it loads. So entrances on a screen that gets exported finish by then, or a still screen is made for the picture. For a reveal on scroll, move or scale the thing but keep it visible: something hidden until a scroll or a script shows it exports as a blank.
+The check and every export take one picture, about 0.4 s after load.
+
+- On a page, that picture is the page: there is no second screen for a still. Headline, text and buttons finish by 0.4 s. Only extras run on (depth, glow, a drifting shape), and they look right at any moment.
+- On a canvas, do the same, or add a still screen for the export.
+- On scroll, move or scale a thing but keep it visible: what is hidden until a scroll or a script shows it exports as a blank.
+
+See the end of a long scene with `dc look <slug> <screen> --frames 400,1500,3000` (`page` for a page).
 
 ## 10. Look at it
 
-`dc look <slug> <screen> --frames 0,150,400` pictures up to 6 moments. It sees CSS and Web Animations that start on load, not what a click or a script starts. For a panel, draw the open state as its own screen, and tell the user to try it with Play.
+`dc look <slug> <screen> --frames 0,150,400` pictures up to 6 moments. It sees CSS and Web Animations that start on load, not what a click or a script starts. For those, tell the user to try it with Play; R52 in recipes-app.md says when an open panel gets a screen of its own.
+
+Reveals on scroll look broken in the tall pictures of the check and `dc look`: only the first window height of each picture has been scrolled into view, so what is lower is still hidden or cut. Before you change anything, look with `--from` at that height, such as `--from 1600`.
 
 ## 11. Make an MP4
 
-Say it plainly: Design Chamber has no video export, and you can make the file here. It takes Node 22 or newer, Chrome, Chromium or Edge, and ffmpeg.
+Design Chamber has no video export. You can make the file if this computer has Node 22 or newer, Chrome, Chromium or Edge, and ffmpeg. Do step 1 before you promise an MP4.
 
-1. Look first: `node -v`, `google-chrome --version`, `ffmpeg -version`, then `node_modules/ffmpeg-static/ffmpeg` in the project. **Something missing? Name it, say what it is for, and ask before you install it.** A no is fine: hand over the animated page as one HTML file (Export) and the still pictures.
+1. Look first: `node -v`, `google-chrome --version`, `ffmpeg -version`, then `node_modules/ffmpeg-static/ffmpeg` in the project. **Something missing? Name it, say what it is for, and ask before you install it.** For ffmpeg, the smallest step is `npm install ffmpeg-static` in the temporary folder of step 3, never in the project or the Designs folder: run it as `node_modules/ffmpeg-static/ffmpeg`, and it goes when that folder does. Chrome or Node: the user installs them. A no is fine: hand over the animated page as one HTML file (Export) and the still pictures.
 2. Everything moves by CSS or Web Animations that start on load, with `both` as the fill. No timers, no random values, nothing that waits for a click. Width and height are even numbers.
 3. Save this as `frames.mjs` in a temporary folder, never in the Designs folder:
 

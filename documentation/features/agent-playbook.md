@@ -46,24 +46,24 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 |---|---|---|
 | Chooser (cap 1,750) | 1,492 | 1,726 |
 | `design-practice.md` | 3,612 | 3,612 |
-| `questions.md` | 5,577 | 5,577 |
+| `questions.md` | 5,459 | 5,459 |
 | `ways-out.md` | 4,264 | 4,724 |
-| `choose.md` | 6,036 | 7,057 |
-| `recipes-make.md` | 8,355 | 8,369 |
-| `recipes-app.md` | 8,210 | 8,210 |
-| `recipes-social.md` | 11,576 | 11,893 |
-| `recipes-plan.md` | 8,979 | 10,881 |
-| `motion.md` | 8,836 | 8,836 |
-| `page.md` | 4,537 | 4,537 |
-| `canvas.md` (with section 7) | 11,982 | 11,982 |
-| `system.md` | 3,388 | 3,388 |
-| `see.md` | 4,176 | 4,445 |
+| `choose.md` | 6,035 | 7,056 |
+| `recipes-make.md` | 8,420 | 8,434 |
+| `recipes-app.md` | 8,722 | 8,722 |
+| `recipes-social.md` | 11,691 | 11,949 |
+| `recipes-plan.md` | 8,878 | 10,516 |
+| `motion.md` | 11,852 | 11,852 |
+| `page.md` | 3,846 | 3,846 |
+| `canvas.md` (with section 7) | 11,986 | 11,986 |
+| `system.md` | 3,075 | 3,075 |
+| `see.md` | 4,323 | 4,592 |
 | `whiteboard.md` | not shipped | 11,485 |
-| `recipes-flows.md` | not shipped | 10,342 |
-| `data.md` | not shipped | 7,741 |
+| `recipes-flows.md` | not shipped | 10,477 |
+| `data.md` | not shipped | 7,740 |
 | `data-show.md` | not shipped | 2,367 |
-| **All reference docs** (cap 130,000) | 89,528 | 125,446 |
-| SKILL.md (cap 19,000) | 18,614 | 18,902 |
+| **All reference docs** (cap 130,000) | 92,163 | 127,892 |
+| SKILL.md (cap 19,000) | 18,682 | 18,970 |
 
 ## Making a video
 

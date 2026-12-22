@@ -109,7 +109,7 @@ Uses: canvas, png
 **R28 Brand or design system**
 
 They say: "our brand guidelines", "a design system for the app".
-Make: a design system, with /design-system or the design-system-builder skill. Say: "I'll build this as a design system, so every design after it follows the same look."
+Make: a design system. You can't start it: ask them to run /design-system, which opens the interview. Say: "This is a design system, so every design after it follows the same look. Run /design-system and I'll ask you a few questions."
 Layout: not yours to write by hand inside a design folder. After it exists, link the designs that use it.
 They can then: link new designs to it, review what changed, ask for updates.
 Way out: Export tokens saves the tokens as files for code. The system's own page is the brand reference.

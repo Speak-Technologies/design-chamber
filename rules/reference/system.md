@@ -21,7 +21,7 @@ Design Chamber makes `<design>/system/` when a design links a system (`"systemCh
 
 ## Write order
 
-1. A new system: use `/design-system` or the design-system-builder skill. It interviews the user, builds the system and checks it.
+1. A new system: ask the user to run `/design-system`. It interviews the user, builds the system and checks it.
 2. A design that should use one: record the user's answer in design.json as `systemChoice`, then wait until `system/COPY.json` exists.
 3. Build the design as usual, from the system's tokens and components.
 
@@ -41,10 +41,6 @@ The user reviews the system, edits values and notes by hand, and decides when it
 
 - Wrong: a made-up palette when a system exists. Do: use the system's tokens.
 - Wrong: editing `system/` to fix one design. Do: override it in that design's tokens.css.
-- Wrong: building a system by hand inside a design folder. Do: `/design-system`.
-- Wrong: setting a system's status. Do: leave it to the user.
-- Wrong: writing to the project's repo. Do: propose in the system's chat.
-- Wrong: typing a brand colour as a hex in a screen. Do: use the token that holds it.
 - Wrong: starting a design before the copy is in `system/`. Do: wait for `system/COPY.json`.
 
 ## See it
@@ -53,7 +49,7 @@ The user reviews the system, edits values and notes by hand, and decides when it
 
 ## Before you say done
 
-- [ ] The right route: `/design-system` for a new system.
+- [ ] A new system was started by the user, with `/design-system`.
 - [ ] `systemChoice` recorded and `system/` read, not changed.
 - [ ] Only the system's tokens in the design.
 - [ ] Overrides, if any, are in the design's own tokens.css.
