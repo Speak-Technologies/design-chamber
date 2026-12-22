@@ -44,6 +44,12 @@ var CAPTURE_BYTES_IN_MAX = 50 * 1024 * 1024;
 var HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
 var EXAMPLE_BYTES_MAX = 150 * 1024;
 
+// src/shared/chat-claim.ts
+var CHAT_SESSION_ENV = "OPENCODE_SESSION_ID";
+var CHAT_SESSION_PATTERN = /^ses_[A-Za-z0-9]{8,64}$/;
+var CHAT_CLAIM_TTL_MS = 6 * 60 * 60 * 1e3;
+var isChatSessionId = (value) => typeof value === "string" && CHAT_SESSION_PATTERN.test(value);
+
 // src/shared/app-data.ts
 var RUNTIME_FILE = "runtime.json";
 var given = (value) => typeof value === "string" && value.trim() !== "";
@@ -211,6 +217,12 @@ var parseRecord = (text) => {
     return null;
   }
 };
+var runsOnNode = (versions, execPath, p, singleFile = false) => {
+  if (versions.bun !== void 0 || singleFile) return false;
+  if (versions.electron !== void 0) return true;
+  return versions.node !== void 0 && NODE_NAME.test(p.basename(execPath));
+};
+var NODE_NAME = /^node(js)?(-?\d+(\.\d+)*)?(\.exe)?$/i;
 var resolveRuntime = async (deps) => {
   const p = deps.path;
   let text;
@@ -222,6 +234,11 @@ var resolveRuntime = async (deps) => {
   if (text === null) return { ok: false, reason: "setup" };
   const record = parseRecord(text);
   const opencode = await deps.realpath(deps.opencodeExecPath) ?? deps.opencodeExecPath;
+  if (deps.opencodeRunsOnNode) {
+    if (!p.isAbsolute(opencode) || !await deps.isFile(opencode)) return { ok: false, reason: "launcher" };
+    if (!await deps.isFile(deps.cliPath)) return { ok: false, reason: "cli-missing" };
+    return { ok: true, execPath: opencode };
+  }
   const installRoot = installRootOf(opencode, p, deps.platform);
   const candidate = recordExecPath(record, p);
   if (installRoot === null || candidate === null) return { ok: false, reason: "launcher" };
@@ -366,14 +383,16 @@ var toolResult = (outcome, system = false) => {
   const sentence = (raw.startsWith(COULD_NOT_RUN) ? raw.slice(COULD_NOT_RUN.length) : raw).slice(0, CHECK_TOOL_ERROR_TEXT_MAX);
   return answer(`${COULD_NOT_RUN}${sentence === "" ? `it stopped with exit code ${outcome.code}.` : sentence}`, 2);
 };
-var runDesignCheck = async (input, signal, deps) => {
+var runDesignCheck = async (input, signal, deps, sessionId) => {
   try {
     const parsed = parseToolInput(input);
     if (!parsed.ok) return answer(parsed.message, 2);
     const runtime = await resolveRuntime(deps);
     if (!runtime.ok) return answer(runtime.reason === "setup" ? SETUP_SENTENCE : runtime.reason === "cli-missing" ? CLI_MISSING_SENTENCE : LAUNCHER_SENTENCE, 2);
     if (signal?.aborted) return answer(STOPPED_SENTENCE, 2);
-    const outcome = await runChild(deps, runtime.execPath, buildChildArgs(deps.cliPath, parsed), childEnv(deps.env, deps.platform), signal);
+    const env = childEnv(deps.env, deps.platform);
+    if ("design" in parsed && isChatSessionId(sessionId)) env[CHAT_SESSION_ENV] = sessionId;
+    const outcome = await runChild(deps, runtime.execPath, buildChildArgs(deps.cliPath, parsed), env, signal);
     return toolResult(outcome, "system" in parsed);
   } catch (error) {
     return answer(`Design Chamber could not start its check (${errorCode(error)}).`, 2);
@@ -392,7 +411,7 @@ var createDesignCheckTool = (deps) => ({
     } catch (error) {
       return answer(`Design Chamber could not start its check (${errorCode(error)}).`, 2);
     }
-    return runDesignCheck(input, context?.signal, built);
+    return runDesignCheck(input, context?.signal, built, context?.sessionID);
   }
 });
 
@@ -542,6 +561,11 @@ var builtin = (id) => {
   if (module === void 0 || module === null) throw Object.assign(new Error(`${id} is not available`), { code: "NO_BUILTIN" });
   return module;
 };
+var isSingleFile = () => {
+  const get = process.getBuiltinModule;
+  const sea = typeof get === "function" ? get("node:sea") : void 0;
+  return sea?.isSea?.() === true;
+};
 var nodeDeps = () => {
   const fs = builtin("node:fs");
   const path = builtin("node:path");
@@ -554,6 +578,7 @@ var nodeDeps = () => {
     env: process.env,
     homeDir: os.homedir(),
     opencodeExecPath: process.execPath,
+    opencodeRunsOnNode: runsOnNode(process.versions, process.execPath, path, isSingleFile()),
     // Ships in the same package as this file, so the CLI and the plugin are always one version.
     cliPath: url.fileURLToPath(new URL("../cli/dc.mjs", import.meta.url)),
     async readText(file, maxBytes) {
