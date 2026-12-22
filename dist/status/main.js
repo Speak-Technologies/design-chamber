@@ -525,6 +525,8 @@ ${GUEST_UI_LOOK_CSS}`;
   };
 
   // src/shared/limits.ts
+  var VIEWPORTS_MAX = 8;
+  var VIEWPORT_LABEL_MAX = 40;
   var VIEWPORT_WIDTH_MIN = 200;
   var VIEWPORT_WIDTH_MAX = 3840;
   var VIEWPORT_HEIGHT_MIN = 200;
@@ -544,6 +546,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var RENDER_CACHE_MAX_BYTES = 256 * 1024 * 1024;
   var GUEST_RENDER_CACHE_MAX_BYTES = 64 * 1024 * 1024;
   var RENDER_CHUNK_CONCURRENCY = 3;
+  var CHECK_SLICES_MAX = 4;
   var CHECK_RUN_BUDGET_MS = 9e4;
   var LOOSE_IMPORT_MAX_BYTES = 20 * 1024 * 1024;
   var ACTIVITY_WORKING_EXPIRY_MS = 30 * 6e4;
@@ -557,10 +560,15 @@ ${GUEST_UI_LOOK_CSS}`;
   var ROW_SCREENS_MAX = 20;
   var ROW_COLUMNS_MAX = 12;
   var SYSTEM_TOKEN_VALUE_MAX = 100;
-  var SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
+  var SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
   var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
   var SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-  var SYSTEM_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+  var SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_ASSET_GROUPS_MAX = 24;
+  var SYSTEM_ASSET_GROUP_NAME_MAX = 40;
+  var SYSTEM_COMPONENT_GROUPS_MAX = 24;
+  var SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
   var BINARY_UPLOAD_TOTAL_MAX = 28e6;
   var SCAN_TTL_MS = 10 * 6e4;
   var FOLDER_UNDO_MS = 60 * 6e4;
@@ -585,6 +593,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
   var EXAMPLE_BYTES_MAX = 150 * 1024;
   var LAYOUT_JSON_MAX_BYTES = 2 * 1024 * 1024;
+  var PRINT_WALL_PAGES_MAX = 20;
   var DESIGN_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
   var DESIGN_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
   var DESIGN_MEDIA_BYTES_MAX = 200 * 1024 * 1024;
@@ -2786,7 +2795,7 @@ ${GUEST_UI_LOOK_CSS}`;
   };
 
   // src/shared/agent/context.ts
-  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 768, height: 1024 });
+  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
   var VIEWPORT_DESKTOP = Object.freeze({ id: "desktop", label: "Desktop", width: 1440, height: 900 });
 
   // src/shared/display-text.ts
@@ -3059,6 +3068,8 @@ ${GUEST_UI_LOOK_CSS}`;
     plus: ["M5 12h14", "M12 5v14"],
     minus: ["M5 12h14"],
     more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+    repeat: ["m17 2 4 4-4 4", "M3 11v-1a4 4 0 0 1 4-4h14", "m7 22-4-4 4-4", "M21 13v1a4 4 0 0 1-4 4H3"],
+    grip: ["M9 5h.01", "M9 12h.01", "M9 19h.01", "M15 5h.01", "M15 12h.01", "M15 19h.01"],
     chevron: ["m6 9 6 6 6-6"],
     close: ["M18 6 6 18", "m6 6 12 12"],
     check: ["M20 6 9 17l-5-5"],
@@ -3076,6 +3087,16 @@ ${GUEST_UI_LOOK_CSS}`;
     external: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "m15 3 6 0 0 6", "M10 14 21 3"],
     cursor: ["M4 4l7.07 16.97 2.51-7.39 7.39-2.51L4 4z"],
     play: ["m7 4 13 8-13 8z"],
+    // Read aloud (Phase 4 Data WP-D6): a speaker with sound waves (pause is shared with video, below).
+    speaker: ["M11 5 6 9H3v6h3l5 4z", "M15.5 8.5a5 5 0 0 1 0 7", "M18.5 5.5a9 9 0 0 1 0 13"],
+    pause: ["M8 5v14", "M16 5v14"],
+    // A speaker, with sound waves or crossed out.
+    sound: ["M4 9h4l5-4v14l-5-4H4z", "M16.5 8.5a5 5 0 0 1 0 7", "M19 6a8.5 8.5 0 0 1 0 12"],
+    mute: ["M4 9h4l5-4v14l-5-4H4z", "m16 9 5 6", "m21 9-5 6"],
+    // A grid of cells with a header row.
+    table: ["M3 5h18v14H3z", "M3 10h18", "M3 15h18", "M10 5v14"],
+    // Something going up into a tray.
+    upload: ["M12 15V4", "m7 9 5-5 5 5", "M4 15v4h16v-4"],
     fit: ["M8 3H5a2 2 0 0 0-2 2v3", "M21 8V5a2 2 0 0 0-2-2h-3", "M3 16v3a2 2 0 0 0 2 2h3", "M16 21h3a2 2 0 0 0 2-2v-3"],
     sidebar: ["M4 5h16v14H4z", "M9 5v14"],
     folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
@@ -3109,6 +3130,11 @@ ${GUEST_UI_LOOK_CSS}`;
     document: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
     // Three sliders with their knobs: the Tweaks button.
     tune: ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M2 14h4", "M10 8h4", "M18 16h4"],
+    // A paint brush: the Properties panel (hand styling, Phase 4 C-5a).
+    brush: ["M18.4 2.6a2.1 2.1 0 0 1 3 3L14 13l-3-3z", "M11 10 9.5 11.5a2 2 0 0 0 0 2.8l.2.2a2 2 0 0 0 2.8 0L14 13", "M9.5 14.5c-1.7 0-3 1.3-3 3 0 1.2-.8 2.5-3.5 3 1 .6 2.3 1 3.5 1 2.8 0 5-2.2 5-5"],
+    // Arrows for Move up and Move down in Arrange.
+    "arrow-up": ["M12 19V5", "m5 12 7-7 7 7"],
+    "arrow-down": ["M12 5v14", "m19 12-7 7-7-7"],
     // Type marks (Phase 4 library types): drawn to read at 16 px by shape alone, never by colour.
     // Data: three bars on a baseline.
     chart: ["M4 20h16", "M7 16v-5", "M12 16V6", "M17 16v-8"],
@@ -3127,6 +3153,15 @@ ${GUEST_UI_LOOK_CSS}`;
     // A right-angle connector with an arrow head, and a plain line.
     connector: ["M4 17h6a2 2 0 0 0 2-2V9a2 2 0 0 1 2-2h6", "m17 4 3 3-3 3"],
     line: ["M5 19 19 5"],
+    // How a connector runs (W3): straight with a head, and one smooth curve with a head (the right-angle one is `connector`).
+    "route-straight": ["M5 19 19 5", "M13 5h6v6"],
+    "route-curved": ["M4 18c8 0 8-12 15-12", "m16 3 3 3-3 3"],
+    // Draw (a pen nib), Eraser (a block at an angle) and Stickers (a face), the W3 tools.
+    draw: ["M12 19l7-7 3 3-7 7-3-3z", "M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z", "M2 2l7.6 7.6", "M11 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"],
+    eraser: ["m7 21-4.3-4.3a2 2 0 0 1 0-2.8l9.6-9.6a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 21", "M22 21H7", "m5 11 9 9"],
+    stickers: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"],
+    // A shape that is not one of the first four: a hexagon.
+    "shape-more": ["M8 4h8l5 8-5 8H8l-5-8z"],
     // Mind map (WP-W4-B): a central box with three branches curving out to the right.
     mindmap: ["M3 10h6v4H3z", "M9 12c3 0 3-6 6-6h1", "M9 12h7", "M9 12c3 0 3 6 6 6h1", "M18 5h3v2h-3z", "M18 11h3v2h-3z", "M18 17h3v2h-3z"],
     // A topic with a new one beside it (a child) or under it (a sibling).
@@ -3142,6 +3177,13 @@ ${GUEST_UI_LOOK_CSS}`;
     "align-left": ["M4 6h16", "M4 10h10", "M4 14h16", "M4 18h10"],
     "align-center": ["M4 6h16", "M7 10h10", "M4 14h16", "M7 18h10"],
     "align-right": ["M4 6h16", "M10 10h10", "M4 14h16", "M10 18h10"],
+    // Organising a board (WP-W5): find (a magnifier), the minimap (a small map with its view frame), nested pages (a
+    // tree), arrange (three boxes on a shared line) and a broken link (the link with a slash).
+    search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "m21 21-5-5"],
+    minimap: ["M3 5h18v14H3z", "M13 9h5v6h-5z"],
+    tree: ["M5 4h6v4H5z", "M13 10h6v4h-6z", "M13 17h6v3h-6z", "M8 8v10", "M8 12h5", "M8 18h5"],
+    arrange: ["M4 4v16", "M8 6h10v4H8z", "M8 14h6v4H8z"],
+    unlink: ["M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1", "M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1", "M4 4l16 16"],
     // A type this build does not know: a plain square with a question mark.
     unknown: ["M4 4h16v16H4z", "M9.75 9.5a2.25 2.25 0 1 1 3.2 2c-.6.3-.95.8-.95 1.4v.35", "M12 16.5h.01"],
     // Something else: open corners around a plus, a type still to be picked.
@@ -3177,7 +3219,15 @@ ${GUEST_UI_LOOK_CSS}`;
     const ring = h("span", { class: "oc-sdk-spinner-ring", "aria-hidden": "true" });
     let glyph = options.icon ? icon2(options.icon, 14) : null;
     let glyphName = options.icon;
+    let widthHeld = false;
     const paint2 = () => {
+      if (state.loading && el2.dataset.loading !== "true" && el2.isConnected) {
+        el2.style.minWidth = `${el2.offsetWidth}px`;
+        widthHeld = true;
+      } else if (!state.loading && widthHeld) {
+        el2.style.minWidth = "";
+        widthHeld = false;
+      }
       if (state.icon !== glyphName) {
         const next = state.icon ? icon2(state.icon, 14) : null;
         if (glyph && next) glyph.replaceWith(next);
@@ -3194,6 +3244,8 @@ ${GUEST_UI_LOOK_CSS}`;
       if (state.title) el2.title = state.title;
       else el2.removeAttribute("title");
       ring.hidden = !state.loading;
+      glyph?.toggleAttribute("data-dc-busy-hidden", Boolean(state.loading));
+      el2.toggleAttribute("data-ring-over", Boolean(state.loading) && glyph === null);
     };
     append(el2, ring, glyph, label, options.chevron ? icon2("chevron", 14) : null);
     el2.addEventListener("click", (event) => {
@@ -3410,6 +3462,36 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
 
+  // src/shared/wall-place.ts
+  var NOTE_DEFAULT_SIZE = Object.freeze({
+    note: { width: 960, height: 200 },
+    sticky: { width: 480, height: 480 },
+    section: { width: 1600, height: 1e3 }
+  });
+
+  // src/shared/sizes.ts
+  var PAPER_PX = Object.freeze({
+    letter: Object.freeze({ width: 816, height: 1056 }),
+    a4: Object.freeze({ width: 794, height: 1123 })
+  });
+  var PAPER_LABELS = Object.freeze({ letter: "Letter", a4: "A4" });
+  var SIZE_PRESETS = Object.freeze([
+    { id: "phone", label: "Phone", width: VIEWPORT_PHONE.width, height: VIEWPORT_PHONE.height, kind: "fixed" },
+    { id: "tablet", label: "Tablet", width: VIEWPORT_TABLET.width, height: VIEWPORT_TABLET.height, kind: "fixed" },
+    { id: "laptop", label: "Laptop", width: VIEWPORT_LAPTOP.width, height: VIEWPORT_LAPTOP.height, kind: "fixed" },
+    { id: "desktop", label: "Desktop", width: 1440, height: 900, kind: "fixed" },
+    { id: "social-post", label: "Social post", width: 1080, height: 1080, kind: "fixed" },
+    { id: "story", label: "Story", width: 1080, height: 1920, kind: "fixed" },
+    { id: "poster-a3", label: "Poster A3", width: 1123, height: 1587, kind: "fixed" },
+    { id: "slide", label: "Slide", width: 1920, height: 1080, kind: "fixed" },
+    { id: "letter", label: "Letter", ...PAPER_PX.letter, kind: "print", paper: "letter", orientation: "portrait" },
+    { id: "a4", label: "A4", ...PAPER_PX.a4, kind: "print", paper: "a4", orientation: "portrait" }
+  ]);
+  var morePagesText = (more2) => more2 <= 0 ? "" : more2 === 1 ? "and 1 more page" : `and ${more2.toLocaleString("en-US")} more pages`;
+  var SIZE_LABEL_MESSAGE = `A size name is 1 to ${VIEWPORT_LABEL_MAX} characters on one line.`;
+  var SIZE_BOUNDS_MESSAGE = `A size is ${VIEWPORT_WIDTH_MIN} to ${VIEWPORT_WIDTH_MAX.toLocaleString("en-US")} px wide and ${VIEWPORT_HEIGHT_MIN} to ${VIEWPORT_HEIGHT_MAX.toLocaleString("en-US")} px tall, in whole pixels.`;
+  var SIZES_CAP_MESSAGE = `A design holds up to ${VIEWPORTS_MAX} sizes, so no more can be added.`;
+
   // src/shared/agent/ownership.ts
   var OWNERSHIP_PLACEHOLDER = "0".repeat(64);
   var K = new Uint32Array([
@@ -3478,6 +3560,25 @@ ${GUEST_UI_LOOK_CSS}`;
     3204031479,
     3329325298
   ]);
+
+  // src/shared/asset-groups.ts
+  var ASSET_TILES = Object.freeze(["s", "m", "l"]);
+  var ASSET_GROUP_NAME_SENTENCE = `A group name is 1 to ${SYSTEM_ASSET_GROUP_NAME_MAX} characters on one line, with no invisible characters.`;
+  var ASSET_GROUPS_FULL = `A design system holds up to ${SYSTEM_ASSET_GROUPS_MAX} asset groups.`;
+  var KIND_OF_EXTENSION = Object.freeze({
+    svg: "picture",
+    png: "picture",
+    jpg: "picture",
+    jpeg: "picture",
+    webp: "picture",
+    gif: "picture",
+    mp4: "video",
+    webm: "video",
+    pdf: "pdf"
+  });
+
+  // src/shared/component-groups.ts
+  var COMPONENT_GROUPS_FULL = `A design system holds up to ${SYSTEM_COMPONENT_GROUPS_MAX} component groups.`;
 
   // src/shared/token-edit.ts
   var PLAIN_SHAPE = "Use a plain CSS value of up to 100 characters, without ; { } < > \\ : or *, and without url().";
@@ -3988,6 +4089,13 @@ ${GUEST_UI_LOOK_CSS}`;
   var LAYOUT_FILE_SENTENCE = "layout.json is written by Design Chamber for the user; your change may be lost.";
   var wallOverruledSentence = (screen, agentWall, userWall) => `You put "${clean(screen)}" on ${clean(agentWall)}, but the user moved it to ${clean(userWall)}. Yours is ignored.`;
   var noteEditedSentence = (text) => `The user edited the note "${clean(text)}"; your change to it is ignored.`;
+  var wallFullSentence = (wall, count, max, first) => count === 1 ? `${clean(wall)} shows up to ${num(max)} screens, so "${clean(first)}" isn't on it. Put it on another wall.` : `${clean(wall)} shows up to ${num(max)} screens, so ${num(count)} screens from "${clean(first)}" on aren't on it. Put them on another wall.`;
+  var wallHiddenSentence = (grouped, name, shown, list2) => {
+    if (grouped === "row")
+      return `Row "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list2}. Give its screens the same sizes, or take the "row" mark off to see every size.`;
+    if (grouped === "flow") return `Flow "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list2}. Give its steps the same sizes.`;
+    return `The directions of "${clean(name)}" are shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list2}. Give the directions the original's sizes.`;
+  };
   var placedScreenGoneSentence = (screen) => `${clean(screen)} had a position the user set; the screen is gone.`;
   var systemFontSentence = (design, font2, system) => `${clean(design)} uses the font "${clean(font2)}", which the system ${clean(system)} doesn't have.`;
   var hardcodedColourSentence = (design, colour, token) => `${clean(design)} hardcodes ${clean(colour)}; use ${(typeof token === "string" ? [token] : token).map((name) => `var(${clean(name)})`).join(" or ")}.`;
@@ -4000,6 +4108,16 @@ ${GUEST_UI_LOOK_CSS}`;
   var RULES = {
     "overflow-x": { severity: "error", sentence: (f, where) => `${where}: the content is ${num(f.params?.px)}px wide, wider than the ${num(f.params?.width)}px viewport.` },
     "text-clipped": { severity: "warning", sentence: (_f, where) => `${where}: some text is cut off.` },
+    // Phase 4 sizes (WP-C4): a print artboard is pictured and exported one page at a time, cut at each page edge.
+    "print-page-cut": { severity: "warning", sentence: (_f, where) => `${where}: a line of text runs across a page break, so it prints cut in half. Move it onto one page.` },
+    "print-pages-over": {
+      severity: "info",
+      sentence: (f, where) => {
+        const shown = Math.round(f.params?.max ?? 0);
+        const more2 = Math.max(0, Math.round(f.params?.count ?? 0) - shown);
+        return `${where}: the first ${num(shown)} pages are pictured, ${morePagesText(more2) || "and no more"}. Export a PDF to see the rest.`;
+      }
+    },
     "text-overlap": { severity: "warning", sentence: (_f, where) => `${where}: two pieces of text overlap.` },
     contrast: {
       severity: "error",
@@ -4335,6 +4453,14 @@ ${GUEST_UI_LOOK_CSS}`;
       severity: "info",
       sentence: (f) => f.params?.text !== void 0 ? noteEditedSentence(f.params.text) : "The user edited a note; your change to it is ignored."
     },
+    "wall-full": {
+      severity: "warning",
+      sentence: (f) => f.screen !== null && f.params?.wallTo !== void 0 && f.params.count !== void 0 && f.params.max !== void 0 ? wallFullSentence(f.params.wallTo, Math.max(1, Math.round(f.params.count)), Math.round(f.params.max), f.screen) : "A wall has more screens than it shows. Put some on another wall."
+    },
+    "wall-hidden": {
+      severity: "warning",
+      sentence: (f) => f.params?.grouped !== void 0 && f.params.rowName !== void 0 && f.params.value !== void 0 && f.params.list !== void 0 ? wallHiddenSentence(f.params.grouped, f.params.rowName, f.params.value, f.params.list) : "Some boards in a row can't be shown on the wall. Give its screens the same sizes."
+    },
     "placed-screen-gone": {
       severity: "info",
       sentence: (f) => f.screen !== null ? placedScreenGoneSentence(f.screen) : "A screen had a position the user set; the screen is gone."
@@ -4394,6 +4520,10 @@ ${GUEST_UI_LOOK_CSS}`;
       sentence: (f) => `A section is too small for its ${f.params?.count === void 0 ? "" : `${num(f.params.count)} `}items. Remove its w and h so it grows.`
     },
     "board-section-empty": { severity: "info", sentence: () => "A section is empty." },
+    "board-drawing": {
+      severity: "warning",
+      sentence: (f) => f.params?.field === "colour" ? "A drawing uses a colour the board doesn't have, so it is drawn in ink." : "A drawing has a path that can't be read, so it shows as a grey box."
+    },
     "board-media-missing": {
       severity: "error",
       // `file` is board.json when the `src` itself can't be reported: not under assets/ (or a path that leaves the
@@ -4409,6 +4539,10 @@ ${GUEST_UI_LOOK_CSS}`;
       sentence: (f) => f.params?.field === "name" ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} is not the kind of file its name says.`
     },
     "board-media-cap": { severity: "warning", sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
+    "board-part-missing": {
+      severity: "warning",
+      sentence: (f) => `A data part points at a ${f.params?.field === "page" ? "data page" : "part"} that isn't there. Use "ref": "<data page>#<part>" with a page and part that exist, or remove the item.`
+    },
     "board-fonts-missing": { severity: "warning", sentence: () => "The board fonts couldn't be read, so text in the pictures may wrap differently from the board." },
     "board-pictures-partial": {
       severity: "info",
@@ -4477,6 +4611,7 @@ ${GUEST_UI_LOOK_CSS}`;
     const flat = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/ {2,}/g, " ").trim();
     return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 1)).trimEnd()}\u2026`;
   };
+  var PNGS_MAX = Math.max(CHECK_SLICES_MAX, PRINT_WALL_PAGES_MAX);
 
   // src/ui/model/checks-model.ts
   var issueCount = (summary) => summary.counts.errors + summary.counts.warnings;

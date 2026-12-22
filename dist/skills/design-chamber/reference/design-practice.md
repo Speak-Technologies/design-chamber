@@ -20,7 +20,7 @@ Part of Design Chamber's design rules (rules/DESIGN-RULES.md §4).
 
 **Accessibility**: Semantic elements first (`header nav main section article footer button a label`); ARIA only to fill gaps. One `<h1>`, headings in order. Every input has a `<label>`; placeholders are not labels. Icon-only buttons carry `aria-label`. Images have `alt` (empty for decorative). Visible `:focus-visible` ring on everything interactive. Full keyboard path. `prefers-reduced-motion` honoured. Set `lang`.
 
-**Motion**: Animate only to explain change. UI transitions ≤300ms, ease-out; no bounce on functional elements. One orchestrated entrance beats scattered micro-effects. Always provide a `prefers-reduced-motion` fallback.
+**Motion**: The user's words win, then the project's own times and curves. In an app motion shows what happened: 120 to 320ms, ease-out, quicker on the way out, no bounce on controls. A website may also move to feel good, and a post to be noticed. A surface fixed to an edge slides in and out by it; one opened from a spot grows from it and shrinks back. Nothing snaps open, shut or away. Animate `transform` and `opacity` (a grid track for size changes). One big entrance beats scattered effects. Always write the `prefers-reduced-motion` version. When something moves, read `reference/motion.md`.
 
 **Real content**: Write copy that says what happens: verbs on buttons, plain nouns on headings. Stress the layout with real extremes (a long name, a missing value, a big number). Never leave a placeholder that looks real.
 

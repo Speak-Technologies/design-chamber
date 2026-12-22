@@ -2364,6 +2364,8 @@ ${GUEST_UI_LOOK_CSS}`;
 
   // src/shared/limits.ts
   var SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  var VIEWPORTS_MAX = 8;
+  var VIEWPORT_LABEL_MAX = 40;
   var VIEWPORT_WIDTH_MIN = 200;
   var VIEWPORT_WIDTH_MAX = 3840;
   var VIEWPORT_HEIGHT_MIN = 200;
@@ -2376,10 +2378,14 @@ ${GUEST_UI_LOOK_CSS}`;
   var UPLOAD_TTL_MS = 10 * 6e4;
   var OUTBOX_TTL_MS = 10 * 6e4;
   var OPEN_REQUEST_TTL_MS = 2 * 6e4;
+  var CHANGES_WAIT_MAX_MS = 15e3;
+  var CHANGES_BACKOFF_MIN_MS = 1e3;
+  var CHANGES_BACKOFF_MAX_MS = 1e4;
   var RENDER_DOC_MAX_BYTES = 60 * 1024 * 1024;
   var RENDER_CACHE_MAX_BYTES = 256 * 1024 * 1024;
   var GUEST_RENDER_CACHE_MAX_BYTES = 64 * 1024 * 1024;
   var RENDER_CHUNK_CONCURRENCY = 3;
+  var CHECK_SLICES_MAX = 4;
   var CHECK_RUN_BUDGET_MS = 9e4;
   var LOOSE_IMPORT_MAX_BYTES = 20 * 1024 * 1024;
   var ACTIVITY_WORKING_EXPIRY_MS = 30 * 6e4;
@@ -2401,10 +2407,15 @@ ${GUEST_UI_LOOK_CSS}`;
   var ROW_COLUMNS_MAX = 12;
   var SYSTEM_ID_PATTERN = SLUG_PATTERN;
   var SYSTEM_TOKEN_VALUE_MAX = 100;
-  var SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
+  var SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
   var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
   var SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-  var SYSTEM_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+  var SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_ASSET_GROUPS_MAX = 24;
+  var SYSTEM_ASSET_GROUP_NAME_MAX = 40;
+  var SYSTEM_COMPONENT_GROUPS_MAX = 24;
+  var SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
   var BINARY_UPLOAD_TOTAL_MAX = 28e6;
   var SCAN_TTL_MS = 10 * 6e4;
   var FOLDER_UNDO_MS = 60 * 6e4;
@@ -2432,6 +2443,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var HANDOFF_BUNDLE_BYTES_MAX = 500 * 1024 * 1024;
   var EXAMPLE_BYTES_MAX = 150 * 1024;
   var LAYOUT_JSON_MAX_BYTES = 2 * 1024 * 1024;
+  var PRINT_WALL_PAGES_MAX = 20;
   var DESIGN_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
   var DESIGN_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
   var DESIGN_MEDIA_BYTES_MAX = 200 * 1024 * 1024;
@@ -2456,6 +2468,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var BOARD_ZIP_NAMES_BYTES_MAX = 64 * 1024;
   var BOARD_TEMPLATE_BYTES_MAX = 512 * 1024;
   var BOARD_CAMERA_PAN_MAX = BOARD_COORD_MAX * 8 + 1e4;
+  var DATA_ID_PATTERN = /^[a-z][a-z0-9-]{0,47}$/;
   var DATA_JSON_MAX_BYTES = 2 * 1024 * 1024;
   var DATA_FILE_BYTES_MAX = 50 * 1024 * 1024;
   var DATA_JSON_FILE_BYTES_MAX = 20 * 1024 * 1024;
@@ -2474,7 +2487,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
 
   // src/shared/agent/context.ts
-  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 768, height: 1024 });
+  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
   var VIEWPORT_DESKTOP = Object.freeze({ id: "desktop", label: "Desktop", width: 1440, height: 900 });
 
   // src/shared/display-text.ts
@@ -2938,8 +2951,8 @@ ${GUEST_UI_LOOK_CSS}`;
       inflight.set(id, task);
       return task;
     };
-    const fetchBoard = async (id, version, scheme) => {
-      const query = { scheme };
+    const fetchBoard = async (id, version, scheme2) => {
+      const query = { scheme: scheme2 };
       if (version) query.version = version;
       const meta = await call("GET /systems/:id/board", { params: { id }, query });
       const cached = renders.get(meta.key);
@@ -2958,15 +2971,15 @@ ${GUEST_UI_LOOK_CSS}`;
       remember(doc);
       return doc;
     };
-    const loadBoard = (id, version = null, scheme = "light") => {
-      const key = `board\0${id}\0${version ?? ""}\0${scheme}`;
+    const loadBoard = (id, version = null, scheme2 = "light") => {
+      const key = `board\0${id}\0${version ?? ""}\0${scheme2}`;
       const running = inflight.get(key);
       if (running) return running;
       const task = (async () => {
         try {
-          return await fetchBoard(id, version, scheme);
+          return await fetchBoard(id, version, scheme2);
         } catch (error) {
-          if (isServiceError(error, "stale")) return fetchBoard(id, version, scheme);
+          if (isServiceError(error, "stale")) return fetchBoard(id, version, scheme2);
           throw error;
         }
       })().finally(() => inflight.delete(key));
@@ -3253,6 +3266,15 @@ ${GUEST_UI_LOOK_CSS}`;
     }
     return BAD_ASK;
   };
+  var partOf = (value) => {
+    const text = textArg(value)?.trim() ?? "";
+    return DATA_ID_PATTERN.test(text) ? text : null;
+  };
+  var parseDataCardArgs = (args) => {
+    const slug = argsFit(args) ? slugOf(args.slug) : null;
+    const part = partOf(args.part);
+    return slug === null || part === null ? { ok: false, reason: "bad-data-card" } : { ok: true, block: { name: "DataCard", slug, part } };
+  };
   var parseBlockArgs = (name, args) => {
     if (name === "DesignCard") {
       const slug = slugOf(args.slug);
@@ -3260,8 +3282,128 @@ ${GUEST_UI_LOOK_CSS}`;
     }
     if (name === "DirectionPick") return parseDirection(args);
     if (name === "SystemAsk") return parseSystemAskArgs(args);
+    if (name === "DataCard") return parseDataCardArgs(args);
     return { ok: false, reason: "unknown-block" };
   };
+
+  // src/shared/data/as-of.ts
+  var asOfLine = (iso, options) => {
+    const at = iso === null ? Number.NaN : Date.parse(iso);
+    if (!Number.isFinite(at)) return null;
+    const parts = { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    const make = (locale2, timeZone) => new Intl.DateTimeFormat(locale2, { ...parts, timeZone });
+    let format;
+    try {
+      format = make(options.locale || "en-US", options.timeZone || "UTC");
+    } catch {
+      format = make("en-GB", "UTC");
+    }
+    return `As of ${format.format(at).replace(/[\u202f\u00a0]/gu, " ")}`;
+  };
+
+  // src/ui/model/block-data-card-model.ts
+  var PART_GONE_TEXT = "This part isn\u2019t there any more.";
+  var PAGE_GONE_TEXT = "This data page isn\u2019t here any more.";
+  var BAD_ARGS_TEXT = "This card doesn\u2019t point to a part of a data page.";
+  var STALE_TEXT = "These numbers may be out of date.";
+  var NO_PICTURE_TEXT = "The picture couldn\u2019t be drawn.";
+  var REFRESH_FAILED_TEXT = "Couldn\u2019t update just now. This is the last picture.";
+  var SENTENCE_MAX = 200;
+  var pictureFailure = (error) => {
+    if (isServiceError(error, "not-found")) return "missing";
+    if (isServiceError(error, "conflict")) return { state: "unavailable", text: sentenceOf(error.message, PAGE_GONE_TEXT) };
+    if (isServiceError(error, "invalid")) return { state: "no-picture", text: sentenceOf(error.message, "This part has no picture.") };
+    return { state: "error", paused: isServiceError(error, "DISABLED") };
+  };
+  var sentenceOf = (text, fallback) => {
+    const clipped = clipText(typeof text === "string" ? text : "", SENTENCE_MAX);
+    return clipped === "" ? fallback : curlyApostrophes(clipped);
+  };
+  var PICTURE_SVG_MAX = 512 * 1024;
+  var SVG_START = /^\s*<svg[\s>]/;
+  var ACTIVE_ELEMENT = /<\s*(script|foreignObject|iframe|object|embed)\b/i;
+  var TAG = /<[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/g;
+  var HANDLER = /[\s/"']on[a-z]+\s*=/i;
+  var hasActiveContent = (svg) => {
+    if (ACTIVE_ELEMENT.test(svg)) return true;
+    let handler = false;
+    const rest = svg.replace(TAG, (tag) => {
+      if (HANDLER.test(tag.replace(/"[^"]*"|'[^']*'/g, '""'))) handler = true;
+      return "";
+    });
+    return handler || rest.includes("<");
+  };
+  var pictureSrc = (svg) => {
+    if (typeof svg !== "string" || svg.length === 0 || svg.length > PICTURE_SVG_MAX || !SVG_START.test(svg) || hasActiveContent(svg)) return null;
+    const bytes = new TextEncoder().encode(svg);
+    let binary = "";
+    for (let at = 0; at < bytes.length; at += 32768) binary += String.fromCharCode(...bytes.subarray(at, at + 32768));
+    return `data:image/svg+xml;base64,${btoa(binary)}`;
+  };
+  var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+  var unescapeXml = (text) => text.replace(/&(amp|lt|gt|quot|apos);/g, (_, name) => ENTITIES[name] ?? "");
+  var textOf = (svg, tag) => {
+    const found = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(svg.slice(0, 6e3));
+    return found?.[1] === void 0 ? "" : unescapeXml(found[1]);
+  };
+  var pictureAlt = (svg, title) => {
+    const label = clipText(textOf(svg, "title"), SENTENCE_MAX) || clipText(title, SENTENCE_MAX);
+    const description = clipText(textOf(svg, "desc"), SENTENCE_MAX * 2);
+    if (description === "" || description.startsWith(label)) return description || label;
+    return label === "" ? description : `${label}. ${description}`;
+  };
+  var PICTURE_WIDTH_MIN = 240;
+  var PICTURE_WIDTH_MAX = 520;
+  var PICTURE_HEIGHT_MAX = 200;
+  var WIDTH_STEP = 40;
+  var HEIGHT_STEP = 20;
+  var pictureSizeFor = (inner) => {
+    const wanted = Number.isFinite(inner) ? inner : PICTURE_WIDTH_MIN;
+    const width = Math.min(PICTURE_WIDTH_MAX, Math.max(PICTURE_WIDTH_MIN, Math.round(wanted / WIDTH_STEP) * WIDTH_STEP));
+    return { width, height: Math.min(PICTURE_HEIGHT_MAX, Math.round(width / 2 / HEIGHT_STEP) * HEIGHT_STEP) };
+  };
+  var PART_NOTES = {
+    empty: "This part has nothing to show yet.",
+    "no-rows": "There are no rows to show.",
+    "too-many": "This part is too big to show here. Open the data page to see it."
+  };
+  var partNote = (read) => {
+    const { state } = read.picture;
+    if (state === "ok") return read.stale === true ? STALE_TEXT : null;
+    const fixed = PART_NOTES[state];
+    if (fixed !== void 0) return fixed;
+    return read.message !== null && read.message !== "" ? sentenceOf(read.message, "This part couldn\u2019t be worked out.") : "This part couldn\u2019t be worked out. Try again in a moment.";
+  };
+  var down = (paused, phone) => paused ? { kind: "notice", icon: "alert", text: "Design Chamber is paused.", detail: "Turn it back on in Settings \u2192 Extensions, then try again.", action: "retry" } : phone ? { kind: "notice", icon: "alert", text: "Design Chamber isn\u2019t responding on your computer. Try again in a moment.", action: "retry" } : { kind: "notice", icon: "alert", text: "Design Chamber isn\u2019t responding.", detail: "It may still be starting.", action: "retry" };
+  var dataCardView = (read, size, time, phone) => {
+    switch (read.state) {
+      case "ready": {
+        const title = clipText(read.picture.title, SENTENCE_MAX);
+        const src = pictureSrc(read.picture.svg);
+        return {
+          kind: "ready",
+          title: title === "" ? "Data part" : title,
+          alt: pictureAlt(typeof read.picture.svg === "string" ? read.picture.svg : "", title),
+          src,
+          ratio: size,
+          asOf: asOfLine(read.picture.asOf, time),
+          note: src === null ? NO_PICTURE_TEXT : partNote(read)
+        };
+      }
+      case "part-gone":
+        return { kind: "notice", icon: "chart", text: PART_GONE_TEXT, action: null };
+      case "page-gone":
+        return { kind: "notice", icon: "folder", text: PAGE_GONE_TEXT, detail: "It may have been renamed or moved to the trash.", action: null };
+      case "unavailable":
+        return { kind: "notice", icon: "folder", text: read.text, action: null };
+      case "no-picture":
+        return { kind: "notice", icon: "chart", text: read.text, action: "open" };
+      case "error":
+        return down(read.paused, phone);
+    }
+  };
+  var FOLLOWED = /* @__PURE__ */ new Set(["data", "files", "design", "added", "removed"]);
+  var dataChangeTouches = (batch, slug) => batch.reset || batch.events.some((event) => event.kind === "root" || event.slug === slug && FOLLOWED.has(event.kind));
 
   // src/ui/components/dom.ts
   var h = (tag, attrs = null, ...children) => {
@@ -3292,6 +3434,8 @@ ${GUEST_UI_LOOK_CSS}`;
     plus: ["M5 12h14", "M12 5v14"],
     minus: ["M5 12h14"],
     more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+    repeat: ["m17 2 4 4-4 4", "M3 11v-1a4 4 0 0 1 4-4h14", "m7 22-4-4 4-4", "M21 13v1a4 4 0 0 1-4 4H3"],
+    grip: ["M9 5h.01", "M9 12h.01", "M9 19h.01", "M15 5h.01", "M15 12h.01", "M15 19h.01"],
     chevron: ["m6 9 6 6 6-6"],
     close: ["M18 6 6 18", "m6 6 12 12"],
     check: ["M20 6 9 17l-5-5"],
@@ -3309,6 +3453,16 @@ ${GUEST_UI_LOOK_CSS}`;
     external: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "m15 3 6 0 0 6", "M10 14 21 3"],
     cursor: ["M4 4l7.07 16.97 2.51-7.39 7.39-2.51L4 4z"],
     play: ["m7 4 13 8-13 8z"],
+    // Read aloud (Phase 4 Data WP-D6): a speaker with sound waves (pause is shared with video, below).
+    speaker: ["M11 5 6 9H3v6h3l5 4z", "M15.5 8.5a5 5 0 0 1 0 7", "M18.5 5.5a9 9 0 0 1 0 13"],
+    pause: ["M8 5v14", "M16 5v14"],
+    // A speaker, with sound waves or crossed out.
+    sound: ["M4 9h4l5-4v14l-5-4H4z", "M16.5 8.5a5 5 0 0 1 0 7", "M19 6a8.5 8.5 0 0 1 0 12"],
+    mute: ["M4 9h4l5-4v14l-5-4H4z", "m16 9 5 6", "m21 9-5 6"],
+    // A grid of cells with a header row.
+    table: ["M3 5h18v14H3z", "M3 10h18", "M3 15h18", "M10 5v14"],
+    // Something going up into a tray.
+    upload: ["M12 15V4", "m7 9 5-5 5 5", "M4 15v4h16v-4"],
     fit: ["M8 3H5a2 2 0 0 0-2 2v3", "M21 8V5a2 2 0 0 0-2-2h-3", "M3 16v3a2 2 0 0 0 2 2h3", "M16 21h3a2 2 0 0 0 2-2v-3"],
     sidebar: ["M4 5h16v14H4z", "M9 5v14"],
     folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
@@ -3342,6 +3496,11 @@ ${GUEST_UI_LOOK_CSS}`;
     document: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
     // Three sliders with their knobs: the Tweaks button.
     tune: ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M2 14h4", "M10 8h4", "M18 16h4"],
+    // A paint brush: the Properties panel (hand styling, Phase 4 C-5a).
+    brush: ["M18.4 2.6a2.1 2.1 0 0 1 3 3L14 13l-3-3z", "M11 10 9.5 11.5a2 2 0 0 0 0 2.8l.2.2a2 2 0 0 0 2.8 0L14 13", "M9.5 14.5c-1.7 0-3 1.3-3 3 0 1.2-.8 2.5-3.5 3 1 .6 2.3 1 3.5 1 2.8 0 5-2.2 5-5"],
+    // Arrows for Move up and Move down in Arrange.
+    "arrow-up": ["M12 19V5", "m5 12 7-7 7 7"],
+    "arrow-down": ["M12 5v14", "m19 12-7 7-7-7"],
     // Type marks (Phase 4 library types): drawn to read at 16 px by shape alone, never by colour.
     // Data: three bars on a baseline.
     chart: ["M4 20h16", "M7 16v-5", "M12 16V6", "M17 16v-8"],
@@ -3360,6 +3519,15 @@ ${GUEST_UI_LOOK_CSS}`;
     // A right-angle connector with an arrow head, and a plain line.
     connector: ["M4 17h6a2 2 0 0 0 2-2V9a2 2 0 0 1 2-2h6", "m17 4 3 3-3 3"],
     line: ["M5 19 19 5"],
+    // How a connector runs (W3): straight with a head, and one smooth curve with a head (the right-angle one is `connector`).
+    "route-straight": ["M5 19 19 5", "M13 5h6v6"],
+    "route-curved": ["M4 18c8 0 8-12 15-12", "m16 3 3 3-3 3"],
+    // Draw (a pen nib), Eraser (a block at an angle) and Stickers (a face), the W3 tools.
+    draw: ["M12 19l7-7 3 3-7 7-3-3z", "M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z", "M2 2l7.6 7.6", "M11 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"],
+    eraser: ["m7 21-4.3-4.3a2 2 0 0 1 0-2.8l9.6-9.6a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 21", "M22 21H7", "m5 11 9 9"],
+    stickers: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"],
+    // A shape that is not one of the first four: a hexagon.
+    "shape-more": ["M8 4h8l5 8-5 8H8l-5-8z"],
     // Mind map (WP-W4-B): a central box with three branches curving out to the right.
     mindmap: ["M3 10h6v4H3z", "M9 12c3 0 3-6 6-6h1", "M9 12h7", "M9 12c3 0 3 6 6 6h1", "M18 5h3v2h-3z", "M18 11h3v2h-3z", "M18 17h3v2h-3z"],
     // A topic with a new one beside it (a child) or under it (a sibling).
@@ -3375,6 +3543,13 @@ ${GUEST_UI_LOOK_CSS}`;
     "align-left": ["M4 6h16", "M4 10h10", "M4 14h16", "M4 18h10"],
     "align-center": ["M4 6h16", "M7 10h10", "M4 14h16", "M7 18h10"],
     "align-right": ["M4 6h16", "M10 10h10", "M4 14h16", "M10 18h10"],
+    // Organising a board (WP-W5): find (a magnifier), the minimap (a small map with its view frame), nested pages (a
+    // tree), arrange (three boxes on a shared line) and a broken link (the link with a slash).
+    search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "m21 21-5-5"],
+    minimap: ["M3 5h18v14H3z", "M13 9h5v6h-5z"],
+    tree: ["M5 4h6v4H5z", "M13 10h6v4h-6z", "M13 17h6v3h-6z", "M8 8v10", "M8 12h5", "M8 18h5"],
+    arrange: ["M4 4v16", "M8 6h10v4H8z", "M8 14h6v4H8z"],
+    unlink: ["M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1", "M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1", "M4 4l16 16"],
     // A type this build does not know: a plain square with a question mark.
     unknown: ["M4 4h16v16H4z", "M9.75 9.5a2.25 2.25 0 1 1 3.2 2c-.6.3-.95.8-.95 1.4v.35", "M12 16.5h.01"],
     // Something else: open corners around a plus, a type still to be picked.
@@ -3513,6 +3688,36 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
 
+  // src/shared/wall-place.ts
+  var NOTE_DEFAULT_SIZE = Object.freeze({
+    note: { width: 960, height: 200 },
+    sticky: { width: 480, height: 480 },
+    section: { width: 1600, height: 1e3 }
+  });
+
+  // src/shared/sizes.ts
+  var PAPER_PX = Object.freeze({
+    letter: Object.freeze({ width: 816, height: 1056 }),
+    a4: Object.freeze({ width: 794, height: 1123 })
+  });
+  var PAPER_LABELS = Object.freeze({ letter: "Letter", a4: "A4" });
+  var SIZE_PRESETS = Object.freeze([
+    { id: "phone", label: "Phone", width: VIEWPORT_PHONE.width, height: VIEWPORT_PHONE.height, kind: "fixed" },
+    { id: "tablet", label: "Tablet", width: VIEWPORT_TABLET.width, height: VIEWPORT_TABLET.height, kind: "fixed" },
+    { id: "laptop", label: "Laptop", width: VIEWPORT_LAPTOP.width, height: VIEWPORT_LAPTOP.height, kind: "fixed" },
+    { id: "desktop", label: "Desktop", width: 1440, height: 900, kind: "fixed" },
+    { id: "social-post", label: "Social post", width: 1080, height: 1080, kind: "fixed" },
+    { id: "story", label: "Story", width: 1080, height: 1920, kind: "fixed" },
+    { id: "poster-a3", label: "Poster A3", width: 1123, height: 1587, kind: "fixed" },
+    { id: "slide", label: "Slide", width: 1920, height: 1080, kind: "fixed" },
+    { id: "letter", label: "Letter", ...PAPER_PX.letter, kind: "print", paper: "letter", orientation: "portrait" },
+    { id: "a4", label: "A4", ...PAPER_PX.a4, kind: "print", paper: "a4", orientation: "portrait" }
+  ]);
+  var morePagesText = (more) => more <= 0 ? "" : more === 1 ? "and 1 more page" : `and ${more.toLocaleString("en-US")} more pages`;
+  var SIZE_LABEL_MESSAGE = `A size name is 1 to ${VIEWPORT_LABEL_MAX} characters on one line.`;
+  var SIZE_BOUNDS_MESSAGE = `A size is ${VIEWPORT_WIDTH_MIN} to ${VIEWPORT_WIDTH_MAX.toLocaleString("en-US")} px wide and ${VIEWPORT_HEIGHT_MIN} to ${VIEWPORT_HEIGHT_MAX.toLocaleString("en-US")} px tall, in whole pixels.`;
+  var SIZES_CAP_MESSAGE = `A design holds up to ${VIEWPORTS_MAX} sizes, so no more can be added.`;
+
   // src/shared/agent/ownership.ts
   var OWNERSHIP_PLACEHOLDER = "0".repeat(64);
   var K = new Uint32Array([
@@ -3581,6 +3786,25 @@ ${GUEST_UI_LOOK_CSS}`;
     3204031479,
     3329325298
   ]);
+
+  // src/shared/asset-groups.ts
+  var ASSET_TILES = Object.freeze(["s", "m", "l"]);
+  var ASSET_GROUP_NAME_SENTENCE = `A group name is 1 to ${SYSTEM_ASSET_GROUP_NAME_MAX} characters on one line, with no invisible characters.`;
+  var ASSET_GROUPS_FULL = `A design system holds up to ${SYSTEM_ASSET_GROUPS_MAX} asset groups.`;
+  var KIND_OF_EXTENSION = Object.freeze({
+    svg: "picture",
+    png: "picture",
+    jpg: "picture",
+    jpeg: "picture",
+    webp: "picture",
+    gif: "picture",
+    mp4: "video",
+    webm: "video",
+    pdf: "pdf"
+  });
+
+  // src/shared/component-groups.ts
+  var COMPONENT_GROUPS_FULL = `A design system holds up to ${SYSTEM_COMPONENT_GROUPS_MAX} component groups.`;
 
   // src/shared/token-edit.ts
   var PLAIN_SHAPE = "Use a plain CSS value of up to 100 characters, without ; { } < > \\ : or *, and without url().";
@@ -3806,11 +4030,11 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
   var validateTokenValue = (section, field2, text) => {
-    const shape = field2 === null ? SECTION_SHAPES[section] : FIELD_SHAPES[field2];
-    if (!passesRuleOne(text, field2 === null && section === "motion" ? MOTION_FUNCTIONS : void 0)) return { ok: false, sentence: shape };
+    const shape2 = field2 === null ? SECTION_SHAPES[section] : FIELD_SHAPES[field2];
+    if (!passesRuleOne(text, field2 === null && section === "motion" ? MOTION_FUNCTIONS : void 0)) return { ok: false, sentence: shape2 };
     if (FORMULA_PATTERN.test(text)) return { ok: true, formula: true };
     const valid = field2 === null ? sectionValid(section, text) : fieldValid(field2, text);
-    return valid ? { ok: true, formula: false } : { ok: false, sentence: shape };
+    return valid ? { ok: true, formula: false } : { ok: false, sentence: shape2 };
   };
   var classifyToken = (name, value) => {
     const text = value.trim();
@@ -4091,6 +4315,13 @@ ${GUEST_UI_LOOK_CSS}`;
   var LAYOUT_FILE_SENTENCE = "layout.json is written by Design Chamber for the user; your change may be lost.";
   var wallOverruledSentence = (screen, agentWall, userWall) => `You put "${clean(screen)}" on ${clean(agentWall)}, but the user moved it to ${clean(userWall)}. Yours is ignored.`;
   var noteEditedSentence = (text) => `The user edited the note "${clean(text)}"; your change to it is ignored.`;
+  var wallFullSentence = (wall, count, max, first) => count === 1 ? `${clean(wall)} shows up to ${num(max)} screens, so "${clean(first)}" isn't on it. Put it on another wall.` : `${clean(wall)} shows up to ${num(max)} screens, so ${num(count)} screens from "${clean(first)}" on aren't on it. Put them on another wall.`;
+  var wallHiddenSentence = (grouped, name, shown, list) => {
+    if (grouped === "row")
+      return `Row "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give its screens the same sizes, or take the "row" mark off to see every size.`;
+    if (grouped === "flow") return `Flow "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give its steps the same sizes.`;
+    return `The directions of "${clean(name)}" are shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give the directions the original's sizes.`;
+  };
   var placedScreenGoneSentence = (screen) => `${clean(screen)} had a position the user set; the screen is gone.`;
   var systemFontSentence = (design, font2, system) => `${clean(design)} uses the font "${clean(font2)}", which the system ${clean(system)} doesn't have.`;
   var hardcodedColourSentence = (design, colour, token) => `${clean(design)} hardcodes ${clean(colour)}; use ${(typeof token === "string" ? [token] : token).map((name) => `var(${clean(name)})`).join(" or ")}.`;
@@ -4103,6 +4334,16 @@ ${GUEST_UI_LOOK_CSS}`;
   var RULES = {
     "overflow-x": { severity: "error", sentence: (f, where) => `${where}: the content is ${num(f.params?.px)}px wide, wider than the ${num(f.params?.width)}px viewport.` },
     "text-clipped": { severity: "warning", sentence: (_f, where) => `${where}: some text is cut off.` },
+    // Phase 4 sizes (WP-C4): a print artboard is pictured and exported one page at a time, cut at each page edge.
+    "print-page-cut": { severity: "warning", sentence: (_f, where) => `${where}: a line of text runs across a page break, so it prints cut in half. Move it onto one page.` },
+    "print-pages-over": {
+      severity: "info",
+      sentence: (f, where) => {
+        const shown = Math.round(f.params?.max ?? 0);
+        const more = Math.max(0, Math.round(f.params?.count ?? 0) - shown);
+        return `${where}: the first ${num(shown)} pages are pictured, ${morePagesText(more) || "and no more"}. Export a PDF to see the rest.`;
+      }
+    },
     "text-overlap": { severity: "warning", sentence: (_f, where) => `${where}: two pieces of text overlap.` },
     contrast: {
       severity: "error",
@@ -4364,8 +4605,8 @@ ${GUEST_UI_LOOK_CSS}`;
       severity: "warning",
       sentence: (f) => {
         const count = Math.max(1, Math.round(f.params?.count ?? 1));
-        const scheme = f.params?.scheme === "dark" ? "dark" : "light";
-        return count === 1 ? `1 colour pair is under its contrast level on the ${scheme} scheme.` : `${num(count)} colour pairs are under their contrast level on the ${scheme} scheme.`;
+        const scheme2 = f.params?.scheme === "dark" ? "dark" : "light";
+        return count === 1 ? `1 colour pair is under its contrast level on the ${scheme2} scheme.` : `${num(count)} colour pairs are under their contrast level on the ${scheme2} scheme.`;
       }
     },
     "system-coverage-gap": {
@@ -4438,6 +4679,14 @@ ${GUEST_UI_LOOK_CSS}`;
       severity: "info",
       sentence: (f) => f.params?.text !== void 0 ? noteEditedSentence(f.params.text) : "The user edited a note; your change to it is ignored."
     },
+    "wall-full": {
+      severity: "warning",
+      sentence: (f) => f.screen !== null && f.params?.wallTo !== void 0 && f.params.count !== void 0 && f.params.max !== void 0 ? wallFullSentence(f.params.wallTo, Math.max(1, Math.round(f.params.count)), Math.round(f.params.max), f.screen) : "A wall has more screens than it shows. Put some on another wall."
+    },
+    "wall-hidden": {
+      severity: "warning",
+      sentence: (f) => f.params?.grouped !== void 0 && f.params.rowName !== void 0 && f.params.value !== void 0 && f.params.list !== void 0 ? wallHiddenSentence(f.params.grouped, f.params.rowName, f.params.value, f.params.list) : "Some boards in a row can't be shown on the wall. Give its screens the same sizes."
+    },
     "placed-screen-gone": {
       severity: "info",
       sentence: (f) => f.screen !== null ? placedScreenGoneSentence(f.screen) : "A screen had a position the user set; the screen is gone."
@@ -4497,6 +4746,10 @@ ${GUEST_UI_LOOK_CSS}`;
       sentence: (f) => `A section is too small for its ${f.params?.count === void 0 ? "" : `${num(f.params.count)} `}items. Remove its w and h so it grows.`
     },
     "board-section-empty": { severity: "info", sentence: () => "A section is empty." },
+    "board-drawing": {
+      severity: "warning",
+      sentence: (f) => f.params?.field === "colour" ? "A drawing uses a colour the board doesn't have, so it is drawn in ink." : "A drawing has a path that can't be read, so it shows as a grey box."
+    },
     "board-media-missing": {
       severity: "error",
       // `file` is board.json when the `src` itself can't be reported: not under assets/ (or a path that leaves the
@@ -4512,6 +4765,10 @@ ${GUEST_UI_LOOK_CSS}`;
       sentence: (f) => f.params?.field === "name" ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} is not the kind of file its name says.`
     },
     "board-media-cap": { severity: "warning", sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
+    "board-part-missing": {
+      severity: "warning",
+      sentence: (f) => `A data part points at a ${f.params?.field === "page" ? "data page" : "part"} that isn't there. Use "ref": "<data page>#<part>" with a page and part that exist, or remove the item.`
+    },
     "board-fonts-missing": { severity: "warning", sentence: () => "The board fonts couldn't be read, so text in the pictures may wrap differently from the board." },
     "board-pictures-partial": {
       severity: "info",
@@ -4565,8 +4822,8 @@ ${GUEST_UI_LOOK_CSS}`;
     "data-theme-stand-in": {
       severity: "info",
       sentence: (f) => {
-        const scheme = f.params?.scheme === "dark" ? "dark" : "light";
-        return `Drawn with a stand-in ${scheme} theme; open Design Chamber once in ${scheme} mode to use yours.`;
+        const scheme2 = f.params?.scheme === "dark" ? "dark" : "light";
+        return `Drawn with a stand-in ${scheme2} theme; open Design Chamber once in ${scheme2} mode to use yours.`;
       }
     },
     "data-locale-stand-in": {
@@ -4580,6 +4837,7 @@ ${GUEST_UI_LOOK_CSS}`;
     const flat = text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/ {2,}/g, " ").trim();
     return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 1)).trimEnd()}\u2026`;
   };
+  var PNGS_MAX = Math.max(CHECK_SLICES_MAX, PRINT_WALL_PAGES_MAX);
 
   // src/ui/model/checks-model.ts
   var issueCount = (summary) => summary.counts.errors + summary.counts.warnings;
@@ -4797,10 +5055,10 @@ ${GUEST_UI_LOOK_CSS}`;
     const showError = (paused) => {
       clear();
       const device2 = ctx2.device();
-      const down = device2.form === "phone" ? { text: openHelp(device2, ctx2.panelOnPhone).serviceDown } : { text: "Design Chamber isn\u2019t responding.", detail: "It may still be starting." };
+      const down2 = device2.form === "phone" ? { text: openHelp(device2, ctx2.panelOnPhone).serviceDown } : { text: "Design Chamber isn\u2019t responding.", detail: "It may still be starting." };
       root2.append(
         notice(
-          paused ? { icon: "alert", text: "Design Chamber is paused.", detail: "Turn it back on in Settings \u2192 Extensions, then try again.", action: { label: "Try again", onClick: load } } : { icon: "alert", ...down, action: { label: "Try again", onClick: load } }
+          paused ? { icon: "alert", text: "Design Chamber is paused.", detail: "Turn it back on in Settings \u2192 Extensions, then try again.", action: { label: "Try again", onClick: load } } : { icon: "alert", ...down2, action: { label: "Try again", onClick: load } }
         )
       );
     };
@@ -4899,6 +5157,329 @@ ${GUEST_UI_LOOK_CSS}`;
       update: () => void 0,
       dispose: () => {
         disposed = true;
+        clear();
+      }
+    };
+  };
+
+  // src/guest/changes.ts
+  var documentVisibility = () => {
+    if (typeof document === "undefined") return null;
+    return {
+      hidden: () => document.hidden,
+      onChange: (listener) => {
+        document.addEventListener("visibilitychange", listener);
+        return () => document.removeEventListener("visibilitychange", listener);
+      }
+    };
+  };
+  var defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  var nextBackoff = (current2) => Math.min(CHANGES_BACKOFF_MAX_MS, Math.max(CHANGES_BACKOFF_MIN_MS, current2 * 2));
+  var createChangeFeed = (client, options = {}) => {
+    const wait = Math.min(options.waitMs ?? CHANGES_WAIT_MAX_MS, CHANGES_WAIT_MAX_MS);
+    const sleep = options.sleep ?? defaultSleep;
+    const visibility = options.visibility === void 0 ? documentVisibility() : options.visibility;
+    const listeners = /* @__PURE__ */ new Set();
+    const statusListeners = /* @__PURE__ */ new Set();
+    let since = 0;
+    let epoch = "";
+    let generation = 0;
+    let running = false;
+    let status = { state: "stopped", error: null, retryInMs: null };
+    let wakeVisible = null;
+    let unwatchVisibility = null;
+    const setStatus = (next) => {
+      status = next;
+      for (const listener of [...statusListeners]) listener(next);
+    };
+    const whenVisible = () => new Promise((resolve) => {
+      if (!visibility || !visibility.hidden()) return resolve();
+      wakeVisible = resolve;
+    });
+    const loop = async (mine) => {
+      let backoff = CHANGES_BACKOFF_MIN_MS;
+      while (running && mine === generation) {
+        if (visibility?.hidden()) {
+          setStatus({ state: "paused", error: null, retryInMs: null });
+          await whenVisible();
+          continue;
+        }
+        try {
+          const answer = await client.call("GET /changes", { query: { since: String(since), epoch, wait: String(wait) } });
+          if (!running || mine !== generation) return;
+          backoff = CHANGES_BACKOFF_MIN_MS;
+          if (status.state !== "live") setStatus({ state: "live", error: null, retryInMs: null });
+          const batch = { reset: answer.reset, events: answer.events, epoch: answer.epoch, seq: answer.seq };
+          since = answer.seq;
+          epoch = answer.epoch;
+          if (batch.reset || batch.events.length > 0) for (const listener of [...listeners]) listener(batch);
+        } catch (error) {
+          if (!running || mine !== generation) return;
+          setStatus({ state: "retrying", error: toServiceError(error), retryInMs: backoff });
+          await sleep(backoff);
+          backoff = nextBackoff(backoff);
+        }
+      }
+    };
+    return {
+      start: () => {
+        if (running) return;
+        running = true;
+        generation += 1;
+        setStatus({ state: "connecting", error: null, retryInMs: null });
+        unwatchVisibility = visibility?.onChange(() => {
+          if (!visibility.hidden() && wakeVisible) {
+            const wake = wakeVisible;
+            wakeVisible = null;
+            wake();
+          }
+        }) ?? null;
+        void loop(generation);
+      },
+      stop: () => {
+        if (!running) return;
+        running = false;
+        generation += 1;
+        unwatchVisibility?.();
+        unwatchVisibility = null;
+        const wake = wakeVisible;
+        wakeVisible = null;
+        wake?.();
+        setStatus({ state: "stopped", error: null, retryInMs: null });
+      },
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      onStatus: (listener) => {
+        statusListeners.add(listener);
+        return () => statusListeners.delete(listener);
+      },
+      status: () => status
+    };
+  };
+
+  // src/ui/blocks/data-card-data.ts
+  var readPart = async (client, ask) => {
+    const { slug, part, size, scheme: scheme2 } = ask;
+    if (!SLUG_PATTERN.test(slug) || !DATA_ID_PATTERN.test(part)) return { state: "part-gone" };
+    const result = client.call("POST /data/:slug/query", { params: { slug }, body: { filters: {}, view: "dashboard", parts: [part] } }).then((answer) => answer.results.find((one) => one.part === part) ?? null, () => void 0);
+    try {
+      const picture = await client.call("GET /data/:slug/parts/:part/picture", {
+        params: { slug, part },
+        query: { scheme: scheme2, width: String(size.width), height: String(size.height) }
+      });
+      const own = await result;
+      if (own?.state === "gone") return { state: "part-gone" };
+      return { state: "ready", picture, stale: own ? own.stale : null, message: own ? own.message : null };
+    } catch (error) {
+      const failure = pictureFailure(error);
+      if (failure !== "missing") return failure;
+      return whichIsGone(client, slug);
+    }
+  };
+  var whichIsGone = async (client, slug) => {
+    try {
+      await client.call("GET /data/:slug", { params: { slug } });
+      return { state: "part-gone" };
+    } catch (error) {
+      if (isServiceError(error, "not-found")) return { state: "page-gone" };
+      const failure = pictureFailure(error);
+      return failure === "missing" ? { state: "page-gone" } : failure;
+    }
+  };
+
+  // src/ui/blocks/data-card.ts
+  var FOLLOW_WAIT_MS = 200;
+  var CHROME_PX = 26;
+  var timeZoneNow = () => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  };
+  var shape = (frame2, size) => {
+    frame2.style.setProperty("--dcb-ratio", `${size.width} / ${size.height}`);
+  };
+  var mountDataCard = (root2, ctx2, slug, part) => {
+    let disposed = false;
+    let busy = false;
+    let again = false;
+    let synced = false;
+    let failed = false;
+    let firstRead = true;
+    let timer = null;
+    let shown = null;
+    let drawn2 = null;
+    let lastGood = null;
+    const titleId = `dcb-title-${slug}-${part}`;
+    const time = () => ({ locale: ctx2.locale(), timeZone: timeZoneNow() });
+    const sizeNow = () => pictureSizeFor(root2.clientWidth - CHROME_PX);
+    const clear = () => {
+      shown = null;
+      root2.replaceChildren();
+    };
+    const showLoading = () => {
+      clear();
+      const size = sizeNow();
+      const frame2 = h("div", { class: "dcb-data-pic", "data-state": "loading", "aria-hidden": "true" });
+      shape(frame2, size);
+      const spot = h("span", { class: "dcb-preview-spin" });
+      frame2.append(spot);
+      root2.append(
+        h(
+          "article",
+          { class: "dcb-block dcb-data", "data-state": "loading", "aria-busy": "true", "aria-label": "Loading data part" },
+          frame2,
+          h("div", { class: "dcb-data-foot", "aria-hidden": "true" }, h("span", { class: "dcb-skel", "data-size": "line" }), h("span", { class: "dcb-skel", "data-size": "button" }))
+        )
+      );
+      mountSpinner(spot, { size: "sm" });
+    };
+    const showNotice = (view2) => {
+      clear();
+      const action = view2.action === "retry" ? { label: "Try again", onClick: () => request(true) } : view2.action === "open" ? { label: "Open", onClick: () => void open() } : void 0;
+      root2.append(notice({ icon: view2.icon, text: view2.text, ...view2.detail === void 0 ? {} : { detail: view2.detail }, ...action === void 0 ? {} : { action } }));
+    };
+    const buildReady = (view2) => {
+      clear();
+      const frame2 = h("div", { class: "dcb-data-pic", "data-state": "ready" });
+      const title = h("span", { class: "dcb-sr", id: titleId }, view2.title);
+      const asOf = h("p", { class: "dcb-data-asof" });
+      const note2 = h("p", { class: "dcb-data-note", role: "status" });
+      const openSlot = h("span", { class: "dcb-action" });
+      const article = h("article", { class: "dcb-block dcb-data", "data-state": "ready", "aria-labelledby": titleId }, title, frame2, h("div", { class: "dcb-data-foot" }, h("div", { class: "dcb-data-meta" }, asOf, note2), openSlot));
+      root2.append(article);
+      const handle = mountButton(openSlot, { label: "Open", variant: "default", size: "sm", onClick: () => void open() });
+      const button2 = openSlot.querySelector("button");
+      button2?.setAttribute("data-emphasis", "primary");
+      button2?.setAttribute("aria-describedby", titleId);
+      return { article, frame: frame2, img: null, asOf, note: note2, title, open: handle };
+    };
+    const showReady = (view2) => {
+      const card = shown ?? buildReady(view2);
+      shown = card;
+      card.title.textContent = view2.title;
+      shape(card.frame, view2.ratio);
+      if (view2.src === null) {
+        card.img?.remove();
+        card.img = null;
+        card.frame.dataset.state = "empty";
+      } else {
+        if (card.img === null) {
+          card.img = h("img", { alt: "", draggable: "false", decoding: "async" });
+          card.frame.replaceChildren(card.img);
+        }
+        card.img.alt = view2.alt;
+        card.img.width = view2.ratio.width;
+        card.img.height = view2.ratio.height;
+        card.img.src = view2.src;
+        card.frame.dataset.state = "ready";
+      }
+      card.asOf.textContent = view2.asOf ?? "";
+      card.asOf.hidden = view2.asOf === null;
+      card.note.textContent = view2.note ?? "";
+      card.note.hidden = view2.note === null;
+    };
+    const apply = (read) => {
+      const size = drawn2?.size ?? sizeNow();
+      const phone = ctx2.device().form === "phone";
+      if (read.state === "ready" && read.picture.state === "ok") lastGood = read;
+      if (read.state === "ready" && read.picture.state === "error" && lastGood !== null) {
+        const kept = dataCardView(lastGood, size, time(), phone);
+        if (kept.kind === "ready") {
+          showReady({ ...kept, note: partNote(read) });
+          return;
+        }
+      }
+      const view2 = dataCardView(read, size, time(), phone);
+      if (view2.kind === "notice") showNotice(view2);
+      else showReady(view2);
+    };
+    const run = async () => {
+      busy = true;
+      const first = firstRead;
+      firstRead = false;
+      const size = sizeNow();
+      const scheme2 = ctx2.scheme();
+      const read = await readPart(ctx2.client, { slug, part, size, scheme: scheme2 });
+      busy = false;
+      if (disposed) return;
+      failed = read.state === "error";
+      if (read.state === "error" && shown !== null) {
+        shown.note.textContent = REFRESH_FAILED_TEXT;
+        shown.note.hidden = false;
+      } else {
+        drawn2 = { size, scheme: scheme2 };
+        apply(read);
+      }
+      if (first && failed && synced) again = true;
+      if (again) {
+        again = false;
+        void run();
+      }
+    };
+    function request(now) {
+      if (disposed) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      const go = () => {
+        timer = null;
+        if (busy) {
+          again = true;
+          return;
+        }
+        if (shown === null) showLoading();
+        void run();
+      };
+      if (now) go();
+      else timer = setTimeout(go, FOLLOW_WAIT_MS);
+    }
+    let opening = false;
+    const open = async () => {
+      if (opening || disposed) return;
+      opening = true;
+      shown?.open?.update({ loading: true });
+      try {
+        const outcome = await openInRail({ client: ctx2.client, host: ctx2.host }, slug, "view");
+        if (outcome === "gone") request(true);
+        else if (outcome === "not-here") ctx2.toast("info", openHelp(ctx2.device(), ctx2.panelOnPhone).notHere);
+      } catch (error) {
+        ctx2.toast("error", `Couldn\u2019t open the data page. ${errorText2(error)}`);
+      } finally {
+        opening = false;
+        shown?.open?.update({ loading: false });
+      }
+    };
+    const feed = createChangeFeed(ctx2.client);
+    const unfollow = feed.subscribe((batch) => {
+      if (!synced) {
+        synced = true;
+        if (failed && batch.reset) request(false);
+        return;
+      }
+      if (dataChangeTouches(batch, slug)) request(false);
+    });
+    const unTheme = ctx2.onTheme(() => request(false));
+    const watcher = new ResizeObserver(() => {
+      if (drawn2 === null) return;
+      const now = sizeNow();
+      if (now.width !== drawn2.size.width) request(false);
+    });
+    watcher.observe(root2);
+    request(true);
+    feed.start();
+    return {
+      update: () => void 0,
+      dispose: () => {
+        disposed = true;
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+        unfollow();
+        unTheme();
+        feed.stop();
+        watcher.disconnect();
         clear();
       }
     };
@@ -5758,6 +6339,18 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
+  // src/ui/components/fields.ts
+  var textField = (root2, props) => {
+    const field2 = mountTextField(root2, {
+      ...props,
+      onChange: (next) => {
+        field2.update({ value: next });
+        props.onChange(next);
+      }
+    });
+    return field2;
+  };
+
   // src/ui/blocks/system-ask-interview.ts
   var NOTHING_TO_ANSWER = "There is nothing to answer here. Reply in the chat.";
   var mountInterview = (root2, ctx2, ask, set, answered) => {
@@ -5886,7 +6479,7 @@ ${GUEST_UI_LOOK_CSS}`;
       const noteSlot = h("div", { class: "dcb-ask-note" });
       body.append(noteSlot);
       noteField = own(
-        mountTextField(noteSlot, {
+        textField(noteSlot, {
           label: "Add a note (optional)",
           value: note2,
           multiline: true,
@@ -6043,6 +6636,9 @@ ${GUEST_UI_LOOK_CSS}`;
   var guestHost = getGuestHost();
   var serviceClient = createServiceClient(guestHost.client);
   var device = DESKTOP_DEVICE;
+  var scheme = "light";
+  var locale = "";
+  var themeListeners = /* @__PURE__ */ new Set();
   var ctx = {
     client: serviceClient,
     host: guestHost.client,
@@ -6051,7 +6647,13 @@ ${GUEST_UI_LOOK_CSS}`;
     },
     openSystemPreview: (systemId, which) => openSystemInRail({ client: serviceClient, host: guestHost.client }, systemId, which === "living-page-preview" ? "preview" : "board"),
     device: () => device,
-    panelOnPhone: true
+    panelOnPhone: true,
+    scheme: () => scheme,
+    locale: () => locale,
+    onTheme: (listener) => {
+      themeListeners.add(listener);
+      return () => void themeListeners.delete(listener);
+    }
   };
   mountSpinner(document.createElement("div")).dispose();
   guestHost.ready.subscribe((context) => {
@@ -6060,6 +6662,12 @@ ${GUEST_UI_LOOK_CSS}`;
     device = deviceOf(context);
     applyDevice(device, document.documentElement);
     document.documentElement.lang = context.locale;
+    locale = context.locale;
+    const next = context.theme?.mode === "dark" ? "dark" : "light";
+    if (next !== scheme) {
+      scheme = next;
+      for (const listener of [...themeListeners]) listener();
+    }
   });
   var lastHeight = -1;
   new ResizeObserver(() => {
@@ -6078,13 +6686,13 @@ ${GUEST_UI_LOOK_CSS}`;
         blockRoot.replaceChildren();
         return null;
       }
-      blockRoot.replaceChildren(
-        parsed.reason === "bad-slug" ? notice({ icon: "alert", text: "This card doesn\u2019t point to a design." }) : parsed.reason === "bad-system-ask" ? notice({ icon: "alert", text: "This question couldn\u2019t be read. Answer in the chat instead." }) : notice({ icon: "alert", text: "This question has no options to pick from." })
-      );
+      const sentence = parsed.reason === "bad-slug" ? "This card doesn\u2019t point to a design." : parsed.reason === "bad-data-card" ? BAD_ARGS_TEXT : parsed.reason === "bad-system-ask" ? "This question couldn\u2019t be read. Answer in the chat instead." : "This question has no options to pick from.";
+      blockRoot.replaceChildren(notice({ icon: "alert", text: sentence }));
       return null;
     }
     const { block } = parsed;
     if (block.name === "DesignCard") return mountDesignCard(blockRoot, ctx, block.slug);
+    if (block.name === "DataCard") return mountDataCard(blockRoot, ctx, block.slug, block.part);
     if (block.name === "SystemAsk") return mountSystemAsk(blockRoot, ctx, block.ask, define_DC_SYSTEM_QUESTIONS_default, call.answered);
     return mountDirectionPick(blockRoot, ctx, block.question, block.options, call.answered);
   };

@@ -2323,10 +2323,12 @@ ${GUEST_UI_LOOK_CSS}`;
   var STATUS_RECENT_MS = 7 * 864e5;
   var USER_UNDO_TTL_MS = 30 * 6e4;
   var SYSTEM_ID_PATTERN = SLUG_PATTERN;
-  var SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
+  var SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
   var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
   var SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-  var SYSTEM_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+  var SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
   var BINARY_UPLOAD_TOTAL_MAX = 28e6;
   var SCAN_TTL_MS = 10 * 6e4;
   var FOLDER_UNDO_MS = 60 * 6e4;
@@ -2390,7 +2392,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
 
   // src/shared/agent/context.ts
-  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 768, height: 1024 });
+  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
   var VIEWPORT_DESKTOP = Object.freeze({ id: "desktop", label: "Desktop", width: 1440, height: 900 });
   var formatViewport = (viewport) => `${oneLine(viewport.label)} ${viewport.width}\xD7${viewport.height}`;
   var clip = (text, max) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1)).trimEnd()}\u2026`;
@@ -3140,6 +3142,8 @@ ${GUEST_UI_LOOK_CSS}`;
     plus: ["M5 12h14", "M12 5v14"],
     minus: ["M5 12h14"],
     more: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+    repeat: ["m17 2 4 4-4 4", "M3 11v-1a4 4 0 0 1 4-4h14", "m7 22-4-4 4-4", "M21 13v1a4 4 0 0 1-4 4H3"],
+    grip: ["M9 5h.01", "M9 12h.01", "M9 19h.01", "M15 5h.01", "M15 12h.01", "M15 19h.01"],
     chevron: ["m6 9 6 6 6-6"],
     close: ["M18 6 6 18", "m6 6 12 12"],
     check: ["M20 6 9 17l-5-5"],
@@ -3157,6 +3161,16 @@ ${GUEST_UI_LOOK_CSS}`;
     external: ["M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", "m15 3 6 0 0 6", "M10 14 21 3"],
     cursor: ["M4 4l7.07 16.97 2.51-7.39 7.39-2.51L4 4z"],
     play: ["m7 4 13 8-13 8z"],
+    // Read aloud (Phase 4 Data WP-D6): a speaker with sound waves (pause is shared with video, below).
+    speaker: ["M11 5 6 9H3v6h3l5 4z", "M15.5 8.5a5 5 0 0 1 0 7", "M18.5 5.5a9 9 0 0 1 0 13"],
+    pause: ["M8 5v14", "M16 5v14"],
+    // A speaker, with sound waves or crossed out.
+    sound: ["M4 9h4l5-4v14l-5-4H4z", "M16.5 8.5a5 5 0 0 1 0 7", "M19 6a8.5 8.5 0 0 1 0 12"],
+    mute: ["M4 9h4l5-4v14l-5-4H4z", "m16 9 5 6", "m21 9-5 6"],
+    // A grid of cells with a header row.
+    table: ["M3 5h18v14H3z", "M3 10h18", "M3 15h18", "M10 5v14"],
+    // Something going up into a tray.
+    upload: ["M12 15V4", "m7 9 5-5 5 5", "M4 15v4h16v-4"],
     fit: ["M8 3H5a2 2 0 0 0-2 2v3", "M21 8V5a2 2 0 0 0-2-2h-3", "M3 16v3a2 2 0 0 0 2 2h3", "M16 21h3a2 2 0 0 0 2-2v-3"],
     sidebar: ["M4 5h16v14H4z", "M9 5v14"],
     folder: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"],
@@ -3190,6 +3204,11 @@ ${GUEST_UI_LOOK_CSS}`;
     document: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
     // Three sliders with their knobs: the Tweaks button.
     tune: ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M2 14h4", "M10 8h4", "M18 16h4"],
+    // A paint brush: the Properties panel (hand styling, Phase 4 C-5a).
+    brush: ["M18.4 2.6a2.1 2.1 0 0 1 3 3L14 13l-3-3z", "M11 10 9.5 11.5a2 2 0 0 0 0 2.8l.2.2a2 2 0 0 0 2.8 0L14 13", "M9.5 14.5c-1.7 0-3 1.3-3 3 0 1.2-.8 2.5-3.5 3 1 .6 2.3 1 3.5 1 2.8 0 5-2.2 5-5"],
+    // Arrows for Move up and Move down in Arrange.
+    "arrow-up": ["M12 19V5", "m5 12 7-7 7 7"],
+    "arrow-down": ["M12 5v14", "m19 12-7 7-7-7"],
     // Type marks (Phase 4 library types): drawn to read at 16 px by shape alone, never by colour.
     // Data: three bars on a baseline.
     chart: ["M4 20h16", "M7 16v-5", "M12 16V6", "M17 16v-8"],
@@ -3208,6 +3227,15 @@ ${GUEST_UI_LOOK_CSS}`;
     // A right-angle connector with an arrow head, and a plain line.
     connector: ["M4 17h6a2 2 0 0 0 2-2V9a2 2 0 0 1 2-2h6", "m17 4 3 3-3 3"],
     line: ["M5 19 19 5"],
+    // How a connector runs (W3): straight with a head, and one smooth curve with a head (the right-angle one is `connector`).
+    "route-straight": ["M5 19 19 5", "M13 5h6v6"],
+    "route-curved": ["M4 18c8 0 8-12 15-12", "m16 3 3 3-3 3"],
+    // Draw (a pen nib), Eraser (a block at an angle) and Stickers (a face), the W3 tools.
+    draw: ["M12 19l7-7 3 3-7 7-3-3z", "M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z", "M2 2l7.6 7.6", "M11 11a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"],
+    eraser: ["m7 21-4.3-4.3a2 2 0 0 1 0-2.8l9.6-9.6a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 21", "M22 21H7", "m5 11 9 9"],
+    stickers: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"],
+    // A shape that is not one of the first four: a hexagon.
+    "shape-more": ["M8 4h8l5 8-5 8H8l-5-8z"],
     // Mind map (WP-W4-B): a central box with three branches curving out to the right.
     mindmap: ["M3 10h6v4H3z", "M9 12c3 0 3-6 6-6h1", "M9 12h7", "M9 12c3 0 3 6 6 6h1", "M18 5h3v2h-3z", "M18 11h3v2h-3z", "M18 17h3v2h-3z"],
     // A topic with a new one beside it (a child) or under it (a sibling).
@@ -3223,6 +3251,13 @@ ${GUEST_UI_LOOK_CSS}`;
     "align-left": ["M4 6h16", "M4 10h10", "M4 14h16", "M4 18h10"],
     "align-center": ["M4 6h16", "M7 10h10", "M4 14h16", "M7 18h10"],
     "align-right": ["M4 6h16", "M10 10h10", "M4 14h16", "M10 18h10"],
+    // Organising a board (WP-W5): find (a magnifier), the minimap (a small map with its view frame), nested pages (a
+    // tree), arrange (three boxes on a shared line) and a broken link (the link with a slash).
+    search: ["M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "m21 21-5-5"],
+    minimap: ["M3 5h18v14H3z", "M13 9h5v6h-5z"],
+    tree: ["M5 4h6v4H5z", "M13 10h6v4h-6z", "M13 17h6v3h-6z", "M8 8v10", "M8 12h5", "M8 18h5"],
+    arrange: ["M4 4v16", "M8 6h10v4H8z", "M8 14h6v4H8z"],
+    unlink: ["M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1", "M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1", "M4 4l16 16"],
     // A type this build does not know: a plain square with a question mark.
     unknown: ["M4 4h16v16H4z", "M9.75 9.5a2.25 2.25 0 1 1 3.2 2c-.6.3-.95.8-.95 1.4v.35", "M12 16.5h.01"],
     // Something else: open corners around a plus, a type still to be picked.
@@ -3258,7 +3293,15 @@ ${GUEST_UI_LOOK_CSS}`;
     const ring2 = h("span", { class: "oc-sdk-spinner-ring", "aria-hidden": "true" });
     let glyph = options.icon ? icon2(options.icon, 14) : null;
     let glyphName = options.icon;
+    let widthHeld = false;
     const paint = () => {
+      if (state.loading && el2.dataset.loading !== "true" && el2.isConnected) {
+        el2.style.minWidth = `${el2.offsetWidth}px`;
+        widthHeld = true;
+      } else if (!state.loading && widthHeld) {
+        el2.style.minWidth = "";
+        widthHeld = false;
+      }
       if (state.icon !== glyphName) {
         const next = state.icon ? icon2(state.icon, 14) : null;
         if (glyph && next) glyph.replaceWith(next);
@@ -3275,6 +3318,8 @@ ${GUEST_UI_LOOK_CSS}`;
       if (state.title) el2.title = state.title;
       else el2.removeAttribute("title");
       ring2.hidden = !state.loading;
+      glyph?.toggleAttribute("data-dc-busy-hidden", Boolean(state.loading));
+      el2.toggleAttribute("data-ring-over", Boolean(state.loading) && glyph === null);
     };
     append(el2, ring2, glyph, label, options.chevron ? icon2("chevron", 14) : null);
     el2.addEventListener("click", (event) => {
@@ -3472,8 +3517,8 @@ ${GUEST_UI_LOOK_CSS}`;
         versions: "turn+manual",
         comments: "type-anchor",
         checks: "type",
-        exports: [],
-        present: false,
+        exports: ["board-png", "board-pdf", "board-svg", "board-zip"],
+        present: true,
         handoff: false,
         systems: "none",
         thumbnail: "render-trusted",
@@ -3819,6 +3864,18 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var noteOf = (text) => text.trim().slice(0, REFERENCE_NOTE_MAX);
 
+  // src/ui/components/fields.ts
+  var searchField = (root2, props) => {
+    const field2 = mountSearchField(root2, {
+      ...props,
+      onChange: (next) => {
+        field2.update({ value: next });
+        props.onChange(next);
+      }
+    });
+    return field2;
+  };
+
   // src/ui/model/place-model.ts
   var placeKey = (surface) => `place:${surface}`;
 
@@ -3973,7 +4030,7 @@ ${GUEST_UI_LOOK_CSS}`;
       }
       const searchHost = h("div");
       searchHandle?.dispose();
-      searchHandle = mountSearchField(searchHost, { value: query, placeholder: ATTACH_COPY.searchPlaceholder, label: ATTACH_COPY.searchLabel, onChange: (value) => {
+      searchHandle = searchField(searchHost, { value: query, placeholder: ATTACH_COPY.searchPlaceholder, label: ATTACH_COPY.searchLabel, onChange: (value) => {
         query = value;
         paintRows();
       } });

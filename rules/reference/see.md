@@ -4,9 +4,9 @@ Two tools show you a design: the check, which draws everything and lists what to
 
 ## The check
 
-`design_check` (or `dc check <slug>`) draws every screen at every viewport, up to four screens tall, and saves PNGs in the design's `.chamber/check/` folder with the findings. A canvas also gets `wall.png`, the whole wall as the user sees it. It is small, so it shows layout, not readable text.
+`design_check` (or `dc check <slug>`) draws every screen at every viewport, up to four screens tall, and saves PNGs in the design's `.chamber/check/` folder with the findings. A canvas also gets `wall.png`, the whole wall as the user sees it. It is small, so it shows layout, not readable text, and a link card is only a box with the folder's name. A canvas with several walls pictures the first wall, and the output names the others. `dc check <slug> --wall <id>` checks one wall's screens and saves `wall-<id>.png`; the `design_check` tool has no wall option yet. `--wall` does not work with `--static`.
 
-A run draws 24 artboards at most. For more, the output names the next command: `dc check <slug> --from-screen <screen id>` draws the next 24.
+A run draws 24 artboards at most. For more, the output names the next command: `dc check <slug> --from-screen <screen id>` draws the next 24 (it keeps `--wall` when you used it).
 
 ## Look
 
@@ -27,7 +27,8 @@ dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narro
 | page | `page` (the default) | the full page at each viewport, in tiles |
 | canvas | `<screen id>` | that screen at each of its viewports, full length |
 | canvas | `row:<name>`, `flow:<name>` | the row as on the wall, split into several pictures when it is wide |
-| canvas | `wall` (the default) | an overview, and the list of rows and flows to look at next |
+| canvas | `wall` (the default) | an overview of the first wall, and the list of rows and flows to look at next |
+| canvas | `wall:<id>` | the same for one wall, by its id. An unknown id is refused with the wall ids. The other walls are listed to look at next |
 | any | `open` | what the user has open now |
 | system | `<area>`, `<area>/<entry id>`, `screen:<id>` | the area (foundations, components, patterns, brand), one entry or a system screen, at full size |
 [whiteboard] | whiteboard | `page:<id>`, `section:<id>`, `item:<id>`, `items:<id>,<id>,...` (up to 50), `region:<page id>:<x>,<y>,<w>,<h>` | at scale 0.5 or more, in tiles |
@@ -36,11 +37,11 @@ dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narro
 ## Options
 
 - `--size <viewport id>`: one viewport only. `--width <px>`: 320 to 1,920, replaces the width and keeps the height.
-- `--from <px>`: start the tiles at this height, to see further down.
+- `--from <px>`: start the tiles at this height, to see further down. Reveals on scroll are only done in the first window height of a picture; lower down they still look hidden or cut. Look again with `--from` there.
 - `--element "<selector>"`: crop to the first match, with a margin.
 - `--frames 0,500,1000`: pause every CSS animation at each time (up to 6, each 0 to 10,000 ms), one picture per time. Script-driven motion can't be seeked, and look says so.
 - `--scheme dark`: draw in dark colours.
-- `--size`, `--width`, `--from`, `--element` and `--frames` work on a page or a screen. A row, a flow and the wall are drawn as the wall shows them. A system takes only `--width wide|narrow` and `--scheme`.
+- `--size`, `--width`, `--from`, `--element` and `--frames` work on a page or a screen. A row, a flow and a wall are drawn as the wall shows them. A system takes only `--width wide|narrow` and `--scheme`.
 
 ## Limits
 

@@ -1671,10 +1671,12 @@
   var STATUS_RECENT_MS = 7 * 864e5;
   var USER_UNDO_TTL_MS = 30 * 6e4;
   var SYSTEM_ID_PATTERN = SLUG_PATTERN;
-  var SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
+  var SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
   var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
   var SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-  var SYSTEM_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+  var SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+  var SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
   var BINARY_UPLOAD_TOTAL_MAX = 28e6;
   var SCAN_TTL_MS = 10 * 6e4;
   var FOLDER_UNDO_MS = 60 * 6e4;
@@ -1736,7 +1738,7 @@
   var DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
 
   // src/shared/agent/context.ts
-  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 768, height: 1024 });
+  var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
   var VIEWPORT_DESKTOP = Object.freeze({ id: "desktop", label: "Desktop", width: 1440, height: 900 });
   var clip = (text, max) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1)).trimEnd()}\u2026`;
   var oneLine = (text) => text.replace(/[\s\u0085]+/g, " ").trim();

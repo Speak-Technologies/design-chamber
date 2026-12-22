@@ -20,7 +20,7 @@
 }
 ```
 
-**Motifs:** 1px borders instead of fills, product UI fragments as the hero, a left-aligned headline with a real sub-line, dense-but-calm feature lists, keyboard-shortcut chips, hover lift ≤2px.
+**Motifs:** 1px borders instead of fills, product UI fragments as the hero, a left-aligned headline with a real sub-line, dense-but-calm feature lists, keyboard-shortcut chips, links and buttons that only change colour or border on hover.
 
 **Do:** 4/8px rhythm; single accent on primary action and links only; real UI as proof; generous section spacing.
 **Don't:** purple/indigo accent, gradient hero, three-equal-card feature row by default, heavy shadows, emoji icons.

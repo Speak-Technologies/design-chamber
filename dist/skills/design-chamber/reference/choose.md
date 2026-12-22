@@ -36,7 +36,7 @@ Not sure between two? Ask about the type only when two fit equally. Otherwise de
 
 One item per job, each in its own folder, each shown in your reply with a DesignCard. Ask before making more than two items in one turn: "I'd make three things: ... Start with all three, or just the canvas?"
 
-- A brand with no system, then its designs: make the system with `/design-system`, then the canvas or page that uses it.
+- A brand with no system, then its designs: ask the user to run `/design-system`, then the canvas or page that uses it.
 - Find the story, then design it: a whiteboard for the plan, a canvas for the screens.
 - Design with true numbers: a data page for the numbers, a canvas or deck that shows parts of it.
 
@@ -53,7 +53,84 @@ One item per job, each in its own folder, each shown in your reply with a Design
 
 ## Find a recipe
 
-Each recipe has the same fields: They say, Make, Layout, They can then, Way out, Ask first, Not, Uses.
+Find the user's words here, open the one file named, and search it for the number (`**R6 `). Read that recipe, not the whole file. Then read the guide of the type it makes. Nothing fits? Take the closest and say so.
 
-- `recipes-make.md`: R1 landing page · R2 website with several pages · R3 app flow · R4 compare directions · R5 wireframes · R6 Instagram carousel · R7 LinkedIn carousel · R8 ad set in several sizes · R9 story or reel cover · R10 campaign kit · R11 pitch deck · R12 deck with real numbers · R13 poster, flyer, print · R14 email · R15 motion storyboard
-- `recipes-plan.md`: R16 mind map · R17 brainstorm · R18 retro · R19 integration or architecture plan · R20 user journey · R21 sitemap or org chart · R22 roadmap · R23 timeline · R24 kanban, 2 by 2, SWOT · R25 live KPI dashboard · R26 monthly report · R27 a product's dashboard screen · R28 brand or design system · R29 make it look like this · R30 hand off to developers
+**`reference/recipes-social.md`**: posts, ads and videos
+
+| They say | Recipe |
+|---|---|
+| carousel, slides for IG, swipe post | R6; for LinkedIn R7 |
+| one post, an announcement, a picture for LinkedIn | R31 |
+| a week of posts, quote cards, testimonials | R32 |
+| ads, banners, all the sizes, headline tests | R8 |
+| story, reel, TikTok, poll | R9 |
+| thumbnail, cover, header, profile banner | R33 |
+| animated post, MP4, video, make it move | R34 |
+| explainer, promo video, storyboard | R15 |
+| content calendar, posting plan | R35 |
+| campaign, everything for the launch | R10 |
+
+**`reference/recipes-make.md`**: sites, decks, print, email and brand
+
+| They say | Recipe |
+|---|---|
+| landing page, homepage, pricing, waitlist, case study, what's new | R1 |
+| whole website, several pages | R2 |
+| pitch deck, slides, presentation | R11; with the user's numbers R12 |
+| poster, flyer, menu, leaflet, business card | R13 |
+| email, newsletter, receipt, welcome series | R14 |
+| proposal, invoice, CV, one-pager | R47 |
+| logo, app icon | R48 |
+| design system, brand guidelines | R28 |
+
+**`reference/recipes-app.md`**: product screens
+
+| They say | Recipe |
+|---|---|
+| onboarding, checkout, app flow | R3 |
+| options, three takes, bolder | R4 |
+| wireframes, low fi | R5 |
+| prototype, clickable, user test | R45 |
+| states, empty states, error screens | R46 |
+| swipe cards, bottom sheet, panel that opens | R52 |
+| redesign, looks dated, freshen up | R43 |
+| review, feedback, what's wrong | R44 |
+| like this site, match our app | R29 |
+| it's done, build it | R30 |
+
+**`reference/recipes-flows.md`**: anything with arrows
+
+| They say | Recipe |
+|---|---|
+| integration flow, webhook, conditions, branches, retries | R36 |
+| architecture, how our systems connect | R19 |
+| automation, when this then that, Zapier | R37 |
+| swimlane, who does what, handover | R38 |
+| decision tree, which one should I pick | R39 |
+| states of an order, life of a ticket | R40 |
+| database diagram, tables, schema | R41 |
+| here is a Mermaid file, sequence diagram | R42 |
+
+**`reference/recipes-plan.md`**: thinking, planning and numbers
+
+| They say | Recipe |
+|---|---|
+| mind map, outline, topics | R16 |
+| brainstorm, ideas | R17 |
+| retro | R18 |
+| journey map | R20 |
+| sitemap, org chart, team structure | R21 |
+| roadmap, now next later | R22 |
+| timeline, launch plan, dates and owners | R23 |
+| kanban, 2 by 2, SWOT | R24 |
+| moodboard | R49 |
+| group these notes, themes, research | R50 |
+| story map, first release, MVP | R51 |
+| dashboard of our numbers, KPIs, a CSV | R25 |
+| monthly report, tell the story of the numbers | R26 |
+| the dashboard screen of our app | R27 |
+
+No recipe needed:
+
+- "Make it move", "add a glow", "make it feel premium" on a design that exists: edit it, with `reference/motion.md`.
+- "Dark mode for this": edit its tokens.css (a dark value per colour under `prefers-color-scheme: dark`), then `dc look <slug> <screen> --scheme dark`.

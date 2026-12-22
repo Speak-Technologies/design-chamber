@@ -26,10 +26,12 @@ var USER_UNDO_TTL_MS = 30 * 6e4;
 var FLOW_NAME_MAX = 40;
 var SYSTEM_ID_PATTERN = SLUG_PATTERN;
 var SYSTEM_ENTRY_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
-var SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
+var SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
 var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
 var SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-var SYSTEM_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+var SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+var SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+var SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
 var SCAN_TTL_MS = 10 * 6e4;
 var FOLDER_UNDO_MS = 60 * 6e4;
 var SYSTEM_BUILD_TTL_MS = 7 * 864e5;
@@ -151,10 +153,13 @@ var ROW_PROBLEM_BY_CODE = new Map(
   Object.entries(ROW_WARNING_CODES).map(([problem, code]) => [code, problem])
 );
 
+// src/shared/walls.ts
+var DEFAULT_WALL = Object.freeze({ id: "main", name: "Main" });
+
 // src/service/look/targets.ts
 var LOOK_TOO_MANY_TARGETS = `Look at up to ${LOOK_TARGETS_MAX} targets at a time.`;
 var LOOK_TOO_MANY_PICTURES = `Showing ${LOOK_PICTURES_MAX} pictures; ask for fewer targets or use --from.`;
-var LOOK_ONE_WALL = "This build has one wall per canvas: look at wall.";
+var LOOK_WALL_ID_SENTENCE = "wall: needs a wall id, such as wall:main.";
 var LOOK_SYSTEM_NEEDS_TARGET = "Say what to look at: foundations, components, patterns or brand, <area>/<entry id>, or screen:<id>.";
 var LOOK_WIDTH_SENTENCE = "--width needs a width from 320 to 1920 (CSS px).";
 var LOOK_SYSTEM_WIDTH_SENTENCE = "--width takes wide or narrow with --system.";
@@ -255,13 +260,16 @@ var parseBoardWhat = (text) => {
   return { kind: "region", page, x, y, w, h };
 };
 var SYSTEM_LOOK_AREAS = Object.freeze(["foundations", "components", "patterns", "brand"]);
-var notATarget = (text) => `${quoted(text)} isn't a look target. Use a screen id, row:<name>, flow:<name>, wall, page or open.`;
+var notATarget = (text) => `${quoted(text)} isn't a look target. Use a screen id, row:<name>, flow:<name>, wall, wall:<id>, page or open.`;
 var notASystemTarget = (text) => `${quoted(text)} isn't a look target for a design system. Use foundations, components, patterns or brand, <area>/<entry id>, or screen:<id>.`;
 var parseDesignWhat = (text) => {
   if (text === "wall") return { kind: "wall" };
   if (text === "open") return { kind: "open" };
   if (text === "page") return { kind: "page" };
-  if (text.startsWith("wall:")) return { error: LOOK_ONE_WALL };
+  if (text.startsWith("wall:")) {
+    const id2 = text.slice("wall:".length);
+    return SCREEN_ID_PATTERN.test(id2) ? { kind: "wall", id: id2 } : { error: LOOK_WALL_ID_SENTENCE };
+  }
   if (BOARD_WORD.test(text)) {
     const board = parseBoardWhat(text);
     return "error" in board ? board : { kind: "board", what: board };
@@ -662,7 +670,7 @@ var LOOK_TOOL_INPUT = {
     what: {
       type: "array",
       items: { type: "string" },
-      description: "Up to 4 targets. A page: page or open. A canvas: a screen id, row:<name>, flow:<name>, wall (the default) or open. A design system: foundations, components, patterns, brand, <area>/<entry id> or screen:<id>. A whiteboard: page:<id>, section:<id>, item:<id>, items:<id>,<id>, region:<page id>:<x>,<y>,<w>,<h> (the first board page by default). A data page: dashboard (the default), story, step:<n> or part:<id>"
+      description: "Up to 4 targets. A page: page or open. A canvas: a screen id, row:<name>, flow:<name>, wall (the first wall, the default), wall:<id> (one wall) or open. A design system: foundations, components, patterns, brand, <area>/<entry id> or screen:<id>. A whiteboard: page:<id>, section:<id>, item:<id>, items:<id>,<id>, region:<page id>:<x>,<y>,<w>,<h> (the first board page by default). A data page: dashboard (the default), story, step:<n> or part:<id>"
     },
     size: { type: "string", description: "One viewport id from design.json, such as phone" },
     width: { type: ["number", "string"], description: "A page or screen: a width from 320 to 1920 that replaces the viewport width. A design system: wide or narrow. A data page: 1400, 400 or 390" },
@@ -809,7 +817,7 @@ var createDesignLookTool = (deps) => ({
 });
 
 // src/shared/agent/context.ts
-var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 768, height: 1024 });
+var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
 var VIEWPORT_DESKTOP = Object.freeze({ id: "desktop", label: "Desktop", width: 1440, height: 900 });
 
 // src/shared/agent/read-text.ts
@@ -820,7 +828,7 @@ var NOT_A_TEXT = `--text needs 1 to ${LIST_TEXT_MAX} characters on one line.`;
 var LIST_TOOL_NAME = "design_list";
 var READ_TOOL_NAME = "design_read";
 var READ_TOOL_TIMEOUT_MS = 2e4;
-var LIST_TOOL_DESCRIPTION = "List the designs and design systems in the user's Designs folder, newest first, and say which one the user has open now.";
+var LIST_TOOL_DESCRIPTION = "List everything in the user's Designs folder (designs, whiteboards, data pages and design systems), newest first, each with its type, and say which design the user has open now.";
 var READ_TOOL_DESCRIPTION = "Read one design's state: the user's open pins with the element each points at, what the user has open, hand edits waiting, the system it uses and the last check.";
 var LIST_TOOL_INPUT = {
   type: "object",
