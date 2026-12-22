@@ -22,7 +22,7 @@ import { drawnDataKey, fallbackCaption, markIndexAfterRedraw, markLabel, markRef
 import { PART_ACTION_LABEL, partAsOf, textPartLabel, partMenuEntries, partStateAction, type DataLayout, type PartAction } from '../model/data-view-model.ts';
 import { bindMark, drawScene, markOf } from './render/scene-dom.ts';
 import { whenIdle } from './idle.ts';
-import { partMenuButton, type PartMenuHandler } from './part-menu.ts';
+import { partMenuButton, type PartEditing, type PartMenuHandler } from './part-menu.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 
 /** What a card asks of its view. */
@@ -45,6 +45,8 @@ export type PartCardDeps = {
   /** The state's one action. */
   onAction: (part: PlannedPart, action: PartAction) => void;
   onMenu: PartMenuHandler;
+  /** Hand edits to the part (the dashboard only): its menu rows, and a double-click on its title or words. */
+  editing?: PartEditing;
   /** A number has the pointer or the focus (`null`: neither); the view shows the tooltip. */
   onHint: (hint: { mark: SceneMark; button: HTMLButtonElement; pointer: { x: number; y: number } | null } | null) => void;
   /** A link in a text part was pressed: the view asks before it opens the browser. */
@@ -215,6 +217,14 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
     if (button && mark) deps.onHint({ mark, button, pointer: null });
   });
   body.addEventListener('focusout', () => deps.onHint(null));
+  if (deps.editing) {
+    const editing = deps.editing;
+    title.addEventListener('dblclick', () => editing.rename(part, el));
+    body.addEventListener('dblclick', (event) => {
+      if (part.kind !== 'text' || (event.target instanceof Element && event.target.closest('button, a') !== null)) return;
+      editing.rename(part, el);
+    });
+  }
   if (!deps.coarse) {
     body.addEventListener('pointermove', (event) => {
       const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('.dc-data-mark') : null;
@@ -379,10 +389,16 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
 
   const paintMenu = (): void => {
     const entries = partMenuEntries(part, { hasValueMark: drawn?.scene?.marks.some((m) => m.ref.slot === 'value') ?? false, hasFormula: deps.hasFormula?.(part.id) ?? false });
-    const key = `${part.id}:${part.title}:${entries.map((e) => e.id).join(',')}`;
+    const editable = deps.editing !== undefined && part.kind !== 'unknown' && part.state !== 'gone';
+    const key = `${part.id}:${part.kind}:${part.title}:${editable}:${entries.map((e) => e.id).join(',')}`;
     if (key === menuKey) return;
     menuKey = key;
-    menuSlot.replaceChildren(...(entries.length > 0 ? [partMenuButton(part, entries, deps.onMenu)] : []));
+    menuSlot.replaceChildren(...(entries.length > 0 || editable ? [partMenuButton(part, entries, deps.onMenu, deps.editing)] : []));
+    // A text part has no title row, so its menu sits on the card itself.
+    if (part.kind === 'text') {
+      menuSlot.classList.add('dc-data-part-tool');
+      if (menuSlot.parentElement !== el) el.append(menuSlot);
+    }
   };
 
   const update = (next: PlannedPart, header: ViewPlan['header'], data: unknown): void => {

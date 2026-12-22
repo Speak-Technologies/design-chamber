@@ -1520,6 +1520,8 @@ export type DataPageResponse = {
    * absent otherwise, and in answers from an older service. Never a path.
    */
   systemTokensCss?: string;
+  /** The page's comments, for its pins (T13). `GET /data/:slug` sends them; absent in other answers and from an older service. */
+  comments?: TypedComment[];
 };
 /** Route 2 (answer ≤ `DATA_RESULTS_BYTES_MAX`). */
 export type DataQueryBody = {

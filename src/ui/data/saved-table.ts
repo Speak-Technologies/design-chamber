@@ -43,7 +43,7 @@ import {
   type SavedOutcome,
   type SavedRowsTransport,
 } from '../model/data-saved-model.ts';
-import { partMenuButton } from './part-menu.ts';
+import { partMenuButton, type PartEditing } from './part-menu.ts';
 
 export type SavedTableOptions = {
   /** The view's root, where the phone's row sheet opens. */
@@ -59,6 +59,8 @@ export type SavedTableOptions = {
   canEdit: () => string | null;
   hasFormula: (partId: string) => boolean;
   onMenu: (part: PlannedPart, id: PartMenuId, anchor: HTMLElement) => void;
+  /** Hand edits to the part: its menu rows, and a double-click on its title. */
+  editing?: PartEditing;
   /** A write or an undo succeeded: the numbers and charts on the page ask again. */
   onChanged: () => void;
   say: (text: string) => void;
@@ -135,6 +137,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
   const root = h('section', { class: 'dc-data-part dc-saved-part', role: 'group', 'data-kind': 'table', 'data-state': 'ok', 'data-editable': 'true' });
   root.dataset.part = firstPart.id;
   const title = h('h2', { class: 'dc-data-part-title' });
+  title.addEventListener('dblclick', () => options.editing?.rename(part, root));
   const chip = h('span', { class: 'dc-data-chip dc-saved-chip', 'data-tone': 'info' }, 'You can edit this');
   const addButton: BtnHandle = btn({
     label: 'Add row',
@@ -841,7 +844,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     if (key !== menuKey) {
       menuKey = key;
       menuButton?.remove();
-      menuButton = entries.length > 0 ? partMenuButton(part, entries, (selected, id, anchor) => options.onMenu(selected, id, anchor)) : null;
+      menuButton = entries.length > 0 || options.editing ? partMenuButton(part, entries, (selected, id, anchor) => options.onMenu(selected, id, anchor), options.editing) : null;
       menuSlot.replaceChildren(...(menuButton === null ? [] : [menuButton]));
     }
   };

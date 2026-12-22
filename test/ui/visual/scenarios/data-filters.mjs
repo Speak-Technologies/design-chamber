@@ -173,7 +173,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
         await p.click(bars);
         if (touch) {
           await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the mark menu');
-          check(await p.guest('return [...doc.querySelectorAll("[role=menu] [role=menuitem]")].map((r) => r.textContent.trim()).join("|") === "Filter to EU|Filter to Pro|Where this number comes from|Show rows"'), `${tag}: a tap on a bar offers the filter, the working and the rows`);
+          check(await p.guest('return [...doc.querySelectorAll("[role=menu] [role=menuitem]")].map((r) => r.textContent.trim()).join("|") === "Filter to EU|Filter to Pro|Where this number comes from|Show rows|Comment"'), `${tag}: a tap on a bar offers the filter, the working and the rows`);
           await p.shot(`${tag}-04-mark-menu`);
           await p.click('[role=menu] [role=menuitem]', { text: 'Filter to EU' });
         }
@@ -392,7 +392,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       const menu = '.dc-data-part[data-part="revenue"] .dc-data-part-more';
       await p.click(menu);
       await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the part menu');
-      check(await p.guest('return [...doc.querySelectorAll("[role=menu] [role=menuitem]")].map((r) => r.textContent.trim()).join("|") === "Where this number comes from|Formula|Show rows|Copy part link"'), `${tag}: the part menu has a Formula row`);
+      check(await p.guest('return [...doc.querySelectorAll("[role=menu] [role=menuitem]")].map((r) => r.textContent.trim()).join("|").endsWith("Ask the agent|Where this number comes from|Formula|Show rows|Copy part link")'), `${tag}: the part menu has a Formula row, after the hand edits`);
       await p.click('[role=menu] [role=menuitem]', { text: 'Formula' });
       await p.waitFor('return !!doc.querySelector(".dc-data-formula-card .dc-data-formula")', 'the formula card');
       check(await p.guest('const f = doc.querySelector(".dc-data-formula-card .dc-data-formula"); return f.querySelector(".dc-data-formula-name").textContent === "Revenue" && f.querySelector(".dc-data-formula-words").textContent === "The amount of every order added up." && f.querySelector(".dc-data-formula-code").textContent === "SUM(sales.amount)"'), `${tag}: it shows the words and the formula as written`);

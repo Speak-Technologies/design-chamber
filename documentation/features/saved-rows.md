@@ -2,7 +2,7 @@
 
 Not shipped yet: data pages are off in this build (see `features/data-pages.md`). This is the service side of WP-D3
 (`documentation/specs/phase-4-data-technical.md` AD-D3, AD-D13, AD-D17) and the saved-rows table the page draws on it
-(phase-5-data-plan.md T11).
+(phase-5-data-plan.md T11), with hand edits and comment pins on the parts (T13).
 
 ## What it does
 
@@ -49,6 +49,21 @@ Not shipped yet: data pages are off in this build (see `features/data-pages.md`)
 - **The phone's sheet.** On the phone tapping a row opens a full-screen sheet with a field per column; Save sends the
   changed values together, Delete removes the row and offers the same 30-second Undo. Validation shows under each
   field, and a conflict shows each field's agent version.
+
+## Hand edits and pins on the page (dashboard only)
+
+- **Words in place.** Double-click a part's title, or a text part's words (a double-tap on a phone), or pick Rename
+  (Edit text) in its ⋯ menu. Enter saves a title, Ctrl or Cmd+Enter saves text, leaving the field saves too, Escape
+  cancels. If the agent wrote the page meanwhile, the typed words stay and a line asks to save again.
+- **The part's menu.** Rename, Show as (only the chart kinds that fit the numbers), Hide part, Move up, Move down,
+  Comment, Download data (CSV) and Ask the agent. A hidden part is offered back by the page's ⋯ menu ("Show ...") and
+  by Undo right after hiding. A page from a newer build, or with a broken data.json, offers no edits.
+- **Pins.** A comment on a part, or on one number (right click, the menu key, or a tap's menu), is a numbered pin. It
+  follows its point by data, so it stays on "US, Web" when the bars become a line. When the point is no longer there
+  the pin stands on the part and says "moved". A pin opens its thread (edit, Resolve, Send this, Delete).
+- **The list.** Comments (a button on the full page, a ⋯ row on the rail and phone) lists each one with its part, point
+  and the value shown now, and Send sends the open ones to the chat. The words being typed are kept while the agent
+  writes the page.
 
 ## Rules it keeps
 
@@ -98,7 +113,10 @@ Not shipped yet: data pages are off in this build (see `features/data-pages.md`)
 guest fake), `src/shared/data/anchor.ts` (the comment anchor), `src/service/data/data-chat.ts` and
 `src/shared/agent/data-prompts.ts` (Send comments), `src/service/data/data-read.ts` (`dc read`), and the guest fake in
 `src/guest/fakes/data.ts`. The page's table is `src/ui/data/saved-table.ts`, `src/ui/model/data-saved-model.ts` and
-`src/ui/styles/data-saved.css`, mounted by `src/ui/data/data-view.ts`. Tests: `test/service/data/saved.test.ts`,
+`src/ui/styles/data-saved.css`, mounted by `src/ui/data/data-view.ts`. Pins and part edits are
+`src/ui/data/pin-layer.ts`, `src/ui/data/part-menu.ts`, `src/ui/model/data-parts-model.ts` and
+`src/ui/styles/data-pins.css`; `GET /data/:slug` sends the page's comments with it. Tests:
+`test/ui/data/data-parts-model.test.ts`, `test/ui/visual/scenarios/data-edit.mjs`, `test/service/data/saved.test.ts`,
 `versions.test.ts`, `chat-prompt.test.ts`, `data-read.test.ts`, `test/shared/data/saved-ops.test.ts`,
 `edit-ops.test.ts`, `anchor.test.ts`, `test/ui/data/data-saved-model.test.ts`, the visual scenario
 `test/ui/visual/scenarios/data-saved.mjs`, and `test/guest/fake-data-parity.test.ts`.

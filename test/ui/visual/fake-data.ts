@@ -20,6 +20,9 @@
 // the page's definition, so the page's empty state moves on the way the real one does. Other uploads (a system's
 // brand files) fall through to the fake they belong to.
 
+import { applyDataEdits, parseDataEditOps } from '../../../src/shared/data/edit-ops.ts';
+import { dataAnchorWords, parseDataAnchorInput } from '../../../src/shared/data/anchor.ts';
+import type { TypedComment } from '../../../src/shared/artifact-types.ts';
 import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey, SavedRowsResponse } from '../../../src/shared/api.ts';
 import type { ColumnType, DataJson, Dataset, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
@@ -53,6 +56,10 @@ export type FakeDataHooks = {
   seedStory: () => void;
   /** List the regional-sales page, whose query answers from its own 240 orders under the filters it is sent (WP-D2). */
   seedFilters: () => void;
+  /** A comment made elsewhere (another window, or before the point it names went away). */
+  putComment: (slug: string, anchor: Record<string, unknown>, body: string) => void;
+  /** The comments of a page and the words of every message sent about it. */
+  commentLog: (slug: string) => { comments: TypedComment[]; prompts: string[] };
   /** The last query's filters and clicks (the body the view sent), or null. */
   lastQuery: () => { filters: Record<string, unknown>; clicks: { column: string; value: string }[] } | null;
   /** The saved-rows page for T11 (quarter-targets): five rows, a chart, a total and an editable table. */
@@ -817,7 +824,74 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
 
   const wait = (): Promise<void> => (hold > 0 ? new Promise((resolve) => setTimeout(resolve, hold)) : Promise.resolve());
 
+  // T13: comments on a data page's parts, as the service keeps them, and hand edits to its data.json (route 20).
+  const comments = new Map<string, TypedComment[]>();
+  const commentsOf = (slug: string): TypedComment[] => comments.get(slug) ?? [];
+  const sentPrompts: string[] = [];
+  let commentSerial = 0;
+  const commentChanged = (slug: string): void => deps.emitEvent({ slug, kind: 'comments' });
+  const commentRoutes: Partial<Record<RouteKey, Handler>> = {
+    'POST /designs/:slug/comments': (req) => {
+      const slug = req.params.slug ?? '';
+      pageOf(slug);
+      const body = req.body as { anchor?: unknown; body?: string };
+      const anchor = parseDataAnchorInput(body.anchor);
+      if (anchor === null) throw new ServiceError('invalid', 'That comment has no place on this page.');
+      commentSerial += 1;
+      const comment: TypedComment = { id: `c_data${String(commentSerial).padStart(4, '0')}`, anchor, body: String(body.body), status: 'open', created: new Date().toISOString(), sentAt: null, sentVersion: null };
+      comments.set(slug, [...commentsOf(slug), comment]);
+      commentChanged(slug);
+      return { comment };
+    },
+    'PATCH /designs/:slug/comments/:id': (req) => {
+      const slug = req.params.slug ?? '';
+      const comment = commentsOf(slug).find((one) => one.id === req.params.id);
+      if (comment === undefined) throw new ServiceError('not-found', 'That comment no longer exists.');
+      const patch = req.body as { body?: string; status?: TypedComment['status'] };
+      if (typeof patch.body === 'string') comment.body = patch.body;
+      if (patch.status !== undefined) comment.status = patch.status;
+      commentChanged(slug);
+      return { comment: { ...comment } };
+    },
+    'DELETE /designs/:slug/comments/:id': (req) => {
+      const slug = req.params.slug ?? '';
+      comments.set(slug, commentsOf(slug).filter((one) => one.id !== req.params.id));
+      commentChanged(slug);
+      return { ok: true };
+    },
+    'POST /designs/:slug/comments/mark-sent': (req) => {
+      const slug = req.params.slug ?? '';
+      const ids = new Set((req.body as { ids?: string[] }).ids ?? []);
+      const changed = commentsOf(slug).filter((one) => ids.has(one.id));
+      for (const comment of changed) {
+        comment.status = 'sent';
+        comment.sentAt = new Date().toISOString();
+      }
+      commentChanged(slug);
+      return { comments: changed };
+    },
+    'POST /data/:slug/edits': (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const body = req.body as { baseSha?: string; ops?: unknown };
+      if (body.baseSha !== `sha-${slug}-${shaTick}`) throw new ServiceError('stale', 'This data page changed since you opened it.');
+      const ops = parseDataEditOps(body.ops);
+      if (!ops.ok) throw new ServiceError(ops.refusal.code, ops.refusal.message);
+      const definition = definitionOf(page);
+      const applied = applyDataEdits(structuredClone(definition) as unknown as Record<string, unknown>, definition, ops.ops);
+      if (!applied.ok) throw new ServiceError(applied.refusal.code, applied.refusal.message);
+      const next = applied.raw as unknown as DataJson;
+      page.definition = () => next;
+      page.droppedParts = undefined;
+      shaTick += 1;
+      // A chart shown as a donut draws from the same numbers in the donut's shape, as the service's query would.
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+      return response(slug, page);
+    },
+  };
+
   const handlers: Partial<Record<RouteKey, Handler>> = {
+    ...commentRoutes,
     'GET /data/:slug': (req) => {
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
@@ -825,7 +899,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         page.failLoads -= 1;
         throw new ServiceError('internal', 'Design Chamber’s service couldn’t read data.json.');
       }
-      return response(slug, page);
+      return { ...response(slug, page), comments: commentsOf(slug).map((one) => ({ ...one })) };
     },
     'POST /data/:slug/query': async (req): Promise<DataResultsResponse> => {
       const slug = req.params.slug ?? '';
@@ -1145,6 +1219,14 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       log.prompts.push(slug);
       const title = summaries.get(slug)?.title ?? slug;
       const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'data' } };
+      const asked = req.body as { purpose?: string; commentIds?: string[]; text?: string };
+      if (asked.purpose === 'revision') {
+        const open = commentsOf(slug).filter((one) => one.status === 'open' && (asked.commentIds === undefined || asked.commentIds.includes(one.id)));
+        const lines = open.map((one) => `${String((one.anchor as { part?: unknown }).part)} ${dataAnchorWords(one.anchor as never)}: ${one.body}`);
+        sentPrompts.push(lines.join('\n'));
+        return { text: `[Design Chamber] Comments on "${title}".\n${lines.join('\n')}`, commentIds: open.map((one) => one.id), omitted: [], chip, handEdits: null };
+      }
+      if (asked.purpose === 'ask') sentPrompts.push(asked.text ?? '');
       return { text: `[Design Chamber] Continue the data page "${title}".`, commentIds: [], omitted: [], chip, handEdits: null };
     },
     // A data page's ZIP: the service answers at once with the saved file (WP-D8); the answer has no notes field.
@@ -1193,6 +1275,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       add('marketing-spend', 'Marketing spend', { definition: spendDefinition, results: () => [ok('total-spend', { kind: 'number', value: 48_210, format: money })] }, 1);
     },
     link: linkPage,
+    putComment: (slug, anchor, body) => {
+      commentRoutes['POST /designs/:slug/comments']?.({ params: { slug }, query: {}, body: { anchor, body } });
+    },
+    commentLog: (slug) => ({ comments: commentsOf(slug).map((one) => ({ ...one })), prompts: [...sentPrompts] }),
     seedStory: () => {
       hooks.seed();
       if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });

@@ -230,7 +230,13 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     viewFile: () => viewFileBeside(options.keyFile),
   });
 
-  router.on('GET /data/:slug', async ({ params }): Promise<DataPageResponse> => pageNow(await assertDataPage(ctx, params.slug)));
+  router.on('GET /data/:slug', async ({ params }): Promise<DataPageResponse> => {
+    const item = await assertDataPage(ctx, params.slug);
+    const page = await pageNow(item);
+    // Comments that can't be read never stop the page: it just draws without pins.
+    const comments = await ensureArtifactStore(ctx).detail(item.slug).then((detail) => detail.comments, () => undefined);
+    return comments === undefined ? page : { ...page, comments };
+  });
 
   router.on('POST /data/:slug/query', async ({ params, body }): Promise<DataResultsResponse> => {
     const item = await assertDataPage(ctx, params.slug);
