@@ -264,15 +264,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/rebase.ts`, (1) in `finishClashes` pass every `ours` value and Use mine op through `renameRefs` / `renameOp` with the final `renames` map, so references to a renamed add use the new id; (2) in the `add` case, let `sameAs` also accept a candidate that equals any version in `addedVersions` for that id after renaming (the user's later edits), so a landed rename is found again instead of minting `n_3`. Tests in `test/shared/board/rebase.test.ts`: both add `n`, the user sets a connector's `to` to `n` and edits `n`; assert Use mine points the connector at `n_2`, and that rebasing the same draft onto the result keeps no ops and renames nothing new. Start from `/tmp/opencode/qa-a1/p4c.mjs` case 5 if it is still there. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
 
-### KI-76: Stacking order can shuffle when a save with two or more order changes is replayed
-🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (the `z` and `move-to-page` case) · owner: backend-developer
-**What:** a `z` op (or a `move-to-page` with an index) is kept whenever its item exists. When a save landed and the answer was lost, the draft is rebased onto a file that already holds those moves. One op replays to the same place, but two or more are each applied against the finished order, so items end up stacked differently from what the user saved.
-**Who:** a user who reorders several items, or moves several to another page, on a flaky connection · **Seen:** visible: items overlap in a different order
-**Happens:** two or more order ops pending, the save lands, the answer is lost, the view rebases · rare · **Effect:** the wrong front-to-back order, nothing lost; Bring to front fixes it
-**Why not fixed now:** found in QA of W1-A1; the landed check exists for adds and tables only
-**Fix prompt:**
-> In `src/shared/board/rebase.ts`, record the order of each page in the user's own replay after every `z` and `move-to-page` op (like the table states), and drop the op as `reflected` when the page's order in `current`, limited to the items both hold, already matches the user's order at or after that op. Test in `test/shared/board/rebase.test.ts`: for each op list in `/tmp/opencode/qa-a1/p6b.mjs` (two `z` ops, two `move-to-page` ops, an add followed by `z`), rebase the draft onto `applyOps(base, ops).board` and assert the board is unchanged and no op is kept. Gates: `npm run typecheck`, `node --test test/shared/board/rebase.test.ts`.
-
 ### KI-77: An item that could not be added at the item limit loses its typed text
 🟣 Minor · found 2026-12-20 · `src/shared/board/rebase.ts` (`keep`, the `failed` clash; the `set` case) · owner: backend-developer
 **What:** the user adds a sticky and types in it while the agent fills the board to its 3,000 items. The add can no longer apply and is listed as a failed clash, but the later `set` with the text is dropped as `gone` with no clash, and Use mine retries the add as first written: empty.

@@ -13,6 +13,8 @@
 // | remove                        | changed a content key                    | theirs wins (item stays), clash, Use mine   |
 // | remove                        | changed only geometry                    | removed                                     |
 // | z, move-to-page               | removed the item                         | dropped silently                            |
+// | z, move-to-page               | nothing: that page's order in the file   | dropped silently                            |
+// |                               | is the user's own after it or a later op |                                             |
 // | cells, rows, cols             | changed the table's row or column count  | dropped, clash                              |
 // | cells                         | changed the same cell                    | words and colour merge as two fields; a     |
 // |                               |                                          | field both changed: theirs, clash, Use mine |
@@ -273,6 +275,55 @@ export const renameOp = (renames: ReadonlyMap<string, string>, op: BoardOp): Boa
   }
 };
 
+// ---- order changes that landed (KI-76) ----
+
+const sameIds = (x: readonly string[], y: readonly string[]): boolean => x.length === y.length && x.every((id, n) => id === y[n]);
+
+/**
+ * Which of the user's order changes (`z`, `move-to-page`) the file already holds. Two of them replayed onto the finished
+ * order would each move an item again, so a run that landed must be found, not repeated. The user's ops are replayed from
+ * `base`; after each order change the page it left behind is compared with that page in the file, over the items both hold.
+ * The answer says whether the file is as the user had it after op number `at` or a later one, on the page the item is on now.
+ *
+ * A page whose items are exactly `base`'s, in that order, counts as "nothing landed": every op replays from where it started.
+ * `isTheirs` names the items the agent added; they are left out of every comparison.
+ */
+const createOrderLanded = (base: BoardFile, t: BoardIndex, pending: readonly PendingTx[], isTheirs: (id: string) => boolean): ((id: string, at: number) => boolean) => {
+  const isOrderOp = (op: BoardOp): op is Extract<BoardOp, { op: 'z' | 'move-to-page' }> => isObject(op) && (op.op === 'z' || op.op === 'move-to-page');
+  if (!pending.some((tx) => tx.system !== true && tx.ops.some(isOrderOp))) return () => false;
+  const baseOrder = new Map(base.pages.map((page) => [page.id as string, page.items.map((item) => item.id as string)]));
+  const fileOrder = new Map<string, string[]>();
+  for (const [id, { page }] of t.pages) {
+    const ids = page.items.map((item) => item.id as string).filter((item) => !isTheirs(item));
+    if (!sameIds(ids, baseOrder.get(id) ?? [])) fileOrder.set(id, ids);
+  }
+  if (fileOrder.size === 0) return () => false;
+  /** Per page, the last op number after which the file's order was the user's, for each item both held then. */
+  const landed = new Map<string, Map<string, number>>();
+  const replay = createApplier(base);
+  let seq = -1;
+  for (const tx of pending) {
+    for (const op of tx.ops) {
+      if (!isObject(op)) continue;
+      seq += 1;
+      replay.apply(op);
+      if (!isOrderOp(op)) continue;
+      const pageId = replay.itemPage(op.id);
+      const theirs = pageId === null ? undefined : fileOrder.get(pageId);
+      const mine = pageId === null ? null : replay.page(pageId);
+      if (pageId === null || theirs === undefined || mine === null) continue;
+      const inFile = new Set(theirs);
+      const held = mine.items.map((item) => item.id as string).filter((id) => inFile.has(id));
+      const holds = new Set(held);
+      if (!sameIds(held, theirs.filter((id) => holds.has(id)))) continue;
+      const last = landed.get(pageId) ?? new Map<string, number>();
+      for (const id of held) last.set(id, seq);
+      landed.set(pageId, last);
+    }
+  }
+  return (id, at) => (landed.get(t.items.get(id)?.page ?? '')?.get(id) ?? -1) >= at;
+};
+
 // ---- the rebase ----
 
 type Draft = { kind: BoardClashKind; entity: EntityKey; id: string; map?: string; keys: string[]; op?: BoardOp; ours?: Record<string, JsonValue | null> };
@@ -407,6 +458,13 @@ const rebaseOnto = (base: BoardFile, theirs: BoardFile, pending: readonly Pendin
     const key = tableKey(table);
     return key !== null && (tableStates.get(id)?.get(key) ?? -1) >= at;
   };
+  /** An item the agent added: not in base, and not a version of one the user added (then it is the user's own save). */
+  const theirsOnly = (id: string): boolean => {
+    if (b.items.has(id)) return false;
+    const there = t.items.get(id)?.item;
+    return !(addedVersions.get(id) ?? []).some((version) => jsonEqual(version, there));
+  };
+  const orderLanded = createOrderLanded(base, t, pending, theirsOnly);
   const mineBoard = replay.board();
   const m = indexBoard(mineBoard);
   const current = createApplier(theirs);
@@ -744,6 +802,10 @@ const rebaseOnto = (base: BoardFile, theirs: BoardFile, pending: readonly Pendin
           if (op.op === 'move-to-page' && current.page(op.page) === null) {
             clash({ kind: 'page-removed', entity: itemKey(op.id), id: op.id, keys: [], op });
             drop(tx.id, raw, 'clash');
+            break;
+          }
+          if (orderLanded(entityId(raw), at)) {
+            drop(tx.id, raw, 'reflected');
             break;
           }
           keep(op);
