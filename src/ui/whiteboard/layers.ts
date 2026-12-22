@@ -24,6 +24,8 @@ const SAY_KEY = 'organise-layers';
 const DRAG_PX = 4;
 /** How far a row held at the list's top or foot scrolls it each frame, as a share of a row. */
 const CREEP = 0.2;
+/** How long after a finger lifts its click can still be on the way. */
+const TAP_CLICK_MS = 400;
 /** The page strip floats over the top of the board. */
 const TOP_ROOM = 56;
 
@@ -68,6 +70,10 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
   let renaming: { id: BoardId; input: HTMLInputElement } | null = null;
   /** Rows are being replaced: a field leaving the DOM for that is not the user leaving it. */
   let drawing = false;
+  /** A row is pressed while a name is typed: the blur saves it, and the rows stay as they are until the click lands. */
+  let held = false;
+  /** Takes the hold off again, with what was listening for its end. */
+  let unhold = (): void => undefined;
   let drag: { pointer: number; id: BoardId; x: number; y: number; atY: number; on: boolean; over: { id: BoardId; where: 'before' | 'after' } | null } | null = null;
   /** The frame asked for while a held row scrolls the list. */
   let creeping = 0;
@@ -147,7 +153,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
 
   /** Draw the rows in view. What held the keyboard holds it again. */
   const draw = (): void => {
-    if (panel === null) return;
+    if (panel === null || held) return;
     const { list, spacer, empty } = panel;
     empty.hidden = rows.length > 0;
     empty.textContent = view.page() === null ? 'Loading the page…' : 'Nothing on this page yet.';
@@ -463,6 +469,8 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     if (!drag.on) {
       if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < DRAG_PX) return;
       drag.on = true;
+      // A drag is not a click, and its line has to be drawn.
+      unhold();
       dragged = true;
       list.dataset.dragging = 'true';
       list.setPointerCapture(event.pointerId);
@@ -471,6 +479,38 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     aim();
     draw();
     if (creeping === 0) creeping = requestAnimationFrame(creep);
+  };
+
+  /** Redrawing on that blur would take the pressed row out from under the pointer, and the click would be lost. */
+  const hold = (event: PointerEvent): void => {
+    const on = event.target;
+    if (held || panel === null || renaming === null || on === renaming.input || !(on instanceof Element) || on.closest('.dc-wl-row') === null) return;
+    const { list } = panel;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const release = (): void => {
+      unhold();
+      draw();
+    };
+    // The click follows the lift: at once for a mouse, a moment later for a finger. It may also never come.
+    const lifted = (up: PointerEvent): void => {
+      if (up.pointerId === event.pointerId) later = setTimeout(release, up.pointerType === 'touch' ? TAP_CLICK_MS : 0);
+    };
+    const cancelled = (gone: PointerEvent): void => {
+      if (gone.pointerId === event.pointerId) release();
+    };
+    held = true;
+    unhold = () => {
+      held = false;
+      unhold = () => undefined;
+      clearTimeout(later);
+      list.removeEventListener('click', release);
+      doc.removeEventListener('pointerup', lifted, true);
+      doc.removeEventListener('pointercancel', cancelled, true);
+    };
+    // Added now, so it runs after the list's own click handler.
+    list.addEventListener('click', release);
+    doc.addEventListener('pointerup', lifted, true);
+    doc.addEventListener('pointercancel', cancelled, true);
   };
 
   // ---------------------------------------------------------------- the panel
@@ -485,6 +525,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     const onClose = (): void => {
       // The sheet is already out of the page here, so focus that was in it has fallen to the body.
       const held = doc.activeElement === null || doc.activeElement === doc.body || panel?.sheet.el.contains(doc.activeElement) === true;
+      unhold();
       endRename(true, false);
       drag = null;
       stopCreep();
@@ -511,6 +552,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     });
     list.addEventListener('keydown', onKey);
     list.addEventListener('click', onClick);
+    list.addEventListener('pointerdown', hold);
     list.addEventListener('pointerdown', onDown);
     list.addEventListener('pointermove', onMove);
     list.addEventListener('pointerup', () => endDrag(true));

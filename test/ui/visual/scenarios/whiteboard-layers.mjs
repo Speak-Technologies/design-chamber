@@ -198,6 +198,48 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     check((await one(p, 'i119')).hidden === true, `${tag}: and Ctrl+Shift+Z redoes`);
     await p.close();
 
+    // ---------------------------------------------------------- one press while a name is being typed
+    for (const touch of [false, true]) {
+      const at = touch ? 'phone-390-light-wb-layers-onepress' : 'page-1400-light-wb-layers-onepress';
+      console.log(at);
+      const q = touch ? await open('panel', PHONE.width, PHONE.height, 'light', at, long(notes), { device: PHONE.device }) : await open('page', 1400, 900, 'light', at, long(notes));
+      await openLayers(q);
+      await q.guest(`const d = ${ED}.doc; const apply = d.apply; win.__saves = []; d.apply = (ops, label, how) => { win.__saves.push(label); return apply(ops, label, how); }; return true`);
+      const saves = () => q.guest('return win.__saves.splice(0)');
+      /** One real press and release, by mouse or by finger. */
+      const press1 = async (selector) => {
+        if (!touch) await q.click(selector);
+        else {
+          const r = await q.rect(selector);
+          await q.tap(r.x + r.w / 2, r.y + r.h / 2);
+        }
+        await sleep(700);
+      };
+      const nameRow = async (id, text) => {
+        await press1(`${row(id)} .dc-wl-icon`);
+        await press(q, 'F2');
+        await q.send('Input.insertText', { text });
+        await saves();
+      };
+
+      await nameRow('i119', 'First name');
+      await press1(`${row('i117')} .dc-wl-icon`);
+      await saved(q, `${at}: pick away`);
+      const picked = await q.guest(`return ${ED}.view.selection()`);
+      check(JSON.stringify(picked) === '["i117"]', `${at}: one press on another row selects it (${JSON.stringify(picked)})`);
+      const first = await saves();
+      check((await one(q, 'i119')).layerName === 'First name' && JSON.stringify(first) === '["Rename layer"]', `${at}: and the name is saved once (${JSON.stringify(first)})`);
+      check((await q.guest('return !!doc.querySelector(".dc-wl-field")')) === false, `${at}: and the field is gone`);
+
+      await nameRow('i118', 'Second name');
+      await press1(button('i116', 'hide'));
+      await saved(q, `${at}: hide away`);
+      check((await one(q, 'i116')).hidden === true, `${at}: one press on another row's Hide hides it`);
+      const second = await saves();
+      check((await one(q, 'i118')).layerName === 'Second name' && second.filter((label) => label === 'Rename layer').length === 1 && second.length === 2, `${at}: with the name saved once (${JSON.stringify(second)})`);
+      await q.close();
+    }
+
     // ---------------------------------------------------------- Comments and Layers side by side
     for (const [width, both] of [[1400, true], [1000, false]]) {
       const at = `page-${width}-light-wb-layers-docks`;
