@@ -1187,6 +1187,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     itemFrame: (id) => scenes.get(id)?.frame,
     lineEnds: (id) => scenes.get(id)?.tips,
     labelBox: (id) => scenes.get(id)?.labelBox,
+    linePath: (id) => {
+      const hit = scenes.get(id)?.hit;
+      return hit?.kind === 'line' ? hit.points : undefined;
+    },
     hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale }),
     toWorld: (screen) => toWorld(camera, screen),
     toScreen: (world) => toScreen(camera, world),

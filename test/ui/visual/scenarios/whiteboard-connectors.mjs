@@ -139,7 +139,47 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     made = await connectors(p);
     await check((await itemIds(p)).includes('b') && made[0].to.item === 'b', `${tag}: one undo brings back the note and the joined end`);
 
+    // The selected connector's look, from the formatting row, and its label typed where it lands.
+    const press = async (selector) => {
+      const r = await p.guest(`const e = doc.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`);
+      await check(r !== null, `${tag}: ${selector} is there`);
+      if (r !== null) await clickAt(p, r);
+      return r !== null;
+    };
+    const pick = (text) => p.guest(`const b = [...doc.querySelectorAll('.dc-popup [role=menuitem]')].find((x) => x.textContent.includes(${JSON.stringify(text)})); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`).then((r) => clickAt(p, r));
+    await select(p, [id]);
+    await p.shot(`${tag}-12-format-row`);
+    if (await press('.dc-wb-format [data-key="arrows"]')) await pick('Both ends');
+    if (await press('.dc-wb-format [data-key="thickness"]')) await pick('Thick');
+    await press('.dc-wb-format [data-key="dashed"]');
+    made = await connectors(p);
+    await check(made[0].heads.start === 'arrow' && made[0].line.weight === 4 && made[0].line.style === 'dashed', `${tag}: the row sets both ends, thick and dashed (${JSON.stringify([made[0].heads, made[0].line])})`);
+    if (await press('.dc-wb-format [data-key="label"]')) {
+      await sleep(250);
+      await p.send('Input.insertText', { text: 'sends the order' });
+      await sleep(250);
+      await p.shot(`${tag}-13-label-typing`);
+      const field = await p.guest('const r = doc.activeElement.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+      await p.key('Escape');
+      await sleep(300);
+      const drawn = await p.guest(`const v = ${ED}.view; const b = v.labelBox(${JSON.stringify(id)}); if (!b) return null; const s = v.toScreen({ x: b.x + b.w / 2, y: b.y + b.h / 2 }); const r = v.element.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }`);
+      await check(drawn !== null && Math.abs(drawn.x - field.x) < 6 && Math.abs(drawn.y - field.y) < 6, `${tag}: the words are typed where they land (${JSON.stringify([field, drawn])})`);
+      await select(p, [id]);
+      await p.shot(`${tag}-14-label-selected`);
+    }
+
     if (surface !== 'page') continue;
+
+    // The dots stand clear of a table's own buttons, a shape's turn handle and a turned item's corners.
+    await look(p, scale, 620, 360);
+    await select(p, ['tab']);
+    await p.shot(`${tag}-15-table-dots`);
+    await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'box', props: { rotation: 30 } }], 'Turn'); return true`);
+    await sleep(250);
+    await select(p, ['box']);
+    await p.shot(`${tag}-16-turned-dots`);
+    await p.guest(`${ED}.doc.undo(); return true`);
+    await sleep(200);
 
     // The keys still work after a zoom button and after the zoom menu.
     await p.guest(`${ED}.view.setSelection([]); return true`);
@@ -185,8 +225,11 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     // Curved: the preview during the drag is the line that is saved.
     for (const kind of ['curved', 'elbow']) {
       await p.guest(`${ED}.view.setSelection([]); ${ED}.tools.setTool('connector'); return true`);
-      await route(p, kind);
+      await sleep(150);
+      await press(`.dc-wb-format [data-key="route-${kind}"]`);
       await drag(p, await at(p, 200, 200), await at(p, 960, 420), { steps: 12, frames: [3, 6, 9, 12], name: `${tag}-09-${kind}-drag` });
+      made = await connectors(p);
+      await check(made.at(-1).route === kind, `${tag}: the ${kind} button sets how the new line runs`);
       await p.guest(`${ED}.view.setSelection([]); return true`);
       await sleep(200);
       await p.shot(`${tag}-10-${kind}-done`);

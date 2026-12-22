@@ -50,6 +50,18 @@
   pointer-events: none;
 }
 
+/* A connector's label sits on its line, so the words being typed need the backing they will have when drawn. */
+.dc-wb-editor[data-kind='label'] .dc-wb-editor-mirror {
+  width: fit-content;
+  margin-inline: auto;
+  background: var(--oc-bg);
+  box-shadow: 0 0 0 4px var(--oc-bg);
+}
+
+.dc-wb-editor-mirror:empty {
+  box-shadow: none;
+}
+
 .dc-wb-editor-input {
   position: absolute;
   inset: 0;

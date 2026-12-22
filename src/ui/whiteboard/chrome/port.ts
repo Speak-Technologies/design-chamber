@@ -6,6 +6,7 @@
 // Nothing here is markup: titles, item text and reasons are agent-written data and reach the DOM only through
 // `textContent` and attributes.
 
+import type { StylePatch } from '../../model/board/tools/style.ts';
 import type { TypedComment } from '../../../shared/artifact-types.ts';
 import type { IconName } from '../../components/icons.ts';
 import type { BoardConnectorRoute, BoardFont, BoardId, BoardItem, BoardOp, BoardWidgetKind } from '../../../shared/board/schema.ts';
@@ -155,6 +156,10 @@ export type ChromeActions = {
   movePage: (id: BoardId, direction: 'earlier' | 'later') => void;
   /** One undo step from the formatting row. */
   applyOps: (ops: BoardOp[], label: string) => void;
+  /** A style of the selection that the next new item takes too (a connector's arrows, dashes and thickness). */
+  applyStyle?: (patch: StylePatch) => void;
+  /** Type the label of this connector. */
+  editLabel?: (id: BoardId) => void;
   /** The ask bar opens with the board chip; the editor knows what the selection or view holds. */
   askAgent: () => void;
   /** A pin was pressed: the existing comment card or drawer opens. */

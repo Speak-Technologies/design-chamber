@@ -148,6 +148,8 @@ export type BoardView = {
   lineEnds?: (id: string) => readonly [Point, Point] | undefined;
   /** The box behind a connector's label, where it is drawn. */
   labelBox?: (id: string) => Box | undefined;
+  /** The path a connector is drawn along. */
+  linePath?: (id: string) => readonly Point[] | undefined;
   hitTest: (screen: Point) => HitResult | null;
   toWorld: (screen: Point) => Point;
   toScreen: (world: Point) => Point;

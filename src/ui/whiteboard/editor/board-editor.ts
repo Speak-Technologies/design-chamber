@@ -629,6 +629,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (patch !== null) tools.applyStyle(patch);
       else commit(ops, label);
     },
+    applyStyle: (patch) => tools.applyStyle(patch),
+    editLabel: (id) => tools.edit(id),
     askAgent: () => askBar.focus(),
     openComment: (id) => {
       if (presenting === null) comments?.open(id);

@@ -10,6 +10,7 @@
 // table are the table controller's (table.ts, W2). Draw, Eraser and Stickers are here too (W3: draw.ts, eraser.ts,
 // stickers.ts); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
 
+import { pointAlong } from '../../../shared/board/scene/shapes.ts';
 import type { BoardConnectorRoute, BoardFile, BoardItem, BoardOp, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { DEFAULT_DRAW, withDraw, type DrawState } from '../../model/board/draw-model.ts';
 import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
@@ -362,7 +363,11 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     if (item.type === 'connector') {
       const frame = view.itemFrame(id);
       if (frame === undefined) return;
-      editor.open({ kind: 'label', id, at: centerOf(frame) }, { caret });
+      // Where the words are drawn, or will be: half way along the line, not the middle of the box round it.
+      const box = view.labelBox?.(id);
+      const path = view.linePath?.(id);
+      const at = box !== undefined ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : path !== undefined && path.length > 1 ? pointAlong(path, typeof item.labelAt === 'number' ? item.labelAt : 0.5).point : centerOf(frame);
+      editor.open({ kind: 'label', id, at }, { caret });
       return;
     }
     // The caret after the words for every item, a section's title too; only a section just made opens with its title
