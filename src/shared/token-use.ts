@@ -280,7 +280,7 @@ const createShowsInDark = (): ((rule: CssRule) => boolean) => {
 // ---- the colours in a screen ----
 
 type ColourPlace = Found & { /** The scan index of the element it is written on, or of its `<style>`. */ element: number };
-type Read = { tree: ScanTree; rules: string[]; places: ColourPlace[] };
+type Read = { tree: ScanTree; rules: CssRule[]; places: ColourPlace[] };
 
 /** Every colour of a screen that may be replaced, in document order; null when a `<style>` can't be read with certainty. */
 const colourPlacesOf = (source: string): Read | null => {
@@ -318,7 +318,7 @@ const colourPlacesOf = (source: string): Read | null => {
     for (const found of coloursIn(source, value[0], value[1]) ?? []) places.push({ ...found, element: index });
   });
   places.sort((a, b) => a.from - b.from);
-  return { tree, rules: rules.map((rule) => `${rule.context.join(' ')}\n${rule.selector}`), places };
+  return { tree, rules, places };
 };
 
 // ---- the plan ----
@@ -341,6 +341,17 @@ export type TokenUsePlan = {
  */
 export type TokenUseRefusal = 'unreadable' | 'none' | 'locked' | 'too-many' | 'too-large' | 'not-exact';
 
+/**
+ * The same selectors under the same conditions, in order. Compared piece by piece: rules share the text of a condition around them,
+ * and joining it for each would copy a long one thousands of times.
+ */
+const sameRules = (before: readonly CssRule[], after: readonly CssRule[]): boolean =>
+  before.length === after.length &&
+  before.every((a, index) => {
+    const b = after[index];
+    return b !== undefined && a.selector === b.selector && a.context.length === b.context.length && a.context.every((prelude, depth) => prelude === b.context[depth]);
+  });
+
 /** Every element and rule where it was, and the colours the same but for the ones replaced. */
 const readsBack = (before: Read, replaced: ReadonlySet<ColourPlace>, text: string): boolean => {
   const after = colourPlacesOf(text);
@@ -349,7 +360,7 @@ const readsBack = (before: Read, replaced: ReadonlySet<ColourPlace>, text: strin
     const b = after.tree.elements[index];
     return b !== undefined && a.tag === b.tag && a.parent === b.parent && a.inert === b.inert && a.foreign === b.foreign && (a.endTag === null) === (b.endTag === null);
   });
-  if (!sameElements || after.rules.length !== before.rules.length || !after.rules.every((rule, index) => rule === before.rules[index])) return false;
+  if (!sameElements || !sameRules(before.rules, after.rules)) return false;
   const left = before.places.filter((place) => !replaced.has(place));
   return left.length === after.places.length && left.every((place, index) => place.key === after.places[index]?.key && place.element === after.places[index]?.element);
 };

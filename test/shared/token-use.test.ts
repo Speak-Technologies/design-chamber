@@ -3,6 +3,7 @@
 // Mutation proved: drop the `--` check in `colourPlacesOf` and "a custom property definition" goes red.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { describe, test } from 'node:test';
 
 import { FIND_MATCHES_MAX } from '../../src/shared/find-text.ts';
@@ -165,6 +166,41 @@ describe('planTokenUse: refusals', () => {
       setsToken(hostile, TOKEN);
     }
     assert.ok(performance.now() - started < 8_000, `took ${Math.round(performance.now() - started)} ms`);
+  });
+});
+
+describe('a long condition around thousands of rules or tokens', () => {
+  // Run in a process of its own with a small heap: a copy of the condition for each rule ends that process, not the machine.
+  const inSmallHeap = (body: string): string => {
+    const url = JSON.stringify(new URL('../../src/shared/token-use.ts', import.meta.url).href);
+    const script = `const { planTokenUse, tokenFixer } = await import(${url}); const long = 'x'.repeat(400_000); ${body}`;
+    const run = spawnSync(process.execPath, ['--max-old-space-size=512', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20_000 });
+    assert.equal(run.status, 0, `ended with ${run.status ?? run.signal}: ${run.stderr.slice(-300)}`);
+    return run.stdout.trim();
+  };
+  const CONDITIONS = { 'one condition': ['@media (min-width: 1px) and (${long}: 1) {', '}'], 'two, one inside the other': ['@media (${long}: 1) { @supports (color: red) {', '}}'] };
+
+  for (const [name, [open, close]] of Object.entries(CONDITIONS)) {
+    test(`planTokenUse keeps no copy for each rule: ${name}`, () => {
+      const out = inSmallHeap(`const plan = planTokenUse(\`<style>${open}\${'a{b:c}'.repeat(4_000)} a{color:${HEX}}${close}</style>\`, '${HEX}', '${TOKEN}', []); console.log(plan.count ?? plan);`);
+      assert.equal(out, '1');
+    });
+
+    test(`tokenFixer keeps no copy for each token: ${name}`, () => {
+      const out = inSmallHeap(
+        `const system = \`:root{${TOKEN}:${HEX}} ${open}:root{\${Array.from({ length: 4_000 }, (_, i) => '--t' + i + ':1px;').join('')}}${close}\`;` +
+          `console.log(tokenFixer('<style>a{color:${HEX}}</style>', { system, design: null, designLast: true, others: [] })('${HEX}')?.fix);`,
+      );
+      assert.equal(out, TOKEN);
+    });
+  }
+
+  test('tokenFixer does not read a long selector list again for each token', () => {
+    const tokens = Array.from({ length: 4_000 }, (_, i) => `--t${i}:1px;`).join('');
+    const css = `:root{${TOKEN}:${HEX}} ${'.a,'.repeat(130_000)}.b{${tokens}}`;
+    const started = performance.now();
+    assert.equal(tokenFixer(page(`a { color: ${HEX}; }`), { system: css, design: null, designLast: true, others: [] })(HEX)?.fix, TOKEN);
+    assert.ok(performance.now() - started < 4_000, `took ${Math.round(performance.now() - started)} ms`);
   });
 });
 
