@@ -10,7 +10,7 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
 release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
 answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
-a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). Filters, saved rows and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). See "Wired and fake" below.
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). Filters and saved rows are Phase 5 too (owner, 2026-12-21); XLSX import (PR 6c) is built. See "Wired and fake" below.
 
 ## What the user sees
 
@@ -265,8 +265,8 @@ phone, Show in folder and Copy path are left out.
 **The Sources panel** ([page](img/page-1400-dark-data-sources-01-panel.png),
 [rail 320](img/rail-320-light-data-sources-01-panel.png),
 [phone](img/phone-390-dark-data-sources-02-removed.png)) is a sheet from the right on the page and covers
-the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV or JSON, up to 50
-MB. XLSX can't be added yet: save it as CSV first.") and has **Add file…**. One card per source, those that need a
+the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV, JSON or XLSX, up to 50
+MB.") and has **Add file…**. One card per source, those that need a
 look first, then by name: its name and a status chip in words (Fresh, Stale, Couldn't read, Changed outside and so
 on), its kind and file, rows × columns, size and age, what is wrong in a plain sentence, bad values and how many parts
 use it. A file source offers **Replace file…** (a new file through the same upload, with its progress and Stop on the
@@ -337,6 +337,21 @@ row the column names?" with **Yes, column names** and **No, it is data**. A file
 sentence instead of the table, and Add is off with the reason on hover. While it reads, the table's own shape is
 drawn in grey.
 
+**Workbooks.** An XLSX file goes up to the service first and is previewed by `POST /data/:slug/sources/preview`:
+**Which sheet?** lists the workbook's sheets, visible ones first, hidden ones marked ("Hidden"), each with its data
+rows and columns, and the picked one is marked "Picked". A sheet not read yet shows the size the file claims for it,
+which can be far off, so it says "About 12,400 rows · about 6 columns"; a sheet that has been read keeps its real
+counts. A workbook with one sheet asks nothing. Changing sheets keeps
+the file and resets the column types and the header answer. The table, column types and caption are a CSV's; the one
+reading choice is **First row is the column names**, with the same question when the sheet doesn't show it. A header
+or type change reads the sheet again, so the counts of unreadable values follow. A sheet that can't be read (an empty
+cover sheet) says why under the list, Add stays off and another sheet can be picked. **Replace file…** with a workbook
+that no longer has the source's sheet asks **Which sheet?** on the source's row, with **Use this sheet** and
+**Cancel**; nothing changes until then. The picked sheet's name is stored on the source when it is added. New data page makes its page before the
+workbook preview and removes it again when the sheet closes before Start.
+If the window reloads first, the next start removes that page once it has been left for about a minute and still
+has no source.
+
 **The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at
 the next chunk, deletes what was sent and says "Stopped. Nothing was added." Once the file is in, Stop goes: there is
 nothing left for it to stop. If the add fails, the line says what happened and that the file is still there, the
@@ -387,7 +402,8 @@ Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-
 `test/ui/data/data-import-hostile.test.ts` (hostile names, bidi marks, a 1 MB cell, formula-looking cells, 5,000
 columns, no markup written), the data menu tests in `test/ui/viewer-menu-model.test.ts`, and the visual scenario
 `test/ui/visual/scenarios/data-import.mjs` (the New flow at page 1400 and rail 320 and 480 in both themes, refusals
-and hostile files, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
+and hostile files, the XLSX sheet picker at page 1400, rail 320 and 480 and phone 390 with one sheet and a refused
+workbook, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
 during the upload, Cancel while the page is made and New again at once, the close button during the add, Try again
 then close, Add file and one replace at a time), the Sources panel on page, rail and phone with Remove and Undo, a
 drop on an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at

@@ -21,7 +21,7 @@ export type XlsxSheet = { name: string; hidden: boolean; rows: number | null; co
 
 export type XlsxResult =
   | { ok: true; sheets: XlsxSheet[]; sheet: string; parsed: ParsedSource }
-  /** `sheets` is there when the workbook opened but the sheet asked for is not in it. */
+  /** `sheets` is there when the workbook's list was read, so another sheet can still be picked. */
   | { ok: false; refusal: ReadRefusal; sheets?: XlsxSheet[] };
 
 export type XlsxOptions = Pick<ReadFileOptions, 'name' | 'read' | 'localeDateOrder'> & {
@@ -293,6 +293,7 @@ const COMPOUND = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
  */
 export const readXlsx = async (source: ZipSource, options: XlsxOptions): Promise<XlsxResult> => {
   const limits: XlsxLimits = { ...XLSX_LIMITS, ...options.limits };
+  let listed: XlsxSheet[] | undefined;
   try {
     const tooBig = checkFileBytes(options.name, source.size, 'xlsx');
     if (tooBig !== null) return { ok: false, refusal: tooBig };
@@ -308,6 +309,7 @@ export const readXlsx = async (source: ZipSource, options: XlsxOptions): Promise
       const size = sheet === picked ? null : await headSize(context, sheet);
       sheets.push({ name: sheet.name, hidden: sheet.hidden, rows: size?.rows ?? null, columns: size?.columns ?? null });
     }
+    listed = sheets;
     if (picked === undefined) return { ok: false, refusal: { code: 'format', message: "The sheet this data came from isn't in the file any more. Pick a sheet." }, sheets };
     const styles = stylesHandler();
     if (zip.has('xl/styles.xml')) await readXml(context, 'xl/styles.xml', styles.handler);
@@ -330,7 +332,7 @@ export const readXlsx = async (source: ZipSource, options: XlsxOptions): Promise
     };
     return { ok: true, sheets, sheet: picked.name, parsed };
   } catch (error) {
-    if (error instanceof XlsxRefused) return { ok: false, refusal: error.refusal };
+    if (error instanceof XlsxRefused) return { ok: false, refusal: error.refusal, ...(listed === undefined ? {} : { sheets: listed }) };
     throw error;
   } finally {
     await source.close();
@@ -352,5 +354,7 @@ export const typeXlsxTable = async (parsed: ParsedSource, columns?: readonly Col
     if (refused !== null) return { ok: false, refusal: refused };
     if (n % YIELD_ROWS === YIELD_ROWS - 1) await yieldTurn();
   }
-  return builder.finish(parsed.meta);
+  const table = builder.finish(parsed.meta);
+  // The CSV reader's sentence names the file; here it is one sheet of it that is empty.
+  return !table.ok && table.refusal.code === 'empty' ? { ok: false, refusal: { ...table.refusal, message: 'This sheet has no rows.' } } : table;
 };

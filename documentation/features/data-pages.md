@@ -3,8 +3,8 @@
 Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
-the agent (live data) are Phase 5: only their approvals are built, in the service, and nothing in the UI calls them. Filters,
-saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The exports (PNG, PDF, a single
+the agent (live data) are Phase 5: only their approvals are built, in the service, and nothing in the UI calls them. Filters and
+saved-row editing are Phase 5 too (owner, 2026-12-21). XLSX import (PR 6c) is built. The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
 built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
 are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
@@ -213,10 +213,10 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
 
 ### Rules it keeps
 
-- **One file at a time.** A drop or pick of several asks for one. CSV, TSV and JSON (`.txt` reads as CSV); XLSX is
-  refused with "XLSX files can't be added yet. Save it as CSV first, then add it." until it is read (PR 6c, Phase 5); anything
-  else with "Design Chamber reads CSV, TSV and JSON files. Save it as CSV first, then add it." Files over 50 MB (JSON
-  over 20 MB) and empty files are refused before anything is sent.
+- **One file at a time.** A drop or pick of several asks for one. CSV, TSV, JSON and XLSX (`.txt` reads as CSV). Old,
+  macro and binary workbooks (`.xls`, `.xlsm`, `.xlsb`) and other kinds are refused with a sentence that says to save
+  the data as CSV. Files over 50 MB (JSON over 20 MB) and empty files are refused before anything is sent. Choosing
+  another file while one is going up stops the first and sends the second once the first is freed.
 - **The preview is a guide; the service decides.** The panel runs the shared readers on the file's head (header plus
   200 records, cut on a whole row, at most 256 KB; a JSON file is read whole). The service reads the whole file again
   when it is added and its answer is the one that counts.
@@ -270,8 +270,8 @@ rows and the rows behind a traced number don't carry it.
 Hand edits, saved rows and their Undo (routes 20 to 22) are built in the service and have no screens yet:
 `features/saved-rows.md`. Approvals (routes 11 to 13) are built in the service and have no screens yet:
 `features/data-sources-and-refresh.md`. Held rows, refresh runs and duplicate answer "Not built yet." until their packages.
-Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters; XLSX import
-is built in the service and its sheet picker is still to come.
+Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters. XLSX import
+is built, with its sheet picker.
 
 ### Rules it keeps
 
@@ -291,8 +291,9 @@ is built in the service and its sheet picker is still to come.
 - **XLSX, values only.** The preview judges an upload by its content, lists the workbook's sheets (visible ones first,
   hidden ones marked) and reads the sheet asked for, or the first visible one when none is named. The reader takes
   saved values, never runs formulas and never reads macros or outside links. Adding stores the sheet's name in the
-  source's `sheet`; replacing an XLSX source with a workbook that lacks that sheet is refused with "The sheet this data
-  came from isn't in the file any more. Pick a sheet." A zip that is not a workbook is refused by its content,
+  source's `sheet`; replacing an XLSX source with a workbook that lacks that sheet asks **Which sheet?** first, and the
+  old file and data.json stay as they were until one is picked. The service refuses such a replace sent with no sheet
+  with "The sheet this data came from isn't in the file any more. Pick a sheet." A zip that is not a workbook is refused by its content,
   whatever its name. `.xls`, `.xlsm` and `.xlsb` are refused by name with "Save it as CSV first, then add it." A page
   with an XLSX source stays one a build without the workbook reader opens, showing that source as unreadable.
 - **Removed files go to the trash.** Remove and Replace move the old file to `<designs folder>/.trash/`; Undo within

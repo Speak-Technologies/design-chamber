@@ -66,7 +66,7 @@ import { registerPartPictures } from '../bundle.ts';
 import { createAgentRefresh } from '../data/agent-refresh.ts';
 import { createIngest } from '../data/ingest.ts';
 import { createRefresh, type RefreshStart } from '../data/refresh.ts';
-import { addSource, addWebSource, approvedWebOf, previewDataset, previewUpload, previewWeb, previewWebAgain, readOptionsOf, PREVIEW_AGAIN, removeSource, replaceSource, sheetNameOf, SHEETS_ONLY, undoRemove, type SourceDeps } from '../data/sources.ts';
+import { addSource, addWebSource, approvedWebOf, columnHintsOf, previewDataset, previewUpload, previewWeb, previewWebAgain, readOptionsOf, PREVIEW_AGAIN, removeSource, replaceSource, sheetNameOf, SHEETS_ONLY, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { editData } from '../data/edits.ts';
 import { patchSaved, undoSaved } from '../data/saved.ts';
 import { versionFilesOf } from '../data/version-files.ts';
@@ -463,10 +463,11 @@ export function registerDataRoutes(
 
   router.on('POST /data/:slug/sources/preview', async ({ params, body }): Promise<DataPreviewResponse> => {
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['uploadId', 'dataset', 'web', 'read', 'sheet', 'name']);
+    const input = bodyOf(body, ['uploadId', 'dataset', 'web', 'read', 'sheet', 'name', 'columns']);
     if ([input.uploadId, input.dataset, input.web].filter((one) => one !== undefined).length !== 1) throw new ApiError('bad-request', "Preview an upload, one of the page's sources or a web address, one of the three.");
     const sheet = sheetNameOf(input.sheet);
     const read = readOptionsOf(input.read);
+    const columns = columnHintsOf(input.columns);
     const uploadId = input.uploadId;
     if (uploadId !== undefined && (typeof uploadId !== 'string' || !UPLOAD_ID_PATTERN.test(uploadId))) throw new ApiError('not-found', 'That upload is gone or has expired. Add the file again.');
     const dataset = input.dataset === undefined ? undefined : idOf(input.dataset, 'dataset');
@@ -478,9 +479,9 @@ export function registerDataRoutes(
       if (sheet !== undefined) throw new ApiError('invalid', SHEETS_ONLY);
       return previewWeb(web, item.slug, approvedWebOf(input.web), read, order);
     }
-    if (typeof uploadId === 'string') return (await previewWebAgain(web, item.slug, uploadId, read, order)) ?? previewUpload(service().staged, uploadId, read, name, order, sheet);
+    if (typeof uploadId === 'string') return (await previewWebAgain(web, item.slug, uploadId, read, order)) ?? previewUpload(service().staged, uploadId, read, name, order, sheet, columns);
     // Safe: exactly one of the three is set (checked above), and it is this one.
-    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order, sheet);
+    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order, sheet, columns);
   });
 
   router.on('POST /data/:slug/sources', async ({ params, body }): Promise<DataPageResponse> => {
@@ -502,8 +503,8 @@ export function registerDataRoutes(
   router.on('POST /data/:slug/sources/:dataset/replace', async ({ params, body }): Promise<DataPageResponse> => {
     assertDataId(params.dataset);
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['uploadId']);
-    await replaceSource(sourceDeps(), item.slug, item.dir, params.dataset, { uploadId: input.uploadId });
+    const input = bodyOf(body, ['uploadId', 'sheet']);
+    await replaceSource(sourceDeps(), item.slug, item.dir, params.dataset, { uploadId: input.uploadId, sheet: input.sheet });
     return pageNow(item);
   });
 

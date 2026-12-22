@@ -243,8 +243,8 @@ What it keeps to on disk:
   file on every chunk, so a link, a missing target or a pipe put in its place is never written, read or removed. A
   chunk sent twice is written once. Cancel, ten minutes after the upload started, or the next start of the service removes the
   `.part` file; nothing else in that folder is touched, and a `.chamber` or `uploads` folder that is a link is refused.
-- **Judged by content.** Before a file is added the service looks at its bytes, not its name: a workbook (XLSX or old
-  Excel), a zip, a picture, a PDF, a program, markup, or text with NUL or control bytes is refused with a sentence.
+- **Judged by content.** Before a file is added the service looks at its bytes, not its name: an old Excel
+  workbook, a zip that holds no workbook (XLSX is read), a picture, a PDF, a program, markup, or text with NUL or control bytes is refused with a sentence.
   The saved name gets the extension the content calls for.
 - **The data key.** Settings that only Design Chamber may change (`.chamber/data/live.json`) carry a check value made
   with a 32-byte key kept in `data-key` beside `settings.json` (so `DC_SETTINGS_PATH` moves it too). The key is made

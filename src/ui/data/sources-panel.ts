@@ -21,8 +21,8 @@ import { mountUndoNotice } from '../components/folder-actions.ts';
 import { icon } from '../components/icons.ts';
 import { attachMenu, btn, iconBtn, openSheet, type SheetHandle } from '../components/kit.ts';
 import { foldBlock, foldDetails } from '../components/motion.ts';
-import { client, store } from '../guest.ts';
-import { acceptDataFile, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
+import { client, host, store } from '../guest.ts';
+import { acceptDataFile, orderedSheets, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
 import {
   addedLine,
   CACHE_AGE_OPTIONS,
@@ -64,6 +64,7 @@ import type { DataLayout } from '../model/data-view-model.ts';
 import { ADD_SOURCE_LABEL, liveKinds, offersLive, openAddSource } from './add-source.ts';
 import { ARM_MS, openApprovalSheet } from './approval-sheet.ts';
 import { freeUpload } from './data-upload.ts';
+import { askSheet } from './sheet-picker.ts';
 import { mountUploadLine } from './import-preview.ts';
 
 /** Why a card's Replace and Remove, and Add file…, are off for now. */
@@ -95,7 +96,7 @@ export type SourcesPanel = {
 };
 
 /** Per-row state that survives a repaint: an action in flight, its error, a replace's upload line. */
-type RowState = { busy: 'replace' | 'remove' | 'reveal' | 'refresh' | 'stop' | 'approval' | null; error: string | null; /** When Refresh was pressed: Stop takes its place, so a double click must not stop it. */ pressedAt: number };
+type RowState = { busy: 'replace' | 'remove' | 'reveal' | 'refresh' | 'stop' | 'approval' | null; error: string | null; /** When Refresh was pressed: Stop takes its place, so a double click must not stop it. */ pressedAt: number; question?: ReturnType<typeof askSheet> | null };
 
 const online = (): boolean => navigator.onLine !== false;
 
@@ -140,6 +141,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     onClose: () => {
       closed = true;
       replaceLine.cancel();
+      for (const row of rows.values()) row.question?.cancel();
       notice.dispose();
       window.removeEventListener('online', onConnection);
       window.removeEventListener('offline', onConnection);
@@ -296,6 +298,27 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     void replace(dataset, file);
   });
 
+  /**
+   * The sheet to send with a workbook replacement: undefined keeps the stored one; a workbook without it asks
+   * "Which sheet?" and null is Cancel.
+   */
+  const sheetForReplace = async (dataset: DatasetView, name: string, uploadId: string): Promise<string | null | undefined> => {
+    const stored = dataset.source.file?.sheet ?? null;
+    if (stored === null) return undefined;
+    const preview = await client.call('POST /data/:slug/sources/preview', { params: { slug: options.slug }, body: { uploadId, name } });
+    if (preview.sheets === null || preview.sheets.some((sheet) => sheet.name === stored)) return undefined;
+    if (closed) return null;
+    replaceLine.clear();
+    const state = rowOf(dataset.id);
+    const question = askSheet({ sheets: orderedSheets(preview.sheets), missing: stored, phone, locale: host.snapshot()?.locale || 'en-US' });
+    state.question = question;
+    paint();
+    question.focus();
+    const picked = await question.answer;
+    state.question = null;
+    return picked;
+  };
+
   const replace = async (dataset: DatasetView, file: File): Promise<void> => {
     const state = rowOf(dataset.id);
     if (closed || replaceRunning()) return;
@@ -316,7 +339,13 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
         void freeUpload(uploadId);
         return;
       }
-      const page = await client.call('POST /data/:slug/sources/:dataset/replace', { params: { slug: options.slug, dataset: dataset.id }, body: { uploadId } });
+      const sheet = accepted.format === 'xlsx' ? await sheetForReplace(dataset, file.name, uploadId) : undefined;
+      if (sheet === null || closed) {
+        void freeUpload(uploadId);
+        replaceLine.clear();
+        return;
+      }
+      const page = await client.call('POST /data/:slug/sources/:dataset/replace', { params: { slug: options.slug, dataset: dataset.id }, body: { uploadId, ...(sheet === undefined ? {} : { sheet }) } });
       replaceLine.clear();
       options.onChanged(page);
     } catch (error) {
@@ -552,6 +581,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       ...facts,
       upload,
       error,
+      state.question?.el ?? null,
       h('div', { class: 'dc-data-source-actions' }, ...actions),
     );
   };

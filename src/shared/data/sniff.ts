@@ -27,7 +27,7 @@ export const SNIFF_MARKUP = "This file is a web page or XML, not a table. Save t
 /** Excel formats the workbook reader doesn't take, refused by their name before their content is read. */
 export const SNIFF_WORKBOOK_NAME = "This is an older, macro-enabled or binary Excel workbook. Save it as CSV first, then add it.";
 
-const startsWith = (bytes: Uint8Array, lead: readonly number[]): boolean => bytes.length >= lead.length && lead.every((byte, n) => bytes[n] === lead[n]);
+const startsWith = (bytes: Uint8Array, lead: readonly number[]): boolean => bytes.length >= lead.length && lead.every((byte, n) => bytes[n] === byte);
 
 /** A zip archive (XLSX, ODS, DOCX, any archive): the service's workbook reader judges whether it holds a workbook. */
 const ZIP_MAGIC: readonly (readonly number[])[] = [

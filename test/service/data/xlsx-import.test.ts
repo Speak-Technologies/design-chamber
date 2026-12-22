@@ -11,6 +11,8 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import type { DataPageResponse, DataPreviewResponse, DataRowsResponse } from '../../../src/shared/api.ts';
 import { parseDataJson } from '../../../src/shared/data/data-json.ts';
 import { readSourceFile } from '../../../src/shared/data/read/source.ts';
+import { createDataStore, type DatasetSource } from '../../../src/service/data/store.ts';
+import type { Dataset } from '../../../src/shared/data/types.ts';
 import { XLSX_NOT_WORKBOOK } from '../../../src/service/data/xlsx/zip-read.ts';
 import { definitionWith, SALES_CSV, serveData, sha256, SLUG } from './data-fixtures.ts';
 
@@ -60,7 +62,7 @@ const row = (...cells: string[]): string => `<row>${cells.join('')}</row>`;
 const text = (ref: string, value: string): string => `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
 const number = (ref: string, value: number): string => `<c r="${ref}"><v>${value}</v></c>`;
 
-type SheetSpec = { name: string; hidden?: boolean; rows: string };
+type SheetSpec = { name: string; hidden?: boolean; rows: string; dimension?: string; xml?: string };
 
 /** A small workbook whose sheets are in the order given (the hidden one may be anywhere). */
 const workbook = (sheets: readonly SheetSpec[]): Uint8Array =>
@@ -74,7 +76,7 @@ const workbook = (sheets: readonly SheetSpec[]): Uint8Array =>
       name: 'xl/_rels/workbook.xml.rels',
       data: `<Relationships>${sheets.map((_, n) => `<Relationship Id="rId${n + 1}" Type="http://x/worksheet" Target="worksheets/sheet${n + 1}.xml"/>`).join('')}</Relationships>`,
     },
-    ...sheets.map((sheet, n) => ({ name: `xl/worksheets/sheet${n + 1}.xml`, data: `<worksheet><sheetData>${sheet.rows}</sheetData></worksheet>` })),
+    ...sheets.map((sheet, n) => ({ name: `xl/worksheets/sheet${n + 1}.xml`, data: sheet.xml ?? `<worksheet>${sheet.dimension === undefined ? '' : `<dimension ref="${sheet.dimension}"/>`}<sheetData>${sheet.rows}</sheetData></worksheet>` })),
   ]);
 
 const BOOK = workbook([
@@ -95,10 +97,10 @@ test('xlsx preview lists visible sheets first, marks hidden ones and reads the c
   assert.equal(first.status, 200, first.text);
   const preview = first.json as DataPreviewResponse;
   assert.equal(preview.refused, null);
-  assert.deepEqual(preview.sheets, [
-    { name: 'One', hidden: false },
-    { name: 'Two', hidden: false },
-    { name: 'Hidden', hidden: true },
+  assert.deepEqual(preview.sheets?.map(({ name, hidden }) => [name, hidden]), [
+    ['One', false],
+    ['Two', false],
+    ['Hidden', true],
   ]);
   assert.deepEqual(preview.columns.map((one) => one.name), ['Name', 'Value']);
   assert.deepEqual(preview.rows, [['alpha', '1']]);
@@ -241,4 +243,137 @@ test('an XLSX page stays readable as unreadable in a build that has no workbook 
   assert.ok(view);
   assert.equal(view.status, 'fresh');
   assert.equal(view.rows, 1);
+});
+
+const people = (...names: string[]): string => names.map((name, n) => row(text(`A${n + 1}`, name), text(`B${n + 1}`, `${name} town`))).join('');
+const previewOf = async (rig: Awaited<ReturnType<typeof serveData>>, body: unknown): Promise<DataPreviewResponse> => {
+  const answer = await rig.call('POST', `/data/${SLUG}/sources/preview`, body);
+  assert.equal(answer.status, 200, answer.text);
+  return answer.json as DataPreviewResponse;
+};
+const storedSource = async (rig: Awaited<ReturnType<typeof serveData>>, id: string): Promise<Record<string, unknown> | undefined> =>
+  (JSON.parse(await readFile(path.join(rig.dir, 'data.json'), 'utf8')) as { datasets: { id: string; source: Record<string, unknown> }[] }).datasets.find((one) => one.id === id)?.source;
+
+test('xlsx preview gives each sheet its data rows and columns, the header row not counted', async (t) => {
+  const rig = await serveData(t);
+  const uploadId = await rig.upload(workbook([
+    { name: 'One', dimension: 'A1:B2', rows: row(text('A1', 'Name'), text('B1', 'Value')) + row(text('A2', 'alpha'), number('B2', 1)) },
+    { name: 'Two', dimension: 'A1:C4', rows: row(text('A1', 'Other'), text('B1', 'Count'), text('C1', 'Note')) + row(text('A2', 'beta'), number('B2', 2)) },
+    { name: 'Unsaid', rows: row(text('A1', 'Name')) },
+  ]));
+  assert.deepEqual((await previewOf(rig, { uploadId })).sheets, [
+    { name: 'One', hidden: false, rows: 1, columns: 2, estimated: false },
+    { name: 'Two', hidden: false, rows: 3, columns: 3, estimated: true },
+    { name: 'Unsaid', hidden: false, rows: null, columns: null, estimated: true },
+  ]);
+  // The picked sheet's counts are what was read: its blank rows are not rows, and with no header the first row is one.
+  assert.deepEqual((await previewOf(rig, { uploadId, sheet: 'Two' })).sheets?.[1], { name: 'Two', hidden: false, rows: 1, columns: 3, estimated: false });
+  assert.deepEqual((await previewOf(rig, { uploadId, read: { header: false } })).sheets?.[0], { name: 'One', hidden: false, rows: 2, columns: 2, estimated: false });
+});
+
+test('a sheet that cannot be read still lists the sheets, and another one adds', async (t) => {
+  const rig = await serveData(t);
+  const base = await baseShaOf(rig);
+  const uploadId = await rig.upload(workbook([
+    { name: 'Cover', rows: '' },
+    { name: 'Broken', rows: '', xml: '<worksheet></worksheet>' },
+    { name: 'Data', rows: row(text('A1', 'Name')) + row(text('A2', 'alpha')) },
+  ]));
+  for (const sheet of ['Cover', 'Broken']) {
+    const refused = await previewOf(rig, { uploadId, sheet });
+    assert.notEqual(refused.refused, null, sheet);
+    if (sheet === 'Cover') {
+      assert.equal(refused.refused, 'This sheet has no rows.');
+      assert.deepEqual(refused.sheets?.[0], { name: 'Cover', hidden: false, rows: 0, columns: 0, estimated: false });
+    }
+    assert.deepEqual(refused.sheets?.map((one) => one.name), ['Cover', 'Broken', 'Data'], sheet);
+  }
+  const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'Book.xlsx', read: {}, columns: [], sheet: 'Data', baseSha: base });
+  assert.equal(added.status, 200, added.text);
+});
+
+test('xlsx all-text sheet asks about the header, and "it is data" keeps every row', async (t) => {
+  const rig = await serveData(t);
+  const base = await baseShaOf(rig);
+  const uploadId = await rig.upload(workbook([{ name: 'People', rows: people('Ada', 'Grace', 'Edith') }]));
+  const asked = await previewOf(rig, { uploadId });
+  assert.equal(asked.headerSure, false);
+  assert.equal(asked.rows.length, 2);
+  const answered = await previewOf(rig, { uploadId, read: { header: false } });
+  assert.equal(answered.headerSure, true);
+  assert.deepEqual(answered.rows.map((one) => one[0]), ['Ada', 'Grace', 'Edith']);
+  const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'People.xlsx', read: { header: false }, columns: [], baseSha: base });
+  assert.equal(added.status, 200, added.text);
+  assert.equal((added.json as DataPageResponse).datasets.find((one) => one.id === 'people')?.rows, 3);
+});
+
+test('a preview with column types counts the values those types cannot read', async (t) => {
+  const rig = await serveData(t);
+  const uploadId = await rig.upload(BOOK);
+  assert.equal((await previewOf(rig, { uploadId })).columns[0]?.bad, 0);
+  const typed = await previewOf(rig, { uploadId, columns: [{ name: 'Name', type: 'number' }] });
+  assert.deepEqual(typed.columns[0], { name: 'Name', type: 'number', bad: 1 });
+});
+
+test('replacing a renamed sheet: the old file and data.json stay until a sheet is chosen, which is then stored', async (t) => {
+  const rig = await serveData(t);
+  const base = await baseShaOf(rig);
+  const nov = workbook([{ name: 'Nov', rows: row(text('A1', 'Name'), text('B1', 'Value')) + row(text('A2', 'alpha'), number('B2', 1)) }]);
+  const dec = workbook([{ name: 'Dec', rows: row(text('A1', 'Name'), text('B1', 'Value')) + row(text('A2', 'omega'), number('B2', 9)) }]);
+  const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId: await rig.upload(nov), name: 'Book.xlsx', read: {}, columns: [], baseSha: base });
+  assert.equal(added.status, 200, added.text);
+  const before = { file: await readFile(path.join(rig.dir, 'sources', 'Book.xlsx')), data: await baseShaOf(rig) };
+  const unchanged = async (): Promise<void> => {
+    assert.deepEqual(await readFile(path.join(rig.dir, 'sources', 'Book.xlsx')), before.file);
+    assert.equal(await baseShaOf(rig), before.data);
+  };
+  const uploadId = await rig.upload(dec);
+  assert.deepEqual((await previewOf(rig, { uploadId, name: 'Book.xlsx' })).sheets?.map((one) => one.name), ['Dec']);
+  await unchanged();
+  await rig.call('DELETE', `/uploads/${uploadId}`);
+  for (const [body, status] of [[{ sheet: 7 }, 400], [{ sheet: 'Jan' }, 422]] as const) {
+    const bad = await rig.call('POST', `/data/${SLUG}/sources/book/replace`, { uploadId: await rig.upload(dec), ...body });
+    assert.equal(bad.status, status, bad.text);
+    await unchanged();
+  }
+  const replaced = await rig.call('POST', `/data/${SLUG}/sources/book/replace`, { uploadId: await rig.upload(dec), sheet: 'Dec' });
+  assert.equal(replaced.status, 200, replaced.text);
+  assert.deepEqual(await storedSource(rig, 'book'), { kind: 'file', path: 'sources/Book.xlsx', sheet: 'Dec' });
+  const rows = await rig.call('POST', `/data/${SLUG}/rows`, { dataset: 'book', filters: {}, offset: 0, limit: 10 });
+  assert.deepEqual((rows.json as DataRowsResponse).rows, [['omega', 9]]);
+  const csv = await rig.call('POST', `/data/${SLUG}/sources/orders/replace`, { uploadId: await rig.upload(Buffer.from(SALES_CSV)), sheet: 'Dec' });
+  assert.equal(csv.status, 422, csv.text);
+});
+
+test('two datasets on one workbook, each its own sheet with the same columns, never share a table', async () => {
+  const bytes = workbook([
+    { name: 'Nov', rows: row(text('A1', 'Name')) + row(text('A2', 'november')) },
+    { name: 'Dec', rows: row(text('A1', 'Name')) + row(text('A2', 'december')) },
+  ]);
+  const store = createDataStore();
+  const load = async (id: string, sheet: string): Promise<{ hash: string; first: unknown }> => {
+    const source: DatasetSource = {
+      kind: 'file',
+      key: 'page/book.xlsx',
+      dataset: { id, title: id, source: { kind: 'file', path: 'sources/book.xlsx', sheet }, columns: [{ name: 'Name', type: 'text' }] } as unknown as Dataset,
+      name: 'book.xlsx',
+      size: bytes.length,
+      open: () => ({
+        async *[Symbol.asyncIterator]() {
+          yield bytes;
+        },
+      }),
+    };
+    const loaded = await store.load(source);
+    assert.ok(loaded.ok, loaded.ok ? '' : loaded.message);
+    const column = loaded.table.store.column(0);
+    assert.ok(column !== null && column.type === 'text');
+    return { hash: loaded.table.hash, first: column.dictionary[0] };
+  };
+  const nov = await load('a', 'Nov');
+  const dec = await load('b', 'Dec');
+  assert.equal(nov.first, 'november');
+  assert.equal(dec.first, 'december');
+  assert.notEqual(nov.hash, dec.hash);
+  assert.equal((await load('a', 'Dec')).first, 'december');
 });

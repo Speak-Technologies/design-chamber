@@ -586,3 +586,6 @@
     transition: none;
   }
 }
+
+/* Replace file… on a workbook that lost its sheet: the question sits in the source's own row. */
+.dc-data-replace-sheet { display: flex; flex-direction: column; gap: var(--dc-s2); min-width: 0; }
