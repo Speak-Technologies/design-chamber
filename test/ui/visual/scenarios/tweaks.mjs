@@ -108,7 +108,8 @@ export const run = async (helpers) => {
       await p.guest(
         rail
           ? `const a = [...doc.querySelectorAll('.dc-compact-actions > *')].map((n) => n.className + ' ' + (n.getAttribute('aria-label') ?? '')); const t = a.findIndex((s) => s.includes('dc-tweaks-btn')); return t > 0 && a[t + 1].includes('dc-versions-btn')`
-          : `const a = [...doc.querySelectorAll('.dc-toolbar-group > *')].map((n) => n.textContent.trim()); const t = a.indexOf('Tweaks'); return t > 0 && (a[t - 1].startsWith('Comments') || a[t - 1].startsWith('References')) && a[t + 1] === 'Versions'`,
+          : // Layers, References and Find may stand between Comments and Tweaks; nothing else, and Versions follows at once.
+            `const a = [...doc.querySelectorAll('.dc-toolbar-group button')].filter((n) => n.getClientRects().length > 0).map((n) => n.textContent.trim()); const c = a.findIndex((s) => s.startsWith('Comments')); const t = a.indexOf('Tweaks'); return c >= 0 && t > c && a[t + 1] === 'Versions' && a.slice(c + 1, t).every((s) => ['Layers', 'References', 'Find'].includes(s))`,
       ),
       `${tag}: it sits between Comments and Versions`,
     );
