@@ -182,7 +182,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   });
   const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder, ...(options.media !== undefined ? { media: options.media } : {}) });
 
-  const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends });
+  const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends, ...(s.labelBox !== undefined ? { labelBox: s.labelBox } : {}) });
 
   const tiles = createTileLayer({
     backdrop: (ctx, rect, cam, ratio) => {
@@ -1150,6 +1150,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     scheme: () => theme.mode,
     item: (id) => raw.get(id),
     itemFrame: (id) => scenes.get(id)?.frame,
+    lineEnds: (id) => scenes.get(id)?.tips,
+    labelBox: (id) => scenes.get(id)?.labelBox,
     hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale }),
     toWorld: (screen) => toWorld(camera, screen),
     toScreen: (world) => toScreen(camera, world),

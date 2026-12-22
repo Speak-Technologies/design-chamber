@@ -4,7 +4,7 @@
 
 import type { BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
 import type { Camera } from '../../model/board/camera.ts';
-import type { Frame, Point } from '../../model/board/geometry.ts';
+import type { Box, Frame, Point } from '../../model/board/geometry.ts';
 import type { PointerKind } from '../../model/board/gesture.ts';
 import type { HitResult } from '../../model/board/hit.ts';
 import type { ScenePort } from './scene-port.ts';
@@ -131,6 +131,10 @@ export type BoardView = {
   scheme: () => 'light' | 'dark';
   item: (id: string) => BoardItem | undefined;
   itemFrame: (id: string) => Frame | undefined;
+  /** A connector's drawn end points, `from` then `to`. */
+  lineEnds?: (id: string) => readonly [Point, Point] | undefined;
+  /** The box behind a connector's label, where it is drawn. */
+  labelBox?: (id: string) => Box | undefined;
   hitTest: (screen: Point) => HitResult | null;
   toWorld: (screen: Point) => Point;
   toScreen: (world: Point) => Point;

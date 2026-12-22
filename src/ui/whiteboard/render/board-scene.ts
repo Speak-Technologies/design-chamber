@@ -109,6 +109,8 @@ const toItemScene = (item: BoardItem, node: SceneItem, ctx: SceneContext): ItemS
   aabb: node.bounds,
   hit: hitOf(item, node, ctx),
   ends: node.ends,
+  ...(node.tips !== undefined ? { tips: node.tips } : {}),
+  ...(node.labelBox !== undefined ? { labelBox: node.labelBox } : {}),
   locked: node.locked,
   parent: node.parent !== null && ctx.has(node.parent) ? node.parent : null,
   prims: node.prims,

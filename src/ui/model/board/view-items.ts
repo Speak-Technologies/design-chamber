@@ -30,6 +30,8 @@ export type ViewItem = {
   hit: HitShape;
   /** Connectors only: the items its ends attach to. */
   ends?: readonly string[];
+  /** Connectors only: the box behind the label, which the selection outline leaves clear. */
+  labelBox?: Box;
 };
 
 /**

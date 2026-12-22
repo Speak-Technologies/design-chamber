@@ -105,6 +105,10 @@ export type SceneItem = {
   faces: readonly FaceId[];
   /** A connector's attached item ids. */
   ends: readonly BoardId[];
+  /** A connector's two drawn end points, `from` then `to` (a solid head stops its line short of them). */
+  tips?: readonly [Point, Point];
+  /** The box behind a connector's label. */
+  labelBox?: Box;
   /** The section or group that holds it. */
   parent: BoardId | null;
   locked: boolean;
@@ -616,10 +620,12 @@ const endTarget = (end: BoardConnectorEnd | undefined, ctx: ItemContext): { box:
 const resolveEnds = (item: BoardItem, ctx: ItemContext): [EndPoint, EndPoint] => {
   const from = endTarget(item.from as BoardConnectorEnd | undefined, ctx);
   const to = endTarget(item.to as BoardConnectorEnd | undefined, ctx);
-  const rough = (t: typeof from): Point | null => t.free ?? (t.box !== null ? centre(t.box) : null);
-  const roughFrom = rough(from);
-  const roughTo = rough(to);
-  const place = (t: typeof from, other: Point | null): EndPoint => {
+  /** Where a lost end is drawn beside an item: to its right, clear of it (else it would be only an arrowhead on it). */
+  const beside = (box: Box): Point => ({ x: box.x + box.w + LOST_END_OFFSET, y: box.y + box.h / 2 });
+  const rough = (t: typeof from, other: typeof from): Point | null => t.free ?? (t.box !== null ? centre(t.box) : other.box !== null ? beside(other.box) : null);
+  const roughFrom = rough(from, to);
+  const roughTo = rough(to, from);
+  const place = (t: typeof from, other: Point | null, otherBox: Box | null): EndPoint => {
     if (t.free !== null) return { point: t.free, item: null, lost: false };
     if (t.box !== null) {
       const fixed = sidePoint(t.box, t.side, t.at);
@@ -627,10 +633,10 @@ const resolveEnds = (item: BoardItem, ctx: ItemContext): [EndPoint, EndPoint] =>
     }
     // The end's item is missing (or the end is malformed): draw it near the other end, dashed (AD-17).
     const base = other ?? { x: 0, y: 0 };
-    return { point: { x: base.x + LOST_END_OFFSET, y: base.y }, item: t.item, lost: true };
+    return { point: otherBox !== null ? beside(otherBox) : { x: base.x + LOST_END_OFFSET, y: base.y }, item: t.item, lost: true };
   };
-  const a = place(from, roughTo);
-  const b = place(to, roughFrom ?? a.point);
+  const a = place(from, roughTo, to.box);
+  const b = place(to, roughFrom ?? a.point, from.box);
   return [a, b];
 };
 
@@ -695,6 +701,7 @@ const buildConnector = (item: BoardItem, ctx: ItemContext): Omit<SceneItem, 'id'
   bounds = grow(bounds, width);
   const faces = new Set<FaceId>();
   let textSize: number | null = null;
+  let labelBox: Box | null = null;
   const label = str(item.label);
   if (label !== undefined && label.trim() !== '') {
     const along = curved ? sampleCubic(points[0] ?? first, points[1] ?? first, points[2] ?? last, points[3] ?? last) : points;
@@ -707,8 +714,11 @@ const buildConnector = (item: BoardItem, ctx: ItemContext): Omit<SceneItem, 'id'
     for (const face of layout.faces) faces.add(face);
     textSize = layout.size;
     bounds = union(bounds, back) ?? bounds;
+    labelBox = back;
   }
   return {
+    tips: [first, last],
+    ...(labelBox !== null ? { labelBox } : {}),
     box: bounds,
     rotation: 0,
     bounds,

@@ -96,6 +96,8 @@ export type BoardTools = {
   edit: (id: string, caret?: 'end' | 'all') => void;
   /** The view's `onDelete`. */
   deleteItems: (ids: readonly string[]) => void;
+  /** Where a connector's end is drawn now. */
+  drawnEnd: (connector: BoardItem, end: 'from' | 'to') => Point | null;
   /** The view's `onDuplicate`. */
   duplicateItems: (ids: readonly string[], offset: { dx: number; dy: number }) => void;
   /** A style change on the selection (one undo step); the tools remember it for the next item. */
@@ -280,11 +282,14 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     view.element.focus({ preventScroll: true });
   };
 
+  /** Where a connector's end is drawn now, so an end on a deleted item stays there. */
+  const drawnEnd = (connector: BoardItem, end: 'from' | 'to'): Point | null => view.lineEnds?.(connector.id)?.[end === 'from' ? 0 : 1] ?? null;
+
   const deleteItems = (ids: readonly string[]): void => {
     const page = view.page();
     if (page === null || readOnly()) return;
     if (editor.isOpen() && ids.includes(editor.editingId() ?? '')) editor.close('cancel');
-    const ops = deleteOps(page, ids);
+    const ops = deleteOps(page, ids, drawnEnd);
     if (ops.length === 0) return;
     deps.commit(ops, ids.length === 1 ? 'Delete item' : `Delete ${ids.length} items`);
     view.setSelection([]);
@@ -442,6 +447,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     },
     edit,
     deleteItems,
+    drawnEnd,
     duplicateItems: (ids, offset) => {
       const page = view.page();
       if (page === null || readOnly()) return;

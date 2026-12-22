@@ -6,7 +6,7 @@
 import type { FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { ScenePrim, SceneLook } from '../../../shared/board/scene/build.ts';
 import type { BoardItem, BoardPage } from '../../../shared/board/schema.ts';
-import type { Box, Frame } from '../../model/board/geometry.ts';
+import type { Box, Frame, Point } from '../../model/board/geometry.ts';
 import type { HitShape } from '../../model/board/view-items.ts';
 
 export type { SceneLook, ScenePrim };
@@ -21,6 +21,9 @@ export type ItemScene = {
   hit: HitShape;
   /** Items a connector's ends attach to. */
   ends: readonly string[];
+  /** A connector's drawn end points, `from` then `to`, and the box behind its label. */
+  tips?: readonly [Point, Point];
+  labelBox?: Box;
   locked: boolean;
   /** The section or group that holds it, when that container is on the page. */
   parent: string | null;

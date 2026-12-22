@@ -226,6 +226,18 @@ describe('delete and duplicate (one transaction each)', () => {
     assert.deepEqual(after.items.map((i) => [i.id, i.in ?? null]), [['keep', null]]);
   });
 
+  test('deleting an item frees the connector ends on it where they were drawn, undone in one step', () => {
+    const tips: Record<string, { from: { x: number; y: number }; to: { x: number; y: number } }> = { c: { from: { x: 58, y: 34 }, to: { x: 300, y: 34 } }, d: { from: { x: 58, y: 34 }, to: { x: 900, y: 900 } } };
+    const ops = deleteOps(p, ['a'], (connector, end) => tips[connector.id]?.[end] ?? null);
+    assert.deepEqual(ops, [
+      { op: 'set', id: 'c', props: { from: { x: 58, y: 34 } } },
+      { op: 'set', id: 'd', props: { from: { x: 58, y: 34 } } },
+      { op: 'remove', id: 'a' },
+    ]);
+    const after = run(p, ops);
+    assert.deepEqual(run(after, invertOps(file(p), ops)).items, p.items);
+  });
+
   test('duplicating keeps a section’s contents inside the copy and joins copied connectors to the copies', () => {
     const taken = pageTaken(p);
     const result = duplicateOps(p, ['s', 'c', 'd'], { dx: 24, dy: 24 }, taken);

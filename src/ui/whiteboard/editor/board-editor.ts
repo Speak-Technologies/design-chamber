@@ -14,6 +14,7 @@ import { BLANK_TEMPLATE_ID, countFragmentItems, type BoardTemplate } from '../..
 import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
+import { freeEndOps } from '../../model/board/tools/item-ops.ts';
 import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
 import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
@@ -1331,7 +1332,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     event.preventDefault();
     writeCopy(port, copied.copy, memory);
     pasteRun = { json: copied.copy.json, n: 0 };
-    if (cut && !readOnlyIn(doc.state())) commit(removeOps(board, ids), 'Cut');
+    if (cut && !readOnlyIn(doc.state())) {
+      const removes = removeOps(board, ids);
+      const gone = new Set(removes.flatMap((op) => (op.op === 'remove' ? [op.id] : [])));
+      const shown = view.page();
+      commit([...(shown === null ? [] : freeEndOps(shown, gone, tools.drawnEnd)), ...removes], 'Cut');
+    }
   };
 
   const pasteIn = (event: ClipboardEvent): void => {
