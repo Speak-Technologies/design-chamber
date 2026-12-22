@@ -47,7 +47,8 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 ## Refreshing a web address
 - **What can start a fetch.** Previewing an address you typed and approved, Approve with Refresh now, and Refresh. Nothing
   else, and there is no timer. Refresh when the page opens counts only when you turned it on: `data.json` has no say, only
-  approved addresses past their age are loaded, and only with the approved values.
+  approved addresses past their age, or whose rows are not from the approved text, are loaded, and only with the approved
+  values.
 - **What is fetched** is read out of the approved text. The approval is checked at the click, again just before the fetch and
   once more before the rows are kept. Take it back or change the address meanwhile, and the rows are not used.
 - **Pace.** A second click joins the refresh that is running. The same address is not asked again within 5 seconds. At most 4

@@ -469,6 +469,21 @@ test('rows of one address never look approved under another: a new address appro
   assert.equal((await view(w.rig)).status, 'fresh');
 });
 
+test('opening the page loads an address approved without a refresh, however young the old rows are', async (t) => {
+  const w = await webRig(t);
+  await approve(w.rig);
+  await loaded(w.rig);
+  assert.equal((await w.rig.call('PATCH', `/data/${SLUG}/settings`, { refreshOnOpen: true, cacheAge: 'never' })).status, 200);
+  assert.equal((await refresh(w.rig, { reason: 'open' })).skipped[0]?.reason, 'not-stale');
+  await write(w.rig, [webSet('rates', { url: urlOf('elsewhere') })]);
+  await approve(w.rig);
+  assert.deepEqual((await refresh(w.rig, { reason: 'open' })).skipped, []);
+  await finished(w.rig);
+  assert.equal(w.seen.length, 2);
+  assert.equal((await view(w.rig)).status, 'fresh');
+  assert.equal((await refresh(w.rig, { reason: 'open' })).skipped[0]?.reason, 'not-stale');
+});
+
 // ---- stopping ----
 
 test('Stop drops the connection and the rows don\'t land; a run it doesn\'t know is gone', async (t) => {

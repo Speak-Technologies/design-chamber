@@ -350,7 +350,8 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
         const filled = fillAddress(verdict.source.url, verdict.source.params ?? [], values);
         const mark = `${slug}\u0000${id}\u0000${verdict.approval.hash}\u0000${filled.ok ? filled.url : ''}`;
         if (pages.get(slug)?.some((run) => run.entries.some((entry) => entry.id === id && !settled(entry.state)))) refuse(id, 'running');
-        else if (open && !isStale(page.definition, live, id, now)) refuse(id, 'not-stale');
+        // Rows of another text, or none yet, are out of date whatever their age.
+        else if (open && live.rows[id]?.hash === verdict.approval.hash && !isStale(page.definition, live, id, now)) refuse(id, 'not-stale');
         else if (!filled.ok) {
           if (Object.keys(values).length > 0) throw new ApiError('invalid', filled.message);
           refuse(id, 'not-approved', filled.message);
