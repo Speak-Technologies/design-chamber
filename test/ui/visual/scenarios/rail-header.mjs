@@ -288,4 +288,51 @@ export const run = async (helpers) => {
       await p.close();
     }
   }
+
+  // A tablet's keyboard leaves the rail short while a message is being typed: the drawer stays under the field, and
+  // without a field in use a short rail still takes the whole height.
+  for (const [width, theme] of [[320, 'light'], [480, 'dark']]) {
+    const tag = `tablet-${width}-${theme}-header-keyboard`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await openPage({ width, height: 780, surface: 'panel', theme, label: tag, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+    await listReady(p);
+    await thumbsReady(p);
+    await p.click(`.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+    await wallReady(p, 2);
+    await p.settle(600);
+    const drawer = () => p.guest('return doc.querySelector(".dc-design-main").dataset.drawer ?? null');
+    await p.click('.dc-comments-chip');
+    await p.settle(800);
+    check((await drawer()) === 'part', `${tag}: Comments opens at half height`);
+    await p.openAsk();
+    await p.type('.dc-ask-input', 'Make the headline shorter');
+    await p.host("document.getElementById('g').style.height = '380px'");
+    await p.settle(900);
+    const at = await p.guest('const n = doc.querySelector(".dc-ask-input"); const r = n.getBoundingClientRect(); const s = doc.querySelector(".dc-ask .dc-ask-foot button")?.getBoundingClientRect(); return { focus: doc.activeElement === n, words: n.value, inert: doc.querySelector(".dc-wall-col").inert, onTop: doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === n, send: !!s && !!doc.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2)?.closest(".dc-ask") }');
+    check(at.focus && at.words === 'Make the headline shorter', `${tag}: the field keeps the focus and the words (${JSON.stringify(at)})`);
+    check((await drawer()) === 'part' && !at.inert && at.onTop && at.send, `${tag}: the drawer stays below the message box`);
+    await p.shot(`${tag}-1-typing`);
+    const dockHeight = () => p.guest('return Math.round(doc.querySelector(".dc-design-main .dc-dock").getBoundingClientRect().height)');
+    const squeezed = await dockHeight();
+    await p.key('Tab', { shift: true, focus: '.dc-dock .dc-sheet-head .dc-iconbtn' });
+    await p.settle(500);
+    check((await dockHeight()) > squeezed, `${tag}: moving into the drawer by keyboard gives it its room back`);
+    await p.openAsk();
+    await p.settle(500);
+    await p.host("document.getElementById('g').style.height = ''");
+    await p.settle(900);
+    check((await drawer()) === 'part', `${tag}: the keyboard gone, it is at half height again`);
+    await p.click('.dc-drawer-toggle');
+    await p.settle(500);
+    check((await drawer()) === 'full', `${tag}: the Full height button still works`);
+    await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+    await p.settle(600);
+    await p.host("document.getElementById('g').style.height = '380px'");
+    await p.settle(600);
+    await p.click('.dc-comments-chip');
+    await p.settle(800);
+    check((await drawer()) === 'full', `${tag}: with no field in use, a short rail opens it full height`);
+    await p.close();
+  }
 };

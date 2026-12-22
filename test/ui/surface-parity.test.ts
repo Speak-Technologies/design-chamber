@@ -101,6 +101,28 @@ test('row 16: a docked drawer is half height, full on a short rail, and dragging
   assert.equal(drawerHeight({ wanted: 590, room: 600, hostHeight: 780 }), 504);
 });
 
+test('row 16: a resize never takes a docked drawer over a field being typed in', () => {
+  // A tablet's keyboard leaves the rail short: with no field in use the drawer is full, with one it stays part.
+  assert.equal(drawerHeight({ wanted: null, room: 270, hostHeight: 380 }), 270);
+  assert.equal(drawerHeight({ wanted: null, room: 270, hostHeight: 380, typing: true }), 135);
+  // A very small room, where the 160 px minimum reaches all of it, and a drawer that had been at full height.
+  assert.equal(drawerHeight({ wanted: 300, room: 150, hostHeight: 380 }), 160);
+  assert.equal(drawerHeight({ wanted: 300, room: 150, hostHeight: 380, typing: true }), 54);
+  assert.equal(drawerHeight({ wanted: 'full', room: 270, hostHeight: 380, typing: true }), 135);
+  assert.equal(drawerHeight({ wanted: null, room: 60, hostHeight: 200, typing: true }), 0);
+  // The dock asks for it on a resize only: the user's own press or drag still goes all the way.
+  const dock = source('components/drawer-dock.ts');
+  assert.match(dock, /typing: field !== null/);
+  assert.match(dock, /const field = asked \? null : fieldInUse\(\);/);
+});
+
+test("rows 1 and 2: a hidden rail loads no new screens, on a design's wall or a system's", () => {
+  for (const file of ['wall/board-set.ts', 'systems/system-screens.ts']) {
+    assert.match(source(file), /\(fullTools && document\.visibilityState === 'hidden'\)/, `${file} waits while hidden`);
+    assert.match(source(file), /'visibilitychange'/, `${file} catches up when seen again`);
+  }
+});
+
 const RAIL_MENU: ViewerMenuInput = { compact: true, isPage: false, copyHtmlTooLarge: false, askForTweaks: true, pageData: 'enabled' };
 const ids = (input: ViewerMenuInput): string[] => viewerMenuEntries(input).flatMap((entry) => ('id' in entry ? [entry.id] : []));
 

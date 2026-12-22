@@ -139,14 +139,14 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     leaveSystem(() => showViewer(slug, options));
   };
 
-  /** A system page with unsaved values asks before anything takes its place. Only the latest request goes on. */
+  /** A system page with unsaved values (on its own, or in a build chip) asks before anything takes its place. Only the latest request goes on. */
   let wanted: (() => void) | null = null;
   const leaveSystem = (go: () => void): void => {
-    const current = systemPage;
+    const current = systemPage ?? buildView;
     if (!current) return go();
     wanted = go;
     void current.handle.beforeLeave().then((leave) => {
-      if (leave && wanted === go && systemPage === current) go();
+      if (leave && wanted === go && (systemPage ?? buildView) === current) go();
     });
   };
 
@@ -197,7 +197,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     systemsView?.dispose();
     systemsView = null;
     buildView?.handle.dispose();
-    const handle = mountBuildChipView({ ticket, surface: 'panel', actions, onBack: closeBuild });
+    const handle = mountBuildChipView({ ticket, surface: 'panel', actions, onBack: closeBuild, leaveThrough: leaveSystem });
     buildView = { ticket, handle };
     list.el.hidden = true;
     app.append(handle.el);

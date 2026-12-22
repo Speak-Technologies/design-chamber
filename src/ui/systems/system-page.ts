@@ -828,10 +828,11 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     el.dataset.phoneView = phoneView;
     el.dataset.previewing = 'true';
     paintMobile();
+    // A drawer at full height covers the preview and makes the board inert: closed first, so focus can land on the preview.
+    if (body.dataset.drawer === 'full') drawer?.sheet.close();
     preview.open(target);
-    // The drawer makes way when it covers the preview (full height) or leaves the page too little to see (a short rail).
-    // Closed after the open, so focus stays on the preview's close button.
-    if (drawer !== null && (body.dataset.drawer === 'full' || previewRoom() < PREVIEW_MIN_PX)) drawer.sheet.close();
+    // On a short rail even a half drawer leaves the page too little to see: it makes way too (the page needs to be up to be measured).
+    if (drawer !== null && previewRoom() < PREVIEW_MIN_PX) drawer.sheet.close();
   };
 
   /** How much of the previewed page shows, px: the board's side of the panel clips it above a docked drawer. */
@@ -1854,6 +1855,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         onClick: () => {
           done(true);
           sheet.close();
+          // The values go now: what was asked for may be this very page, which then stays.
+          reset();
         },
       });
       const saveButton = btn({

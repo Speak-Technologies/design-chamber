@@ -123,6 +123,10 @@
   min-height: 0;
   pointer-events: auto;
 }
+/* Squeezed under a field in use, the drawer is clipped rather than painting its bar over the field. */
+.dc-app [data-typing] > .dc-dock {
+  overflow: hidden;
+}
 .dc-app .dc-sheet[data-docked] .dc-sheet-panel {
   max-height: none;
   border: 0;
@@ -278,6 +282,10 @@
 /* The drawer never gets so short that its title, Save bar or review leave no field to edit; the board gives way. */
 .dc-syspg[data-docks][data-drawer-open] .dc-dock {
   min-height: min(100%, 19rem);
+}
+/* But not over a field being typed in above it (the message box, with a tablet's keyboard up). */
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-body[data-typing] .dc-dock {
+  min-height: 0;
 }
 .dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
   overflow: hidden;

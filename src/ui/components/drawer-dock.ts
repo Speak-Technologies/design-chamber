@@ -2,6 +2,7 @@
 // Versions, References and Tweaks sit under the wall at half height, and the wall stays live above. A bar on the drawer's top
 // edge drags it taller (arrow keys too), and one button takes it to full height and back. The height the user chose is kept
 // while this view lives. At full height the drawer covers the wall, which keeps its size underneath and takes no focus.
+// A change of room (a tablet's keyboard) never does that to a field the user is typing in.
 
 import { drawerHeight } from '../model/surface-model.ts';
 import { h } from './dom.ts';
@@ -32,14 +33,32 @@ export const mountDrawerDock = (input: {
   const isFull = (): boolean => main.dataset.drawer === 'full';
   let last = '';
 
-  const apply = (): void => {
+  /** The text field above the drawer that has the keyboard, if one does: the wall column's own, never the drawer's. */
+  const fieldInUse = (): HTMLElement | null => {
+    const at = document.activeElement;
+    return at instanceof HTMLElement && wallCol.contains(at) && (at.matches('input, textarea') || at.isContentEditable) ? at : null;
+  };
+
+  /** `asked`: the user sized it (a drag, a key, the button). Otherwise the room changed, and a field in use is not covered. */
+  const apply = (asked = false): void => {
     const room = main.clientHeight;
     if (room === 0) return;
-    const height = drawerHeight({ wanted: size.wanted, room, hostHeight: input.view.clientHeight });
+    const field = asked ? null : fieldInUse();
+    let height = drawerHeight({ wanted: size.wanted, room, hostHeight: input.view.clientHeight, typing: field !== null });
     const full = height >= room;
+    // A drawer with a minimum height of its own gives it up too (rail.css).
+    main.toggleAttribute('data-typing', field !== null);
     main.dataset.drawer = full ? 'full' : 'part';
     dock.style.height = full ? '' : `${height}px`;
     wallCol.inert = full;
+    if (field !== null) {
+      // A short column may still cut the field off, or its Send button: the drawer gives up what they are short of.
+      const over = Math.ceil((field.closest('.dc-ask-box, .dc-pop') ?? field).getBoundingClientRect().bottom - wallCol.getBoundingClientRect().bottom);
+      if (over > 0) {
+        height = Math.max(0, height - over);
+        dock.style.height = `${height}px`;
+      }
+    }
     grip.setAttribute('aria-valuemin', '0');
     grip.setAttribute('aria-valuemax', String(room));
     grip.setAttribute('aria-valuenow', String(height));
@@ -55,7 +74,7 @@ export const mountDrawerDock = (input: {
   };
   const set = (wanted: DrawerSize['wanted']): void => {
     size.wanted = wanted;
-    apply();
+    apply(true);
   };
 
   let drag: number | null = null;
@@ -81,13 +100,21 @@ export const mountDrawerDock = (input: {
     set(next);
   });
 
-  const observer = new ResizeObserver(apply);
+  const observer = new ResizeObserver(() => apply());
   observer.observe(main);
+  // Tabbed into while it is squeezed under a field: it takes its place again, so focus is never out of sight. A tap
+  // is left alone, or the button under the finger would move.
+  const entered = (event: FocusEvent): void => {
+    if (event.target instanceof Element && event.target.matches(':focus-visible')) apply();
+  };
+  dock.addEventListener('focusin', entered);
   apply();
 
   return () => {
     observer.disconnect();
+    dock.removeEventListener('focusin', entered);
     delete main.dataset.drawer;
+    delete main.dataset.typing;
     dock.style.height = '';
     wallCol.inert = false;
   };

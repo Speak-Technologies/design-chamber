@@ -100,7 +100,8 @@ const structureOf = (detail: SystemDetail | null): string =>
 export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
   const { id, compact } = options;
   /** A phone's rail shows one screen at a time, picked from a list. A computer or tablet has the page's wall there too. */
-  const oneAtATime = compact && !hasFullTools(currentDevice().form);
+  const fullTools = hasFullTools(currentDevice().form);
+  const oneAtATime = compact && !fullTools;
   /** That rail keeps the list, over the wall, as the way to jump. */
   const jumpList = compact && !oneAtATime;
   let listOpen = false;
@@ -289,7 +290,8 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
 
   const sync = (): void => {
     syncTimer = null;
-    if (disposed || !active || size.w === 0) return;
+    // A rail or page nobody can see loads nothing new and keeps what it has, as a design's wall does. A phone is as it was.
+    if (disposed || !active || size.w === 0 || (fullTools && document.visibilityState === 'hidden')) return;
     const visible = new Set(cellsOf(wall, oneAtATime ? picked : null).map((art) => art.id));
     const candidates = cells.filter((cell) => visible.has(cell.art.id) && cell.art.problem === null).map((cell) => ({ cell, id: cell.art.id, rect: cell.art.rect }));
     const live = new Set(liveBoards(candidates, camera, size, oneAtATime ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX, FRAME_UNLOAD_MARGIN).map((entry) => entry.id));
@@ -308,6 +310,10 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     if (syncTimer !== null) clearTimeout(syncTimer);
     syncTimer = setTimeout(sync, SYNC_MS);
   }
+  const onSeen = (): void => {
+    if (document.visibilityState === 'visible') queueSync();
+  };
+  document.addEventListener('visibilitychange', onSeen);
 
   const dropCells = (): void => {
     for (const cell of cells) {
@@ -593,6 +599,7 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     dispose: () => {
       disposed = true;
       if (syncTimer !== null) clearTimeout(syncTimer);
+      document.removeEventListener('visibilitychange', onSeen);
       observer.disconnect();
       stopReady();
       dropCells();

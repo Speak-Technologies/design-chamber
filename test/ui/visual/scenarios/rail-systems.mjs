@@ -239,8 +239,89 @@ export const run = async (h) => {
       await p.settle(900);
       const there = kind === 'same' ? 'return doc.querySelector(".dc-syspg[data-state=\\"ready\\"] .dc-syspg-title, .dc-syspg[data-state=\\"ready\\"] .dc-syspg-h1")?.textContent.includes("Harbor") === true' : ARRIVED[kind];
       await checkSoon(() => p.guest(there), `${tag}: Discard goes where the chat asked`);
+      if (kind === 'same') {
+        check((await count(p, '.dc-syspg-editbar')) === 0, `${tag}: and nothing is left unsaved`);
+        check((await p.guest('return doc.querySelector(".dc-syspg button.dc-sp-value")?.textContent')) !== '#2244aa', `${tag}: the value is the saved one again`);
+      }
       await p.close();
     }
+  }
+
+  // A system opened by its build chip asks like any other, and its Back waits its turn too.
+  for (const surface of ['panel', 'page']) {
+    for (const [via, kind] of [['chat', 'system'], ['chat', 'design'], ['back', 'design']]) {
+      const tag = `chip-${surface}-${via}-${kind}`;
+      if (only && !only.test(tag)) continue;
+      console.log(tag);
+      const p = await openPage({ width: surface === 'panel' ? 400 : 1400, height: 780, surface, theme: 'dark', label: tag });
+      await listReady(p);
+      await p.host(`${fake}.systems.setBuild({ state: 'made', id: 'harbor', name: 'Harbor' })`);
+      await p.host(chip(`system-build:${TICKET}`, { build: TICKET }));
+      await checkSoon(() => p.guest('return !!doc.querySelector(".dc-build-view .dc-syspg[data-state=\\"ready\\"]")'), `${tag}: the chip opens the made system`, 9000);
+      await p.settle(600);
+      await dirtyColour(p, tag);
+      if (via === 'back') {
+        if (surface === 'panel') await back(p);
+        else await p.click('.dc-syspg-top .oc-sdk-btn', { text: 'Design systems' });
+        await p.settle(500);
+        check((await dialogs(p)) === 1, `${tag}: Back asks`);
+      }
+      await fromChat(p, surface, kind, 1);
+      check((await dialogs(p)) === 1, `${tag}: it asks before the chat's request replaces the system`);
+      check((await count(p, '.dc-build-view .dc-syspg')) === 1, `${tag}: the system is still there while the question is up`);
+      if (via === 'chat' && (await dialogs(p)) > 0) {
+        await p.click(`${DIALOG} button`, { text: 'Keep editing' });
+        await p.settle(500);
+        check(await onHarbor(p), `${tag}: Keep editing keeps the page and the value`);
+        await fromChat(p, surface, kind, 2);
+      }
+      if ((await dialogs(p)) > 0) await p.click(`${DIALOG} button`, { text: 'Discard' });
+      await checkSoon(() => p.guest(ARRIVED[kind]), `${tag}: Discard opens what was asked for`);
+      await p.close();
+    }
+  }
+
+  // The screens wall loads nothing new while the rail can't be seen.
+  if (!only || only.test('hidden')) {
+    const tag = 'rail-400-hidden-screens';
+    console.log(tag);
+    const p = await openPage({ width: 400, height: 780, surface: 'panel', theme: 'dark', label: tag });
+    await listReady(p);
+    await openSystem(p, 'harbor', tag);
+    await p.click('.dc-syspg-view', { text: 'Screens' });
+    await p.settle(1500);
+    const live = () => p.guest('return [...doc.querySelectorAll(".dc-sysscr-board")].filter((n) => n.dataset.state !== "idle").map((n) => n.dataset.board).sort().join()');
+    const held = await live();
+    check(held !== '', `${tag}: screens are live`);
+    await p.guest(`Object.defineProperty(doc, 'visibilityState', { configurable: true, get: () => 'hidden' }); return true`);
+    const wall = await box(p, '.dc-sysscr-wall');
+    await p.guest('doc.querySelector(".dc-sysscr-wall").focus()');
+    for (let step = 0; step < 8; step += 1) await p.wheel(wall.x + wall.w / 2, wall.y + wall.h / 2, 0, 900);
+    await p.settle(700);
+    check((await live()) === held, `${tag}: hidden, it keeps what it had`);
+    await p.guest(`delete doc.visibilityState; doc.dispatchEvent(new win.Event('visibilitychange')); return true`);
+    await checkSoon(async () => (await live()) !== held, `${tag}: seen again, it catches up`);
+    await p.close();
+  }
+
+  // A tablet's keyboard leaves the rail short while a message is being typed: the drawer stays under the field.
+  if (!only || only.test('keyboard')) {
+    const tag = 'tablet-400-keyboard-system';
+    console.log(tag);
+    const p = await openPage({ width: 400, height: 780, surface: 'panel', theme: 'dark', label: tag, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+    await listReady(p);
+    await openSystem(p, 'harbor', tag);
+    await p.click(ROW('colours'));
+    await p.settle(700);
+    await p.openAsk();
+    await p.type('.dc-ask-input', 'Make the buttons calmer');
+    await p.host("document.getElementById('g').style.height = '380px'");
+    await p.settle(900);
+    const at = await p.guest('const n = doc.querySelector(".dc-ask-input"); const r = n.getBoundingClientRect(); return { focus: doc.activeElement === n, words: n.value, drawer: doc.querySelector(".dc-syspg-body").dataset.drawer, inert: doc.querySelector(".dc-syspg-stage").inert, onTop: doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === n }');
+    check(at.focus && at.words === 'Make the buttons calmer', `${tag}: the field keeps the focus and the words (${JSON.stringify(at)})`);
+    check(at.drawer === 'part' && !at.inert && at.onTop, `${tag}: the drawer stays below it`);
+    await p.shot(`${tag}-1`);
+    await p.close();
   }
 
   // On a short rail the drawer makes way, so the previewed page can be seen.

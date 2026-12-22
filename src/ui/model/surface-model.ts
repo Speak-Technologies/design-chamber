@@ -38,10 +38,18 @@ export const DRAWER_SHORT_PX = 420;
 export const DRAWER_MIN_PX = 160;
 export const DRAWER_WALL_MIN_PX = 96;
 
-/** A docked drawer's height in the `room` it shares with the wall. `wanted` is what the user dragged it to; null is half. */
-export const drawerHeight = (input: { wanted: number | 'full' | null; room: number; hostHeight: number }): number => {
+/**
+ * A docked drawer's height in the `room` it shares with the wall. `wanted` is what the user dragged it to; null is half.
+ * `typing`: a field above the drawer is in use and the room changed under it (a tablet's keyboard came up), so the drawer
+ * stays part of the height, however little room there is, and never covers it.
+ */
+export const drawerHeight = (input: { wanted: number | 'full' | null; room: number; hostHeight: number; typing?: boolean }): number => {
   const { wanted, room } = input;
-  if (wanted === 'full' || (wanted === null && input.hostHeight < DRAWER_SHORT_PX)) return room;
-  if (wanted === null) return Math.round(room / 2);
-  return Math.round(Math.min(Math.max(wanted, DRAWER_MIN_PX), Math.max(DRAWER_MIN_PX, room - DRAWER_WALL_MIN_PX)));
+  const typing = input.typing === true;
+  if (!typing && (wanted === 'full' || (wanted === null && input.hostHeight < DRAWER_SHORT_PX))) return room;
+  const height =
+    wanted === null || wanted === 'full'
+      ? Math.round(room / 2)
+      : Math.round(Math.min(Math.max(wanted, DRAWER_MIN_PX), Math.max(DRAWER_MIN_PX, room - DRAWER_WALL_MIN_PX)));
+  return typing ? Math.max(0, Math.min(height, room - DRAWER_WALL_MIN_PX)) : height;
 };
