@@ -44,6 +44,7 @@ import {
   DATA_SHOW_ROWS_MAX,
   DATA_TABLE_PAGE_ROWS,
   UPLOAD_ID_PATTERN,
+  VERSION_ID_PATTERN,
 } from '../../shared/limits.ts';
 import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
@@ -55,13 +56,14 @@ import { setDataExportSource } from '../data/export-kinds.ts';
 import { approvalViews, decideApprovals, decisionsOf, removeApproval } from '../data/approvals.ts';
 import { CACHE_AGES, readPageLive, updateLive } from '../data/live.ts';
 import type { FetchSourceDeps } from '../data/fetch-source.ts';
-import { kindLaterSentence, pageDatasets, pageKeyPrefix, pageResponse, readPage, shownSource, sourceFileName, type LiveInput, type PageFiles } from '../data/page.ts';
+import { kindLaterSentence, pageDatasets, pageKeyPrefix, pageResponse, readPage, shownSource, sourceFileName, versionOnShow, type LiveInput, type PageFiles } from '../data/page.ts';
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
 import { createRefresh, type RefreshStart } from '../data/refresh.ts';
 import { addSource, addWebSource, approvedWebOf, previewDataset, previewUpload, previewWeb, previewWebAgain, readOptionsOf, PREVIEW_AGAIN, removeSource, replaceSource, sheetNameOf, SHEETS_ONLY, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { editData } from '../data/edits.ts';
 import { patchSaved, undoSaved } from '../data/saved.ts';
+import { versionFilesOf } from '../data/version-files.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
 import { notBuilt } from './whiteboards.ts';
 
@@ -152,9 +154,11 @@ const traceRefOf = (value: unknown): TraceRef => {
 /** The words that run, in full. */
 const textOf = (source: LiveSource): string => (source.kind === 'web' ? source.url : source.query);
 
-/** A query for an older version's numbers is WP-D3's (AD-D17). */
-const refuseVersion = (value: unknown): void => {
-  if (value !== undefined) throw new ApiError('invalid', "Numbers for an older version can't be shown in this version of Design Chamber.");
+/** The version to look at, or undefined for the page as it is now. Whether there is one is the store's to say. */
+const versionOf = (value: unknown): string | undefined => {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !VERSION_ID_PATTERN.test(value)) throw new ApiError('bad-request', "That isn't a version.");
+  return value;
 };
 
 // ---- the data page, read under the guard ----
@@ -222,11 +226,15 @@ export function registerDataRoutes(
   };
   /** The page's datasets as the engine reads them, slash dates no value decides read in the window's order. */
   const inputOf = async (page: PageFiles): Promise<Omit<EngineQuery, 'body'>> => engineInput(page, await service().dateOrder(), await service().live(page));
-  const pageNow = async (item: KnownItem): Promise<DataPageResponse> => {
-    const page = await readPage(item.slug, item.dir);
+  /** The page as it is now, or as a version holds it (AD-D17): to read only, and with today's live rows. */
+  const pageAt = async (item: KnownItem, version: string | undefined): Promise<PageFiles> =>
+    readPage(item.slug, item.dir, version === undefined ? undefined : versionFilesOf(await service().versions.readTree(item.slug, version)));
+  const pageNow = async (item: KnownItem, version?: string): Promise<DataPageResponse> => {
+    const page = await pageAt(item, version);
     return pageResponse(page, await readPageLive(item.dir, item.slug, service().keyFile), service().engine.store, await service().dateOrder(), {
       ...(await service().live(item)),
-      runs: refresh.list(item.slug),
+      // A refresh belongs to the page, not to a version of it.
+      runs: version === undefined ? refresh.list(item.slug) : [],
       failures: refresh.failures(item.slug),
     });
   };
@@ -288,14 +296,18 @@ export function registerDataRoutes(
     viewFile: () => viewFileBeside(options.keyFile),
   });
 
-  router.on('GET /data/:slug', async ({ params }): Promise<DataPageResponse> => pageNow(await assertDataPage(ctx, params.slug)));
+  router.on('GET /data/:slug', async ({ params, query }): Promise<DataPageResponse> => {
+    if (query.getAll('version').length > 1) throw new ApiError('bad-request', 'Give "version" once.');
+    const version = versionOf(query.get('version') ?? undefined);
+    return pageNow(await assertDataPage(ctx, params.slug), version);
+  });
 
   router.on('POST /data/:slug/query', async ({ params, body }): Promise<DataResultsResponse> => {
     const item = await assertDataPage(ctx, params.slug);
     const input = bodyOf(body, ['filters', 'clicks', 'version', 'parts', 'view', 'step']);
     const filters = filtersOf(input.filters);
     const clicks = clicksOf(input.clicks);
-    refuseVersion(input.version);
+    const version = versionOf(input.version);
     const view = input.view ?? 'dashboard';
     if (view !== 'dashboard' && view !== 'story') throw new ApiError('bad-request', 'Ask for the "dashboard" or the "story".');
     let parts: DataId[] | undefined;
@@ -304,11 +316,13 @@ export function registerDataRoutes(
       parts = input.parts.map((one) => idOf(one, 'part'));
     }
     const step = input.step === undefined ? undefined : idOf(input.step, 'story step');
-    const page = await readPage(item.slug, item.dir);
-    return service().engine.query({
+    const page = await pageAt(item, version);
+    const answer = await service().engine.query({
       ...(await inputOf(page)),
       body: { filters, view, ...(clicks !== undefined ? { clicks } : {}), ...(parts !== undefined ? { parts } : {}), ...(step !== undefined ? { step } : {}) },
     });
+    const onShow = versionOnShow(page, service().kinds);
+    return onShow === undefined ? answer : { ...answer, version: onShow };
   });
 
   router.on('POST /data/:slug/trace', async ({ params, body }): Promise<DataTraceResponse> => {
@@ -316,8 +330,7 @@ export function registerDataRoutes(
     const input = bodyOf(body, ['ref', 'filters', 'version']);
     const ref = traceRefOf(input.ref);
     const filters = filtersOf(input.filters);
-    refuseVersion(input.version);
-    const page = await readPage(item.slug, item.dir);
+    const page = await pageAt(item, versionOf(input.version));
     const traced = await service().engine.trace({ ...(await inputOf(page)), body: { filters, view: 'dashboard' } }, ref);
     if (!traced.ok) throw new ApiError('not-found', traced.message);
     const trace = traced.trace;
@@ -350,7 +363,8 @@ export function registerDataRoutes(
 
   router.on('POST /data/:slug/rows', async ({ params, body }): Promise<DataRowsResponse> => {
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['dataset', 'ref', 'filters', 'offset', 'limit']);
+    const input = bodyOf(body, ['dataset', 'ref', 'filters', 'offset', 'limit', 'version']);
+    const version = versionOf(input.version);
     const dataset = input.dataset === undefined ? undefined : idOf(input.dataset, 'dataset');
     const ref = input.ref === undefined ? undefined : traceRefOf(input.ref);
     if (dataset === undefined && ref === undefined) throw new ApiError('bad-request', 'Ask for the rows of a dataset or of a number.');
@@ -360,7 +374,7 @@ export function registerDataRoutes(
     if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0 || offset > DATA_ROWS_MAX) throw new ApiError('bad-request', 'The offset is a whole number from 0.');
     if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > DATA_TABLE_PAGE_ROWS) throw new ApiError('bad-request', `Ask for 1 to ${DATA_TABLE_PAGE_ROWS} rows at a time.`);
     if (ref !== undefined && offset >= DATA_SHOW_ROWS_MAX) throw new ApiError('bad-request', `A number shows its first ${DATA_SHOW_ROWS_MAX} rows.`);
-    const page = await readPage(item.slug, item.dir);
+    const page = await pageAt(item, version);
     if (dataset !== undefined && !page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError('not-found', "That dataset isn't on this page.");
     const rows = await service().engine.rows({ ...(await inputOf(page)), body: { filters, view: 'dashboard' } }, { ...(dataset !== undefined ? { dataset } : {}), ...(ref !== undefined ? { ref } : {}), offset, limit });
     if (!rows.ok) throw new ApiError('invalid', rows.message);

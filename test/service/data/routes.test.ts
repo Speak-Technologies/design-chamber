@@ -69,7 +69,7 @@ test('data routes: bad bodies are refused with a sentence, and an unknown datase
     ['POST', `/data/${SLUG}/query`, { filters: {}, view: 'poster' }, 400],
     ['POST', `/data/${SLUG}/query`, { filters: { Region: 'EU' } }, 400],
     ['POST', `/data/${SLUG}/query`, { filters: {}, extra: 1 }, 400],
-    ['POST', `/data/${SLUG}/query`, { filters: {}, version: 'v_1' }, 422],
+    ['POST', `/data/${SLUG}/query`, { filters: {}, version: 'v_1' }, 400],
     ['POST', `/data/${SLUG}/trace`, { ref: { part: 'revenue', slot: 'nowhere', key: {} }, filters: {} }, 400],
     ['POST', `/data/${SLUG}/rows`, { filters: {}, offset: 0, limit: 10 }, 400],
     ['POST', `/data/${SLUG}/rows`, { dataset: 'orders', filters: {}, offset: -1, limit: 10 }, 400],

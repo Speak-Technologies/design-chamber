@@ -5,7 +5,8 @@
 // Mutations that must turn these red (each was run, see the T12 report): start a run from a timer in
 // `registerDataRoutes`; read `refreshOnOpen` from data.json; skip the check under the lock in `refreshOne`; skip the
 // sha256 in `readAcceptedBytes`; write live.json before the rows; leave the new rows when their record fails; no cap on fetches; no
-// signal to the fetch; no 5 second gap.
+// signal to the fetch; no 5 second gap. For a version on show: read the page's own data.json, sources or saved rows; skip
+// the damaged copy check; leave out the note.
 
 import assert from 'node:assert/strict';
 import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -14,7 +15,7 @@ import { connect as netConnect, type AddressInfo, type Socket } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import type { DataPageResponse, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DatasetView, ExportJobResponse, ExportResponse, RefreshResponse, RefreshRunView } from '../../../src/shared/api.ts';
+import type { DataPageResponse, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DatasetView, DataTraceResponse, ExportJobResponse, ExportResponse, RefreshResponse, RefreshRunView } from '../../../src/shared/api.ts';
 import { canonicalSource } from '../../../src/shared/data/approval.ts';
 import type { DataLive, SourceKind, WebSource } from '../../../src/shared/data/types.ts';
 import { readZip } from '../render/zip-reader.ts';
@@ -29,7 +30,7 @@ import { ensureExportJobs } from '../../../src/service/export/engine.ts';
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
 import { registerExportRoutes } from '../../../src/service/routes/export.ts';
 import { ensureArtifactVersions } from '../../../src/service/versions.ts';
-import { serveData, sha256, SLUG, type DataRig } from './data-fixtures.ts';
+import { serveData, sha256, SLUG, snapshot, type DataRig } from './data-fixtures.ts';
 
 const KINDS: SourceKind[] = ['file', 'saved', 'calc', 'web'];
 const HOST = 'reports.example.com';
@@ -531,6 +532,89 @@ test('restoring a version leaves today\'s loaded rows as they are', async (t) =>
   await versions.restore(SLUG, first.id);
   assert.deepEqual(await cells(w.rig), [['EU', 100], ['US', 250]]);
   assert.equal((await view(w.rig)).status, 'fresh');
+});
+
+// ---- a version on show ----
+
+const mixed = (title: string) => definition([webSet(), { id: 'orders', title: 'Orders', columns: COLUMNS, source: { kind: 'file', path: 'sources/orders.csv' } }, { id: 'goals', title: 'Goals', columns: [{ name: 'goal', type: 'number' }], source: { kind: 'saved' } }], {
+  parts: [
+    { id: 'rows', kind: 'table', title, dataset: 'rates', columns: [{ column: 'region' }, { column: 'revenue' }] },
+    { id: 'sum', kind: 'number', title: 'Sum', value: { expr: 'sum(orders.revenue)' } },
+  ],
+});
+const saved = (goal: number) => ({ schema: 'design-chamber/saved@1', dataset: 'goals', rows: [{ id: 's_aaaaaaaaaa', values: { goal }, updated: '2026-12-20T09:00:00.000Z' }] });
+
+test('a version on show reads its own page, sources and saved rows with today\'s live rows, says so, and never fetches or writes', async (t) => {
+  const w = await webRig(t);
+  const { rig } = w;
+  const put = async (title: string, revenue: number, goal: number): Promise<void> => {
+    await rig.tmp.write(`${SLUG}/data.json`, mixed(title));
+    await rig.tmp.write(`${SLUG}/sources/orders.csv`, `region,revenue\nEU,${revenue}\n`);
+    await rig.tmp.write(`${SLUG}/saved/goals.json`, saved(goal));
+  };
+  await put('Then', 10, 1);
+  await approve(rig);
+  await loaded(rig);
+  const versions = ensureArtifactVersions(rig.ctx);
+  const first = await versions.create(SLUG, 'manual');
+  assert.ok(first !== null);
+  const version = first.id;
+  await put('Now', 77, 2);
+  w.body.text = 'region,revenue\nEU,500\n';
+  w.clock.now += 6_000;
+  await loaded(rig);
+
+  const before = [await snapshot(rig.dir), w.dialled.length];
+  const onShow = { id: version, note: "Shows today's live data" };
+  const old = await rig.call('GET', `/data/${SLUG}?version=${version}`);
+  assert.equal(old.status, 200, old.text);
+  const oldPage = old.json as DataPageResponse;
+  assert.deepEqual([oldPage.version, oldPage.runs, oldPage.definition.parts.map((one) => ('title' in one ? one.title : ''))], [onShow, [], ['Then', 'Sum']]);
+  assert.deepEqual(oldPage.datasets.map((one) => [one.id, one.rows, one.status]), [['rates', 1, 'fresh'], ['orders', 1, 'fresh'], ['goals', 1, 'fresh']]);
+  const query = async (more: Record<string, unknown>) => (await rig.call('POST', `/data/${SLUG}/query`, { filters: {}, ...more })).json as DataResultsResponse;
+  const then = await query({ version });
+  assert.deepEqual(then.version, onShow);
+  assert.match(JSON.stringify(then.results), /500/);
+  const sum = async (more: Record<string, unknown>) => ((await rig.call('POST', `/data/${SLUG}/trace`, { ref: { part: 'sum', slot: 'value', key: {} }, filters: {}, ...more })).json as DataTraceResponse).raw;
+  assert.deepEqual([await sum({ version }), await sum({})], [10, 77]);
+  const rows = async (dataset: string, more: Record<string, unknown>) => ((await rig.call('POST', `/data/${SLUG}/rows`, { dataset, filters: {}, offset: 0, limit: 10, ...more })).json as DataRowsResponse).rows;
+  assert.deepEqual([await rows('orders', { version }), await rows('goals', { version }), await rows('rates', { version })], [[['EU', 10]], [[1]], [['EU', 500]]]);
+  assert.deepEqual([await rows('orders', {}), await rows('goals', {})], [[['EU', 77]], [[2]]]);
+  // Today's page says nothing about a version.
+  assert.deepEqual([(await page(rig)).version, (await query({})).version], [undefined, undefined]);
+  // Long past its age it is still only read.
+  w.clock.now += 48 * HOUR;
+  assert.equal((await rig.call('GET', `/data/${SLUG}?version=${version}`)).status, 200);
+  assert.deepEqual([await snapshot(rig.dir), w.dialled.length], before);
+
+  // Live rows changed outside aren't drawn on a version either.
+  await writeFile(rowsFile(rig), (await readFile(rowsFile(rig), 'utf8')).replace('500', '999'));
+  assert.doesNotMatch(JSON.stringify(await query({ version })), /999|500/);
+});
+
+test('a version on show: one that isn\'t there, a bad name, a damaged copy, and one with no live source', async (t) => {
+  const w = await webRig(t, [{ id: 'rates', title: 'Rates', columns: COLUMNS, source: { kind: 'file', path: 'sources/a.csv' } }]);
+  const { rig } = w;
+  await rig.tmp.write(`${SLUG}/sources/a.csv`, CSV);
+  const first = await ensureArtifactVersions(rig.ctx).create(SLUG, 'manual');
+  assert.ok(first !== null);
+  await rm(path.join(rig.dir, 'sources', 'a.csv'));
+  const got = async () => (await rig.call('GET', `/data/${SLUG}?version=${first.id}`)).json as DataPageResponse;
+  assert.deepEqual([(await got()).version, (await got()).datasets[0]?.rows], [{ id: first.id, note: null }, 2]);
+  for (const [version, status] of [['v999', 404], ['..%2F..%2Fdata.json', 400], ['v_1', 400], [`${first.id}&version=v2`, 400]] as const) assert.equal((await rig.call('GET', `/data/${SLUG}?version=${version}`)).status, status, version);
+  for (const [version, status] of [['v999', 404], ['../v1', 400], [1, 400]] as const) {
+    for (const [url, body] of [['query', {}], ['trace', { ref: { part: 'rows', slot: 'value', key: {} } }], ['rows', { dataset: 'rates', offset: 0, limit: 5 }]] as const) {
+      assert.equal((await rig.call('POST', `/data/${SLUG}/${url}`, { filters: {}, ...body, version })).status, status, `${url} ${version}`);
+    }
+  }
+  assert.equal((await rig.call('GET', `/data/${SLUG}?version=${first.id}`, undefined, 'wrong')).status, 401);
+  // A stored copy that no longer has its own bytes is not the version's.
+  const hash = sha256(CSV);
+  await writeFile(path.join(rig.dir, '.versions', 'objects', hash.slice(0, 2), hash), CSV.replace('100', '999'));
+  // Forgets the table read above, which was the version's own.
+  rig.ctx.hub.emit({ slug: SLUG, kind: 'versions' });
+  const damaged = await got();
+  assert.deepEqual([damaged.datasets[0]?.status, damaged.datasets[0]?.rows], ['unreadable', null]);
 });
 
 // ---- an address added by hand ----

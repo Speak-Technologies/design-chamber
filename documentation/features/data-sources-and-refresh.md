@@ -73,7 +73,10 @@ since its preview. Preview it again."). How you had it read (decimal comma, head
 later refreshes. If the rows file is lost or changed outside, the next refresh works those out again by itself.
 
 ## Limits and edge cases
-- Numbers for an older version of the page can't be asked for yet, so no view of one says "Shows today's live data".
+- **A version on show** is read from what the version holds: its layout, source files and saved rows. Rows of live sources
+  are not kept in versions, so it shows today's, and its answer carries "Shows today's live data". Looking at one never
+  fetches, changes or refreshes anything. A stored file that is damaged reads as "can't be read". The service answers this
+  (`version` on routes 1 to 4); no window asks for it yet.
 - Removing a web source leaves its loaded rows in `.chamber`, so Undo brings them back.
 - `live.json` holds up to 4 MB, because a page's choice lists are part of what is approved. An approval that would not fit
   is refused with a sentence and nothing changes; decisions for sources the page no longer has are dropped first to make
@@ -89,5 +92,5 @@ later refreshes. If the rows file is lost or changed outside, the next refresh w
 Routes 11 to 13 in `src/service/routes/data.ts`; `src/service/data/approvals.ts` (the sheet's answer and the decisions),
 `live.ts` (`readPageLive` reads with no service running; `updateLive` is the only writer and raises the counter by
 itself), `approval-counter.ts`, `key.ts`; routes 6, 7 and 15 to 18 with `refresh.ts` (the only caller of `fetch-source.ts`),
-`accept-rows.ts` (rows and their check value) and `sources.ts` (adding by hand); the rules in `src/shared/data/approval.ts`. Tests:
+`accept-rows.ts` (rows and their check value), `version-files.ts` (a version on show) and `sources.ts` (adding by hand); the rules in `src/shared/data/approval.ts`. Tests:
 `test/service/data/approvals.test.ts`, `key-and-names.test.ts`, `refresh.test.ts`.

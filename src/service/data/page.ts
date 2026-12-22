@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-import type { DataPageResponse, DatasetStatus, DatasetView, RefreshRunView } from '../../shared/api.ts';
+import type { DataPageResponse, DatasetStatus, DatasetView, DataVersionOnShow, RefreshRunView } from '../../shared/api.ts';
 import { parseArtifactJson } from '../../shared/artifact-types.ts';
 import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
 import { parseDataJson, type ParseDataJsonResult } from '../../shared/data/data-json.ts';
@@ -22,13 +22,15 @@ import type { EngineDataset } from './engine.ts';
 import { plainFileBytes, readPlainBytes, statPlain, type PlainBytes } from './files.ts';
 import { approvalState, emptyLive, type LiveRead, type LiveRecord } from './live.ts';
 import type { DataStore } from './store.ts';
-import { readSystemTokensCss } from './system-copy.ts';
+import { readSystemTokensCss, SYSTEM_TOKENS_CSS_MAX, SYSTEM_TOKENS_SEGMENTS, systemCssText } from './system-copy.ts';
+import type { VersionFiles } from './version-files.ts';
 
 export const DATA_JSON_FILE = 'data.json';
 /** data.json is read up to here, past the parse cap, so a file that is too big says so instead of "can't be read". */
 export const DATA_JSON_READ_MAX = 4 * 1024 * 1024;
 
 export const PAGE_GONE = "This data page isn't there any more.";
+export const LIVE_TODAY = "Shows today's live data";
 export const NOT_LAID_OUT = "The agent hasn't laid out this page yet.";
 export const DATA_JSON_LINK = "data.json is a link, so Design Chamber won't open it here. Ask the agent to make it a plain file.";
 export const DATA_JSON_UNREADABLE = "data.json can't be read right now. Try again in a moment.";
@@ -50,6 +52,8 @@ export type PageFiles = {
   parsed: ParseDataJsonResult;
   /** The parsed definition, or an empty one when data.json can't be read (routes answer it, never null). */
   definition: DataJson;
+  /** Set when these are a version's files; every other file of the page is then read out of it too. */
+  version?: VersionFiles;
 };
 
 export const emptyDefinition = (): DataJson => ({ schema: DATA_JSON_SCHEMA, datasets: [], parts: [] });
@@ -62,15 +66,19 @@ export const dataJsonText = (bytes: Uint8Array): string => {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 };
 
-/** Reads the page's title and data.json. */
-export const readPage = async (slug: string, dir: string): Promise<PageFiles> => {
-  const contract = await readPlainBytes(dir, ['artifact.json'], ARTIFACT_JSON_MAX_BYTES);
+const readerOf = (dir: string, version: VersionFiles | undefined) => (segments: readonly string[], maxBytes: number): Promise<PlainBytes> =>
+  version === undefined ? readPlainBytes(dir, segments, maxBytes) : version.read(segments, maxBytes);
+
+/** Reads the page's title and data.json, as they are now or as `version` holds them. */
+export const readPage = async (slug: string, dir: string, version?: VersionFiles): Promise<PageFiles> => {
+  const readFile = readerOf(dir, version);
+  const contract = await readFile(['artifact.json'], ARTIFACT_JSON_MAX_BYTES);
   let title = slug;
   if (contract.kind === 'ok') {
     const parsed = parseArtifactJson(contract.bytes.toString('utf8'), slug);
     if (parsed.ok) title = parsed.contract.title;
   }
-  const data = await readPlainBytes(dir, [DATA_JSON_FILE], DATA_JSON_READ_MAX);
+  const data = await readFile([DATA_JSON_FILE], DATA_JSON_READ_MAX);
   let parsed: ParseDataJsonResult;
   switch (data.kind) {
     case 'ok':
@@ -89,8 +97,12 @@ export const readPage = async (slug: string, dir: string): Promise<PageFiles> =>
     default:
       parsed = noDefinition('data-unreadable', DATA_JSON_UNREADABLE);
   }
-  return { slug, dir, title, data, sha: data.kind === 'ok' ? data.sha : '', parsed, definition: parsed.definition ?? emptyDefinition() };
+  return { slug, dir, title, data, sha: data.kind === 'ok' ? data.sha : '', parsed, definition: parsed.definition ?? emptyDefinition(), ...(version === undefined ? {} : { version }) };
 };
+
+/** What a version on show is, for the answers: it says so when some of its rows are today's. */
+export const versionOnShow = (page: PageFiles, kinds: readonly SourceKind[]): DataVersionOnShow | undefined =>
+  page.version === undefined ? undefined : { id: page.version.id, note: page.definition.datasets.some(({ source }) => (source.kind === 'web' || source.kind === 'agent') && kinds.includes(source.kind)) ? LIVE_TODAY : null };
 
 /** Every store key of a page starts with this, so a change to the page forgets its tables (`store.drop`). */
 export const pageKeyPrefix = (slug: string): string => `${slug}\u0000`;
@@ -142,28 +154,33 @@ export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'm
     }
     if (source.kind === 'file') {
       const name = sourceFileName(source.path);
-      const found = await statPlain(page.dir, source.path.split('/'));
+      const segments = source.path.split('/');
+      const held = page.version === undefined ? null : await page.version.file(segments, DATA_FILE_BYTES_MAX);
+      const found = held ?? (await statPlain(page.dir, segments));
       if (found.kind !== 'ok') {
         const failed =
           found.kind === 'missing'
-            ? `${shownName(name)} isn't in this page's sources folder.`
+            ? `${shownName(name)} isn't in this ${page.version === undefined ? "page's sources folder" : 'version'}.`
             : found.kind === 'link'
               ? `${shownName(name)} is a link or not a plain file, so Design Chamber won't read it.`
               : `${shownName(name)} can't be read right now.`;
         out.push({ id: dataset.id, dataset, source: null, failed, asOf: null, stale: false, bytes: null });
         continue;
       }
-      const checked = { file: found.file, ino: found.ino };
+      const [key, open] =
+        'open' in found
+          ? [`version\u0000${found.sha}`, found.open]
+          : [`${found.file}\u0000${found.size}\u0000${found.mtimeMs}\u0000${found.ctimeMs}\u0000${found.ino}`, () => plainFileBytes({ file: found.file, ino: found.ino }, DATA_FILE_BYTES_MAX)];
       out.push({
         id: dataset.id,
         dataset,
         source: {
           kind: 'file',
-          key: `${pageKeyPrefix(page.slug)}${found.file}\u0000${found.size}\u0000${found.mtimeMs}\u0000${found.ctimeMs}\u0000${found.ino}`,
+          key: `${pageKeyPrefix(page.slug)}${key}`,
           dataset,
           name,
           size: found.size,
-          open: () => plainFileBytes(checked, DATA_FILE_BYTES_MAX),
+          open,
           ...(source.read !== undefined ? { read: source.read } : {}),
           ...(source.jsonPath !== undefined ? { jsonPath: source.jsonPath } : {}),
           // The window's order, only for slash dates no value decides (the source's own read.dateOrder wins).
@@ -176,7 +193,7 @@ export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'm
       continue;
     }
     // saved: `saved/<id>.json` (the id is DATA_ID_PATTERN, so the name is plain); none yet is an empty table.
-    const read = await readPlainBytes(page.dir, ['saved', `${dataset.id}.json`], DATA_SAVED_BYTES_MAX);
+    const read = await readerOf(page.dir, page.version)(['saved', `${dataset.id}.json`], DATA_SAVED_BYTES_MAX);
     if (read.kind === 'ok' || read.kind === 'missing') {
       const text = read.kind === 'ok' ? dataJsonText(read.bytes) : null;
       const parsed = text === null ? null : parseSaved(text);
@@ -335,9 +352,12 @@ export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataS
   const datasets = await pageDatasets(page, localeDateOrder, liveInput);
   const warnings: DesignWarning[] = [...page.parsed.warnings];
   // AD-D16 rule 1: the design system copy's tokens for the chart palette, when the page holds one.
-  const systemTokensCss = await readSystemTokensCss(page.dir);
+  const css = page.version === undefined ? null : await page.version.read(SYSTEM_TOKENS_SEGMENTS, SYSTEM_TOKENS_CSS_MAX);
+  const systemTokensCss = css === null ? await readSystemTokensCss(page.dir) : css.kind === 'ok' ? systemCssText(css.bytes) : null;
+  const version = versionOnShow(page, input.kinds ?? DATA_SOURCE_KINDS_SHIPPED);
   if (live.approvalsDropped) warnings.push({ code: 'data-approvals-unverified', message: "Approvals from another computer or an older setup don't count here. Review them again." });
   return {
+    ...(version === undefined ? {} : { version }),
     slug: page.slug,
     title: page.title,
     definition: page.definition,
