@@ -64,11 +64,11 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 | `canvas.md` (with section 7) | 11,986 | 11,986 |
 | `system.md` | 3,075 | 3,075 |
 | `see.md` | 4,323 | 4,592 |
-| `whiteboard.md` | not shipped | 11,338 |
+| `whiteboard.md` | not shipped | 11,476 |
 | `recipes-flows.md` | not shipped | 10,477 |
 | `data.md` | not shipped | 9,833 |
 | `data-show.md` | not shipped | 2,517 |
-| **All reference docs** (cap 145,000) | 105,575 | 143,400 |
+| **All reference docs** (cap 145,000) | 105,575 | 143,538 |
 | SKILL.md (cap 19,000) | 18,684 | 18,972 |
 
 ## Making a video
