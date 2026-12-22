@@ -8,6 +8,7 @@ import { boardKeyAction, isMacPlatform, type BoardKeyInput } from '../../../src/
 import { commitFromNudge } from '../../../src/ui/model/board/nudge.ts';
 import { EMPTY_SELECTION, type Selection } from '../../../src/ui/model/board/select.ts';
 import { createSelectTool, type SelectCommit, type SelectEffect, type ToolPointer } from '../../../src/ui/model/board/select-tool.ts';
+import { ROTATE_OFFSET_PX } from '../../../src/ui/model/board/transform.ts';
 import { board, item, line } from './helpers.ts';
 
 const key = (over: Partial<BoardKeyInput>): BoardKeyInput => ({ key: '', code: '', shift: false, ctrl: false, meta: false, alt: false, typing: false, composing: false, mac: false, ...over });
@@ -263,8 +264,8 @@ describe('a group resizes and turns what it holds', () => {
   });
 
   test('a half turn swaps the members over and turns each', () => {
-    // The rotate handle is 36 above the middle of the top edge; straight below the centre is half a turn.
-    const ops = drag([150, -36], [150, 136]);
+    // From the rotate handle, above the middle of the top edge, to the same distance below the centre: half a turn.
+    const ops = drag([150, -ROTATE_OFFSET_PX], [150, 100 + ROTATE_OFFSET_PX]);
     assert.deepEqual(ops, [
       { op: 'set', id: 'a', props: { x: 200, w: 100, h: 100, rotation: 180 } },
       { op: 'set', id: 'b', props: { x: 0, w: 100, h: 100, rotation: 180 } },
