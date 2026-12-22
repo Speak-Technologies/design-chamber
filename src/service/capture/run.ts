@@ -44,6 +44,7 @@ import type { DesignJson, Viewport } from '../../shared/types.ts';
 import { captureBrowserArgs, CdpError, CdpTimeout, CdpUnavailable, launchOpenOptions, openCdp, type CdpEvent, type CdpSession, type OpenBrowserOptions } from '../check/cdp.ts';
 import { PngStitchError } from '../check/png-stitch.ts';
 import { renderMediaFeatures, type CaptureClip, type InspectPage } from '../check/render.ts';
+import { STILL_EXPRESSION } from '../check/still.ts';
 import type { DesignStore, Logger } from '../context.ts';
 import { captureArtboard } from '../export/capture.ts';
 import { JobFailed, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from '../export/jobs.ts';
@@ -428,6 +429,11 @@ const captureOnePage = async (input: {
       return answer.exceptionDetails === undefined ? (answer.result?.value ?? null) : null;
     };
     await evaluate(SETTLE_EXPRESSION, true);
+    // Entrances are taken to their end before the page is measured and before each strip; a script cut short leaves it.
+    const still = async (): Promise<void> => {
+      await evaluate(STILL_EXPRESSION, true).catch(() => undefined);
+    };
+    await still();
     if ((await evaluate(HAS_CONTENT_EXPRESSION, false)) !== true) return { ok: false, fatal: true, message: EMPTY_PAGE_SENTENCE };
 
     const page: InspectPage = {
@@ -436,6 +442,7 @@ const captureOnePage = async (input: {
         await evaluate(`window.scrollTo({ top: ${Math.max(0, Math.floor(y))}, behavior: 'instant' }); ${FRAMES_EXPRESSION}`, true);
       },
       capture: async (clip: CaptureClip) => {
+        await still();
         const shot = await send<{ data: string }>('Page.captureScreenshot', {
           format: 'png',
           clip: { x: clip.x ?? 0, y: clip.y, width: clip.width ?? size.viewport.width, height: clip.height, scale: clip.scale ?? 1 },

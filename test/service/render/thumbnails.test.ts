@@ -159,6 +159,24 @@ describe('thumbnails without a browser', () => {
 });
 
 describe('thumbnails with the real browser', () => {
+  test('a 3 s fade is pictured faded in, on a page that never stops asking for frames', { timeout: 90_000 }, async (t) => {
+    const chrome = chromeOrSkip(t);
+    if (!chrome) return;
+    const { tmp, thumbs } = await setup(t, () => ({ path: chrome, source: 'detected' }));
+    await tmp.writeDesign(
+      'art',
+      pageDesign({
+        'index.html':
+          '<!doctype html><html><head><style>body{margin:0;background:#fff}div{position:fixed;inset:0;background:#000;opacity:0;animation:in 3s forwards}@keyframes in{to{opacity:1}}</style></head><body><div></div><script>(function spin(){requestAnimationFrame(spin)})()</script></body></html>',
+      }),
+    );
+    await thumbs.get('art');
+    const ready = await pollReady(thumbs, 'art');
+    assert.equal(ready.state, 'ready');
+    assert.ok(isLaptopThumbSize(ready), `got ${ready.width}×${ready.height}`);
+    assert.deepEqual(firstPixel(Buffer.from(ready.png ?? '', 'base64')), [0, 0, 0]);
+  });
+
   test('produces a 320×200 PNG, caches it on disk, and re-runs after content changes', { timeout: 90_000 }, async (t) => {
     const chrome = chromeOrSkip(t);
     if (!chrome) return;

@@ -16,6 +16,7 @@ import { cleanDetail, normalizeExternalUrl } from '../../shared/checks.ts';
 import type { ArtboardCheck, CheckFindingData, DesignKind, Viewport } from '../../shared/types.ts';
 import { analyzeProbe, capPerCode, sanitizeProbe } from './analyze.ts';
 import { CdpError, CdpTimeout, CdpUnavailable, DEFAULT_LAUNCH_BUDGET_MS, type CdpEvent, type CdpSession, type OpenBrowserOptions } from './cdp.ts';
+import { STILL_EXPRESSION } from './still.ts';
 
 /** The response header every design document is served with: the guest frame's rules, offline. */
 export const CHECK_CSP = [
@@ -212,6 +213,11 @@ export type RenderDeps = {
    * Served only while a trusted document is the current one; every other request is still failed.
    */
   resources?: ReadonlyMap<string, { mime: string; body: Buffer }>;
+  /**
+   * Leave the page's animations as they run. Only a look that pictures chosen animation times asks for it: every
+   * other picture, and the measurement before it, takes them to their end first (`still.ts`).
+   */
+  keepMotion?: boolean;
   clock?: () => number;
   signal?: AbortSignal;
   artboardTimeoutMs?: number;
@@ -317,7 +323,8 @@ const openPage = async (session: CdpSession, serving: { current: Serving | null 
   return page;
 };
 
-const SETTLE_EXPRESSION = `(async () => {
+/** After load: fonts, two frames and a moment for layout (thumbnails settle the same way). */
+export const SETTLE_EXPRESSION = `(async () => {
   try { await document.fonts.ready; } catch (e) {}
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   await new Promise((resolve) => setTimeout(resolve, 400));
@@ -484,6 +491,13 @@ const renderOne = async (
     const { executionContextId } = await page.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: navigation.frameId, worldName: 'dc-probe' });
     await page.send('Runtime.evaluate', { expression: SETTLE_EXPRESSION, contextId: executionContextId, awaitPromise: true, returnByValue: true });
     guard();
+    /** Ends the page's motion before it is measured or pictured. A script cut short leaves the picture as it is. */
+    const still = async (): Promise<void> => {
+      if (deps.keepMotion === true) return;
+      await answered(() => page.send('Runtime.evaluate', { expression: STILL_EXPRESSION, contextId: executionContextId, awaitPromise: true, returnByValue: true, timeout: 5000 }));
+      guard();
+    };
+    await still();
     if (deps.inspect !== undefined) {
       // The board path: the hook measures and tiles; the console, dialog and blocked-request findings still apply.
       const captureClip = async (clip: CaptureClip): Promise<Buffer> => {
@@ -516,7 +530,11 @@ const renderOne = async (
           await page.send('Runtime.evaluate', { expression: `window.scrollTo({ top: ${y}, behavior: 'instant' }); ${FRAMES_EXPRESSION}`, contextId: executionContextId, awaitPromise: true, returnByValue: true });
           guard();
         },
-        capture: captureClip,
+        // Again for each picture: scrolling to it can start more. The motion frames below take `captureClip` itself.
+        capture: async (clip) => {
+          await still();
+          return captureClip(clip);
+        },
         save: async (label, part, parts, bytes) => {
           const rel = await deps.savePng(art, part, parts, bytes, label);
           guard();
@@ -660,6 +678,7 @@ const renderOne = async (
         returnByValue: true,
       });
       guard();
+      await still();
       const shot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
       guard();
       pngs.push(await deps.savePng(art, slice, slices, Buffer.from(shot.data, 'base64')));
