@@ -8,17 +8,15 @@
 
 import type { CheckFinding, Rect } from '../../shared/types.ts';
 import { toast } from '../components/actions.ts';
-import { createEditNotice } from '../components/edit-notice.ts';
-import { currentDevice } from '../components/device.ts';
 import { errorText, h, nextId } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { btn, iconBtn } from '../components/kit.ts';
-import { askAgent, store } from '../guest.ts';
+import { askAgent } from '../guest.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
 import { locatedKey, markersOf, MARKER_SIZE, placedName, placeMarkers, severityWords, type Marker, type MarkerBoard, type Placed } from '../model/check-markers-model.ts';
 import type { ChecksResponse } from '../../shared/api.ts';
 import { checksFor } from './feature-checks.ts';
-import { undoSlotFor } from './feature-undo.ts';
+import { createTokenFixes } from './use-token.ts';
 import { rectOf } from './frame-probe.ts';
 import { selectPart } from './select-part.ts';
 import type { FeatureMount } from './view-context.ts';
@@ -49,17 +47,7 @@ export const mount: FeatureMount = (ctx) => {
   const buttons = new Map<string, { el: HTMLButtonElement; signature: string; placed: Placed }>();
   let card: { el: HTMLElement; key: string; target: string; listed: string[] } | null = null;
 
-  const undoSlot = undoSlotFor(wall);
-  const notice = createEditNotice({
-    notices: ctx.notices,
-    undo: async (editId) => {
-      await store.undoEdit(slug, editId);
-    },
-    onNoticeUndo: undoSlot.noticeUndo,
-    focusWall: () => wall.focus(),
-    viewing: () => ctx.viewing() !== null,
-    onViewing: ctx.onViewing,
-  });
+  const tokens = createTokenFixes(ctx);
 
   const boards = (): Board[] => wall.boardList();
   const markerBoards = (): MarkerBoard[] => boards().map((board) => ({ id: board.art.id, screen: board.art.screen?.id ?? null, viewport: board.art.viewport.id, rect: board.art.rect, scroll: board.scroll }));
@@ -184,29 +172,6 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
-  const applyToken = async (finding: CheckFinding, button: ReturnType<typeof btn>): Promise<void> => {
-    const colour = finding.params?.colour;
-    const token = finding.params?.fix;
-    if (colour === undefined || token === undefined) return;
-    button.set({ loading: true });
-    try {
-      const source = await store.loadSource(slug, finding.screen);
-      const answer = await store.applyEdit(slug, { op: 'use-token', screen: finding.screen, base: source.sha256, colour, token });
-      if (disposed) return;
-      if (answer.edit.undoable) undoSlot.edited(answer.edit.id);
-      notice.saved(answer.edit);
-      // Unless the person has opened another card while this was saving.
-      if (card === null || card.el.contains(button.el)) {
-        closeCard(false);
-        wall.focus();
-      }
-    } catch (error) {
-      if (disposed) return;
-      button.set({ loading: false });
-      notice.failed('Couldn’t use the token', errorText(error));
-    }
-  };
-
   let sending = false;
   const askToFix = async (): Promise<void> => {
     if (sending) return;
@@ -222,10 +187,7 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
-  /** Hand edits are off on a phone, and an old version is read only (the markers are hidden then anyway). */
-  const canEdit = (): boolean => currentDevice().form !== 'phone' && ctx.viewing() === null;
-
-  const idOf = (one: CheckFinding): string => JSON.stringify([one.severity, one.code, one.message, one.screen, one.viewport, one.selector ?? null, one.params?.fix ?? null]);
+  const idOf = (one: CheckFinding): string => JSON.stringify([one.severity, one.code, one.message, one.screen, one.viewport, one.selector ?? null, one.params?.fix ?? null, one.params?.fixDark ?? null]);
 
   const openCard = (target: string): void => {
     closeCard(false);
@@ -237,21 +199,20 @@ export const mount: FeatureMount = (ctx) => {
     const list = h(
       'ul',
       { class: 'dc-checkcard-list' },
-      ...placed.findings.map((finding) => {
-        const token = finding.params?.fix;
-        let action: HTMLElement | null = null;
-        if (token !== undefined && finding.params?.colour !== undefined && canEdit()) {
-          const button = btn({ label: `Use ${token}`, variant: 'outline', size: 'xs', title: `Replace ${finding.params.colour} with var(${token}) in this screen`, onClick: () => void applyToken(finding, button) });
-          action = button.el;
-        }
-        return h(
+      ...placed.findings.map((finding) =>
+        h(
           'li',
           { class: 'dc-checkcard-item', 'data-severity': finding.severity },
           h('span', { class: 'dc-checkcard-severity' }, finding.severity === 'error' ? 'Error' : 'Warning'),
           h('p', { class: 'dc-checkcard-message' }, finding.message),
-          action,
-        );
-      }),
+          ...tokens.controls(finding, (button) => {
+            // Unless the person has opened another card while this was saving.
+            if (card !== null && !card.el.contains(button)) return;
+            closeCard(false);
+            wall.focus();
+          }),
+        ),
+      ),
     );
     const ask = btn({ label: 'Ask the agent to fix', variant: 'default', size: 'sm', icon: 'send', emphasis: 'primary', onClick: () => void askToFix() });
     const el = h(
@@ -420,6 +381,6 @@ export const mount: FeatureMount = (ctx) => {
     ctx.actions.host.removeEventListener('dblclick', keep, true);
     closeCard(false);
     layer.remove();
-    notice.dispose();
+    tokens.dispose();
   };
 };

@@ -3,11 +3,13 @@ import { describe, test } from 'node:test';
 
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import { opsForCommit } from '../../../src/ui/model/board/commit-ops.ts';
+import { hiddenMoveOps } from '../../../src/ui/model/board/layers.ts';
 import { downRoute, pointerKindOf, wheelPixels, wheelZooms, type DownInput } from '../../../src/ui/model/board/gesture.ts';
 import { boardKeyAction, isMacPlatform, type BoardKeyInput } from '../../../src/ui/model/board/keys.ts';
 import { commitFromNudge } from '../../../src/ui/model/board/nudge.ts';
 import { EMPTY_SELECTION, type Selection } from '../../../src/ui/model/board/select.ts';
 import { createSelectTool, type SelectCommit, type SelectEffect, type ToolPointer } from '../../../src/ui/model/board/select-tool.ts';
+import { ROTATE_OFFSET_PX } from '../../../src/ui/model/board/transform.ts';
 import { board, item, line } from './helpers.ts';
 
 const key = (over: Partial<BoardKeyInput>): BoardKeyInput => ({ key: '', code: '', shift: false, ctrl: false, meta: false, alt: false, typing: false, composing: false, mac: false, ...over });
@@ -263,12 +265,28 @@ describe('a group resizes and turns what it holds', () => {
   });
 
   test('a half turn swaps the members over and turns each', () => {
-    // The rotate handle is 36 above the middle of the top edge; straight below the centre is half a turn.
-    const ops = drag([150, -36], [150, 136]);
+    // From the rotate handle, above the middle of the top edge, to the same distance below the centre: half a turn.
+    const ops = drag([150, -ROTATE_OFFSET_PX], [150, 100 + ROTATE_OFFSET_PX]);
     assert.deepEqual(ops, [
       { op: 'set', id: 'a', props: { x: 200, w: 100, h: 100, rotation: 180 } },
       { op: 'set', id: 'b', props: { x: 0, w: 100, h: 100, rotation: 180 } },
       { op: 'set', id: 'c', props: { from: { x: 300, y: 0 }, to: { x: 0, y: 0 } } },
     ].map((op) => (op.id === 'c' ? op : { ...op, props: { x: op.props.x, rotation: 180 } })));
+  });
+});
+
+describe('a turned section that is only its title', () => {
+  // 400 by 400, a quarter turn: the title strip it is drawn as has its corner 182 px from the stored one.
+  const stored = [
+    { id: 'sec', type: 'section', x: 0, y: 0, w: 400, h: 400, title: 'S', rotation: 90, hidden: true },
+    { id: 'in', type: 'sticky', x: 20, y: 80, w: 100, h: 100, in: 'sec' },
+  ] as unknown as BoardItem[];
+
+  test('moved by 10, it and what it hides are saved 10 along', () => {
+    // The table as Align builds it: the strip's frame, and nothing that says it is one.
+    const { table } = board([item({ id: 'sec', type: 'section', x: 182, y: 182, w: 400, h: 36, rotation: 90 })]);
+    const ops = opsForCommit({ commit: commitFromNudge(table, ['sec'], 10, 0), table, raw: new Map(stored.map((one) => [one.id, one])) });
+    assert.deepEqual(ops, [{ op: 'set', id: 'sec', props: { x: 10 } }]);
+    assert.deepEqual(hiddenMoveOps({ id: 'p', title: 'P', items: stored }, ops), [{ op: 'set', id: 'in', props: { x: 30, y: 80 } }]);
   });
 });

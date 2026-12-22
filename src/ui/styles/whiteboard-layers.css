@@ -56,6 +56,9 @@
   user-select: none;
   outline: none;
 }
+.dc-wl-row:hover {
+  background: var(--oc-hover);
+}
 .dc-wl-row[aria-selected='true'] {
   background: var(--oc-muted-surface);
   /* The bar says "selected" without relying on the tint. */
@@ -175,6 +178,12 @@ button.dc-wl-twisty:not(:disabled),
 
 /* The button beside Pages: its word goes where Pages' does, and always on the phone, where the page's name needs the room. */
 .dc-wb-chrome[data-layout='phone'] .dc-wl-trigger .dc-pg-label {
+  display: none;
+}
+
+/* At 320 px the Layers button leaves no room for the passing "Saving…": it squeezed the page strip until the page on show
+   was cut off, on every save. A save that waits or fails still says so. */
+.dc-wb-chrome[data-layout='rail'][data-width='narrow'] .dc-wb-save[data-state='saving'] {
   display: none;
 }
 

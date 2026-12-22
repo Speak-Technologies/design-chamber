@@ -27,6 +27,12 @@ it while a message is still on its way, a toast says how it ended.
 
 Picking an element on a canvas attaches it as a chip but does not open the box.
 
+In a short window (a phone on its side, a small tablet) the minimap steps aside while the box is open, so it never
+covers the zoom controls. It is back as soon as the box is shut.
+
+In a short window and on a touch screen the box is one row: the field, **Send** and close. The line saying where a
+message goes shows only when it has a reason to give, such as an old version or a message that is too long.
+
 ---
 
 *Last updated: 2026-12-22.*

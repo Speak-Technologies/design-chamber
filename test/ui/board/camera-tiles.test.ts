@@ -28,6 +28,7 @@ import {
   tileBox,
   tileDeviceRect,
   tilesFor,
+  restacked,
 } from '../../../src/ui/model/board/tiles.ts';
 import { near } from './helpers.ts';
 
@@ -171,5 +172,22 @@ describe('board tiles (AD-13)', () => {
     assert.equal(boardDpr(Number.NaN), 1);
     assert.equal(boardDpr(0.5), 1);
     assert.equal(TILE_PX % 2, 0);
+  });
+});
+
+describe('restacked: whether an edit moved anything in the stack', () => {
+  const drawn = (...ids: string[]) => new Map(ids.map((id) => [id, true]));
+  const all = ['a', 'hidden', 'b'];
+
+  test('a hidden item has no drawing and does not make every edit a reorder', () => {
+    assert.equal(restacked(all, all, drawn('a', 'b'), drawn('a', 'b')), false);
+  });
+
+  test('hiding, showing, adding and removing are not reorders; a swap is', () => {
+    assert.equal(restacked(all, all, drawn('a', 'hidden', 'b'), drawn('a', 'b')), false);
+    assert.equal(restacked(all, all, drawn('a', 'b'), drawn('a', 'hidden', 'b')), false);
+    assert.equal(restacked(['a', 'b'], ['a', 'b', 'c'], drawn('a', 'b'), drawn('a', 'b', 'c')), false);
+    assert.equal(restacked(['a', 'b', 'c'], ['a', 'c'], drawn('a', 'b', 'c'), drawn('a', 'c')), false);
+    assert.equal(restacked(all, ['b', 'hidden', 'a'], drawn('a', 'b'), drawn('a', 'b')), true);
   });
 });

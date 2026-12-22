@@ -105,11 +105,13 @@ describe('system fit: colours', () => {
 
   test('Use this token is offered only when the screen says the token is safe, and only for one of the system\'s own', () => {
     const html = page('a { color: #1f6feb; }');
-    const fixOf = (fixFor?: (colour: string) => string | null) => systemFitFindings(system(), [{ ...doc(html), ...(fixFor === undefined ? {} : { fixFor }) }])[0]?.params.fix;
-    assert.equal(fixOf((colour) => (colour === '#1f6feb' ? '--brand-500' : null)), '--brand-500');
-    assert.equal(fixOf(), undefined);
-    assert.equal(fixOf(() => null), undefined);
-    assert.equal(fixOf(() => '--of-the-design'), undefined);
+    const fixOf = (fixFor?: SystemFitDoc['fixFor']) => systemFitFindings(system(), [{ ...doc(html), ...(fixFor === undefined ? {} : { fixFor }) }])[0]?.params;
+    const offered = fixOf((colour) => (colour === '#1f6feb' ? { fix: '--brand-500', fixDark: '#58a6ff' } : null));
+    assert.deepEqual([offered?.fix, offered?.fixDark], ['--brand-500', '#58a6ff']);
+    for (const none of [fixOf(), fixOf(() => null), fixOf(() => ({ fix: '--of-the-design', fixDark: '#000' }))]) {
+      assert.ok(none !== undefined && !('fix' in none) && !('fixDark' in none));
+    }
+    assert.ok(!('fixDark' in (fixOf(() => ({ fix: '--brand-500' })) ?? {})), 'the same in dark: nothing to say');
   });
 
   test('the same colour twice on one screen is named once', () => {

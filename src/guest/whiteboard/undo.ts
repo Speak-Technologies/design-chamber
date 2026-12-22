@@ -16,6 +16,8 @@ export type UndoEntry = { label: string; forward: BoardOp[]; inverse: BoardOp[];
 export type UndoStack = {
   /** A new user action: it goes on top and the redo list is emptied. */
   push(entry: UndoEntry): void;
+  /** More of the newest step: one Undo takes both back. */
+  join(entry: UndoEntry): void;
   /** The newest step to undo, taken off the stack, or null. */
   takeUndo(): UndoEntry | null;
   /** The newest step to undo, left where it is, or null. */
@@ -74,6 +76,16 @@ export const createUndoStack = (): UndoStack => {
   return {
     push: (entry) => {
       undo.push(entry);
+      redo = [];
+      trim();
+    },
+    join: (entry) => {
+      const top = undo.pop();
+      undo.push(
+        top === undefined
+          ? entry
+          : { label: top.label, forward: [...top.forward, ...entry.forward], inverse: [...entry.inverse, ...top.inverse], touched: new Set([...top.touched, ...entry.touched]) },
+      );
       redo = [];
       trim();
     },

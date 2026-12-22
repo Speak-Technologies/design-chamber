@@ -160,8 +160,8 @@ export type BoardDoc = {
   state(): BoardDocState;
   /** Called after every change. `changed`: the entities that differ, or null when the whole board may. */
   subscribe(listener: BoardDocListener): () => void;
-  /** One user action: one undo step, saved on the next save. `system`: Design Chamber's own placement (no undo step). */
-  apply(ops: BoardOp[], label: string, options?: { system?: boolean }): ApplyOutcome;
+  /** One user action: one undo step, saved on the next save. `system`: Design Chamber's own placement (no undo step). `join`: more of the last step. */
+  apply(ops: BoardOp[], label: string, options?: { system?: boolean; join?: boolean }): ApplyOutcome;
   undo(): boolean;
   redo(): boolean;
   /** The newest step Undo would take back (its words and ops), without taking it; null when there is none. */
@@ -1166,7 +1166,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   // ---- changes from the user ----
 
-  const commit = (ops: BoardOp[], record: { label: string } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[]; refused?: true }) => {
+  const commit = (ops: BoardOp[], record: { label: string; join?: boolean } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[]; refused?: true }) => {
     if (current === null || phase !== 'ready') return { ok: false, message: message ?? words.notOpen };
     const reason = readOnlyReason();
     if (reason !== null) return { ok: false, message: reason };
@@ -1190,7 +1190,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (system) tx.system = true;
     pending.push(tx);
     current = result.board;
-    if (record !== null) undoStack.push({ label: record.label, forward: done, inverse: result.inverse, touched: touchedBy(done, result.inverse) });
+    if (record !== null) undoStack[record.join === true ? 'join' : 'push']({ label: record.label, forward: done, inverse: result.inverse, touched: touchedBy(done, result.inverse) });
     lastCommitAt = timers.now();
     if (save.kind === 'saved') setSave({ kind: 'saving' });
     // A save that was refused is tried again with this change: what the source takes may be known better by now.
@@ -1305,7 +1305,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    apply: (ops, label, applyOptions) => plain(commit(ops, applyOptions?.system === true ? null : { label }, applyOptions?.system === true)),
+    apply: (ops, label, applyOptions) => plain(commit(ops, applyOptions?.system === true ? null : { label, join: applyOptions?.join === true }, applyOptions?.system === true)),
     undo: () => step(() => undoStack.takeUndo(), 'undo'),
     redo: () => step(() => undoStack.takeRedo(), 'redo'),
     lastStep: () => {

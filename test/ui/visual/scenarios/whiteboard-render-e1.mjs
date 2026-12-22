@@ -185,7 +185,8 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
 
     // Rotate by the handle above, with Shift snapping to 15 degrees.
     const top = await at(p, 'sh_rect', 0.5, 0);
-    const handle = { x: top.x, y: top.y - 22 };
+    // ROTATE_OFFSET_PX above the frame, well clear of the top connect dot.
+    const handle = { x: top.x, y: top.y - 52 };
     const c = await at(p, 'sh_rect');
     await drag(p, handle, { x: c.x + 200, y: c.y - 60 }, { mods: SHIFT });
     l = await log();

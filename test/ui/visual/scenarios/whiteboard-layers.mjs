@@ -95,6 +95,176 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     return { x: surface.x + s.x, y: surface.y + s.y };
   };
 
+
+  // ------------------------------------------------------------ the list under pressure
+  // WB_LAYERS=range runs this part alone.
+  const range = async () => {
+    const tag = 'page-1400-light-wb-layers-range';
+    console.log(tag);
+    const notes = Array.from({ length: 120 }, (_, n) => sticky(`i${n}`, (n % 10) * 220, Math.floor(n / 10) * 220, `Note ${n}`, 'yellow'));
+    const long = (items) => ({ ...BOARD, pages: [{ id: 'p_long', title: 'Long', items: [{ id: 'box', type: 'section', x: -900, y: 0, w: 640, h: 520, title: 'Box', color: 'gray' }, ...items] }] });
+    const write = async (p, board) => {
+      await p.host(`${ITEM}.agentWrite('align-board', ${JSON.stringify(JSON.stringify(board))}); true`);
+      await sleep(1100);
+    };
+    let p = await open('page', 1400, 900, 'light', tag, long(notes));
+    await openLayers(p);
+    const list = await p.rect('.dc-wl-list');
+    const mid = { x: list.x + list.w / 2, y: list.y + list.h / 2 };
+    /** Rows right at the top and the foot of the list: nothing of what is in view is blank. */
+    const filled = () => p.guest('const l = doc.querySelector(".dc-wl-list"); const b = l.getBoundingClientRect(); return [b.top + 6, b.bottom - 6].every((y) => !!doc.elementFromPoint(b.left + b.width / 2, y)?.closest(".dc-wl-row"))');
+    const top = () => p.guest('return doc.querySelector(".dc-wl-list").scrollTop');
+    const field = () => p.guest('const f = doc.querySelector(".dc-wl-field"); return { there: !!f, text: f?.value ?? null, focused: !!f && doc.activeElement === f }');
+    const kept = async (what) => {
+      const now = await field();
+      check(now.there && now.focused && now.text === 'Half typ', `${tag}: ${what}, the field keeps its words and the keyboard (${JSON.stringify(now)})`);
+      check((await one(p, 'i115')).layerName === undefined, `${tag}: ${what}, nothing is saved yet (${(await one(p, 'i115')).layerName})`);
+    };
+
+    // ---------------------------------------------------------- a name half typed
+    await p.click(row('i115'));
+    await sleep(500);
+    await press(p, 'F2');
+    await p.send('Input.insertText', { text: 'Half typ' });
+    await write(p, long(notes.map((item) => (item.id === 'i3' ? { ...item, text: 'Changed by the agent' } : item))));
+    await kept('after the agent changes another item');
+    await p.wheel(mid.x, mid.y, 0, 2400);
+    await sleep(500);
+    check((await top()) > 1500, `${tag}: the list scrolled away from the row being named (${await top()})`);
+    check(await filled(), `${tag}: with rows all over what is in view`);
+    await kept('scrolled far away');
+    await p.send('Input.insertText', { text: 'e name' });
+    await press(p, 'Enter');
+    await saved(p, `${tag}: name`);
+    check((await one(p, 'i115')).layerName === 'Half type name' && (await field()).there === false, `${tag}: Enter saves the whole name (${(await one(p, 'i115')).layerName})`);
+
+    // The agent puts the row being named into a closed section: its name is saved once and the field goes.
+    await p.guest('doc.querySelector(".dc-wl-list").scrollTop = 1e6; return true');
+    await sleep(400);
+    await write(p, long(notes.map((item) => (item.id === 'i0' ? { ...item, in: 'box' } : item))));
+    await p.guest('doc.querySelector(".dc-wl-list").scrollTop = 1e6; return true');
+    await sleep(400);
+    await p.click(button('box', 'fold'));
+    await p.click(row('i1'));
+    await sleep(400);
+    await press(p, 'F2');
+    await p.send('Input.insertText', { text: 'Tucked away' });
+    await write(p, long(notes.map((item) => (item.id === 'i0' || item.id === 'i1' ? { ...item, in: 'box' } : item))));
+    await saved(p, `${tag}: tucked`);
+    check((await field()).there === false && (await one(p, 'i1')).layerName === 'Tucked away', `${tag}: a row that leaves the list saves its name and closes (${(await one(p, 'i1')).layerName})`);
+    await write(p, long(notes));
+
+    // ---------------------------------------------------------- dragging a row
+    // On a fresh page, so a field left behind above cannot stand in the way.
+    await p.close();
+    p = await open('page', 1400, 900, 'light', tag, long(notes));
+    await openLayers(p);
+    const grab = await p.rect(`${row('i118')} .dc-wl-icon`);
+    const move = (x, y) => p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: grab.x + 4, y: grab.y + 4 });
+    await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: grab.x + 4, y: grab.y + 4, button: 'left', buttons: 1, clickCount: 1 });
+    await move(grab.x + 4, grab.y + 30);
+    await move(grab.x + 4, list.y + list.h - 8);
+    const one0 = await top();
+    await sleep(600);
+    const one1 = await top();
+    check((await p.guest('return doc.querySelector(".dc-wl-list").dataset.dragging')) === 'true', `${tag}: the row is being dragged`);
+    check(one1 - one0 > 100, `${tag}: a row held still at the foot of the list scrolls it (${one0} -> ${one1})`);
+    await move(grab.x + 4, mid.y);
+    await sleep(200);
+    const stopped = await top();
+    await sleep(300);
+    check((await top()) === stopped, `${tag}: and it stops away from the edge`);
+    // What a wheel does with the pointer still: the list scrolls and no pointer event follows.
+    await p.guest('doc.querySelector(".dc-wl-list").scrollTop += 1500; return true');
+    await sleep(400);
+    check((await top()) > stopped + 800 && (await filled()), `${tag}: the wheel during a drag leaves no blank list (${await top()})`);
+    const lined = await p.guest(`const lines = [...doc.querySelectorAll(".dc-wl-row[data-drop=before], .dc-wl-row[data-drop=after]")]; const r = lines[0]?.getBoundingClientRect(); return { n: lines.length, under: !!r && r.top <= ${mid.y} && r.bottom >= ${mid.y} }`);
+    check(lined.n === 1 && lined.under, `${tag}: and the line follows to the row now under the pointer (${JSON.stringify(lined)})`);
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: grab.x + 4, y: mid.y, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(400);
+    await saved(p, `${tag}: drop`);
+
+    // ---------------------------------------------------------- Undo and Redo from a row
+    await p.guest('doc.querySelector(".dc-wl-list").scrollTop = 0; return true');
+    await write(p, long(notes));
+    await p.click(button('i119', 'hide'));
+    await saved(p, `${tag}: hide`);
+    await press(p, 'z', { ctrl: true, code: 'KeyZ' });
+    await saved(p, `${tag}: undo by key`);
+    check((await one(p, 'i119')).hidden === undefined, `${tag}: Ctrl+Z on a row undoes`);
+    await press(p, 'z', { ctrl: true, shift: true, code: 'KeyZ' });
+    await saved(p, `${tag}: redo by key`);
+    check((await one(p, 'i119')).hidden === true, `${tag}: and Ctrl+Shift+Z redoes`);
+    await p.close();
+
+    // ---------------------------------------------------------- one press while a name is being typed
+    for (const touch of [false, true]) {
+      const at = touch ? 'phone-390-light-wb-layers-onepress' : 'page-1400-light-wb-layers-onepress';
+      console.log(at);
+      const q = touch ? await open('panel', PHONE.width, PHONE.height, 'light', at, long(notes), { device: PHONE.device }) : await open('page', 1400, 900, 'light', at, long(notes));
+      await openLayers(q);
+      await q.guest(`const d = ${ED}.doc; const apply = d.apply; win.__saves = []; d.apply = (ops, label, how) => { win.__saves.push(label); return apply(ops, label, how); }; return true`);
+      const saves = () => q.guest('return win.__saves.splice(0)');
+      /** One real press and release, by mouse or by finger. */
+      const press1 = async (selector) => {
+        if (!touch) await q.click(selector);
+        else {
+          const r = await q.rect(selector);
+          await q.tap(r.x + r.w / 2, r.y + r.h / 2);
+        }
+        await sleep(700);
+      };
+      const nameRow = async (id, text) => {
+        await press1(`${row(id)} .dc-wl-icon`);
+        await press(q, 'F2');
+        await q.send('Input.insertText', { text });
+        await saves();
+      };
+
+      await nameRow('i119', 'First name');
+      await press1(`${row('i117')} .dc-wl-icon`);
+      await saved(q, `${at}: pick away`);
+      const picked = await q.guest(`return ${ED}.view.selection()`);
+      check(JSON.stringify(picked) === '["i117"]', `${at}: one press on another row selects it (${JSON.stringify(picked)})`);
+      const first = await saves();
+      check((await one(q, 'i119')).layerName === 'First name' && JSON.stringify(first) === '["Rename layer"]', `${at}: and the name is saved once (${JSON.stringify(first)})`);
+      check((await q.guest('return !!doc.querySelector(".dc-wl-field")')) === false, `${at}: and the field is gone`);
+
+      await nameRow('i118', 'Second name');
+      await press1(button('i116', 'hide'));
+      await saved(q, `${at}: hide away`);
+      check((await one(q, 'i116')).hidden === true, `${at}: one press on another row's Hide hides it`);
+      const second = await saves();
+      check((await one(q, 'i118')).layerName === 'Second name' && second.filter((label) => label === 'Rename layer').length === 1 && second.length === 2, `${at}: with the name saved once (${JSON.stringify(second)})`);
+      await q.close();
+    }
+
+    // ---------------------------------------------------------- Comments and Layers side by side
+    for (const [width, both] of [[1400, true], [1000, false]]) {
+      const at = `page-${width}-light-wb-layers-docks`;
+      console.log(at);
+      const q = await open('page', width, 800, 'light', at);
+      const state = () => q.guest('return { layers: doc.querySelector(".dc-wl-trigger").getAttribute("aria-expanded") === "true", comments: !!doc.querySelector(".dc-wb-comments") }');
+      await openLayers(q);
+      await q.click('.dc-wb-bar button', { text: 'Comments' });
+      await sleep(700);
+      let now = await state();
+      check(now.comments && now.layers === both, `${at}: opening Comments ${both ? 'keeps Layers beside it' : 'closes Layers'} (${JSON.stringify(now)})`);
+      if (!both) {
+        await q.click('.dc-wl-trigger');
+        await sleep(700);
+        now = await state();
+        check(now.layers && !now.comments, `${at}: and opening Layers closes Comments (${JSON.stringify(now)})`);
+      }
+      await q.shot(`${at}-01`);
+      await q.close();
+    }
+  };
+  if (process.env.WB_LAYERS === 'range') return range();
+
+  await range();
+
   for (const theme of ['light', 'dark']) {
     const tag = `page-1400-${theme}-wb-layers`;
     console.log(tag);
@@ -172,7 +342,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     box = await groupBox();
     grip = await at(p, box.x + box.w / 2, box.y);
     drop = await at(p, box.x + box.w / 2, box.y + box.h);
-    await p.drag(grip.x, grip.y - 36, drop.x, drop.y + 36);
+    // By the rotate handle, ROTATE_OFFSET_PX above the frame.
+    await p.drag(grip.x, grip.y - 52, drop.x, drop.y + 52);
     await saved(p, `${tag}: turn group`);
     const [turned1, turned2] = [await one(p, 'g1'), await one(p, 'g2')];
     check(Math.abs(Math.abs(turned1.rotation ?? 0) - 180) < 3 && Math.abs((turned2.rotation ?? 0) - (turned1.rotation ?? 0)) < 0.1, `${tag}: turning a group turns its members, the hidden one too (${turned1.rotation}, ${turned2.rotation})`);

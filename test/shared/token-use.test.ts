@@ -3,10 +3,11 @@
 // Mutation proved: drop the `--` check in `colourPlacesOf` and "a custom property definition" goes red.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { describe, test } from 'node:test';
 
 import { FIND_MATCHES_MAX } from '../../src/shared/find-text.ts';
-import { colourKey, planTokenUse, setsToken, tokenFixer, type LoadedTokens } from '../../src/shared/token-use.ts';
+import { colourKey, planTokenUse, setsToken, tokenFixer, usedColours, type LoadedTokens } from '../../src/shared/token-use.ts';
 
 const HEX = '#1f6feb';
 const TOKEN = '--brand-500';
@@ -102,6 +103,47 @@ describe('planTokenUse: what it never changes', () => {
   });
 });
 
+describe('planTokenUse: colours that show only in dark', () => {
+  // `var()` would bring the token's dark value there, so the dark look would change.
+  test('a light rule changes and the dark media rule beside it does not', () => {
+    const css = (c: string): string => `.a { color: ${c}; } @media (prefers-color-scheme: dark) { .a { color: #ffffff; } }`;
+    const plan = planned(page(css('#ffffff')), [], '#ffffff');
+    assert.equal(plan.text, page(css(`var(${TOKEN})`)));
+    assert.equal(plan.count, 1);
+    assert.deepEqual(usedColours(page('@media (prefers-color-scheme: dark) { .a { color: #ffffff; } } .b { color: red; fill: #000; }')), ['#000'], 'not counted');
+  });
+
+  for (const prelude of [
+    '@media (prefers-color-scheme: dark)',
+    '@media screen and (min-width: 40em) and ( PREFERS-color-scheme : Dark )',
+    '@media (prefers-color-scheme:/* x */dark), print',
+    '@media not all and (prefers-color-scheme: light)',
+    '@media (not (prefers-color-scheme: light)) and (min-width: 1px)',
+    '@container style(--theme: dark)',
+    '@scope (.dark)',
+  ]) never(prelude, `${prelude} { .a { color: #1f6feb; } }`);
+  never('dark media around or inside another condition', '@media (prefers-color-scheme: dark) { @supports (color: red) { .a { color: #1f6feb; } } } @media (min-width: 1px) { @layer x { @media (prefers-color-scheme: dark) { .a { color: #1f6feb; } } } }');
+  for (const selector of ['.dark', '.dark .a', 'html.dark .a', '.site-header.is-dark .nav a', '.a, .dark .b', '.theme-dark .a', '.dark-mode .a', 'body.darkMode .a', '[data-theme=dark] .a', ":root[data-theme='dark'] .a", '[ data-mode = "DARK" i ] .a', '[data-bs-theme="dark"]', '[data-dark] .a', ':root:not([data-theme="light"]) .a', ':is(.x, .dark) .a', '.dark\\:x:where(.dark, .dark *)', '.theme--dark .a', '.v-theme--dark .a', '.color-scheme-dark .a', '#dark .a', '#theme-dark .a', '#dark:checked ~ .a', '[data-theme="acme-dark"] .a', '[data-theme=dark-blue] .a', '[data-mode="high contrast dark"] .a', "[data-color-scheme='dark_dimmed'] .a", '[theme~="dark"] .a', ':root:not([data-theme="acme-light"]) .a', 'html:not(.theme--light) .a', 'a\\"b .dark c\\"']) {
+    never(`the dark selector ${selector}`, `${selector} { color: #1f6feb; }`);
+  }
+  never('light-dark()', 'b { color: light-dark(#fff, #1f6feb); }', '<p style="color: light-dark(#1f6feb, #000)">a</p>');
+
+  test('a style element whose media is dark is left; one for screens is not', () => {
+    const html = (media: string, c: string): string => page('', `<style media="${media}">.a { color: ${c}; }</style>`);
+    for (const media of ['(prefers-color-scheme: dark)', 'screen and (prefers-color-scheme:&#32;dark)', '&nope; x']) assert.equal(planTokenUse(html(media, HEX), HEX, TOKEN, []), 'none', media);
+    assert.equal(planned(html('screen', HEX)).text, html('screen', `var(${TOKEN})`));
+  });
+
+  test('rules that show in light, or only have dark in a name, still change', () => {
+    for (const rule of ['@media (prefers-color-scheme: light) { .a', '@media not all and (prefers-color-scheme: dark) { .a', '@media (not (prefers-color-scheme: dark)) { .a', '@supports (color-scheme: dark) { .a']) {
+      assert.equal(planned(page(`${rule} { color: ${HEX}; } }`)).count, 1, rule);
+    }
+    for (const selector of ['html:not(.dark) .a', '.light .a', '[data-theme=light] .a', '.btn-dark', '.darker', '.dark\\:x', '[title="a .dark b"]', '[href="/dark/x"]', '.x:not(.a, .dark)', '.text-dark', '.bg-dark', '.nav-dark-blue', '#btn-dark', '#darker', '[data-label="go dark"]', '[data-model="acme-dark"]', '[data-theme="darker"]', '[data-theme="acme-light"] .a', '[data-theme=ocean] .a', 'html:not([data-theme="acme-dark"]) .a', '.theme--light .a', '.a:not(.b) .c']) {
+      assert.equal(planned(page(`${selector} { color: ${HEX}; }`)).count, 1, selector);
+    }
+  });
+});
+
 describe('planTokenUse: refusals', () => {
   test('CSS that cannot be read with certainty changes nothing', () => {
     for (const css of [`a { color: ${HEX}; } /* open`, `a { color: ${HEX}; } }`, `a { color: ${HEX}; background: url(a'b); content: '${HEX}' ' '; }`, `a { color: ${HEX}; background: url(a/*b); } /* c */`]) {
@@ -118,19 +160,54 @@ describe('planTokenUse: refusals', () => {
   test('hostile text stays linear', () => {
     const started = performance.now();
     const n = 200_000;
-    for (const text of ['a:b;', 'border-a:b;', 'background-a:b;', 'url(', 'rgb(', 'var(', '/*', `${TOKEN}/*`, '#1', '--', '<p style="', `<p style='rgb(`, 'a{', '"']) {
+    for (const text of ['a:b;', 'border-a:b;', 'background-a:b;', 'url(', 'rgb(', 'var(', '/*', `${TOKEN}/*`, '#1', '--', '<p style="', `<p style='rgb(`, 'a{', '"', '.dark\\\\', '[a=b ', ':not(', 'not ', '\\"', "\\'", '#dark\\"', '#theme--', '.v-theme--dark-', '[data-theme="dark- ', "[data-theme='", '[data-theme="a-dark-b\\"', '[data-theme=dark-', '[data-theme="darker"']) {
       const hostile = text.repeat(Math.floor(n / text.length));
-      for (const source of [page(hostile), page('', hostile), page('', `<p style="${hostile.replaceAll('"', '')}">`)]) planTokenUse(source, HEX, TOKEN, ['body > p:nth-of-type(1)']);
+      for (const source of [page(hostile), page('', hostile), page(`${hostile.replace(/[{};]/g, '')} { color: red; }`), page(`@media ${hostile.replace(/[{};]/g, '')} { a { color: red; } }`), page('', `<p style="${hostile.replaceAll('"', '')}">`)]) planTokenUse(source, HEX, TOKEN, ['body > p:nth-of-type(1)']);
       setsToken(hostile, TOKEN);
     }
     assert.ok(performance.now() - started < 8_000, `took ${Math.round(performance.now() - started)} ms`);
   });
 });
 
+describe('a long condition around thousands of rules or tokens', () => {
+  // Run in a process of its own with a small heap: a copy of the condition for each rule ends that process, not the machine.
+  const inSmallHeap = (body: string): string => {
+    const url = JSON.stringify(new URL('../../src/shared/token-use.ts', import.meta.url).href);
+    const script = `const { planTokenUse, tokenFixer } = await import(${url}); const long = 'x'.repeat(400_000); ${body}`;
+    const run = spawnSync(process.execPath, ['--max-old-space-size=512', '--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20_000 });
+    assert.equal(run.status, 0, `ended with ${run.status ?? run.signal}: ${run.stderr.slice(-300)}`);
+    return run.stdout.trim();
+  };
+  const CONDITIONS = { 'one condition': ['@media (min-width: 1px) and (${long}: 1) {', '}'], 'two, one inside the other': ['@media (${long}: 1) { @supports (color: red) {', '}}'] };
+
+  for (const [name, [open, close]] of Object.entries(CONDITIONS)) {
+    test(`planTokenUse keeps no copy for each rule: ${name}`, () => {
+      const out = inSmallHeap(`const plan = planTokenUse(\`<style>${open}\${'a{b:c}'.repeat(4_000)} a{color:${HEX}}${close}</style>\`, '${HEX}', '${TOKEN}', []); console.log(plan.count ?? plan);`);
+      assert.equal(out, '1');
+    });
+
+    test(`tokenFixer keeps no copy for each token: ${name}`, () => {
+      const out = inSmallHeap(
+        `const system = \`:root{${TOKEN}:${HEX}} ${open}:root{\${Array.from({ length: 4_000 }, (_, i) => '--t' + i + ':1px;').join('')}}${close}\`;` +
+          `console.log(tokenFixer('<style>a{color:${HEX}}</style>', { system, design: null, designLast: true, others: [] })('${HEX}')?.fix);`,
+      );
+      assert.equal(out, TOKEN);
+    });
+  }
+
+  test('tokenFixer does not read a long selector list again for each token', () => {
+    const tokens = Array.from({ length: 4_000 }, (_, i) => `--t${i}:1px;`).join('');
+    const css = `:root{${TOKEN}:${HEX}} ${'.a,'.repeat(130_000)}.b{${tokens}}`;
+    const started = performance.now();
+    assert.equal(tokenFixer(page(`a { color: ${HEX}; }`), { system: css, design: null, designLast: true, others: [] })(HEX)?.fix, TOKEN);
+    assert.ok(performance.now() - started < 4_000, `took ${Math.round(performance.now() - started)} ms`);
+  });
+});
+
 describe('tokenFixer: when a token is safe', () => {
   const loaded = (over: Partial<LoadedTokens> = {}): LoadedTokens => ({ system: ':root { --brand-500: #1F6FEB; }', design: null, designLast: true, others: [], ...over });
   const source = page(`a { color: ${HEX}; }`);
-  const fix = (over: Partial<LoadedTokens> = {}, html = source, colour = HEX): string | null => tokenFixer(html, loaded(over))(colour);
+  const fix = (over: Partial<LoadedTokens> = {}, html = source, colour = HEX): string | null => tokenFixer(html, loaded(over))(colour)?.fix ?? null;
 
   test('the light value equals the colour', () => {
     assert.equal(fix(), TOKEN);
@@ -142,6 +219,30 @@ describe('tokenFixer: when a token is safe', () => {
     assert.equal(fix({ system: ':root { --brand-500: #fff; } @media (prefers-color-scheme: dark) { :root { --brand-500: #1f6feb; } }' }), null);
     assert.equal(fix({ system: '@media (prefers-color-scheme: dark) { :root { --brand-500: #1f6feb; } }' }), null);
     assert.equal(fix({ system: ':root { --brand-500: #1f6feb; } @media (prefers-color-scheme: dark) { :root { --brand-500: #58a6ff; } }' }), TOKEN, 'a dark value of its own is fine');
+  });
+
+  test('its dark value comes with it, after the overrides, only when it differs', () => {
+    const DARK = (value: string): string => `@media (prefers-color-scheme: dark) { :root { --brand-500: ${value}; } }`;
+    const light = ':root { --brand-500: #1f6feb; }';
+    const darkOf = (over: Partial<LoadedTokens>): string | undefined => {
+      const found = tokenFixer(source, loaded(over))(HEX);
+      assert.equal(found?.fix, TOKEN);
+      assert.equal(found !== null && 'fixDark' in found, found?.fixDark !== undefined);
+      return found?.fixDark;
+    };
+    assert.equal(darkOf({}), undefined);
+    assert.equal(darkOf({ system: light + DARK('#58a6ff') }), '#58a6ff');
+    assert.equal(darkOf({ system: light + DARK('#1F6FEB') }), undefined, 'the same colour');
+    assert.equal(darkOf({ system: light + DARK('#58a6ff'), design: DARK('#79c0ff') }), '#79c0ff', "the design's own");
+    assert.equal(darkOf({ system: light + DARK('#58a6ff'), design: DARK('#79c0ff'), designLast: false }), '#58a6ff', "the system's file comes last");
+    assert.equal(darkOf({ system: light + DARK('#58a6ff'), design: light }), undefined, 'a later light value also shows in dark');
+    assert.equal(darkOf({ system: DARK('#58a6ff') + light }), undefined, 'the light value is written after it');
+    assert.equal(darkOf({ system: light + DARK('var(--night)') }), 'var(--night)');
+  });
+
+  test('a colour only a dark rule holds is not offered', () => {
+    assert.equal(fix({}, page(`@media (prefers-color-scheme: dark) { a { color: ${HEX}; } }`)), null);
+    assert.equal(fix({}, page(`.dark a { color: ${HEX}; }`)), null);
   });
 
   test("the design's override decides, and only when it comes last", () => {

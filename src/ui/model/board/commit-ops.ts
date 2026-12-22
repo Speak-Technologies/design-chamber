@@ -74,8 +74,13 @@ export const opsForCommit = ({ commit, table, raw }: CommitInput): BoardOp[] => 
     } else {
       // A mind map's `x`, `y` is its central topic's corner, not its frame's corner; it only moves, never resizes.
       const map = item.type === 'mindmap' ? frameOffset(item) : null;
-      if (!same(frame.x, start.x) || typeof item.x !== 'number') props.x = map === null ? frame.x : roundUnit(frame.x - map.x);
-      if (!same(frame.y, start.y) || typeof item.y !== 'number') props.y = map === null ? frame.y : roundUnit(frame.y - map.y);
+      // A section that is only its title is drawn as that strip, whose corner, once turned, is not the stored one: a
+      // move takes the stored corner along by as far as the strip went.
+      const strip = commit.kind === 'move' && item.type === 'section' && item.hidden === true;
+      const x = strip && typeof item.x === 'number' ? roundUnit(item.x + frame.x - start.x) : frame.x;
+      const y = strip && typeof item.y === 'number' ? roundUnit(item.y + frame.y - start.y) : frame.y;
+      if (!same(frame.x, start.x) || typeof item.x !== 'number') props.x = map === null ? x : roundUnit(x - map.x);
+      if (!same(frame.y, start.y) || typeof item.y !== 'number') props.y = map === null ? y : roundUnit(y - map.y);
       if (map === null && (commit.kind === 'resize' || !same(frame.w, start.w) || !same(frame.h, start.h))) {
         props.w = frame.w;
         props.h = frame.h;

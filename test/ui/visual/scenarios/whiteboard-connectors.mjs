@@ -333,8 +333,8 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     await steady('a drag', await at(p, 520, 200), await at(p, 640, 290));
     await stage(p, 0.9, 620, 360, turned);
     await select(p, ['t']);
-    // The turn handle sits 36 px above the box, turned with it.
-    const arm = 60 + 36 / 0.9;
+    // The turn handle sits 52 px above the box, turned with it.
+    const arm = 60 + 52 / 0.9;
     const around = (degrees) => at(p, 520 + arm * Math.sin((degrees * Math.PI) / 180), 200 - arm * Math.cos((degrees * Math.PI) / 180));
     await steady('being turned', await around(60), await around(115));
     await check(await p.guest(`return Math.abs(${ED}.view.item('t').rotation - 115) < 3`), `${tag}: the turn handle turned it`);

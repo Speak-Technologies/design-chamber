@@ -128,7 +128,8 @@ const contextOf = (stack: readonly Block[]): TokenContext => {
   const [only] = stack;
   if (stack.length === 1 && only !== undefined && !only.atRule && only.prelude.toLowerCase() === ':root') return { kind: 'root' };
   const atRules = stack.filter((block) => block.atRule).map((block) => block.prelude);
-  const label = atRules.length > 0 ? atRules.join(' ') : stack.map((block) => block.prelude).join(' ');
+  // Only the start of each is joined: the label is short, and a long condition copied for each declaration in it fills the memory.
+  const label = (atRules.length > 0 ? atRules : stack.map((block) => block.prelude)).map((prelude) => prelude.slice(0, TOKEN_CONTEXT_MAX + 1)).join(' ');
   const context: TokenContext = { kind: 'other', label: clipLabel(label) };
   // Non-enumerable (see TokenContext): additive data that no existing comparison sees.
   Object.defineProperty(context, 'atRules', { value: Object.freeze(atRules), enumerable: false });

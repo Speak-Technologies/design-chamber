@@ -20,7 +20,7 @@ import { caseVerdictOf } from '../whiteboard/letter-case.ts';
 import { cleanDetail, FINDING_NAME_MAX, normalizeExternalUrl } from '../../shared/checks.ts';
 import { COPY_DIR, COPY_JSON_FILE, copyDrift, tokenValues } from '../../shared/system-copy.ts';
 import { isReservedSystemId, parseSystemState, SYSTEMS_DIR } from '../../shared/system-json.ts';
-import { tokenFixer, usedColours } from '../../shared/token-use.ts';
+import { tokenFixer, usedColours, type TokenFix } from '../../shared/token-use.ts';
 import { readTweakValues } from '../../shared/tokens-css.ts';
 import type { CheckCode, CheckFindingData, CopyRecord, DesignJson, DesignKind, Tweak } from '../../shared/types.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type BundleInput } from '../bundle.ts';
@@ -115,11 +115,11 @@ export const tokenFindings = (input: { tokensCss: string; html: string }): Token
 };
 
 /** For `token-hardcoded`: the most used colour that one of the design's own tokens may stand in for, and that token. */
-const ownTokenFix = (html: string, tokensCss: string | null, fixFor: (colour: string) => string | null): { colour: string; fix: string } | Record<string, never> => {
+const ownTokenFix = (html: string, tokensCss: string | null, fixFor: (colour: string) => TokenFix | null): (TokenFix & { colour: string }) | Record<string, never> => {
   const own = tokenValues(tokensCss);
   for (const colour of usedColours(html)) {
     const fix = fixFor(colour);
-    if (fix !== null && own.has(fix)) return { colour, fix };
+    if (fix !== null && own.has(fix.fix)) return { colour, ...fix };
   }
   return {};
 };
@@ -264,7 +264,7 @@ export const systemFitData = (finding: SystemFitFinding): CheckFindingData => {
   const name = cleanDetail(params.name, FINDING_NAME_MAX);
   const where = { file: finding.file, screen: finding.screen, viewport: null };
   if (finding.code === 'system-font') return { code: 'system-font', ...where, params: { system: params.system, name, ...(params.font === undefined ? {} : { font: cleanDetail(params.font, FINDING_NAME_MAX) }) } };
-  if (finding.code === 'system-colour-token') return { code: 'system-colour-token', ...where, params: { system: params.system, name, ...(params.colour === undefined ? {} : { colour: params.colour }), ...(params.tokens === undefined ? {} : { tokens: params.tokens }), ...(params.fix === undefined ? {} : { fix: params.fix }) } };
+  if (finding.code === 'system-colour-token') return { code: 'system-colour-token', ...where, params: { system: params.system, name, ...(params.colour === undefined ? {} : { colour: params.colour }), ...(params.tokens === undefined ? {} : { tokens: params.tokens }), ...(params.fix === undefined ? {} : { fix: params.fix }), ...(params.fixDark === undefined ? {} : { fixDark: params.fixDark }) } };
   return {
     code: 'system-off-scale',
     ...where,

@@ -13,6 +13,8 @@ import type { TextEditorDeps } from '../text-editor/text-editor.ts';
 import type { ToolHost } from './tool-host.ts';
 
 export type FlowKeysDeps = {
+  /** A new item was made from the keyboard. */
+  onMade?: (id: string) => void;
   host: ToolHost;
   /** The connector style the next connector takes. */
   style: () => ConnectorStyle;
@@ -57,6 +59,7 @@ const add = (deps: FlowKeysDeps, page: BoardPage, source: string, direction: Dir
   // A full board is refused by the commit, which says the limit.
   if (!host.commit(plan.ops, `Add connected ${what}`)) return;
   host.made(plan.id, 'select');
+  deps.onMade?.(plan.id);
   bringIntoView(deps, plan.box);
   host.announce?.(`Added a connected ${what} ${WHERE[direction]}. Press Enter to type.`);
 };

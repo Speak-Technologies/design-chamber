@@ -164,6 +164,8 @@ never by writing a file itself.
   thickness, dashed and the label, using fields older builds already read.
 - **Deleting a joined item** keeps the line, with that end free where it was. One Undo brings both back.
 - **By keyboard.** With one item selected, Ctrl/Cmd+arrow adds a connected shape; Alt+arrow moves between shapes.
+  Straight after a shape is made this way, the first character you type opens its text and goes into it. Esc or a
+  click elsewhere gives the tool letters back.
 - **How it runs.** Between two items a right-angle line first tries a plain way with one or two corners, and only goes
   searching when something is in the way or there is no room. A turned item is met on its outline as drawn, during a
   drag or a turn too. An arrow
@@ -248,9 +250,12 @@ never by writing a file itself.
   brings them back. On a topic, the text formatting bar shows only while words are selected (touch screens keep it).
 - **Empty topics.** Enter or Tab in an empty topic with nothing under it finishes instead of adding another, and takes
   back one just made. A + pressed there adds nothing either and the topic stays open. A double-click on a + adds one topic.
+- **One Undo for a new topic.** Adding a topic and typing its first words is one step, so Undo takes the topic away
+  and Redo brings it back with its words. Renaming it later is a step of its own.
 - **Dragging.** The whole branch rides below the pointer. The new parent is ringed, with a dashed empty slot or a line
   between two siblings, and a sentence says the place ("Add under ...", "Under ..., before ...", "New main branch,
   before ..."). The gap between two siblings counts as before or after the nearer one.
+  Dragging the whole map by its central topic hides the topic's ring and buttons until it lands.
 - **Colours stay.** An edit that would repaint a main branch also writes the colour it had into the file, in the same
   undo step. A new main branch takes a colour no other has; a main branch moved under another takes that one's.
 - **Fit** (the button, the menu and the keys) keeps what it shows clear of the bars over the board.
@@ -277,6 +282,7 @@ made after the message was built are kept for the next one.
 
 ## Layers and hiding
 Layers lists the page front first: select, show, hide, lock, rename, reorder.
+Undo and Redo work from the list too. Pointing at a row outlines its item on the board. Picking a row pans to its item and zooms out if that is needed to fit it, never in. Where Comments and Layers can't both fit beside the board (a page narrower than 1200 px, the rail and the phone), opening one closes the other.
 
 Any item can be hidden. It is then in no picture, PDF, SVG, Present step, check or `dc look`, and neither are the lines attached to it. Hiding a group hides what it holds. Hiding a section hides its contents and leaves a strip with its title and item count, which stays a Present step. Comments on hidden items are left out of the PDF and counted in its notice. A page with everything hidden can't be exported as PNG, PDF or SVG. The Board ZIP keeps hidden items. Older builds keep the settings but show the items.
 
@@ -703,6 +709,9 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
   selection and writes one list of `set` operations, so one choice is one Undo step.
 - **Stacking order.** The Order menu or `]`/`[` changes stacking; Ctrl/Cmd moves one step; sections keep their contents.
 - The **minimap** shows the page's items as small boxes and a frame for the view; a click or drag moves the camera.
+  It stays where it is when you select something.
+- **Gaps.** With something selected, hold Alt and point at another item to see the distance between them in board
+  units, or the space on each side when one holds the other. Nothing shows while you are typing.
 
 ## Rules it enforces
 - A locked item, or a locked item inside a moved section, refuses every Arrange entry with one sentence; nothing moves.

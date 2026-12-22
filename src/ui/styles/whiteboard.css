@@ -595,6 +595,10 @@
   position: relative;
   align-self: flex-end;
 }
+/* The selection's formatting goes between the two there: its room is kept, so picking something does not lift the minimap. */
+.dc-wb-chrome[data-layout='page'][data-zoom='above'][data-mode='edit'] .dc-wb-zoom:has(+ .dc-wb-format[hidden]) {
+  margin-bottom: calc(32px + 2 * var(--dc-s1) + 2px + var(--dc-s2));
+}
 .dc-wb-chrome:not([data-layout='page']) .dc-wb-zoom {
   align-self: flex-end;
 }

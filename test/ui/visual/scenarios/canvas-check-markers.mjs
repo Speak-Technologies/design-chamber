@@ -6,13 +6,16 @@ const BADGE = '.dc-checks-badge';
 const MARK = '.dc-checkmark';
 const CARD = '.dc-checkcard';
 const COLOUR = '#b4532a';
+/** A token's dark value as a long formula, with markup in it that must stay words. */
+const DARK = 'color-mix(in srgb, <b>var(--ink)</b> 30%, light-dark(#111111, #eeeeee))';
 
 const finding = (code, screen, over = {}) => ({ code, file: `screens/${screen}.html`, screen, viewport: null, ...over });
 const EXTRA = [
   finding('ref-missing', 'home', { detail: 'assets/steam.png', selector: 'h1' }),
-  finding('system-colour-token', 'home', { params: { system: 'Ember', name: 'Home', colour: COLOUR, tokens: ['--accent'], fix: '--accent' } }),
+  finding('system-colour-token', 'home', { params: { system: 'Ember', name: 'Home', colour: COLOUR, tokens: ['--accent'], fix: '--accent', fixDark: DARK } }),
   finding('doc-title', 'checkout', { selector: '.not-in-this-screen' }),
 ];
+const NOTE = finding('token-hardcoded', 'home', { params: { count: 4, colour: COLOUR, fix: '--brand-500', fixDark: DARK } });
 
 // DC_CHECKS_ONLY=<regex of canvas, page, touch> limits the parts while iterating.
 export const run = async (helpers) => {
@@ -177,6 +180,9 @@ const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbs
   await p.waitFor(`return !!doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]')`, 'the token button');
   await p.shot(`${tag}-6-token-card`);
   check(await p.guest(`return doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]').textContent.trim() === 'Use --accent'`), `${tag}: the button names the token`);
+  const dark = await p.guest(`const button = doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]'); const line = button.closest('.dc-checkcard-item').querySelector('.dc-checkcard-dark'); if (!line) return null;
+    const r = line.getBoundingClientRect(); return { text: line.textContent, inside: line.children.length, below: r.top >= button.getBoundingClientRect().bottom - 1, lines: r.height / parseFloat(win.getComputedStyle(line).lineHeight) };`);
+  check(dark !== null && dark.text === `Dark mode value: ${DARK}` && dark.inside === 0 && dark.below && dark.lines > 0.9 && dark.lines < 2.2, `${tag}: one line under the button gives the dark value as words, two lines high at most (${JSON.stringify(dark)})`);
   await p.click(`${CARD} .oc-sdk-btn[title*="var("]`);
   await checkSoon(() => p.guest(`return [...doc.querySelectorAll('.dc-notices .oc-sdk-banner, .oc-sdk-banner')].some((el) => /Used --accent in \\d+ places? in Home\\./.test(el.textContent))`), `${tag}: the notice says what was done`);
   const sent = await p.routeLastBody('POST /designs/:slug/edits');
@@ -184,6 +190,30 @@ const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbs
   await p.shot(`${tag}-7-used`);
   await p.click('.oc-sdk-banner .oc-sdk-btn', { text: 'Undo' });
   await checkSoon(() => p.guest(`return [...doc.querySelectorAll('.oc-sdk-banner')].some((el) => el.textContent.includes('Undone'))`), `${tag}: Undo takes it back`);
+
+  // A colour of the design's own tokens.css is a note: it has no marker, so the Checks list carries the button.
+  const extra = (findings) => p.host(`window.frames[0].__dcFake.checks.setExtra('coffee-subscription', ${JSON.stringify(findings)})`);
+  await extra(EXTRA);
+  await p.settle(1500);
+  const before = await total();
+  await extra([...EXTRA, NOTE]);
+  await p.click(BADGE);
+  await p.waitFor('return !!doc.querySelector(".dc-checks-group summary")', 'the notes group');
+  await p.settle(400);
+  check((await total()) === before, `${tag}: a note still has no marker (${before}, then ${await total()})`);
+  await p.click('.dc-checks-group summary', { text: 'Notes' });
+  const ROW = '.dc-checks-item .oc-sdk-btn[title*="var("]';
+  await p.waitFor(`return !!doc.querySelector('${ROW}')`, 'the button on the note');
+  await p.settle(400);
+  await p.shot(`${tag}-9-note`);
+  const row = await p.guest(`const button = doc.querySelector('${ROW}'); const line = button.closest('.dc-checks-item').querySelector('.dc-checkcard-dark'); return { button: button.textContent.trim(), dark: line?.textContent ?? null };`);
+  check(row.button === 'Use --brand-500' && row.dark === `Dark mode value: ${DARK}`, `${tag}: the note names the token and its dark value (${JSON.stringify(row)})`);
+  await p.click(ROW);
+  await checkSoon(() => p.guest(`return !doc.querySelector('.dc-checks-panel') && [...doc.querySelectorAll('.oc-sdk-banner')].some((el) => /Used --brand-500 in /.test(el.textContent))`), `${tag}: one press uses the token, closes the list and says so`);
+  const noted = await p.routeLastBody('POST /designs/:slug/edits');
+  check(noted?.op === 'use-token' && noted.screen === 'home' && noted.colour === COLOUR && noted.token === '--brand-500' && typeof noted.base === 'string', `${tag}: with the same request as the card (${JSON.stringify(noted)})`);
+  await p.click('.oc-sdk-banner .oc-sdk-btn', { text: 'Undo' });
+  await checkSoon(() => p.guest(`return [...doc.querySelectorAll('.oc-sdk-banner')].some((el) => el.textContent.includes('Undone'))`), `${tag}: and Undo takes it back`);
 
   // Show on the wall: off hides them, is remembered, on brings them back.
   const openChecks = async () => {

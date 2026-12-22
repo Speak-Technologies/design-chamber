@@ -755,11 +755,11 @@ test('Phase 4: the sentences come from the params, word for word', () => {
 
 test('borrowed features 5b: a report on disk can never offer a token fix', () => {
   const findings = parsedStatic([
-    p4('system-colour-token', { name: 'Home', colour: '#1f6feb', tokens: ['--brand-500'], fix: '--brand-500', system: 'Acme' }, 'home'),
-    p4('token-hardcoded', { count: 4, fix: '--brand-500' }),
+    p4('system-colour-token', { name: 'Home', colour: '#1f6feb', tokens: ['--brand-500'], fix: '--brand-500', fixDark: '#58a6ff', system: 'Acme' }, 'home'),
+    p4('token-hardcoded', { count: 4, fix: '--brand-500', fixDark: '#58a6ff' }),
   ]);
   assert.equal(findings.length, 2);
-  for (const finding of findings) assert.equal(Object.hasOwn(finding.params ?? {}, 'fix'), false, finding.code);
+  for (const finding of findings) for (const key of ['fix', 'fixDark']) assert.equal(Object.hasOwn(finding.params ?? {}, key), false, `${finding.code} ${key}`);
 });
 
 test('Phase 4: a forged param is dropped and the finding reads as the general sentence', () => {

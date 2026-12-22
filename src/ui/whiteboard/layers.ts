@@ -9,19 +9,24 @@ import { trackBottomSheet } from '../components/bottom-sheet.ts';
 import { h } from '../components/dom.ts';
 import { icon, type IconName } from '../components/icons.ts';
 import { openSheet, type SheetHandle } from '../components/kit.ts';
-import { matchCamera } from '../model/board/find-model.ts';
-import { frameAabb } from '../model/board/geometry.ts';
-import { dragPlan, hideOps, layerRows, lockOps, renameOps, stepTarget, type LayerRow } from '../model/board/layers.ts';
+import { revealCamera } from '../model/board/find-model.ts';
+import { frameAabb, frameCorners } from '../model/board/geometry.ts';
+import { dragPlan, GONE_SENTENCE, hideOps, layerRows, lockOps, renameOps, stepTarget, type LayerRow } from '../model/board/layers.ts';
 import { NOTHING_BEHIND_SENTENCE, NOTHING_IN_FRONT_SENTENCE } from '../model/board/order.ts';
 import { INDENT_MAX_LEVELS, INDENT_PX, ROW_PX, ROW_TOUCH_PX, scrollToReveal, windowOf } from '../model/layers-model.ts';
 import { typeName } from './chrome/format-model.ts';
 import type { OrganiseHost, OrganisePart } from './organise-host.ts';
+import { readChromeTheme } from './render/chrome-theme.ts';
 
-export type LayersPart = OrganisePart & { el: HTMLElement };
+export type LayersPart = OrganisePart & { el: HTMLElement; close: () => void };
 
 const SAY_KEY = 'organise-layers';
 /** A press moves this far before it is a drag. */
 const DRAG_PX = 4;
+/** How far a row held at the list's top or foot scrolls it each frame, as a share of a row. */
+const CREEP = 0.2;
+/** How long after a finger lifts its click can still be on the way. */
+const TAP_CLICK_MS = 400;
 /** The page strip floats over the top of the board. */
 const TOP_ROOM = 56;
 
@@ -66,7 +71,17 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
   let renaming: { id: BoardId; input: HTMLInputElement } | null = null;
   /** Rows are being replaced: a field leaving the DOM for that is not the user leaving it. */
   let drawing = false;
-  let drag: { pointer: number; id: BoardId; x: number; y: number; on: boolean; over: { id: BoardId; where: 'before' | 'after' } | null } | null = null;
+  /** A row is pressed while a name is typed: the blur saves it, and the rows stay as they are until the click lands. */
+  let held = false;
+  /** Stops the outline drawing on the board, while the panel is open. */
+  let stopOutline: (() => void) | undefined;
+  /** Takes the hold off again, with what was listening for its end. */
+  let unhold = (): void => undefined;
+  let drag: { pointer: number; id: BoardId; x: number; y: number; atY: number; on: boolean; over: { id: BoardId; where: 'before' | 'after' } | null } | null = null;
+  /** The frame asked for while a held row scrolls the list. */
+  let creeping = 0;
+  /** The row under a mouse or pen: its item is outlined on the board. */
+  let hovered: BoardId | null = null;
   /** The click that ends a drag is not a pick. */
   let dragged = false;
 
@@ -143,7 +158,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
 
   /** Draw the rows in view. What held the keyboard holds it again. */
   const draw = (): void => {
-    if (panel === null) return;
+    if (panel === null || held) return;
     const { list, spacer, empty } = panel;
     empty.hidden = rows.length > 0;
     empty.textContent = view.page() === null ? 'Loading the page…' : 'Nothing on this page yet.';
@@ -154,16 +169,34 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     const focused = had instanceof HTMLElement && spacer.contains(had) ? { at: had.closest<HTMLElement>('.dc-wl-row'), act: had.dataset.act ?? null, field: had === renaming?.input } : null;
     const focusedId = focused?.at === null || focused?.at === undefined ? null : (focused.at.dataset.id ?? null);
     const next: HTMLElement[] = [];
-    for (let at = range.start; at < range.end; at += 1) {
+    // Making the row being named moves its field, which is not the user leaving it.
+    drawing = true;
+    const make = (at: number): HTMLElement | null => {
       const row = rows[at];
-      if (row === undefined) continue;
+      if (row === undefined) return null;
       const node = rowEl(row, at, selected);
       node.dataset.id = row.id;
-      next.push(node);
+      return node;
+    };
+    for (let at = range.start; at < range.end; at += 1) {
+      const node = make(at);
+      if (node !== null) next.push(node);
     }
-    drawing = true;
-    spacer.style.paddingTop = `${range.padTop}px`;
-    spacer.style.paddingBottom = `${range.padBottom}px`;
+    let { padTop, padBottom } = range;
+    // The row being named stays drawn however far the list is scrolled, so its field never leaves the page.
+    const named = renaming === null ? -1 : rows.findIndex((row) => row.id === renaming?.id);
+    const apart = named >= 0 && (named < range.start || named >= range.end) ? make(named) : null;
+    if (apart !== null && named < range.start) {
+      apart.style.marginBottom = `${(range.start - named - 1) * rowPx}px`;
+      padTop = named * rowPx;
+      next.unshift(apart);
+    } else if (apart !== null) {
+      apart.style.marginTop = `${(named - range.end) * rowPx}px`;
+      padBottom = (rows.length - named - 1) * rowPx;
+      next.push(apart);
+    }
+    spacer.style.paddingTop = `${padTop}px`;
+    spacer.style.paddingBottom = `${padBottom}px`;
     spacer.replaceChildren(...next);
     drawing = false;
     if (focused === null) return;
@@ -201,7 +234,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     const rect = view.element.getBoundingClientRect();
     const sheet = panel.sheet.el.querySelector<HTMLElement>('.dc-sheet-panel');
     const covered = docked || sheet === null ? 0 : Math.max(0, rect.bottom - (host.popupHost().getBoundingClientRect().bottom - sheet.offsetHeight));
-    const to = matchCamera(frameAabb(frame), view.camera(), { width: rect.width, height: rect.height }, { top: TOP_ROOM, right: 0, bottom: covered, left: 0 });
+    const to = revealCamera(frameAabb(frame), view.camera(), { width: rect.width, height: rect.height }, { top: TOP_ROOM, right: 0, bottom: covered, left: 0 });
     if (to !== null) view.setCamera(to, { animate: true });
   };
 
@@ -309,8 +342,14 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
   };
 
   const onKey = (event: KeyboardEvent): void => {
+    if (event.target === renaming?.input) return;
+    // The panel is outside the board, so Undo and Redo pressed here are passed on to it.
+    if (host.historyKey(event)) {
+      event.preventDefault();
+      return;
+    }
     const row = rowAt(event.target);
-    if (row === undefined || event.ctrlKey || event.metaKey || event.target === renaming?.input) return;
+    if (row === undefined || event.ctrlKey || event.metaKey) return;
     const at = rows.indexOf(row);
     const onButton = event.target instanceof HTMLButtonElement;
     const go = (to: number): void => {
@@ -377,10 +416,42 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     }
   };
 
+  /** The row under a dragged one, from where the list is scrolled to now (rows not drawn yet count too). */
+  const aim = (): void => {
+    if (drag === null || !drag.on || panel === null) return;
+    const box = panel.list.getBoundingClientRect();
+    const inside = drag.atY >= box.top && drag.atY < box.bottom;
+    const under = inside ? rows[Math.floor((drag.atY - panel.spacer.getBoundingClientRect().top) / rowPx)] : undefined;
+    const from = rowOf(drag.id);
+    // Over what a sibling holds, the drop is on that sibling.
+    let target = under;
+    while (target !== undefined && from !== undefined && target.parent !== from.parent) target = rowOf(target.parent);
+    drag.over = target === undefined || from === undefined || target.id === from.id ? null : { id: target.id, where: rows.indexOf(target) < rows.indexOf(from) ? 'before' : 'after' };
+  };
+
+  /** A row held at the list's top or foot scrolls it for as long as it is held there. */
+  const creep = (): void => {
+    creeping = 0;
+    if (drag === null || !drag.on || panel === null) return;
+    const { list } = panel;
+    const box = list.getBoundingClientRect();
+    const way = drag.atY < box.top + rowPx ? -1 : drag.atY > box.bottom - rowPx ? 1 : 0;
+    const was = list.scrollTop;
+    list.scrollTop += way * Math.ceil(rowPx * CREEP);
+    // Away from the edge, or at the list's end: nothing more to do until the pointer moves.
+    if (list.scrollTop !== was) creeping = requestAnimationFrame(creep);
+  };
+
+  const stopCreep = (): void => {
+    cancelAnimationFrame(creeping);
+    creeping = 0;
+  };
+
   const endDrag = (drop: boolean): void => {
     const was = drag;
     if (was === null) return;
     drag = null;
+    stopCreep();
     if (!was.on) return;
     delete panel?.list.dataset.dragging;
     if (drop && was.over !== null) move(was.id, was.over.id, was.over.where === 'before' ? 'Bring forward' : 'Send backward');
@@ -394,7 +465,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     if (event.target instanceof Element && event.target.closest('button') !== null) return;
     // A finger drags by the grip; anywhere else it scrolls the list.
     if (event.pointerType === 'touch' && !(event.target instanceof Element && event.target.closest('.dc-wl-grip') !== null)) return;
-    drag = { pointer: event.pointerId, id: row.id, x: event.clientX, y: event.clientY, on: false, over: null };
+    drag = { pointer: event.pointerId, id: row.id, x: event.clientX, y: event.clientY, atY: event.clientY, on: false, over: null };
   };
 
   const onMove = (event: PointerEvent): void => {
@@ -403,25 +474,81 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     if (!drag.on) {
       if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < DRAG_PX) return;
       drag.on = true;
+      // A drag is not a click, and its line has to be drawn.
+      unhold();
       dragged = true;
       list.dataset.dragging = 'true';
       list.setPointerCapture(event.pointerId);
     }
-    const box = list.getBoundingClientRect();
-    if (event.clientY < box.top + rowPx) list.scrollTop -= rowPx / 2;
-    else if (event.clientY > box.bottom - rowPx) list.scrollTop += rowPx / 2;
-    const under = rowAt(doc.elementFromPoint(box.left + box.width / 2, event.clientY));
-    const from = rowOf(drag.id);
-    // Over what a sibling holds, the drop is on that sibling.
-    let target = under;
-    while (target !== undefined && from !== undefined && target.parent !== from.parent) target = rowOf(target.parent);
-    drag.over = target === undefined || from === undefined || target.id === from.id ? null : { id: target.id, where: rows.indexOf(target) < rows.indexOf(from) ? 'before' : 'after' };
+    drag.atY = event.clientY;
+    aim();
     draw();
+    if (creeping === 0) creeping = requestAnimationFrame(creep);
+  };
+
+  /** Redrawing on that blur would take the pressed row out from under the pointer, and the click would be lost. */
+  const hold = (event: PointerEvent): void => {
+    const on = event.target;
+    if (held || panel === null || renaming === null || on === renaming.input || !(on instanceof Element) || on.closest('.dc-wl-row') === null) return;
+    const { list } = panel;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const release = (): void => {
+      unhold();
+      draw();
+    };
+    // The click follows the lift: at once for a mouse, a moment later for a finger. It may also never come.
+    const lifted = (up: PointerEvent): void => {
+      if (up.pointerId === event.pointerId) later = setTimeout(release, up.pointerType === 'touch' ? TAP_CLICK_MS : 0);
+    };
+    const cancelled = (gone: PointerEvent): void => {
+      if (gone.pointerId === event.pointerId) release();
+    };
+    held = true;
+    unhold = () => {
+      held = false;
+      unhold = () => undefined;
+      clearTimeout(later);
+      list.removeEventListener('click', release);
+      doc.removeEventListener('pointerup', lifted, true);
+      doc.removeEventListener('pointercancel', cancelled, true);
+    };
+    // Added now, so it runs after the list's own click handler.
+    list.addEventListener('click', release);
+    doc.addEventListener('pointerup', lifted, true);
+    doc.addEventListener('pointercancel', cancelled, true);
+  };
+
+  const hover = (id: BoardId | null): void => {
+    if (id === hovered) return;
+    hovered = id;
+    if (id === null || view.itemFrame(id) === undefined) delete view.element.dataset.hover;
+    else view.element.dataset.hover = id;
+    view.requestOverlay();
+  };
+  const onHover = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch') hover(rowAt(event.target)?.id ?? null);
+  };
+  const outline = (ctx: CanvasRenderingContext2D): void => {
+    const frame = hovered === null ? undefined : view.itemFrame(hovered);
+    if (frame === undefined) return;
+    ctx.save();
+    ctx.strokeStyle = readChromeTheme(doc.documentElement, doc.defaultView ?? window).accent;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    frameCorners(frame).forEach((corner, i) => {
+      const at = view.toScreen(corner);
+      if (i === 0) ctx.moveTo(at.x, at.y);
+      else ctx.lineTo(at.x, at.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
   };
 
   // ---------------------------------------------------------------- the panel
 
   const open = (): void => {
+    host.makeRoom();
     const spacer = h('div', { class: 'dc-wl-rows' });
     const list = h('div', { class: 'dc-wl-list', role: 'tree', 'aria-label': 'Layers, front first', 'aria-multiselectable': 'true', tabindex: '-1', style: `--dc-wl-row: ${rowPx}px` }, spacer);
     const empty = h('p', { class: 'dc-wl-empty', hidden: true });
@@ -430,8 +557,12 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     const onClose = (): void => {
       // The sheet is already out of the page here, so focus that was in it has fallen to the body.
       const held = doc.activeElement === null || doc.activeElement === doc.body || panel?.sheet.el.contains(doc.activeElement) === true;
+      unhold();
+      hover(null);
+      stopOutline?.();
       endRename(true, false);
       drag = null;
+      stopCreep();
       observer.disconnect();
       stopSheet?.();
       panel = null;
@@ -448,10 +579,17 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     sheet.body.append(empty, list);
     if (!docked) stopSheet = trackBottomSheet(host.popupHost(), sheet, () => undefined);
     list.addEventListener('scroll', () => {
-      if (drag === null) draw();
+      // A wheel during a drag too: the rows are drawn where the list is now, and the line goes to the one under the pointer.
+      if (drag !== null && !drag.on) return;
+      aim();
+      draw();
     });
     list.addEventListener('keydown', onKey);
     list.addEventListener('click', onClick);
+    list.addEventListener('pointerover', onHover);
+    list.addEventListener('pointerleave', () => hover(null));
+    stopOutline = view.addOverlay?.(outline);
+    list.addEventListener('pointerdown', hold);
     list.addEventListener('pointerdown', onDown);
     list.addEventListener('pointermove', onMove);
     list.addEventListener('pointerup', () => endDrag(true));
@@ -495,7 +633,10 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     read();
     if (renaming !== null && itemOf(renaming.id) === undefined) {
       renaming = null;
-      say('That item was deleted.');
+      say(GONE_SENTENCE);
+    } else if (renaming !== null && rowOf(renaming.id) === undefined) {
+      // Moved under a closed section or group: there is no row to hold the field, so the name is saved and it closes.
+      endRename(true, false);
     }
     follow();
     draw();
@@ -508,6 +649,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
 
   return {
     el: trigger,
+    close: () => panel?.stop(),
     update,
     dispose: () => {
       renaming = null;

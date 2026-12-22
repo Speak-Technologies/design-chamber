@@ -4,14 +4,14 @@
 
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import { CONTAINER_TYPES } from '../../../shared/board/parse.ts';
-import type { BoardId, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
+import type { BoardId, BoardItem, BoardOp, BoardPage, BoardProps } from '../../../shared/board/schema.ts';
 import { heldCounts, hiddenIds } from '../../../shared/board/visible.ts';
 import { widgetTitle } from '../../../shared/board/widgets.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import { textOf } from '../../whiteboard/a11y-model.ts';
 import { typeName } from '../../whiteboard/chrome/format-model.ts';
 import { freeEndProps } from './commit-ops.ts';
-import { roundUnit } from './geometry.ts';
+import { roundUnit, type Point } from './geometry.ts';
 import { NOTHING_SELECTED_SENTENCE, orderPlan, type OrderPlan } from './order.ts';
 import { withContents } from './tools/item-ops.ts';
 import { changeFrames, changePoint, type FrameChange } from './transform.ts';
@@ -146,6 +146,9 @@ export const stepTarget = (rows: readonly LayerRow[], id: BoardId, way: 'up' | '
   return siblings[siblings.indexOf(row) + (way === 'up' ? -1 : 1)]?.id ?? null;
 };
 
+/** The row, or the one it was dropped on, is not on the page any more. */
+export const GONE_SENTENCE = 'That item was deleted.';
+
 /**
  * A row dropped where a sibling is: it goes in front of that one when it came from behind, else behind it. The stacking
  * order planner does the work (sections take what they hold, locked items stay, nothing goes under its own section):
@@ -154,7 +157,8 @@ export const stepTarget = (rows: readonly LayerRow[], id: BoardId, way: 'up' | '
 export const dragPlan = (page: BoardPage, id: BoardId, targetId: BoardId): OrderPlan => {
   const item = page.items.find((entry) => entry.id === id);
   const target = page.items.find((entry) => entry.id === targetId);
-  if (item === undefined || target === undefined || item === target) return { ok: false, message: NOTHING_SELECTED_SENTENCE };
+  if (item === undefined || target === undefined) return { ok: false, message: GONE_SENTENCE };
+  if (item === target) return { ok: false, message: NOTHING_SELECTED_SENTENCE };
   const { holder, rank } = treeOf(page);
   if (holder.get(id) !== holder.get(targetId)) return { ok: false, message: NOT_A_SIBLING_SENTENCE };
   const box = { x: 0, y: 0, w: 1, h: 1 };
@@ -178,13 +182,41 @@ export const renameOps = (item: BoardItem, text: string): BoardOp[] => {
 
 type Delta = { dx: number; dy: number };
 
-/** How far each item goes under `ops`: a `set` of `x` or `y` on an item that has a place. */
+/** Each saved position is rounded to 0.01, so two things moved together can differ by up to 0.02. */
+const alike = (a: Delta, b: Delta): boolean => Math.abs(a.dx - b.dx) <= 0.025 && Math.abs(a.dy - b.dy) <= 0.025;
+
+/** A line with both ends loose has a place of its own; one tied to an item goes wherever that item does. */
+const isLooseLine = (item: BoardItem): boolean => item.type === 'connector' && Object.keys(freeEndProps(item, (p) => p)).length === 2;
+
+/** How far a loose line was moved: both ends by the same amount. Dragging one end is not a move. */
+const lineMove = (item: BoardItem, props: BoardProps): Delta | null => {
+  const at = (end: unknown): Point | null => {
+    const { x, y } = (end ?? {}) as { x?: unknown; y?: unknown };
+    return typeof x === 'number' && typeof y === 'number' ? { x, y } : null;
+  };
+  const stored = item as Record<string, unknown>;
+  const [from, to] = (['from', 'to'] as const).map((key) => {
+    const was = at(stored[key]);
+    const now = at(props[key]);
+    return was === null || now === null ? null : { dx: roundUnit(now.x - was.x), dy: roundUnit(now.y - was.y) };
+  });
+  return from && to && alike(from, to) ? from : null;
+};
+
+/** How far each item goes under `ops`: a `set` of `x` or `y` on an item that has a place. A group's own place is not one. */
 const movesOf = (byId: ReadonlyMap<BoardId, BoardItem>, ops: readonly BoardOp[]): Map<BoardId, Delta> => {
   const out = new Map<BoardId, Delta>();
   for (const op of ops) {
     if (op.op !== 'set') continue;
     const item = byId.get(op.id);
     const { x, y } = op.props;
+    // A group moves as its members do: what it has stored as x and y can be long out of date.
+    if (item?.type === 'group') continue;
+    if (item?.type === 'connector') {
+      const move = lineMove(item, op.props);
+      if (move !== null) out.set(op.id, move);
+      continue;
+    }
     if (item === undefined || typeof item.x !== 'number' || typeof item.y !== 'number' || (typeof x !== 'number' && typeof y !== 'number')) continue;
     out.set(op.id, { dx: (typeof x === 'number' ? x : item.x) - item.x, dy: (typeof y === 'number' ? y : item.y) - item.y });
   }
@@ -209,21 +241,25 @@ export const hiddenMoveOps = (page: BoardPage, ops: readonly BoardOp[]): BoardOp
     if (own !== undefined) return own;
     known.set(id, null);
     if (byId.get(id)?.type !== 'group') return null;
-    const shown = (children.get(id) ?? []).filter((member) => !off.has(member.id)).map((member) => moveOf(member.id));
+    // A tied line says nothing about whether the group moved, as it has no place of its own.
+    const shown = (children.get(id) ?? []).filter((member) => !off.has(member.id) && (member.type !== 'connector' || isLooseLine(member))).map((member) => moveOf(member.id));
     const first = shown[0] ?? null;
-    const whole = first !== null && shown.every((move) => move !== null && move.dx === first.dx && move.dy === first.dy);
+    const whole = first !== null && shown.every((move) => move !== null && alike(move, first));
     known.set(id, whole ? first : null);
     return whole ? first : null;
   };
   const out: BoardOp[] = [];
   for (const item of page.items) {
-    if (!off.has(item.id) || moves.has(item.id) || typeof item.x !== 'number' || typeof item.y !== 'number') continue;
+    const line = item.type === 'connector';
+    if (!off.has(item.id) || moves.has(item.id) || (!line && (typeof item.x !== 'number' || typeof item.y !== 'number'))) continue;
     const walked = new Set<BoardId>([item.id]);
     for (let at = holder.get(item.id); at !== undefined && !walked.has(at); at = holder.get(at)) {
       walked.add(at);
       const move = moveOf(at);
       if (move === null) continue;
-      out.push({ op: 'set', id: item.id, props: { x: roundUnit(item.x + move.dx), y: roundUnit(item.y + move.dy) } });
+      // Safe: a line was let through above without numbers of its own, and everything else was checked for them.
+      const props: BoardProps = line ? freeEndProps(item, (p) => ({ x: p.x + move.dx, y: p.y + move.dy })) : { x: roundUnit((item.x as number) + move.dx), y: roundUnit((item.y as number) + move.dy) };
+      if (Object.keys(props).length > 0) out.push({ op: 'set', id: item.id, props });
       break;
     }
   }
