@@ -244,6 +244,8 @@
 .dc-dpresent-slide {
   width: min(100%, var(--dc-story-w, 100%));
   min-height: 0;
+  /* In the middle of the stage; a slide taller than the stage starts at the top and scrolls. */
+  margin-block: auto;
   padding: var(--dc-s5) 0;
   border-radius: var(--dc-r-lg);
   background: var(--oc-bg);

@@ -702,7 +702,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         'header',
         { class: 'dc-toolbar' },
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
-        h('div', { class: 'dc-toolbar-group' }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup, handoffSlot),
+        // Pins is last: it shows only in Play, and switching modes must not move the rest.
+        h('div', { class: 'dc-toolbar-group' }, modeHost, chipHost, zoomGroup, presentGroup, handoffSlot, pinsToggle.el),
         slots.statusSlot,
         h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.referencesSlot, slots.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton),
       );

@@ -205,6 +205,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check((await p.guest(`return doc.querySelector('${toggle}')?.getAttribute('aria-label')`)) === 'Show minimap', `${tag}: and the button says Show minimap`);
       await p.click(toggle);
       await checkSoon(async () => (await minimap(p)) !== null, `${tag}: the button shows it again`);
+      // An empty page has nothing to map, so no lone frame.
+      const seen = () => p.guest('return getComputedStyle(doc.querySelector(".dc-wb-minimap")).visibility');
+      await p.click('.dc-wb-tab-add');
+      await p.key('Enter');
+      await checkSoon(async () => (await seen()) === 'hidden', `${tag}: with nothing on the board the map is not drawn`);
+      await p.shot(`${tag}-03-empty`);
       await p.close();
     }
 

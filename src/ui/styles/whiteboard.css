@@ -904,6 +904,17 @@
 [data-dc-pointer='coarse'] .dc-wb-fmt-icon {
   width: var(--dc-touch);
 }
+/* A narrow board: a button with an icon and words keeps the icon (its name is on the button), so the row stays one row. */
+.dc-wb-chrome:is([data-layout='phone'], [data-width='narrow']) .dc-wb-fmt > svg + .dc-wb-fmt-text {
+  display: none;
+}
+.dc-wb-chrome:is([data-layout='phone'], [data-width='narrow']) .dc-wb-fmt:has(> svg + .dc-wb-fmt-text) {
+  justify-content: center;
+  min-width: 32px;
+}
+[data-dc-pointer='coarse'] .dc-wb-chrome:is([data-layout='phone'], [data-width='narrow']) .dc-wb-fmt:has(> svg + .dc-wb-fmt-text) {
+  min-width: var(--dc-touch);
+}
 [data-dc-pointer='coarse'] .dc-wb-notice-btn {
   min-height: var(--dc-touch);
   padding: 0 var(--dc-s3);

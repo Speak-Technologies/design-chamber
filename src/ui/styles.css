@@ -7953,6 +7953,9 @@ button.dc-sp-value:focus-visible {
   cursor: default;
 }
 /* The stage has the keyboard for the whole of Present: a quiet hairline says so, not a primary ring around the slide. */
+.dc-present .dc-wall[data-presentation='present']:focus-visible {
+  box-shadow: none;
+}
 .dc-present .dc-wall[data-presentation='present']:focus-visible::after {
   content: '';
   position: absolute;

@@ -13,7 +13,7 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
 import type { DataPictureResponse } from '../../shared/api.ts';
-import { drawPartMessage, drawPartPicture, TEXT_PART_PICTURE, type PictureSize } from '../../shared/data/part-picture-svg.ts';
+import { drawPartMessage, drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE, type PictureSize } from '../../shared/data/part-picture-svg.ts';
 import type { DataId } from '../../shared/data/types.ts';
 import { DATA_EMBED_SIDE_MAX, DATA_ID_PATTERN, SLUG_PATTERN } from '../../shared/limits.ts';
 import { PART_GONE, type EmbeddedPage, type PartPictures, type PartSize, type PartSvgs } from '../bundle.ts';
@@ -49,7 +49,7 @@ export const partPicture = async (engine: DataEngine, query: Omit<EngineQuery, '
   if (part === undefined) throw new ApiError('not-found', "That part isn't on this page.");
   if (part.kind === 'text' || part.kind === 'filter') throw new ApiError('invalid', TEXT_PART_PICTURE);
   const answer = await engine.query({ ...query, body: { view: 'dashboard', parts: [partId] } });
-  return drawPartPicture(part, answer.results.find((one) => one.part === partId), size);
+  return drawPartPicture(part, answer.results.find((one) => one.part === partId), size, { inset: PART_PICTURE_INSET });
 };
 
 // ---- embeds (AD-D18) ----

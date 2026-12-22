@@ -466,7 +466,10 @@ export const createStore = ({ client }: StoreDeps): Store => {
             }
             break;
           case 'thumb':
-            if (event.slug) thumbs.add(event.slug);
+            if (!event.slug) break;
+            // Another type's card takes its picture from the list's own summary, so the list is read again.
+            if (state.designs.data?.artifacts?.some((artifact) => artifact.slug === event.slug)) list = true;
+            else thumbs.add(event.slug);
             break;
           case 'versions':
             if (event.slug && state.versions?.slug === event.slug) versions = true;

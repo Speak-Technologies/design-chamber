@@ -77,7 +77,10 @@ const page = async ({ openPage, check, listReady, wallReady, thumbsReady }) => {
   });
   check(cleared.length === 1 && cleared[0].selection === null, `${tag}: closing the composer reports no selection`);
 
+  const spots = () => p.guest('return JSON.stringify([...doc.querySelectorAll(".dc-toolbar .dc-group, .dc-toolbar .dc-present-entry, .dc-toolbar .dc-mode")].filter((n) => n.getClientRects().length > 0).map((n) => Math.round(n.getBoundingClientRect().left)))');
+  const editSpots = await spots();
   const played = await reportsFrom(p, () => p.click('.dc-mode [role=tab]', { text: 'Play' }));
+  check((await spots()) === editSpots && editSpots !== '[]', `${tag}: Play adds Pins without moving the toolbar (${editSpots} to ${await spots()})`);
   check(played.length === 1 && played[0].mode === 'play', `${tag}: switching to Play sends one report (${JSON.stringify(played.map((view) => view.mode))})`);
 
   const back = await reportsFrom(p, () => p.click('.dc-toolbar .oc-sdk-btn', { text: 'Library' }));

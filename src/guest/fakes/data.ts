@@ -12,7 +12,7 @@
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import type { DataPageResponse, DataPictureResponse, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, DatasetView, PartResult, RouteKey } from '../../shared/api.ts';
 import { parseDataJson } from '../../shared/data/data-json.ts';
-import { drawPartPicture, TEXT_PART_PICTURE } from '../../shared/data/part-picture-svg.ts';
+import { drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE } from '../../shared/data/part-picture-svg.ts';
 import { Budget, BUDGET_SENTENCE, BudgetSpent } from '../../shared/data/query/budget.ts';
 import { savedTable, tableFromRead } from '../../shared/data/query/build.ts';
 import { gonePart, PageRun, partsToRun, PART_FAILED, type LoadedDataset } from '../../shared/data/query/page.ts';
@@ -359,7 +359,7 @@ export const register = (fake: FakeLane): DataFakes => {
     } catch {
       result = undefined;
     }
-    return drawPartPicture(part, result, { scheme, width, height });
+    return drawPartPicture(part, result, { scheme, width, height }, { inset: PART_PICTURE_INSET });
   });
 
   fake.on('POST /data/:slug/sources/preview', async ({ params, body }): Promise<DataPreviewResponse> => {

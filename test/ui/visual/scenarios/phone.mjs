@@ -246,6 +246,8 @@ export const run = async (helpers) => {
       await wallReady(p, 1);
       await p.settle(800);
       check((await p.guest('return doc.querySelector(".dc-hint")?.textContent ?? ""')) === 'Full screen: chats list → More → Design Chamber', `${tag}: the footer hint says where the page is on a phone`);
+      const header = await p.guest('return [...doc.querySelectorAll(".dc-compact-actions button:not(.dc-checks-badge)")].filter((b) => b.getClientRects().length > 0).map((b) => [b.className + " " + (b.getAttribute("aria-label") ?? b.textContent), Math.round(b.getBoundingClientRect().width)])');
+      check(header.length > 0 && header.every(([, w]) => w >= 44), `${tag}: every header button is at least 44 px wide (the Checks pill has its own hit area) (${JSON.stringify(header)})`);
       await p.shot(`${tag}-2-canvas`);
       await p.close();
     }

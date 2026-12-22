@@ -238,6 +238,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await sleep(600);
       check(await p.guest('return doc.querySelector(".dc-dpresent .dc-present-counter")?.textContent === "1 / 4"'), `${tag}: the counter says 1 / 4`);
       check(await p.guest('return getComputedStyle(doc.querySelector(".dc-dpresent")).animationName === "dc-present-in"'), `${tag}: Present fades in like the design's`);
+      // A slide shorter than the stage sits in the middle of it.
+      const gap = await p.guest('const f = doc.querySelector(".dc-dpresent-frame:has(.dc-story-step)"); const s = f.querySelector(".dc-dpresent-slide").getBoundingClientRect(); const r = f.getBoundingClientRect(); const c = getComputedStyle(f); const room = r.height - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom); return { above: s.top - r.top - parseFloat(c.paddingTop), below: r.bottom - parseFloat(c.paddingBottom) - s.bottom, room, height: s.height }');
+      check(gap.height >= gap.room || Math.abs(gap.above - gap.below) <= 2, `${tag}: the slide is in the middle of the stage (${JSON.stringify(gap)})`);
       await p.shot(`${tag}-1`);
       await p.key('ArrowRight', { focus: '.dc-dpresent' });
       await sleep(500);

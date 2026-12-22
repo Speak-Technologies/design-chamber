@@ -42,6 +42,7 @@ import {
   folderNameProblem,
   kindLabel,
   libraryItems,
+  heldItems,
   projectGroups,
   resolveScope,
   resolveSystemFilter,
@@ -521,13 +522,14 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
     const foldersState: FoldersState = folderStore.get();
     const folderList = foldersState.status === 'error' ? [] : foldersState.folders;
     const manualProjects: ManualProjects = foldersState.projects;
-    const groups = projectGroups(all, projects, root, state.data.projectFolders, manualProjects);
+    const held = heldItems(all, state.data.artifacts);
+    const groups = projectGroups(held, projects, root, state.data.projectFolders, manualProjects);
     const foldersPending = chosen.kind === 'folder' && (foldersState.status === 'idle' || foldersState.status === 'loading') && foldersState.folders.length === 0;
     const effective = foldersPending ? chosen : resolveScope(chosen, groups, folderList);
     const folder = effective.kind === 'folder' ? folderList.find((entry) => entry.id === effective.id) ?? null : null;
     view = { scope: effective, groups, root, manual: manualProjects, folder: folder ? { id: folder.id, name: folder.name } : null };
     manualSlugs = new Set(effective.kind === 'project' ? foldersState.projects.find((entry) => sameDirectory(entry.directory, effective.directory))?.slugs ?? [] : []);
-    const counts4 = scopeCounts(all, folderList, root, manualProjects);
+    const counts4 = scopeCounts(held, folderList, root, manualProjects);
 
     // Systems: the filter's options are every system, because a design in any scope can carry any
     // system's copy (the canvas draws a folder scope with a system filter active). A failed load

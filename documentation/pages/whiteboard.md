@@ -195,6 +195,7 @@ motion). Agent-written names are cut to 40 characters, flattened to one line and
 
 On the phone the chrome follows the rules in [Phone](../features/phone.md): every control is at least 44 px (the
 message box too), the formatting row sits above the tool bar and takes its place while the on-screen keyboard is up.
+On the phone and a narrow rail, Move to page, Link, Connect to… and Arrange show as their icons alone, so the row stays short.
 A board in view mode has no undo, redo, page add, page menu, formatting row or editing tool, and **Open full screen**
 is shown instead; its comment threads can be read and sent but not changed.
 
@@ -607,7 +608,8 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 - A small map of the whole page in the bottom right, above the zoom buttons: the items as boxes (sections as outlines,
   the selection in the accent colour) and a frame for what the view shows. Click or drag on it and the view moves there.
   With the keyboard on it: arrows move the view a fifth of its size (Shift: half), plus and minus zoom, Home fits the
-  page, Escape goes back to the board. The map always shows the view, even when you are panned far from every item.
+  page, Escape goes back to the board. The map always shows the view, even when you are panned far from every item. On a
+  page with nothing on it there is no map to show.
 - **On by default on the full-screen page, off on the rail** (the ⊡ button next to Fit turns it on), **none on the phone**.
   The button is named "Show minimap" or "Hide minimap". **Ctrl/Cmd+Shift+M** does the same. The choice is remembered for
   the page and for the rail separately.

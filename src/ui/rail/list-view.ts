@@ -47,6 +47,7 @@ import {
   RAIL_VIEWS,
   emptyStateOf,
   libraryItems,
+  heldItems,
   projectGroups,
   railFilterState,
   railSystemStorageKey,
@@ -616,7 +617,8 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     const foldersState: FoldersState = folderStore.get();
     const folderList = foldersState.status === 'error' ? [] : foldersState.folders;
     const manualProjects: ManualProjects = foldersState.projects;
-    const groups = projectGroups(all, projects, root, state.data.projectFolders, manualProjects);
+    const held = heldItems(all, state.data.artifacts);
+    const groups = projectGroups(held, projects, root, state.data.projectFolders, manualProjects);
     const foldersPending = chosen.kind === 'folder' && (foldersState.status === 'idle' || foldersState.status === 'loading') && foldersState.folders.length === 0;
     const effective = foldersPending ? chosen : resolveScope(chosen, groups, folderList);
     const folder = effective.kind === 'folder' ? folderList.find((entry) => entry.id === effective.id) ?? null : null;
@@ -630,7 +632,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     // A remembered system waits for the list before it can read as gone; until then it stays as chosen.
     if (canResolve) systemFilter = resolveSystemFilter(systemFilter, systemList);
     swatches = swatchLookup(systemList);
-    paintShow(effective, groups, folderList, scopeCounts(all, folderList, root, manualProjects), foldersState, systemList);
+    paintShow(effective, groups, folderList, scopeCounts(held, folderList, root, manualProjects), foldersState, systemList);
     // A remembered system the list cannot name yet (not loaded, or failed) still gets an entry, so the select, its name and the Filters button agree.
     const systemEntries = systemSelectOptions(systemList, systemFilter);
     systemSelect.update({ value: systemFilterToId(systemFilter), options: systemEntries });

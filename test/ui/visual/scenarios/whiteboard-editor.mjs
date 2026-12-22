@@ -499,6 +499,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(same(await p.guest(`return ${ED}.view.camera()`), camBefore), `${tag}: the board's camera stays where it was`);
       check(await p.guest(`return ${ED}.view.page().items.some((i) => i.id === 'st_agent1')`), `${tag}: the agent's new stickies are on the board`);
       await p.shot(`${tag}-01-notice`);
+      // Show brings the changed items between the bars, none of them under one or under the notice.
+      await p.guest('[...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Show")?.click(); return true');
+      await sleep(600);
+      const room = await p.guest(`const v = ${ED}.view; const board = v.element.getBoundingClientRect(); const rects = (s) => [...doc.querySelectorAll(s)].map((n) => n.getBoundingClientRect()).filter((r) => r.height > 0); const boxes = v.selection().map((id) => v.itemFrame(id)).filter(Boolean).map((f) => [v.toScreen({ x: f.x, y: f.y }).y + board.top, v.toScreen({ x: f.x, y: f.y + f.h }).y + board.top]); return { count: boxes.length, top: Math.min(...boxes.map((b) => b[0])), bottom: Math.max(...boxes.map((b) => b[1])), freeTop: Math.max(...rects('.dc-wb-top, .dc-wb-notices').map((r) => r.bottom)), freeBottom: Math.min(...rects('.dc-wb-bottom').map((r) => r.top)) }`);
+      check(room.count > 0 && room.top >= room.freeTop && room.bottom <= room.freeBottom, `${tag}: Show fits what changed clear of the bars and the notice (${JSON.stringify(room)})`);
+      await p.shot(`${tag}-01b-shown`);
       const clashes = await p.guest('return [...doc.querySelectorAll(".dc-wb-clash")].length');
       if (clashes === 0) await p.guest('doc.querySelector(".dc-wb-clash-toggle")?.click(); return true');
       await sleep(200);
@@ -1142,6 +1148,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const bar = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button[data-action]")].map((b) => { const r = b.getBoundingClientRect(); return { label: b.getAttribute("aria-label"), w: Math.round(r.width), h: Math.round(r.height) }; })');
       // The organising buttons (Move to page, Link) sit in the same bar, so all four are 44 px targets.
       check(same(bar.map((b) => b.label), ['Move this item to another page', 'Add link', 'Connect to another item', 'Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Move to page, Link, Connect to, Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
+      // With the organising buttons as icons, a sticky's whole bar takes two rows at most, and a picture less.
+      const rows = await p.guest('return new Set([...doc.querySelectorAll(".dc-wb-format button")].map((b) => Math.round(b.getBoundingClientRect().top))).size');
+      const worded = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button > svg + .dc-wb-fmt-text")].filter((n) => n.offsetWidth > 0).length');
+      check(rows <= 2 && worded === 0, `${tag}: the selection bar stays compact (${rows} rows, ${worded} buttons with words)`);
       await p.shot(`${tag}-02-selection-bar`);
       const count0 = (await viewItems(p)).length;
       await p.click('.dc-wb-format button[data-action="duplicate"]');

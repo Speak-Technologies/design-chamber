@@ -391,6 +391,12 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       entry.el.dataset.selected = selected === note.key ? 'true' : 'false';
       if (selected === note.key && interactive() && !isLocked(note.key)) addHandles(entry);
     }
+    // A link card keeps a title bar above it at every zoom: a zoomed-out section holding one puts its title higher still.
+    const cards = notes.flatMap((note) => (note.kind === 'link' ? [{ key: note.key, box: boxOfNote(note.key) ?? baseBox(note) }] : []));
+    for (const note of notes) {
+      const el = note.kind === 'section' ? entries.get(note.key)?.el : undefined;
+      if (el !== undefined) el.dataset.cards = String(keysInside(boxOfNote(note.key) ?? baseBox(note), cards).length > 0);
+    }
     paintArrows();
     paintBar();
     links.sync();
