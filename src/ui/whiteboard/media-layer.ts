@@ -135,6 +135,27 @@ const PLAY_MIN_PX = 56;
 
 const isMediaRel = (value: unknown): value is string => typeof value === 'string' && value.startsWith('assets/');
 
+type UploadSize = { w: number; h: number; sized: boolean };
+
+/**
+ * The size a file will take: from its pixels when the browser can read them quickly, else its kind’s default.
+ * Nothing is decoded before its bytes were judged (`isDecodablePicture`).
+ */
+export const sizeUpload = async (file: UploadFile, decode: (file: UploadFile) => Promise<Pick<ImageBitmap, 'width' | 'height' | 'close'>>): Promise<UploadSize> => {
+  const kind = guessKind(file.name, file.type);
+  if (kind === 'picture' && file.type.startsWith('image/') && file.type !== 'image/svg+xml' && (await isDecodablePicture(file))) {
+    try {
+      const bitmap = await decode(file);
+      const fit = fitMediaBox(bitmap.width, bitmap.height, 'picture');
+      bitmap.close();
+      return { ...fit, sized: true };
+    } catch {
+      // Not a picture this browser reads: the service still judges it, the tile takes the default.
+    }
+  }
+  return { ...MEDIA_DEFAULT[kind], sized: false };
+};
+
 export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
   const { doc, slug, client } = deps;
   const win = doc.defaultView ?? window;
@@ -398,21 +419,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     settle(list);
   });
 
-  /** The size a file will take: from its pixels when the browser can read them quickly, else its kind’s default. */
-  const sizeOf = async (file: UploadFile): Promise<{ w: number; h: number; sized: boolean }> => {
-    const kind = guessKind(file.name, file.type);
-    if (kind === 'picture' && file.type.startsWith('image/') && file.type !== 'image/svg+xml' && (await isDecodablePicture(file))) {
-      try {
-        const bitmap = await win.createImageBitmap(file);
-        const fit = fitMediaBox(bitmap.width, bitmap.height, 'picture');
-        bitmap.close();
-        return { ...fit, sized: true };
-      } catch {
-        // Not a picture this browser reads: the service still judges it, the tile takes the default.
-      }
-    }
-    return { ...MEDIA_DEFAULT[kind], sized: false };
-  };
+  const sizeOf = (file: UploadFile): Promise<UploadSize> => sizeUpload(file, (picture) => win.createImageBitmap(picture));
 
   const insert = (files: readonly UploadFile[], at: Point): void => {
     if (bound === null || files.length === 0 || disposed) return;
