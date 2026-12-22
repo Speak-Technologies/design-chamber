@@ -350,11 +350,39 @@ export const run = async (helpers) => {
     await play.clickAt(onBoard.x, onBoard.y);
     await play.settle(400);
     check((await play.guest('return doc.activeElement?.tagName')) === 'IFRAME', `${playTag}: the design has the focus`);
+    // The wall keeps its height while the keyboard is up (the field can be anywhere in the design), the drawer pays for it.
+    const sizes = () => play.guest('return { room: doc.querySelector(".dc-design-main").clientHeight, wall: doc.querySelector(".dc-wall-col").offsetHeight, stage: doc.querySelector(".dc-stage").offsetHeight, drawer: doc.querySelector(".dc-design-main > .dc-dock").offsetHeight }');
+    const before = await sizes();
+    await play.host("document.getElementById('g').style.height = '620px'");
+    await play.settle(900);
+    const some = await sizes();
+    check(Math.abs(some.stage - before.stage) <= 2 && some.drawer < before.drawer, `${playTag}: a keyboard takes from the drawer, not the wall (${JSON.stringify(before)} then ${JSON.stringify(some)})`);
     await play.host("document.getElementById('g').style.height = '380px'");
     await play.settle(900);
+    const most = await sizes();
+    check(most.wall >= Math.min(before.wall, most.room) - 2, `${playTag}: a taller keyboard folds the drawer away (${JSON.stringify(most)})`);
     const shrunk = await play.guest('return { drawer: doc.querySelector(".dc-design-main").dataset.drawer, inert: doc.querySelector(".dc-wall-col").inert, focus: doc.activeElement?.tagName }');
     check(shrunk.drawer === 'part' && !shrunk.inert && shrunk.focus === 'IFRAME', `${playTag}: the keyboard up, the drawer stays below the design (${JSON.stringify(shrunk)})`);
     await play.shot(`${playTag}-1`);
+    await play.host("document.getElementById('g').style.height = '780px'");
+    await play.settle(900);
+    const after = await sizes();
+    check(Math.abs(after.drawer - before.drawer) <= 2, `${playTag}: the keyboard gone, the drawer is back (${JSON.stringify(after)})`);
+    // At full height the drawer covers the wall's Ask button: the bar's own drops to half and opens the box.
+    await play.click('.dc-drawer-toggle');
+    await play.settle(500);
+    await play.click('.dc-drawer-bar button', { text: 'Ask' });
+    await play.settle(800);
+    const asked = await play.guest('const n = doc.querySelector(".dc-ask:not([data-dc-ghost]):not([hidden]) .dc-ask-input"); const r = n?.getBoundingClientRect(); return { drawer: doc.querySelector(".dc-design-main").dataset.drawer, seen: !!r && doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === n, bar: doc.querySelector(".dc-drawer-bar .oc-sdk-btn:not(.dc-drawer-toggle)")?.getClientRects().length ?? 0 }');
+    check(asked.drawer === 'part' && asked.seen && asked.bar === 0, `${playTag}: Ask on a full drawer's bar opens the box at half height (${JSON.stringify(asked)})`);
+    // The "Show links" note: clear of the Ask button beside a drawer. This design has links, so the note is put up by hand.
+    await play.click('.dc-ask:not([data-dc-ghost]) .dc-ask-close');
+    await play.settle(400);
+    await play.guest('const n = doc.querySelector(".dc-links-status"); n.textContent = "No links on this wall yet. Pick a part and choose Link to\u2026 to add one."; n.hidden = false; return true');
+    await play.settle(900);
+    const note = await play.guest('const n = doc.querySelector(".dc-links-status:not([hidden])"); if (!n) return null; const a = n.getBoundingClientRect(); const hits = [...doc.querySelectorAll(".dc-ask-launch, .dc-minimap-show")].filter((b) => b.getClientRects().length).filter((b) => { const r = b.getBoundingClientRect(); return r.left < a.right && a.left < r.right && r.top < a.bottom && a.top < r.bottom; }).length; return { hits, text: n.textContent.slice(0, 20) }');
+    check(note !== null && note.hits === 0, `${playTag}: the links note is clear of Ask and Map (${JSON.stringify(note)})`);
+    await play.shot(`${playTag}-2-links`);
     await play.close();
   }
 };

@@ -7,7 +7,7 @@
 
 import { DRAWER_MIN_PX, DRAWER_WALL_MIN_PX, drawerHeight, type DrawerShare } from '../model/surface-model.ts';
 import { h } from './dom.ts';
-import { iconBtn, type SheetHandle } from './kit.ts';
+import { btn, iconBtn, type SheetHandle } from './kit.ts';
 
 /** What the user sized the drawer to, kept between drawers; null is not yet. */
 export type DrawerSize = { wanted: DrawerShare };
@@ -52,11 +52,29 @@ export const mountDrawerDock = (input: {
   const grip = h('div', { class: 'dc-drawer-grip', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-label': 'Drawer height', title: 'Drag to make the drawer taller or shorter. Arrow keys work too.' }, h('span', { class: 'dc-drawer-grip-line', 'aria-hidden': 'true' }));
   const toggle = iconBtn({ icon: 'chevron', label: 'Full height', size: 'sm', onClick: () => set(isFull() ? 0.5 : 'full') });
   toggle.classList.add('dc-drawer-toggle');
-  const bar = h('div', { class: 'dc-drawer-bar' }, grip, toggle);
+  // At full height the drawer covers the view's own Ask button, so the bar has one: it drops to half height first.
+  const view = main.closest('.dc-design, .dc-wb-frame, .dc-syspg') ?? main;
+  const ownAsk = '.dc-ask-launch, .dc-wb-ask, .dc-syspg-askbtn';
+  const ask = btn({
+    label: 'Ask',
+    variant: 'ghost',
+    size: 'xs',
+    icon: 'sparkle',
+    onClick: () => {
+      set(0.5);
+      if (view.querySelector('.dc-ask:not([hidden]):not([data-dc-ghost])') === null) view.querySelector<HTMLElement>(ownAsk)?.click();
+    },
+  }).el;
+  ask.setAttribute('aria-label', 'Ask the agent');
+  const bar = h('div', { class: 'dc-drawer-bar' }, grip, ask, toggle);
   input.sheet.el.querySelector('.dc-sheet-panel')?.prepend(bar);
 
   const isFull = (): boolean => main.dataset.drawer === 'full';
   let last = '';
+  /** The last height given and the room it was given in, and the same from before a keyboard came up under a design's field. */
+  type Given = { room: number; height: number };
+  let given: Given | null = null;
+  let before: Given | null = null;
 
   /** The text field above the drawer that has the keyboard, if one does: the wall column's own, never the drawer's. A
    * design's frame counts: the field in use may be inside it, where this document cannot look. */
@@ -85,6 +103,11 @@ export const mountDrawerDock = (input: {
     const beside = wallCol.querySelector('.dc-ask:not([hidden]):not([data-dc-ghost])') !== null;
     const held = inUse || (!wasFull && (why === 'rows' || (why === 'room' && beside)));
     let height = drawerHeight({ share: size.wanted, room, need, held, beside });
+    // This document cannot see where in a design its field is: the wall keeps the height it had, and the drawer gives up
+    // whatever the keyboard takes (all of itself if need be) until the room is back.
+    before = field instanceof HTMLIFrameElement ? (before ?? given) : null;
+    if (before !== null && room < before.room) height = Math.max(0, Math.min(height, before.height - (before.room - room)));
+    else before = null;
     const full = height >= room;
     main.toggleAttribute('data-typing', held);
     // Too short even with no drawer: the floating buttons give their strip to what is being used.
@@ -110,6 +133,8 @@ export const mountDrawerDock = (input: {
     // No half to go back to: what is above and a drawer do not both fit.
     toggle.disabled = full && room - Math.max(need, DRAWER_WALL_MIN_PX) < DRAWER_MIN_PX;
     if (toggle.disabled) toggle.title = 'The panel is too short for half height';
+    ask.hidden = !full || toggle.disabled || view.querySelector(ownAsk) === null;
+    given = { room, height };
     const next = `${room}:${height}`;
     if (next !== last) {
       last = next;
