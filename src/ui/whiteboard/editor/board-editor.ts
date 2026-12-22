@@ -823,7 +823,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const itemControls = mountItemControls({
     element: view.element,
     selected: selectedItems,
-    controls: () => [...tools.table.controls(), ...chrome.formatControls()],
+    // Not those of a bar that stepped aside (a mind map branch topic is picked): they cannot take focus.
+    controls: () => [...tools.table.controls(), ...chrome.formatControls()].filter((button) => button.getClientRects().length > 0),
     tableMenu: () => tools.table.openMenu(),
     crop: () => (readOnlyIn(doc.state()) ? null : (id: string) => crop.open(id)),
     announce: (text) => a11y.announce(text),
