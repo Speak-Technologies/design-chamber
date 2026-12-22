@@ -51,11 +51,12 @@ const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoExc
 
 /** The claims folder when every step to it is a real folder under the root (never a link), else null. */
 const claimsDir = async (root: string): Promise<string | null> => {
-  const realRoot = await resolveInside(root, []);
-  const dir = await resolveInside(root, CHAT_CLAIMS_SEGMENTS);
-  if (!samePath(dir, path.join(realRoot, ...CHAT_CLAIMS_SEGMENTS))) return null;
+  const dir = path.join(await resolveInside(root, []), ...CHAT_CLAIMS_SEGMENTS);
+  // There first, then resolved: a missing step resolves as contained, so a link made between the two
+  // would be followed the other way round.
   const info = await lstat(dir).catch(() => null);
-  return info !== null && info.isDirectory() ? dir : null;
+  if (info === null || !info.isDirectory()) return null;
+  return samePath(await resolveInside(root, CHAT_CLAIMS_SEGMENTS), dir) ? dir : null;
 };
 
 /** Our claim files, by name; a link, a folder or a foreign name is not listed. */

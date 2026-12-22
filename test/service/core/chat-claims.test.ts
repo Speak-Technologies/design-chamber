@@ -3,7 +3,7 @@
 // given, so every rule is told apart from the clock.
 
 import assert from 'node:assert/strict';
-import { lstat, mkdir, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
@@ -251,6 +251,28 @@ test('a link anywhere on the way writes, reads and removes nothing outside the d
     await s.turn('turn-finished', A, NOW);
     assert.equal(await s.chatOf(slug), null, link);
     assert.deepEqual(await readdir(claimsOutside), [path.basename(planted)], link);
+  }
+});
+
+test('a link that appears while the claims are being looked at is not followed', async (t) => {
+  const s = await setup(t);
+  await s.turn('turn-started', A, START);
+  const slug = await s.make('Tea');
+  await s.claims.idle();
+  const outside = path.join(path.dirname(s.root), 'outside');
+  const planted = path.join(outside, 'chat-claims', `${'0'.repeat(32)}.json`);
+  await mkdir(path.dirname(planted), { recursive: true });
+  await writeFile(planted, JSON.stringify({ v: 1, slug, sessionId: A, at: NOW }));
+  const link = path.join(s.root, '.chamber');
+  // The link lands a little later in the look each time round, so some rounds hit every step of it.
+  for (let round = 0; round < 400; round += 1) {
+    await rm(link, { force: true });
+    s.core.ctx.hub.emit({ slug, kind: 'checks' });
+    for (let step = 0; step < round % 40; step += 1) await new Promise((resolve) => setImmediate(resolve));
+    await symlink(outside, link, 'junction');
+    await s.claims.idle();
+    assert.equal(await s.chatOf(slug), null, `round ${round}`);
+    assert.ok((await lstat(planted)).isFile(), `round ${round}`);
   }
 });
 
