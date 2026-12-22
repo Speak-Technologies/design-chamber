@@ -1784,6 +1784,24 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/ui/whiteboard/widgets/widgets.ts`, make a start, pause or reset read the stored list again (`readTimers(await deps.storage.get(key))`), change only its own widget's entry and write that. Chain the saves on one promise so two quick presses keep their order; a failed read or write still leaves the timer running here. Test with a fake storage shared by two stores: a timer started in each leaves both entries. Gates: `npm run typecheck`, `npm run build`, `npm test`.
 
+### KI-427: A copied counter can count the agent's section when both took the same id at once
+🟣 Minor · found 2026-12-22 · `src/shared/board/rebase.ts` (`rebase`, the `add` case) · owner: backend-developer
+**What:** a merge gives an added item a new id when the other side took that id, and changes the references in the ops after it only. A counter that sits behind its section in the stack is added before it, so it keeps the old id, which is now the other side's section.
+**Who:** someone who copies a section with a counter that lies behind it · **Seen:** the copy's caption names the other section, or its count is wrong
+**Happens:** the counter is lower in the stack than the section, and the agent or another open copy of the board adds a section under the same new id before the copy is saved · rare · **Effect:** the copied counter counts the wrong section until Count in is set again
+**Why not fixed now:** found by the second QA of the widgets; it needs a clash of ids within the save delay, and Count in puts it right
+**Fix prompt:**
+> In `rebase` in `src/shared/board/rebase.ts`, an op kept earlier in the same transaction must follow a rename made later in it (work out the renames of a transaction's adds before applying its first op, or apply a corrected `set` for the kept adds that name the old id). Connectors that lie below their items go the same way. Remove the `todo` from the KI-427 test in `test/guest/whiteboard/qa-p7u2-counter-merge.test.ts`. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-428: Undo loses the step that added a section when a merge renamed the section
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`merge`, `foreign`) · owner: backend-developer
+**What:** when a merge renames a section the user just added, everything in it changes its `in` (or a counter its `section`) to the new name. That reads as the other side's change, so the user's own step is dropped from Undo.
+**Who:** someone who duplicates or pastes a section with things in it while the agent adds a section · **Seen:** Undo skips the paste or is greyed out
+**Happens:** both sides take the same new id before the copy is saved · rare · **Effect:** the copy has to be deleted by hand; nothing is lost
+**Why not fixed now:** older than the widgets (the same with a plain note in a section); found by their second QA
+**Fix prompt:**
+> In `merge` in `src/guest/whiteboard/doc.ts`, leave out of `foreign` an item whose only change is a reference the merge renamed: compare `board` with `before` after `result.renamed` is applied to its ids and references. Remove the `todo` from the KI-428 test in `test/guest/whiteboard/qa-p7u2-counter-merge.test.ts`. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
 ### KI-430: A DataCard's Open opens the data page, not the part
 🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`open`), `src/shared/api.ts` (`DesignOpenRequest`, `OpenRequestBody`) · owner: backend-developer, then ui-ux-developer
 **What:** BD-4 says Open "opens the data page at that part". The open request carries only a slug and an intent, so the rail opens the data page and nothing scrolls to or lights the part. The `open-part` click in an embed has the same limit.
