@@ -1,0 +1,99 @@
+# Live data sources: approving and refreshing
+
+**What it does:** a data page can get rows from a web address, or from a query the user's own agent runs. Neither runs
+until the user has read it word for word and approved it. This page describes what is built so far: approvals. Fetching,
+the refresh chat and held rows come with their own packages (Phase 5), and until then these sources are not offered.
+
+## Approving a source
+- **What is approved.** The exact query and its tool and language, or the exact address, format and JSON path, with every
+  parameter, its limits **and its default**. A title, a description, a column, a connector's name or a link is not part
+  of it. Different line endings and spaces at the end of a line don't matter. Any other change does.
+- **The sheet shows what would run.** Its text is read back out of the text being approved, not out of `data.json`.
+- **A decision names what the user read.** If the agent changed the query while the sheet was open, the answer is "The
+  query changed while you were reviewing it. Review it again." and nothing in that request is saved.
+- **States.** Pending (never decided), approved, declined, changed (decided for another text; it asks again).
+- **Repeating is safe.** Approving or declining the same text twice changes nothing and adds no second history line.
+- **Remove approval** forgets the decision and keeps the rows already loaded.
+- **Refresh now** answers "Not built yet." and saves nothing until refreshing is built.
+
+## Addresses that can't be approved
+One that carries a key or a sign-in, a private network address, a public address on an unusual port, and Design Chamber's
+own port. An address on this computer needs an extra confirm, which covers that one host and port. Nothing is looked up at
+this point: a name that turns out to lead somewhere private is refused when it is fetched. Declining is always possible.
+
+## Why an agent can't approve for you
+Decisions are kept in the page's `.chamber/data/live.json`, which any program can write. Two files in Design Chamber's
+settings folder make a written or copied decision worthless:
+
+| Attempt | What happens |
+|---|---|
+| Write an approval into `live.json` | The signature (made with `data-key`) fails, so nothing in the file counts |
+| Copy the page to another name or computer | The signature fails |
+| Change the query, address, a parameter or its default | The text no longer matches the approval |
+| Put an older, correctly signed `live.json` back | Its number is lower than the page's in `data-approvals.json`, so its approvals, held rows and "refresh on open" don't count. Its rows, history and cache ages do |
+
+**The counter.** `data-approvals.json` holds one number per page folder name. Every change to the page's approvals, its held
+rows or refresh on open raises it **before** `live.json` is written, so no two sets of approvals share a number. The file
+on disk is never taken as proof that there was nothing to take back: if it is missing, damaged or not the latest one when
+you click, the number is raised and a new file written even when the click itself changes nothing. Putting the hidden file
+back then restores nothing; approvals that were only in it ask again. If another window or service raised the number at the
+same moment, the click is refused with "try again". If Design Chamber stops between the two writes, the page's sources ask
+again. A missing or damaged counter also asks again, for every page. The next number then starts from the clock, above any
+used before.
+
+**The honest limit.** The agent runs as you, so one that sets out to can read and write both files in the settings folder.
+This stops a careless or misled agent. It is not a wall against a hostile program.
+
+## Limits and edge cases
+- `live.json` holds up to 4 MB, because a page's choice lists are part of what is approved. An approval that would not fit
+  is refused with a sentence and nothing changes; decisions for sources the page no longer has are dropped first to make
+  room. Versions up to 0.10.3 read 1 MB and leave a larger file alone.
+- The same page folder name under another designs folder shares its number: a decision taken back in one asks again in both.
+- A `data.json` or `live.json` from a newer version is never approved or written: "Update Design Chamber to change this data
+  page."
+- A key or counter file that is a link or a folder is never followed or replaced: the change is refused with the reason.
+- The key, the counter and the text of a query never reach a log.
+
+## The approval sheet
+A dialog on the full-screen page. On the rail and the phone it fills the screen and slides up from the bottom. Until the
+Sources panel gets its Review button (Phase 5 T15), only the visual harness opens it.
+
+- **What it shows, in order:** the source's name; the tool, or the address's host with its format and where the rows are
+  in the JSON; the columns it returns; warnings; the whole text with numbered lines; each value it can use with its
+  limits and default; what Design Chamber can't check.
+- **Nothing in the text can hide.** Characters that can't be seen or that turn the reading direction show as markers like
+  ⟨U+202E⟩, and a line says how many there are. Letters stay in the order they were written, right-to-left ones too. Lines
+  wrap and nothing is cut. More than 3 blank lines in a row, or more than 40 spaces, fold into a marker that counts them.
+- **Approve waits until the end was on screen.** Until then the sheet says so and offers **Go to the end**. It is also off
+  for a moment after a new text appears, so a press meant for the last one can't land on it.
+- **It looks like it changes data:** a warning says so, and Decline is the filled button with the keyboard on it.
+- **An address on this computer** needs its box ticked first.
+- **Approve all** shows for two or more. It is on only when each one was read, and never while one of them looks like it
+  changes data, is refused or needs a box ticked. The sheet says which one.
+- **It changed meanwhile:** the sheet stays open, shows the new text and says so. The new text has to be read again. An
+  answer given in another window shows too.
+- **Refresh now** is ticked to start with. Until refreshing is built the service refuses an approval that asks for it, and
+  the sheet says nothing was approved.
+
+## Adding a web address by hand
+Off until web addresses ship (`DATA_SOURCE_KINDS_SHIPPED`); the Sources panel then says **Add source…** instead of **Add
+file…**. It asks which kind: a file, or a public web address. **Through your agent** joins them when that ships.
+
+1. Type the address. The format is taken from it and can be changed; JSON also asks where the rows are.
+2. The sheet shows exactly what will be fetched. That text is what is hashed and sent. A name in another alphabet reads as
+   its real `xn--` name. A key or a sign-in in the address is refused as it is typed.
+3. **Approve and preview** fetches it once. The first rows show, with the name, header, decimal mark, dates and column
+   types to check. Reading it another way fetches nothing again.
+4. **Add** puts it on the page. Back or closing throws the answer away and adds nothing.
+
+A failed fetch says why and keeps what was typed.
+
+## Where it lives
+Routes 11 to 13 in `src/service/routes/data.ts`; `src/service/data/approvals.ts` (the sheet's answer and the decisions),
+`live.ts` (`readPageLive` reads with no service running; `updateLive` is the only writer and raises the counter by
+itself), `approval-counter.ts`, `key.ts`; the rules in `src/shared/data/approval.ts`. Tests:
+`test/service/data/approvals.test.ts`, `key-and-names.test.ts`.
+
+The sheet: `src/ui/data/approval-sheet.ts`; adding an address: `src/ui/data/add-source.ts`; their rules and words:
+`src/ui/model/data-approval-model.ts`; styles: `src/ui/styles/data-live.css`. Checked by
+`test/ui/data/data-approval-model.test.ts` and the visual scenario `test/ui/visual/scenarios/data-approval.mjs`.

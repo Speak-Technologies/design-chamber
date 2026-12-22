@@ -432,7 +432,7 @@ export const register = (fake: FakeLane): DataFakes => {
       raw.raw.datasets = [...raw.datasets, { id, title, columns, source: web.source }];
       // Added by hand is approved, and what the preview fetched is its first load.
       const seeded = live.pages.get(slug);
-      seeded?.approvals.set(id, liveApproval('approved', { dataset: id, title, kind: 'web', text: web.source.url, hash: web.hash, expectedColumns: columns.map((one) => one.name) }));
+      seeded?.approvals.set(id, liveApproval('approved', { dataset: id, title, kind: 'web', text: web.source.url, format: web.source.format, jsonPath: web.source.jsonPath ?? null, hash: web.hash, expectedColumns: columns.map((one) => one.name) }));
       seeded?.datasets.set(id, liveDataset('fresh', { id, title, kind: 'web', rows: table.store.rowCount, columns: columns.length, bytes: bytesOf(web.text).byteLength, acceptedAt: new Date().toISOString(), source: { summary: web.host, full: web.source.url, tool: null, link: null, file: null } }));
       write(slug, page, raw.raw, []);
       return pageResponse(slug);

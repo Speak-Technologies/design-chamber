@@ -1611,7 +1611,11 @@ export type RemoveDataSourceBody = { baseSha: string };
 export type RemoveDataSourceResponse = { undoId: string };
 /** Routes 10 and 22: an undo within `DATA_UNDO_MS`. */
 export type DataUndoBody = { undoId: string };
-/** Routes 11 to 13. `text` is the canonical text, in full; `refused` names a key-like, private or own-port address. */
+/**
+ * Routes 11 to 13. `text` is the query or the address, in full. `format` and `jsonPath` (the place in the JSON file) are a
+ * web address's and part of what is approved, so the sheet shows them; null for a query. `refused` names a key-like,
+ * private or own-port address.
+ */
 export type ApprovalView = {
   dataset: DataId;
   title: string;
@@ -1619,6 +1623,8 @@ export type ApprovalView = {
   tool: string | null;
   language: string | null;
   text: string;
+  format: 'csv' | 'tsv' | 'json' | null;
+  jsonPath: string | null;
   hash: string;
   params: Param[];
   expectedColumns: string[];

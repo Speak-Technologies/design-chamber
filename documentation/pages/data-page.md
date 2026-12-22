@@ -224,6 +224,10 @@ words ("1 column.", "1 thing to check."). A failed action says so on its own car
 Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
 the agent can build charts from it." with Add file… as the one action.
 
+**Live sources** are not offered yet. When web addresses ship, Add file… becomes **Add source…**, which asks for a file or
+a public web address, and a source that waits for approval opens the approval sheet. Both are described in
+[Live data sources](../features/data-sources-and-refresh.md).
+
 **Adding a file to an open page.** Add file… (in the panel, or in the empty page's "No data yet" screen, which now
 offers it as its one action) opens the file picker; or drag a file anywhere over the page: the page outlines itself
 and says "Drop to add this file as a source" ([drag](img/page-1400-light-data-drop-01-over.png)). Either

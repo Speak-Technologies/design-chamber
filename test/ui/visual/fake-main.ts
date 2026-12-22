@@ -12,6 +12,8 @@ import { startApp } from '../../../src/ui/app.ts';
 import { startBoardEditor, type BoardEditorHandle } from '../../../src/ui/whiteboard/editor/board-editor.ts';
 import { registerBoardEditor } from '../../../src/ui/whiteboard/type-view.ts';
 import { registerTypeView } from '../../../src/ui/types/registry.ts';
+import { liveKinds } from '../../../src/ui/data/add-source.ts';
+import { openApprovalSheet } from '../../../src/ui/data/approval-sheet.ts';
 import { dataTypeView } from '../../../src/ui/data/type-view.ts';
 import { installFakeHost } from './fake-host.ts';
 
@@ -44,6 +46,13 @@ registerBoardEditor((ctx, host) => {
 // The data type's view is in the registry (WP-D1e E2) but hidden while `shipped` is false; `?ship=data` above shows it.
 // Registering it again is harmless and keeps this harness working on a build whose registry lacks it.
 registerTypeView(dataTypeView);
+
+// `?sources=live`: live sources before `DATA_SOURCE_KINDS_SHIPPED` names them (Phase 5 T20), and a way to open the approval
+// sheet, whose own button in the Sources panel is T15's.
+if (new URLSearchParams(location.search).get('sources') === 'live') {
+  liveKinds.web = true;
+  (window as Window & { __dcApprove?: typeof openApprovalSheet }).__dcApprove = openApprovalSheet;
+}
 
 const hybrid = installFakeHost(connectHost());
 const guestHost = createGuestHost(hybrid);

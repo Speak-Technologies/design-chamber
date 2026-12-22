@@ -10,14 +10,16 @@
 
 import type { DataPageResponse, DatasetView } from '../../shared/api.ts';
 import { DATA_UNDO_MS } from '../../shared/limits.ts';
+import { toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
 import { icon } from '../components/icons.ts';
 import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
 import { client, store } from '../guest.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
-import { orderSources, removedLine, sourceTitleOf, sourceRow, sourcesHeadLine, SOURCES_EMPTY, SOURCES_EMPTY_ACTION, sourcesLockLine, SOURCES_TITLE, type SourceRowView, type SourcesLock } from '../model/data-sources-model.ts';
+import { addedLine, orderSources, removedLine, sourceTitleOf, sourceRow, sourcesHeadLine, SOURCES_EMPTY, SOURCES_EMPTY_ACTION, sourcesLockLine, SOURCES_TITLE, type SourceRowView, type SourcesLock } from '../model/data-sources-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
+import { ADD_SOURCE_LABEL, offersLive, openAddSource } from './add-source.ts';
 import { freeUpload } from './data-upload.ts';
 import { mountUploadLine } from './import-preview.ts';
 
@@ -88,9 +90,26 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
 
   const headLine = h('p', { class: 'dc-data-sources-head', role: 'status' });
   const typesLine = h('p', { class: 'dc-data-sources-types' }, FILE_TYPES_LINE);
-  const addButton = btn({ label: SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => {
-    if (!replaceRunning()) options.onAddFile();
+  // Add file…, or Add source… once this build has a live kind to offer beside a file.
+  const addButton = btn({ label: offersLive() ? ADD_SOURCE_LABEL : SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => {
+    if (replaceRunning()) return;
+    if (offersLive()) addSource();
+    else options.onAddFile();
   } });
+  const addSource = (): void =>
+    void openAddSource({
+      host: options.host,
+      slug: options.slug,
+      layout: options.layout,
+      baseSha: () => options.page()?.definitionSha ?? '',
+      onAddFile: options.onAddFile,
+      onAdded: (page, name) => {
+        const had = new Set(options.page()?.datasets.map((one) => one.id));
+        focusAfter = page.datasets.find((one) => !had.has(one.id))?.id ?? null;
+        options.onChanged(page);
+        toast('success', addedLine(name));
+      },
+    });
   const chatButton = btn({ label: 'Continue in chat', variant: 'outline', size: phone ? 'default' : 'sm', icon: 'chat', onClick: () => options.onContinue() });
   chatButton.el.hidden = true;
   const head = h('div', { class: 'dc-data-sources-top' }, h('div', { class: 'dc-data-sources-top-text' }, headLine, typesLine), addButton.el, chatButton.el);

@@ -101,6 +101,8 @@ export const liveApproval = (state: ApprovalView['state'], over: Partial<Approva
     tool: web ? null : 'warehouse_query',
     language: web ? null : 'sql',
     text,
+    format: web ? 'csv' : null,
+    jsonPath: null,
     hash: sha256Hex(text),
     params: web ? [] : [{ name: 'since', type: 'date', min: '2026-01-01', default: '2026-10-01' }],
     expectedColumns: ['region', 'revenue'],
