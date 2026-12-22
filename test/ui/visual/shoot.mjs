@@ -28,6 +28,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { guestFramePolicy } from '@openchamber/sdk';
 import { build } from 'esbuild';
 
 import { parseSystemQuestions } from '../../../src/shared/agent/system-questions.ts';
@@ -150,7 +151,9 @@ const server = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
-  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
+  // DC_GUEST_CSP=1: the panel's document gets the policy OpenChamber gives a guest frame, which every design frame inside inherits (plus the live proxy, which stands for the host bridge).
+  const policy = process.env.DC_GUEST_CSP === '1' && url.pathname === '/panel/index.html' ? { 'content-security-policy': guestFramePolicy(`${base}/live/`) } : {};
+  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', ...policy }).end(body);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;

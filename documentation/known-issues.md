@@ -1281,3 +1281,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** taking focus away while the ⋮ menu is open would close it, and taking it from a keyboard user would lose their place
 **Fix prompt:**
 > In `video-controls.ts`, while the frame is in Present: after a pointer took focus into a player, hand it back when the pointer next moves off that video (the ⋮ menu is closed or out of use by then). Leave focus that came by Tab, and say in `documentation/features/hand-styling.md` that Tab leaves the player. Extend `test/e2e/video-controls.test.ts` ("which presses on the player keep the keys"): after ⋮ and a move off the video, ArrowRight and Escape reach the stage, and the menu still opens and works. Run the four gates.
+
+### KI-455: In Play, Ctrl+wheel over a link card and the wall's keys after a press in one do nothing
+🟣 Minor · found 2026-12-22 (QA of link cards, WP-C7) · `src/ui/wall/link-card.ts` (`start`) · owner: ui-ux-developer
+**What:** the page in a card stops Ctrl+wheel and sends it, and its keys, to the wall, as a board's page does. A board's messages are handled (`frame-messages.ts`); a card's are dropped, because nothing a card says is listened to.
+**Who:** the OpenChamber user with a page card on a canvas · **Seen:** the wall does not zoom, and + or Esc do nothing
+**Happens:** Play mode or a saved version, the pointer over a running card, Ctrl+wheel; or a press in the card, then a wall key · edge case · **Effect:** they move the pointer off the card, or press the wall first
+**Why not fixed now:** a small effect with an easy way round it
+**Fix prompt:**
+> In `src/ui/wall/link-card.ts` `start`, subscribe to `slot.channel` for two message types only: `wheel` with `ctrl` (zoom the camera with `wheelZoom` at the pointer, mapped from frame px through `linkFrameLayout`'s scale and the card's box) and `key` (the same rule as `frame-messages.ts`: no Ctrl or Cmd, no space, then the wall's shortcut). Ignore every other type (navigate, open-external, storage-batch, drag-files, hit). In `test/ui/visual/scenarios/qa-p7c-links-live.mjs` turn the two KI-455 lines back into checks and run `node test/ui/visual/qa-p7c-live.mjs --out <scratch folder>`. Update "Nothing it sends is listened to" in `documentation/features/free-canvas.md`. Run the four gates.
