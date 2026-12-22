@@ -9,6 +9,8 @@ import { createServer as createHttpServer, type IncomingHttpHeaders, type Reques
 import { createServer as createHttpsServer } from 'node:https';
 import { connect as netConnect, createServer as createNetServer, Socket, type AddressInfo, type Server } from 'node:net';
 import { describe, test, type TestContext } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 
 import type { Connect, Lookup } from '../../../src/service/capture/egress-proxy.ts';
@@ -562,13 +564,25 @@ describe('size and time', () => {
       };
       more();
     });
-    const before = process.memoryUsage().heapUsed;
+    // What is still held, not what V8 hasn't collected yet.
+    setFlagsFromString('--expose-gc');
+    const collect = runInNewContext('gc') as () => void;
+    const held = (): number => {
+      collect();
+      return process.memoryUsage().heapUsed;
+    };
+    const before = held();
     let peak = 0;
-    const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage().heapUsed - before)), 10);
+    let samples = 0;
+    const timer = setInterval(() => {
+      samples += 1;
+      peak = Math.max(peak, held() - before);
+    }, 50);
     t.after(() => clearInterval(timer));
     const result = await get('http://data.example/', from(port));
     assert.equal(result.ok && result.bytes.length, pieces);
-    assert.ok(peak < 150 * 1024 * 1024, `${Math.round(peak / 1024 / 1024)} MB of heap for a 2 MB answer`);
+    assert.ok(samples > 3, `${samples} samples`);
+    assert.ok(peak < 30 * 1024 * 1024, `${Math.round(peak / 1024 / 1024)} MB of heap for a 2 MB answer`);
   });
 
   test('an answer that says it is over the cap is not read', async (t) => {

@@ -22,7 +22,7 @@ import type { DataLive, SourceKind, WebSource } from '../../../src/shared/data/t
 import { readZip } from '../render/zip-reader.ts';
 import { createDataCheckAdapter } from '../../../src/service/data/check-adapter.ts';
 import { CHANGED_OUTSIDE, ROWS_UNREADABLE } from '../../../src/service/data/accept-rows.ts';
-import { DECISION_SENTENCE } from '../../../src/service/data/page.ts';
+import { DECISION_SENTENCE, OTHER_ROWS } from '../../../src/service/data/page.ts';
 import type { FetchSourceDeps } from '../../../src/service/data/fetch-source.ts';
 import { AGENT_SENTENCES, noRowsSentence, type AgentRefresh } from '../../../src/service/data/agent-refresh.ts';
 import { createRefresh, LOCAL_BY_NAME, NO_VALUES, RUN_GONE, SKIP_SENTENCE } from '../../../src/service/data/refresh.ts';
@@ -454,6 +454,19 @@ test('the fake says what the service says', () => {
   assert.equal(FAKE_LIVE_SENTENCES.busy, AGENT_SENTENCES.busy);
   assert.deepEqual([FAKE_LIVE_SENTENCES.runGone, FAKE_LIVE_SENTENCES.previewAgain], [RUN_GONE, PREVIEW_AGAIN]);
   assert.deepEqual([DATASET_REASON['changed-outside'], DATASET_REASON.unreadable, DATASET_REASON['not-approved'], DATASET_REASON['query-changed'], DATASET_REASON.declined], [CHANGED_OUTSIDE, ROWS_UNREADABLE, DECISION_SENTENCE['not-approved'], DECISION_SENTENCE.changed, DECISION_SENTENCE.declined]);
+});
+
+test('rows of one address never look approved under another: a new address approved without a refresh reads as out of date', async (t) => {
+  const w = await webRig(t);
+  await approve(w.rig);
+  await loaded(w.rig);
+  assert.equal((await view(w.rig)).status, 'fresh');
+  await write(w.rig, [webSet('rates', { url: urlOf('elsewhere') })]);
+  await approve(w.rig);
+  const { status, reason } = await view(w.rig);
+  assert.deepEqual([status, reason, w.seen.length], ['stale', OTHER_ROWS, 1]);
+  await loaded(w.rig);
+  assert.equal((await view(w.rig)).status, 'fresh');
 });
 
 // ---- stopping ----

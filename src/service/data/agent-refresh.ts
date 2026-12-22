@@ -90,7 +90,10 @@ export type AgentRefresh = {
   openRuns: (slug: string) => ReadonlyMap<string, OpenRun>;
   /** The runs stopped within the last hour, for `decideIngest`. */
   stopped: () => ReadonlySet<string>;
-  /** Rows for an open run were kept, held or refused. The history line is the caller's. */
+  /**
+   * Rows for an open run were kept, held or refused. The history line is the caller's. While the agent is still at work a
+   * refused file ends nothing: it may write the CSV or a better file next, for the same values. The turn's end does.
+   */
   settle: (slug: string, runId: string, dataset: DataId, state: 'done' | 'held' | 'failed', message?: string) => void;
   /** Every top-level chat's turn events (`TurnEvents.onSession`). Never throws, never waits. */
   onSession: (event: TurnEvent) => void;
@@ -108,6 +111,8 @@ type Entry = {
   params: readonly (readonly [string, ParamValue])[] | null;
   /** The call got no answer: rows that come still count. */
   unsure: boolean;
+  /** Why the last file for it was refused, while the agent may still write another. */
+  refused: string | null;
 };
 type Run = {
   id: string;
@@ -346,7 +351,9 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
     const asked = open(run).filter((entry) => entry.params !== null);
     if (how === 'finished') {
       const titles = new Map((await pageNow(run)).page.definition.datasets.map((dataset) => [dataset.id, dataset.title]));
-      await fail(run, asked, 'no-rows', (entry) => noRowsSentence(titles.get(entry.id) ?? entry.id));
+      // Their history line was written when the file was refused.
+      for (const entry of asked) if (entry.refused !== null) settle(run, entry, 'failed', entry.refused);
+      await fail(run, asked.filter((entry) => !settled(entry)), 'no-rows', (entry) => noRowsSentence(titles.get(entry.id) ?? entry.id));
       return sendNext(run);
     }
     await fail(run, open(run), how === 'gone' ? 'chat-gone' : 'turn-failed', how === 'gone' ? AGENT_SENTENCES.chatGone : AGENT_SENTENCES.turnFailed);
@@ -392,7 +399,7 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
         by,
         agent,
         started: deps.now(),
-        entries: asks.map(({ dataset, hash, values }) => ({ id: dataset, hash, values, state: 'queued', message: null, params: null, unsure: false })),
+        entries: asks.map(({ dataset, hash, values }) => ({ id: dataset, hash, values, state: 'queued', message: null, params: null, unsure: false, refused: null })),
         sessionId: null,
         deadline: null,
         turn: null,
@@ -470,7 +477,9 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
     settle: (slug, runId, dataset, state, message) => {
       const run = find(slug, runId);
       const entry = run?.entries.find((one) => one.id === dataset);
-      if (run !== undefined && entry !== undefined) settle(run, entry, state, message ?? null);
+      if (run === undefined || entry === undefined) return;
+      if (state === 'failed' && run.turn?.ended !== true) entry.refused = message ?? null;
+      else settle(run, entry, state, message ?? null);
     },
 
     onSession: (event) => {

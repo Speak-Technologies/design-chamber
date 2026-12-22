@@ -117,6 +117,7 @@ export const NEVER_LOADED = "This data hasn't been loaded yet.";
 /** Why a source isn't refreshed, by what the user decided. */
 export const DECISION_SENTENCE = { 'not-approved': 'Not approved for refresh.', changed: 'Query changed: approve to refresh.', declined: 'You declined this query.' } as const;
 const LAST_FAILED = 'The last refresh failed.';
+export const OTHER_ROWS = 'These rows did not come from the approved text. Refresh to load them again.';
 const HELD_QUERY = 'New rows came from a different query. Review them.';
 const HELD_VALUES = 'New rows came from other values than the ones asked for. Review them.';
 
@@ -316,6 +317,8 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       // The line of a refused rows file holds the sentence itself (`ingest.ts`); any other holds a code.
       else if (last?.what === 'failed') set('failed', (last.by === 'agent' ? last.result : failures.get(dataset.id)) ?? LAST_FAILED);
       else if (record === undefined) set('never-loaded');
+      // Rows of another text, or that name none: approving a source doesn't vouch for the rows it already had.
+      else if (status === 'fresh' && record.hash !== live.approvals[dataset.id]?.hash) set('stale', OTHER_ROWS);
       else if (status === 'fresh' && found?.stale === true) set('stale');
     }
     views.push({
