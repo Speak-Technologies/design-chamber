@@ -680,6 +680,7 @@ export type CheckCode =
   | 'board-outside-section'
   | 'board-section-small'
   | 'board-section-empty'
+  | 'board-drawing'
   | 'board-media-missing'
   | 'board-media-case'
   | 'board-media-type'

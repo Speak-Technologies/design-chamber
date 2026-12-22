@@ -24,6 +24,50 @@ const findingsOf = (items: BoardItem[], place?: PlaceFn): CheckFindingData[] => 
 const codes = (findings: readonly CheckFindingData[], code: CheckCode): CheckFindingData[] => findings.filter((f) => f.code === code);
 const only = (items: BoardItem[], code: CheckCode, place?: PlaceFn): CheckFindingData[] => codes(findingsOf(items, place), code);
 
+describe('board-drawing', () => {
+  const art = (id: string, paths: Record<string, unknown>[], layer: Record<string, unknown> = {}, x = 0): BoardItem =>
+    ({ id, type: 'illustration', x, y: 0, w: 100, h: 100, layers: [{ name: 'one', visible: true, paths, ...layer }] }) as unknown as BoardItem;
+  const good = 'M0 0 L100 0 L100 100 Z';
+
+  test('a path that can\'t be read: one warning for the item, naming the layer, the path and why', () => {
+    const hit = only([art('il_1', [{ d: good }, { d: 'M0 0 K5 5' }, { d: 'oops' }])], 'board-drawing');
+    assert.equal(hit.length, 1);
+    assert.deepEqual(hit[0]?.board?.ids, ['il_1']);
+    assert.equal(hit[0]?.params?.field, 'path');
+    assert.equal(hit[0]?.detail, 'Layer 1, path 2: The path data has something that is not a path command at character 6.');
+  });
+
+  test('a colour name the board doesn\'t know: one warning naming each once; palette names, hex and tokens pass', () => {
+    const hit = only([art('il_1', [{ d: good, fill: 'crimson', stroke: 'teal' }, { d: good, fill: 'crimson' }])], 'board-drawing');
+    assert.equal(hit.length, 1);
+    assert.equal(hit[0]?.params?.field, 'colour');
+    assert.equal(hit[0]?.detail, '"crimson", "teal"');
+    assert.equal(only([art('il_2', [{ d: good, fill: 'terracotta', stroke: 'yellow' }, { d: good, fill: '#123456', stroke: 'token:--brand' }])], 'board-drawing').length, 0);
+    assert.equal(only([art('il_3', [{ d: good }], { recolor: 'mauve' })], 'board-drawing')[0]?.detail, '"mauve"');
+  });
+
+  test('what is not drawn is not reported: a hidden layer, a colour a recolour replaces', () => {
+    assert.equal(only([art('il_1', [{ d: 'oops', fill: 'crimson' }], { visible: false })], 'board-drawing').length, 0);
+    assert.equal(only([art('il_2', [{ d: good, fill: 'crimson' }], { recolor: 'blue' })], 'board-drawing').length, 0);
+  });
+
+  test('both faults make one warning, and many colours are counted, not listed', () => {
+    const paths = ['aa', 'bb', 'cc', 'dd', 'ee'].map((fill) => ({ d: good, fill }));
+    assert.equal(only([art('il_1', paths)], 'board-drawing')[0]?.detail, '"aa", "bb", "cc" and 2 more');
+    const both = only([art('il_2', [{ d: good, fill: 'crimson' }, { d: 'oops' }])], 'board-drawing');
+    assert.equal(both.length, 1);
+    assert.equal(both[0]?.params?.field, 'path');
+  });
+
+  test('past 5 drawings: one "and N more"', () => {
+    const many = Array.from({ length: CHECK_FINDINGS_PER_CODE + 3 }, (_, n) => art(`il_${n}`, [{ d: 'oops' }], {}, n * 200));
+    const hit = only(many, 'board-drawing');
+    assert.equal(hit.length, CHECK_FINDINGS_PER_CODE + 1);
+    assert.ok(isMoreFinding(hit.at(-1) as CheckFindingData));
+    assert.equal(hit.at(-1)?.params?.count, 3);
+  });
+});
+
 describe('board-overlap', () => {
   test('two stickies sharing half their area overlap; a quarter does not', () => {
     const hit = only([sticky('st_1', 0, 0), sticky('st_2', 100, 0)], 'board-overlap');

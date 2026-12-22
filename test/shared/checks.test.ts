@@ -787,7 +787,7 @@ test('Phase 4: a forged severity or message in check.json cannot change what the
 });
 
 // ---- Phase 4 whiteboard (documentation/specs/phase-4-whiteboard-technical.md AD-26), W-T0 ----
-test('whiteboard: the 20 board codes exist with the severities of the AD-26 table, and each reads without params', () => {
+test('whiteboard: the 21 board codes exist with the severities of the AD-26 table, and each reads without params', () => {
   const expected: Record<string, 'error' | 'warning' | 'info'> = {
     'board-invalid': 'error',
     'board-problem': 'warning',
@@ -803,6 +803,7 @@ test('whiteboard: the 20 board codes exist with the severities of the AD-26 tabl
     'board-outside-section': 'warning',
     'board-section-small': 'warning',
     'board-section-empty': 'info',
+    'board-drawing': 'warning',
     'board-media-missing': 'error',
     'board-media-case': 'error',
     'board-media-type': 'error',

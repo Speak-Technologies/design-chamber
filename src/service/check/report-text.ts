@@ -860,6 +860,12 @@ export const boardSentence = (finding: CheckFinding, page: string, slug: string)
       return `Section ${a} is too small for its ${plainNum(p.count)} items. Remove its w and h so it grows.`;
     case 'board-section-empty':
       return `Section ${a} is empty.`;
+    case 'board-drawing': {
+      if (finding.detail === undefined) return finding.message;
+      const detail = cleanDetail(stripInvisible(finding.detail), 200);
+      if (p.field === 'colour') return `${a} uses colours the board doesn't have (${detail}), so they are drawn in ink. Use palette names or #rrggbb.`;
+      return `${a} shows as a grey box. ${detail.replace(/\.$/, '')}. Fix its paths.`;
+    }
     case 'board-media-cap': {
       const what = p.field === 'video' ? 'a video' : p.field === 'svg' ? 'an SVG picture' : 'a picture';
       if (p.field === 'files') return `The board names ${plainNum(p.count)} pictures and videos, over the limit of ${plainNum(p.max)}. Remove some, so new uploads aren't refused.`;

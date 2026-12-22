@@ -716,6 +716,10 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) => `A section is too small for its ${f.params?.count === undefined ? '' : `${num(f.params.count)} `}items. Remove its w and h so it grows.`,
   },
   'board-section-empty': { severity: 'info', sentence: () => 'A section is empty.' },
+  'board-drawing': {
+    severity: 'warning',
+    sentence: (f) => (f.params?.field === 'colour' ? "A drawing uses a colour the board doesn't have, so it is drawn in ink." : "A drawing has a path that can't be read, so it shows as a grey box."),
+  },
   'board-media-missing': {
     severity: 'error',
     // `file` is board.json when the `src` itself can't be reported: not under assets/ (or a path that leaves the

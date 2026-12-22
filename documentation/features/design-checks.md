@@ -642,6 +642,7 @@ the file, never by its title), the item ids and the line in `board.json`:
 | `board-text-clipped` | warning | text cut off: a `"fit": "fixed"` sticky, a shape, or an auto sticky even at its smallest text |
 | `board-text-tiny` | warning | text under 10 units tall at 100% |
 | `board-contrast` | warning | text against what is behind it (the item, else its section, else the board) under the contrast it needs, in the light or the dark rendering; the sentence says which |
+| `board-drawing` | warning | a drawing with a path that can't be read (it shows as a grey box; the sentence gives the layer and path), else one that names a colour neither palette has (drawn in ink). One warning per drawing |
 | `board-connector-loose` | warning | an end names a missing item, a free end lies more than 24 units from every item, or both ends are free |
 | `board-connector-crosses` | note | a connector runs through an item it doesn't join (sections are left out) |
 | `board-far` | warning | an item more than 40,000 units from the middle of its page |
