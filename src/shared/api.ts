@@ -602,10 +602,12 @@ export type EditRequest =
       notes: string[];
       /**
        * Replace one place only (WP-C6): the match at `index` in `findInSource(...).matches` of `file` (document order,
-       * locked matches counted). With it, `files` is that one file, `notes` is empty and `expectCount` is 1. Without
-       * it, Replace all.
+       * locked matches counted), or in `findInDrawings(...).matches` for `drawings.json`. With it, `files` is that one
+       * file, `notes` is empty and `expectCount` is 1. Without it, Replace all.
        */
       at?: { file: string; index: number };
+      /** The walls whose drawings are replaced too (canvas only): sent exactly when `files` names `drawings.json`. */
+      drawings?: string[];
     };
 
 /** Every `EditRequest` op name. */

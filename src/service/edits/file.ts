@@ -19,9 +19,11 @@ import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
 import { isMediaAssetRel } from '../../shared/media-sniff.ts';
 import { checkPatch, LAYOUT_FILE, patchOf, type PatchOp } from '../../shared/layout-json.ts';
 import {
+  BOARD_FILE_BYTES_MAX,
   BOARDS_MAX,
   COMMENT_ID_PATTERN,
   COMMENTS_MAX,
+  DRAWINGS_FILE,
   EDIT_ID_PATTERN,
   EDITS_FILE_MAX_BYTES,
   HAND_EDIT_QUOTE_MAX,
@@ -147,6 +149,9 @@ export const isEditableRel = (rel: string): boolean => rel === 'index.html' || r
 
 /** Phase 4: layout.json, written only by op `layout` (and its undo); never a text, splice or move place. */
 export const isLayoutRel = (rel: string): boolean => rel === LAYOUT_FILE;
+
+/** A canvas's drawings.json: written here only by op `replace-text` (and its undo); every other change is a drawings save. */
+export const isDrawingsRel = (rel: string): boolean => rel === DRAWINGS_FILE;
 
 /** A ledger entry's `file`: an editable file or design.json (screen-list edits). */
 const isLedgerFile = (value: unknown): value is string => typeof value === 'string' && (value === 'design.json' || isEditableRel(value));
@@ -275,7 +280,9 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       const find = quote(value.find);
       const replace = quote(value.replace);
       if (find === null || find === '' || replace === null || !isCount(value.count) || value.count < 1 || !isCount(value.screens, SCREENS_MAX)) return null;
-      return { ...base, kind: 'replace-text', find, replace, count: value.count, screens: value.screens };
+      const { drawings } = value;
+      if (drawings !== undefined && (!isCount(drawings, value.count) || drawings < 1)) return null;
+      return { ...base, kind: 'replace-text', find, replace, count: value.count, screens: value.screens, ...(drawings === undefined ? {} : { drawings }) };
     }
     // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
     // which tells the agent nothing, reports itself) adds no entry.
@@ -331,15 +338,16 @@ export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => 
     }
     case 'splices': {
       const { file, runs, afterSha, beforeSha } = value;
-      // Only what a Replace writes: the page's entry or a screen file, never tokens.css or a stylesheet.
-      if (typeof file !== 'string' || !(file === 'index.html' || screenIdOfFile(file) !== null) || !isSha(afterSha) || !isSha(beforeSha)) return null;
+      // Only what a Replace writes: the page's entry, a screen file or a canvas's drawings, never tokens.css or a stylesheet.
+      if (typeof file !== 'string' || !(file === 'index.html' || screenIdOfFile(file) !== null || isDrawingsRel(file)) || !isSha(afterSha) || !isSha(beforeSha)) return null;
+      const longest = isDrawingsRel(file) ? BOARD_FILE_BYTES_MAX : SOURCE_TEXT_MAX;
       if (!Array.isArray(runs) || runs.length === 0 || runs.length > UNDO_RUNS_MAX) return null;
       const parsed: SpliceRun[] = [];
       let end = 0;
       for (const run of runs) {
         if (!isObj(run)) return null;
         const { start, inserted, removed } = run;
-        if (!isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX) || typeof removed !== 'string' || removed.length > UNDO_REMOVED_MAX) return null;
+        if (!isCount(start, longest) || !isCount(inserted, longest) || typeof removed !== 'string' || removed.length > UNDO_REMOVED_MAX) return null;
         // Ascending and apart: undo rebuilds the file from the front, so every offset must follow the one before.
         if (start < end) return null;
         end = start + inserted;

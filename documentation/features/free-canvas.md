@@ -141,6 +141,17 @@ is left off when the wall is zoomed out so it doesn't cover the note). The user 
 remove it; the change is stored in `layout.json` under `noteEdits` and the agent's file is never touched. From then on
 the agent's own later text or place for that note is ignored, and `design_check` says the user edited it.
 
+**Find and replace in drawings** (`drawings.json`, what the user draws over the screens) covers drawn text, shape labels,
+table cells and connector labels, on this wall or on all walls ("This screen" leaves them out). They are listed as "Drawing on
+<wall>".
+
+- Screens, notes and drawings are replaced in one edit: all of it is saved or none of it, with one version and one Undo.
+- Only the found words change in the file. Everything else in it stays as it was written, the agent's own keys included.
+- A locked drawing, or one in a locked group, is found and left as it is. Words in a mention are not searched.
+- If the drawings changed since the search, nothing is replaced and Find asks to search again. Undo needs the files as the
+  Replace left them, so something drawn after it has to be undone first.
+- Refused with a sentence: words longer than their place holds, a drawn text left with no words, a file from a newer version.
+
 **Find and replace** (WP-C6) also searches the text of notes and stickies on the chosen walls (never a section title or
 a note the user deleted). Replace all writes the user's notes in place and the agent's notes as the user's edit
 (`noteEdits`), in the same version and Undo as the screens it changes; a note it would leave empty or make too long

@@ -54,7 +54,7 @@ import { folderErrorSentence } from '../root.ts';
 import { screensStampOf, viewportsShaOf } from '../store.ts';
 import { ensureVersionsService, toSummary, VERSION_BYTES_WORDS, VERSION_FILES_WORDS, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
-import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
+import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isDrawingsRel, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
 import { readLayoutFile } from '../layout-file.ts';
 import type { OpInput, OpModules, OpPlan, PlannedStep } from './op-module.ts';
 import { cssOp, parseCssRequest } from './ops-css.ts';
@@ -318,8 +318,8 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
       if (op === 'layout' || op === 'wall') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
       // A shared rule (WP-C5b, T7): one of the design's own stylesheets, never system/ or tokens.css.
       if ((op === 'style' || op === 'css') && isDesignStylesheetRel(step.rel)) return true;
-      // Replace all (AD-H7, T5): the page's entry or listed screens, and layout.json for the notes' text on a canvas.
-      if (op === 'replace-text' && isLayoutRel(step.rel)) return record.design.kind === 'canvas';
+      // Replace all (AD-H7, T5): the page's entry or listed screens; on a canvas also layout.json for the notes' text, and drawings.json.
+      if (op === 'replace-text' && (isLayoutRel(step.rel) || isDrawingsRel(step.rel))) return record.design.kind === 'canvas';
       // Text, style, element, media, link, replace and token edits only ever write an artboard's own file (AD-H2, AD-H6, AD-H7, T7).
       if (op === 'text' || op === 'style' || op === 'css' || op === 'element' || op === 'media' || op === 'goto' || op === 'replace-text' || op === 'use-token') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
@@ -456,7 +456,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       if (!isOwnTrashPlace(place, slug)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
       return { abs: await resolvePlainTarget(await trashDir(), [place.slice(TRASH_PREFIX.length)], { allowAbsent }), rel: null };
     }
-    if (!isEditableRel(place) && !isLayoutRel(place) && !isDesignStylesheetRel(place) && !isMediaAssetRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
+    if (!isEditableRel(place) && !isLayoutRel(place) && !isDrawingsRel(place) && !isDesignStylesheetRel(place) && !isMediaAssetRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
     return { abs: await resolvePlainTarget(dir, place.split('/'), { allowAbsent }), rel: place };
   };
 
@@ -466,8 +466,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
     if (rel === null) return;
     run.written.push([rel, bytes]);
     run.files.add(rel);
-    // A media file added under assets/ (op `media`) is not the file the page edits, so it never sets a stamp.
-    if (bytes !== null && !isMediaAssetRel(rel)) {
+    // A media file added under assets/ (op `media`) and the drawings are not the file the page edits, so they never set a stamp.
+    if (bytes !== null && !isMediaAssetRel(rel) && !isDrawingsRel(rel)) {
       if (rel === 'tokens.css') run.stamps.tokens = sha256(bytes);
       else run.stamps.file = sha256(bytes);
     }
