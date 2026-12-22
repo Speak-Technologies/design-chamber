@@ -365,6 +365,7 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     const screens = detail?.screens ?? [];
     const state = detail === null ? 'loading' : screens.length === 0 ? (detail.unreadable !== null ? 'unreadable' : 'empty') : 'ready';
     el.dataset.state = state;
+    if (state !== 'ready') setList(false);
     const listing = oneAtATime && picked === null && state === 'ready';
     el.dataset.view = listing ? 'list' : 'wall';
     message.replaceChildren();
