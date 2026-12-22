@@ -74,9 +74,10 @@ exists and has that part, one open at a time. A forged message can at most open 
 user's folder.
 
 The wall passes the message's `ref` alone to the opener, in Play and on the Present stage, never in Edit mode. The
-opener leaves an open request with the slug only; `POST /open-request` takes a design as before and, for any other
-item, only a data page that passes the data routes' guard (slug pattern, inside the designs folder, the folder's type).
-A missing folder answers 404, an item of a newer build or another type 409, and nothing is left for the rail.
+opener leaves an open request with the slug only; `POST /open-request` takes a design as before and any other
+item this build opens (a data page, or a whiteboard from its chat card) once the item store's guard has judged it (slug
+pattern, inside the designs folder, the folder's type). A missing folder answers 404, an item of a newer build 409, and
+nothing is left for the rail. The page has already asked for the data page and the part, so a `ref` never opens a board.
 
 ## On a whiteboard
 

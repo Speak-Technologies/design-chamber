@@ -141,8 +141,11 @@
   opacity: 1;
 }
 [data-picture='ready'] {
-  border-style: solid;
   overflow: hidden;
+}
+/* Only the small thumbnails have a line all round (dashed while they hold a mark); a card's picture has none. */
+:is(.dc-unknown-thumb-row, .dc-rail-mark-thumb)[data-picture='ready'] {
+  border-style: solid;
 }
 [data-picture='ready'] > .dc-unknown-mark,
 [data-picture='ready'] > svg {

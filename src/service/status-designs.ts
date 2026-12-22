@@ -1,15 +1,16 @@
-// The rows of Work Status (documentation/specs/phase-1-5-sdk-2-7.md §U5.3): which designs the
-// chat's status frame lists, and what it says about each. Answered from memory: the design index
-// for the list, the activity tracker for the linked agent, this module's own change-hub listener
-// for the last file an agent wrote, and the checks service (memoised, under a short read budget)
-// for the counts. Nothing here reads a design folder or a request-supplied path: `directory` and
-// `session` are only compared with what the index already holds.
+// The rows of Work Status (documentation/specs/phase-1-5-sdk-2-7.md §U5.3): which designs, whiteboards and
+// data pages the chat's status frame lists, and what it says about each. Answered from memory: the design index
+// for the designs, the last items list the item store gave (read in the background, waited for only
+// briefly), the activity tracker for the linked agent, this module's own change-hub listener for the
+// last file an agent wrote, and the checks service (memoised, under a short read budget) for the
+// counts. Nothing here reads a request-supplied path: `directory` and `session` are only compared
+// with what the index and the items list already hold.
 
 import { basename } from 'node:path/posix';
 
-import type { ChecksResponse, StatusAgentState, StatusDesignRow, StatusDesignsQuery, StatusDesignsResponse } from '../shared/api.ts';
+import type { ChecksResponse, KnownArtifactSummary, StatusAgentState, StatusDesignRow, StatusDesignsQuery, StatusDesignsResponse } from '../shared/api.ts';
 import { RESTORE_QUIET_MS, agentFiles } from '../shared/build-activity.ts';
-import { STATUS_CHECK_READ_MS, STATUS_INDEX_WAIT_MS, STATUS_RECENT_MS, STATUS_ROWS_MAX, WRITING_WINDOW_MS } from '../shared/limits.ts';
+import { STATUS_CHECK_READ_MS, STATUS_INDEX_WAIT_MS, STATUS_ITEMS_TTL_MS, STATUS_RECENT_MS, STATUS_ROWS_MAX, WRITING_WINDOW_MS } from '../shared/limits.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import type { DesignSummary } from '../shared/types.ts';
 import type { ServiceContext } from './context.ts';
@@ -27,6 +28,9 @@ export type StatusPickInput = {
   now: number;
 };
 
+/** What a row needs to know about an item, whichever store holds it. */
+export type StatusCandidate = Pick<DesignSummary, 'slug' | 'title' | 'updated' | 'pending' | 'openComments' | 'sessionId' | 'handoffSessionId' | 'projectDirectory'> & Pick<StatusDesignRow, 'kind'>;
+
 const timeOf = (iso: string): number => {
   const at = Date.parse(iso);
   return Number.isNaN(at) ? 0 : at;
@@ -39,9 +43,9 @@ const timeOf = (iso: string): number => {
  * project cannot be placed in it and is left out, unless it is this chat's. `picked` is cut at
  * `STATUS_ROWS_MAX`; `total` counts every match.
  */
-export const pickStatusDesigns = (designs: readonly DesignSummary[], input: StatusPickInput): { picked: DesignSummary[]; total: number } => {
+export const pickStatusDesigns = <T extends StatusCandidate>(designs: readonly T[], input: StatusPickInput): { picked: T[]; total: number } => {
   const { directory, sessionId, working, now } = input;
-  const ranked: { design: DesignSummary; rank: 0 | 1 | 2 }[] = [];
+  const ranked: { design: T; rank: 0 | 1 | 2 }[] = [];
   for (const design of designs) {
     // B16-3: the coding chat a design was handed off to lists it first too.
     const here = sessionId !== null && (design.sessionId === sessionId || design.handoffSessionId === sessionId);
@@ -83,6 +87,8 @@ export type StatusContext = Pick<ServiceContext, 'hub' | 'designIndex' | 'activi
 export type StatusDesignsDeps = {
   /** The design's check state (the checks service's `get`). May reject or be slow. */
   checksFor(slug: string): Promise<ChecksResponse>;
+  /** The whiteboards and data pages to list beside the designs, read from the item store. May reject or be slow. */
+  items?(): Promise<KnownArtifactSummary[]>;
   /** Epoch ms; tests inject it. */
   now?: () => number;
   indexWaitMs?: number;
@@ -149,7 +155,28 @@ export const createStatusDesigns = (ctx: StatusContext, deps: StatusDesignsDeps)
   });
   ctx.onDispose(off);
 
-  const checksOf = async (design: DesignSummary): Promise<StatusDesignRow['checks']> => {
+  // The other items: the last list, refreshed in the background once it is `STATUS_ITEMS_TTL_MS` old and waited for
+  // no longer than a check read, so a slow disk never holds the designs back. A failed read keeps the last list.
+  const items: { at: number; rows: StatusCandidate[]; loading: Promise<void> | null } = { at: Number.NEGATIVE_INFINITY, rows: [], loading: null };
+  const itemRows = async (): Promise<StatusCandidate[]> => {
+    if (deps.items === undefined) return [];
+    if (items.loading === null && now() - items.at >= STATUS_ITEMS_TTL_MS) {
+      items.loading = deps
+        .items()
+        .then(
+          (all) => void (items.rows = all.map(({ slug, type, title, updated, pending, openComments, sessionId, projectDirectory }) => ({ slug, kind: type, title, updated, pending, openComments, sessionId, projectDirectory }))),
+          (error: unknown) => ctx.log.warn('status.items-failed', { error: error instanceof Error ? error.message : String(error) }),
+        )
+        .finally(() => {
+          items.at = now();
+          items.loading = null;
+        });
+    }
+    if (items.loading !== null) await within(items.loading, checkReadMs);
+    return items.rows;
+  };
+
+  const checksOf = async (design: StatusCandidate): Promise<StatusDesignRow['checks']> => {
     // The row shows no check part for a design with nothing written yet.
     if (design.pending) return null;
     const read = await within(deps.checksFor(design.slug), checkReadMs);
@@ -161,7 +188,7 @@ export const createStatusDesigns = (ctx: StatusContext, deps: StatusDesignsDeps)
       try {
         if (!(await ctx.designIndex.ready(indexWaitMs))) return NONE;
         const at = now();
-        const { picked, total } = pickStatusDesigns(ctx.designIndex.all(), {
+        const { picked, total } = pickStatusDesigns([...ctx.designIndex.all(), ...(await itemRows())], {
           directory: query.directory === undefined || query.directory === '' ? null : query.directory,
           sessionId: query.session === undefined || query.session === '' ? null : query.session,
           working: new Set(ctx.activity.working().map((activity) => activity.sessionId)),

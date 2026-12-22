@@ -75,6 +75,7 @@ export const createDataAdapter = (deps: DataAdapterDeps = {}): ArtifactAdapter =
   return {
     spec,
     fileClass: dataFileClass,
+    contentFile: DATA_JSON_FILE,
     summarize: (dir) => summarizeData(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); data.json follows.
     scaffold: () => [{ rel: DATA_JSON_FILE, bytes: new TextEncoder().encode(scaffoldDataText()) }],

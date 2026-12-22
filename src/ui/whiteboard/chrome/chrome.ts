@@ -68,6 +68,9 @@ export const initialChromeState = (layout: ChromeState['layout'], mode: ChromeSt
   readOnlyReason: null,
 });
 
+/** The least room between the toolbar and the zoom group beside it, in px (`--dc-s2`). */
+const ZOOM_GAP = 8;
+
 export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
   let state = options.initial;
   const popupHost = (): HTMLElement => options.popupHost ?? document.body;
@@ -107,6 +110,15 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
     pins?.update(state);
   };
 
+  /**
+   * The page's zoom group sits in the corner beside the centred toolbar. When the board is too narrow for both (the
+   * comments are open beside it), it goes on its own row above, as on the rail, instead of covering the toolbar's end.
+   */
+  const placeZoom = (): void => {
+    const besideNeeds = toolbar.el.offsetWidth + 2 * (controls.zoom.offsetWidth + ZOOM_GAP);
+    el.dataset.zoom = besideNeeds > bottom.clientWidth ? 'above' : 'beside';
+  };
+
   // The chrome measures the space it has: the rail's width changes without the host telling us.
   let observer: ResizeObserver | null = null;
   if (typeof ResizeObserver === 'function') {
@@ -118,8 +130,11 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
         state = { ...state, width };
         paint();
       }
+      placeZoom();
     });
     observer.observe(el);
+    // The toolbar grows when a selection adds its button.
+    observer.observe(toolbar.el);
   }
 
   paint();

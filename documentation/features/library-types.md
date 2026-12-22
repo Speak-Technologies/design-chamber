@@ -36,6 +36,8 @@ references. The folder stays byte for byte as it was, also when the watcher sees
 still works, so the user can look at the files.
 
 ## What a known item keeps
+- **Updated** on an item is the later of `updated` in `artifact.json` and the time its content file (`board.json`,
+  `data.json`) last changed, so an edit by the agent shows even when it leaves `artifact.json` alone.
 - `artifact.json` is the agent's file: `schema`, `type`, `title`, and optionally `updated`, `systemChoice` and
   `folderRequest`. Keys the service doesn't know are kept, in their order, on every write.
 - `.chamber/artifact-state.json` is the service's own record: the type, when it was made, the brief, the linked

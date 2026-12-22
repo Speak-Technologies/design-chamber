@@ -71,7 +71,7 @@ export const mountDirectionPick = (root: HTMLElement, ctx: BlockContext, questio
     const preview = mountPreview({
       client: ctx.client,
       slug: option.slug,
-      kind: null,
+      mark: null,
       onView: (view) => {
         tile.missing = view?.state === 'note' && view.reason === 'missing';
         el.setAttribute('aria-label', nameOf(option, tile));

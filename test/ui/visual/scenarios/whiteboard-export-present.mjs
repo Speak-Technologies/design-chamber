@@ -22,6 +22,19 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.waitFor('return !!doc.querySelector("[data-slug=\\"sprint-retro\\"]")', 'the boards in the library');
     return p;
   };
+  // Present on a chat card or in Work Status: the rail opens the board already presenting.
+  if (part('request')) {
+    const tag = 'rail-480-dark-wb-present-request';
+    console.log(tag);
+    const p = await openPage({ width: 480, height: 900, surface: 'panel', theme: 'dark', label: tag, query: '&ship=whiteboard' });
+    await p.route('DELETE /open-request', { status: 200, body: { request: { slug: 'sprint-retro', intent: 'present', created: new Date().toISOString() } } });
+    await p.host(`${ITEM}.seed(); true`);
+    await checkSoon(() => p.guest('return !!doc.querySelector(".dc-wb-present")'), `${tag}: the board opens presenting`);
+    await sleep(300);
+    await p.shot(tag);
+    await p.close();
+  }
+
   const openBoard = async (p, slug) => {
     await p.click(`[data-slug="${slug}"] button`);
     await p.waitFor('return doc.querySelector(".dc-wb-chrome")?.getAttribute("aria-busy") === "false"', `${slug} to load`);

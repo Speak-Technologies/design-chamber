@@ -263,7 +263,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       projectDirectory: null,
       openComments: 0,
       thumb: { state: 'pending', key: null },
-      facts: { pending: text === null, counts: [], warnings: [] },
+      facts: { pending: text === null, counts: text === null ? [] : [{ label: 'board pages', n: 2 }, { label: 'items', n: 9 }], warnings: [] },
       warnings: [],
       ...extra,
     };

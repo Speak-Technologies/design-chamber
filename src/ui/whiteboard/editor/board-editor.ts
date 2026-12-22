@@ -108,7 +108,7 @@ import {
 } from './editor-model.ts';
 
 /** `parts`: what the editor is made of, for the visual harness's scenario (never read by the app). */
-export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc; media: MediaLayer; insert: InsertTool; crop: CropController } };
+export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promise<boolean>; startPresent: () => void; parts: { view: BoardView; tools: BoardTools; doc: BoardDoc; media: MediaLayer; insert: InsertTool; crop: CropController } };
 
 /** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
 const LEAVE_WAIT_MS = 4000;
@@ -1176,6 +1176,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     });
   };
 
+  /** Opened from a chat card or Work Status to Present: it starts once the board is on screen. */
+  let pendingPresent = ctx.startIn === 'present';
+  const presentWhenReady = (): void => {
+    const { phase } = doc.state();
+    if (!pendingPresent || phase === 'loading') return;
+    // A board that can't be shown says why itself, and does not start by surprise once it is fixed.
+    pendingPresent = false;
+    if (phase === 'ready') startPresent();
+  };
   const startPresent = (): void => {
     if (presenting !== null || pageId === null || doc.state().board === null) return;
     diagrams.settle();
@@ -1479,6 +1488,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     doc.subscribe((state) => {
       sync(state);
       dataParts.itemsChanged();
+      presentWhenReady();
     }),
   );
   // A picture or video changed on disk (the agent wrote it, a restore brought it back): read it again.
@@ -1500,8 +1510,13 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   paintTitle();
   syncLink();
   sync(doc.state());
+  presentWhenReady();
 
   return {
+    startPresent: () => {
+      pendingPresent = true;
+      presentWhenReady();
+    },
     parts: { view, tools, doc, media, insert, crop },
     beforeLeave: async () => {
       // First, so the wait for the last save below includes these words.

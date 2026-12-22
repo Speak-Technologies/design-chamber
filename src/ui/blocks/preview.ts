@@ -6,9 +6,8 @@
 import { mountSpinner } from '@openchamber/sdk/ui';
 
 import type { ServiceClient } from '../../guest/service-client.ts';
-import type { DesignKind } from '../../shared/types.ts';
 import { h } from '../components/dom.ts';
-import { icon } from '../components/icons.ts';
+import { icon, markIcon } from '../components/icons.ts';
 import { previewOf, type PreviewView } from '../model/block-view-model.ts';
 
 export type PreviewHandle = { el: HTMLElement; dispose: () => void };
@@ -16,11 +15,14 @@ export type PreviewHandle = { el: HTMLElement; dispose: () => void };
 export type PreviewOptions = {
   client: Pick<ServiceClient, 'thumbnail'>;
   slug: string;
-  /** Picks the icon when there is no image; null when the kind is not known (a generic image icon). */
-  kind: DesignKind | null;
+  /** The type's mark, shown when there is no image; null when the type is not known (a generic image icon). */
+  mark: string | null;
   /** Every state the preview settles on, so a tile can name it (a missing design). */
   onView?: (view: PreviewView | null) => void;
 };
+
+/** The preview's place for something with no picture of its own (a design system, an item this build can't open): its mark. */
+export const markPreview = (mark: string): HTMLElement => h('div', { class: 'dcb-preview', 'data-state': 'mark', 'aria-hidden': 'true' }, markIcon(mark, 28));
 
 export const mountPreview = (options: PreviewOptions): PreviewHandle => {
   const el = h('div', { class: 'dcb-preview', 'data-state': 'loading', 'aria-hidden': 'true' });
@@ -46,8 +48,7 @@ export const mountPreview = (options: PreviewOptions): PreviewHandle => {
       return;
     }
     el.dataset.state = view.reason === 'missing' ? 'missing' : 'note';
-    const glyph = view.reason === 'missing' ? 'alert' : options.kind ?? 'image';
-    el.replaceChildren(h('span', { class: 'dcb-preview-note' }, icon(glyph, 20), h('span', { class: 'dcb-preview-text' }, view.text)));
+    el.replaceChildren(h('span', { class: 'dcb-preview-note' }, view.reason === 'missing' ? icon('alert', 20) : options.mark === null ? icon('image', 20) : markIcon(options.mark, 20), h('span', { class: 'dcb-preview-text' }, view.text)));
     options.onView?.(view);
   };
 

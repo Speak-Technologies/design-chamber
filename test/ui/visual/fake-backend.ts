@@ -794,7 +794,11 @@ export const createFakeBackend = (): FakeBackend => {
       return filing === undefined ? { slug: unique, chip } : { slug: unique, chip, filing };
     },
     // ---- end Phase 2.6 F2 ----
-    'GET /designs/:slug': ({ params }) => detail(params.slug ?? '', get(params.slug)),
+    'GET /designs/:slug': ({ params }) => {
+      // As the real service: an item that is not a page or canvas is refused here, whatever its type.
+      if (artifactList.some((item) => item.slug === params.slug)) throw new ServiceError('conflict', 'That item isn’t a design.');
+      return detail(params.slug ?? '', get(params.slug));
+    },
     'PATCH /designs/:slug': ({ params, body }) => {
       const rec = get(params.slug);
       if (body.title !== undefined) rec.design.title = body.title;
@@ -870,6 +874,8 @@ export const createFakeBackend = (): FakeBackend => {
       return { text, bytes: text.length, sha256: sourceHash(text), utf8: true, link: false };
     },
     'GET /designs/:slug/thumbnail': ({ params }) => {
+      // A data page (a whiteboard's own fake answers first): the harness takes no picture of it.
+      if (artifactList.some((item) => item.slug === params.slug)) return { state: 'unavailable', key: null, message: 'No Chrome or Edge was found.' };
       const rec = get(params.slug);
       if (rec.thumb === 'ready') return { state: 'ready', key: `${params.slug}:${rec.rev}`, png: drawThumb(rec.palette, rec.design.kind), width: 320, height: 200 };
       if (rec.thumb === 'unavailable') return { state: 'unavailable', key: null, message: 'No Chrome or Edge was found, so this shows a live preview.' };

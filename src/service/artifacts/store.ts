@@ -79,6 +79,8 @@ export type ItemRead = {
   warnings: DesignWarning[];
   /** artifact.json's modified time, the `updated` fallback. */
   artifactTime: IsoDate;
+  /** When the type's content file last changed; null for none (or a link). */
+  contentTime: IsoDate | null;
 };
 
 /** Where a slug is and what it is. Designs are the design store's; this store only says so. */
@@ -408,7 +410,9 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
     const spec = specOf(type);
     const adapter = adapterOf(type);
     const typeFacts = await summarize(adapter, dir, state, slug);
-    return { as: 'known', read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime } };
+    const content = adapter.contentFile === undefined ? null : await lstat(path.join(dir, adapter.contentFile)).catch(() => null);
+    const contentTime = content?.isFile() ? isoOf(content.mtimeMs) : null;
+    return { as: 'known', read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime, contentTime } };
   };
 
   const thumbOf = (slug: string): { state: ThumbState; key: string | null } => {
@@ -420,12 +424,18 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
     }
   };
 
+  /** The agent edits the content file and rarely touches artifact.json, so the later of the two is the last update. */
+  const updatedOf = ({ parsed, artifactTime, contentTime }: ItemRead): IsoDate => {
+    const named = parsed.contract.updated ?? artifactTime;
+    return contentTime !== null && Date.parse(contentTime) > Date.parse(named) ? contentTime : named;
+  };
+
   const summaryOf = (read: ItemRead): KnownArtifactSummary => ({
     slug: read.slug,
     type: read.type,
     title: read.parsed.contract.title,
     created: read.state.created,
-    updated: read.parsed.contract.updated ?? read.artifactTime,
+    updated: updatedOf(read),
     pending: read.facts.pending,
     sessionId: read.state.sessionId,
     projectDirectory: read.state.projectDirectory,

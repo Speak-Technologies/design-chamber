@@ -1020,7 +1020,7 @@ check and router; PR 1 registered a graceful stub for each and the sibling branc
 
 | Method & path | Request | Response | Owner branch |
 |---|---|---|---|
-| `POST /open-request` | `{ slug, intent?: "view"\|"comment" }` | `{ ok:true }`; slug regex then store lookup (404 "That design is no longer in your Designs folder."); replaces the slot and emits an `open` change event (§10.11) | seams (PR 1), in `routes/chat.ts` |
+| `POST /open-request` | `{ slug, intent?: "view"\|"comment" }` | `{ ok:true }`; slug regex then store lookup (404 "That design is no longer in your Designs folder."); any item type this build opens is taken, an unknown item answers 409; replaces the slot and emits an `open` change event (§10.11) | seams (PR 1), in `routes/chat.ts` |
 | `POST /session-events` | the SDK `GuestSessionEventRequest`, read with `readSessionEventRequest` | exactly `{ ok:true }` before any work; 400 for a body that is not a session event; an event type we did not ask for, or a session id that is empty, over `SESSION_ID_MAX` or holds a control character → `{ ok:true }`, dropped. An accepted event is queued for the chip linker (§10.5) first, then for turn events (§9.11) | `feat/turn-events`; linking `feat/sdk-2-7` |
 | `POST /mentions/search` | `{ query, directory }` | `{ items: [{ id: slug, title ≤ 120, subtitle ≤ 120 }] }` ≤ 20, from memory only (§9.14) | `feat/design-mentions` |
 | `POST /mentions/resolve` | `{ id }` | `{ text }` ≤ 16 000; 400 for a non-slug, 404 when the design is gone | `feat/design-mentions` |

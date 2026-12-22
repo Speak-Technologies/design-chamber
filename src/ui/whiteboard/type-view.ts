@@ -14,7 +14,7 @@ import type { ItemContext, ItemView, TypeView } from '../types/registry.ts';
 import { startBoardEditor } from './editor/board-editor.ts';
 
 /** Starts the board editor in `host` for the item; null when it can't start (the shell then shows why). */
-export type BoardEditorStart = (ctx: ItemContext, host: HTMLElement) => { dispose: () => void; beforeLeave?: () => Promise<boolean> } | null;
+export type BoardEditorStart = (ctx: ItemContext, host: HTMLElement) => { dispose: () => void; beforeLeave?: () => Promise<boolean>; startPresent?: () => void } | null;
 
 /** The board editor built into this panel (editor/board-editor.ts); a test may swap it with `registerBoardEditor`. */
 let startEditor: BoardEditorStart | null = startBoardEditor;
@@ -42,6 +42,7 @@ const mountWhiteboard = (ctx: ItemContext): ItemView => {
   return {
     el,
     beforeLeave: () => editor?.beforeLeave?.() ?? Promise.resolve(true),
+    startPresent: () => editor?.startPresent?.(),
     dispose: () => {
       editor?.dispose();
       el.remove();

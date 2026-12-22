@@ -14,6 +14,7 @@ import { describe, test } from 'node:test';
 
 import { boardFindings, boardModel, lineIndexOf, parseFindings } from '../../../src/shared/board/check-rules.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
+import type { Box } from '../../../src/shared/board/scene/shapes.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import type { BoardFile, BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
 import { parseCheckReportText, parseFindingData, withMessage } from '../../../src/shared/checks.ts';
@@ -21,7 +22,7 @@ import { BOARD_CHECK_PNGS_MAX, CHECK_ARTBOARDS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MA
 import type { LookPart } from '../../../src/shared/artifact-types.ts';
 import { CheckUsageError, runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
 import { formatBoardCheckText } from '../../../src/service/check/report-text.ts';
-import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
+import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck, thumbRegion } from '../../../src/service/whiteboard/check.ts';
 import { drawPage } from '../../../src/service/whiteboard/export/sheets.ts';
 import { readBoardSection } from '../../../src/service/whiteboard/board-read.ts';
 import { caseVerdictOf } from '../../../src/service/whiteboard/letter-case.ts';
@@ -443,6 +444,20 @@ describe('the trusted render', () => {
     // The thumbnail: page 1 fit to 320.
     const thumb = await wb.renderTrusted(dir, SIGNAL);
     assert.ok(thumb.width <= 320);
+  });
+
+  test('thumbRegion: a margin all round; a wide board gets room above and below so a card shows all of it; a tall one keeps its shape', () => {
+    const inside = (outer: Box, inner: Box): boolean => outer.x < inner.x && outer.y < inner.y && outer.x + outer.w > inner.x + inner.w && outer.y + outer.h > inner.y + inner.h;
+    const wide = { x: -100, y: 40, w: 2000, h: 200 };
+    const shown = thumbRegion(wide);
+    assert.ok(inside(shown, wide));
+    assert.ok(Math.abs(shown.w / shown.h - 1.6) < 0.001, 'the shape of a library card');
+    assert.ok(Math.abs(shown.y + shown.h / 2 - 140) < 0.001, 'centred');
+    const tall = { x: 0, y: 0, w: 300, h: 3000 };
+    const long = thumbRegion(tall);
+    assert.ok(inside(long, tall));
+    assert.ok(long.h / long.w > 1);
+    assert.ok(thumbRegion(null).w > 0);
   });
 
   test('lookParts names board pages and top-level sections', async (t) => {

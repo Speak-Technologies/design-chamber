@@ -2440,3 +2440,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the message is kept and the notice does say what to do; the SDK's toast has no way to take a lasting one down, so it needs its own design
 **Fix prompt:**
 > In Design Chamber, keep the notice about a waiting message on screen until the message is delivered or expires (more than 10 minutes old, when it goes into the composer instead of being sent), and clear it then. It is the `MESSAGES.openingChat` toast in `sendThroughOutbox` (`src/guest/flows.ts`). First check in `node_modules/@openchamber/sdk/API.md` whether a toast can be cleared by the extension: `persistent: true` alone would stay after a normal delivery. If it can't, show the waiting state somewhere we control and can clear, and bring the choice to the main agent. Failing tests first in `test/guest/flows.test.ts` (it stays while waiting, and is cleared on delivery and on expiry), then run all four gates.
+
+### KI-557: Whiteboards are missing from the @ menu
+🟣 Minor · found 2026-12-22 (chat card for other types) · `src/service/mentions.ts` (`dataPageRows`) · owner: backend-developer
+**What:** typing `@` in a chat lists canvases, pages and data pages, never whiteboards, though the type registry says a whiteboard can be mentioned (`capabilities.mentions`).
+**Who:** end user naming a whiteboard in a chat · **Seen:** visible, the board is not in the menu
+**Happens:** typing `@` and the name of a whiteboard · common · **Effect:** the user has to describe the board in words, or start from its Continue in chat
+**Why not fixed now:** the menu row is small, but picking it needs the text the agent gets for a whiteboard, which is its own piece of work
+**Fix prompt:**
+> In Design Chamber, list whiteboards in the `@` menu. `dataPageRows` in `src/service/mentions.ts` keeps only `type === 'data'`: take every shipped type whose registry `capabilities.mentions` is true, and name the type in the row's subtitle. Resolve must answer for a whiteboard as it does for a data page (`src/shared/agent/mention.ts`): title, folder, page and item counts, open comments, and the board's reference doc, with every title cleaned as the data page's is. An unknown item keeps its refusal. Failing tests first beside `test/service/data/mentions.test.ts`, then run all four gates.
