@@ -52,7 +52,8 @@ export const chipLabel = (selection: WallSelection): { tag: string; text: string
 export const askPlaceholder = (link: 'linked' | 'none'): string => (link === 'linked' ? 'Ask the agent to change something' : 'Ask the agent. This starts a new chat.');
 
 /** Where the message will go, in one short line. */
-export const askTarget = (link: { sessionId: string | null; selectedId: string | null; selectedTitle: string | null }): string => {
+export const askTarget = (link: { sessionId: string | null | undefined; selectedId: string | null; selectedTitle: string | null }): string => {
+  if (link.sessionId === undefined) return '';
   if (link.sessionId === null) return 'Starts a new chat';
   const title = oneLine(link.selectedTitle ?? '');
   if (link.selectedId === link.sessionId && title !== '') return `Goes to “${clip(title, CHAT_TITLE_MAX)}”`;
@@ -74,10 +75,11 @@ export const askResultText = (outcome: AskOutcome): string => {
 
 /**
  * The toast after "Ask the agent to fix it" (Checks badge, remote-files banner), by what `deliver` did.
- * Null when the flow already told the user: a busy agent leaves the request in the composer with its own toast.
+ * Null when the flow already told the user: a busy agent leaves the request in the composer with its own toast,
+ * and opening the linked chat has one that says what to do if the message does not show up there.
  */
 export const askRequestToast = (outcome: AskOutcome): string | null => {
-  if (outcome === 'composed') return null;
+  if (outcome === 'composed' || outcome === 'outbox') return null;
   // The service wrote this request, not the user: the ask bar's "your message" would be wrong.
   if (outcome === 'new-session') return 'Started a new chat with the request.';
   return askResultText(outcome);

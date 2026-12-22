@@ -20,6 +20,7 @@
 import { lstat, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
+import { chipMarkerOf } from '../../shared/agent/chip.ts';
 import type { ArtifactDetail, ArtifactSummary, CreateTypedCommentBody, KnownArtifactSummary, PatchCommentBody, PatchDesignBody, UnknownArtifactSummary } from '../../shared/api.ts';
 import {
   ARTIFACT_JSON_FILE,
@@ -41,7 +42,7 @@ import { serializeJson } from '../../shared/design-json.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { ARTIFACT_JSON_MAX_BYTES, ARTIFACT_STATE_MAX_BYTES, COMMENTS_MAX } from '../../shared/limits.ts';
 import type { DesignWarning, IsoDate, JsonObject, JsonValue, ThumbState } from '../../shared/types.ts';
-import type { ChangeHub, Logger, ServiceContext, SettingsStore, ThumbnailService } from '../context.ts';
+import type { ChangeHub, DesignStore, LinkIfUnlinkedOutcome, Logger, ServiceContext, SettingsStore, ThumbnailService } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { assertSlug, isSlug, replaceFileIfUnchanged, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { createFolderClassifier, folderFactsOf, folderErrorSentence, isDirectory, plainJsonOf, readPlainBounded } from '../root.ts';
@@ -101,6 +102,12 @@ export type ArtifactStore = {
   reconcile(slug: string): Promise<void>;
   /** Rename (artifact.json, compare-and-swap) and link or unlink a chat or project (state). Claims a provisional item (P4). */
   patch(slug: string, patch: PatchDesignBody): Promise<KnownArtifactSummary>;
+  /**
+   * Link a known item to a chat, as `DesignStore.linkIfUnlinked` does a design: under its lock, only while it has no
+   * chat and its created time gives `marker`. Only the state file is written. An unknown item, a type with no linked
+   * chat and a state file this build can't read answer 409 with nothing written.
+   */
+  linkIfUnlinked(slug: string, sessionId: string, marker: string): Promise<LinkIfUnlinkedOutcome>;
   /** Move a known item to `<root>/.trash/`; answers the new path. Unknown items: 409. */
   trash(slug: string): Promise<string>;
   /**
@@ -626,6 +633,24 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
       return summaryOf(read);
     },
 
+    async linkIfUnlinked(slug, sessionId, marker) {
+      const outcome = await withLock(slug, async (): Promise<LinkIfUnlinkedOutcome> => {
+        const known = knownOrThrow(await locate(slug));
+        // A chip or claim comes back on every turn: a linked item costs no read of its content.
+        const saved = await readArtifactState(known.dir);
+        if (saved !== null && saved.sessionId !== null) return 'has-chat';
+        const read = await readKnown(slug);
+        if (!read.spec.capabilities.linkedChat) throw new ApiError('conflict', unsupportedMessage(read.spec));
+        await assertStateUsable(read);
+        if (read.state.sessionId !== null) return 'has-chat';
+        if (chipMarkerOf(read.state.created) !== marker) return 'other-design';
+        await saveState(read, { ...finalOf(read.state), sessionId });
+        return 'linked';
+      });
+      if (outcome === 'linked') hub?.emit({ slug, kind: 'design' });
+      return outcome;
+    },
+
     async trash(slug) {
       const trashedTo = await withLock(slug, async () => {
         const located = await locate(slug);
@@ -703,6 +728,17 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
     dispose: unsubscribe,
   };
 };
+
+/**
+ * `linkIfUnlinked` for any library item, each through the store of its own type: a page or canvas through the design
+ * store, a known item through the artifact store. An unknown item answers 409 and is never written.
+ */
+export const linkEither = (designs: Pick<DesignStore, 'linkIfUnlinked'>, items: Pick<ArtifactStore, 'locate' | 'linkIfUnlinked'>): Pick<DesignStore, 'linkIfUnlinked'> => ({
+  async linkIfUnlinked(slug, sessionId, marker) {
+    const { folder } = await items.locate(slug);
+    return (folder.as === 'design' ? designs : items).linkIfUnlinked(slug, sessionId, marker);
+  },
+});
 
 // ---- one store per composed service ----
 

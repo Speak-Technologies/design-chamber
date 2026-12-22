@@ -43,6 +43,8 @@ export type FakeDataDeps = {
 export type FakeDataHooks = {
   /** List the sample data pages. */
   seed: () => void;
+  /** Link a page to a chat, as the service keeps it. */
+  link: (slug: string, sessionId: string) => void;
   /** List the sample pages and the one with a story (`launch-story`). */
   seedStory: () => void;
   /** Hold every query answer this long (ms) from now on: the parts' skeletons stay up. 0 lets them through. */
@@ -756,7 +758,26 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       pages.set(slug, { ...(pages.get(slug) as Page), datasets: [] });
       return { slug, summary: summaries.get(slug) };
     },
-    'GET /designs/:slug': (req) => ({ path: `/home/you/Documents/Designs/${req.params.slug ?? ''}`, design: { sessionId: null, projectDirectory: null } }),
+    // As the real service: an item of a newer type has no design detail; its chat link is on its library summary.
+    'GET /designs/:slug': () => {
+      throw new ServiceError('conflict', 'That item isn’t a design.');
+    },
+    'PATCH /designs/:slug': (req) => {
+      const slug = req.params.slug ?? '';
+      const summary = summaries.get(slug);
+      if (summary === undefined) throw new ServiceError('not-found', 'That data page isn’t there any more.');
+      const body = (req.body ?? {}) as { sessionId?: string | null };
+      if (body.sessionId !== undefined) linkPage(slug, body.sessionId);
+      return { design: null, artifact: summaries.get(slug) };
+    },
+  };
+
+  const linkPage = (slug: string, sessionId: string | null): void => {
+    const summary = summaries.get(slug);
+    if (summary === undefined) return;
+    const next = { ...summary, sessionId };
+    summaries.set(slug, next);
+    deps.updateArtifact(next);
   };
 
   const checksRunning = new Set<string>();
@@ -833,6 +854,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       add('churn-analysis', 'Churn analysis', { definition: unlaidDefinition, results: () => [] });
       add('marketing-spend', 'Marketing spend', { definition: spendDefinition, results: () => [ok('total-spend', { kind: 'number', value: 48_210, format: money })] }, 1);
     },
+    link: linkPage,
     seedStory: () => {
       hooks.seed();
       if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });

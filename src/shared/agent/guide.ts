@@ -157,6 +157,10 @@ const rulesDigest = (): string[] => [
   '- Before you say you are done, run the check below and fix every error.',
 ];
 
+/** Why the first check matters beyond its findings (issue #69, src/service/chat-claims.ts). */
+export const CHECK_LINKS_SENTENCE =
+  "Check any type in the turn you make it: the check links it to this chat, so the user's comments come back to you.";
+
 /**
  * The tool first; the launcher for agents without it (any agent outside OpenChamber); a read-through when neither is
  * there. What the check draws and where its PNGs go is in the skill (its "Check your work" and reference/see.md): the
@@ -170,6 +174,7 @@ const checkSectionLines = (checkCommand: string | null): string[] => [
   checkCommand === null
     ? "If you don't have that tool, read your HTML once more for overflow, contrast, alt text and labels."
     : `If you don't have that tool, run ${code(checkCommand)} with the design's folder name. Exit code 0 means no errors.`,
+  CHECK_LINKS_SENTENCE,
   '',
 ];
 
@@ -281,7 +286,7 @@ export const buildAgentGuide = ({ root, platform, checkCommand = null, types = A
     '',
     '## The library',
     '',
-    'The user browses designs and design systems in the library, as tiles or a list, filtered by project, folder, kind and system. Point the user there when they ask where a design is.',
+    'The user browses everything here in the library. Point the user there when they ask where a design is.',
     '',
     ...libraryToolLines(checkCommand),
     '',

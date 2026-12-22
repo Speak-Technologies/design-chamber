@@ -25,7 +25,8 @@ import { currentDevice } from './device.ts';
 const STATUS_MS = 4000;
 const MAX_ROWS = { panel: 4, page: 6 } as const;
 
-export type AskLink = { sessionId: string | null; selectedId: string | null; selectedTitle: string | null };
+/** `sessionId` null: no chat yet. Undefined: not known yet, so the bar makes no promise about where the message goes. */
+export type AskLink = { sessionId: string | null | undefined; selectedId: string | null; selectedTitle: string | null };
 
 export type AskBarOptions = {
   surface: 'panel' | 'page';

@@ -22,7 +22,7 @@ export type BoardCommentsService = {
   add: (slug: string, input: { anchor: BoardAnchor; body: string }) => Promise<TypedComment>;
   update: (slug: string, id: string, patch: { body?: string; status?: 'open' | 'resolved' }) => Promise<TypedComment>;
   remove: (slug: string, id: string) => Promise<void>;
-  send: (slug: string, ids: string[] | null, link: ItemLink) => Promise<SendCommentsResult>;
+  send: (slug: string, ids: string[] | null, link: ItemLink | undefined) => Promise<SendCommentsResult>;
 };
 
 const bad = (): ServiceError => new ServiceError('bad-response', BOARD_COMMENTS_BAD_ANSWER);

@@ -125,12 +125,12 @@ const scenario = async ({ openPage, check, checkSoon, listReady, wallReady, thum
   await p.shot(`${tag}-5-after-run`);
 
   // Ask the agent to fix: the shared delivery. The harness has another chat selected, so the request
-  // goes through the outbox and the linked chat is opened (the rail sends it); one message, not a composer append.
+  // goes through the outbox and the linked chat is opened (the rail or the Work Status frame there sends it); one message, not a composer append.
   await p.host('window.__host.composes.length = 0; window.__host.sessionsOpened.length = 0; window.__host.toasts.length = 0');
   await p.click(`${panelSel} .dc-checks-actions .oc-sdk-btn`, { text: 'Ask the agent to fix' });
   await p.waitFor(`return !doc.querySelector('${panelSel} .dc-checks-panel')`, 'the findings to close after asking');
   await checkSoon(() => p.host('window.__host.sessionsOpened.includes("ses_coffee")'), `${tag}: the request went to the linked chat (opened through the outbox)`);
-  await checkSoon(() => p.host('JSON.stringify(window.__host.toasts.map((t) => t.message)) === JSON.stringify(["Opening the linked chat to send it."])'), `${tag}: one toast, saying the chat is opening`);
+  await checkSoon(() => p.host(`JSON.stringify(window.__host.toasts.map((t) => t.message)) === JSON.stringify(["Opening the linked chat to send your message. If it doesn't show up there, open Design Chamber in that chat and it goes out."])`), `${tag}: one toast, saying the chat is opening and what to do if the message is not there`);
   check(await p.host('window.__host.composes.length === 0'), `${tag}: nothing was appended to the composer on top of it`);
   await p.shot(`${tag}-6-asked`);
 

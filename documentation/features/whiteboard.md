@@ -53,7 +53,7 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
   Neighbours never move. With something below and to the right, it can still cover one (KI-521).
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
-- **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber."
+- **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber." A board an agent made links to its chat by itself ([Which chat a design belongs to](design-checks.md#which-chat-a-design-belongs-to)).
 
 ## Pictures and videos (W2)
 Pictures and videos live in the board's `assets/` folder. The editor adds them through the service,

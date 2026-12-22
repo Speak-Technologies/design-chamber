@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:68194767350c0b247b83d03be4f3c91ed0cf4b8a5728cdb4a71e8edf1c9f5682 -->
+<!-- design-chamber:guide v1 sha256:d74344d4de5b0df8308c4e1d9f27a5ffb7733a2f0106d3491b87de452d5cfaed -->
 # Designs folder (Design Chamber)
 
 This folder, `/home/you/Documents/Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -83,6 +83,7 @@ Set `updated` to the current time whenever you change the design. When design.js
 
 Before you say a design is done, check it with the `design_check` tool and fix every error it lists.
 If you don't have that tool, read your HTML once more for overflow, contrast, alt text and labels.
+Check any type in the turn you make it: the check links it to this chat, so the user's comments come back to you.
 
 ## Leave these alone
 
@@ -108,7 +109,7 @@ Leave `_systems/` alone too, unless you were asked to work on a system.
 
 ## The library
 
-The user browses designs and design systems in the library, as tiles or a list, filtered by project, folder, kind and system. Point the user there when they ask where a design is.
+The user browses everything here in the library. Point the user there when they ask where a design is.
 
 To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools. To see one part of a design up close, use `design_look`.
 If you don't have them, read the comments in a design's design.json and its `.chamber/check.json` yourself; never change either.

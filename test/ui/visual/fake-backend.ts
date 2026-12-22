@@ -1054,7 +1054,7 @@ export const createFakeBackend = (): FakeBackend => {
   // Safe: the board handlers answer the shapes `ApiRoutes` declares for their keys; the map loses the per-key link.
   const anyHandlers = handlers as Record<string, unknown>;
   Object.assign(anyHandlers, whiteboards.handlers);
-  for (const key of ['GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug'] as const) {
+  for (const key of ['GET /designs/:slug', 'GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug'] as const) {
     anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
   }
 
@@ -1080,7 +1080,7 @@ export const createFakeBackend = (): FakeBackend => {
     },
   });
   Object.assign(anyHandlers, data.handlers);
-  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts'] as const) {
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts', 'PATCH /designs/:slug'] as const) {
     anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
   }
 
