@@ -10,9 +10,11 @@ import { widgetTitle } from '../../../shared/board/widgets.ts';
 import { stripDisplayControls } from '../../../shared/display-text.ts';
 import { textOf } from '../../whiteboard/a11y-model.ts';
 import { typeName } from '../../whiteboard/chrome/format-model.ts';
+import { freeEndProps } from './commit-ops.ts';
 import { roundUnit } from './geometry.ts';
 import { NOTHING_SELECTED_SENTENCE, orderPlan, type OrderPlan } from './order.ts';
 import { withContents } from './tools/item-ops.ts';
+import { changeFrames, changePoint, type FrameChange } from './transform.ts';
 
 export const NOT_A_SIBLING_SENTENCE = 'A layer only moves within its own section or group.';
 
@@ -224,6 +226,49 @@ export const hiddenMoveOps = (page: BoardPage, ops: readonly BoardOp[]): BoardOp
       out.push({ op: 'set', id: item.id, props: { x: roundUnit(item.x + move.dx), y: roundUnit(item.y + move.dy) } });
       break;
     }
+  }
+  return out;
+};
+
+/**
+ * The same for a resize or a turn of a group among `ids`: what it holds that the board has no box for (hidden items, and
+ * a section that is only its title) is scaled or turned with the rest, from the sizes the file stores.
+ */
+export const hiddenChangeOps = (page: BoardPage, change: FrameChange, ids: Iterable<BoardId>): BoardOp[] => {
+  const off = hiddenIds(page);
+  const byId = new Map(page.items.map((item) => [item.id, item]));
+  const groups = new Set([...ids].filter((id) => byId.get(id)?.type === 'group'));
+  if (groups.size === 0) return [];
+  const { holder } = treeOf(page);
+  const inGroup = (id: BoardId): boolean => {
+    const walked = new Set<BoardId>([id]);
+    for (let at = holder.get(id); at !== undefined && !walked.has(at); at = holder.get(at)) {
+      if (groups.has(at)) return true;
+      walked.add(at);
+    }
+    return false;
+  };
+  const out: BoardOp[] = [];
+  for (const item of page.items) {
+    const undrawn = off.has(item.id) || (item.type === 'section' && item.hidden === true);
+    if (!undrawn || !inGroup(item.id)) continue;
+    if (item.type === 'connector') {
+      const props = freeEndProps(item, (p) => changePoint(change, p));
+      if (Object.keys(props).length > 0) out.push({ op: 'set', id: item.id, props });
+      continue;
+    }
+    const { x, y, w, h, rotation } = item as Record<string, unknown>;
+    if (typeof x !== 'number' || typeof y !== 'number') continue;
+    // Without a stored size (a mind map, text that sizes itself) only its corner moves.
+    if (typeof w !== 'number' || typeof h !== 'number') {
+      const at = changePoint(change, { x, y });
+      out.push({ op: 'set', id: item.id, props: { x: roundUnit(at.x), y: roundUnit(at.y) } });
+      continue;
+    }
+    const turned = typeof rotation === 'number' ? rotation : 0;
+    const next = changeFrames(change, new Map([[item.id, { x, y, w, h, rotation: turned }]])).get(item.id);
+    if (next === undefined) continue;
+    out.push({ op: 'set', id: item.id, props: { x: roundUnit(next.x), y: roundUnit(next.y), w: roundUnit(next.w), h: roundUnit(next.h), ...(next.rotation !== turned ? { rotation: next.rotation === 0 ? null : roundUnit(next.rotation) } : {}) } });
   }
   return out;
 };

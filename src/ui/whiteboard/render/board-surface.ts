@@ -32,7 +32,9 @@ import {
   type Camera,
 } from '../../model/board/camera.ts';
 import { commitFromNudge } from '../../model/board/nudge.ts';
-import { opsForCommit } from '../../model/board/commit-ops.ts';
+import { freeEndProps, opsForCommit } from '../../model/board/commit-ops.ts';
+import { changePoint } from '../../model/board/transform.ts';
+import { frameOffset } from '../../model/board/mindmap/geometry.ts';
 import { boxContains, boxesTouch, frameAabb, growBox, unionBox, type Box, type Frame, type Point } from '../../model/board/geometry.ts';
 import { GESTURE_SETTLE_MS } from '../../model/board/gesture.ts';
 import type { SpatialIndex } from '../../model/board/grid-index.ts';
@@ -50,7 +52,7 @@ import { createBoardScene, groupScene } from './board-scene.ts';
 import { ensureFaces } from './board-fonts.ts';
 import { drawItem } from './canvas-backend.ts';
 import { hiddenIds } from '../../../shared/board/visible.ts';
-import { hiddenMoveOps } from '../../model/board/layers.ts';
+import { hiddenChangeOps, hiddenMoveOps } from '../../model/board/layers.ts';
 import { readChromeTheme, sameTheme, type ChromeTheme } from './chrome-theme.ts';
 import { forcedLook, systemColours } from './forced-look.ts';
 import { drawGrid, GRID_STEP } from './grid.ts';
@@ -681,11 +683,14 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         if (!item) continue;
         if (item.type === 'connector') {
           // A connector moves by its free ends.
-          const moved = offset ? shiftConnector(item, offset.dx, offset.dy) : item;
+          const change = preview.change;
+          const moved = offset ? shiftConnector(item, offset.dx, offset.dy) : change !== undefined ? ({ ...item, ...freeEndProps(item, (p) => changePoint(change, p)) } as BoardItem) : item;
           const built = scene.build(moved, placedOf.get(id), ctx);
           if (built) nextScenes.set(id, built);
         } else if (!pureMove) {
-          const copy = { ...item, x: f.x, y: f.y, w: f.w, h: f.h, rotation: f.rotation };
+          // A mind map's `x`, `y` is its central topic's corner, not its frame's.
+          const map = item.type === 'mindmap' ? frameOffset(item) : null;
+          const copy = { ...item, x: f.x - (map?.x ?? 0), y: f.y - (map?.y ?? 0), w: f.w, h: f.h, rotation: f.rotation };
           const built = scene.build(copy, undefined, ctx);
           if (built) nextScenes.set(id, built);
         }
@@ -719,10 +724,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (s) out.push(s.aabb);
   };
   const shiftConnector = (item: BoardItem, dx: number, dy: number): BoardItem => {
-    const conn = item as BoardItem & { from?: BoardConnectorEnd; to?: BoardConnectorEnd };
-    const shift = (end: BoardConnectorEnd | undefined): BoardConnectorEnd | undefined =>
-      end && typeof end === 'object' && 'x' in end && typeof end.x === 'number' && typeof end.y === 'number' ? { ...end, x: end.x + dx, y: end.y + dy } : end;
-    return { ...item, from: shift(conn.from), to: shift(conn.to) } as BoardItem;
+    return { ...item, ...freeEndProps(item, (p) => ({ x: p.x + dx, y: p.y + dy })) } as BoardItem;
   };
 
   const clearPreviewSoon = (): void => {
@@ -765,7 +767,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   const commitOps = (effect: Extract<SelectEffect, { type: 'commit' }>): void => {
     const ops = opsForCommit({ commit: effect.commit, table, raw });
-    if (effect.commit.kind === 'move' && page !== null) ops.push(...hiddenMoveOps(page, ops));
+    const { kind, change, starts } = effect.commit;
+    if (page !== null && kind === 'move') ops.push(...hiddenMoveOps(page, ops));
+    else if (page !== null && change !== undefined) ops.push(...hiddenChangeOps(page, change, starts.keys()));
     if (ops.length === 0) {
       applyPreview();
       return;

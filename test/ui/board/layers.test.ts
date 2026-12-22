@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 
 import type { BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
 import { applyOps } from '../../../src/shared/board/ops.ts';
-import { dragPlan, hiddenMoveOps, hideOps, layerRows, lockOps, renameOps, stepTarget } from '../../../src/ui/model/board/layers.ts';
+import { dragPlan, hiddenChangeOps, hiddenMoveOps, hideOps, layerRows, lockOps, renameOps, stepTarget } from '../../../src/ui/model/board/layers.ts';
 
 const page = (items: unknown[]): BoardPage => ({ id: 'p', title: 'P', items: items as BoardItem[] });
 const s = (id: string, more: Record<string, unknown> = {}) => ({ id, type: 'sticky', x: 0, y: 0, w: 100, h: 100, text: id, ...more });
@@ -141,6 +141,29 @@ describe('operations', () => {
     assert.deepEqual(hiddenMoveOps(p, [{ op: 'set', id: 'sec', props: { x: 15, y: 15 } }]), [{ op: 'set', id: 'in', props: { x: 35, y: 75 } }]);
     assert.deepEqual(hiddenMoveOps(p, [{ op: 'set', id: 'g1', props: { x: 4 } }]), [{ op: 'set', id: 'g2', props: { x: 11, y: 8 } }]);
     assert.deepEqual(hiddenMoveOps(p, [{ op: 'set', id: 'other', props: { x: 5, y: 5 } }]), []);
+  });
+
+  test('resizing or turning a group takes what it hides with it', () => {
+    const p = page([
+      { id: 'g', type: 'group' },
+      s('shown', { in: 'g' }),
+      s('off', { in: 'g', hidden: true, x: 100, y: 0, w: 50, h: 50 }),
+      { id: 'sec', type: 'section', x: 0, y: 100, w: 200, h: 200, title: 'S', hidden: true, in: 'g' },
+      s('held', { in: 'sec', x: 20, y: 140, w: 40, h: 40 }),
+      { id: 'line', type: 'connector', hidden: true, in: 'g', from: { x: 10, y: 20 }, to: { item: 'shown' } },
+      s('elsewhere', { hidden: true }),
+    ]);
+    const bigger = { kind: 'scale', from: { x: 0, y: 0, w: 300, h: 300 }, to: { x: 0, y: 0, w: 600, h: 600 } } as const;
+    assert.deepEqual(hiddenChangeOps(p, bigger, ['g', 'shown']), [
+      { op: 'set', id: 'off', props: { x: 200, y: 0, w: 100, h: 100 } },
+      { op: 'set', id: 'sec', props: { x: 0, y: 200, w: 400, h: 400 } },
+      { op: 'set', id: 'held', props: { x: 40, y: 280, w: 80, h: 80 } },
+      { op: 'set', id: 'line', props: { from: { x: 20, y: 40 } } },
+    ]);
+    const half = { kind: 'turn', about: { x: 150, y: 150 }, degrees: 180 } as const;
+    assert.deepEqual(hiddenChangeOps(p, half, ['g'])[0], { op: 'set', id: 'off', props: { x: 150, y: 250, w: 50, h: 50, rotation: 180 } });
+    // Without the group in the selection, a section resizes alone and nothing hidden moves.
+    assert.deepEqual(hiddenChangeOps(p, bigger, ['shown']), []);
   });
 
   test('3,000 items are listed quickly', () => {

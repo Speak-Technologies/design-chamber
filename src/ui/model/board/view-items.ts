@@ -111,6 +111,20 @@ export const withDescendants = (table: ItemTable, ids: Iterable<string>): Set<st
   return out;
 };
 
+/**
+ * What a resize or a turn of `ids` moves: each item, and everything a group among them holds. A section that is only its
+ * title is left out, as its box is not the one it stores (`hiddenChangeOps` moves that).
+ */
+export const withGroupMembers = (table: ItemTable, ids: Iterable<string>): Set<string> => {
+  const out = new Set<string>();
+  for (const id of ids) {
+    if (table.byId.get(id)?.type !== 'group') out.add(id);
+    else for (const member of withDescendants(table, [id])) if (table.byId.get(member)?.collapsed !== true) out.add(member);
+  }
+  // Bottom first, as the page lists them.
+  return new Set(table.order.filter((id) => out.has(id)));
+};
+
 /** The chain of containers above `id`, nearest first. */
 export const ancestorsOf = (table: ItemTable, id: string): string[] => {
   const out: string[] = [];

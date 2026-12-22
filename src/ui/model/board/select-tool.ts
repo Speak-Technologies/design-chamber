@@ -10,8 +10,8 @@ import type { SpatialIndex } from './grid-index.ts';
 import { dragThreshold } from '../wall-input.ts';
 import { clickSelect, clickTarget, marqueeSelect, movableIds, type Selection } from './select.ts';
 import { nearestCandidates, snapMove, snapResize, SNAP_PX, type SnapGuide } from './snap.ts';
-import { handleAt, handleCursor, moveFrame, resizeFrame, rotateBy, rotateFrames, scaleFrames, selectionFrame, type HandleId, type ResizeHandle, type SelectionFrame } from './transform.ts';
-import { withDescendants, type ItemTable } from './view-items.ts';
+import { handleAt, handleCursor, changeFrames, moveFrame, resizeFrame, rotateBy, selectionFrame, type FrameChange, type HandleId, type ResizeHandle, type SelectionFrame } from './transform.ts';
+import { withDescendants, withGroupMembers, type ItemTable } from './view-items.ts';
 import type { PointerKind } from './gesture.ts';
 
 export type ToolPointer = {
@@ -43,6 +43,8 @@ export type SelectCommit = {
   starts: Map<string, Frame>;
   /** A move's offset, for items that move by points (a connector's free ends). */
   delta: { dx: number; dy: number } | null;
+  /** The same for a resize or a turn of several items, or of a group. */
+  change?: FrameChange;
 };
 
 export type SelectEffect =
@@ -57,6 +59,8 @@ export type SelectPreview = {
   frames: ReadonlyMap<string, Frame>;
   /** A move's offset, for connectors' free ends. */
   delta: { dx: number; dy: number } | null;
+  /** The same for a resize or a turn of several items, or of a group. */
+  change?: FrameChange;
   guides: readonly SnapGuide[];
   marquee: Box | null;
   activeHandle: HandleId | null;
@@ -140,7 +144,7 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
     if (press.handle !== null) {
       const sf = frameNow();
       if (!sf || deps.readOnly()) return [];
-      const starts = framesOf(table, sel.ids);
+      const starts = framesOf(table, withGroupMembers(table, sel.ids));
       if (press.handle === 'rotate') state = { kind: 'rotating', at: press.at, sf, starts };
       else state = { kind: 'resizing', at: press.at, handle: press.handle, sf, starts };
       return move(p);
@@ -212,15 +216,17 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
             guides = snap.guides;
           }
         }
-        const frames = sf.single !== null ? new Map([[sf.single, frame]]) : scaleFrames(state.starts, sf.frame, frame);
-        preview = { frames, delta: null, guides, marquee: null, activeHandle: state.handle, handles: true, duplicate: false };
+        lastChange = sf.single === null ? { kind: 'scale', from: sf.frame, to: frame } : null;
+        const frames = lastChange === null ? new Map([[sf.single as string, frame]]) : changeFrames(lastChange, state.starts);
+        preview = { frames, delta: null, guides, marquee: null, activeHandle: state.handle, handles: true, duplicate: false, ...(lastChange !== null ? { change: lastChange } : {}) };
         return [];
       }
       case 'rotating': {
         const sf = state.sf;
         const angle = rotateBy(sf.frame, state.at.world, p.world, p.shift);
-        const frames = sf.single !== null ? new Map([[sf.single, { ...sf.frame, rotation: angle }]]) : rotateFrames(state.starts, centerOf(sf.frame), angle);
-        preview = { frames, delta: null, guides: [], marquee: null, activeHandle: 'rotate', handles: true, duplicate: false };
+        lastChange = sf.single === null ? { kind: 'turn', about: centerOf(sf.frame), degrees: angle } : null;
+        const frames = lastChange === null ? new Map([[sf.single as string, { ...sf.frame, rotation: angle }]]) : changeFrames(lastChange, state.starts);
+        preview = { frames, delta: null, guides: [], marquee: null, activeHandle: 'rotate', handles: true, duplicate: false, ...(lastChange !== null ? { change: lastChange } : {}) };
         return [];
       }
       case 'marquee': {
@@ -272,7 +278,7 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
         const frames = lastFrames;
         lastFrames = null;
         if (!frames || frames.size === 0) return [];
-        return [{ type: 'commit', commit: { kind: s.kind === 'resizing' ? 'resize' : 'rotate', frames: rounded(frames), starts: s.starts, delta: null } }];
+        return [{ type: 'commit', commit: { kind: s.kind === 'resizing' ? 'resize' : 'rotate', frames: rounded(frames), starts: s.starts, delta: null, ...(lastChange !== null ? { change: lastChange } : {}) } }];
       }
       case 'marquee':
         return [];
@@ -282,6 +288,7 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
   // What the last move showed, kept for the release (finish() clears the preview first).
   let lastDelta: { dx: number; dy: number } | null = null;
   let lastFrames: ReadonlyMap<string, Frame> | null = null;
+  let lastChange: FrameChange | null = null;
   const remember = (): void => {
     lastDelta = preview.delta;
     lastFrames = preview.frames.size > 0 ? preview.frames : null;

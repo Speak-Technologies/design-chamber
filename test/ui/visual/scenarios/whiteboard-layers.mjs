@@ -151,6 +151,39 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await saved(p, `${tag}: show group`);
     check((await drawn(p, 'g1')) && (await drawn(p, 'g2')), `${tag}: and showing it brings them back`);
 
+    // ---------------------------------------------------------- resize and turn a group with a hidden member
+    await p.click(button('g2', 'hide'));
+    await saved(p, `${tag}: hide one of the group`);
+    await p.click(row('grp'));
+    await sleep(700);
+    const [was1, was2] = [await one(p, 'g1'), await one(p, 'g2')];
+    const groupBox = () => p.guest(`return ${ED}.view.itemFrame('grp')`);
+    let box = await groupBox();
+    let grip = await at(p, box.x + box.w, box.y + box.h);
+    let drop = await at(p, box.x + box.w * 1.5, box.y + box.h * 1.5);
+    await p.drag(grip.x, grip.y, drop.x, drop.y);
+    await saved(p, `${tag}: resize group`);
+    const [big1, big2] = [await one(p, 'g1'), await one(p, 'g2')];
+    const grown = big1.w / was1.w;
+    check(grown > 1.3 && grown < 1.7 && (await drawn(p, 'g1')), `${tag}: a corner of a group resizes what it holds (${was1.w} -> ${big1.w})`);
+    check(Math.abs(big2.w / was2.w - grown) < 0.02 && Math.abs(big2.x - big1.x - (was2.x - was1.x) * grown) < 1, `${tag}: and the hidden member keeps its place in it (${big2.x}, ${big2.w})`);
+    check((await one(p, 'grp')).w === undefined, `${tag}: the group itself gets no size`);
+    await p.shot(`${tag}-03b-group-resized`);
+    box = await groupBox();
+    grip = await at(p, box.x + box.w / 2, box.y);
+    drop = await at(p, box.x + box.w / 2, box.y + box.h);
+    await p.drag(grip.x, grip.y - 36, drop.x, drop.y + 36);
+    await saved(p, `${tag}: turn group`);
+    const [turned1, turned2] = [await one(p, 'g1'), await one(p, 'g2')];
+    check(Math.abs(Math.abs(turned1.rotation ?? 0) - 180) < 3 && Math.abs((turned2.rotation ?? 0) - (turned1.rotation ?? 0)) < 0.1, `${tag}: turning a group turns its members, the hidden one too (${turned1.rotation}, ${turned2.rotation})`);
+    check(turned2.x < turned1.x, `${tag}: which goes round to the other side (${turned1.x}, ${turned2.x})`);
+    await p.shot(`${tag}-03c-group-turned`);
+    await undo(p, tag);
+    await undo(p, tag);
+    await undo(p, tag);
+    const [back1, back2] = [await one(p, 'g1'), await one(p, 'g2')];
+    check(back1.w === was1.w && back2.x === was2.x && back2.hidden === undefined && back1.rotation === undefined, `${tag}: one Undo each puts it all back`);
+
     await p.click(button('sec', 'hide'));
     await saved(p, `${tag}: hide section`);
     check(!(await drawn(p, 'm1')) && !(await drawn(p, 'm2')) && !(await drawn(p, 'link')) && (await drawn(p, 'sec')), `${tag}: a section hides what it holds and the arrow, and stays`);
