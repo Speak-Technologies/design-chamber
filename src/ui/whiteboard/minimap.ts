@@ -1,8 +1,8 @@
 // The minimap (WP-W5; requirement spec "Zoom, fit, minimap"): the whole page small, in the corner above the zoom
 // control, with a frame for what the view shows. A click or a drag on it moves the view there; with the keyboard on
 // it, the arrows move the view, plus and minus zoom and Home fits the page. A button in the zoom group (and
-// Ctrl/Cmd+Shift+M) turns it on and off, and the choice is remembered per layout; the page opens with it on, the rail
-// with it off, and the phone has none.
+// Ctrl/Cmd+Shift+M) turns it on and off, and the choice is remembered per layout; the page and the rail open with it
+// on, a rail under 400 px opens with the button only and a small map, and the phone has none.
 //
 // Cost: the items are drawn on a small canvas when the page or the selection changes (one pass, a few hundred
 // microseconds for 3,000 items), never while the camera moves; the frame is one box moved with a transform, so a pan
@@ -10,12 +10,14 @@
 // theme switch is followed), never a literal in this file.
 
 import type { BoardItem } from '../../shared/board/schema.ts';
+import { currentDevice } from '../components/device.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { host as hostCalls } from '../guest.ts';
 import { boardPanBy, visibleWorld } from '../model/board/camera.ts';
 import { unionBox, type Box } from '../model/board/geometry.ts';
-import { MAP_HELP, MAP_NAME, MAP_SHORTCUT, boxToMap, cameraCenteredOn, mapAnnounce, mapDefaults, mapKey, mapStorageKey, mapToWorld, mapToggleLabel, markOf, planMinimap, type MapPlan } from '../model/board/minimap-model.ts';
+import { minimapPlan } from '../model/surface-model.ts';
+import { MAP_HELP, MAP_NAME, MAP_SHORTCUT, boxToMap, cameraCenteredOn, mapAnnounce, mapDefaults, mapKey, mapShown, mapStorageKey, mapToWorld, mapToggleLabel, markOf, planMinimap, type MapPlan } from '../model/board/minimap-model.ts';
 import type { OrganiseHost, OrganisePart } from './organise-host.ts';
 
 export type MinimapPart = OrganisePart & { toggle: () => void; isOn: () => boolean };
@@ -25,8 +27,13 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
   if (!defaults.available) return { update: () => undefined, dispose: () => undefined, toggle: () => undefined, isOn: () => false };
   const { view } = host;
   const doc = host.stage.ownerDocument;
-  let on = defaults.on;
-  let touched = false;
+  // A rail under 400 px: the button first, and a small map when it is opened (`minimapPlan`, as the canvas's).
+  const narrowNow = (): boolean =>
+    host.layout === 'rail' && minimapPlan({ form: currentDevice().form, surface: 'panel', width: doc.documentElement.clientWidth }).startsClosed;
+  let narrow = narrowNow();
+  let wanted = defaults.on;
+  let visit: boolean | null = null;
+  let on = mapShown({ startsClosed: narrow, wanted, visit });
   let content: Box | null = null;
   let drawnPage: unknown = null;
   let drawnSelection = '';
@@ -289,39 +296,47 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
   });
 
   // ---- on and off ----
-  const set = (next: boolean, remember: boolean): void => {
+  const apply = (): void => {
+    const next = mapShown({ startsClosed: narrow, wanted, visit });
     if (next === on) return;
     on = next;
-    if (remember) {
-      touched = true;
-      void hostCalls.storage.set(mapStorageKey(host.layout), on);
-    }
     paintToggle();
     if (on) paint();
     // Closed with the keyboard on the map: it goes back to the board, not nowhere.
     else if (panel.contains(doc.activeElement)) host.focusBoard();
   };
-  toggleButton.addEventListener('click', () => {
-    set(!on, true);
+  const flip = (): void => {
+    visit = wanted = !on;
+    void hostCalls.storage.set(mapStorageKey(host.layout), wanted);
+    apply();
     host.announce(mapAnnounce(on));
-  });
+  };
+  toggleButton.addEventListener('click', flip);
+
+  const fit = (): void => {
+    narrow = narrowNow();
+    panel.dataset.narrow = String(narrow);
+    apply();
+  };
+  // The rail dragged wider or narrower: a map nobody touched follows the width.
+  const room = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+  room?.observe(host.stage);
+  panel.dataset.narrow = String(narrow);
 
   paintToggle();
   void hostCalls.storage.get(mapStorageKey(host.layout)).then((value) => {
-    if (!touched && typeof value === 'boolean') set(value, false);
+    if (typeof value !== 'boolean') return;
+    wanted = value;
+    apply();
   });
   if (on) schedule();
 
   return {
-    toggle: () => {
-      set(!on, true);
-      host.announce(mapAnnounce(on));
-    },
+    toggle: flip,
     isOn: () => on,
     key: (event) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.code !== 'KeyM') return false;
-      set(!on, true);
-      host.announce(mapAnnounce(on));
+      flip();
       return true;
     },
     update: () => {
@@ -336,6 +351,7 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
       if (settleTimer !== null) clearTimeout(settleTimer);
       if (frame !== 0) (doc.defaultView ?? window).cancelAnimationFrame(frame);
       sizes?.disconnect();
+      room?.disconnect();
       toggleButton.remove();
       panel.remove();
     },

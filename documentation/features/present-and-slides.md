@@ -44,8 +44,7 @@ design: Present only reads, plus the comments you add or edit from it.
 - Previous, the counter ("3 / 8"), Next, the screen's name, then **Pins · n**, **Comment**, the size (page only), **⋯**
   and **Exit**.
 - On the full-screen page it floats over the bottom of the stage and fades out after a short idle; a move, a key or
-  focus brings it back, and it stays reachable by Tab while faded. In the rail and on a phone it sits under the stage
-  on one line, the name on a muted line above, and never hides. Under 320 px Pins folds into ⋯. On a phone every
+  focus brings it back, and it stays reachable by Tab while faded. In the rail of a computer or tablet the bar keeps to one line, the name on a muted line above, sits under the screen and fades the same way; on a phone it never hides. Full screen is in ⋯ on the rail; where the host does not allow it, it is off and says "Open the full-screen page to present full screen." Under 320 px Pins folds into ⋯. On a phone every
   control is 44 px, and the bar's own colour runs down under the home indicator.
 - Beside the name: **Show 2 comments at Phone** (a button with a comment icon that switches the stage to that size),
   and muted notes: "(linked)" when

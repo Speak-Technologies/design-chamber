@@ -102,7 +102,7 @@ describe('minimap keys', () => {
 describe('minimap by layout', () => {
   test('on for the page, off for the rail, none on the phone', () => {
     assert.deepEqual(mapDefaults('page'), { available: true, on: true });
-    assert.deepEqual(mapDefaults('rail'), { available: true, on: false });
+    assert.deepEqual(mapDefaults('rail'), { available: true, on: true });
     assert.deepEqual(mapDefaults('phone'), { available: false, on: false });
   });
   test('the button says what it will do, and the choice is remembered per layout', () => {

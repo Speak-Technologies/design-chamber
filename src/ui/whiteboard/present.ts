@@ -16,7 +16,8 @@ import type { Rect } from '../../shared/types.ts';
 import { h } from '../components/dom.ts';
 import { fitBoardBox } from '../model/board/camera.ts';
 import { commitDigits, missedNumber, movedIndex, presentKeyAction, pushDigit, type DigitBuffer, type PresentKeyAction } from '../model/present-keys.ts';
-import { barHides, counterText, paintKeepingKeys, pinsAnnouncement, swipeOf } from '../model/present-model.ts';
+import { barHides, counterText, fullscreenOffReason, paintKeepingKeys, pinsAnnouncement, RAIL_FULLSCREEN_OFF, swipeOf } from '../model/present-model.ts';
+import { currentDevice } from '../components/device.ts';
 import { createLaser } from '../present/laser.ts';
 import { createPresentBar } from '../present/present-bar.ts';
 import type { BoardPointer, BoardTool, BoardView } from './render/board-view-types.ts';
@@ -115,6 +116,9 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     });
   };
 
+  const phone = currentDevice().form === 'phone';
+  /** The host's frame said no to full screen: the rail's entry is off from then on. */
+  let fullscreenRefused = false;
   const bar = createPresentBar({
     surface: options.surface,
     words: { group: 'Sections', previous: 'Previous section', next: 'Next section' },
@@ -125,7 +129,10 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     onLaser: () => laser.toggle(),
     onSize: () => undefined,
     onOtherSize: () => undefined,
-    moreEntries: () => [{ id: 'fullscreen', label: frame.ownerDocument.fullscreenElement === frame ? 'Leave full screen' : 'Full screen' }],
+    moreEntries: () => {
+      const off = fullscreenOffReason({ surface: options.surface, phone, allowed: fullscreenOffered() && !fullscreenRefused });
+      return [off === null ? { id: 'fullscreen', label: frame.ownerDocument.fullscreenElement === frame ? 'Leave full screen' : 'Full screen' } : { id: 'fullscreen', label: 'Full screen', disabled: true, reason: off }];
+    },
     onMore: (id) => {
       if (id === 'fullscreen') toggleFullscreen();
     },
@@ -135,7 +142,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   const dock = h('div', { class: 'dc-wb-present-dock', role: 'group', 'aria-label': 'Controls on this section', hidden: true });
   /** The room the dock takes under the slide, px, as it was when the camera was last moved. */
   let docked = 0;
-  const root = h('section', { class: 'dc-present dc-wb-present', 'data-surface': options.surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, layer, dock, bar.el, live);
+  const root = h('section', { class: 'dc-present dc-wb-present', 'data-surface': options.surface, 'data-bar': 'shown', 'data-hides': phone ? null : 'true', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, layer, dock, bar.el, live);
   let controls: PresentControls | null = null;
   // Over the whole of Present: the slide and the controls on it (the bar stays above).
   const laser = createLaser(root, { onChange: () => paint() });
@@ -160,7 +167,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
         comment: { inBar: false, offered: false, armed: false },
         laser: laser.active(),
         sizes: null,
-        more: fullscreenOffered(),
+        more: fullscreenOffered() || fullscreenOffReason({ surface: options.surface, phone, allowed: false }) !== null,
       }),
     );
     scheduleHide();
@@ -258,7 +265,10 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   const toggleFullscreen = (): void => {
     if (!fullscreenOffered()) return;
     const request = frame.ownerDocument.fullscreenElement === frame ? frame.ownerDocument.exitFullscreen() : frame.requestFullscreen();
-    void request.catch(() => say('Full screen isn’t available here.'));
+    void request.catch(() => {
+      fullscreenRefused = true;
+      say(fullscreenOffReason({ surface: options.surface, phone, allowed: false }) === null ? 'Full screen isn’t available here.' : RAIL_FULLSCREEN_OFF);
+    });
   };
 
   // ---------------------------------------------------------------- the page's bar hides when idle
@@ -266,11 +276,11 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   let hovered = false;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const setHidden = (): void => {
-    root.dataset.bar = barHides({ surface: options.surface, idle, focusInside: bar.el.contains(frame.ownerDocument.activeElement), menuOpen: false, cardOpen: false, armed: false, hovered }) ? 'hidden' : 'shown';
+    root.dataset.bar = barHides({ phone, idle, focusInside: bar.el.contains(frame.ownerDocument.activeElement), menuOpen: bar.el.querySelector('[aria-expanded="true"]') !== null, cardOpen: false, armed: false, hovered }) ? 'hidden' : 'shown';
     frame.dataset.bar = root.dataset.bar;
   };
   const scheduleHide = (): void => {
-    if (options.surface !== 'page') return;
+    if (phone) return;
     if (idleTimer !== null) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       idle = true;
