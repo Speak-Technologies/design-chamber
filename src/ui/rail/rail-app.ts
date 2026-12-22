@@ -173,6 +173,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   };
   const showBuild = (ticket: string): void => {
     place.giveUp();
+    openSeq += 1;
     systemPage?.handle.dispose();
     systemPage = null;
     systemsView?.dispose();
@@ -209,6 +210,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   const showSystems = (): void => {
     if (systemsView) return;
     place.giveUp();
+    openSeq += 1;
     buildView?.handle.dispose();
     buildView = null;
     systemsView = mountSystemsList({ surface: 'panel', actions, onBack: () => closeSystems(), onOpen: (id) => openSystem(id), onShowDesigns: showDesignsOf });

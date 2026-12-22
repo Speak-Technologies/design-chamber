@@ -12,6 +12,7 @@ export const run = async (helpers) => {
   await storedStates(helpers);
   await openRequests(helpers);
   await systemReplacesDesign(helpers);
+  await laterOpenWins(helpers);
 };
 
 const SYSTEM_CHIP = JSON.stringify({ providerId: 'design-chamber', id: 'system:field-notes', title: 'Field notes', url: '', text: 'Write this design system.', data: { system: 'field-notes' } });
@@ -185,4 +186,29 @@ const systemReplacesDesign = async ({ openPage, check, checkSoon, listReady, thu
   await t.click('.dc-syspg .dc-iconbtn[aria-label="Back to designs"]');
   await checkSoon(async () => (await onScreen(t)) === 'dc-list-view', `${tweaks}: Back shows the list alone`);
   await t.close();
+};
+
+// A design the list does not hold yet waits for its type (up to 4 s). A system or a build opened meanwhile is the newer
+// ask: the design must not land on top of it when the wait ends.
+const laterOpenWins = async ({ openPage, check, listReady }) => {
+  const chip = (id, data) => JSON.stringify({ providerId: 'design-chamber', id, title: 'Chip', url: '', text: 'Open it.', data });
+  const unknown = chip('design:not-in-the-list', { slug: 'not-in-the-list' });
+  const later = [
+    { what: 'system', item: SYSTEM_CHIP, view: 'dc-syspg' },
+    { what: 'build', item: chip('system-build:sb_000000000001', { build: 'sb_000000000001' }), view: 'dc-build-view' },
+  ];
+  for (const [kind, surface, width, height, theme] of [['rail', 'panel', 360, 700, 'dark'], ['page', 'page', 1400, 900, 'light']]) {
+    for (const { what, item, view } of later) {
+      const tag = `${kind}-place-loading-design-then-${what}-${width}-${theme}`;
+      const p = await openPage({ width, height, surface, theme, label: tag });
+      console.log(tag);
+      await listReady(p);
+      await p.host(`window.__host.setItem(${unknown})`);
+      await p.settle(700);
+      await p.host(`window.__host.setItem(${item})`);
+      await p.settle(6000);
+      check((await onScreen(p)) === view, `${tag}: the ${what} opened last is the only view in the window (${await onScreen(p)})`);
+      await p.close();
+    }
+  }
 };
