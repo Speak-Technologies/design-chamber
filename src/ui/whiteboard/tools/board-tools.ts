@@ -34,6 +34,7 @@ import { createTextEditor, type CloseReason, type KeptWords, type TextEditor, ty
 import { createMindMap, type MindMapController, type MindMapDeps } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
+import { createConnectHandles } from './connect-handles.ts';
 import { createConnectPick } from './connect-pick.ts';
 import { createDrawTool } from './draw.ts';
 import { createEraserTool } from './eraser.ts';
@@ -269,6 +270,9 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     announce: (text) => deps.announce?.(text),
     done,
   };
+
+  /** A selected item's connect dots and a selected connector's end handles. */
+  const dropHandles = view.addGrab?.(createConnectHandles({ host, route: () => route, selecting: () => current === 'select', coarse: deps.coarse === true }));
 
   const connect = createConnectPick({ host, style: () => ({ ...style.connector, route }), coarse: deps.coarse === true });
 
@@ -547,6 +551,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     table,
     dispose: () => {
       if (disposed) return;
+      dropHandles?.();
       connect.dispose();
       table.dispose();
       mindmap.dispose();

@@ -4,6 +4,7 @@
 // near a side's middle it keeps that point (`side`, `at: 0.5`), elsewhere on the item it takes the side facing the
 // other end (`auto`). An end on empty board stays free. Pure.
 
+import { ROUTE_STUB } from '../../../../shared/board/route.ts';
 import type { BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
 import { shapeGeometry, shapeOutlineExit } from '../../../../shared/board/scene/shapes.ts';
 import type { JsonObject } from '../../../../shared/types.ts';
@@ -15,9 +16,6 @@ import type { ConnectorStyle } from './style.ts';
 export const CONNECT_SNAP_PX = 12;
 /** Screen px from a side's middle within which the end keeps that point instead of sliding. */
 export const ANCHOR_SNAP_PX = 14;
-/** A connector made by a click (no drag) is this long, board units, to the right. */
-export const CONNECT_CLICK_LENGTH = 160;
-
 export type Side = 'top' | 'right' | 'bottom' | 'left';
 export const SIDES: readonly Side[] = Object.freeze(['top', 'right', 'bottom', 'left']);
 
@@ -123,18 +121,14 @@ export const endJson = (end: EndSpec): JsonObject => {
   return end.target.side === 'auto' ? { item: end.target.id } : { item: end.target.id, side: end.target.side, at: 0.5 };
 };
 
-/** The other end of a click with no drag: from the item's right side, or the point, `CONNECT_CLICK_LENGTH` to the right. */
-export const clickEnds = (start: EndSpec): { from: EndSpec; to: EndSpec } => {
-  if ('point' in start) return { from: start, to: { point: { x: start.point.x + CONNECT_CLICK_LENGTH, y: start.point.y } } };
-  const right = sideAnchors(start.target.frame, start.target.shape).find((a) => a.side === 'right')?.point ?? centerOf(start.target.frame);
-  const from: EndSpec = { target: { ...start.target, side: 'right', point: right } };
-  return { from, to: { point: { x: right.x + CONNECT_CLICK_LENGTH, y: right.y } } };
-};
-
-/** Both ends on one item make no connector: the second end is left free where it was dropped. */
-export const distinctEnds = (from: EndSpec, to: EndSpec, dropped: Point): { from: EndSpec; to: EndSpec } => {
-  if ('target' in from && 'target' in to && from.target.id === to.target.id) return { from, to: { point: dropped } };
-  return { from, to };
+/**
+ * A drag that ends where it began makes no line: still on the item it started from (both ends on one item make no
+ * connector), or a free end a stub's length from a free start. Shorter than that, an elbow doubles back on itself.
+ */
+export const tooShortToKeep = (from: EndSpec, to: EndSpec): boolean => {
+  if ('target' in to) return 'target' in from && from.target.id === to.target.id;
+  if ('point' in from) return Math.hypot(to.point.x - from.point.x, to.point.y - from.point.y) < ROUTE_STUB;
+  return inside(from.target.frame, to.point, ROUTE_STUB);
 };
 
 /** The connector item and its `add` operation (one transaction). */
