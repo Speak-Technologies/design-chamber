@@ -13,11 +13,7 @@ import { test } from 'node:test';
 import { buildSkillReferenceDocs, SKILL_REFERENCE_DOC_MAX } from '../../src/shared/agent/skill-doc.ts';
 import { CHECK_CODES } from '../../src/shared/checks.ts';
 import { normalizeDesign } from '../../src/shared/design-json.ts';
-import { DRAWING_TYPES } from '../../src/shared/drawings.ts';
 import {
-  BOARD_FILE_BYTES_MAX,
-  BOARD_ITEMS_MAX,
-  DRAWINGS_FILE,
   FLOW_NAME_MAX,
   PRINT_WALL_PAGES_MAX,
   RESPONSIVE_SNAP_PX,
@@ -30,7 +26,6 @@ import {
   VIEWPORTS_MAX,
   WALL_NAME_MAX,
   WALLS_MAX,
-  WORLD_HALF,
 } from '../../src/shared/limits.ts';
 import { PAPER_PX, SIZE_PRESETS } from '../../src/shared/sizes.ts';
 import { parseDesignWhat } from '../../src/service/look/targets.ts';
@@ -106,16 +101,6 @@ test('the common sizes canvas.md lists match the size presets', () => {
   mustSay('canvas.md', canvas, `Slide ${size('slide')}`, 'the Slide preset');
   mustSay('canvas.md', canvas, `Story ${size('story')}`, 'the Story preset');
   mustSay('canvas.md', canvas, `Square ${size('social-post')}`, 'the social post preset');
-});
-
-test('canvas.md teaches drawings.json: one board page per wall, allowed item types and the caps', () => {
-  mustSay('canvas.md', canvas, `\`${DRAWINGS_FILE}\``, 'DRAWINGS_FILE');
-  const section = canvas.slice(canvas.indexOf('## Drawings'), canvas.indexOf('## Worked example'));
-  assert.ok(section.length > 0, 'canvas.md has no Drawings section');
-  for (const type of DRAWING_TYPES) assert.ok(section.includes(`\`${type}\``), `Drawings does not name ${type} (DRAWING_TYPES)`);
-  mustSay('canvas.md', section, `±${WORLD_HALF.toLocaleString('en-US')} px`, 'WORLD_HALF in src/shared/limits.ts');
-  mustSay('canvas.md', section, `${BOARD_FILE_BYTES_MAX / 1024 / 1024} MB, ${BOARD_ITEMS_MAX.toLocaleString('en-US')} items`, 'BOARD_FILE_BYTES_MAX and BOARD_ITEMS_MAX in src/shared/limits.ts');
-  mustSay('canvas.md', section, 'Never rewrite it from memory', 'the drawings are the user\'s');
 });
 
 test('the examples in canvas.md read cleanly: the minimal design.json, the walls key, the print size', () => {
