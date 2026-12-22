@@ -490,9 +490,9 @@ text's sha256, and the first save only creates the file. The service writes it o
 `POST /designs/:slug/drawings/patch`; the agent may write it too. A save may add `text`, `shape`, `table`, `stroke`,
 `connector` and `group` items on the canvas's walls, within ±100,000 px; anything else in the file is kept as it is, and
 an item or a place the file held since the service started may be put back (Undo). A change the canvas no longer takes
-(its wall went) is left out of the view's queue with a notice, so the rest is still saved. The caps are the board's
-(5 MB, 3,000 items). It is a design file: versioned, restored and zipped. Builds that do not know it keep it and show
-nothing. `design.json` and `layout.json` are never changed by a drawing.
+(its wall went) is left out of the view's queue with a notice once the service has refused it, so the rest is still
+saved. The caps are the board's (5 MB, 3,000 items). It is a design file: versioned, restored and zipped. Builds that do
+not know it keep it and show nothing. `design.json` and `layout.json` are never changed by a drawing.
 
 **Phase 2.5 additions** (P25 §2.1, §2.10; full tree there):
 ```

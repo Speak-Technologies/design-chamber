@@ -74,12 +74,13 @@ export type BoardSource = BoardFileClient & {
   /** What the draft keys of one item start with, before the slug: no two sources share it. */
   draftKind: string;
   /**
-   * Why these changes can't be made here, or null. A change the service would refuse must not sit in the queue: it
-   * would keep every later one from being saved. So this is asked
-   *   - `new`: about a change before it is made;
-   *   - `queued`: about a waiting change after what it was made on moved on. It was allowed once; what is allowed may
-   *     have changed since;
-   *   - `refused`: about a waiting change after the service refused the save, judged as if nothing had been held before.
+   * Why these changes can't be made here, or null. Asked about a change before it is made (`new`), and, once the
+   * service has refused a save, about each waiting change, to find the one it meant: what it refuses would keep every
+   * later change from being saved.
+   *   - `queued`: the change was allowed when it was made; what is allowed may have changed since;
+   *   - `refused`: asked when `queued` finds nothing, judged as if nothing had been held before.
+   * On its own this never takes a waiting change away: what the view knows can be wrong for a moment (a half-written
+   * design.json shows too few walls), and the service answers `stale` then, so the change waits.
    */
   refuses?: (ops: readonly BoardOp[], now: BoardFile, when: 'new' | 'queued' | 'refused') => string | null;
   /** The files `refuses` depends on: a refused save is tried again after one of them changes. */
@@ -644,12 +645,12 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   };
 
   /**
-   * Takes out of the queue what the source refuses, so the rest can still be saved. Each change is judged on the file
-   * plus the ones before it. Null when nothing is refused; else the entities that changed on screen. The user is told
-   * once, the steps of what went can't be undone any more, and the caller writes the draft. `answer`: what the service
-   * said, for `refused`: only a change refused in those words is the one it meant.
+   * After the service refused a save, and only then: takes what it meant out of the queue, so the rest can still be
+   * saved. `answer` is what the service said; a change goes only when the source refuses it in those words. Each is
+   * judged on the file plus the ones before it. Null when none is found; else the entities that changed on screen. The
+   * user is told once, the steps of what went can't be undone any more, and the caller writes the draft.
    */
-  const sift = (when: 'queued' | 'refused', answer = ''): ReadonlySet<EntityKey> | null => {
+  const sift = (when: 'queued' | 'refused', answer: string): ReadonlySet<EntityKey> | null => {
     const { refuses } = source;
     if (refuses === undefined || base === null || current === null) return null;
     let at = base;
@@ -658,7 +659,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const kept: PendingTx[] = [];
     for (const tx of pending) {
       const why = refuses(tx.ops, at, when);
-      if (why !== null && (when === 'queued' || answer.startsWith(stripEnd(why)))) {
+      if (why !== null && answer.startsWith(stripEnd(why))) {
         // Our own step (a page made ready for a drawing) is not one of the user's changes.
         if (tx.system !== true) left += 1;
         reason ??= why;
@@ -749,10 +750,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // A new change after the agent's was taken back: the "undone" line is about the older one.
       dropNotices(isKind('agent-undone'));
     }
-    // After the notice, which is about what the others changed.
-    const gone = sift('queued');
     afterQueueChange();
-    return gone === null ? changed : new Set([...changed, ...gone]);
+    return changed;
   };
 
   /**
@@ -793,7 +792,6 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     pending = txs;
     current = at;
-    const refused = sift('queued') !== null;
     if (pending.length > 0) {
       saveDue = true;
       firstUnsavedAt = timers.now();
@@ -810,7 +808,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     if (tooBig) info(words.draftTooBig, 'warning');
     if (left > 0 || !whole || clashes.length > 0) info(words.draftPartly, 'warning');
-    else if (pending.length > 0 && !refused) info(DRAFT_RESTORED, 'info');
+    else if (pending.length > 0) info(DRAFT_RESTORED, 'info');
   };
 
   // ---- reading ----
@@ -1056,7 +1054,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       refusedRuns = 0;
     } else if (failure.code === 'invalid') {
       // One change the source no longer takes must not hold up the others: it goes, and the rest is sent.
-      const gone = sift('queued') ?? sift('refused', failure.message);
+      const gone = sift('queued', failure.message) ?? sift('refused', failure.message);
       if (gone !== null) {
         afterQueueChange();
         emit(gone);

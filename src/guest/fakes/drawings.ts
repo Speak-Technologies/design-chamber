@@ -17,6 +17,8 @@ export type DrawingsFakes = {
   agentWrite(slug: string, text: string): void;
   /** The service starts again: what the files held before is forgotten. */
   forgetHeld(): void;
+  /** The agent is half way through design.json: which walls there are is not known, so every save answers `stale`. */
+  designHalfWritten(slug: string, on: boolean): void;
 };
 
 export const register = (fake: FakeLane): DrawingsFakes => {
@@ -26,6 +28,9 @@ export const register = (fake: FakeLane): DrawingsFakes => {
     held.set(slug, one);
     return one;
   };
+
+  const halfWritten = new Set<string>();
+  const STALE = 'The drawings changed since your last save. Your changes are kept and saved on top of them.';
 
   registerBoardFile(fake, {
     file: DRAWINGS_FILE,
@@ -40,6 +45,7 @@ export const register = (fake: FakeLane): DrawingsFakes => {
     empty: serializeBoard(emptyDrawings()),
     refuses: (slug, ops, now) => {
       const { design, files } = fake.get(slug);
+      if (halfWritten.has(slug)) return fake.fail('stale', STALE);
       const text = files[LAYOUT_FILE];
       const layout = text === undefined ? null : parseLayoutText(text);
       const walls = resolveWalls(design, layout?.state === 'ok' ? layout.layout : null).walls;
@@ -50,7 +56,7 @@ export const register = (fake: FakeLane): DrawingsFakes => {
     full: 'This canvas holds as many drawings as it can. Nothing was saved.',
     words: {
       tooLarge: "This canvas's drawings file is bigger than 5 MB, the most it can hold.",
-      stale: 'The drawings changed since your last save. Your changes are kept and saved on top of them.',
+      stale: STALE,
       seqReused: 'That save was already made with other changes. Reload the canvas and try again.',
       newer: 'These drawings were saved by a newer Design Chamber, so they are read only here.',
       saveTooLarge: 'That change would make the drawings file bigger than 5 MB, the most it can hold. Nothing was saved.',
@@ -60,6 +66,7 @@ export const register = (fake: FakeLane): DrawingsFakes => {
 
   return {
     forgetHeld: () => held.clear(),
+    designHalfWritten: (slug, on) => void (on ? halfWritten.add(slug) : halfWritten.delete(slug)),
     agentWrite: (slug, text) => {
       // As the service, which saw the file it replaces when the view read it.
       const was = parseBoard(fake.get(slug).files[DRAWINGS_FILE] ?? '');
