@@ -1121,3 +1121,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by QA round 2 of the import fix; cosmetic
 **Fix prompt:**
 > In `src/shared/board/import/flow-layout.ts`, when `placeLabels` finds no spot clear of other lines, prefer a spot past the point where the links part, or give one link another side. Test in `test/shared/board/import-lines.test.ts`: for the example above, no other link's route crosses the box of the "yes" label. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-454 — An empty "No project" scope on the rail has no chip, and Show reads All designs
+🟣 Minor · found 2026-12-22 · `src/ui/rail/list-view.ts` `paintShow` · owner: ui-ux-developer
+**What:** `scopeOptions` leaves "No project" out once nothing is unfiled, but the remembered scope stays. `paintShow` then finds no matching entry, so the Show select says "All designs", and there is no chip, no dot and no Reset. The select's wrong name is older; the missing chip and dot came with the tidied list head.
+**Who:** end user · **Seen:** visible: an empty list whose text names No project, while the filters say All designs
+**Happens:** Show is on No project and the last design without a project is filed under one or deleted · rare · **Effect:** the only way back is to open Filters and pick All designs, which already looks picked
+**Why not fixed now:** rare, and the empty state does name the scope
+**Fix prompt:**
+> In `src/ui/rail/list-view.ts` `paintShow`, when the scope is not `all` and no entry matches it, use the scope's own label (`scopeLabel`, as `paintList` does) for `railScope` and for the select's name, and add that entry to the select's options. Test: in `test/ui/visual/scenarios/qa-p7tidy-probe.mjs`, `remembered` expects the "No project" chip. Run the four gates.
+
+### KI-455 — A screen with well over 10,000 running animations is no longer pictured
+🟣 Minor · found 2026-12-22 · `src/service/check/still.ts` · owner: backend-developer
+**What:** ending the animations costs more per animation as their number grows. 5,000 take about 3 s, 10,000 about 8 to 12 s, and 20,000 pass the 12 s screen limit and the 20 s thumbnail limit, so there is no picture. Before, 20,000 were pictured in under 7 s.
+**Who:** end user or agent checking or exporting such a screen · **Seen:** visible: the screen times out
+**Happens:** a page that animates more than 10,000 elements at once · rare · **Effect:** no check picture, export or thumbnail; the limit does end the job
+**Why not fixed now:** nobody draws this many by accident; 3,000 work
+**Fix prompt:**
+> In `src/service/check/still.ts`, give the whole expression a time budget (about 2 s, checked with `performance.now()` every 100 animations) beside `STILL_ANIMATIONS_MAX`, and stop when it is spent. Test: 20,000 animated elements still give a check picture. Run the four gates.

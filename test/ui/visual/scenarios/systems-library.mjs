@@ -235,7 +235,7 @@ const railFlow = async (h, width, theme) => {
   await p.click('.dc-filters-btn');
   await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
   const railHints = await typeHints(p, '.dc-rail-filter-area ');
-  h.check(JSON.stringify(Object.keys(railHints)) === JSON.stringify(['All types', 'Canvases', 'Pages']), `${tag}: the rail's Type lists no Design systems (${JSON.stringify(railHints)})`);
+  h.check(JSON.stringify(Object.keys(railHints)) === JSON.stringify(['All types', 'Canvases', 'Pages', 'Data pages', 'Whiteboards']), `${tag}: the rail's Type lists no Design systems (${JSON.stringify(railHints)})`);
   h.check(railHints['All types'] === '6', `${tag}: All types counts the six designs, not the systems`);
   h.check(await p.guest('const b = doc.querySelector(".dc-rail-filter-area .dc-type-select button"); return b.scrollWidth <= b.clientWidth + 1'), `${tag}: the Type select does not clip its value`);
   await p.click('.dc-filters-btn');
