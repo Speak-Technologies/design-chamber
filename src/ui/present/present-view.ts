@@ -468,6 +468,8 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   const onKeyDown = (event: KeyboardEvent): void => {
     // The comment card and every field keep their keys (the card's own Esc closes it and keeps the words).
     if (event.target instanceof Element && event.target.closest('.dc-pop, .dc-editor')) return;
+    // So does the open size list: its arrows, Enter and Esc are its own.
+    if (event.target instanceof Element && event.target.closest('[role="listbox"]')) return;
     if (event.isComposing || isEditable(event.target)) return;
     // A focused bar button takes Space and Enter as a press, like any button.
     if ((event.key === ' ' || event.key === 'Enter') && event.target instanceof Element && event.target.closest('button, [role="button"], [role="combobox"]')) return;

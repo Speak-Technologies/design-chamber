@@ -202,7 +202,7 @@ test('a swipe is a long, quick, mostly sideways press: left is next, right is pr
 describe('Present’s bar keeps the keys', () => {
   /** A focused button, Present's box and the bar holding the button, as far as the rule reads them. */
   const scene = (inBar: boolean) => {
-    const held = { disabled: false };
+    const held = { disabled: false, hidden: false, closest: (selector: string) => (selector === '[hidden]' && held.hidden ? held : null) };
     let focused = 0;
     const home = { ownerDocument: { activeElement: held }, focus: () => void (focused += 1) } as unknown as HTMLElement;
     const bar = { contains: (node: unknown) => inBar && node === held };
@@ -212,6 +212,12 @@ describe('Present’s bar keeps the keys', () => {
   test('a button turned off while it holds the focus hands the focus to Present', () => {
     const s = scene(true);
     paintKeepingKeys(s.bar, s.home, () => void (s.held.disabled = true));
+    assert.equal(s.focused(), 1);
+  });
+
+  test('a button hidden while it holds the focus hands it over too', () => {
+    const s = scene(true);
+    paintKeepingKeys(s.bar, s.home, () => void (s.held.hidden = true));
     assert.equal(s.focused(), 1);
   });
 

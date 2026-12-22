@@ -241,11 +241,12 @@ export const swipeOf = (dx: number, dy: number, ms: number): 'next' | 'previous'
   Math.abs(dx) >= PRESENT_SWIPE_MIN_PX && Math.abs(dy) < Math.abs(dx) / 2 && ms <= PRESENT_SWIPE_MAX_MS ? (dx < 0 ? 'next' : 'previous') : null;
 
 /**
- * Paint Present's bar without losing the keys. A button that is turned off while it holds the focus drops the focus to the
- * page, where Present hears nothing (Next pressed to the last step), so the focus goes to Present's own box instead.
+ * Paint Present's bar without losing the keys. A button that is turned off or hidden while it holds the focus drops the
+ * focus to the page, where Present hears nothing (Next pressed to the last step, Pins once no comment is open), so the focus
+ * goes to Present's own box instead.
  */
 export const paintKeepingKeys = (bar: { contains: (node: Node | null) => boolean }, home: HTMLElement, paint: () => void): void => {
   const held = home.ownerDocument.activeElement as HTMLButtonElement | null;
   paint();
-  if (held !== null && held.disabled === true && bar.contains(held)) home.focus({ preventScroll: true });
+  if (held !== null && bar.contains(held) && (held.disabled === true || held.closest('[hidden]') !== null)) home.focus({ preventScroll: true });
 };

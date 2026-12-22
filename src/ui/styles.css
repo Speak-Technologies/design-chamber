@@ -8090,9 +8090,10 @@ button.dc-sp-value:focus-visible {
 /* The full-screen page: one floating line over the bottom of the stage; it fades out when idle but stays focusable. */
 .dc-present[data-surface='page'] .dc-present-foot {
   position: absolute;
-  left: 50%;
+  /* Centred without a transform: a transform moves the size list's popup off screen, which scrolls the page shut on it. */
+  inset-inline: var(--dc-s4);
   bottom: var(--dc-s4);
-  transform: translateX(-50%);
+  margin-inline: auto;
   width: max-content;
   max-width: calc(100% - 2 * var(--dc-s4));
   border: 1px solid var(--oc-sdk-float-edge);
