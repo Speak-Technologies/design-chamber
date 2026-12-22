@@ -39,6 +39,7 @@ import { createConnectHandles } from './connect-handles.ts';
 import { createConnectPick } from './connect-pick.ts';
 import { createDrawTool } from './draw.ts';
 import { createEraserTool } from './eraser.ts';
+import { flowKeys } from './flow-keys.ts';
 import { createStickerTool } from './stickers.ts';
 import { createTableController, type TableController, type TableWas } from './table.ts';
 import type { AfterMake, ToolHost } from './tool-host.ts';
@@ -401,6 +402,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     }
     // Connect to… is waiting for a pick: Enter and Space are its to choose with, not to edit the selected item.
     if (connect.active()) return;
+    // Ctrl/Cmd+arrow adds a connected shape, Alt+arrow moves to the next one (flow-keys.ts).
+    if (current === 'select' && flowKeys(e, { host, style: () => ({ ...style.connector, route }), ...(deps.reveal ? { reveal: deps.reveal } : {}) })) return;
     // Enter or Space with a tool that makes an item (S, then Enter): the item in the middle of the view, as a click there.
     if ((e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && placeAtMiddle()) {
       e.preventDefault();
