@@ -20,7 +20,7 @@
 // the page's definition, so the page's empty state moves on the way the real one does. Other uploads (a system's
 // brand files) fall through to the fake they belong to.
 
-import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
+import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataPreviewBody, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
 import type { ColumnType, DataJson, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
 import { drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
@@ -28,6 +28,7 @@ import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
 import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
+import { DATA_PREVIEW_ROWS } from '../../../src/shared/limits.ts';
 import { ServiceError } from './service-error.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
@@ -108,7 +109,7 @@ const afterChange = (result: PartResult, change: AgentChange | undefined): PartR
 
 export type FakeDataLog = {
   uploads: { id: string; total: number; chunks: number; deleted: boolean; used: boolean }[];
-  adds: { slug: string; name: string; uploadId: string; read: unknown; columns: { name: string; type: string }[] }[];
+  adds: { slug: string; name: string; uploadId: string; read: unknown; columns: { name: string; type: string }[]; sheet?: string }[];
   replaces: { slug: string; dataset: string; uploadId: string }[];
   removes: { slug: string; dataset: string }[];
   undos: string[];
@@ -121,6 +122,92 @@ const NOW = Date.parse('2026-12-19T10:00:00.000Z');
 const AS_OF = new Date(NOW - 20 * 60_000).toISOString();
 const OLD = new Date(NOW - 3 * 86_400_000).toISOString();
 const DAY0 = Math.floor(NOW / 86_400_000) - 89;
+
+/** A small workbook answer for the import preview (the browser fake has no zip reader). Sheets, sizes and first rows only. */
+type FakeSheet = {
+  name: string;
+  hidden: boolean;
+  rows: number;
+  columns: { name: string; type: ColumnType }[];
+  preview: string[][];
+};
+
+const ORDERS_BOOK: FakeSheet[] = [
+  {
+    name: 'Orders',
+    hidden: false,
+    rows: 12_400,
+    columns: [
+      { name: 'date', type: 'date' },
+      { name: 'region', type: 'text' },
+      { name: 'amount', type: 'number' },
+    ],
+    preview: [
+      ['2026-11-01', 'EU', '10.00'],
+      ['2026-11-02', 'UK', '47.50'],
+    ],
+  },
+  {
+    name: 'Targets',
+    hidden: false,
+    rows: 5,
+    columns: [
+      { name: 'month', type: 'text' },
+      { name: 'region', type: 'text' },
+      { name: 'target', type: 'number' },
+    ],
+    preview: [
+      ['2026-11', 'EU', '12000'],
+      ['2026-11', 'UK', '8000'],
+    ],
+  },
+  {
+    name: 'Notes',
+    hidden: true,
+    rows: 2,
+    columns: [
+      { name: 'note', type: 'text' },
+      { name: 'owner', type: 'text' },
+    ],
+    preview: [
+      ['Internal only', 'Ada'],
+      ['Draft', 'Grace'],
+    ],
+  },
+];
+
+const ONE_SHEET_BOOK: FakeSheet[] = [
+  {
+    name: 'Only',
+    hidden: false,
+    rows: 3,
+    columns: [
+      { name: 'name', type: 'text' },
+      { name: 'value', type: 'number' },
+    ],
+    preview: [
+      ['alpha', '1'],
+      ['beta', '2'],
+      ['gamma', '3'],
+    ],
+  },
+];
+
+const refusedPreview = (message: string, sheets: DataPreviewResponse['sheets'] = null): DataPreviewResponse => ({
+  refused: message,
+  encoding: 'utf-8',
+  delimiter: null,
+  header: true,
+  decimal: '.',
+  dateOrder: null,
+  sheets,
+  columns: [],
+  rows: [],
+  duplicateNames: [],
+});
+
+const sheetsOf = (book: FakeSheet[]): DataPreviewResponse['sheets'] =>
+  book.map(({ name, hidden, rows, columns }) => ({ name, hidden, rows, columns: columns.length })) as unknown as DataPreviewResponse['sheets'];
 
 /** A small deterministic generator, so every run draws the same numbers. */
 const seeded = (seed: number): (() => number) => {
@@ -611,12 +698,39 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       counts.rows += 1;
       return rows((req.body ?? {}) as { dataset?: string; ref?: TraceRef; offset?: number; limit?: number });
     },
+    'POST /data/:slug/sources/preview': (req) => {
+      const slug = req.params.slug ?? '';
+      pageOf(slug);
+      const body = (req.body ?? {}) as DataPreviewBody & { name?: string };
+      if (typeof body.uploadId !== 'string') throw new ServiceError('bad-request', 'Preview an upload or one of the page’s sources, one of the two.');
+      const upload = uploads.get(body.uploadId);
+      if (upload === undefined || upload.deleted) throw new ServiceError('not-found', 'That upload is gone or has expired. Add the file again.');
+      const name = body.name ?? 'book.xlsx';
+      if (!/\.xlsx$/i.test(name)) return refusedPreview("This file isn't a workbook.");
+      if (/broken/i.test(name)) return refusedPreview("This isn't an Excel workbook Design Chamber can read. Save it as CSV first, then add it.");
+      const book = /one-sheet/i.test(name) ? ONE_SHEET_BOOK : ORDERS_BOOK;
+      const chosenName = body.sheet ?? book.find((sheet) => !sheet.hidden)?.name ?? book[0]?.name;
+      const sheet = book.find((one) => one.name === chosenName);
+      if (sheet === undefined) return refusedPreview("The sheet this data came from isn't in the file any more. Pick a sheet.", sheetsOf(book));
+      return {
+        refused: null,
+        encoding: 'utf-8',
+        delimiter: null,
+        header: true,
+        decimal: '.',
+        dateOrder: null,
+        sheets: sheetsOf(book),
+        columns: sheet.columns.map((column) => ({ name: column.name, type: column.type, bad: 0 })),
+        rows: sheet.preview.slice(0, DATA_PREVIEW_ROWS),
+        duplicateNames: [],
+      } satisfies DataPreviewResponse;
+    },
     'POST /data/:slug/sources': async (req) => {
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
       const body = req.body as AddDataSourceBody;
       const upload = takeUpload(body.uploadId);
-      log.adds.push({ slug, name: body.name, uploadId: body.uploadId, read: body.read, columns: body.columns });
+      log.adds.push({ slug, name: body.name, uploadId: body.uploadId, read: body.read, columns: body.columns, ...(body.sheet === undefined ? {} : { sheet: body.sheet }) });
       await wait();
       refuseIfAsked();
       const id = idOf(body.name, page.datasets.map((d) => d.id));
@@ -627,7 +741,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
           columns: body.columns.length,
           bytes: Math.round((upload.total * 3) / 4),
           acceptedAt: new Date().toISOString(),
-          source: { summary: `sources/${body.name}`, full: null, tool: null, link: null, file: { name: body.name, encoding: body.read.encoding ?? 'utf-8', delimiter, sheet: null } },
+          source: { summary: `sources/${body.name}`, full: null, tool: null, link: null, file: { name: body.name, encoding: body.read.encoding ?? 'utf-8', delimiter, sheet: body.sheet ?? null } },
         }),
       );
       return changed(slug, page);

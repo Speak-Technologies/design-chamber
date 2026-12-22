@@ -5,7 +5,7 @@
 // `POST /artifacts`). Files are made in the guest (`new File`) and given to the file input or a drop event.
 //   new        page 1400 and rail 320 and 480, dark and light: drop zone, preview, a delimiter change, the question,
 //              Start; the new page opens with its source; the steps are three (a file, a question, Start)
-//   refusals   an XLSX file, two files at once, a file whose header is uncertain (the question and its answers),
+//   refusals   an old Excel file, two files at once, a file whose header is uncertain (the question and its answers),
 //              JSON, and hostile names and cells drawn as text
 //   stop       Stop during the upload frees the staged file and keeps the file; a refused add says so and Try again
 //              adds it
@@ -164,8 +164,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       const p = await open({ surface, width, theme, label: tag });
       await openNew(p, surface);
 
-      await choose(p, '.dc-data-new-sheet', 'budget.xlsx', 'PK');
-      await checkSoon(() => p.guest('const n = doc.querySelector(".dc-data-drop-problem"); return !n.hidden && /XLSX files can’t be added yet/.test(n.textContent)'), `${tag}: an XLSX file is refused in plain words`);
+      await choose(p, '.dc-data-new-sheet', 'budget.xls', 'old');
+      await checkSoon(() => p.guest('const n = doc.querySelector(".dc-data-drop-problem"); return !n.hidden && /older, macro-enabled or binary Excel workbook/.test(n.textContent)'), `${tag}: an old Excel file is refused in plain words`);
       await choose(p, '.dc-data-new-sheet', ['a.csv', 'b.csv'], ['x\n1\n', 'y\n2\n']);
       await checkSoon(() => p.guest('const n = doc.querySelector(".dc-data-drop-problem"); return !n.hidden && /one file/i.test(n.textContent)'), `${tag}: two files at once ask for one`);
       await p.shot(`${tag}-01-refused`);
@@ -192,6 +192,100 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
       check(await p.guest('return doc.querySelector(".dc-data-import").dataset.state === "ready" && doc.querySelectorAll(".dc-data-import-table tbody tr").length === 2'), `${tag}: a JSON list of records reads as rows`);
       check(await p.guest('return [...doc.querySelectorAll(".dc-data-import-controls > .dc-data-import-control")][0].hidden === true'), `${tag}: JSON has no delimiter to choose`);
       await p.close();
+    }
+  }
+
+
+  // ------------------------------------------------------------ an XLSX workbook: pick the sheet, then the same preview
+  if (part('xlsx')) {
+    const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    for (const s of [
+      { name: 'page-1400', surface: 'page', width: 1400, height: 900, theme: 'dark' },
+      { name: 'page-1400', surface: 'page', width: 1400, height: 900, theme: 'light' },
+      { name: 'rail-320', surface: 'panel', width: 320, height: 900, theme: 'light' },
+      { name: 'rail-480', surface: 'panel', width: 480, height: 900, theme: 'dark' },
+      { name: 'phone-390', surface: 'panel', width: PHONE.width, height: PHONE.height, theme: 'dark', device: PHONE.device },
+    ]) {
+      const tag = `${s.name}-${s.theme}-data-xlsx`;
+      console.log(tag);
+      const p = await open({ surface: s.surface, width: s.width, height: s.height, theme: s.theme, label: tag, device: s.device ?? null });
+      await openNew(p, s.surface);
+      await choose(p, '.dc-data-new-sheet', 'sales-2026.xlsx', 'PK fake workbook', XLSX_TYPE);
+      await previewReady(p);
+      await p.waitFor('return !!doc.querySelector(".dc-data-import [role=radio][data-sheet]")', 'the sheet choices');
+      check(straight(await p.guest('return doc.querySelector(".dc-data-file-meta").textContent')).endsWith('3 sheets'), `${tag}: the file row names the workbook's sheets`);
+      check(straight(await p.guest('return doc.querySelector(".dc-data-import .dc-pick").textContent')).includes('Which sheet?'), `${tag}: it asks Which sheet?`);
+      const labels = await p.guest('return [...doc.querySelectorAll(".dc-data-import [role=radio][data-sheet]")].map((n) => n.dataset.sheet)');
+      check(labels.join() === 'Orders,Targets,Notes', `${tag}: visible sheets come first, the hidden one last (${labels.join(', ')})`);
+      check(await p.guest('return /Hidden/.test(doc.querySelector("[data-sheet=Notes]").textContent)'), `${tag}: a hidden sheet is marked in words`);
+      check(await p.guest('const on = doc.querySelector(".dc-data-import [role=radio][aria-checked=true]"); return !!on && on.dataset.sheet === "Orders" && /Picked/.test(on.textContent)'), `${tag}: the picked sheet is marked`);
+      check(straight(await p.guest('return doc.querySelector("[data-sheet=Orders]").textContent')).includes('12,400 rows · 3 columns'), `${tag}: each sheet names its rows and columns`);
+      check(straight(await p.guest('return doc.querySelector("[data-sheet=Targets]").textContent')).includes('5 rows · 3 columns'), `${tag}: the next sheet names its rows and columns`);
+      check(await p.guest('const h = [...doc.querySelectorAll(".dc-data-import-table thead th .dc-data-import-name")].map((n) => n.textContent); return h.join() === "date,region,amount"'), `${tag}: the first rows preview like a CSV`);
+      check(await p.guest('return doc.querySelectorAll(".dc-data-import-table tbody tr").length === 2'), `${tag}: the sheet's first rows show`);
+      check(await p.guest('return !doc.querySelector(".dc-data-import-controls")'), `${tag}: a workbook has no delimiter, encoding or header controls`);
+      await noSideways(p, tag);
+      await p.shot(`${tag}-01-sheets`);
+
+      // A column type picks locally; a sheet change keeps the file and resets the types.
+      await p.click('.dc-data-import-table .oc-sdk-trigger', { text: 'Number' });
+      await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+      await p.click('.oc-sdk-popup [role=option]', { text: 'Money' });
+      await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-data-import-table .oc-sdk-trigger")].some((n) => n.textContent.includes("Money"))'), `${tag}: a column type changes in the preview`);
+      await p.guest('doc.querySelector("[data-sheet=Orders]").focus(); return true');
+      await p.key('ArrowDown');
+      await p.waitFor('return doc.querySelector("[data-sheet=Targets]").getAttribute("aria-checked") === "true" && doc.querySelector(".dc-data-import-table thead th .dc-data-import-name").textContent === "month"', 'the Targets preview');
+      check(await p.guest('return doc.querySelector("[data-sheet=Targets]").textContent.includes("Picked") && doc.querySelector("[data-sheet=Orders]").getAttribute("aria-checked") === "false"'), `${tag}: the keyboard picks the next sheet`);
+      check(await p.guest('return doc.querySelector(".dc-data-file-name").textContent === "sales-2026.xlsx"'), `${tag}: changing sheets keeps the file`);
+      const mid = await p.host(`${DATA}.log()`);
+      check(mid.uploads.length === 1 && mid.uploads[0].used === false && mid.uploads[0].deleted === false, `${tag}: the staged file stays while sheets change`);
+      await p.shot(`${tag}-02-targets`);
+      if (s.name === 'page-1400' && s.theme === 'dark') {
+        await p.guest('doc.querySelector("[data-sheet=Targets]").focus(); return true');
+        await p.key('ArrowUp');
+        await p.waitFor('return doc.querySelector("[data-sheet=Orders]").getAttribute("aria-checked") === "true" && doc.querySelector(".dc-data-import-table thead th .dc-data-import-name").textContent === "date"', 'Orders again');
+        check(await p.guest('return [...doc.querySelectorAll(".dc-data-import-table .oc-sdk-trigger")].every((n) => !n.textContent.includes("Money"))'), `${tag}: changing sheets resets the column types`);
+        await p.key('ArrowDown');
+        await p.waitFor('return doc.querySelector("[data-sheet=Targets]").getAttribute("aria-checked") === "true"', 'Targets selected again');
+      }
+      await p.type('.dc-data-question textarea', 'Which regions sold most?');
+      await p.click('.dc-data-new-sheet .dc-sheet-foot button', { text: 'Start' });
+      await p.waitFor('return !!doc.querySelector(".dc-data-view[data-slug=sales-2026]")', 'the workbook data page', 15000);
+      await sleep(300);
+      const log = await p.host(`${DATA}.log()`);
+      const last = log.adds.at(-1);
+      check(log.creates.length === 1 && log.creates[0].title === 'Sales 2026', `${tag}: the preview made one page, Start keeps it (${log.creates.length})`);
+      check(last?.name === 'sales-2026.xlsx' && last.sheet === 'Targets' && last.columns.map((c) => c.name).join() === 'month,region,target', `${tag}: the picked sheet is added with its columns`);
+      check(log.uploads.at(-1)?.used === true && log.uploads.length === 1, `${tag}: Start uses the staged workbook`);
+      await p.dismissToasts();
+      await p.shot(`${tag}-03-added`);
+      await p.close();
+    }
+
+    // One sheet: no question. A zip that isn't a workbook is refused in plain words.
+    {
+      const tag = 'page-1400-light-data-xlsx-one';
+      console.log(tag);
+      const p = await open({ surface: 'page', width: 1400, theme: 'light', label: tag });
+      await openNew(p, 'page');
+      await choose(p, '.dc-data-new-sheet', 'one-sheet.xlsx', 'PK fake workbook', XLSX_TYPE);
+      await previewReady(p);
+      await p.waitFor('return !!doc.querySelector(".dc-data-import-table thead th .dc-data-import-name")', 'the one-sheet preview');
+      check(await p.guest('return !doc.querySelector(".dc-data-import [role=radio][data-sheet]") && doc.querySelectorAll(".dc-data-import-table thead th .dc-data-import-name").length === 2'), `${tag}: one sheet asks no question`);
+      check(straight(await p.guest('return doc.querySelector(".dc-data-file-meta").textContent')).endsWith('1 sheet'), `${tag}: the file row names one sheet`);
+      await p.shot(`${tag}-01-preview`);
+      await p.close();
+
+      const brokenTag = 'page-1400-dark-data-xlsx-broken';
+      console.log(brokenTag);
+      const q = await open({ surface: 'page', width: 1400, theme: 'dark', label: brokenTag });
+      await openNew(q, 'page');
+      await choose(q, '.dc-data-new-sheet', 'broken.xlsx', 'PK not a workbook', XLSX_TYPE);
+      await previewReady(q);
+      check(await q.guest('const n = doc.querySelector(".dc-data-import-refusal"); return !!n && !n.hidden && /isn.t an Excel workbook Design Chamber can read/.test(n.textContent)'), `${brokenTag}: a zip that is not a workbook is refused in plain words`);
+      check(await q.guest('const s = [...doc.querySelectorAll(".dc-data-new-sheet .dc-sheet-foot button")].find((b) => b.textContent.trim() === "Start"); return !!s && s.disabled'), `${brokenTag}: Start is off while the workbook is refused`);
+      await q.shot(`${brokenTag}-01-refused`);
+      await q.close();
     }
   }
 

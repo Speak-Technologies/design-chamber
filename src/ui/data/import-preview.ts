@@ -8,14 +8,15 @@
 // adds a file to an open data page: the preview, Add, the upload's progress with Stop, and a failure that keeps the
 // file and the choices for Try again.
 
-import { mountProgress, mountSelect, mountSwitch, type ProgressHandle, type SelectHandle } from '@openchamber/sdk/ui';
+import { mountBadge, mountProgress, mountSelect, mountSwitch, type ProgressHandle, type SelectHandle } from '@openchamber/sdk/ui';
 
-import type { DataPageResponse } from '../../shared/api.ts';
+import type { DataPageResponse, DataPreviewBody, DataPreviewResponse } from '../../shared/api.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { parseSourceFile, typeSourceTable } from '../../shared/data/read/source.ts';
 import type { ReadResult, ReadTable } from '../../shared/data/read/types.ts';
 import type { ColumnType, ReadOptions } from '../../shared/data/types.ts';
 import { errorText, h } from '../components/dom.ts';
+import { icon } from '../components/icons.ts';
 import { btn, openSheet, type BtnHandle } from '../components/kit.ts';
 import { client, host } from '../guest.ts';
 import {
@@ -33,37 +34,52 @@ import {
   NO_CHOICES,
   previewReader,
   previewHead,
+  previewReadOptions,
   previewView,
   PREVIEW_HEAD_BYTES,
   progressLine,
   refusalText,
   TYPE_OPTIONS,
   withChoice,
+  firstSheetName,
+  orderedSheets,
+  sheetMetaLine,
+  xlsxPreview,
   type ImportChoices,
   type ImportFormat,
+  type PreviewSheet,
+  type PreviewTable,
 } from '../model/data-import-model.ts';
-import { fileSize } from '../model/format.ts';
+import { curlyApostrophes, fileSize } from '../model/format.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
 import { freeUpload, uploadDataFile, UploadCancelled, type DataUpload } from './data-upload.ts';
 
 /** What the preview holds now: still reading, a table ready to add, or the reader's refusal. */
-export type PreviewState = { kind: 'reading' } | { kind: 'ready'; table: ReadTable } | { kind: 'refused'; message: string };
+export type PreviewState =
+  | { kind: 'reading' }
+  | { kind: 'ready'; table: PreviewTable; sheets: PreviewSheet[] | null; sheet: string | null }
+  | { kind: 'refused'; message: string };
 
 export type ImportPreviewHandle = {
   el: HTMLElement;
   state: () => PreviewState;
-  /** What Add sends with the upload: the read options as the preview read the file, and each column's type. */
-  toAdd: () => { read: ReadOptions; columns: { name: string; type: ColumnType }[] } | null;
+  /** What Add sends with the upload: the read options as the preview read the file, each column's type and the sheet. */
+  toAdd: () => { read: ReadOptions; columns: { name: string; type: ColumnType }[]; sheet?: string } | null;
   /** Off while the file is being added: the choices can't change under the upload. */
   setDisabled: (disabled: boolean) => void;
   dispose: () => void;
 };
+
+/** A workbook is read by the service: the sheet list and the first rows come from the page's preview route. */
+export type XlsxPreviewSource = { slug: string; uploadId: string };
 
 export type ImportPreviewOptions = {
   file: File;
   format: ImportFormat;
   layout: DataLayout;
   onState: (state: PreviewState) => void;
+  /** XLSX only: where the staged upload is previewed. CSV, TSV and JSON read their head here. */
+  xlsx?: XlsxPreviewSource;
 };
 
 const locale = (): string => host.snapshot()?.locale || 'en-US';
@@ -84,6 +100,9 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
   let seq = 0;
   let disabled = false;
   const dateOrderOfLocale = previewDateOrder(locale());
+  let xlsxResponse: DataPreviewResponse | null = null;
+  let xlsxSheets: PreviewSheet[] = [];
+  let selectedSheet: string | null = null;
 
   // ---------------------------------------------------------------- controls
   const delimiterHost = h('div', { class: 'dc-data-import-control' });
@@ -98,6 +117,10 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
   const header = mountSwitch(headerHost, { label: 'First row is the column names', checked: true, onChange: (checked) => change('header', checked) });
   const controls = h('div', { class: 'dc-data-import-controls' }, delimiterHost, headerHost, encodingHost, decimalHost, dateHost);
 
+  // ---------------------------------------------------------------- the workbook's sheets
+  const sheetsList = h('div', { class: 'dc-sys-options', role: 'radiogroup', 'aria-label': 'Which sheet?' });
+  const sheetsBlock = h('div', { class: 'dc-pick' }, h('p', { class: 'dc-data-import-caption' }, 'Which sheet?'), sheetsList);
+
   // The header question, when the reader had no evidence either way: two plain answers, the switch stays the way back.
   const yes = btn({ label: 'Yes, column names', variant: 'outline', size: options.layout === 'phone' ? 'default' : 'xs', onClick: () => change('header', true) });
   const no = btn({ label: 'No, it is data', variant: 'ghost', size: options.layout === 'phone' ? 'default' : 'xs', onClick: () => change('header', false) });
@@ -109,7 +132,17 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
   const tableBox = h('div', { class: 'dc-data-import-scroll', role: 'region', 'aria-label': 'The first rows as read', tabindex: '0' }, table);
   const refusal = h('p', { class: 'dc-data-import-refusal', role: 'alert', hidden: true });
   const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
-  const el = h('div', { class: 'dc-data-import', 'data-state': 'reading', 'data-layout': options.layout, 'aria-busy': 'true' }, controls, ask, warnings, refusal, tableBox, caption, status);
+  const el = h(
+    'div',
+    { class: 'dc-data-import', 'data-state': 'reading', 'data-layout': options.layout, 'aria-busy': 'true' },
+    ...(options.format === 'xlsx' ? [] : [controls]),
+    ask,
+    warnings,
+    refusal,
+    tableBox,
+    caption,
+    status,
+  );
 
   // ---------------------------------------------------------------- the skeleton: the table's own shape while it reads
   const paintSkeleton = (): void => {
@@ -121,10 +154,48 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     caption.textContent = 'Reading the first rows…';
   };
 
+  // ---------------------------------------------------------------- the sheets of a workbook
+  const paintSheetChoices = (): void => {
+    if (options.format !== 'xlsx' || xlsxSheets.length <= 1) {
+      sheetsBlock.remove();
+      return;
+    }
+    if (!sheetsBlock.isConnected) el.insertBefore(sheetsBlock, tableBox);
+    const hadFocus = sheetsList.contains(document.activeElement);
+    const nodes = xlsxSheets.map((sheet) => {
+      const on = sheet.name === selectedSheet;
+      const metaText = sheetMetaLine(sheet, locale());
+      const badge = h('span');
+      if (on) mountBadge(badge, { label: 'Picked', tone: 'success' });
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: 'dc-sys-option',
+          role: 'radio',
+          'aria-checked': on ? 'true' : 'false',
+          tabindex: on ? '0' : '-1',
+          'data-sheet': sheet.name,
+          disabled,
+          onClick: () => pickSheet(sheet.name, false),
+        },
+        h('span', { class: 'dc-data-file-mark', 'aria-hidden': 'true' }, icon('table', 16)),
+        h(
+          'span',
+          { class: 'dc-data-file-text' },
+          h('span', { class: 'dc-data-file-name' }, sheet.name),
+          metaText === '' ? null : h('span', { class: 'dc-data-file-meta' }, metaText),
+        ),
+        badge,
+      );
+    });
+    sheetsList.replaceChildren(...nodes);
+    if (hadFocus) sheetsList.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  };
+
   // ---------------------------------------------------------------- the table as read
   const typeSelects: SelectHandle[] = [];
-  const paintTable = (read: ReadTable): void => {
-    const view = previewView(read, choices, { format: options.format, complete: head?.complete ?? false });
+  const paintView = (view: ReturnType<typeof previewView>, read: PreviewTable): void => {
     for (const select of typeSelects.splice(0)) select.dispose();
     const heads = view.columns.map((column) => {
       const holder = h('div', { class: 'dc-data-import-type' });
@@ -155,14 +226,29 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     warnings.replaceChildren(...view.warnings.map((line) => h('li', null, line)));
     warnings.hidden = view.warnings.length === 0;
     ask.hidden = !view.askHeader;
-    delimiterHost.hidden = !view.showDelimiter;
-    dateHost.hidden = !view.showDateOrder;
-    if (read.delimiter !== null) delimiter.update({ value: read.delimiter });
-    encoding.update({ value: read.encoding });
-    decimal.update({ value: read.decimal });
-    dateOrder.update({ value: read.dateOrder ?? choices.dateOrder ?? dateOrderOfLocale });
-    header.update({ checked: read.header });
+    if (options.format !== 'xlsx') {
+      delimiterHost.hidden = !view.showDelimiter;
+      dateHost.hidden = !view.showDateOrder;
+      if (read.delimiter !== null) delimiter.update({ value: read.delimiter });
+      encoding.update({ value: read.encoding });
+      decimal.update({ value: read.decimal });
+      dateOrder.update({ value: read.dateOrder ?? choices.dateOrder ?? dateOrderOfLocale });
+      header.update({ checked: read.header });
+    }
     status.textContent = previewStatusLine(view.caption, view.columns.length + view.moreColumns, view.warnings.length);
+  };
+
+  const paintTable = (read: ReadTable): void => {
+    const view = previewView(read, choices, { format: options.format, complete: head?.complete ?? false });
+    paintView(view, read);
+  };
+
+  const paintXlsx = (response: DataPreviewResponse): PreviewTable => {
+    const sheet = xlsxSheets.find((one) => one.name === selectedSheet) ?? null;
+    const { table: previewTable, view } = xlsxPreview(response, choices, sheet);
+    paintSheetChoices();
+    paintView(view, previewTable);
+    return previewTable;
   };
 
   // ---------------------------------------------------------------- reading
@@ -171,6 +257,19 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     el.dataset.state = next.kind;
     el.setAttribute('aria-busy', String(next.kind === 'reading'));
     options.onState(next);
+  };
+
+  const showRefusal = (message: string): void => {
+    refusal.textContent = message;
+    refusal.hidden = false;
+    tableBox.hidden = true;
+    caption.hidden = true;
+    warnings.hidden = true;
+    ask.hidden = true;
+    sheetsBlock.remove();
+    status.textContent = message;
+    setState({ kind: 'refused', message });
+    performance.mark('dc-import-drawn');
   };
 
   // Parsed once per way of reading the file; a column type change only types the rows again (review item 6).
@@ -191,53 +290,132 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
     }
     if (mine !== seq || disposed) return;
     if (!result.ok) {
-      refusal.textContent = refusalText(result.refusal);
-      refusal.hidden = false;
-      tableBox.hidden = true;
-      caption.hidden = true;
-      warnings.hidden = true;
-      ask.hidden = true;
-      status.textContent = refusal.textContent;
-      setState({ kind: 'refused', message: refusal.textContent });
-      performance.mark('dc-import-drawn');
+      showRefusal(refusalText(result.refusal));
       return;
     }
     refusal.hidden = true;
     tableBox.hidden = false;
     caption.hidden = false;
     paintTable(result.table);
-    setState({ kind: 'ready', table: result.table });
+    setState({ kind: 'ready', table: result.table, sheets: null, sheet: null });
     performance.mark('dc-import-drawn');
   };
+
+  const runXlsx = async (): Promise<void> => {
+    if (options.xlsx === undefined) {
+      showRefusal('This workbook can’t be previewed here.');
+      return;
+    }
+    seq += 1;
+    const mine = seq;
+    xlsxResponse = null;
+    refusal.hidden = true;
+    if (state.kind !== 'reading') {
+      paintSkeleton();
+      tableBox.hidden = false;
+      caption.hidden = false;
+      warnings.hidden = true;
+    }
+    setState({ kind: 'reading' });
+    // Route 6 reads `name` from the body (src/service/routes/data.ts); the shared body type has not caught up yet.
+    const body = {
+      uploadId: options.xlsx.uploadId,
+      name: options.file.name,
+      read: previewReadOptions(choices),
+      ...(selectedSheet === null ? {} : { sheet: selectedSheet }),
+    } as DataPreviewBody;
+    let response: DataPreviewResponse;
+    try {
+      response = await client.call('POST /data/:slug/sources/preview', { params: { slug: options.xlsx.slug }, body });
+    } catch (error) {
+      if (mine !== seq || disposed) return;
+      showRefusal(`Couldn’t read the workbook. ${errorText(error)}`);
+      return;
+    }
+    if (mine !== seq || disposed) return;
+    if (response.refused !== null) {
+      showRefusal(curlyApostrophes(response.refused));
+      return;
+    }
+    xlsxResponse = response;
+    xlsxSheets = orderedSheets(response.sheets ?? []);
+    if (selectedSheet === null || !xlsxSheets.some((sheet) => sheet.name === selectedSheet)) {
+      selectedSheet = firstSheetName(xlsxSheets);
+    }
+    const nextTable = paintXlsx(response);
+    setState({ kind: 'ready', table: nextTable, sheets: xlsxSheets, sheet: selectedSheet });
+    performance.mark('dc-import-drawn');
+  };
+
+  const pickSheet = (name: string, focus: boolean): void => {
+    if (disabled || name === selectedSheet) return;
+    if (!xlsxSheets.some((sheet) => sheet.name === name)) return;
+    selectedSheet = name;
+    choices = withChoice(choices, 'types', {});
+    performance.mark('dc-import-change');
+    paintSheetChoices();
+    if (focus) sheetsList.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    void runXlsx();
+  };
+
+  sheetsList.addEventListener('keydown', (event) => {
+    if (options.format !== 'xlsx' || disabled) return;
+    if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+    const items = [...sheetsList.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    if (items.length === 0) return;
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    event.preventDefault();
+    let next = at;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (at + 1) % items.length;
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (at - 1 + items.length) % items.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = items.length - 1;
+    const name = items[next]?.dataset.sheet;
+    if (name !== undefined) pickSheet(name, true);
+  });
 
   const change = <K extends keyof ImportChoices>(key: K, value: ImportChoices[K]): void => {
     if (disabled) return;
     performance.mark('dc-import-change');
     choices = withChoice(choices, key, value);
+    if (options.format === 'xlsx') {
+      if (xlsxResponse !== null) {
+        const nextTable = paintXlsx(xlsxResponse);
+        setState({ kind: 'ready', table: nextTable, sheets: xlsxSheets, sheet: selectedSheet });
+        performance.mark('dc-import-drawn');
+      }
+      return;
+    }
     void run();
   };
 
   let disposed = false;
   paintSkeleton();
-  readHead(options.file, options.format).then(
-    (read) => {
-      if (disposed) return;
-      head = read;
-      void run();
-    },
-    (error: unknown) => {
-      if (disposed) return;
-      refusal.textContent = `Couldn’t read this file. ${errorText(error)}`;
-      refusal.hidden = false;
-      tableBox.hidden = true;
-      setState({ kind: 'refused', message: refusal.textContent });
-    },
-  );
+  if (options.format === 'xlsx') {
+    void runXlsx();
+  } else {
+    readHead(options.file, options.format).then(
+      (read) => {
+        if (disposed) return;
+        head = read;
+        void run();
+      },
+      (error: unknown) => {
+        if (disposed) return;
+        showRefusal(`Couldn’t read this file. ${errorText(error)}`);
+      },
+    );
+  }
 
   return {
     el,
     state: () => state,
-    toAdd: () => (state.kind === 'ready' ? { read: addReadOptions(state.table), columns: columnsToAdd(state.table) } : null),
+    toAdd: () => {
+      if (state.kind !== 'ready') return null;
+      const sheet = state.sheet ?? undefined;
+      return { read: addReadOptions(state.table), columns: columnsToAdd(state.table), ...(sheet === undefined ? {} : { sheet }) };
+    },
     setDisabled: (next) => {
       disabled = next;
       el.dataset.disabled = String(next);
@@ -246,6 +424,7 @@ export const mountImportPreview = (options: ImportPreviewOptions): ImportPreview
       yes.set({ disabled: next });
       no.set({ disabled: next });
       for (const select of typeSelects) select.update({ disabled: next });
+      for (const radio of sheetsList.querySelectorAll<HTMLButtonElement>('[role="radio"]')) radio.disabled = next;
     },
     dispose: () => {
       disposed = true;
@@ -350,6 +529,8 @@ export const openAddFileSheet = (options: AddFileSheetOptions): { close: () => v
   const line = mountUploadLine({ compact: options.layout === 'phone' });
   let preview: ImportPreviewHandle | null = null;
   let addButton: BtnHandle | null = null;
+  /** The staged workbook the preview reads, until Add takes it or the sheet closes. */
+  let previewUploadId: string | null = null;
   /** Closed (Cancel, Escape, the close button, the page going): nothing more is sent. */
   let closed = false;
   const sheet = openSheet(options.host, {
@@ -360,6 +541,12 @@ export const openAddFileSheet = (options: AddFileSheetOptions): { close: () => v
       closed = true;
       line.cancel();
       preview?.dispose();
+      preview = null;
+      if (previewUploadId !== null) {
+        const id = previewUploadId;
+        previewUploadId = null;
+        void freeUpload(id);
+      }
     },
   });
   sheet.el.classList.add('dc-data-import-sheet');
@@ -376,29 +563,85 @@ export const openAddFileSheet = (options: AddFileSheetOptions): { close: () => v
     title: 'Wait for the preview first',
     onClick: () => void add(),
   });
-  preview = mountImportPreview({
-    file,
-    format: options.format,
-    layout: options.layout,
-    onState: (state) => {
-      addButton?.set({ disabled: state.kind !== 'ready', title: state.kind === 'refused' ? 'This file can’t be added as it is' : state.kind === 'reading' ? 'Wait for the preview first' : '' });
-    },
-  });
+  const previewSlot = h('div', { class: 'dc-data-preview-slot' });
+
+  const mountPreview = (uploadId?: string): void => {
+    preview?.dispose();
+    preview = mountImportPreview({
+      file,
+      format: options.format,
+      layout: options.layout,
+      ...(uploadId === undefined ? {} : { xlsx: { slug: options.slug, uploadId } }),
+      onState: (state) => {
+        addButton?.set({ disabled: state.kind !== 'ready', title: state.kind === 'refused' ? 'This file can’t be added as it is' : state.kind === 'reading' ? 'Wait for the preview first' : '' });
+      },
+    });
+    previewSlot.replaceChildren(preview.el);
+  };
+
+  /** A workbook is sent first so the service can list its sheets; the other readers preview in the panel. */
+  const loadPreview = (): void => {
+    if (options.format !== 'xlsx') {
+      mountPreview();
+      return;
+    }
+    addButton?.set({ label: 'Add', disabled: true, title: 'Wait for the preview first' });
+    void (async () => {
+      try {
+        const uploadId = await line.send(file);
+        if (uploadId === null) {
+          if (closed) return;
+          addButton?.set({ label: 'Try again', disabled: false, title: 'Read the workbook again' });
+          return;
+        }
+        if (closed) {
+          void freeUpload(uploadId);
+          return;
+        }
+        previewUploadId = uploadId;
+        line.clear();
+        mountPreview(uploadId);
+      } catch (error) {
+        if (closed) return;
+        line.fail(`Couldn’t read ${shownName(file.name)}. ${errorText(error)}`);
+        addButton?.set({ label: 'Try again', disabled: false, title: 'Read the workbook again' });
+      }
+    })();
+  };
 
   const add = async (): Promise<void> => {
-    const ready = preview?.toAdd();
+    if (preview === null) {
+      loadPreview();
+      return;
+    }
+    const ready = preview.toAdd();
     if (!ready || !addButton) return;
     addButton.set({ loading: true });
-    preview?.setDisabled(true);
+    preview.setDisabled(true);
     try {
-      const uploadId = await line.send(file);
-      if (uploadId === null) return;
+      let uploadId = previewUploadId;
+      previewUploadId = null;
+      if (uploadId === null) {
+        uploadId = await line.send(file);
+        if (uploadId === null) {
+          if (!closed) addButton.set({ label: 'Try again' });
+          return;
+        }
+      } else line.clear();
       // Closed while the file was going up: it isn't added, and the staged copy is freed.
       if (closed) {
         void freeUpload(uploadId);
         return;
       }
-      const page = await client.call('POST /data/:slug/sources', { params: { slug: options.slug }, body: { uploadId, name: file.name, read: ready.read, columns: ready.columns, baseSha: options.baseSha() } });
+      const body = {
+        uploadId,
+        name: file.name,
+        read: ready.read,
+        columns: ready.columns,
+        baseSha: options.baseSha(),
+        ...(ready.sheet === undefined ? {} : { sheet: ready.sheet }),
+      };
+      const page = await client.call('POST /data/:slug/sources', { params: { slug: options.slug }, body });
       sheet.close();
       options.onAdded(page, file.name);
     } catch (error) {
@@ -412,7 +655,8 @@ export const openAddFileSheet = (options: AddFileSheetOptions): { close: () => v
     }
   };
 
-  sheet.body.append(preview.el, line.el);
+  sheet.body.append(previewSlot, line.el);
   sheet.foot.append(cancel.el, addButton.el);
+  loadPreview();
   return { close: () => sheet.close() };
 };

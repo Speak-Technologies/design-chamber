@@ -207,8 +207,8 @@ phone, Show in folder and Copy path are left out.
 **The Sources panel** ([page](img/page-1400-dark-data-sources-01-panel.png),
 [rail 320](img/rail-320-light-data-sources-01-panel.png),
 [phone](img/phone-390-dark-data-sources-02-removed.png)) is a sheet from the right on the page and covers
-the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV or JSON, up to 50
-MB. XLSX can't be added yet: save it as CSV first.") and has **Add file…**. One card per source, those that need a
+the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV, JSON or XLSX, up to 50
+MB.") and has **Add file…**. One card per source, those that need a
 look first, then by name: its name and a status chip in words (Fresh, Stale, Couldn't read, Changed outside and so
 on), its kind and file, rows × columns, size and age, what is wrong in a plain sentence, bad values and how many parts
 use it. A file source offers **Replace file…** (a new file through the same upload, with its progress and Stop on the
@@ -242,6 +242,13 @@ to check. When the reader can't tell whether the first row is names, it asks: "H
 row the column names?" with **Yes, column names** and **No, it is data**. A file the readers refuse shows their
 sentence instead of the table, and Add is off with the reason on hover. While it reads, the table's own shape is
 drawn in grey.
+
+**Workbooks.** An XLSX file goes up to the service first and is previewed by `POST /data/:slug/sources/preview`:
+**Which sheet?** lists the workbook's sheets, visible ones first, hidden ones marked ("Hidden"), and the picked one
+is marked "Picked". A workbook with one sheet asks nothing. Changing sheets keeps the file and resets the column
+types; the sheet shows the same table, column types and caption as a CSV, without the delimiter, encoding or header
+controls. The picked sheet's name is stored on the source when it is added. New data page makes its page before the
+workbook preview and removes it again when the sheet closes before Start.
 
 **The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at
 the next chunk, deletes what was sent and says "Stopped. Nothing was added." Once the file is in, Stop goes: there is
@@ -293,7 +300,8 @@ Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-
 `test/ui/data/data-import-hostile.test.ts` (hostile names, bidi marks, a 1 MB cell, formula-looking cells, 5,000
 columns, no markup written), the data menu tests in `test/ui/viewer-menu-model.test.ts`, and the visual scenario
 `test/ui/visual/scenarios/data-import.mjs` (the New flow at page 1400 and rail 320 and 480 in both themes, refusals
-and hostile files, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
+and hostile files, the XLSX sheet picker at page 1400, rail 320 and 480 and phone 390 with one sheet and a refused
+workbook, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
 during the upload, Cancel while the page is made and New again at once, the close button during the add, Try again
 then close, Add file and one replace at a time), the Sources panel on page, rail and phone with Remove and Undo, a
 drop on an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at
