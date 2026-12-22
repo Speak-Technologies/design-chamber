@@ -112,7 +112,8 @@ const restoreRail = async (h, width, theme) => {
     await p.click('.dc-compact-actions .dc-versions-btn');
     await p.waitFor('return !!doc.querySelector(".dc-version")', 'versions');
     await p.click('.dc-version .oc-sdk-btn', { text: 'Restore', nth });
-    await p.waitFor('return /Undo/.test(doc.querySelector(".dc-notices")?.textContent ?? "")', 'the restore notice again');
+    // The notice eases in (the wall slides off it over 200 ms): wait until Undo is what a click would hit.
+    await p.waitFor('const undo = [...doc.querySelectorAll(".dc-restore-notice .oc-sdk-btn")].find((n) => n.textContent.trim() === "Undo"); if (!undo) return false; const r = undo.getBoundingClientRect(); return undo.contains(doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))', 'the restore notice again');
   };
   await restoreRow(1);
   await failNext('The local service stopped answering.');
