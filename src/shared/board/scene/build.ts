@@ -44,7 +44,9 @@ import {
 import {
   checkMarkPath,
   commandsBounds,
+  arrowGap,
   connectorPath,
+  gapTips,
   headInset,
   headPath,
   headSize,
@@ -681,6 +683,8 @@ const buildConnector = (item: BoardItem, ctx: ItemContext): Omit<SceneItem, 'id'
   const startKind = str(heads.start) ?? 'none';
   const endKind = str(heads.end) ?? 'arrow';
   const size = headSize(width);
+  // An arrow stops just short of the item it points at.
+  gapTips(points, [a.item !== null && !a.lost && startKind !== 'none', b.item !== null && !b.lost && endKind !== 'none'], arrowGap(width));
   // The direction at each tip: the neighbouring point (a curve's control point).
   const first = points[0] ?? a.point;
   const last = points[points.length - 1] ?? b.point;

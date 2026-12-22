@@ -76,11 +76,12 @@ export const createConnectHandles = ({ host, route, selecting, coarse }: Connect
       if (item === undefined) return null;
       const other = (item as BoardItem & Record<'from' | 'to', unknown>)[key === 'from' ? 'to' : 'from'];
       const otherId = typeof other === 'object' && other !== null && 'item' in other && typeof other.item === 'string' ? other.item : null;
-      const target = findConnectTarget(p.world, host.items(), view.camera().scale, otherId);
+      // Ctrl (Cmd on a Mac) held: the end lets go and stays where it is put.
+      const target = p.mod ? null : findConnectTarget(p.world, host.items(), view.camera().scale, otherId);
       if (target !== null) return { target };
       // Back inside the item the other end is on is not an end: the line would double back into it.
       const otherFrame = otherId === null ? undefined : view.itemFrame(otherId);
-      if (otherFrame !== undefined && tooShortToKeep({ target: { id: otherId ?? '', side: 'auto', point: p.world, anchors: [], frame: otherFrame } }, { point: p.world })) return null;
+      if (otherFrame !== undefined && tooShortToKeep({ target: { id: otherId ?? '', side: 'auto', at: 0.5, point: p.world, anchors: [], frame: otherFrame } }, { point: p.world })) return null;
       return { point: p.world };
     };
 
@@ -132,7 +133,7 @@ export const createConnectHandles = ({ host, route, selecting, coarse }: Connect
     const anchors = sideAnchors(frame, shape);
     const point = anchors.find((a) => a.side === side)?.point;
     if (point === undefined) return null;
-    const preset: EndSpec = { target: { id: item.id, side, point, anchors, frame, ...(shape === undefined ? {} : { shape }) } };
+    const preset: EndSpec = { target: { id: item.id, side, at: 0.5, point, anchors, frame, ...(shape === undefined ? {} : { shape }) } };
     return createConnectorTool(host, () => 'connector', route, () => preset);
   };
 

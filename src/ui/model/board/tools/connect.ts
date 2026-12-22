@@ -4,7 +4,7 @@
 // near a side's middle it keeps that point (`side`, `at: 0.5`), elsewhere on the item it takes the side facing the
 // other end (`auto`). An end on empty board stays free. Pure.
 
-import { ROUTE_STUB } from '../../../../shared/board/route.ts';
+import { outlineExit, ROUTE_STUB, sideAnchor } from '../../../../shared/board/route.ts';
 import type { BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
 import { shapeGeometry, shapeOutlineExit } from '../../../../shared/board/scene/shapes.ts';
 import type { JsonObject } from '../../../../shared/types.ts';
@@ -25,6 +25,8 @@ export type ConnectTarget = {
   id: string;
   /** `auto`: the end slides along the side facing the other end. */
   side: Side | 'auto';
+  /** Where along that side, 0 to 1. */
+  at: number;
   /** Where the end is drawn now (the anchor, or the item's centre for `auto` until the other end is known). */
   point: Point;
   /** The four side anchors, for the visible target. */
@@ -64,21 +66,59 @@ const edgeDistance = (frame: Frame, p: Point): number => {
   return Math.min(q.x - frame.x, frame.x + frame.w - q.x, q.y - frame.y, frame.y + frame.h - q.y);
 };
 
+/** How far `p` is from the item's drawn edge, in board units. */
+const outlineDistance = (item: ToolItem, p: Point): number => {
+  if (item.shape === undefined || item.shape === 'rect') return edgeDistance(item.frame, p);
+  const q = toFrameSpace(item.frame, p);
+  const c = centerOf(item.frame);
+  const exit = outlineExit({ x: item.frame.x, y: item.frame.y, w: item.frame.w, h: item.frame.h, shape: item.shape }, q);
+  const reach = Math.hypot(exit.x - c.x, exit.y - c.y);
+  return reach === 0 ? Math.min(item.frame.w, item.frame.h) / 2 : Math.abs(reach - Math.hypot(q.x - c.x, q.y - c.y));
+};
+
+const areaOf = (frame: Frame): number => Math.max(1e-6, frame.w * frame.h);
+
+/** The share of `a`'s box that lies over `b`'s. */
+const overlapShare = (a: Frame, b: Frame): number => (Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))) / areaOf(a);
+
 /**
- * The item an end at `world` snaps to: the top-most item within `CONNECT_SNAP_PX` of the pointer, skipping connectors
+ * Of the items in reach, the one with the nearest outline (the top one when two are as near). With the pointer inside
+ * it, a clearly smaller item lying over it that also holds the pointer wins instead. After Excalidraw's
+ * `getHoveredElementForBinding` (MIT, see THIRD-PARTY.md).
+ */
+const nearestOf = (near: ToolItem[], world: Point): ToolItem | null => {
+  const ranked = near.map((item) => ({ item, d: outlineDistance(item, world) })).sort((a, b) => a.d - b.d || b.item.z - a.item.z);
+  const closest = ranked[0]?.item;
+  if (closest === undefined) return null;
+  if (!inside(closest.frame, world, 0)) return closest;
+  const smaller = ranked.find(({ item }) => item !== closest && inside(item.frame, world, 0) && areaOf(item.frame) < areaOf(closest.frame) * 0.75 && overlapShare(item.frame, closest.frame) > 0.25);
+  return smaller?.item ?? closest;
+};
+
+/** The side nearest `world` and how far along it, for an end dropped on an item's edge. */
+const spotOn = (frame: Frame, world: Point): { side: Side; at: number } => {
+  const q = toFrameSpace(frame, world);
+  const gaps: [Side, number][] = [['top', Math.abs(q.y - frame.y)], ['right', Math.abs(frame.x + frame.w - q.x)], ['bottom', Math.abs(frame.y + frame.h - q.y)], ['left', Math.abs(q.x - frame.x)]];
+  const side = gaps.sort((a, b) => a[1] - b[1])[0]?.[0] ?? 'top';
+  const along = side === 'top' || side === 'bottom' ? (q.x - frame.x) / Math.max(1, frame.w) : (q.y - frame.y) / Math.max(1, frame.h);
+  // Kept off the corners, where a line would seem to leave two sides at once.
+  return { side, at: Math.round(Math.min(0.9, Math.max(0.1, along)) * 100) / 100 };
+};
+
+/**
+ * The item an end at `world` snaps to: the one whose outline is nearest within `CONNECT_SNAP_PX`, skipping connectors
  * and `exclude` (the item the other end is on). A section is a target only near its edge, so its inside stays free for
- * the items it holds.
+ * the items it holds. Near a side's middle the end keeps the middle, elsewhere on the edge it keeps the spot, and
+ * well inside the item it is left to slide (`auto`).
  */
 export const findConnectTarget = (world: Point, items: readonly ToolItem[], scale: number, exclude: string | null = null): ConnectTarget | null => {
   const k = scale > 0 ? scale : 1;
   const pad = CONNECT_SNAP_PX / k;
-  let best: ToolItem | null = null;
-  for (const item of items) {
-    if (item.type === 'connector' || item.type === 'group' || item.id === exclude) continue;
-    if (!inside(item.frame, world, pad)) continue;
-    if (item.type === 'section' && edgeDistance(item.frame, world) > pad) continue;
-    if (best === null || item.z > best.z) best = item;
-  }
+  const reach = items.filter((item) => {
+    if (item.type === 'connector' || item.type === 'group' || item.id === exclude || !inside(item.frame, world, pad)) return false;
+    return item.type !== 'section' || edgeDistance(item.frame, world) <= pad;
+  });
+  const best = nearestOf(reach, world);
   if (best === null) return null;
   const anchors = sideAnchors(best.frame, best.shape);
   const near = anchors
@@ -86,8 +126,14 @@ export const findConnectTarget = (world: Point, items: readonly ToolItem[], scal
     .filter((entry) => entry.d <= ANCHOR_SNAP_PX / k)
     .sort((a, b) => a.d - b.d)[0];
   const shape = best.shape === undefined ? {} : { shape: best.shape };
-  if (near !== undefined) return { id: best.id, side: near.anchor.side, point: near.anchor.point, anchors, frame: best.frame, ...shape };
-  return { id: best.id, side: 'auto', point: centerOf(best.frame), anchors, frame: best.frame, ...shape };
+  if (near !== undefined) return { id: best.id, side: near.anchor.side, at: 0.5, point: near.anchor.point, anchors, frame: best.frame, ...shape };
+  if (outlineDistance(best, world) <= pad) {
+    const spot = spotOn(best.frame, world);
+    const { x, y, w, h, rotation } = best.frame;
+    const point = sideAnchor({ x, y, w, h, shape: best.shape ?? null, turn: rotation }, spot.side, spot.at);
+    return { id: best.id, ...spot, point, anchors, frame: best.frame, ...shape };
+  }
+  return { id: best.id, side: 'auto', at: 0.5, point: centerOf(best.frame), anchors, frame: best.frame, ...shape };
 };
 
 /** Where an `auto` end meets its item on the way to `toward` (what the scene draws, for the preview): the shape's outline, else its box. */
@@ -118,7 +164,7 @@ export const endPoint = (end: EndSpec, other: Point): Point => {
 /** The file's form of an end. */
 export const endJson = (end: EndSpec): JsonObject => {
   if ('point' in end) return { x: roundUnit(end.point.x), y: roundUnit(end.point.y) };
-  return end.target.side === 'auto' ? { item: end.target.id } : { item: end.target.id, side: end.target.side, at: 0.5 };
+  return end.target.side === 'auto' ? { item: end.target.id } : { item: end.target.id, side: end.target.side, at: end.target.at };
 };
 
 /**

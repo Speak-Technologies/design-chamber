@@ -7,7 +7,7 @@
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import { connectorOps, endJson, endPoint, findConnectTarget, targetOutline, tooShortToKeep, type ConnectTarget, type EndSpec } from '../../model/board/tools/connect.ts';
 import { createRouter } from '../../../shared/board/route.ts';
-import { connectorPath } from '../../../shared/board/scene/shapes.ts';
+import { arrowGap, connectorPath, gapTips } from '../../../shared/board/scene/shapes.ts';
 import type { BoardConnectorRoute, BoardItem } from '../../../shared/board/schema.ts';
 import type { Point } from '../../model/board/geometry.ts';
 import type { ConnectorChoice } from '../chrome/port.ts';
@@ -26,10 +26,19 @@ export const drawConnectTarget = (ctx: CanvasRenderingContext2D, view: BoardView
   strokePolygon(ctx, view, targetOutline(target));
   for (const anchor of target.anchors) {
     const s = view.toScreen(anchor.point);
-    const chosen = target.side === anchor.side;
+    const chosen = target.side === anchor.side && target.at === 0.5;
     ctx.beginPath();
     ctx.arc(s.x, s.y, chosen ? ANCHOR_DOT_PX + 1.5 : ANCHOR_DOT_PX, 0, Math.PI * 2);
     ctx.fillStyle = chosen ? theme.accent : theme.surface;
+    ctx.fill();
+    ctx.stroke();
+  }
+  // An end kept somewhere else along a side shows where.
+  if (target.side !== 'auto' && target.at !== 0.5) {
+    const s = view.toScreen(target.point);
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, ANCHOR_DOT_PX + 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = theme.accent;
     ctx.fill();
     ctx.stroke();
   }
@@ -45,7 +54,8 @@ export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoic
   let router: ReturnType<typeof createRouter> | null = null;
 
   const targetAt = (p: BoardPointer, exclude: string | null): EndSpec => {
-    const target = findConnectTarget(p.world, host.items(), host.view.camera().scale, exclude);
+    // Ctrl (Cmd on a Mac) held: the end stays where it is put.
+    const target = p.mod ? null : findConnectTarget(p.world, host.items(), host.view.camera().scale, exclude);
     return target === null ? { point: p.world } : { target };
   };
 
@@ -75,7 +85,7 @@ export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoic
     cursor: 'crosshair',
     hover: (p, view) => {
       if (start !== null) return;
-      const next = p === null ? null : findConnectTarget(p.world, host.items(), view.camera().scale);
+      const next = p === null || p.mod ? null : findConnectTarget(p.world, host.items(), view.camera().scale);
       const changed = (next?.id ?? null) !== (hover?.id ?? null) || (next?.side ?? null) !== (hover?.side ?? null);
       hover = next;
       if (changed) view.requestOverlay();
@@ -136,9 +146,11 @@ export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoic
       // The same route the scene will draw once it is saved (around items for an elbow, a true curve).
       const made = style();
       const preview: BoardItem = { id: 'preview', type: 'connector', from: endJson(start.end), to: endJson(current), route: made.route };
-      const routed = router?.(preview, from, to) ?? { points: [from, to], curved: false };
-      const points = routed.points;
+      const routed = router?.({ ...preview, heads: { start: made.start, end: made.end } } as BoardItem, from, to) ?? { points: [from, to], curved: false };
+      const points = routed.points.map((pt) => ({ ...pt }));
       if (points.length < 2) return;
+      // The same stop short of an item as the scene's.
+      gapTips(points, ['target' in start.end && made.start !== 'none', 'target' in current && made.end !== 'none'], arrowGap(2.5));
       ctx.save();
       ctx.strokeStyle = theme.accent;
       ctx.lineWidth = 2;

@@ -4,7 +4,7 @@
 // - **straight**: from the end anchors, clipped at each item's outline (ellipse, diamond and rounded rect follow the
 //   shape; anything else is its box).
 // - **curved**: a cubic whose control points sit along each end side's outward normal at 0.4 x the distance.
-// - **elbow**: every candidate exit and entry side (an `auto` side tries all four), then A* on a sparse orthogonal grid
+// - **elbow**: first a plain one or two corner way between two items, if one is clean; else every candidate exit and entry side (an `auto` side tries all four), then A* on a sparse orthogonal grid
 //   made of the obstacle edges, with a bend penalty. Obstacles are the items inside the ends' box grown by 200 units,
 //   the 40 nearest at most, each grown by 16; the end items and the sections either end sits in are not obstacles. An
 //   end item is left by a short stub along its side, so the line never doubles back through it. Past 2,000 expansions
@@ -15,13 +15,13 @@
 //   the obstacles by that many more steps, so links that go round the same shapes run beside each other instead of on
 //   one line. Without it nothing changes.
 //
-// Rotated items are obstacles by their rotated bounds; their ends attach to the unrotated box, as the scene draws them.
+// Turned items are obstacles by their rotated bounds, and their ends attach to the outline as it is drawn.
 // `createRouter(page)` gives the scene builder its `route` hook (`ItemContext.route` in scene/build.ts).
 
 import { BOARD_COORD_MAX, BOARD_LANE_MAX, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { isObject, own } from './parse.ts';
 import { frameOf, rotatedBounds, type ConnectorRoute } from './scene/build.ts';
-import { hasCustomOutline, ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, shapeOutlineExit, shapeSidePoint, type Box, type Point } from './scene/shapes.ts';
+import { hasCustomOutline, headSize, ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, shapeOutlineExit, shapeSidePoint, type Box, type Point } from './scene/shapes.ts';
 import type { BoardItem, BoardPage } from './schema.ts';
 import { createGridIndex } from './spatial.ts';
 
@@ -36,6 +36,8 @@ export type RouteItem = Box & {
   bounds: Box;
   /** False for items lines may cross (freehand strokes). */
   obstacle: boolean;
+  /** Degrees the item is turned about its centre. */
+  turn?: number;
 };
 
 export type RouteLimits = { expansions?: number };
@@ -55,6 +57,8 @@ export const ROUTE_BEND_PENALTY = 60;
 export const ROUTE_STUB = 24;
 /** What leaving or entering an `auto` end by a side that does not face the other end costs (less than a bend). */
 export const ROUTE_FACING_BIAS = 40;
+/** The shortest leg of a plain elbow at an end with no head. */
+const ROUTE_BARE_LEG = 8;
 /** Control points of a curve sit this share of the distance out from each end. */
 export const ROUTE_CURVE_SHARE = 0.4;
 const LOST_END_OFFSET = 80;
@@ -76,24 +80,44 @@ export const routeItems = (page: BoardPage): Map<string, RouteItem> => {
     const frame = frameOf(item);
     if (frame === null) continue;
     const rotation = num(item.rotation);
+    const turn = rotation !== undefined && Math.abs(rotation) <= 360 ? rotation : 0;
     out.set(item.id, {
       ...frame,
       id: item.id,
       shape: item.type === 'shape' ? (typeof own(item, 'shape') === 'string' ? (own(item, 'shape') as string) : 'rect') : null,
       in: typeof item.in === 'string' ? item.in : null,
-      bounds: rotatedBounds(frame, rotation !== undefined && Math.abs(rotation) <= 360 ? rotation : 0),
+      bounds: rotatedBounds(frame, turn),
       obstacle: item.type !== 'stroke',
+      ...(turn !== 0 ? { turn } : {}),
     });
   }
   return out;
 };
+
+// ---- turned items ----
+
+type Turnable = Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape' | 'turn'>;
+
+/** `p` turned by `degrees` about `c` (clockwise on screen, as items are). */
+const spin = (p: Point, c: Point, degrees: number): Point => {
+  if (degrees === 0) return p;
+  const r = (degrees * Math.PI) / 180;
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  return { x: c.x + (p.x - c.x) * cos - (p.y - c.y) * sin, y: c.y + (p.x - c.x) * sin + (p.y - c.y) * cos };
+};
+
+/** `toward` as the item sees it before it was turned. */
+const unturned = (item: Turnable, toward: Point): Point => spin(toward, centre(item), -(item.turn ?? 0));
 
 // ---- outlines ----
 
 const roundedRadius = (box: Box): number => Math.min(ROUNDED_RADIUS_MAX, Math.min(box.w, box.h) * ROUNDED_RADIUS_SHARE, box.w / 2, box.h / 2);
 
 /** Where the ray from the item's centre towards `toward` leaves its outline. */
-export const outlineExit = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape'>, toward: Point): Point => {
+export const outlineExit = (item: Turnable, toward: Point): Point => spin(flatExit(item, unturned(item, toward)), centre(item), item.turn ?? 0);
+
+const flatExit = (item: Turnable, toward: Point): Point => {
   const c = centre(item);
   const dx = toward.x - c.x;
   const dy = toward.y - c.y;
@@ -130,7 +154,9 @@ export const outlineExit = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape
 };
 
 /** The point at `at` (0..1) along a side, moved in to the outline (an ellipse, a diamond, or any other shape's drawn outline). */
-export const sideAnchor = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape'>, side: Side, at: number): Point => {
+export const sideAnchor = (item: Turnable, side: Side, at: number): Point => spin(flatAnchor(item, side, at), centre(item), item.turn ?? 0);
+
+const flatAnchor = (item: Turnable, side: Side, at: number): Point => {
   const t = Math.min(1, Math.max(0, Number.isFinite(at) ? at : 0.5));
   if (hasCustomOutline(item.shape)) {
     const hit = shapeSidePoint(item.shape, item, side, t);
@@ -145,8 +171,9 @@ export const sideAnchor = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape'
 };
 
 /** The side of `item` that faces `toward` (by the larger offset relative to the box's shape). */
-const facingSide = (item: Box, toward: Point): Side => {
+const facingSide = (item: Turnable, target: Point): Side => {
   const c = centre(item);
+  const toward = unturned(item, target);
   const dx = (toward.x - c.x) / Math.max(1, item.w);
   const dy = (toward.y - c.y) / Math.max(1, item.h);
   if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 'right' : 'left';
@@ -157,8 +184,13 @@ const facingSide = (item: Box, toward: Point): Side => {
 
 /** An end as read from the file, its item looked up (null for a free point or a lost item). */
 export type EndSpec = { item: RouteItem | null; side: Side | 'auto'; at: number; point: Point | null };
-/** A candidate end: its point, the outward direction it leaves in (null for a free point) and its item. */
-type End = { point: Point; side: Side | null; item: RouteItem | null };
+/** A candidate end: its point, the side of the board it leaves towards (null for a free point), that direction exactly, and its item. */
+type End = { point: Point; side: Side | null; out: Point | null; item: RouteItem | null };
+
+/** An item's side as the board sees it once the item is turned: the nearest of up, right, down and left. */
+const boardSide = (item: Turnable, side: Side): Side => SIDES[(((SIDES.indexOf(side) + Math.round((item.turn ?? 0) / 90)) % 4) + 4) % 4] as Side;
+
+const endAt = (item: RouteItem, side: Side, point: Point): End => ({ point, side: boardSide(item, side), out: spin(NORMALS[side], { x: 0, y: 0 }, item.turn ?? 0), item });
 
 export const readEnd = (value: unknown, items: ReadonlyMap<string, RouteItem>, hint: Point | undefined): EndSpec => {
   if (!isObject(value)) return { item: null, side: 'auto', at: 0.5, point: hint ?? null };
@@ -194,10 +226,10 @@ const settle = (a: EndSpec, b: EndSpec): [EndSpec, EndSpec] => {
 };
 
 const fixedEnd = (end: EndSpec, toward: Point, shapeAware: boolean): End => {
-  if (end.item === null) return { point: end.point ?? toward, side: null, item: null };
-  if (end.side !== 'auto') return { point: sideAnchor(end.item, end.side, end.at), side: end.side, item: end.item };
+  if (end.item === null) return { point: end.point ?? toward, side: null, out: null, item: null };
+  if (end.side !== 'auto') return endAt(end.item, end.side, sideAnchor(end.item, end.side, end.at));
   const side = facingSide(end.item, toward);
-  return { point: shapeAware ? outlineExit(end.item, toward) : sideAnchor(end.item, side, 0.5), side, item: end.item };
+  return endAt(end.item, side, shapeAware ? outlineExit(end.item, toward) : sideAnchor(end.item, side, 0.5));
 };
 
 // ---- straight and curved ----
@@ -217,7 +249,7 @@ const curved = (a: EndSpec, b: EndSpec): ConnectorRoute => {
   const distance = Math.hypot(to.point.x - from.point.x, to.point.y - from.point.y);
   const reach = distance * ROUTE_CURVE_SHARE;
   const out = (end: End, other: Point): Point => {
-    if (end.side !== null) return { x: end.point.x + NORMALS[end.side].x * reach, y: end.point.y + NORMALS[end.side].y * reach };
+    if (end.out !== null) return { x: end.point.x + end.out.x * reach, y: end.point.y + end.out.y * reach };
     // A free point heads straight for the other end.
     return distance === 0 ? end.point : { x: end.point.x + ((other.x - end.point.x) / distance) * reach, y: end.point.y + ((other.y - end.point.y) / distance) * reach };
   };
@@ -241,13 +273,22 @@ const plainElbow = (a: EndSpec, b: EndSpec): ConnectorRoute => {
 };
 
 const candidates = (end: EndSpec): End[] => {
-  if (end.item === null) return [{ point: end.point ?? { x: 0, y: 0 }, side: null, item: null }];
+  if (end.item === null) return [{ point: end.point ?? { x: 0, y: 0 }, side: null, out: null, item: null }];
   const item = end.item;
-  if (end.side !== 'auto') return [{ point: sideAnchor(item, end.side, end.at), side: end.side, item }];
-  return SIDES.map((side) => ({ point: sideAnchor(item, side, 0.5), side, item }));
+  if (end.side !== 'auto') return [endAt(item, end.side, sideAnchor(item, end.side, end.at))];
+  return SIDES.map((side) => endAt(item, side, sideAnchor(item, side, 0.5)));
 };
 
-const stubOf = (end: End): Point => (end.side === null ? end.point : { x: end.point.x + NORMALS[end.side].x * ROUTE_STUB, y: end.point.y + NORMALS[end.side].y * ROUTE_STUB });
+/** Where an elbow turns first: a stub beyond its item's bounds, straight out from the end. */
+const stubOf = (end: End): Point => {
+  if (end.side === null || end.item === null) return end.point;
+  const { x, y, w, h } = end.item.bounds;
+  const p = end.point;
+  if (end.side === 'left') return { x: Math.min(p.x, x) - ROUTE_STUB, y: p.y };
+  if (end.side === 'right') return { x: Math.max(p.x, x + w) + ROUTE_STUB, y: p.y };
+  if (end.side === 'top') return { x: p.x, y: Math.min(p.y, y) - ROUTE_STUB };
+  return { x: p.x, y: Math.max(p.y, y + h) + ROUTE_STUB };
+};
 
 const strictlyInside = (p: Point, box: Box): boolean => p.x > box.x && p.x < box.x + box.w && p.y > box.y && p.y < box.y + box.h;
 
@@ -414,23 +455,82 @@ const centreJogs = (points: Point[], boxes: readonly Box[]): Point[] => {
   return out;
 };
 
-const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>, limits: RouteLimits, lane: number): ConnectorRoute => {
+/**
+ * The plain way between two items, tried before the search: one corner when the two sides are at right angles, one
+ * step half way when they face each other. A way whose leg is too short for its head, or that runs through an item,
+ * does not count. The rule is after `getSimpleRoute` in Excalidraw (MIT, see THIRD-PARTY.md).
+ */
+const simpleElbow = (starts: readonly End[], goals: readonly End[], obstacles: readonly Box[], cost: (s: End, g: End) => number, legs: readonly [number, number]): Point[] | null => {
+  let best: Point[] | null = null;
+  let bestCost = Infinity;
+  for (const s of starts) {
+    for (const g of goals) {
+      if (s.side === null || g.side === null || s.item === null || g.item === null || s.item.id === g.item.id) continue;
+      const u = NORMALS[s.side];
+      const v = NORMALS[g.side];
+      const across = u.x !== 0;
+      const oneCorner = across !== (v.x !== 0);
+      if (!oneCorner && (u.x !== -v.x || u.y !== -v.y)) continue;
+      const ahead = (g.point.x - s.point.x) * u.x + (g.point.y - s.point.y) * u.y;
+      let turn: Point;
+      let back: Point;
+      if (oneCorner) {
+        turn = across ? { x: g.point.x, y: s.point.y } : { x: s.point.x, y: g.point.y };
+        back = turn;
+        if (ahead < legs[0] || (turn.x - g.point.x) * v.x + (turn.y - g.point.y) * v.y < legs[1]) continue;
+      } else {
+        if (ahead < legs[0] + legs[1]) continue;
+        // Half way, unless that leaves an arrowhead too little and the other end can spare some.
+        const first = Math.min(ahead - legs[1], Math.max(legs[0], ahead / 2));
+        turn = across ? { x: s.point.x + u.x * first, y: s.point.y } : { x: s.point.x, y: s.point.y + u.y * first };
+        back = across ? { x: turn.x, y: g.point.y } : { x: g.point.x, y: turn.y };
+      }
+      const from = s.item.bounds;
+      const to = g.item.bounds;
+      if (segmentHits(s.point, turn, to) || segmentHits(turn, back, from) || segmentHits(turn, back, to) || segmentHits(back, g.point, from)) continue;
+      const points = simplify([s.point, turn, back, g.point]);
+      if (pathHits(points, obstacles)) continue;
+      const length = points.reduce((sum, p, i) => (i === 0 ? 0 : sum + Math.abs(p.x - (points[i - 1] as Point).x) + Math.abs(p.y - (points[i - 1] as Point).y)), 0);
+      const total = length + Math.max(0, points.length - 2) * ROUTE_BEND_PENALTY + cost(s, g);
+      if (total >= bestCost) continue;
+      best = points;
+      bestCost = total;
+    }
+  }
+  return best;
+};
+
+/** The shortest leg each end of a plain way may have: room for its head, a corner's worth without one. */
+const legsOf = (connector: BoardItem): [number, number] => {
+  const line = own(connector, 'line');
+  const heads = own(connector, 'heads');
+  const weight = isObject(line) ? own(line, 'weight') : undefined;
+  const head = headSize(weight === 1 ? 1.5 : weight === 4 ? 5 : 2.5);
+  const start = isObject(heads) ? own(heads, 'start') : undefined;
+  const end = isObject(heads) ? own(heads, 'end') : undefined;
+  return [typeof start === 'string' && start !== 'none' ? head : ROUTE_BARE_LEG, end === 'none' ? ROUTE_BARE_LEG : head];
+};
+
+const elbow = (a: EndSpec, b: EndSpec, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem>, limits: RouteLimits, lane: number, legs: readonly [number, number]): ConnectorRoute => {
   const starts = candidates(a);
   const goals = candidates(b);
   const blocks = routeObstacles(a, b, items, obstacles, lane);
   // What a tidied route must stay clear of: the obstacles, and the end items themselves.
   const clear: Box[] = [...blocks];
-  for (const end of [a, b]) if (end.item !== null) clear.push(end.item);
+  for (const end of [a, b]) if (end.item !== null) clear.push(end.item.bounds);
   // What using each candidate end costs before the search: an `auto` end leans to the side facing the other end.
   const lean = (end: EndSpec, other: EndSpec): ((candidate: End) => number) => {
     if (end.item === null || end.side !== 'auto') return () => 0;
-    const facing = facingSide(end.item, roughPoint(other) ?? centre(end.item));
+    const facing = boardSide(end.item, facingSide(end.item, roughPoint(other) ?? centre(end.item)));
     return (candidate) => (candidate.side === facing ? 0 : ROUTE_FACING_BIAS);
   };
   const startCost = lean(a, b);
   const goalCost = lean(b, a);
+  // A lane keeps links apart, which a plain way would undo.
+  const plain = lane > 0 ? null : simpleElbow(starts, goals, blocks, (s, g) => startCost(s) + goalCost(g), legs);
+  if (plain !== null) return { points: plain, curved: false };
   // The end items are kept clear by the stub's length, so the line never runs back through them.
-  for (const end of [a, b]) if (end.item !== null) blocks.push(grow(end.item, ROUTE_STUB));
+  for (const end of [a, b]) if (end.item !== null) blocks.push(grow(end.item.bounds, ROUTE_STUB));
   const stubs = [...starts, ...goals].map(stubOf);
 
   // The sparse grid: obstacle edges, stub lines, the middle between the ends, and a frame around it all.
@@ -561,7 +661,7 @@ const laneOf = (connector: BoardItem): number => Math.min(BOARD_LANE_MAX, Math.m
 export const routeConnector = (connector: BoardItem, items: ReadonlyMap<string, RouteItem>, obstacles: Iterable<RouteItem> = items.values(), hint: RouteHint = {}, limits: RouteLimits = {}): ConnectorRoute => {
   const [a, b] = settle(readEnd(own(connector, 'from'), items, hint.from), readEnd(own(connector, 'to'), items, hint.to));
   const kind = own(connector, 'route');
-  const route = kind === 'elbow' ? elbow(a, b, items, obstacles, limits, laneOf(connector)) : kind === 'curved' ? curved(a, b) : straight(a, b);
+  const route = kind === 'elbow' ? elbow(a, b, items, obstacles, limits, laneOf(connector), legsOf(connector)) : kind === 'curved' ? curved(a, b) : straight(a, b);
   const points = route.points.map((p) => ({ x: clampCoord(p.x), y: clampCoord(p.y) }));
   // Both ends at one point (a shape joined to itself, an end dragged onto the other): still a line of two points.
   if (points.length === 1) points.push({ ...(points[0] as Point) });

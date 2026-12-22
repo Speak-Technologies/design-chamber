@@ -188,7 +188,7 @@ describe('connectors (AD-17)', () => {
   test('the connector takes the last connector style and is one add', () => {
     const p = page([{ id: 'a', type: 'sticky', x: 0, y: 0 }, { id: 'b', type: 'sticky', x: 300, y: 0 }]);
     const style = rememberStyle(DEFAULT_TOOL_STYLE, new Set(['connector']), { lineStyle: 'dashed', headStart: 'circle' });
-    const made = connectorOps(p, { target: { id: 'a', side: 'auto', point: { x: 0, y: 0 }, anchors: [], frame: { x: 0, y: 0, w: 1, h: 1, rotation: 0 } } }, { point: { x: 500, y: 0 } }, style.connector, pageTaken(p));
+    const made = connectorOps(p, { target: { id: 'a', side: 'auto', at: 0.5, point: { x: 0, y: 0 }, anchors: [], frame: { x: 0, y: 0, w: 1, h: 1, rotation: 0 } } }, { point: { x: 500, y: 0 } }, style.connector, pageTaken(p));
     assert.deepEqual(made.item, { id: 'connector_1', type: 'connector', from: { item: 'a' }, to: { x: 500, y: 0 }, route: 'elbow', heads: { start: 'circle', end: 'arrow' }, line: { style: 'dashed' } });
     assert.equal(run(p, made.ops).items.length, 3);
     // A line is straight with no heads.
