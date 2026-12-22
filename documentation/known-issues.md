@@ -2222,3 +2222,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** days and weeks were the reported fault; a time needs its own short form
 **Fix prompt:**
 > In `src/shared/data/scene/format.ts`, give `datesWithoutYear` a form for a `datetime` with no bucket ("Dec 1, 09:30" when all fall in one year, the time alone when all fall on one day), and let `shapeOf` in `charts.ts` use it for rows that would be cut. No two labels may read the same. Test in `test/shared/data/scene/bar-rows.test.ts`: 12 times at 240, 330 and 700 px, no "…". Run the four gates.
+
+### KI-520 — Copy and paste before a board page's first edit puts the copy below the view
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/clipboard.ts:135` `copyItems` · owner: backend-developer
+**What:** an item the agent wrote without a position is copied without one, so the paste can't put it at the pointer or beside the original. It is placed like a new item, under everything on the page.
+**Who:** end user · **Seen:** visible: the pasted item is selected but off the screen
+**Happens:** the user copies an item on a page nobody has edited yet and pastes it · edge case, after the first edit every item has a position · **Effect:** they have to look for the copy or undo it
+**Why not fixed now:** nothing is lost, and the placement change was kept as small as possible
+**Fix prompt:**
+> Give `copyItems` in `src/guest/whiteboard/clipboard.ts` a `frameOf(id)` (where the item is drawn) and write that position on each copied item that has none, with `positionAt` (`src/ui/model/board/mindmap/geometry.ts`) for a mind map; move `positionAt` to `src/shared` if the guest can't import it. Never write sizes: a section or a table without one must keep growing. `copyOut` in `src/ui/whiteboard/editor/board-editor.ts` passes `(id) => view.itemFrame(id)`. Test in `test/guest/whiteboard/clipboard.test.ts`: a sticky, a section with items and a mind map, all without positions, paste centred on the pointer with no `w` or `h`. Remove the KI-520 skip in `test/ui/visual/scenarios/qa-place3.mjs`. Run the four gates and scenario `qa-place3`.
+
+### KI-521 — A growing section can still cover a neighbour when there is one below and one to the right
+🟣 Minor · found 2026-12-22 · `src/shared/board/placement.ts` `placeMissing` (`clearOfOthers`) · owner: backend-developer
+**What:** a section without a size that gets new items grows down, or to the right when something is below. With neighbours on both sides, or a stored width, it grows down over the one below. No item lands on another.
+**Who:** end user and their agent · **Seen:** visible: one section's box over another
+**Happens:** the agent adds more items than fit to a section with something close below and to the right, for example a table beside it and another section under it · common on mixed boards (8 of 150 random boards after up to 7 additions) · **Effect:** the section's box runs behind its neighbour and the new items sit below that neighbour, until the user or the agent moves one
+**Why not fixed now:** the only cure is to move a neighbour, and placed items never move
+**Fix prompt:**
+> Do not move neighbours in `placeMissing`. In the board check (`src/shared/board/check-rules.ts`), report two sections that partly cover each other, neither being inside the other, as a warning that names both and asks the agent to move one. Agree the finding code and its sentence with the architect first. Tests in `test/shared/board/check-rules.test.ts`: covering sections are reported; nested and touching ones are not. Run the four gates.
+
+### KI-522 — A section with something below it gets wider with every item added
+🟣 Minor · found 2026-12-22 · `src/shared/board/placement.ts` `placeMissing` (`clearOfOthers`) · owner: backend-developer
+**What:** when a section can't grow down, new items start to the right of everything it holds, from the top. Items added one at a time each start a column of their own, though the column before still has free cells under it.
+**Who:** end user · **Seen:** visible: a wide section with one item per column
+**Happens:** the agent adds to a full section a little at a time, with an edit in between, and another section is under it · common on boards built up in steps · **Effect:** the section goes from 800 up to 1,848 units wide over five additions, with empty space in it
+**Why not fixed now:** nothing is covered or lost, and the placement change was kept as small as possible
+**Fix prompt:**
+> In `clearOfOthers` in `src/shared/board/placement.ts`, between the usual try and the one to the right, try the free cells inside the section's current box (`now`), column by column from the top, with the same `tryAt` test; items that don't fit there go to the right as today. Test in `test/shared/board/placement.test.ts`: six stickies in a section with another section under it, then five more added one at a time with their places saved in between: they fill two to a column, nothing is covered and nothing placed moves. Run the four gates and scenarios `qa-place` and `qa-place3`.
+
+### KI-523 — A mind map that grows runs into what is below it
+🟣 Minor · found 2026-12-22 · `src/shared/board/placement.ts` `placeMissing`, `src/ui/whiteboard/mindmap/controller.ts` · owner: architect, then backend-developer
+**What:** a mind map gets taller as topics are added. Once the places on its page are saved, the items around it stay where they are, so after about 7 more topics the map is drawn over what is below it.
+**Who:** end user · **Seen:** visible: topics over the section or the stickies under the map
+**Happens:** the user or the agent adds about 7 topics to a map with something close below · common when a map is built on the board · **Effect:** the two overlap until the user moves one
+**Why not fixed now:** placed items never move by themselves, so the cure is a product decision
+**Fix prompt:**
+> Architect first: choose between leaving more room under a mind map when places are first saved, and a "Make room" offer that moves what is below as one undo step after the user agrees. Never move placed items without asking. Write the choice into AD-6 of `documentation/specs/phase-4-whiteboard-technical.md`, then build it. Test: a map with a section under it takes 10 more topics; with the choice built nothing overlaps, or the offer appears and one Undo puts everything back. Run the four gates and scenario `whiteboard-mindmap`.

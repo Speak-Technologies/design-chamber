@@ -223,6 +223,12 @@ describe('sections', () => {
     assert.equal(only([section, sticky('st_3', 650, 100, { in: 'sec_ideas' })], 'board-outside-section').length, 0);
   });
 
+  test('a section without a size is checked as big as it is drawn: it grows to the items in it, placed or not', () => {
+    const grows: BoardItem = { id: 'sec_ideas', type: 'section', title: 'Ideas', x: 0, y: 0 };
+    // Mutation: draw it at the default 800 by 600: the sticky is reported.
+    assert.deepEqual(only([grows, sticky('st_3', 100, 900, { in: 'sec_ideas' })], 'board-outside-section'), []);
+  });
+
   test('an empty section is a note', () => {
     assert.deepEqual(only([section], 'board-section-empty')[0]?.board?.ids, ['sec_ideas']);
     assert.equal(only([section, sticky('st_1', 10, 60, { in: 'sec_ideas' })], 'board-section-empty').length, 0);

@@ -27,7 +27,7 @@ import { centerOf, type Box, type Point } from '../../model/board/geometry.ts';
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import { dropEdit, dropTarget, type DropTarget } from '../../model/board/mindmap/drop.ts';
 import { convertToStickies, keptTopicOps, newMapOps, pageTopicIds, pasteOutline } from '../../model/board/mindmap/edits.ts';
-import { badgeAt, mapGeometry, togglePoint, topicAt, topicTextSize, typedBox, TOPIC_PADDING, type MapGeometry, type TopicGeo } from '../../model/board/mindmap/geometry.ts';
+import { badgeAt, mapGeometry, positionAt, togglePoint, topicAt, topicTextSize, typedBox, TOPIC_PADDING, type MapGeometry, type TopicGeo } from '../../model/board/mindmap/geometry.ts';
 import { keyInputOf, mapKeyAction, typingKeyAction, type MapKeyAction } from '../../model/board/mindmap/keys.ts';
 import { mapMenu, runMapMenu } from '../../model/board/mindmap/menu.ts';
 import { topicToward } from '../../model/board/mindmap/nav.ts';
@@ -140,9 +140,21 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   let chromeFrame = 0;
 
   // ---- reading the board ----
+  /** Maps the agent left without a position, as they are drawn (kept, so a map's geometry is not laid out again). */
+  const placedMaps = new WeakMap<BoardItem, BoardItem>();
+  /** The map where it is drawn: the file's own position, or the one placement gave it. */
   const mapItem = (id: string): BoardItem | undefined => {
     const item = view.item(id);
-    return item?.type === 'mindmap' ? item : undefined;
+    if (item?.type !== 'mindmap') return undefined;
+    if (Number.isFinite(item.x) && Number.isFinite(item.y)) return item;
+    const frame = view.itemFrame(id);
+    if (frame === undefined) return item;
+    const at = positionAt(item, frame);
+    const known = placedMaps.get(item);
+    if (known !== undefined && known.x === at.x && known.y === at.y) return known;
+    const placed: BoardItem = { ...item, ...at };
+    placedMaps.set(item, placed);
+    return placed;
   };
   const geometryOf = (id: string): MapGeometry | null => {
     const item = mapItem(id);

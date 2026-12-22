@@ -81,7 +81,7 @@ export type BoardPageModel = {
 
 export type BoardModel = { pages: BoardPageModel[]; items: number };
 
-/** Placement's boxes for the items of a page the file leaves without a position (placement.ts `placeMissing`). */
+/** Placement's boxes for the items of a page the file leaves without a position, or a size it grows to (placement.ts `placeMissing`). */
 export type PlaceFn = (page: BoardPage) => ReadonlyMap<string, Rect>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -105,8 +105,10 @@ export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = p
     const boxes = place(raw);
     const placed = new Set<string>();
     const items: BoardItem[] = (Array.isArray(raw.items) ? raw.items : []).filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string').map((item) => {
-      const box = hasPosition(item) ? undefined : boxes.get(item.id);
+      const box = boxes.get(item.id);
       if (box === undefined) return item;
+      // A section that grows to its items: its own place, placement's size where the file gives none.
+      if (hasPosition(item)) return { ...item, w: (num(item.w) ?? 0) > 0 ? item.w : box.w, h: (num(item.h) ?? 0) > 0 ? item.h : box.h };
       placed.add(item.id);
       return { ...item, x: box.x, y: box.y, w: box.w, h: box.h };
     });

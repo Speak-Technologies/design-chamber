@@ -107,11 +107,52 @@ describe('placeMissing: the arrange rules', () => {
     assert.ok(deck !== undefined && deck.w >= s2.x + s2.w + SECTION_PADDING, 'the unsized deck grows to hold both');
   });
 
+  describe('a section with a place, growing for new items beside what is not in it', () => {
+    const cell = 200 + GRID_GAP;
+    const top = SECTION_TITLE_BAND;
+    /** Six stickies in two rows of three, as the grid leaves them. */
+    const six = Array.from({ length: 6 }, (_, n) => sticky(`a${n}`, { in: 's', x: SECTION_PADDING + (n % 3) * cell, y: top + Math.floor(n / 3) * cell }));
+    const below = sticky('below', { x: 0, y: 620, w: 800, h: 300 });
+    const three = ['n0', 'n1', 'n2'].map((id) => sticky(id, { in: 's' }));
+    const place = (section: Record<string, unknown>, ...rest: Record<string, unknown>[]): ReturnType<typeof placeMissing> => placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0, ...section }, ...six, ...rest]));
+
+    test('nothing in the way: the next row, as ever; something below: to the right, from the top, as tall as it was', () => {
+      assert.deepEqual(at(place({}, ...three), 'n0'), [SECTION_PADDING, top + 2 * cell]);
+      // Mutation: accept the first try whatever it covers.
+      const beside = place({}, below, ...three);
+      assert.deepEqual(['n0', 'n1', 'n2'].map((id) => at(beside, id)), [[712, top], [712 + cell, top], [712, top + cell]]);
+      assert.deepEqual([beside.get('s')?.w, beside.get('s')?.h], [712 + cell + 200 + SECTION_PADDING, 600]);
+      assert.equal(beside.has('below'), false, 'the neighbour is not touched');
+      const column = place({ arrange: 'column' }, below, ...three);
+      assert.deepEqual(['n0', 'n1', 'n2'].map((id) => at(column, id)), [[712, top], [712, top + cell], [712 + cell, top]], 'a column fills down first');
+    });
+
+    test('a stored width never gets items outside it: they go below, as they do with no room to the right (KI-521)', () => {
+      const right = sticky('right', { x: 820, y: 0, w: 300, h: 600 });
+      // Mutation: try the right whatever the width: n0 is at 712, outside the 800 stored.
+      for (const placed of [place({ w: 800 }, below, ...three), place({}, below, right, ...three)]) assert.deepEqual(at(placed, 'n0'), [SECTION_PADDING, 620 + 300 + GRID_GAP]);
+    });
+
+    test('a neighbour counts as big as it has grown, and an item in a group of the section is the section’s own', () => {
+      // Grown from 600 to 1,140 tall by its sticky, so its box ends at y 240, beside this section.
+      const tall = [{ id: 'b', type: 'section', x: 1_100, y: -900 }, sticky('b1', { in: 'b', x: 1_190, y: 0 })];
+      const four = [...three, sticky('n3', { in: 's' })];
+      assert.deepEqual(at(place({}, below, ...four), 'n0'), [712, top]);
+      // Mutation: take the neighbour's default height: the section goes 76 units under its edge.
+      assert.deepEqual(at(place({}, below, ...four, ...tall), 'n0'), [SECTION_PADDING, 620 + 300 + GRID_GAP]);
+      const grouped = place({}, { id: 'g', type: 'group', in: 's' }, sticky('g1', { in: 'g', x: SECTION_PADDING, y: top + 2 * cell }), ...three);
+      assert.deepEqual(at(grouped, 'n0'), [SECTION_PADDING + cell, top + 2 * cell], 'the next free cell after it');
+    });
+  });
+
   test('an unsized section grows; a stored size that is too small stays', () => {
     const many = Array.from({ length: 12 }, (_, n) => sticky(`n${n}`, { in: 's' }));
     const grown = placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0 }, ...many]));
     const box = grown.get('s');
     assert.ok(box !== undefined && box.h > defaultSize({ id: 's', type: 'section' } as BoardItem).h);
+    // Its items' places saved (the editor's first edit): the same size. Mutation: count only items without a place.
+    const saved = many.map((item) => ({ ...item, x: grown.get(String(item.id))?.x, y: grown.get(String(item.id))?.y }));
+    assert.deepEqual(placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0 }, ...saved])).get('s'), box);
     const small = placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0, w: 300, h: 300 }, ...many]));
     assert.equal(small.has('s'), false);
     assert.equal(small.size, 12, 'its items are still placed');
@@ -321,4 +362,21 @@ describe('placeMissing: text is as large as its words', () => {
       assert.deepEqual([room.w, room.h], [Math.ceil(title.w), Math.ceil(title.h)], name);
     }
   });
+});
+
+test('an item that has a position is never moved, and a page where everything has one is left alone', () => {
+  for (let seed = 1; seed <= 200; seed += 1) {
+    for (const p of randomBoard(seed).pages) {
+      const items = [...p.items, { id: 'mm_at', type: 'mindmap', layout: 'both', x: 5, y: 5, root: { id: 't_at', text: 'Here', children: branches(['one', 'two']) } }] as BoardItem[];
+      const placed = placeMissing({ ...p, items });
+      for (const item of items) {
+        if (typeof item.x !== 'number' || typeof item.y !== 'number') continue;
+        const box = placed.get(item.id);
+        // Only a section that grows is in the answer, and it stays where it is.
+        if (box !== undefined) assert.deepEqual([item.type, box.x, box.y], ['section', item.x, item.y], `seed ${seed}, ${item.id}`);
+      }
+      const sized = items.map((item, n) => ({ x: n * 10, y: n * 7, ...item, ...(item.type === 'section' ? { w: 400, h: 300 } : {}) })) as BoardItem[];
+      assert.equal(placeMissing({ ...p, items: sized }).size, 0, `seed ${seed}`);
+    }
+  }
 });

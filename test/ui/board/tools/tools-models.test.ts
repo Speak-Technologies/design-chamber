@@ -7,6 +7,8 @@ import { CONNECTORS, SHAPES, TOOLS } from '../../../../src/ui/whiteboard/chrome/
 import { clickBox, containerFor, dragBox, newItemOps, nextSectionTitle, pageTaken, toolTable, type ToolItem } from '../../../../src/ui/model/board/tools/create.ts';
 import { clickEnds, connectorOps, distinctEnds, endJson, findConnectTarget } from '../../../../src/ui/model/board/tools/connect.ts';
 import { deleteOps, duplicateOps } from '../../../../src/ui/model/board/tools/item-ops.ts';
+import { frameOffset } from '../../../../src/ui/model/board/mindmap/geometry.ts';
+import { roundUnit } from '../../../../src/ui/model/board/geometry.ts';
 import { applyStyleOps, DEFAULT_TOOL_STYLE, rememberStyle } from '../../../../src/ui/model/board/tools/style.ts';
 import { parseKeyHint, toolKeyAction, toolKeyTable, type ToolKeyInput } from '../../../../src/ui/model/board/tools/tool-keys.ts';
 
@@ -240,6 +242,23 @@ describe('delete and duplicate (one transaction each)', () => {
     assert.ok(added.every((item) => !taken(String(item?.id))));
     assert.equal(run(p, result.ops).items.length, p.items.length + added.length);
     assert.deepEqual(result.ids.length, 3, 'the copies of what was selected');
+  });
+
+  test('the copy of an item without a position starts from where the item is drawn, a mind map from its central topic', () => {
+    const map = { id: 'mm', type: 'mindmap', layout: 'both', root: { id: 't', text: 'Plan', children: [{ id: 't1', text: 'One' }, { id: 't2', text: 'Two' }] } } as unknown as BoardItem;
+    const unplaced = page([{ id: 'sec', type: 'section' }, { id: 'a', type: 'sticky', in: 'sec' }, map, { id: 'far', type: 'sticky', x: 5, y: 6 }]);
+    const drawn: Record<string, { x: number; y: number }> = { sec: { x: 100, y: 200 }, a: { x: 140, y: 256 }, mm: { x: 1000, y: 2000 }, far: { x: -1, y: -1 } };
+    const result = duplicateOps(unplaced, ['sec', 'mm', 'far'], { dx: 24, dy: 30 }, pageTaken(unplaced), (id) => drawn[id]);
+    const copies = result.ops.flatMap((op) => (op.op === 'add' ? [op.item] : []));
+    // Mutation: leave out `frameOffset`: the map's copy is off by the width of its left branches.
+    const from = frameOffset(map);
+    assert.ok(from.x < 0, 'branches on the left');
+    assert.deepEqual(
+      copies.map((item) => [item.type, item.x, item.y]),
+      [['section', 124, 230], ['sticky', 164, 286], ['mindmap', roundUnit(1024 - from.x), roundUnit(2030 - from.y)], ['sticky', 29, 36]],
+      'an item with a position is copied from it, not from its frame',
+    );
+    assert.equal(copies[0]?.w, undefined, 'a copied section still grows');
   });
 });
 
