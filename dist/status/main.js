@@ -525,6 +525,7 @@ ${GUEST_UI_LOOK_CSS}`;
   };
 
   // src/shared/limits.ts
+  var SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
   var VIEWPORTS_MAX = 8;
   var VIEWPORT_LABEL_MAX = 40;
   var VIEWPORT_WIDTH_MIN = 200;
@@ -532,6 +533,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var VIEWPORT_HEIGHT_MIN = 200;
   var VIEWPORT_HEIGHT_MAX = 4320;
   var SNAPSHOT_BYTES_MAX = 100 * 1024 * 1024;
+  var TURN_SNAPSHOT_DEDUPE_MS = 2e3;
   var TURN_PROMOTE_AUTO_MS = 30 * 6e4;
   var UPLOAD_TOTAL_MAX = 2e6;
   var UPLOAD_CHUNK_MAX_CHARS = 6e4;
@@ -559,6 +561,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var FLOW_STEPS_MAX = 20;
   var ROW_SCREENS_MAX = 20;
   var ROW_COLUMNS_MAX = 12;
+  var SYSTEM_ID_PATTERN = SLUG_PATTERN;
   var SYSTEM_TOKEN_VALUE_MAX = 100;
   var SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
   var SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
@@ -572,6 +575,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var BINARY_UPLOAD_TOTAL_MAX = 28e6;
   var SCAN_TTL_MS = 10 * 6e4;
   var FOLDER_UNDO_MS = 60 * 6e4;
+  var SYSTEM_BUILD_TICKET_PATTERN = /^sb_[a-z0-9]{12}$/;
   var SYSTEM_BUILD_TTL_MS = 7 * 864e5;
   var SYSTEM_MOTION_DURATION_MAX_MS = 1e4;
   var SYSTEM_MOTION_STEPS_MAX = 100;
@@ -839,6 +843,8 @@ ${GUEST_UI_LOOK_CSS}`;
   var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
   var isStartSessionResult = (value) => Boolean(value && "sessionId" in value);
   var isPromptResult = (value) => Boolean(value && "sent" in value && !("sessionId" in value));
+  var isGuestMessageItem = (item) => item !== null && item.kind === "message";
+  var isGuestAttachItem = (item) => item !== null && (item.kind === void 0 || item.kind === "issue" || item.kind === "pull");
   var GUEST_TOAST_MAX = 500;
   var GUEST_CLIPBOARD_TEXT_MAX = 32e3;
   var GUEST_COMPOSE_TEXT_MAX = 16e3;
@@ -2797,6 +2803,50 @@ ${GUEST_UI_LOOK_CSS}`;
   // src/shared/agent/context.ts
   var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
   var VIEWPORT_DESKTOP = Object.freeze({ id: "desktop", label: "Desktop", width: 1440, height: 900 });
+  var clip = (text, max) => text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1)).trimEnd()}\u2026`;
+  var oneLine = (text) => text.replace(/[\s\u0085]+/g, " ").trim();
+
+  // src/shared/agent/html-extract.ts
+  var parseOpen = (line) => {
+    const match = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) return null;
+    const [, indent = "", marker = "", rest = ""] = match;
+    if (marker.startsWith("`") && rest.includes("`")) return null;
+    return { indent: indent.length, char: marker.charAt(0), length: marker.length, info: (rest.trim().split(/\s+/)[0] ?? "").toLowerCase() };
+  };
+  var closes = (line, fence) => {
+    const trimmed = line.trim();
+    return trimmed.length >= fence.length && [...trimmed].every((char) => char === fence.char);
+  };
+  var fencedBlocks = (text) => {
+    const blocks = [];
+    let open = null;
+    let lines = [];
+    for (const line of text.split(/\r?\n/)) {
+      if (open === null) {
+        open = parseOpen(line);
+        lines = [];
+      } else if (closes(line, open)) {
+        blocks.push({ info: open.info, content: lines.join("\n") });
+        open = null;
+      } else {
+        lines.push(line.replace(new RegExp(`^[ \\t]{0,${open.indent}}`), ""));
+      }
+    }
+    if (open !== null) blocks.push({ info: open.info, content: lines.join("\n") });
+    return blocks;
+  };
+  var looksLikeHtmlDocument = (content) => /^\s*<!doctype\s+html/i.test(content) || /<(html|body)[\s>]/i.test(content);
+  var extractHtml = (text) => {
+    let best = null;
+    for (const block of fencedBlocks(text)) {
+      const content = block.content.replace(/^\s*\n/, "").trimEnd();
+      if (content.trim() === "") continue;
+      if (block.info !== "html" && block.info !== "htm" && !looksLikeHtmlDocument(content)) continue;
+      if (best === null || content.length > best.length) best = content;
+    }
+    return best;
+  };
 
   // src/shared/display-text.ts
   var DISPLAY_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
@@ -2858,7 +2908,91 @@ ${GUEST_UI_LOOK_CSS}`;
 
   // src/guest/flows.ts
   var PANEL_SURFACE_ID = `plugin:${CHIP_PROVIDER_ID}`;
+  var OPEN_AS_PAGE_ACTION = "open-as-page";
+  var OPEN_FILE_AS_PAGE_ACTION = "open-file-as-page";
+  var CHIP_ID_PREFIX = "design:";
+  var MESSAGES = {
+    noProject: "Open a project first, then try again.",
+    busy: "The agent is busy, so your revision is waiting in the composer.",
+    busyAsk: "The agent is busy, so your message is waiting in the composer.",
+    noHtml: "No HTML code block in this message",
+    startFailed: "Couldn't start a chat for this design. It is in your Designs list; try Continue in chat.",
+    sendFailed: "The revision didn't reach the chat. Your comments are still open; try again.",
+    nothingToSend: "There are no open comments to send.",
+    openingChat: "Opening the linked chat to send your message. If it doesn't show up there, open Design Chamber in that chat and it goes out.",
+    notDelivered: "Your message from Design Chamber didn't reach this chat. Copy it and send it yourself.",
+    replacedWaiting: "An earlier message from Design Chamber was still waiting to be sent, and your new one took its place. Copy the earlier one if you still need it.",
+    waitedLong: "This message from Design Chamber waited more than 10 minutes, so it is in the composer for you to check and send.",
+    unknownCommand: "Design Chamber knows /design, /page, /board, /data and /design-system only.",
+    noSessionSelected: "Open a chat first, then try again.",
+    markFailed: "Sent, but the comments could not be marked as sent. Resolve them by hand so they are not sent again.",
+    savedPage: (title) => `Saved as page \u201C${title}\u201D.`,
+    savedPageClosed: (title) => `Saved as page \u201C${title}\u201D. Open Design Chamber to see it.`,
+    // The Files-row action (native-extras §3.3, §3.4). The service's own sentences are shown as they are.
+    fileFolder: "Pick an .html file to open it as a page.",
+    fileNotHtml: "Only .html and .htm files open as pages.",
+    fileSaved: (title) => `Saved \u201C${title}\u201D as a page in Design Chamber.`,
+    fileSavedClosed: (title) => `Saved \u201C${title}\u201D as a page.`,
+    fileReused: (title) => `\u201C${title}\u201D is already in Design Chamber. Opening it.`,
+    fileReusedClosed: (title) => `\u201C${title}\u201D is already in Design Chamber.`,
+    openToSee: "Open Design Chamber to see it.",
+    fileServiceDown: "Design Chamber isn\u2019t responding. Try again in a moment.",
+    fileFailed: "Design Chamber couldn't open that file. Try again."
+  };
+  var TOAST_TITLE_MAX = 80;
+  var NO_ANSWER = ["SERVICE_FAILED", "HOST_TIMEOUT", "REQUEST_FAILED", "HOST_UNAVAILABLE"];
+  var leftOutSentences = ({ outside, missing, other }) => {
+    const files = (n) => n === 1 ? "1 file it uses" : `${n} files it uses`;
+    const sentences = [];
+    if (outside > 0) sentences.push(`${files(outside)} ${outside === 1 ? "is outside its folder, so it wasn\u2019t" : "are outside its folder, so they weren\u2019t"} copied.`);
+    if (missing > 0) sentences.push(`${files(missing)} ${missing === 1 ? "is" : "are"} missing.`);
+    if (other > 0) sentences.push(`${files(other)} can\u2019t be copied into a page, so ${other === 1 ? "it was" : "they were"} left out.`);
+    return sentences;
+  };
+  var FlowError = class extends Error {
+    constructor(code, message) {
+      super(message);
+      __publicField(this, "code");
+      this.name = "FlowError";
+      this.code = code;
+    }
+  };
   var isHostError = (error, code) => error instanceof HostRequestError && error.code === code;
+  var toAttachRequest = (chip) => ({
+    providerId: chip.providerId,
+    id: chip.id,
+    title: chip.title,
+    url: chip.url,
+    text: chip.text,
+    data: "build" in chip.data ? { build: chip.data.build } : { slug: chip.data.slug, kind: chip.data.kind }
+  });
+  var planReconciliation = (snapshot, designs) => {
+    if (snapshot.state !== "ready") return [];
+    const known = new Set(snapshot.sessions.map((session) => session.id));
+    const newest = /* @__PURE__ */ new Map();
+    for (const session of snapshot.sessions) {
+      for (const item of session.items) {
+        if (!item.id.startsWith(CHIP_ID_PREFIX)) continue;
+        const slug = item.id.slice(CHIP_ID_PREFIX.length);
+        const best = newest.get(slug);
+        if (!best || session.updatedAt > best.updatedAt) newest.set(slug, { id: session.id, updatedAt: session.updatedAt, directory: session.directory });
+      }
+    }
+    const patches = [];
+    for (const design of designs) {
+      const best = newest.get(design.slug);
+      if (!best || best.id === design.sessionId) continue;
+      const gone = design.sessionId !== null && !known.has(design.sessionId) && design.projectDirectory !== null && sameDirectory(best.directory, design.projectDirectory);
+      if (design.sessionId === null || gone) patches.push({ slug: design.slug, sessionId: best.id });
+    }
+    return patches;
+  };
+  var finishedTurns = (previous, snapshot) => {
+    if (snapshot.state !== "ready") return [];
+    return snapshot.sessions.filter((session) => session.activity === "idle" && ["running", "retrying", "waiting-permission", "waiting-question"].includes(previous.get(session.id) ?? "")).map((session) => session.id);
+  };
+  var BUILD_SYSTEM_DEFAULT_TEXT = "Let's build a design system.";
+  var takesOpenRequest = (batch) => batch.reset || batch.events.some((event) => event.kind === "added" || event.kind === "open");
   var openInRail = async (deps, slug, intent) => leaveAndOpen(deps, { slug, intent });
   var leaveAndOpen = async (deps, body) => {
     try {
@@ -2878,6 +3012,521 @@ ${GUEST_UI_LOOK_CSS}`;
       if (isHostError(error, "NO_DIRECTORY") || isHostError(error, "UNSUPPORTED")) return "not-here";
       throw error;
     }
+  };
+  var offerCopy = async (host, message, text) => {
+    try {
+      await host.toast({ kind: "error", message, persistent: true, copy: { text } });
+    } catch (error) {
+      console.warn("Design Chamber: toast failed", error);
+    }
+  };
+  var sendThroughOutbox = async ({ host, client: client2 }, body) => {
+    const waiting = (await client2.call("DELETE /outbox")).outbox;
+    await client2.call("PUT /outbox", { body });
+    if (waiting) await offerCopy(host, MESSAGES.replacedWaiting, waiting.text);
+    try {
+      await host.openSurface(PANEL_SURFACE_ID);
+    } catch {
+    }
+    try {
+      await host.toast({ kind: "info", message: MESSAGES.openingChat });
+    } catch (error) {
+      console.warn("Design Chamber: toast failed", error);
+    }
+    try {
+      await host.openSession(body.sessionId);
+      return true;
+    } catch (error) {
+      const { outbox } = await client2.call("DELETE /outbox");
+      if (isHostError(error, "NO_SESSION")) return false;
+      if (outbox === null) return true;
+      throw error;
+    }
+  };
+  var createFlows = ({ host, client: client2, now = Date.now, panelOnPhone = true }) => {
+    const api = host.client;
+    const lastTurn = /* @__PURE__ */ new Map();
+    let deliveries = Promise.resolve();
+    const toast2 = async (kind, message) => {
+      try {
+        await api.toast({ kind, message });
+      } catch {
+      }
+    };
+    const showRail = async () => {
+      try {
+        await api.openSurface(PANEL_SURFACE_ID);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const openFileAsPage = async (item) => {
+      if (item.isDirectory) return toast2("info", MESSAGES.fileFolder);
+      if (!/\.html?$/i.test(item.path)) return toast2("info", MESSAGES.fileNotHtml);
+      const ready2 = host.ready.get();
+      const device2 = deviceOf(ready2 ?? {});
+      const help2 = openHelp(device2, panelOnPhone);
+      let answer;
+      try {
+        answer = await client2.call("POST /pages/from-file", { body: { path: item.path, directory: item.directory || null } });
+      } catch (error) {
+        if (!isServiceError(error)) return toast2("error", MESSAGES.fileFailed);
+        if (NO_ANSWER.includes(error.code)) return toast2("error", device2.form === "phone" ? help2.serviceDown : MESSAGES.fileServiceDown);
+        return toast2(error.code === "conflict" ? "info" : "error", error.message);
+      }
+      const opened = await showRail();
+      const title = clip(stripDisplayControls(oneLine(answer.title)), TOAST_TITLE_MAX);
+      const lead = answer.reused ? (opened ? MESSAGES.fileReused : MESSAGES.fileReusedClosed)(title) : (opened ? MESSAGES.fileSaved : MESSAGES.fileSavedClosed)(title);
+      const where = opened ? [] : [device2.form === "phone" && !panelOnPhone ? help2.notHere : MESSAGES.openToSee];
+      await toast2(answer.reused ? "info" : "success", [lead, ...where, ...leftOutSentences(answer.left)].join(" "));
+    };
+    const latestVersion = async (slug) => {
+      try {
+        const { versions } = await client2.call("GET /designs/:slug/versions", { params: { slug } });
+        return versions.reduce((max, version) => max === null || version.n > max ? version.n : max, null);
+      } catch {
+        return null;
+      }
+    };
+    const markSent = async (slug, ids, version) => {
+      if (ids.length === 0) return true;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await client2.call("POST /designs/:slug/comments/mark-sent", { params: { slug }, body: { ids, version } });
+          return true;
+        } catch {
+        }
+      }
+      return false;
+    };
+    const markSystemSent = async (system, ids) => {
+      if (ids.length === 0) return true;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await client2.call("POST /systems/:id/comments/mark-sent", { params: { id: system }, body: { ids } });
+          return true;
+        } catch {
+        }
+      }
+      return false;
+    };
+    const projectIdFor = async (directory2) => {
+      if (!directory2) return void 0;
+      try {
+        const { projects } = await api.listProjects();
+        return projects.find((project) => sameDirectory(project.directory, directory2))?.id;
+      } catch {
+        return void 0;
+      }
+    };
+    const promptSelected = async (session, text, busyMessage) => {
+      const composeBusy = async () => {
+        await api.compose({ text, mode: "append" });
+        await toast2("info", busyMessage);
+        return "composed";
+      };
+      if (session.busy) return composeBusy();
+      let result;
+      try {
+        result = await api.prompt({ text, send: true });
+      } catch (error) {
+        if (!isHostError(error, "SESSION_BUSY")) throw error;
+        return composeBusy();
+      }
+      if (result.sent === "sent") return "sent";
+      throw new FlowError("send-failed", MESSAGES.sendFailed);
+    };
+    const startLinkedSession = async (slug, chip, text, projectDirectory2) => {
+      const projectId = await projectIdFor(projectDirectory2) ?? await projectIdFor(host.directory.get());
+      if (!projectId && !host.directory.get()) throw new FlowError("no-project", MESSAGES.noProject);
+      const request = { ...toAttachRequest(chip), text, navigation: "open", ...projectId ? { projectId } : {} };
+      const result = await api.startSession(request);
+      if (result.sessionId === null) throw new FlowError("start-failed", MESSAGES.startFailed);
+      await client2.call("PATCH /designs/:slug", { params: { slug }, body: { sessionId: result.sessionId } });
+      return result;
+    };
+    const linkOf = async (slug) => {
+      try {
+        return (await client2.call("GET /designs/:slug", { params: { slug } })).design;
+      } catch (error) {
+        if (!isServiceError(error, "conflict")) throw error;
+        const item = (await client2.call("GET /designs")).artifacts?.find((one) => one.slug === slug);
+        if (item === void 0 || item.type === "unknown") throw error;
+        return { sessionId: item.sessionId, projectDirectory: item.projectDirectory };
+      }
+    };
+    const deliverOnce = async (slug, prompt, design, version, busyMessage) => {
+      const selected = host.session.get();
+      if (design.sessionId && selected?.id === design.sessionId) {
+        return { outcome: await promptSelected(selected, prompt.text, busyMessage), sessionId: selected.id };
+      }
+      if (design.sessionId) {
+        const body = { sessionId: design.sessionId, slug, text: prompt.text, commentIds: prompt.commentIds, version };
+        if (await sendThroughOutbox({ host: api, client: client2 }, body)) return { outcome: "outbox", sessionId: design.sessionId };
+      }
+      const result = await startLinkedSession(slug, prompt.chip, prompt.text, design.projectDirectory);
+      if (result.sent !== "sent") throw new FlowError("send-failed", MESSAGES.sendFailed);
+      return { outcome: "new-session", sessionId: result.sessionId };
+    };
+    const takeAndDeliver = async (session) => {
+      const isHere = (sessionId2) => sessionId2 === session?.id && sessionId2 === host.session.get()?.id;
+      if (!session) return "none";
+      const { outbox } = await client2.call("GET /outbox");
+      if (!outbox || !isHere(outbox.sessionId)) return "none";
+      const taken = (await client2.call("DELETE /outbox")).outbox;
+      if (!taken) return "none";
+      if (!isHere(taken.sessionId)) {
+        const { created: _created, ...rest } = taken;
+        await client2.call("PUT /outbox", { body: rest });
+        return "none";
+      }
+      let outcome;
+      try {
+        if (isFresh(taken, now())) {
+          outcome = await promptSelected(host.session.get() ?? session, taken.text, taken.commentIds.length === 0 ? MESSAGES.busyAsk : MESSAGES.busy);
+        } else {
+          await api.compose({ text: taken.text, mode: "append" });
+          await toast2("info", MESSAGES.waitedLong);
+          outcome = "composed";
+        }
+      } catch (error) {
+        console.warn("Design Chamber: a waiting message could not be delivered", error);
+        await offerCopy(api, MESSAGES.notDelivered, taken.text);
+        return "none";
+      }
+      const marked = taken.system === void 0 ? await markSent(taken.slug, taken.commentIds, taken.version) : await markSystemSent(taken.system, taken.commentIds);
+      if (!marked) await toast2("info", MESSAGES.markFailed);
+      return outcome === "sent" ? "delivered" : "composed";
+    };
+    const deliver = async (slug, prompt, design, version, busyMessage) => {
+      const delivery = await deliverOnce(slug, prompt, design, version, busyMessage);
+      if (prompt.handEdits) {
+        try {
+          await client2.call("POST /designs/:slug/hand-edits/clear", { params: { slug }, body: { upTo: prompt.handEdits.upTo } });
+        } catch (error) {
+          console.warn("Design Chamber: the hand-edit ledger could not be cleared after the message was delivered", error);
+        }
+      }
+      if (prompt.references) {
+        try {
+          await client2.call("POST /designs/:slug/references/told", { params: { slug }, body: { upTo: prompt.references.upTo } });
+        } catch (error) {
+          console.warn("Design Chamber: the references could not be marked as told after the message was delivered", error);
+        }
+      }
+      return delivery;
+    };
+    const flows = {
+      resolveSlashCommand: async ({ command, args }) => {
+        const kind = command === "design" ? "canvas" : command === "page" ? "page" : command === "board" ? "whiteboard" : command === "data" ? "data" : null;
+        if (!kind && command !== "design-system") throw new FlowError("unknown-command", MESSAGES.unknownCommand);
+        const ready2 = host.ready.get();
+        const projectDirectory2 = ready2?.directory ?? null;
+        const sessionId2 = ready2?.session?.id ?? null;
+        try {
+          if (!kind) {
+            const { chip: chip2 } = await client2.call("POST /systems/chip", { body: { brief: args.trim(), projectDirectory: projectDirectory2, sessionId: sessionId2 } });
+            return toAttachRequest(chip2);
+          }
+          const { chip } = await client2.call("POST /chip", { body: { kind, brief: args.trim(), projectDirectory: projectDirectory2, sessionId: sessionId2 } });
+          return toAttachRequest(chip);
+        } catch (error) {
+          throw new Error(error instanceof Error ? error.message : String(error));
+        }
+      },
+      newDesign: async ({ kind, brief, preset = null, system, destination, filing }) => {
+        const ready2 = host.ready.get();
+        const directory2 = host.directory.get();
+        const text = brief.trim();
+        const extra = { ...kind === "whiteboard" ? {} : { preset }, ...system === void 0 ? {} : { system }, ...filing === void 0 ? {} : { filing } };
+        const filed = (answer2) => answer2.filing === void 0 ? {} : { filing: answer2.filing };
+        if (destination === "new-chat") {
+          if (!directory2) throw new FlowError("no-project", MESSAGES.noProject);
+          const answer2 = await client2.call("POST /chip", { body: { kind, brief: text, projectDirectory: directory2, sessionId: null, ...extra } });
+          const { slug: slug2, chip: chip2 } = answer2;
+          const result = await api.startSession({ ...toAttachRequest(chip2), text: text || (kind === "whiteboard" ? "Let's start this whiteboard." : "Let's start this design."), navigation: "open" });
+          if (result.sessionId === null) throw new FlowError("start-failed", MESSAGES.startFailed);
+          await client2.call("PATCH /designs/:slug", { params: { slug: slug2 }, body: { sessionId: result.sessionId } });
+          return { slug: slug2, sessionId: result.sessionId, ...filed(answer2) };
+        }
+        const session = host.session.get();
+        const answer = await client2.call("POST /chip", {
+          body: { kind, brief: text, projectDirectory: directory2, sessionId: session?.id ?? null, ...extra }
+        });
+        const { slug, chip } = answer;
+        await api.attach(toAttachRequest(chip));
+        if (text) await api.compose({ text, mode: "append" });
+        if (ready2?.surface === "page") await api.close();
+        return { slug, sessionId: session?.id ?? null, ...filed(answer) };
+      },
+      newAnyType: async ({ brief, destination }) => {
+        const ready2 = host.ready.get();
+        const directory2 = host.directory.get();
+        const text = brief.trim();
+        if (destination === "new-chat") {
+          if (!directory2) throw new FlowError("no-project", MESSAGES.noProject);
+          const { chip: chip2 } = await client2.call("POST /chip", { body: { anyType: true, brief: text, projectDirectory: directory2, sessionId: null } });
+          const result = await api.startSession({ ...toAttachRequest(chip2), text, navigation: "open" });
+          if (result.sessionId === null) throw new FlowError("start-failed", MESSAGES.startFailed);
+          return { sessionId: result.sessionId };
+        }
+        const session = host.session.get();
+        const { chip } = await client2.call("POST /chip", { body: { anyType: true, brief: text, projectDirectory: directory2, sessionId: session?.id ?? null } });
+        await api.attach(toAttachRequest(chip));
+        if (text) await api.compose({ text, mode: "append" });
+        if (ready2?.surface === "page") await api.close();
+        return { sessionId: session?.id ?? null };
+      },
+      buildSystem: async ({ brief, destination }) => {
+        const ready2 = host.ready.get();
+        const directory2 = host.directory.get();
+        const words = brief.trim();
+        const text = words || BUILD_SYSTEM_DEFAULT_TEXT;
+        if (destination === "new-chat") {
+          if (!directory2) throw new FlowError("no-project", MESSAGES.noProject);
+          const { ticket: ticket2, chip: chip2 } = await client2.call("POST /systems/chip", { body: { brief: words, projectDirectory: directory2, sessionId: null } });
+          try {
+            const result = await api.startSession({ ...toAttachRequest(chip2), text, navigation: "open" });
+            if (result.sessionId === null) return { outcome: "not-sent", ticket: ticket2, text: chip2.text };
+            return { outcome: "new-session", ticket: ticket2, sessionId: result.sessionId };
+          } catch (error) {
+            if (error instanceof HostRequestError) return { outcome: "not-sent", ticket: ticket2, text: chip2.text };
+            throw error;
+          }
+        }
+        const session = host.session.get();
+        if (!session) throw new FlowError("no-session", MESSAGES.noSessionSelected);
+        const { ticket, chip } = await client2.call("POST /systems/chip", { body: { brief: words, projectDirectory: directory2, sessionId: session.id } });
+        try {
+          await api.attach(toAttachRequest(chip));
+          const outcome = await promptSelected(session, text, MESSAGES.busyAsk);
+          if (ready2?.surface === "page") await api.close();
+          return { outcome, ticket, sessionId: session.id };
+        } catch (error) {
+          if (error instanceof HostRequestError || error instanceof FlowError && error.code === "send-failed") return { outcome: "not-sent", ticket, text: chip.text };
+          throw error;
+        }
+      },
+      continueInChat: async (slug, link) => {
+        const design = link ?? await linkOf(slug);
+        if (design.sessionId) {
+          try {
+            await api.openSession(design.sessionId);
+            return { outcome: "opened", sessionId: design.sessionId };
+          } catch (error) {
+            if (!isHostError(error, "NO_SESSION")) throw error;
+          }
+        }
+        const { text, chip } = await client2.call("POST /designs/:slug/prompt", { params: { slug }, body: { purpose: "continue" } });
+        const result = await startLinkedSession(slug, chip, text, design.projectDirectory);
+        return { outcome: "new-session", sessionId: result.sessionId };
+      },
+      sendComments: async (slug, commentIds, anchorStates, link) => {
+        const body = { purpose: "revision" };
+        if (commentIds) body.commentIds = commentIds;
+        if (anchorStates && Object.keys(anchorStates).length > 0) body.anchorStates = { ...anchorStates };
+        const prompt = await client2.call("POST /designs/:slug/prompt", { params: { slug }, body });
+        if (prompt.commentIds.length === 0) return { outcome: "nothing", sessionId: null, commentIds: [], omitted: prompt.omitted };
+        const design = link ?? await linkOf(slug);
+        const version = await latestVersion(slug);
+        const delivery = await deliver(slug, prompt, design, version, MESSAGES.busy);
+        const marked = delivery.outcome === "outbox" ? true : await markSent(slug, prompt.commentIds, version);
+        return {
+          outcome: delivery.outcome,
+          sessionId: delivery.sessionId,
+          commentIds: prompt.commentIds,
+          omitted: prompt.omitted,
+          ...marked ? {} : { markFailed: true }
+        };
+      },
+      ask: async (slug, input) => {
+        const body = { purpose: "ask", text: input.text };
+        if (input.element) body.element = input.element;
+        if (input.board) body.board = input.board;
+        const prompt = await client2.call("POST /designs/:slug/prompt", { params: { slug }, body });
+        const design = input.link ?? await linkOf(slug);
+        return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
+      },
+      askAgent: async (slug, purpose, before) => {
+        const prompt = await client2.call("POST /designs/:slug/prompt", { params: { slug }, body: before === void 0 ? { purpose } : { purpose, before } });
+        const design = await linkOf(slug);
+        return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
+      },
+      // One look at a time, and a chat selected meanwhile gets its own look afterwards.
+      deliverOutbox: (session = host.session.get()) => {
+        const run = deliveries.then(() => takeAndDeliver(session));
+        deliveries = run.catch(() => void 0);
+        return run;
+      },
+      reconcile: async (snapshot, designs) => {
+        const patches = planReconciliation(snapshot, designs);
+        const done = [];
+        for (const patch of patches) {
+          try {
+            await client2.call("PATCH /designs/:slug", { params: { slug: patch.slug }, body: { sessionId: patch.sessionId } });
+            done.push(patch);
+          } catch {
+          }
+        }
+        return done;
+      },
+      snapshotTurn: async (sessionId2) => {
+        const at = now();
+        const last = lastTurn.get(sessionId2);
+        if (last !== void 0 && at - last < TURN_SNAPSHOT_DEDUPE_MS) return;
+        lastTurn.set(sessionId2, at);
+        await client2.call("POST /versions/turn", { body: { sessionId: sessionId2 } });
+      },
+      openAsPage: async (item, options = {}) => {
+        if (extractHtml(item.text) === null) {
+          await toast2("info", MESSAGES.noHtml);
+          return null;
+        }
+        try {
+          const uploadId = await client2.upload(item.text);
+          const body = { uploadId, sessionId: item.sessionId, sessionTitle: item.sessionTitle, messageId: item.messageId, directory: item.directory };
+          return await client2.call("POST /pages/from-message", { body: options.open ? { ...body, open: true } : body });
+        } catch (error) {
+          if (isServiceError(error, "no-html")) {
+            await toast2("info", MESSAGES.noHtml);
+            return null;
+          }
+          throw error;
+        }
+      },
+      runAction: async (item) => {
+        if (item.kind === "file" && item.action === OPEN_FILE_AS_PAGE_ACTION) return openFileAsPage(item);
+        if (!isGuestMessageItem(item) || item.action !== OPEN_AS_PAGE_ACTION) return;
+        const created = await flows.openAsPage(item, { open: true });
+        if (!created) return;
+        const opened = await showRail();
+        await toast2("success", opened ? MESSAGES.savedPage(created.title) : MESSAGES.savedPageClosed(created.title));
+      },
+      handleItem: async (item) => {
+        if (isGuestAttachItem(item)) {
+          if (item.providerId !== CHIP_PROVIDER_ID) return null;
+          const data2 = item.data;
+          if (typeof data2 !== "object" || data2 === null || Array.isArray(data2)) return null;
+          const { slug, build, system } = data2;
+          if (typeof build === "string") return SYSTEM_BUILD_TICKET_PATTERN.test(build) ? { kind: "open-build", ticket: build } : null;
+          if (typeof system === "string") return SYSTEM_ID_PATTERN.test(system) ? { kind: "open-system", system, target: "page" } : null;
+          return typeof slug === "string" && SLUG_PATTERN.test(slug) ? { kind: "open-design", slug } : null;
+        }
+        if (isGuestMessageItem(item) && item.action === OPEN_AS_PAGE_ACTION) {
+          const created = await flows.openAsPage(item);
+          return created ? { kind: "open-design", slug: created.slug } : null;
+        }
+        return null;
+      },
+      watchTurns: () => {
+        const working = /* @__PURE__ */ new Set();
+        return host.onLifecycle((event) => {
+          if (event.phase === "started") {
+            working.add(event.sessionId);
+            return;
+          }
+          const ended = working.delete(event.sessionId);
+          if (event.phase !== "completed" || !ended) return;
+          flows.snapshotTurn(event.sessionId).catch(() => {
+          });
+        });
+      },
+      watchOutbox: () => host.session.subscribe((session) => {
+        if (!session) return;
+        flows.deliverOutbox(session).catch(async (error) => {
+          await toast2("error", error instanceof Error && error.message ? error.message : MESSAGES.sendFailed);
+        });
+      }),
+      watchSessions: (designs) => {
+        let unsubscribe = null;
+        let generation = 0;
+        const subscribe = async (directory2) => {
+          generation += 1;
+          const mine = generation;
+          unsubscribe?.();
+          unsubscribe = null;
+          const projectId = await projectIdFor(directory2);
+          if (!projectId || mine !== generation) return;
+          const activity = /* @__PURE__ */ new Map();
+          const stop = await api.onSessions(projectId, (snapshot) => {
+            void flows.reconcile(snapshot, designs());
+            const linked = new Set(designs().map((design) => design.sessionId));
+            for (const sessionId2 of finishedTurns(activity, snapshot)) {
+              if (!linked.has(sessionId2)) continue;
+              flows.snapshotTurn(sessionId2).catch(() => {
+              });
+            }
+            if (snapshot.state === "ready") for (const session of snapshot.sessions) activity.set(session.id, session.activity);
+          });
+          if (mine !== generation) stop();
+          else unsubscribe = stop;
+        };
+        const unwatch = host.directory.subscribe((directory2) => {
+          subscribe(directory2).catch(() => {
+          });
+        });
+        return () => {
+          generation += 1;
+          unwatch();
+          unsubscribe?.();
+        };
+      },
+      watchItems: (open, onError) => {
+        const seenMessages = /* @__PURE__ */ new Set();
+        let lastKey = null;
+        return host.item.subscribe((item) => {
+          if (!item) {
+            lastKey = null;
+            return;
+          }
+          const key = isGuestMessageItem(item) ? `message:${item.sessionId}:${item.messageId}` : isGuestAttachItem(item) ? `chip:${item.providerId}:${item.id}` : null;
+          if (!key || key === lastKey || seenMessages.has(key)) return;
+          lastKey = key;
+          if (isGuestMessageItem(item)) seenMessages.add(key);
+          flows.handleItem(item).then(
+            (target) => {
+              if (target) open(target);
+            },
+            (error) => onError?.(error)
+          );
+        });
+      },
+      watchOpenRequests: (subscribe, open, openSystem) => {
+        let stopped = false;
+        const take = () => {
+          client2.call("DELETE /open-request").then(
+            ({ request }) => {
+              if (!request || stopped) return;
+              if ("system" in request) {
+                const target = request.target === "board" || request.target === "preview" ? request.target : "page";
+                if (SYSTEM_ID_PATTERN.test(request.system)) openSystem?.({ kind: "open-system", system: request.system, target });
+                return;
+              }
+              if (SLUG_PATTERN.test(request.slug)) {
+                open({ kind: "open-design", slug: request.slug, intent: openIntentOf(request.intent) });
+              }
+            },
+            () => {
+            }
+          );
+        };
+        take();
+        const unsubscribe = subscribe((batch) => {
+          if (takesOpenRequest(batch)) take();
+        });
+        return () => {
+          stopped = true;
+          unsubscribe();
+        };
+      }
+    };
+    return flows;
+  };
+  var openIntentOf = (intent) => intent === "comment" || intent === "present" ? intent : "view";
+  var isFresh = (outbox, at) => {
+    const created = Date.parse(outbox.created);
+    return Number.isNaN(created) || at - created < OUTBOX_TTL_MS;
   };
 
   // src/guest/host.ts
@@ -5061,6 +5710,7 @@ ${view.tooltip}` : view.title;
     }
   });
   feed.start();
+  createFlows({ host: guestHost, client }).watchOutbox();
   window.addEventListener("pagehide", () => {
     feed.stop();
     sizeObserver?.disconnect();

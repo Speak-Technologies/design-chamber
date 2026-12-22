@@ -1,10 +1,10 @@
-# Dev build 6 (version 0.11.0-dev.6)
+# Dev build 7 (version 0.11.0-dev.7)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/dev at b10d723b578679ade89c4e761818cc9771361d80
+- Source: origin/dev at cb301ce932a9235cb31cc125ecb7992201001fd2
 - Merged on top: nothing
-- Built: 2026-12-22T12:38:58.601Z
+- Built: 2026-12-22T14:45:47.372Z
 - Node: v26.13.0
 - CI when it was built: local build and SDK package check only; no tests run
 
@@ -18,10 +18,29 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+cb301ce9 Merge pull request #74 from Speak-Technologies/fix/dev-saved-chat
+d501c1b4 fix: Open chat on a design system that did not load reads its saved chat first, never taking it for none
+01f64060 fix: a whiteboard or data page links to the chat that made it (KI-556)
+ba15460d chore: dev's version is 0.10.3, the released one it now contains
+2a0a31ad Merge origin/master (0.10.3 release) into the dev line
+6f785900 Merge fix/issue-69-link-chat (0.10.3) into the dev line
+8226837b Merge pull request #73 from Speak-Technologies/fix/issue-69-link-chat
+695c60f8 fix: the design tools run on a Node with a versioned name, such as Fedora's node-22; a program built from Node into one file stays refused (KI-553 closed, KI-555 logged)
+d8ce7985 fix: a message from a board, data page or design system never starts a new chat just because its link is not known yet
+51feb9f4 docs(#69): KI-552 to KI-554 from QA of the waiting message and the design tools
+58c950d2 test(#69): the Work Status frame must watch the outbox
+3c6f44d6 docs(#69): how a waiting message reaches the linked chat, how the design tools start on current OpenChamber, KI-551
+34955ce5 fix: design_check, design_list and design_read run again on current OpenChamber, which starts OpenCode on its own program instead of opencode-cli
 b10d723b Merge pull request #72 from Speak-Technologies/feat/p4-7-ways-out
 435a9917 Merge pull request #70 from Speak-Technologies/feat/p4-6b-whiteboard-media
 196ccb95 Merge pull request #71 from Speak-Technologies/feat/p4-6a-canvas-layers
 8f3f81e6 Merge pull request #66 from Speak-Technologies/feat/p4-5-canvas-depth
+4a149f3d fix(#69): a message for the linked chat arrives with the rail closed: the Work Status frame delivers it too, one frame takes it, and nothing waiting is dropped without a word
+881cc213 fix(#69): the claims folder is checked to exist before it is resolved, so a link made in between is not followed
+66e10779 fix(#69): a chat's claim waits until the agent's design.json is adopted; KI-550 for links made wrong before 0.10.3
+40ff88d0 chore: version 0.10.3
+87b497ee fix(#69): a design made in an ordinary chat is linked to that chat by its first check
+44c6dd31 fix(#69): a chip left on another project's chat no longer takes over a design's link
 c407cec4 docs(p4-7): measured panel bundle size after the second motion merge
 a0559970 Merge branch 'feat/p4-7-motion2' into feat/p4-7-final2
 ff346338 test(p4-7): picture the new motion part way through, and let a leaving notice close before the board checks read it
@@ -29,23 +48,4 @@ c5529c02 fix(p4-7): side panels slide from their edge, notices and foldable part
 921a4a27 test(p4-7): a block or status frame counts as mounted once its fake service is there, so a first seed can't fail without a word
 31f7e4c1 docs(p4-7): measured panel bundle size after the whiteboard data part merge
 82335c5f docs(p4-7): guide sizes with the whiteboard's data part lines
-6037f4b0 docs(p4-7): KI-538 is built; the hash-checked write says what its lock does not guarantee
-248454d4 Merge branch 'feat/p4-7-boardpart' into feat/p4-7-final2
-9f1f28b4 docs(p4-7): KI-540 to KI-542 from the treefix QA; KI-501 also happens in the rail
-b8581101 Merge branch 'feat/p4-7-treefix' into feat/p4-7-final2
-f7319afd ci: the Fedora job drops a slow dnf mirror sooner and has 60 minutes
-a656c5cf fix(p4-7): Settings keeps a typed path through a press beside it; a closing menu is not drawn over its dialog
-abf96572 fix(p4-7): a half typed name stays in its field while the agent changes things
-485bdf12 docs(p4-7): the playbook's motion docs, sizes and reference cap
-196f5494 feat(p4-7): motion rules for agents: a surface moves from where it comes (edge or spot), no jank, quiet hover as a testable defect; tested snippets in new motion-surfaces.md and motion-states.md, MP4 steps moved to video.md; reference cap 145,000; fixes the swipe snippet's const top, which stopped its script
-50de7f5a test(p4-7): retry the folder renames and removals Windows refuses while a file in them is being read
-9ce9b912 fix(p4d): a table on a whiteboard is cut at its box in thumbnails, Check and exports as on the board, never squashed, and says there is more; the Board ZIP counts the parts without a still; deleting parts draws the refused ones
-497a90d6 docs(p4-7): measured panel bundle size after the motion and tap-away merge
-f0d3421e test(p4-7): the taps check closes the popup from clear ground, not from the popup's own heading
-4f415975 fix(p4d): two processes writing one file at the same moment: a short lock across the check and the rename, so exactly one is told it replaced it (KI-536)
-3d5a449b fix(p4-7): a dialog that was given a file stays when you tap outside it
-0cbfd168 test(qa): the tap that closes a menu: only that press is swallowed and no blocker stays, by finger, pen, mouse and keys; list and canvas gestures
-87a7eb0f Merge branch 'feat/p4-7-final' into feat/p4-7-final2
-898c8e22 docs(p4-7): measured panel bundle size after the part link merge
-b9713fd9 Merge branch 'feat/p4-7-partlink' into feat/p4-7-final2
 ```

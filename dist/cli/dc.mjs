@@ -2,15 +2,14 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 
 // src/cli/dc.ts
 import { readFileSync as readFileSync3 } from "node:fs";
-import { lstat as lstat20, realpath as realpath5 } from "node:fs/promises";
-import path32 from "node:path";
+import { lstat as lstat21, realpath as realpath5 } from "node:fs/promises";
+import path33 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
-// src/service/check/engine.ts
-import { createHash as createHash17 } from "node:crypto";
-import { lstat as lstat16, mkdtemp as mkdtemp2, readFile as readFile13, rm as rm7 } from "node:fs/promises";
-import os5 from "node:os";
-import path25 from "node:path";
+// src/service/chat-claims.ts
+import { createHash as createHash13 } from "node:crypto";
+import { lstat as lstat11, mkdir as mkdir9, readdir as readdir10, readFile as readFile7, stat as stat7, unlink as unlink2 } from "node:fs/promises";
+import path18 from "node:path";
 
 // src/shared/limits.ts
 var SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -1824,1873 +1823,8 @@ var classifyFolder = (facts, fallbackTitle, types = ARTIFACT_TYPES) => {
   return { as: "unknown", reason, declared: parsed.contract.type, title: cardTitle(parsed.contract.title) };
 };
 
-// src/service/root.ts
-import { lstat, mkdir as mkdir2, open, readdir, realpath, rm as rm2, stat, writeFile as writeFile2 } from "node:fs/promises";
-import os2 from "node:os";
-import path3 from "node:path";
-
-// src/service/paths.ts
-import { createHash, randomBytes } from "node:crypto";
-import { closeSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
-import { link as fsLink, lstat as fsLstat, realpath as fsRealpath, unlink as fsUnlink, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-
-// src/shared/path-compare.ts
-var foldsCase = (p, platform) => p.sep === "\\" || platform === "darwin";
-var isEscaping = (relative, p) => relative === ".." || relative.startsWith(`..${p.sep}`) || p.isAbsolute(relative);
-var relativeFolded = (from, to, p, platform) => {
-  const left = p.resolve(from);
-  const right = p.resolve(to);
-  return foldsCase(p, platform) ? p.relative(left.toLowerCase(), right.toLowerCase()) : p.relative(left, right);
-};
-var samePath = (a, b, p, platform) => {
-  const left = p.resolve(a);
-  const right = p.resolve(b);
-  return foldsCase(p, platform) ? left.toLowerCase() === right.toLowerCase() : left === right;
-};
-var isInsideOrEqual = (root, dir, p, platform) => {
-  const relative = relativeFolded(root, dir, p, platform);
-  return relative === "" || !isEscaping(relative, p);
-};
-var isStrictlyInside = (base2, target, p, platform) => {
-  const relative = relativeFolded(base2, target, p, platform);
-  return relative !== "" && !isEscaping(relative, p);
-};
-var sameDirectory = (a, b) => {
-  const norm = (value) => value.replace(/\\/g, "/").replace(/\/+$/, "");
-  const left = norm(a);
-  const right = norm(b);
-  const windows = /^[A-Za-z]:\//.test(left) || /^[A-Za-z]:\//.test(right);
-  return windows ? left.toLowerCase() === right.toLowerCase() : left === right;
-};
-
-// src/shared/api.ts
-var API_ERROR_STATUS = {
-  unauthorized: 401,
-  "bad-request": 400,
-  "bad-path": 400,
-  "bad-slug": 400,
-  "not-found": 404,
-  conflict: 409,
-  stale: 409,
-  "too-large": 413,
-  "no-html": 422,
-  invalid: 422,
-  "read-only": 422,
-  internal: 500
-};
-var BOARD_EXPORT_KINDS = Object.freeze(["board-png", "board-pdf", "board-svg", "board-zip", "board-import"]);
-var DATA_EXPORT_KINDS = Object.freeze(["data-png", "data-pdf", "data-html", "data-csv"]);
-var ROUTE_OWNERS = {
-  "GET /health": "WP0",
-  "GET /settings": "WP1",
-  "PUT /settings": "WP1",
-  "GET /changes": "WP1",
-  "GET /designs": "WP1",
-  "POST /designs": "WP1",
-  "GET /designs/:slug": "WP1",
-  "PATCH /designs/:slug": "WP1",
-  "DELETE /designs/:slug": "WP1",
-  "POST /designs/:slug/comments": "WP1",
-  "PATCH /designs/:slug/comments/:id": "WP1",
-  "DELETE /designs/:slug/comments/:id": "WP1",
-  "POST /designs/:slug/comments/mark-sent": "WP1",
-  "POST /uploads": "WP1",
-  "PUT /uploads/:id/:index": "WP1",
-  "DELETE /uploads/:id": "WP1",
-  "GET /outbox": "WP1",
-  "PUT /outbox": "WP1",
-  "DELETE /outbox": "WP1",
-  "DELETE /agent/skill": "U2",
-  "POST /loose/import": "WP1",
-  "GET /designs/:slug/render": "WP2",
-  "GET /designs/:slug/render/chunk": "WP2",
-  "GET /designs/:slug/source": "WP2",
-  "GET /designs/:slug/thumbnail": "WP2",
-  "POST /designs/:slug/thumbnail/refresh": "WP2",
-  "GET /designs/:slug/versions": "WP2",
-  "POST /designs/:slug/versions": "WP2",
-  "POST /versions/turn": "WP2",
-  "GET /designs/:slug/versions/:vid/diff": "WP2",
-  "POST /designs/:slug/versions/:vid/restore": "WP2",
-  "POST /designs/:slug/export": "WP2",
-  "POST /reveal": "WP2",
-  "GET /designs/:slug/checks": "WP2",
-  "POST /designs/:slug/checks/run": "WP2",
-  "GET /presets": "WP3",
-  "POST /chip": "WP3",
-  "POST /designs/:slug/prompt": "WP3",
-  "POST /pages/from-message": "WP3",
-  "POST /pages/from-file": "WP3",
-  "DELETE /open-request": "WP3",
-  "POST /open-request": "WP3",
-  "POST /session-events": "U4",
-  "POST /mentions/search": "U6",
-  "POST /mentions/resolve": "U6",
-  "GET /status/designs": "U5",
-  "POST /designs/:slug/edits": "P2",
-  "POST /designs/:slug/edits/:id/undo": "P2",
-  "GET /designs/:slug/tokens": "P2",
-  "POST /designs/:slug/hand-edits/clear": "P2",
-  "GET /designs/:slug/page-state": "P2",
-  "PATCH /designs/:slug/page-state": "P2",
-  "DELETE /designs/:slug/page-state": "P2",
-  "GET /systems": "P25",
-  "POST /systems": "P25",
-  "GET /systems/:id": "P25",
-  "PATCH /systems/:id": "P25",
-  "DELETE /systems/:id": "P25",
-  "POST /systems/:id/edits": "P25",
-  "POST /systems/:id/edits/:eid/undo": "P25",
-  "POST /systems/:id/hand-edits/clear": "P25",
-  "POST /systems/:id/assets": "P25",
-  "POST /systems/:id/assets/from-folder": "P25",
-  "GET /systems/:id/board": "P25",
-  "GET /systems/:id/board/chunk": "P25",
-  "GET /systems/:id/versions": "P25",
-  "GET /systems/:id/versions/:vid/diff": "P25",
-  "POST /systems/:id/versions/:vid/restore": "P25",
-  "POST /systems/:id/prompt": "P25",
-  "GET /systems/:id/checks": "P25",
-  "POST /system-scans": "P25",
-  "GET /system-scans/:scanId": "P25",
-  "DELETE /system-scans/:scanId": "P25",
-  "POST /systems/:id/resync": "P25",
-  "GET /designs/:slug/system": "P25",
-  "GET /designs/:slug/system/preview": "P25",
-  "POST /designs/:slug/system": "P25",
-  "GET /folders": "P25",
-  "POST /folders": "P25",
-  "PATCH /folders/:folderId": "P25",
-  "DELETE /folders/:folderId": "P25",
-  "POST /folders/:folderId/undelete": "P25",
-  "POST /folders/:folderId/designs": "P25",
-  "POST /systems/chip": "P25",
-  "GET /system-builds/:ticket": "P25",
-  "GET /systems/:id/living-page": "P25",
-  "GET /systems/:id/proposals/:proposalId": "P25",
-  "GET /systems/:id/living-page/render": "P25",
-  "GET /systems/:id/living-page/render/chunk": "P25",
-  "POST /systems/:id/build/stop": "P25",
-  "POST /system-stops/:undoId/undo": "P25",
-  "POST /memberships": "P26",
-  "POST /systems/register": "P26",
-  "PUT /view": "UP",
-  // system-builder-depth Phase 2 (§13 T12a)
-  "GET /systems/:id/screens/render": "SBD",
-  "GET /systems/:id/screens/render/chunk": "SBD",
-  // system-builder-depth Phase 3 (§13 T19, T20)
-  "GET /systems/:id/export": "SBD3",
-  "POST /systems/:id/export": "SBD3",
-  "GET /systems/:id/comments": "SBD3",
-  "POST /systems/:id/comments": "SBD3",
-  "PATCH /systems/:id/comments/:commentId": "SBD3",
-  "DELETE /systems/:id/comments/:commentId": "SBD3",
-  "POST /systems/:id/comments/mark-sent": "SBD3",
-  // Phase 3: ways out (phase-3-technical.md §4); T0 stubs until WP-A2, WP-E, WP-H and WP-I build them.
-  "POST /designs/:slug/export-plan": "P3",
-  "POST /export-jobs": "P3",
-  "GET /export-jobs": "P3",
-  "GET /export-jobs/:jobId": "P3",
-  "DELETE /export-jobs/:jobId": "P3",
-  "GET /designs/:slug/handoff": "P3",
-  "POST /designs/:slug/handoff/started": "P3",
-  "GET /designs/:slug/references": "P3",
-  "POST /designs/:slug/references": "P3",
-  "PATCH /designs/:slug/references": "P3",
-  "GET /designs/:slug/references/preview": "P3",
-  "POST /designs/:slug/references/remove": "P3",
-  "POST /designs/:slug/references/undo": "P3",
-  "POST /designs/:slug/references/told": "P3",
-  "POST /capture-check": "P3",
-  "POST /artifacts": "P4L",
-  "GET /designs/:slug/versions/:vid/layout": "P4L",
-  "GET /systems/:id/review-updates": "P4L",
-  "POST /systems/:id/review-updates": "P4L",
-  "POST /systems/:id/review-updates/undo": "P4L",
-  "GET /systems/:id/files": "P4L",
-  "GET /systems/:id/code-changed": "P4L",
-  // Phase 4 whiteboard (WB §5); W-T0 stubs until W1 (rows 1 to 3), W2 (4 to 14), W6 (15 to 21) and W8 (22 to 24).
-  "GET /whiteboards/:slug/board": "P4W",
-  "GET /whiteboards/:slug/board/chunk": "P4W",
-  "POST /whiteboards/:slug/board/patch": "P4W",
-  "POST /whiteboards/:slug/media-uploads": "P4W",
-  "PUT /whiteboards/:slug/media-uploads/:uploadId/:index": "P4W",
-  "POST /whiteboards/:slug/media-uploads/:uploadId/finish": "P4W",
-  "DELETE /whiteboards/:slug/media-uploads/:uploadId": "P4W",
-  "GET /whiteboards/:slug/media": "P4W",
-  "GET /whiteboards/:slug/media/list": "P4W",
-  "GET /whiteboards/:slug/media/preview": "P4W",
-  "PUT /whiteboards/:slug/media/poster": "P4W",
-  "POST /whiteboards/:slug/media/clean": "P4W",
-  "POST /whiteboards/:slug/media/clean/undo": "P4W",
-  "POST /whiteboards/:slug/media/copy": "P4W",
-  "GET /board-templates": "P4W",
-  "POST /board-templates": "P4W",
-  "DELETE /board-templates/:templateId": "P4W",
-  "POST /whiteboard-imports": "P4W",
-  "PUT /whiteboard-imports/:uploadId/:index": "P4W",
-  "POST /whiteboard-imports/:uploadId/finish": "P4W",
-  "DELETE /whiteboard-imports/:uploadId": "P4W",
-  "GET /whiteboards/:slug/embed": "P4W",
-  "GET /whiteboards/:slug/embed/chunk": "P4W",
-  "POST /whiteboards/:slug/embed/snapshot": "P4W",
-  // Phase 4 Data (DATA §4); T0-D stubs until the work packages of DATA §18 build them (WP-D1d rows 1 to 10 and 19).
-  "GET /data/:slug": "P4D",
-  "POST /data/:slug/query": "P4D",
-  "POST /data/:slug/trace": "P4D",
-  "POST /data/:slug/rows": "P4D",
-  "GET /data/:slug/parts/:part/picture": "P4D",
-  "POST /data/:slug/sources/preview": "P4D",
-  "POST /data/:slug/sources": "P4D",
-  "POST /data/:slug/sources/:dataset/replace": "P4D",
-  "POST /data/:slug/sources/:dataset/remove": "P4D",
-  "POST /data/:slug/sources/undo": "P4D",
-  "GET /data/:slug/approvals": "P4D",
-  "POST /data/:slug/approvals": "P4D",
-  "DELETE /data/:slug/approvals/:dataset": "P4D",
-  "POST /data/:slug/held/:dataset": "P4D",
-  "POST /data/:slug/refresh": "P4D",
-  "GET /data/:slug/refresh": "P4D",
-  "DELETE /data/:slug/refresh/:runId": "P4D",
-  "POST /data/:slug/refresh/:runId/wait": "P4D",
-  "PATCH /data/:slug/settings": "P4D",
-  "POST /data/:slug/edits": "P4D",
-  "PATCH /data/:slug/saved/:dataset": "P4D",
-  "POST /data/:slug/saved/:dataset/undo": "P4D",
-  "POST /data/:slug/duplicate": "P4D"
-};
-var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
-
-// src/service/http.ts
-var ApiError = class extends Error {
-  code;
-  status;
-  constructor(code, message) {
-    super(message);
-    this.name = "ApiError";
-    this.code = code;
-    this.status = API_ERROR_STATUS[code];
-  }
-};
-
-// src/shared/design-files.ts
-var REFERENCES_DIR = "references";
-var HANDOFF_DIR = "handoff";
-var INCOMING_DIR = "incoming";
-var ATOMIC_TEMP_PATTERN = /\.[0-9a-f]{12}\.tmp$/;
-var isAtomicTempName = (name) => ATOMIC_TEMP_PATTERN.test(name);
-var SERVICE_TOP = /* @__PURE__ */ new Set([".versions", ".chamber"]);
-var designFileClass = (rel, foldsCase3) => {
-  const segments = rel.split("/");
-  const first = segments[0] ?? "";
-  const base2 = segments[segments.length - 1] ?? "";
-  if (SERVICE_TOP.has(first) || base2 === ".thumb.png" || base2.startsWith(".thumb.") || isAtomicTempName(base2)) return "service";
-  const top = foldsCase3 ? first.toLowerCase() : first;
-  if (top === REFERENCES_DIR) return "references";
-  if (top === HANDOFF_DIR) return "handoff";
-  return "design";
-};
-
-// src/service/paths.ts
-var badPath = (message) => new ApiError("bad-path", message);
-var foldsCase2 = (p = path, platform = process.platform) => foldsCase(p, platform);
-var samePath2 = (a, b, p = path, platform = process.platform) => samePath(a, b, p, platform);
-var isInsideOrEqual2 = (root, dir, p = path, platform = process.platform) => isInsideOrEqual(root, dir, p, platform);
-var isStrictlyInside2 = (base2, target, p = path, platform = process.platform) => isStrictlyInside(base2, target, p, platform);
-var defaultRealpath = (target) => fsRealpath(target);
-var realpathDeepestAncestor = async (target, p, realpath6) => {
-  let current = target;
-  const rest = [];
-  for (; ; ) {
-    try {
-      const real = await realpath6(current);
-      return rest.length === 0 ? real : p.join(real, ...rest);
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    const parent = p.dirname(current);
-    if (parent === current) throw badPath("The designs folder does not exist.");
-    rest.unshift(p.basename(current));
-    current = parent;
-  }
-};
-var resolveInside = async (root, segments, deps = {}) => {
-  const p = deps.path ?? path;
-  const realpath6 = deps.realpath ?? defaultRealpath;
-  const caseInsensitive = deps.caseInsensitive ?? foldsCase2(p, deps.platform ?? process.platform);
-  if (typeof root !== "string" || root.trim() === "") throw badPath("The designs folder is not set.");
-  if (root.includes("\0")) throw badPath("The designs folder path contains an invalid character.");
-  for (const segment of segments) {
-    if (typeof segment !== "string" || segment === "") throw badPath("That path has an empty step, which is not allowed.");
-    if (segment.includes("\0")) throw badPath("That path contains an invalid character.");
-    if (p.isAbsolute(segment) || /^[A-Za-z]:/.test(segment) || segment.startsWith("\\\\") || segment.startsWith("//")) {
-      throw badPath("Only paths inside the designs folder are allowed.");
-    }
-    if (segment.split(/[\\/]+/).some((part) => part === "..")) {
-      throw badPath("Paths may not step up out of the designs folder.");
-    }
-  }
-  const rootResolved = p.resolve(root);
-  const target = p.resolve(rootResolved, ...segments);
-  if (isEscaping(p.relative(rootResolved, target), p)) throw badPath("Only paths inside the designs folder are allowed.");
-  let realRoot;
-  try {
-    realRoot = await realpath6(rootResolved);
-  } catch (error) {
-    if (error.code === "ENOENT") throw badPath("The designs folder does not exist yet.");
-    throw error;
-  }
-  const realTarget = await realpathDeepestAncestor(target, p, realpath6);
-  const realRelative = caseInsensitive ? p.relative(realRoot.toLowerCase(), realTarget.toLowerCase()) : p.relative(realRoot, realTarget);
-  if (isEscaping(realRelative, p)) throw badPath("That path leaves the designs folder, so Design Chamber refuses it.");
-  return realTarget;
-};
-var LINK_SENTENCE = "This file is a link, so Design Chamber can't edit it here. Ask the agent instead.";
-var defaultLstat = (target) => fsLstat(target);
-var resolvePlainTarget = async (base2, segments, options = {}, deps = {}) => {
-  const p = deps.path ?? path;
-  const platform = deps.platform ?? process.platform;
-  const real = await resolveInside(base2, segments, deps);
-  const lexical = p.resolve(base2, ...segments);
-  if (!samePath2(real, lexical, p, platform)) throw new ApiError("invalid", LINK_SENTENCE);
-  const lstat21 = deps.lstat ?? defaultLstat;
-  let info;
-  try {
-    info = await lstat21(lexical);
-  } catch (error) {
-    if (error.code === "ENOENT" && options.allowAbsent === true) return lexical;
-    throw error;
-  }
-  if (!info.isFile()) throw new ApiError("invalid", LINK_SENTENCE);
-  return lexical;
-};
-var isPlainTarget = async (base2, segments, deps = {}) => {
-  try {
-    await resolvePlainTarget(base2, segments, {}, deps);
-    return true;
-  } catch {
-    return false;
-  }
-};
-var CHAMBER_REFUSED = ".chamber is a link or not a folder";
-var chamberFolderOf = async (dir) => {
-  const info = await fsLstat(path.join(dir, ".chamber")).catch(() => null);
-  if (info === null) return "absent";
-  return info.isDirectory() && !info.isSymbolicLink() ? "folder" : "refused";
-};
-var ensureChamberFolder = async (dir) => {
-  if (await chamberFolderOf(dir) === "absent") {
-    await mkdir(path.join(dir, ".chamber")).catch((error) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-  }
-  if (await chamberFolderOf(dir) !== "folder") throw new Error(CHAMBER_REFUSED);
-};
-var isSlug = (value) => typeof value === "string" && SLUG_PATTERN.test(value);
-var assertSlug = (value) => {
-  if (!isSlug(value)) throw new ApiError("bad-slug", "That is not a design name.");
-  return value;
-};
-var isWindowsReservedName = (name) => /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(name);
-var slugify = (title) => {
-  const folded = title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
-  const kebab = folded.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  let base2 = kebab;
-  if (kebab.length > SLUG_BASE_MAX) {
-    const cut2 = kebab.slice(0, SLUG_BASE_MAX + 1);
-    const lastDash = cut2.lastIndexOf("-");
-    base2 = (lastDash > 0 ? cut2.slice(0, lastDash) : cut2.slice(0, SLUG_BASE_MAX)).replace(/-+$/g, "");
-  }
-  if (!isSlug(base2)) return SLUG_FALLBACK;
-  return isWindowsReservedName(base2) ? `${base2}-design` : base2;
-};
-var RENAME_ATTEMPTS = 5;
-var RENAME_RETRY_MS = 40;
-var isTransientRenameRefusal = (error) => {
-  const code = error?.code;
-  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
-};
-var renameWithRetry = async (from, to) => {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      await rename(from, to);
-      return;
-    } catch (error) {
-      if (attempt >= RENAME_ATTEMPTS || !isTransientRenameRefusal(error)) throw error;
-      await delay(RENAME_RETRY_MS * attempt);
-    }
-  }
-};
-var atomicTempPath = (target) => path.join(path.dirname(target), `.${path.basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
-var writeFileAtomic = async (file, data, options = {}) => {
-  const dir = path.dirname(file);
-  if (options.createDirs !== false) await mkdir(dir, { recursive: true });
-  const tmp = path.join(dir, `.${path.basename(file)}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
-  try {
-    await writeFile(tmp, data);
-    await renameWithRetry(tmp, file);
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => void 0);
-    throw error;
-  }
-};
-var replaceFileIfUnchanged = async (file, expected, data) => {
-  const dir = path.dirname(file);
-  const tmp = path.join(dir, `.${path.basename(file)}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
-  await writeFile(tmp, data);
-  try {
-    let current;
-    try {
-      current = readFileSync(file, "utf8");
-    } catch (error) {
-      current = error.code === "ENOENT" ? null : void 0;
-    }
-    if (current !== expected) {
-      await rm(tmp, { force: true });
-      return false;
-    }
-    try {
-      renameSync(tmp, file);
-    } catch (error) {
-      if (!isTransientRenameRefusal(error)) throw error;
-      await rm(tmp, { force: true });
-      return false;
-    }
-    return true;
-  } catch (error) {
-    await rm(tmp, { force: true }).catch(() => void 0);
-    throw error;
-  }
-};
-var sha256Of = (bytes) => createHash("sha256").update(bytes).digest("hex");
-var readFileOrNull = (file) => {
-  try {
-    return readFileSync(file);
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  }
-};
-var LOCK_STALE_MS = 5e3;
-var LOCK_TRIES = 14;
-var LOCK_PAUSE_MS = 7;
-var replaceLockPath = (file) => {
-  const name = path.basename(file).toLowerCase();
-  return path.join(path.dirname(file), `.${name}.${sha256Of(Buffer.from(`replace-lock\0${name}`)).slice(0, 12)}.tmp`);
-};
-var takeLock = (lock, token) => {
-  let handle;
-  try {
-    handle = openSync(lock, "wx");
-  } catch (error) {
-    if (error.code !== "EEXIST" && !isTransientRenameRefusal(error)) throw error;
-    return false;
-  }
-  try {
-    writeSync(handle, token);
-  } catch (error) {
-    closeSync(handle);
-    rmSync(lock, { force: true });
-    throw error;
-  }
-  closeSync(handle);
-  return true;
-};
-var holdsLock = (lock, token) => {
-  try {
-    return readFileSync(lock, "utf8") === token;
-  } catch {
-    return false;
-  }
-};
-var clearStaleLock = (file, lock) => {
-  const aside = atomicTempPath(file);
-  try {
-    const info = lstatSync(lock);
-    if (!info.isFile() || Math.abs(Date.now() - info.mtimeMs) < LOCK_STALE_MS) return;
-    renameSync(lock, aside);
-    rmSync(aside, { force: true });
-  } catch {
-  }
-};
-var releaseLock = (lock, token) => {
-  if (!holdsLock(lock, token)) return;
-  try {
-    rmSync(lock, { force: true, maxRetries: 3, retryDelay: 20 });
-  } catch {
-  }
-};
-var replaceFileIfHashUnchanged = async (file, expectedSha, data) => {
-  const tmp = atomicTempPath(file);
-  const lock = replaceLockPath(file);
-  const token = randomBytes(16).toString("hex");
-  try {
-    await writeFile(tmp, data);
-    for (let attempt = 1; attempt <= LOCK_TRIES; attempt += 1) {
-      if (attempt > 1) await delay(LOCK_PAUSE_MS);
-      if (!takeLock(lock, token)) {
-        clearStaleLock(file, lock);
-        continue;
-      }
-      try {
-        const current = readFileOrNull(file);
-        if ((current === null ? null : sha256Of(current)) !== expectedSha) return "changed";
-        if (!holdsLock(lock, token)) continue;
-        renameSync(tmp, file);
-        return "replaced";
-      } catch (error) {
-        if (isTransientRenameRefusal(error)) return "busy";
-        throw error;
-      } finally {
-        releaseLock(lock, token);
-      }
-    }
-    return "busy";
-  } finally {
-    await rm(tmp, { force: true }).catch(() => void 0);
-  }
-};
-
-// src/service/user-dirs.ts
-import { readFileSync as readFileSync2 } from "node:fs";
-import os from "node:os";
-import path2 from "node:path";
-var FALLBACK_NAME = { DOCUMENTS: "Documents", DOWNLOAD: "Downloads" };
-var readTextOrNull = (file) => {
-  try {
-    return readFileSync2(file, "utf8");
-  } catch {
-    return null;
-  }
-};
-var parseUserDirs = (text6, homeDir) => {
-  const dirs = {};
-  for (const line2 of text6.split(/\r?\n/)) {
-    const match = /^\s*XDG_([A-Z]+)_DIR\s*=\s*"((?:[^"\\]|\\.)*)"\s*$/.exec(line2);
-    if (!match) continue;
-    const name = match[1] ?? "";
-    const value = (match[2] ?? "").replace(/\\(.)/g, "$1");
-    let resolved = null;
-    if (value.startsWith("$HOME/")) resolved = path2.join(homeDir, value.slice("$HOME/".length));
-    else if (value.startsWith("/")) resolved = value;
-    if (resolved === null || resolved.includes("\0")) continue;
-    const normalized = path2.resolve(resolved);
-    if (normalized === path2.resolve(homeDir)) continue;
-    dirs[name] = normalized;
-  }
-  return dirs;
-};
-var userDir = (kind, host = {}) => {
-  const platform = host.platform ?? process.platform;
-  const homeDir = host.homeDir ?? os.homedir();
-  const fallback = path2.join(homeDir, FALLBACK_NAME[kind]);
-  if (platform === "win32" || platform === "darwin") return fallback;
-  const env = host.env ?? process.env;
-  const configHome = env.XDG_CONFIG_HOME && env.XDG_CONFIG_HOME.trim() !== "" && path2.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path2.join(homeDir, ".config");
-  const text6 = (host.readText ?? readTextOrNull)(path2.join(configHome, "user-dirs.dirs"));
-  if (text6 === null) return fallback;
-  return parseUserDirs(text6, homeDir)[kind] ?? fallback;
-};
-
-// src/service/root.ts
-var defaultDesignsRoot = (homeDir = os2.homedir(), host = {}) => path3.join(userDir("DOCUMENTS", { ...host, homeDir }), "Designs");
-var isDirectory = async (target) => {
-  try {
-    return (await stat(target)).isDirectory();
-  } catch {
-    return false;
-  }
-};
-var isFile = async (target) => {
-  try {
-    return (await stat(target)).isFile();
-  } catch {
-    return false;
-  }
-};
-var isDesignFolder = async (dir) => await isFile(path3.join(dir, DESIGN_JSON_FILE)) || await isFile(path3.join(dir, ".chamber", "state.json")) || await isFile(path3.join(dir, ENTRY_FILE)) || await isDirectory(path3.join(dir, "screens"));
-var readPlainBounded = async (base2, segments, maxBytes) => {
-  let file;
-  try {
-    file = await resolvePlainTarget(base2, segments);
-  } catch (error) {
-    const code = error.code;
-    return code === "ENOENT" || code === "ENOTDIR" ? { kind: "absent" } : { kind: "refused" };
-  }
-  try {
-    const handle = await open(file, "r");
-    try {
-      const info = await handle.stat();
-      if (!info.isFile() || info.size > maxBytes) return { kind: "refused" };
-      const buffer = Buffer.alloc(maxBytes + 1);
-      let filled = 0;
-      while (filled < buffer.length) {
-        const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
-        if (bytesRead === 0) break;
-        filled += bytesRead;
-      }
-      if (filled > maxBytes) return { kind: "refused" };
-      return { kind: "ok", text: buffer.subarray(0, filled).toString("utf8") };
-    } finally {
-      await handle.close();
-    }
-  } catch (error) {
-    return error.code === "ENOENT" ? { kind: "absent" } : { kind: "refused" };
-  }
-};
-var readOwnFileBounded = async (file, maxBytes) => {
-  let folder;
-  try {
-    folder = await realpath(path3.dirname(file));
-  } catch (error) {
-    const code = error.code;
-    return code === "ENOENT" || code === "ENOTDIR" ? { kind: "absent" } : { kind: "refused" };
-  }
-  return readPlainBounded(folder, [path3.basename(file)], maxBytes);
-};
-var plainJsonOf = (read2) => {
-  if (read2.kind !== "ok") return void 0;
-  try {
-    return JSON.parse(read2.text.charCodeAt(0) === 65279 ? read2.text.slice(1) : read2.text);
-  } catch {
-    return void 0;
-  }
-};
-var DESIGN_FILE_READ_MAX_BYTES = 4 * 1024 * 1024;
-var folderFactsOf = async (dir) => {
-  const designMarker = await isDesignFolder(dir);
-  const artifact = await readPlainBounded(dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
-  const artifactJson = artifact.kind === "absent" ? null : artifact.kind === "ok" ? { text: artifact.text } : { tooLarge: true };
-  if (!designMarker) return { designMarker, validState: false, artifactJson };
-  const state = plainJsonOf(await readPlainBounded(dir, [".chamber", "state.json"], DESIGN_FILE_READ_MAX_BYTES));
-  const validState = state !== void 0 && normalizeServiceState(state) !== null;
-  if (validState) return { designMarker, validState, artifactJson };
-  const designJson = plainJsonOf(await readPlainBounded(dir, [DESIGN_JSON_FILE], DESIGN_FILE_READ_MAX_BYTES));
-  return { designMarker, validState, artifactJson, ...designJson !== void 0 ? { designJson } : {} };
-};
-var classifyDir = async (dir, slug, types = ARTIFACT_TYPES) => classifyFolder(await folderFactsOf(dir), slug, types);
-var isRealFolder = async (dir) => {
-  const info = await lstat(dir).catch(() => null);
-  return info !== null && info.isDirectory() && !info.isSymbolicLink();
-};
-var createFolderClassifier = (types = ARTIFACT_TYPES) => {
-  const cache = /* @__PURE__ */ new Map();
-  const keyOf2 = async (dir) => {
-    const parts = [];
-    for (const rel of [DESIGN_JSON_FILE, ".chamber/state.json", ENTRY_FILE, "screens", ARTIFACT_JSON_FILE]) {
-      const info = await lstat(path3.join(dir, ...rel.split("/"))).catch(() => null);
-      parts.push(info === null ? "-" : `${info.mtimeMs}:${info.size}:${info.isFile() ? "f" : info.isDirectory() ? "d" : "o"}`);
-    }
-    return parts.join("|");
-  };
-  return async (dir, slug) => {
-    const key = await keyOf2(dir);
-    const cached = cache.get(dir);
-    if (cached !== void 0 && cached.key === key) return cached.value;
-    const value = await classifyDir(dir, slug, types);
-    if (cache.size >= 5e3) cache.clear();
-    cache.set(dir, { key, value });
-    return value;
-  };
-};
-var DARWIN_PROTECTED = ["Documents", "Downloads", "Desktop"];
-var darwinProtectedFolder = (folder, homeDir) => {
-  for (const name of DARWIN_PROTECTED) {
-    if (isInsideOrEqual2(path3.posix.join(homeDir, name), folder, path3.posix, "darwin")) return name;
-  }
-  return null;
-};
-var folderErrorSentence = (error, folder, host = {}) => {
-  const code = error?.code;
-  switch (code) {
-    case "ENOENT":
-      return `${folder} cannot be created: that drive or one of its parent folders does not exist.`;
-    case "EACCES":
-    case "EPERM": {
-      const protectedName = (host.platform ?? process.platform) === "darwin" ? darwinProtectedFolder(folder, host.homeDir ?? os2.homedir()) : null;
-      if (protectedName !== null) {
-        return `macOS has not let OpenChamber use your ${protectedName} folder, so Design Chamber cannot open ${folder}. In System Settings \u2192 Privacy & Security \u2192 Files and Folders, turn on "${protectedName} Folder" for OpenChamber, then try again.`;
-      }
-      return `Design Chamber is not allowed to write to ${folder}. Pick a folder you own, for example in Documents.`;
-    }
-    case "ENOTDIR":
-    case "EEXIST":
-      return `Part of ${folder} is a file, not a folder. Pick another path.`;
-    case "EROFS":
-      return `${folder} is on a read-only drive. Pick a folder on a drive you can write to.`;
-    case "ENOSPC":
-    case "EDQUOT":
-      return `The drive holding ${folder} is full. Free some space or pick another drive.`;
-    case "EBUSY":
-    case "ETXTBSY":
-      return `${folder} is in use by another program. Close it and try again.`;
-    case "ENAMETOOLONG":
-      return "That folder path is too long.";
-    case "EINVAL":
-      return `${folder} is not a valid folder path.`;
-    case "ENODEV":
-    case "ENXIO":
-    case "EIO":
-      return `The drive holding ${folder} cannot be reached. Check that it is connected and try again.`;
-    default:
-      return `Design Chamber cannot create or write to ${folder}. Pick another folder.`;
-  }
-};
-
-// src/shared/wall-rows.ts
-var rowViewports = (root, viewports) => {
-  const own9 = root.viewports === void 0 ? viewports : viewports.filter((viewport) => root.viewports?.includes(viewport.id));
-  return own9.length > 0 ? [...own9] : [...viewports];
-};
-var pickViewport = (options, chosen) => options.find((viewport) => viewport.id === chosen) ?? options[0] ?? null;
-var planDirections = (screens, viewports, chosen) => {
-  const plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
-  const byId = new Map(screens.map((screen) => [screen.id, screen]));
-  for (const group of directionGroups(screens)) {
-    const root = byId.get(group.of);
-    if (root === void 0) continue;
-    const options = rowViewports(root, viewports);
-    const viewport = pickViewport(options, chosen(group.of));
-    if (viewport === null) continue;
-    plan.rows.set(root.id, { root, members: group.members, viewport, options });
-    for (const member of group.members) plan.memberOf.set(member.id, root.id);
-  }
-  return plan;
-};
-var NO_CHOICES = { direction: () => void 0, flow: () => void 0, row: () => void 0 };
-var emptyRowGroups = () => ({ rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() });
-var planRowGroups = (screens, viewports, directions, chosen) => {
-  const plan = emptyRowGroups();
-  for (const group of rowMarkGroups(screens)) {
-    const first = group.members[0];
-    if (first === void 0) continue;
-    const pausedMembers = group.members.filter((member) => directions.rows.has(member.id));
-    if (pausedMembers.length > 0) {
-      for (const member of pausedMembers) plan.paused.set(member.id, { name: group.name });
-      continue;
-    }
-    if (group.members.length < ROW_SCREENS_MIN) continue;
-    const options = sharedViewports(group.members, viewports);
-    const viewport = pickViewport(options, chosen(group.key));
-    if (viewport === null) continue;
-    const columns = first.row?.columns;
-    plan.rows.set(first.id, { key: group.key, name: group.name, members: group.members, viewport, options, ...columns === void 0 ? {} : { columns } });
-    for (const member of group.members) plan.memberOf.set(member.id, first.id);
-  }
-  return plan;
-};
-var planWall = (screens, viewports, chosen) => {
-  const directions = planDirections(screens, viewports, chosen.direction);
-  const flows = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
-  for (const group of flowGroups(screens)) {
-    const first = group.steps[0];
-    if (first === void 0) continue;
-    const pausedSteps = group.steps.filter((step) => directions.rows.has(step.id));
-    if (pausedSteps.length > 0) {
-      for (const step of pausedSteps) flows.paused.set(step.id, { name: group.name });
-      continue;
-    }
-    if (group.steps.length < FLOW_STEPS_MIN) continue;
-    const options = sharedViewports(group.steps, viewports);
-    const viewport = pickViewport(options, chosen.flow(group.key));
-    if (viewport === null) continue;
-    flows.rows.set(first.id, { key: group.key, name: group.name, steps: group.steps, viewport, options });
-    for (const step of group.steps) flows.stepOf.set(step.id, first.id);
-  }
-  const rowGroups = planRowGroups(screens, viewports, directions, chosen.row);
-  return { directions, flows, rowGroups };
-};
-var wallRowPlans = (screens, plan) => {
-  const rows = [];
-  for (const screen of screens) {
-    if (plan.directions.memberOf.has(screen.id)) continue;
-    const flow = plan.flows.rows.get(screen.id);
-    if (flow !== void 0) {
-      rows.push({ kind: "flow", row: flow });
-      continue;
-    }
-    if (plan.flows.stepOf.has(screen.id)) continue;
-    const group = plan.rowGroups.rows.get(screen.id);
-    if (group !== void 0) {
-      rows.push({ kind: "row", row: group });
-      continue;
-    }
-    if (plan.rowGroups.memberOf.has(screen.id)) continue;
-    const direction = plan.directions.rows.get(screen.id);
-    rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
-  }
-  return rows;
-};
-var rowScreenIdsOf = (plan, rowId) => {
-  const flow = plan.flows.rows.get(rowId);
-  if (flow !== void 0) return flow.steps.map((step) => step.id);
-  const group = plan.rowGroups.rows.get(rowId);
-  if (group !== void 0) return group.members.map((member) => member.id);
-  const direction = plan.directions.rows.get(rowId);
-  if (direction !== void 0) return [direction.root.id, ...direction.members.map((member) => member.id)];
-  return [rowId];
-};
-
-// src/service/bundle.ts
-import { readFile as readFile2, stat as stat2 } from "node:fs/promises";
-import path4 from "node:path";
-
-// src/shared/system-board.ts
-var BOARD_ENTRY_PATTERN = /^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\d{1,3}|logo:\d{1,3}|icon:\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\d{1,3}|screen:[a-z0-9-]{1,40})$/;
-var KINDS = /* @__PURE__ */ new Set(["token", "type", "font", "logo", "icon", "component", "overview", "note", "pattern", "brand", "pair", "screen"]);
-var isBoardEntryKey = (text6) => text6.length <= BOARD_ENTRY_MAX && BOARD_ENTRY_PATTERN.test(text6);
-var entryKeyOf = (kind, key) => {
-  const text6 = kind === "overview" ? "overview" : `${kind}:${key}`;
-  if (!isBoardEntryKey(text6)) throw new Error(`Not a board entry key: ${kind}`);
-  return text6;
-};
-var parseEntryKey = (text6) => {
-  if (!isBoardEntryKey(text6)) return null;
-  if (text6 === "overview") return { kind: "overview", key: "" };
-  const at = text6.indexOf(":");
-  const kind = text6.slice(0, at);
-  if (!KINDS.has(kind)) return null;
-  return { kind, key: text6.slice(at + 1) };
-};
-var darkVarOf = (name) => {
-  if (!SYSTEM_TOKEN_NAME_PATTERN.test(name)) throw new Error("Not a token name.");
-  return `--dc-dark-${name.slice(2)}`;
-};
-var TYPE_FIELDS = /* @__PURE__ */ new Set(["family", "size", "weight", "lineHeight", "letterSpacing"]);
-var typeVarOf = (id2, field2) => {
-  if (!SYSTEM_ENTRY_ID_PATTERN.test(id2) || !TYPE_FIELDS.has(field2)) throw new Error("Not a type style field.");
-  return `--dc-type-${id2}-${field2}`;
-};
-
-// src/shared/bridge-protocol.ts
-var BRIDGE_PLACEHOLDER = "<!--dc-bridge-->";
-var artboardIdOf = (screen, viewport) => `${screen ?? "page"}@${viewport}`;
-
-// src/service/html-tags.ts
-var RAW_TEXT_TAGS = /* @__PURE__ */ new Set(["script", "style", "title", "textarea"]);
-var WS = /* @__PURE__ */ new Set([" ", "	", "\n", "\r", "\f"]);
-var parseTagAt = (text6, lt) => {
-  const nameMatch = /^[A-Za-z][^\s/>]*/.exec(text6.slice(lt + 1, lt + 128));
-  if (!nameMatch) return null;
-  const name = nameMatch[0];
-  const attrs = [];
-  let i = lt + 1 + name.length;
-  let selfClosing = false;
-  for (; ; ) {
-    while (i < text6.length && WS.has(text6[i] ?? "")) i += 1;
-    const c = text6[i];
-    if (c === void 0) {
-      return { name, lower: name.toLowerCase(), attrs, end: text6.length, selfClosing: false };
-    }
-    if (c === ">") {
-      i += 1;
-      break;
-    }
-    if (c === "/" && text6[i + 1] === ">") {
-      selfClosing = true;
-      i += 2;
-      break;
-    }
-    if (c === "/") {
-      i += 1;
-      continue;
-    }
-    const attrStart = i;
-    while (i < text6.length && !WS.has(text6[i] ?? "") && text6[i] !== "=" && text6[i] !== ">" && !(text6[i] === "/" && text6[i + 1] === ">")) i += 1;
-    const attrName = text6.slice(attrStart, i);
-    if (attrName === "") {
-      i += 1;
-      continue;
-    }
-    let j = i;
-    while (j < text6.length && WS.has(text6[j] ?? "")) j += 1;
-    let value = null;
-    if (text6[j] === "=") {
-      j += 1;
-      while (j < text6.length && WS.has(text6[j] ?? "")) j += 1;
-      const quote3 = text6[j];
-      if (quote3 === '"' || quote3 === "'") {
-        const close = text6.indexOf(quote3, j + 1);
-        value = text6.slice(j + 1, close === -1 ? text6.length : close);
-        i = close === -1 ? text6.length : close + 1;
-      } else {
-        const valueStart = j;
-        while (j < text6.length && !WS.has(text6[j] ?? "") && text6[j] !== ">") j += 1;
-        value = text6.slice(valueStart, j);
-        i = j;
-      }
-    } else {
-      i = attrStart + attrName.length;
-    }
-    attrs.push({ name: attrName.toLowerCase(), value, raw: text6.slice(attrStart, i) });
-  }
-  return { name, lower: name.toLowerCase(), attrs, end: i, selfClosing };
-};
-var findRawTextEnd = (text6, from, tag) => {
-  const re = new RegExp(`</${tag}(?=[\\s>/]|$)`, "gi");
-  re.lastIndex = from;
-  const match = re.exec(text6);
-  return match ? match.index : text6.length;
-};
-
-// src/service/bundle.ts
-var RefBlocked = class extends Error {
-  constructor(ref) {
-    super(`Reference escapes the design folder: ${ref}`);
-    this.name = "RefBlocked";
-  }
-};
-var BundleTooLarge = class extends Error {
-  bytes;
-  constructor(bytes) {
-    super(`The bundled document is ${bytes} bytes, over the ${RENDER_DOC_MAX_BYTES}-byte limit.`);
-    this.name = "BundleTooLarge";
-    this.bytes = bytes;
-  }
-};
-var BundleMissingEntry = class extends Error {
-  constructor(entryRel) {
-    super(`The document ${entryRel} does not exist.`);
-    this.name = "BundleMissingEntry";
-  }
-};
-var MIME = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".webp": "image/webp",
-  ".avif": "image/avif",
-  ".svg": "image/svg+xml",
-  ".ico": "image/x-icon",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".ttf": "font/ttf",
-  ".otf": "font/otf",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mp3": "audio/mpeg",
-  ".wav": "audio/wav",
-  ".json": "application/json",
-  ".css": "text/css",
-  ".js": "text/javascript",
-  ".mjs": "text/javascript",
-  ".html": "text/html",
-  ".htm": "text/html",
-  ".txt": "text/plain"
-};
-var mimeOf = (rel) => MIME[path4.extname(rel).toLowerCase()] ?? "application/octet-stream";
-var dataUrlOf = (rel, bytes) => `data:${mimeOf(rel)};base64,${bytes.toString("base64")}`;
-var partProviders = /* @__PURE__ */ new Set();
-var partPicturesFor = (designDir) => {
-  for (const provider of partProviders) if (provider.claims(designDir)) return provider;
-  return null;
-};
-var PART_SIDE_MIN = 40;
-var PART_DEFAULT_SIZE = { width: 600, height: 320 };
-var PART_SVG_BYTES_MAX = 512 * 1024;
-var PART_SVG_BUNDLE_BYTES_MAX = 8 * 1024 * 1024;
-var PART_PICTURES_TIME_MS = 15e3;
-var PART_GONE = "This part isn't there any more.";
-var PART_LINK_UNREADABLE = "This part link isn't one Design Chamber reads. Copy the part link again.";
-var PART_TOO_BIG = "This part is too big to show here. Open the data page to see it.";
-var PART_TOO_SLOW = "This part took too long to draw. Reload to try again.";
-var sideOf = (value, fallback) => {
-  if (typeof value !== "string" || !/^\s*[0-9]{1,6}\s*$/.test(value)) return fallback;
-  return Math.min(DATA_EMBED_SIDE_MAX, Math.max(PART_SIDE_MIN, Number(value)));
-};
-var pictureMarkup = (ref, svgs, size2, keptAttrs, altAttr) => {
-  const url = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
-  const refAttr = ref === null ? "" : ` data-dc-part="${escapeAttr(ref)}"`;
-  return `<picture${refAttr}><source media="(prefers-color-scheme: dark)" srcset="${url(svgs.dark)}"><img${keptAttrs} src="${url(svgs.light)}" width="${size2.width}" height="${size2.height}"${altAttr}></picture>`;
-};
-var SKIP_SCHEMES = /* @__PURE__ */ new Set(["data", "blob", "about", "javascript", "mailto", "tel", "sms", "callto"]);
-var EXTERNAL_SCHEMES = /* @__PURE__ */ new Set(["http", "https", "ws", "wss", "ftp"]);
-var stripQueryFragment = (ref) => {
-  const at = ref.search(/[?#]/);
-  return at === -1 ? ref : ref.slice(0, at);
-};
-var tryDecode = (ref) => {
-  try {
-    return decodeURIComponent(ref);
-  } catch {
-    return ref;
-  }
-};
-var classifyRef = (rawRef, baseRelDir, designDir) => {
-  const ref = rawRef.trim();
-  if (ref === "" || ref.startsWith("#")) return { kind: "skip" };
-  if (ref.startsWith("\\\\")) return { kind: "blocked", why: "UNC paths are not rendered" };
-  if (/^[A-Za-z]:[/\\]/.test(ref)) return { kind: "blocked", why: "absolute drive paths are not rendered" };
-  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(ref);
-  if (scheme) {
-    const name = (scheme[1] ?? "").toLowerCase();
-    if (SKIP_SCHEMES.has(name)) return { kind: "skip" };
-    if (EXTERNAL_SCHEMES.has(name)) return { kind: "external", url: ref };
-    if (name === "file") return { kind: "blocked", why: "file: URLs are not rendered" };
-    return { kind: "external", url: ref };
-  }
-  if (ref.startsWith("//")) return { kind: "external", url: ref };
-  const cleaned = stripQueryFragment(ref).replace(/\\/g, "/");
-  if (cleaned === "") return { kind: "skip" };
-  const decoded2 = tryDecode(cleaned);
-  if (decoded2.includes("\0")) return { kind: "blocked", why: "the reference contains a NUL character" };
-  const absolute = decoded2.startsWith("/") ? path4.resolve(designDir, `.${decoded2}`) : path4.resolve(designDir, ...baseRelDir.split("/").filter(Boolean), decoded2);
-  if (!isStrictlyInside2(designDir, absolute)) return { kind: "blocked", why: "the reference points outside the design folder" };
-  return { kind: "local", rel: path4.relative(path4.resolve(designDir), absolute).split(path4.sep).join("/") };
-};
-var escapeAttr = (value) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-var escapeText = (value) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-var serializeTag = (tag, drop = /* @__PURE__ */ new Set()) => {
-  let out2 = `<${tag.name}`;
-  for (const attr of tag.attrs) {
-    if (drop.has(attr.name)) continue;
-    out2 += attr.replaced !== void 0 ? ` ${attr.name}="${escapeAttr(attr.replaced)}"` : ` ${attr.raw}`;
-  }
-  return out2 + (tag.selfClosing ? " />" : ">");
-};
-var SOURCE_MARK = /* @__PURE__ */ new Set(["data-dc-src"]);
-var escapeScriptBody = (js) => js.replace(/<\/script/gi, (match) => `<\\${match.slice(1)}`);
-var warn = (state, code, message) => {
-  if (state.warned.has(code)) return;
-  state.warned.add(code);
-  state.warnings.push({ code, message });
-};
-var resolveLocal = async (rel, originalRef, state) => {
-  if (!state.inlined.has(rel) && state.inlined.size >= BUNDLE_REFS_MAX) {
-    warn(state, "too-many-refs", `This design references more than ${BUNDLE_REFS_MAX} local files; the rest are left as they are and will not load.`);
-    return { kind: "skip" };
-  }
-  try {
-    const file = await state.source.read(rel);
-    if (file === null) {
-      state.missing.add(originalRef.trim());
-      return { kind: "missing" };
-    }
-    state.inputs.set(rel, { size: file.size, mtimeMs: file.mtimeMs });
-    state.inlined.add(rel);
-    return { kind: "file", file };
-  } catch (error) {
-    if (error instanceof RefBlocked) {
-      state.blocked.add(originalRef.trim());
-      return { kind: "blocked" };
-    }
-    throw error;
-  }
-};
-var inlineRef = async (rawRef, baseRelDir, state) => {
-  const classified = classifyRef(rawRef, baseRelDir, state.designDir);
-  if (classified.kind === "skip") return null;
-  if (classified.kind === "external") {
-    state.external.add(classified.url);
-    return null;
-  }
-  if (classified.kind === "blocked") {
-    state.blocked.add(rawRef.trim());
-    return null;
-  }
-  const resolved = await resolveLocal(classified.rel, rawRef, state);
-  if (resolved.kind !== "file") return null;
-  return dataUrlOf(classified.rel, resolved.file.bytes);
-};
-var IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]*?))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi;
-var cssInertSpans = (css) => {
-  const spans = [];
-  let i = 0;
-  while (i < css.length) {
-    const char = css[i];
-    if (char === "\\") i += 2;
-    else if (char === "/" && css[i + 1] === "*") {
-      const close = css.indexOf("*/", i + 2);
-      const end = close === -1 ? css.length : close + 2;
-      spans.push([i, end]);
-      i = end;
-    } else if (char === '"' || char === "'") {
-      let j = i + 1;
-      while (j < css.length && css[j] !== char && css[j] !== "\n" && css[j] !== "\r" && css[j] !== "\f") j += css[j] === "\\" ? 2 : 1;
-      const end = Math.min(css.length, j + 1);
-      spans.push([i, end]);
-      i = end;
-    } else i += 1;
-  }
-  return spans;
-};
-var dirOfRel = (rel) => {
-  const dir = path4.posix.dirname(rel);
-  return dir === "." ? "" : dir;
-};
-var processCss = async (css, baseRelDir, state, depth, importStack) => {
-  if (depth > BUNDLE_CSS_DEPTH_MAX) {
-    warn(state, "css-depth", `CSS @import nesting is deeper than ${BUNDLE_CSS_DEPTH_MAX} levels; deeper files are not inlined.`);
-    return css;
-  }
-  const jobs = [];
-  const inert = cssInertSpans(css);
-  let span = 0;
-  const imports = new RegExp(IMPORT_RE.source, IMPORT_RE.flags);
-  for (let match = imports.exec(css); match !== null; match = imports.exec(css)) {
-    const start = match.index;
-    while (span < inert.length && (inert[span]?.[1] ?? 0) <= start) span += 1;
-    const around3 = inert[span];
-    if (around3 !== void 0 && around3[0] <= start) {
-      imports.lastIndex = around3[1];
-      continue;
-    }
-    const rawUrl = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? "";
-    const media = (match[6] ?? "").trim();
-    const end = start + match[0].length;
-    jobs.push(
-      (async () => {
-        const classified = classifyRef(rawUrl, baseRelDir, state.designDir);
-        if (classified.kind === "external") {
-          state.external.add(classified.url);
-          return { start, end, replacement: match[0] };
-        }
-        if (classified.kind === "skip") return { start, end, replacement: match[0] };
-        if (classified.kind === "blocked") {
-          state.blocked.add(rawUrl.trim());
-          return { start, end, replacement: match[0] };
-        }
-        if (importStack.has(classified.rel)) {
-          warn(state, "css-cycle", "A CSS @import loop was found; the repeated file is not inlined again.");
-          return { start, end, replacement: `/* Design Chamber: skipped @import cycle ${classified.rel} */` };
-        }
-        const resolved = await resolveLocal(classified.rel, rawUrl, state);
-        if (resolved.kind !== "file") {
-          return { start, end, replacement: `/* Design Chamber: missing @import ${rawUrl.trim()} */` };
-        }
-        const inner = await processCss(resolved.file.bytes.toString("utf8"), dirOfRel(classified.rel), state, depth + 1, /* @__PURE__ */ new Set([...importStack, classified.rel]));
-        return { start, end, replacement: media === "" ? inner : `@media ${media} {
-${inner}
-}` };
-      })()
-    );
-  }
-  const replacements = await Promise.all(jobs);
-  if (replacements.length > 0) {
-    replacements.sort((a, b) => a.start - b.start);
-    let out3 = "";
-    let pos = 0;
-    for (const r of replacements) {
-      out3 += css.slice(pos, r.start) + r.replacement;
-      pos = r.end;
-    }
-    css = out3 + css.slice(pos);
-  }
-  const lower = css.toLowerCase();
-  let out2 = "";
-  let i = 0;
-  for (; ; ) {
-    const idx = lower.indexOf("url(", i);
-    if (idx === -1) {
-      out2 += css.slice(i);
-      break;
-    }
-    out2 += css.slice(i, idx);
-    let j = idx + 4;
-    while (j < css.length && WS.has(css[j] ?? "")) j += 1;
-    const quote3 = css[j];
-    let urlText;
-    let after;
-    if (quote3 === '"' || quote3 === "'") {
-      const close = css.indexOf(quote3, j + 1);
-      if (close === -1) {
-        out2 += css.slice(idx);
-        break;
-      }
-      urlText = css.slice(j + 1, close);
-      after = close + 1;
-      while (after < css.length && WS.has(css[after] ?? "")) after += 1;
-      if (css[after] !== ")") {
-        out2 += css.slice(idx, idx + 4);
-        i = idx + 4;
-        continue;
-      }
-      after += 1;
-    } else {
-      const urlStart = j;
-      while (j < css.length && css[j] !== ")" && !WS.has(css[j] ?? "")) j += 1;
-      urlText = css.slice(urlStart, j);
-      while (j < css.length && WS.has(css[j] ?? "")) j += 1;
-      if (css[j] !== ")") {
-        out2 += css.slice(idx, idx + 4);
-        i = idx + 4;
-        continue;
-      }
-      after = j + 1;
-    }
-    const dataUrl = await inlineRef(urlText, baseRelDir, state);
-    out2 += dataUrl === null ? css.slice(idx, after) : `url(${dataUrl})`;
-    i = after;
-  }
-  return out2;
-};
-var MODULE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"]\.{1,2}\//;
-var urlAttrPlan = (tagLower, attrName) => {
-  if (attrName === "srcset" && (tagLower === "img" || tagLower === "source")) return "srcset";
-  if (attrName === "style") return "css";
-  if (attrName === "data" && tagLower === "object") return "object-data";
-  if (attrName === "src") return tagLower === "iframe" || tagLower === "frame" ? "iframe-src" : "data";
-  if (attrName === "poster" && (tagLower === "video" || tagLower === "audio")) return "data";
-  if (attrName === "xlink:href") return "data";
-  if (attrName === "href" && (tagLower === "image" || tagLower === "use")) return "data";
-  return null;
-};
-var rewriteSrcset = async (value, baseRelDir, state) => {
-  const parts = value.split(",").map(async (candidate) => {
-    const trimmed = candidate.trim();
-    if (trimmed === "") return candidate;
-    const split2 = trimmed.split(/\s+/);
-    const url = split2[0] ?? "";
-    const descriptor = split2.slice(1).join(" ");
-    const dataUrl = await inlineRef(url, baseRelDir, state);
-    const rewritten = dataUrl ?? url;
-    return descriptor === "" ? rewritten : `${rewritten} ${descriptor}`;
-  });
-  return (await Promise.all(parts)).join(", ");
-};
-var bundleSubDocument = async (rel, originalRef, state) => {
-  if (state.docStack.has(rel)) {
-    warn(state, "iframe-cycle", "An iframe embeds a document that embeds it back; the repeated frame is not inlined.");
-    state.blocked.add(originalRef.trim());
-    return null;
-  }
-  if (state.docStack.size >= BUNDLE_CSS_DEPTH_MAX) {
-    warn(state, "iframe-depth", `Nested iframes are deeper than ${BUNDLE_CSS_DEPTH_MAX} levels; deeper frames are not inlined.`);
-    return null;
-  }
-  const resolved = await resolveLocal(rel, originalRef, state);
-  if (resolved.kind !== "file") return null;
-  state.docStack.add(rel);
-  try {
-    const html = await processHtml(resolved.file.bytes.toString("utf8"), dirOfRel(rel), state);
-    return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
-  } finally {
-    state.docStack.delete(rel);
-  }
-};
-var handleIframeSrc = async (rawRef, baseRelDir, state) => {
-  const classified = classifyRef(rawRef, baseRelDir, state.designDir);
-  if (classified.kind === "skip") return null;
-  if (classified.kind === "external") {
-    state.external.add(classified.url);
-    return null;
-  }
-  if (classified.kind === "blocked") {
-    state.blocked.add(rawRef.trim());
-    return null;
-  }
-  return bundleSubDocument(classified.rel, rawRef, state);
-};
-var PART_OWN_ATTRS = /* @__PURE__ */ new Set(["data-dc-part", "src", "srcset", "sizes", "width", "height", "alt"]);
-var withinTime = async (work, deadline) => {
-  const left = deadline - Date.now();
-  if (left <= 0) return "late";
-  let timer;
-  const late = new Promise((resolve) => {
-    timer = setTimeout(() => resolve("late"), left);
-  });
-  try {
-    return await Promise.race([work, late]);
-  } finally {
-    clearTimeout(timer);
-  }
-};
-var embedPart = async (tag, baseRelDir, state) => {
-  const parts = state.parts;
-  const provider = parts.provider;
-  if (provider === null) return null;
-  if (parts.count >= DATA_EMBEDS_PER_DOC_MAX) {
-    warn(state, "too-many-parts", `This design shows more than ${DATA_EMBEDS_PER_DOC_MAX} data parts; the rest show their text instead.`);
-    return null;
-  }
-  parts.count += 1;
-  const attrOf2 = (name) => tag.attrs.find((attr) => attr.name === name)?.value ?? null;
-  const size2 = { width: sideOf(attrOf2("width"), PART_DEFAULT_SIZE.width), height: sideOf(attrOf2("height"), PART_DEFAULT_SIZE.height) };
-  const kept = tag.attrs.filter((attr) => !PART_OWN_ATTRS.has(attr.name));
-  await Promise.all(
-    kept.map(async (attr) => {
-      if (attr.value !== null && attr.name === "style") attr.replaced = await processCss(attr.value, baseRelDir, state, 0, /* @__PURE__ */ new Set());
-    })
-  );
-  const keptAttrs = kept.map((attr) => attr.replaced !== void 0 ? ` ${attr.name}="${escapeAttr(attr.replaced)}"` : ` ${attr.raw}`).join("");
-  const authoredAlt = tag.attrs.find((attr) => attr.name === "alt");
-  const quiet = (sentence) => pictureMarkup(null, provider.message(sentence, size2), size2, keptAttrs, ` alt="${escapeText(sentence)}"`);
-  const ref = attrOf2("data-dc-part") ?? "";
-  if (!DATA_PART_REF_PATTERN.test(ref)) return quiet(PART_LINK_UNREADABLE);
-  const hash = ref.indexOf("#");
-  const slug = ref.slice(0, hash);
-  const partId = ref.slice(hash + 1);
-  let pageAsk = parts.pages.get(slug);
-  if (pageAsk === void 0) {
-    pageAsk = provider.page(slug).catch(() => null);
-    parts.pages.set(slug, pageAsk);
-  }
-  const page = await withinTime(pageAsk, parts.deadline);
-  if (page === "late" || page === null) {
-    parts.revs.set(slug, "");
-    return quiet(page === "late" ? PART_TOO_SLOW : PART_GONE);
-  }
-  if (!parts.revs.has(slug)) parts.revs.set(slug, page.rev);
-  const drawKey = `${slug}#${partId}@${size2.width}x${size2.height}`;
-  let drawAsk = parts.drawn.get(drawKey);
-  if (drawAsk === void 0) {
-    drawAsk = page.draw(partId, size2).catch(() => null);
-    parts.drawn.set(drawKey, drawAsk);
-  }
-  const svgs = await withinTime(drawAsk, parts.deadline);
-  if (svgs === "late" || svgs === null) {
-    parts.revs.set(slug, "");
-    return quiet(svgs === "late" ? PART_TOO_SLOW : PART_GONE);
-  }
-  const bytes = Buffer.byteLength(svgs.light, "utf8") + Buffer.byteLength(svgs.dark, "utf8");
-  if (Buffer.byteLength(svgs.light, "utf8") > PART_SVG_BYTES_MAX || Buffer.byteLength(svgs.dark, "utf8") > PART_SVG_BYTES_MAX) return quiet(PART_TOO_BIG);
-  if (parts.svgBytes + bytes > PART_SVG_BUNDLE_BYTES_MAX) return quiet(PART_TOO_BIG);
-  parts.svgBytes += bytes;
-  return pictureMarkup(ref, svgs, size2, keptAttrs, authoredAlt === void 0 ? ' alt=""' : ` ${authoredAlt.raw}`);
-};
-var LINK_URL_RELS = /* @__PURE__ */ new Set(["icon", "shortcut", "apple-touch-icon", "preload", "modulepreload"]);
-var processHtml = async (text6, baseRelDir, state) => {
-  let out2 = "";
-  let pos = 0;
-  const len = text6.length;
-  while (pos < len) {
-    const lt = text6.indexOf("<", pos);
-    if (lt === -1) {
-      out2 += text6.slice(pos);
-      break;
-    }
-    out2 += text6.slice(pos, lt);
-    if (text6.startsWith("<!--", lt)) {
-      const end = text6.indexOf("-->", lt + 4);
-      const stop = end === -1 ? len : end + 3;
-      out2 += text6.slice(lt, stop);
-      pos = stop;
-      continue;
-    }
-    if (text6.startsWith("<!", lt) || text6.startsWith("<?", lt) || text6.startsWith("</", lt)) {
-      const gt = text6.indexOf(">", lt);
-      const stop = gt === -1 ? len : gt + 1;
-      out2 += text6.slice(lt, stop);
-      pos = stop;
-      continue;
-    }
-    const tag = parseTagAt(text6, lt);
-    if (tag === null) {
-      out2 += "<";
-      pos = lt + 1;
-      continue;
-    }
-    if (RAW_TEXT_TAGS.has(tag.lower)) {
-      const contentEnd = findRawTextEnd(text6, tag.end, tag.lower);
-      const content = text6.slice(tag.end, contentEnd);
-      if (tag.lower === "script") {
-        const src = tag.attrs.find((attr) => attr.name === "src");
-        if (src?.value) {
-          const classified = classifyRef(src.value, baseRelDir, state.designDir);
-          let body = null;
-          if (classified.kind === "local") {
-            const resolved = await resolveLocal(classified.rel, src.value, state);
-            if (resolved.kind === "file") body = escapeScriptBody(resolved.file.bytes.toString("utf8"));
-          } else if (classified.kind === "external") {
-            state.external.add(classified.url);
-          } else if (classified.kind === "blocked") {
-            state.blocked.add(src.value.trim());
-          }
-          if (body === null) {
-            out2 += serializeTag(tag) + content;
-          } else {
-            if (MODULE_IMPORT_RE.test(body)) {
-              warn(state, "module-import", "A script imports another file with a relative path; imports cannot load inside Design Chamber. Ask the agent to bundle the script into one file.");
-            }
-            out2 += serializeTag(tag, /* @__PURE__ */ new Set(["src"])) + body;
-          }
-        } else {
-          if (content !== "" && MODULE_IMPORT_RE.test(content)) {
-            warn(state, "module-import", "A script imports another file with a relative path; imports cannot load inside Design Chamber. Ask the agent to bundle the script into one file.");
-          }
-          out2 += serializeTag(tag) + content;
-        }
-      } else if (tag.lower === "style") {
-        out2 += serializeTag(tag, state.markSources ? SOURCE_MARK : void 0) + await processCss(content, baseRelDir, state, 0, /* @__PURE__ */ new Set());
-      } else {
-        out2 += text6.slice(lt, contentEnd);
-      }
-      pos = contentEnd;
-      continue;
-    }
-    if (tag.lower === "link") {
-      const rel = (tag.attrs.find((attr) => attr.name === "rel")?.value ?? "").toLowerCase();
-      const relTokens = new Set(rel.split(/[\s,]+/).filter(Boolean));
-      const href = tag.attrs.find((attr) => attr.name === "href");
-      if (relTokens.has("stylesheet") && href?.value) {
-        const classified = classifyRef(href.value, baseRelDir, state.designDir);
-        let css = null;
-        if (classified.kind === "local") {
-          const resolved = await resolveLocal(classified.rel, href.value, state);
-          if (resolved.kind === "file") css = await processCss(resolved.file.bytes.toString("utf8"), dirOfRel(classified.rel), state, 0, /* @__PURE__ */ new Set([classified.rel]));
-        } else if (classified.kind === "external") {
-          state.external.add(classified.url);
-        } else if (classified.kind === "blocked") {
-          state.blocked.add(href.value.trim());
-        }
-        if (css === null) {
-          out2 += serializeTag(tag);
-        } else {
-          const media = tag.attrs.find((attr) => attr.name === "media");
-          const mark = state.markSources && classified.kind === "local" ? ` data-dc-src="${escapeAttr(classified.rel)}"` : "";
-          out2 += `<style${mark}${media?.value ? ` media="${escapeAttr(media.value)}"` : ""}>${css}</style>`;
-        }
-        pos = tag.end;
-        continue;
-      }
-      if (href?.value && [...relTokens].some((token) => LINK_URL_RELS.has(token))) {
-        const dataUrl = await inlineRef(href.value, baseRelDir, state);
-        if (dataUrl !== null) href.replaced = dataUrl;
-      }
-      out2 += serializeTag(tag);
-      pos = tag.end;
-      continue;
-    }
-    if (tag.lower === "img" && state.parts.provider !== null && tag.attrs.some((attr) => attr.name === "data-dc-part")) {
-      const picture = await embedPart(tag, baseRelDir, state);
-      if (picture !== null) {
-        out2 += picture;
-        pos = tag.end;
-        continue;
-      }
-    }
-    const jobs = [];
-    for (const attr of tag.attrs) {
-      if (attr.value === null) continue;
-      const plan = urlAttrPlan(tag.lower, attr.name);
-      if (plan === null) continue;
-      if (plan === "object-data") {
-        state.blocked.add(attr.value.trim());
-        continue;
-      }
-      const value = attr.value;
-      jobs.push(
-        (async () => {
-          let replaced = null;
-          if (plan === "srcset") replaced = await rewriteSrcset(value, baseRelDir, state);
-          else if (plan === "css") replaced = await processCss(value, baseRelDir, state, 0, /* @__PURE__ */ new Set());
-          else if (plan === "iframe-src") replaced = await handleIframeSrc(value, baseRelDir, state);
-          else replaced = await inlineRef(value, baseRelDir, state);
-          if (replaced !== null) attr.replaced = replaced;
-        })()
-      );
-    }
-    await Promise.all(jobs);
-    out2 += serializeTag(tag);
-    pos = tag.end;
-  }
-  return out2;
-};
-var injectBridgePlaceholder = (html) => {
-  const head = /<head(?:\s[^>]*)?>/i.exec(html);
-  if (head) {
-    const at = head.index + head[0].length;
-    return html.slice(0, at) + BRIDGE_PLACEHOLDER + html.slice(at);
-  }
-  const htmlTag = /<html(?:\s[^>]*)?>/i.exec(html);
-  const anchor = htmlTag ?? /<!doctype[^>]*>/i.exec(html);
-  if (anchor) {
-    const at = anchor.index + anchor[0].length;
-    return `${html.slice(0, at)}<head>${BRIDGE_PLACEHOLDER}</head>${html.slice(at)}`;
-  }
-  return BRIDGE_PLACEHOLDER + html;
-};
-var bundleDocument = async (source, entryRel, options) => {
-  const entry = await source.read(entryRel).catch((error) => {
-    if (error instanceof RefBlocked) throw new BundleMissingEntry(entryRel);
-    throw error;
-  });
-  if (entry === null) throw new BundleMissingEntry(entryRel);
-  const designDir = path4.resolve(source.root);
-  const state = {
-    source,
-    designDir,
-    inputs: /* @__PURE__ */ new Map([[entryRel, { size: entry.size, mtimeMs: entry.mtimeMs }]]),
-    inlined: /* @__PURE__ */ new Set(),
-    missing: /* @__PURE__ */ new Set(),
-    blocked: /* @__PURE__ */ new Set(),
-    external: /* @__PURE__ */ new Set(),
-    warnings: [],
-    warned: /* @__PURE__ */ new Set(),
-    docStack: /* @__PURE__ */ new Set([entryRel]),
-    parts: {
-      provider: partPicturesFor(designDir),
-      count: 0,
-      pages: /* @__PURE__ */ new Map(),
-      drawn: /* @__PURE__ */ new Map(),
-      revs: /* @__PURE__ */ new Map(),
-      svgBytes: 0,
-      deadline: Date.now() + (options.partsTimeMs ?? PART_PICTURES_TIME_MS)
-    },
-    markSources: options.mode === "render"
-  };
-  let html = await processHtml(entry.bytes.toString("utf8"), dirOfRel(entryRel), state);
-  if (options.mode === "render") html = injectBridgePlaceholder(html);
-  const bytes = Buffer.byteLength(html, "utf8");
-  if (bytes > RENDER_DOC_MAX_BYTES) throw new BundleTooLarge(bytes);
-  return {
-    html,
-    inputs: [...state.inputs.entries()].map(([rel, meta]) => ({ rel, ...meta })),
-    parts: [...state.parts.revs.entries()].map(([slug, rev]) => ({ slug, rev })),
-    missing: [...state.missing],
-    blocked: [...state.blocked],
-    external: [...state.external],
-    warnings: state.warnings
-  };
-};
-var readFileSafe = (file) => readFile2(file).catch(() => null);
-var statSafe = (file) => stat2(file).catch(() => null);
-var createLiveFileSource = (designDir) => {
-  const resolveContained = async (rel) => {
-    try {
-      return await resolveInside(designDir, rel.split("/").filter((part) => part !== "" && part !== "."));
-    } catch (error) {
-      if (error instanceof ApiError && error.code === "bad-path") throw new RefBlocked(rel);
-      return null;
-    }
-  };
-  return {
-    root: designDir,
-    async read(rel) {
-      const real = await resolveContained(rel);
-      if (real === null) return null;
-      const [bytes, info] = await Promise.all([readFileSafe(real), statSafe(real)]);
-      if (bytes === null || info === null || !info.isFile()) return null;
-      return { bytes, size: info.size, mtimeMs: info.mtimeMs };
-    },
-    async stat(rel) {
-      const real = await resolveContained(rel);
-      if (real === null) return null;
-      const info = await statSafe(real);
-      if (info === null || !info.isFile()) return null;
-      return { size: info.size, mtimeMs: info.mtimeMs };
-    }
-  };
-};
-
-// src/service/thumbnails.ts
-import { lstat as lstat11, mkdtemp, readdir as readdir10, readFile as readFile8, rename as rename3, rm as rm3, stat as stat8, writeFile as writeFile3 } from "node:fs/promises";
-import path19 from "node:path";
-
-// src/service/check/cdp.ts
-import { spawn } from "node:child_process";
-var CdpError = class extends Error {
-  method;
-  constructor(method, message) {
-    super(`${method}: ${message}`);
-    this.name = "CdpError";
-    this.method = method;
-  }
-};
-var CdpUnavailable = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "CdpUnavailable";
-  }
-};
-var CdpTimeout = class extends CdpError {
-  constructor(method, message) {
-    super(method, message);
-    this.name = "CdpTimeout";
-  }
-};
-var encodeMessage = (message) => Buffer.from(`${JSON.stringify(message)}\0`, "utf8");
-var createFrameParser = (onMessage) => {
-  let pending = Buffer.alloc(0);
-  return (chunk2) => {
-    pending = pending.length === 0 ? chunk2 : Buffer.concat([pending, chunk2]);
-    for (; ; ) {
-      const end = pending.indexOf(0);
-      if (end < 0) return;
-      const text6 = pending.subarray(0, end).toString("utf8");
-      pending = pending.subarray(end + 1);
-      if (text6 !== "") onMessage(text6);
-    }
-  };
-};
-var OFFLINE_NETWORK_ARGS = [
-  "--host-resolver-rules=MAP * ~NOTFOUND",
-  "--proxy-server=http://dc-check.invalid:1",
-  "--proxy-bypass-list=<-loopback>",
-  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-  "--webrtc-ip-handling-policy=disable_non_proxied_udp"
-];
-var checkBrowserArgs = (input) => [
-  "--headless=new",
-  "--disable-gpu",
-  "--no-first-run",
-  "--no-default-browser-check",
-  "--hide-scrollbars",
-  "--mute-audio",
-  "--disable-extensions",
-  "--disable-background-networking",
-  "--disable-component-update",
-  "--disable-sync",
-  "--disable-default-apps",
-  "--password-store=basic",
-  "--use-mock-keychain",
-  "--remote-debugging-pipe",
-  ...OFFLINE_NETWORK_ARGS,
-  ...input.platform === "linux" && input.isRoot ? ["--no-sandbox"] : [],
-  `--user-data-dir=${input.join(input.workDir, "profile")}`,
-  "about:blank"
-];
-var launchOpenOptions = (launch, timeoutMs) => ({
-  timeoutMs,
-  ...launch?.signal ? { signal: launch.signal } : {},
-  ...launch?.launchBudgetMs !== void 0 ? { launchBudgetMs: launch.launchBudgetMs } : {}
-});
-var DEFAULT_COMMAND_TIMEOUT_MS = 15e3;
-var CLOSE_GRACE_MS = 1500;
-var DEFAULT_LAUNCH_BUDGET_MS = 6e4;
-var killTree = (child, platform) => {
-  const { pid } = child;
-  try {
-    if (platform !== "win32" && pid !== void 0) process.kill(-pid, "SIGKILL");
-    else child.kill("SIGKILL");
-  } catch {
-    try {
-      child.kill("SIGKILL");
-    } catch {
-    }
-  }
-};
-var openCdp = async (browserPath, args, options) => {
-  const platform = process.platform;
-  if (options.signal?.aborted === true) throw new CdpUnavailable("The launch was cancelled.");
-  const child = (options.spawnImpl ?? spawn)(browserPath, args, {
-    stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
-    detached: platform !== "win32",
-    windowsHide: true
-  });
-  const toBrowser = child.stdio[3];
-  const fromBrowser = child.stdio[4];
-  let exited = false;
-  const exitListeners = /* @__PURE__ */ new Set();
-  const pending = /* @__PURE__ */ new Map();
-  const eventListeners = /* @__PURE__ */ new Map();
-  let seq = 0;
-  const failAll = (reason) => {
-    for (const [id2, entry] of pending) {
-      clearTimeout(entry.timer);
-      entry.reject(new CdpUnavailable(reason));
-      pending.delete(id2);
-    }
-  };
-  const markExited = () => {
-    if (exited) return;
-    exited = true;
-    failAll("The browser closed.");
-    for (const listener of exitListeners) listener();
-  };
-  child.on("error", () => markExited());
-  child.on("exit", () => markExited());
-  toBrowser?.on("error", () => void 0);
-  fromBrowser?.on("error", () => void 0);
-  const parse = createFrameParser((text6) => {
-    let message;
-    try {
-      message = JSON.parse(text6);
-    } catch {
-      return;
-    }
-    if (typeof message !== "object" || message === null) return;
-    const record3 = message;
-    if (typeof record3.id === "number") {
-      const entry = pending.get(record3.id);
-      if (entry === void 0) return;
-      pending.delete(record3.id);
-      clearTimeout(entry.timer);
-      if (record3.error !== void 0) entry.reject(new CdpError(entry.method, String(record3.error.message ?? "failed")));
-      else entry.resolve(record3.result ?? {});
-      return;
-    }
-    if (typeof record3.method === "string") {
-      const listeners = eventListeners.get(record3.method);
-      if (listeners === void 0) return;
-      const event = {
-        method: record3.method,
-        params: typeof record3.params === "object" && record3.params !== null ? record3.params : {},
-        ...typeof record3.sessionId === "string" ? { sessionId: record3.sessionId } : {}
-      };
-      for (const listener of [...listeners]) listener(event);
-    }
-  });
-  fromBrowser?.on("data", parse);
-  const session = {
-    send(method, params = {}, sendOptions = {}) {
-      if (exited || toBrowser === null || toBrowser === void 0) return Promise.reject(new CdpUnavailable("The browser closed."));
-      seq += 1;
-      const id2 = seq;
-      const timeoutMs = sendOptions.timeoutMs ?? options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(id2);
-          reject(new CdpTimeout(method, `no answer in ${timeoutMs} ms`));
-        }, timeoutMs);
-        pending.set(id2, { method, resolve, reject, timer });
-        toBrowser.write(encodeMessage({ id: id2, method, params, ...sendOptions.sessionId ? { sessionId: sendOptions.sessionId } : {} }), (error) => {
-          if (error) {
-            clearTimeout(timer);
-            pending.delete(id2);
-            reject(new CdpUnavailable("The browser closed."));
-          }
-        });
-      });
-    },
-    on(method, listener) {
-      const set = eventListeners.get(method) ?? /* @__PURE__ */ new Set();
-      set.add(listener);
-      eventListeners.set(method, set);
-      return () => set.delete(listener);
-    },
-    onExit(listener) {
-      exitListeners.add(listener);
-      return () => exitListeners.delete(listener);
-    },
-    get exited() {
-      return exited;
-    },
-    async close() {
-      if (!exited) {
-        await session.send("Browser.close", {}, { timeoutMs: CLOSE_GRACE_MS }).catch(() => void 0);
-        await new Promise((resolve) => {
-          if (exited) return resolve();
-          const timer = setTimeout(resolve, CLOSE_GRACE_MS);
-          const off = session.onExit(() => {
-            clearTimeout(timer);
-            off();
-            resolve();
-          });
-        });
-      }
-      killTree(child, platform);
-      try {
-        toBrowser?.destroy();
-        fromBrowser?.destroy();
-      } catch {
-      }
-    }
-  };
-  const launchBudgetMs = options.launchBudgetMs ?? DEFAULT_LAUNCH_BUDGET_MS;
-  const launchDeadline = Date.now() + launchBudgetMs;
-  let cancelled = false;
-  const onAbort = () => {
-    cancelled = true;
-    killTree(child, platform);
-    markExited();
-  };
-  options.signal?.addEventListener("abort", onAbort, { once: true });
-  try {
-    for (; ; ) {
-      const remaining = launchDeadline - Date.now();
-      if (remaining <= 0) throw new CdpTimeout("Browser.getVersion", `no answer in ${launchBudgetMs} ms`);
-      try {
-        await session.send("Browser.getVersion", {}, { timeoutMs: Math.min(options.timeoutMs, remaining) });
-        break;
-      } catch (error) {
-        if (exited || !(error instanceof CdpTimeout)) throw error;
-      }
-    }
-  } catch (error) {
-    await session.close();
-    throw new CdpUnavailable(cancelled ? "The launch was cancelled." : error instanceof Error ? error.message : "The browser did not answer.");
-  } finally {
-    options.signal?.removeEventListener("abort", onAbort);
-  }
-  return session;
-};
-
-// src/service/chrome.ts
-import { existsSync } from "node:fs";
-import os3 from "node:os";
-import path5 from "node:path";
-var win32Candidates = (env) => {
-  const local = env?.LOCALAPPDATA ?? "";
-  return [
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-    ...local === "" ? [] : [path5.win32.join(local, "Google", "Chrome", "Application", "chrome.exe")],
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
-  ];
-};
-var DARWIN_APPS = ["Google Chrome", "Google Chrome Canary", "Chromium", "Microsoft Edge", "Brave Browser"];
-var darwinCandidates = (homeDir) => DARWIN_APPS.flatMap(
-  (app) => ["/Applications", path5.posix.join(homeDir, "Applications")].map((dir) => path5.posix.join(dir, `${app}.app`, "Contents", "MacOS", app))
-);
-var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable", "brave-browser"];
-var LINUX_DIRS = ["/usr/bin", "/usr/local/bin"];
-var FLATPAK_IDS = ["com.google.Chrome", "org.chromium.Chromium", "com.microsoft.Edge", "com.brave.Browser"];
-var linuxCandidates = (env, homeDir) => {
-  const pathDirs = (env?.PATH ?? "").split(":").filter((dir) => dir.startsWith("/"));
-  const onPath = LINUX_NAMES.flatMap((name) => pathDirs.map((dir) => path5.posix.join(dir, name)));
-  const literal = LINUX_NAMES.flatMap((name) => LINUX_DIRS.map((dir) => path5.posix.join(dir, name)));
-  const flatpakDirs = ["/var/lib/flatpak/exports/bin", path5.posix.join(homeDir, ".local", "share", "flatpak", "exports", "bin")];
-  const sandboxed = ["/snap/bin/chromium", ...FLATPAK_IDS.flatMap((id2) => flatpakDirs.map((dir) => path5.posix.join(dir, id2)))];
-  return [.../* @__PURE__ */ new Set([...onPath, ...literal, ...sandboxed])];
-};
-var browserCandidates = (host = {}) => {
-  const platform = host.platform ?? process.platform;
-  const env = host.env ?? process.env;
-  const homeDir = host.homeDir ?? os3.homedir();
-  if (platform === "win32") return win32Candidates(env);
-  if (platform === "darwin") return darwinCandidates(homeDir);
-  return linuxCandidates(env, homeDir);
-};
-var resolveBrowser = (settings, probe = existsSync, host = {}) => {
-  const configured = settings.chromePath;
-  if (typeof configured === "string" && configured.trim() !== "") {
-    if (probe(configured)) return { path: configured, source: "setting" };
-  }
-  const found = browserCandidates(host).find((candidate) => probe(candidate));
-  if (found) return { path: found, source: "detected" };
-  return { path: null, source: "none" };
-};
-
-// src/service/versions.ts
-import { createHash as createHash12, randomBytes as randomBytes4 } from "node:crypto";
-
-// src/shared/board/media-sniff.ts
-var BOARD_MEDIA_MIME = Object.freeze({
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-  avif: "image/avif",
-  svg: "image/svg+xml",
-  mp4: "video/mp4",
-  webm: "video/webm"
-});
-var BOARD_MEDIA_EXTENSION = Object.freeze({
-  png: "png",
-  jpeg: "jpg",
-  webp: "webp",
-  gif: "gif",
-  avif: "avif",
-  svg: "svg",
-  mp4: "mp4",
-  webm: "webm"
-});
-var MB = 1024 * 1024;
-var EBML_MASTER_READ_MAX = 256 * 1024;
-
-// src/service/artifacts/store.ts
-import { lstat as lstat10, mkdir as mkdir8, readdir as readdir9 } from "node:fs/promises";
-import path18 from "node:path";
-
-// src/service/store.ts
-import { createHash as createHash11, randomBytes as randomBytes3 } from "node:crypto";
-import { lstat as lstat9, mkdir as mkdir7, open as open9, readdir as readdir8, readFile as readFile6, rename as rename2, stat as stat6 } from "node:fs/promises";
-import path17 from "node:path";
+// src/shared/types.ts
+var CHIP_PROVIDER_ID = "design-chamber";
 
 // src/shared/agent/ownership.ts
 var OWNERSHIP_PLACEHOLDER = "0".repeat(64);
@@ -3863,404 +1997,18 @@ var referenceListLines = (files, count2 = files.length) => {
 
 // src/shared/agent/chip.ts
 var DEFAULT_VIEWPORTS = `${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}`;
-
-// src/shared/css-safe.ts
-var INVISIBLE2 = new RegExp("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]|\\p{Cs}", "u");
-
-// src/shared/token-edit.ts
-var PLAIN_SHAPE = "Use a plain CSS value of up to 100 characters, without ; { } < > \\ : or *, and without url().";
-var SECTION_SHAPES = {
-  colours: "Use a colour, like #1a73e8, rgb(26 115 232) or a colour name.",
-  spacing: "Use a length, like 16px or 1rem.",
-  radius: "Use a length, like 8px or 0.5rem.",
-  sizes: "Use a size, like 1200px or 40rem, or a plain number.",
-  shadows: "Use a shadow, like 0 1px 2px rgb(0 0 0 / 0.2), or none.",
-  layers: "Use a whole number, like 10, or auto.",
-  typography: PLAIN_SHAPE,
-  motion: "Use a time, like 200ms or 0.2s, or an easing, like ease-out, cubic-bezier(0.2, 0, 0, 1) or steps(4, end).",
-  other: PLAIN_SHAPE
-};
-var FIELD_SHAPES = {
-  family: 'Use font names separated by commas, like "Inter", sans-serif.',
-  size: "Use a size, like 16px or 1rem, or normal.",
-  weight: "Use a weight from 1 to 1000, or normal or bold.",
-  lineHeight: "Use a number like 1.5, a length, or normal.",
-  letterSpacing: "Use a length, like 0.02em, or normal."
-};
-var ALLOWED_FUNCTIONS = /* @__PURE__ */ new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "var", "calc", "min", "max", "clamp"]);
-var FORMULA_PATTERN = /(?:^|[^A-Za-z0-9-])(?:var|calc|min|max|clamp|color-mix)\(/i;
-var MOTION_FUNCTIONS = /* @__PURE__ */ new Set(["cubic-bezier", "steps"]);
-var passesRuleOne = (text6, extra) => {
-  if (text6.length < 1 || text6.length > SYSTEM_TOKEN_VALUE_MAX || !TOKEN_PREVIEW_VALUE_PATTERN.test(text6) || !isBalancedQuotes(text6)) return false;
-  let depth = 0;
-  for (const char of text6) {
-    if (char === "(") depth += 1;
-    else if (char === ")") {
-      depth -= 1;
-      if (depth < 0) return false;
-    }
-  }
-  if (depth !== 0) return false;
-  for (const match of text6.matchAll(/([A-Za-z-][A-Za-z0-9-]*)?\(/g)) {
-    const name = match[1];
-    if (name !== void 0 && !ALLOWED_FUNCTIONS.has(name.toLowerCase()) && extra?.has(name.toLowerCase()) !== true) return false;
-  }
-  return true;
-};
-var NUMBER = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?";
-var NUMBER_PATTERN = new RegExp(`^${NUMBER}$`);
-var SPACING_UNITS = ["px", "rem", "em", "%", "vw", "vh", "vmin", "vmax", "svh", "dvh", "lvh", "ch", "ex"];
-var ALL_LENGTH_UNITS = [
-  ...SPACING_UNITS,
-  "cm",
-  "mm",
-  "q",
-  "in",
-  "pt",
-  "pc",
-  "lh",
-  "rlh",
-  "cap",
-  "ic",
-  "rex",
-  "rch",
-  "ric",
-  "rcap",
-  "vi",
-  "vb",
-  "svw",
-  "svi",
-  "svb",
-  "lvw",
-  "lvi",
-  "lvb",
-  "dvw",
-  "dvi",
-  "dvb",
-  "cqw",
-  "cqh",
-  "cqi",
-  "cqb",
-  "cqmin",
-  "cqmax"
-];
-var lengthPattern = (units) => new RegExp(`^(?:[+-]?0|${NUMBER}(?:${units.join("|")}))$`, "i");
-var SPACING_LENGTH = lengthPattern(SPACING_UNITS);
-var ANY_LENGTH = lengthPattern(ALL_LENGTH_UNITS);
-var INTEGER = /^[+-]?\d+$/;
-var NAMED_COLOURS = new Set(
-  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent currentcolor".split(" ")
-);
-var HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-var COLOUR_FUNCTION = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(([^()]*)\)$/i;
-var COLOUR_SPACES = /* @__PURE__ */ new Set(["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz", "xyz-d50", "xyz-d65"]);
-var COLOUR_ARGUMENT = new RegExp(`^(?:${NUMBER}(?:%|deg|rad|grad|turn)?|none)$`, "i");
-var isColour = (text6) => {
-  if (HEX_COLOUR.test(text6) || NAMED_COLOURS.has(text6.toLowerCase())) return true;
-  const match = COLOUR_FUNCTION.exec(text6);
-  if (match === null) return false;
-  const name = (match[1] ?? "").toLowerCase();
-  const args = (match[2] ?? "").trim().split(/[\s,/]+/).filter((part) => part !== "");
-  if (name === "color") {
-    const space = args.shift();
-    if (space === void 0 || !COLOUR_SPACES.has(space.toLowerCase())) return false;
-  }
-  return args.length >= 3 && args.length <= 4 && args.every((arg) => COLOUR_ARGUMENT.test(arg));
-};
-var splitTop = (text6, separator) => {
-  const parts = [];
-  let depth = 0;
-  let quote3 = null;
-  let current = "";
-  for (const char of text6) {
-    if (quote3 !== null) {
-      if (char === quote3) quote3 = null;
-      current += char;
-    } else if (char === '"' || char === "'") {
-      quote3 = char;
-      current += char;
-    } else if (char === "(") {
-      depth += 1;
-      current += char;
-    } else if (char === ")") {
-      depth -= 1;
-      current += char;
-    } else if (depth === 0 && separator.test(char)) {
-      if (current.trim() !== "") parts.push(current.trim());
-      current = "";
-    } else current += char;
-  }
-  if (current.trim() !== "") parts.push(current.trim());
-  return parts;
-};
-var isShadow = (text6, needsPair) => {
-  if (text6.toLowerCase() === "none") return !needsPair;
-  const layers = splitTop(text6, /,/);
-  if (layers.length === 0) return false;
-  return layers.every((layer) => {
-    let lengths = 0;
-    let colours2 = 0;
-    let insets = 0;
-    for (const part of splitTop(layer, /\s/)) {
-      if (part.toLowerCase() === "inset") insets += 1;
-      else if (ANY_LENGTH.test(part)) lengths += 1;
-      else if (isColour(part)) colours2 += 1;
-      else return false;
-    }
-    return lengths >= 2 && lengths <= 4 && colours2 <= 1 && insets <= 1;
-  });
-};
-var isLayer = (text6) => {
-  if (text6.toLowerCase() === "auto") return true;
-  if (!INTEGER.test(text6)) return false;
-  const value = Number(text6);
-  return value >= -2147483647 && value <= 2147483647;
-};
-var TIME = new RegExp(`^(${NUMBER})(ms|s)$`, "i");
-var EASING_KEYWORDS = /* @__PURE__ */ new Set(["linear", "ease", "ease-in", "ease-out", "ease-in-out"]);
-var CUBIC_BEZIER = new RegExp(`^cubic-bezier\\(\\s*(${NUMBER})\\s*,\\s*(${NUMBER})\\s*,\\s*(${NUMBER})\\s*,\\s*(${NUMBER})\\s*\\)$`, "i");
-var STEPS = /^steps\(\s*(\d{1,4})\s*(?:,\s*(start|end)\s*)?\)$/i;
-var isTime = (text6) => {
-  const match = TIME.exec(text6);
-  if (match === null) return false;
-  const ms = Number(match[1]) * ((match[2] ?? "").toLowerCase() === "s" ? 1e3 : 1);
-  return Number.isFinite(ms) && ms >= 0 && ms <= SYSTEM_MOTION_DURATION_MAX_MS;
-};
-var isEasing = (text6) => {
-  if (EASING_KEYWORDS.has(text6.toLowerCase())) return true;
-  const bezier = CUBIC_BEZIER.exec(text6);
-  if (bezier !== null) {
-    const [x1, y1, x2, y2] = bezier.slice(1, 5).map(Number);
-    if (x1 === void 0 || y1 === void 0 || x2 === void 0 || y2 === void 0) return false;
-    return [x1, y1, x2, y2].every(Number.isFinite) && x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1;
-  }
-  const steps = STEPS.exec(text6);
-  if (steps === null) return false;
-  const count2 = Number(steps[1]);
-  return count2 >= 1 && count2 <= SYSTEM_MOTION_STEPS_MAX;
-};
-var isMotionValue = (text6) => isTime(text6) || isEasing(text6);
-var motionValueKind = (text6) => isTime(text6) ? "time" : isEasing(text6) ? "easing" : null;
-var EASING_CURVES = Object.freeze({
-  linear: [0, 0, 1, 1],
-  ease: [0.25, 0.1, 0.25, 1],
-  "ease-in": [0.42, 0, 1, 1],
-  "ease-out": [0, 0, 0.58, 1],
-  "ease-in-out": [0.42, 0, 0.58, 1]
-});
-var parseMotionValue = (text6) => {
-  const kind = motionValueKind(text6);
-  if (kind === null) return null;
-  if (kind === "time") {
-    const match = TIME.exec(text6);
-    return match === null ? null : { kind: "time", ms: Number(match[1]) * ((match[2] ?? "").toLowerCase() === "s" ? 1e3 : 1) + 0 };
-  }
-  const keyword = text6.toLowerCase();
-  const curve = Object.hasOwn(EASING_CURVES, keyword) ? EASING_CURVES[keyword] : void 0;
-  if (curve !== void 0) return { kind: "bezier", points: curve };
-  const bezier = CUBIC_BEZIER.exec(text6);
-  if (bezier !== null) return { kind: "bezier", points: [Number(bezier[1]), Number(bezier[2]), Number(bezier[3]), Number(bezier[4])] };
-  const steps = STEPS.exec(text6);
-  return steps === null ? null : { kind: "steps", count: Number(steps[1]), at: (steps[2] ?? "").toLowerCase() === "start" ? "start" : "end" };
-};
-var MOTION_NAME = /^--(?:duration|ease|motion)-/i;
-var FAMILY_NAME = /^(?:"[^"]+"|'[^']+'|[A-Za-z-][A-Za-z0-9-]*(?: +[A-Za-z-][A-Za-z0-9-]*)*)$/;
-var fieldValid = (field2, text6) => {
-  const lower = text6.toLowerCase();
-  switch (field2) {
-    case "family": {
-      const names = text6.split(",").map((name) => name.trim());
-      return names.length > 0 && names.every((name) => FAMILY_NAME.test(name));
-    }
-    case "size":
-    case "letterSpacing":
-      return lower === "normal" || ANY_LENGTH.test(text6);
-    case "weight": {
-      if (lower === "normal" || lower === "bold" || lower === "lighter" || lower === "bolder") return true;
-      if (!NUMBER_PATTERN.test(text6)) return false;
-      const weight = Number(text6);
-      return weight >= 1 && weight <= 1e3;
-    }
-    case "lineHeight":
-      return lower === "normal" || NUMBER_PATTERN.test(text6) && Number(text6) >= 0 || ANY_LENGTH.test(text6);
-  }
-};
-var sectionValid = (section, text6) => {
-  switch (section) {
-    case "colours":
-      return isColour(text6);
-    case "spacing":
-      return SPACING_LENGTH.test(text6);
-    case "radius":
-      return ANY_LENGTH.test(text6);
-    case "sizes":
-      return SPACING_LENGTH.test(text6) || NUMBER_PATTERN.test(text6);
-    case "shadows":
-      return isShadow(text6, false);
-    case "layers":
-      return isLayer(text6);
-    case "motion":
-      return isMotionValue(text6);
-    case "typography":
-    case "other":
-      return true;
-  }
-};
-var validateTokenValue = (section, field2, text6) => {
-  const shape = field2 === null ? SECTION_SHAPES[section] : FIELD_SHAPES[field2];
-  if (!passesRuleOne(text6, field2 === null && section === "motion" ? MOTION_FUNCTIONS : void 0)) return { ok: false, sentence: shape };
-  if (FORMULA_PATTERN.test(text6)) return { ok: true, formula: true };
-  const valid = field2 === null ? sectionValid(section, text6) : fieldValid(field2, text6);
-  return valid ? { ok: true, formula: false } : { ok: false, sentence: shape };
-};
-var classifyToken = (name, value) => {
-  const text6 = value.trim();
-  const lower = name.toLowerCase();
-  if (MOTION_NAME.test(name) && (text6 === "" || FORMULA_PATTERN.test(text6) || isMotionValue(text6))) return "motion";
-  if (isColour(text6)) return "colours";
-  if (isShadow(text6, true)) return "shadows";
-  if (/radius|rounded/.test(lower)) return "radius";
-  if (/(^--z-|z-?index|layer|stack)/.test(lower) && INTEGER.test(text6)) return "layers";
-  if (/space|spacing|gap|gutter|pad|margin|inset/.test(lower) && SPACING_LENGTH.test(text6)) return "spacing";
-  if (/font|family|text-|leading|line-height|tracking|letter|weight|^--fs-/.test(lower)) return "typography";
-  if (/size|width|height|breakpoint|^--bp-|screen|container/.test(lower) && ANY_LENGTH.test(text6)) return "sizes";
-  return "other";
-};
-var resolveTokenSection = (recorded, classified) => recorded === null || recorded === void 0 || recorded === "other" && classified === "motion" ? classified : recorded;
-var DARK_MEDIA = "@media(prefers-color-scheme:dark)";
-var normaliseAtRule = (prelude) => prelude.toLowerCase().replace(/\s*([():,])\s*/g, "$1").replace(/\s+/g, " ").trim();
-var normaliseSelector = (selector) => selector.toLowerCase().replace(/\s+/g, " ").replace(/\[\s*([a-z0-9_-]+)\s*=\s*(["']?)([a-z0-9_-]+)\2\s*\]/g, "[$1=$3]").trim();
-var selectorList = (prelude) => prelude.split(",").map(normaliseSelector);
-var LIGHT_EXTRACTION = /* @__PURE__ */ new Set([":root", "html", ":host", ".light", "[data-theme=light]"]);
-var DARK_TOP_EXTRACTION = /* @__PURE__ */ new Set([".dark", ":root.dark", "html.dark", "[data-theme=dark]", ":root[data-theme=dark]", "[data-mode=dark]"]);
-var partsOf = (ctx) => ctx.kind === "root" ? { atRules: [], selectors: [":root"] } : { atRules: ctx.atRules ?? [], selectors: ctx.selectors ?? [] };
-var isLightParts = (atRules, selectors, rules) => {
-  const [selector] = selectors;
-  if (atRules.length === 0 && selectors.length === 1 && selector !== void 0) {
-    const list2 = selectorList(selector);
-    return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => LIGHT_EXTRACTION.has(one));
-  }
-  const [atRule] = atRules;
-  return rules === "extraction" && atRules.length === 1 && selectors.length === 0 && atRule !== void 0 && normaliseAtRule(atRule) === "@theme";
-};
-var isDarkParts = (atRules, selectors, rules) => {
-  const [selector] = selectors;
-  const [atRule] = atRules;
-  if (selectors.length !== 1 || selector === void 0) return false;
-  const list2 = selectorList(selector);
-  if (atRules.length === 1 && atRule !== void 0 && normaliseAtRule(atRule) === DARK_MEDIA) {
-    return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => one === ":root" || one === "html");
-  }
-  return rules === "extraction" && atRules.length === 0 && list2.every((one) => DARK_TOP_EXTRACTION.has(one));
-};
-var isLightContext = (ctx, rules) => {
-  if (ctx.kind === "root") return true;
-  const { atRules, selectors } = partsOf(ctx);
-  return isLightParts(atRules, selectors, rules);
-};
-var isDarkContext = (ctx, rules) => {
-  if (ctx.kind === "root") return false;
-  const { atRules, selectors } = partsOf(ctx);
-  return isDarkParts(atRules, selectors, rules);
-};
-var TOKEN_UNDO_REMOVED_MAX = TEXT_EDIT_MAX * 8;
-
-// src/shared/system-copy.ts
-var COPY_DIR = "system";
-var COPY_JSON_FILE = "COPY.json";
-var COPY_SCHEMA_VERSION = 1;
-var COPY_JSON_MAX_BYTES = 64 * 1024;
-var COPY_FILES_MAX = 1e3;
-var COPY_REL_PATTERN = /^(?:[A-Za-z0-9_][A-Za-z0-9 ._-]{0,99}\/){0,2}[A-Za-z0-9_][A-Za-z0-9 ._-]{0,99}$/;
-var isCopyRel = (rel) => COPY_REL_PATTERN.test(rel) && !rel.split("/").some((part) => part === ".." || part.endsWith("."));
-var isRec3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var parseCopyRecord = (raw) => {
-  if (!isRec3(raw) || raw.v !== COPY_SCHEMA_VERSION) return null;
-  const { id: id2, name, revision, treeHash, at, by, before, files } = raw;
-  if (typeof id2 !== "string" || !SYSTEM_ID_PATTERN.test(id2)) return null;
-  if (typeof name !== "string" || name.length < 1 || name.length > SYSTEM_NAME_MAX || /[\u0000-\u001f\u007f-\u009f]/.test(name)) return null;
-  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) return null;
-  if (typeof treeHash !== "string" || !SHA256_PATTERN.test(treeHash)) return null;
-  if (!isIsoDate(at)) return null;
-  if (by !== "user" && by !== "agent" && by !== "creation") return null;
-  if (!(before === null || typeof before === "string" && VERSION_ID_PATTERN.test(before))) return null;
-  if (!isRec3(files)) return null;
-  const entries = Object.entries(files);
-  if (entries.length > COPY_FILES_MAX) return null;
-  const map2 = {};
-  for (const [rel, hash] of entries) {
-    if (!isCopyRel(rel) || rel === COPY_JSON_FILE || typeof hash !== "string" || !SHA256_PATTERN.test(hash)) return null;
-    map2[rel] = hash;
-  }
-  return { v: 1, id: id2, name, revision, treeHash, at, by, before, files: map2 };
-};
-var parseCopyRecordText = (text6) => {
-  try {
-    return parseCopyRecord(JSON.parse(text6.charCodeAt(0) === 65279 ? text6.slice(1) : text6));
-  } catch {
-    return null;
-  }
-};
-var valueOf = (css, declaration) => css.slice(declaration.from, declaration.to).trim();
-var tokenValues = (css) => {
-  const out2 = /* @__PURE__ */ new Map();
-  if (css === null) return out2;
-  for (const declaration of scanTokens(css)) {
-    const light = isLightContext(declaration.context, "system");
-    const dark = !light && isDarkContext(declaration.context, "system");
-    if (!light && !dark) continue;
-    const entry = out2.get(declaration.name) ?? { light: null, dark: null };
-    if (light) entry.light = valueOf(css, declaration);
-    else entry.dark = valueOf(css, declaration);
-    out2.set(declaration.name, entry);
-  }
-  return out2;
-};
-var shown = (values) => values.light ?? values.dark ?? "";
-var DESIGN_TOKENS_FILE_MAX = 256 * 1024;
-var overridesOf = (copyCss, designCss) => {
-  const system = tokenValues(copyCss);
-  const out2 = [];
-  for (const [name, values] of tokenValues(designCss)) {
-    const systemValues = system.get(name);
-    if (systemValues === void 0) continue;
-    const useLight = values.light !== null;
-    out2.push({ name, value: shown(values), systemValue: (useLight ? systemValues.light : systemValues.dark) ?? shown(systemValues) });
-  }
-  return out2;
-};
-var tokenDiff = (fromCss, toCss) => {
-  const from = tokenValues(fromCss);
-  const to = tokenValues(toCss);
-  const diff = { changed: [], added: [], removed: [] };
-  for (const [name, values] of to) {
-    const old = from.get(name);
-    if (old === void 0) diff.added.push(name);
-    else if (old.light !== values.light || old.dark !== values.dark) diff.changed.push({ name, from: shown(old), to: shown(values) });
-  }
-  for (const name of from.keys()) if (!to.has(name)) diff.removed.push(name);
-  return diff;
-};
-var copyDrift = (record3, currentFiles, tokens) => {
-  const drift = { changed: [], missing: [], extra: [], tokens: [] };
-  for (const [rel, hash] of Object.entries(record3.files)) {
-    const now = currentFiles[rel];
-    if (now === void 0) drift.missing.push(rel);
-    else if (now !== hash) drift.changed.push(rel);
-  }
-  for (const rel of Object.keys(currentFiles)) if (rel !== COPY_JSON_FILE && record3.files[rel] === void 0) drift.extra.push(rel);
-  if (tokens !== void 0 && tokens.original !== null && drift.changed.includes("tokens.css")) {
-    const diff = tokenDiff(tokens.original, tokens.current);
-    drift.tokens = [...diff.changed.map((one) => one.name), ...diff.added, ...diff.removed];
-  }
-  for (const list2 of [drift.changed, drift.missing, drift.extra]) list2.sort();
-  return drift;
+var chipMarkerOf = (created) => {
+  const at = Date.parse(created);
+  return Number.isFinite(at) && at >= 0 ? at.toString(36) : null;
 };
 
-// src/shared/screen-ops.ts
-var SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
-var FLOW_CAP_MESSAGE = `A flow holds up to ${FLOW_STEPS_MAX} steps.`;
-var ROW_CAP_MESSAGE = `A row holds up to ${ROW_SCREENS_MAX} screens.`;
+// src/shared/chat-claim.ts
+var CHAT_SESSION_ENV = "OPENCODE_SESSION_ID";
+var CHAT_SESSION_PATTERN = /^ses_[A-Za-z0-9]{8,64}$/;
+var CHAT_CLAIMS_SEGMENTS = [".chamber", "chat-claims"];
+var CHAT_CLAIMS_MAX = 50;
+var CHAT_CLAIM_TTL_MS = 6 * 60 * 60 * 1e3;
+var isChatSessionId = (value) => typeof value === "string" && CHAT_SESSION_PATTERN.test(value);
 
 // src/shared/color.ts
 var clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -4491,6 +2239,216 @@ function lookFor(scheme, options = {}) {
 }
 var lightLook = lookFor("light");
 var darkLook = lookFor("dark");
+
+// src/shared/api.ts
+var API_ERROR_STATUS = {
+  unauthorized: 401,
+  "bad-request": 400,
+  "bad-path": 400,
+  "bad-slug": 400,
+  "not-found": 404,
+  conflict: 409,
+  stale: 409,
+  "too-large": 413,
+  "no-html": 422,
+  invalid: 422,
+  "read-only": 422,
+  internal: 500
+};
+var BOARD_EXPORT_KINDS = Object.freeze(["board-png", "board-pdf", "board-svg", "board-zip", "board-import"]);
+var DATA_EXPORT_KINDS = Object.freeze(["data-png", "data-pdf", "data-html", "data-csv"]);
+var ROUTE_OWNERS = {
+  "GET /health": "WP0",
+  "GET /settings": "WP1",
+  "PUT /settings": "WP1",
+  "GET /changes": "WP1",
+  "GET /designs": "WP1",
+  "POST /designs": "WP1",
+  "GET /designs/:slug": "WP1",
+  "PATCH /designs/:slug": "WP1",
+  "DELETE /designs/:slug": "WP1",
+  "POST /designs/:slug/comments": "WP1",
+  "PATCH /designs/:slug/comments/:id": "WP1",
+  "DELETE /designs/:slug/comments/:id": "WP1",
+  "POST /designs/:slug/comments/mark-sent": "WP1",
+  "POST /uploads": "WP1",
+  "PUT /uploads/:id/:index": "WP1",
+  "DELETE /uploads/:id": "WP1",
+  "GET /outbox": "WP1",
+  "PUT /outbox": "WP1",
+  "DELETE /outbox": "WP1",
+  "DELETE /agent/skill": "U2",
+  "POST /loose/import": "WP1",
+  "GET /designs/:slug/render": "WP2",
+  "GET /designs/:slug/render/chunk": "WP2",
+  "GET /designs/:slug/source": "WP2",
+  "GET /designs/:slug/thumbnail": "WP2",
+  "POST /designs/:slug/thumbnail/refresh": "WP2",
+  "GET /designs/:slug/versions": "WP2",
+  "POST /designs/:slug/versions": "WP2",
+  "POST /versions/turn": "WP2",
+  "GET /designs/:slug/versions/:vid/diff": "WP2",
+  "POST /designs/:slug/versions/:vid/restore": "WP2",
+  "POST /designs/:slug/export": "WP2",
+  "POST /reveal": "WP2",
+  "GET /designs/:slug/checks": "WP2",
+  "POST /designs/:slug/checks/run": "WP2",
+  "GET /presets": "WP3",
+  "POST /chip": "WP3",
+  "POST /designs/:slug/prompt": "WP3",
+  "POST /pages/from-message": "WP3",
+  "POST /pages/from-file": "WP3",
+  "DELETE /open-request": "WP3",
+  "POST /open-request": "WP3",
+  "POST /session-events": "U4",
+  "POST /mentions/search": "U6",
+  "POST /mentions/resolve": "U6",
+  "GET /status/designs": "U5",
+  "POST /designs/:slug/edits": "P2",
+  "POST /designs/:slug/edits/:id/undo": "P2",
+  "GET /designs/:slug/tokens": "P2",
+  "POST /designs/:slug/hand-edits/clear": "P2",
+  "GET /designs/:slug/page-state": "P2",
+  "PATCH /designs/:slug/page-state": "P2",
+  "DELETE /designs/:slug/page-state": "P2",
+  "GET /systems": "P25",
+  "POST /systems": "P25",
+  "GET /systems/:id": "P25",
+  "PATCH /systems/:id": "P25",
+  "DELETE /systems/:id": "P25",
+  "POST /systems/:id/edits": "P25",
+  "POST /systems/:id/edits/:eid/undo": "P25",
+  "POST /systems/:id/hand-edits/clear": "P25",
+  "POST /systems/:id/assets": "P25",
+  "POST /systems/:id/assets/from-folder": "P25",
+  "GET /systems/:id/board": "P25",
+  "GET /systems/:id/board/chunk": "P25",
+  "GET /systems/:id/versions": "P25",
+  "GET /systems/:id/versions/:vid/diff": "P25",
+  "POST /systems/:id/versions/:vid/restore": "P25",
+  "POST /systems/:id/prompt": "P25",
+  "GET /systems/:id/checks": "P25",
+  "POST /system-scans": "P25",
+  "GET /system-scans/:scanId": "P25",
+  "DELETE /system-scans/:scanId": "P25",
+  "POST /systems/:id/resync": "P25",
+  "GET /designs/:slug/system": "P25",
+  "GET /designs/:slug/system/preview": "P25",
+  "POST /designs/:slug/system": "P25",
+  "GET /folders": "P25",
+  "POST /folders": "P25",
+  "PATCH /folders/:folderId": "P25",
+  "DELETE /folders/:folderId": "P25",
+  "POST /folders/:folderId/undelete": "P25",
+  "POST /folders/:folderId/designs": "P25",
+  "POST /systems/chip": "P25",
+  "GET /system-builds/:ticket": "P25",
+  "GET /systems/:id/living-page": "P25",
+  "GET /systems/:id/proposals/:proposalId": "P25",
+  "GET /systems/:id/living-page/render": "P25",
+  "GET /systems/:id/living-page/render/chunk": "P25",
+  "POST /systems/:id/build/stop": "P25",
+  "POST /system-stops/:undoId/undo": "P25",
+  "POST /memberships": "P26",
+  "POST /systems/register": "P26",
+  "PUT /view": "UP",
+  // system-builder-depth Phase 2 (§13 T12a)
+  "GET /systems/:id/screens/render": "SBD",
+  "GET /systems/:id/screens/render/chunk": "SBD",
+  // system-builder-depth Phase 3 (§13 T19, T20)
+  "GET /systems/:id/export": "SBD3",
+  "POST /systems/:id/export": "SBD3",
+  "GET /systems/:id/comments": "SBD3",
+  "POST /systems/:id/comments": "SBD3",
+  "PATCH /systems/:id/comments/:commentId": "SBD3",
+  "DELETE /systems/:id/comments/:commentId": "SBD3",
+  "POST /systems/:id/comments/mark-sent": "SBD3",
+  // Phase 3: ways out (phase-3-technical.md §4); T0 stubs until WP-A2, WP-E, WP-H and WP-I build them.
+  "POST /designs/:slug/export-plan": "P3",
+  "POST /export-jobs": "P3",
+  "GET /export-jobs": "P3",
+  "GET /export-jobs/:jobId": "P3",
+  "DELETE /export-jobs/:jobId": "P3",
+  "GET /designs/:slug/handoff": "P3",
+  "POST /designs/:slug/handoff/started": "P3",
+  "GET /designs/:slug/references": "P3",
+  "POST /designs/:slug/references": "P3",
+  "PATCH /designs/:slug/references": "P3",
+  "GET /designs/:slug/references/preview": "P3",
+  "POST /designs/:slug/references/remove": "P3",
+  "POST /designs/:slug/references/undo": "P3",
+  "POST /designs/:slug/references/told": "P3",
+  "POST /capture-check": "P3",
+  "POST /artifacts": "P4L",
+  "GET /designs/:slug/versions/:vid/layout": "P4L",
+  "GET /systems/:id/review-updates": "P4L",
+  "POST /systems/:id/review-updates": "P4L",
+  "POST /systems/:id/review-updates/undo": "P4L",
+  "GET /systems/:id/files": "P4L",
+  "GET /systems/:id/code-changed": "P4L",
+  // Phase 4 whiteboard (WB §5); W-T0 stubs until W1 (rows 1 to 3), W2 (4 to 14), W6 (15 to 21) and W8 (22 to 24).
+  "GET /whiteboards/:slug/board": "P4W",
+  "GET /whiteboards/:slug/board/chunk": "P4W",
+  "POST /whiteboards/:slug/board/patch": "P4W",
+  "POST /whiteboards/:slug/media-uploads": "P4W",
+  "PUT /whiteboards/:slug/media-uploads/:uploadId/:index": "P4W",
+  "POST /whiteboards/:slug/media-uploads/:uploadId/finish": "P4W",
+  "DELETE /whiteboards/:slug/media-uploads/:uploadId": "P4W",
+  "GET /whiteboards/:slug/media": "P4W",
+  "GET /whiteboards/:slug/media/list": "P4W",
+  "GET /whiteboards/:slug/media/preview": "P4W",
+  "PUT /whiteboards/:slug/media/poster": "P4W",
+  "POST /whiteboards/:slug/media/clean": "P4W",
+  "POST /whiteboards/:slug/media/clean/undo": "P4W",
+  "POST /whiteboards/:slug/media/copy": "P4W",
+  "GET /board-templates": "P4W",
+  "POST /board-templates": "P4W",
+  "DELETE /board-templates/:templateId": "P4W",
+  "POST /whiteboard-imports": "P4W",
+  "PUT /whiteboard-imports/:uploadId/:index": "P4W",
+  "POST /whiteboard-imports/:uploadId/finish": "P4W",
+  "DELETE /whiteboard-imports/:uploadId": "P4W",
+  "GET /whiteboards/:slug/embed": "P4W",
+  "GET /whiteboards/:slug/embed/chunk": "P4W",
+  "POST /whiteboards/:slug/embed/snapshot": "P4W",
+  // Phase 4 Data (DATA §4); T0-D stubs until the work packages of DATA §18 build them (WP-D1d rows 1 to 10 and 19).
+  "GET /data/:slug": "P4D",
+  "POST /data/:slug/query": "P4D",
+  "POST /data/:slug/trace": "P4D",
+  "POST /data/:slug/rows": "P4D",
+  "GET /data/:slug/parts/:part/picture": "P4D",
+  "POST /data/:slug/sources/preview": "P4D",
+  "POST /data/:slug/sources": "P4D",
+  "POST /data/:slug/sources/:dataset/replace": "P4D",
+  "POST /data/:slug/sources/:dataset/remove": "P4D",
+  "POST /data/:slug/sources/undo": "P4D",
+  "GET /data/:slug/approvals": "P4D",
+  "POST /data/:slug/approvals": "P4D",
+  "DELETE /data/:slug/approvals/:dataset": "P4D",
+  "POST /data/:slug/held/:dataset": "P4D",
+  "POST /data/:slug/refresh": "P4D",
+  "GET /data/:slug/refresh": "P4D",
+  "DELETE /data/:slug/refresh/:runId": "P4D",
+  "POST /data/:slug/refresh/:runId/wait": "P4D",
+  "PATCH /data/:slug/settings": "P4D",
+  "POST /data/:slug/edits": "P4D",
+  "PATCH /data/:slug/saved/:dataset": "P4D",
+  "POST /data/:slug/saved/:dataset/undo": "P4D",
+  "POST /data/:slug/duplicate": "P4D"
+};
+var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
+
+// src/service/http.ts
+var ApiError = class extends Error {
+  code;
+  status;
+  constructor(code, message) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = API_ERROR_STATUS[code];
+  }
+};
 
 // src/shared/data/read/bytes.ts
 var MIB = 1024 * 1024;
@@ -5666,7 +3624,7 @@ var TableBuilder = class {
 // src/shared/data/read/json-table.ts
 var JSON_PATH_PATTERN = /^[^.\s][^.]{0,119}(?:\.[^.\s][^.]{0,119}){0,7}$/;
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isJsonPath = (path33) => typeof path33 === "string" && path33.length <= 1e3 && JSON_PATH_PATTERN.test(path33);
+var isJsonPath = (path34) => typeof path34 === "string" && path34.length <= 1e3 && JSON_PATH_PATTERN.test(path34);
 var findRowsArray = (root, jsonPath) => {
   if (Array.isArray(root)) return jsonPath === void 0 ? root : null;
   if (!isRecord(root)) return null;
@@ -5813,7 +3771,7 @@ var CHART_KINDS = /* @__PURE__ */ new Set(["line", "area", "bar", "scatter", "co
 var FILTER_KINDS = /* @__PURE__ */ new Set(["select", "multi", "date-range", "search"]);
 var DATE_PRESETS = /* @__PURE__ */ new Set(["7d", "30d", "90d", "month", "quarter", "year"]);
 var SOURCE_KIND_NAME = { file: "file", web: "web address", agent: "through the agent", saved: "saved rows", calc: "calculated" };
-var isRec4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isRec3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var own = (record3, key) => Object.hasOwn(record3, key) ? record3[key] : void 0;
 var utf8Bytes2 = (text6) => {
   let bytes = 0;
@@ -5984,10 +3942,10 @@ var ordinal = (n3) => {
   return `${n3}${suffix}`;
 };
 var STEP = /([A-Za-z_][A-Za-z0-9_]*)((?:\[\d+\])?)/g;
-var stepsOf = (path33, list2) => {
+var stepsOf = (path34, list2) => {
   const steps = [];
   let under = list2;
-  for (const match of path33.matchAll(STEP)) {
+  for (const match of path34.matchAll(STEP)) {
     const key = match[1] ?? "";
     const index = match[2] ? Number(match[2].slice(1, -1)) : null;
     steps.push({ key, index, under });
@@ -6003,8 +3961,8 @@ var ownerWords = (steps) => {
   const words = steps.map(stepWords).reverse();
   return words.length === 1 ? `its ${words[0] ?? ""}` : `the ${words.slice(0, -1).join(" of the ")} of its ${words.at(-1) ?? ""}`;
 };
-var dataProblemWords = (path33, problem, list2) => {
-  const steps = stepsOf(path33, list2);
+var dataProblemWords = (path34, problem, list2) => {
+  const steps = stepsOf(path34, list2);
   const leaf = steps.at(-1);
   const plural6 = (owner) => {
     const head = owner.at(-1);
@@ -6031,7 +3989,7 @@ var Invalid = class extends Error {
 var fail = (field2, problem, about) => {
   throw new Invalid(field2, problem, about);
 };
-var record = (value, field2) => isRec4(value) ? value : fail(field2, DATA_PROBLEMS.unreadable);
+var record = (value, field2) => isRec3(value) ? value : fail(field2, DATA_PROBLEMS.unreadable);
 var text = (rec, key, max, field2, optional = false) => {
   const value = own(rec, key);
   if (value === void 0 && optional) return void 0;
@@ -6075,9 +4033,9 @@ var httpAddress = (value, field2) => {
 };
 var DEVICE_STEM = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
 var NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>:"/\\|?*]/;
-var isSourcePath = (path33) => {
-  if (typeof path33 !== "string" || !path33.startsWith("sources/")) return false;
-  const name = path33.slice("sources/".length);
+var isSourcePath = (path34) => {
+  if (typeof path34 !== "string" || !path34.startsWith("sources/")) return false;
+  const name = path34.slice("sources/".length);
   if (name.length === 0 || name.length > 120 || NAME_FORBIDDEN.test(name) || stripInvisible(name) !== name) return false;
   if (/^[. ]/.test(name) || /[. ]$/.test(name)) return false;
   const dot = name.lastIndexOf(".");
@@ -6365,7 +4323,7 @@ var checkStoryStep = (rec, field2) => {
   for (const key of keys) {
     if (!DATA_ID_PATTERN.test(key)) fail(`${field2}.filters`, DATA_PROBLEMS.badFilterId, field2);
     const value = filtersRec[key];
-    if (typeof value === "string" ? value.length > DATA_LABEL_MAX : Array.isArray(value) ? value.length > DATA_FILTER_OPTIONS_MAX || !value.every((one) => typeof one === "string" && one.length <= DATA_LABEL_MAX) : !isRec4(value) || !["from", "to"].every((k) => own(value, k) === void 0 || isIsoDay(own(value, k)))) {
+    if (typeof value === "string" ? value.length > DATA_LABEL_MAX : Array.isArray(value) ? value.length > DATA_FILTER_OPTIONS_MAX || !value.every((one) => typeof one === "string" && one.length <= DATA_LABEL_MAX) : !isRec3(value) || !["from", "to"].every((k) => own(value, k) === void 0 || isIsoDay(own(value, k)))) {
       fail(`${field2}.filters.${key}`, DATA_PROBLEMS.badFilterValue(quoted(key)), field2);
     }
   }
@@ -6402,7 +4360,7 @@ var parseDataJson = (text6) => {
   } catch {
     return cannotRead(warnings, "data-not-json", "data.json isn't valid JSON yet, so this page can't be shown.");
   }
-  if (!isRec4(root)) return cannotRead(warnings, "data-not-json", "data.json holds a list or a single value instead of a page, so this page can't be shown.");
+  if (!isRec3(root)) return cannotRead(warnings, "data-not-json", "data.json holds a list or a single value instead of a page, so this page can't be shown.");
   const schema = own(root, "schema");
   const match = typeof schema === "string" ? DATA_SCHEMA_PATTERN.exec(schema) : null;
   if (match === null) return cannotRead(warnings, "data-schema", "data.json is missing the line that marks it as a data page, so this page can't be shown.", "schema");
@@ -6443,7 +4401,7 @@ var parseDataJson = (text6) => {
     const dropped = /* @__PURE__ */ new Set();
     leftOut.set(key, dropped);
     const idOfEntry = (entry) => {
-      const one = isRec4(entry) ? own(entry, "id") : void 0;
+      const one = isRec3(entry) ? own(entry, "id") : void 0;
       return typeof one === "string" && DATA_ID_PATTERN.test(one) ? one : null;
     };
     for (let n3 = max; n3 < value.length; n3 += 1) {
@@ -6494,8 +4452,8 @@ var parseDataJson = (text6) => {
   return { definition: out2, warnings: warnings.done(), schemaVersion, readOnly };
 };
 var cleanLayout = (layout, partIds, partsLeftOut, warnings) => {
-  const rows = isRec4(layout) ? own(layout, "rows") : void 0;
-  if (!isRec4(layout) || !Array.isArray(rows) || rows.length > DATA_PARTS_MAX) {
+  const rows = isRec3(layout) ? own(layout, "rows") : void 0;
+  if (!isRec3(layout) || !Array.isArray(rows) || rows.length > DATA_PARTS_MAX) {
     warnings.add("data-layout", "The layout was ignored: it has no list of rows, so the parts show in order.", "layout");
     return null;
   }
@@ -6503,18 +4461,18 @@ var cleanLayout = (layout, partIds, partsLeftOut, warnings) => {
   const keptRows = [];
   for (let r = 0; r < rows.length; r += 1) {
     const row = rows[r];
-    const entries = isRec4(row) ? own(row, "parts") : void 0;
-    if (!isRec4(row) || !Array.isArray(entries) || entries.length > LAYOUT_ROW_PARTS_MAX) {
+    const entries = isRec3(row) ? own(row, "parts") : void 0;
+    if (!isRec3(row) || !Array.isArray(entries) || entries.length > LAYOUT_ROW_PARTS_MAX) {
       warnings.add("data-layout", `Layout row ${r + 1} was left out: it needs a list of at most ${LAYOUT_ROW_PARTS_MAX} parts.`, `layout.rows[${r}]`);
       continue;
     }
     const kept = [];
     for (let p = 0; p < entries.length; p += 1) {
       const entry = entries[p];
-      const part = isRec4(entry) ? own(entry, "part") : void 0;
-      const span = isRec4(entry) ? own(entry, "span") : void 0;
+      const part = isRec3(entry) ? own(entry, "part") : void 0;
+      const span = isRec3(entry) ? own(entry, "span") : void 0;
       const field2 = `layout.rows[${r}].parts[${p}]`;
-      if (!isRec4(entry) || typeof part !== "string" || !DATA_ID_PATTERN.test(part) || !(span === 1 || span === 2 || span === 3 || span === 4)) {
+      if (!isRec3(entry) || typeof part !== "string" || !DATA_ID_PATTERN.test(part) || !(span === 1 || span === 2 || span === 3 || span === 4)) {
         warnings.add("data-layout", `Layout row ${r + 1}, place ${p + 1} was left out: it needs a part id and a span of 1 to 4.`, field2);
       } else if (!partIds.has(part)) {
         if (!partsLeftOut.has(part)) warnings.add("data-layout", `Layout row ${r + 1} names part "${part}", which data.json doesn't have.`, field2);
@@ -6536,8 +4494,57 @@ var withKey = (rec, key, value) => {
   return copy;
 };
 
+// src/shared/design-files.ts
+var REFERENCES_DIR = "references";
+var HANDOFF_DIR = "handoff";
+var INCOMING_DIR = "incoming";
+var ATOMIC_TEMP_PATTERN = /\.[0-9a-f]{12}\.tmp$/;
+var isAtomicTempName = (name) => ATOMIC_TEMP_PATTERN.test(name);
+var SERVICE_TOP = /* @__PURE__ */ new Set([".versions", ".chamber"]);
+var designFileClass = (rel, foldsCase3) => {
+  const segments = rel.split("/");
+  const first = segments[0] ?? "";
+  const base2 = segments[segments.length - 1] ?? "";
+  if (SERVICE_TOP.has(first) || base2 === ".thumb.png" || base2.startsWith(".thumb.") || isAtomicTempName(base2)) return "service";
+  const top = foldsCase3 ? first.toLowerCase() : first;
+  if (top === REFERENCES_DIR) return "references";
+  if (top === HANDOFF_DIR) return "handoff";
+  return "design";
+};
+
 // src/service/data/check-adapter.ts
-import path8 from "node:path";
+import path6 from "node:path";
+
+// src/shared/system-board.ts
+var BOARD_ENTRY_PATTERN = /^(token:--[A-Za-z0-9_-]{1,60}|type:[a-z0-9-]{1,40}|font:\d{1,3}|logo:\d{1,3}|icon:\d{1,3}|component:[a-z0-9-]{1,40}|overview|note:[a-z0-9-]{1,40}|pattern:[a-z0-9-]{1,40}|brand:[a-z0-9-]{1,40}|pair:\d{1,3}|screen:[a-z0-9-]{1,40})$/;
+var KINDS = /* @__PURE__ */ new Set(["token", "type", "font", "logo", "icon", "component", "overview", "note", "pattern", "brand", "pair", "screen"]);
+var isBoardEntryKey = (text6) => text6.length <= BOARD_ENTRY_MAX && BOARD_ENTRY_PATTERN.test(text6);
+var entryKeyOf = (kind, key) => {
+  const text6 = kind === "overview" ? "overview" : `${kind}:${key}`;
+  if (!isBoardEntryKey(text6)) throw new Error(`Not a board entry key: ${kind}`);
+  return text6;
+};
+var parseEntryKey = (text6) => {
+  if (!isBoardEntryKey(text6)) return null;
+  if (text6 === "overview") return { kind: "overview", key: "" };
+  const at = text6.indexOf(":");
+  const kind = text6.slice(0, at);
+  if (!KINDS.has(kind)) return null;
+  return { kind, key: text6.slice(at + 1) };
+};
+var darkVarOf = (name) => {
+  if (!SYSTEM_TOKEN_NAME_PATTERN.test(name)) throw new Error("Not a token name.");
+  return `--dc-dark-${name.slice(2)}`;
+};
+var TYPE_FIELDS = /* @__PURE__ */ new Set(["family", "size", "weight", "lineHeight", "letterSpacing"]);
+var typeVarOf = (id2, field2) => {
+  if (!SYSTEM_ENTRY_ID_PATTERN.test(id2) || !TYPE_FIELDS.has(field2)) throw new Error("Not a type style field.");
+  return `--dc-type-${id2}-${field2}`;
+};
+
+// src/shared/bridge-protocol.ts
+var BRIDGE_PLACEHOLDER = "<!--dc-bridge-->";
+var artboardIdOf = (screen, viewport) => `${screen ?? "page"}@${viewport}`;
 
 // src/shared/wall-place.ts
 var NOTE_DEFAULT_SIZE = Object.freeze({
@@ -6988,6 +4995,304 @@ var readComponentGroups = (raw, components) => {
   if (groups.length > 0 && rest.length > 0) groups.push({ id: OTHER_GROUP_ID, name: OTHER_GROUP_NAME, virtual: true, components: rest });
   return { groups, problems };
 };
+
+// src/shared/token-edit.ts
+var PLAIN_SHAPE = "Use a plain CSS value of up to 100 characters, without ; { } < > \\ : or *, and without url().";
+var SECTION_SHAPES = {
+  colours: "Use a colour, like #1a73e8, rgb(26 115 232) or a colour name.",
+  spacing: "Use a length, like 16px or 1rem.",
+  radius: "Use a length, like 8px or 0.5rem.",
+  sizes: "Use a size, like 1200px or 40rem, or a plain number.",
+  shadows: "Use a shadow, like 0 1px 2px rgb(0 0 0 / 0.2), or none.",
+  layers: "Use a whole number, like 10, or auto.",
+  typography: PLAIN_SHAPE,
+  motion: "Use a time, like 200ms or 0.2s, or an easing, like ease-out, cubic-bezier(0.2, 0, 0, 1) or steps(4, end).",
+  other: PLAIN_SHAPE
+};
+var FIELD_SHAPES = {
+  family: 'Use font names separated by commas, like "Inter", sans-serif.',
+  size: "Use a size, like 16px or 1rem, or normal.",
+  weight: "Use a weight from 1 to 1000, or normal or bold.",
+  lineHeight: "Use a number like 1.5, a length, or normal.",
+  letterSpacing: "Use a length, like 0.02em, or normal."
+};
+var ALLOWED_FUNCTIONS = /* @__PURE__ */ new Set(["rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "var", "calc", "min", "max", "clamp"]);
+var FORMULA_PATTERN = /(?:^|[^A-Za-z0-9-])(?:var|calc|min|max|clamp|color-mix)\(/i;
+var MOTION_FUNCTIONS = /* @__PURE__ */ new Set(["cubic-bezier", "steps"]);
+var passesRuleOne = (text6, extra) => {
+  if (text6.length < 1 || text6.length > SYSTEM_TOKEN_VALUE_MAX || !TOKEN_PREVIEW_VALUE_PATTERN.test(text6) || !isBalancedQuotes(text6)) return false;
+  let depth = 0;
+  for (const char of text6) {
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  if (depth !== 0) return false;
+  for (const match of text6.matchAll(/([A-Za-z-][A-Za-z0-9-]*)?\(/g)) {
+    const name = match[1];
+    if (name !== void 0 && !ALLOWED_FUNCTIONS.has(name.toLowerCase()) && extra?.has(name.toLowerCase()) !== true) return false;
+  }
+  return true;
+};
+var NUMBER = "[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?";
+var NUMBER_PATTERN = new RegExp(`^${NUMBER}$`);
+var SPACING_UNITS = ["px", "rem", "em", "%", "vw", "vh", "vmin", "vmax", "svh", "dvh", "lvh", "ch", "ex"];
+var ALL_LENGTH_UNITS = [
+  ...SPACING_UNITS,
+  "cm",
+  "mm",
+  "q",
+  "in",
+  "pt",
+  "pc",
+  "lh",
+  "rlh",
+  "cap",
+  "ic",
+  "rex",
+  "rch",
+  "ric",
+  "rcap",
+  "vi",
+  "vb",
+  "svw",
+  "svi",
+  "svb",
+  "lvw",
+  "lvi",
+  "lvb",
+  "dvw",
+  "dvi",
+  "dvb",
+  "cqw",
+  "cqh",
+  "cqi",
+  "cqb",
+  "cqmin",
+  "cqmax"
+];
+var lengthPattern = (units) => new RegExp(`^(?:[+-]?0|${NUMBER}(?:${units.join("|")}))$`, "i");
+var SPACING_LENGTH = lengthPattern(SPACING_UNITS);
+var ANY_LENGTH = lengthPattern(ALL_LENGTH_UNITS);
+var INTEGER = /^[+-]?\d+$/;
+var NAMED_COLOURS = new Set(
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent currentcolor".split(" ")
+);
+var HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+var COLOUR_FUNCTION = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(([^()]*)\)$/i;
+var COLOUR_SPACES = /* @__PURE__ */ new Set(["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "xyz", "xyz-d50", "xyz-d65"]);
+var COLOUR_ARGUMENT = new RegExp(`^(?:${NUMBER}(?:%|deg|rad|grad|turn)?|none)$`, "i");
+var isColour = (text6) => {
+  if (HEX_COLOUR.test(text6) || NAMED_COLOURS.has(text6.toLowerCase())) return true;
+  const match = COLOUR_FUNCTION.exec(text6);
+  if (match === null) return false;
+  const name = (match[1] ?? "").toLowerCase();
+  const args = (match[2] ?? "").trim().split(/[\s,/]+/).filter((part) => part !== "");
+  if (name === "color") {
+    const space = args.shift();
+    if (space === void 0 || !COLOUR_SPACES.has(space.toLowerCase())) return false;
+  }
+  return args.length >= 3 && args.length <= 4 && args.every((arg) => COLOUR_ARGUMENT.test(arg));
+};
+var splitTop = (text6, separator) => {
+  const parts = [];
+  let depth = 0;
+  let quote3 = null;
+  let current = "";
+  for (const char of text6) {
+    if (quote3 !== null) {
+      if (char === quote3) quote3 = null;
+      current += char;
+    } else if (char === '"' || char === "'") {
+      quote3 = char;
+      current += char;
+    } else if (char === "(") {
+      depth += 1;
+      current += char;
+    } else if (char === ")") {
+      depth -= 1;
+      current += char;
+    } else if (depth === 0 && separator.test(char)) {
+      if (current.trim() !== "") parts.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  if (current.trim() !== "") parts.push(current.trim());
+  return parts;
+};
+var isShadow = (text6, needsPair) => {
+  if (text6.toLowerCase() === "none") return !needsPair;
+  const layers = splitTop(text6, /,/);
+  if (layers.length === 0) return false;
+  return layers.every((layer) => {
+    let lengths = 0;
+    let colours2 = 0;
+    let insets = 0;
+    for (const part of splitTop(layer, /\s/)) {
+      if (part.toLowerCase() === "inset") insets += 1;
+      else if (ANY_LENGTH.test(part)) lengths += 1;
+      else if (isColour(part)) colours2 += 1;
+      else return false;
+    }
+    return lengths >= 2 && lengths <= 4 && colours2 <= 1 && insets <= 1;
+  });
+};
+var isLayer = (text6) => {
+  if (text6.toLowerCase() === "auto") return true;
+  if (!INTEGER.test(text6)) return false;
+  const value = Number(text6);
+  return value >= -2147483647 && value <= 2147483647;
+};
+var TIME = new RegExp(`^(${NUMBER})(ms|s)$`, "i");
+var EASING_KEYWORDS = /* @__PURE__ */ new Set(["linear", "ease", "ease-in", "ease-out", "ease-in-out"]);
+var CUBIC_BEZIER = new RegExp(`^cubic-bezier\\(\\s*(${NUMBER})\\s*,\\s*(${NUMBER})\\s*,\\s*(${NUMBER})\\s*,\\s*(${NUMBER})\\s*\\)$`, "i");
+var STEPS = /^steps\(\s*(\d{1,4})\s*(?:,\s*(start|end)\s*)?\)$/i;
+var isTime = (text6) => {
+  const match = TIME.exec(text6);
+  if (match === null) return false;
+  const ms = Number(match[1]) * ((match[2] ?? "").toLowerCase() === "s" ? 1e3 : 1);
+  return Number.isFinite(ms) && ms >= 0 && ms <= SYSTEM_MOTION_DURATION_MAX_MS;
+};
+var isEasing = (text6) => {
+  if (EASING_KEYWORDS.has(text6.toLowerCase())) return true;
+  const bezier = CUBIC_BEZIER.exec(text6);
+  if (bezier !== null) {
+    const [x1, y1, x2, y2] = bezier.slice(1, 5).map(Number);
+    if (x1 === void 0 || y1 === void 0 || x2 === void 0 || y2 === void 0) return false;
+    return [x1, y1, x2, y2].every(Number.isFinite) && x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1;
+  }
+  const steps = STEPS.exec(text6);
+  if (steps === null) return false;
+  const count2 = Number(steps[1]);
+  return count2 >= 1 && count2 <= SYSTEM_MOTION_STEPS_MAX;
+};
+var isMotionValue = (text6) => isTime(text6) || isEasing(text6);
+var motionValueKind = (text6) => isTime(text6) ? "time" : isEasing(text6) ? "easing" : null;
+var EASING_CURVES = Object.freeze({
+  linear: [0, 0, 1, 1],
+  ease: [0.25, 0.1, 0.25, 1],
+  "ease-in": [0.42, 0, 1, 1],
+  "ease-out": [0, 0, 0.58, 1],
+  "ease-in-out": [0.42, 0, 0.58, 1]
+});
+var parseMotionValue = (text6) => {
+  const kind = motionValueKind(text6);
+  if (kind === null) return null;
+  if (kind === "time") {
+    const match = TIME.exec(text6);
+    return match === null ? null : { kind: "time", ms: Number(match[1]) * ((match[2] ?? "").toLowerCase() === "s" ? 1e3 : 1) + 0 };
+  }
+  const keyword = text6.toLowerCase();
+  const curve = Object.hasOwn(EASING_CURVES, keyword) ? EASING_CURVES[keyword] : void 0;
+  if (curve !== void 0) return { kind: "bezier", points: curve };
+  const bezier = CUBIC_BEZIER.exec(text6);
+  if (bezier !== null) return { kind: "bezier", points: [Number(bezier[1]), Number(bezier[2]), Number(bezier[3]), Number(bezier[4])] };
+  const steps = STEPS.exec(text6);
+  return steps === null ? null : { kind: "steps", count: Number(steps[1]), at: (steps[2] ?? "").toLowerCase() === "start" ? "start" : "end" };
+};
+var MOTION_NAME = /^--(?:duration|ease|motion)-/i;
+var FAMILY_NAME = /^(?:"[^"]+"|'[^']+'|[A-Za-z-][A-Za-z0-9-]*(?: +[A-Za-z-][A-Za-z0-9-]*)*)$/;
+var fieldValid = (field2, text6) => {
+  const lower = text6.toLowerCase();
+  switch (field2) {
+    case "family": {
+      const names = text6.split(",").map((name) => name.trim());
+      return names.length > 0 && names.every((name) => FAMILY_NAME.test(name));
+    }
+    case "size":
+    case "letterSpacing":
+      return lower === "normal" || ANY_LENGTH.test(text6);
+    case "weight": {
+      if (lower === "normal" || lower === "bold" || lower === "lighter" || lower === "bolder") return true;
+      if (!NUMBER_PATTERN.test(text6)) return false;
+      const weight = Number(text6);
+      return weight >= 1 && weight <= 1e3;
+    }
+    case "lineHeight":
+      return lower === "normal" || NUMBER_PATTERN.test(text6) && Number(text6) >= 0 || ANY_LENGTH.test(text6);
+  }
+};
+var sectionValid = (section, text6) => {
+  switch (section) {
+    case "colours":
+      return isColour(text6);
+    case "spacing":
+      return SPACING_LENGTH.test(text6);
+    case "radius":
+      return ANY_LENGTH.test(text6);
+    case "sizes":
+      return SPACING_LENGTH.test(text6) || NUMBER_PATTERN.test(text6);
+    case "shadows":
+      return isShadow(text6, false);
+    case "layers":
+      return isLayer(text6);
+    case "motion":
+      return isMotionValue(text6);
+    case "typography":
+    case "other":
+      return true;
+  }
+};
+var validateTokenValue = (section, field2, text6) => {
+  const shape = field2 === null ? SECTION_SHAPES[section] : FIELD_SHAPES[field2];
+  if (!passesRuleOne(text6, field2 === null && section === "motion" ? MOTION_FUNCTIONS : void 0)) return { ok: false, sentence: shape };
+  if (FORMULA_PATTERN.test(text6)) return { ok: true, formula: true };
+  const valid = field2 === null ? sectionValid(section, text6) : fieldValid(field2, text6);
+  return valid ? { ok: true, formula: false } : { ok: false, sentence: shape };
+};
+var classifyToken = (name, value) => {
+  const text6 = value.trim();
+  const lower = name.toLowerCase();
+  if (MOTION_NAME.test(name) && (text6 === "" || FORMULA_PATTERN.test(text6) || isMotionValue(text6))) return "motion";
+  if (isColour(text6)) return "colours";
+  if (isShadow(text6, true)) return "shadows";
+  if (/radius|rounded/.test(lower)) return "radius";
+  if (/(^--z-|z-?index|layer|stack)/.test(lower) && INTEGER.test(text6)) return "layers";
+  if (/space|spacing|gap|gutter|pad|margin|inset/.test(lower) && SPACING_LENGTH.test(text6)) return "spacing";
+  if (/font|family|text-|leading|line-height|tracking|letter|weight|^--fs-/.test(lower)) return "typography";
+  if (/size|width|height|breakpoint|^--bp-|screen|container/.test(lower) && ANY_LENGTH.test(text6)) return "sizes";
+  return "other";
+};
+var resolveTokenSection = (recorded, classified) => recorded === null || recorded === void 0 || recorded === "other" && classified === "motion" ? classified : recorded;
+var DARK_MEDIA = "@media(prefers-color-scheme:dark)";
+var normaliseAtRule = (prelude) => prelude.toLowerCase().replace(/\s*([():,])\s*/g, "$1").replace(/\s+/g, " ").trim();
+var normaliseSelector = (selector) => selector.toLowerCase().replace(/\s+/g, " ").replace(/\[\s*([a-z0-9_-]+)\s*=\s*(["']?)([a-z0-9_-]+)\2\s*\]/g, "[$1=$3]").trim();
+var selectorList = (prelude) => prelude.split(",").map(normaliseSelector);
+var LIGHT_EXTRACTION = /* @__PURE__ */ new Set([":root", "html", ":host", ".light", "[data-theme=light]"]);
+var DARK_TOP_EXTRACTION = /* @__PURE__ */ new Set([".dark", ":root.dark", "html.dark", "[data-theme=dark]", ":root[data-theme=dark]", "[data-mode=dark]"]);
+var partsOf = (ctx) => ctx.kind === "root" ? { atRules: [], selectors: [":root"] } : { atRules: ctx.atRules ?? [], selectors: ctx.selectors ?? [] };
+var isLightParts = (atRules, selectors, rules) => {
+  const [selector] = selectors;
+  if (atRules.length === 0 && selectors.length === 1 && selector !== void 0) {
+    const list2 = selectorList(selector);
+    return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => LIGHT_EXTRACTION.has(one));
+  }
+  const [atRule] = atRules;
+  return rules === "extraction" && atRules.length === 1 && selectors.length === 0 && atRule !== void 0 && normaliseAtRule(atRule) === "@theme";
+};
+var isDarkParts = (atRules, selectors, rules) => {
+  const [selector] = selectors;
+  const [atRule] = atRules;
+  if (selectors.length !== 1 || selector === void 0) return false;
+  const list2 = selectorList(selector);
+  if (atRules.length === 1 && atRule !== void 0 && normaliseAtRule(atRule) === DARK_MEDIA) {
+    return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => one === ":root" || one === "html");
+  }
+  return rules === "extraction" && atRules.length === 0 && list2.every((one) => DARK_TOP_EXTRACTION.has(one));
+};
+var isLightContext = (ctx, rules) => {
+  if (ctx.kind === "root") return true;
+  const { atRules, selectors } = partsOf(ctx);
+  return isLightParts(atRules, selectors, rules);
+};
+var isDarkContext = (ctx, rules) => {
+  if (ctx.kind === "root") return false;
+  const { atRules, selectors } = partsOf(ctx);
+  return isDarkParts(atRules, selectors, rules);
+};
+var TOKEN_UNDO_REMOVED_MAX = TEXT_EDIT_MAX * 8;
 
 // src/shared/system-checklist.ts
 var SYSTEM_TOPIC_IDS = Object.freeze([
@@ -9383,7 +7688,7 @@ var normalizeExternalUrl = (raw) => {
     return null;
   }
 };
-var isRec5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isRec4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var FILE_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/;
 var FIELD_PATTERN = /^[A-Za-z0-9_.[\]-]{1,80}$/;
 var PNG_PATTERN = /^\.chamber\/check\/r-[0-9]{14}-[0-9a-f]{6}\/[A-Za-z0-9@._-]{1,120}\.png$/;
@@ -9447,7 +7752,7 @@ var nameParam = (value, max) => {
   return cleaned === "" ? null : cleaned;
 };
 var parseParams = (value) => {
-  if (!isRec5(value)) return void 0;
+  if (!isRec4(value)) return void 0;
   const out2 = {};
   for (const key of PARAM_NUMBERS) {
     const entry = value[key];
@@ -9520,7 +7825,7 @@ var parseParams = (value) => {
   return Object.keys(out2).length > 0 ? out2 : void 0;
 };
 var parseBoardWhere = (value) => {
-  if (!isRec5(value) || typeof value.page !== "string" || !BOARD_ID_PATTERN.test(value.page) || !Array.isArray(value.ids)) return void 0;
+  if (!isRec4(value) || typeof value.page !== "string" || !BOARD_ID_PATTERN.test(value.page) || !Array.isArray(value.ids)) return void 0;
   if (value.ids.length > BOARD_FINDING_IDS_MAX || !value.ids.every((id2) => typeof id2 === "string" && BOARD_ID_PATTERN.test(id2))) return void 0;
   const where = { page: value.page, ids: [...value.ids] };
   if (typeof value.section === "string" && BOARD_ID_PATTERN.test(value.section)) where.section = value.section;
@@ -9531,7 +7836,7 @@ var isBoardCode = (code) => code.startsWith("board-");
 var isDataCode = (code) => code.startsWith("data-");
 var PLAN_FINGERPRINT_PATTERN = /^[0-9a-f]{16}$/;
 var parseFindingData = (value) => {
-  if (!isRec5(value) || !isCheckCode(value.code)) return null;
+  if (!isRec4(value) || !isCheckCode(value.code)) return null;
   const file = value.file === null || value.file === void 0 ? null : isDesignRelativeFile(value.file) ? value.file : void 0;
   if (file === void 0) return null;
   const screenPattern = isBoardCode(value.code) ? BOARD_ID_PATTERN : SCREEN_ID_PATTERN;
@@ -9556,7 +7861,7 @@ var parseFindingData = (value) => {
   }
   if (isDataCode(finding.code)) {
     const { part: _proposal, ...rest } = finding.params ?? {};
-    const raw = isRec5(value.params) ? value.params.part : void 0;
+    const raw = isRec4(value.params) ? value.params.part : void 0;
     const params2 = typeof raw === "string" && DATA_ID_PATTERN.test(raw) ? { ...rest, part: raw } : rest;
     if (Object.keys(params2).length > 0) finding.params = params2;
     else delete finding.params;
@@ -9565,10 +7870,10 @@ var parseFindingData = (value) => {
 };
 var BOARD_REGION_MAX = 1e7;
 var parseBoardPicture = (value) => {
-  if (!isRec5(value) || typeof value.path !== "string" || !PNG_PATTERN.test(value.path)) return null;
+  if (!isRec4(value) || typeof value.path !== "string" || !PNG_PATTERN.test(value.path)) return null;
   if (typeof value.page !== "string" || !BOARD_ID_PATTERN.test(value.page)) return null;
   const section = value.section === null ? null : typeof value.section === "string" && BOARD_ID_PATTERN.test(value.section) ? value.section : void 0;
-  if (section === void 0 || !isRec5(value.region)) return null;
+  if (section === void 0 || !isRec4(value.region)) return null;
   const { x, y, w, h } = value.region;
   const coord2 = (n3) => typeof n3 === "number" && Number.isFinite(n3) && Math.abs(n3) <= BOARD_REGION_MAX;
   if (!coord2(x) || !coord2(y) || !coord2(w) || !coord2(h) || w <= 0 || h <= 0) return null;
@@ -9589,7 +7894,7 @@ var parseFindingList = (value) => {
 };
 var boundedInt = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= PX_MAX ? Math.round(value) : null;
 var parseArtboard = (value) => {
-  if (!isRec5(value)) return null;
+  if (!isRec4(value)) return null;
   const screen = value.screen === null ? null : typeof value.screen === "string" && SCREEN_ID_PATTERN.test(value.screen) ? value.screen : void 0;
   if (screen === void 0) return null;
   if (typeof value.viewport !== "string" || !VIEWPORT_ID_PATTERN.test(value.viewport)) return null;
@@ -9607,7 +7912,7 @@ var parseArtboard = (value) => {
 var RENDER_STATES = /* @__PURE__ */ new Set(["done", "partial", "unavailable", "failed"]);
 var BROWSERS = /* @__PURE__ */ new Set(["chrome", "msedge", "chromium", "brave", "other"]);
 var parseKeys = (value) => {
-  if (!isRec5(value) || typeof value.design !== "string" || !SHA256_PATTERN.test(value.design) || !isRec5(value.entries)) return null;
+  if (!isRec4(value) || typeof value.design !== "string" || !SHA256_PATTERN.test(value.design) || !isRec4(value.entries)) return null;
   const entries = {};
   for (const [rel, key] of Object.entries(value.entries).slice(0, ENTRIES_MAX)) {
     if (isDesignRelativeFile(rel) && typeof key === "string" && SHA256_PATTERN.test(key)) entries[rel] = key;
@@ -9616,16 +7921,16 @@ var parseKeys = (value) => {
 };
 var CHECK_REPORT_KINDS = ["page", "canvas", "data", "whiteboard"];
 var parseCheckReport = (value) => {
-  if (!isRec5(value) || value.version !== 1) return null;
+  if (!isRec4(value) || value.version !== 1) return null;
   if (typeof value.slug !== "string" || !SLUG_PATTERN.test(value.slug)) return null;
   const kind = CHECK_REPORT_KINDS.find((one) => one === value.kind);
   if (kind === void 0) return null;
   if (typeof value.createdAt !== "string" || !ISO_PATTERN.test(value.createdAt) || Number.isNaN(Date.parse(value.createdAt))) return null;
   if (value.tool !== "cli" && value.tool !== "service") return null;
-  const staticPart = isRec5(value.static) ? parseFindingList(value.static.findings) : [];
+  const staticPart = isRec4(value.static) ? parseFindingList(value.static.findings) : [];
   let render = null;
   if (value.render !== null && value.render !== void 0) {
-    if (!isRec5(value.render) || !RENDER_STATES.has(value.render.state)) return null;
+    if (!isRec4(value.render) || !RENDER_STATES.has(value.render.state)) return null;
     const keys = parseKeys(value.render.keys);
     if (keys === null) return null;
     const browser = value.render.browser === null ? null : BROWSERS.has(value.render.browser) ? value.render.browser : void 0;
@@ -9638,7 +7943,7 @@ var parseCheckReport = (value) => {
       }
     }
     const wall = typeof value.render.wall === "string" && PNG_PATTERN.test(value.render.wall) ? value.render.wall : void 0;
-    const boardPictures = kind === "whiteboard" && isRec5(value.render.board) && Array.isArray(value.render.board.pictures) ? value.render.board.pictures.slice(0, BOARD_CHECK_PNGS_MAX).flatMap((entry) => {
+    const boardPictures = kind === "whiteboard" && isRec4(value.render.board) && Array.isArray(value.render.board.pictures) ? value.render.board.pictures.slice(0, BOARD_CHECK_PNGS_MAX).flatMap((entry) => {
       const picture = parseBoardPicture(entry);
       return picture === null ? [] : [picture];
     }) : void 0;
@@ -12429,6 +10734,101 @@ function strokeRenderPlan(item, scheme = "light") {
   return { ...base2, kind: "line", commands, bounds: box3 === null ? null : { x: box3.x - half, y: box3.y - half, w: box3.w + g.width, h: box3.h + g.width } };
 }
 
+// src/shared/css-safe.ts
+var INVISIBLE2 = new RegExp("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]|\\p{Cs}", "u");
+
+// src/shared/system-copy.ts
+var COPY_DIR = "system";
+var COPY_JSON_FILE = "COPY.json";
+var COPY_SCHEMA_VERSION = 1;
+var COPY_JSON_MAX_BYTES = 64 * 1024;
+var COPY_FILES_MAX = 1e3;
+var COPY_REL_PATTERN = /^(?:[A-Za-z0-9_][A-Za-z0-9 ._-]{0,99}\/){0,2}[A-Za-z0-9_][A-Za-z0-9 ._-]{0,99}$/;
+var isCopyRel = (rel) => COPY_REL_PATTERN.test(rel) && !rel.split("/").some((part) => part === ".." || part.endsWith("."));
+var isRec5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var parseCopyRecord = (raw) => {
+  if (!isRec5(raw) || raw.v !== COPY_SCHEMA_VERSION) return null;
+  const { id: id2, name, revision, treeHash, at, by, before, files } = raw;
+  if (typeof id2 !== "string" || !SYSTEM_ID_PATTERN.test(id2)) return null;
+  if (typeof name !== "string" || name.length < 1 || name.length > SYSTEM_NAME_MAX || /[\u0000-\u001f\u007f-\u009f]/.test(name)) return null;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) return null;
+  if (typeof treeHash !== "string" || !SHA256_PATTERN.test(treeHash)) return null;
+  if (!isIsoDate(at)) return null;
+  if (by !== "user" && by !== "agent" && by !== "creation") return null;
+  if (!(before === null || typeof before === "string" && VERSION_ID_PATTERN.test(before))) return null;
+  if (!isRec5(files)) return null;
+  const entries = Object.entries(files);
+  if (entries.length > COPY_FILES_MAX) return null;
+  const map2 = {};
+  for (const [rel, hash] of entries) {
+    if (!isCopyRel(rel) || rel === COPY_JSON_FILE || typeof hash !== "string" || !SHA256_PATTERN.test(hash)) return null;
+    map2[rel] = hash;
+  }
+  return { v: 1, id: id2, name, revision, treeHash, at, by, before, files: map2 };
+};
+var parseCopyRecordText = (text6) => {
+  try {
+    return parseCopyRecord(JSON.parse(text6.charCodeAt(0) === 65279 ? text6.slice(1) : text6));
+  } catch {
+    return null;
+  }
+};
+var valueOf = (css, declaration) => css.slice(declaration.from, declaration.to).trim();
+var tokenValues = (css) => {
+  const out2 = /* @__PURE__ */ new Map();
+  if (css === null) return out2;
+  for (const declaration of scanTokens(css)) {
+    const light = isLightContext(declaration.context, "system");
+    const dark = !light && isDarkContext(declaration.context, "system");
+    if (!light && !dark) continue;
+    const entry = out2.get(declaration.name) ?? { light: null, dark: null };
+    if (light) entry.light = valueOf(css, declaration);
+    else entry.dark = valueOf(css, declaration);
+    out2.set(declaration.name, entry);
+  }
+  return out2;
+};
+var shown = (values) => values.light ?? values.dark ?? "";
+var DESIGN_TOKENS_FILE_MAX = 256 * 1024;
+var overridesOf = (copyCss, designCss) => {
+  const system = tokenValues(copyCss);
+  const out2 = [];
+  for (const [name, values] of tokenValues(designCss)) {
+    const systemValues = system.get(name);
+    if (systemValues === void 0) continue;
+    const useLight = values.light !== null;
+    out2.push({ name, value: shown(values), systemValue: (useLight ? systemValues.light : systemValues.dark) ?? shown(systemValues) });
+  }
+  return out2;
+};
+var tokenDiff = (fromCss, toCss) => {
+  const from = tokenValues(fromCss);
+  const to = tokenValues(toCss);
+  const diff = { changed: [], added: [], removed: [] };
+  for (const [name, values] of to) {
+    const old = from.get(name);
+    if (old === void 0) diff.added.push(name);
+    else if (old.light !== values.light || old.dark !== values.dark) diff.changed.push({ name, from: shown(old), to: shown(values) });
+  }
+  for (const name of from.keys()) if (!to.has(name)) diff.removed.push(name);
+  return diff;
+};
+var copyDrift = (record3, currentFiles, tokens) => {
+  const drift = { changed: [], missing: [], extra: [], tokens: [] };
+  for (const [rel, hash] of Object.entries(record3.files)) {
+    const now = currentFiles[rel];
+    if (now === void 0) drift.missing.push(rel);
+    else if (now !== hash) drift.changed.push(rel);
+  }
+  for (const rel of Object.keys(currentFiles)) if (rel !== COPY_JSON_FILE && record3.files[rel] === void 0) drift.extra.push(rel);
+  if (tokens !== void 0 && tokens.original !== null && drift.changed.includes("tokens.css")) {
+    const diff = tokenDiff(tokens.original, tokens.current);
+    drift.tokens = [...diff.changed.map((one) => one.name), ...diff.added, ...diff.removed];
+  }
+  for (const list2 of [drift.changed, drift.missing, drift.extra]) list2.sort();
+  return drift;
+};
+
 // src/shared/data/scene/types.ts
 var SERIES_SLOTS = Object.freeze(["series-1", "series-2", "series-3", "series-4", "series-5", "series-6", "series-7", "series-8"]);
 var SCENE_SLOTS = Object.freeze([...SERIES_SLOTS, "text", "muted", "grid", "axis", "up", "down", "surface"]);
@@ -13866,14 +12266,14 @@ var Validator = class {
       paths += list2.length;
       if (paths > BOARD_ILLUSTRATION_PATHS_MAX) return this.fatal("board-cap", `${at.label} has more than ${fmt(BOARD_ILLUSTRATION_PATHS_MAX)} paths.`, at.id);
       let bytes = 0;
-      for (const path33 of list2) {
-        if (!isObject5(path33)) return this.fatal("board-shape", `${at.label}: every path must be an object.`, at.id);
-        const d = this.string(path33, "d", at, BOARD_ILLUSTRATION_LAYER_BYTES_MAX, true);
+      for (const path34 of list2) {
+        if (!isObject5(path34)) return this.fatal("board-shape", `${at.label}: every path must be an object.`, at.id);
+        const d = this.string(path34, "d", at, BOARD_ILLUSTRATION_LAYER_BYTES_MAX, true);
         bytes += d?.length ?? 0;
         if (bytes > BOARD_ILLUSTRATION_LAYER_BYTES_MAX) return this.fatal("board-cap", `${at.label} has a layer over ${fmt(BOARD_ILLUSTRATION_LAYER_BYTES_MAX)} bytes of paths.`, at.id);
-        this.color(path33, "fill", at);
-        this.color(path33, "stroke", at);
-        this.number(path33, "width", at, 0, STROKE_WIDTH_MAX2);
+        this.color(path34, "fill", at);
+        this.color(path34, "stroke", at);
+        this.number(path34, "width", at, 0, STROKE_WIDTH_MAX2);
       }
     }
   }
@@ -14444,17 +12844,17 @@ var findTopic = (root, id2) => {
   while (stack.length > 0) {
     const entry = stack.pop();
     if (entry === void 0) break;
-    const path33 = [...entry.path, entry.topic];
+    const path34 = [...entry.path, entry.topic];
     if (own6(entry.topic, "id") === id2) {
       const parent = entry.path[entry.path.length - 1] ?? null;
-      return { topic: entry.topic, parent, index: entry.index, depth: path33.length, path: path33 };
+      return { topic: entry.topic, parent, index: entry.index, depth: path34.length, path: path34 };
     }
-    if (path33.length > BOARD_MAP_DEPTH_MAX + 1) continue;
+    if (path34.length > BOARD_MAP_DEPTH_MAX + 1) continue;
     const children = own6(entry.topic, "children");
     if (!Array.isArray(children)) continue;
     for (let n3 = children.length - 1; n3 >= 0; n3 -= 1) {
       const child = children[n3];
-      if (isObject5(child)) stack.push({ topic: child, path: path33, index: n3 });
+      if (isObject5(child)) stack.push({ topic: child, path: path34, index: n3 });
     }
   }
   return null;
@@ -14472,11 +12872,11 @@ var treeHeight = (topic) => {
   }
   return height;
 };
-var replaceOnPath = (path33, next) => {
+var replaceOnPath = (path34, next) => {
   let replacement = next;
-  for (let level = path33.length - 1; level >= 1; level -= 1) {
-    const parent = path33[level - 1];
-    const child = path33[level];
+  for (let level = path34.length - 1; level >= 1; level -= 1) {
+    const parent = path34[level - 1];
+    const child = path34[level];
     const children = Array.isArray(parent.children) ? parent.children.slice() : [];
     const index = children.indexOf(child);
     if (index === -1) return null;
@@ -15729,14 +14129,14 @@ var drawIllustration = (item) => {
     if (!Array.isArray(list2)) continue;
     const recolor = color(own6(layer, "recolor"));
     let bytes = 0;
-    for (const path33 of list2) {
+    for (const path34 of list2) {
       paths += 1;
       if (paths > BOARD_ILLUSTRATION_PATHS_MAX) {
         say(`Only the first ${BOARD_ILLUSTRATION_PATHS_MAX.toLocaleString("en-US")} paths are drawn.`);
         break;
       }
-      if (!isObject5(path33)) continue;
-      const d = own6(path33, "d");
+      if (!isObject5(path34)) continue;
+      const d = own6(path34, "d");
       if (typeof d !== "string") continue;
       bytes += d.length;
       if (bytes > BOARD_ILLUSTRATION_LAYER_BYTES_MAX) {
@@ -15753,10 +14153,10 @@ var drawIllustration = (item) => {
         say("This drawing is too detailed; part of it is not drawn.");
         continue;
       }
-      const given2 = own6(path33, "width");
+      const given2 = own6(path34, "width");
       const width = typeof given2 === "number" && Number.isFinite(given2) ? Math.min(VECTOR_WIDTH_MAX, Math.max(0, given2)) : VECTOR_WIDTH_DEFAULT;
-      let fill2 = color(own6(path33, "fill"));
-      const stroke2 = color(own6(path33, "stroke"));
+      let fill2 = color(own6(path34, "fill"));
+      const stroke2 = color(own6(path34, "stroke"));
       if (fill2 === void 0 && stroke2 === void 0) fill2 = VECTOR_FILL_DEFAULT;
       const paintedFill = fill2 === void 0 ? void 0 : recolor ?? fill2;
       const paintedStroke = stroke2 === void 0 || width === 0 ? void 0 : recolor ?? stroke2;
@@ -21285,10 +19685,497 @@ var viewLocaleOf = (value) => {
   }
 };
 
+// src/service/root.ts
+import { lstat, mkdir as mkdir2, open, readdir, realpath, rm as rm2, stat, writeFile as writeFile2 } from "node:fs/promises";
+import os2 from "node:os";
+import path3 from "node:path";
+
+// src/service/paths.ts
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { link as fsLink, lstat as fsLstat, realpath as fsRealpath, unlink as fsUnlink, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+// src/shared/path-compare.ts
+var foldsCase = (p, platform) => p.sep === "\\" || platform === "darwin";
+var isEscaping = (relative, p) => relative === ".." || relative.startsWith(`..${p.sep}`) || p.isAbsolute(relative);
+var relativeFolded = (from, to, p, platform) => {
+  const left = p.resolve(from);
+  const right = p.resolve(to);
+  return foldsCase(p, platform) ? p.relative(left.toLowerCase(), right.toLowerCase()) : p.relative(left, right);
+};
+var samePath = (a, b, p, platform) => {
+  const left = p.resolve(a);
+  const right = p.resolve(b);
+  return foldsCase(p, platform) ? left.toLowerCase() === right.toLowerCase() : left === right;
+};
+var isInsideOrEqual = (root, dir, p, platform) => {
+  const relative = relativeFolded(root, dir, p, platform);
+  return relative === "" || !isEscaping(relative, p);
+};
+var isStrictlyInside = (base2, target, p, platform) => {
+  const relative = relativeFolded(base2, target, p, platform);
+  return relative !== "" && !isEscaping(relative, p);
+};
+var sameDirectory = (a, b) => {
+  const norm = (value) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const left = norm(a);
+  const right = norm(b);
+  const windows = /^[A-Za-z]:\//.test(left) || /^[A-Za-z]:\//.test(right);
+  return windows ? left.toLowerCase() === right.toLowerCase() : left === right;
+};
+
+// src/service/paths.ts
+var badPath = (message) => new ApiError("bad-path", message);
+var foldsCase2 = (p = path, platform = process.platform) => foldsCase(p, platform);
+var samePath2 = (a, b, p = path, platform = process.platform) => samePath(a, b, p, platform);
+var isInsideOrEqual2 = (root, dir, p = path, platform = process.platform) => isInsideOrEqual(root, dir, p, platform);
+var isStrictlyInside2 = (base2, target, p = path, platform = process.platform) => isStrictlyInside(base2, target, p, platform);
+var defaultRealpath = (target) => fsRealpath(target);
+var realpathDeepestAncestor = async (target, p, realpath6) => {
+  let current = target;
+  const rest = [];
+  for (; ; ) {
+    try {
+      const real = await realpath6(current);
+      return rest.length === 0 ? real : p.join(real, ...rest);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    const parent = p.dirname(current);
+    if (parent === current) throw badPath("The designs folder does not exist.");
+    rest.unshift(p.basename(current));
+    current = parent;
+  }
+};
+var resolveInside = async (root, segments, deps = {}) => {
+  const p = deps.path ?? path;
+  const realpath6 = deps.realpath ?? defaultRealpath;
+  const caseInsensitive = deps.caseInsensitive ?? foldsCase2(p, deps.platform ?? process.platform);
+  if (typeof root !== "string" || root.trim() === "") throw badPath("The designs folder is not set.");
+  if (root.includes("\0")) throw badPath("The designs folder path contains an invalid character.");
+  for (const segment of segments) {
+    if (typeof segment !== "string" || segment === "") throw badPath("That path has an empty step, which is not allowed.");
+    if (segment.includes("\0")) throw badPath("That path contains an invalid character.");
+    if (p.isAbsolute(segment) || /^[A-Za-z]:/.test(segment) || segment.startsWith("\\\\") || segment.startsWith("//")) {
+      throw badPath("Only paths inside the designs folder are allowed.");
+    }
+    if (segment.split(/[\\/]+/).some((part) => part === "..")) {
+      throw badPath("Paths may not step up out of the designs folder.");
+    }
+  }
+  const rootResolved = p.resolve(root);
+  const target = p.resolve(rootResolved, ...segments);
+  if (isEscaping(p.relative(rootResolved, target), p)) throw badPath("Only paths inside the designs folder are allowed.");
+  let realRoot;
+  try {
+    realRoot = await realpath6(rootResolved);
+  } catch (error) {
+    if (error.code === "ENOENT") throw badPath("The designs folder does not exist yet.");
+    throw error;
+  }
+  const realTarget = await realpathDeepestAncestor(target, p, realpath6);
+  const realRelative = caseInsensitive ? p.relative(realRoot.toLowerCase(), realTarget.toLowerCase()) : p.relative(realRoot, realTarget);
+  if (isEscaping(realRelative, p)) throw badPath("That path leaves the designs folder, so Design Chamber refuses it.");
+  return realTarget;
+};
+var LINK_SENTENCE = "This file is a link, so Design Chamber can't edit it here. Ask the agent instead.";
+var defaultLstat = (target) => fsLstat(target);
+var resolvePlainTarget = async (base2, segments, options = {}, deps = {}) => {
+  const p = deps.path ?? path;
+  const platform = deps.platform ?? process.platform;
+  const real = await resolveInside(base2, segments, deps);
+  const lexical = p.resolve(base2, ...segments);
+  if (!samePath2(real, lexical, p, platform)) throw new ApiError("invalid", LINK_SENTENCE);
+  const lstat22 = deps.lstat ?? defaultLstat;
+  let info;
+  try {
+    info = await lstat22(lexical);
+  } catch (error) {
+    if (error.code === "ENOENT" && options.allowAbsent === true) return lexical;
+    throw error;
+  }
+  if (!info.isFile()) throw new ApiError("invalid", LINK_SENTENCE);
+  return lexical;
+};
+var isPlainTarget = async (base2, segments, deps = {}) => {
+  try {
+    await resolvePlainTarget(base2, segments, {}, deps);
+    return true;
+  } catch {
+    return false;
+  }
+};
+var CHAMBER_REFUSED = ".chamber is a link or not a folder";
+var chamberFolderOf = async (dir) => {
+  const info = await fsLstat(path.join(dir, ".chamber")).catch(() => null);
+  if (info === null) return "absent";
+  return info.isDirectory() && !info.isSymbolicLink() ? "folder" : "refused";
+};
+var ensureChamberFolder = async (dir) => {
+  if (await chamberFolderOf(dir) === "absent") {
+    await mkdir(path.join(dir, ".chamber")).catch((error) => {
+      if (error.code !== "EEXIST") throw error;
+    });
+  }
+  if (await chamberFolderOf(dir) !== "folder") throw new Error(CHAMBER_REFUSED);
+};
+var isSlug = (value) => typeof value === "string" && SLUG_PATTERN.test(value);
+var assertSlug = (value) => {
+  if (!isSlug(value)) throw new ApiError("bad-slug", "That is not a design name.");
+  return value;
+};
+var isWindowsReservedName = (name) => /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(name);
+var slugify = (title) => {
+  const folded = title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+  const kebab = folded.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  let base2 = kebab;
+  if (kebab.length > SLUG_BASE_MAX) {
+    const cut2 = kebab.slice(0, SLUG_BASE_MAX + 1);
+    const lastDash = cut2.lastIndexOf("-");
+    base2 = (lastDash > 0 ? cut2.slice(0, lastDash) : cut2.slice(0, SLUG_BASE_MAX)).replace(/-+$/g, "");
+  }
+  if (!isSlug(base2)) return SLUG_FALLBACK;
+  return isWindowsReservedName(base2) ? `${base2}-design` : base2;
+};
+var RENAME_ATTEMPTS = 5;
+var RENAME_RETRY_MS = 40;
+var isTransientRenameRefusal = (error) => {
+  const code = error?.code;
+  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
+};
+var renameWithRetry = async (from, to) => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= RENAME_ATTEMPTS || !isTransientRenameRefusal(error)) throw error;
+      await delay(RENAME_RETRY_MS * attempt);
+    }
+  }
+};
+var atomicTempPath = (target) => path.join(path.dirname(target), `.${path.basename(target)}.${randomBytes(6).toString("hex")}.tmp`);
+var writeFileAtomic = async (file, data, options = {}) => {
+  const dir = path.dirname(file);
+  if (options.createDirs !== false) await mkdir(dir, { recursive: true });
+  const tmp = path.join(dir, `.${path.basename(file)}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  try {
+    await writeFile(tmp, data);
+    await renameWithRetry(tmp, file);
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => void 0);
+    throw error;
+  }
+};
+var replaceFileIfUnchanged = async (file, expected, data) => {
+  const dir = path.dirname(file);
+  const tmp = path.join(dir, `.${path.basename(file)}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+  await writeFile(tmp, data);
+  try {
+    let current;
+    try {
+      current = readFileSync(file, "utf8");
+    } catch (error) {
+      current = error.code === "ENOENT" ? null : void 0;
+    }
+    if (current !== expected) {
+      await rm(tmp, { force: true });
+      return false;
+    }
+    try {
+      renameSync(tmp, file);
+    } catch (error) {
+      if (!isTransientRenameRefusal(error)) throw error;
+      await rm(tmp, { force: true });
+      return false;
+    }
+    return true;
+  } catch (error) {
+    await rm(tmp, { force: true }).catch(() => void 0);
+    throw error;
+  }
+};
+var sha256Of = (bytes) => createHash("sha256").update(bytes).digest("hex");
+var readFileOrNull = (file) => {
+  try {
+    return readFileSync(file);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+};
+var LOCK_STALE_MS = 5e3;
+var LOCK_TRIES = 14;
+var LOCK_PAUSE_MS = 7;
+var replaceLockPath = (file) => {
+  const name = path.basename(file).toLowerCase();
+  return path.join(path.dirname(file), `.${name}.${sha256Of(Buffer.from(`replace-lock\0${name}`)).slice(0, 12)}.tmp`);
+};
+var takeLock = (lock, token) => {
+  let handle;
+  try {
+    handle = openSync(lock, "wx");
+  } catch (error) {
+    if (error.code !== "EEXIST" && !isTransientRenameRefusal(error)) throw error;
+    return false;
+  }
+  try {
+    writeSync(handle, token);
+  } catch (error) {
+    closeSync(handle);
+    rmSync(lock, { force: true });
+    throw error;
+  }
+  closeSync(handle);
+  return true;
+};
+var holdsLock = (lock, token) => {
+  try {
+    return readFileSync(lock, "utf8") === token;
+  } catch {
+    return false;
+  }
+};
+var clearStaleLock = (file, lock) => {
+  const aside = atomicTempPath(file);
+  try {
+    const info = lstatSync(lock);
+    if (!info.isFile() || Math.abs(Date.now() - info.mtimeMs) < LOCK_STALE_MS) return;
+    renameSync(lock, aside);
+    rmSync(aside, { force: true });
+  } catch {
+  }
+};
+var releaseLock = (lock, token) => {
+  if (!holdsLock(lock, token)) return;
+  try {
+    rmSync(lock, { force: true, maxRetries: 3, retryDelay: 20 });
+  } catch {
+  }
+};
+var replaceFileIfHashUnchanged = async (file, expectedSha, data) => {
+  const tmp = atomicTempPath(file);
+  const lock = replaceLockPath(file);
+  const token = randomBytes(16).toString("hex");
+  try {
+    await writeFile(tmp, data);
+    for (let attempt = 1; attempt <= LOCK_TRIES; attempt += 1) {
+      if (attempt > 1) await delay(LOCK_PAUSE_MS);
+      if (!takeLock(lock, token)) {
+        clearStaleLock(file, lock);
+        continue;
+      }
+      try {
+        const current = readFileOrNull(file);
+        if ((current === null ? null : sha256Of(current)) !== expectedSha) return "changed";
+        if (!holdsLock(lock, token)) continue;
+        renameSync(tmp, file);
+        return "replaced";
+      } catch (error) {
+        if (isTransientRenameRefusal(error)) return "busy";
+        throw error;
+      } finally {
+        releaseLock(lock, token);
+      }
+    }
+    return "busy";
+  } finally {
+    await rm(tmp, { force: true }).catch(() => void 0);
+  }
+};
+
+// src/service/user-dirs.ts
+import { readFileSync as readFileSync2 } from "node:fs";
+import os from "node:os";
+import path2 from "node:path";
+var FALLBACK_NAME = { DOCUMENTS: "Documents", DOWNLOAD: "Downloads" };
+var readTextOrNull = (file) => {
+  try {
+    return readFileSync2(file, "utf8");
+  } catch {
+    return null;
+  }
+};
+var parseUserDirs = (text6, homeDir) => {
+  const dirs = {};
+  for (const line2 of text6.split(/\r?\n/)) {
+    const match = /^\s*XDG_([A-Z]+)_DIR\s*=\s*"((?:[^"\\]|\\.)*)"\s*$/.exec(line2);
+    if (!match) continue;
+    const name = match[1] ?? "";
+    const value = (match[2] ?? "").replace(/\\(.)/g, "$1");
+    let resolved = null;
+    if (value.startsWith("$HOME/")) resolved = path2.join(homeDir, value.slice("$HOME/".length));
+    else if (value.startsWith("/")) resolved = value;
+    if (resolved === null || resolved.includes("\0")) continue;
+    const normalized = path2.resolve(resolved);
+    if (normalized === path2.resolve(homeDir)) continue;
+    dirs[name] = normalized;
+  }
+  return dirs;
+};
+var userDir = (kind, host = {}) => {
+  const platform = host.platform ?? process.platform;
+  const homeDir = host.homeDir ?? os.homedir();
+  const fallback = path2.join(homeDir, FALLBACK_NAME[kind]);
+  if (platform === "win32" || platform === "darwin") return fallback;
+  const env = host.env ?? process.env;
+  const configHome = env.XDG_CONFIG_HOME && env.XDG_CONFIG_HOME.trim() !== "" && path2.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path2.join(homeDir, ".config");
+  const text6 = (host.readText ?? readTextOrNull)(path2.join(configHome, "user-dirs.dirs"));
+  if (text6 === null) return fallback;
+  return parseUserDirs(text6, homeDir)[kind] ?? fallback;
+};
+
+// src/service/root.ts
+var defaultDesignsRoot = (homeDir = os2.homedir(), host = {}) => path3.join(userDir("DOCUMENTS", { ...host, homeDir }), "Designs");
+var isDirectory = async (target) => {
+  try {
+    return (await stat(target)).isDirectory();
+  } catch {
+    return false;
+  }
+};
+var isFile = async (target) => {
+  try {
+    return (await stat(target)).isFile();
+  } catch {
+    return false;
+  }
+};
+var isDesignFolder = async (dir) => await isFile(path3.join(dir, DESIGN_JSON_FILE)) || await isFile(path3.join(dir, ".chamber", "state.json")) || await isFile(path3.join(dir, ENTRY_FILE)) || await isDirectory(path3.join(dir, "screens"));
+var readPlainBounded = async (base2, segments, maxBytes) => {
+  let file;
+  try {
+    file = await resolvePlainTarget(base2, segments);
+  } catch (error) {
+    const code = error.code;
+    return code === "ENOENT" || code === "ENOTDIR" ? { kind: "absent" } : { kind: "refused" };
+  }
+  try {
+    const handle = await open(file, "r");
+    try {
+      const info = await handle.stat();
+      if (!info.isFile() || info.size > maxBytes) return { kind: "refused" };
+      const buffer = Buffer.alloc(maxBytes + 1);
+      let filled = 0;
+      while (filled < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, filled);
+        if (bytesRead === 0) break;
+        filled += bytesRead;
+      }
+      if (filled > maxBytes) return { kind: "refused" };
+      return { kind: "ok", text: buffer.subarray(0, filled).toString("utf8") };
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    return error.code === "ENOENT" ? { kind: "absent" } : { kind: "refused" };
+  }
+};
+var readOwnFileBounded = async (file, maxBytes) => {
+  let folder;
+  try {
+    folder = await realpath(path3.dirname(file));
+  } catch (error) {
+    const code = error.code;
+    return code === "ENOENT" || code === "ENOTDIR" ? { kind: "absent" } : { kind: "refused" };
+  }
+  return readPlainBounded(folder, [path3.basename(file)], maxBytes);
+};
+var plainJsonOf = (read2) => {
+  if (read2.kind !== "ok") return void 0;
+  try {
+    return JSON.parse(read2.text.charCodeAt(0) === 65279 ? read2.text.slice(1) : read2.text);
+  } catch {
+    return void 0;
+  }
+};
+var DESIGN_FILE_READ_MAX_BYTES = 4 * 1024 * 1024;
+var folderFactsOf = async (dir) => {
+  const designMarker = await isDesignFolder(dir);
+  const artifact = await readPlainBounded(dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
+  const artifactJson = artifact.kind === "absent" ? null : artifact.kind === "ok" ? { text: artifact.text } : { tooLarge: true };
+  if (!designMarker) return { designMarker, validState: false, artifactJson };
+  const state = plainJsonOf(await readPlainBounded(dir, [".chamber", "state.json"], DESIGN_FILE_READ_MAX_BYTES));
+  const validState = state !== void 0 && normalizeServiceState(state) !== null;
+  if (validState) return { designMarker, validState, artifactJson };
+  const designJson = plainJsonOf(await readPlainBounded(dir, [DESIGN_JSON_FILE], DESIGN_FILE_READ_MAX_BYTES));
+  return { designMarker, validState, artifactJson, ...designJson !== void 0 ? { designJson } : {} };
+};
+var classifyDir = async (dir, slug, types = ARTIFACT_TYPES) => classifyFolder(await folderFactsOf(dir), slug, types);
+var isRealFolder = async (dir) => {
+  const info = await lstat(dir).catch(() => null);
+  return info !== null && info.isDirectory() && !info.isSymbolicLink();
+};
+var createFolderClassifier = (types = ARTIFACT_TYPES) => {
+  const cache = /* @__PURE__ */ new Map();
+  const keyOf2 = async (dir) => {
+    const parts = [];
+    for (const rel of [DESIGN_JSON_FILE, ".chamber/state.json", ENTRY_FILE, "screens", ARTIFACT_JSON_FILE]) {
+      const info = await lstat(path3.join(dir, ...rel.split("/"))).catch(() => null);
+      parts.push(info === null ? "-" : `${info.mtimeMs}:${info.size}:${info.isFile() ? "f" : info.isDirectory() ? "d" : "o"}`);
+    }
+    return parts.join("|");
+  };
+  return async (dir, slug) => {
+    const key = await keyOf2(dir);
+    const cached = cache.get(dir);
+    if (cached !== void 0 && cached.key === key) return cached.value;
+    const value = await classifyDir(dir, slug, types);
+    if (cache.size >= 5e3) cache.clear();
+    cache.set(dir, { key, value });
+    return value;
+  };
+};
+var DARWIN_PROTECTED = ["Documents", "Downloads", "Desktop"];
+var darwinProtectedFolder = (folder, homeDir) => {
+  for (const name of DARWIN_PROTECTED) {
+    if (isInsideOrEqual2(path3.posix.join(homeDir, name), folder, path3.posix, "darwin")) return name;
+  }
+  return null;
+};
+var folderErrorSentence = (error, folder, host = {}) => {
+  const code = error?.code;
+  switch (code) {
+    case "ENOENT":
+      return `${folder} cannot be created: that drive or one of its parent folders does not exist.`;
+    case "EACCES":
+    case "EPERM": {
+      const protectedName = (host.platform ?? process.platform) === "darwin" ? darwinProtectedFolder(folder, host.homeDir ?? os2.homedir()) : null;
+      if (protectedName !== null) {
+        return `macOS has not let OpenChamber use your ${protectedName} folder, so Design Chamber cannot open ${folder}. In System Settings \u2192 Privacy & Security \u2192 Files and Folders, turn on "${protectedName} Folder" for OpenChamber, then try again.`;
+      }
+      return `Design Chamber is not allowed to write to ${folder}. Pick a folder you own, for example in Documents.`;
+    }
+    case "ENOTDIR":
+    case "EEXIST":
+      return `Part of ${folder} is a file, not a folder. Pick another path.`;
+    case "EROFS":
+      return `${folder} is on a read-only drive. Pick a folder on a drive you can write to.`;
+    case "ENOSPC":
+    case "EDQUOT":
+      return `The drive holding ${folder} is full. Free some space or pick another drive.`;
+    case "EBUSY":
+    case "ETXTBSY":
+      return `${folder} is in use by another program. Close it and try again.`;
+    case "ENAMETOOLONG":
+      return "That folder path is too long.";
+    case "EINVAL":
+      return `${folder} is not a valid folder path.`;
+    case "ENODEV":
+    case "ENXIO":
+    case "EIO":
+      return `The drive holding ${folder} cannot be reached. Check that it is connected and try again.`;
+    default:
+      return `Design Chamber cannot create or write to ${folder}. Pick another folder.`;
+  }
+};
+
 // src/service/settings.ts
-import { readFile as readFile3 } from "node:fs/promises";
-import os4 from "node:os";
-import path6 from "node:path";
+import { readFile as readFile2 } from "node:fs/promises";
+import os3 from "node:os";
+import path4 from "node:path";
 
 // src/shared/app-data.ts
 var given = (value) => typeof value === "string" && value.trim() !== "";
@@ -21299,11 +20186,11 @@ var designChamberDataDir = ({ platform, homeDir, appData, xdgConfigHome, join })
 };
 
 // src/service/settings.ts
-var settingsFilePath = (env = process.env, platform = process.platform, homeDir = os4.homedir()) => {
+var settingsFilePath = (env = process.env, platform = process.platform, homeDir = os3.homedir()) => {
   const override = env.DC_SETTINGS_PATH;
-  if (typeof override === "string" && override.trim() !== "") return path6.resolve(override.trim());
-  const dir = designChamberDataDir({ platform, homeDir, appData: env.APPDATA, xdgConfigHome: env.XDG_CONFIG_HOME, join: path6.join });
-  return path6.join(dir, "settings.json");
+  if (typeof override === "string" && override.trim() !== "") return path4.resolve(override.trim());
+  const dir = designChamberDataDir({ platform, homeDir, appData: env.APPDATA, xdgConfigHome: env.XDG_CONFIG_HOME, join: path4.join });
+  return path4.join(dir, "settings.json");
 };
 var isRecord6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var systemRef = (id2, name) => typeof id2 === "string" && SYSTEM_ID_PATTERN.test(id2) && typeof name === "string" && name.trim() !== "" && name.length <= SYSTEM_NAME_MAX && !/[\u0000-\u001f\u007f]/.test(name) ? { id: id2, name } : null;
@@ -21317,7 +20204,7 @@ var normalizeSystemDefault = (raw) => {
 };
 var normalizeSystemPins = (raw, platform = process.platform) => {
   if (!Array.isArray(raw)) return [];
-  const p = platform === "win32" ? path6.win32 : path6.posix;
+  const p = platform === "win32" ? path4.win32 : path4.posix;
   const pins = [];
   for (const entry of raw) {
     if (pins.length >= SYSTEM_PINS_MAX) break;
@@ -21364,7 +20251,7 @@ var parseSettings = (text6) => {
 var readSettingsFile = async (file) => {
   let text6;
   try {
-    text6 = await readFile3(file, "utf8");
+    text6 = await readFile2(file, "utf8");
   } catch {
     return { settings: { version: SETTINGS_FILE_VERSION }, corrupt: false };
   }
@@ -21375,7 +20262,7 @@ var readSettingsFile = async (file) => {
 
 // src/service/data/page.ts
 import { createHash as createHash3 } from "node:crypto";
-import path7 from "node:path";
+import path5 from "node:path";
 
 // src/shared/data/rows.ts
 var DATA_SAVED_SCHEMA_PATTERN = /^design-chamber\/saved@([1-9][0-9]{0,5})$/;
@@ -23787,7 +22674,7 @@ var pageDatasets = async (page, localeDateOrder) => {
       out2.push({
         id: dataset.id,
         dataset,
-        source: { kind: "table", key: `${pageKeyPrefix(page.slug)}${path7.join(page.dir, "saved", `${dataset.id}.json`)}\0${sha2}`, dataset, load: async () => ({ ok: true, table: savedTable(dataset, file, sha2) }) },
+        source: { kind: "table", key: `${pageKeyPrefix(page.slug)}${path5.join(page.dir, "saved", `${dataset.id}.json`)}\0${sha2}`, dataset, load: async () => ({ ok: true, table: savedTable(dataset, file, sha2) }) },
         asOf: read2.kind === "ok" ? iso(read2.mtimeMs) : null,
         stale: false,
         bytes: read2.kind === "ok" ? read2.size : null
@@ -24240,7 +23127,7 @@ var sentenceKind = (kind) => kind === "number" || kind === "table" ? kind : kind
 var NO_ROWS = "No rows match these filters.";
 var NO_DATA = "No data yet.";
 var TOO_MANY_POINTS = "This chart has too many points to draw. Ask the agent to group it.";
-var PART_GONE2 = "This part isn't on the page any more.";
+var PART_GONE = "This part isn't on the page any more.";
 var PART_FAILED = "This part can't be worked out.";
 var exactNumber = (value) => Number.isSafeInteger(value) || !Number.isFinite(value) ? value : Number(value.toPrecision(15));
 var couldNotLoad = (title, reason) => `Couldn't load ${shownName2(title)}: ${reason.endsWith(".") ? reason.slice(0, -1) : reason}.`;
@@ -24363,7 +23250,7 @@ var PageRun = class {
     return deferred;
   }
   /** Builds one calc dataset (and the ones it reads), once per run. */
-  async calc(id2, path33) {
+  async calc(id2, path34) {
     const known = this.tables.get(id2);
     if (known !== void 0) return known;
     const dataset = this.defs.get(id2);
@@ -24374,9 +23261,9 @@ var PageRun = class {
       this.tables.set(id2, out3);
       return out3;
     };
-    if (path33.includes(id2) || path33.length > DATA_DATASETS_MAX) return fail4(`the calculation reads itself: ${[...path33, id2].map(shownName2).join(" \u2192 ")}`);
+    if (path34.includes(id2) || path34.length > DATA_DATASETS_MAX) return fail4(`the calculation reads itself: ${[...path34, id2].map(shownName2).join(" \u2192 ")}`);
     const fromId = dataset.source.from;
-    const from = this.defs.get(fromId)?.source.kind === "calc" ? await this.calc(fromId, [...path33, id2]) : this.tables.get(fromId) ?? { ok: false, message: `there's no dataset called "${shownName2(fromId)}"` };
+    const from = this.defs.get(fromId)?.source.kind === "calc" ? await this.calc(fromId, [...path34, id2]) : this.tables.get(fromId) ?? { ok: false, message: `there's no dataset called "${shownName2(fromId)}"` };
     if (!from.ok) return fail4(this.defs.has(fromId) ? `${shownName2(this.defs.get(fromId)?.title ?? fromId)} couldn't be loaded` : from.message);
     const filtersKey = JSON.stringify(this.activeFor(fromId).map((one) => [one.filter.id, one.value]));
     const key = `${from.table.hash}\0${JSON.stringify(dataset.source)}\0${filtersKey}\0${this.input.timeZone}\0${JSON.stringify(this.formulasJson())}`;
@@ -25178,7 +24065,7 @@ var partsToRun = (definition, asked, view, step) => {
   }
   return { parts, gone };
 };
-var gonePart = (part) => ({ part, state: "gone", message: PART_GONE2, asOf: null, stale: false, data: null });
+var gonePart = (part) => ({ part, state: "gone", message: PART_GONE, asOf: null, stale: false, data: null });
 
 // src/service/data/store.ts
 import { createHash as createHash4 } from "node:crypto";
@@ -25500,7 +24387,7 @@ var hashing = (source, hash) => ({
   }
 });
 var howRead = (source) => createHash4("sha256").update(JSON.stringify([source.read ?? null, source.jsonPath ?? null, source.localeDateOrder ?? null, source.name, source.dataset.columns.map((column) => [column.name, column.type, column.currency ?? null])])).digest("hex");
-var readFile4 = async (source, yieldNow) => {
+var readFile3 = async (source, yieldNow) => {
   const hash = createHash4("sha256");
   const columns = source.dataset.columns.map((column) => ({ name: column.name, type: column.type, ...column.currency === void 0 ? {} : { currency: column.currency } }));
   const result = await readSourceFile(hashing(source.open(), hash), {
@@ -25541,7 +24428,7 @@ var createDataStore = (options = {}) => {
     if (running !== void 0) return running;
     const task = (async () => {
       try {
-        const loaded = source.kind === "file" ? await readFile4(source, yieldNow) : await source.load();
+        const loaded = source.kind === "file" ? await readFile3(source, yieldNow) : await source.load();
         if (loaded.ok) {
           const bytes = tableBytes(loaded.table);
           if (bytes <= maxBytes) {
@@ -26072,7 +24959,7 @@ var readMeasure = (raw) => {
 var overlaps2 = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
 var axisUnreadable = (axes) => axes.some((axis2) => axis2.smallest > 0 && axis2.smallest < 10 || axis2.labels.some((label, i) => axis2.labels.some((other, j) => j > i && overlaps2(label, other))));
 var readDataFacts = async (dir) => {
-  const page = await readPage(path8.basename(dir), dir).catch(() => null);
+  const page = await readPage(path6.basename(dir), dir).catch(() => null);
   if (page === null || page.parsed.definition === null) return null;
   const definition = page.parsed.definition;
   return { datasets: definition.datasets.length, parts: definition.parts.length, steps: (definition.story ?? []).length };
@@ -26145,14 +25032,14 @@ var createDataCheckAdapter = (deps = {}) => {
   const engine = deps.engine ?? createDataEngine({ yieldNow: setImmediateYield, timeZone, locale: DATA_CHECK_LOCALE });
   const computeMs = deps.computeMs ?? DATA_CHECK_COMPUTE_MS;
   const now = deps.now ?? Date.now;
-  const viewFile = deps.viewFile === void 0 ? path8.join(path8.dirname(settingsFilePath()), VIEW_FILE) : deps.viewFile;
+  const viewFile = deps.viewFile === void 0 ? path6.join(path6.dirname(settingsFilePath()), VIEW_FILE) : deps.viewFile;
   const results = /* @__PURE__ */ new Map();
   const stash = /* @__PURE__ */ new Map();
   const stopIfAborted = (signal) => {
     if (signal.aborted) throw new Error("The data page check ran out of time before the page was worked out.");
   };
   const load = async (dir) => {
-    const slug = path8.basename(dir);
+    const slug = path6.basename(dir);
     const page = await readPage(slug, dir);
     const order = deps.locale !== void 0 ? localeDateOrderOf(deps.locale) ?? void 0 : await windowDateOrder(viewFile);
     const datasets = await pageDatasets(page, order);
@@ -26459,8 +25346,8 @@ var createDataAdapter = (deps = {}) => {
 };
 
 // src/service/whiteboard/adapter.ts
-import { lstat as lstat8 } from "node:fs/promises";
-import path16 from "node:path";
+import { lstat as lstat10 } from "node:fs/promises";
+import path17 from "node:path";
 
 // src/shared/board/serialize.ts
 var BOARD_KEY_ORDER = Object.freeze(["schema", "pages", "style", "settings", "dots"]);
@@ -26536,8 +25423,8 @@ ${lines.join(",\n")}
 };
 
 // src/service/whiteboard/board-store.ts
-import { createHash as createHash7, randomBytes as randomBytes2 } from "node:crypto";
-import { constants as constants2, lstat as lstat3, mkdir as mkdir4, open as open3, readdir as readdir2 } from "node:fs/promises";
+import { createHash as createHash9, randomBytes as randomBytes4 } from "node:crypto";
+import { constants as constants2, lstat as lstat5, mkdir as mkdir6, open as open4, readdir as readdir5 } from "node:fs/promises";
 
 // src/shared/board/rebase.ts
 var GEOMETRY_KEYS = Object.freeze(["x", "y", "w", "h", "rotation", "in", "labelAt"]);
@@ -26550,12 +25437,1349 @@ var SIZE_KEYS = Object.freeze(["w", "h"]);
 var TEXT_KEYS = Object.freeze(["text", "title", "label"]);
 var QUIET_KEYS = Object.freeze(["by"]);
 
-// src/service/self-writes.ts
-import { createHash as createHash6 } from "node:crypto";
-import { readFile as readFile5, stat as stat3 } from "node:fs/promises";
+// src/service/bundle.ts
+import { readFile as readFile4, stat as stat2 } from "node:fs/promises";
+import path7 from "node:path";
+
+// src/service/html-tags.ts
+var RAW_TEXT_TAGS = /* @__PURE__ */ new Set(["script", "style", "title", "textarea"]);
+var WS = /* @__PURE__ */ new Set([" ", "	", "\n", "\r", "\f"]);
+var parseTagAt = (text6, lt) => {
+  const nameMatch = /^[A-Za-z][^\s/>]*/.exec(text6.slice(lt + 1, lt + 128));
+  if (!nameMatch) return null;
+  const name = nameMatch[0];
+  const attrs = [];
+  let i = lt + 1 + name.length;
+  let selfClosing = false;
+  for (; ; ) {
+    while (i < text6.length && WS.has(text6[i] ?? "")) i += 1;
+    const c = text6[i];
+    if (c === void 0) {
+      return { name, lower: name.toLowerCase(), attrs, end: text6.length, selfClosing: false };
+    }
+    if (c === ">") {
+      i += 1;
+      break;
+    }
+    if (c === "/" && text6[i + 1] === ">") {
+      selfClosing = true;
+      i += 2;
+      break;
+    }
+    if (c === "/") {
+      i += 1;
+      continue;
+    }
+    const attrStart = i;
+    while (i < text6.length && !WS.has(text6[i] ?? "") && text6[i] !== "=" && text6[i] !== ">" && !(text6[i] === "/" && text6[i + 1] === ">")) i += 1;
+    const attrName = text6.slice(attrStart, i);
+    if (attrName === "") {
+      i += 1;
+      continue;
+    }
+    let j = i;
+    while (j < text6.length && WS.has(text6[j] ?? "")) j += 1;
+    let value = null;
+    if (text6[j] === "=") {
+      j += 1;
+      while (j < text6.length && WS.has(text6[j] ?? "")) j += 1;
+      const quote3 = text6[j];
+      if (quote3 === '"' || quote3 === "'") {
+        const close = text6.indexOf(quote3, j + 1);
+        value = text6.slice(j + 1, close === -1 ? text6.length : close);
+        i = close === -1 ? text6.length : close + 1;
+      } else {
+        const valueStart = j;
+        while (j < text6.length && !WS.has(text6[j] ?? "") && text6[j] !== ">") j += 1;
+        value = text6.slice(valueStart, j);
+        i = j;
+      }
+    } else {
+      i = attrStart + attrName.length;
+    }
+    attrs.push({ name: attrName.toLowerCase(), value, raw: text6.slice(attrStart, i) });
+  }
+  return { name, lower: name.toLowerCase(), attrs, end: i, selfClosing };
+};
+var findRawTextEnd = (text6, from, tag) => {
+  const re = new RegExp(`</${tag}(?=[\\s>/]|$)`, "gi");
+  re.lastIndex = from;
+  const match = re.exec(text6);
+  return match ? match.index : text6.length;
+};
+
+// src/service/bundle.ts
+var RefBlocked = class extends Error {
+  constructor(ref) {
+    super(`Reference escapes the design folder: ${ref}`);
+    this.name = "RefBlocked";
+  }
+};
+var BundleTooLarge = class extends Error {
+  bytes;
+  constructor(bytes) {
+    super(`The bundled document is ${bytes} bytes, over the ${RENDER_DOC_MAX_BYTES}-byte limit.`);
+    this.name = "BundleTooLarge";
+    this.bytes = bytes;
+  }
+};
+var BundleMissingEntry = class extends Error {
+  constructor(entryRel) {
+    super(`The document ${entryRel} does not exist.`);
+    this.name = "BundleMissingEntry";
+  }
+};
+var MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".json": "application/json",
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".html": "text/html",
+  ".htm": "text/html",
+  ".txt": "text/plain"
+};
+var mimeOf = (rel) => MIME[path7.extname(rel).toLowerCase()] ?? "application/octet-stream";
+var dataUrlOf = (rel, bytes) => `data:${mimeOf(rel)};base64,${bytes.toString("base64")}`;
+var partProviders = /* @__PURE__ */ new Set();
+var partPicturesFor = (designDir) => {
+  for (const provider of partProviders) if (provider.claims(designDir)) return provider;
+  return null;
+};
+var PART_SIDE_MIN = 40;
+var PART_DEFAULT_SIZE = { width: 600, height: 320 };
+var PART_SVG_BYTES_MAX = 512 * 1024;
+var PART_SVG_BUNDLE_BYTES_MAX = 8 * 1024 * 1024;
+var PART_PICTURES_TIME_MS = 15e3;
+var PART_GONE2 = "This part isn't there any more.";
+var PART_LINK_UNREADABLE = "This part link isn't one Design Chamber reads. Copy the part link again.";
+var PART_TOO_BIG = "This part is too big to show here. Open the data page to see it.";
+var PART_TOO_SLOW = "This part took too long to draw. Reload to try again.";
+var sideOf = (value, fallback) => {
+  if (typeof value !== "string" || !/^\s*[0-9]{1,6}\s*$/.test(value)) return fallback;
+  return Math.min(DATA_EMBED_SIDE_MAX, Math.max(PART_SIDE_MIN, Number(value)));
+};
+var pictureMarkup = (ref, svgs, size2, keptAttrs, altAttr) => {
+  const url = (svg) => `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+  const refAttr = ref === null ? "" : ` data-dc-part="${escapeAttr(ref)}"`;
+  return `<picture${refAttr}><source media="(prefers-color-scheme: dark)" srcset="${url(svgs.dark)}"><img${keptAttrs} src="${url(svgs.light)}" width="${size2.width}" height="${size2.height}"${altAttr}></picture>`;
+};
+var SKIP_SCHEMES = /* @__PURE__ */ new Set(["data", "blob", "about", "javascript", "mailto", "tel", "sms", "callto"]);
+var EXTERNAL_SCHEMES = /* @__PURE__ */ new Set(["http", "https", "ws", "wss", "ftp"]);
+var stripQueryFragment = (ref) => {
+  const at = ref.search(/[?#]/);
+  return at === -1 ? ref : ref.slice(0, at);
+};
+var tryDecode = (ref) => {
+  try {
+    return decodeURIComponent(ref);
+  } catch {
+    return ref;
+  }
+};
+var classifyRef = (rawRef, baseRelDir, designDir) => {
+  const ref = rawRef.trim();
+  if (ref === "" || ref.startsWith("#")) return { kind: "skip" };
+  if (ref.startsWith("\\\\")) return { kind: "blocked", why: "UNC paths are not rendered" };
+  if (/^[A-Za-z]:[/\\]/.test(ref)) return { kind: "blocked", why: "absolute drive paths are not rendered" };
+  const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(ref);
+  if (scheme) {
+    const name = (scheme[1] ?? "").toLowerCase();
+    if (SKIP_SCHEMES.has(name)) return { kind: "skip" };
+    if (EXTERNAL_SCHEMES.has(name)) return { kind: "external", url: ref };
+    if (name === "file") return { kind: "blocked", why: "file: URLs are not rendered" };
+    return { kind: "external", url: ref };
+  }
+  if (ref.startsWith("//")) return { kind: "external", url: ref };
+  const cleaned = stripQueryFragment(ref).replace(/\\/g, "/");
+  if (cleaned === "") return { kind: "skip" };
+  const decoded2 = tryDecode(cleaned);
+  if (decoded2.includes("\0")) return { kind: "blocked", why: "the reference contains a NUL character" };
+  const absolute = decoded2.startsWith("/") ? path7.resolve(designDir, `.${decoded2}`) : path7.resolve(designDir, ...baseRelDir.split("/").filter(Boolean), decoded2);
+  if (!isStrictlyInside2(designDir, absolute)) return { kind: "blocked", why: "the reference points outside the design folder" };
+  return { kind: "local", rel: path7.relative(path7.resolve(designDir), absolute).split(path7.sep).join("/") };
+};
+var escapeAttr = (value) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+var escapeText = (value) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+var serializeTag = (tag, drop = /* @__PURE__ */ new Set()) => {
+  let out2 = `<${tag.name}`;
+  for (const attr of tag.attrs) {
+    if (drop.has(attr.name)) continue;
+    out2 += attr.replaced !== void 0 ? ` ${attr.name}="${escapeAttr(attr.replaced)}"` : ` ${attr.raw}`;
+  }
+  return out2 + (tag.selfClosing ? " />" : ">");
+};
+var SOURCE_MARK = /* @__PURE__ */ new Set(["data-dc-src"]);
+var escapeScriptBody = (js) => js.replace(/<\/script/gi, (match) => `<\\${match.slice(1)}`);
+var warn = (state, code, message) => {
+  if (state.warned.has(code)) return;
+  state.warned.add(code);
+  state.warnings.push({ code, message });
+};
+var resolveLocal = async (rel, originalRef, state) => {
+  if (!state.inlined.has(rel) && state.inlined.size >= BUNDLE_REFS_MAX) {
+    warn(state, "too-many-refs", `This design references more than ${BUNDLE_REFS_MAX} local files; the rest are left as they are and will not load.`);
+    return { kind: "skip" };
+  }
+  try {
+    const file = await state.source.read(rel);
+    if (file === null) {
+      state.missing.add(originalRef.trim());
+      return { kind: "missing" };
+    }
+    state.inputs.set(rel, { size: file.size, mtimeMs: file.mtimeMs });
+    state.inlined.add(rel);
+    return { kind: "file", file };
+  } catch (error) {
+    if (error instanceof RefBlocked) {
+      state.blocked.add(originalRef.trim());
+      return { kind: "blocked" };
+    }
+    throw error;
+  }
+};
+var inlineRef = async (rawRef, baseRelDir, state) => {
+  const classified = classifyRef(rawRef, baseRelDir, state.designDir);
+  if (classified.kind === "skip") return null;
+  if (classified.kind === "external") {
+    state.external.add(classified.url);
+    return null;
+  }
+  if (classified.kind === "blocked") {
+    state.blocked.add(rawRef.trim());
+    return null;
+  }
+  const resolved = await resolveLocal(classified.rel, rawRef, state);
+  if (resolved.kind !== "file") return null;
+  return dataUrlOf(classified.rel, resolved.file.bytes);
+};
+var IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]*?))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi;
+var cssInertSpans = (css) => {
+  const spans = [];
+  let i = 0;
+  while (i < css.length) {
+    const char = css[i];
+    if (char === "\\") i += 2;
+    else if (char === "/" && css[i + 1] === "*") {
+      const close = css.indexOf("*/", i + 2);
+      const end = close === -1 ? css.length : close + 2;
+      spans.push([i, end]);
+      i = end;
+    } else if (char === '"' || char === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== char && css[j] !== "\n" && css[j] !== "\r" && css[j] !== "\f") j += css[j] === "\\" ? 2 : 1;
+      const end = Math.min(css.length, j + 1);
+      spans.push([i, end]);
+      i = end;
+    } else i += 1;
+  }
+  return spans;
+};
+var dirOfRel = (rel) => {
+  const dir = path7.posix.dirname(rel);
+  return dir === "." ? "" : dir;
+};
+var processCss = async (css, baseRelDir, state, depth, importStack) => {
+  if (depth > BUNDLE_CSS_DEPTH_MAX) {
+    warn(state, "css-depth", `CSS @import nesting is deeper than ${BUNDLE_CSS_DEPTH_MAX} levels; deeper files are not inlined.`);
+    return css;
+  }
+  const jobs = [];
+  const inert = cssInertSpans(css);
+  let span = 0;
+  const imports = new RegExp(IMPORT_RE.source, IMPORT_RE.flags);
+  for (let match = imports.exec(css); match !== null; match = imports.exec(css)) {
+    const start = match.index;
+    while (span < inert.length && (inert[span]?.[1] ?? 0) <= start) span += 1;
+    const around3 = inert[span];
+    if (around3 !== void 0 && around3[0] <= start) {
+      imports.lastIndex = around3[1];
+      continue;
+    }
+    const rawUrl = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? "";
+    const media = (match[6] ?? "").trim();
+    const end = start + match[0].length;
+    jobs.push(
+      (async () => {
+        const classified = classifyRef(rawUrl, baseRelDir, state.designDir);
+        if (classified.kind === "external") {
+          state.external.add(classified.url);
+          return { start, end, replacement: match[0] };
+        }
+        if (classified.kind === "skip") return { start, end, replacement: match[0] };
+        if (classified.kind === "blocked") {
+          state.blocked.add(rawUrl.trim());
+          return { start, end, replacement: match[0] };
+        }
+        if (importStack.has(classified.rel)) {
+          warn(state, "css-cycle", "A CSS @import loop was found; the repeated file is not inlined again.");
+          return { start, end, replacement: `/* Design Chamber: skipped @import cycle ${classified.rel} */` };
+        }
+        const resolved = await resolveLocal(classified.rel, rawUrl, state);
+        if (resolved.kind !== "file") {
+          return { start, end, replacement: `/* Design Chamber: missing @import ${rawUrl.trim()} */` };
+        }
+        const inner = await processCss(resolved.file.bytes.toString("utf8"), dirOfRel(classified.rel), state, depth + 1, /* @__PURE__ */ new Set([...importStack, classified.rel]));
+        return { start, end, replacement: media === "" ? inner : `@media ${media} {
+${inner}
+}` };
+      })()
+    );
+  }
+  const replacements = await Promise.all(jobs);
+  if (replacements.length > 0) {
+    replacements.sort((a, b) => a.start - b.start);
+    let out3 = "";
+    let pos = 0;
+    for (const r of replacements) {
+      out3 += css.slice(pos, r.start) + r.replacement;
+      pos = r.end;
+    }
+    css = out3 + css.slice(pos);
+  }
+  const lower = css.toLowerCase();
+  let out2 = "";
+  let i = 0;
+  for (; ; ) {
+    const idx = lower.indexOf("url(", i);
+    if (idx === -1) {
+      out2 += css.slice(i);
+      break;
+    }
+    out2 += css.slice(i, idx);
+    let j = idx + 4;
+    while (j < css.length && WS.has(css[j] ?? "")) j += 1;
+    const quote3 = css[j];
+    let urlText;
+    let after;
+    if (quote3 === '"' || quote3 === "'") {
+      const close = css.indexOf(quote3, j + 1);
+      if (close === -1) {
+        out2 += css.slice(idx);
+        break;
+      }
+      urlText = css.slice(j + 1, close);
+      after = close + 1;
+      while (after < css.length && WS.has(css[after] ?? "")) after += 1;
+      if (css[after] !== ")") {
+        out2 += css.slice(idx, idx + 4);
+        i = idx + 4;
+        continue;
+      }
+      after += 1;
+    } else {
+      const urlStart = j;
+      while (j < css.length && css[j] !== ")" && !WS.has(css[j] ?? "")) j += 1;
+      urlText = css.slice(urlStart, j);
+      while (j < css.length && WS.has(css[j] ?? "")) j += 1;
+      if (css[j] !== ")") {
+        out2 += css.slice(idx, idx + 4);
+        i = idx + 4;
+        continue;
+      }
+      after = j + 1;
+    }
+    const dataUrl = await inlineRef(urlText, baseRelDir, state);
+    out2 += dataUrl === null ? css.slice(idx, after) : `url(${dataUrl})`;
+    i = after;
+  }
+  return out2;
+};
+var MODULE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"]\.{1,2}\//;
+var urlAttrPlan = (tagLower, attrName) => {
+  if (attrName === "srcset" && (tagLower === "img" || tagLower === "source")) return "srcset";
+  if (attrName === "style") return "css";
+  if (attrName === "data" && tagLower === "object") return "object-data";
+  if (attrName === "src") return tagLower === "iframe" || tagLower === "frame" ? "iframe-src" : "data";
+  if (attrName === "poster" && (tagLower === "video" || tagLower === "audio")) return "data";
+  if (attrName === "xlink:href") return "data";
+  if (attrName === "href" && (tagLower === "image" || tagLower === "use")) return "data";
+  return null;
+};
+var rewriteSrcset = async (value, baseRelDir, state) => {
+  const parts = value.split(",").map(async (candidate) => {
+    const trimmed = candidate.trim();
+    if (trimmed === "") return candidate;
+    const split2 = trimmed.split(/\s+/);
+    const url = split2[0] ?? "";
+    const descriptor = split2.slice(1).join(" ");
+    const dataUrl = await inlineRef(url, baseRelDir, state);
+    const rewritten = dataUrl ?? url;
+    return descriptor === "" ? rewritten : `${rewritten} ${descriptor}`;
+  });
+  return (await Promise.all(parts)).join(", ");
+};
+var bundleSubDocument = async (rel, originalRef, state) => {
+  if (state.docStack.has(rel)) {
+    warn(state, "iframe-cycle", "An iframe embeds a document that embeds it back; the repeated frame is not inlined.");
+    state.blocked.add(originalRef.trim());
+    return null;
+  }
+  if (state.docStack.size >= BUNDLE_CSS_DEPTH_MAX) {
+    warn(state, "iframe-depth", `Nested iframes are deeper than ${BUNDLE_CSS_DEPTH_MAX} levels; deeper frames are not inlined.`);
+    return null;
+  }
+  const resolved = await resolveLocal(rel, originalRef, state);
+  if (resolved.kind !== "file") return null;
+  state.docStack.add(rel);
+  try {
+    const html = await processHtml(resolved.file.bytes.toString("utf8"), dirOfRel(rel), state);
+    return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+  } finally {
+    state.docStack.delete(rel);
+  }
+};
+var handleIframeSrc = async (rawRef, baseRelDir, state) => {
+  const classified = classifyRef(rawRef, baseRelDir, state.designDir);
+  if (classified.kind === "skip") return null;
+  if (classified.kind === "external") {
+    state.external.add(classified.url);
+    return null;
+  }
+  if (classified.kind === "blocked") {
+    state.blocked.add(rawRef.trim());
+    return null;
+  }
+  return bundleSubDocument(classified.rel, rawRef, state);
+};
+var PART_OWN_ATTRS = /* @__PURE__ */ new Set(["data-dc-part", "src", "srcset", "sizes", "width", "height", "alt"]);
+var withinTime = async (work, deadline) => {
+  const left = deadline - Date.now();
+  if (left <= 0) return "late";
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve("late"), left);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+var embedPart = async (tag, baseRelDir, state) => {
+  const parts = state.parts;
+  const provider = parts.provider;
+  if (provider === null) return null;
+  if (parts.count >= DATA_EMBEDS_PER_DOC_MAX) {
+    warn(state, "too-many-parts", `This design shows more than ${DATA_EMBEDS_PER_DOC_MAX} data parts; the rest show their text instead.`);
+    return null;
+  }
+  parts.count += 1;
+  const attrOf2 = (name) => tag.attrs.find((attr) => attr.name === name)?.value ?? null;
+  const size2 = { width: sideOf(attrOf2("width"), PART_DEFAULT_SIZE.width), height: sideOf(attrOf2("height"), PART_DEFAULT_SIZE.height) };
+  const kept = tag.attrs.filter((attr) => !PART_OWN_ATTRS.has(attr.name));
+  await Promise.all(
+    kept.map(async (attr) => {
+      if (attr.value !== null && attr.name === "style") attr.replaced = await processCss(attr.value, baseRelDir, state, 0, /* @__PURE__ */ new Set());
+    })
+  );
+  const keptAttrs = kept.map((attr) => attr.replaced !== void 0 ? ` ${attr.name}="${escapeAttr(attr.replaced)}"` : ` ${attr.raw}`).join("");
+  const authoredAlt = tag.attrs.find((attr) => attr.name === "alt");
+  const quiet = (sentence) => pictureMarkup(null, provider.message(sentence, size2), size2, keptAttrs, ` alt="${escapeText(sentence)}"`);
+  const ref = attrOf2("data-dc-part") ?? "";
+  if (!DATA_PART_REF_PATTERN.test(ref)) return quiet(PART_LINK_UNREADABLE);
+  const hash = ref.indexOf("#");
+  const slug = ref.slice(0, hash);
+  const partId = ref.slice(hash + 1);
+  let pageAsk = parts.pages.get(slug);
+  if (pageAsk === void 0) {
+    pageAsk = provider.page(slug).catch(() => null);
+    parts.pages.set(slug, pageAsk);
+  }
+  const page = await withinTime(pageAsk, parts.deadline);
+  if (page === "late" || page === null) {
+    parts.revs.set(slug, "");
+    return quiet(page === "late" ? PART_TOO_SLOW : PART_GONE2);
+  }
+  if (!parts.revs.has(slug)) parts.revs.set(slug, page.rev);
+  const drawKey = `${slug}#${partId}@${size2.width}x${size2.height}`;
+  let drawAsk = parts.drawn.get(drawKey);
+  if (drawAsk === void 0) {
+    drawAsk = page.draw(partId, size2).catch(() => null);
+    parts.drawn.set(drawKey, drawAsk);
+  }
+  const svgs = await withinTime(drawAsk, parts.deadline);
+  if (svgs === "late" || svgs === null) {
+    parts.revs.set(slug, "");
+    return quiet(svgs === "late" ? PART_TOO_SLOW : PART_GONE2);
+  }
+  const bytes = Buffer.byteLength(svgs.light, "utf8") + Buffer.byteLength(svgs.dark, "utf8");
+  if (Buffer.byteLength(svgs.light, "utf8") > PART_SVG_BYTES_MAX || Buffer.byteLength(svgs.dark, "utf8") > PART_SVG_BYTES_MAX) return quiet(PART_TOO_BIG);
+  if (parts.svgBytes + bytes > PART_SVG_BUNDLE_BYTES_MAX) return quiet(PART_TOO_BIG);
+  parts.svgBytes += bytes;
+  return pictureMarkup(ref, svgs, size2, keptAttrs, authoredAlt === void 0 ? ' alt=""' : ` ${authoredAlt.raw}`);
+};
+var LINK_URL_RELS = /* @__PURE__ */ new Set(["icon", "shortcut", "apple-touch-icon", "preload", "modulepreload"]);
+var processHtml = async (text6, baseRelDir, state) => {
+  let out2 = "";
+  let pos = 0;
+  const len = text6.length;
+  while (pos < len) {
+    const lt = text6.indexOf("<", pos);
+    if (lt === -1) {
+      out2 += text6.slice(pos);
+      break;
+    }
+    out2 += text6.slice(pos, lt);
+    if (text6.startsWith("<!--", lt)) {
+      const end = text6.indexOf("-->", lt + 4);
+      const stop = end === -1 ? len : end + 3;
+      out2 += text6.slice(lt, stop);
+      pos = stop;
+      continue;
+    }
+    if (text6.startsWith("<!", lt) || text6.startsWith("<?", lt) || text6.startsWith("</", lt)) {
+      const gt = text6.indexOf(">", lt);
+      const stop = gt === -1 ? len : gt + 1;
+      out2 += text6.slice(lt, stop);
+      pos = stop;
+      continue;
+    }
+    const tag = parseTagAt(text6, lt);
+    if (tag === null) {
+      out2 += "<";
+      pos = lt + 1;
+      continue;
+    }
+    if (RAW_TEXT_TAGS.has(tag.lower)) {
+      const contentEnd = findRawTextEnd(text6, tag.end, tag.lower);
+      const content = text6.slice(tag.end, contentEnd);
+      if (tag.lower === "script") {
+        const src = tag.attrs.find((attr) => attr.name === "src");
+        if (src?.value) {
+          const classified = classifyRef(src.value, baseRelDir, state.designDir);
+          let body = null;
+          if (classified.kind === "local") {
+            const resolved = await resolveLocal(classified.rel, src.value, state);
+            if (resolved.kind === "file") body = escapeScriptBody(resolved.file.bytes.toString("utf8"));
+          } else if (classified.kind === "external") {
+            state.external.add(classified.url);
+          } else if (classified.kind === "blocked") {
+            state.blocked.add(src.value.trim());
+          }
+          if (body === null) {
+            out2 += serializeTag(tag) + content;
+          } else {
+            if (MODULE_IMPORT_RE.test(body)) {
+              warn(state, "module-import", "A script imports another file with a relative path; imports cannot load inside Design Chamber. Ask the agent to bundle the script into one file.");
+            }
+            out2 += serializeTag(tag, /* @__PURE__ */ new Set(["src"])) + body;
+          }
+        } else {
+          if (content !== "" && MODULE_IMPORT_RE.test(content)) {
+            warn(state, "module-import", "A script imports another file with a relative path; imports cannot load inside Design Chamber. Ask the agent to bundle the script into one file.");
+          }
+          out2 += serializeTag(tag) + content;
+        }
+      } else if (tag.lower === "style") {
+        out2 += serializeTag(tag, state.markSources ? SOURCE_MARK : void 0) + await processCss(content, baseRelDir, state, 0, /* @__PURE__ */ new Set());
+      } else {
+        out2 += text6.slice(lt, contentEnd);
+      }
+      pos = contentEnd;
+      continue;
+    }
+    if (tag.lower === "link") {
+      const rel = (tag.attrs.find((attr) => attr.name === "rel")?.value ?? "").toLowerCase();
+      const relTokens = new Set(rel.split(/[\s,]+/).filter(Boolean));
+      const href = tag.attrs.find((attr) => attr.name === "href");
+      if (relTokens.has("stylesheet") && href?.value) {
+        const classified = classifyRef(href.value, baseRelDir, state.designDir);
+        let css = null;
+        if (classified.kind === "local") {
+          const resolved = await resolveLocal(classified.rel, href.value, state);
+          if (resolved.kind === "file") css = await processCss(resolved.file.bytes.toString("utf8"), dirOfRel(classified.rel), state, 0, /* @__PURE__ */ new Set([classified.rel]));
+        } else if (classified.kind === "external") {
+          state.external.add(classified.url);
+        } else if (classified.kind === "blocked") {
+          state.blocked.add(href.value.trim());
+        }
+        if (css === null) {
+          out2 += serializeTag(tag);
+        } else {
+          const media = tag.attrs.find((attr) => attr.name === "media");
+          const mark = state.markSources && classified.kind === "local" ? ` data-dc-src="${escapeAttr(classified.rel)}"` : "";
+          out2 += `<style${mark}${media?.value ? ` media="${escapeAttr(media.value)}"` : ""}>${css}</style>`;
+        }
+        pos = tag.end;
+        continue;
+      }
+      if (href?.value && [...relTokens].some((token) => LINK_URL_RELS.has(token))) {
+        const dataUrl = await inlineRef(href.value, baseRelDir, state);
+        if (dataUrl !== null) href.replaced = dataUrl;
+      }
+      out2 += serializeTag(tag);
+      pos = tag.end;
+      continue;
+    }
+    if (tag.lower === "img" && state.parts.provider !== null && tag.attrs.some((attr) => attr.name === "data-dc-part")) {
+      const picture = await embedPart(tag, baseRelDir, state);
+      if (picture !== null) {
+        out2 += picture;
+        pos = tag.end;
+        continue;
+      }
+    }
+    const jobs = [];
+    for (const attr of tag.attrs) {
+      if (attr.value === null) continue;
+      const plan = urlAttrPlan(tag.lower, attr.name);
+      if (plan === null) continue;
+      if (plan === "object-data") {
+        state.blocked.add(attr.value.trim());
+        continue;
+      }
+      const value = attr.value;
+      jobs.push(
+        (async () => {
+          let replaced = null;
+          if (plan === "srcset") replaced = await rewriteSrcset(value, baseRelDir, state);
+          else if (plan === "css") replaced = await processCss(value, baseRelDir, state, 0, /* @__PURE__ */ new Set());
+          else if (plan === "iframe-src") replaced = await handleIframeSrc(value, baseRelDir, state);
+          else replaced = await inlineRef(value, baseRelDir, state);
+          if (replaced !== null) attr.replaced = replaced;
+        })()
+      );
+    }
+    await Promise.all(jobs);
+    out2 += serializeTag(tag);
+    pos = tag.end;
+  }
+  return out2;
+};
+var injectBridgePlaceholder = (html) => {
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (head) {
+    const at = head.index + head[0].length;
+    return html.slice(0, at) + BRIDGE_PLACEHOLDER + html.slice(at);
+  }
+  const htmlTag = /<html(?:\s[^>]*)?>/i.exec(html);
+  const anchor = htmlTag ?? /<!doctype[^>]*>/i.exec(html);
+  if (anchor) {
+    const at = anchor.index + anchor[0].length;
+    return `${html.slice(0, at)}<head>${BRIDGE_PLACEHOLDER}</head>${html.slice(at)}`;
+  }
+  return BRIDGE_PLACEHOLDER + html;
+};
+var bundleDocument = async (source, entryRel, options) => {
+  const entry = await source.read(entryRel).catch((error) => {
+    if (error instanceof RefBlocked) throw new BundleMissingEntry(entryRel);
+    throw error;
+  });
+  if (entry === null) throw new BundleMissingEntry(entryRel);
+  const designDir = path7.resolve(source.root);
+  const state = {
+    source,
+    designDir,
+    inputs: /* @__PURE__ */ new Map([[entryRel, { size: entry.size, mtimeMs: entry.mtimeMs }]]),
+    inlined: /* @__PURE__ */ new Set(),
+    missing: /* @__PURE__ */ new Set(),
+    blocked: /* @__PURE__ */ new Set(),
+    external: /* @__PURE__ */ new Set(),
+    warnings: [],
+    warned: /* @__PURE__ */ new Set(),
+    docStack: /* @__PURE__ */ new Set([entryRel]),
+    parts: {
+      provider: partPicturesFor(designDir),
+      count: 0,
+      pages: /* @__PURE__ */ new Map(),
+      drawn: /* @__PURE__ */ new Map(),
+      revs: /* @__PURE__ */ new Map(),
+      svgBytes: 0,
+      deadline: Date.now() + (options.partsTimeMs ?? PART_PICTURES_TIME_MS)
+    },
+    markSources: options.mode === "render"
+  };
+  let html = await processHtml(entry.bytes.toString("utf8"), dirOfRel(entryRel), state);
+  if (options.mode === "render") html = injectBridgePlaceholder(html);
+  const bytes = Buffer.byteLength(html, "utf8");
+  if (bytes > RENDER_DOC_MAX_BYTES) throw new BundleTooLarge(bytes);
+  return {
+    html,
+    inputs: [...state.inputs.entries()].map(([rel, meta]) => ({ rel, ...meta })),
+    parts: [...state.parts.revs.entries()].map(([slug, rev]) => ({ slug, rev })),
+    missing: [...state.missing],
+    blocked: [...state.blocked],
+    external: [...state.external],
+    warnings: state.warnings
+  };
+};
+var readFileSafe = (file) => readFile4(file).catch(() => null);
+var statSafe = (file) => stat2(file).catch(() => null);
+var createLiveFileSource = (designDir) => {
+  const resolveContained = async (rel) => {
+    try {
+      return await resolveInside(designDir, rel.split("/").filter((part) => part !== "" && part !== "."));
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "bad-path") throw new RefBlocked(rel);
+      return null;
+    }
+  };
+  return {
+    root: designDir,
+    async read(rel) {
+      const real = await resolveContained(rel);
+      if (real === null) return null;
+      const [bytes, info] = await Promise.all([readFileSafe(real), statSafe(real)]);
+      if (bytes === null || info === null || !info.isFile()) return null;
+      return { bytes, size: info.size, mtimeMs: info.mtimeMs };
+    },
+    async stat(rel) {
+      const real = await resolveContained(rel);
+      if (real === null) return null;
+      const info = await statSafe(real);
+      if (info === null || !info.isFile()) return null;
+      return { size: info.size, mtimeMs: info.mtimeMs };
+    }
+  };
+};
+
+// src/service/versions.ts
+import { createHash as createHash7, randomBytes as randomBytes3 } from "node:crypto";
+
+// src/shared/board/media-sniff.ts
+var BOARD_MEDIA_MIME = Object.freeze({
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  mp4: "video/mp4",
+  webm: "video/webm"
+});
+var BOARD_MEDIA_EXTENSION = Object.freeze({
+  png: "png",
+  jpeg: "jpg",
+  webp: "webp",
+  gif: "gif",
+  avif: "avif",
+  svg: "svg",
+  mp4: "mp4",
+  webm: "webm"
+});
+var MB = 1024 * 1024;
+var EBML_MASTER_READ_MAX = 256 * 1024;
+
+// src/service/artifacts/store.ts
+import { lstat as lstat4, mkdir as mkdir5, readdir as readdir3 } from "node:fs/promises";
 import path9 from "node:path";
+
+// src/service/store.ts
+import { createHash as createHash6, randomBytes as randomBytes2 } from "node:crypto";
+import { lstat as lstat3, mkdir as mkdir4, open as open3, readdir as readdir2, readFile as readFile5, rename as rename2, stat as stat3 } from "node:fs/promises";
+import path8 from "node:path";
+
+// src/shared/screen-ops.ts
+var SCREENS_CAP_MESSAGE = `A canvas holds up to ${SCREENS_MAX} screens.`;
+var FLOW_CAP_MESSAGE = `A flow holds up to ${FLOW_STEPS_MAX} steps.`;
+var ROW_CAP_MESSAGE = `A row holds up to ${ROW_SCREENS_MAX} screens.`;
+
+// src/service/store.ts
+var readCopyRecord = async (designDir) => {
+  const folder = await lstat3(path8.join(designDir, COPY_DIR)).catch(() => null);
+  if (folder === null) return { kind: "absent" };
+  if (!folder.isDirectory()) return { kind: "invalid" };
+  return readCopyRecordIn(path8.join(designDir, COPY_DIR));
+};
+var readCopyRecordIn = async (copyDir) => {
+  const file = path8.join(copyDir, COPY_JSON_FILE);
+  const info = await lstat3(file).catch(() => null);
+  if (info === null) return { kind: "absent" };
+  if (!info.isFile() || info.size > COPY_JSON_MAX_BYTES) return { kind: "invalid" };
+  let bytes;
+  try {
+    const handle = await open3(file, "r");
+    try {
+      const buffer = Buffer.alloc(COPY_JSON_MAX_BYTES + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead > COPY_JSON_MAX_BYTES) return { kind: "invalid" };
+      bytes = buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    if (error.code === "ENOENT") return { kind: "absent" };
+    throw error;
+  }
+  const record3 = parseCopyRecordText(bytes.toString("utf8"));
+  return record3 === null ? { kind: "invalid" } : { kind: "ok", record: record3, bytes };
+};
+var DESIGN_JSON_BUSY_MESSAGE = "Another program is using this file. Close it and try again.";
+var timestampOf = (date) => {
+  const two = (n3) => String(n3).padStart(2, "0");
+  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
+};
+var mintCommentId = (existing) => {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const id2 = `c_${randomBytes2(6).toString("hex")}`;
+    if (!existing.has(id2)) return id2;
+  }
+  throw new ApiError("conflict", "The comment could not be saved. Please try again.");
+};
+var moveToTrash = async (root, slug, dir, at) => {
+  const trashRoot = await resolveInside(root, [".trash"]);
+  await mkdir4(trashRoot, { recursive: true });
+  const stamp2 = timestampOf(at);
+  let target = path8.join(trashRoot, `${slug}-${stamp2}`);
+  for (let suffix = 2; await exists(target); suffix += 1) target = path8.join(trashRoot, `${slug}-${stamp2}-${suffix}`);
+  await rename2(dir, target);
+  return target;
+};
+var exists = async (target) => {
+  try {
+    await stat3(target);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// src/service/artifacts/store.ts
+var SUMMARY_BUDGET_MS = 5e3;
+var RENAME_ATTEMPTS2 = 5;
+var RENAME_RETRY_MS2 = 25;
+var NOT_AN_ITEM = "That item does not exist.";
+var seedState = (type, created) => ({
+  version: 1,
+  type,
+  created,
+  brief: "",
+  sessionId: null,
+  projectDirectory: null,
+  provisional: true,
+  comments: []
+});
+var finalOf = (state) => {
+  if (state.provisional !== true) return state;
+  const next = { ...state };
+  delete next.provisional;
+  return next;
+};
+var assertChamberFolder = async (dir) => {
+  const info = await lstat4(path9.join(dir, ".chamber")).catch(() => null);
+  if (info === null) return "absent";
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    throw new ApiError("invalid", "This item's .chamber is not a folder, so Design Chamber can't save its state. Ask the agent to remove it.");
+  }
+  return "folder";
+};
+var writeStateText = async (dir, text6) => {
+  const chamber = path9.join(dir, ".chamber");
+  if (await assertChamberFolder(dir) === "absent") {
+    try {
+      await mkdir5(chamber);
+    } catch (error) {
+      const code = error.code;
+      if (code === "ENOENT") throw new ApiError("not-found", NOT_AN_ITEM);
+      if (code !== "EEXIST") throw error;
+    }
+  }
+  const target = await resolvePlainTarget(dir, ARTIFACT_STATE_FILE.split("/"), { allowAbsent: true });
+  await writeFileAtomic(target, text6, { createDirs: false });
+};
+var readStateFile = async (dir) => {
+  const read2 = await readPlainBounded(dir, ARTIFACT_STATE_FILE.split("/"), ARTIFACT_STATE_MAX_BYTES);
+  if (read2.kind === "absent") return { kind: "absent" };
+  const raw = plainJsonOf(read2);
+  const state = raw === void 0 ? null : parseArtifactState(raw);
+  return state === null ? { kind: "unusable" } : { kind: "ok", raw, state };
+};
+var readArtifactState = async (dir) => {
+  const file = await readStateFile(dir);
+  return file.kind === "ok" ? file.state : null;
+};
+var stateObjectOf = (read2, next, comments) => {
+  const now = next;
+  if (read2.stateRaw === null || read2.diskState === null) return comments === null ? now : { ...now, comments };
+  const was = read2.diskState;
+  const out2 = { ...read2.stateRaw };
+  for (const key of /* @__PURE__ */ new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (key === "comments") continue;
+    const value = now[key];
+    if (value === void 0) delete out2[key];
+    else if (JSON.stringify(value) !== JSON.stringify(was[key])) out2[key] = value;
+  }
+  if (comments !== null) out2.comments = comments;
+  return out2;
+};
+var rawCommentsOf = (raw, before, after) => {
+  const managed = new Map(before.map((comment) => [comment.id, comment]));
+  const next = new Map(after.map((comment) => [comment.id, comment]));
+  const out2 = [];
+  const handled = /* @__PURE__ */ new Set();
+  for (const entry of raw !== null && Array.isArray(raw.comments) ? raw.comments : []) {
+    const id2 = parseTypedComment(entry)?.id;
+    if (id2 === void 0 || !managed.has(id2) || handled.has(id2)) {
+      out2.push(entry);
+      continue;
+    }
+    handled.add(id2);
+    const comment = next.get(id2);
+    if (comment === void 0) continue;
+    out2.push(comment === managed.get(id2) ? entry : { ...entry, ...comment });
+  }
+  for (const comment of after) if (!managed.has(comment.id)) out2.push(comment);
+  return out2;
+};
+var commentAnchorInput = (item) => {
+  const { parseAnchor, parseAnchorInput } = item.adapter;
+  if (item.spec.capabilities.comments !== "type-anchor" || parseAnchor === void 0 || parseAnchorInput === void 0) throw new ApiError("conflict", unsupportedMessage(item.spec));
+  return parseAnchorInput;
+};
+var typedCommentsOf = (adapter, comments) => {
+  const parse = adapter.parseAnchor;
+  if (parse === void 0) return [...comments];
+  const kept = [];
+  for (const comment of comments) {
+    const anchor = parse(comment.anchor);
+    if (anchor !== null) kept.push({ ...comment, anchor });
+  }
+  return kept;
+};
+var NO_COMMENT = "That comment does not exist.";
+var isoOf = (ms) => new Date(ms).toISOString();
+var createArtifactStore = (options) => {
+  const { settings, log, hub } = options;
+  const registry = options.registry ?? createArtifactRegistry(void 0, productionAdapters());
+  const types = registry.types;
+  const now = options.now ?? (() => /* @__PURE__ */ new Date());
+  const classify = createFolderClassifier(types);
+  const locks = /* @__PURE__ */ new Map();
+  const withLock = async (slug, fn) => {
+    const prev = locks.get(slug) ?? Promise.resolve();
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const chain = prev.catch(() => void 0).then(() => gate);
+    locks.set(slug, chain);
+    await prev.catch(() => void 0);
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (locks.get(slug) === chain) locks.delete(slug);
+    }
+  };
+  const locate = async (slug) => {
+    assertSlug(slug);
+    const root = settings.root();
+    if (!await isDirectory(root)) throw new ApiError("not-found", NOT_AN_ITEM);
+    const dir = await resolveInside(root, [slug]);
+    if (!await isDirectory(dir)) throw new ApiError("not-found", NOT_AN_ITEM);
+    return { slug, dir, folder: await classify(dir, slug) };
+  };
+  const specOf = (type) => {
+    const spec = artifactTypeOf(type, types);
+    if (spec === void 0) throw new ApiError("internal", `Design Chamber has no entry for the type "${type}".`);
+    return spec;
+  };
+  const adapterOf = (type) => {
+    const adapter = registry.adapterOf(type);
+    if (adapter === void 0) throw new ApiError("internal", `Design Chamber has no service part for the type "${type}".`);
+    return adapter;
+  };
+  const knownOrThrow = (located) => {
+    const { folder } = located;
+    if (folder.as === "artifact") return { as: "artifact", slug: located.slug, dir: located.dir, type: folder.type, spec: specOf(folder.type), adapter: adapterOf(folder.type) };
+    if (folder.as === "unknown") throw new ApiError("conflict", unknownItemMessage(folder.reason));
+    throw new ApiError("not-found", NOT_AN_ITEM);
+  };
+  const summarize = async (adapter, dir, state, slug) => {
+    try {
+      return await adapter.summarize(dir, state, AbortSignal.timeout(SUMMARY_BUDGET_MS));
+    } catch (error) {
+      log.warn("artifacts.summarize-failed", { slug, error: error instanceof Error ? error.message : String(error) });
+      return { pending: false, counts: [], warnings: [{ code: "summary-failed", message: "Design Chamber couldn't read this item's files just now." }] };
+    }
+  };
+  const unknownSummary = async (slug, dir, folder) => {
+    const info = await lstat4(dir).catch(() => null);
+    return { slug, type: "unknown", declared: folder.declared, title: folder.title, reason: folder.reason, updated: isoOf(info?.mtimeMs ?? 0) };
+  };
+  const readItem = async (located) => {
+    const { slug, dir } = located;
+    const facts = await folderFactsOf(dir);
+    const folder = classifyFolder(facts, slug, types);
+    if (folder.as === "unknown") return { as: "unknown", summary: await unknownSummary(slug, dir, folder) };
+    if (folder.as !== "artifact" || facts.artifactJson === null || !("text" in facts.artifactJson)) throw new ApiError("not-found", NOT_AN_ITEM);
+    const artifactText = facts.artifactJson.text;
+    const artifactTime = isoOf((await lstat4(path9.join(dir, ARTIFACT_JSON_FILE)).catch(() => null))?.mtimeMs ?? now().getTime());
+    const stateFile = await readStateFile(dir);
+    const diskState = stateFile.kind === "ok" ? stateFile.state : null;
+    const stateRaw = stateFile.kind === "ok" ? stateFile.raw : null;
+    const stateUnusable = stateFile.kind === "unusable";
+    const warnings = [...folder.parsed.warnings];
+    let type = folder.type;
+    let state = diskState ?? seedState(folder.type, artifactTime);
+    if (diskState !== null && diskState.type !== folder.type) {
+      const kept = artifactTypeOf(diskState.type, types);
+      const keptAdapter = kept !== void 0 && kept.contract === "artifact-json" ? registry.adapterOf(kept.id) : void 0;
+      if (kept === void 0 || keptAdapter === void 0) {
+        const title = stripDisplayControls(folder.parsed.contract.title).trim();
+        return { as: "unknown", summary: { slug, type: "unknown", declared: diskState.type, title: title === "" ? null : title, reason: "newer", updated: artifactTime } };
+      }
+      const pending = (await summarize(keptAdapter, dir, diskState, slug)).pending;
+      if (pending && diskState.comments.length === 0) {
+        state = { ...diskState, type: folder.type };
+      } else {
+        type = kept.id;
+        state = diskState;
+        warnings.push({
+          code: "type-changed",
+          field: "type",
+          message: `artifact.json says "${folder.type}", but this item is a ${kept.name.one} and stays one. Ask the agent to put "type": "${kept.id}" back.`
+        });
+      }
+    }
+    const spec = specOf(type);
+    const adapter = adapterOf(type);
+    const typeFacts = await summarize(adapter, dir, state, slug);
+    return { as: "known", read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime } };
+  };
+  const thumbOf = (slug) => {
+    try {
+      return options.thumbnails?.peek(slug) ?? { state: "unavailable", key: null };
+    } catch {
+      return { state: "unavailable", key: null };
+    }
+  };
+  const summaryOf = (read2) => ({
+    slug: read2.slug,
+    type: read2.type,
+    title: read2.parsed.contract.title,
+    created: read2.state.created,
+    updated: read2.parsed.contract.updated ?? read2.artifactTime,
+    pending: read2.facts.pending,
+    sessionId: read2.state.sessionId,
+    projectDirectory: read2.state.projectDirectory,
+    openComments: read2.state.comments.filter((comment) => comment.status === "open").length,
+    thumb: thumbOf(read2.slug),
+    facts: read2.facts,
+    warnings: read2.warnings
+  });
+  const readKnown = async (slug) => {
+    const located = await locate(slug);
+    knownOrThrow(located);
+    const item = await readItem(located);
+    if (item.as === "unknown") throw new ApiError("conflict", unknownItemMessage(item.summary.reason));
+    return item.read;
+  };
+  const assertStateUsable = async (read2) => {
+    if (!read2.stateUnusable) return;
+    await assertChamberFolder(read2.dir);
+    throw new ApiError("conflict", `Design Chamber can\u2019t read this ${read2.spec.name.one.toLowerCase()}\u2019s saved comments and chat link, so it left them as they are. A newer Design Chamber may have saved them.`);
+  };
+  const saveState = async (read2, next, comments = null) => {
+    await assertStateUsable(read2);
+    const name = read2.spec.name.one.toLowerCase();
+    const value = stateObjectOf(read2, next, comments);
+    let text6 = serializeJson(value);
+    if (Buffer.byteLength(text6) > ARTIFACT_STATE_MAX_BYTES) text6 = `${JSON.stringify(value)}
+`;
+    if (Buffer.byteLength(text6) > ARTIFACT_STATE_MAX_BYTES) throw new ApiError("conflict", `This ${name}\u2019s comments are too long to save. Shorten or delete some.`);
+    await writeStateText(read2.dir, text6);
+  };
+  const commentsOf = (read2) => typedCommentsOf(read2.adapter, read2.state.comments);
+  const changeComments = async (slug, change) => {
+    const outcome = await withLock(slug, async () => {
+      const read2 = await readKnown(slug);
+      commentAnchorInput(read2);
+      await assertStateUsable(read2);
+      const next = change(read2.state.comments, read2);
+      if (next.comments !== null) await saveState(read2, read2.state, rawCommentsOf(read2.stateRaw, read2.state.comments, next.comments));
+      return next;
+    });
+    if (outcome.comments !== null) hub?.emit({ slug, kind: "comments" });
+    return outcome.answer;
+  };
+  const indexOrThrow = (comments, id2) => {
+    const index = comments.findIndex((comment) => comment.id === id2);
+    if (index === -1) throw new ApiError("not-found", NO_COMMENT);
+    return index;
+  };
+  const renameFile = async (read2, title, updated) => {
+    let text6 = read2.artifactText;
+    for (let tries = 0; tries < RENAME_ATTEMPTS2; tries += 1) {
+      const parsed = parseArtifactJson(text6, read2.slug);
+      if (!parsed.ok) throw new ApiError("conflict", UNREADABLE_ITEM_MESSAGE);
+      const next = serializeJson({ ...parsed.raw, title, updated });
+      const file = await resolvePlainTarget(read2.dir, [ARTIFACT_JSON_FILE]);
+      if (await replaceFileIfUnchanged(file, text6, next)) return;
+      await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS2 * (tries + 1)));
+      const again = await readPlainBounded(read2.dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
+      if (again.kind === "absent") throw new ApiError("not-found", NOT_AN_ITEM);
+      if (again.kind !== "ok") throw new ApiError("conflict", UNREADABLE_ITEM_MESSAGE);
+      text6 = again.text;
+    }
+    log.warn("artifacts.rename-busy", { slug: read2.slug, message: "artifact.json kept changing or stayed locked; the rename was refused." });
+    throw new ApiError("conflict", DESIGN_JSON_BUSY_MESSAGE);
+  };
+  const reconcile2 = async (slug) => {
+    if (!isSlug(slug)) return;
+    await withLock(slug, async () => {
+      let read2;
+      try {
+        const located = await locate(slug);
+        if (located.folder.as !== "artifact") return;
+        const item = await readItem(located);
+        if (item.as === "unknown") return;
+        read2 = item.read;
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "not-found") return;
+        throw error;
+      }
+      if (read2.stateUnusable || read2.diskState !== null && read2.state === read2.diskState) return;
+      if (read2.diskState === null) log.info("artifacts.state-seeded", { slug, message: "An item the agent made was picked up." });
+      else log.info("artifacts.type-switched", { slug, message: `The agent changed this item to a ${read2.spec.name.one} before writing its content.` });
+      try {
+        await saveState(read2, read2.state);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "not-found") return;
+        throw error;
+      }
+    });
+  };
+  const unsubscribe = hub?.subscribe((event) => {
+    const slug = event.slug;
+    if (slug === null || event.kind !== "added" && event.kind !== "design" && event.kind !== "files") return;
+    reconcile2(slug).catch((error) => {
+      log.warn("artifacts.reconcile-failed", { slug, error: error instanceof Error ? error.message : String(error) });
+    });
+  }) ?? (() => void 0);
+  return {
+    registry,
+    locate,
+    withLock,
+    async assertKnownType(slug) {
+      const located = await locate(slug);
+      if (located.folder.as === "design") return { as: "design", slug, dir: located.dir };
+      const known = knownOrThrow(located);
+      const disk = await readArtifactState(located.dir);
+      if (disk === null || disk.type === known.type) return known;
+      const item = await readItem(located);
+      if (item.as === "unknown") throw new ApiError("conflict", unknownItemMessage(item.summary.reason));
+      return { ...known, type: item.read.type, spec: item.read.spec, adapter: item.read.adapter };
+    },
+    async list() {
+      const root = settings.root();
+      const entries = await readdir3(root, { withFileTypes: true }).catch((error) => {
+        const code = error.code;
+        if (code === "EPERM" || code === "EACCES") throw new ApiError("bad-path", folderErrorSentence(error, root));
+        return null;
+      });
+      if (entries === null) return [];
+      const out2 = [];
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".") || !isSlug(entry.name)) continue;
+        const slug = entry.name;
+        const dir = path9.join(root, slug);
+        try {
+          const folder = await classify(dir, slug);
+          if (folder.as === "unknown") out2.push(await unknownSummary(slug, dir, folder));
+          else if (folder.as === "artifact") {
+            const item = await readItem({ slug, dir, folder });
+            out2.push(item.as === "known" ? summaryOf(item.read) : item.summary);
+          }
+        } catch (error) {
+          log.warn("artifacts.list-entry-failed", { slug, error: error instanceof Error ? error.message : String(error) });
+        }
+      }
+      return out2.sort((a, b) => a.updated === b.updated ? a.slug.localeCompare(b.slug) : b.updated.localeCompare(a.updated));
+    },
+    async summary(slug) {
+      const located = await locate(slug);
+      if (located.folder.as === "unknown") return unknownSummary(slug, located.dir, located.folder);
+      knownOrThrow(located);
+      const item = await readItem(located);
+      return item.as === "known" ? summaryOf(item.read) : item.summary;
+    },
+    async detail(slug) {
+      const read2 = await readKnown(slug);
+      return { slug, path: read2.dir, summary: summaryOf(read2), contract: read2.parsed.contract, comments: commentsOf(read2) };
+    },
+    reconcile: reconcile2,
+    async patch(slug, body) {
+      const nowIso = now().toISOString();
+      const read2 = await withLock(slug, async () => {
+        const current = await readKnown(slug);
+        if (body.title !== void 0 && !current.spec.capabilities.rename) throw new ApiError("conflict", unsupportedMessage(current.spec));
+        if (body.sessionId !== void 0 && !current.spec.capabilities.linkedChat) throw new ApiError("conflict", unsupportedMessage(current.spec));
+        let state = finalOf(current.state);
+        if (body.sessionId !== void 0) state = { ...state, sessionId: body.sessionId };
+        if (body.projectDirectory !== void 0) state = { ...state, projectDirectory: body.projectDirectory };
+        if (current.diskState === null || JSON.stringify(state) !== JSON.stringify(current.diskState)) await saveState(current, state);
+        if (body.title !== void 0) await renameFile(current, body.title, nowIso);
+        return readKnown(slug);
+      });
+      hub?.emit({ slug, kind: "design" });
+      return summaryOf(read2);
+    },
+    async linkIfUnlinked(slug, sessionId, marker) {
+      const outcome = await withLock(slug, async () => {
+        const known = knownOrThrow(await locate(slug));
+        const saved = await readArtifactState(known.dir);
+        if (saved !== null && saved.sessionId !== null) return "has-chat";
+        const read2 = await readKnown(slug);
+        if (!read2.spec.capabilities.linkedChat) throw new ApiError("conflict", unsupportedMessage(read2.spec));
+        await assertStateUsable(read2);
+        if (read2.state.sessionId !== null) return "has-chat";
+        if (chipMarkerOf(read2.state.created) !== marker) return "other-design";
+        await saveState(read2, { ...finalOf(read2.state), sessionId });
+        return "linked";
+      });
+      if (outcome === "linked") hub?.emit({ slug, kind: "design" });
+      return outcome;
+    },
+    async trash(slug) {
+      const trashedTo = await withLock(slug, async () => {
+        const located = await locate(slug);
+        const known = knownOrThrow(located);
+        if (!known.spec.capabilities.trash) throw new ApiError("conflict", unsupportedMessage(known.spec));
+        return moveToTrash(settings.root(), slug, located.dir, now());
+      });
+      hub?.emit({ slug, kind: "removed" });
+      return trashedTo;
+    },
+    async addComment(slug, input) {
+      const created = now().toISOString();
+      return changeComments(slug, (comments, read2) => {
+        const anchor = read2.adapter.parseAnchor?.(input.anchor) ?? null;
+        if (anchor === null) throw new ApiError("bad-request", `That is not a place on this ${read2.spec.name.one.toLowerCase()} a comment can go.`);
+        if (comments.length >= COMMENTS_MAX) {
+          throw new ApiError("conflict", `This ${read2.spec.name.one.toLowerCase()} already carries ${COMMENTS_MAX} comments. Resolve or delete some before adding more.`);
+        }
+        const comment = { id: mintCommentId(new Set(comments.map((entry) => entry.id))), anchor, body: input.body, status: "open", created, sentAt: null, sentVersion: null };
+        return { comments: [...comments, comment], answer: comment };
+      });
+    },
+    async updateComment(slug, id2, patch) {
+      return changeComments(slug, (comments) => {
+        const index = indexOrThrow(comments, id2);
+        const current = comments[index];
+        const updated = {
+          ...current,
+          ...patch.body !== void 0 ? { body: patch.body } : {},
+          ...patch.status !== void 0 ? { status: patch.status } : {}
+        };
+        return { comments: comments.map((comment, position) => position === index ? updated : comment), answer: updated };
+      });
+    },
+    async deleteComment(slug, id2) {
+      await changeComments(slug, (comments) => {
+        indexOrThrow(comments, id2);
+        return { comments: comments.filter((comment) => comment.id !== id2), answer: void 0 };
+      });
+    },
+    async markSent(slug, ids, version) {
+      const sentAt = now().toISOString();
+      return changeComments(slug, (comments) => {
+        const wanted = new Set(ids);
+        const found = [];
+        const next = comments.map((comment) => {
+          if (!wanted.has(comment.id)) return comment;
+          const sent = { ...comment, status: "sent", sentAt, sentVersion: version };
+          found.push(sent);
+          return sent;
+        });
+        return { comments: found.length > 0 ? next : null, answer: found };
+      });
+    },
+    async itemDirs() {
+      const root = settings.root();
+      const entries = await readdir3(root, { withFileTypes: true }).catch(() => []);
+      const dirs = [];
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".") || !isSlug(entry.name)) continue;
+        const dir = path9.join(root, entry.name);
+        const folder = await classify(dir, entry.name).catch(() => null);
+        if (folder !== null && (folder.as === "artifact" || folder.as === "unknown")) dirs.push(await resolveInside(root, [entry.name]));
+      }
+      return dirs;
+    },
+    dispose: unsubscribe
+  };
+};
+
+// src/service/whiteboard/letter-case.ts
+import { readdir as readdir4 } from "node:fs/promises";
+import path10 from "node:path";
+var CASE_SCAN_ENTRIES_MAX = 2e3;
+var nameIn = (listing, name) => {
+  if (listing === null) return null;
+  const shown3 = listing.slice(0, CASE_SCAN_ENTRIES_MAX);
+  if (shown3.includes(name)) return name;
+  const wanted = name.toLowerCase();
+  return shown3.find((entry) => entry.toLowerCase() === wanted) ?? null;
+};
+var createDiskNames = (dir, readNames = readdir4) => {
+  const listings = /* @__PURE__ */ new Map();
+  const listingOf = (folder) => {
+    const known = listings.get(folder);
+    if (known !== void 0) return known;
+    const listing = readNames(folder).catch(() => null);
+    listings.set(folder, listing);
+    return listing;
+  };
+  return async (rel) => {
+    const [first = "", ...steps] = rel.split("/");
+    const named2 = [first];
+    for (const step of steps) {
+      const found = nameIn(await listingOf(path10.join(dir, ...named2)), step);
+      if (found === null) return null;
+      named2.push(found);
+    }
+    return named2.join("/");
+  };
+};
+var createLetterCase = (dir, readNames) => {
+  const diskName = createDiskNames(dir, readNames);
+  return async (rel) => {
+    const found = await diskName(rel);
+    return found === null ? "unknown" : found === rel ? "exact" : "case";
+  };
+};
+
+// src/service/versions-index.ts
+var INDEX_READ_MAX_BYTES = 64 * 1024 * 1024;
+var DAMAGED_KEEP_MS = 30 * 24 * 60 * 60 * 1e3;
+var isSafeRel = (rel) => rel !== "" && !rel.includes("\0") && !rel.includes("\\") && !rel.startsWith("/") && !/^[A-Za-z]:/.test(rel) && rel.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+
+// src/service/versions.ts
+var sha256 = (bytes) => createHash7("sha256").update(bytes).digest("hex");
+var EMPTY_TREE_HASH = sha256("");
+var treeHashOf = (files) => sha256(
+  Object.keys(files).sort().map((rel) => `${rel}\0${files[rel] ?? ""}
+`).join("")
+);
+var VERSION_BYTES_WORDS = `${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
+var VERSION_FILES_WORDS = `${SNAPSHOT_FILES_MAX.toLocaleString("en-US")} files`;
+var SNAPSHOT_CAPS_TEXT = `more than ${VERSION_FILES_WORDS} or ${VERSION_BYTES_WORDS}`;
+var LINKED_MEDIA_MAX = BOARD_MEDIA_BYTES_MAX * 1.1;
+var MEDIA_CAPS_TEXT = `more than ${Math.round(LINKED_MEDIA_MAX / (1024 * 1024))} MB`;
+
+// src/service/self-writes.ts
+import { createHash as createHash8 } from "node:crypto";
+import { readFile as readFile6, stat as stat4 } from "node:fs/promises";
+import path11 from "node:path";
 var keyOf = (slug, rel) => `${slug}\0${rel}`;
-var sha256Of2 = (bytes) => createHash6("sha256").update(bytes).digest("hex");
+var sha256Of2 = (bytes) => createHash8("sha256").update(bytes).digest("hex");
 var createSelfWrites = () => {
   const entries = /* @__PURE__ */ new Map();
   const remember2 = (key, entry) => {
@@ -26574,22 +26798,22 @@ var createSelfWrites = () => {
     async isEcho(slug, rel, dir) {
       const entry = entries.get(keyOf(slug, rel));
       if (entry === void 0) return false;
-      const file = path9.join(dir, rel);
+      const file = path11.join(dir, rel);
       if (entry.sha256 === null) {
-        return stat3(file).then(
+        return stat4(file).then(
           () => false,
           (error) => error.code === "ENOENT"
         );
       }
       let info;
       try {
-        info = await stat3(file);
+        info = await stat4(file);
       } catch {
         return false;
       }
       if (entry.size !== null && info.size !== entry.size) return false;
       try {
-        return sha256Of2(await readFile5(file)) === entry.sha256;
+        return sha256Of2(await readFile6(file)) === entry.sha256;
       } catch {
         return false;
       }
@@ -27444,7 +27668,7 @@ var BOARD_SAVE_TOO_LARGE_MESSAGE = "That change would make the board bigger than
 var BOARD_FACTS_SEGMENTS = [".chamber", "board-facts.json"];
 var BOARD_FACTS_MAX_BYTES = 4096;
 var MEDIA_SCAN_ENTRIES_MAX = BOARD_MEDIA_FILES_MAX * 3;
-var sha256Of3 = (bytes) => createHash7("sha256").update(bytes).digest("hex");
+var sha256Of3 = (bytes) => createHash9("sha256").update(bytes).digest("hex");
 var codeOf2 = (error) => error?.code;
 var readBoardFile = async (dir, maxBytes = BOARD_FILE_BYTES_MAX) => {
   let file;
@@ -27456,7 +27680,7 @@ var readBoardFile = async (dir, maxBytes = BOARD_FILE_BYTES_MAX) => {
     return error instanceof ApiError ? { kind: "link" } : { kind: "unreadable" };
   }
   try {
-    const handle = await open3(file, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+    const handle = await open4(file, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
     try {
       const info = await handle.stat();
       if (!info.isFile()) return { kind: "link" };
@@ -27500,7 +27724,7 @@ var isCount3 = (value) => typeof value === "number" && Number.isFinite(value) &&
 var readBoardFacts = async (dir) => {
   try {
     const file = await resolvePlainTarget(dir, BOARD_FACTS_SEGMENTS);
-    const handle = await open3(file, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
+    const handle = await open4(file, constants2.O_RDONLY | (constants2.O_NOFOLLOW ?? 0));
     try {
       const info = await handle.stat();
       if (!info.isFile() || info.size > BOARD_FACTS_MAX_BYTES) return null;
@@ -27519,8 +27743,8 @@ var readBoardFacts = async (dir) => {
 };
 
 // src/service/whiteboard/check.ts
-import { lstat as lstat7, open as open8 } from "node:fs/promises";
-import path15 from "node:path";
+import { lstat as lstat9, open as open9 } from "node:fs/promises";
+import path16 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/shared/board/route.ts
@@ -28173,8 +28397,8 @@ var KNOWN_COLOURS = /* @__PURE__ */ new Set([...BLOCK_COLOURS, ...INK_COLOURS]);
 var badPathOf = (layers) => {
   for (const [l, layer] of (Array.isArray(layers) ? layers : []).entries()) {
     if (!isRecord7(layer) || layer.visible === false || !Array.isArray(layer.paths)) continue;
-    for (const [p, path33] of layer.paths.entries()) {
-      const d = isRecord7(path33) ? str2(path33.d) : void 0;
+    for (const [p, path34] of layer.paths.entries()) {
+      const d = isRecord7(path34) ? str2(path34.d) : void 0;
       if (d === void 0) continue;
       const read2 = parsePathData(d);
       if (!read2.ok) return `Layer ${l + 1}, path ${p + 1}: ${read2.error}`;
@@ -28691,7 +28915,7 @@ var IMPORTED_STATE_READ_MAX = 1024 * 1024;
 var systemSelfWritesKey = (id2) => `${SYSTEMS_DIR}/${id2}`;
 
 // src/service/staged-uploads.ts
-import { constants as constants4, lstat as lstat4, mkdir as mkdir5, open as open4, readdir as readdir3, unlink } from "node:fs/promises";
+import { constants as constants4, lstat as lstat6, mkdir as mkdir7, open as open5, readdir as readdir6, unlink } from "node:fs/promises";
 var STAGED_BUSY = "Another data file is still uploading. Wait a moment and try again.";
 var STAGED_MEDIA_BUSY = "Other files are still uploading. Wait a moment and try again.";
 var STAGED_MEDIA_TOO_LARGE = `That file is larger than the ${SYSTEM_VIDEO_MAX_BYTES / (1024 * 1024)} MB Design Chamber takes for a video, PDF or picture.`;
@@ -28712,13 +28936,13 @@ var PURPOSES = {
 var NO_FOLLOW = constants4.O_NOFOLLOW ?? 0;
 
 // src/service/systems/store.ts
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat as lstat6, mkdir as mkdir6, open as open7, readdir as readdir6, realpath as realpath2, stat as stat5 } from "node:fs/promises";
-import path12 from "node:path";
+import { lstat as lstat8, mkdir as mkdir8, open as open8, readdir as readdir9, realpath as realpath2, stat as stat6 } from "node:fs/promises";
+import path14 from "node:path";
 
 // src/service/systems/asset-groups.ts
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 
 // src/shared/file-name.ts
 var DEVICE_STEM2 = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
@@ -28791,21 +29015,21 @@ var pdfPagesOf = async (rels, keyOf2, read2) => {
       continue;
     }
     const count2 = countPdfPages(content);
-    remember(known ?? createHash8("sha256").update(content).digest("hex"), count2);
+    remember(known ?? createHash10("sha256").update(content).digest("hex"), count2);
     pages[rel] = count2;
   }
   return pages;
 };
 
 // src/service/systems/proposal-record.ts
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat as lstat5, open as open6, readdir as readdir5 } from "node:fs/promises";
-import path11 from "node:path";
+import { lstat as lstat7, open as open7, readdir as readdir8 } from "node:fs/promises";
+import path13 from "node:path";
 
 // src/service/discovery.ts
-import { open as open5, readdir as readdir4, stat as stat4 } from "node:fs/promises";
-import path10 from "node:path";
+import { open as open6, readdir as readdir7, stat as stat5 } from "node:fs/promises";
+import path12 from "node:path";
 var DEFAULT_DISCOVERY_LIMITS = Object.freeze({
   depth: DISCOVERY_DEPTH_MAX,
   entries: DISCOVERY_ENTRIES_MAX,
@@ -28822,7 +29046,7 @@ var shouldDescend = (name, keepHidden) => {
   if (SKIP_DIRS.has(lower)) return false;
   return !lower.startsWith(".") || keepHidden.has(lower);
 };
-var listDir = (abs) => readdir4(abs, { withFileTypes: true }).catch(() => null);
+var listDir = (abs) => readdir7(abs, { withFileTypes: true }).catch(() => null);
 var walk = async (root, options) => {
   const keepHidden = options.keepHidden ?? /* @__PURE__ */ new Set();
   const list2 = options.list ?? listDir;
@@ -28841,7 +29065,7 @@ var walk = async (root, options) => {
       if (entries > options.entries) return { files, truncated: true, entries };
       const rel = dir.rel === "" ? dirent.name : `${dir.rel}/${dirent.name}`;
       if (dirent.isDirectory()) {
-        const abs = path10.join(dir.abs, dirent.name);
+        const abs = path12.join(dir.abs, dirent.name);
         if (dir.depth < options.depth && shouldDescend(dirent.name, keepHidden) && options.skipDir?.(abs, rel) !== true) queue.push({ abs, rel, depth: dir.depth + 1 });
       } else if (dirent.isFile()) {
         files.push(rel);
@@ -28853,7 +29077,7 @@ var walk = async (root, options) => {
 var readHead = async (file, maxBytes) => {
   let handle;
   try {
-    handle = await open5(file, "r");
+    handle = await open6(file, "r");
     const { size: size2 } = await handle.stat();
     const buffer = Buffer.alloc(Math.min(size2, maxBytes));
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
@@ -29054,10 +29278,10 @@ var discoverProjectRules = async (projectDirectory, options = {}) => {
   const limits = { ...DEFAULT_DISCOVERY_LIMITS, ...options.limits };
   if (projectDirectory === null || projectDirectory === void 0 || projectDirectory.trim() === "") return noProject("no project folder was given");
   const directory = projectDirectory;
-  if (!path10.isAbsolute(directory)) return noProject("the project folder path is not absolute", directory);
-  if (path10.parse(directory).root === directory) return noProject("the project folder is a drive or filesystem root", directory);
+  if (!path12.isAbsolute(directory)) return noProject("the project folder path is not absolute", directory);
+  if (path12.parse(directory).root === directory) return noProject("the project folder is a drive or filesystem root", directory);
   if (options.designsRoot !== void 0 && isInsideOrEqual2(options.designsRoot, directory)) return noProject("this chat is working in the Designs folder, not in a project", directory);
-  const info = await stat4(directory).catch((error) => error);
+  const info = await stat5(directory).catch((error) => error);
   if (info instanceof Error) {
     const reason = info.code === "ENOENT" ? "the folder does not exist" : `the folder cannot be read (${info.code ?? "unknown error"})`;
     return { ...noProject(reason, directory), state: "unreadable" };
@@ -29074,7 +29298,7 @@ var discoverProjectRules = async (projectDirectory, options = {}) => {
       truncated = true;
       return null;
     }
-    return readHead(path10.join(directory, ...relative.split("/")), limits.fileBytes);
+    return readHead(path12.join(directory, ...relative.split("/")), limits.fileBytes);
   };
   const docs = files.filter((file) => designDocWhy(file) !== null).sort(bySpot);
   const docSources = docs.map((file) => ({ path: file, kind: "design-doc", why: designDocWhy(file) ?? "design document" }));
@@ -29130,7 +29354,7 @@ var discoverProjectRules = async (projectDirectory, options = {}) => {
   const ordered2 = [...docSources, ...tokenSources, ...agentSources].filter((source) => !seen.has(source.path) && seen.add(source.path));
   const breakpoints = mergeBreakpoints(screens, media);
   const { designsRoot } = options;
-  const insideDesigns = (relative) => designsRoot !== void 0 && isInsideOrEqual2(designsRoot, path10.join(directory, ...relative.split("/")));
+  const insideDesigns = (relative) => designsRoot !== void 0 && isInsideOrEqual2(designsRoot, path12.join(directory, ...relative.split("/")));
   return {
     state: "scanned",
     directory,
@@ -29172,7 +29396,7 @@ var REASONS = [
   "preview-secret"
 ];
 var HEX64 = /^[0-9a-f]{64}$/;
-var sha256Of4 = (data) => createHash9("sha256").update(data).digest("hex");
+var sha256Of4 = (data) => createHash11("sha256").update(data).digest("hex");
 var isObj2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isIsoText = (value) => typeof value === "string" && value.length <= 40 && !Number.isNaN(Date.parse(value));
 var text4 = (value) => typeof value === "string" && value.length <= SENTENCE_MAX ? value : null;
@@ -29219,10 +29443,10 @@ var readPlainFile = async (dir, segments, max) => {
   } catch {
     return { kind: "not-plain" };
   }
-  const info = await lstat5(file).catch(() => null);
+  const info = await lstat7(file).catch(() => null);
   if (info === null) return { kind: "absent" };
   if (!info.isFile()) return { kind: "not-plain" };
-  const handle = await open6(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)).catch(() => null);
+  const handle = await open7(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)).catch(() => null);
   if (handle === null) return { kind: "not-plain" };
   try {
     const buffer = Buffer.alloc(max + 1);
@@ -29258,16 +29482,16 @@ var proposalDirOf = async (systemDir) => {
   } catch {
     return null;
   }
-  const info = await lstat5(dir).catch(() => null);
-  if (info === null || !info.isDirectory() || !samePath2(dir, path11.join(systemDir, PROPOSAL_DIR))) return null;
+  const info = await lstat7(dir).catch(() => null);
+  if (info === null || !info.isDirectory() || !samePath2(dir, path13.join(systemDir, PROPOSAL_DIR))) return null;
   return dir;
 };
 var listFiles = async (dir) => {
   const out2 = [];
   let budget = PROPOSAL_ENTRIES_MAX;
   const walk2 = async (rel, depth) => {
-    const abs = rel === "" ? dir : path11.join(dir, ...rel.split("/"));
-    const entries = (await readdir5(abs, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    const abs = rel === "" ? dir : path13.join(dir, ...rel.split("/"));
+    const entries = (await readdir8(abs, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
       if (budget <= 0) return;
       budget -= 1;
@@ -29309,11 +29533,11 @@ var NAME_CONTROL = "A design system name can't hold line breaks or control chara
 var nameTaken = (existing) => `You already have a system called ${existing}.`;
 var reservedSentence = (id2) => `This folder is named ${id2}, which Design Chamber keeps for itself. Rename the folder to use it.`;
 var FOLDER_UNREADABLE = `${SYSTEM_UNREADABLE_PREFIX} Its folder can't be opened.`;
-var repoLabelOf = (directory) => path12.basename(directory) || directory;
+var repoLabelOf = (directory) => path14.basename(directory) || directory;
 var WRITE_OUTSIDE_ROOT_MESSAGE = "Design Chamber stopped a write outside your Designs folder. Nothing was changed.";
 var guardSystemWrite = async (root, target, id2, log) => {
-  const rootReal = await realpath2(root).catch(() => path12.resolve(root));
-  if (isInsideOrEqual2(rootReal, target) || isInsideOrEqual2(path12.resolve(root), target)) return;
+  const rootReal = await realpath2(root).catch(() => path14.resolve(root));
+  if (isInsideOrEqual2(rootReal, target) || isInsideOrEqual2(path14.resolve(root), target)) return;
   log.error("systems.write-outside-root", { system: id2 });
   throw new ApiError("internal", WRITE_OUTSIDE_ROOT_MESSAGE);
 };
@@ -29339,13 +29563,13 @@ var swatchesOf = (tokens) => {
 };
 var isRealDirectory = async (target) => {
   try {
-    const info = await lstat6(target);
+    const info = await lstat8(target);
     return info.isDirectory() && !info.isSymbolicLink();
   } catch {
     return false;
   }
 };
-var timestampOf = (date) => {
+var timestampOf2 = (date) => {
   const two = (n3) => String(n3).padStart(2, "0");
   return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
 };
@@ -29369,7 +29593,7 @@ var mintSystemId = (name, taken) => {
   throw new ApiError("conflict", "Too many design systems share this name. Choose a different name.");
 };
 var readBounded = async (file, max) => {
-  const handle = await open7(file, "r");
+  const handle = await open8(file, "r");
   try {
     const buffer = Buffer.alloc(max + 1);
     let filled = 0;
@@ -29384,7 +29608,7 @@ var readBounded = async (file, max) => {
   }
 };
 var sha256OfFile = (file) => new Promise((resolve, reject) => {
-  const hash = createHash10("sha256");
+  const hash = createHash12("sha256");
   createReadStream(file).on("data", (chunk2) => hash.update(chunk2)).on("error", reject).on("end", () => resolve(hash.digest("hex")));
 });
 var createSystemStore = (deps) => {
@@ -29426,21 +29650,21 @@ var createSystemStore = (deps) => {
     return realpath2(root).catch(() => root);
   };
   const systemsDirOf = async (root) => {
-    const dir2 = path12.join(root, SYSTEMS_DIR);
+    const dir2 = path14.join(root, SYSTEMS_DIR);
     return await isRealDirectory(dir2) ? dir2 : null;
   };
   const systemIds = async (root) => {
     const systemsDir = await systemsDirOf(root);
     if (systemsDir === null) return [];
-    const entries = await readdir6(systemsDir, { withFileTypes: true });
+    const entries = await readdir9(systemsDir, { withFileTypes: true });
     return entries.filter((entry) => entry.isDirectory() && SYSTEM_ID_PATTERN.test(entry.name)).map((entry) => entry.name).sort();
   };
   const dir = async (id2) => {
     if (typeof id2 !== "string" || !SYSTEM_ID_PATTERN.test(id2)) throw new ApiError("bad-slug", "That is not a design system id.");
     const root = settings.root();
     if (!await isDirectory(root)) throw gone();
-    const lexical = path12.join(await realpath2(root), SYSTEMS_DIR, id2);
-    if (!await isRealDirectory(path12.dirname(lexical)) || !await isRealDirectory(lexical)) throw gone();
+    const lexical = path14.join(await realpath2(root), SYSTEMS_DIR, id2);
+    if (!await isRealDirectory(path14.dirname(lexical)) || !await isRealDirectory(lexical)) throw gone();
     const real = await resolveInside(root, [SYSTEMS_DIR, id2]);
     if (!samePath2(real, lexical)) throw gone();
     return lexical;
@@ -29499,10 +29723,10 @@ var createSystemStore = (deps) => {
   };
   const filesDirOf = async (systemDir, state) => {
     if (state.home?.kind !== "repo") return systemDir;
-    const lexical = path12.join(systemDir, "snapshot");
+    const lexical = path14.join(systemDir, "snapshot");
     const real = await resolveInside(systemDir, ["snapshot"]);
     if (!samePath2(real, lexical)) throw new ApiError("invalid", LINK_SENTENCE);
-    const info = await lstat6(lexical).catch(() => null);
+    const info = await lstat8(lexical).catch(() => null);
     if (info === null) return lexical;
     if (!info.isDirectory()) throw new ApiError("invalid", LINK_SENTENCE);
     return lexical;
@@ -29522,8 +29746,8 @@ var createSystemStore = (deps) => {
     const tree = {};
     let budget = CONTENT_ENTRIES_MAX;
     const walk2 = async (relDir, depth) => {
-      const absDir = relDir === "" ? filesDir : path12.join(filesDir, ...relDir.split("/"));
-      const entries = (await readdir6(absDir, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      const absDir = relDir === "" ? filesDir : path14.join(filesDir, ...relDir.split("/"));
+      const entries = (await readdir9(absDir, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
       for (const entry of entries) {
         if (budget <= 0) return;
         if (entry.name.startsWith(".") || isAtomicTempName(entry.name)) continue;
@@ -29533,8 +29757,8 @@ var createSystemStore = (deps) => {
         if (entry.isDirectory()) {
           if (depth < CONTENT_DEPTH_MAX) await walk2(rel, depth + 1);
         } else if (entry.isFile()) {
-          const abs = path12.join(absDir, entry.name);
-          const info = await stat5(abs).catch(() => null);
+          const abs = path14.join(absDir, entry.name);
+          const info = await stat6(abs).catch(() => null);
           if (info === null) continue;
           files.push({ rel, bytes: info.size });
           const hash = await hashOf(abs, info).catch(() => null);
@@ -29660,7 +29884,7 @@ var createSystemStore = (deps) => {
     depth: detail.depth
   });
   const blankSummary = async (root, id2, unreadable2) => {
-    const systemDir = path12.join(root, SYSTEMS_DIR, id2);
+    const systemDir = path14.join(root, SYSTEMS_DIR, id2);
     const { state } = await readStateOf(systemDir, id2).catch(() => ({ state: parseSystemState(null, id2, now().toISOString()) }));
     return {
       id: id2,
@@ -29693,7 +29917,7 @@ var createSystemStore = (deps) => {
       ids = await systemIds(root);
     } catch (error) {
       const code = error.code;
-      if (code === "EPERM" || code === "EACCES") throw new ApiError("bad-path", folderErrorSentence(error, path12.join(root, SYSTEMS_DIR)));
+      if (code === "EPERM" || code === "EACCES") throw new ApiError("bad-path", folderErrorSentence(error, path14.join(root, SYSTEMS_DIR)));
       throw error;
     }
     const rows = [];
@@ -29820,9 +30044,9 @@ var createSystemStore = (deps) => {
   });
   refreshIndex();
   const ensureSystemsDir = async (root) => {
-    const systemsDir = path12.join(root, SYSTEMS_DIR);
+    const systemsDir = path14.join(root, SYSTEMS_DIR);
     try {
-      await mkdir6(systemsDir);
+      await mkdir8(systemsDir);
     } catch (error) {
       if (error.code !== "EEXIST") throw new ApiError("bad-path", folderErrorSentence(error, systemsDir));
     }
@@ -29832,10 +30056,10 @@ var createSystemStore = (deps) => {
   };
   const moveToTrash2 = async (root, id2, systemDir) => {
     const trashRoot = await resolveInside(root, [".trash"]);
-    await mkdir6(trashRoot, { recursive: true });
-    const stamp2 = timestampOf(now());
-    let target = path12.join(trashRoot, `system.${id2}-${stamp2}`);
-    for (let suffix = 2; await lstat6(target).then(() => true, () => false); suffix += 1) target = path12.join(trashRoot, `system.${id2}-${stamp2}-${suffix}`);
+    await mkdir8(trashRoot, { recursive: true });
+    const stamp2 = timestampOf2(now());
+    let target = path14.join(trashRoot, `system.${id2}-${stamp2}`);
+    for (let suffix = 2; await lstat8(target).then(() => true, () => false); suffix += 1) target = path14.join(trashRoot, `system.${id2}-${stamp2}-${suffix}`);
     await renameWithRetry(systemDir, target);
     return target;
   };
@@ -29845,25 +30069,25 @@ var createSystemStore = (deps) => {
     if (repoHome !== void 0 && (seed !== void 0 || input.code !== void 0)) throw new Error("systems: a repo-home create takes no seed.");
     const name = checkSystemName(input.name);
     try {
-      await mkdir6(settings.root(), { recursive: true });
+      await mkdir8(settings.root(), { recursive: true });
     } catch (error) {
       throw new ApiError("bad-path", folderErrorSentence(error, settings.root()));
     }
     const id2 = await withLock(CREATE_LOCK, async () => {
       const root = await realRootOf();
       const systemsDir = await ensureSystemsDir(root);
-      const entries = await readdir6(systemsDir, { withFileTypes: true });
+      const entries = await readdir9(systemsDir, { withFileTypes: true });
       const ids = entries.filter((entry) => entry.isDirectory() && SYSTEM_ID_PATTERN.test(entry.name)).map((entry) => entry.name);
       if (ids.filter((one) => !isReservedSystemId(one)).length >= SYSTEMS_MAX) throw new ApiError("conflict", SYSTEMS_CAP_MESSAGE);
       for (const other of ids) {
-        const { state } = await readStateOf(path12.join(systemsDir, other), other);
+        const { state } = await readStateOf(path14.join(systemsDir, other), other);
         if (foldName(state.name) === foldName(name)) throw new ApiError("conflict", nameTaken(state.name));
       }
       const minted = mintSystemId(name, new Set(entries.map((entry) => entry.name.toLowerCase())));
       await options.beforeMake?.(minted);
-      const systemDir = path12.join(systemsDir, minted);
+      const systemDir = path14.join(systemsDir, minted);
       try {
-        await mkdir6(systemDir);
+        await mkdir8(systemDir);
       } catch (error) {
         if (error.code === "EEXIST") throw new ApiError("conflict", "A design system with that name appeared while this one was being made. Try again.");
         throw new ApiError("bad-path", folderErrorSentence(error, systemDir));
@@ -29915,7 +30139,7 @@ var createSystemStore = (deps) => {
         if (name === state.name) return false;
         const others = (await systemIds(await realRootOf())).filter((other) => other !== id2);
         for (const other of others) {
-          const { state: otherState } = await readStateOf(path12.join(path12.dirname(systemDir), other), other);
+          const { state: otherState } = await readStateOf(path14.join(path14.dirname(systemDir), other), other);
           if (foldName(otherState.name) === foldName(name)) throw new ApiError("conflict", nameTaken(otherState.name));
         }
         next = { ...state, name };
@@ -29988,7 +30212,7 @@ var createSystemStore = (deps) => {
         });
         clearedSettings = { default: clearDefault, pins: removedPins.length };
         if (clearDefault) notices.push(`${name} was deleted, so it is no longer your default.`);
-        for (const pin of removedPins) notices.push(`${name} was deleted, so it is no longer pinned for ${path12.basename(pin.directory) || pin.directory}.`);
+        for (const pin of removedPins) notices.push(`${name} was deleted, so it is no longer pinned for ${path14.basename(pin.directory) || pin.directory}.`);
       } catch (error) {
         log.warn("systems.settings-clear-failed", { id: id2, error: error instanceof Error ? error.message : String(error) });
       }
@@ -30166,11 +30390,6 @@ var checkAsset = (name, kind, bytes) => {
   return meta;
 };
 var u32be = (bytes, at) => (bytes[at] ?? 0) * 16777216 + ((bytes[at + 1] ?? 0) << 16 | (bytes[at + 2] ?? 0) << 8 | (bytes[at + 3] ?? 0));
-
-// src/service/versions-index.ts
-var INDEX_READ_MAX_BYTES = 64 * 1024 * 1024;
-var DAMAGED_KEEP_MS = 30 * 24 * 60 * 60 * 1e3;
-var isSafeRel = (rel) => rel !== "" && !rel.includes("\0") && !rel.includes("\\") && !rel.startsWith("/") && !/^[A-Za-z]:/.test(rel) && rel.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 
 // src/service/check/analyze.ts
 var WIDE_MAX = 20;
@@ -30404,6 +30623,235 @@ var printPageFindings = (probe, where, pageHeight, pages) => {
   return findings;
 };
 
+// src/service/check/cdp.ts
+import { spawn } from "node:child_process";
+var CdpError = class extends Error {
+  method;
+  constructor(method, message) {
+    super(`${method}: ${message}`);
+    this.name = "CdpError";
+    this.method = method;
+  }
+};
+var CdpUnavailable = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CdpUnavailable";
+  }
+};
+var CdpTimeout = class extends CdpError {
+  constructor(method, message) {
+    super(method, message);
+    this.name = "CdpTimeout";
+  }
+};
+var encodeMessage = (message) => Buffer.from(`${JSON.stringify(message)}\0`, "utf8");
+var createFrameParser = (onMessage) => {
+  let pending = Buffer.alloc(0);
+  return (chunk2) => {
+    pending = pending.length === 0 ? chunk2 : Buffer.concat([pending, chunk2]);
+    for (; ; ) {
+      const end = pending.indexOf(0);
+      if (end < 0) return;
+      const text6 = pending.subarray(0, end).toString("utf8");
+      pending = pending.subarray(end + 1);
+      if (text6 !== "") onMessage(text6);
+    }
+  };
+};
+var OFFLINE_NETWORK_ARGS = [
+  "--host-resolver-rules=MAP * ~NOTFOUND",
+  "--proxy-server=http://dc-check.invalid:1",
+  "--proxy-bypass-list=<-loopback>",
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+  "--webrtc-ip-handling-policy=disable_non_proxied_udp"
+];
+var checkBrowserArgs = (input) => [
+  "--headless=new",
+  "--disable-gpu",
+  "--no-first-run",
+  "--no-default-browser-check",
+  "--hide-scrollbars",
+  "--mute-audio",
+  "--disable-extensions",
+  "--disable-background-networking",
+  "--disable-component-update",
+  "--disable-sync",
+  "--disable-default-apps",
+  "--password-store=basic",
+  "--use-mock-keychain",
+  "--remote-debugging-pipe",
+  ...OFFLINE_NETWORK_ARGS,
+  ...input.platform === "linux" && input.isRoot ? ["--no-sandbox"] : [],
+  `--user-data-dir=${input.join(input.workDir, "profile")}`,
+  "about:blank"
+];
+var launchOpenOptions = (launch, timeoutMs) => ({
+  timeoutMs,
+  ...launch?.signal ? { signal: launch.signal } : {},
+  ...launch?.launchBudgetMs !== void 0 ? { launchBudgetMs: launch.launchBudgetMs } : {}
+});
+var DEFAULT_COMMAND_TIMEOUT_MS = 15e3;
+var CLOSE_GRACE_MS = 1500;
+var DEFAULT_LAUNCH_BUDGET_MS = 6e4;
+var killTree = (child, platform) => {
+  const { pid } = child;
+  try {
+    if (platform !== "win32" && pid !== void 0) process.kill(-pid, "SIGKILL");
+    else child.kill("SIGKILL");
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+    }
+  }
+};
+var openCdp = async (browserPath, args, options) => {
+  const platform = process.platform;
+  if (options.signal?.aborted === true) throw new CdpUnavailable("The launch was cancelled.");
+  const child = (options.spawnImpl ?? spawn)(browserPath, args, {
+    stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+    detached: platform !== "win32",
+    windowsHide: true
+  });
+  const toBrowser = child.stdio[3];
+  const fromBrowser = child.stdio[4];
+  let exited = false;
+  const exitListeners = /* @__PURE__ */ new Set();
+  const pending = /* @__PURE__ */ new Map();
+  const eventListeners = /* @__PURE__ */ new Map();
+  let seq = 0;
+  const failAll = (reason) => {
+    for (const [id2, entry] of pending) {
+      clearTimeout(entry.timer);
+      entry.reject(new CdpUnavailable(reason));
+      pending.delete(id2);
+    }
+  };
+  const markExited = () => {
+    if (exited) return;
+    exited = true;
+    failAll("The browser closed.");
+    for (const listener of exitListeners) listener();
+  };
+  child.on("error", () => markExited());
+  child.on("exit", () => markExited());
+  toBrowser?.on("error", () => void 0);
+  fromBrowser?.on("error", () => void 0);
+  const parse = createFrameParser((text6) => {
+    let message;
+    try {
+      message = JSON.parse(text6);
+    } catch {
+      return;
+    }
+    if (typeof message !== "object" || message === null) return;
+    const record3 = message;
+    if (typeof record3.id === "number") {
+      const entry = pending.get(record3.id);
+      if (entry === void 0) return;
+      pending.delete(record3.id);
+      clearTimeout(entry.timer);
+      if (record3.error !== void 0) entry.reject(new CdpError(entry.method, String(record3.error.message ?? "failed")));
+      else entry.resolve(record3.result ?? {});
+      return;
+    }
+    if (typeof record3.method === "string") {
+      const listeners = eventListeners.get(record3.method);
+      if (listeners === void 0) return;
+      const event = {
+        method: record3.method,
+        params: typeof record3.params === "object" && record3.params !== null ? record3.params : {},
+        ...typeof record3.sessionId === "string" ? { sessionId: record3.sessionId } : {}
+      };
+      for (const listener of [...listeners]) listener(event);
+    }
+  });
+  fromBrowser?.on("data", parse);
+  const session = {
+    send(method, params = {}, sendOptions = {}) {
+      if (exited || toBrowser === null || toBrowser === void 0) return Promise.reject(new CdpUnavailable("The browser closed."));
+      seq += 1;
+      const id2 = seq;
+      const timeoutMs = sendOptions.timeoutMs ?? options.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(id2);
+          reject(new CdpTimeout(method, `no answer in ${timeoutMs} ms`));
+        }, timeoutMs);
+        pending.set(id2, { method, resolve, reject, timer });
+        toBrowser.write(encodeMessage({ id: id2, method, params, ...sendOptions.sessionId ? { sessionId: sendOptions.sessionId } : {} }), (error) => {
+          if (error) {
+            clearTimeout(timer);
+            pending.delete(id2);
+            reject(new CdpUnavailable("The browser closed."));
+          }
+        });
+      });
+    },
+    on(method, listener) {
+      const set = eventListeners.get(method) ?? /* @__PURE__ */ new Set();
+      set.add(listener);
+      eventListeners.set(method, set);
+      return () => set.delete(listener);
+    },
+    onExit(listener) {
+      exitListeners.add(listener);
+      return () => exitListeners.delete(listener);
+    },
+    get exited() {
+      return exited;
+    },
+    async close() {
+      if (!exited) {
+        await session.send("Browser.close", {}, { timeoutMs: CLOSE_GRACE_MS }).catch(() => void 0);
+        await new Promise((resolve) => {
+          if (exited) return resolve();
+          const timer = setTimeout(resolve, CLOSE_GRACE_MS);
+          const off = session.onExit(() => {
+            clearTimeout(timer);
+            off();
+            resolve();
+          });
+        });
+      }
+      killTree(child, platform);
+      try {
+        toBrowser?.destroy();
+        fromBrowser?.destroy();
+      } catch {
+      }
+    }
+  };
+  const launchBudgetMs = options.launchBudgetMs ?? DEFAULT_LAUNCH_BUDGET_MS;
+  const launchDeadline = Date.now() + launchBudgetMs;
+  let cancelled = false;
+  const onAbort = () => {
+    cancelled = true;
+    killTree(child, platform);
+    markExited();
+  };
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    for (; ; ) {
+      const remaining = launchDeadline - Date.now();
+      if (remaining <= 0) throw new CdpTimeout("Browser.getVersion", `no answer in ${launchBudgetMs} ms`);
+      try {
+        await session.send("Browser.getVersion", {}, { timeoutMs: Math.min(options.timeoutMs, remaining) });
+        break;
+      } catch (error) {
+        if (exited || !(error instanceof CdpTimeout)) throw error;
+      }
+    }
+  } catch (error) {
+    await session.close();
+    throw new CdpUnavailable(cancelled ? "The launch was cancelled." : error instanceof Error ? error.message : "The browser did not answer.");
+  } finally {
+    options.signal?.removeEventListener("abort", onAbort);
+  }
+  return session;
+};
+
 // src/service/check/render.ts
 var CHECK_CSP = [
   "sandbox allow-scripts",
@@ -30596,8 +31044,8 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
       throw error;
     }
   };
-  const resolveElement = async (path33) => {
-    if (path33.length === 0) return null;
+  const resolveElement = async (path34) => {
+    if (path34.length === 0) return null;
     if (!dom.enabled) {
       dom.enabled = true;
       await page.send("DOM.enable");
@@ -30614,7 +31062,7 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
       if (dom.root === null) return null;
     }
     let scope = dom.root;
-    for (const [step, { selector, index }] of path33.entries()) {
+    for (const [step, { selector, index }] of path34.entries()) {
       if (step > 0) {
         const described = await answered(() => page.send("DOM.describeNode", { nodeId: scope, depth: 1, pierce: true }));
         guard();
@@ -30699,9 +31147,9 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
           guard();
           return rel;
         },
-        forceState: async (path33, states) => {
+        forceState: async (path34, states) => {
           const forced = states.filter((state) => FORCED_STATES.includes(state));
-          const nodeId = await resolveElement(path33);
+          const nodeId = await resolveElement(path34);
           if (nodeId === null) return false;
           if (forced.length > 0 && !dom.fast) {
             await page.send("Animation.setPlaybackRate", { playbackRate: FORCED_PLAYBACK_RATE });
@@ -30715,9 +31163,9 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
           guard();
           return true;
         },
-        animationFrames: async (path33, trigger, clip4, frames) => {
+        animationFrames: async (path34, trigger, clip4, frames) => {
           if (!FORCED_STATES.includes(trigger)) return null;
-          const nodeId = await resolveElement(path33);
+          const nodeId = await resolveElement(path34);
           if (nodeId === null) return null;
           const started2 = [];
           const off = session.on("Animation.animationStarted", (event) => {
@@ -30788,8 +31236,8 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
             await rate(1);
           }
         },
-        computedStyle: async (path33) => {
-          const nodeId = await resolveElement(path33);
+        computedStyle: async (path34) => {
+          const nodeId = await resolveElement(path34);
           if (nodeId === null) return null;
           const computed = await answered(() => page.send("CSS.getComputedStyleForNode", { nodeId }));
           guard();
@@ -31354,47 +31802,8 @@ var drawPage = (page, look, textCache = /* @__PURE__ */ new Map()) => {
   return { page: placed, scene: { ...scene, items, bounds: around(items.map((node) => node.bounds)), faces: facesOf(items) }, boxes };
 };
 
-// src/service/whiteboard/letter-case.ts
-import { readdir as readdir7 } from "node:fs/promises";
-import path13 from "node:path";
-var CASE_SCAN_ENTRIES_MAX = 2e3;
-var nameIn = (listing, name) => {
-  if (listing === null) return null;
-  const shown3 = listing.slice(0, CASE_SCAN_ENTRIES_MAX);
-  if (shown3.includes(name)) return name;
-  const wanted = name.toLowerCase();
-  return shown3.find((entry) => entry.toLowerCase() === wanted) ?? null;
-};
-var createDiskNames = (dir, readNames = readdir7) => {
-  const listings = /* @__PURE__ */ new Map();
-  const listingOf = (folder) => {
-    const known = listings.get(folder);
-    if (known !== void 0) return known;
-    const listing = readNames(folder).catch(() => null);
-    listings.set(folder, listing);
-    return listing;
-  };
-  return async (rel) => {
-    const [first = "", ...steps] = rel.split("/");
-    const named2 = [first];
-    for (const step of steps) {
-      const found = nameIn(await listingOf(path13.join(dir, ...named2)), step);
-      if (found === null) return null;
-      named2.push(found);
-    }
-    return named2.join("/");
-  };
-};
-var createLetterCase = (dir, readNames) => {
-  const diskName = createDiskNames(dir, readNames);
-  return async (rel) => {
-    const found = await diskName(rel);
-    return found === null ? "unknown" : found === rel ? "exact" : "case";
-  };
-};
-
 // src/service/whiteboard/parts.ts
-import path14 from "node:path";
+import path15 from "node:path";
 
 // src/shared/data/as-of.ts
 var asOfLine = (iso2, options) => {
@@ -31510,7 +31919,7 @@ var missingParts = async (boardDir, pages, signal) => {
   const out2 = [];
   const known = /* @__PURE__ */ new Map();
   const partsOf3 = async (slug) => {
-    const dir = path14.join(path14.dirname(path14.resolve(boardDir)), slug);
+    const dir = path15.join(path15.dirname(path15.resolve(boardDir)), slug);
     if (!await isRealFolder(dir)) return "gone";
     const folder = await classifyDir(dir, slug);
     if (folder.as === "unknown") return "unknown";
@@ -31548,7 +31957,7 @@ var HEX_PAINT = /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/;
 var unreadable = async (dir, kind) => {
   const base2 = { file: BOARD_FILE_REL, screen: null, viewport: null };
   if (kind === "absent") return { code: "board-invalid", ...base2, detail: "board.json is missing" };
-  const info = await lstat7(path15.join(dir, BOARD_FILE)).catch(() => null);
+  const info = await lstat9(path16.join(dir, BOARD_FILE)).catch(() => null);
   if (info !== null && info.isFile() && info.size > BOARD_FILE_BYTES_MAX) {
     return { code: "board-cap", ...base2, params: { count: info.size, max: BOARD_FILE_BYTES_MAX }, detail: `board.json is ${Math.ceil(info.size / (1024 * 1024))} MB, over the ${BOARD_FILE_BYTES_MAX / (1024 * 1024)} MB limit` };
   }
@@ -31563,19 +31972,19 @@ var readBoardSource = async (dir) => {
   return { ok: true, text: read2.text, board: parsed.board };
 };
 var fileKey = async (dir) => {
-  const info = await lstat7(path15.join(dir, BOARD_FILE)).catch(() => null);
+  const info = await lstat9(path16.join(dir, BOARD_FILE)).catch(() => null);
   return info === null ? `${dir}|-` : `${dir}|${info.size}|${info.mtimeMs}|${info.ctimeMs}|${info.ino}`;
 };
 var fontCandidates = (given2) => {
   if (given2 !== void 0) return [given2];
-  const here = path15.dirname(fileURLToPath(import.meta.url));
-  return [path15.resolve(here, "..", "panel", "fonts"), path15.resolve(here, "..", "..", "shared", "board", "fonts", "files")];
+  const here = path16.dirname(fileURLToPath(import.meta.url));
+  return [path16.resolve(here, "..", "panel", "fonts"), path16.resolve(here, "..", "..", "shared", "board", "fonts", "files")];
 };
 var readSmallFile = async (file, max) => {
   try {
-    const info = await lstat7(file);
+    const info = await lstat9(file);
     if (!info.isFile() || !(info.size <= max)) return null;
-    const handle = await open8(file, "r");
+    const handle = await open9(file, "r");
     try {
       const buffer = Buffer.alloc(info.size);
       const { bytesRead } = await handle.read(buffer, 0, info.size, 0);
@@ -31593,7 +32002,7 @@ var loadFonts = async (given2) => {
     const fonts = /* @__PURE__ */ new Map();
     const missing = [];
     for (const face of BOARD_FACES) {
-      const bytes = await readSmallFile(path15.join(dir, ...face.file.split("/")), FONT_BYTES_MAX);
+      const bytes = await readSmallFile(path16.join(dir, ...face.file.split("/")), FONT_BYTES_MAX);
       if (bytes === null || !bytes.subarray(0, 4).equals(WOFF2)) missing.push(face.id);
       else fonts.set(face.id, `data:font/woff2;base64,${bytes.toString("base64")}`);
     }
@@ -31629,7 +32038,7 @@ var isMediaRel2 = (value) => typeof value === "string" && value.startsWith("asse
 var headOf = async (dir, rel, length) => {
   try {
     const file = await resolvePlainTarget(dir, rel.split("/"));
-    const handle = await open8(file, "r");
+    const handle = await open9(file, "r");
     try {
       const info = await handle.stat();
       const head = Buffer.alloc(Math.min(length, info.size));
@@ -31815,7 +32224,7 @@ var createWhiteboardCheck = (deps) => {
   const staticPass = async (dir, signal) => {
     const findings = [];
     for (const name of DESIGN_FILES) {
-      if (await lstat7(path15.join(dir, name)).catch(() => null) !== null) findings.push({ code: "board-design-files", file: name, screen: null, viewport: null });
+      if (await lstat9(path16.join(dir, name)).catch(() => null) !== null) findings.push({ code: "board-design-files", file: name, screen: null, viewport: null });
     }
     stopIfAborted(signal);
     const loaded = await load(dir);
@@ -32058,7 +32467,7 @@ var summarizeBoard = async (dir) => {
       return { pending: false, counts: [], warnings: [{ code: "board-too-big", message: "This board's file is bigger than 5 MB, the most a board can hold." }] };
     }
     const facts = await readBoardFacts(dir);
-    const info = await lstat8(path16.join(dir, BOARD_FILE)).catch(() => null);
+    const info = await lstat10(path17.join(dir, BOARD_FILE)).catch(() => null);
     const current = facts !== null && info !== null && info.isFile() && facts.size === info.size && facts.mtimeMs === info.mtimeMs;
     return { pending: false, counts: current ? countsOf(facts.pages, facts.items) : [], warnings: [] };
   }
@@ -32128,536 +32537,206 @@ var CONFLICT_ITEM_MESSAGE = `This folder's design.json says it is not a canvas o
 var unsupportedMessage = (spec) => `${spec.name.many} can't do that in this version of Design Chamber.`;
 var unknownItemMessage = (reason) => reason === "newer" ? NEWER_TYPE_MESSAGE : reason === "unreadable" ? UNREADABLE_ITEM_MESSAGE : CONFLICT_ITEM_MESSAGE;
 
-// src/service/store.ts
-var readCopyRecord = async (designDir) => {
-  const folder = await lstat9(path17.join(designDir, COPY_DIR)).catch(() => null);
-  if (folder === null) return { kind: "absent" };
-  if (!folder.isDirectory()) return { kind: "invalid" };
-  return readCopyRecordIn(path17.join(designDir, COPY_DIR));
+// src/service/chat-claims.ts
+var CLAIM_FILE = /^[0-9a-f]{32}\.json$/;
+var BARRED_CHIPS = [`guest:${CHIP_PROVIDER_ID}:handoff:`, `guest:${CHIP_PROVIDER_ID}:system-build:`];
+var codeOf3 = (error) => error?.code;
+var claimsDir = async (root) => {
+  const dir = path18.join(await resolveInside(root, []), ...CHAT_CLAIMS_SEGMENTS);
+  const info = await lstat11(dir).catch(() => null);
+  if (info === null || !info.isDirectory()) return null;
+  return samePath2(await resolveInside(root, CHAT_CLAIMS_SEGMENTS), dir) ? dir : null;
 };
-var readCopyRecordIn = async (copyDir) => {
-  const file = path17.join(copyDir, COPY_JSON_FILE);
-  const info = await lstat9(file).catch(() => null);
-  if (info === null) return { kind: "absent" };
-  if (!info.isFile() || info.size > COPY_JSON_MAX_BYTES) return { kind: "invalid" };
-  let bytes;
-  try {
-    const handle = await open9(file, "r");
-    try {
-      const buffer = Buffer.alloc(COPY_JSON_MAX_BYTES + 1);
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      if (bytesRead > COPY_JSON_MAX_BYTES) return { kind: "invalid" };
-      bytes = buffer.subarray(0, bytesRead);
-    } finally {
-      await handle.close();
-    }
-  } catch (error) {
-    if (error.code === "ENOENT") return { kind: "absent" };
-    throw error;
+var claimNames = async (dir) => (await readdir10(dir, { withFileTypes: true })).filter((entry) => entry.isFile() && CLAIM_FILE.test(entry.name)).map((entry) => entry.name);
+var removeClaim = async (file) => {
+  await unlink2(file).catch((error) => {
+    if (codeOf3(error) !== "ENOENT") throw error;
+  });
+};
+var leaveChatClaim = async (root, claim, now) => {
+  const { slug, sessionId } = claim;
+  if (!isChatSessionId(sessionId) || !SLUG_PATTERN.test(slug)) return false;
+  const realRoot = await resolveInside(root, []);
+  for (let depth = 1; depth <= CHAT_CLAIMS_SEGMENTS.length; depth += 1) {
+    const segments = CHAT_CLAIMS_SEGMENTS.slice(0, depth);
+    const lexical = path18.join(realRoot, ...segments);
+    if (!samePath2(await resolveInside(root, segments), lexical)) return false;
+    await mkdir9(lexical).catch((error) => {
+      if (codeOf3(error) !== "EEXIST") throw error;
+    });
   }
-  const record3 = parseCopyRecordText(bytes.toString("utf8"));
-  return record3 === null ? { kind: "invalid" } : { kind: "ok", record: record3, bytes };
-};
-var DESIGN_JSON_BUSY_MESSAGE = "Another program is using this file. Close it and try again.";
-var timestampOf2 = (date) => {
-  const two = (n3) => String(n3).padStart(2, "0");
-  return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
-};
-var mintCommentId = (existing) => {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const id2 = `c_${randomBytes3(6).toString("hex")}`;
-    if (!existing.has(id2)) return id2;
+  const dir = await claimsDir(root);
+  if (dir === null) return false;
+  const name = `${createHash13("sha256").update(`${sessionId}\0${slug}`).digest("hex").slice(0, 32)}.json`;
+  const others = (await claimNames(dir)).filter((other) => other !== name);
+  if (others.length >= CHAT_CLAIMS_MAX) {
+    const aged = await Promise.all(others.map(async (other) => ({ other, at: (await stat7(path18.join(dir, other)).catch(() => null))?.mtimeMs ?? 0 })));
+    aged.sort((a, b) => a.at - b.at);
+    for (const { other } of aged.slice(0, others.length - CHAT_CLAIMS_MAX + 1)) await removeClaim(path18.join(dir, other));
   }
-  throw new ApiError("conflict", "The comment could not be saved. Please try again.");
-};
-var moveToTrash = async (root, slug, dir, at) => {
-  const trashRoot = await resolveInside(root, [".trash"]);
-  await mkdir7(trashRoot, { recursive: true });
-  const stamp2 = timestampOf2(at);
-  let target = path17.join(trashRoot, `${slug}-${stamp2}`);
-  for (let suffix = 2; await exists(target); suffix += 1) target = path17.join(trashRoot, `${slug}-${stamp2}-${suffix}`);
-  await rename2(dir, target);
-  return target;
-};
-var exists = async (target) => {
-  try {
-    await stat6(target);
-    return true;
-  } catch {
-    return false;
-  }
+  const content = { v: 1, slug, sessionId, at: now };
+  await writeFileAtomic(path18.join(dir, name), `${JSON.stringify(content)}
+`, { createDirs: false });
+  return true;
 };
 
-// src/service/artifacts/store.ts
-var SUMMARY_BUDGET_MS = 5e3;
-var RENAME_ATTEMPTS2 = 5;
-var RENAME_RETRY_MS2 = 25;
-var NOT_AN_ITEM = "That item does not exist.";
-var seedState = (type, created) => ({
-  version: 1,
-  type,
-  created,
-  brief: "",
-  sessionId: null,
-  projectDirectory: null,
-  provisional: true,
-  comments: []
-});
-var finalOf = (state) => {
-  if (state.provisional !== true) return state;
-  const next = { ...state };
-  delete next.provisional;
-  return next;
+// src/service/check/engine.ts
+import { createHash as createHash18 } from "node:crypto";
+import { lstat as lstat17, mkdtemp as mkdtemp2, readFile as readFile14, rm as rm7 } from "node:fs/promises";
+import os5 from "node:os";
+import path26 from "node:path";
+
+// src/shared/wall-rows.ts
+var rowViewports = (root, viewports) => {
+  const own9 = root.viewports === void 0 ? viewports : viewports.filter((viewport) => root.viewports?.includes(viewport.id));
+  return own9.length > 0 ? [...own9] : [...viewports];
 };
-var assertChamberFolder = async (dir) => {
-  const info = await lstat10(path18.join(dir, ".chamber")).catch(() => null);
-  if (info === null) return "absent";
-  if (!info.isDirectory() || info.isSymbolicLink()) {
-    throw new ApiError("invalid", "This item's .chamber is not a folder, so Design Chamber can't save its state. Ask the agent to remove it.");
+var pickViewport = (options, chosen) => options.find((viewport) => viewport.id === chosen) ?? options[0] ?? null;
+var planDirections = (screens, viewports, chosen) => {
+  const plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
+  const byId = new Map(screens.map((screen) => [screen.id, screen]));
+  for (const group of directionGroups(screens)) {
+    const root = byId.get(group.of);
+    if (root === void 0) continue;
+    const options = rowViewports(root, viewports);
+    const viewport = pickViewport(options, chosen(group.of));
+    if (viewport === null) continue;
+    plan.rows.set(root.id, { root, members: group.members, viewport, options });
+    for (const member of group.members) plan.memberOf.set(member.id, root.id);
   }
-  return "folder";
+  return plan;
 };
-var writeStateText = async (dir, text6) => {
-  const chamber = path18.join(dir, ".chamber");
-  if (await assertChamberFolder(dir) === "absent") {
-    try {
-      await mkdir8(chamber);
-    } catch (error) {
-      const code = error.code;
-      if (code === "ENOENT") throw new ApiError("not-found", NOT_AN_ITEM);
-      if (code !== "EEXIST") throw error;
-    }
-  }
-  const target = await resolvePlainTarget(dir, ARTIFACT_STATE_FILE.split("/"), { allowAbsent: true });
-  await writeFileAtomic(target, text6, { createDirs: false });
-};
-var readStateFile = async (dir) => {
-  const read2 = await readPlainBounded(dir, ARTIFACT_STATE_FILE.split("/"), ARTIFACT_STATE_MAX_BYTES);
-  if (read2.kind === "absent") return { kind: "absent" };
-  const raw = plainJsonOf(read2);
-  const state = raw === void 0 ? null : parseArtifactState(raw);
-  return state === null ? { kind: "unusable" } : { kind: "ok", raw, state };
-};
-var readArtifactState = async (dir) => {
-  const file = await readStateFile(dir);
-  return file.kind === "ok" ? file.state : null;
-};
-var stateObjectOf = (read2, next, comments) => {
-  const now = next;
-  if (read2.stateRaw === null || read2.diskState === null) return comments === null ? now : { ...now, comments };
-  const was = read2.diskState;
-  const out2 = { ...read2.stateRaw };
-  for (const key of /* @__PURE__ */ new Set([...Object.keys(was), ...Object.keys(now)])) {
-    if (key === "comments") continue;
-    const value = now[key];
-    if (value === void 0) delete out2[key];
-    else if (JSON.stringify(value) !== JSON.stringify(was[key])) out2[key] = value;
-  }
-  if (comments !== null) out2.comments = comments;
-  return out2;
-};
-var rawCommentsOf = (raw, before, after) => {
-  const managed = new Map(before.map((comment) => [comment.id, comment]));
-  const next = new Map(after.map((comment) => [comment.id, comment]));
-  const out2 = [];
-  const handled = /* @__PURE__ */ new Set();
-  for (const entry of raw !== null && Array.isArray(raw.comments) ? raw.comments : []) {
-    const id2 = parseTypedComment(entry)?.id;
-    if (id2 === void 0 || !managed.has(id2) || handled.has(id2)) {
-      out2.push(entry);
+var NO_CHOICES = { direction: () => void 0, flow: () => void 0, row: () => void 0 };
+var emptyRowGroups = () => ({ rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() });
+var planRowGroups = (screens, viewports, directions, chosen) => {
+  const plan = emptyRowGroups();
+  for (const group of rowMarkGroups(screens)) {
+    const first = group.members[0];
+    if (first === void 0) continue;
+    const pausedMembers = group.members.filter((member) => directions.rows.has(member.id));
+    if (pausedMembers.length > 0) {
+      for (const member of pausedMembers) plan.paused.set(member.id, { name: group.name });
       continue;
     }
-    handled.add(id2);
-    const comment = next.get(id2);
-    if (comment === void 0) continue;
-    out2.push(comment === managed.get(id2) ? entry : { ...entry, ...comment });
+    if (group.members.length < ROW_SCREENS_MIN) continue;
+    const options = sharedViewports(group.members, viewports);
+    const viewport = pickViewport(options, chosen(group.key));
+    if (viewport === null) continue;
+    const columns = first.row?.columns;
+    plan.rows.set(first.id, { key: group.key, name: group.name, members: group.members, viewport, options, ...columns === void 0 ? {} : { columns } });
+    for (const member of group.members) plan.memberOf.set(member.id, first.id);
   }
-  for (const comment of after) if (!managed.has(comment.id)) out2.push(comment);
-  return out2;
+  return plan;
 };
-var commentAnchorInput = (item) => {
-  const { parseAnchor, parseAnchorInput } = item.adapter;
-  if (item.spec.capabilities.comments !== "type-anchor" || parseAnchor === void 0 || parseAnchorInput === void 0) throw new ApiError("conflict", unsupportedMessage(item.spec));
-  return parseAnchorInput;
-};
-var typedCommentsOf = (adapter, comments) => {
-  const parse = adapter.parseAnchor;
-  if (parse === void 0) return [...comments];
-  const kept = [];
-  for (const comment of comments) {
-    const anchor = parse(comment.anchor);
-    if (anchor !== null) kept.push({ ...comment, anchor });
+var planWall = (screens, viewports, chosen) => {
+  const directions = planDirections(screens, viewports, chosen.direction);
+  const flows = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
+  for (const group of flowGroups(screens)) {
+    const first = group.steps[0];
+    if (first === void 0) continue;
+    const pausedSteps = group.steps.filter((step) => directions.rows.has(step.id));
+    if (pausedSteps.length > 0) {
+      for (const step of pausedSteps) flows.paused.set(step.id, { name: group.name });
+      continue;
+    }
+    if (group.steps.length < FLOW_STEPS_MIN) continue;
+    const options = sharedViewports(group.steps, viewports);
+    const viewport = pickViewport(options, chosen.flow(group.key));
+    if (viewport === null) continue;
+    flows.rows.set(first.id, { key: group.key, name: group.name, steps: group.steps, viewport, options });
+    for (const step of group.steps) flows.stepOf.set(step.id, first.id);
   }
-  return kept;
+  const rowGroups = planRowGroups(screens, viewports, directions, chosen.row);
+  return { directions, flows, rowGroups };
 };
-var NO_COMMENT = "That comment does not exist.";
-var isoOf = (ms) => new Date(ms).toISOString();
-var createArtifactStore = (options) => {
-  const { settings, log, hub } = options;
-  const registry = options.registry ?? createArtifactRegistry(void 0, productionAdapters());
-  const types = registry.types;
-  const now = options.now ?? (() => /* @__PURE__ */ new Date());
-  const classify = createFolderClassifier(types);
-  const locks = /* @__PURE__ */ new Map();
-  const withLock = async (slug, fn) => {
-    const prev = locks.get(slug) ?? Promise.resolve();
-    let release;
-    const gate = new Promise((resolve) => {
-      release = resolve;
-    });
-    const chain = prev.catch(() => void 0).then(() => gate);
-    locks.set(slug, chain);
-    await prev.catch(() => void 0);
-    try {
-      return await fn();
-    } finally {
-      release();
-      if (locks.get(slug) === chain) locks.delete(slug);
+var wallRowPlans = (screens, plan) => {
+  const rows = [];
+  for (const screen of screens) {
+    if (plan.directions.memberOf.has(screen.id)) continue;
+    const flow = plan.flows.rows.get(screen.id);
+    if (flow !== void 0) {
+      rows.push({ kind: "flow", row: flow });
+      continue;
     }
-  };
-  const locate = async (slug) => {
-    assertSlug(slug);
-    const root = settings.root();
-    if (!await isDirectory(root)) throw new ApiError("not-found", NOT_AN_ITEM);
-    const dir = await resolveInside(root, [slug]);
-    if (!await isDirectory(dir)) throw new ApiError("not-found", NOT_AN_ITEM);
-    return { slug, dir, folder: await classify(dir, slug) };
-  };
-  const specOf = (type) => {
-    const spec = artifactTypeOf(type, types);
-    if (spec === void 0) throw new ApiError("internal", `Design Chamber has no entry for the type "${type}".`);
-    return spec;
-  };
-  const adapterOf = (type) => {
-    const adapter = registry.adapterOf(type);
-    if (adapter === void 0) throw new ApiError("internal", `Design Chamber has no service part for the type "${type}".`);
-    return adapter;
-  };
-  const knownOrThrow = (located) => {
-    const { folder } = located;
-    if (folder.as === "artifact") return { as: "artifact", slug: located.slug, dir: located.dir, type: folder.type, spec: specOf(folder.type), adapter: adapterOf(folder.type) };
-    if (folder.as === "unknown") throw new ApiError("conflict", unknownItemMessage(folder.reason));
-    throw new ApiError("not-found", NOT_AN_ITEM);
-  };
-  const summarize = async (adapter, dir, state, slug) => {
-    try {
-      return await adapter.summarize(dir, state, AbortSignal.timeout(SUMMARY_BUDGET_MS));
-    } catch (error) {
-      log.warn("artifacts.summarize-failed", { slug, error: error instanceof Error ? error.message : String(error) });
-      return { pending: false, counts: [], warnings: [{ code: "summary-failed", message: "Design Chamber couldn't read this item's files just now." }] };
+    if (plan.flows.stepOf.has(screen.id)) continue;
+    const group = plan.rowGroups.rows.get(screen.id);
+    if (group !== void 0) {
+      rows.push({ kind: "row", row: group });
+      continue;
     }
-  };
-  const unknownSummary = async (slug, dir, folder) => {
-    const info = await lstat10(dir).catch(() => null);
-    return { slug, type: "unknown", declared: folder.declared, title: folder.title, reason: folder.reason, updated: isoOf(info?.mtimeMs ?? 0) };
-  };
-  const readItem = async (located) => {
-    const { slug, dir } = located;
-    const facts = await folderFactsOf(dir);
-    const folder = classifyFolder(facts, slug, types);
-    if (folder.as === "unknown") return { as: "unknown", summary: await unknownSummary(slug, dir, folder) };
-    if (folder.as !== "artifact" || facts.artifactJson === null || !("text" in facts.artifactJson)) throw new ApiError("not-found", NOT_AN_ITEM);
-    const artifactText = facts.artifactJson.text;
-    const artifactTime = isoOf((await lstat10(path18.join(dir, ARTIFACT_JSON_FILE)).catch(() => null))?.mtimeMs ?? now().getTime());
-    const stateFile = await readStateFile(dir);
-    const diskState = stateFile.kind === "ok" ? stateFile.state : null;
-    const stateRaw = stateFile.kind === "ok" ? stateFile.raw : null;
-    const stateUnusable = stateFile.kind === "unusable";
-    const warnings = [...folder.parsed.warnings];
-    let type = folder.type;
-    let state = diskState ?? seedState(folder.type, artifactTime);
-    if (diskState !== null && diskState.type !== folder.type) {
-      const kept = artifactTypeOf(diskState.type, types);
-      const keptAdapter = kept !== void 0 && kept.contract === "artifact-json" ? registry.adapterOf(kept.id) : void 0;
-      if (kept === void 0 || keptAdapter === void 0) {
-        const title = stripDisplayControls(folder.parsed.contract.title).trim();
-        return { as: "unknown", summary: { slug, type: "unknown", declared: diskState.type, title: title === "" ? null : title, reason: "newer", updated: artifactTime } };
-      }
-      const pending = (await summarize(keptAdapter, dir, diskState, slug)).pending;
-      if (pending && diskState.comments.length === 0) {
-        state = { ...diskState, type: folder.type };
-      } else {
-        type = kept.id;
-        state = diskState;
-        warnings.push({
-          code: "type-changed",
-          field: "type",
-          message: `artifact.json says "${folder.type}", but this item is a ${kept.name.one} and stays one. Ask the agent to put "type": "${kept.id}" back.`
-        });
-      }
-    }
-    const spec = specOf(type);
-    const adapter = adapterOf(type);
-    const typeFacts = await summarize(adapter, dir, state, slug);
-    return { as: "known", read: { slug, dir, type, spec, adapter, parsed: folder.parsed, artifactText, diskState, stateRaw, stateUnusable, state, facts: typeFacts, warnings: [...warnings, ...typeFacts.warnings], artifactTime } };
-  };
-  const thumbOf = (slug) => {
-    try {
-      return options.thumbnails?.peek(slug) ?? { state: "unavailable", key: null };
-    } catch {
-      return { state: "unavailable", key: null };
-    }
-  };
-  const summaryOf = (read2) => ({
-    slug: read2.slug,
-    type: read2.type,
-    title: read2.parsed.contract.title,
-    created: read2.state.created,
-    updated: read2.parsed.contract.updated ?? read2.artifactTime,
-    pending: read2.facts.pending,
-    sessionId: read2.state.sessionId,
-    projectDirectory: read2.state.projectDirectory,
-    openComments: read2.state.comments.filter((comment) => comment.status === "open").length,
-    thumb: thumbOf(read2.slug),
-    facts: read2.facts,
-    warnings: read2.warnings
-  });
-  const readKnown = async (slug) => {
-    const located = await locate(slug);
-    knownOrThrow(located);
-    const item = await readItem(located);
-    if (item.as === "unknown") throw new ApiError("conflict", unknownItemMessage(item.summary.reason));
-    return item.read;
-  };
-  const assertStateUsable = async (read2) => {
-    if (!read2.stateUnusable) return;
-    await assertChamberFolder(read2.dir);
-    throw new ApiError("conflict", `Design Chamber can\u2019t read this ${read2.spec.name.one.toLowerCase()}\u2019s saved comments and chat link, so it left them as they are. A newer Design Chamber may have saved them.`);
-  };
-  const saveState = async (read2, next, comments = null) => {
-    await assertStateUsable(read2);
-    const name = read2.spec.name.one.toLowerCase();
-    const value = stateObjectOf(read2, next, comments);
-    let text6 = serializeJson(value);
-    if (Buffer.byteLength(text6) > ARTIFACT_STATE_MAX_BYTES) text6 = `${JSON.stringify(value)}
-`;
-    if (Buffer.byteLength(text6) > ARTIFACT_STATE_MAX_BYTES) throw new ApiError("conflict", `This ${name}\u2019s comments are too long to save. Shorten or delete some.`);
-    await writeStateText(read2.dir, text6);
-  };
-  const commentsOf = (read2) => typedCommentsOf(read2.adapter, read2.state.comments);
-  const changeComments = async (slug, change) => {
-    const outcome = await withLock(slug, async () => {
-      const read2 = await readKnown(slug);
-      commentAnchorInput(read2);
-      await assertStateUsable(read2);
-      const next = change(read2.state.comments, read2);
-      if (next.comments !== null) await saveState(read2, read2.state, rawCommentsOf(read2.stateRaw, read2.state.comments, next.comments));
-      return next;
-    });
-    if (outcome.comments !== null) hub?.emit({ slug, kind: "comments" });
-    return outcome.answer;
-  };
-  const indexOrThrow = (comments, id2) => {
-    const index = comments.findIndex((comment) => comment.id === id2);
-    if (index === -1) throw new ApiError("not-found", NO_COMMENT);
-    return index;
-  };
-  const renameFile = async (read2, title, updated) => {
-    let text6 = read2.artifactText;
-    for (let tries = 0; tries < RENAME_ATTEMPTS2; tries += 1) {
-      const parsed = parseArtifactJson(text6, read2.slug);
-      if (!parsed.ok) throw new ApiError("conflict", UNREADABLE_ITEM_MESSAGE);
-      const next = serializeJson({ ...parsed.raw, title, updated });
-      const file = await resolvePlainTarget(read2.dir, [ARTIFACT_JSON_FILE]);
-      if (await replaceFileIfUnchanged(file, text6, next)) return;
-      await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS2 * (tries + 1)));
-      const again = await readPlainBounded(read2.dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
-      if (again.kind === "absent") throw new ApiError("not-found", NOT_AN_ITEM);
-      if (again.kind !== "ok") throw new ApiError("conflict", UNREADABLE_ITEM_MESSAGE);
-      text6 = again.text;
-    }
-    log.warn("artifacts.rename-busy", { slug: read2.slug, message: "artifact.json kept changing or stayed locked; the rename was refused." });
-    throw new ApiError("conflict", DESIGN_JSON_BUSY_MESSAGE);
-  };
-  const reconcile2 = async (slug) => {
-    if (!isSlug(slug)) return;
-    await withLock(slug, async () => {
-      let read2;
-      try {
-        const located = await locate(slug);
-        if (located.folder.as !== "artifact") return;
-        const item = await readItem(located);
-        if (item.as === "unknown") return;
-        read2 = item.read;
-      } catch (error) {
-        if (error instanceof ApiError && error.code === "not-found") return;
-        throw error;
-      }
-      if (read2.stateUnusable || read2.diskState !== null && read2.state === read2.diskState) return;
-      if (read2.diskState === null) log.info("artifacts.state-seeded", { slug, message: "An item the agent made was picked up." });
-      else log.info("artifacts.type-switched", { slug, message: `The agent changed this item to a ${read2.spec.name.one} before writing its content.` });
-      try {
-        await saveState(read2, read2.state);
-      } catch (error) {
-        if (error instanceof ApiError && error.code === "not-found") return;
-        throw error;
-      }
-    });
-  };
-  const unsubscribe = hub?.subscribe((event) => {
-    const slug = event.slug;
-    if (slug === null || event.kind !== "added" && event.kind !== "design" && event.kind !== "files") return;
-    reconcile2(slug).catch((error) => {
-      log.warn("artifacts.reconcile-failed", { slug, error: error instanceof Error ? error.message : String(error) });
-    });
-  }) ?? (() => void 0);
-  return {
-    registry,
-    locate,
-    withLock,
-    async assertKnownType(slug) {
-      const located = await locate(slug);
-      if (located.folder.as === "design") return { as: "design", slug, dir: located.dir };
-      const known = knownOrThrow(located);
-      const disk = await readArtifactState(located.dir);
-      if (disk === null || disk.type === known.type) return known;
-      const item = await readItem(located);
-      if (item.as === "unknown") throw new ApiError("conflict", unknownItemMessage(item.summary.reason));
-      return { ...known, type: item.read.type, spec: item.read.spec, adapter: item.read.adapter };
-    },
-    async list() {
-      const root = settings.root();
-      const entries = await readdir9(root, { withFileTypes: true }).catch((error) => {
-        const code = error.code;
-        if (code === "EPERM" || code === "EACCES") throw new ApiError("bad-path", folderErrorSentence(error, root));
-        return null;
-      });
-      if (entries === null) return [];
-      const out2 = [];
-      for (const entry of entries) {
-        if (!entry.isDirectory() || entry.name.startsWith(".") || !isSlug(entry.name)) continue;
-        const slug = entry.name;
-        const dir = path18.join(root, slug);
-        try {
-          const folder = await classify(dir, slug);
-          if (folder.as === "unknown") out2.push(await unknownSummary(slug, dir, folder));
-          else if (folder.as === "artifact") {
-            const item = await readItem({ slug, dir, folder });
-            out2.push(item.as === "known" ? summaryOf(item.read) : item.summary);
-          }
-        } catch (error) {
-          log.warn("artifacts.list-entry-failed", { slug, error: error instanceof Error ? error.message : String(error) });
-        }
-      }
-      return out2.sort((a, b) => a.updated === b.updated ? a.slug.localeCompare(b.slug) : b.updated.localeCompare(a.updated));
-    },
-    async summary(slug) {
-      const located = await locate(slug);
-      if (located.folder.as === "unknown") return unknownSummary(slug, located.dir, located.folder);
-      knownOrThrow(located);
-      const item = await readItem(located);
-      return item.as === "known" ? summaryOf(item.read) : item.summary;
-    },
-    async detail(slug) {
-      const read2 = await readKnown(slug);
-      return { slug, path: read2.dir, summary: summaryOf(read2), contract: read2.parsed.contract, comments: commentsOf(read2) };
-    },
-    reconcile: reconcile2,
-    async patch(slug, body) {
-      const nowIso = now().toISOString();
-      const read2 = await withLock(slug, async () => {
-        const current = await readKnown(slug);
-        if (body.title !== void 0 && !current.spec.capabilities.rename) throw new ApiError("conflict", unsupportedMessage(current.spec));
-        if (body.sessionId !== void 0 && !current.spec.capabilities.linkedChat) throw new ApiError("conflict", unsupportedMessage(current.spec));
-        let state = finalOf(current.state);
-        if (body.sessionId !== void 0) state = { ...state, sessionId: body.sessionId };
-        if (body.projectDirectory !== void 0) state = { ...state, projectDirectory: body.projectDirectory };
-        if (current.diskState === null || JSON.stringify(state) !== JSON.stringify(current.diskState)) await saveState(current, state);
-        if (body.title !== void 0) await renameFile(current, body.title, nowIso);
-        return readKnown(slug);
-      });
-      hub?.emit({ slug, kind: "design" });
-      return summaryOf(read2);
-    },
-    async trash(slug) {
-      const trashedTo = await withLock(slug, async () => {
-        const located = await locate(slug);
-        const known = knownOrThrow(located);
-        if (!known.spec.capabilities.trash) throw new ApiError("conflict", unsupportedMessage(known.spec));
-        return moveToTrash(settings.root(), slug, located.dir, now());
-      });
-      hub?.emit({ slug, kind: "removed" });
-      return trashedTo;
-    },
-    async addComment(slug, input) {
-      const created = now().toISOString();
-      return changeComments(slug, (comments, read2) => {
-        const anchor = read2.adapter.parseAnchor?.(input.anchor) ?? null;
-        if (anchor === null) throw new ApiError("bad-request", `That is not a place on this ${read2.spec.name.one.toLowerCase()} a comment can go.`);
-        if (comments.length >= COMMENTS_MAX) {
-          throw new ApiError("conflict", `This ${read2.spec.name.one.toLowerCase()} already carries ${COMMENTS_MAX} comments. Resolve or delete some before adding more.`);
-        }
-        const comment = { id: mintCommentId(new Set(comments.map((entry) => entry.id))), anchor, body: input.body, status: "open", created, sentAt: null, sentVersion: null };
-        return { comments: [...comments, comment], answer: comment };
-      });
-    },
-    async updateComment(slug, id2, patch) {
-      return changeComments(slug, (comments) => {
-        const index = indexOrThrow(comments, id2);
-        const current = comments[index];
-        const updated = {
-          ...current,
-          ...patch.body !== void 0 ? { body: patch.body } : {},
-          ...patch.status !== void 0 ? { status: patch.status } : {}
-        };
-        return { comments: comments.map((comment, position) => position === index ? updated : comment), answer: updated };
-      });
-    },
-    async deleteComment(slug, id2) {
-      await changeComments(slug, (comments) => {
-        indexOrThrow(comments, id2);
-        return { comments: comments.filter((comment) => comment.id !== id2), answer: void 0 };
-      });
-    },
-    async markSent(slug, ids, version) {
-      const sentAt = now().toISOString();
-      return changeComments(slug, (comments) => {
-        const wanted = new Set(ids);
-        const found = [];
-        const next = comments.map((comment) => {
-          if (!wanted.has(comment.id)) return comment;
-          const sent = { ...comment, status: "sent", sentAt, sentVersion: version };
-          found.push(sent);
-          return sent;
-        });
-        return { comments: found.length > 0 ? next : null, answer: found };
-      });
-    },
-    async itemDirs() {
-      const root = settings.root();
-      const entries = await readdir9(root, { withFileTypes: true }).catch(() => []);
-      const dirs = [];
-      for (const entry of entries) {
-        if (!entry.isDirectory() || entry.name.startsWith(".") || !isSlug(entry.name)) continue;
-        const dir = path18.join(root, entry.name);
-        const folder = await classify(dir, entry.name).catch(() => null);
-        if (folder !== null && (folder.as === "artifact" || folder.as === "unknown")) dirs.push(await resolveInside(root, [entry.name]));
-      }
-      return dirs;
-    },
-    dispose: unsubscribe
-  };
+    if (plan.rowGroups.memberOf.has(screen.id)) continue;
+    const direction = plan.directions.rows.get(screen.id);
+    rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
+  }
+  return rows;
+};
+var rowScreenIdsOf = (plan, rowId) => {
+  const flow = plan.flows.rows.get(rowId);
+  if (flow !== void 0) return flow.steps.map((step) => step.id);
+  const group = plan.rowGroups.rows.get(rowId);
+  if (group !== void 0) return group.members.map((member) => member.id);
+  const direction = plan.directions.rows.get(rowId);
+  if (direction !== void 0) return [direction.root.id, ...direction.members.map((member) => member.id)];
+  return [rowId];
 };
 
-// src/service/versions.ts
-var sha256 = (bytes) => createHash12("sha256").update(bytes).digest("hex");
-var EMPTY_TREE_HASH = sha256("");
-var treeHashOf = (files) => sha256(
-  Object.keys(files).sort().map((rel) => `${rel}\0${files[rel] ?? ""}
-`).join("")
+// src/service/thumbnails.ts
+import { lstat as lstat12, mkdtemp, readdir as readdir11, readFile as readFile9, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile3 } from "node:fs/promises";
+import path20 from "node:path";
+
+// src/service/chrome.ts
+import { existsSync } from "node:fs";
+import os4 from "node:os";
+import path19 from "node:path";
+var win32Candidates = (env) => {
+  const local = env?.LOCALAPPDATA ?? "";
+  return [
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    ...local === "" ? [] : [path19.win32.join(local, "Google", "Chrome", "Application", "chrome.exe")],
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+  ];
+};
+var DARWIN_APPS = ["Google Chrome", "Google Chrome Canary", "Chromium", "Microsoft Edge", "Brave Browser"];
+var darwinCandidates = (homeDir) => DARWIN_APPS.flatMap(
+  (app) => ["/Applications", path19.posix.join(homeDir, "Applications")].map((dir) => path19.posix.join(dir, `${app}.app`, "Contents", "MacOS", app))
 );
-var VERSION_BYTES_WORDS = `${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
-var VERSION_FILES_WORDS = `${SNAPSHOT_FILES_MAX.toLocaleString("en-US")} files`;
-var SNAPSHOT_CAPS_TEXT = `more than ${VERSION_FILES_WORDS} or ${VERSION_BYTES_WORDS}`;
-var LINKED_MEDIA_MAX = BOARD_MEDIA_BYTES_MAX * 1.1;
-var MEDIA_CAPS_TEXT = `more than ${Math.round(LINKED_MEDIA_MAX / (1024 * 1024))} MB`;
+var LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable", "brave-browser"];
+var LINUX_DIRS = ["/usr/bin", "/usr/local/bin"];
+var FLATPAK_IDS = ["com.google.Chrome", "org.chromium.Chromium", "com.microsoft.Edge", "com.brave.Browser"];
+var linuxCandidates = (env, homeDir) => {
+  const pathDirs = (env?.PATH ?? "").split(":").filter((dir) => dir.startsWith("/"));
+  const onPath = LINUX_NAMES.flatMap((name) => pathDirs.map((dir) => path19.posix.join(dir, name)));
+  const literal = LINUX_NAMES.flatMap((name) => LINUX_DIRS.map((dir) => path19.posix.join(dir, name)));
+  const flatpakDirs = ["/var/lib/flatpak/exports/bin", path19.posix.join(homeDir, ".local", "share", "flatpak", "exports", "bin")];
+  const sandboxed = ["/snap/bin/chromium", ...FLATPAK_IDS.flatMap((id2) => flatpakDirs.map((dir) => path19.posix.join(dir, id2)))];
+  return [.../* @__PURE__ */ new Set([...onPath, ...literal, ...sandboxed])];
+};
+var browserCandidates = (host = {}) => {
+  const platform = host.platform ?? process.platform;
+  const env = host.env ?? process.env;
+  const homeDir = host.homeDir ?? os4.homedir();
+  if (platform === "win32") return win32Candidates(env);
+  if (platform === "darwin") return darwinCandidates(homeDir);
+  return linuxCandidates(env, homeDir);
+};
+var resolveBrowser = (settings, probe = existsSync, host = {}) => {
+  const configured = settings.chromePath;
+  if (typeof configured === "string" && configured.trim() !== "") {
+    if (probe(configured)) return { path: configured, source: "setting" };
+  }
+  const found = browserCandidates(host).find((candidate) => probe(candidate));
+  if (found) return { path: found, source: "detected" };
+  return { path: null, source: "none" };
+};
 
 // src/service/layout-file.ts
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 import { createReadStream as createReadStream2 } from "node:fs";
-import { readFile as readFile7, stat as stat7 } from "node:fs/promises";
-var sha2562 = (bytes) => createHash13("sha256").update(bytes).digest("hex");
-var codeOf3 = (error) => error?.code;
+import { readFile as readFile8, stat as stat8 } from "node:fs/promises";
+var sha2562 = (bytes) => createHash14("sha256").update(bytes).digest("hex");
+var codeOf4 = (error) => error?.code;
 var UNREADABLE = { state: "unreadable", reason: "too-large", warnings: [{ code: "layout-unreadable", message: LAYOUT_UNREADABLE_MESSAGE }] };
 var parseLayoutBytes = (bytes) => {
   if (bytes.length > LAYOUT_JSON_MAX_BYTES) return UNREADABLE;
@@ -32666,7 +32745,7 @@ var parseLayoutBytes = (bytes) => {
   return parseLayoutText(text6);
 };
 var streamSha = (file) => new Promise((resolve, reject) => {
-  const hash = createHash13("sha256");
+  const hash = createHash14("sha256");
   createReadStream2(file).on("data", (chunk2) => hash.update(chunk2)).on("error", reject).on("end", () => resolve(hash.digest("hex")));
 });
 var readLayoutFile = async (dir) => {
@@ -32678,28 +32757,28 @@ var readLayoutFile = async (dir) => {
     throw error;
   }
   try {
-    if ((await stat7(file)).size > LAYOUT_JSON_MAX_BYTES) return { kind: "read", sha: await streamSha(file), parsed: UNREADABLE };
-    const bytes = await readFile7(file);
+    if ((await stat8(file)).size > LAYOUT_JSON_MAX_BYTES) return { kind: "read", sha: await streamSha(file), parsed: UNREADABLE };
+    const bytes = await readFile8(file);
     if (bytes.length > LAYOUT_JSON_MAX_BYTES) return { kind: "read", sha: sha2562(bytes), parsed: UNREADABLE };
     return { kind: "read", sha: sha2562(bytes), parsed: parseLayoutBytes(bytes) };
   } catch (error) {
-    if (codeOf3(error) === "ENOENT") return { kind: "absent" };
+    if (codeOf4(error) === "ENOENT") return { kind: "absent" };
     throw error;
   }
 };
 
 // src/service/thumbnails.ts
-var THUMB_META_FILE = path19.join(".chamber", "thumb.json");
-var ITEM_THUMB_FILE = path19.join(".chamber", "thumb.png");
+var THUMB_META_FILE = path20.join(".chamber", "thumb.json");
+var ITEM_THUMB_FILE = path20.join(".chamber", "thumb.png");
 var STALE_WORK_MS = 10 * 6e4;
-var thumbWorkParent = (platform, designDir, tmpdir) => platform === "win32" || platform === "darwin" ? tmpdir : path19.join(designDir, ".chamber");
+var thumbWorkParent = (platform, designDir, tmpdir) => platform === "win32" || platform === "darwin" ? tmpdir : path20.join(designDir, ".chamber");
 var removeStaleWorkDirs = async (parent, prefix) => {
-  const entries = await readdir10(parent, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir11(parent, { withFileTypes: true }).catch(() => []);
   const cutoff = Date.now() - STALE_WORK_MS;
   for (const entry of entries) {
     if (!entry.isDirectory() || !(typeof prefix === "string" ? entry.name.startsWith(prefix) : prefix.test(entry.name))) continue;
-    const target = path19.join(parent, entry.name);
-    const info = await stat8(target).catch(() => null);
+    const target = path20.join(parent, entry.name);
+    const info = await stat9(target).catch(() => null);
     if (info !== null && info.mtimeMs < cutoff) await rm3(target, { recursive: true, force: true }).catch(() => void 0);
   }
 };
@@ -32707,8 +32786,8 @@ var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 // src/service/check/output.ts
 import { randomBytes as randomBytes5 } from "node:crypto";
-import { lstat as lstat12, mkdir as mkdir9, readdir as readdir11, rm as rm4, stat as stat9, writeFile as writeFile4 } from "node:fs/promises";
-import path20 from "node:path";
+import { lstat as lstat13, mkdir as mkdir10, readdir as readdir12, rm as rm4, stat as stat10, writeFile as writeFile4 } from "node:fs/promises";
+import path21 from "node:path";
 var CheckOutputError = class extends Error {
   constructor(message) {
     super(message);
@@ -32717,8 +32796,8 @@ var CheckOutputError = class extends Error {
 };
 var isMissing = (error) => error?.code === "ENOENT";
 var ensureNormalFolder = async (parent, name, label, owner = "This design's", job = "check") => {
-  const target = path20.join(parent, name);
-  const info = await lstat12(target).catch((error) => {
+  const target = path21.join(parent, name);
+  const info = await lstat13(target).catch((error) => {
     if (isMissing(error)) return null;
     throw error;
   });
@@ -32727,7 +32806,7 @@ var ensureNormalFolder = async (parent, name, label, owner = "This design's", jo
       job === "check" ? `${owner} ${label} entry is not a normal folder, so Design Chamber cannot save the check there. Remove it and run the check again.` : `${owner} ${label} entry is not a normal folder, so Design Chamber cannot save pictures there. Remove it and run the look again.`
     );
   }
-  if (info === null) await mkdir9(target);
+  if (info === null) await mkdir10(target);
   return target;
 };
 var ensureChamberDir = (designDir, owner = "This design's") => ensureNormalFolder(designDir, ".chamber", ".chamber", owner);
@@ -32758,8 +32837,8 @@ var pngRelOf = (runId, name) => `.chamber/check/${runId}/${name}`;
 var plainFolderPath = async (dir, names) => {
   let at = dir;
   for (const name of names) {
-    at = path20.join(at, name);
-    const info = await lstat12(at).catch(() => null);
+    at = path21.join(at, name);
+    const info = await lstat13(at).catch(() => null);
     if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
   }
   return at;
@@ -32772,17 +32851,17 @@ var removeRunDir = async (designDir, runId) => {
   return true;
 };
 var removeRunFile = async (designDir, runId, name) => {
-  if (!isRunId(runId) || name !== path20.basename(name)) return;
+  if (!isRunId(runId) || name !== path21.basename(name)) return;
   const runDir = await plainFolderPath(designDir, [".chamber", "check", runId]);
   if (runDir === null) return;
-  const file = path20.join(runDir, name);
-  const info = await lstat12(file).catch(() => null);
+  const file = path21.join(runDir, name);
+  const info = await lstat13(file).catch(() => null);
   if (info !== null && info.isFile()) await rm4(file, { force: true }).catch(() => void 0);
 };
 var createRunDir = async (designDir, runId, owner = "This design's") => {
   const checkDir = await ensureCheckDir(designDir, owner);
-  const runDir = path20.join(checkDir, runId);
-  await mkdir9(runDir, { recursive: true });
+  const runDir = path21.join(checkDir, runId);
+  await mkdir10(runDir, { recursive: true });
   return resolveInside(designDir, [".chamber", "check", runId]);
 };
 var writePng = async (designDir, runId, name, bytes) => {
@@ -32806,7 +32885,7 @@ var createLookRunDir = async (dir, runId, owner = "This design's") => {
   if (!isRunId(runId)) throw new CheckOutputError("That is not a look run id.");
   await ensureLookDir(dir, owner);
   const runDir = await resolveInside(dir, [".chamber", "look", runId]);
-  await mkdir9(runDir);
+  await mkdir10(runDir);
   return runDir;
 };
 var removeLookRunDir = async (dir, runId) => {
@@ -32829,11 +32908,11 @@ var cleanupLookRuns = async (dir, keep, nowMs, keepNewest, keepMs = CHECK_RUN_KE
   } catch {
     return removed;
   }
-  const entries = await readdir11(lookDir, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir12(lookDir, { withFileTypes: true }).catch(() => []);
   const runs = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || !isRunId(entry.name)) continue;
-    const info = await lstat12(path20.join(lookDir, entry.name)).catch(() => null);
+    const info = await lstat13(path21.join(lookDir, entry.name)).catch(() => null);
     if (info === null || !info.isDirectory()) continue;
     runs.push({ name: entry.name, mtimeMs: info.mtimeMs });
   }
@@ -32855,11 +32934,11 @@ var cleanupRuns = async (designDir, keep, nowMs, keepMs = CHECK_RUN_KEEP_MS) => 
   } catch {
     return removed;
   }
-  const entries = await readdir11(checkDir, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir12(checkDir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
     if (!entry.isDirectory() || !isRunId(entry.name) || keep.has(entry.name)) continue;
-    const target = path20.join(checkDir, entry.name);
-    const info = await stat9(target).catch(() => null);
+    const target = path21.join(checkDir, entry.name);
+    const info = await stat10(target).catch(() => null);
     if (info === null || nowMs - info.mtimeMs < keepMs) continue;
     if (await removeRunDir(designDir, entry.name)) removed.push(entry.name);
   }
@@ -32867,14 +32946,14 @@ var cleanupRuns = async (designDir, keep, nowMs, keepMs = CHECK_RUN_KEEP_MS) => 
 };
 
 // src/service/check/static.ts
-import { createHash as createHash16 } from "node:crypto";
-import { lstat as lstat15, readdir as readdir13, readFile as readFile12 } from "node:fs/promises";
-import path24 from "node:path";
+import { createHash as createHash17 } from "node:crypto";
+import { lstat as lstat16, readdir as readdir14, readFile as readFile13 } from "node:fs/promises";
+import path25 from "node:path";
 
 // src/service/edits/ops-tokens.ts
-import { readFile as readFile9, stat as stat10 } from "node:fs/promises";
+import { readFile as readFile10, stat as stat11 } from "node:fs/promises";
 var TOKENS_FILE = "tokens.css";
-var codeOf4 = (error) => error?.code;
+var codeOf5 = (error) => error?.code;
 var readTokensFile = async (dir, segments = [TOKENS_FILE], maxBytes = TOKENS_CSS_MAX_BYTES) => {
   let file;
   try {
@@ -32884,21 +32963,21 @@ var readTokensFile = async (dir, segments = [TOKENS_FILE], maxBytes = TOKENS_CSS
     throw error;
   }
   try {
-    if ((await stat10(file)).size > maxBytes) return { kind: "too-large" };
-    const bytes = await readFile9(file);
+    if ((await stat11(file)).size > maxBytes) return { kind: "too-large" };
+    const bytes = await readFile10(file);
     if (bytes.length > maxBytes) return { kind: "too-large" };
     const text6 = bytes.toString("utf8");
     return { kind: "read", bytes, text: text6, utf8: Buffer.from(text6, "utf8").equals(bytes) };
   } catch (error) {
-    if (codeOf4(error) === "ENOENT") return { kind: "absent" };
+    if (codeOf5(error) === "ENOENT") return { kind: "absent" };
     throw error;
   }
 };
 
 // src/service/systems/link.ts
-import { createHash as createHash15, randomBytes as randomBytes6 } from "node:crypto";
-import { lstat as lstat14, mkdir as mkdir10, readdir as readdir12, readFile as readFile11, rm as rm6, stat as stat11 } from "node:fs/promises";
-import path23 from "node:path";
+import { createHash as createHash16, randomBytes as randomBytes6 } from "node:crypto";
+import { lstat as lstat15, mkdir as mkdir11, readdir as readdir13, readFile as readFile12, rm as rm6, stat as stat12 } from "node:fs/promises";
+import path24 from "node:path";
 
 // src/shared/review-updates-text.ts
 var REVIEW_UNDO_TOOLTIP = "Undo lasts 30 minutes or until Design Chamber restarts.";
@@ -33067,10 +33146,10 @@ var SYSTEM_FILES_LOOK_MAX = SYSTEM_FILES_MAX * 4;
 var EXAMPLE_READ_MAX = SYSTEM_EXAMPLE_MAX * 4;
 
 // src/service/systems/living-page.ts
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 import { constants as fsConstants2 } from "node:fs";
-import { lstat as lstat13, open as open10, readFile as readFile10, realpath as realpath3, rm as rm5 } from "node:fs/promises";
-import path22 from "node:path";
+import { lstat as lstat14, open as open10, readFile as readFile11, realpath as realpath3, rm as rm5 } from "node:fs/promises";
+import path23 from "node:path";
 
 // src/shared/secret-shapes.ts
 var SECRET_SHAPES = Object.freeze([
@@ -33100,7 +33179,7 @@ var findSecretShapes = (text6) => {
 };
 
 // src/service/systems/board-assemble.ts
-import path21 from "node:path";
+import path22 from "node:path";
 
 // src/shared/markdown-link.ts
 var hasControl2 = (url) => {
@@ -34055,10 +34134,10 @@ var curveDrawing = (value, name, still) => {
   const width = 100 + 2 * CURVE_PAD;
   const height = round23(bottom - top + 2 * CURVE_PAD);
   const box3 = `xmlns="http://www.w3.org/2000/svg" viewBox="${-CURVE_PAD} ${round23(top - CURVE_PAD)} ${width} ${height}" width="${width}" height="${height}"`;
-  const path33 = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const path34 = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
   const label = escapeHtml(`Easing curve of ${name}`);
-  if (!still) return `<svg class="dc-curve" ${box3} role="img" aria-label="${label}">${path33}</svg>`;
-  return `<img class="dc-curve dc-icon-current" src="data:image/svg+xml;base64,${Buffer.from(`<svg ${box3}>${path33}</svg>`, "utf8").toString("base64")}" alt="${label}">`;
+  if (!still) return `<svg class="dc-curve" ${box3} role="img" aria-label="${label}">${path34}</svg>`;
+  return `<img class="dc-curve dc-icon-current" src="data:image/svg+xml;base64,${Buffer.from(`<svg ${box3}>${path34}</svg>`, "utf8").toString("base64")}" alt="${label}">`;
 };
 var motionDemo = (name, kind, styled2) => `<div class="dc-motion-demo" tabindex="0" role="img" aria-label="${escapeHtml(`Demo of ${name}`)}"><div${styled2("dc-motion-chip", `${kind === "time" ? "transition-duration" : "transition-timing-function"}: var(${name})`)}></div></div>`;
 var PLAIN_ALIAS = /^var\(\s*(--[A-Za-z0-9_-]{1,60})\s*\)$/i;
@@ -34766,7 +34845,7 @@ var assembleBoardHtml = async (detail, source, scheme, options = {}) => {
   for (const { file, kind } of assets) {
     const bytes = await source.read(file).catch(() => null);
     const tooBigToDraw = kind === "icon" && bytes !== null && bytes.bytes.length > ICON_DRAWN_MAX_BYTES;
-    if (bytes === null || tooBigToDraw || !checkAsset(path21.posix.basename(file), kind, bytes.bytes).ok) unusable.add(file);
+    if (bytes === null || tooBigToDraw || !checkAsset(path22.posix.basename(file), kind, bytes.bytes).ok) unusable.add(file);
     else {
       assetKeys.push(`${file}:${sha256Of4(bytes.bytes)}`);
       if (kind === "icon" && paintsOnlyCurrentColor(bytes.bytes.toString("utf8"))) tinted.add(file);
@@ -34933,7 +35012,7 @@ var ZERO_HASH3 = "0".repeat(64);
 var PROBLEMS = ["too-large", "bundle", "unsafe", "no-snapshot", "secret"];
 var OMITTED_REASONS = ["too-large", "unsafe", "budget", "no-browser", "render-failed", "licence"];
 var SECRET_KINDS2 = ["aws-key", "github-token", "openai-style-key", "slack-token", "google-key", "private-key"];
-var sha2564 = (data) => createHash14("sha256").update(data).digest("hex");
+var sha2564 = (data) => createHash15("sha256").update(data).digest("hex");
 var LIVING_UNSAFE_SENTENCE = "The living page has markup Design Chamber didn't generate and can't check as safe. Ask the agent to update it.";
 var LIVING_CHANGED_SENTENCE = "The page in the repo differs from the one Design Chamber generated.";
 var livingMissingSentence = (repo) => `No living page in ${repo} yet.`;
@@ -34980,9 +35059,9 @@ var readRecord2 = async (systemDir) => {
   } catch {
     return null;
   }
-  const info = await lstat13(file).catch(() => null);
+  const info = await lstat14(file).catch(() => null);
   if (info === null || !info.isFile() || info.size > RECORD_MAX_BYTES2) return null;
-  const text6 = await readFile10(file, "utf8").catch(() => null);
+  const text6 = await readFile11(file, "utf8").catch(() => null);
   return text6 === null ? null : parseLivingRecord(text6);
 };
 var ZERO_MARK = `hash=${ZERO_HASH3}"`;
@@ -35007,10 +35086,10 @@ var readCommitted = async (repoDirectory, rel, repo) => {
   const unreadable2 = (reason, key2) => ({ kind: "view", key: key2, view: { state: "unreadable", revision: null, sentence: livingUnreadableSentence(reason), reasons: [] } });
   const repoReal = await realpath3(repoDirectory).catch(() => null);
   if (repoReal === null) return { kind: "repo-unreadable" };
-  const repoInfo = await lstat13(repoReal).catch(() => null);
+  const repoInfo = await lstat14(repoReal).catch(() => null);
   if (repoInfo === null || !repoInfo.isDirectory()) return { kind: "repo-unreadable" };
   const segments = rel.split("/");
-  const lexical = path22.resolve(repoReal, ...segments);
+  const lexical = path23.resolve(repoReal, ...segments);
   let real;
   try {
     real = await resolveInside(repoReal, segments);
@@ -35020,7 +35099,7 @@ var readCommitted = async (repoDirectory, rel, repo) => {
   }
   let info;
   try {
-    info = await lstat13(lexical);
+    info = await lstat14(lexical);
   } catch (error) {
     const code = error.code;
     if (code === "ENOENT" || code === "ENOTDIR") return { kind: "view", key: "missing", view: { state: "missing", revision: null, sentence: livingMissingSentence(repo), reasons: [] } };
@@ -35048,14 +35127,14 @@ var RENDER_CACHE_MAX = 64 * 1024 * 1024;
 var SNAPSHOT_JSON_MAX_BYTES = 1024 * 1024;
 
 // src/service/systems/link.ts
-var sha2565 = (bytes) => createHash15("sha256").update(bytes).digest("hex");
+var sha2565 = (bytes) => createHash16("sha256").update(bytes).digest("hex");
 var COPY_DEPTH_MAX = 3;
 var hashCopyFolder = async (copyDir) => {
   const out2 = {};
   let budget = COPY_FILES_MAX + 50;
   const walk2 = async (relDir, depth) => {
-    const absDir = relDir === "" ? copyDir : path23.join(copyDir, ...relDir.split("/"));
-    const entries = await readdir12(absDir, { withFileTypes: true }).catch(() => []);
+    const absDir = relDir === "" ? copyDir : path24.join(copyDir, ...relDir.split("/"));
+    const entries = await readdir13(absDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (budget <= 0) return;
       if (entry.name.startsWith(".")) continue;
@@ -35064,7 +35143,7 @@ var hashCopyFolder = async (copyDir) => {
       if (entry.isDirectory()) {
         if (depth < COPY_DEPTH_MAX) await walk2(rel, depth + 1);
       } else if (entry.isFile()) {
-        const bytes = await readFile11(path23.join(absDir, entry.name)).catch(() => null);
+        const bytes = await readFile12(path24.join(absDir, entry.name)).catch(() => null);
         if (bytes !== null) out2[rel] = sha2565(bytes);
       }
     }
@@ -35521,7 +35600,7 @@ var layoutFindings = (input) => {
 var HYGIENE_BYTES = 256 * 1024;
 var TOKENS_BYTES = 512 * 1024;
 var SCREEN_FILES_MAX = 60;
-var sha2566 = (value) => createHash16("sha256").update(value).digest("hex");
+var sha2566 = (value) => createHash17("sha256").update(value).digest("hex");
 var entryKeyOf2 = (rel, inputs) => sha2566(`${rel}
 ${inputs.map((input) => `${input.rel}:${input.size}:${input.mtimeMs}`).sort().join("\n")}`);
 var docHygiene = (text6) => {
@@ -35604,10 +35683,10 @@ var designSystemFindings = (input) => {
 };
 var lookupSystem = async (root, id2) => {
   if (!SYSTEM_ID_PATTERN.test(id2) || isReservedSystemId(id2)) return { state: "unknown" };
-  const lexical = path24.join(root, SYSTEMS_DIR, id2);
+  const lexical = path25.join(root, SYSTEMS_DIR, id2);
   try {
     const real = await resolveInside(root, [SYSTEMS_DIR, id2]);
-    const info = await lstat15(lexical);
+    const info = await lstat16(lexical);
     if (!samePath2(real, lexical) || !info.isDirectory()) return { state: "unknown" };
   } catch {
     return { state: "unknown" };
@@ -35615,8 +35694,8 @@ var lookupSystem = async (root, id2) => {
   let raw = null;
   try {
     const stateFile = await resolvePlainTarget(lexical, [".chamber", "state.json"]);
-    const info = await lstat15(stateFile);
-    if (info.isFile() && info.size <= SYSTEM_JSON_MAX_BYTES) raw = JSON.parse(await readFile12(stateFile, "utf8"));
+    const info = await lstat16(stateFile);
+    if (info.isFile() && info.size <= SYSTEM_JSON_MAX_BYTES) raw = JSON.parse(await readFile13(stateFile, "utf8"));
   } catch {
     raw = null;
   }
@@ -35632,7 +35711,7 @@ var readDesignSystemInput = async (designDir, root, systemChoice) => {
   let originalCss = null;
   if (copy.kind === "ok") {
     linked = await lookupSystem(root, copy.record.id);
-    copyHashes = await hashCopyFolder(path24.join(designDir, COPY_DIR));
+    copyHashes = await hashCopyFolder(path25.join(designDir, COPY_DIR));
     const current = await readTokensFile(designDir, [COPY_DIR, "tokens.css"]).catch(() => null);
     copyCss = current?.kind === "read" ? current.text : null;
     if (linked.state !== "unknown") {
@@ -35672,7 +35751,7 @@ var screenSetFindings = (input) => {
       if (!listedFiles.has(file)) out2.push({ code: "screen-unlisted", file, screen: null, viewport: null });
     }
   }
-  const ids = /* @__PURE__ */ new Set([...listed.map((screen) => screen.id), ...input.screenFiles.map((file) => path24.posix.basename(file, ".html"))]);
+  const ids = /* @__PURE__ */ new Set([...listed.map((screen) => screen.id), ...input.screenFiles.map((file) => path25.posix.basename(file, ".html"))]);
   for (const id2 of [...ids].sort()) {
     const match = VIEWPORT_SUFFIX.exec(id2);
     const base2 = match?.[1];
@@ -35680,12 +35759,12 @@ var screenSetFindings = (input) => {
   }
   return out2;
 };
-var isRegularFile = async (file) => (await lstat15(file).catch(() => null))?.isFile() === true;
+var isRegularFile = async (file) => (await lstat16(file).catch(() => null))?.isFile() === true;
 var listScreenFiles = async (designDir) => {
-  const dir = path24.join(designDir, "screens");
-  const info = await lstat15(dir).catch(() => null);
+  const dir = path25.join(designDir, "screens");
+  const info = await lstat16(dir).catch(() => null);
   if (info === null || !info.isDirectory()) return [];
-  const entries = await readdir13(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir14(dir, { withFileTypes: true }).catch(() => []);
   return entries.filter((entry) => entry.isFile() && /\.html$/i.test(entry.name)).map((entry) => `screens/${entry.name}`).sort().slice(0, SCREEN_FILES_MAX);
 };
 var limited = (findings) => capPerCode(findings).slice(0, CHECK_FINDINGS_MAX);
@@ -35696,11 +35775,11 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
   const designFile = await source.read(DESIGN_JSON_FILE).catch(() => null);
   const designText = designFile === null ? null : designFile.bytes.toString("utf8");
   const screenFiles = await listScreenFiles(designDir);
-  const hasEntry = await isRegularFile(path24.join(designDir, ENTRY_FILE));
+  const hasEntry = await isRegularFile(path25.join(designDir, ENTRY_FILE));
   const guessedKind = screenFiles.length > 0 && !hasEntry ? "canvas" : "page";
   const fallbackTime = (/* @__PURE__ */ new Date(0)).toISOString();
   let designFound = false;
-  let parsed = parseDesignJsonText("{}", { kind: guessedKind, fallbackTitle: path24.basename(designDir), fallbackTime });
+  let parsed = parseDesignJsonText("{}", { kind: guessedKind, fallbackTitle: path25.basename(designDir), fallbackTime });
   if (designText === null) {
     findings.push({ code: "design-json-missing", file: DESIGN_JSON_FILE, screen: null, viewport: null });
   } else {
@@ -35713,7 +35792,7 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
     }
     if (raw !== null) {
       const recordKind = typeof raw === "object" && !Array.isArray(raw) ? normalizeKind(raw.kind) : null;
-      parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path24.basename(designDir), fallbackTime });
+      parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path25.basename(designDir), fallbackTime });
       for (const warning of parsed.warnings) {
         const problem = flowProblemOf(warning.code);
         const rowProblem = rowProblemOf(warning.code);
@@ -35772,7 +35851,7 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
   const tokensFile = await source.read("tokens.css").catch(() => null);
   const tokensCss = tokensFile === null ? null : tokensFile.bytes.subarray(0, TOKENS_BYTES).toString("utf8");
   findings.push(...tweakFindings({ tweaks: design.tweaks, tokensCss }));
-  const systemInput = await readDesignSystemInput(designDir, path24.dirname(designDir), designFound ? design.systemChoice : void 0);
+  const systemInput = await readDesignSystemInput(designDir, path25.dirname(designDir), designFound ? design.systemChoice : void 0);
   findings.push(...designSystemFindings(systemInput));
   const systemCss = systemInput.copy.kind === "ok" ? (systemInput.copyCss ?? "").slice(0, TOKENS_BYTES) : null;
   const systemName = systemInput.copy.kind !== "ok" ? void 0 : systemInput.linked.state === "unknown" ? systemInput.copy.record.name : systemInput.linked.name;
@@ -35810,7 +35889,7 @@ ${tokensCss ?? ""}`;
     const text6 = raw.bytes.subarray(0, HYGIENE_BYTES).toString("utf8");
     for (const code of docHygiene(text6)) findings.push({ code, ...where });
     if (fit !== null) {
-      const title = kind === "page" ? design.title : design.screens.find((screen) => screen.id === entry.screen)?.title ?? path24.posix.basename(entry.rel, ".html");
+      const title = kind === "page" ? design.title : design.screens.find((screen) => screen.id === entry.screen)?.title ?? path25.posix.basename(entry.rel, ".html");
       fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text6 });
     }
     if (definedCss !== null) {
@@ -36779,7 +36858,7 @@ var openCheckRun = async (dir, input) => {
   await ensureChamberDir(dir, input.owner);
   const parent = thumbWorkParent(input.platform, dir, input.tmpdir ?? os5.tmpdir());
   if (parent !== (input.tmpdir ?? os5.tmpdir())) await removeStaleWorkDirs(parent, WORK_PREFIX);
-  const workDir = await mkdtemp2(path25.join(parent, WORK_PREFIX));
+  const workDir = await mkdtemp2(path26.join(parent, WORK_PREFIX));
   const runId = newRunId(input.now());
   const stems = [];
   const written = [];
@@ -36811,8 +36890,8 @@ var openCheckRun = async (dir, input) => {
       throw new CheckInterrupted();
     },
     finish: async (keptRels, nowMs) => {
-      const pngs = keptRels.map((rel) => path25.join(dir, ...rel.split("/")));
-      for (const orphan of written.filter((file) => !pngs.includes(file))) await removeRunFile(dir, runId, path25.basename(orphan));
+      const pngs = keptRels.map((rel) => path26.join(dir, ...rel.split("/")));
+      for (const orphan of written.filter((file) => !pngs.includes(file))) await removeRunFile(dir, runId, path26.basename(orphan));
       if (pngs.length === 0) await removeRunDir(dir, runId);
       await cleanupRuns(dir, pngs.length > 0 ? /* @__PURE__ */ new Set([runId]) : /* @__PURE__ */ new Set(), nowMs);
     },
@@ -36893,7 +36972,7 @@ var runCheck = async (input) => {
   );
   try {
     const outcome = await (input.render ?? renderArtboards)({
-      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path25.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path26.join }), launchOpenOptions(launch, BROWSER_START_MS)),
       deadlineAt: pictureEligible ? deadlineAt - WALL_PICTURE_BUDGET_MS : deadlineAt,
       plan,
       kind,
@@ -36933,9 +37012,9 @@ var runCheck = async (input) => {
       const readPng = async (rel) => {
         try {
           const target = await resolvePlainTarget(designDir, rel.split("/"));
-          const info = await lstat16(target);
+          const info = await lstat17(target);
           if (info.size > WALL_PICTURE_SOURCE_BYTES_MAX) return null;
-          return await readFile13(target);
+          return await readFile14(target);
         } catch {
           return null;
         }
@@ -36977,7 +37056,7 @@ var runCheck = async (input) => {
     const reportPath = await writeCheckReport(designDir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(wallRel !== void 0 ? [...pngRels, wallRel] : pngRels, input.now().getTime());
-    return done(report, reportPath, pngRels.map((rel) => path25.join(designDir, ...rel.split("/"))), wall);
+    return done(report, reportPath, pngRels.map((rel) => path26.join(designDir, ...rel.split("/"))), wall);
   } finally {
     await space.close();
   }
@@ -36990,7 +37069,7 @@ var runTypeCheck = async (input) => {
   const staticRun = await adapter.check.static(dir, AbortSignal.any([signal, AbortSignal.timeout(CHECK_STATIC_BUDGET_MS)]));
   const base2 = { version: 1, slug: input.slug, kind: input.type, createdAt: input.now().toISOString(), tool: input.tool, static: { findings: staticRun.findings } };
   const contract = await readPlainBounded(dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
-  const keys = { design: createHash17("sha256").update(contract.kind === "ok" ? contract.text : "").digest("hex"), entries: {} };
+  const keys = { design: createHash18("sha256").update(contract.kind === "ok" ? contract.text : "").digest("hex"), entries: {} };
   if (input.staticOnly === true && input.only === null) return { report: { ...base2, render: null }, reportPath: null, pngs: [] };
   const planned = await adapter.check.plan(dir, signal, input.only);
   if ("refused" in planned) throw new CheckUsageError(planned.refused);
@@ -37043,7 +37122,7 @@ var runTypeCheck = async (input) => {
   const browserPath = input.browserPath;
   try {
     const outcome = await (input.render ?? renderArtboards)({
-      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path25.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path26.join }), launchOpenOptions(launch, BROWSER_START_MS)),
       deadlineAt,
       plan,
       kind: "page",
@@ -37087,14 +37166,14 @@ var runTypeCheck = async (input) => {
     const reportPath = await writeCheckReport(dir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(pngRels, input.now().getTime());
-    return { report, reportPath, pngs: pngRels.map((rel) => path25.join(dir, ...rel.split("/"))) };
+    return { report, reportPath, pngs: pngRels.map((rel) => path26.join(dir, ...rel.split("/"))) };
   } finally {
     await space.close();
   }
 };
 
 // src/service/check/report-text.ts
-import path26 from "node:path";
+import path27 from "node:path";
 
 // src/service/check/system-static.ts
 var TOKENS_CAP_MESSAGE = "Design systems hold up to 2 000 tokens. The rest weren't read.";
@@ -38721,7 +38800,7 @@ var formatBoardCheckText = (input) => {
   else if (pictures.length === 0) lines.push(input.board === null ? "Nothing was pictured." : "No pictures were saved.");
   else {
     lines.push("Pictures (open them to look; numbers are the zoom):");
-    for (const picture of pictures) lines.push(`  ${path26.join(input.dir, ...picture.path.split("/"))}  ${pictureShows(picture, pictures, facts, slug)}`);
+    for (const picture of pictures) lines.push(`  ${path27.join(input.dir, ...picture.path.split("/"))}  ${pictureShows(picture, pictures, facts, slug)}`);
   }
   const groups = [
     ["Errors:", "error"],
@@ -38784,7 +38863,7 @@ var formatDataCheckText = (input) => {
     for (const artboard of artboards) {
       for (const [n3, png] of artboard.pngs.entries()) {
         const section = artboard.pngs.length > 1 ? `, section ${n3 + 1} of ${artboard.pngs.length}` : "";
-        lines.push(`  ${path26.join(input.dir, ...png.split("/"))}  ${dataArtboardShows(artboard)}${section}`);
+        lines.push(`  ${path27.join(input.dir, ...png.split("/"))}  ${dataArtboardShows(artboard)}${section}`);
       }
     }
   }
@@ -38924,8 +39003,8 @@ var formatBoardShow = (input, query) => {
 var utf8Length4 = (text6) => Buffer.byteLength(text6, "utf8");
 
 // src/service/check/system-run.ts
-import { mkdir as mkdir11 } from "node:fs/promises";
-import path27 from "node:path";
+import { mkdir as mkdir12 } from "node:fs/promises";
+import path28 from "node:path";
 
 // src/service/changes.ts
 var createChangeHub = (epoch, options = {}) => {
@@ -39658,7 +39737,7 @@ var runSystemCheck = async (store, id2, input) => {
   });
   try {
     const loop = renderInput.renderLoop ?? renderArtboards;
-    const openBrowser = (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: renderInput.platform, isRoot: renderInput.isRoot, join: path27.join }), launchOpenOptions(launch, BROWSER_START_MS2));
+    const openBrowser = (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: renderInput.platform, isRoot: renderInput.isRoot, join: path28.join }), launchOpenOptions(launch, BROWSER_START_MS2));
     const runMs = renderInput.budgets?.runMs ?? SYSTEM_CHECK_RENDER_BUDGET_MS;
     const screensMs = Math.min(runMs, renderInput.budgets?.screensMs ?? SYSTEM_CHECK_SCREENS_BUDGET_MS);
     const boardRunMs = screensDrawn ? runMs - screensMs : runMs;
@@ -39796,14 +39875,14 @@ var runSystemCheck = async (store, id2, input) => {
     const reportPath = await writeSystemCheckReport(systemDir, report);
     const keptRels = [...outcome.artboards, ...screenOutcome.artboards].flatMap((artboard) => artboard.pngs).concat(sheets.sheets.map((sheet) => sheet.png));
     await space.finish(keptRels, input.now.getTime());
-    return { report, detail, reportPath, pngs: keptRels.map((rel) => path27.join(systemDir, ...rel.split("/"))) };
+    return { report, detail, reportPath, pngs: keptRels.map((rel) => path28.join(systemDir, ...rel.split("/"))) };
   } finally {
     await space.close();
   }
 };
 var writeSystemCheckReport = async (systemDir, report) => {
   try {
-    await mkdir11(path27.join(systemDir, ".chamber"));
+    await mkdir12(path28.join(systemDir, ".chamber"));
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
@@ -39878,8 +39957,8 @@ var resolveTarget = async (input, deps) => {
 };
 
 // src/service/agent-read.ts
-import { lstat as lstat19, readdir as readdir15, realpath as realpath4 } from "node:fs/promises";
-import path29 from "node:path";
+import { lstat as lstat20, readdir as readdir16, realpath as realpath4 } from "node:fs/promises";
+import path30 from "node:path";
 
 // src/shared/agent/revision-prompt.ts
 var SHORT_TEXT_MAX = 40;
@@ -39941,7 +40020,7 @@ var renderIsFresh = (report, current) => {
 };
 
 // src/service/whiteboard/board-read.ts
-import { lstat as lstat17 } from "node:fs/promises";
+import { lstat as lstat18 } from "node:fs/promises";
 var BOARD_READ_SECTIONS_MAX = 50;
 var BOARD_READ_COMMENTS_MAX = 20;
 var BOARD_READ_MEDIA_MAX = 50;
@@ -39986,7 +40065,7 @@ var readBoardSection = async (dir, comments, readNames) => {
       const caseOf2 = createLetterCase(dir, readNames);
       for (const one of media.slice(0, BOARD_READ_MEDIA_MAX)) {
         const file = isBoardMediaRel(one.src) ? await resolvePlainTarget(dir, one.src.split("/")).catch(() => null) : null;
-        const info = file === null ? null : await lstat17(file).catch(() => null);
+        const info = file === null ? null : await lstat18(file).catch(() => null);
         section.media.push({ ...one, missing: info === null || !info.isFile() || await caseOf2(one.src) === "case" });
       }
       section.moreMedia = Math.max(0, media.length - BOARD_READ_MEDIA_MAX);
@@ -40141,8 +40220,8 @@ var formatDataSection = (section, slug) => {
 
 // src/service/references/store.ts
 import { constants as fsConstants3 } from "node:fs";
-import { lstat as lstat18, mkdir as mkdir12, open as open11, readdir as readdir14, rm as rm8, rmdir, writeFile as writeFile5 } from "node:fs/promises";
-import path28 from "node:path";
+import { lstat as lstat19, mkdir as mkdir13, open as open11, readdir as readdir15, rm as rm8, rmdir, writeFile as writeFile5 } from "node:fs/promises";
+import path29 from "node:path";
 
 // src/service/references/record.ts
 var REFERENCES_SCHEMA = "design-chamber/references@1";
@@ -40192,8 +40271,8 @@ var RECORD_SEGMENTS = [".chamber", "references.json"];
 var RECORD_READ_MAX_BYTES = 4 * 1024 * 1024;
 var errorCode = (error) => error?.code;
 var scanReferences = async (designDir) => {
-  const lexical = path28.join(designDir, REFERENCES_DIR);
-  const info = await lstat18(lexical).catch((error) => {
+  const lexical = path29.join(designDir, REFERENCES_DIR);
+  const info = await lstat19(lexical).catch((error) => {
     if (errorCode(error) === "ENOENT") return null;
     throw error;
   });
@@ -40203,7 +40282,7 @@ var scanReferences = async (designDir) => {
   if (!samePath2(real, lexical)) return { state: "link", files: [], complete: true };
   let entries;
   try {
-    entries = await readdir14(lexical, { withFileTypes: true });
+    entries = await readdir15(lexical, { withFileTypes: true });
   } catch (error) {
     if (errorCode(error) === "ENOENT") return { state: "absent", files: [], complete: true };
     throw error;
@@ -40212,9 +40291,9 @@ var scanReferences = async (designDir) => {
   const looked = entries.slice(0, REFERENCES_SCAN_MAX);
   for (const entry of looked) {
     if (!entry.isFile() || !isReferenceName(entry.name)) continue;
-    const stat12 = await lstat18(path28.join(lexical, entry.name)).catch(() => null);
-    if (stat12 === null || !stat12.isFile()) continue;
-    files.push({ name: entry.name, bytes: stat12.size, mtime: stat12.mtime.toISOString() });
+    const stat13 = await lstat19(path29.join(lexical, entry.name)).catch(() => null);
+    if (stat13 === null || !stat13.isFile()) continue;
+    files.push({ name: entry.name, bytes: stat13.size, mtime: stat13.mtime.toISOString() });
   }
   return { state: "ok", files, complete: entries.length <= REFERENCES_SCAN_MAX };
 };
@@ -40230,8 +40309,8 @@ var readRecord3 = async (designDir) => {
   try {
     const handle = await open11(file, fsConstants3.O_RDONLY | (fsConstants3.O_NOFOLLOW ?? 0));
     try {
-      const stat12 = await handle.stat();
-      if (!stat12.isFile() || stat12.size > RECORD_READ_MAX_BYTES) return { record: emptyRecord(), unreadable: true };
+      const stat13 = await handle.stat();
+      if (!stat13.isFile() || stat13.size > RECORD_READ_MAX_BYTES) return { record: emptyRecord(), unreadable: true };
       const parsed = parseReferencesRecord((await handle.readFile()).toString("utf8"));
       return parsed === null ? { record: emptyRecord(), unreadable: true } : { record: parsed, unreadable: false };
     } finally {
@@ -40278,7 +40357,7 @@ var jsonOf2 = (read2) => {
 };
 var openRoot = async (root) => {
   const real = await realpath4(root).catch(() => null);
-  const info = real === null ? null : await lstat19(real).catch(() => null);
+  const info = real === null ? null : await lstat20(real).catch(() => null);
   if (real === null || info === null || !info.isDirectory()) throw new Error(`The designs folder ${root} does not exist.`);
   return { shown: root, real };
 };
@@ -40290,12 +40369,12 @@ var designFolderOf = async (root, slug) => {
   } catch {
     return null;
   }
-  const dir = path29.join(root.real, slug);
+  const dir = path30.join(root.real, slug);
   if (!samePath2(real, dir)) return null;
-  const info = await lstat19(dir).catch(() => null);
+  const info = await lstat20(dir).catch(() => null);
   if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
   if (!await isDesignFolder(dir) || (await classifyDir(dir, slug)).as !== "design") return null;
-  return { slug, dir, shown: path29.join(root.shown, slug) };
+  return { slug, dir, shown: path30.join(root.shown, slug) };
 };
 var readItemAt = async (root, slug, registry) => {
   let real;
@@ -40304,10 +40383,10 @@ var readItemAt = async (root, slug, registry) => {
   } catch {
     return null;
   }
-  const dir = path29.join(root.real, slug);
+  const dir = path30.join(root.real, slug);
   if (!samePath2(real, dir) || !await isRealFolder(dir)) return null;
   const folder = await classifyDir(dir, slug, registry.types);
-  const shown3 = path29.join(root.shown, slug);
+  const shown3 = path30.join(root.shown, slug);
   if (folder.as === "unknown") return { slug, folder: shown3, type: folder.declared, known: false, title: folder.title, reason: folder.reason };
   if (folder.as !== "artifact") return null;
   const adapter = registry.adapterOf(folder.type);
@@ -40330,12 +40409,12 @@ var readItemAt = async (root, slug, registry) => {
 };
 var readDesignAt = async (folder) => {
   const { dir, slug } = folder;
-  const folderTime = (await lstat19(dir)).mtime.toISOString();
+  const folderTime = (await lstat20(dir)).mtime.toISOString();
   const stateRaw = jsonOf2(await readPlainBounded(dir, [".chamber", "state.json"], DESIGN_FILE_READ_MAX_BYTES));
   const state = stateRaw === null ? null : normalizeServiceState(stateRaw);
   const designRead = await readPlainBounded(dir, [DESIGN_JSON_FILE], DESIGN_FILE_READ_MAX_BYTES);
   const designText = designRead.kind === "ok" ? designRead.text : null;
-  const entry = await lstat19(path29.join(dir, ENTRY_FILE)).catch(() => null);
+  const entry = await lstat20(path30.join(dir, ENTRY_FILE)).catch(() => null);
   const kind = state?.kind ?? (entry?.isFile() === true ? "page" : "canvas");
   const options = { fallbackTitle: slug, fallbackTime: folderTime };
   let parsed = parseDesignJsonText(designText ?? "{}", { ...options, kind });
@@ -40362,7 +40441,7 @@ var systemLineOf = async (folder, decision, systems, checkCopy) => {
     let complete = null;
     if (checkCopy) {
       complete = true;
-      const copyDir = path29.join(folder.dir, COPY_DIR);
+      const copyDir = path30.join(folder.dir, COPY_DIR);
       for (const rel of ["system.css", ...Object.keys(copy.record.files)]) {
         if (rel === COPY_JSON_FILE) continue;
         if (!await isPlainTarget(copyDir, rel.split("/"))) {
@@ -40440,7 +40519,7 @@ var itemRows = async (root, settings, systems) => {
       rows.push({ slug: item.slug, readable: false, updated: item.updated, reason: item.reason, kind: item.declared, title: item.title });
       continue;
     }
-    const folder = { slug: item.slug, dir: path29.join(root.real, item.slug), shown: path29.join(root.shown, item.slug) };
+    const folder = { slug: item.slug, dir: path30.join(root.real, item.slug), shown: path30.join(root.shown, item.slug) };
     const state = await readArtifactState(folder.dir);
     rows.push({
       slug: item.slug,
@@ -40458,7 +40537,7 @@ var itemRows = async (root, settings, systems) => {
 var listDesigns = async (input) => {
   const root = await openRoot(input.root);
   const nowMs = input.now.getTime();
-  const entries = await readdir15(root.real, { withFileTypes: true });
+  const entries = await readdir16(root.real, { withFileTypes: true });
   const slugs = entries.filter((entry) => entry.isDirectory() && SLUG_PATTERN.test(entry.name)).map((entry) => entry.name);
   const systems = await systemsOf(root.real, input.settings);
   const all = [];
@@ -40560,7 +40639,7 @@ var lastCheckOf2 = async (folder, design) => {
   for (const rel of (report.render?.artboards ?? []).flatMap((artboard) => artboard.pngs).slice(0, PNGS_CHECKED_MAX)) {
     const parts = rel.split("/");
     if (parts.length !== 4 || parts[0] !== ".chamber" || parts[1] !== "check" || !isRunId(parts[2] ?? "") || !PNG_NAME.test(parts[3] ?? "")) continue;
-    if (await isPlainTarget(folder.dir, parts)) pngs.push(path29.join(folder.shown, ...parts));
+    if (await isPlainTarget(folder.dir, parts)) pngs.push(path30.join(folder.shown, ...parts));
   }
   return { state: "report", at: report.createdAt, counts: countFindings(findings), stale, pngs };
 };
@@ -40597,7 +40676,7 @@ var readOneDesign = async (input) => {
   if (folder === null) return notHere;
   const nowMs = input.now.getTime();
   const { design, state, readable } = await readDesignAt(folder);
-  const hasCopy = await lstat19(path29.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
+  const hasCopy = await lstat20(path30.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
   const systems = hasCopy ? await systemsOf(root.real, input.settings) : null;
   const followed = await systemLineOf(folder, state.systemDecision, systems, true);
   const system = followed.state === "project" ? { state: "project", files: await projectFilesOf(design.projectDirectory, root.real) } : followed;
@@ -40761,7 +40840,7 @@ var boardLookPart = (target, picture, number, scheme) => ({
 });
 
 // src/service/look/run.ts
-import path30 from "node:path";
+import path31 from "node:path";
 
 // src/service/look/tile-plan.ts
 var planTiles = (input) => {
@@ -41015,7 +41094,7 @@ var runLoop = async (input, started) => {
   const runMs = input.budgets?.runMs ?? LOOK_RUN_BUDGET_MS;
   const browserPath = input.browserPath ?? "";
   const outcome = await (input.render ?? renderArtboards)({
-    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: input.workDir, platform: input.platform, isRoot: input.isRoot, join: path30.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
+    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: input.workDir, platform: input.platform, isRoot: input.isRoot, join: path31.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
     deadlineAt: started + runMs - input.reserveMs,
     runBudgetMs: runMs - input.reserveMs,
     plan: input.steps.map(({ art }) => art),
@@ -41572,7 +41651,7 @@ var runBoardLook = async (input) => {
 };
 
 // src/service/whiteboard/board-import.ts
-import path31 from "node:path";
+import path32 from "node:path";
 
 // src/shared/board/import/flow-layout.ts
 var SHAPE_OF = Object.freeze({ rect: "rect", rounded: "rounded", pill: "pill", cylinder: "cylinder", circle: "ellipse", diamond: "diamond", chevron: "chevron" });
@@ -42934,7 +43013,7 @@ var added = (ops) => {
 };
 var importIntoBoard = async (input, deps = {}) => {
   const replaceFile = deps.replaceFile ?? replaceFileIfHashUnchanged;
-  const name = path31.basename(input.file);
+  const name = path32.basename(input.file);
   const source = await readOwnFileBounded(input.file, BOARD_MERMAID_CHARS_MAX * 4);
   if (source.kind === "absent") return refuse3(`There is no file at ${input.file}, so nothing was imported.`);
   if (source.kind !== "ok") return refuse3(`${name} wasn't imported: it is not a plain file, or it is too big.`);
@@ -43503,8 +43582,8 @@ var fail3 = (message) => {
 };
 var versionOf = () => {
   try {
-    const packageRoot = path32.resolve(path32.dirname(fileURLToPath2(import.meta.url)), "..", "..");
-    const parsed = JSON.parse(readFileSync3(path32.join(packageRoot, "package.json"), "utf8"));
+    const packageRoot = path33.resolve(path33.dirname(fileURLToPath2(import.meta.url)), "..", "..");
+    const parsed = JSON.parse(readFileSync3(path33.join(packageRoot, "package.json"), "utf8"));
     if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") return parsed.version;
   } catch {
   }
@@ -43515,11 +43594,11 @@ var rootFrom = async (given2) => {
   return { root: given2 ?? settings.root ?? defaultDesignsRoot(), chromePath: settings.chromePath, settings };
 };
 var isRealDirectory2 = async (dir) => {
-  const info = await lstat20(dir).catch(() => null);
+  const info = await lstat21(dir).catch(() => null);
   return info !== null && info.isDirectory() && !info.isSymbolicLink();
 };
 var checkSystem = async (input) => {
-  const target = await resolveSystemTarget({ id: input.id, root: input.root }, { path: path32, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
+  const target = await resolveSystemTarget({ id: input.id, root: input.root }, { path: path33, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
   if (!target.ok) return fail3(target.message);
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -43545,7 +43624,7 @@ var checkSystem = async (input) => {
       }
     });
     const firstPng = result.pngs[0];
-    const runDir = firstPng === void 0 ? null : path32.dirname(firstPng);
+    const runDir = firstPng === void 0 ? null : path33.dirname(firstPng);
     const text6 = { report: result.report, name: result.detail.name, reportPath: result.reportPath, pngs: result.pngs, runDir };
     out(input.json ? systemJsonOutput(text6) : formatSystemCheckText(text6));
     return exitCodeOf(systemFindingsOf(result.report));
@@ -43555,6 +43634,9 @@ var checkSystem = async (input) => {
   } finally {
     await store.dispose();
   }
+};
+var claimForChat = async (root, slug) => {
+  await leaveChatClaim(root, { slug, sessionId: process.env[CHAT_SESSION_ENV] }, Date.now()).catch(() => false);
 };
 var checkItem = async (input) => {
   const { folder } = input;
@@ -43570,6 +43652,7 @@ var checkItem = async (input) => {
 `);
     return 0;
   }
+  await claimForChat(input.root, input.slug);
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.once("SIGINT", stop);
@@ -43630,7 +43713,7 @@ var boardRead = async (input) => {
   }
   if (folder.type !== "whiteboard") return fail3(`dc board is for a whiteboard, and ${target.slug} is a ${(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type).toLowerCase()}.`);
   if (command.action === "import") {
-    const done = await importIntoBoard({ dir: target.dir, slug: target.slug, file: path32.resolve(command.file ?? ""), page: command.page });
+    const done = await importIntoBoard({ dir: target.dir, slug: target.slug, file: path33.resolve(command.file ?? ""), page: command.page });
     if (!done.ok) return fail3(done.message);
     out(done.text);
     return 0;
@@ -43678,7 +43761,7 @@ var lookDesign = async (input) => {
     const dataAdapter = folder.type === "data" ? input.registry.adapterOf(folder.type) : void 0;
     if (dataAdapter !== void 0 && dataAdapter.renderTrusted !== void 0 && dataAdapter.lookParts !== void 0) {
       const now2 = /* @__PURE__ */ new Date();
-      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path32.dirname(settingsFilePath()), now2.getTime()) : null;
+      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path33.dirname(settingsFilePath()), now2.getTime()) : null;
       const browser2 = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
       try {
         const result = await runDataLook({
@@ -43704,7 +43787,7 @@ var lookDesign = async (input) => {
     const adapter = folder.type === "whiteboard" ? input.registry.adapterOf(folder.type) : void 0;
     if (adapter !== void 0 && adapter.renderTrusted !== void 0 && adapter.lookIndex !== void 0) {
       const now2 = /* @__PURE__ */ new Date();
-      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path32.dirname(settingsFilePath()), now2.getTime()) : null;
+      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path33.dirname(settingsFilePath()), now2.getTime()) : null;
       const browser2 = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
       try {
         const result = await runBoardLook({
@@ -43730,7 +43813,7 @@ var lookDesign = async (input) => {
     return fail3(lookUnshippedSentence(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type));
   }
   const now = /* @__PURE__ */ new Date();
-  const view = command.what.some((what) => what.kind === "open") ? await readViewFile(path32.dirname(settingsFilePath()), now.getTime()) : null;
+  const view = command.what.some((what) => what.kind === "open") ? await readViewFile(path33.dirname(settingsFilePath()), now.getTime()) : null;
   const open12 = view === null || view.slug === null ? null : { slug: view.slug, screen: view.screen, viewport: view.viewport };
   const browser = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
   try {
@@ -43754,7 +43837,7 @@ var lookDesign = async (input) => {
 };
 var lookSystem = async (input) => {
   const { command } = input;
-  const target = await resolveSystemTarget({ id: command.system, root: input.root }, { path: path32, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
+  const target = await resolveSystemTarget({ id: command.system, root: input.root }, { path: path33, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
   if (!target.ok) return fail3(target.message);
   const browser = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
   const store = cliSystemStore(target.root, input.settings);
@@ -43782,9 +43865,9 @@ var lookSystem = async (input) => {
 var readCommand = async (command) => {
   const settingsFile = settingsFilePath();
   const { root, settings } = await rootFrom(command.root);
-  if (!path32.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
+  if (!path33.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
   if (!await isDirectory(root)) return fail3(`The designs folder ${root} does not exist.`);
-  const dataDir = path32.dirname(settingsFile);
+  const dataDir = path33.dirname(settingsFile);
   const now = /* @__PURE__ */ new Date();
   try {
     if (command.kind === "list") {
@@ -43808,7 +43891,7 @@ var readCommand = async (command) => {
 };
 var main = async () => {
   const argv = process.argv.slice(2);
-  const read2 = parseReadArgs(argv, path32.isAbsolute);
+  const read2 = parseReadArgs(argv, path33.isAbsolute);
   if (read2 !== null) return read2.kind === "error" ? fail3(read2.message) : readCommand(read2);
   const command = parseArgs(argv);
   switch (command.kind) {
@@ -43830,7 +43913,7 @@ var main = async () => {
       break;
   }
   const { root, chromePath, settings } = await rootFrom(command.root);
-  if (!path32.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
+  if (!path33.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
   if (!await isDirectory(root)) return fail3(`The designs folder ${root} does not exist.`);
   if (command.kind === "check-system") {
     return checkSystem({ root, settings, id: command.system, json: command.json, staticOnly: command.staticOnly, chromePath, area: command.area, scheme: command.scheme, screens: command.screens });
@@ -43839,7 +43922,7 @@ var main = async () => {
   const registry = createArtifactRegistry(void 0, productionAdapters());
   const target = await resolveTarget(
     { arg: command.target, root, cwd: process.cwd() },
-    { path: path32, realpath: realpath5, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform }
+    { path: path33, realpath: realpath5, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform }
   );
   if (!target.ok) return fail3(target.message);
   if (command.kind === "look") return lookDesign({ registry, command, target, chromePath });
@@ -43847,8 +43930,9 @@ var main = async () => {
   const screensRefused = checkScreensRefusal(command.screens, target.folder);
   if (screensRefused !== null) return fail3(screensRefused);
   if (target.folder !== void 0 && target.folder.as !== "design") {
-    return checkItem({ registry, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
+    return checkItem({ registry, root: target.root, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
   }
+  await claimForChat(target.root, target.slug);
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.once("SIGINT", stop);

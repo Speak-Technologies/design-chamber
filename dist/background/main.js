@@ -2400,6 +2400,10 @@
     startFailed: "Couldn't start a chat for this design. It is in your Designs list; try Continue in chat.",
     sendFailed: "The revision didn't reach the chat. Your comments are still open; try again.",
     nothingToSend: "There are no open comments to send.",
+    openingChat: "Opening the linked chat to send your message. If it doesn't show up there, open Design Chamber in that chat and it goes out.",
+    notDelivered: "Your message from Design Chamber didn't reach this chat. Copy it and send it yourself.",
+    replacedWaiting: "An earlier message from Design Chamber was still waiting to be sent, and your new one took its place. Copy the earlier one if you still need it.",
+    waitedLong: "This message from Design Chamber waited more than 10 minutes, so it is in the composer for you to check and send.",
     unknownCommand: "Design Chamber knows /design, /page, /board, /data and /design-system only.",
     noSessionSelected: "Open a chat first, then try again.",
     markFailed: "Sent, but the comments could not be marked as sent. Resolve them by hand so they are not sent again.",
@@ -2452,14 +2456,15 @@
         if (!item.id.startsWith(CHIP_ID_PREFIX)) continue;
         const slug = item.id.slice(CHIP_ID_PREFIX.length);
         const best = newest.get(slug);
-        if (!best || session.updatedAt > best.updatedAt) newest.set(slug, { id: session.id, updatedAt: session.updatedAt });
+        if (!best || session.updatedAt > best.updatedAt) newest.set(slug, { id: session.id, updatedAt: session.updatedAt, directory: session.directory });
       }
     }
     const patches = [];
     for (const design of designs) {
       const best = newest.get(design.slug);
       if (!best || best.id === design.sessionId) continue;
-      if (design.sessionId === null || !known.has(design.sessionId)) patches.push({ slug: design.slug, sessionId: best.id });
+      const gone = design.sessionId !== null && !known.has(design.sessionId) && design.projectDirectory !== null && sameDirectory(best.directory, design.projectDirectory);
+      if (design.sessionId === null || gone) patches.push({ slug: design.slug, sessionId: best.id });
     }
     return patches;
   };
@@ -2469,10 +2474,40 @@
   };
   var BUILD_SYSTEM_DEFAULT_TEXT = "Let's build a design system.";
   var takesOpenRequest = (batch) => batch.reset || batch.events.some((event) => event.kind === "added" || event.kind === "open");
+  var offerCopy = async (host2, message, text) => {
+    try {
+      await host2.toast({ kind: "error", message, persistent: true, copy: { text } });
+    } catch (error) {
+      console.warn("Design Chamber: toast failed", error);
+    }
+  };
+  var sendThroughOutbox = async ({ host: host2, client }, body) => {
+    const waiting = (await client.call("DELETE /outbox")).outbox;
+    await client.call("PUT /outbox", { body });
+    if (waiting) await offerCopy(host2, MESSAGES.replacedWaiting, waiting.text);
+    try {
+      await host2.openSurface(PANEL_SURFACE_ID);
+    } catch {
+    }
+    try {
+      await host2.toast({ kind: "info", message: MESSAGES.openingChat });
+    } catch (error) {
+      console.warn("Design Chamber: toast failed", error);
+    }
+    try {
+      await host2.openSession(body.sessionId);
+      return true;
+    } catch (error) {
+      const { outbox } = await client.call("DELETE /outbox");
+      if (isHostError(error, "NO_SESSION")) return false;
+      if (outbox === null) return true;
+      throw error;
+    }
+  };
   var createFlows = ({ host: host2, client, now = Date.now, panelOnPhone = true }) => {
     const api = host2.client;
     const lastTurn = /* @__PURE__ */ new Map();
-    let delivering = false;
+    let deliveries = Promise.resolve();
     const toast = async (kind, message) => {
       try {
         await api.toast({ kind, message });
@@ -2588,24 +2623,42 @@
         return { outcome: await promptSelected(selected, prompt.text, busyMessage), sessionId: selected.id };
       }
       if (design.sessionId) {
-        await client.call("PUT /outbox", {
-          body: { sessionId: design.sessionId, slug, text: prompt.text, commentIds: prompt.commentIds, version }
-        });
-        try {
-          await api.openSurface(PANEL_SURFACE_ID);
-        } catch {
-        }
-        try {
-          await api.openSession(design.sessionId);
-          return { outcome: "outbox", sessionId: design.sessionId };
-        } catch (error) {
-          if (!isHostError(error, "NO_SESSION")) throw error;
-          await client.call("DELETE /outbox");
-        }
+        const body = { sessionId: design.sessionId, slug, text: prompt.text, commentIds: prompt.commentIds, version };
+        if (await sendThroughOutbox({ host: api, client }, body)) return { outcome: "outbox", sessionId: design.sessionId };
       }
       const result = await startLinkedSession(slug, prompt.chip, prompt.text, design.projectDirectory);
       if (result.sent !== "sent") throw new FlowError("send-failed", MESSAGES.sendFailed);
       return { outcome: "new-session", sessionId: result.sessionId };
+    };
+    const takeAndDeliver = async (session) => {
+      const isHere = (sessionId) => sessionId === session?.id && sessionId === host2.session.get()?.id;
+      if (!session) return "none";
+      const { outbox } = await client.call("GET /outbox");
+      if (!outbox || !isHere(outbox.sessionId)) return "none";
+      const taken = (await client.call("DELETE /outbox")).outbox;
+      if (!taken) return "none";
+      if (!isHere(taken.sessionId)) {
+        const { created: _created, ...rest } = taken;
+        await client.call("PUT /outbox", { body: rest });
+        return "none";
+      }
+      let outcome;
+      try {
+        if (isFresh(taken, now())) {
+          outcome = await promptSelected(host2.session.get() ?? session, taken.text, taken.commentIds.length === 0 ? MESSAGES.busyAsk : MESSAGES.busy);
+        } else {
+          await api.compose({ text: taken.text, mode: "append" });
+          await toast("info", MESSAGES.waitedLong);
+          outcome = "composed";
+        }
+      } catch (error) {
+        console.warn("Design Chamber: a waiting message could not be delivered", error);
+        await offerCopy(api, MESSAGES.notDelivered, taken.text);
+        return "none";
+      }
+      const marked = taken.system === void 0 ? await markSent(taken.slug, taken.commentIds, taken.version) : await markSystemSent(taken.system, taken.commentIds);
+      if (!marked) await toast("info", MESSAGES.markFailed);
+      return outcome === "sent" ? "delivered" : "composed";
     };
     const deliver = async (slug, prompt, design, version, busyMessage) => {
       const delivery = await deliverOnce(slug, prompt, design, version, busyMessage);
@@ -2736,7 +2789,7 @@
         if (anchorStates && Object.keys(anchorStates).length > 0) body.anchorStates = { ...anchorStates };
         const prompt = await client.call("POST /designs/:slug/prompt", { params: { slug }, body });
         if (prompt.commentIds.length === 0) return { outcome: "nothing", sessionId: null, commentIds: [], omitted: prompt.omitted };
-        const design = link ?? (await client.call("GET /designs/:slug", { params: { slug } })).design;
+        const design = link ?? await linkOf(slug);
         const version = await latestVersion(slug);
         const delivery = await deliver(slug, prompt, design, version, MESSAGES.busy);
         const marked = delivery.outcome === "outbox" ? true : await markSent(slug, prompt.commentIds, version);
@@ -2761,26 +2814,11 @@
         const design = await linkOf(slug);
         return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
       },
-      deliverOutbox: async (session = host2.session.get()) => {
-        if (!session || delivering) return "none";
-        delivering = true;
-        try {
-          const { outbox } = await client.call("GET /outbox");
-          if (!outbox || outbox.sessionId !== session.id || !isFresh(outbox, now())) return "none";
-          const taken = (await client.call("DELETE /outbox")).outbox;
-          if (!taken) return "none";
-          if (taken.sessionId !== session.id) {
-            const { created: _created, ...rest } = taken;
-            await client.call("PUT /outbox", { body: rest });
-            return "none";
-          }
-          const outcome = await promptSelected(session, taken.text, taken.commentIds.length === 0 ? MESSAGES.busyAsk : MESSAGES.busy);
-          const marked = taken.system === void 0 ? await markSent(taken.slug, taken.commentIds, taken.version) : await markSystemSent(taken.system, taken.commentIds);
-          if (!marked) await toast("info", MESSAGES.markFailed);
-          return outcome === "sent" ? "delivered" : "composed";
-        } finally {
-          delivering = false;
-        }
+      // One look at a time, and a chat selected meanwhile gets its own look afterwards.
+      deliverOutbox: (session = host2.session.get()) => {
+        const run = deliveries.then(() => takeAndDeliver(session));
+        deliveries = run.catch(() => void 0);
+        return run;
       },
       reconcile: async (snapshot, designs) => {
         const patches = planReconciliation(snapshot, designs);
