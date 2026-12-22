@@ -459,9 +459,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(pin !== null, `${tag}: a comment pin is on the board`);
         if (pin !== null) await pressOn(pin);
         check((await caps()) === capsBefore, `${tag}: a press on a pin takes no board pointer`);
-        // On the phone a pin opens the whole Comments sheet, which would cover the notice.
-        await p.guest('for (const b of doc.querySelectorAll(".dc-sheet [aria-label=\\"Close comments\\"], .dc-wb-comments-card [aria-label=\\"Close comment\\"]")) b.click(); return true');
-        await sleep(300);
+        // Where the camera leaves the pin on screen (and always on the phone, which opens the whole Comments sheet), the
+        // press opened its comment: shut it, or it covers the notice and the Ask button.
+        await p.guest('for (const b of doc.querySelectorAll(".dc-sheet [aria-label^=Close], .dc-wb-comments-card [aria-label^=Close]")) b.click(); return true');
+        await checkSoon(() => p.guest('return !doc.querySelector(".dc-sheet, .dc-wb-comments-card")'), `${tag}: the comment is shut again`);
         await p.guest(`${ED}.view.setSelection(["st_ship"]); return true`);
         const file = await fileBoard(p, 'sprint-retro');
         file.pages.find((pg) => pg.id === 'p_ideas').items.push({ id: 'st_agentf', type: 'sticky', x: 80, y: 420, w: 200, h: 200, text: 'Agent: field check', color: 'purple' });

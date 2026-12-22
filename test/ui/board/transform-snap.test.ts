@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { connectDotPoints } from '../../../src/ui/model/board/tools/handles.ts';
 import { describe, test } from 'node:test';
 
 import { centerOf } from '../../../src/ui/model/board/geometry.ts';
@@ -146,4 +147,14 @@ describe('board snapping', () => {
     const near3 = nearestCandidates({ x: 0, y: 0, w: 10, h: 10 }, boxes, 3);
     assert.deepEqual(near3.map((b) => b.x), [0, 1000, 2000]);
   });
+});
+
+test('the rotate handle stands well clear of the connect dot above the same side', () => {
+  const frame = { x: 0, y: 0, w: 200, h: 200, rotation: 0 };
+  for (const scale of [0.5, 1, 2]) {
+    const rotate = handlePoints(frame, scale, false).find((h) => h.id === 'rotate')?.at;
+    const dot = connectDotPoints(frame, scale).find((d) => d.side === 'top')?.at;
+    assert.ok(rotate && dot);
+    assert.ok((dot.y - rotate.y) * scale >= 30, `${(dot.y - rotate.y) * scale} px apart at ${scale}`);
+  }
 });

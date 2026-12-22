@@ -100,6 +100,12 @@ const walk = async (h, p, tag, { button, canvas }) => {
   check((await height(p, canvas)) === room && taken <= room, `${tag}: the canvas has the room again (${taken} → ${await height(p, canvas)} of ${room})`);
   check((await p.guest(`return doc.querySelector(${JSON.stringify(button)}).hasAttribute('data-draft')`)) === true, `${tag}: the button shows the unsent message`);
   check((await attr(p, button, 'aria-label')) === 'Ask the agent (unsent message)', `${tag}: and says so`);
+  const dot = await p.guest(`
+    const b = doc.querySelector(${JSON.stringify(button)}); const after = getComputedStyle(b, '::after');
+    const left = b.getBoundingClientRect().right - parseFloat(getComputedStyle(b).borderRightWidth) - parseFloat(after.right) - parseFloat(after.width);
+    const range = doc.createRange(); range.selectNodeContents(b);
+    return { label: Math.max(...[...range.getClientRects()].map((r) => r.right)), dot: left };`);
+  check(dot.label <= dot.dot + 0.5, `${tag}: the unsent dot clears the label (${JSON.stringify(dot)})`);
   check(await p.guest(`return doc.activeElement !== doc.body`), `${tag}: the keyboard is not lost`);
   await p.shot(`${tag}-3-draft`);
 
@@ -217,6 +223,46 @@ export const run = async (h) => {
         await p.close();
       }
     }
+  }
+
+  // ---- a short touch screen: the canvas's minimap never leaves the stage for the open box, and Zoom in stays reachable
+  for (const [width, tall, formFactor, surface] of [[844, 390, 'phone', 'panel'], [667, 375, 'phone', 'panel'], [932, 430, 'phone', 'panel'], [1024, 600, 'tablet', 'panel'], [1024, 600, 'tablet', 'page'], [1400, 900, null, 'page']]) {
+    const tag = `askd-short-${width}x${tall}-${surface}`;
+    if (skip(tag)) continue;
+    console.log(tag);
+    const device = formFactor ? { formFactor, pointer: 'coarse', insets: { top: 0, right: 0, bottom: 21, left: 0 }, keyboard: 0 } : null;
+    const p = await openPage({ width, height: tall, surface, theme: 'dark', label: tag, device });
+    await listReady(p);
+    await thumbsReady(p);
+    await p.click(rowOf(surface, 'coffee-subscription'));
+    await wallReady(p, 1);
+    await p.settle(900);
+    const press = async (selector) => {
+      const at = await centre(p, selector);
+      if (formFactor) await p.tap(...at);
+      else await p.clickAt(...at);
+      await p.settle(500);
+    };
+    const minimap = () =>
+      p.guest(`
+        const m = doc.querySelector('.dc-minimap'); if (!m || !m.getClientRects().length || !m.querySelector('.dc-minimap-map').getClientRects().length) return { shown: false, inside: true };
+        const a = m.getBoundingClientRect(); const s = doc.querySelector('.dc-stage').getBoundingClientRect();
+        return { shown: true, inside: a.top >= s.top - 0.5 && a.bottom <= s.bottom + 0.5, map: [Math.round(a.top), Math.round(a.bottom)], stage: [Math.round(s.top), Math.round(s.bottom)] };`);
+    const level = () => p.guest('return doc.querySelector(\'[aria-label="Zoom in"]\').previousElementSibling.textContent.trim()');
+    for (const state of ['shut', 'open']) {
+      if (state === 'open') {
+        await press('.dc-ask-launch');
+        await checkSoon(() => boxOpen(p), `${tag}: a press opens the box`);
+      }
+      const before = await level();
+      await press('[aria-label="Zoom in"]');
+      check((await level()) !== before, `${tag}, box ${state}: a press on Zoom in zooms (${before} → ${await level()})`);
+      const map = await minimap();
+      check(map.inside, `${tag}, box ${state}: the minimap is in the canvas or out of the way (${JSON.stringify(map)})`);
+      if (state === 'shut' || formFactor === null) check(map.shown, `${tag}, box ${state}: the minimap is there`);
+      await p.shot(`${tag}-${state}`);
+    }
+    await p.close();
   }
 
   // ---- a phone with its keyboard up: the box stays above it

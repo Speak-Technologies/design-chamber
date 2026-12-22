@@ -248,9 +248,12 @@ never by writing a file itself.
   brings them back. On a topic, the text formatting bar shows only while words are selected (touch screens keep it).
 - **Empty topics.** Enter or Tab in an empty topic with nothing under it finishes instead of adding another, and takes
   back one just made. A + pressed there adds nothing either and the topic stays open. A double-click on a + adds one topic.
+- **One Undo for a new topic.** Adding a topic and typing its first words is one step, so Undo takes the topic away
+  and Redo brings it back with its words. Renaming it later is a step of its own.
 - **Dragging.** The whole branch rides below the pointer. The new parent is ringed, with a dashed empty slot or a line
   between two siblings, and a sentence says the place ("Add under ...", "Under ..., before ...", "New main branch,
   before ..."). The gap between two siblings counts as before or after the nearer one.
+  Dragging the whole map by its central topic hides the topic's ring and buttons until it lands.
 - **Colours stay.** An edit that would repaint a main branch also writes the colour it had into the file, in the same
   undo step. A new main branch takes a colour no other has; a main branch moved under another takes that one's.
 - **Fit** (the button, the menu and the keys) keeps what it shows clear of the bars over the board.

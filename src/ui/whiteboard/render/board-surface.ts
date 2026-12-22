@@ -619,12 +619,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     for (const watch of [...frameWatchers]) watch();
   };
 
-  const resize = (): void => {
+  /** True when the canvases were sized again, which also wipes them. */
+  const resize = (): boolean => {
     const r = element.getBoundingClientRect();
     const nextDpr = boardDpr(win.devicePixelRatio);
     const width = Math.max(1, Math.round(r.width));
     const height = Math.max(1, Math.round(r.height));
-    if (width === size.width && height === size.height && nextDpr === dpr) return;
+    if (width === size.width && height === size.height && nextDpr === dpr) return false;
     if (nextDpr !== dpr) tiles.clear();
     dpr = nextDpr;
     size = { width, height };
@@ -656,6 +657,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (box) setCameraNow(fitFor('page', box), false);
       openFitUntil = until;
     }
+    return true;
   };
 
   /** A view that is not laid out measures 1 x 1: a fit against that lands on the smallest zoom. */
@@ -1098,7 +1100,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class', 'data-theme'] });
   const media = typeof win.matchMedia === 'function' ? [win.matchMedia('(forced-colors: active)'), win.matchMedia('(prefers-color-scheme: dark)')] : [];
   for (const m of media) m.addEventListener('change', onTheme);
-  const resizeObserver = new ResizeObserver(() => resize());
+  // Told of a new size just before the frame is painted, so it draws there and then: waiting for the next frame would
+  // show the wiped canvas (black) for one.
+  const resizeObserver = new ResizeObserver(() => {
+    if (!resize()) return;
+    if (raf !== 0) win.cancelAnimationFrame(raf);
+    frame(now());
+  });
   resizeObserver.observe(element);
   const fonts = doc.fonts;
   // A face arrived: the layout was measured from the font tables, so only the pixels change.
@@ -1197,6 +1205,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     scheme: () => theme.mode,
     item: (id) => raw.get(id),
     itemFrame: (id) => scenes.get(id)?.frame,
+    moving: (id) => !shown.duplicate && shown.frames.has(id),
     lineEnds: (id) => (previewScenes.get(id) ?? scenes.get(id))?.tips,
     labelBox: (id) => scenes.get(id)?.labelBox,
     linePath: (id) => {

@@ -300,7 +300,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     box = await groupBox();
     grip = await at(p, box.x + box.w / 2, box.y);
     drop = await at(p, box.x + box.w / 2, box.y + box.h);
-    await p.drag(grip.x, grip.y - 36, drop.x, drop.y + 36);
+    // By the rotate handle, ROTATE_OFFSET_PX above the frame.
+    await p.drag(grip.x, grip.y - 52, drop.x, drop.y + 52);
     await saved(p, `${tag}: turn group`);
     const [turned1, turned2] = [await one(p, 'g1'), await one(p, 'g2')];
     check(Math.abs(Math.abs(turned1.rotation ?? 0) - 180) < 3 && Math.abs((turned2.rotation ?? 0) - (turned1.rotation ?? 0)) < 0.1, `${tag}: turning a group turns its members, the hidden one too (${turned1.rotation}, ${turned2.rotation})`);

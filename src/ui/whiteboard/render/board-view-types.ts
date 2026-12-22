@@ -146,6 +146,8 @@ export type BoardView = {
   scheme: () => 'light' | 'dark';
   item: (id: string) => BoardItem | undefined;
   itemFrame: (id: string) => Frame | undefined;
+  /** A gesture is moving or shaping this item: it is drawn somewhere else than `itemFrame` says. */
+  moving?: (id: string) => boolean;
   /** A connector's drawn end points, `from` then `to`. */
   lineEnds?: (id: string) => readonly [Point, Point] | undefined;
   /** The box behind a connector's label, where it is drawn. */

@@ -91,6 +91,7 @@ import {
   putBackAllSentence,
   madeOnly,
   madeTopicOnly,
+  namesNewTopic,
   putBackDroppedSentence,
   putBackFailedSentence,
   putBackOnLeaveSentence,
@@ -335,7 +336,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       say(full, 'warning', 'editor-board-full');
       return false;
     }
-    const outcome = doc.apply(ops, label);
+    const last = doc.lastStep();
+    const outcome = doc.apply(ops, label, { join: last !== null && namesNewTopic(last.ops, ops) });
     if (!outcome.ok) say(outcome.message, 'warning');
     return outcome.ok;
   };
