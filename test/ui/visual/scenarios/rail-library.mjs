@@ -141,12 +141,12 @@ const states = async (h) => {
   const failed = await h.openPage({ width: 320, height: 780, surface: 'panel', theme: 'dark', label: tag, storage: { 'list-type:panel': 'system' }, routes: { 'GET /systems': { status: 500, body: { error: 'internal', message: 'The design systems list could not be read.' } } } });
   console.log(tag);
   await failed.waitFor('return !!doc.querySelector(".dc-rows .oc-sdk-empty-title")', 'the failed state');
-  h.check(await failed.guest('return /Design systems didn.t load/.test(doc.querySelector(".dc-rows").textContent) && /Try again/.test(doc.querySelector(".dc-rows").textContent)'), `${tag}: a failed systems list says so and offers Try again`);
+  h.check(await failed.guest('return /Design systems didn.t load/.test(doc.querySelector(".dc-rows[aria-label=Designs]").textContent) && /Try again/.test(doc.querySelector(".dc-rows[aria-label=Designs]").textContent)'), `${tag}: a failed systems list says so and offers Try again`);
   await failed.shot(`${tag}-failed`);
   await failed.close();
   const empty = await h.openPage({ width: 320, height: 780, surface: 'panel', theme: 'light', label: tag, storage: { 'list-type:panel': 'system' }, routes: { 'GET /systems': { status: 200, body: { systems: [], total: 0, max: 50 } } } });
   await empty.waitFor('return !!doc.querySelector(".dc-rows .oc-sdk-empty-title")', 'the empty state');
-  h.check(await empty.guest('return /No design systems yet/.test(doc.querySelector(".dc-rows").textContent)'), `${tag}: no systems yet says so and offers to make one`);
+  h.check(await empty.guest('return /No design systems yet/.test(doc.querySelector(".dc-rows[aria-label=Designs]").textContent)'), `${tag}: no systems yet says so and offers to make one`);
   await empty.shot(`${tag}-empty`);
   await empty.close();
 };
