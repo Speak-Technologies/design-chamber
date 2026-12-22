@@ -18,7 +18,16 @@ import { constants, open, type FileHandle } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { crc32, createInflateRaw } from 'node:zlib';
 
-import { DATA_XLSX_ENTRIES_MAX, DATA_XLSX_ENTRY_INFLATED_MAX, DATA_XLSX_INFLATED_MAX, DATA_XLSX_RATIO_MAX } from '../../../shared/limits.ts';
+import {
+  DATA_SHARED_STRINGS_MAX,
+  DATA_XLSX_ENTRIES_MAX,
+  DATA_XLSX_ENTRY_INFLATED_MAX,
+  DATA_XLSX_INFLATED_MAX,
+  DATA_XLSX_RATIO_MAX,
+  DATA_XLSX_SHARED_CHARS_MAX,
+  DATA_XLSX_SHEETS_MAX,
+  DATA_XML_DEPTH_MAX,
+} from '../../../shared/limits.ts';
 import type { ReadRefusal } from '../../../shared/data/read/types.ts';
 
 // ---- the sentences ----
@@ -47,6 +56,31 @@ export class XlsxRefused extends Error {
     this.refusal = refusal;
   }
 }
+
+// ---- the caps ----
+
+/** The reader's caps. The defaults are the `DATA_XLSX_*` limits; only tests pass smaller ones. */
+export type XlsxLimits = {
+  entries: number;
+  entryInflated: number;
+  inflated: number;
+  ratio: number;
+  sheets: number;
+  xmlDepth: number;
+  sharedStrings: number;
+  sharedChars: number;
+};
+
+export const XLSX_LIMITS: Readonly<XlsxLimits> = Object.freeze({
+  entries: DATA_XLSX_ENTRIES_MAX,
+  entryInflated: DATA_XLSX_ENTRY_INFLATED_MAX,
+  inflated: DATA_XLSX_INFLATED_MAX,
+  ratio: DATA_XLSX_RATIO_MAX,
+  sheets: DATA_XLSX_SHEETS_MAX,
+  xmlDepth: DATA_XML_DEPTH_MAX,
+  sharedStrings: DATA_SHARED_STRINGS_MAX,
+  sharedChars: DATA_XLSX_SHARED_CHARS_MAX,
+});
 
 // ---- the allow-list ----
 
@@ -174,7 +208,7 @@ const hasZip64Extra = (extra: Uint8Array): boolean => {
  * True past the first MiB when an entry has made more than `DATA_XLSX_RATIO_MAX` bytes per compressed byte. The one
  * place the ratio is judged: before inflating (declared sizes) and on every chunk (counted bytes).
  */
-export const ratioExceeded = (inflated: number, compressed: number): boolean => inflated > MIB && inflated > DATA_XLSX_RATIO_MAX * compressed;
+export const ratioExceeded = (inflated: number, compressed: number, ratio: number = DATA_XLSX_RATIO_MAX): boolean => inflated > MIB && inflated > ratio * compressed;
 
 /** A workbook's zip: its directory, and the entries opened so far with what they made in all. */
 export class ZipArchive {
@@ -183,10 +217,12 @@ export class ZipArchive {
   /** Where the central directory starts: every entry's data lies before it. */
   private readonly directoryStart: number;
   private readonly onEntry: ((name: string) => void) | undefined;
+  private readonly limits: Readonly<XlsxLimits>;
   private inflatedTotal = 0;
   private readonly opened: { start: number; end: number }[] = [];
 
-  private constructor(source: ZipSource, entries: Map<string, ZipEntry>, directoryStart: number, onEntry: ((name: string) => void) | undefined) {
+  private constructor(source: ZipSource, entries: Map<string, ZipEntry>, directoryStart: number, onEntry: ((name: string) => void) | undefined, limits: Readonly<XlsxLimits>) {
+    this.limits = limits;
     this.source = source;
     this.entries = entries;
     this.directoryStart = directoryStart;
@@ -199,7 +235,7 @@ export class ZipArchive {
   }
 
   /** Reads the end record and the central directory, refusing what the reader never opens. */
-  static async open(source: ZipSource, onEntry?: (name: string) => void): Promise<ZipArchive> {
+  static async open(source: ZipSource, onEntry?: (name: string) => void, limits: Readonly<XlsxLimits> = XLSX_LIMITS): Promise<ZipArchive> {
     const size = source.size;
     if (size < END_BYTES) throw new XlsxRefused(XLSX_DAMAGED);
     const tailStart = Math.max(0, size - (END_BYTES + COMMENT_MAX));
@@ -223,7 +259,7 @@ export class ZipArchive {
     if (total === ZIP64_MARK16 || entriesHere === ZIP64_MARK16 || directorySize === ZIP64_MARK32 || directoryOffset === ZIP64_MARK32) throw new XlsxRefused(XLSX_UNSUPPORTED);
     if (end >= 20 && u32(tail, end - 20) === SIG_ZIP64_LOCATOR) throw new XlsxRefused(XLSX_UNSUPPORTED);
     if (disk !== 0 || directoryDisk !== 0 || entriesHere !== total) throw new XlsxRefused(XLSX_UNSUPPORTED);
-    if (total > DATA_XLSX_ENTRIES_MAX) throw new XlsxRefused(XLSX_TOO_BIG);
+    if (total > limits.entries) throw new XlsxRefused(XLSX_TOO_BIG);
     if (total === 0) throw new XlsxRefused(XLSX_NOT_WORKBOOK);
     if (directoryOffset + directorySize > endOffset || directorySize < total * CENTRAL_BYTES) throw new XlsxRefused(XLSX_DAMAGED);
     const directory = await source.read(directoryOffset, directorySize);
@@ -266,7 +302,7 @@ export class ZipArchive {
       at = next;
     }
     if (at !== directory.length) throw new XlsxRefused(XLSX_DAMAGED);
-    return new ZipArchive(source, entries, directoryOffset, onEntry);
+    return new ZipArchive(source, entries, directoryOffset, onEntry, limits);
   }
 
   has(name: string): boolean {
@@ -289,7 +325,8 @@ export class ZipArchive {
     if (entry === undefined) throw new XlsxRefused(XLSX_DAMAGED);
     this.onEntry?.(name);
     // Early answers from the declared sizes; the counts below hold even when they lie.
-    if (entry.size > DATA_XLSX_ENTRY_INFLATED_MAX || this.inflatedTotal + entry.size > DATA_XLSX_INFLATED_MAX || ratioExceeded(entry.size, entry.compressedSize)) {
+    const limits = this.limits;
+    if (entry.size > limits.entryInflated || this.inflatedTotal + entry.size > limits.inflated || ratioExceeded(entry.size, entry.compressedSize, limits.ratio)) {
       throw new XlsxRefused(XLSX_TOO_BIG);
     }
     const dataStart = await this.dataStart(entry);
@@ -298,7 +335,7 @@ export class ZipArchive {
     const count = (chunk: Uint8Array): void => {
       made += chunk.length;
       this.inflatedTotal += chunk.length;
-      if (made > entry.size || made > DATA_XLSX_ENTRY_INFLATED_MAX || this.inflatedTotal > DATA_XLSX_INFLATED_MAX || ratioExceeded(made, entry.compressedSize)) {
+      if (made > entry.size || made > limits.entryInflated || this.inflatedTotal > limits.inflated || ratioExceeded(made, entry.compressedSize, limits.ratio)) {
         throw new XlsxRefused(XLSX_TOO_BIG);
       }
       crc = crc32(chunk, crc);
