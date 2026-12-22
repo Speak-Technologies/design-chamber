@@ -675,12 +675,3 @@ test('drawings: a slug that steps out is refused, a missing folder is 404, and a
   }
   assert.deepEqual(await snapshot(tmp.root), before);
 });
-
-test('drawings: the 3 routes answer 500 "Not built yet." for a canvas until the store is in', async (t) => {
-  const { call } = await serveDrawings(t);
-  for (const key of DRAW) {
-    const answer = await call(key, 'shop');
-    assert.equal(answer.status, 500, key);
-    assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
-  }
-});
