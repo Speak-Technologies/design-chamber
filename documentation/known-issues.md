@@ -977,3 +977,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the WP-D6 QA; it costs one fetch
 **Fix prompt:**
 > In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-494: In Present, a bar button that goes away while it holds the focus takes the keyboard with it
+🟣 Minor · found 2026-12-22 · `src/ui/model/present-model.ts` (`paintKeepingKeys`) · owner: ui-ux-developer
+**What:** the focus goes back to Present only when the focused button was turned off (`disabled`), not when the bar hid it. On a design canvas that is "Show 1 comment at Laptop", hidden once Laptop is on show and the screen has no comments at another size; on a whiteboard it is Pins, hidden once the last open comment is resolved or sent.
+**Who:** someone presenting with the keyboard · **Seen:** visible, the arrows and Escape do nothing
+**Happens:** press that button on such a screen, or press Pins and have the last comment resolved from another view · edge case (the design canvas has had it since Present shipped) · **Effect:** a press on the stage or Exit gets out of it; nothing is lost
+**Why not fixed now:** found by the second QA round of the W6 fix, whose own case (Next to the last step) works
+**Fix prompt:**
+> In `paintKeepingKeys` in `src/ui/model/present-model.ts`, also move the focus when the held element was hidden: `held.disabled === true || held.closest('[hidden]') !== null`, and give the fake button in `test/ui/present-model.test.ts` a `closest`, with a case for a hidden one. The `canvas-other-size-once` and `board-pins` parts of `test/ui/visual/scenarios/qa-w6-focus.mjs` go green. Run `npm run check`.
