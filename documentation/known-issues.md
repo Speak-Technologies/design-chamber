@@ -1050,11 +1050,11 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-200: Three media sniffers follow the same rules in three places
 🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` (canvas, PR 6a), `src/shared/board/media-sniff.ts` (whiteboard, PR 6b), `src/service/systems/assets.ts` (`imageSize`, `isSvgText`) · owner: backend-developer
-**What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way; the design system's brand files have a third copy of the header readers.
+**What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way, and the GIF walk is already one (the board calls `gifSize`); the design system's brand files have a third copy of the header readers.
 **Who:** maintainers · **Seen:** not visible · **Happens:** always · **Effect:** a fix to one reader can miss the others
 **Why not fixed now:** PR 6a and PR 6b are built in parallel; neither may depend on the other's branch
 **Fix prompt:**
-> Once PR 6a and PR 6b are both on master, make `src/shared/media-sniff.ts` call `sniffMedia` from `src/shared/board/media-sniff.ts` for the type and size (keeping the canvas caps: 10 MB a picture, 32 MB a video, 64 MP and 16,384 a side, no length cap), and make `src/service/systems/assets.ts` use the same header readers for `imageSize` and `isSvgText`. Keep `test/shared/media-sniff.test.ts` green unchanged. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+> Once PR 6a and PR 6b are both on master, make `src/shared/media-sniff.ts` call `sniffMedia` from `src/shared/board/media-sniff.ts` for the type and size (moving `gifSize` there, so the two don't import each other, and keeping the canvas caps: 10 MB a picture, 32 MB a video, 64 MP and 16,384 a side, no length cap), and make `src/service/systems/assets.ts` use the same header readers for `imageSize` and `isSvgText`. Keep `test/shared/media-sniff.test.ts` green unchanged. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
 ### KI-201: A video between 21 MB and 32 MB can't be uploaded for Replace yet
 🔵 FYI · found 2026-12-21 · `src/service/uploads.ts` (in-memory base64 cap), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the merge of Phase 4 PR 4
@@ -1095,14 +1095,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** keeping media by link instead of by copy (`mediaRule: 'link'` on a version target, Whiteboard AD-11) is on PR 6b's branch
 **Fix prompt:**
 > After PR 6b is on master, give the design version target `mediaRule: 'link'` (as the whiteboard's), make `fitsInVersion` and the growth check in `userEditNow` (`src/service/versions.ts`) count only the bytes a version copies (linked media out), and keep the check so the two still agree. Change the 100 MB in `documentation/features/hand-styling.md` and `documentation/specs/phase-4-c5b-ui-contract.md` back to 200 MB. Rewrite the "96 MB to 105 MB" test in `test/service/core/edits-c5b-qa.test.ts` to expect the Replace to pass and its Undo to work. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
-
-### KI-206: The whiteboard's GIF reader bounds the logical screen only
-🟠 Should fix · found 2026-12-21 · `src/shared/board/media-sniff.ts` (`sniffGif`, PR 6b's branch) · owner: backend-developer
-**What:** PR 6a's QA found that a GIF's pixel bound read from its logical screen only lets a 30-byte GIF with a 1x1 screen and a 65,535 by 65,535 first frame through (Chrome draws a larger first frame at its own size). PR 6a's sniffer now bounds every frame's extent and caps frames at 2,000. PR 6b's `sniffGif` walks the blocks but still returns the screen's size and counts frames without a cap.
-**Who:** the OpenChamber user (a hostile GIF dropped on a board) · **Seen:** not visible · **Happens:** a crafted GIF · **Effect:** a huge decode in the sandboxed frame
-**Why not fixed now:** PR 6a must not change PR 6b's branch
-**Fix prompt:**
-> In `src/shared/board/media-sniff.ts` `sniffGif`, for every image descriptor take `left + width` and `top + height` into the size (the larger of them and the screen), and refuse past `GIF_FRAMES_MAX` frames (`src/shared/media-sniff.ts`) with a plain sentence. Port the GIF rows and the seeded fuzz test from `test/shared/media-sniff.test.ts` ("a GIF is walked block by block"). Or do it with KI-200, one reader for both. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
 ### KI-207: A Replace refused after the file is read spends the upload
 🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` · owner: backend-developer

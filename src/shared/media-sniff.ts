@@ -124,7 +124,7 @@ const gifTableBytes = (packed: number): number => ((packed & 0x80) !== 0 ? 3 * 2
  * blocks (extensions and image descriptors, each followed by sub-blocks) to the trailer: at least one frame, at most
  * `GIF_FRAMES_MAX`; anything the walk can't follow (cut short, an unknown block, too many steps) is null.
  */
-const gifSize = (bytes: Uint8Array): Size | 'frames' | null => {
+export const gifSize = (bytes: Uint8Array): (Size & { frames: number }) | 'frames' | null => {
   if (bytes.length < 13) return null;
   let width = u16le(bytes, 6);
   let height = u16le(bytes, 8);
@@ -159,7 +159,7 @@ const gifSize = (bytes: Uint8Array): Size | 'frames' | null => {
       return null;
     }
   }
-  return frames === 0 ? null : { width, height };
+  return frames === 0 ? null : { width, height, frames };
 };
 
 /** UTF-8 text without NUL, or null (a fatal decoder: one invalid byte refuses the file). */

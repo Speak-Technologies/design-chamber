@@ -26,6 +26,7 @@ import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
 import type { BoardFile, BoardItem } from '../../shared/board/schema.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
+import { bytesSource, sniffMedia } from '../../shared/board/media-sniff.ts';
 import { boxesMeet, type Scene, type SceneLook } from '../../shared/board/scene/build.ts';
 import { sceneToSvg } from '../../shared/board/scene/svg-backend.ts';
 import { cleanDetail, isDesignRelativeFile } from '../../shared/checks.ts';
@@ -319,6 +320,8 @@ const pictureDataUrl = async (dir: string, rel: string, caseOf: (rel: string) =>
     if ((await caseOf(rel)) === 'case') return null;
     const bytes = await readSmallFile(file, Math.min(INLINE_PICTURE_BYTES_MAX, capOf(type.kind)));
     if (bytes === null || !type.matches(bytes)) return null;
+    // Only what the board itself would show: the magic alone lets a tiny file ask Chrome for an enormous decode.
+    if (!(await sniffMedia(bytesSource(bytes), rel)).ok) return null;
     return { url: `data:${type.mime};base64,${bytes.toString('base64')}`, bytes: bytes.length };
   } catch {
     return null;

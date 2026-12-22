@@ -63,8 +63,9 @@ never by writing a file itself.
   `photo.jpg` is saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
   refused with a sentence that says how to convert them. An SVG is only ever shown as a picture, so
   its scripts never run.
-- **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), an SVG up to 5 MB, a
-  video up to 100 MB and 10 minutes. A video whose length can't be read, such as a screen recording made in
+- **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), a GIF measured by its
+  largest frame and holding up to 2,000 frames, an SVG up to 5 MB, a video up to 100 MB and 10
+  minutes. A video whose length can't be read, such as a screen recording made in
   Chrome, is accepted up to 100 MB; its 10 minutes can't be checked. A board holds at most 800 files and
   250 MB. The name's limit is checked before any byte is sent; the content is checked again when the
   upload finishes.

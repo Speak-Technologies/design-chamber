@@ -31,6 +31,7 @@ import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 import { ignoresCase } from './case-disk.ts';
 import { LOOKS, sticky } from '../../shared/board/check-rules-fixtures.ts';
 import { TEST_LOOK, boardOf } from '../../shared/board/scene-fixtures.ts';
+import { png as sizedPng } from '../../shared/board/media-fixtures.ts';
 
 const FONTS_DIR = path.resolve(import.meta.dirname, '../../../src/shared/board/fonts/files');
 const SIGNAL = new AbortController().signal;
@@ -149,7 +150,7 @@ describe('the static pass', () => {
 
   test('on a disk that ignores case: the check, the check picture and dc read all say a wrong-case name is not there', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-wb-check-');
-    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const png = Buffer.from(sizedPng(4, 4));
     const src = 'assets/PHOTO.png';
     const dir = await writeBoard(tmp, boardOf([{ id: 'im_1', type: 'image', src, x: 0, y: 0, w: 100, h: 100 }]), { 'assets/photo.png': png, [src]: png });
     const { readNames } = ignoresCase({ hide: ['PHOTO.png'] });
@@ -217,7 +218,7 @@ describe('the static pass', () => {
 
   test('renderTrusted counts an inlined picture once per place it is shown, since the SVG writes it that many times', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-wb-check-');
-    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const png = Buffer.from(sizedPng(4, 4));
     const placed = async (places: number, name: string): Promise<number> => {
       const items: BoardItem[] = Array.from({ length: places }, (_, n) => ({ id: `im_${n}`, type: 'image', src: 'assets/photo.png', x: n * 200, y: 0, w: 100, h: 100 }) as BoardItem);
       const dir = await writeBoard(tmp, boardOf(items), { 'assets/photo.png': png }, name);
@@ -230,6 +231,23 @@ describe('the static pass', () => {
     };
     assert.equal(await placed(4, 'four-places'), 4, '28 MB of the 32 MB: inlined at each place');
     assert.equal(await placed(5, 'five-places'), 0, '35 MB: over the cap, so it is a grey box');
+  });
+
+  test('renderTrusted draws no GIF the board would not keep: a 1x1 screen with a 65,535 px frame is a grey box', async (t) => {
+    const tmp = await useTmpRoot(t);
+    const gif = (side: number): Buffer => {
+      const le = [side & 255, side >>> 8];
+      return Buffer.from([...Buffer.from('GIF89a'), 1, 0, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, ...le, ...le, 0, 2, 1, 0, 0, 0x3b]);
+    };
+    const html = async (side: number, name: string): Promise<string> => {
+      const dir = await writeBoard(tmp, boardOf([{ id: 'im_a', type: 'image', src: 'assets/a.gif', x: 0, y: 0, w: 100, h: 100 }]), { 'assets/a.gif': gif(side) }, name);
+      const wb = adapter();
+      const plan = await wb.check.plan(dir, SIGNAL, null);
+      assert.ok(!('refused' in plan));
+      return (await wb.renderTrusted(dir, SIGNAL, plan.parts[0])).html;
+    };
+    assert.ok((await html(1, 'small')).includes('data:image/gif'));
+    assert.ok(!(await html(0xffff, 'bomb')).includes('data:image/gif'));
   });
 
   test('renderTrusted never reads a big picture whole: a sparse 50 MB file leaves no data: URL and no 50 MB buffer', async (t) => {
