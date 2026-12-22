@@ -24,8 +24,8 @@ export const SKILL_REFERENCE_FOLDER = 'reference';
 
 /** One reference doc's cap, and all of them together. */
 export const SKILL_REFERENCE_DOC_MAX = 12_000;
-/** Raised for the per-type docs (Phase 4 playbook B.5), then for the social, flow and motion guides. An agent opens a few docs, never all, so the cap that protects it is the one per doc. */
-export const SKILL_REFERENCE_TOTAL_MAX = 130_000;
+/** Raised for the per-type docs (Phase 4 playbook B.5), then for the social, flow and motion guides, then for the motion code and video docs. An agent opens a few docs, never all, so the cap that protects it is the one per doc. */
+export const SKILL_REFERENCE_TOTAL_MAX = 145_000;
 
 /** Phase 4 playbook B.5: the type chooser in SKILL.md, and SKILL.md's own budget with every type shipped or none. */
 export const SKILL_CHOOSER_MAX = 1_750;
@@ -35,7 +35,7 @@ export const SKILL_SELF_BUDGET = 19_000;
 export const CHOOSER_HEADING = '## Pick the type first';
 
 /** The reference docs every build ships, in the order SKILL.md lists them. The first three come from the older rules files; the rest from rules/reference/. */
-const FIXED_REFERENCE_DOCS = ['design-practice.md', 'questions.md', 'ways-out.md', 'choose.md', 'recipes-make.md', 'recipes-app.md', 'recipes-social.md', 'recipes-plan.md', 'motion.md', 'page.md', 'canvas.md', 'system.md', 'see.md'] as const;
+const FIXED_REFERENCE_DOCS = ['design-practice.md', 'questions.md', 'ways-out.md', 'choose.md', 'recipes-make.md', 'recipes-app.md', 'recipes-social.md', 'recipes-plan.md', 'motion.md', 'motion-surfaces.md', 'motion-states.md', 'video.md', 'page.md', 'canvas.md', 'system.md', 'see.md'] as const;
 const FROM_RULES_FILES: readonly string[] = ['design-practice.md', 'questions.md', 'ways-out.md'];
 
 /** The docs of the two types that ship behind a flag (playbook B.4): copied, and named anywhere, only when the type ships. */

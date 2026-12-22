@@ -102,7 +102,7 @@ They say: "a 30 second explainer", "a storyboard for the promo video", "a video 
 Make: a canvas storyboard. Say: "I'll make a storyboard first, one screen per shot, with the motion in each so you can play it. Once you like it, I'll check whether this computer can make the video."
 Layout: one viewport at the frame size (Slide 1920×1080, or Story 1080×1920). One screen per shot, in "flow": "Storyboard". Each description holds the shot's length, movement, transition and voice-over line. Draw the motion in CSS (reference/motion.md). See a shot with dc look <slug> shot-3 --frames 0,500,1000.
 They can then: present the storyboard, play each shot, comment.
-Way out: PDF, or Slides with the descriptions as notes. For an MP4, make one screen with every shot in it once the storyboard is agreed, then reference/motion.md section 11.
+Way out: PDF, or Slides with the descriptions as notes. For an MP4, make one screen with every shot in it once the storyboard is agreed, then reference/video.md.
 Ask first: where will it be shown, how long, and what sound? **Your site, 1920×1080; 30 seconds, about ten shots; silent with words on screen.**
 Not: a promise of filmed footage. You animate type, shapes and the pictures they give you.
 Uses: canvas, present, pdf, pptx, video
@@ -144,11 +144,11 @@ Uses: canvas, png
 **R34 Animated post or short video**
 
 They say: "an animated Instagram post", "make this post move", "I need it as an MP4".
-Make: a canvas with one screen, moved with CSS. Look for the MP4 tools first (reference/motion.md section 11). Say: "I'll animate it here so you can watch it, then make the MP4 on this computer." If one is missing, say so instead.
+Make: a canvas with one screen, moved with CSS. Look for the MP4 tools first (reference/video.md). Say: "I'll animate it here so you can watch it, then make the MP4 on this computer." If one is missing, say so instead.
 Layout: one viewport at the post's size. "This post" matches none? Ask which. Six seconds: the first frame already says something, the headline is in by 0.4 s, then hold still long enough to read it twice. For a loop, the last half second goes back to the first frame. To spin a shape, turn a g inside its SVG, not the svg itself, or the check sees it leave the edge.
 Check: dc check <slug>, then dc look <slug> post --frames 0,400,1200,3000,5900.
 They can then: watch it, change the text.
-Way out: the MP4 (motion.md section 11). Pictures at 1x for a still cover.
+Way out: the MP4 (reference/video.md). Pictures at 1x for a still cover.
 Ask first: where will it be posted, how long, and should it loop? **Instagram portrait; six seconds; yes, silent.**
 Not: installing anything without a yes.
 Uses: canvas, video, png

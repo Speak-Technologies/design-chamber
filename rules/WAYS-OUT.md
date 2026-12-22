@@ -21,7 +21,7 @@ By job:
 - Carousel: pictures at 1x give exactly the viewport size. Export starts at 2x, so tell the user to pick 1x. For LinkedIn, the PDF is the file.
 - Ads and stories: pictures at 1x, one per screen per size.
 - YouTube thumbnail designed at 1920×1080: pictures at 2x.
-- Animated post: an MP4 you make (`reference/motion.md`), and a picture at 1x as its cover.
+- Animated post: an MP4 you make (`reference/video.md`), and a picture at 1x as its cover.
 - Deck: Present full screen, or Slides, or PDF.
 - Poster or print: PDF; the page is the screen's size. PDF pages are pictures: the text can't be selected, and there is no bleed or crop marks. Say so before a CV or a job for a print shop.
 - Email: pictures to review, then Hand off.

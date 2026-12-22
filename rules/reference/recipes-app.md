@@ -69,7 +69,7 @@ Uses: canvas, system, handoff
 
 They say: "cards you can swipe", "swipe left to skip, right to save", "a panel that opens from the card you tap", "a bottom sheet".
 Make: a canvas at 390×844. Say: "I'll make it move the way it should on a phone, so you can try it in Play."
-Layout: one screen with working motion. The code is in reference/motion.md sections 4 and 5.
+Layout: one screen with working motion. The code is in reference/motion-surfaces.md.
 - A swipe row scrolls and snaps, with the next card showing at the edge.
 - A stack of cards: the top one follows the finger, leaves past a third of its width, else springs back. A tap opens its details; a drag never does. One button per direction does the same.
 - A panel grows out of the card that was tapped and shrinks back into it. It lives in the same file, closed: it is a state of the screen, not a variant.

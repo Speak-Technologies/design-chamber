@@ -11,7 +11,6 @@
 .plan td, .plan tbody th { text-align: left; padding: var(--space-1) var(--space-3) var(--space-1) 0; height: 3rem; border-bottom: var(--line-w) solid var(--line); font-weight: 400; }
 .plan tbody th { font-weight: 600; }
 .plan .act { text-align: right; white-space: nowrap; padding-right: 0; }
-.plan tbody tr:hover { background: var(--sunken); }
 
 @media (max-width: 40rem) {
   .dense { padding: var(--space-4) var(--space-4) 5.5rem; }

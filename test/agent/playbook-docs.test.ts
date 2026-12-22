@@ -86,7 +86,7 @@ describe('the type docs (B.2, B.5)', () => {
     assert.equal(typeDocOutlineProblem('page.md', full.replace('## See it', '```\n## See it\n```\n## Before')), 'reference/page.md needs the heading "## See it" after "## Common mistakes".');
   });
 
-  test('every doc is within 12 000 characters and all of them within 130 000, with no em dash (add one and this goes red)', () => {
+  test('every doc is within 12 000 characters and all of them within 145 000, with no em dash (add one and this goes red)', () => {
     for (const [label, , docs] of builds) {
       let total = 0;
       for (const doc of docs) {
@@ -202,10 +202,21 @@ describe('what ten test requests got wrong (2026-12-22)', () => {
     assert.ok(twice.warnings.some((warning) => warning.field === 'screens[1].file'), JSON.stringify(twice.warnings));
   });
 
-  test('the swipe stack in motion.md is a script that parses, moves by transform and has a way in for buttons', () => {
-    const script = [...doc('motion.md').matchAll(/^```js\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '').find((one) => one.includes('.stack')) ?? '';
+  test('the swipe stack in motion-surfaces.md is a script that parses, moves by transform and has a way in for buttons', () => {
+    const script = [...doc('motion-surfaces.md').matchAll(/^```js\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '').find((one) => one.includes('.stack')) ?? '';
     assert.doesNotThrow(() => new Function(script));
     for (const word of ['const swipe', 'setPointerCapture', 'onpointercancel', 'style.transform']) assert.ok(script.includes(word), word);
+  });
+
+  test('each motion snippet that moves has its reduced-motion block, and no script declares a name the window owns', () => {
+    for (const name of ['motion.md', 'motion-surfaces.md', 'motion-states.md']) {
+      for (const match of doc(name).matchAll(/^```(css|js)\n([\s\S]*?)\n```$/gm)) {
+        const code = match[2] ?? '';
+        if (match[1] === 'css' && /\b(transition|animation)\b/.test(code)) assert.match(code, /prefers-reduced-motion: reduce/, name);
+        // "const top" at the top of a script is a SyntaxError in a browser, which new Function does not see.
+        if (match[1] === 'js') assert.doesNotMatch(code, /^(const|let) (top|window|document|location)\b/m, name);
+      }
+    }
   });
 
   test('nothing tells an agent to start a design system itself: the builder waits for the user to run /design-system', () => {

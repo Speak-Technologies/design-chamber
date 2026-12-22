@@ -31,18 +31,22 @@ Read this before you write duration or easing tokens, the motion pattern, or any
 
 ## Enter and exit by element
 
+Where a surface comes from decides how it moves. Fixed to an edge, it slides in from that edge and leaves the same way. Opened from a spot, it grows from what was pressed and shrinks back into it. Nothing just vanishes.
+
 | Element | Enter | Exit | Notes |
 |---|---|---|---|
 | Tooltip | fade, fast, after a 400 to 600ms hover delay | fade, fast, no delay | Appears at once on keyboard focus |
-| Popover, menu | fade plus scale 0.96 to 1 from the trigger side, base | fade, fast | Origin at the trigger |
-| Modal | scrim fades, dialog fades and scales 0.98 to 1 or rises 8px, slow | fade, base | Focus moves in after the animation starts, not after it ends. A detail card opened from another card may grow out of it and shrink back |
+| Popover, menu | fade plus scale 0.96 to 1, base | fade and scale back, fast | Origin at the trigger |
+| Modal | scrim fades, dialog fades and scales 0.98 to 1 or rises 8px, slow | fade and scale back, base | Focus moves in after the animation starts, not after it ends. A detail card opened from another card may grow out of it and shrink back |
 | Bottom sheet | slides up from below the screen edge, slow, ease-out | slides down, base, ease-in | Drag to dismiss follows the finger, no easing |
-| Slide-over | slides in from its edge, slow | slides out, base | Content behind stays still |
-| Toast | slides 8 to 16px from its edge plus fade, base | fade, fast | Never animates the rest of the page |
+| Slide-over | slides in from its edge, slow | slides out the same way, base | Content behind stays still |
+| Toast | slides 8 to 16px from its edge plus fade, base | back toward its edge plus fade, fast | Never animates the rest of the page |
 | Banner | height grows, base, pushing content down | collapses, base | Or no motion if it is there on load |
-| Accordion, disclosure | height and chevron rotation, base | the same, fast | |
+| Accordion, disclosure | `grid-template-rows` 0fr to 1fr and the chevron turns, base | the same, fast | Show more, groups and collapsing sidebars ease the same way |
 | Tabs | the indicator slides, base; content swaps with no motion | | |
 | Button press | scale 0.98 or a darker fill, fast | | Never move the label |
+| List item | fades in, the others slide, base | fades out, the gap closes, fast | Reorder slides, never snaps |
+| Spinner | after 300ms, so quick loads don't flash | goes at once | A busy button keeps its width |
 | Skeleton | a soft pulse, 1.5 to 2s per cycle | | Stops under reduced motion |
 
 ## What never animates
@@ -50,7 +54,8 @@ Read this before you write duration or easing tokens, the motion pattern, or any
 - Text that changes inside a table, a list or a form while the user reads it.
 - The focus ring. It appears and moves instantly.
 - Layout on every keystroke, scroll position (no scroll hijacking), and anything that loops forever as decoration.
-- Width, height, top or left for things that move across the screen. Animate `transform` and `opacity`. Colour changes on hover are fine.
+- Width, height, top or left. Animate `transform` and `opacity`; a change of size uses a grid track.
+- Hover lifting, scaling or adding a shadow, or anything that can't be pressed reacting to it, unless the user asks. A change of colour, background or border is enough.
 - Data that loads. Show it in place; don't count numbers up in product UI.
 
 ## Reduced motion
@@ -82,7 +87,7 @@ On the wide light board the check starts a transition and takes four frames from
 
 - It does this for each demo chip in the Motion section, and for each element in a component, pattern or brand example that has `data-dc-motion`.
 - The trigger is forced: the element's `data-dc-state` when it is `hover`, `focus`, `focus-visible` or `active`, else hover. So drive the movement with that real pseudo-class. A class toggled by script, or a keyframe that runs on load, isn't started: the strip is one frame and the check says nothing moved.
-- The frame is the labelled element's resting box plus 24px. For anything that travels further, label the container and let its hover move the child: `<div class="track" data-dc-motion>` with `.track:hover .sheet { transform: none; }`.
+- The frame is the labelled element's resting box plus 24px. For anything that travels further, label the container and let its hover move the child: `<div class="track" data-dc-motion>` with `.track:hover .sheet { transform: none; }`. That hover is for the strip only, not for the product.
 - Read the frames: they should differ in even, sensible steps and end where the static end state shows. The check says when it still moves with reduced motion; fix that rule.
 - Up to 24 strips, the section's chips first.
 

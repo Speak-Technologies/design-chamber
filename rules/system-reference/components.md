@@ -58,12 +58,14 @@ Read this before you write `components` in `system.json` or any `components/<id>
 | Tabs | line, pill | sm, md | rest, hover, focus-visible, selected, disabled |
 | Menu | | | open, hover, focus-visible, disabled, selected (on an item) |
 | Tooltip | | | open |
-| Table | | compact, default | header, hover, selected (a row), sorted, empty |
+| Table | | compact, default | header, hover and selected (rows that open), sorted, empty |
 | Dialog, sheet | | sm, md, lg | open, with a scrim |
 | Toast, banner, inline message | info, success, warning, danger | | rest, with action, dismissible |
 | Progress, spinner | bar, circle | sm, md | determinate, indeterminate |
 
 Any component that lists `hover` also lists `disabled` and a focus state (`focus-visible`, or `focus` for text fields). A full system's check looks for that. For a link, list `disabled` too and draw it as plain text, which is how a link with no destination should look.
+
+Hover changes colour, background or border, only on parts that can be pressed: no lift, scale or added shadow unless the user asks.
 
 ## 5. The example contract
 

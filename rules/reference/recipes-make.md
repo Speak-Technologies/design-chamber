@@ -16,7 +16,7 @@ Way out: Export as ZIP, one HTML file, pictures or PDF. Offer Hand off when it's
 Ask first:
 1. Who is it for, and what's the one thing they should do? **Sign up for the free plan.**
 2. Which sections? **Hero, how it works, three features, proof, pricing, questions.**
-3. How should it move? **Lively: one entrance, small hovers** (reference/motion.md).
+3. How should it move? **Lively: one entrance, parts arriving in turn** (reference/motion.md).
 4. Copy and pictures? **Real copy from me, labelled placeholders for pictures.**
 Not: three heroes to choose from. Use a canvas with the options in one row (R4).
 Uses: page, zip, html, png, pdf, handoff
