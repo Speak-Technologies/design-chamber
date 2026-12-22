@@ -15,6 +15,7 @@ import { barHides, counterText } from '../model/present-model.ts';
 import { PRESENT_WORDS, presentSlidesOf, reconcileSlide, type PresentSlide } from '../model/data-present-model.ts';
 import { stepCounter } from '../model/data-story-model.ts';
 import type { ScriptItem } from '../model/read-aloud-model.ts';
+import { createLaser } from '../present/laser.ts';
 import { createPresentBar } from '../present/present-bar.ts';
 import type { PartCardDeps } from './part-card.ts';
 import { createStepSlide, type StepSlide, type StepText } from './story-view.ts';
@@ -90,6 +91,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
   const stage = h('div', { class: 'dc-present-stage dc-dpresent-stage' }, frame);
   let slide: StepSlide | null = null;
   let width = 0;
+  const laser = createLaser(stage, { onChange: () => paint() });
 
   const slideOf = (): PresentSlide | null => slides[index] ?? null;
 
@@ -162,6 +164,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
     onNext: () => move('next'),
     onPins: () => undefined,
     onComment: () => undefined,
+    onLaser: () => laser.toggle(),
     onSize: () => undefined,
     onOtherSize: () => undefined,
     moreEntries: () => [],
@@ -185,6 +188,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
       live: null,
       pins: { label: 'Pins', shown: false, folded: true, offered: false },
       comment: { inBar: false, offered: false, armed: false },
+      laser: laser.active(),
       sizes: null,
       more: false,
     });
@@ -232,6 +236,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
   // ---------------------------------------------------------------- moving
   const goTo = (next: number): void => {
     if (next === index) return;
+    laser.clear();
     index = next;
     notice = null;
     if (noticeTimer !== null) clearTimeout(noticeTimer);
@@ -277,7 +282,11 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
         return;
       }
       case 'escape':
-        exit();
+        if (laser.active()) laser.off();
+        else exit();
+        return;
+      case 'laser':
+        laser.hold();
         return;
       case 'pins':
         return;
@@ -361,6 +370,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
     if (idleTimer !== null) clearTimeout(idleTimer);
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     resized.disconnect();
+    laser.dispose();
     root.removeEventListener('keydown', onKeyDown);
     slide?.dispose();
     slide = null;

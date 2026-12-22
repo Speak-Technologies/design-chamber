@@ -27,6 +27,8 @@ export type PresentBarView = {
   /** B15-4: what the linked agent is doing to the file on stage, one muted line above the bar. */
   live: string | null;
   pins: { label: string; shown: boolean; folded: boolean; offered: boolean };
+  /** The laser pointer is on. */
+  laser: boolean;
   /** Comment in the bar (the page); the rail has it in ⋯. */
   comment: { inBar: boolean; offered: boolean; armed: boolean };
   /** The page's size picker; null on the rail (⋯ has it) or with one size. */
@@ -43,6 +45,7 @@ export type PresentBarOptions = {
   onNext: () => void;
   onPins: () => void;
   onComment: () => void;
+  onLaser: () => void;
   onSize: (id: string) => void;
   onOtherSize: () => void;
   moreEntries: () => readonly MenuEntry[];
@@ -78,6 +81,8 @@ export const createPresentBar = (options: PresentBarOptions): PresentBar => {
   const pins = btn({ label: 'Pins', variant: 'ghost', size: 'sm', icon: 'pin', pressed: true, title: 'Show or hide comment pins (H)', onClick: options.onPins });
   pins.el.classList.add('dc-present-pins');
   const comment = btn({ label: 'Comment', variant: 'ghost', size: 'sm', icon: 'cursor', pressed: false, title: 'Click what the comment is about', onClick: options.onComment });
+  const laser = btn({ label: 'Laser', variant: 'ghost', size: 'sm', pressed: false, title: 'Laser pointer (hold L)', onClick: options.onLaser });
+  laser.el.classList.add('dc-present-laser');
   const sizeHost = h('div', { class: 'dc-present-size' });
   const sizes = mountSelect(sizeHost, { label: 'Present at', value: null, options: [], onChange: options.onSize });
   const more = iconBtn({ icon: 'more', label: 'More present options', onClick: () => undefined });
@@ -86,7 +91,7 @@ export const createPresentBar = (options: PresentBarOptions): PresentBar => {
   exit.classList.add('dc-present-exit');
 
   const nav = h('div', { class: 'dc-present-nav', role: 'group', 'aria-label': options.words?.group ?? 'Screens' }, previous, counter, next);
-  const tools = h('div', { class: 'dc-present-tools' }, pins.el, comment.el, sizeHost, more, exit);
+  const tools = h('div', { class: 'dc-present-tools' }, pins.el, comment.el, laser.el, sizeHost, more, exit);
   const bar = h('div', { class: 'dc-present-bar', role: 'toolbar', 'aria-label': 'Present' }, nav, info, tools);
   const el = h('div', { class: 'dc-present-foot', 'data-surface': options.surface }, live, bar);
 
@@ -112,6 +117,7 @@ export const createPresentBar = (options: PresentBarOptions): PresentBar => {
       pins.set({ label: view.pins.label, pressed: view.pins.shown });
       comment.el.hidden = !view.comment.inBar || !view.comment.offered;
       comment.set({ pressed: view.comment.armed });
+      laser.set({ pressed: view.laser });
       sizeHost.hidden = view.sizes === null;
       if (view.sizes) sizes.update({ value: view.sizes.value, options: view.sizes.options });
       more.hidden = !view.more;

@@ -17,6 +17,7 @@ import { h } from '../components/dom.ts';
 import { fitBoardBox } from '../model/board/camera.ts';
 import { commitDigits, missedNumber, movedIndex, presentKeyAction, pushDigit, type DigitBuffer, type PresentKeyAction } from '../model/present-keys.ts';
 import { barHides, counterText, paintKeepingKeys, pinsAnnouncement, swipeOf } from '../model/present-model.ts';
+import { createLaser } from '../present/laser.ts';
 import { createPresentBar } from '../present/present-bar.ts';
 import type { BoardPointer, BoardTool, BoardView } from './render/board-view-types.ts';
 
@@ -121,6 +122,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     onNext: () => move('next'),
     onPins: () => togglePins(),
     onComment: () => undefined,
+    onLaser: () => laser.toggle(),
     onSize: () => undefined,
     onOtherSize: () => undefined,
     moreEntries: () => [{ id: 'fullscreen', label: frame.ownerDocument.fullscreenElement === frame ? 'Leave full screen' : 'Full screen' }],
@@ -135,6 +137,8 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   let docked = 0;
   const root = h('section', { class: 'dc-present dc-wb-present', 'data-surface': options.surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, layer, dock, bar.el, live);
   let controls: PresentControls | null = null;
+  // Over the whole of Present: the slide and the controls on it (the bar stays above).
+  const laser = createLaser(root, { onChange: () => paint() });
   const fullscreenOffered = (): boolean => frame.ownerDocument.fullscreenEnabled === true && typeof frame.requestFullscreen === 'function';
 
   const step = (): BoardPresentStep | undefined => steps[index];
@@ -154,6 +158,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
         live: null,
         pins: { label: 'Pins', shown: pins, folded: frame.clientWidth < 320, offered: options.openComments() > 0 },
         comment: { inBar: false, offered: false, armed: false },
+        laser: laser.active(),
         sizes: null,
         more: fullscreenOffered(),
       }),
@@ -228,6 +233,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   // ---------------------------------------------------------------- moving
   const goTo = (next: number): void => {
     if (next === index) return;
+    laser.clear();
     index = next;
     notice = null;
     if (noticeTimer !== null) clearTimeout(noticeTimer);
@@ -331,7 +337,11 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
         return;
       }
       case 'escape':
-        exit();
+        if (laser.active()) laser.off();
+        else exit();
+        return;
+      case 'laser':
+        laser.hold();
         return;
       case 'pins':
         togglePins();
@@ -423,6 +433,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     if (disposed) return;
     disposed = true;
     controls?.dispose();
+    laser.dispose();
     if (idleTimer !== null) clearTimeout(idleTimer);
     if (noticeTimer !== null) clearTimeout(noticeTimer);
     resized.disconnect();

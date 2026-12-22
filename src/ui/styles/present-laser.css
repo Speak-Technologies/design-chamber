@@ -1,0 +1,57 @@
+/* The laser pointer while presenting (present/laser.ts). Our layer over the stage; the bar stays above it. */
+.dc-laser {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow: hidden;
+  cursor: none;
+  touch-action: none;
+  pointer-events: auto;
+}
+.dc-laser[hidden] {
+  display: none;
+}
+/* Let go: the trail is still fading, and the stage takes the pointer again. */
+.dc-laser[data-on='false'] {
+  pointer-events: none;
+}
+.dc-laser-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--oc-error);
+  opacity: 0.7;
+  pointer-events: none;
+}
+/* Two rings, one the ground's colour and one the text's: the dot shows on black, on white and on its own colour. */
+.dc-laser-dot {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--oc-error);
+  box-shadow:
+    0 0 0 2px var(--oc-bg),
+    0 0 0 3px var(--oc-fg);
+  pointer-events: none;
+}
+.dc-laser-dot[hidden] {
+  display: none;
+}
+/* The button's glyph where the page bar's other buttons have theirs: the dot and its ring. */
+.dc-present[data-surface='page'] .dc-present-laser::before {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: radial-gradient(circle, currentColor 0 2.5px, transparent 3px 4.5px, currentColor 5px 6px, transparent 6.5px);
+}
+.dc-present .dc-present-foot {
+  z-index: 8;
+}
+.dc-present[data-surface='rail'] .dc-present-foot {
+  position: relative;
+}
