@@ -153,8 +153,23 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
       for (const id of ['t_mkt', 't_eng', 't_sup']) check((await topic(id))?.colour === colourBefore[id], `${tag}: ${id} keeps its colour (${(await topic(id))?.colour} was ${colourBefore[id]})`);
       await p.shot(`${tag}-04-dropped`);
       await p.guest('doc.querySelector("button[aria-label^=Undo]")?.click(); return true');
+      await sleep(30);
+      await p.shot(`${tag}-04b-undo-sliding`);
       await sleep(500);
       check((await topic('t_price'))?.parent === 't_root', `${tag}: one undo puts it back`);
+      if (full && theme === 'light') {
+        // Reduced motion: the same move is already in place in the first frame.
+        const motion = (value) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+        await motion('reduce');
+        await p.guest('doc.querySelector("button[aria-label^=Redo]")?.click(); return true');
+        await sleep(30);
+        await p.shot(`${tag}-04c-redo-reduced-motion`);
+        await sleep(400);
+        await p.guest('doc.querySelector("button[aria-label^=Undo]")?.click(); return true');
+        await sleep(400);
+        await motion('');
+        check((await topic('t_price'))?.parent === 't_root', `${tag}: redo and undo under reduced motion`);
+      }
 
       // ---- drag to between two main branches: says so, the others keep their colours
       await centre(full ? 1 : 0.5);
