@@ -11,6 +11,7 @@ import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import { createArtifact } from '../artifacts/create.ts';
 import { ensureArtifactStore } from '../artifacts/store.ts';
+import { isChatFolder } from '../../shared/path-compare.ts';
 import { projectDirectoryOf } from './chat.ts';
 
 const BODY_KEYS: ReadonlySet<string> = new Set(['type', 'title', 'brief', 'projectDirectory', 'sessionId']);
@@ -26,7 +27,8 @@ export const parseCreateArtifactBody = (body: unknown): Omit<CreateArtifactBody,
   if (typeof title !== 'string' || title.trim().length === 0 || title.length > TITLE_MAX) throw new ApiError('bad-request', `The title must be 1 to ${TITLE_MAX} characters of text.`);
   if (typeof brief !== 'string' || brief.length > BRIEF_MAX) throw new ApiError('bad-request', `The brief must be text of at most ${BRIEF_MAX} characters.`);
   if (!Object.hasOwn(record, 'projectDirectory')) throw new ApiError('bad-request', 'Say which project this belongs to, or null for none.');
-  const projectDirectory = projectDirectoryOf(record.projectDirectory);
+  const given = projectDirectoryOf(record.projectDirectory);
+  const projectDirectory = given !== null && isChatFolder(given) ? null : given;
   if (sessionId !== undefined && sessionId !== null && (typeof sessionId !== 'string' || sessionId.length < 1 || sessionId.length > SESSION_ID_MAX)) {
     throw new ApiError('bad-request', 'That is not a chat session id.');
   }

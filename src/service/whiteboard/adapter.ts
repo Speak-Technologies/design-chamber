@@ -106,9 +106,10 @@ const plural = (n: number, one: string, many: string): string => (n === 1 ? one 
 /**
  * The card's facts (AD-21). A board up to `ARTIFACT_SUMMARY_READ_BYTES` is read and counted; a larger one answers
  * from `.chamber/board-facts.json` when that still describes the file (same size and modified time), else no counts.
- * `pending` = no board.json yet, or one that holds no item: the agent has not written the board's content.
+ * `pending` = no board.json yet, or one that holds no item: the agent has not written the board's content. An empty
+ * board the person made themselves (`byHand`) waits for nobody.
  */
-export const summarizeBoard = async (dir: string): Promise<ArtifactFacts> => {
+export const summarizeBoard = async (dir: string, byHand = false): Promise<ArtifactFacts> => {
   const countsOf = (pages: number, items: number): ArtifactFacts['counts'] => [
     { label: plural(pages, 'board page', 'board pages'), n: pages },
     { label: plural(items, 'item', 'items'), n: items },
@@ -138,7 +139,7 @@ export const summarizeBoard = async (dir: string): Promise<ArtifactFacts> => {
     return { pending: false, counts: [], warnings: [{ code: 'board-invalid', message: `The board can't be read: ${stripInvisible(first)}` }] };
   }
   const items = parsed.counts.items + parsed.counts.topics;
-  return { pending: items === 0, counts: countsOf(parsed.counts.pages, items), warnings: [] };
+  return { pending: items === 0 && !byHand, counts: countsOf(parsed.counts.pages, items), warnings: [] };
 };
 
 /** The whiteboard adapter over these looks and fonts. Throws when `types` does not list the whiteboard. */
@@ -149,7 +150,7 @@ export const createWhiteboardAdapter = (deps: WhiteboardAdapterDeps): ArtifactAd
   return {
     spec,
     contentFile: BOARD_FILE,
-    summarize: (dir) => summarizeBoard(dir),
+    summarize: (dir, state) => summarizeBoard(dir, state.byHand === true),
     // artifact.json and the service state are written by the create itself (contract A.4); the board follows.
     scaffold: () => [{ rel: BOARD_FILE, bytes: new TextEncoder().encode(scaffoldBoardText()) }],
     parseAnchor: parseBoardAnchor,

@@ -963,3 +963,13 @@ test('the rail chip and the Filters dot count the Type like the System filter', 
   assert.equal(both.chip?.label, 'Canvases · Speak UI');
   assert.equal(both.chip?.removeLabel, 'Remove the type and system filters');
 });
+
+test('a chat OpenChamber keeps outside every project is No project, on either kind of path', () => {
+  for (const directory of ['/home/ada/.config/openchamber/chats/2026-12-22/session-b0a6f2fc', 'C:\\Users\\ada\\.config\\openchamber\\chats\\2026-12-22\\session-b0a6f2fc', '/srv/data/chats/2026-01-03/session-1/']) {
+    assert.equal(projectOf({ projectDirectory: directory }, '/home/ada/Documents/Designs'), null, directory);
+  }
+  // A project that only looks a little like one is still a project.
+  for (const directory of ['/home/ada/work/chats', '/home/ada/work/chats/2026-12-22/notes', '/home/ada/session-viewer']) {
+    assert.equal(projectOf({ projectDirectory: directory }, '/home/ada/Documents/Designs'), directory, directory);
+  }
+});
