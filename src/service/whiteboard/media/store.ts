@@ -7,8 +7,8 @@
 //   `uniqueReferenceName`, NFC and case folded) and moves in with `moveNoReplace` from the board's own staging folder
 //   (same volume). Nothing in `assets/` is ever changed in place.
 // - **Read**: by offset, at most `MEDIA_READ_CHUNK_BYTES`, `rel` by `isBoardMediaRel` then `resolvePlainTarget`, opened
-//   without following a link; the first chunk re-checks what the file is, so a file the agent swapped for HTML is
-//   never served. A gone file is a plain not-found.
+//   without following a link, and only by its exact name on every disk (letter-case.ts); the first chunk re-checks what
+//   the file is, so a file the agent swapped for HTML is never served. A gone file is a plain not-found.
 // - **List**: media files with sizes, kinds and whether an item uses them; the sha256 is cached by inode, size and time.
 // - **Clean up**: unused files only (the board must parse, so "unused" is known) to `<root>/.trash`, Undo for 30 s. A
 //   file versions share by a hard link is read-only (AD-11): made writable only to move it, then read-only again.
@@ -33,6 +33,7 @@ import { ApiError } from '../../http.ts';
 import { moveNoReplace, resolveInside, resolvePlainTarget, samePath } from '../../paths.ts';
 import { isReadOnly, setReadOnly } from '../../read-only.ts';
 import { uniqueReferenceName } from '../../../shared/file-name.ts';
+import { createLetterCase, type ReadNames } from '../letter-case.ts';
 import { boardTextOf, mediaTotals, readBoardFile, type BoardTarget } from '../board-store.ts';
 import { handleSource, mediaDisplayName, openNoFollow, sha256OfFile, sniffMedia, type MediaFacts } from './sniff.ts';
 
@@ -88,6 +89,8 @@ export type MediaStoreDeps = {
   now?: () => number;
   randomId?: () => string;
   move?: typeof moveNoReplace;
+  /** A folder's entry names, as a disk that ignores letter case lists them. */
+  readNames?: ReadNames;
 };
 
 const stampOf = (ms: number): string => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\..*$/, '');
@@ -151,6 +154,16 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
       throw error;
     });
     return { file, size: info.size, key: `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}` };
+  };
+
+  /**
+   * `locate` for a rel a request or a board names (the store's own listing names files as they are): a file there only
+   * in another letter case is gone, also on a disk that ignores case (Windows, macOS), as the board's check says.
+   */
+  const locateAsked = async (board: BoardTarget, rel: string): Promise<Located> => {
+    const located = await locate(board, rel);
+    if ((await createLetterCase(board.dir, deps.readNames)(rel)) === 'case') throw new ApiError('not-found', MEDIA_GONE_MESSAGE(rel));
+    return located;
   };
 
   /** What a located file is and its sha256, from the cache when the file is unchanged. Null when it is not media. */
@@ -273,7 +286,7 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
 
   const describe: MediaStore['describe'] = async (board, rel) => {
     if (!isBoardMediaRel(rel, { allowEmbeds: true })) throw new ApiError('bad-request', 'That is not a picture or video in this board.');
-    const located = await locate(board, rel);
+    const located = await locateAsked(board, rel);
     const entry = await factsOf(located, rel);
     if (entry === null) throw new ApiError('invalid', `${mediaDisplayName(rel)} isn't a picture or video Design Chamber can show.`);
     return { ...entry, size: located.size };
@@ -346,7 +359,7 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
       const offset = wholeNumber(query.get('offset'));
       const length = wholeNumber(query.get('length'));
       if (offset === null || length === null || length === 0 || length > MEDIA_READ_CHUNK_BYTES) throw new ApiError('bad-request', `Read a picture or video at most ${MEDIA_READ_CHUNK_BYTES / (1024 * 1024)} MB at a time.`);
-      const located = await locate(board, rel);
+      const located = await locateAsked(board, rel);
       if (offset > located.size) throw new ApiError('bad-request', 'That read starts past the end of the file.');
       // The first chunk checks again what the file is: one the agent swapped for something else is never served.
       const entry = offset === 0 || !factsCache.has(located.key) ? await factsOf(located, rel) : (factsCache.get(located.key) ?? null);
@@ -385,7 +398,7 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
         try {
           for (const rel of rels) {
             if (used.has(mediaNameKey(rel))) continue; // a file an item shows is never cleaned up
-            const located = await locate(board, rel).catch((error: unknown) => {
+            const located = await locateAsked(board, rel).catch((error: unknown) => {
               if (error instanceof ApiError && error.code === 'not-found') return null;
               throw error;
             });
@@ -479,7 +492,7 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
       for (const rel of rels) {
         let staged: string | null = null;
         try {
-          const located = await locate(from, rel);
+          const located = await locateAsked(from, rel);
           const entry = await factsOf(located, rel);
           if (entry === null) {
             answers.push(refusedOf(rel, `${mediaDisplayName(rel)} isn't a picture or video Design Chamber can show.`));

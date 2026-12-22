@@ -7,13 +7,14 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmod, copyFile, link, lstat, mkdir, open, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, link, lstat, mkdir, open, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import { SNAPSHOT_BYTES_MAX, VERSIONS_KEEP } from '../../src/shared/limits.ts';
 import { createChangeHub } from '../../src/service/changes.ts';
-import { createVersionsService, defaultMediaObjectOps, isLinkedMedia, missingMediaMessage, type MediaObjectOps, type VersionTarget } from '../../src/service/versions.ts';
+import { foldsCase } from '../../src/service/paths.ts';
+import { createVersionsService, defaultMediaObjectOps, isLinkedMedia, letterCaseRenames, missingMediaMessage, type MediaObjectOps, type VersionTarget } from '../../src/service/versions.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
 
 const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -96,19 +97,23 @@ test('an asset hard-linked to a file outside the designs folder is copied, never
   t.after(() => rm(outside, { force: true }));
   const hash = await media(outside, MB, 'outside');
   await chmod(outside, 0o644);
+  // What this system makes of that: Windows has no unix modes, only a read-only mark, and says 0o666 for a writable file.
+  const modeBefore = (await stat(outside)).mode & 0o777;
+  assert.notEqual(modeBefore & 0o222, 0, 'the outside file starts writable');
   const file = path.join(dir, 'assets', 'clip.mp4');
   await link(outside, file);
   const v1 = await versions.snapshot('ideas', 'manual');
   assert.ok(v1);
   assert.equal(v1.files['assets/clip.mp4'], hash);
-  assert.equal((await stat(outside)).mode & 0o777, 0o644, 'the outside file is not made read-only');
+  assert.equal((await stat(outside)).mode & 0o777, modeBefore, 'the outside file is not made read-only');
   assert.notEqual((await stat(objectOf(hash))).ino, (await stat(outside)).ino, 'the object is its own copy');
   assert.equal(sha(await readFile(objectOf(hash))), hash);
   // A restore over it changes nothing outside either.
   await writeFile(path.join(dir, 'board.json'), '{"schema":"design-chamber/board@1","pages":[],"changed":true}\n');
   await versions.restore('ideas', v1.id);
-  assert.equal((await stat(outside)).mode & 0o777, 0o644);
+  assert.equal((await stat(outside)).mode & 0o777, modeBefore);
   assert.equal(sha(await readFile(outside)), hash);
+  await (await open(outside, 'r+')).close(); // still opens for writing, whatever the mode says
 });
 
 test('no clone and no link: a copy, then past 100 MB by reference', async (t) => {
@@ -215,6 +220,34 @@ test('restore removes a read-only file the version does not have', async (t) => 
   assert.equal(await lstat(file).catch(() => null), null);
 });
 
+test('restore gives a file the letter case its version lists, where the disk kept the current one', () => {
+  assert.deepEqual(letterCaseRenames('assets/photo.png', 'assets/photo.png'), []);
+  assert.deepEqual(letterCaseRenames('assets/photo.png', 'assets/Photo.PNG'), [{ from: 'assets/Photo.PNG', to: 'assets/photo.png' }]);
+  assert.deepEqual(letterCaseRenames('assets/trip/a.png', 'assets/Trip/A.png'), [
+    { from: 'assets/Trip', to: 'assets/trip' },
+    { from: 'assets/trip/A.png', to: 'assets/trip/a.png' },
+  ]);
+  assert.deepEqual(letterCaseRenames('assets/photo.png', 'assets/other.png'), [], 'another file (a link on the way) is never renamed');
+});
+
+test(
+  'restore on a disk that ignores letter case: the picture is back under the name the board uses',
+  { skip: foldsCase() ? false : 'needs a disk that ignores letter case (Windows, macOS)' },
+  async (t) => {
+    const { dir, versions } = await rig(t, { ops: linkOps });
+    const hash = await media(path.join(dir, 'assets', 'photo.png'), MB, 'one');
+    await media(path.join(dir, 'assets', 'small.png'), 1000, 'small');
+    const v1 = await versions.snapshot('ideas', 'manual');
+    assert.ok(v1);
+    for (const name of ['photo.png', 'small.png']) await rm(path.join(dir, 'assets', name), { force: true });
+    await media(path.join(dir, 'assets', 'Photo.png'), MB, 'two');
+    await media(path.join(dir, 'assets', 'Small.png'), 1000, 'other');
+    await versions.restore('ideas', v1.id);
+    assert.deepEqual((await readdir(path.join(dir, 'assets'))).sort(), ['photo.png', 'small.png']);
+    assert.equal(sha(await readFile(path.join(dir, 'assets', 'photo.png'))), hash);
+  },
+);
+
 test('GC drops a linked object and keeps the asset that shared it', async (t) => {
   const { tmp, dir, versions, objectOf } = await rig(t, { ops: linkOps });
   const file = path.join(dir, 'assets', 'clip.mp4');
@@ -223,7 +256,6 @@ test('GC drops a linked object and keeps the asset that shared it', async (t) =>
   assert.equal((await stat(objectOf(hash))).ino, (await stat(file)).ino);
   // Cleaned up to the trash (a rename keeps the inode), then enough versions that the one holding it is pruned.
   const trashed = path.join(tmp.root, 'trashed-clip.mp4');
-  const { rename } = await import('node:fs/promises');
   await rename(file, trashed);
   for (let n = 0; n <= VERSIONS_KEEP; n += 1) {
     await writeFile(path.join(dir, 'notes.md'), `change ${n}`);

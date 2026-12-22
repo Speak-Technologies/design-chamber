@@ -70,8 +70,9 @@ import { mediaKindByName } from '../shared/board/media-sniff.ts';
 import { setReadOnly } from './read-only.ts';
 import { designFileClass, type DesignFileClass } from '../shared/design-files.ts';
 import { ensureArtifactStore, type ArtifactStore, type KnownItem } from './artifacts/store.ts';
-import { atomicTempPath, foldsCase, readChamberText, resolveInside } from './paths.ts';
+import { atomicTempPath, foldsCase, readChamberText, renameWithRetry, resolveInside, resolvePlainTarget } from './paths.ts';
 import { DESIGN_FILE_READ_MAX_BYTES } from './root.ts';
+import { createDiskNames } from './whiteboard/letter-case.ts';
 import {
   DAMAGED_KEEP_MAX,
   DAMAGED_KEEP_MS,
@@ -628,6 +629,41 @@ const makeWritable = async (file: string, own: string | null): Promise<void> => 
     if (object === null || info.nlink !== 2 || object.ino !== info.ino || object.dev !== info.dev) return;
   }
   await setReadOnly(file, false);
+};
+
+/**
+ * The renames that give a restored file the letter case its version lists, outermost step first. A disk that ignores
+ * case (Windows, macOS) keeps the current name when `assets/photo.png` is written over `assets/Photo.png`, and a board
+ * reads its media by exact name only.
+ */
+export const letterCaseRenames = (rel: string, onDisk: string): { from: string; to: string }[] => {
+  const wanted = rel.split('/');
+  const actual = onDisk.split('/');
+  if (rel === onDisk || rel.toLowerCase() !== onDisk.toLowerCase() || wanted.length !== actual.length) return [];
+  return wanted.flatMap((step, at) => {
+    const above = wanted.slice(0, at);
+    const now = actual[at] ?? step;
+    return now === step ? [] : [{ from: [...above, now].join('/'), to: [...above, step].join('/') }];
+  });
+};
+
+/**
+ * Runs one restore's letter case renames, a file's `letterCaseRenames` at a time. A step that was refused is not tried
+ * again, and a later file that needs it is left as it is: a folder Windows holds open would refuse it for every file
+ * below, each time only after all of `renameWithRetry`'s waits.
+ */
+export const createCaseRenamer = (renameStep: (from: string, to: string) => Promise<void>): ((steps: readonly { from: string; to: string }[]) => Promise<void>) => {
+  const refused = new Set<string>();
+  return async (steps) => {
+    for (const { from, to } of steps) {
+      const step = `${from}\0${to}`;
+      if (refused.has(step)) return;
+      await renameStep(from, to).catch((error: unknown) => {
+        refused.add(step);
+        throw error;
+      });
+    }
+  };
 };
 
 /**
@@ -1270,9 +1306,11 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     }
 
     const missing: string[] = [];
+    // Where the disk ignores case, the file at a name may be listed in other letters.
+    const currentByFold = new Map(linkMedia && caseFolds ? Object.entries(current.files).map(([rel, hash]) => [rel.toLowerCase(), hash]) : []);
     /** Where the file now in the board would be kept if a version holds it (only looked at, never followed). */
     const ownObject = (rel: string): string | null => {
-      const held = current.files[rel];
+      const held = current.files[rel] ?? currentByFold.get(rel.toLowerCase());
       return held === undefined ? null : path.join(versionsDir, 'objects', held.slice(0, 2), held);
     };
     for (const [rel, hash] of restoring) {
@@ -1303,6 +1341,8 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
               }
             });
             await rename(tmp, destination);
+            // A rename onto another link of the same file does nothing and leaves `tmp` behind.
+            await rm(tmp, { force: true }).catch(() => undefined);
           } catch (error) {
             await rm(tmp, { force: true }).catch(() => undefined);
             throw error;
@@ -1314,6 +1354,20 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       const bytes = rel === DESIGN_JSON_FILE && designBytes !== null ? designBytes : await readObject(versionsDir, hash);
       await mkdir(path.dirname(destination), { recursive: true });
       await writeAtomic(destination, bytes);
+    }
+    if (linkMedia && caseFolds) {
+      const diskName = createDiskNames(designDir);
+      const renameCase = createCaseRenamer((from, to) => renameWithRetry(path.join(designDir, ...from.split('/')), path.join(designDir, ...to.split('/'))));
+      for (const [rel] of restoring) {
+        // Only a plain file reached without a link is renamed; one by reference that is gone is not there at all.
+        if ((await resolvePlainTarget(designDir, rel.split('/')).catch(() => null)) === null) continue;
+        try {
+          await renameCase(letterCaseRenames(rel, (await diskName(rel)) ?? rel));
+        } catch (error) {
+          // The bytes are back either way: the board's check names the file and its letter case.
+          log.warn('versions.restore-name-failed', { ...who(slug), error: messageOf(error) });
+        }
+      }
     }
     // Delete tracked files the version does not have (restore removes what was added since). The
     // current tree is tracked files only, so `references/` and `handoff/` are never deleted.

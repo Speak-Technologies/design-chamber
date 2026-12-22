@@ -21,10 +21,13 @@ import { BOARD_CHECK_PNGS_MAX, CHECK_ARTBOARDS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MA
 import type { LookPart } from '../../../src/shared/artifact-types.ts';
 import { CheckUsageError, runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
 import { formatBoardCheckText } from '../../../src/service/check/report-text.ts';
-import { BOARD_SCREENS_REFUSAL, caseVerdictOf, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
+import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
+import { readBoardSection } from '../../../src/service/whiteboard/board-read.ts';
+import { caseVerdictOf } from '../../../src/service/whiteboard/letter-case.ts';
 import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
 import { probeSource } from '../../helpers/probe-source.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { ignoresCase } from './case-disk.ts';
 import { LOOKS, sticky } from '../../shared/board/check-rules-fixtures.ts';
 import { TEST_LOOK, boardOf } from '../../shared/board/scene-fixtures.ts';
 
@@ -141,6 +144,24 @@ describe('the static pass', () => {
     assert.equal(caseVerdictOf(['ok.png'], 'photo.png'), 'unknown');
     assert.equal(caseVerdictOf(null, 'photo.png'), 'unknown', 'a folder that cannot be read says nothing');
     assert.equal(caseVerdictOf([...Array.from({ length: 2_000 }, (_, i) => `f${i}.png`), 'Photo.png'], 'photo.png'), 'unknown', 'past the scan bound: no claim');
+  });
+
+  test('on a disk that ignores case: the check, the check picture and dc read all say a wrong-case name is not there', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const src = 'assets/PHOTO.png';
+    const dir = await writeBoard(tmp, boardOf([{ id: 'im_1', type: 'image', src, x: 0, y: 0, w: 100, h: 100 }]), { 'assets/photo.png': png, [src]: png });
+    const { readNames } = ignoresCase({ hide: ['PHOTO.png'] });
+    const wb = createWhiteboardCheck({ looks: LOOKS, fontsDir: FONTS_DIR, readNames });
+    assert.deepEqual((await wb.check.static(dir, SIGNAL)).findings.filter((f) => f.code.startsWith('board-media')).map((f) => f.code), ['board-media-case']);
+    assert.ok(!(await wb.renderTrusted(dir, SIGNAL)).html.includes('data:image/'), 'drawn as a grey box, as on Linux');
+    assert.deepEqual((await readBoardSection(dir, [], readNames)).media.map((one) => one.missing), [true]);
+    // The same board where the listing holds the exact name: found by all three.
+    const listed = async (): Promise<string[]> => ['PHOTO.png'];
+    const exact = createWhiteboardCheck({ looks: LOOKS, fontsDir: FONTS_DIR, readNames: listed });
+    assert.deepEqual((await exact.check.static(dir, SIGNAL)).findings.filter((f) => f.code.startsWith('board-media')), []);
+    assert.ok((await exact.renderTrusted(dir, SIGNAL)).html.includes('data:image/png'));
+    assert.deepEqual((await readBoardSection(dir, [], listed)).media.map((one) => one.missing), [false]);
   });
 
   test('media: missing, another letter case, the wrong content, over the cap', async (t) => {

@@ -15,7 +15,7 @@
 // Reads go through `readPlainBounded` / `resolvePlainTarget` (no link is followed, every size is capped first);
 // this module writes nothing itself: the engine writes the PNGs and check.json under `<dir>/.chamber/`.
 
-import { lstat, open, readdir } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -53,6 +53,7 @@ import { resolvePlainTarget } from '../paths.ts';
 import { contentMatches } from '../systems/assets.ts';
 import { isSafeRel } from '../versions-index.ts';
 import { picturesOf } from './export/pictures.ts';
+import { createLetterCase, type LetterCase, type ReadNames } from './letter-case.ts';
 
 /** `dc check --screen` / `design_check` `screens` on a board (AD-26). */
 export const BOARD_SCREENS_REFUSAL = 'screens is for a canvas. To look closer at a whiteboard use dc look (design_look) with page:, section: or item:.';
@@ -65,8 +66,6 @@ const FONT_BYTES_MAX = 2 * 1024 * 1024;
 const INLINE_PICTURE_BYTES_MAX = 8 * 1024 * 1024;
 /** All pictures embedded in one check picture together. */
 const INLINE_PICTURES_TOTAL_MAX = 32 * 1024 * 1024;
-/** Entries of `assets/` read to find a name that differs only in letter case. */
-const CASE_SCAN_ENTRIES_MAX = 2_000;
 /** The board's background in a picture when the look's is not a plain hex colour. */
 const FALLBACK_BACKGROUND = '#ffffff';
 const HEX_PAINT = /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/;
@@ -78,6 +77,8 @@ export type WhiteboardCheckDeps = {
   place?: PlaceFn;
   /** Where the bundled `.woff2` files are; default: `dist/panel/fonts/` beside this bundle, else the source folder. */
   fontsDir?: string;
+  /** Test seam: a folder's entry names, as a disk that ignores letter case lists them. */
+  readNames?: ReadNames;
 };
 
 // ---- reading the board, once per file state ----
@@ -213,40 +214,10 @@ const headOf = async (dir: string, rel: string, length: number): Promise<{ size:
   }
 };
 
-/**
- * The letter case of a name the board uses, judged from its folder's listing (the first `CASE_SCAN_ENTRIES_MAX`
- * entries): `case` when the folder holds it only in another letter case. On a disk that ignores case (Windows, macOS)
- * that name still opens, so this is asked of every name, not only of one that would not open: the board would break
- * on a disk that does not ignore case, or in an export.
- */
-export const caseVerdictOf = (listing: readonly string[] | null, name: string): 'exact' | 'case' | 'unknown' => {
-  if (listing === null) return 'unknown';
-  const shown = listing.slice(0, CASE_SCAN_ENTRIES_MAX);
-  if (shown.includes(name)) return 'exact';
-  const wanted = name.toLowerCase();
-  return shown.some((entry) => entry.toLowerCase() === wanted) ? 'case' : 'unknown';
-};
-
-/** A folder's entry names, read once per check (null when it can't be read). */
-const createListings = (dir: string): ((rel: string) => Promise<{ listing: readonly string[] | null; name: string }>) => {
-  const folders = new Map<string, Promise<readonly string[] | null>>();
-  return async (rel) => {
-    const parts = rel.split('/');
-    const name = parts.pop() ?? '';
-    const key = parts.join('/');
-    let listing = folders.get(key);
-    if (listing === undefined) {
-      listing = readdir(path.join(dir, ...parts)).catch(() => null);
-      folders.set(key, listing);
-    }
-    return { listing: await listing, name };
-  };
-};
-
 const MB = 1024 * 1024;
 
 /** The media findings: each `src` the board names, once, checked for presence, letter case, type and caps. */
-const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string) => number | undefined, signal: AbortSignal): Promise<CheckFindingData[]> => {
+const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string) => number | undefined, signal: AbortSignal, readNames: ReadNames | undefined): Promise<CheckFindingData[]> => {
   const out: CheckFindingData[] = [];
   const perCode = new Map<CheckFindingData['code'], number>();
   const push = (finding: CheckFindingData): void => {
@@ -255,11 +226,7 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
     if (n < CHECK_FINDINGS_PER_CODE) out.push(finding);
   };
   const seen = new Map<string, { size: number }>();
-  const listingOf = createListings(dir);
-  const caseOf = async (rel: string): Promise<'exact' | 'case' | 'unknown'> => {
-    const { listing, name } = await listingOf(rel);
-    return caseVerdictOf(listing, name);
-  };
+  const caseOf = createLetterCase(dir, readNames);
   let total = 0;
   for (const page of model.pages) {
     for (const item of page.page.items) {
@@ -320,13 +287,14 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
   return out;
 };
 
-/** A picture's bytes as a `data:` URL for a check picture: contained, sniffed, capped; null otherwise (a grey box). */
-const pictureDataUrl = async (dir: string, rel: string): Promise<{ url: string; bytes: number } | null> => {
+/** A picture's bytes as a `data:` URL for a check picture: contained, named exactly, sniffed, capped; null otherwise (a grey box). */
+const pictureDataUrl = async (dir: string, rel: string, caseOf: (rel: string) => Promise<LetterCase>): Promise<{ url: string; bytes: number } | null> => {
   if (!isMediaRel(rel)) return null;
   const type = mediaTypeOf(rel);
   if (type === undefined || type.kind === 'video') return null;
   try {
     const file = await resolvePlainTarget(dir, rel.split('/'));
+    if ((await caseOf(rel)) === 'case') return null;
     const bytes = await readSmallFile(file, Math.min(INLINE_PICTURE_BYTES_MAX, capOf(type.kind)));
     if (bytes === null || !type.matches(bytes)) return null;
     return { url: `data:${type.mime};base64,${bytes.toString('base64')}`, bytes: bytes.length };
@@ -472,7 +440,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     findings.push(...parseFindings(loaded.parsed));
     stopIfAborted(signal);
     findings.push(...boardFindings(loaded.model, deps.looks, loaded.lineOf));
-    findings.push(...(await mediaFindings(dir, loaded.model, loaded.lineOf, signal)));
+    findings.push(...(await mediaFindings(dir, loaded.model, loaded.lineOf, signal, deps.readNames)));
     if ((await fonts()).missing.length > 0) findings.push({ code: 'board-fonts-missing', file: null, screen: null, viewport: null });
     return { findings };
   };
@@ -516,11 +484,12 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     const items = page.scene.items.filter((node) => boxesMeet(node.bounds, checked.region));
     const scene: Scene = { ...page.scene, items, faces: [...new Set(items.flatMap((node) => [...node.faces]))].sort() };
     const assets = new Map<string, string>();
+    const caseOf = createLetterCase(dir, deps.readNames);
     let inlined = 0;
     // The SVG writes a picture once for every place it is shown, so it costs that many times (as an SVG export does).
     for (const wanted of picturesOf([scene])) {
       if (wanted.kind !== 'image' || inlined >= INLINE_PICTURES_TOTAL_MAX) continue;
-      const picture = await pictureDataUrl(dir, wanted.rel);
+      const picture = await pictureDataUrl(dir, wanted.rel, caseOf);
       if (picture !== null && inlined + picture.bytes * wanted.uses <= INLINE_PICTURES_TOTAL_MAX) {
         assets.set(wanted.rel, picture.url);
         inlined += picture.bytes * wanted.uses;

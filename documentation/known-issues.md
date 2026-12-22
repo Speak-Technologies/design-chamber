@@ -1559,6 +1559,69 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > When W6 builds Present on a board (`src/shared/board/present.ts`, `src/ui/whiteboard/present.ts`), add the Present control to the board’s strip and More tools at every width including the phone and landscape, and add the check to `whiteboard-landscape.mjs` and the phone scenario.
 
+### KI-330: Tapping x on the ask box chip on a short screen closes the message box mid message
+🟣 Minor · found 2026-12-21 · `src/ui/components/ask-bar.ts` (`clearChip`) · owner: ui-ux-developer
+**What:** on a short screen (a phone held sideways) the ask box stays open while it has the focus. Tapping the x on the attached element chip hides the chip and drops the focus from the box, so the message box slides closed while the user is in the middle of a message. The text typed so far is kept.
+**Who:** someone writing a message with an element attached on a short screen · **Seen:** visible: the box closes under their hands
+**Happens:** tapping the x on the chip in the landscape ask box · **Effect:** the message is not lost, but the box has to be opened again to carry on
+**Why not fixed now:** polish found in browser testing; the text is kept and nothing is sent
+**Fix prompt:**
+> In `src/ui/components/ask-bar.ts` `clearChip`, when the focus was on the chip’s x button, keep the focus in the text field (`area`) so the ask box stays open. Add the check to `test/ui/visual/scenarios/whiteboard-landscape.mjs`: with a chip attached and a message typed, click the x and assert the box is still in view and the typed text is kept.
+
+### KI-331: On the phone full screen page held sideways the bottom inset is counted twice
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-short.css` · owner: ui-ux-developer
+**What:** on the phone full screen page (`data-variant='phone-page'`) held sideways, the page already pads its bottom by the home indicator’s inset (`--dc-inset-bottom`, in `src/ui/styles.css`), and the short-window whiteboard dock and stage chrome add the same inset again, leaving 42 px empty for a 21 px inset.
+**Who:** someone using a whiteboard on the phone full screen page in landscape on a phone with a home indicator · **Seen:** visible: an empty band under the tools twice the inset
+**Happens:** the phone full screen page held sideways (window height 480 px or less, landscape) · **Effect:** the board loses 21 px of height
+**Why not fixed now:** polish found in browser testing; nothing is covered or unusable
+**Fix prompt:**
+> In `src/ui/styles/whiteboard-short.css` use 0 for the inset in `--dc-wb-dock` and the stage chrome’s `padding-bottom` under `[data-dc-form='phone'] .dc-app[data-variant='phone-page']`, keeping `var(--dc-inset-bottom, 0px)` for the rail. Check in `whiteboard-landscape.mjs` on the phone page that the gap under the tool strip matches the inset once, not twice.
+
+### KI-332: On an 800 x 420 desktop page the zoom control overlaps the end of Ask
+🟣 Minor · found 2026-12-21 · `src/ui/styles/whiteboard-short.css` (`--dc-wb-zoom-room`) · owner: ui-ux-developer
+**What:** on a short wide desktop window (800 x 420) the full-screen page’s docked tool strip keeps 9rem for the zoom control at its right end, which is not enough, so the zoom control covers the right end of the Ask button.
+**Who:** someone using a whiteboard on a short desktop window · **Seen:** visible: the end of Ask is under the zoom control
+**Happens:** the whiteboard page at 800 x 420 · **Effect:** part of the Ask button is hidden; the tools before it still work
+**Why not fixed now:** polish found in browser testing; the keyboard shortcut and the rest of the button still work
+**Fix prompt:**
+> In `src/ui/styles/whiteboard-short.css` set `--dc-wb-zoom-room` to at least `11.5rem` for the page layout (`.dc-wb-frame[data-layout='page']`, inside the short-window media query). Check in `whiteboard-landscape.mjs` at 800 x 420 that the zoom control’s left edge sits clear of the Ask button’s right edge.
+
+### KI-333: The emoji picker is left off screen after rotating twice with it open
+🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/chrome/toolbar.ts` (`build`), `src/ui/whiteboard/tools/emoji-picker.ts` · owner: ui-ux-developer
+**What:** with the emoji picker open, rotating the device twice changes the toolbar plan, so `build()` replaces the Insert button the picker is anchored to. The picker stays where the old button was, which after the second rotation is off screen.
+**Who:** someone picking an emoji on a phone who rotates the phone twice · **Seen:** visible: the picker is gone from the screen but is still open
+**Happens:** opening the emoji picker and rotating twice · **Effect:** the picker cannot be reached until it is closed
+**Why not fixed now:** polish found in browser testing; closing and opening the picker again works
+**Fix prompt:**
+> In `src/ui/whiteboard/chrome/toolbar.ts` `build()`, when the Insert button is replaced while the emoji picker is open, re-anchor the picker to the new Insert button (or close it). Add the check to the emoji scenario: open the picker, rotate twice, and assert the picker is either closed or fully inside the window.
+
+### KI-334: A restore on macOS can delete a file it has just written
+🟣 Minor · found 2026-12-21 · `src/service/versions-index.ts:57` (`relsToRemoveOnRestore`) · owner: backend-developer
+**What:** macOS treats two names as one file when they differ only by Unicode form (é stored as one character or two) or by `ß` and `SS`. The restore compares names in lower case only, so it writes the version’s file and then deletes it under the other spelling.
+**Who:** someone on macOS restoring a version after such a rename · **Seen:** visible: the file is missing after the restore
+**Happens:** restoring across a rename of that kind, rare · **Effect:** the file is gone from the design; the restore point taken just before still holds it
+**Why not fixed now:** needs an unusual rename; the fix touches what a restore deletes and needs a test on a Mac
+**Fix prompt:**
+> In the restore’s delete loop (`src/service/versions.ts`, after `relsToRemoveOnRestore`), before removing a file, skip it when it has the same device and inode as a file this restore has just written and the folder lists only one of the two names, so they are one file and not two links. Still delete a hard-linked duplicate that stands under another name. Test both on macOS: a `ß` to `SS` rename, and two hard links where only one is in the version.
+
+### KI-335: Restore says a picture "couldn't be brought back" when only its letter case changed
+🟣 Minor · found 2026-12-21 · `src/service/versions.ts` (`restoreNow`, `missing`) · owner: backend-developer
+**What:** on Windows and macOS, a large picture or video that the version keeps by reference is counted as missing when only the letter case of its name changed. The restore then gives it its old name, so it is there after all.
+**Who:** someone on Windows or macOS restoring a board with large media · **Seen:** visible: a wrong message after the restore
+**Happens:** restoring after a case-only rename of a picture kept by reference, rare · **Effect:** the message says it couldn’t be brought back although it was
+**Why not fixed now:** only the message is wrong, and a picture is kept by reference only when it could not be cloned, linked or copied
+**Fix prompt:**
+> In `restoreNow` in `src/service/versions.ts`, after the letter case renames, drop from `missing` any file the folder now lists under its exact name (use a fresh `createDiskNames`, the first one caches listings) whose current hash is the version’s. Add a test with `mediaOps` that refuses clone and link.
+
+### KI-336: A design that names `logo.PNG` for `logo.png` breaks once exported to a Linux host, with no warning
+🟣 Minor · found 2026-12-21 · `src/service/check/static.ts` · owner: backend-developer
+**What:** Windows and macOS ignore letter case, so an HTML design that names a file in other letters shows it correctly there. A Linux web host does not, and no design check says so.
+**Who:** someone on Windows or macOS who exports a design and puts it on a web server · **Seen:** silent until the exported design is online
+**Happens:** an agent writes a file name in the wrong case, edge case · **Effect:** the picture or stylesheet is missing on the hosted page
+**Why not fixed now:** older behaviour of the design check, outside this change
+**Fix prompt:**
+> Add a letter case finding to the design check in `src/service/check/static.ts`: for every local file a page names, ask `createLetterCase` (`src/service/whiteboard/letter-case.ts`) and report `case` with the name as written and the name on disk. Test it with an injected `ReadNames` so it runs on Linux.
+
 ### KI-401: The visual harness draws no embedded parts
 🟣 Minor · found 2026-12-21 · `src/guest/fake-services.ts`, `src/guest/fakes/data.ts` · owner: backend-developer
 **What:** the harness's fake renders return the design's HTML without the bundler, so an `<img data-dc-part>` shows its alt text there, not the picture the real service draws.

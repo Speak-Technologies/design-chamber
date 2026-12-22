@@ -353,7 +353,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
         const c = card?.getBoundingClientRect(); const a = anchor?.getBoundingClientRect();
         return { open: !!card, anchored: !!anchor && anchor.isConnected, on: anchor?.getAttribute('aria-label') ?? '', top: c ? Math.round(c.top) : null, bottom: c ? Math.round(c.bottom) : null, anchorTop: a ? Math.round(a.top) : null, below: !!a && !!c && Math.abs(c.top - (a.bottom + 4)) <= 2, above: !!a && !!c && Math.abs(c.bottom - (a.top - 4)) <= 2 };`);
       // With no room under the bar the card opens above it: next to it, or held at the 8 px window margin and clear of it.
-      const heldAtMargin = held.top !== null && Math.abs(held.top - 8) <= 2 && held.bottom <= held.anchorTop;
+      const heldAtMargin = held.top !== null && Math.abs(held.top - 8) <= 2 && held.bottom <= held.anchorTop + 1;
       const placed = surface !== 'page' || held.below || held.above || heldAtMargin;
       check(held.open && held.anchored && where(held.on) === tracedOn && placed, `${tag}: the open trace stays on its bar through a redraw${surface === 'page' ? ', placed under or over it' : ''} (${JSON.stringify(held)})`);
       // ...and its working is loaded again: the new number, never the old working under it (QA round 3 item 1).

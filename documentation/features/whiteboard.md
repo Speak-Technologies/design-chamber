@@ -48,7 +48,7 @@ Pictures and videos live in the board's `assets/` folder. The editor adds them t
 never by writing a file itself.
 - **The bytes decide what a file is**, never its name or the type the browser gave. PNG, JPEG, WebP,
   GIF, AVIF and SVG pictures; MP4 (H.264, AV1) and WebM (VP8, VP9, AV1) videos. A PNG called
-  `photo.jpg` and  are saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
+  `photo.jpg` is saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
   refused with a sentence that says how to convert them. An SVG is only ever shown as a picture, so
   its scripts never run.
 - **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), an SVG up to 5 MB, a
@@ -69,6 +69,9 @@ never by writing a file itself.
   `assets/` are used again instead of being stored twice.
 - **Reads** come in pieces of at most 4 MB with the file's fingerprint, and the first piece checks
   again what the file is. A file that changes while it is read is read again from the start.
+- **Letter case counts, on every computer.** A board that names `photo.png` when the file is `Photo.png` shows it as
+  missing on Windows and macOS too, as it would on Linux, and the check says which name to use. Restoring a
+  version also puts back the letter case its files had.
 - **Previews and posters.** With no offline browser to make previews, the editor makes them in memory.
   A video's poster (its first frame, WebP, at most 512 KB) is made by the editor and kept in
   `.chamber/media-previews/`, named by the video's fingerprint, so a changed video never shows an

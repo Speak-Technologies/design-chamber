@@ -193,3 +193,44 @@ not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
+
+## OpenChamber SDK
+
+The panel and the other guests build on `@openchamber/sdk`, the contract that OpenChamber provides
+to its extensions. Its UI kit (`@openchamber/sdk/ui`) is bundled into the panel bundle in
+`dist/panel/`; its host bridge is bundled into the panel and the other guests. It is under the
+**MIT** licence. The licence line, the copyright and the full licence text below are copied from
+the `LICENSE` file inside the installed `@openchamber/sdk` 2.8.1 package; its `package.json` says
+version 2.8.1 and licence MIT.
+
+| Part | What it is | Version | Licence | Copyright | Upstream | Checked |
+|---|---|---|---|---|---|---|
+| Package | `@openchamber/sdk` (the UI kit and host bridge bundled into the guests) | 2.8.1 | MIT | Copyright (c) 2025 Bohdan Triapitsyn | https://github.com/openchamber/openchamber (packages/sdk) | 2026-12-21 |
+
+### MIT licence (@openchamber/sdk)
+
+Copied from the `LICENSE` file inside the installed `@openchamber/sdk` 2.8.1 package.
+
+```
+MIT License
+
+Copyright (c) 2025 Bohdan Triapitsyn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
