@@ -323,6 +323,8 @@ export const pasteItems = (board: BoardFile, pageId: string, json: string, place
       if (pasted !== undefined) item.in = pasted;
       else if (!(inPlace && onPage.has(inside))) delete item.in;
     }
+    // A counter follows the section it counts when that came along; a template pastes through here too.
+    if (item.type === 'widget' && item.widget === 'counter' && typeof item.section === 'string') item.section = fresh.get(item.section) ?? item.section;
     if (item.type === 'connector') {
       const from = endOf(own(item, 'from'));
       const to = endOf(own(item, 'to'));

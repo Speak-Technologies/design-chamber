@@ -6,7 +6,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { BoardItem, BoardPage } from '../../src/shared/board/schema.ts';
+import { duplicateItems } from '../../src/guest/whiteboard/clipboard.ts';
+import { renameOp } from '../../src/shared/board/rebase.ts';
+import type { BoardFile, BoardItem, BoardPage } from '../../src/shared/board/schema.ts';
+import { duplicateOps } from '../../src/ui/model/board/tools/item-ops.ts';
 import { controlAt, draftTasks, lengthOps, listOps, newWidgetOps, parseLength, readTimers, runTimer, timerShown, toggleTaskOps } from '../../src/ui/model/board/widget-model.ts';
 import type { ToolItem } from '../../src/ui/model/board/tools/create.ts';
 
@@ -83,4 +86,26 @@ test('a countdown: start, pause, resume, run out, start over, and a new length s
 test('what storage gives back is checked', () => {
   assert.deepEqual(readTimers({ a: { seconds: 60, endsAt: 5 }, b: { seconds: 60, leftMs: 3 }, c: { seconds: '60', endsAt: 5 }, d: { seconds: 60, endsAt: -1 }, e: null }), { a: { seconds: 60, endsAt: 5 }, b: { seconds: 60, leftMs: 3 } });
   for (const junk of [null, 7, 'x', [1]]) assert.deepEqual(readTimers(junk), {});
+});
+
+test('a counter copied without its section keeps it, and a widget this version does not have is never repointed', () => {
+  const section = as({ id: 'sec', type: 'section', x: 0, y: 0, w: 600, h: 400 });
+  const counter = as({ id: 'c1', type: 'widget', widget: 'counter', x: 10, y: 10, w: 240, h: 160, in: 'sec', section: 'sec' });
+  const poll = as({ id: 'p9', type: 'widget', widget: 'poll', x: 10, y: 200, w: 240, h: 160, in: 'sec', section: 'sec' });
+  const from = { schema: 'design-chamber/board@1', pages: [{ id: 'p1', title: 'One', items: [section, counter, poll] }] } as unknown as BoardFile;
+  const sections = (ops: readonly { op: string }[]): unknown[] => ops.flatMap((op) => ('item' in op ? [(op as unknown as { item: { type: string; section?: string } }).item] : [])).filter((item) => (item as { type: string }).type === 'widget').map((item) => (item as { section?: string }).section);
+  const target = from.pages[0] as BoardPage;
+  const alone = duplicateOps(target, ['c1'], { dx: 20, dy: 20 }, (id) => target.items.some((item) => item.id === id));
+  assert.deepEqual(sections(alone.ops), ['sec']);
+  const pasted = duplicateItems(from, ['c1']);
+  assert.ok(pasted.ok);
+  assert.deepEqual(sections(pasted.ops), ['sec']);
+  // With the section: the counter follows the copy, the poll stays as it was.
+  const whole = duplicateItems(from, ['sec']);
+  assert.ok(whole.ok);
+  const [counted, kept] = sections(whole.ops);
+  assert.notEqual(counted, 'sec');
+  assert.equal(kept, 'sec');
+  const renamed = renameOp(new Map([['sec', 'sec-2']]), { op: 'add', page: 'p1', item: { ...(poll as unknown as Record<string, string | number>) } });
+  assert.equal(renamed.op === 'add' && renamed.item.section, 'sec');
 });

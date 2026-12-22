@@ -107,7 +107,7 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
   let gesturing = false;
   const disposers: Array<() => void> = [];
 
-  const listen = <K extends keyof HTMLElementEventMap>(target: HTMLElement | Window, type: K, fn: (event: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions): void => {
+  const listen = <K extends keyof HTMLElementEventMap>(target: HTMLElement | Document | Window, type: K, fn: (event: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions): void => {
     // Safe: the event map key picks the matching event type; addEventListener's overloads cannot say that for a union target.
     const listener = fn as EventListener;
     target.addEventListener(type, listener, options);
@@ -298,6 +298,17 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     },
     { passive: false },
   );
+
+  // A finger's click is aimed when it lifts, so a toolbar that this same tap brought up under it would be pressed too
+  // (Colour, Delete, a timer's Reset). A click that began on the board itself and lands on something else is dropped.
+  let tapOnBoard = false;
+  listen(element.ownerDocument, 'pointerdown', (e) => void (tapOnBoard = e.target === element && e.pointerType !== 'mouse'), { capture: true });
+  listen(element.ownerDocument, 'click', (e) => {
+    // `detail` is 0 for a click made by the keyboard or by code: never a tap's.
+    if (!tapOnBoard || e.detail === 0 || e.target === element) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { capture: true });
 
   listen(element, 'dblclick', (e) => {
     // A double click in the field selects a word; on a pin or a button it is that control's.

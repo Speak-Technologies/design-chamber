@@ -212,10 +212,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await tap(q, await at(q, 'w_list', 150, 52 + 44 + 22));
       await checkSoon(async () => (await fileItem(q, 'w_list'))?.tasks?.[1]?.done === true, `${theme}: a tap ticks a row`);
       await q.shot(`wb-widgets-phone-${theme}-1-list`);
-      await q.guest(`const v = ${ED}.view; v.setCamera({ x: -420, y: 100, scale: 1 }); return true`);
+      // A tap that brings the selection's toolbar up under the finger presses nothing on it: a note put where the
+      // toolbar's Colour button appears. A tap on the button itself then works.
+      await q.guest(`const v = ${ED}.view; v.setSelection([]); const f = v.itemFrame('n1'); v.setCamera({ x: 90 - (f.x + 60), y: 322 - (f.y + 60), scale: 1 }); return true`);
       await sleep(400);
-      await tap(q, await at(q, 'w_timer', 70, 176 - 34));
+      await tap(q, await at(q, 'n1', 60, 60));
+      check((await q.guest('return !doc.querySelector(".dc-pop, .dc-popup")')) === true, `${theme}: a tap on a note presses nothing on the toolbar that appears`);
+      await tap(q, await q.guest(`const r = doc.querySelector('[data-key="color"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`));
+      check((await q.guest('return !!doc.querySelector(".dc-pop, .dc-popup")')) === true, `${theme}: a tap on Colour opens it`);
+      await q.key('Escape');
+      // Nothing selected, so the selection's toolbar isn't over the timer, which goes near the top of the board.
+      await q.guest(`const v = ${ED}.view; v.setSelection([]); v.setCamera({ x: -420, y: 0, scale: 1 }); return true`);
+      await sleep(400);
+      const run = await at(q, 'w_timer', 70, 176 - 34);
+      check((await q.guest(`return doc.elementFromPoint(${run.x}, ${run.y})?.className`)) === 'dc-wb-surface', `${theme}: nothing covers the timer's Start button`);
+      await tap(q, run);
+      await checkSoon(async () => (await buttonText(q, 'widget-run')) === 'Pause', `${theme}: a tap starts the timer`);
       await sleep(1200);
+      check(/w_timer.*endsAt/.test(await q.host(`JSON.stringify(__host.storageGet('wb-timers:blank-board'))`)), `${theme}: the countdown is kept on this computer`);
       await q.shot(`wb-widgets-phone-${theme}-2-timer`);
       await q.close();
     }

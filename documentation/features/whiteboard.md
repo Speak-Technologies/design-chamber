@@ -184,7 +184,8 @@ never by writing a file itself.
 - **Counter** counts sticky notes and stickers on its board page, and follows them as they are added, moved or removed.
   From the selection's toolbar you can narrow it to one section (sections inside it count too) and to one note colour. A
   colour counts sticky notes only, and a note with no colour counts as yellow. If the chosen section is removed it shows
-  0 and says so. Keys: `title`, `section` (a section's id), `countColor`.
+  0 and says so. A section duplicated, pasted or used from a template with its counter gives a copy that counts the copy;
+  a counter copied on its own still counts the section it did. Keys: `title`, `section` (a section's id), `countColor`.
 - **Checklist:** click or tap a row to tick it. A drag from a row moves the widget and ticks nothing. **Edit list** opens
   the title and the items (Enter adds one, Backspace on an empty one removes it); empty rows are dropped. Up to 50 items
   of 200 characters. The box is as tall as its rows. Keys: `title`, `tasks: [{ "text", "done" }]`.
@@ -457,6 +458,8 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   field's words in that last save too; when the frame itself goes away, they are kept in storage the same way.
 
 ## Rules it enforces
+- **A tap presses only what was under the finger.** When a tap on the board brings the selection's toolbar up where the
+  finger is, that same tap doesn't also press a button on it.
 - **Agent text is only ever text.** Titles, page names and item text are set with `textContent` or drawn on the
   canvas; `test/ui/no-html-sinks.test.ts` scans the folder.
 - **A view-only board never writes.** On a board the type only lets you look at, every editing tool, Delete, paste and
