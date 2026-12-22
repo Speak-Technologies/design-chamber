@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 
 import { PAGE_LIVE_FRAMES_MAX } from '../../src/shared/limits.ts';
 import { arrangeSurface } from '../../src/ui/model/arrange-model.ts';
-import { viewerMenuEntries, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
+import { dataViewerMenuEntries, viewerMenuEntries, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
+import { mapDefaults, mapShown } from '../../src/ui/model/board/minimap-model.ts';
+import { barHides, fullscreenOffReason, presentMenuEntries, RAIL_FULLSCREEN_OFF } from '../../src/ui/model/present-model.ts';
 import { boardTakesHandles, drawerHeight, hasFullTools, HANDLE_MIN_BOARD_PX, keepAsButton, minimapPlan, railDocksDrawers } from '../../src/ui/model/surface-model.ts';
 import { liveBudget, PHONE_LIVE_FRAMES_MAX } from '../../src/ui/model/wall-model.ts';
 
@@ -90,13 +92,56 @@ test('row 16: drawers dock under the wall in the rail of a computer or tablet on
   assert.equal(railDocksDrawers('desktop', 'page'), false);
 });
 
-test('row 16: a docked drawer is half height, full on a short rail, and dragging stays in bounds', () => {
-  assert.equal(drawerHeight({ wanted: null, room: 600, hostHeight: 780 }), 300);
-  assert.equal(drawerHeight({ wanted: 'full', room: 600, hostHeight: 780 }), 600);
-  assert.equal(drawerHeight({ wanted: null, room: 300, hostHeight: 419 }), 300);
-  assert.equal(drawerHeight({ wanted: 420, room: 600, hostHeight: 780 }), 420);
-  assert.equal(drawerHeight({ wanted: 40, room: 600, hostHeight: 780 }), 160);
-  assert.equal(drawerHeight({ wanted: 590, room: 600, hostHeight: 780 }), 504);
+test('row 16: a docked drawer is half height, full where a usable one does not fit, and dragging stays in bounds', () => {
+  assert.equal(drawerHeight({ share: null, room: 800 }), 400);
+  // Half too small for a list: what a list needs, or what is left, or all of it when too little is left.
+  assert.equal(drawerHeight({ share: null, room: 600 }), 340);
+  assert.equal(drawerHeight({ share: null, room: 420 }), 324);
+  assert.equal(drawerHeight({ share: null, room: 390 }), 390);
+  assert.equal(drawerHeight({ share: null, room: 300 }), 300);
+  assert.equal(drawerHeight({ share: 'full', room: 600 }), 600);
+  // A height the user chose is a share of the room.
+  assert.equal(drawerHeight({ share: 0.7, room: 600 }), 420);
+  assert.equal(drawerHeight({ share: 0.05, room: 600 }), 160);
+  assert.equal(drawerHeight({ share: 0.99, room: 600 }), 504);
+});
+
+test('row 16: the drawer leaves what is above it its rows and floating buttons', () => {
+  assert.equal(drawerHeight({ share: null, room: 500, need: 170 }), 330);
+  assert.equal(drawerHeight({ share: null, room: 500, need: 230 }), 500);
+  assert.equal(drawerHeight({ share: 0.9, room: 600, need: 250 }), 350);
+  // Nothing as low as a drawer fits under them: it takes the whole height.
+  assert.equal(drawerHeight({ share: 0.5, room: 300, need: 200 }), 300);
+});
+
+test('row 16: a drawer lowered in a short room grows back with it', () => {
+  const share = drawerHeight({ share: 0.3, room: 600 }) / 600;
+  assert.equal(drawerHeight({ share, room: 900 }), 270);
+});
+
+test('row 16: a resize never takes a docked drawer over a field being typed in', () => {
+  // A tablet's keyboard leaves the rail short: with no field in use the drawer is full, with one it stays part.
+  assert.equal(drawerHeight({ share: null, room: 270 }), 270);
+  assert.equal(drawerHeight({ share: null, room: 270, held: true }), 174);
+  assert.equal(drawerHeight({ share: null, room: 600, need: 320, held: true }), 280);
+  // Beside an open message box a smaller drawer beats covering it, down to the lowest there is.
+  assert.equal(drawerHeight({ share: null, room: 500, need: 320, beside: true }), 180);
+  assert.equal(drawerHeight({ share: null, room: 500, need: 360, beside: true }), 500);
+  // A very small room, and a drawer that had been at full height.
+  assert.equal(drawerHeight({ share: 0.5, room: 150, held: true }), 54);
+  assert.equal(drawerHeight({ share: 'full', room: 270, held: true }), 174);
+  assert.equal(drawerHeight({ share: null, room: 60, held: true }), 0);
+  // The dock asks for it on a resize only: the user's own press or drag still goes all the way.
+  const dock = source('components/drawer-dock.ts');
+  assert.match(dock, /const inUse = field !== null \|\|/);
+  assert.match(dock, /const field = asked \? null : fieldInUse\(\);/);
+});
+
+test("rows 1 and 2: a hidden rail loads no new screens, on a design's wall or a system's", () => {
+  for (const file of ['wall/board-set.ts', 'systems/system-screens.ts']) {
+    assert.match(source(file), /\(fullTools && document\.visibilityState === 'hidden'\)/, `${file} waits while hidden`);
+    assert.match(source(file), /'visibilitychange'/, `${file} catches up when seen again`);
+  }
 });
 
 const RAIL_MENU: ViewerMenuInput = { compact: true, isPage: false, copyHtmlTooLarge: false, askForTweaks: true, pageData: 'enabled' };
@@ -150,4 +195,62 @@ test('every action of the page has a place in the rail', () => {
 test('row 8: the wall decides Keep by the label, not by the rail', () => {
   assert.doesNotMatch(source('wall/board-set.ts'), /onPage = !options\.compact/);
   assert.match(source('wall/board-set.ts'), /keepAsButton/);
+});
+
+// ---------------------------------------------------------------- R5: whiteboard, data page, Present
+
+test('row 25: the whiteboard minimap starts open in the rail, and as the button under 400 px', () => {
+  assert.deepEqual(mapDefaults('rail'), { available: true, on: true });
+  assert.deepEqual(mapDefaults('phone'), { available: false, on: false });
+  assert.equal(mapShown({ startsClosed: false, wanted: true, visit: null }), true);
+  assert.equal(mapShown({ startsClosed: false, wanted: false, visit: null }), false, 'Hide is kept');
+  assert.equal(mapShown({ startsClosed: true, wanted: true, visit: null }), false, 'narrow: the button');
+  assert.equal(mapShown({ startsClosed: true, wanted: true, visit: true }), true, 'opened for this visit');
+  assert.equal(mapShown({ startsClosed: false, wanted: true, visit: false }), false);
+  assert.match(source('whiteboard/minimap.ts'), /minimapPlan/);
+});
+
+test('row 26: the whiteboard docks its drawers as the canvas does', () => {
+  const editor = source('whiteboard/editor/board-editor.ts');
+  assert.match(editor, /railDocksDrawers/);
+  assert.match(editor, /mountDrawerDock/);
+});
+
+test("row 27: the data page's rail menu holds every action of the page", () => {
+  const input = { phone: false, sourcesInMenu: true, present: { reason: null }, readAloud: { support: 'yes' as const, reading: false }, exports: [{ id: 'export:pdf', label: 'PDF' }] };
+  const rail = dataViewerMenuEntries({ ...input, compact: true }).flatMap((entry) => ('id' in entry ? [entry.id] : []));
+  for (const id of ['chat', 'sources', 'present', 'read-aloud', 'export:pdf', 'path', 'reveal']) assert.ok(rail.includes(id), `no ${id}`);
+});
+
+test('row 28: the Present bar hides in the rail as on the page, never on a phone, never while in use', () => {
+  const idle = { idle: true, focusInside: false, menuOpen: false, cardOpen: false, armed: false, hovered: false };
+  assert.equal(barHides({ ...idle, phone: false }), true);
+  assert.equal(barHides({ ...idle, phone: true }), false);
+  assert.equal(barHides({ ...idle, phone: false, focusInside: true }), false);
+  assert.equal(barHides({ ...idle, phone: false, menuOpen: true }), false);
+});
+
+test('row 28: full screen is off with the way out when the host refuses, and only in the rail of a computer or tablet', () => {
+  assert.equal(RAIL_FULLSCREEN_OFF, 'Full screen isn’t available in this panel.');
+  assert.equal(fullscreenOffReason({ surface: 'rail', phone: false, allowed: false }), RAIL_FULLSCREEN_OFF);
+  assert.equal(fullscreenOffReason({ surface: 'rail', phone: false, allowed: true }), null);
+  assert.equal(fullscreenOffReason({ surface: 'rail', phone: true, allowed: false }), null);
+  assert.equal(fullscreenOffReason({ surface: 'page', phone: false, allowed: false }), null);
+  const menu = presentMenuEntries({ surface: 'rail', viewports: [], viewport: 'laptop', canvas: true, hasDirections: false, includeDirections: false, pinsFolded: false, pinsShown: true, comment: true, fullscreen: false, fullscreenOff: RAIL_FULLSCREEN_OFF, inFullscreen: false });
+  const entry = menu.find((item) => 'id' in item && item.id === 'fullscreen');
+  assert.ok(entry && 'id' in entry && entry.disabled === true && entry.reason === RAIL_FULLSCREEN_OFF);
+});
+
+// A design system's page, and where the rail of a computer or tablet has it (rows 22 to 24).
+const SYSTEM_ACTIONS: [action: string, file: string, inTheRail: RegExp][] = [
+  ['Edit values, with Save and Undo', 'systems/system-page.ts', /dirty\(\) && tools/],
+  ['The section docked under the board', 'systems/system-page.ts', /mountDrawerDock/],
+  ['Asset groups and files', 'systems/system-page.ts', /tools && section === 'assets'/],
+  ['Re-sync', 'systems/system-page.ts', /canResync = \(\): boolean => tools/],
+  ['Reveal', 'systems/system-page.ts', /id: 'reveal'/],
+  ['Every screen on one wall, 12 live', 'systems/system-screens.ts', /oneAtATime \? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX/],
+];
+
+test('every action of a design system page has a place in the rail', () => {
+  for (const [action, file, inTheRail] of SYSTEM_ACTIONS) assert.match(source(file), inTheRail, `${action}: not in the rail (${file})`);
 });

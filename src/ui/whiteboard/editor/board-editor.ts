@@ -25,6 +25,7 @@ import { createPartOpener, partOpenNotice } from '../../../guest/open-part.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
+import { mountDrawerDock, type DrawerSize } from '../../components/drawer-dock.ts';
 import { attachMenu, btn, confirmDialog, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
 import { createNotices } from '../../components/notices.ts';
 import { createRestoreFlow } from '../../components/restore-flow.ts';
@@ -67,6 +68,7 @@ import type { ItemContext } from '../../types/registry.ts';
 import { mountBoardCommentsUi, type BoardComments } from './board-comments.ts';
 import { commentNotes, commentsButtonLabel, commentsIconLabel, openCount } from './board-comments-model.ts';
 import { boardCommentsClient } from './board-comments-port.ts';
+import { railDocksDrawers } from '../../model/surface-model.ts';
 import {
   addPageOps,
   boardAskChip,
@@ -159,6 +161,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const layout = boardLayoutOf(ctx.surface, ctx.device);
   const mode = chromeModeOf(layout, ctx.mode);
   const compact = layout !== 'page';
+  /** The rail of a computer or tablet: its drawers dock under the board, as the canvas's do. */
+  const fullRail = railDocksDrawers(ctx.device.form, ctx.surface);
   const scope = createScope();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let cameraRest: ReturnType<typeof setTimeout> | undefined;
@@ -860,7 +864,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     historyKey: (event) => historyKey(event),
     makeRoom: () => {
       if (!roomForBoth()) commentsSheet?.close();
+      if (fullRail) drawer?.sheet.close();
     },
+    dockPanel: fullRail ? (title, onClose) => openDrawerSheet(title, onClose) : undefined,
     openExternal: (url) =>
       confirmDialog(ctx.actions.host, {
         title: 'Open this link in your browser?',
@@ -1065,7 +1071,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     slug,
     notices,
     onRestored: () => {
-      if (compact) drawer?.sheet.close();
+      if (covering()) drawer?.sheet.close();
     },
     onBusy: () => drawer?.versions.refresh(),
     focusWall: () => view.element.focus(),
@@ -1089,21 +1095,39 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     versionsIcon.setAttribute('aria-pressed', String(pressed));
   };
 
-  const openVersions = (): void => {
-    if (drawer !== null) return;
-    comments?.closeDrawer();
-    const sheet = openSheet(compact ? ctx.actions.host : dock, {
-      title: 'Versions',
-      variant: compact ? 'full' : 'dock',
+  const drawerSize: DrawerSize = { wanted: null };
+  /** A drawer that covers the board (a phone's sheet, or a docked one dragged to full height). */
+  const covering = (): boolean => compact && (!fullRail || main.dataset.drawer === 'full');
+  /** Versions, Comments or the rail's Layers: beside the board on the page, docked under it in the rail, over it on a phone. */
+  const openDrawerSheet = (title: string, onClose: () => void): SheetHandle => {
+    let undock: (() => void) | null = null;
+    const sheet = openSheet(compact && !fullRail ? ctx.actions.host : dock, {
+      title,
+      variant: !compact ? 'dock' : fullRail ? 'bottom' : 'full',
+      docked: fullRail,
       onClose: () => {
-        drawer?.versions.dispose();
-        drawer = null;
+        undock?.();
         dock.hidden = true;
-        setVersionsPressed(false);
+        onClose();
         focusBackFromDock();
       },
     });
-    dock.hidden = compact;
+    dock.hidden = compact && !fullRail;
+    // The board's tools float over it: what they need is their rows, not anything the stage lays out.
+    const middle = chrome.el.querySelector('.dc-wb-middle');
+    if (fullRail && middle) undock = mountDrawerDock({ sheet, main, wallCol: stage, dock, size: drawerSize, rows: { column: chrome.el, stretch: middle } });
+    return sheet;
+  };
+
+  const openVersions = (): void => {
+    if (drawer !== null) return;
+    comments?.closeDrawer();
+    if (fullRail) organise?.closePanels();
+    const sheet = openDrawerSheet('Versions', () => {
+      drawer?.versions.dispose();
+      drawer = null;
+      setVersionsPressed(false);
+    });
     // A board can't show an old version yet: Restore it (Undo puts this one back), so View and Compare are left out.
     const versions = mountVersions({ slug, viewing: () => null, onBackToCurrent: () => undefined, restoring: restoreFlow.busyId, onRestore: (version) => restoreFlow.restore(version) });
     sheet.body.append(versions.el);
@@ -1143,18 +1167,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const openCommentsPanel = (onClose: () => void): SheetHandle => {
     drawer?.sheet.close();
     if (!roomForBoth()) organise?.closePanels();
-    const sheet = openSheet(compact ? ctx.actions.host : dock, {
-      title: 'Comments',
-      variant: compact ? 'full' : 'dock',
-      onClose: () => {
-        commentsSheet = null;
-        dock.hidden = true;
-        onClose();
-        focusBackFromDock();
-      },
+    const sheet = openDrawerSheet('Comments', () => {
+      commentsSheet = null;
+      onClose();
     });
     commentsSheet = sheet;
-    dock.hidden = compact;
     return sheet;
   };
 
@@ -1164,7 +1181,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     view,
     mode,
     coarse: ctx.device.coarse,
-    coversBoard: compact,
+    get coversBoard() {
+      return covering();
+    },
     board: () => doc.state().board,
     pageId: () => pageId,
     selectPage,
@@ -1310,7 +1329,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
         h('div', { class: 'dc-toolbar-group' }, commentsButton.el, versionsButton.el, exportButton.el, presentButtonEl.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
       );
 
-  const shell = h('div', { class: 'dc-wb-frame', 'data-layout': layout, 'data-mode': mode }, header, main, askBar.el);
+  const shell = h('div', { class: 'dc-wb-frame', 'data-layout': layout, 'data-mode': mode, 'data-docks': fullRail ? 'true' : null }, header, main, askBar.el);
   root.append(shell);
 
   // ---------------------------------------------------------------- keys the view leaves to the editor

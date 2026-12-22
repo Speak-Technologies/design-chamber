@@ -131,13 +131,43 @@ export const run = async (helpers) => {
     await p.click('.dc-mode button', { text: 'Edit' });
     await p.settle(300);
 
+    // An untouched wall fits what a drawer leaves of it, and is as it was when the drawer closes. A zoom of your own stays.
+    const scale = () => p.guest('return Number(/scale\\(([\\d.]+)\\)/.exec(doc.querySelector(".dc-wall-world").style.transform)?.[1] ?? 0)');
+    const hidden = () => p.guest('const stage = doc.querySelector(".dc-stage").getBoundingClientRect(); return [...doc.querySelectorAll(".dc-board[data-board]")].filter((n) => n.getBoundingClientRect().bottom > stage.bottom + 1).length');
+    const fit = async () => {
+      await p.guest('doc.querySelector(".dc-wall").focus()');
+      await p.key('!', { code: 'Digit1', shift: true });
+      await p.settle(600);
+    };
+    const openDrawer = async () => {
+      await p.click('.dc-versions-btn');
+      await p.settle(700);
+    };
+    const closeDrawer = async () => {
+      await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+      await p.settle(700);
+    };
+    await fit();
+    const fitted = await scale();
+    await openDrawer();
+    check((await hidden()) === 0, `${tag}: an untouched wall fits above an open drawer (${await hidden()} boards cut off)`);
+    await closeDrawer();
+    check(Math.abs((await scale()) - fitted) < 0.0005, `${tag}: closing it gives the zoom back (${fitted}, then ${await scale()})`);
+    await p.click('.dc-toolbar [aria-label="Zoom in"]');
+    await p.settle(500);
+    const chosen = await scale();
+    await openDrawer();
+    await closeDrawer();
+    check(chosen !== fitted && Math.abs((await scale()) - chosen) < 0.0005, `${tag}: a zoom of your own is kept through a drawer (${chosen}, then ${await scale()})`);
+    await fit();
+
     // The drawer docks under the wall.
     await p.click('.dc-versions-btn');
     await p.settle(700);
     const half = async () => ({ dock: await t.box('.dc-dock'), stage: await t.box('.dc-stage'), main: await t.box('.dc-design-main') });
     let at = await half();
     check(at.dock !== null && at.stage !== null && at.dock.y >= at.stage.b - 0.5 && at.stage.h >= 100 && at.dock.r <= width, `${tag}: Versions is under the wall (${Math.round(at.stage?.h ?? 0)} px of wall, ${Math.round(at.dock?.h ?? 0)} px of drawer)`);
-    check(at.dock !== null && at.main !== null && Math.abs(at.dock.h - at.main.h / 2) <= 2, `${tag}: at half height`);
+    check(at.dock !== null && at.main !== null && Math.abs(at.dock.h - Math.max(at.main.h / 2, 340)) <= 2, `${tag}: at half height, or what a list needs`);
     check(await t.noOverflow(), `${tag}: no sideways scroll with a drawer open`);
     await p.shot(`${tag}-6-versions-docked`);
     const grip = await t.box('.dc-drawer-grip');
@@ -159,6 +189,18 @@ export const run = async (helpers) => {
     await p.settle(600);
     check((await t.box('.dc-dock')) === null, `${tag}: closed`);
     check((await t.focused()) === 'Versions', `${tag}: focus is back on Versions (${await t.focused()})`);
+
+    // The list loads again after the drawer opens: the focus stays in it, so Escape works with no other press.
+    const inDrawer = () => p.guest('return !!doc.querySelector(".dc-dock .dc-sheet-panel")?.contains(doc.activeElement)');
+    for (const [name, button] of [['Comments', '.dc-comments-chip'], ['Versions', '.dc-versions-btn']]) {
+      await p.click(button);
+      await p.settle(1200);
+      check(await inDrawer(), `${tag}: ${name} keeps the focus in the drawer (${await t.focused()})`);
+      await p.key('Escape');
+      await p.settle(600);
+      check((await t.box('.dc-dock')) === null, `${tag}: Escape closes ${name} at once`);
+      check(await p.guest(`return doc.activeElement === doc.querySelector(${q(button)})`), `${tag}: and focus is back on its button (${await t.focused()})`);
+    }
 
     for (const [name, press] of [
       ['comments', () => p.click('.dc-comments-chip')],
@@ -243,5 +285,74 @@ export const run = async (helpers) => {
       await p.shot(`${tag}-1`);
       await p.close();
     }
+  }
+
+  // A tablet's keyboard leaves the rail short while a message is being typed: the drawer stays under the field, and
+  // without a field in use a short rail still takes the whole height.
+  for (const [width, theme] of [[320, 'light'], [480, 'dark']]) {
+    const tag = `tablet-${width}-${theme}-header-keyboard`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await openPage({ width, height: 780, surface: 'panel', theme, label: tag, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+    await listReady(p);
+    await thumbsReady(p);
+    await p.click(`.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+    await wallReady(p, 2);
+    await p.settle(600);
+    const drawer = () => p.guest('return doc.querySelector(".dc-design-main").dataset.drawer ?? null');
+    await p.click('.dc-comments-chip');
+    await p.settle(800);
+    check((await drawer()) === 'part', `${tag}: Comments opens at half height`);
+    await p.openAsk();
+    await p.type('.dc-ask-input', 'Make the headline shorter');
+    await p.host("document.getElementById('g').style.height = '380px'");
+    await p.settle(900);
+    const at = await p.guest('const n = doc.querySelector(".dc-ask-input"); const r = n.getBoundingClientRect(); const s = doc.querySelector(".dc-ask .dc-ask-foot button")?.getBoundingClientRect(); return { focus: doc.activeElement === n, words: n.value, inert: doc.querySelector(".dc-wall-col").inert, onTop: doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === n, send: !!s && !!doc.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2)?.closest(".dc-ask") }');
+    check(at.focus && at.words === 'Make the headline shorter', `${tag}: the field keeps the focus and the words (${JSON.stringify(at)})`);
+    check((await drawer()) === 'part' && !at.inert && at.onTop && at.send, `${tag}: the drawer stays below the message box`);
+    await p.shot(`${tag}-1-typing`);
+    const dockHeight = () => p.guest('return Math.round(doc.querySelector(".dc-design-main .dc-dock").getBoundingClientRect().height)');
+    const squeezed = await dockHeight();
+    await p.key('Tab', { shift: true, focus: '.dc-dock .dc-sheet-head .dc-iconbtn' });
+    await p.settle(500);
+    check((await dockHeight()) > squeezed, `${tag}: moving into the drawer by keyboard gives it its room back`);
+    await p.openAsk();
+    await p.settle(500);
+    await p.host("document.getElementById('g').style.height = ''");
+    await p.settle(900);
+    check((await drawer()) === 'part', `${tag}: the keyboard gone, it is at half height again`);
+    await p.click('.dc-drawer-toggle');
+    await p.settle(500);
+    check((await drawer()) === 'full', `${tag}: the Full height button still works`);
+    await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+    await p.settle(600);
+    await p.host("document.getElementById('g').style.height = '380px'");
+    await p.settle(600);
+    await p.click('.dc-comments-chip');
+    await p.settle(800);
+    check((await drawer()) === 'full', `${tag}: with no field in use, a short rail opens it full height`);
+    await p.close();
+
+    // A form field inside the design (Play) brings the keyboard up too: the frame has the focus, and is not covered.
+    const playTag = `tablet-${width}-${theme}-header-keyboard-play`;
+    const play = await openPage({ width, height: 780, surface: 'panel', theme, label: playTag, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+    await listReady(play);
+    await thumbsReady(play);
+    await play.click(`.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+    await wallReady(play, 2);
+    await play.click('.dc-mode button', { text: 'Play' });
+    await play.settle(400);
+    await play.click('.dc-comments-chip');
+    await play.settle(800);
+    const onBoard = await play.guest('const r = doc.querySelector(\'.dc-board[data-board="home@laptop"] iframe\').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+    await play.clickAt(onBoard.x, onBoard.y);
+    await play.settle(400);
+    check((await play.guest('return doc.activeElement?.tagName')) === 'IFRAME', `${playTag}: the design has the focus`);
+    await play.host("document.getElementById('g').style.height = '380px'");
+    await play.settle(900);
+    const shrunk = await play.guest('return { drawer: doc.querySelector(".dc-design-main").dataset.drawer, inert: doc.querySelector(".dc-wall-col").inert, focus: doc.activeElement?.tagName }');
+    check(shrunk.drawer === 'part' && !shrunk.inert && shrunk.focus === 'IFRAME', `${playTag}: the keyboard up, the drawer stays below the design (${JSON.stringify(shrunk)})`);
+    await play.shot(`${playTag}-1`);
+    await play.close();
   }
 };

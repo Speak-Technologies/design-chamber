@@ -15,6 +15,7 @@ import { presentIndexOfFile, presentStartIndex, type PresentChoice, type Present
 import type { BuildActivity } from '../../guest/build-activity.ts';
 import { phaseOf } from '../../guest/build-activity.ts';
 import { pillText } from '../model/build-strip-model.ts';
+import { currentDevice } from '../components/device.ts';
 import { h } from '../components/dom.ts';
 import { openMenu } from '../components/kit.ts';
 import { pinGlyph, pinNumbers } from '../model/comments-model.ts';
@@ -23,6 +24,7 @@ import {
   barHides,
   counterText,
   foldsPins,
+  fullscreenOffReason,
   missingSizeNote,
   moveAnnouncement,
   noScreenNotice,
@@ -32,6 +34,7 @@ import {
   pinsAnnouncement,
   pinsLabel,
   PRESENT_PRELOAD_MAX,
+  RAIL_FULLSCREEN_OFF,
   presentMenuEntries,
   presentNeighbours,
   presentSequenceFor,
@@ -101,6 +104,9 @@ const isEditable = (target: EventTarget | null): boolean =>
 
 export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   const { slug, surface } = options;
+  const phone = currentDevice().form === 'phone';
+  /** The host's frame said no to full screen: the rail's entry is off from then on. */
+  let fullscreenRefused = false;
   const canvas = options.detail().design.kind === 'canvas';
   const readOnly = options.viewing !== null;
   let choice: PresentChoice = { ...options.choice };
@@ -202,7 +208,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
 
   const root = h(
     'section',
-    { class: 'dc-present', 'data-surface': surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.detail().design.title}`, tabindex: '-1' },
+    { class: 'dc-present', 'data-surface': surface, 'data-bar': 'shown', 'data-hides': phone ? null : 'true', 'aria-label': `Present: ${options.detail().design.title}`, tabindex: '-1' },
     stage.el,
     bar.el,
     live,
@@ -228,6 +234,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
       pinsShown: choice.pins,
       comment: !readOnly,
       fullscreen: fullscreenOffered(),
+      fullscreenOff: fullscreenOffReason({ surface, phone, allowed: fullscreenOffered() && !fullscreenRefused }),
       inFullscreen: document.fullscreenElement === root,
     });
 
@@ -287,11 +294,11 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let lastActivity = 0;
   const setHidden = (): void => {
-    const hidden = barHides({ surface, idle, focusInside: bar.el.contains(document.activeElement), menuOpen: bar.el.querySelector('[aria-expanded="true"]') !== null, cardOpen: wall.cardEl() !== null, armed, hovered });
+    const hidden = barHides({ phone, idle, focusInside: bar.el.contains(document.activeElement), menuOpen: bar.el.querySelector('[aria-expanded="true"]') !== null, cardOpen: wall.cardEl() !== null, armed, hovered });
     root.dataset.bar = hidden ? 'hidden' : 'shown';
   };
   const scheduleHide = (): void => {
-    if (surface !== 'page') return;
+    if (phone) return;
     if (idleTimer !== null) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       idle = true;
@@ -447,7 +454,11 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     if (!fullscreenOffered()) return;
     const request = document.fullscreenElement === root ? document.exitFullscreen() : root.requestFullscreen();
     // A refusal (no user gesture, a policy) leaves Present as it is; the stage already fills the surface.
-    void request.catch(() => options.onMessage('Full screen isn’t available here. Present carries on in this view.'));
+    void request.catch(() => {
+      fullscreenRefused = true;
+      paint();
+      options.onMessage(fullscreenOffReason({ surface, phone, allowed: false }) === null ? 'Full screen isn’t available here. Present carries on in this view.' : RAIL_FULLSCREEN_OFF);
+    });
   };
   const onFullscreen = (): void => paint();
   document.addEventListener('fullscreenchange', onFullscreen);
@@ -498,6 +509,8 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     if (event.target instanceof Element && event.target.closest('.dc-pop, .dc-editor')) return;
     // So does the open size list: its arrows, Enter and Esc are its own.
     if (event.target instanceof Element && event.target.closest('[role="listbox"]')) return;
+    // So do the ⋯ and Pins menus, which in full screen are mounted inside Present.
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     if (event.isComposing || isEditable(event.target)) return;
     // A focused bar button takes Space and Enter as a press, like any button.
     if ((event.key === ' ' || event.key === 'Enter') && event.target instanceof Element && event.target.closest('button, [role="button"], [role="combobox"]')) return;

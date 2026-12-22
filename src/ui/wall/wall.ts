@@ -317,6 +317,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     atFloor: () => floorHint?.show(),
     scaleChanged: pins.scaleChanged,
     queueSync: boards.queueSync,
+    boardHeld: () => arrange?.holding() ?? false,
   });
   // Before the input controller, so its listeners hear a press first (they are capture listeners either way).
   const arrange = pageMode

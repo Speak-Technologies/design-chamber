@@ -35,6 +35,13 @@ const touch = async (p, selector, coarse, opts = {}) => {
 };
 
 /** What the scroll box shows: its size, how many section rows are whole inside it, the head, the cover strip. */
+/** The rail of a computer docks a section under the board, over the list: close it to get the list back. */
+const shut = async (p) => {
+  if (!(await p.guest('return !!doc.querySelector(".dc-syspg .dc-dock:not([hidden])")'))) return;
+  await p.click('.dc-syspg .dc-dock .dc-sheet-head .dc-iconbtn');
+  await p.settle(500);
+};
+
 const measure = (p) =>
   p.guest(`
     const box = (n) => { if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(); return { t: r.top, b: r.bottom, l: r.left, r: r.right, w: r.width, h: r.height }; };
@@ -90,7 +97,8 @@ const upright = async (h, name, view, theme) => {
     await touch(p, '.dc-cover-toggle', coarse);
     // a repaint of the panel (another section on show) does not close it
     await p.guest('const r = [...doc.querySelectorAll(".dc-syspg-row")].find((n) => n.getClientRects().length && n.textContent.includes("Colours")); r?.click(); return !!r');
-    await p.settle(300);
+    await p.settle(600);
+    await shut(p);
     h.check((await p.guest('return doc.querySelector(".dc-cover")?.dataset.open')) === 'true', `${tag}: the cover stays open when another section is picked`);
     await touch(p, '.dc-cover-toggle', coarse);
     h.check((await p.guest('return doc.querySelector(".dc-cover")?.dataset.open')) === 'false' && !(await visible(p, '.dc-cover-desc')), `${tag}: a second tap shuts it`);

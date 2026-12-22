@@ -17,6 +17,8 @@ on show move nothing either.
 - Drag a board by its picture or its label. It follows the pointer with no lag, across other boards' frames (they
   take no pointer input in Edit mode), and eases into place over 120 ms when dropped. The drop is saved as one
   change; the board stays selected.
+- If the rail is made wider or narrower while a board is held, the board stays under the pointer. A wall that was
+  fitted fits again when you let go.
 - A click that doesn't drag is still a comment, as before, and clears the selection.
 - A grouped row moves by its header.
 - Boards snap to an 8 px grid and to other boards' edges and centres (6 screen pixels from them); a guide line
@@ -31,7 +33,8 @@ on show move nothing either.
 - A finger moves only a board that is already selected, so a swipe on a touch screen still moves the wall.
 
 **The selection toolbar** floats just above the selection (below it when there's no room, beside it when the selection fills the view), never over it, and
-steps out of the way while boards move. It says how many boards are picked and offers:
+steps out of the way while boards move. On a narrow rail it scrolls sideways (a mouse wheel over it works too), and the
+edge with more past it fades and gets an arrow button. It says how many boards are picked and offers:
 - **Align**: left, centre or right edges, top, middle or bottom edges, and Spread out across or down (three or more);
 - **Group** / **Ungroup** (Ctrl+G or ⌘+G): grouped boards move together and their labels carry the group's tag;
 - **Lock** / **Unlock** (Ctrl+Shift+L or ⌘+Shift+L): a locked board shows a lock on its label and can't be dragged,
@@ -85,7 +88,8 @@ narrower than 400 px it starts as the **Map** button. A phone has it from 400 px
 - Past 3,000 boards, the service's sentence: "A canvas holds up to 3,000 boards."
 
 **The rail** of a computer or tablet arranges as the page does, with the page's own layout: drag, selection, the toolbar,
-Tidy up and Undo. **A phone** shows the arrangement as placed (two columns until anything is arranged). A drag there moves
+Tidy up and Undo, dragging a screen's label to reorder the list, and up to 12 live screens. Width and resize handles
+come off a board drawn narrower than 60 px on screen, in the rail and on the page. **A phone** shows the arrangement as placed (direction rows and rows wrap at two per line until anything is arranged). A drag there moves
 the wall, never a board: no selection, no toolbar, no Tidy up, nothing saved.
 
 **Keys at a glance** (Edit mode on the page; none of them clash with Present's): arrows and Shift+arrows nudge,

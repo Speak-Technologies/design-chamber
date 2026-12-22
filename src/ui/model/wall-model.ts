@@ -1,6 +1,7 @@
 // Pure wall geometry the UI adds on top of the guest camera: mapping between screen, world
 // and frame pixels, pin placement and clustering, label room, and focus rules.
 
+import { CAMERA_FIT_SCALE_MIN } from '../../guest/camera.ts';
 import { CAMERA_SCALE_MIN, PAGE_FILL_VIEWPORT_ID, PAGE_LIVE_FRAMES_MAX } from '../../shared/limits.ts';
 import type { Comment, Rect, RelPoint, Viewport } from '../../shared/types.ts';
 import { hasFullTools, type FormFactor } from './surface-model.ts';
@@ -122,12 +123,13 @@ export const surfaceChange = (before: SurfaceBox | null, after: SurfaceBox): 'si
  * goes, or eases its edge there frame by frame) keeps the zoom and only shifts the view by how far the surface's top moved,
  * so what is on screen stays put, whether the camera is the fitted one or one the user moved (a pan or zoom made meanwhile
  * is already in `camera` and is kept as it is). Otherwise (the first real size, a change of width: the rail dragged) a
- * camera the user moved stays and an untouched one fits everything again.
+ * camera the user moved stays and an untouched one fits everything again. With a board `held` in the hand that fit
+ * waits (the board would jump from the pointer): the camera stays, and the controller fits on release.
  */
-export const cameraAfterResize = (input: { camera: CameraLike; userMoved: boolean; before: SurfaceBox | null; after: SurfaceBox; fit: () => CameraLike }): CameraLike => {
+export const cameraAfterResize = (input: { camera: CameraLike; userMoved: boolean; held?: boolean; before: SurfaceBox | null; after: SurfaceBox; fit: () => CameraLike }): CameraLike => {
   const { before, after } = input;
   if (before !== null && surfaceChange(before, after) === 'height') return { ...input.camera, y: input.camera.y - (after.top - before.top) };
-  return input.userMoved ? input.camera : input.fit();
+  return input.userMoved || (input.held === true && before !== null) ? input.camera : input.fit();
 };
 
 /** The same zoom, with the content's top edge `padding` below the top of the surface instead of centred. */
@@ -257,18 +259,19 @@ export const separatingScale = (spots: readonly PinSpot[], scale: number, size: 
   return Math.min(PIN_FAN_SCALE, Math.max(scale * 2, needed));
 };
 
-/** The quiet line over the wall when Fit or a zoom out stops at the lowest zoom (`CAMERA_SCALE_MIN`). */
+/** The quiet line over the wall when a zoom out stops at the lowest zoom (`CAMERA_SCALE_MIN`), or a Fit can't show it all. */
 export const FLOOR_HINT = 'This is as far out as the wall goes';
 /** How long it stays, in ms. */
 export const FLOOR_HINT_MS = 2000;
 
 /**
- * Whether a camera change hits the zoom floor and the hint should show: a Fit that stops there (each press), or a move that
- * reaches it from above (once: panning or zooming further out on the floor adds nothing).
+ * Whether a camera change hits the zoom floor and the hint should show: a Fit that stops at its own lower floor (each
+ * press), or a move that reaches the zoom floor from above (once: panning or zooming further out on it adds nothing).
  */
 export const floorHintFor = (change: { kind: 'fit' | 'move'; from: number; to: number }): boolean => {
+  if (change.kind === 'fit') return change.to <= CAMERA_FIT_SCALE_MIN + 1e-9;
   const onFloor = (scale: number): boolean => scale <= CAMERA_SCALE_MIN + 1e-9;
-  return onFloor(change.to) && (change.kind === 'fit' || !onFloor(change.from));
+  return onFloor(change.to) && !onFloor(change.from);
 };
 
 /** Screen px a board label's controls reach above its 22 px line under a finger, to a 44 px target (sizes.css). */

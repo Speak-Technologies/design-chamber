@@ -8245,7 +8245,7 @@ button.dc-sp-value:focus-visible {
   cursor: none;
 }
 
-/* The rail and the phone: under the stage, never hiding; the name on its own muted line above the buttons. */
+/* The rail and the phone: the name on its own muted line above the buttons. A phone's bar never hides (rail.css fades the rest). */
 .dc-present[data-surface='rail'] .dc-present-foot {
   border-top: 1px solid var(--oc-border);
   background: var(--oc-elevated);

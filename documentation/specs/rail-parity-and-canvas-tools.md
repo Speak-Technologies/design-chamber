@@ -74,7 +74,7 @@ the page, because they already use the desktop layout.
 | 25 | Whiteboard: minimap off by default, tools behind **More tools** | Minimap as row 9. More tools stays, holding every tool the page has | `toolbarPlan` already does this at 360 and 440 px |
 | 26 | Whiteboard drawers are full sheets | Docked drawer, as row 16 | |
 | 27 | Data: one column; Sources, Present, Read aloud, Export in ⋯ | **Keep** one column (charts need the width). Check every page action is in ⋯ | |
-| 28 | Present: the bar never hides and there is no full screen | The bar hides as on the page. Full screen is asked for with `requestFullscreen`; if the host refuses, the button is off with "Open the full-screen page to present full screen." | |
+| 28 | Present: the bar never hides and there is no full screen | The bar hides as on the page. Full screen is asked for with `requestFullscreen`; if the host refuses, the button is off with "Full screen isn’t available in this panel." | |
 | 29 | Library: filters, folders and picking several differ by layout | Every action of the page's list must be reachable: folders, tags, pick several, sort, New | Behind the Filters button and the row's ⋯ |
 
 R1 to R4 each start by listing the page's actions for their area in a test (`test/ui/surface-parity.test.ts`, new). It fails when an
@@ -132,7 +132,9 @@ keeps what it has, so coming back is instant. An offscreen screen is still let g
   saved on top.
 - **The rail is resized during a drag or a text edit.** The gesture goes on; the layout settles on release. A field being
   typed in is never closed by a resize.
-- **A short rail** (under 420 px high). A docked drawer opens full height instead of half.
+- **A short rail.** A docked drawer takes only what the view above can spare after its rows and floating buttons. One the
+  user has not sized asks for half (340 px at least) and goes full height where that leaves under 300 px (at the start this
+  was: under 420 px high, full height). A size the user chose is a share of the room.
 - **Theme switch mid-drag.** Colours are live tokens; nothing is rebuilt.
 - **Service restarts.** Unsaved nudges stay in view and are retried by the existing pipeline. The usual notice shows.
 - **An unknown or newer item.** Still the inert card, in the rail too.

@@ -135,11 +135,8 @@
   top: 0;
   z-index: 6;
   display: flex;
-  align-items: center;
-  gap: calc(var(--dc-s1) / 2);
   width: max-content;
   max-width: calc(100% - var(--dc-s4));
-  padding: var(--dc-s1);
   border: 1px solid var(--oc-sdk-float-edge);
   border-radius: var(--dc-r-lg);
   background: var(--oc-elevated);
@@ -151,6 +148,52 @@
 }
 .dc-arrange-bar[hidden] {
   display: none;
+}
+/* A row of controls wider than its room scrolls; the edge with more past it fades and has an arrow (components/scroll-row.ts). */
+.dc-scroll {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.dc-scroll > .dc-scroll-more {
+  display: none;
+  flex: none;
+}
+.dc-scroll-more[data-end='start'] svg {
+  transform: rotate(90deg);
+}
+.dc-scroll-more[data-end='end'] svg {
+  transform: rotate(-90deg);
+}
+.dc-scroll:has(> .dc-scroll-row[data-more-start='true']) > [data-end='start'],
+.dc-scroll:has(> .dc-scroll-row[data-more-end='true']) > [data-end='end'] {
+  display: inline-flex;
+}
+.dc-scroll-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dc-s1) / 2);
+  min-width: 0;
+  padding: var(--dc-s1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.dc-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+.dc-scroll-row > * {
+  flex: none;
+}
+.dc-scroll-row[data-more-start='true'] {
+  mask-image: linear-gradient(to right, transparent, black var(--dc-s5));
+}
+.dc-scroll-row[data-more-end='true'] {
+  mask-image: linear-gradient(to left, transparent, black var(--dc-s5));
+}
+.dc-scroll-row[data-more-start='true'][data-more-end='true'] {
+  mask-image: linear-gradient(to right, transparent, black var(--dc-s5), black calc(100% - var(--dc-s5)), transparent);
 }
 .dc-arrange-bar .oc-sdk-btn {
   height: 26px;

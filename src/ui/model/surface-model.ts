@@ -32,16 +32,31 @@ export const keepAsButton = (form: FormFactor, labelPx: number): boolean => hasF
 /** The rail of a computer or tablet docks its drawers under the wall; a phone keeps its sheets, the page its side dock. */
 export const railDocksDrawers = (form: FormFactor, surface: 'panel' | 'page'): boolean => surface === 'panel' && hasFullTools(form);
 
-/** Under this rail height a docked drawer opens at full height: half of it would show too little. */
-export const DRAWER_SHORT_PX = 420;
-/** The lowest a docked drawer is dragged, and what stays of the wall above one dragged tall, px. */
+/** What a docked drawer the user has not sized asks for, and the least it takes before it takes the whole height, px. */
+export const DRAWER_LIST_PX = 340;
+export const DRAWER_USABLE_PX = 300;
+/** The lowest a docked drawer is dragged, and the least that stays of the wall above one dragged tall, px. */
 export const DRAWER_MIN_PX = 160;
 export const DRAWER_WALL_MIN_PX = 96;
 
-/** A docked drawer's height in the `room` it shares with the wall. `wanted` is what the user dragged it to; null is half. */
-export const drawerHeight = (input: { wanted: number | 'full' | null; room: number; hostHeight: number }): number => {
-  const { wanted, room } = input;
-  if (wanted === 'full' || (wanted === null && input.hostHeight < DRAWER_SHORT_PX)) return room;
-  if (wanted === null) return Math.round(room / 2);
-  return Math.round(Math.min(Math.max(wanted, DRAWER_MIN_PX), Math.max(DRAWER_MIN_PX, room - DRAWER_WALL_MIN_PX)));
+/** What the user sized a docked drawer to: a share of the room (so it grows back with the window), or all of it. */
+export type DrawerShare = number | 'full' | null;
+
+/**
+ * A docked drawer's height in the `room` it shares with the view above. `need` is what that view takes to keep its rows
+ * and floating buttons clear of each other: the drawer never takes any of it. Not sized by the user (null): half, or what
+ * a list needs where half is too little. Where no usable drawer fits above `need`, it takes the whole height and covers
+ * the view. `held`: something above must stay in sight (a field in use, a card, what a selection just brought up), so the
+ * drawer is never the whole height, however little room is left. `beside`: the message box is open above, and a smaller
+ * drawer beside it (the lowest there is) beats covering it.
+ */
+export const drawerHeight = (input: { share: DrawerShare; room: number; need?: number; held?: boolean; beside?: boolean }): number => {
+  const { share, room } = input;
+  const held = input.held === true;
+  if (!held && share === 'full') return room;
+  const most = Math.max(0, room - Math.max(DRAWER_WALL_MIN_PX, input.need ?? 0));
+  const sized = typeof share === 'number';
+  const wanted = sized ? Math.max(Math.round(share * room), DRAWER_MIN_PX) : Math.max(Math.round(room / 2), DRAWER_LIST_PX);
+  const height = Math.min(wanted, most);
+  return held || height >= (sized || input.beside === true ? DRAWER_MIN_PX : DRAWER_USABLE_PX) ? height : room;
 };

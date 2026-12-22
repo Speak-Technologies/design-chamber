@@ -1,7 +1,8 @@
 // One design system, open (Phase 2.5 U2, technical design §9.3). On the full-screen page: a header (back, name, status,
 // Mark ready, Versions), the specimen board on a quiet stage with the ask bar under it, and a 360px panel of sections.
-// In the rail (`surface: 'panel'`): the same system without value editing, as a compact view (board, section list,
-// review, Mark ready, Continue in chat).
+// In the rail (`surface: 'panel'`): a compact view (board, section list, review, Mark ready, Continue in chat). On a
+// computer or tablet a section opens in a drawer docked under the board, with everything the page's panel has; a phone
+// only shows it.
 //
 // Nothing here writes a file on its own: a value goes into the pending map and the board previews it; Save sends one
 // edit request (version first, on the service's side); a stale stamp is refused and the user chooses what happens next.
@@ -16,8 +17,9 @@ import type { SystemArea, SystemDetail, SystemSection } from '../../shared/types
 import { SYSTEM_SECTIONS, AREA_OF_SECTION } from '../../shared/system-json.ts';
 import { reveal, toast, type ActionContext } from '../components/actions.ts';
 import { currentDevice, menuOnThisDevice } from '../components/device.ts';
+import { mountDrawerDock, type DrawerSize } from '../components/drawer-dock.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
-import { attachMenu, banner, bannerWithActions, btn, iconBtn, loadingRow, openSheet, type BtnHandle } from '../components/kit.ts';
+import { attachMenu, banner, bannerWithActions, btn, iconBtn, loadingRow, openSheet, type BtnHandle, type SheetHandle } from '../components/kit.ts';
 import { createAskBar, type AskBarHandle, type AskLink } from '../components/ask-bar.ts';
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import { createNotices } from '../components/notices.ts';
@@ -27,6 +29,7 @@ import { client, feed, guestHost, host } from '../guest.ts';
 import { askResultText } from '../model/ask-bar-model.ts';
 import { CHECK_AGAIN_LABEL, codeChangedEligible, codeChangedLine } from '../model/code-changed-model.ts';
 import { RESTORE_NOTICE_MS, SHORT_NOTICE_MS } from '../model/findability-model.ts';
+import { hasFullTools, railDocksDrawers } from '../model/surface-model.ts';
 import { curlyApostrophes, folderName, plural, relativeTime } from '../model/format.ts';
 import { systemNameProblem } from '../model/new-system-model.ts';
 import type { Version } from '../model/restore-core.ts';
@@ -106,6 +109,8 @@ export type SystemPageOptions = {
   surface: 'page' | 'panel';
   actions: ActionContext;
   onBack: () => void;
+  /** Back goes through the host's queue of ways out: unsaved values are asked about there, and the latest request wins. */
+  leaveThrough?: (go: () => void) => void;
   /** Where Back goes, when it is not the systems list (a chip or a tile opened this page from the library). */
   backTo?: 'library';
 };
@@ -157,9 +162,18 @@ const describeChange = (change: PendingChange): string => {
 /** A window wider than it is tall and under 480 px high (a phone on its side): the same query as `system-compact.css`. */
 const SHORT_WINDOW = '(max-height: 480px) and (min-aspect-ratio: 1/1)';
 
+/** The least of a living page worth showing under its bar and note, px. */
+const PREVIEW_MIN_PX = 150;
+
 export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle => {
   const { id, surface } = options;
   const compact = surface === 'panel';
+  // `compact` is layout only. What you can do depends on the device: only a phone's rail holds back (Part R).
+  const tools = !compact || hasFullTools(currentDevice().form);
+  const docks = railDocksDrawers(currentDevice().form, surface);
+  /** The rail's open section, docked under the board. */
+  let drawer: { sheet: SheetHandle; stop: () => void } | null = null;
+  const drawerSize: DrawerSize = { wanted: null };
   const scope = createScope();
   const sheetHost = options.actions.host;
 
@@ -229,9 +243,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   const panelFoot = h('div', { class: 'dc-syspg-foot' });
   const stage = h('div', { class: 'dc-syspg-stage' });
   const panel = h('aside', { class: 'dc-syspg-panel' }, panelScroll, panelFoot);
-  const body = h('div', { class: 'dc-syspg-body' }, stage, panel);
+  const dock = h('aside', { class: 'dc-dock', hidden: true });
+  const body = h('div', { class: 'dc-syspg-body' }, stage, panel, docks ? dock : null);
   // Alt+Enter on any row, tile, file or group asks about it (Phase 4 S3). The rows say what they are: `data-ask-about`, or their own name.
-  panelScroll.addEventListener('keydown', (event) => {
+  const onAskKey = (event: KeyboardEvent): void => {
     if (event.key !== 'Enter' || !event.altKey || event.ctrlKey || event.metaKey || !(event.target instanceof Element)) return;
     const row = event.target.closest<HTMLElement>('[data-ask-about], .dc-sp-entry');
     if (row === null) return;
@@ -239,9 +254,11 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     if (subject.trim() === '') return;
     event.preventDefault();
     askAbout(subject, row.dataset.entry);
-  });
+  };
+  panelScroll.addEventListener('keydown', onAskKey);
+  dock.addEventListener('keydown', onAskKey);
   const mobile = h('div', { class: 'dc-syspg-mobile oc-segmented', role: 'group', 'aria-label': 'Show' });
-  const el = h('div', { class: 'dc-syspg', 'data-surface': surface, 'data-phone-view': phoneView, 'data-state': 'loading' }, header, notices.el, body, compact ? null : mobile);
+  const el = h('div', { class: 'dc-syspg', 'data-surface': surface, 'data-docks': docks ? 'true' : null, 'data-phone-view': phoneView, 'data-state': 'loading' }, header, notices.el, body, compact ? null : mobile);
 
   const board: BoardHandle = mountBoard({
     id,
@@ -423,7 +440,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       return living;
     }
   };
-  const editingNow = (): boolean => document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('dc-sp-input') && panel.contains(document.activeElement);
+  const editingNow = (): boolean => document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('dc-sp-input') && body.contains(document.activeElement);
   const reload = async (): Promise<void> => {
     loadTicket += 1;
     const mine = loadTicket;
@@ -460,12 +477,12 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
     if (editingNow()) {
       // A value is being typed: repaint once the box loses focus, so a refresh never eats the words.
-      panel.addEventListener('focusout', () => setTimeout(() => !disposed && paint(), 0), { once: true });
+      body.addEventListener('focusout', () => setTimeout(() => !disposed && paint(), 0), { once: true });
     } else paint();
     build.relink();
     applyWanted();
-    if (!compact && section === 'assets' && load === 'ready') void loadFiles();
-    else if (!compact && filesLoad !== 'idle') filesStale = true;
+    if (tools && (!docks || drawer !== null) && section === 'assets' && load === 'ready') void loadFiles();
+    else if (tools && filesLoad !== 'idle') filesStale = true;
     if (detail !== null && detail.revision !== outOfDateAt) void loadOutOfDate();
     if (detail !== null && detail.revision !== codeAt) void loadCodeChanged(codeAt !== -1);
   };
@@ -558,9 +575,34 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       else if (askBar.addSelection(entrySelection(detail, entry, next)) === 'full') toast('info', ASK_CHIPS_FULL);
     }
     askingNote = false;
+    if (docks) openDrawer();
     paintPanel();
-    if (!compact && next === 'assets' && (filesLoad === 'idle' || filesStale)) void loadFiles();
-    panelScroll.querySelector<HTMLElement>('[aria-current="true"][data-entry]')?.scrollIntoView({ block: 'nearest' });
+    if (tools && next === 'assets' && (filesLoad === 'idle' || filesStale)) void loadFiles();
+    (drawer?.sheet.body ?? panelScroll).querySelector<HTMLElement>('[aria-current="true"][data-entry]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The rail's section, in the drawer docked under the board. It is opened empty; `paintPanel` fills it. */
+  function openDrawer(): void {
+    if (drawer !== null || load !== 'ready') return;
+    dock.hidden = false;
+    el.dataset.drawerOpen = 'true';
+    const sheet = openSheet(dock, {
+      title: sectionLabel(section),
+      variant: 'dock',
+      docked: true,
+      onClose: () => {
+        if (drawer?.sheet !== sheet) return;
+        drawer.stop();
+        drawer = null;
+        dock.hidden = true;
+        delete el.dataset.drawerOpen;
+        if (disposed) return;
+        const at = document.activeElement;
+        paintPanel();
+        if (at === null || at === document.body || sheet.el.contains(at)) panelScroll.querySelector<HTMLElement>(`[data-focus-key="row:${section}"]`)?.focus();
+      },
+    });
+    drawer = { sheet, stop: mountDrawerDock({ sheet, main: body, wallCol: stage, dock, size: drawerSize }) };
   }
 
   // ------------------------------------------------------------ editing
@@ -601,8 +643,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   };
 
   // ------------------------------------------------------------ re-sync
-  /** A system kept in Design Chamber needs a code source to be re-read; a repo's reads its own folder. Only on the page: the rail has no actions. */
-  const canResync = (): boolean => !compact && detail !== null && (detail.home.kind === 'repo' || detail.sources.code !== null);
+  /** A system kept in Design Chamber needs a code source to be re-read; a repo's reads its own folder. A phone doesn't. */
+  const canResync = (): boolean => tools && detail !== null && (detail.home.kind === 'repo' || detail.sources.code !== null);
   const resyncEntry = (): { id: string; label: string; disabled?: boolean; reason?: string } => {
     const repo = repoHome();
     const label = repo ? `Re-sync from ${repo.label}` : 'Re-sync from code';
@@ -781,7 +823,17 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     el.dataset.phoneView = phoneView;
     el.dataset.previewing = 'true';
     paintMobile();
+    // A drawer at full height covers the preview and makes the board inert: closed first, so focus can land on the preview.
+    if (body.dataset.drawer === 'full') drawer?.sheet.close();
     preview.open(target);
+    // On a short rail even a half drawer leaves the page too little to see: it makes way too (the page needs to be up to be measured).
+    if (drawer !== null && previewRoom() < PREVIEW_MIN_PX) drawer.sheet.close();
+  };
+
+  /** How much of the previewed page shows, px: the board's side of the panel clips it above a docked drawer. */
+  const previewRoom = (): number => {
+    const page = preview.el.querySelector('.dc-lpv-frame')?.getBoundingClientRect();
+    return page === undefined ? 0 : Math.min(page.bottom, stage.getBoundingClientRect().bottom) - page.top;
   };
 
   const stopRegenerating = (): void => {
@@ -962,7 +1014,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   };
 
   const loadFiles = async (): Promise<void> => {
-    if (compact || disposed) return;
+    if (!tools || disposed) return;
     filesTicket += 1;
     filesStale = false;
     const mine = filesTicket;
@@ -1032,7 +1084,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   });
 
   function paintFiles(): void {
-    if (disposed || compact || section !== 'assets' || detail === null) return;
+    if (disposed || !tools || section !== 'assets' || detail === null) return;
     const repo = repoHome();
     filesUi.update({ state: filesLoad, view: filesData, failure: filesFailure, locked: filesLock(), readOnlyLine: repo === null ? null : readOnlyFilesLine(detail.name, repo.label), locale: localeOf() });
   }
@@ -1051,6 +1103,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     } else {
       askBar.setText(mergedAsk(askBar.text(), askAboutText(subject, detail.name)));
     }
+    // A drawer at full height covers the board and the message box with it.
+    if (body.dataset.drawer === 'full') drawer?.sheet.close();
     // A phone shows the board or the sections, not both: the ask bar lives with the board.
     if (!compact && phoneView !== 'board') {
       phoneView = 'board';
@@ -1277,8 +1331,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     if (renaming) return;
     header.replaceChildren();
     const back = compact
-      ? iconBtn({ icon: 'back', label: options.backTo === 'library' ? 'Back to designs' : 'Back to design systems', onClick: () => void leave() })
-      : btn({ label: options.backTo === 'library' ? 'Library' : 'Design systems', variant: 'ghost', size: 'default', icon: 'back', onClick: () => void leave() }).el;
+      ? iconBtn({ icon: 'back', label: options.backTo === 'library' ? 'Back to designs' : 'Back to design systems', onClick: () => leave() })
+      : btn({ label: options.backTo === 'library' ? 'Library' : 'Design systems', variant: 'ghost', size: 'default', icon: 'back', onClick: () => leave() }).el;
     const titleText = detail?.name ?? 'Design system';
     const title = detail
       ? h('button', { type: 'button', class: 'dc-syspg-title', title: 'Rename', 'aria-label': `${titleText}. Rename`, onClick: () => startRename() }, titleText)
@@ -1332,6 +1386,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           // The rail's Ready button is hidden on a short window (a phone on its side), so its action is here.
           ...(compact && window.matchMedia(SHORT_WINDOW).matches ? [{ id: 'ready', label: control.label, ...(viewing !== null ? { disabled: true, reason: OLD_VERSION_SENTENCE } : {}) }] : []),
           ...(canResync() ? [resyncEntry()] : []),
+          // The page has a Reveal button for a repo's system; the rail has it here.
+          ...(compact && tools && repoHome() !== null ? [{ id: 'reveal', label: 'Reveal' }] : []),
           ...reviewMenu(),
           exportMenuEntry({ viewing: viewing !== null, dirty: dirty(), unreadable: detail?.unreadable != null }),
           ...(compact ? [{ id: 'versions', label: 'Versions' }] : []),
@@ -1343,6 +1399,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           else if (choice === 'chat') void openChat();
           else if (choice === 'ready') void toggleReady();
           else if (choice === 'resync') startResync();
+          else if (choice === 'reveal') void revealTarget('repo');
           else if (choice === 'review-updates') startReviewUpdates();
           else if (choice === 'export') openExport();
           else if (choice === 'versions') openVersions();
@@ -1556,14 +1613,37 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     );
   }
 
+  /** The section on show: its heading, a repo's living page and drift, and the values. The page's panel and the rail's drawer draw the same one. */
+  function sectionDetail(current: SystemDetail): HTMLElement {
+    const editable = locked() === null;
+    return h(
+      'div',
+      { class: 'dc-syspg-detail' },
+      h(
+        'div',
+        { class: 'dc-syspg-detail-head' },
+        // The drawer's own title names the section.
+        docks ? null : h('h3', { class: 'dc-syspg-detail-title' }, sectionLabel(section)),
+        editable && isCovered(current, section) ? h('span', { class: 'dc-muted dc-syspg-hint' }, 'Click a value to edit it.') : null,
+        isCovered(current, section) ? sectionAsk(section) : null,
+      ),
+      section === 'overview' ? repoOverview() : null,
+      renderSection(sectionContext(current), section),
+    );
+  }
+
   function paintPanel(): void {
+    // Nothing to show in a drawer while the system is loading, failed or gone; closing it paints again.
+    if (drawer !== null && (load !== 'ready' || detail === null)) return drawer.sheet.close();
     paintStage();
     const scrollTop = panelScroll.scrollTop;
-    const active = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement : null;
+    const drawerTop = drawer?.sheet.body.scrollTop ?? 0;
+    const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
     const focused = active?.dataset.focusKey;
     // A name field comes back as a new or re-attached node: the caret is put back where it was.
     const caret = active instanceof HTMLInputElement && active.selectionStart !== null ? { from: active.selectionStart, to: active.selectionEnd ?? active.selectionStart } : null;
     panelScroll.replaceChildren();
+    drawer?.sheet.body.replaceChildren();
     el.dataset.state = load;
     if (load === 'loading') {
       panelScroll.append(loadingRow('Loading the design system…'));
@@ -1596,7 +1676,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       if (codeEl !== null) panelScroll.prepend(codeEl);
       // The cover leads the panel (S5): the system's own words and colours, from data the service already checked.
       if (detail.cover !== undefined) panelScroll.prepend(renderCover(coverView(detail.cover, pictures.view().pictures, Date.now(), localeOf()), compact, { open: coverOpen, onToggle: setCoverOpen }));
-      if (!compact && section === 'assets') {
+      if (tools && section === 'assets' && (!docks || drawer !== null)) {
         assetsView.update({ groups: groupsOf(detail.assetGroups), cover: detail.cover?.logo ?? null, locked: groupsLock(), locale: localeOf() });
         paintFiles();
       }
@@ -1606,29 +1686,18 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       if (readOnlyEl !== null) areas?.before(readOnlyEl);
       if (railEl !== null) areas?.before(railEl);
       // The rail's hint closes the list (not the foot): the foot is the review and the buttons, and a short rail needs its room for sections.
-      if (compact && detail.home.kind !== 'repo') panelScroll.append(h('p', { class: 'dc-muted dc-syspg-railhint' }, railHint(detail, document.documentElement.dataset.dcForm === 'phone')));
-      if (!compact) {
-        const editable = locked() === null;
-        panelScroll.append(
-          h(
-            'div',
-            { class: 'dc-syspg-detail' },
-            h(
-              'div',
-              { class: 'dc-syspg-detail-head' },
-              h('h3', { class: 'dc-syspg-detail-title' }, sectionLabel(section)),
-              editable && isCovered(detail, section) ? h('span', { class: 'dc-muted dc-syspg-hint' }, 'Click a value to edit it.') : null,
-              isCovered(detail, section) ? sectionAsk(section) : null,
-            ),
-            section === 'overview' ? repoOverview() : null,
-            renderSection(sectionContext(detail), section),
-          ),
-        );
+      if (!tools && detail.home.kind !== 'repo') panelScroll.append(h('p', { class: 'dc-muted dc-syspg-railhint' }, railHint(detail, document.documentElement.dataset.dcForm === 'phone')));
+      if (!compact) panelScroll.append(sectionDetail(detail));
+      else if (drawer !== null) {
+        drawer.sheet.setTitle(sectionLabel(section));
+        drawer.sheet.el.querySelector('.dc-sheet-head .dc-iconbtn')?.setAttribute('aria-label', `Close ${sectionLabel(section).toLowerCase()}`);
+        drawer.sheet.body.append(sectionDetail(detail));
       }
     }
     panelScroll.scrollTop = scrollTop;
+    if (drawer !== null) drawer.sheet.body.scrollTop = drawerTop;
     if (focused) {
-      const target = panelScroll.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`);
+      const target = body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`);
       target?.focus();
       if (caret !== null && target instanceof HTMLInputElement && target.selectionStart !== null) target.setSelectionRange(caret.from, caret.to);
     }
@@ -1641,10 +1710,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     const noteHadFocus = noteBox !== null && document.activeElement === noteBox.el;
     if (!askingNote) noteBox = null;
     panelFoot.replaceChildren();
+    drawer?.sheet.foot.replaceChildren();
     if (load !== 'ready' || !detail) return;
-    if (dirty() && !compact) {
+    // The review and Save sit under what they are about: the drawer while it is open.
+    const under = drawer?.sheet.foot ?? panelFoot;
+    if (dirty() && tools) {
       const saveButton = btn({ label: 'Save', variant: 'default', size: 'sm', emphasis: 'primary', loading: saving, onClick: () => void save() });
-      panelFoot.append(
+      under.append(
         h(
           'div',
           { class: 'dc-syspg-editbar' },
@@ -1654,11 +1726,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           saveButton.el,
         ),
       );
+      // The fields keep their room: the review comes back once they are saved or reset.
+      if (drawer !== null) return;
     }
     const foot = reviewFoot(detail, section);
     // The rail's buttons and hint stay under every section, including one the system doesn't cover.
     const railFoot = (): void => {
-      if (!compact || !detail) return;
+      if (!compact || !detail || drawer !== null) return;
       const control = readyControl(detail);
       panelFoot.append(
         h(
@@ -1678,7 +1752,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       const kept = noteBox?.section === section ? noteBox.el : null;
       const note = kept ?? h('textarea', { class: 'oc-sdk-input dc-syspg-note', rows: 3, 'aria-label': `What needs work in ${sectionLabel(section)}?`, placeholder: 'What needs work? (optional)', maxlength: 500 });
       noteBox = { section, el: note };
-      panelFoot.append(
+      under.append(
         h(
           'div',
           { class: 'dc-syspg-review', 'data-state': 'work' },
@@ -1710,7 +1784,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         },
       }).el,
     );
-    panelFoot.append(
+    under.append(
       h(
         'div',
         { class: 'dc-syspg-review', 'data-state': foot.kind === 'state' ? (foot.state === 'looks-good' ? 'good' : 'work') : 'ask' },
@@ -1754,13 +1828,16 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   }
 
   // ------------------------------------------------------------ leaving
+  /** The question that is up: whoever else wants to leave waits for the same answer. */
+  let asking: Promise<boolean> | null = null;
   const beforeLeave = (): Promise<boolean> => {
     if (!dirty() || load !== 'ready') return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
+    return (asking ??= new Promise<boolean>((resolve) => {
       let settled = false;
       const done = (value: boolean): void => {
         if (settled) return;
         settled = true;
+        asking = null;
         resolve(value);
       };
       const sheet = openSheet(sheetHost, { title: `Save your changes to ${name()}?`, variant: 'dialog', onClose: () => done(false) });
@@ -1773,6 +1850,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         onClick: () => {
           done(true);
           sheet.close();
+          // The values go now: what was asked for may be this very page, which then stays.
+          reset();
         },
       });
       const saveButton = btn({
@@ -1795,11 +1874,12 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       });
       sheet.foot.append(keep.el, discard.el, saveButton.el);
       saveButton.el.focus();
-    });
+    }));
   };
 
-  async function leave(): Promise<void> {
-    if (await beforeLeave()) options.onBack();
+  function leave(): void {
+    if (options.leaveThrough) options.leaveThrough(options.onBack);
+    else void beforeLeave().then((ok) => void (ok && options.onBack()));
   }
 
   // ------------------------------------------------------------ live updates
@@ -1835,6 +1915,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     stopFeed();
     stopSession();
     versionsSheet?.close();
+    drawer?.sheet.close();
     exportSheet?.close();
     reviewSheet?.close();
     restore.dispose();

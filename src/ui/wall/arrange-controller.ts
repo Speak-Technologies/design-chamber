@@ -133,6 +133,8 @@ export type ArrangeSeam = {
    * keeps the sections' members. Returns the unsubscribe function.
    */
   addPatchHook: (hook: (finals: ReadonlyMap<string, ModelRect>) => LayoutPatchOp[]) => () => void;
+  /** A board is in the hand (a drag is on). */
+  holding: () => boolean;
   /** Send a nudge burst still waiting for its pause now. The feature calls it first when it unmounts, while it still listens. */
   flush: () => void;
   dispose: () => void;
@@ -580,6 +582,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     boards.markLifted(new Set());
     clearLines();
     settle();
+    camera.released();
     if (cancel || (delta.x === 0 && delta.y === 0)) {
       boards.preview(pending?.moves ?? null);
       changed.emit();
@@ -873,6 +876,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
   return {
     editable,
     selection: () => selection,
+    holding: () => drag !== null,
     selectionBox: () => {
       const rect = unionRect(selectedItems().map((item) => {
         // Moved but not laid out yet: where it shows now.

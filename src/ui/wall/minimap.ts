@@ -24,7 +24,11 @@ export type Minimap = { dispose: () => void };
  * a frame early (test/ui/visual/scenarios/wall-shift.mjs).
  */
 export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface: 'panel' | 'page', wallWidth: () => number): Minimap => {
-  const planNow = (): MinimapPlan => minimapPlan({ form: currentDevice().form, surface, width: wallWidth() });
+  // With a drawer docked under the wall the map starts as its button, whatever the width: the wall is short.
+  const planNow = (): MinimapPlan => {
+    const made = minimapPlan({ form: currentDevice().form, surface, width: wallWidth() });
+    return hostEl.closest('[data-drawer]') === null ? made : { ...made, startsClosed: true };
+  };
   let plan = planNow();
   const storageKey = `minimap:${surface}`;
   const blocks = h('div', { class: 'dc-minimap-blocks' });
@@ -186,6 +190,9 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
 
   // The rail's width decides its size, or (a phone) whether it shows at all: a resize of the rail paints.
   if (surface === 'panel') window.addEventListener('resize', queue);
+  // A drawer docking or going changes the wall's height and not its width.
+  const docking = surface === 'panel' && typeof ResizeObserver === 'function' ? new ResizeObserver(queue) : null;
+  docking?.observe(hostEl);
 
   paintShown();
   paint();
@@ -201,6 +208,7 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
       disposed = true;
       off();
       window.removeEventListener('resize', queue);
+      docking?.disconnect();
       if (frameId !== 0) cancelAnimationFrame(frameId);
       root.remove();
     },

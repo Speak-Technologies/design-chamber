@@ -30,9 +30,11 @@ export type BuildChipViewOptions = {
   surface: 'panel' | 'page';
   actions: ActionContext;
   onBack: () => void;
+  /** The host's queue of ways out, for the Back of the system page shown here. */
+  leaveThrough?: (go: () => void) => void;
 };
 
-export type BuildChipViewHandle = { el: HTMLElement; focus: () => void; dispose: () => void };
+export type BuildChipViewHandle = { el: HTMLElement; focus: () => void; /** The system shown here asks about unsaved values; false keeps it. */ beforeLeave: () => Promise<boolean>; dispose: () => void };
 
 export const mountBuildChipView = (options: BuildChipViewOptions): BuildChipViewHandle => {
   const scope = createScope();
@@ -90,7 +92,7 @@ export const mountBuildChipView = (options: BuildChipViewOptions): BuildChipView
   const showSystem = (id: string): void => {
     if (system?.id === id) return;
     system?.handle.dispose();
-    const handle = mountSystemPage({ id, surface: options.surface, actions: options.actions, onBack: options.onBack });
+    const handle = mountSystemPage({ id, surface: options.surface, actions: options.actions, onBack: options.onBack, leaveThrough: options.leaveThrough });
     system = { id, handle };
     el.replaceChildren(handle.el);
     handle.focus();
@@ -180,6 +182,7 @@ export const mountBuildChipView = (options: BuildChipViewOptions): BuildChipView
       if (system) system.handle.focus();
       else back.focus();
     },
+    beforeLeave: () => system?.handle.beforeLeave() ?? Promise.resolve(true),
     dispose: () => {
       scope.dispose();
       system?.handle.dispose();

@@ -102,8 +102,8 @@ that isn't there any more with "That place isn't there any more. Search again; n
 one Undo each.
 
 ## Find and replace, links, Play from here and layout guides: what the user sees
-Everything here is on a canvas on the full-screen page; the rail and a phone get the reading parts and say where the
-rest is. Text from a design only ever reaches the screen as plain text.
+Everything here is on a canvas, on the full-screen page and in the rail of a computer or tablet; a phone gets the
+reading parts and says where the rest is. Text from a design only ever reaches the screen as plain text.
 
 **Find and replace.** A Find button (the Layers button's neighbour; in the ⋯ menu on a phone) or Ctrl+F / Cmd+F opens a
 card over the top of the wall. Type what to find: the places are listed by screen with the match in context, and Next and
@@ -140,7 +140,7 @@ Three SVG paths hold all the lines, so a wall of 120 screens pans as fast with t
 both numbers).
 
 **Play from here.** A screen's ⋯ menu has Play from here (2 steps: ⋯, Play from here): the page goes to Play and the
-wall moves to that screen. In Play on the full-screen page, a link to another screen of the open wall moves the camera
+wall moves to that screen. In Play on a computer or tablet, a link to another screen of the open wall moves the camera
 to that screen instead of swapping the frame. It is off for a screen with no file and on an old version.
 
 **Layout guides.** A board's ⋯ menu has Show layout guides (2 steps: ⋯, Show layout guides), which saves a starting
@@ -152,9 +152,8 @@ and infinity are refused with what to type, a decimal is rounded, a negative or 
 (Columns 1 to 24, Gutter and Margin 0 to 1,000) and the sentence says so, and columns that cannot fit the board are
 refused. Nothing is saved from a refused number and the preview keeps the last good one. Apply is one `layout` edit
 with reason `guides`, one Undo; a refusal shows the service's sentence and keeps what was typed. The guides are a view:
-nothing in the design changes, and the agent can read them. They show on the rail, on a phone and on an old version;
-they are changed only on the full-screen canvas page, and that is the only place a board's menu has guide entries (the
-rail's menu stays short).
+nothing in the design changes, and the agent can read them. They show on a phone and on an old version too; they are
+changed on the full-screen page or in the rail of a computer or tablet, where a board's menu has the guide entries.
 
 ## What the agent is told
 Each hand edit adds one short structured entry to the design's hand-edit record (`.chamber/edits.json`). The next message the user sends about the design starts with a summary of those entries, so the agent re-reads the files before changing them; after it is sent, the entries are cleared. An undone edit that was not sent yet is simply removed; one that was already sent adds "Undid: …". The record holds only short quotes (80 characters at most) and fixed fields, never free text, so nothing written into the design folder can slip extra instructions into the user's message.
