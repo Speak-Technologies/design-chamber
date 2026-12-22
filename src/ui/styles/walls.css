@@ -228,6 +228,10 @@
 [data-dc-form='phone'] .dc-wall-select button {
   min-height: var(--dc-touch);
 }
+/* The title row's Comments chip is 26 px with a mouse; a finger gets the same 44 px as its neighbours. */
+[data-dc-pointer='coarse'] .dc-compact-actions .dc-comments-chip {
+  min-width: var(--dc-touch);
+}
 
 /* ---- the rail's list of walls (a sheet) ---- */
 .dc-wall-list {

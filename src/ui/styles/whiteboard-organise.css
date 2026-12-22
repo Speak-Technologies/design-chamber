@@ -32,6 +32,9 @@
 .dc-wb-minimap[hidden] {
   display: none;
 }
+.dc-wb-minimap[data-empty='true'] {
+  visibility: hidden;
+}
 .dc-wb-chrome[data-layout='rail'] .dc-wb-minimap {
   width: 9rem;
   height: 6rem;

@@ -169,7 +169,7 @@ export const mountArtifactItem = (artifact: KnownArtifactSummary, variant: ItemV
     'button',
     { type: 'button', class: variant === 'titles' ? 'dc-row-main dc-row-main-title' : 'dc-row-main', 'aria-label': aria, title: `${artifact.title}\n${spec.name.one}` },
     variant === 'titles' ? null : withPicture(railThumb(spec.mark), artifact),
-    h('span', { class: 'dc-row-text' }, h('span', { class: 'dc-row-title' }, plate, h('span', { class: 'dc-row-title-text' }, artifact.title)), variant === 'titles' ? null : h('span', { class: 'dc-row-meta' }, updated === '' ? spec.name.one : `${spec.name.one} · ${updated}`)),
+    h('span', { class: 'dc-row-text' }, h('span', { class: 'dc-row-title' }, plate, h('span', { class: 'dc-row-title-text' }, artifact.title)), variant === 'titles' ? null : h('span', { class: 'dc-row-meta' }, updated === '' ? spec.name.one : `${spec.name.one} · Updated ${updated}`)),
   );
   main.addEventListener('click', () => onOpen(artifact.slug));
   return h('li', { class: `dc-row${variant === 'titles' ? ' dc-row-titles' : ''}`, 'data-slug': artifact.slug, 'data-kind': artifact.type }, main, more);

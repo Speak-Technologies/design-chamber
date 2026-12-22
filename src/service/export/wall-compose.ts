@@ -237,7 +237,8 @@ const STYLE = [
   `.l{font-size:13px;line-height:${LABEL_BAND}px}`,
   `.h{font-size:15px;line-height:${HEAD_BAND}px}`,
   '.l b,.h b{font-weight:600;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}',
-  `.l span,.h span{color:${PALETTE.muted};overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0}`,
+  // The size gives way long before the name does: on a narrow board it is the name that tells screens apart.
+  `.l span,.h span{color:${PALETTE.muted};overflow:hidden;text-overflow:ellipsis;flex:0 1000 auto;min-width:0}`,
   `.l span::before,.h span::before{content:"· ";color:${PALETTE.muted}}`,
   `.b{display:block;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule}}`,
   `.p{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;background:${PALETTE.placeholder};box-shadow:0 0 0 1px ${PALETTE.rule};color:${PALETTE.muted};font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}`,

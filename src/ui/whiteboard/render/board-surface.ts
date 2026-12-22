@@ -632,7 +632,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   /** A view that is not laid out measures 1 x 1: a fit against that lands on the smallest zoom. */
   const sized = (): boolean => size.width > 1 && size.height > 1;
   const fitBox = (what: 'page' | 'all' | 'selection'): Box | null => unionBox((what === 'selection' ? selectedItems() : [...table.byId.values()]).map((i) => i.aabb));
-  const fitFor = (what: 'page' | 'all' | 'selection', box: Box): Camera => fitBoardBox(box, size, { maxScale: what === 'selection' ? 2 : 1 });
+  const fitFor = (what: 'page' | 'all' | 'selection', box: Box, area = size): Camera => fitBoardBox(box, area, { maxScale: what === 'selection' ? 2 : 1 });
 
   // ---- preview while dragging ----
   const applyPreview = (): void => {
@@ -948,7 +948,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   // ---- keys ----
-  const doFit = (what: 'page' | 'all' | 'selection'): void => {
+  const doFit = (what: 'page' | 'all' | 'selection', clear = { top: 0, bottom: 0 }): void => {
     if (!sized()) {
       fitWaiting = what;
       return;
@@ -958,7 +958,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (what !== 'selection') animateTo({ ...BOARD_DEFAULT_CAMERA, x: size.width / 2, y: size.height / 2 });
       return;
     }
-    animateTo(fitFor(what, box));
+    const fitted = fitFor(what, box, { width: size.width, height: Math.max(1, size.height - clear.top - clear.bottom) });
+    animateTo({ ...fitted, y: fitted.y + clear.top });
   };
 
   const onAction = (action: BoardKeyAction): boolean => {
@@ -1104,7 +1105,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
     },
     zoomBy: (factor, at) => animateTo(boardZoomBy(anim?.to ?? camera, factor, at ?? viewCenter(size))),
-    fit: (what) => doFit(what),
+    fit: (what, clear) => doFit(what, clear),
     selection: () => selection.ids,
     setSelection: (ids) => setSel({ ids: normalizeIds(table, ids), scope: selection.scope }),
     setTool: (next) => {

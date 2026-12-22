@@ -118,7 +118,8 @@ export type BoardView = {
   camera: () => Camera;
   setCamera: (camera: Camera, options?: { animate?: boolean }) => void;
   zoomBy: (factor: number, at?: Point) => void;
-  fit: (what: 'page' | 'all' | 'selection') => void;
+  /** `clear`: px at the top and bottom of the view that something floats over, kept free of what is fitted. */
+  fit: (what: 'page' | 'all' | 'selection', clear?: { top: number; bottom: number }) => void;
   selection: () => readonly string[];
   setSelection: (ids: readonly string[]) => void;
   setTool: (tool: BoardTool | 'select' | 'hand') => void;

@@ -574,7 +574,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       if (change === null) return;
       selectPage(change.pageId);
       view.setSelection(change.ids);
-      if (change.ids.length > 0) view.fit('selection');
+      if (change.ids.length > 0) view.fit('selection', clearOfBars());
     },
     undoAgentChange: (id) => report(doc.undoAgentChange(id)),
     useMine: (id, itemId) => report(doc.useMine(id, itemId)),
@@ -731,6 +731,16 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (!readOnlyIn(doc.state())) dialog = openTemplatePicker({ host: ctx.actions.host, compact, scheme: view.scheme(), onPick: insertTemplate });
   };
   const templates = createTemplatesStrip({ scheme: view.scheme(), onPick: insertTemplate });
+
+  /** The room the floating bars and notices take at the top and bottom of the board, so shown items are not under them. */
+  const clearOfBars = (): { top: number; bottom: number } => {
+    const board = view.element.getBoundingClientRect();
+    const rects = (selector: string): DOMRect[] => [...chrome.el.querySelectorAll(selector)].map((node) => node.getBoundingClientRect()).filter((rect) => rect.height > 0);
+    return {
+      top: Math.max(0, ...rects('.dc-wb-top, .dc-wb-middle .dc-wb-notices').map((rect) => rect.bottom - board.top)),
+      bottom: Math.max(0, ...rects('.dc-wb-bottom').map((rect) => board.bottom - rect.top)),
+    };
+  };
 
   const chrome = mountBoardChrome({
     actions,

@@ -262,6 +262,19 @@ export const run = async (helpers) => {
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(500);
     await p.shot(`${tag}-7a-section`);
+    // Zoomed far out, the title sits above the section, clear of what is inside it.
+    let zoomedOut = 0;
+    for (; zoomedOut < 8 && (await p.guest('return doc.querySelector(".dc-notes-back")?.dataset.far')) !== 'true'; zoomedOut += 1) {
+      await p.click('.dc-toolbar [aria-label="Zoom out"]');
+      await p.settle(250);
+    }
+    const farTitle = await box('.dc-note[data-kind="section"] .dc-note-title');
+    const farSection = await box('.dc-note[data-kind="section"]');
+    check(farTitle.y + farTitle.h <= farSection.y + 1, `${tag}: zoomed out the section title is above the section (${Math.round(farTitle.y + farTitle.h)} <= ${Math.round(farSection.y)})`);
+    await p.shot(`${tag}-7c-section-far`);
+    // Back to where it was, so the steps after find the wall as they left it.
+    for (; zoomedOut > 0; zoomedOut -= 1) await p.click('.dc-toolbar [aria-label="Zoom in"]');
+    await p.settle(500);
     const title = await box('.dc-note[data-kind="section"] .dc-note-title');
     const homeBefore = await box('.dc-board[data-board="home@laptop"]');
     const sentBeforeSection = await fake('sent()');

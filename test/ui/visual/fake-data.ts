@@ -23,7 +23,7 @@
 import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
 import type { ColumnType, DataJson, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
-import { drawPartPicture, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
+import { drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
 import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
@@ -602,7 +602,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const data = found?.data;
       // The real engine puts the part's title in its result; the sample results leave it empty.
       const result = found !== undefined && data !== null && data !== undefined && 'title' in part ? { ...found, data: { ...data, title: part.title ?? '' } as PartResultData } : found;
-      return drawPartPicture(part, result, { scheme, width, height });
+      return drawPartPicture(part, result, { scheme, width, height }, { inset: PART_PICTURE_INSET });
     },
     'POST /data/:slug/rows': (req) => {
       pageOf(req.params.slug);

@@ -279,7 +279,7 @@ export const projectsOf = (design: Pick<DesignSummary, 'slug' | 'projectDirector
 
 /** One row per project folder that has designs (made for it, or filed under it by hand), labelled by the host's project name or the folder's base name. */
 export const projectGroups = (
-  designs: readonly DesignSummary[],
+  designs: readonly Held[],
   projects: readonly ProjectInfo[],
   designsRoot: string,
   projectFolders: ReadonlyArray<{ directory: string; exists: boolean }> | undefined,
@@ -331,10 +331,19 @@ export const scopeDesigns = (designs: readonly DesignSummary[], scope: ListScope
   }
 };
 
+/** What a scope counts: its place and its name. */
+export type Held = Pick<DesignSummary, 'slug' | 'projectDirectory'>;
+
+/** Everything the scopes hold, designs and items of other types, so a count agrees with the cards it stands for. */
+export const heldItems = (designs: readonly DesignSummary[], artifacts: readonly ArtifactSummary[] = []): Held[] => [
+  ...designs,
+  ...artifacts.map((artifact) => ({ slug: artifact.slug, projectDirectory: artifact.type === 'unknown' ? null : artifact.projectDirectory })),
+];
+
 export type ScopeCounts = { all: number; noProject: number; folders: Record<string, number> };
 
-/** Counts for the sidebar and the Show select. */
-export const scopeCounts = (designs: readonly DesignSummary[], folders: readonly FolderLite[], designsRoot: string, manual: ManualProjects = []): ScopeCounts => {
+/** Counts for the sidebar and the Show select, of `heldItems`. */
+export const scopeCounts = (designs: readonly Held[], folders: readonly FolderLite[], designsRoot: string, manual: ManualProjects = []): ScopeCounts => {
   const live = new Set(designs.map((design) => design.slug));
   const counts: Record<string, number> = {};
   for (const folder of folders) counts[folder.id] = new Set(folder.slugs.filter((slug) => live.has(slug))).size;

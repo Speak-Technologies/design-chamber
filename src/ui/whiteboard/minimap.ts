@@ -177,6 +177,9 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     const page = view.page();
     const picked = new Set(host.selection());
     if (page !== drawnPage) marksOf(page?.items ?? []);
+    // A board with nothing on it has nothing to map: the frame alone would fill the whole panel. Hidden by visibility,
+    // so the panel keeps the size the plan is made for.
+    panel.dataset.empty = String(marks.length === 0);
     drawnPage = page;
     drawnSelection = [...picked].join(',');
     const dpr = Math.min(2, doc.defaultView?.devicePixelRatio ?? 1);

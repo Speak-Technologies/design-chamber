@@ -96,6 +96,9 @@ export const run = async (helpers) => {
     await stageKey('ArrowRight');
     await arrive('pricing', 2);
     await watched('Next onto a screen that was preloaded before the tick');
+    // The stage keeps the keyboard for the whole of Present, with no ring drawn around the slide.
+    const ring = await p.guest(`const w = doc.querySelector('.dc-present .dc-wall'); return { focused: w.matches(':focus-visible'), shadow: getComputedStyle(w).boxShadow }`);
+    check(ring.focused && ring.shadow === 'none', `${tag}: the focused stage has no frame around it (${JSON.stringify(ring)})`);
     await checkSoon(async () => Number(await saved('pricing-loads')) === loadsBefore + 1, `${tag}: what Pricing writes as it loads is saved once, when it is on stage`, 9000);
     await p.shot(`${tag}-2-pricing-shows-tick`);
     await pressTick();
