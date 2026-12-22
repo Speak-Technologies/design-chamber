@@ -144,6 +144,8 @@ export type BoardScene = ScenePort & {
 export type BoardSceneOptions = {
   /** A timer widget's countdown on this computer (view state, never the file). */
   timer?: ItemContext['timer'];
+  /** What a data part shows now (view state, never the file). */
+  part?: ItemContext['part'];
 };
 
 export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene => {
@@ -182,6 +184,7 @@ export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene =>
         textCache,
         items: () => placed?.items ?? [],
         ...(options.timer !== undefined ? { timer: options.timer } : {}),
+        ...(options.part !== undefined ? { part: options.part } : {}),
         // A drag draws connectors the cheap way; the route is found again when the item lands.
         ...(ctx.live === true ? {} : { route: route() }),
       };

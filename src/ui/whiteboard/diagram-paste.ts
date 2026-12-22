@@ -10,6 +10,7 @@ import { pasteText } from '../../guest/whiteboard/clipboard.ts';
 import { importKind } from '../../shared/board/import/index.ts';
 import { MERMAID_ONLY } from '../../shared/board/import/mermaid.ts';
 import type { BoardFile, BoardId, BoardOp } from '../../shared/board/schema.ts';
+import { partRefOfText } from '../../shared/data/part-ref.ts';
 import { BOARD_MERMAID_CHARS_MAX, BOARD_TEXT_MAX } from '../../shared/limits.ts';
 import { h } from '../components/dom.ts';
 import { btn, openMenu, openSheet, type SheetHandle } from '../components/kit.ts';
@@ -213,7 +214,7 @@ export const createDiagramPaste = (deps: DiagramPasteDeps): DiagramPaste => {
       placeholder: 'flowchart TD\n  A[Start] --> B[Done]\n\nor\n\n- Plan\n  - First step',
     }) as HTMLTextAreaElement;
     area.value = draft;
-    const hint = h('p', { class: 'dc-wb-diagram-hint', id: 'dc-wb-diagram-hint' }, 'Paste a Mermaid flowchart or mind map, or a list that uses - or #.');
+    const hint = h('p', { class: 'dc-wb-diagram-hint', id: 'dc-wb-diagram-hint' }, 'Paste a Mermaid flowchart or mind map, a list that uses - or #, or a part link from a data page.');
     const status = h('p', { class: 'dc-wb-diagram-status', role: 'status' });
     const failure = h('p', { class: 'dc-form-error', role: 'alert', hidden: true });
     const picker = h('input', { type: 'file', class: 'dc-wb-file-input', accept: '.mmd,.mermaid,.md,.markdown,.txt,text/plain,text/markdown', tabindex: '-1', 'aria-hidden': 'true' }) as HTMLInputElement;
@@ -273,21 +274,24 @@ export const createDiagramPaste = (deps: DiagramPasteDeps): DiagramPaste => {
       const empty = text.trim() === '';
       const kind = empty ? null : intended(text);
       const choices: readonly DiagramChoice[] = kind === null || kind === 'unsupported' ? ['text'] : DIAGRAM_CHOICES[kind];
+      const part = partRefOfText(text) !== null;
       const words = empty
         ? 'Paste or type something first.'
-        : kind === null
-          ? 'This isn’t a diagram or an outline, so it goes on as a sticky note.'
-          : kind === 'unsupported'
-            ? MERMAID_ONLY
-            : `${DIAGRAM_WORDS[kind]}.`;
+        : part
+          ? 'A part of a data page. It stays up to date with the page.'
+          : kind === null
+            ? 'This isn’t a diagram or an outline, so it goes on as a sticky note.'
+            : kind === 'unsupported'
+              ? MERMAID_ONLY
+              : `${DIAGRAM_WORDS[kind]}.`;
       if (status.textContent !== words) status.textContent = words;
-      const key = `${choices.join()} ${empty}`;
+      const key = `${choices.join()} ${empty} ${part}`;
       if (key === painted) return;
       painted = key;
       // The best way first in the list, last in the row: the primary button sits where every dialog has it.
       made.foot.replaceChildren(
         ...[...choices].reverse().map((choice) => {
-          const button = btn({ label: buttonWords[choice], variant: choice === choices[0] ? 'default' : 'ghost', disabled: empty, onClick: () => add(choice) });
+          const button = btn({ label: part ? 'Add data part' : buttonWords[choice], variant: choice === choices[0] ? 'default' : 'ghost', disabled: empty, onClick: () => add(choice) });
           button.el.dataset.choice = choice;
           return button.el;
         }),
