@@ -97,8 +97,10 @@ test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 
     'POST /data/:slug/saved/:dataset/undo',
   ]);
   // WP-S-F built the last design-system stub (GET /systems/:id/files).
-  assert.deepEqual([...stubs].filter((key) => owner(key) !== 'P4W' && owner(key) !== 'P4D'), []);
-  assert.equal(stubs.size, 19);
+  assert.deepEqual([...stubs].filter((key) => !['P4W', 'P4D', 'DRAW'].includes(owner(key))), []);
+  // Drawing on the canvas: the contract is in, the store comes next.
+  assert.deepEqual([...stubs].filter((key) => owner(key) === 'DRAW').sort(), ['GET /designs/:slug/drawings', 'GET /designs/:slug/drawings/chunk', 'POST /designs/:slug/drawings/patch']);
+  assert.equal(stubs.size, 22);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });

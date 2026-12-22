@@ -448,6 +448,8 @@ Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#rel
     index.html                   page entry (kind "page")
     screens/<screenId>.html      canvas screens (kind "canvas"); screenId ^[a-z0-9][a-z0-9-]{0,40}$
     assets/**                    images, fonts, scripts, css referenced relatively
+    layout.json                  canvas: what the user arranged (Phase 4, `src/shared/layout-json.ts`)
+    drawings.json                canvas: what the user drew over the screens (6.1a)
     DESIGN.md, tokens.css        per-design design system
     .thumb.png                   thumbnail cache (service)
     .chamber/                    service-owned, never exported/versioned
@@ -459,6 +461,8 @@ Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#rel
       dc-check-*/                throwaway Chrome profile on Linux, removed after the run
       edits.json                 Phase 2: undo records + hand-edit ledger, schema design-chamber/edits@1 (§9.16)
       page-state.json            Phase 2: the design's saved page data (§9.17)
+      drawings-edits.json        the hand changes made to drawings.json, for the next message; its own file because
+                                  edits.json already holds the design's undo records and hand edits
     .versions/                   snapshots (6.4)
   .chamber/bin/dc, dc.cmd        check launchers (sh, Windows) written by the service (§9.9)
   AGENTS.md                      agent guide kept by the service (§11.5); a file, never a design
@@ -478,6 +482,15 @@ answer `not-found`). A folder without `design.json` but with
 `index.html` is listed as a page with `warnings:["no-design-json"]` (agent may write HTML
 first; its state is provisional until design.json lands, §6.3); the service writes a minimal
 `design.json` on the first rename or link (comments on a provisional design stay in state.json).
+
+**6.1a `drawings.json`** (`documentation/specs/rail-parity-and-canvas-tools.md`, Part T; `src/shared/drawings.ts`). A
+canvas's drawings in the whiteboard's own format (`design-chamber/board@1`), one board page per wall: the page's `id` is
+the wall's id, its title the wall's name. Absent until the first drawing; a read then answers an empty board and that
+text's sha256, and the first save only creates the file. The service writes it only through
+`POST /designs/:slug/drawings/patch`; the agent may write it too. A save may add `text`, `shape`, `table`, `stroke`,
+`connector` and `group` items on the canvas's walls, within ±100,000 px; anything else in the file is kept as it is. The
+caps are the board's (5 MB, 3,000 items). It is a design file: versioned, restored and zipped. Builds that do not know
+it keep it and show nothing. `design.json` and `layout.json` are never changed by a drawing.
 
 **Phase 2.5 additions** (P25 §2.1, §2.10; full tree there):
 ```
@@ -1170,6 +1183,17 @@ same checks, until the slice named in the last column fills them.
 | `GET /whiteboards/:slug/embed` | `{ id }` | `RenderMeta`; the existing render bundler | W8 | stub |
 | `GET /whiteboards/:slug/embed/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W8 | stub |
 | `POST /whiteboards/:slug/embed/snapshot` | `{ id, uploadId }` | `{ ok:true }`; a PNG of a running embed, for exports | W8 | stub |
+
+**Drawing on the canvas** (`documentation/specs/rail-parity-and-canvas-tools.md`, Part T; owner `'DRAW'` in
+`ROUTE_OWNERS`; 3 routes, 172 → **175**, asserted in `test/shared/api.test.ts`; `src/service/routes/drawings.ts`). Each
+route first checks that the folder is a canvas this build knows: a page, another type's item or an unknown one answers
+409. The bodies and answers are the board's.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /designs/:slug/drawings` | `?fallback=last-good` | `BoardReadResponse`; no file yet answers `state:"ok"` with an empty board and its sha; `comments` is always empty |
+| `GET /designs/:slug/drawings/chunk` | `RenderChunkQuery` | `RenderChunkResponse`; 409 `stale` when the key was evicted |
+| `POST /designs/:slug/drawings/patch` | `BoardPatchBody` | `BoardPatchResponse`; the board patch's rules and refusals, then `checkDrawingOps`: a type, wall or place that isn't allowed, or more items than the file holds, is 422 `invalid` and nothing is written |
 
 `DesignSummary.pending` = no entry/screen file exists yet. Thumbnail `key` = sha256 of the render
 inputs; the guest caches thumbnails by key in memory.

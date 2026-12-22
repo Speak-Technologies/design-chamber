@@ -1872,6 +1872,12 @@ export interface ApiRoutes {
   'POST /data/:slug/saved/:dataset/undo': Route<NoQuery, DataUndoBody, SavedRowsResponse>;
   'POST /data/:slug/duplicate': Route<NoQuery, DuplicateDataBody, DuplicateDataResponse>;
   // ---- end Phase 4: Data ----
+
+  // ---- Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T) ----
+  // The whiteboard's own shapes over `<design>/drawings.json`: no file yet answers an empty board and its sha.
+  'GET /designs/:slug/drawings': Route<BoardReadQuery, undefined, BoardReadResponse>;
+  'GET /designs/:slug/drawings/chunk': Route<RenderChunkQuery, undefined, RenderChunkResponse>;
+  'POST /designs/:slug/drawings/patch': Route<NoQuery, BoardPatchBody, BoardPatchResponse>;
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1902,6 +1908,7 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `P4L`: the Phase 4 library and canvas package that fills the route (documentation/specs/phase-4-library-and-canvas-technical.md §E).
  * `P4W`: the Phase 4 whiteboard slice that fills the route (documentation/specs/phase-4-whiteboard-technical.md §5).
  * `P4D`: the Phase 4 Data work package that fills the route (documentation/specs/phase-4-data-technical.md §4).
+ * `DRAW`: drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T).
  */
 export const ROUTE_OWNERS = {
   'GET /health': 'WP0',
@@ -2081,7 +2088,10 @@ export const ROUTE_OWNERS = {
   'PATCH /data/:slug/saved/:dataset': 'P4D',
   'POST /data/:slug/saved/:dataset/undo': 'P4D',
   'POST /data/:slug/duplicate': 'P4D',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D'>;
+  'GET /designs/:slug/drawings': 'DRAW',
+  'GET /designs/:slug/drawings/chunk': 'DRAW',
+  'POST /designs/:slug/drawings/patch': 'DRAW',
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D' | 'DRAW'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 
@@ -2095,6 +2105,7 @@ export const RAW_TEXT_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
   // Phase 4 whiteboard (WB §5 rows 2 and 23): render-chunk answers, as the design render chunk.
   'GET /whiteboards/:slug/board/chunk',
   'GET /whiteboards/:slug/embed/chunk',
+  'GET /designs/:slug/drawings/chunk',
 ]);
 
 export const splitRouteKey = <K extends RouteKey>(key: K): { method: RouteMethod<K>; pattern: RoutePattern<K> } => {
