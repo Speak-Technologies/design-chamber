@@ -1961,3 +1961,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** two ways were built, failed QA over four rounds and were taken out (2026-12-22)
 **Fix prompt:**
 > Read what was tried first. (1) Forcing the animations to their end with `finish()` before the picture: it plays exits too and fires end events, so toasts, scenes and rotators vanish, and pages that move on when an entrance ends leave. Cancelling endless loops blanks slideshows, and holding the page in place with a 204 breaks pages that redirect as they load. Don't touch the page's animations. (2) Rendering with `prefers-reduced-motion: reduce`: with the common `* { transition-duration: .01ms !important }` reset, full-length PNG exports tore between strips and thumbnails were cut at 82% of their height. To try it again: pass reduced motion to `renderMediaFeatures` for the export renders only, wait about 100 ms plus two frames before each export strip (`src/service/export/capture.ts`), and put no `--force-prefers-reduced-motion` flag on the thumbnail command, so thumbnails stay as they are. Checks, `design_look`, Present and web page captures keep the motion as designed. Tests, in a real browser: a 3 s fade switched off under reduced motion exports finished; a full-length export of a page with the reset above and a sticky header has no torn strip. Run the four gates.
+
+### KI-520 — Copy and paste before a board page's first edit puts the copy below the view
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/clipboard.ts:135` `copyItems` · owner: backend-developer
+**What:** an item the agent wrote without a position is copied without one, so the paste can't put it at the pointer or beside the original. It is placed like a new item, under everything on the page.
+**Who:** end user · **Seen:** visible: the pasted item is selected but off the screen
+**Happens:** the user copies an item on a page nobody has edited yet and pastes it · edge case, after the first edit every item has a position · **Effect:** they have to look for the copy or undo it
+**Why not fixed now:** nothing is lost, and the placement change was kept as small as possible
+**Fix prompt:**
+> Give `copyItems` in `src/guest/whiteboard/clipboard.ts` a `frameOf(id)` (where the item is drawn) and write that position on each copied item that has none, with `positionAt` (`src/ui/model/board/mindmap/geometry.ts`) for a mind map; move `positionAt` to `src/shared` if the guest can't import it. Never write sizes: a section or a table without one must keep growing. `copyOut` in `src/ui/whiteboard/editor/board-editor.ts` passes `(id) => view.itemFrame(id)`. Test in `test/guest/whiteboard/clipboard.test.ts`: a sticky, a section with items and a mind map, all without positions, paste centred on the pointer with no `w` or `h`. Remove the KI-520 skip in `test/ui/visual/scenarios/qa-place3.mjs`. Run the four gates and scenario `qa-place3`.
+
+### KI-521 — A growing section can still cover a neighbour when there is one below and one to the right
+🟣 Minor · found 2026-12-22 · `src/shared/board/placement.ts` `placeMissing` (`clearOfOthers`) · owner: backend-developer
+**What:** a section without a size that gets new items grows down, or to the right when something is below. With neighbours on both sides, or a stored width, it grows down over the one below. No item lands on another.
+**Who:** end user and their agent · **Seen:** visible: one section's box over another
+**Happens:** the agent adds more items than fit to a section with something close below and to the right · edge case · **Effect:** two sections overlap until the user or the agent moves one
+**Why not fixed now:** the only cure is to move a neighbour, and placed items never move
+**Fix prompt:**
+> Do not move neighbours in `placeMissing`. In the board check (`src/shared/board/check-rules.ts`), report two sections that partly cover each other, neither being inside the other, as a warning that names both and asks the agent to move one. Agree the finding code and its sentence with the architect first. Tests in `test/shared/board/check-rules.test.ts`: covering sections are reported; nested and touching ones are not. Run the four gates.
