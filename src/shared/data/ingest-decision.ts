@@ -25,7 +25,17 @@ export type IngestDecision =
   | { do: 'hold'; run: string | null; reason: DataLive['held'][string]['reason']; canonical: string; hash: string }
   | { do: 'reject' | 'discard'; run: string | null; reason: string };
 
+/** Compares names the way a rows answer is judged. */
 const nameKey = (name: string): string => cleanName(name, 0).toLowerCase();
+
+/** Why rows with these columns can't be the dataset's: the first of its columns they lack, in a sentence. Extra ones are fine. */
+export const missingColumn = (have: readonly { name: string }[], wanted: Dataset['columns']): string | null => {
+  const names = new Set(have.map((column) => nameKey(column.name)));
+  const missing = wanted.findIndex((column) => !names.has(nameKey(column.name)));
+  if (missing < 0) return null;
+  const name = cleanName(wanted[missing]?.name ?? '', missing).replace(/"/g, "'");
+  return `The rows have no "${name}" column.`;
+};
 
 /**
  * `dataset` is null when the page has none with that id. `live` holds only approvals that count: verified, and at the
@@ -40,12 +50,8 @@ export const decideIngest = (envelope: ParsedRowsEnvelope, dataset: Dataset | nu
   const asked = runId === null ? undefined : openRuns.get(runId)?.get(dataset.id);
   const run = asked === undefined ? null : runId;
 
-  const have = new Set(envelope.columns.map((column) => nameKey(column.name)));
-  const missing = dataset.columns.findIndex((column) => !have.has(nameKey(column.name)));
-  if (missing >= 0) {
-    const name = cleanName(dataset.columns[missing]?.name ?? '', missing).replace(/"/g, "'");
-    return { do: 'reject', run, reason: `The rows have no "${name}" column.` };
-  }
+  const missing = missingColumn(envelope.columns, dataset.columns);
+  if (missing !== null) return { do: 'reject', run, reason: missing };
 
   const page = canonicalSource(source);
   const approval = Object.hasOwn(live.approvals, dataset.id) ? live.approvals[dataset.id] : undefined;

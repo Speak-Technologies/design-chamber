@@ -37,9 +37,9 @@ const NOT_SAVED = "Couldn't save the new rows, so the old ones stay.";
 
 export const rowsSegments = (dataset: DataId): string[] => ['.chamber', 'data', 'rows', `${dataset}.json`];
 
-/** `currency` and `wall` (a date and time with no offset) are this build's own; `read` is how the user had the answer read. */
+/** `currency` and `wall` (a date and time with no offset) are this build's own. */
 type FileColumn = { name: string; type: ColumnType; currency?: string; wall?: true };
-type RowsFile = Omit<StoredRows, 'columns' | 'meta' | 'rows'> & { rows: RowValue[][]; columns: FileColumn[]; meta: StoredRows['meta'] & { read?: ReadOptions } };
+type RowsFile = Omit<StoredRows, 'columns' | 'rows'> & { rows: RowValue[][]; columns: FileColumn[] };
 
 const cellOf = (value: StoreValue, column: FileColumn): RowValue => {
   if (typeof value !== 'number') return value;
@@ -59,6 +59,7 @@ export type AcceptMeta = {
   /** The history line's "by". */
   history: LiveRecord['history'][number]['by'];
   params?: Record<string, string | number>;
+  /** How the user had the answer read; kept in the signed record, so it outlives the rows file. */
   read?: ReadOptions;
 };
 
@@ -88,7 +89,7 @@ const fileText = async (dataset: DataId, table: ReadTable, meta: AcceptMeta, acc
     ...(meta.params === undefined || Object.keys(meta.params).length === 0 ? {} : { params: meta.params }),
     ...(meta.verified === null ? {} : { verified: meta.verified }),
     columns,
-    meta: { by: meta.by, acceptedAt, sha256: sha256Hex(rows), ...(meta.read === undefined ? {} : { read: meta.read }) },
+    meta: { by: meta.by, acceptedAt, sha256: sha256Hex(rows) },
   };
   return `${JSON.stringify(head).slice(0, -1)},"rows":${rows}}\n`;
 };
@@ -123,7 +124,7 @@ export const acceptRows = async (deps: LiveDeps, page: { slug: string; dir: stri
     try {
       await updateLive(deps, page.slug, page.dir, 'new rows', (draft) => {
         change(draft);
-        draft.rows[dataset] = { sha256: sha256Hex(bytes), acceptedAt, by: meta.by, hash: meta.hash, run: meta.run, startedBy: meta.startedBy, verified: meta.verified, count: table.store.rowCount };
+        draft.rows[dataset] = { sha256: sha256Hex(bytes), acceptedAt, by: meta.by, hash: meta.hash, run: meta.run, startedBy: meta.startedBy, verified: meta.verified, count: table.store.rowCount, ...(meta.read === undefined || Object.keys(meta.read).length === 0 ? {} : { read: meta.read }) };
         draft.history.unshift({ at: acceptedAt, what: 'refreshed', dataset, by: meta.history });
         return true;
       });
@@ -146,14 +147,6 @@ export const readAcceptedBytes = async (dir: string, dataset: DataId, record: Li
   const read = await readPlainBytes(dir, rowsSegments(dataset), ROWS_FILE_BYTES_MAX);
   if (read.kind === 'unreadable') return { ok: false, message: ROWS_UNREADABLE, outside: false };
   return read.kind === 'ok' && read.sha === record.sha256 ? { ok: true, bytes: read.bytes } : { ok: false, message: CHANGED_OUTSIDE, outside: true };
-};
-
-/** How the user had this source's last answer read, from its verified file; none when there is none. */
-export const acceptedReadOptions = async (dir: string, dataset: DataId, record: LiveRecord['rows'][string] | undefined): Promise<ReadOptions> => {
-  if (record === undefined) return {};
-  const read = await readAcceptedBytes(dir, dataset, record);
-  // Safe: the bytes are the ones this service wrote and signed for.
-  return read.ok ? ((JSON.parse(read.bytes.toString('utf8')) as RowsFile).meta.read ?? {}) : {};
 };
 
 /** The rows as a table. A column whose type data.json changed since is typed again; the rest are taken as stored. */

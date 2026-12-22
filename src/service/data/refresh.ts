@@ -15,6 +15,7 @@ import { randomInt } from 'node:crypto';
 
 import type { RefreshBody, RefreshResponse, RefreshRunState, RefreshRunView, RefreshSkipReason } from '../../shared/api.ts';
 import { fillAddress, readApproval, type ParamValue } from '../../shared/data/approval.ts';
+import { missingColumn } from '../../shared/data/ingest-decision.ts';
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ColumnHint, ReadTable } from '../../shared/data/read/types.ts';
 import { sniffDataFile } from '../../shared/data/sniff.ts';
@@ -24,7 +25,7 @@ import type { DataChangeReason } from '../../shared/types.ts';
 import type { AllowedLoopback } from '../capture/address-policy.ts';
 import { ApiError } from '../http.ts';
 import { samePath } from '../paths.ts';
-import { acceptedReadOptions, acceptRows, isStale } from './accept-rows.ts';
+import { acceptRows, isStale } from './accept-rows.ts';
 import { fetchSource, ownPortsFromEnv, type FetchSourceDeps, type FetchSourceResult } from './fetch-source.ts';
 import { approvalState, DATA_NEWER_WRITE, loopbackOf, readPageLive, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
 import { DECISION_SENTENCE, kindLaterSentence, PAGE_GONE, readPage, type PageFiles } from './page.ts';
@@ -36,6 +37,7 @@ export const JUST_REFRESHED = 'Refreshed a moment ago. Wait a few seconds and tr
 export const ADDRESS_CHANGED = 'The address changed while it was refreshing, so the new rows were not used.';
 export const APPROVAL_GONE = 'The approval was taken back while it was refreshing, so the new rows were not used.';
 export const NOT_A_TABLE = 'That address answered something other than CSV, TSV or JSON.';
+export const JSON_ANSWER = 'That address answered JSON instead of CSV or TSV. It may be an error message.';
 export const EXCEL_ANSWER = 'That address answered an Excel file. Design Chamber reads CSV, TSV or JSON from a web address.';
 export const LOCAL_BY_NAME = 'That name leads to this computer. Write the address with localhost instead.';
 const WENT_WRONG = 'Something went wrong while refreshing, so the old rows stay. Refresh again.';
@@ -51,7 +53,7 @@ const FINISHED_KEPT = 5;
 
 /** A web answer read as the table its approved format says, or the sentence why not. */
 export const readAnswer = async (bytes: Uint8Array, source: Pick<WebSource, 'format' | 'jsonPath'>, columns: readonly ColumnHint[], read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<{ ok: true; table: ReadTable } | { ok: false; message: string }> => {
-  const refused = answerRefusal(bytes);
+  const refused = answerRefusal(bytes, source.format);
   if (refused !== null) return { ok: false, message: refused };
   // In pieces, so the reader lets other requests through between them.
   const pieces = Array.from({ length: Math.ceil(bytes.byteLength / STORE_CHUNK_BYTES) }, (_, at) => bytes.subarray(at * STORE_CHUNK_BYTES, (at + 1) * STORE_CHUNK_BYTES));
@@ -67,11 +69,11 @@ export const readAnswer = async (bytes: Uint8Array, source: Pick<WebSource, 'for
   return result.ok ? result : { ok: false, message: result.refusal.message };
 };
 
-/** Why an answer's bytes can't be a table, or null. */
-export const answerRefusal = (bytes: Uint8Array): string | null => {
+/** Why an answer's bytes can't be a table of the approved format, or null. CSV and TSV stand in for each other. */
+export const answerRefusal = (bytes: Uint8Array, format: WebSource['format']): string | null => {
   const head = bytes.subarray(0, 64 * 1024);
   const sniffed = sniffDataFile(head, head.length === bytes.length);
-  if (sniffed.ok) return sniffed.format === 'xlsx' ? EXCEL_ANSWER : null;
+  if (sniffed.ok) return sniffed.format === 'xlsx' ? EXCEL_ANSWER : sniffed.format === 'json' && format !== 'json' ? JSON_ANSWER : null;
   return sniffed.code === 'workbook' ? EXCEL_ANSWER : NOT_A_TABLE;
 };
 
@@ -238,23 +240,26 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
     const { page, live } = await pageNow(run);
     // How the user had this very address read when they added it; another address starts afresh.
     const kept = live.rows[entry.id];
-    const read = await acceptedReadOptions(page.dir, entry.id, kept?.hash === entry.hash ? kept : undefined);
+    const read = (kept?.hash === entry.hash ? kept.read : undefined) ?? {};
     const columns = page.definition.datasets.find((one) => one.id === entry.id)?.columns ?? [];
     const table = await readAnswer(answer.bytes, before.source, columns, read, await deps.dateOrder());
     if (!table.ok) return fail(run, entry, 'unreadable', table.message);
 
-    const refused = await deps.locked(run.slug, async (): Promise<string | null> => {
+    const refused = await deps.locked(run.slug, async (): Promise<{ code: string; message: string } | null> => {
       const now = await pageNow(run);
       const after = stillApproved(now, entry);
-      if (!after.ok) return after.message;
+      if (!after.ok) return { code: 'approval', message: after.message };
+      // An error answered with status 200 reads as a table too, but not as this one.
+      const missing = missingColumn(table.table.columns, now.page.definition.datasets.find((one) => one.id === entry.id)?.columns ?? []);
+      if (missing !== null) return { code: 'columns', message: missing };
       if (signal.aborted) return null;
       // From here the rows land whatever is pressed, so Stop leaves this one to finish.
       entry.keeping = true;
-      await acceptRows(deps, now.page, entry.id, table.table, { by: 'web', hash: entry.hash, run: run.id, startedBy: run.by, verified: null, history: run.by, params: entry.values, ...(Object.keys(read).length === 0 ? {} : { read }) });
+      await acceptRows(deps, now.page, entry.id, table.table, { by: 'web', hash: entry.hash, run: run.id, startedBy: run.by, verified: null, history: run.by, params: entry.values, read });
       deps.forget(run.slug);
       return null;
     });
-    if (refused !== null) return fail(run, entry, 'approval', refused);
+    if (refused !== null) return fail(run, entry, refused.code, refused.message);
     if (entry.keeping) settle(run, entry, 'done');
   };
 

@@ -57,6 +57,10 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
   second write fails, the old rows go back. No other place in the page or outside it is written.
 - **A failed refresh** keeps the old rows and their age, and the source says why. The history keeps only a short code, never
   an address.
+- **An error that answers as if all were well** (status 200) counts as a failed refresh too. JSON is refused where CSV or TSV
+  was approved, in the preview as well ("That address answered JSON instead of CSV or TSV. It may be an error message."), and
+  so is an answer without a column `data.json` lists for the source ("The rows have no "region" column."). CSV and TSV stand in
+  for each other; extra columns, another letter case and a header with no rows are fine.
 - **Changed outside.** A rows file that isn't the one Design Chamber signed for is never drawn, checked as good or exported:
   "This data changed outside Design Chamber. Refresh to load it again."
 - **Stop** drops the connection. Once the rows are being saved, they finish saving. Changing the designs folder stops every
@@ -69,8 +73,9 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 The address is fetched once for the preview, and its answer waits in the designs folder's upload area. Other read options
 read that answer again without a new fetch. Add writes the source, your approval and the first rows together: if the rows
 can't be saved, the source isn't added. An answer is only ever added as the address it came from ("That address changed
-since its preview. Preview it again."). How you had it read (decimal comma, header row) is kept with the rows and used by
-later refreshes. If the rows file is lost or changed outside, the next refresh works those out again by itself.
+since its preview. Preview it again."). How you had it read (decimal comma, header row) is kept in the signed `live.json`
+and used by every later refresh of that address, also when the rows file is lost or changed outside. A changed address is
+read afresh.
 
 ## Limits and edge cases
 - **A version on show** is read from what the version holds: its layout, source files and saved rows. Rows of live sources
