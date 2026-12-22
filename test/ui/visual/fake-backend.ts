@@ -7,7 +7,7 @@ import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '.
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { mentionUrlOf } from '../../../src/shared/agent/mention.ts';
 import { rowMarkGroups } from '../../../src/shared/design-json.ts';
-import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
+import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../../../src/shared/screen-ops.ts';
 import type {
   ChangeEvent,
   Comment,
@@ -22,6 +22,7 @@ import type {
   Viewport,
 } from '../../../src/shared/types.ts';
 import { createFakeFolders, type FakeFolders } from './fake-folders.ts';
+import { createFakeFiles, type FakeFiles } from './fake-files.ts';
 import { createFakeSystems, type FakeSystems } from './fake-systems.ts';
 import { createFakeCodeChanged, type FakeCodeChanged } from './fake-code-changed.ts';
 import { createFakeReviewUpdates, type FakeReviewUpdates } from './fake-review-updates.ts';
@@ -352,6 +353,7 @@ export type FakeBackend = {
   reviewUpdates: FakeReviewUpdates['hooks'];
   /** Test hooks (Phase 4 A6): what each system answers to "Code changed" (fake-code-changed.ts). */
   codeChanged: FakeCodeChanged['hooks'];
+  systemFiles: FakeFiles['hooks'];
   /** Test hooks (system-builder-depth T21): board comments (fake-system-comments.ts). */
   systemComments: FakeSystemComments['hooks'];
   /** Test hooks (Phase 2.5 U4): each design's system link (fake-design-system.ts). */
@@ -564,7 +566,7 @@ export const createFakeBackend = (): FakeBackend => {
       const rowName = (id: string): string => groupNameOf.get(id) ?? titleOf(id);
       label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${rowName(move.moved)} to the end` : `Moved ${rowName(move.moved)} above ${rowName(move.above)}`;
     } else if (request.op === 'duplicate') {
-      if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', 'A canvas holds up to 40 screens.');
+      if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', SCREENS_CAP_MESSAGE);
       const copyId = freeCopyId(request.id, new Set(ids));
       const index = ids.indexOf(request.id);
       if (copyId === null || index < 0) throw new ServiceError('invalid', 'That screen cannot be copied.');
@@ -596,7 +598,8 @@ export const createFakeBackend = (): FakeBackend => {
   const folderBook: FakeFolders = createFakeFolders({ emit: (slug, kind) => emit(slug, kind), exists: (slug) => db.has(slug) });
   const reviewUpdates: FakeReviewUpdates = createFakeReviewUpdates();
   const codeChanged: FakeCodeChanged = createFakeCodeChanged();
-  const systemBook: FakeSystems = createFakeSystems({ emit: (slug, kind) => emit(slug, kind), emitSystem, visible: rootVisible });
+  const systemFiles: FakeFiles = createFakeFiles();
+  const systemBook: FakeSystems = createFakeSystems({ emit: (slug, kind) => emit(slug, kind), emitSystem, visible: rootVisible, files: systemFiles });
   const boardComments: FakeSystemComments = createFakeSystemComments({
     // As the service sends it after a comment write: origin user, nothing drawn changed.
     emitComments: (system) => {
@@ -991,6 +994,7 @@ export const createFakeBackend = (): FakeBackend => {
     ...systemBook.handlers,
     ...reviewUpdates.handlers,
     ...codeChanged.handlers,
+    ...systemFiles.handlers,
     ...designSystem.handlers,
     ...boardComments.handlers,
     // The comments purpose names the comments it carries (T20); every other purpose is the systems book's.
@@ -1221,6 +1225,7 @@ export const createFakeBackend = (): FakeBackend => {
     systems: systemBook.hooks,
     reviewUpdates: reviewUpdates.hooks,
     codeChanged: codeChanged.hooks,
+    systemFiles: systemFiles.hooks,
     systemComments: boardComments.hooks,
     designSystem: designSystem.hooks,
     setInstructions: (state) => {

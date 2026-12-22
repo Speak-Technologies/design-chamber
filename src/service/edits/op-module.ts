@@ -44,8 +44,17 @@ export type PlannedStep =
    * name actually used.
    */
   | { kind: 'move'; from: Place; to: Place; expect: { sha: string } | FileStamp; undo: UndoStep }
-  /** The screen list in design.json, through `store.writeScreens` (stamp-checked under the store lock). */
-  | { kind: 'screens'; expectStamp: string; mutate: (raw: JsonValue | undefined) => JsonValue[]; undo: (afterStamp: string) => UndoStep }
+  /**
+   * The screen list in design.json, through `store.writeScreens` (stamp-checked under the store lock).
+   * `viewports` (op `size` only, AD-C7) changes the design's sizes in the same write; it throws to refuse.
+   */
+  | {
+      kind: 'screens';
+      expectStamp: string;
+      mutate: (raw: JsonValue | undefined) => JsonValue[];
+      viewports?: (raw: JsonValue | undefined) => JsonValue[] | null;
+      undo: (afterStamp: string) => UndoStep;
+    }
   /** Comments moved between screens through `store.moveComments`; the undo is built from what really moved. */
   | { kind: 'comments'; moves: { from: string; to: string }[]; undo: (moved: { id: string; from: string; to: string }[]) => UndoStep };
 

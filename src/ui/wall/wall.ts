@@ -25,12 +25,14 @@ import type { StorageBatch } from '../../guest/bridge/storage-shim.ts';
 import { createSourceCache } from '../../guest/source-cache.ts';
 import type { DesignDetailResponse } from '../../shared/api.ts';
 import type { AnchorState } from '../../shared/types.ts';
-import type { BridgeMode, FrameToPageMessage, TokenVar } from '../../shared/bridge-protocol.ts';
+import type { BridgeMode, FrameToPageMessage, StyleDecl, TokenVar } from '../../shared/bridge-protocol.ts';
 import { createBoardSet } from './board-set.ts';
 import { createCameraController, type CameraController, type CameraHooks } from './camera-controller.ts';
 import { createFrameMessageHandler } from './frame-messages.ts';
 import { setSlotTokens, slotTokens } from '../model/slot-seed.ts';
 import { createHitController } from './hit-controller.ts';
+import { createInspectLayer, type InspectAnswer } from './inspect-layer.ts';
+import { mountFloorHint } from './floor-hint.ts';
 import { createInputController, type InputController } from './input-controller.ts';
 import { createPickLayer } from './pick-layer.ts';
 import { createPinLayer } from './pin-layer.ts';
@@ -81,6 +83,8 @@ export type WallHandle = {
   /** Fit again unless the user moved the camera (the covered area changed). */
   refit: () => void;
   getCamera: () => Camera;
+  /** Walls: show a camera kept for this wall, or fit the wall when there is none (null). */
+  setCamera: (camera: Camera | null) => void;
   /** Bring a comment's pin into view and open its thread. */
   focusComment: (id: string) => void;
   focus: () => void;
@@ -107,6 +111,14 @@ export type WallHandle = {
   recheckPick: (pick: WallPick) => Promise<PickCheck>;
   /** Outline the picked element, or hide the outline with `null`. */
   ringPick: (pick: WallPick | null) => void;
+  /**
+   * Properties (Phase 4 AD-H3, AD-H4), read only like `onPick`: ask the pick's frame for its report on the element (it also
+   * names the element a preview goes on), show a live preview on it (`null` clears it; values already checked by the
+   * caller), and hear when a board's frame loads again (its preview and report are gone). Nothing here writes.
+   */
+  inspectPick: (pick: WallPick) => Promise<InspectAnswer>;
+  previewStyle: (pick: WallPick, decls: readonly StyleDecl[] | null) => void;
+  onFrameReady: (listener: (board: Board) => void) => () => void;
   /** Open the comment composer for a pick, or focus it when it is already open. */
   openComment: (pick: WallPick) => void;
   /** The open comment card, if any (the toolbar sits next to it). */
@@ -119,6 +131,8 @@ export type WallHandle = {
   closeEmptyCard: () => void;
   /** Close the open card whatever it holds. */
   closeCard: () => void;
+  /** The part of an open comment composer moved (a swap, a relocate): its ring and card follow the pick's new box. */
+  moveCardAnchor: (pick: WallPick) => void;
   /** The inline editor opened or closed: while it is open the wall ignores presses and hover. */
   setEditing: (editing: boolean) => void;
   /**
@@ -131,6 +145,11 @@ export type WallHandle = {
    * batch; the saved-page-data controller keeps the one store. Nothing from an old version's frame arrives here.
    */
   onStorageBatch: (listener: (boardId: string, batch: StorageBatch) => void) => () => void;
+  /**
+   * Sizes (Phase 4 C-4), read only: a frame reported how tall its document is (`ready`, then `size` when it changes). The listener gets the
+   * board's id and the document height in px; the print page strip counts pages from it. Advisory (a design can forge it for its own board).
+   */
+  onDocHeight: (listener: (boardId: string, docHeight: number) => void) => () => void;
   /** Push accepted changes to the live design's other ready frames (`storage-sync`); the writer's own board is skipped. */
   syncStorage: (batch: StorageBatch, exceptBoardId: string | null) => void;
   /** Seam S5 (build strip): highlight the boards of these sources (screen ids; null = the page); null clears. */
@@ -202,6 +221,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   };
 
   const cameraBase = createCameraController(ctx, hooks);
+  // A page never zooms and Present has no zoom; the wall says when it can go no further out.
+  const floorHint = pageMode ? null : mountFloorHint(ctx.overlay, ctx.scope);
   // A board centred by its label (or by a comment's pin) is the screen the user is looking at.
   const camera: CameraController = {
     ...cameraBase,
@@ -229,11 +250,13 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     warm: (screen) => void sources.get(options.slug, screen).catch(() => undefined),
     dropSources: sources.clear,
   });
+  const inspect = createInspectLayer();
   const undoEdit = createListeners();
   const screenMenu = createListeners<[ScreenMenuPress]>();
   const ghostPress = createListeners<[HTMLElement]>();
   const reorders = createListeners<[ScreenMove]>();
   const storageBatches = createListeners<[string, StorageBatch]>();
+  const docHeights = createListeners<[string, number]>();
   const pins = createPinLayer(ctx, camera, popovers, boardLookup);
   const hit = createHitController(ctx, { camera, popovers, picks, boards: boardLookup, isPanning: () => input().isPanning() });
   const boards = createBoardSet(ctx, {
@@ -260,6 +283,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       popovers.follow();
       arrange?.cameraMoved();
     },
+    atFloor: () => floorHint?.show(),
     scaleChanged: pins.scaleChanged,
     queueSync: boards.queueSync,
   });
@@ -272,7 +296,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   input.bind(inputController);
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
   frameMessage.bind(
-    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, storage: (board, batch) => storageBatches.emit(board.art.id, batch) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
+    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, storage: (board, batch) => storageBatches.emit(board.art.id, batch), docHeight: (board, height) => docHeights.emit(board.art.id, height) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
   );
 
   boards.rebuild();
@@ -280,13 +304,19 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   reportView();
 
   let previewFrame = 0;
+  let placedWall = options.openWall?.() ?? null;
 
   return {
     el: surface,
     overlay: ctx.overlay,
     size: ctx.size,
     setDetail: (next) => {
+      // Another wall was opened (AD-C4): the boards, the arrangement and the notes are the other wall's, whatever its screens are.
+      const wallNow = options.openWall?.() ?? null;
+      const wallChanged = wallNow !== placedWall;
+      placedWall = wallNow;
       const structureChanged =
+        wallChanged ||
         JSON.stringify(next.design.screens) !== JSON.stringify(ctx.detail.design.screens) ||
         JSON.stringify(next.design.viewports) !== JSON.stringify(ctx.detail.design.viewports) ||
         next.design.kind !== ctx.detail.design.kind;
@@ -303,6 +333,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         camera.apply();
         reportView();
       }
+      if (!structureChanged && !placementChanged) boards.paintGhost();
       pins.paintAll();
       for (const board of boards.values()) boards.paintLabel(board);
       popovers.refresh();
@@ -387,6 +418,11 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       else if (camera.quietFit()) camera.apply();
     },
     getCamera: () => camera.get(),
+    setCamera: (next) => {
+      if (pageMode) return;
+      if (next === null) camera.fit();
+      else camera.set(next, true);
+    },
     focusComment: (id) => {
       const comment = ctx.comments().find((candidate) => candidate.id === id);
       if (!comment) return;
@@ -417,6 +453,9 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     pickBox: picks.box,
     recheckPick: picks.recheck,
     ringPick: picks.ring,
+    inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
+    previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
+    onFrameReady: inspect.onReady,
     openComment: (pick) => {
       const open = popovers.current();
       if (open?.commentId === null) open.card.focus();
@@ -430,6 +469,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     },
     closeEmptyCard: () => popovers.clearSelection(),
     closeCard: () => popovers.close(),
+    moveCardAnchor: (pick) => popovers.moveAnchor(pick.selection.key, pick.element.rect),
     setEditing: (editing) => {
       ctx.editing = editing;
       if (editing) hit.clearHover();
@@ -447,6 +487,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       });
     },
     onStorageBatch: storageBatches.add,
+    onDocHeight: docHeights.add,
     syncStorage: (batch, exceptBoardId) => {
       // A frame that is still loading was seeded when its document was made; one on an old version has storage of its own.
       if (ctx.version !== null && !ctx.compare) return;
@@ -510,6 +551,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       reorder.dispose();
       popovers.close();
       picks.dispose();
+      inspect.dispose();
       camera.dispose();
       hit.dispose();
       ctx.scope.dispose();

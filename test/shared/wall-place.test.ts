@@ -10,7 +10,7 @@ import { NOTE_ABOVE_GAP, WALL_GAP, WORLD_HALF } from '../../src/shared/limits.ts
 import type { AgentNote, Screen, Viewport } from '../../src/shared/types.ts';
 import { arrangedOrder, boardKeyOf, NOTE_DEFAULT_SIZE, placeBoards, tidyPatch, unitKeyOf, type PlaceBox, type PlaceInput } from '../../src/shared/wall-place.ts';
 import { NO_CHOICES, planWall } from '../../src/shared/wall-rows.ts';
-import { DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, headRoomFor, PAUSED_LINE_ROOM, spaceGroupRows, wallRows } from '../../src/ui/model/directions-model.ts';
+import { DIRECTION_LINE_ROOM, headRoomFor, PAUSED_LINE_ROOM, spaceGroupRows, wallRows } from '../../src/ui/model/directions-model.ts';
 
 const LAPTOP: Viewport = { id: 'laptop', label: 'Laptop', width: 1280, height: 800 };
 const PHONE: Viewport = { id: 'phone', label: 'Phone', width: 390, height: 844 };
@@ -34,7 +34,7 @@ const SCREENS: Screen[] = [
 const agentOf = (screens: readonly Screen[] = SCREENS) => {
   const plan = planWall(screens, VIEWPORTS, NO_CHOICES);
   const placed = layoutWall(wallRows(screens, plan), VIEWPORTS);
-  const headRoom = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
+  const headRoom = headRoomFor({ wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
   const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
   return { plan, spaced };
 };

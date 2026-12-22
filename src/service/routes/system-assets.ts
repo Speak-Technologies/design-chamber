@@ -5,7 +5,7 @@
 // designs root that is only read (validated like a scan folder, §7.1).
 
 import type { AddSystemAssetBody, AddSystemAssetResponse, AssetsFromFolderBody, AssetsFromFolderResponse } from '../../shared/api.ts';
-import { UPLOAD_ID_PATTERN } from '../../shared/limits.ts';
+import { SYSTEM_ENTRY_ID_PATTERN, UPLOAD_ID_PATTERN } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import { addAssetsFromFolder, addSystemAsset } from '../systems/assets.ts';
@@ -17,13 +17,17 @@ const isBodyRecord = (body: unknown): body is Record<string, unknown> => typeof 
 
 export const validateAddAsset = (body: unknown): AddSystemAssetBody => {
   if (!isBodyRecord(body)) throw new ApiError('bad-request', 'Name the upload, the file name and its kind.');
-  const { uploadId, name, kind } = body;
+  const { uploadId, name, kind, group } = body;
   if (typeof uploadId !== 'string' || !UPLOAD_ID_PATTERN.test(uploadId)) throw new ApiError('bad-request', 'That is not an upload id.');
   if (typeof name !== 'string' || name.trim() === '' || name.length > ASSET_NAME_MAX || name.includes('\u0000')) {
     throw new ApiError('bad-request', `A file name is 1 to ${ASSET_NAME_MAX} characters.`);
   }
-  if (kind !== 'font' && kind !== 'logo' && kind !== 'source') throw new ApiError('bad-request', 'A brand file is a font, a logo or a source.');
-  return { uploadId, name, kind };
+  if (kind !== 'font' && kind !== 'logo' && kind !== 'source' && kind !== 'media') throw new ApiError('bad-request', 'A brand file is a font, a logo, a source or a file for an asset group.');
+  // Phase 4 S1: a logo or media file may name the group it goes in (an id, never a path).
+  if (group === undefined) return { uploadId, name, kind };
+  if (kind !== 'logo' && kind !== 'media') throw new ApiError('bad-request', 'Only a logo or a file for an asset group goes in a group.');
+  if (typeof group !== 'string' || !SYSTEM_ENTRY_ID_PATTERN.test(group)) throw new ApiError('bad-request', 'That is not a group id.');
+  return { uploadId, name, kind, group };
 };
 
 export const validateAssetsFromFolder = (body: unknown): AssetsFromFolderBody => {

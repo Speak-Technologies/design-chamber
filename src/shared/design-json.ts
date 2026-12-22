@@ -1410,7 +1410,11 @@ export const serviceFieldsDiffer = (raw: JsonObject, state: ServiceState): boole
  * writes, and the screen list for the user's screen actions (Phase 2 §5.1; the agent's later
  * write of the list still wins).
  */
-export type ServiceWrite = { title?: string; updated?: IsoDate; screens?: JsonValue[] };
+/**
+ * The agent fields the service writes for the user. `viewports` (Phase 4 sizes, AD-C7): a list replaces
+ * the key, `null` removes it (an Undo back to a design that never listed its sizes).
+ */
+export type ServiceWrite = { title?: string; updated?: IsoDate; screens?: JsonValue[]; viewports?: JsonValue[] | null };
 
 /**
  * design.json with state.json's service-owned fields merged into the agent's raw object.
@@ -1423,6 +1427,7 @@ export const mergeServiceFields = (raw: JsonObject, state: ServiceState, write: 
   if (write.title !== undefined) replacements.set('title', write.title);
   if (write.updated !== undefined) replacements.set('updated', write.updated);
   if (write.screens !== undefined) replacements.set('screens', write.screens);
+  if (write.viewports !== undefined) replacements.set('viewports', write.viewports ?? undefined);
 
   const entries: [string, JsonValue][] = [];
   for (const [key, value] of Object.entries(raw)) {

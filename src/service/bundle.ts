@@ -207,6 +207,11 @@ type BundleState = {
   warned: Set<string>;
   /** Documents currently being bundled (iframe recursion cycle + depth guard). */
   docStack: Set<string>;
+  /**
+   * Render only (Phase 4 AD-H3): a `<style>` made from a `<link>` carries `data-dc-src` with the sheet's
+   * design-relative path, so the Properties panel can say which file a rule came from. Exports stay clean.
+   */
+  markSources: boolean;
 };
 
 const warn = (state: BundleState, code: string, message: string): void => {
@@ -531,7 +536,8 @@ const processHtml = async (text: string, baseRelDir: string, state: BundleState)
           out += serializeTag(tag);
         } else {
           const media = tag.attrs.find((attr) => attr.name === 'media');
-          out += `${media?.value ? `<style media="${escapeAttr(media.value)}">` : '<style>'}${css}</style>`;
+          const mark = state.markSources && classified.kind === 'local' ? ` data-dc-src="${escapeAttr(classified.rel)}"` : '';
+          out += `<style${mark}${media?.value ? ` media="${escapeAttr(media.value)}"` : ''}>${css}</style>`;
         }
         pos = tag.end;
         continue;
@@ -615,6 +621,7 @@ export const bundleDocument = async (source: FileSource, entryRel: string, optio
     warnings: [],
     warned: new Set(),
     docStack: new Set([entryRel]),
+    markSources: options.mode === 'render',
   };
   let html = await processHtml(entry.bytes.toString('utf8'), dirOfRel(entryRel), state);
   if (options.mode === 'render') html = injectBridgePlaceholder(html);

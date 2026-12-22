@@ -17,6 +17,7 @@ import { frameWheelRoute } from '../model/wall-input.ts';
 import { frameToScreen } from '../model/wall-model.ts';
 import type { CameraController } from './camera-controller.ts';
 import type { HitController } from './hit-controller.ts';
+import type { InspectLayer } from './inspect-layer.ts';
 import type { PickLayer } from './pick-layer.ts';
 import type { PopoverLayer } from './popover-layer.ts';
 import type { WallContext } from './wall-context.ts';
@@ -27,12 +28,16 @@ export type FrameMessageDeps = {
   hit: HitController;
   popovers: PopoverLayer;
   picks: PickLayer;
+  /** The Properties panel's reports and previews (AD-H3): a report is advice, it never starts a write. Absent: reports are dropped. */
+  inspect?: InspectLayer;
   /** Load a board's frame again (a play-mode navigation changed its screen). */
   load: (board: Board) => Promise<void>;
   /** A key a frame forwarded; returns whether the wall used it. */
   shortcut: (key: string, shift: boolean) => boolean;
   /** A write to `localStorage` from a frame that shows the live design (saved page data, feature 19). */
   storage: (board: Board, batch: StorageBatch) => void;
+  /** A frame said how tall its document is (the print page strip reads it; nothing here writes). */
+  docHeight?: (board: Board, height: number) => void;
 };
 
 /** What the handler may do with the store: read a source. Nothing that writes (E1). */
@@ -50,6 +55,12 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
     switch (message.type) {
       case 'ready':
         board.main.post(present ? { type: 'set-mode', mode: ctx.frameMode(), keys: present.keys } : { type: 'set-mode', mode: ctx.frameMode() });
+        deps.docHeight?.(board, message.docHeight);
+        // A new document: whatever the Properties panel had previewed or read in the old one is gone.
+        deps.inspect?.notifyReady(board);
+        return;
+      case 'size':
+        deps.docHeight?.(board, message.docHeight);
         return;
       case 'scroll':
         // The pin tracker repaints the pins; an empty card anchored to the old position closes, a half-written one stays.
@@ -61,6 +72,9 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
         return;
       case 'edit-probe-result':
         picks.onProbeResult(board, message, (screen) => store.loadSource(ctx.options.slug, screen));
+        return;
+      case 'inspect-result':
+        deps.inspect?.onResult(board, message);
         return;
       case 'navigate': {
         // E1/E2: only Play mode (and the Present stage) follows a link. In Edit mode the board keeps the screen the user sees, so a

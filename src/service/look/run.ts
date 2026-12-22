@@ -25,9 +25,11 @@ import { parseEntryKey } from '../../shared/system-board.ts';
 import { buildSystemDetail } from '../../shared/system-json.ts';
 import type { CheckFindingData, DesignJson, SystemArea, SystemDetail, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans, type WallRowPlan } from '../../shared/wall-rows.ts';
+import { resolveWalls, screensOfWall, type WallsResolution } from '../../shared/walls.ts';
+import { readLayoutFile } from '../layout-file.ts';
 import { readDesignAt } from '../agent-read.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource, type FileSource } from '../bundle.ts';
-import { assembleBoardHtml, overlaySource, readProposalBoardSource } from '../systems/board-assemble.ts';
+import { assembleBoardHtml, bundleBoard, overlaySource, readProposalBoardSource } from '../systems/board-assemble.ts';
 import { BOARD_ENTRY_FILE } from '../systems/board-html.ts';
 import type { SystemStore } from '../systems/store.ts';
 import { sanitizeBoardProbe } from '../check/board-analyze.ts';
@@ -60,6 +62,7 @@ import {
   type LookScheme,
   type OpenHint,
   type RowJob,
+  type WallJob,
   type SystemWhat,
 } from './targets.ts';
 import { createPictureBudget, elementRegion, overviewSize, planRowPictures, planTiles, ROW_PICTURE_GAP, type PictureBudget, type RowPicture, type TilePlan } from './tile-plan.ts';
@@ -405,6 +408,18 @@ export type DesignLookInput = LookCommon & {
   open: OpenHint | null;
 };
 
+/** One wall picture: its job, the rows and boards it draws, the boards drawn so far, its place in the call's pictures. */
+type WallCapture = { job: WallJob; rows: WallRowPlan[]; boards: { screen: string; viewport: Viewport; file: string }[]; skipped: number; drawn: Map<string, Buffer>; granted: boolean | null };
+
+/** The look's key and target text of a wall job: `wall` for the first wall, `wall:<id>` for one asked by id. */
+const wallTargetOf = (job: WallJob): string => (job.id === undefined ? 'wall' : `wall:${job.id}`);
+
+/** The canvas's walls with the user's arrangement; the agent's alone when layout.json is absent, a link or unreadable. */
+const wallsOf = async (dir: string, design: DesignJson): Promise<WallsResolution> => {
+  const file = await readLayoutFile(dir).catch(() => null);
+  return resolveWalls(design, file?.kind === 'read' && file.parsed.state === 'ok' ? file.parsed.layout : null);
+};
+
 /** Each member's picture of a row, by index; a member that didn't draw stays absent. */
 type RowCapture = { job: RowJob; picture: RowPicture; index: number; total: number; granted: boolean | null; boards: (Buffer | undefined)[] };
 
@@ -415,7 +430,8 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
   const read = await readDesignAt({ slug, dir, shown: dir }).catch(() => null);
   if (read === null || !read.readable) throw new LookRefused(LOOK_MID_WRITE);
   const design = read.design;
-  const planned = planDesignLook({ slug, design, targets: input.targets, options: input.options, open: input.open });
+  const walls = design.kind === 'canvas' ? await wallsOf(dir, design) : resolveWalls(design, null);
+  const planned = planDesignLook({ slug, design, targets: input.targets, options: input.options, open: input.open, walls });
   if (!planned.ok) throw new LookRefused(planned.message);
   if (input.browserPath === null) throw new LookRefused(lookNoBrowserSentence(`dc check ${slug}`));
 
@@ -437,9 +453,7 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
       steps.push({ art: { file, screen: `look-${counter}`, viewport, ...(input.options.scheme === 'dark' ? { scheme: 'dark' as const } : {}), ...(scale !== undefined ? { scale } : {}) }, step });
     };
     const rows: RowCapture[] = [];
-    const wallBoards = new Map<string, Buffer>();
-    let wallGranted: boolean | null = null;
-    let wallPlan: { rows: WallRowPlan[]; boards: { screen: string; viewport: Viewport; file: string }[]; skipped: number } | null = null;
+    const wallCaptures: WallCapture[] = [];
 
     for (const job of planned.jobs) {
       if (job.kind === 'view') {
@@ -475,7 +489,10 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
           }
         }
       } else {
-        const rowsOfWall = wallRowPlans(design.screens, planWall(design.screens, design.viewports, NO_CHOICES));
+        // AD-C4: one wall's screens (the first wall for `wall`); a group never spans two walls.
+        const wallId = job.id ?? walls.walls[0]?.id;
+        const onWall = wallId === undefined ? design.screens : screensOfWall(design.screens, walls, wallId);
+        const rowsOfWall = wallRowPlans(onWall, planWall(onWall, design.viewports, NO_CHOICES));
         // The boards the wall shows, in order: the plan asks for each one's source.
         const wanted: { screen: string; viewport: string }[] = [];
         planWallPicture({ rows: rowsOfWall, viewports: design.viewports, sourceOf: (screen, viewport) => (wanted.push({ screen, viewport }), { kind: 'not-checked' }) });
@@ -486,20 +503,21 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
           if (screen === undefined || viewport === undefined || boards.some((board) => board.screen === want.screen && board.viewport.id === want.viewport)) continue;
           boards.push({ screen: screen.id, viewport, file: screen.file });
         }
-        wallPlan = { rows: rowsOfWall, boards: boards.slice(0, CHECK_ARTBOARDS_MAX), skipped: Math.max(0, boards.length - CHECK_ARTBOARDS_MAX) };
-        for (const [index, board] of wallPlan.boards.entries()) {
+        const capture: WallCapture = { job, rows: rowsOfWall, boards: boards.slice(0, CHECK_ARTBOARDS_MAX), skipped: Math.max(0, boards.length - CHECK_ARTBOARDS_MAX), drawn: new Map(), granted: null };
+        wallCaptures.push(capture);
+        for (const [index, board] of capture.boards.entries()) {
           addStep(board.file, board.viewport, {
             label: `${board.screen} at ${viewportText(board.viewport)} on the wall`,
             planned: index === 0 ? 1 : 0,
             inspect: async (page) => {
-              wallGranted ??= space.budget.take();
-              if (!wallGranted) return;
+              capture.granted ??= space.budget.take();
+              if (!capture.granted) return;
               await page.scrollTo(0);
-              wallBoards.set(`${board.screen}|${board.viewport.id}`, await page.capture({ y: 0, height: board.viewport.height }));
+              capture.drawn.set(`${board.screen}|${board.viewport.id}`, await page.capture({ y: 0, height: board.viewport.height }));
             },
           });
         }
-        if (wallPlan.boards.length === 0) wallGranted ??= space.budget.take();
+        if (capture.boards.length === 0) capture.granted ??= space.budget.take();
       }
     }
 
@@ -525,8 +543,7 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
       return loading;
     };
 
-    const hasWall = wallPlan !== null;
-    const loop = await runLoop({ ...input, dir, workDir: work.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? CHECK_ARTBOARD_TIMEOUT_MS, reserveMs: hasWall ? WALL_PICTURE_BUDGET_MS : 0 }, started);
+    const loop = await runLoop({ ...input, dir, workDir: work.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? CHECK_ARTBOARD_TIMEOUT_MS, reserveMs: WALL_PICTURE_BUDGET_MS * wallCaptures.length }, started);
     if (input.signal?.aborted !== true && loop.outcome.stoppedBy !== 'aborted') {
       // Rows: each granted picture stitched from its boards, a board that didn't draw shown as a blank.
       for (const row of rows) {
@@ -560,18 +577,22 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
           notes.add(`${job.mark} "${job.name}" couldn't be put together into one picture.`);
         }
       }
-      // The wall: the check's own picture of it, drawn down to the look's side cap, then what to look at next.
-      if (wallPlan !== null) {
-        const plan = wallPlan;
-        if (wallGranted === true) await saveWallOverview(design, plan, wallBoards, space, notes, missing);
-        if (plan.skipped > 0) notes.add(`The overview draws the first ${CHECK_ARTBOARDS_MAX} boards; ${plan.skipped} more show as not checked. Look at them by screen id, row or flow.`);
-        next.push(...nextTargets(plan.rows));
+      // Each wall: the check's own picture of it, drawn down to the look's side cap, then what to look at next.
+      for (const capture of wallCaptures) {
+        if (capture.granted === true) await saveWallOverview(design, capture, space, notes, missing);
+        if (capture.skipped > 0) notes.add(`The overview draws the first ${CHECK_ARTBOARDS_MAX} boards; ${capture.skipped} more show as not checked. Look at them by screen id, row or flow.`);
+        next.push(...nextTargets(capture.rows));
+      }
+      // The other walls of the canvas, so the agent can see each one (AD-C4).
+      if (wallCaptures.length > 0 && walls.walls.length > 1) {
+        const shown = new Set(wallCaptures.map((capture) => capture.job.id ?? walls.walls[0]?.id));
+        next.push(...walls.walls.filter((wall) => !shown.has(wall.id)).map((wall) => `wall:${wall.id} (${screensOfWall(design.screens, walls, wall.id).length} screens)`));
       }
     }
     // Pictures in the order the targets were asked for (rows are put together after the drawing).
     const order = new Map<string, number>();
     for (const [index, job] of planned.jobs.entries()) {
-      const key = job.kind === 'view' ? job.target : job.kind === 'row' ? `${job.mark}:${job.name}` : 'wall';
+      const key = job.kind === 'view' ? job.target : job.kind === 'row' ? `${job.mark}:${job.name}` : wallTargetOf(job);
       if (!order.has(key)) order.set(key, index);
     }
     space.pictures.sort((a, b) => (order.get(a.target) ?? 0) - (order.get(b.target) ?? 0));
@@ -621,12 +642,13 @@ export const nextTargets = (rows: readonly WallRowPlan[]): string[] =>
 
 const saveWallOverview = async (
   design: DesignJson,
-  plan: { rows: WallRowPlan[]; boards: { screen: string; viewport: Viewport; file: string }[] },
-  boards: ReadonlyMap<string, Buffer>,
+  capture: WallCapture,
   space: Space,
   notes: Set<string>,
   missing: ReadonlySet<string>,
 ): Promise<void> => {
+  const boards = capture.drawn;
+  const plan = capture;
   const sourceOf = (screen: string, viewport: string): BoardSource => {
     const key = `${screen}|${viewport}`;
     if (boards.has(key)) return { kind: 'png', rel: key };
@@ -650,13 +672,14 @@ const saveWallOverview = async (
     drawScaled(canvas, decodePng(composed), { x: 0, y: 0, width: size.width, height: size.height });
     bytes = await encodeCanvasAsync(canvas);
   }
-  await space.save('wall.png', bytes, {
-    target: 'wall',
+  const target = wallTargetOf(capture.job);
+  await space.save(capture.job.id === undefined ? 'wall.png' : space.name(['wall', capture.job.id]), bytes, {
+    target,
     viewport: null,
     from: null,
     to: null,
     frame: null,
-    shows: `the whole wall as the user sees it, boards at ${Math.max(1, Math.round(picture.scale * size.factor * 100))}%: for the layout, not the words`,
+    shows: `${capture.job.id === undefined ? 'the whole wall' : `the wall ${capture.job.id}`} as the user sees it, boards at ${Math.max(1, Math.round(picture.scale * size.factor * 100))}%: for the layout, not the words`,
   });
 };
 
@@ -731,7 +754,7 @@ export const runSystemLook = async (input: SystemLookInput): Promise<LookResult>
       documents.set(
         BOARD_ENTRY_FILE,
         assembleBoardHtml(drawDetail, drawSource, scheme, { eager: true })
-          .then(async (assembled) => ({ ok: true as const, html: (await bundleDocument(overlaySource(drawSource, assembled.html), BOARD_ENTRY_FILE, { mode: 'export' })).html }))
+          .then(async (assembled) => ({ ok: true as const, html: (await bundleBoard(drawDetail, drawSource, scheme, assembled, { eager: true, mode: 'export' })).result.html }))
           .catch((error: unknown): LoadedDocument => {
             if (error instanceof BundleTooLarge) return { ok: false, reason: 'too-large' };
             throw error;

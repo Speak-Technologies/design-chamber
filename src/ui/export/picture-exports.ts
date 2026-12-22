@@ -29,6 +29,8 @@ export type PictureExportsOptions = {
   showAt: () => WallShowAt | null;
   /** The size Present was last used at: the slides start there. */
   presentViewport?: () => string | null;
+  /** The open wall when the canvas has several walls, else null. */
+  openWall?: () => { id: string; name: string } | null;
   onRunCheck: () => void;
   focusWall: () => void;
 };
@@ -92,6 +94,7 @@ export const createPictureExports = (wall: WallHandle, options: PictureExportsOp
       version,
       showAt: options.showAt(),
       presentViewport: options.presentViewport?.() ?? null,
+      wall: isPage() || version !== null ? null : (options.openWall?.() ?? null),
       onStarted,
     });
   };

@@ -197,10 +197,10 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** an older build can't know a type it never had; keeping the new types invisible to it is what keeps them safe (library and canvas spec §A.1, §A.5).
 **Fix prompt:** none. Update again; every item reads as before.
 
-### KI-66: An older Design Chamber shows rows and flows of up to 12
+### KI-66: An older Design Chamber shows rows and flows of up to 12 and canvases of up to 40 screens
 🟣 Minor · found 2026-12-20 · `src/shared/design-json.ts` (`ROW_SCREENS_MAX`, `FLOW_STEPS_MAX`), `src/shared/limits.ts` · owner: deliberate, no fix planned
-**What:** This build holds 20 screens in a row or a flow. A build from before Phase 4 shows the first 12 as the row or flow and the rest as normal screens, with its existing warning. Longer rows and flows are kept on disk and come back after updating. It also keeps `walls` and `notes` in design.json as keys it does not know, and ignores a screen's `wall` and a viewport's `kind`, `paper` and `orientation`, all of which stay on disk.
-**Who:** a user who downgrades the extension, or opens the same Designs folder from an older install, after an agent made a longer row or flow · **Seen:** visible: a row or flow is cut at 12
+**What:** This build holds 20 screens in a row or a flow. A build from before Phase 4 shows the first 12 as the row or flow and the rest as normal screens, with its existing warning. Longer rows and flows are kept on disk and come back after updating. It also shows only its first 40 screens of a canvas that holds more (up to 120 now); the rest stay in design.json and on disk, and screen actions leave them where they are. It also keeps `walls` and `notes` in design.json as keys it does not know, and ignores a screen's `wall` and a viewport's `kind`, `paper` and `orientation`, all of which stay on disk.
+**Who:** a user who downgrades the extension, or opens the same Designs folder from an older install, after an agent made a longer row or flow · **Seen:** visible: a row or flow is cut at 12, a canvas at its first 40 screens
 **Happens:** downgrade or mixed versions only · rare · **Effect:** a different wall on the older build only; the marks are kept (normalising happens in memory, and screen actions move the raw entries as they are), so the full rows and flows return after updating
 **Why not fixed now:** an older build can't know limits or fields it never had; every addition is readable by it (library and canvas spec §D.3).
 **Fix prompt:** none. Update again; the canvas reads as before.
@@ -579,6 +579,485 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the PR 4 code review; the fix needs the number's source text, which `JSON.parse` doesn't give
 **Fix prompt:**
 > The JSON prescan in `src/shared/data/read/json-prescan.ts` already walks every token of the text. Have it record each number token that is an integer (no fraction, no exponent) outside `Number.MIN_SAFE_INTEGER`..`Number.MAX_SAFE_INTEGER`, by its position, and have `src/shared/data/read/json-table.ts` parse with a reviver (or a second pass over the recorded positions) that hands such a value to the table builder as its source text, a string, so inference keeps the column as text the way `unsignedNumber` in `src/shared/data/read/values.ts` does for a CSV cell. Tests in `test/shared/data/json-prescan.test.ts` and `test/shared/data/column-types.test.ts`: `[{"a":9007199254740993},{"a":9007199254740994}]` reads column `a` as text with the exact digits; `[{"a":9007199254740991},{"a":1.5e300}]` stays a number column. Mutation: drop the record and the first goes red. Gates: `npm run typecheck`, `node --test --test-concurrency=1 "test/shared/data/**/*.test.ts" "test/service/data/**/*.test.ts"`.
+
+### KI-126: Two unrelated malformations can cancel out in an element path's counts
+🟣 Minor · found 2026-12-21 · `src/shared/element-target.ts` (`locateElement`), `src/guest/bridge/edit-probe.ts` (`elementTargetOf`) · owner: backend-developer
+**What:** each step of an element path carries the parent's same-tag count and its element-child count, and the service refuses any difference. Two separate mistakes in the markup can move elements in a way that leaves both counts equal, so a hand edit lands on an identical twin. QA's repro: `<body><table><img class="c"></table><div><table></div><img class="c"></table></div><img class="c"></body>`. The browser fosters the first `img` out of the table and keeps the next one inside the second table, and the counts at `<body>` still agree with the source.
+**Who:** the OpenChamber user editing a style or moving an element by hand · **Seen:** unseen (the change goes to another element that looks the same) · **Happens:** only when an agent writes two separate invalid table or nesting mistakes on one path · rare · **Effect:** one hand edit on the wrong but identical element; Undo puts it back
+**Why not fixed now:** it needs a change to the frame-to-service target shape, past the scope of the QA round
+**Fix prompt:**
+> In `ElementTarget` steps (`src/shared/types.ts`), replace the `of` and `children` counts with the parent's ordered child tag list, or a short hash of it (for example FNV-1a over `tag,tag,...`), computed in `elementTargetOf` (`src/guest/bridge/edit-probe.ts`, overlays skipped) and compared in `locateElement` (`src/shared/element-target.ts`) against `slotsOf` (a browser-added `tbody` counted as `tbody`). Validate it in `isElementStep` (`src/shared/bridge-protocol.ts`) and `parseElementTarget` (`src/service/edits/ops-style.ts`), and copy it in `cleanInspectReport`. Add QA's repro to `test/shared/element-target.test.ts` (must return null) and keep the well-formed corpus locating every element. This is a WP0 interface change: go through the main agent. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-127: A script that adds anything to `<body>` blocks hand edits on the whole screen
+🔵 FYI · found 2026-12-21 · `src/shared/element-target.ts` (`locateElement`) · owner: backend-developer
+**What:** every element path starts at `<body>`, and the body's element-child count must match the file. A design whose script appends a toast, a modal, a tooltip holder or a library's root to `<body>` changes that count, so every element on the screen is refused with "This part is made or moved by a script, so it can't be edited here. Ask the agent." This is the documented trade-off of the counts (`documentation/features/hand-styling.md`): refusing is the safe side.
+**Who:** the OpenChamber user on a design with such a script · **Seen:** visible (the refusal sentence) · **Happens:** any screen whose script appends to `<body>` · **Effect:** hand styling and moving parts are unavailable on that screen; asking the agent still works
+**Why not fixed now:** tolerating extra elements safely needs the scanner to prove where they sit
+**Fix prompt:**
+> In `locateElement` (`src/shared/element-target.ts`), allow the frame's parent to have extra children only after the last source child (`children > source` and the same-tag count raised only by those extras), and only when the frame reports them as trailing: add to each step the number of element children after the path's own child (`after`), computed in `elementTargetOf`. Accept a difference only when every extra child sits after the source's last child and the step's own position (`nth` and the children before it) matches exactly. Test with a toast appended to `<body>` (found) and a script that inserts before the target (refused). Interface change: through the main agent. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-128: Whole wall PNG draws the first wall, not the open one
+🔵 FYI · found 2026-12-21 · `src/service/export/` (the Whole wall picture) · owner: backend-developer · planned for Phase 4 PR 7
+
+### KI-129: Properties panel: a hero layer at z-index -1 under a filled body reads "Poor contrast (1 to 1)"
+🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`stackedOf`, the `break` at the first opaque chain element) · owner: backend-developer
+**What:** a hero with a `z-index: -1` layer, no `isolation` or `z-index` of its own, on a page whose `body` has a background and `html` has none: the body fill paints on the canvas, so the layer shows above it. `stackedOf` stops at the first opaque element (the body) and measures the text against that fill instead of the layer. Seen in real Chrome (pixel (17,17,17) in `negz.png`).
+**Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
+**Happens:** click white text on a dark `z-index: -1` layer on such a page · edge case · **Effect:** the panel says "Poor contrast (1 to 1)" for text that reads fine
+**Why not fixed now:** found in the final QA of the Properties panel; the panel only misreports a number and nothing is written
+**Fix prompt:**
+> In `src/guest/bridge/inspect.ts` `stackedOf`, when the opaque element is `body` or `html` and the root has no fill of its own, keep reading the stack below it instead of stopping at that element. Add a row to the e2e contrast cases for a `z-index: -1` layer under a filled `body` with an unfilled `html`, expecting the layer's fill (or a decline), never the body's. Run `npm run check` and `npm run guest-check`.
+
+### KI-130: Properties panel: text outside its coloured parent's box, or on an unpainted parent, says "Good contrast" against the wrong fill
+🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`stackedOf`) · owner: backend-developer
+**What:** when text sits outside the box of its coloured parent (an absolute label above a dark card, a negative-margin heading), or the parent's fill is never painted (a `visibility: hidden` or `display: contents` parent, a block inside a filled inline), the chain still counts the parent's fill. White text on a black parent reads "Good contrast" while the text is really on white. Six shapes reproduced, each with the flag false and a black backdrop.
+**Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
+**Happens:** click such text on a page that uses one of those layouts · edge case · **Effect:** a wrong "Good contrast" number, so a real contrast problem goes unflagged
+**Why not fixed now:** found in the final QA of the Properties panel; the panel only misreports a number and nothing is written
+**Fix prompt:**
+> In `src/guest/bridge/inspect.ts` `stackedOf`, decline (the "can't be measured here" reason) when the first opaque chain element is missing from the stack at a sampled point. Add one e2e row for each of the six shapes (absolute label above a dark card, negative-margin heading, `visibility: hidden` parent, `display: contents` parent, block inside a filled inline, and a seventh of your choice if you find one) expecting a decline. Run `npm run check` and `npm run guest-check`.
+
+### KI-131: Properties panel: a small decoration on a parent makes every text part inside it decline contrast
+🟣 Minor · found 2026-12-21 · `src/guest/bridge/inspect.ts` (`pseudoLayer`) · owner: backend-developer
+**What:** a pseudo layer on a parent counts as "an effect in the way" however small it is. A 12 px dot on a list item or a 40 by 24 chip on a card makes every text part inside that parent say "Contrast can't be measured here: a picture, an effect or another layer changes how this text looks." 11 of 230 text parts on `rules/examples`; 15 to 37 percent on heavily decorated real pages.
+**Who:** the OpenChamber user styling text in Edit mode · **Seen:** visible in the Properties panel
+**Happens:** click text inside a parent with a small `::before` or `::after` decoration · common on decorated pages · **Effect:** no contrast number where one could be given
+**Why not fixed now:** found in the final QA of the Properties panel; the panel declines safely and nothing is written
+**Fix prompt:**
+> In `src/guest/bridge/inspect.ts`, in the chain check count a pseudo layer only when it is about as large as the part, or leave it to the five-point stack check. Add e2e rows for a 12 px dot on a list item and a 40 by 24 chip on a card, expecting a number, and keep the row for a pseudo layer that covers the text, expecting a decline. Run `npm run check` and `npm run guest-check`.
+
+### KI-132: Living page: a video still can come out as a blank frame
+🟣 Minor · found 2026-12-21 · `src/service/systems/living-examples.ts` (`planVideoStills`) · owner: backend-developer
+**What:** a video's still is drawn by headless Chrome from the video inlined in a fixed document, with scripts off, after the usual settle time. If the first frame has not been decoded by then, or the browser has no decoder for the video (an MP4 in a Chromium build without H.264), the picture is a black frame, and it is cached by the video's bytes, so it stays black until the video changes.
+**Who:** the OpenChamber user publishing a living page with videos · **Seen:** visible on the living page
+**Happens:** a large video, a slow machine, or a Chromium without proprietary codecs · rare to common depending on the browser · **Effect:** a black still instead of the first frame; nothing unsafe
+**Why not fixed now:** the still needs a frame-ready signal from the page, which runs with scripts off; the backend of WP-S-E shipped without it
+**Fix prompt:**
+> In `src/service/systems/living-examples.ts`, for a planned shot whose component starts with `asset:`, wait for the video element's `readyState >= 2` through CDP (`Runtime.evaluate` on the example page is allowed for our own document, never for agent HTML) or check the PNG for a single colour and answer `render-failed` instead of caching it. Add a test with a fake browser that answers a one-colour PNG. Run `npm run check` and `npm run guest-check`.
+
+### KI-133: Asset groups can't be saved in a system with no system.json, and the refusal talks about notes
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`planSave`) · owner: backend-developer
+**What:** a group save needs `system.json`. A system without one (only an agent-made folder with media files) answers 422 "system.json can't be read, so these notes can't be changed here. Ask the agent to fix it.", which is the right outcome but the wrong noun for groups.
+**Who:** the OpenChamber user grouping files in a system the agent never finished · **Seen:** visible as the save's error
+**Happens:** a system folder with media and no system.json · rare · **Effect:** the save is refused with a sentence about notes
+**Why not fixed now:** every system the app makes has system.json; found while writing the UI contract
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, give the `assetGroups` path its own sentence ("system.json can't be read, so the groups can't be changed here. Ask the agent to fix it.") and, when the file is absent and the stamp is null, create it as `{ "version": 1, "assetGroups": [...] }` like `withAssetEntries` does. Add both cases to `test/service/systems/asset-groups-routes.test.ts`. Run `npm run check` and `npm run guest-check`.
+
+### KI-136: The rail and a phone can't manage asset groups
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
+**What:** the rail (320 to 480 px) and a phone (which shows the rail's layout) draw no section detail, as for every other section, so groups, uploads and the cover choice are only on the full-screen page. The rail shows the compact cover and the Assets count, and its hint says where values are changed.
+**Who:** the OpenChamber user working from the rail or a phone · **Seen:** visible
+**Happens:** every time on the rail · common · **Effect:** one extra trip to the full-screen page
+**Why not fixed now:** the whole system page decides this for every section; changing it is a design call, not part of S5
+**Fix prompt:**
+> In `src/ui/systems/system-page.ts`, decide with the user whether the rail gets an Assets section detail (read only first: the cover and the groups' tiles, no menus). If yes, draw `assetsView.el` in compact mode with `locked` set to "Change groups in full screen." Add a scenario step in `test/ui/visual/scenarios/system-assets.mjs`. Run the four gates.
+
+### KI-137: No way to pick a different cover, or clear it
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` · owner: backend-developer, then ui-ux-developer
+**What:** the service derives the cover (the first picture of the group with the id `logos`, else the first logo) and stores no cover choice. "Use as cover" therefore moves the picture to the front of Logos, and the cover can't be cleared. The library card also can't show the cover logo, because `SystemSummary` carries none.
+**Who:** the OpenChamber user · **Seen:** visible
+**Happens:** whenever someone wants the cover to differ from the first logo, or none · occasional · **Effect:** the Logos group order doubles as the cover choice
+**Why not fixed now:** it needs a `cover` key in `system.json` and a summary field; found while building the UI against the contract
+**Fix prompt:**
+> Add `cover: { logo: string | null }` to `system.json` (`src/shared/system-json.ts`), read it in the service's `coverOf` (null means none, absent means the first Logos picture), and add `coverLogo` to `SystemSummary`. In the UI replace `useAsCover` in `src/ui/model/asset-groups-model.ts` with a `cover` field on the save, add "Clear cover" to the tile menu, and draw the logo on the library card (`system-plate.ts`). Run the four gates and `system-assets.mjs`.
+
+### KI-138: Tiles can't be dragged to a group or into a new order
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` · owner: ui-ux-developer
+**What:** moving a file, reordering files and reordering groups all go through menus (Move to, Move earlier or later, Move up or down), which satisfy the keyboard and touch rule. Dragging a tile onto a group would be quicker with a mouse.
+**Who:** the OpenChamber user with many files · **Seen:** visible
+**Happens:** every move · common · **Effect:** two steps where a drag would be one
+**Why not fixed now:** the menu route is complete and accessible; a drag adds drop targets that fight the file-drop zones
+**Fix prompt:**
+> In `src/ui/systems/asset-groups-view.ts` add pointer drag from a tile to a group section (reuse `moveItem`), keeping the menu as the alternative, with a drop highlight that differs from the file-drop one. Add a scenario step and keep the 1,000-asset p95 check green.
+
+### KI-139: Picture tiles come from a second read of the board
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-pictures.ts` · owner: backend-developer
+**What:** the service has no route that returns one asset file, so the panel reads the specimen board once more and takes the pictures out of it (as it does for icons). A picture the board didn't draw (over the board's limits) shows its kind mark instead of a picture, and a very large system makes that read slow.
+**Who:** the OpenChamber user with many or large pictures · **Seen:** visible
+**Happens:** a picture the board skips, or hundreds of pictures · occasional · **Effect:** a plain mark instead of a thumbnail
+**Why not fixed now:** a thumbnail route is a service change outside this task
+**Fix prompt:**
+> Add `GET /systems/:id/asset-thumb?file=` to `src/service/routes/` (path through `resolveInside`, picture types only, a cached 240 px PNG or the SVG itself), type it in `src/shared/api.ts`, and make `system-pictures.ts` ask it for the tiles in view instead of reading the board. Run the four gates and `system-assets.mjs`.
+
+### KI-140: Video and PDF uploads call the staged upload routes from the panel
+🟣 Minor · found 2026-12-21 · `src/ui/systems/media-upload.ts` · owner: backend-developer
+**What:** `uploadBinary` in `src/guest/service-client.ts` has no `purpose` argument, so the panel opens the staged upload itself (`POST /uploads` with `purpose: 'media'`, pieces, then the file). It works, but the piece size and base64 handling now live in two places.
+**Who:** maintainers · **Seen:** invisible
+**Happens:** never for users · rare · **Effect:** duplicated upload logic
+**Why not fixed now:** `src/guest/**` is outside the UI lane
+**Fix prompt:**
+> Add `uploadStaged(file, purpose, onProgress, shouldStop)` to `src/guest/service-client.ts` (pieces of `BASE64_CHUNK_BYTES`, deleting the upload on a stop or failure) and use it from `src/ui/systems/media-upload.ts`. Add a test in `test/guest/`. Run the four gates.
+
+### KI-141: The rail and a phone can't show the Files list or the component groups
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`paintPanel`) · owner: ui-ux-developer
+**What:** like the asset groups (KI-136), the Files list and the component groups are drawn only in the full-screen page. The rail and a phone show the counts ("12 components, 3 groups", the Assets count) and the hint says "To edit values, groups and files, open Design Chamber full screen".
+**Who:** the OpenChamber user in the rail or on a phone · **Seen:** visible
+**Happens:** every time on the rail · common · **Effect:** one trip to the full-screen page to clear a file or group a component
+**Why not fixed now:** the whole system page draws no section detail in the rail for every section; changing that is one design decision (see KI-136)
+**Fix prompt:**
+> Decide with the user whether the rail draws section detail (read only first). If yes, mount `filesUi.el` and `componentsView.el` in compact mode with `locked` set to the full-screen hint, and extend `railFlow` in `test/ui/visual/scenarios/system-files.mjs`.
+
+### KI-142: The Files total and the row sizes use different megabytes
+🟣 Minor · found 2026-12-21 · `src/ui/model/system-files-model.ts` (`totalsText`) · owner: ui-ux-developer
+**What:** the total counts megabytes of 1,048,576 bytes so "of 256 MB" is the real limit, while each row's size uses `fileSize` (1,000 bytes per kilobyte), so the rows add up to about 5% more than the total shows.
+**Who:** the OpenChamber user adding sizes up · **Seen:** visible
+**Happens:** a list with several MB of files · occasional · **Effect:** the sum doesn't match the total
+**Why not fixed now:** `fileSize` is shared with every other size on the page; changing its unit is a product call
+**Fix prompt:**
+> Decide whether the page counts sizes in 1,000 or 1,048,576 byte units. Then use one helper for `totalsText` and the row sizes in `src/ui/model/system-files-model.ts` and update `test/ui/system-files-model.test.ts`.
+
+### KI-143: Scrolling 1,000 files at CPU x4 sits close to the 20 ms line
+🟣 Minor · found 2026-12-21 · `src/ui/systems/files-view.ts` · owner: ui-ux-developer
+**What:** all 1,000 rows are in the DOM and `content-visibility: auto` keeps off-screen ones from painting. The frame interval p95 at CPU x4 is 18 to 20.5 ms (median of three passes in `system-files.mjs`), against 17.5 ms for the asset tiles, so it has little room on a slower machine.
+**Who:** the OpenChamber user with a very large system on a slow computer · **Seen:** visible
+**Happens:** scrolling the full list · rare · **Effect:** a slightly less smooth scroll
+**Why not fixed now:** the row content made no difference in tests (hiding icons, checkboxes or text changed nothing); a windowed list is a bigger change than this task
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` draw only the rows near the scroll position (a spacer for the rest) and keep picks, focus keys and select all working on the data, not the DOM. Re-run `DC_FILES_ONLY='^many-'` several times.
+
+### KI-160: A file with two dots in a row in its name can't be moved to the trash
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`trashPlaceForFile`) · owner: backend-developer
+**What:** the Files view lists `assets/media/logo..final.png` as movable, but Move to trash answers 500 "Something went wrong": the trash name keeps the `..`, and the run refuses any trash place containing `..`. Nothing moves.
+**Who:** the OpenChamber user clearing files the agent named oddly · **Seen:** visible as an error
+**Happens:** a name with `..` inside it · rare · **Effect:** that file can only be removed in the file manager
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts` `trashPlaceForFile`, collapse runs of dots in the stem to one (`.replace(/\.{2,}/g, '.')`) after the character swap. Turn the todo "a file with two dots in its name (logo..final.png) moves like any other" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-161: 100 files whose names differ only outside ASCII share one trash name
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`trashPlaceForFile`) · owner: backend-developer
+**What:** the trash name turns every character outside `[A-Za-z0-9._ -]` into `_`, so `一.png`, `丁.png` and so on all become `system.acme.assets.media._-<stamp>.png`. The run tries `-2` to `-99`; the 100th file has no place left, the whole move rolls back, and the answer is 409 "Another program is using this file", which is not why.
+**Who:** the OpenChamber user clearing many files with non-Latin names · **Seen:** visible as a wrong sentence
+**Happens:** 100 files in one move whose names differ only outside ASCII · rare · **Effect:** nothing moves, with a misleading sentence
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, pass the file's index in the request to `trashPlaceForFile` and put it in the stem (`…media._-3-<stamp>.png`, still matching `SYSTEM_TRASH_NAME`), so names never collide within one move. Turn the todo "100 files whose names differ only in letters outside ASCII move in one go" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-162: Undo of a trashed file fails when its emptied folder was removed meanwhile
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`runReverse`, case `trashed`) · owner: backend-developer
+**What:** moving `assets/media/old/x.png` to the trash leaves `assets/media/old/` empty. If the agent or the user removes that folder, Undo answers 500 with a sentence about a drive, because the move back has no folder to land in. The file stays safe in the trash.
+**Who:** the OpenChamber user undoing a move after tidying · **Seen:** visible as a wrong error
+**Happens:** Undo after the emptied folder is gone · rare · **Effect:** Undo fails; the file has to be fetched from `.trash` by hand
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts` `runReverse` case `trashed`, create the parent folders of `step.file` inside the system (through `run.resolve` and `ensureFolder` from `./assets.ts`, no links) before `movePlace`, and let `checkUndoGuards` accept a missing parent. Turn the todo "Undo brings a file back even when its emptied folder was removed meanwhile" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-163: An example naming a file with `?v=2` or `#part` after it doesn't count as a use
+🟣 Minor · found 2026-12-21 · `src/shared/system-files.ts` (`systemFileUsesOf`, `named`) · owner: backend-developer
+**What:** `<img src="../assets/media/q.png?v=2">` is read as a use of `assets/media/q.png?v=2`, which is no file, so `q.png` shows as unused and moves to the trash without the question.
+**Who:** the OpenChamber user clearing files · **Seen:** visible (a missing "Used by")
+**Happens:** an example that adds a query or a fragment to a file name · occasional · **Effect:** a used file moves without asking first (Undo brings it back)
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/shared/system-files.ts` `named`, stop each match at `?` or `#` (add them to both character classes, or cut the match there before `take`). Turn the todo "an example that names a file with ?v=2 or #part after it counts as a use" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-164: A file nobody may read answers 500 with its full path
+🟣 Minor · found 2026-12-21 · `src/service/systems/edits.ts` (`planTrash`, `runStep` case `trash`) · owner: backend-developer
+**What:** Move to trash reads the file once (for Undo). A file with mode 000 makes that read fail with EACCES, and the answer is 500 with a sentence that names the full path and doesn't say what to do.
+**Who:** the OpenChamber user with a file another program locked down · **Seen:** visible as an error
+**Happens:** an unreadable file in assets/ or sources/ · rare · **Effect:** a confusing sentence; nothing moves
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/service/systems/edits.ts`, map EACCES and EPERM on the trash read to 422 with a sentence in `src/shared/system-files.ts`: "<name> can't be read, so Design Chamber can't move it. Remove it in your file manager." (the file's name, never its path). Turn the todo "a file nobody may read (mode 000)…" in `test/service/systems/files-qa.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-165: A group can be named "Other", so the board shows two Other headings
+🟡 Nit · found 2026-12-21 · `src/shared/component-groups.ts` (`checkComponentGroups`, ~108), `src/shared/asset-groups.ts` (`checkAssetGroups`) · owner: backend-developer
+**What:** a component group (or an asset group) named "Other" in any case is accepted, and the virtual Other group of ungrouped entries shows after it with the same heading.
+**Who:** the OpenChamber user or the agent naming groups · **Seen:** visible
+**Happens:** a group named Other · rare · **Effect:** two headings that read the same
+**Why not fixed now:** found in QA round 1 of WP-S-F; the round fixed finding 1 only
+**Fix prompt:**
+> In `src/shared/component-groups.ts` and `src/shared/asset-groups.ts`, refuse a name whose key (`assetGroupNameKey`) equals `assetGroupNameKey(OTHER_GROUP_NAME)` in the check, with "Other is kept for what no group holds. Choose another name.", and leave it out with a problem in the readers. Turn the todo "a group named Other…" in `test/shared/component-groups.test.ts` into a real test. Run `npm run check` and `npm run guest-check`.
+
+### KI-166: A build from before Files drops the trash ledger line and its Undo record
+🔵 FYI · found 2026-12-21 · `src/service/systems/edits-file.ts` · owner: backend-developer
+**What:** an older build reading `.chamber/edits.json` doesn't know the `system-file-trash` ledger kind or the `trashed` Undo step, so after a downgrade those entries are dropped: the agent isn't told, and that Undo is gone. The files stay in the trash.
+**Who:** someone who downgrades Design Chamber within 30 minutes of a move · **Seen:** invisible until Undo
+**Happens:** a downgrade · rare · **Effect:** no Undo for that move after the downgrade
+**Why not fixed now:** older builds can't be changed; noted for the release notes
+**Fix prompt:**
+> None needed in code. Add a line to the release notes: "Undo of a Move to trash in a design system's Files needs this version or newer."
+
+### KI-167: Written component groups change the Components fingerprint for an older build
+🔵 FYI · found 2026-12-21 · `src/shared/system-json.ts` (`sectionFingerprints`) · owner: backend-developer
+**What:** once groups are written, they are part of the Components fingerprint. An older build ignores them, computes the old fingerprint, and may show Components as not reviewed until reviewed again.
+**Who:** someone who downgrades after grouping components · **Seen:** visible as Not reviewed
+**Happens:** a downgrade after a group save · rare · **Effect:** one review to redo
+**Why not fixed now:** the newer build must see group changes; older builds can't be changed
+**Fix prompt:**
+> None needed in code. Mention it with KI-166 in the release notes.
+
+### KI-168: In a system too large to keep a version, an 11th change within 30 minutes drops the first move's Undo
+🟣 Minor · found 2026-12-21 · `src/service/edits/file.ts` (`pruneUndo`), `src/service/systems/edits-file.ts` (`appendSystemEdit`) · owner: backend-developer
+**What:** a system keeps Undo for its 10 most recent changes (`USER_UNDO_KEEP`) within 30 minutes. A Move to trash with no version says "Undo covers the latest move for 30 minutes", but the 11th move (or Undo) inside those 30 minutes prunes the oldest record by count. The records are also dropped when `.chamber/edits.json` reaches `SYSTEM_EDITS_FILE_MAX_BYTES` (1 MiB): a system.json of 216,000 characters keeps only 3 Undo records after 5 moves of used files (QA round 3). The file stays in `<root>/.trash`; the font, logo, icon and group entries that move took out of system.json can't come back, because there is no version either.
+**Who:** the OpenChamber user clearing many files, one at a time, out of a system over 1,000 files or 100 MB · **Seen:** visible when Undo says it is gone
+**Happens:** 11 or more changes to one oversized system within 30 minutes, then Undo of the first · occasional · **Effect:** a used file's system.json entries are lost; the file itself is safe in the trash
+**Why not fixed now:** keeping those records past the count lets `.chamber/edits.json` grow by up to 262,144 characters of system.json per move; it needs a byte budget, not just an exemption
+**Fix prompt:**
+> In `src/service/systems/edits-file.ts`, give `appendSystemEdit` a system-only prune: within `USER_UNDO_TTL_MS`, records holding a `trashed` step made with no version (add `unversioned: true` to the record, parsed as optional) are kept past `USER_UNDO_KEEP` while the serialized file stays under the edits file cap; when the cap would be passed, refuse the next move with "Undo the earlier moves or wait, then try again." instead of dropping a promised Undo. Also refuse a move when appending its record would drop an unexpired record that holds a `trashed` step. Add a test with 12 moves in a system over 1,000 files and one with 5 moves of used files in a 216,000 character system.json. Run `npm run check` and `npm run guest-check`.
+
+
+### KI-169: A message about several entries carries one entry in its route and the rest as text
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`askBar` `onSend`), `src/shared/api.ts` (`SystemPromptBody`) · owner: backend-developer
+**What:** Ask about this puts one chip per row in the ask bar (up to 10). `SystemPromptBody.entry` holds one key, so the first chip is sent as `entry` and the others as a last line of the message, "Also about these entries: token:--a, type:body". The service doesn't describe those extra entries to the agent the way it does the first, and the ask bar's character counter doesn't count that line.
+**Who:** the OpenChamber user asking about several rows at once · **Seen:** invisible (the agent still gets every key)
+**Happens:** two or more chips on one message · occasional · **Effect:** the first entry gets the service's full description, the others only their keys
+**Why not fixed now:** an `entries` list on the route is a change to a WP0 file (`src/shared/api.ts`) and to the prompt builder
+**Fix prompt:**
+> Add `entries?: string[]` (up to 10, each `BOARD_ENTRY_PATTERN`) to `SystemPromptBody`, describe each in the ask prompt like `entry`, then send every chip's key in `onSend` in `src/ui/systems/system-page.ts` and delete `moreEntriesLine`.
+
+### KI-170: Files, groups and sections ask with a typed line, not a chip
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (`askAbout`) · owner: ui-ux-developer
+**What:** a token, type, component, note, pattern, brand, font, logo or icon row has a board entry key, so Ask about this gives it a chip. A file, an asset group, a component group and a section have no key (`BOARD_ENTRY_PATTERN` has none for them), so they still put "About mark.svg in Acme: " in the box.
+**Who:** the OpenChamber user · **Seen:** visible
+**Happens:** every time on those four · common · **Effect:** two looks for the same action
+**Why not fixed now:** a chip with no key can't be sent as `entry`; the route needs a new key kind first
+**Fix prompt:**
+> Decide with the architect how a file or a group is named to the agent (a `file:` and `group:` entry kind in `BOARD_ENTRY_PATTERN` and the prompt builder), then give those rows chips in `askAbout`.
+
+### KI-171: A batch of uploads reads the system every 10 files, not only at the end
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts` (`startNext`) · owner: ui-ux-developer
+**What:** a finished upload used to read the system and its board again after every file (100 pictures took 52 s on the fake). It now reads once when the queue is empty and once every 10 files, so the pictures appear as they land. A 100 file batch still reads the system 10 times.
+**Who:** the OpenChamber user adding a long batch · **Seen:** visible (a slower finish)
+**Happens:** a batch of 50 or more files · rare · **Effect:** a few seconds more than one read at the end
+**Why not fixed now:** a single read at the end hides finished files until the last one lands, which reads worse than the extra reads
+**Fix prompt:**
+> Draw the finished uploads as "Added" rows in `src/ui/systems/asset-groups-view.ts` and read the system once when the queue is empty, then set `BATCH_RELOAD_EVERY` to a very large number and re-run the 100 file check in `qa-p5-ui-attacks.mjs`.
+
+### KI-173: Scrolling back over pictures that already loaded costs more than the first scroll
+🟣 Minor · found 2026-12-21 · `src/ui/systems/asset-groups-view.ts`, `src/ui/styles/system-assets.css` (`.dc-ag-tile`) · owner: ui-ux-developer
+**What:** with 1,000 pictures at CPU x4, a first scroll down the asset tiles holds a frame interval p95 of 17.5 ms. Scrolling back up over tiles whose pictures have loaded gives 30 to 75 ms. `system-assets.mjs` now scrolls further down in each of its three passes so it measures the first scroll, which is what a user does most.
+**Who:** the OpenChamber user with a very large system on a slow computer · **Seen:** visible
+**Happens:** scrolling up through a list of several hundred loaded pictures · rare · **Effect:** a choppy scroll
+**Why not fixed now:** the cost is in drawing tiles that already hold a decoded picture, which needs a windowed list or smaller thumbnails (S-E scope)
+**Fix prompt:**
+> In `src/ui/systems/asset-groups-view.ts` unload the picture of a tile that has been far off screen for a while (the observer already loads near ones), or draw only the tiles near the scroll position. Check with a scenario pass that scrolls to the end and back up.
+
+### KI-174: Files coming back after the empty state drops focus to the page
+🟣 Minor · found 2026-12-21 · `src/ui/systems/files-view.ts` (`paint`, ~701-709) · owner: ui-ux-developer
+**What:** when every file leaves, `paint()` puts focus on the empty-state message. If the agent adds a file while you are looking, the list comes back, the message is hidden and focus drops to the page; only Undo hands it back.
+**Who:** keyboard users · **Seen:** visible (the next Tab starts at the top)
+**Happens:** the Files list is empty with the keyboard on its message and the agent adds a file · rare · **Effect:** focus is lost to the page
+**Why not fixed now:** found in QA round 3 of PR 5's design system UI; the common refresh paths keep focus
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` `paint()`, when the message had focus and the list is now shown, focus the search input. Add a check that seeds a file after the empty state has the keyboard and expects focus in the Files list. Run `npm run check` and `npm run guest-check`.
+
+### KI-175: Removing a chip the agent dropped does not move focus off its ×
+🟣 Minor · found 2026-12-21 · `src/ui/components/ask-bar.ts` (`removeSelections`, ~283-288) · owner: ui-ux-developer
+**What:** `removeSelections` drops chips without moving focus, unlike `removeExtra`. A keyboard user on a chip's × when the agent removes that entry lands on the page.
+**Who:** keyboard users · **Seen:** visible (focus ring gone)
+**Happens:** the agent removes an entry while focus is on that chip's × · rare · **Effect:** the next Tab starts at the top of the page
+**Why not fixed now:** found in QA round 3 of PR 5's design system UI
+**Fix prompt:**
+> In `src/ui/components/ask-bar.ts` `removeSelections`, when the focused element left the DOM, focus the ask box, as `removeExtra` does. Add a check with the keyboard on the × of the chip the agent removes. Run `npm run check` and `npm run guest-check`.
+
+### KI-176: An index-keyed chip follows its index after the agent deletes an entry above it
+🟣 Minor · found 2026-12-21 · `src/shared/system-board.ts` (~60-65, ~76-78), `src/ui/systems/system-page.ts` (~400) · owner: ui-ux-developer
+**What:** a chip for a logo, font, icon or pair is keyed by its index (`logo:N`, `font:N`, `icon:N`, `pair:N`) and the gone check only tests that the index is in range. With chip `logo:2` attached, deleting logo 1 leaves the chip with its old name pointing at a different logo. Pre-existing for one chip, wider with several.
+**Who:** the user attaching chips to logos, fonts, icons or pairs while the agent edits the system · **Seen:** visible when the entry at that index has a different name
+**Happens:** the agent deletes an entry above an attached one · rare · **Effect:** the message carries a different entry's key
+**Why not fixed now:** pre-existing for one chip and wider with several; the fix needs a label check or stable keys
+**Fix prompt:**
+> On reload in `src/ui/systems/system-page.ts` (~400), compare each chip's label with `entryLabel(next, key)` and drop the chip when the name changed, or key logos, fonts, icons and pairs by file in `src/shared/system-board.ts`. Add a check that attaches `logo:2`, deletes logo 1 and expects the chip gone or still naming the same logo. Run `npm run check` and `npm run guest-check`.
+
+### KI-177: The canvas wall on a phone on its side leaves the wall 119 px of 390
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (wall chrome, minimap), `src/ui/wall/**` · owner: ui-ux-developer
+**What:** at 844 x 390 (coarse pointer) the canvas wall's chrome (header, Checks, build strip, the ask bar, the toolbar) takes most of the height, so the wall itself is about 119 px tall, and the minimap covers about a third of it. Pre-existing, the same on the base of PR 5; the design system page got its landscape fix in this PR, the wall did not.
+**Who:** phone users holding the phone sideways on a canvas · **Seen:** visible (a thin strip of wall, the minimap over it)
+**Happens:** any canvas opened on a window under 480 px high that is wider than tall, a common phone pose · **Effect:** the wall cannot be read or panned comfortably; the user turns the phone upright
+**Why not fixed now:** it is outside PR 5's design system page and needs its own pass on the wall chrome
+**Fix prompt:**
+> In `src/ui/wall/` and its styles, add a `@media (max-height: 480px) and (min-aspect-ratio: 1/1)` block that follows `src/ui/styles/system-compact.css`: dock the toolbar into one strip, shut the ask bar until Ask is tapped (opens as one row), fold the build strip into the header, hide the minimap or cut it to a small corner square, and give the wall at least 60% of the window height. Add a scenario at 844x390, 667x375 and 932x430 (coarse, dark and light) that asserts the wall is at least 200 px tall, the minimap under 20% of it and every target 44 px. Run `npm run check` and `npm run guest-check`.
+
+### KI-178: Touch targets on the design system page and the canvas wall are under 44 px
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-syspg-row`, `.dc-syspg-area-head`, `.dc-bc-headbtn`, `.dc-syspg-title`, wall Checks badge, the design system chip, pins) · owner: ui-ux-developer
+**What:** on a phone and tablet the section rows and area heads in the rail are 32 px high, the Comments head is 32 px, the system title is 71 x 23, the wall's Checks badge is 33 x 26, the Design system chip is 26 x 26 and the comment pins are 18 x 18. Older code; only the full-page phone layout (620 px and under) raises the rows to 44 px.
+**Who:** touch users · **Seen:** visible (small targets, near misses)
+**Happens:** any tap on those controls with a finger · **Effect:** missed taps on the controls that open sections, comments and checks
+**Why not fixed now:** older code across several screens; one change to the shared sizes is better than many local ones
+**Fix prompt:**
+> In `src/ui/styles.css` raise the listed controls to `min-height: var(--dc-touch)` under `[data-dc-pointer='coarse']` (rows, area heads, the Comments head, the title button, the Checks badge, the Design system chip) and give pins a 44 px hit area with `::after` or padding while the dot stays 18 px. Add a scenario that walks the rail and the wall on a coarse pointer and fails for any visible button, link or input under 43.5 px. Run `npm run check` and `npm run guest-check`.
+
+### KI-179: The Ask bar with ten chips cuts its rows and shows literal angle brackets
+🟣 Minor · found 2026-12-21 · `src/ui/components/ask-bar.ts`, `src/ui/styles.css` (`.dc-ask-extra`, `.dc-ask-chip`) · owner: ui-ux-developer
+**What:** with ten entries attached, the first chip sits alone on its row and is bigger than the rest, the box of the others scrolls inside so rows are cut half way, and the token chip shows its tag with literal angle brackets.
+**Who:** users asking about many entries at once · **Seen:** visible
+**Happens:** ten chips attached · **Effect:** looks broken, and the cut rows are hard to read and remove
+**Why not fixed now:** found in the browser test of PR 5; the ten-chip case is rare and the message still carries every key
+**Fix prompt:**
+> In `src/ui/components/ask-bar.ts` render the first chip with the same class and size as the others, show the token tag without the angle brackets, and let the chip box grow to about four rows before it scrolls, cut on a whole row. Add a check with ten chips at the rail 320 and the page 1400 that every chip has the same height. Run `npm run check` and `npm run guest-check`.
+
+### KI-180: The green Undone and Saved banners push the stage down 42 to 80 px
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (notices), `src/ui/styles.css` (`.dc-notices`) · owner: ui-ux-developer
+**What:** when a save or an Undo finishes, a banner is added above the body and the whole stage, including the board under the user's pointer, moves down 42 to 80 px, and moves up again when the banner goes.
+**Who:** users who save or undo, then keep working on the board · **Seen:** visible (a jump)
+**Happens:** after Save, Undo or a move to trash · **Effect:** layout shift while pointing at something
+**Why not fixed now:** found in the browser test of PR 5; a fix changes how every banner on the page is placed
+**Fix prompt:**
+> Draw the success banners as an overlay (position absolute inside the page, with a slot of its own) or reserve their height while they show, so the stage does not move. Add a check that measures the board's top before and during a banner. Run `npm run check` and `npm run guest-check`.
+
+### KI-181: The lone More button in the 390 px header sits alone on its own row with low contrast
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-syspg-top`, `.dc-syspg-tools`) · owner: ui-ux-developer
+**What:** on the 390 px page the toolbar wraps under the title and the three-dot button ends up alone on its own row, in a muted colour that is hard to see.
+**Who:** phone users on the design system page · **Seen:** visible
+**Happens:** a 390 px full-screen page with a system that has few toolbar buttons · **Effect:** a wasted row and a control that is easy to miss
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> In `src/ui/styles.css` (`@media (max-width: 620px)`) keep More on the title's row (`flex-wrap: nowrap` on the title wrap, the rest of the toolbar wrapping under it) and give the icon the normal foreground colour. Add a check at 390 px that More shares a row with the title and its contrast is at least 4.5:1. Run `npm run check` and `npm run guest-check`.
+
+### KI-182: The sticky Comments bar takes about 130 px of the 360 px panel and covers the heading of the section you scroll to
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-bc`), `src/ui/systems/board-pins.ts` · owner: ui-ux-developer
+**What:** on the full-screen page the Comments bar sticks above the panel with its head, its list and its hint, about 130 px of a 360 px panel, and a section heading scrolled to the top sits behind it.
+**Who:** users reading a section on the page · **Seen:** visible
+**Happens:** scrolling to a section with the Comments bar open or holding comments · **Effect:** the heading is hidden and the panel is cramped
+**Why not fixed now:** found in the browser test of PR 5; the bar is shared with the rail
+**Fix prompt:**
+> Collapse the Comments bar to its head line by default on the page when it holds no open comment, cap its body at 30% of the panel, and give the section headings `scroll-margin-top` equal to the bar's height. Add a check that scrolls to a section and finds its heading under the bar's bottom edge. Run `npm run check` and `npm run guest-check`.
+
+### KI-183: Files and asset groups use only about 300 px of the 1400 px stage
+🟣 Minor · found 2026-12-21 · `src/ui/styles/system-files.css`, `src/ui/styles/system-assets.css` · owner: ui-ux-developer
+**What:** the Files list and the asset groups live in the 360 px side panel at 1400 px, so about 300 px of content is used while the stage beside it shows the board.
+**Who:** users managing many files or groups on a wide screen · **Seen:** visible
+**Happens:** Assets on a wide page · **Effect:** long lists and small tiles where room is free
+**Why not fixed now:** found in the browser test of PR 5; a wider layout is a design decision
+**Fix prompt:**
+> On the page at 1100 px and wider let the Assets section take the stage (the board steps aside, as the Screens view does) so the files list and the groups can use 700 px or more. Add a scenario at 1400 that checks the list width and that the board comes back on leaving Assets. Run `npm run check` and `npm run guest-check`.
+
+### KI-184: A persistent orange outline stays on the Inter 400 normal font card
+🟣 Minor · found 2026-12-21 · `src/ui/styles/system-assets.css` (font cards) · owner: ui-ux-developer
+**What:** the font card for Inter 400 normal keeps an orange outline in the Fonts group even when nothing is focused or selected.
+**Who:** users looking at the fonts group · **Seen:** visible
+**Happens:** Assets with fonts · **Effect:** it looks like a selection that is not there
+**Why not fixed now:** found in the browser test of PR 5; the cause is not clear yet
+**Fix prompt:**
+> Find why the card matches a focus or selected rule when nothing is focused (check `:focus-within` and `[aria-current]` on the font card in `src/ui/styles/system-assets.css` and `asset-groups-view.ts`) and remove it. Add a check that no font card has an outline while the page has no focus. Run `npm run check` and `npm run guest-check`.
+
+### KI-185: The delete-wall dialog stacks two notices that use about 80 px
+🟣 Minor · found 2026-12-21 · `src/ui/wall/**`, `src/ui/styles.css` (dialog notices) · owner: ui-ux-developer
+**What:** deleting a wall shows two banners one on top of the other inside the dialog, about 80 px together, before the question the user has to answer.
+**Who:** users deleting a wall · **Seen:** visible
+**Happens:** deleting a wall that holds screens · **Effect:** the question is pushed down and the dialog is taller than it needs to be
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> Merge the two notices into one sentence under the dialog title, or move the lesser one into the body text, so the dialog's question and buttons show in the first 240 px. Add a check on the dialog's height at the rail 320. Run `npm run check` and `npm run guest-check`.
+
+### KI-186: The rail Walls sheet is 780 px tall for two rows
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (the Walls sheet) · owner: ui-ux-developer
+**What:** the rail's Walls sheet opens at 780 px high with only two rows in it, so most of it is empty space.
+**Who:** rail users with few walls · **Seen:** visible
+**Happens:** opening the Walls sheet in the rail · **Effect:** a sheet that covers the rail for no reason
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> Size the sheet to its content with a maximum of 70% of the rail's height, as the other sheets do. Add a check with two rows that the sheet is under 400 px tall. Run `npm run check` and `npm run guest-check`.
+
+### KI-187: The rail build strip covers the first board's label
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-build`, rail wall) · owner: ui-ux-developer
+**What:** while the agent writes, the build strip floats over the top of the rail and hides the label of the first board.
+**Who:** rail users while the agent builds · **Seen:** visible
+**Happens:** the agent building a canvas with the rail open · **Effect:** the first board's name cannot be read until the strip goes
+**Why not fixed now:** found in the browser test of PR 5; the strip floats on purpose, the first board sits under it
+**Fix prompt:**
+> Reserve a row for the strip in the rail wall while it shows, or push the first board's label down by the strip's height. Add a check that the strip and the first label do not overlap at the rail 320 and 480. Run `npm run check` and `npm run guest-check`.
+
+### KI-188: The rail 320 Properties sheet leaves the wall about 110 px and the selection box sits on the sheet's top border
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (Properties sheet, rail) · owner: ui-ux-developer
+**What:** with the Properties sheet open at 320 px the wall above it is about 110 px tall, and the selection box of the chosen element is drawn on the sheet's top border.
+**Who:** rail users editing properties · **Seen:** visible
+**Happens:** Properties open on a 320 px rail · **Effect:** hard to see what is being edited
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> Cap the sheet at 55% of the rail height and scroll the wall so the selected element is centred in the space above the sheet while it is open. Add a check at 320 that the wall keeps 200 px and the selection box is whole above the sheet. Run `npm run check` and `npm run guest-check`.
+
+### KI-189: Context menus open flush with the right edge of the window
+🟣 Minor · found 2026-12-21 · `src/ui/components/kit.ts` (`attachMenu`, popup placement) · owner: ui-ux-developer
+**What:** a menu opened from a control near the right edge touches the edge of the window with no margin.
+**Who:** users of menus near the right edge · **Seen:** visible
+**Happens:** opening a menu from the rightmost control · **Effect:** looks cramped and the menu's border is cut by the edge on some displays
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> In the popup placement of `src/ui/components/kit.ts` keep at least `var(--dc-s2)` between the menu and every window edge. Add a check that opens a menu from the rightmost button at 320 and 1400 and measures the gap. Run `npm run check` and `npm run guest-check`.
+
+### KI-190: The 1,000-file perf figure is close to its 20 ms budget
+🟣 Minor · found 2026-12-21 · `test/ui/visual/scenarios/system-files.mjs` (the many-files run), `src/ui/systems/files-view.ts` · owner: ui-ux-developer
+**What:** scrolling 1,000 files at CPU x4 measured 19.3 ms at the 95th percentile against a 20 ms budget, so a slower machine would fail the check or drop frames.
+**Who:** users with a very large Files list on a slow device, and the visual harness on a loaded machine · **Seen:** invisible today, a flaky check later
+**Happens:** a list near 1,000 files on a slow CPU · **Effect:** a check that fails on a busy machine, or a list that scrolls in jumps
+**Why not fixed now:** inside the budget today; a safer margin needs a windowed list
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` draw only the rows near the scroll position (a windowed list with a spacer), keeping `content-visibility` as the fallback. Re-run the many-files check at CPU x4 and expect under 12 ms at the 95th percentile. Run `npm run check` and `npm run guest-check`.
+
+### KI-191: On touch, Up and Home can leave the focused file row under the Files bar
+🟣 Minor · found 2026-12-22 · `src/ui/styles/system-sticky.css:49` · owner: ui-ux-developer
+**What:** the rows keep a scroll margin of one row (`var(--dc-touch) + var(--dc-s4)`), but the bar that sticks over the list while files are ticked is two rows tall.
+**Who:** keyboard users on a touch device with files ticked · **Seen:** visible
+**Happens:** pressing Up or Home in a long Files list · edge case · **Effect:** the focused row is hidden or half hidden behind the bar
+**Why not fixed now:** needs a keyboard on a touch device; found in the QA of the PR 5 fixes
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` call `clearOfBar` for the row that takes focus (or set the rows' `scroll-margin-top` from the bar's measured height). Add a check to `test/ui/visual/scenarios/qa-p5fix.mjs` that ticks a file, presses Home on a long list at a touch size and finds the focused row below the bar. Run `npm run check` and `npm run guest-check`.
+
+### KI-192: On a phone on its side, Ask does nothing on an old version and doesn't say why
+🟣 Minor · found 2026-12-22 · `src/ui/systems/system-page.ts` (the Ask button in the header) · owner: ui-ux-developer
+**What:** while an old version is on show the message box is disabled. Ask only focuses the box, which can't take focus, so the box never opens and its reason is never seen.
+**Who:** phone users looking at an old version · **Seen:** visible
+**Happens:** tapping Ask on a phone on its side while viewing a version · rare · **Effect:** a button that seems broken
+**Why not fixed now:** found in the QA of the PR 5 fixes
+**Fix prompt:**
+> Disable the Ask button while a version is on show and give it `ASK_OFF_VIEWING` as its title, or show that sentence in a toast when it is pressed. Add a check in `test/ui/visual/scenarios/system-compact.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-193: With open comments the upright rail shows no whole section row
+🟣 Minor · found 2026-12-22 · `src/ui/styles.css` (`.dc-bc`, the rail) · owner: ui-ux-developer
+**What:** the comments list may take half the panel, so at 320 x 700 and 390 x 844 no section row is fully visible while a system has open comments.
+**Who:** rail and phone users with open comments · **Seen:** visible
+**Happens:** opening a system with comments, such as the harness's Harbor · common once comments exist · **Effect:** the sections have to be scrolled to before any can be picked
+**Why not fixed now:** found in the QA of the PR 5 fixes; the sideways phone is fixed
+**Fix prompt:**
+> In `src/ui/styles/system-compact.css` cap or fold the comments list in the upright rail so at least two whole section rows show at 320 x 700 and 390 x 844 with Harbor, keeping Send comments reachable. Add the check to `test/ui/visual/scenarios/system-compact.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-194: Ticking a file past the limit of 100 says nothing on screen deep in the list
+🟣 Minor · found 2026-12-22 · `src/ui/systems/files-view.ts` (`pick`) · owner: ui-ux-developer
+**What:** the box unticks itself and the reason is written in the message above the list, which may be hundreds of rows away.
+**Who:** users picking more than 100 files by hand · **Seen:** visible as a tick that won't stick
+**Happens:** ticking a 101st file · rare · **Effect:** looks like a broken checkbox
+**Why not fixed now:** noticed while fixing the refused move; scrolling away from the row being ticked needs a choice between that and a message in the bar
+**Fix prompt:**
+> Show the cap sentence in the Files bar (which is stuck on screen whenever files are ticked) instead of, or as well as, above the list. Add a check that ticks 101 files and finds the sentence on screen. Run `npm run check` and `npm run guest-check`.
+
+### KI-195: On a phone on its side, two warnings leave the section list almost no room
+🟣 Minor · found 2026-12-22 · `src/ui/styles/system-compact.css` (the landscape block) · owner: ui-ux-developer
+**What:** at 667 x 375 a repo system with two warnings keeps the review buttons on screen, but the list under them is about 80 px tall, so only the Sections heading shows at first.
+**Who:** phone users on a repo system that has warnings · **Seen:** visible
+**Happens:** turning the phone on its side while warnings are up · rare · **Effect:** the sections have to be scrolled a row at a time
+**Why not fixed now:** found while keeping the review on screen
+**Fix prompt:**
+> On a short wide window show one warning with its "+N more" toggle (fold the second too) so the list keeps at least two rows at 667 x 375. Extend the repo case in `test/ui/visual/scenarios/qa-p5fix.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-196: Escape during a mouse drag of a board's width handle does not cancel
+🟣 Minor · found 2026-12-22 · `src/ui/wall/feature-sizes.ts` (`makeHandle`) · owner: ui-ux-developer
+**What:** the handle hears Escape only while it has focus, and pressing it with the mouse does not give it focus.
+**Who:** people resizing a responsive board with the mouse · **Seen:** visible
+**Happens:** pressing Escape while the button is still held · rare · **Effect:** the drag goes on and the new width is saved on release
+**Why not fixed now:** found in the last browser check of PR 5; the old width is one more drag or an Undo away
+**Fix prompt:**
+> In `makeHandle` (`src/ui/wall/feature-sizes.ts`) listen for Escape on the document from `pointerdown` until the drag ends, call `finish(false)`, release the pointer capture and stop the key there so nothing else closes. Remove the listener in `finish`. Add a check to `test/ui/visual/scenarios/canvas-sizes.mjs`: drag, press Escape, release, and the width is unchanged. Run `npm run check` and `npm run guest-check`.
+
+### KI-197: Enter that accepts a composed word also saves a wall, size or group name
+🟣 Minor · found 2026-12-22 · `src/ui/systems/asset-groups-view.ts:225`, `src/ui/systems/component-groups-view.ts:185`, `src/ui/wall/feature-walls.ts:334`, `src/ui/wall/wall-strip.ts:155`, `src/ui/wall/size-dialogs.ts:226` and `:302` · owner: ui-ux-developer
+**What:** these name fields save on Enter without looking at `isComposing`.
+**Who:** people typing names with an input method (Japanese, Chinese, Korean) · **Seen:** visible
+**Happens:** pressing Enter to accept a word · every time with such a keyboard · **Effect:** the name is saved and the field closes before the person has finished
+**Why not fixed now:** found in the last browser check of PR 5; renaming again puts it right
+**Fix prompt:**
+> In each keydown handler listed, return early when `event.isComposing || event.keyCode === 229`, as `src/ui/whiteboard/text-editor/text-editor.ts` does. Add one harness check per surface: an Enter with `isComposing: true` saves nothing. Run `npm run check` and `npm run guest-check`.
+
+### KI-472: In a narrow panel the top row's title can cover a note placed above it
+🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts:471` (`placeHead`) · owner: ui-ux-developer
+**What:** the top row's title may use all the free space above the row, and that space is judged from the boards only. A note sitting there is not counted, so zoomed far out the title is drawn over it.
+**Who:** people looking at a canvas in the side panel, with a note above a titled first row · **Seen:** visible
+**Happens:** a six-step flow with a note 520 px above it, at Fit in a 480 px panel, or two to four presses of + at 320 px · **Effect:** the title and the tiny note overlap; zooming in separates them. The full page is fine
+**Why not fixed now:** the note is too small to read at those zooms; found in the QA of the last PR 5 changes
+**Fix prompt:**
+> In `placeHead` (`src/ui/wall/board-set.ts`) take the notes' boxes (`arrangement.placement.notes`) into account for the top row: when a note lies above the row and within the title's width, keep the room under that note, not the whole space up to the wall's edge. `DC_QA_NOTES=1 DC_QA_ONLY=head node test/ui/visual/shoot.mjs qa-p5last --out <folder>` is red today and must be green; then drop the `NOTES` switch from the scenario. Run `npm run check` and `npm run guest-check`.
 
 ### KI-450: A slow but healthy load shows "This didn't load" after 12 s, then recovers (issue #54)
 🔵 FYI, a documented change · found 2026-12-21 · `src/ui/wall/frame-slot.ts`, `src/ui/model/wall-model.ts` · owner: ui-ux-developer

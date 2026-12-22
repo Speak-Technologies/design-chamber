@@ -89,17 +89,34 @@ describe('classifyRef (pure containment)', () => {
 });
 
 describe('bundleDocument', () => {
+  test('data-dc-src (Phase 4 AD-H3): render marks each inlined sheet with its design-relative path, export never does', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await tmp.writeDesign('wall', {
+      'screens/home.html': '<html><head><link rel="stylesheet" href="../system/base.css"><link rel="stylesheet" href="../css/a&b.css"><link rel="stylesheet" href="https://cdn.example.com/x.css"></head><body></body></html>',
+      'system/base.css': 'p{color:navy}',
+      'css/a&b.css': 'p{margin:0}',
+    });
+    const rendered = await bundle(tmp, 'wall', 'screens/home.html');
+    assert.ok(rendered.html.includes('<style data-dc-src="system/base.css">p{color:navy}</style>'), rendered.html);
+    assert.ok(rendered.html.includes('<style data-dc-src="css/a&amp;b.css">p{margin:0}</style>'), 'the path is escaped for the attribute');
+    assert.equal((rendered.html.match(/data-dc-src=/g) ?? []).length, 2, 'a remote sheet is not marked');
+    const exported = await bundle(tmp, 'wall', 'screens/home.html', 'export');
+    assert.ok(!exported.html.includes('data-dc-src'), 'an export stays clean');
+    assert.ok(exported.html.includes('<style>p{color:navy}</style>'));
+  });
+
   test('inlines stylesheets through the @import chain with url() fonts and images', async (t) => {
     const tmp = await useTmpRoot(t);
     await writeFixture(tmp);
     const result = await bundle(tmp, 'art', 'index.html');
 
-    assert.ok(!result.html.includes('assets/main.css'), 'the stylesheet link is gone');
+    assert.ok(!result.html.includes('href="assets/main.css"'), 'the stylesheet link is gone');
     assert.ok(!result.html.includes('<link rel="stylesheet"'), 'both stylesheet links became <style>');
     assert.ok(result.html.includes('@font-face'), 'the @imported sheet is inlined');
     assert.ok(result.html.includes(`data:font/woff2;base64,${Buffer.from('not really woff but bytes').toString('base64')}`), 'the font became a data URL');
     assert.ok(result.html.includes(`data:image/png;base64,${RED_PNG_B64}`), 'the CSS image became a data URL');
-    assert.ok(result.html.includes('<style media="print">'), 'the media attribute survives');
+    assert.ok(result.html.includes('<style data-dc-src="assets/print.css" media="print">'), 'the media attribute survives, beside the sheet\'s source (AD-H3)');
+    assert.ok(result.html.includes('<style data-dc-src="assets/main.css">'), 'a rendered sheet names the file it came from');
     assert.ok(result.html.includes('@page{margin:1cm}'), 'the second sheet is inlined too');
     assert.ok(result.external.includes('https://cdn.example.com/bg.png'), 'the remote CSS background is reported external');
     // The favicon became a data URL as well.

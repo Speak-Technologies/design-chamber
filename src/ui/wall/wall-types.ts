@@ -36,6 +36,13 @@ export type WallOptions = {
   /** Screen px of the wall's bottom edge something covers: the rail's Tweaks sheet, which leaves the wall live above it. */
   coveredBottom?: () => number;
   initialCamera: Camera | null;
+  /**
+   * Walls (Phase 4 AD-C4): the id of the wall that is open, read on every layout. The wall is fed only that wall's screens
+   * (`model/walls-model.ts` `scopeDetail`); this names the wall the arrangement and the notes are placed on. Absent: the first.
+   */
+  openWall?: () => string | null;
+  /** Walls: every screen of the canvas and the open wall's, for the "+ Screen" board (the wall is fed only the open wall). Null/absent: what it was fed. */
+  screenCounts?: () => { all: number; open: number } | null;
   onScale: (scale: number) => void;
   onCameraSettled: (camera: Camera) => void;
   createComment: (body: CreateCommentBody) => Promise<void>;
@@ -151,7 +158,7 @@ export type Board = {
  * member), `member` one member's label; absent is a screen row's or a direction row's menu.
  */
 /** `viewport`: the size of the board whose ⋯ was pressed (a board's label); absent for a row's header. */
-export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' | 'row' | 'member'; viewport?: string };
+export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' | 'row' | 'member' | 'size'; viewport?: string };
 
 /** A screen dropped into a new place by dragging its label: the whole new order, ids as the design lists them. */
 export type ScreenMove = { id: string; order: string[] };
@@ -164,4 +171,11 @@ export type BoardLookup = {
 };
 
 /** The one open card (a composer or a comment thread) and the artboard it floats over. */
-export type Popover = { card: CardHandle; board: Board; commentId: string | null; draftKey: string };
+export type Popover = {
+  card: CardHandle;
+  board: Board;
+  commentId: string | null;
+  draftKey: string;
+  /** A composer: the selection it is for, and how to move the box it is drawn against. */
+  composer?: { key: string; move: (rect: Rect) => void };
+};

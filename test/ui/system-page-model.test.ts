@@ -212,9 +212,9 @@ test('every living page state has a pill, none uses a dash, and the hint never o
     assert.ok(pill, state);
     assert.ok(!/[—–]/.test(pill.label), state);
   }
-  assert.equal(railHint({ name: 'Tidepool', home: { kind: 'internal' } } as never), 'To edit values, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.');
+  assert.equal(railHint({ name: 'Tidepool', home: { kind: 'internal' } } as never), 'To edit values, groups and files, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.');
   assert.equal(railHint({ name: 'Shop', home: repoHome } as never), 'Shop lives in shop. Change the values there, or ask the agent here.');
-  assert.equal(railHint({ name: 'Tidepool', home: { kind: 'internal' } } as never, true), 'To edit values, open Design Chamber on your computer.');
+  assert.equal(railHint({ name: 'Tidepool', home: { kind: 'internal' } } as never, true), 'To edit values, groups and files, open Design Chamber on your computer.');
   assert.equal(railHint({ name: 'Shop', home: repoHome } as never, true), 'Shop lives in shop. Change the values there, or ask the agent here.');
 });
 

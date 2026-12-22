@@ -10,6 +10,7 @@ import type { SheetHandle } from '../components/kit.ts';
 import type { NoticesHandle } from '../components/notices.ts';
 import type { WallHandle } from './wall.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
+import type { WallsState } from './walls-state.ts';
 
 /** Empty, always-present elements the view lays out for features to fill. */
 export type ViewSlots = {
@@ -27,9 +28,13 @@ export type ViewSlots = {
   railTools: HTMLElement;
   /** Full-screen toolbar, after Comments: the References button goes here (out of the layout while empty). */
   referencesSlot: HTMLElement;
+  /** A row between the toolbar and the wall (inside the wall's column): the walls strip on the page, the Wall select on the rail. Out of the layout while empty. */
+  wallBar: HTMLElement;
 };
 
-export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references';
+export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references' | 'properties';
+/** The drawers a feature fills (the view builds the sheet). */
+export type FilledDrawerKind = 'tweaks' | 'references' | 'properties';
 
 /** What a feature puts in a drawer's sheet: the view opens the sheet, the feature fills it and tears it down. */
 export type DrawerContent = { dispose: () => void };
@@ -46,6 +51,8 @@ export type ViewContext = {
   viewing: () => { id: string; compare: boolean } | null;
   onViewing: (listener: () => void) => () => void;
   wall: WallHandle;
+  /** Which wall of a canvas is open, and the walls it has (Phase 4 C3). Inert on a page. */
+  walls: WallsState;
   slots: ViewSlots;
   /**
    * The Comments, Versions and Tweaks drawers (a full-screen sheet in the rail; Tweaks is a bottom sheet there, the wall live above it).
@@ -55,7 +62,7 @@ export type ViewContext = {
     toggle: (kind: DrawerKind) => void;
     active: () => DrawerKind | null;
     onChange: (listener: () => void) => () => void;
-    register: (kind: 'tweaks' | 'references', fill: (sheet: SheetHandle) => DrawerContent) => () => void;
+    register: (kind: FilledDrawerKind, fill: (sheet: SheetHandle) => DrawerContent) => () => void;
     /** Close whichever drawer is open. */
     close: () => void;
     /** The open drawer is the rail's bottom sheet (wall visible above it). */

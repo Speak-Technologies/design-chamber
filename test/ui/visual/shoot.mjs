@@ -293,10 +293,28 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
     async move(x, y) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     },
+    /** Press at one point, move there in `steps`, let go: a drag the page sees as pointer events (a resize handle). */
+    async drag(x0, y0, x1, y1, { steps = 6, shift = false } = {}) {
+      const modifiers = shift ? 8 : 0;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', buttons: 1, clickCount: 1, modifiers });
+      for (let step = 1; step <= steps; step += 1) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0 + ((x1 - x0) * step) / steps, y: y0 + ((y1 - y0) * step) / steps, button: 'left', buttons: 1, modifiers });
+        await sleep(30);
+      }
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', buttons: 0, clickCount: 1, modifiers });
+      await sleep(120);
+    },
     async clickAt(x, y) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       await mouse('mousePressed', x, y);
       await mouse('mouseReleased', x, y);
+    },
+    /** A finger: a real touch start and end at one point (touch emulation is on for a coarse `device`), as a phone sends it. */
+    async tap(x, y) {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
+      await sleep(40);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     },
     async click(selector, opts = {}) {
       let r = await until(() => rect(selector, opts.nth ?? 0, opts.text ?? null), `element ${selector}${opts.text ? ` "${opts.text}"` : ''}`);
@@ -332,9 +350,9 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await sleep(80);
     },
     // Headless Chrome drops guest focus after a synthesized key, so a keyboard test names the element to refocus first.
-    async key(key, { code = key, shift = false, ctrl = false, focus = null } = {}) {
+    async key(key, { code = key, shift = false, ctrl = false, alt = false, focus = null } = {}) {
       if (focus) await guest(`doc.querySelector(${JSON.stringify(focus)}).focus()`);
-      const modifiers = (shift ? 8 : 0) | (ctrl ? 2 : 0);
+      const modifiers = (shift ? 8 : 0) | (ctrl ? 2 : 0) | (alt ? 1 : 0);
       const text = key.length === 1 ? key : undefined;
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, text, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Escape: 27, Enter: 13, ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, ArrowUp: 38, Tab: 9, PageUp: 33, PageDown: 34, End: 35, Home: 36 }[key] });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });

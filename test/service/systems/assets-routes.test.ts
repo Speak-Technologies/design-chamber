@@ -146,7 +146,7 @@ test('bodies are validated with sentences', async (t) => {
     ['assets', { uploadId: '../x', name: 'a.svg', kind: 'logo' }, 'That is not an upload id.'],
     ['assets', { uploadId: 'u_abcdefghij', name: '', kind: 'logo' }, 'A file name is 1 to 255 characters.'],
     ['assets', { uploadId: 'u_abcdefghij', name: 'a\u0000.svg', kind: 'logo' }, 'A file name is 1 to 255 characters.'],
-    ['assets', { uploadId: 'u_abcdefghij', name: 'a.svg', kind: 'picture' }, 'A brand file is a font, a logo or a source.'],
+    ['assets', { uploadId: 'u_abcdefghij', name: 'a.svg', kind: 'picture' }, 'A brand file is a font, a logo, a source or a file for an asset group.'],
     ['assets/from-folder', {}, 'Name the folder to add brand files from.'],
     ['assets/from-folder', { directory: 5 }, 'Name the folder to add brand files from.'],
   ];
@@ -221,14 +221,14 @@ test('safe names: path parts dropped, Windows device names, clashes ignoring cas
   await assert.rejects(readFile(tmp.at('evil.svg')), { code: 'ENOENT' });
 });
 
-test('per-system caps: SYSTEM_FILES_MAX (400) files and 100 MB across assets/ and sources/', async (t) => {
+test('per-system caps: SYSTEM_FILES_MAX (1,000) files and 256 MB across assets/ and sources/', async (t) => {
   const { add, at } = await serve(t);
   await mkdir(at('sources'), { recursive: true });
   for (let index = 0; index < SYSTEM_FILES_MAX; index += 1) await writeFile(at(`sources/n${index}.md`), 'x');
   const full = await add(SVG, 'a.svg', 'logo');
   assert.equal(full.status, 422);
-  assert.equal(SYSTEM_FILES_MAX, 400);
-  assert.equal(messageOf(full), 'This design system already holds 400 files.');
+  assert.equal(SYSTEM_FILES_MAX, 1_000);
+  assert.equal(messageOf(full), 'This design system already holds 1000 files.');
   await assert.rejects(readdir(at('assets/logos')), { code: 'ENOENT' });
   // One fewer, with an icon among them (assets/icons/ counts too): the 400th still fits.
   await rm(at('sources/n0.md'));
@@ -236,7 +236,7 @@ test('per-system caps: SYSTEM_FILES_MAX (400) files and 100 MB across assets/ an
   await mkdir(at('assets/icons'), { recursive: true });
   await writeFile(at('assets/icons/add.svg'), SVG);
   assert.equal((await add(SVG, 'a.svg', 'logo')).status, 200);
-  assert.equal(messageOf(await add(SVG, 'b.svg', 'logo')), 'This design system already holds 400 files.');
+  assert.equal(messageOf(await add(SVG, 'b.svg', 'logo')), 'This design system already holds 1000 files.');
   // An icon is never uploaded: the route takes fonts, logos and sources.
   assert.equal((await add(SVG, 'c.svg', 'icon' as 'logo')).status, 400);
   await rm(at('assets'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -248,11 +248,11 @@ test('per-system caps: SYSTEM_FILES_MAX (400) files and 100 MB across assets/ an
   await truncate(at('sources/big.pdf'), SYSTEM_BYTES_MAX - 100);
   const over = await add(PNG, 'b.png', 'logo');
   assert.equal(over.status, 422);
-  assert.equal(messageOf(over), 'b.png would take this design system over 100 MB of files.');
+  assert.equal(messageOf(over), 'b.png would take this design system over 256 MB of files.');
   assert.equal((await add(SVG, 'tiny.svg', 'logo')).status, 200, `${SVG.length} bytes still fit`);
   await truncate(at('sources/big.pdf'), SYSTEM_BYTES_MAX);
   const atCap = await add(SVG, 'more.svg', 'logo');
-  assert.equal(messageOf(atCap), 'This design system already holds 100 MB of files.');
+  assert.equal(messageOf(atCap), 'This design system already holds 256 MB of files.');
 });
 
 test('system.json: a broken file is never written over (409, the file stays); concurrent additions are all recorded', async (t) => {

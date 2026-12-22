@@ -14,6 +14,7 @@ import type {
   SystemPreviewResponse,
 } from '../../../src/shared/api.ts';
 import type { ChangeEvent, DesignSystemSummary, SystemChoiceView, SystemDefaultSetting, SystemPinSetting, SystemPinView, SystemSummary, VersionSummary } from '../../../src/shared/types.ts';
+import { designTokensOf } from '../../../src/shared/system-copy.ts';
 import { ServiceError } from './service-error.ts';
 
 const MINUTE = 60_000;
@@ -49,6 +50,8 @@ export type FakeDesignSystem = {
   /** The design's files were put back to a version (Undo): its system record goes back too. */
   restored: (slug: string, versionId: string) => void;
   hooks: {
+    /** WP-C5a: the design's own tokens.css as the view reads it (`tokens`, through the service's `designTokensOf`); null: no file. */
+    tokensCss: (slug: string, css: string | null) => void;
     /** Link a design to a system at a copy revision (default: the system's own). */
     link: (slug: string, id: string, options?: { revision?: number; overrides?: Override[]; missing?: string[]; drift?: string[]; by?: 'user' | 'agent' }) => void;
     /** `project`: the design follows its project's own files (use-the-project spec §1.7). */
@@ -98,9 +101,13 @@ export const createFakeDesignSystem = (deps: {
   };
   const nameOf = (state: Linked): string => row(state.id)?.name ?? state.name;
 
+  // WP-C5a: every design starts with a small tokens.css of its own; a hook replaces or removes it.
+  const DEFAULT_TOKENS_CSS = ':root {\n  --color-ink: #2b211a;\n  --color-paper: #f6f1ea;\n  --color-accent: #b4532a;\n  --space-4: 16px;\n  --radius-md: 6px;\n  --font-body: Georgia, serif;\n}\n';
+  const tokensCss = new Map<string, string | null>();
   const view = (slug: string): DesignSystemView => {
     const state = stateOf(slug);
-    const base = { copy: { complete: true, missing: [] as string[], drift: [] as string[], invalid: false }, stamp: stampOf(slug), choiceProblem: null };
+    const css = tokensCss.has(slug) ? (tokensCss.get(slug) ?? null) : DEFAULT_TOKENS_CSS;
+    const base = { copy: { complete: true, missing: [] as string[], drift: [] as string[], invalid: false }, stamp: stampOf(slug), choiceProblem: null, tokens: designTokensOf(css) };
     if (state.kind !== 'linked') return { ...base, status: { state: state.kind }, link: null, systemRevision: null, updateAvailable: false, overrides: [], ownTokens: 0 };
     const system = row(state.id);
     const ls = linkState(state);
@@ -298,6 +305,11 @@ export const createFakeDesignSystem = (deps: {
       touchCopy(slug);
     },
     hooks: {
+      tokensCss: (slug, css) => {
+        tokensCss.set(slug, css);
+        tokensN.set(slug, tok(slug) + 1);
+        deps.emit(slug, 'files', ['tokens.css']);
+      },
       link: (slug, id, options) => {
         seedLink(slug, id, options);
         touchCopy(slug);

@@ -5,7 +5,7 @@
 import type { ChecksResponse, ChecksSummary } from '../../shared/api.ts';
 import { sortFindings } from '../../shared/checks.ts';
 import type { CheckFinding } from '../../shared/types.ts';
-import { plural, relativeTime } from './format.ts';
+import { plural, relativeTime, theWall } from './format.ts';
 
 export type BadgeTone = 'success' | 'warning' | 'error' | 'neutral';
 
@@ -79,7 +79,17 @@ export type RenderLine = { text: string; tone: 'ok' | 'busy' | 'warn' | 'muted' 
 export type RenderNoun = 'artboard' | 'picture';
 
 /** One sentence about the rendering check, exact copy per the spec. */
-export const renderLineOf = (response: ChecksResponse, nowMs: number, locale: string, noun: RenderNoun = 'artboard'): RenderLine => {
+/**
+ * The rendering line. `wall`: the wall the shown rendering was checked on (a canvas with several walls checks the open
+ * one, AD-C4), named in front of what it found; null on one wall or when the check was not started here.
+ */
+export const renderLineOf = (response: ChecksResponse, nowMs: number, locale: string, noun: RenderNoun = 'artboard', wall: string | null = null): RenderLine => {
+  const line = renderLineAlone(response, nowMs, locale, noun);
+  if (wall === null || response.render.state !== 'fresh') return line;
+  return { ...line, text: `Checked ${theWall(wall)}: ${line.text.charAt(0).toLowerCase()}${line.text.slice(1)}` };
+};
+
+const renderLineAlone = (response: ChecksResponse, nowMs: number, locale: string, noun: RenderNoun): RenderLine => {
   const { state, at, artboards } = response.render;
   switch (state) {
     case 'none':
@@ -169,7 +179,7 @@ const summaryOf = (response: ChecksResponse): string => {
   return notes > 0 ? `${head}. ${plural(notes, 'note')}.` : `${head}.`;
 };
 
-export const panelOf = (response: ChecksResponse | null, error: string | null, running: boolean, nowMs: number, locale: string, noun: RenderNoun = 'artboard'): PanelView => {
+export const panelOf = (response: ChecksResponse | null, error: string | null, running: boolean, nowMs: number, locale: string, noun: RenderNoun = 'artboard', wall: string | null = null): PanelView => {
   if (response === null) {
     return {
       phase: error === null ? 'loading' : 'error',
@@ -192,7 +202,7 @@ export const panelOf = (response: ChecksResponse | null, error: string | null, r
     summary: summaryOf(response),
     groups,
     // The person pressed the button before the service has said "running": the line already says so.
-    renderLine: busy ? { text: 'Checking the rendering…', tone: 'busy' } : renderLineOf(response, nowMs, locale, noun),
+    renderLine: busy ? { text: wall === null ? 'Checking the rendering…' : `Checking the rendering of ${theWall(wall)}…`, tone: 'busy' } : renderLineOf(response, nowMs, locale, noun, wall),
     nextStep: groups.length === 0 && response.canRun && !busy && (rendering === 'none' || rendering === 'stale') ? 'Check rendering to look at every screen at its size.' : null,
     ask: { disabled: issueCount(response) === 0 },
     primary: issueCount(response) > 0 ? 'ask' : response.canRun && !busy ? 'run' : null,
@@ -201,12 +211,12 @@ export const panelOf = (response: ChecksResponse | null, error: string | null, r
 };
 
 /** What a screen reader hears when a rendering check ends. */
-export const runResultOf = (response: ChecksResponse): string => {
+export const runResultOf = (response: ChecksResponse, wall: string | null = null): string => {
   const { state } = response.render;
   if (state === 'unavailable') return 'No browser was found, so the rendering was not checked.';
   if (state === 'failed') return 'The rendering check failed.';
   const issues = issueCount(response);
-  return `Rendering check finished. ${issues === 0 ? 'No issues.' : `${plural(issues, 'issue')}.`}`;
+  return `Rendering check ${wall === null ? '' : `of ${theWall(wall)} `}finished. ${issues === 0 ? 'No issues.' : `${plural(issues, 'issue')}.`}`;
 };
 
 // ---- live updates ----

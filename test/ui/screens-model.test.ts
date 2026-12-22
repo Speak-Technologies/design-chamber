@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ASK_TEXT_MAX, SCREENS_MAX } from '../../src/shared/limits.ts';
+import { ASK_TEXT_MAX, SCREENS_MAX, SCREENS_PER_WALL_MAX } from '../../src/shared/limits.ts';
 import { directionsAsk, newScreenAsk } from '../../src/shared/agent/screen-asks.ts';
 import type { MenuEntry } from '../../src/ui/components/kit.ts';
 import { AGENT_WORKING_LINE } from '../../src/ui/model/edit-text-model.ts';
 import {
   directionsRoom,
   dropTarget,
+  ghostFull,
   ghostVisible,
   moveToGap,
   askNoteBox,
@@ -77,15 +78,15 @@ test('at the cap Duplicate and Try 3 directions are off without a reason of thei
   const menu = menuOf({ count: SCREENS_MAX, index: 5 });
   assert.deepEqual(entry(menu, 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, explainedBy: 'foot' });
   assert.deepEqual(entry(menu, 'directions'), { id: 'directions', label: 'Try 3 directions…', disabled: true, explainedBy: 'foot' });
-  assert.equal(menu.notes.foot, 'A canvas holds up to 40 screens.');
-  assert.equal(SCREENS_CAP_MESSAGE, 'A canvas holds up to 40 screens.');
+  assert.equal(menu.notes.foot, 'A canvas holds up to 120 screens.');
+  assert.equal(SCREENS_CAP_MESSAGE, 'A canvas holds up to 120 screens.');
 });
 
 test('one slot short of the cap: Duplicate works, Try 3 directions needs two free slots, and the foot note says why', () => {
   const menu = menuOf({ count: SCREENS_MAX - 1, index: 5 });
   assert.equal(entry(menu, 'duplicate').disabled, undefined);
   assert.equal(entry(menu, 'directions').disabled, true);
-  assert.equal(menu.notes.foot, 'A canvas holds up to 40 screens.');
+  assert.equal(menu.notes.foot, 'A canvas holds up to 120 screens.');
   const roomy = menuOf({ count: SCREENS_MAX - 2, index: 5 });
   assert.equal(entry(roomy, 'directions').disabled, undefined);
   assert.equal(roomy.notes.foot, undefined);
@@ -109,9 +110,25 @@ test('"+ Screen" shows on a canvas in Edit mode on a live design with room, and 
   assert.equal(ghostVisible({ ...base, count: 0 }), true, 'an empty canvas keeps it');
   assert.equal(ghostVisible({ ...base, count: SCREENS_MAX - 1 }), true);
   assert.equal(ghostVisible({ ...base, count: SCREENS_MAX }), false, 'hidden at the cap');
+  assert.equal(ghostVisible({ ...base, count: SCREENS_MAX - 1, wallCount: 10 }), true, '119 on the canvas, room on the wall');
+  assert.equal(ghostVisible({ ...base, count: SCREENS_MAX, wallCount: 10 }), false, 'the canvas is at 120 even when the open wall is not');
+  assert.equal(ghostVisible({ ...base, count: 60, wallCount: SCREENS_PER_WALL_MAX - 1 }), true, '39 on the open wall');
+  assert.equal(ghostVisible({ ...base, count: 60, wallCount: SCREENS_PER_WALL_MAX }), false, 'a full wall of 40 would hide the new screen');
+  assert.equal(ghostVisible({ ...base, count: SCREENS_PER_WALL_MAX, wallCount: SCREENS_PER_WALL_MAX }), false, 'one wall of 40 has no room either');
   assert.equal(ghostVisible({ ...base, mode: 'play' }), false);
   assert.equal(ghostVisible({ ...base, viewing: true }), false);
   assert.equal(ghostVisible({ ...base, kind: 'page' }), false);
+});
+
+test('at a cap "+ Screen" stays, off, with the sentence that says why and what to do; nowhere it would not show anyway', () => {
+  const base = { kind: 'canvas', mode: 'edit', viewing: false, count: 60, wallCount: SCREENS_PER_WALL_MAX } as const;
+  assert.equal(ghostFull(base), 'This wall has 40 screens, the most it holds. Add a wall or move screens.');
+  assert.equal(ghostFull({ ...base, count: SCREENS_MAX, wallCount: 10 }), 'This canvas has 120 screens, the most it holds. Move some to the trash to add more.');
+  assert.equal(ghostFull({ ...base, count: SCREENS_MAX }), 'This canvas has 120 screens, the most it holds. Move some to the trash to add more.', 'the canvas cap says the most');
+  assert.equal(ghostFull({ ...base, wallCount: SCREENS_PER_WALL_MAX - 1 }), null, 'room: the ghost adds');
+  assert.equal(ghostFull({ ...base, mode: 'play' }), null);
+  assert.equal(ghostFull({ ...base, viewing: true }), null);
+  assert.equal(ghostFull({ ...base, kind: 'page' }), null);
 });
 
 // ---- orders ----
@@ -234,7 +251,7 @@ test('a direction is not a row: Move up and Move down read the screen’s place 
   assert.equal(entry(last, 'down').disabled, true);
   assert.equal(entry(last, 'down').reason, 'This is the last screen.');
   assert.equal(entry(menuOf({ index: 2, count: 5 }), 'down').disabled, undefined, 'without the row numbers the list is the rows');
-  const capped = menuOf({ index: 0, count: 40, rowIndex: 0, rowCount: 30 });
+  const capped = menuOf({ index: 0, count: SCREENS_MAX, rowIndex: 0, rowCount: 30 });
   assert.equal(entry(capped, 'duplicate').explainedBy, 'foot');
 });
 
@@ -287,7 +304,7 @@ test('the flow cap comes after the other reasons: an old version, a missing file
   assert.equal(entry(menuOf({ part: 'step', groupCap: cap, hasFile: false }), 'duplicate').reason, 'Nothing to copy until the agent writes this screen.');
   const both = menuOf({ part: 'step', groupCap: cap, count: SCREENS_MAX, index: 5 });
   assert.deepEqual(entry(both, 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, explainedBy: 'foot' });
-  assert.equal(both.notes.foot, 'A canvas holds up to 40 screens.');
+  assert.equal(both.notes.foot, 'A canvas holds up to 120 screens.');
 });
 
 test('a paused flow’s step has the whole menu, and its Duplicate still honours the flow cap', () => {
@@ -305,11 +322,11 @@ test('a row’s header offers only the moves, with the row’s own reasons at th
   assert.equal(entry(menuOf({ part: 'row', rowIndex: 1, rowCount: 3 }), 'down').disabled, undefined);
 });
 
-test('a member’s menu is a step’s: no moves, and a full row turns Duplicate off with the row cap; 40 screens wins', () => {
+test('a member’s menu is a step’s: no moves, and a full row turns Duplicate off with the row cap; the screen cap wins', () => {
   const cap = 'A row holds up to 12 screens.';
   assert.deepEqual(labels(menuOf({ part: 'member' })), ['Duplicate', 'Move to trash', '-', 'Try 3 directions…']);
   assert.deepEqual(entry(menuOf({ part: 'member', groupCap: cap }), 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, reason: cap });
   const both = menuOf({ part: 'member', groupCap: cap, count: SCREENS_MAX, index: 5 });
   assert.deepEqual(entry(both, 'duplicate'), { id: 'duplicate', label: 'Duplicate', disabled: true, explainedBy: 'foot' });
-  assert.equal(both.notes.foot, 'A canvas holds up to 40 screens.');
+  assert.equal(both.notes.foot, 'A canvas holds up to 120 screens.');
 });

@@ -265,7 +265,7 @@ describe('present mode (Phase 3 §9)', () => {
 // Phase 4 library and canvas AD-H1, AD-H3, AD-H4, J.1: the element target beside a probe, inspect and its
 // report, and the style preview. Advisory messages: each validates here, bounded, in its own direction only.
 describe('Phase 4: element target, inspect, preview-style', () => {
-  const target = { steps: [{ tag: 'main', nth: 0 }, { tag: 'h1', nth: 2 }], id: null, className: 'hero big', textHead: 'Simple pricing' };
+  const target = { steps: [{ tag: 'main', nth: 0, of: 1, children: 2 }, { tag: 'h1', nth: 2, of: 3, children: 5 }], id: null, className: 'hero big', textHead: 'Simple pricing' };
   const report = {
     target,
     computed: [['color', 'rgb(0, 0, 0)'], ['--brand', '#123']],
@@ -279,9 +279,16 @@ describe('Phase 4: element target, inspect, preview-style', () => {
     assert.notEqual(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe, target }), null);
     assert.equal(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe: null, target }), null);
     for (const bad of [
-      { ...target, steps: Array.from({ length: 65 }, () => ({ tag: 'div', nth: 0 })) },
-      { ...target, steps: [{ tag: 'div', nth: -1 }] },
+      { ...target, steps: Array.from({ length: 65 }, () => ({ tag: 'div', nth: 0, of: 1, children: 1 })) },
+      { ...target, steps: [{ tag: 'div', nth: -1, of: 1, children: 1 }] },
       { ...target, steps: [{ tag: '', nth: 0 }] },
+      // QA C5a #1: each step carries its parent's counts, and they agree with each other.
+      { ...target, steps: [{ tag: 'div', nth: 0 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 0, children: 1 }] },
+      { ...target, steps: [{ tag: 'div', nth: 1, of: 1, children: 1 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 2, children: 1 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 1, children: 5001 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 1.5, children: 2 }] },
       { ...target, id: '' },
       { ...target, className: 'x'.repeat(201) },
       { ...target, textHead: 'x'.repeat(81) },

@@ -4,7 +4,7 @@
 
 Why it exists: a typo should not need a chat round trip, but the agent writes the same files, and the design's own scripts must never be able to write to disk. The rules below keep the user's edit, the agent's work and the user's machine safe at the same time.
 
-Status: the pipeline, Undo, the hand-edit record and the four routes are built (T2b). The edits themselves are added one by one: text is built (T3, see "Editing text" below); screens and directions are built (T4, see [Screens and directions](screens-and-directions.md)); tweaks are built (T5, see [Tweaks](tweaks.md)). Until each lands, its request answers "This part of Design Chamber (edits) is not built yet." and nothing is written. The editor on the wall (U1) is not built yet, so text edits are reachable only through the service route for now.
+Status: the pipeline, Undo, the hand-edit record and the four routes are built (T2b). The edits themselves are added one by one: text is built (T3, see "Editing text" below); screens and directions are built (T4, see [Screens and directions](screens-and-directions.md)); tweaks are built (T5, see [Tweaks](tweaks.md)); an element's own style and moving, grouping, ungrouping and deleting elements are built in the service (Phase 4 WP-C5a, see [Hand styling](hand-styling.md)). Until each lands, its request answers "This part of Design Chamber (edits) is not built yet." and nothing is written. The editor on the wall (U1) is not built yet, so text edits are reachable only through the service route for now.
 
 ## The rules (E1 to E12)
 1. **Only the user starts a write.** A hand edit starts from a click or key press on Design Chamber's own controls. Nothing a design's page sends can start, change or aim a write: the design frame only says what was clicked.
@@ -13,7 +13,7 @@ Status: the pipeline, Undo, the hand-edit record and the four routes are built (
 4. **Refused when the file changed.** If the agent, another window or any program changed the file since the user's view of it, nothing is written: "This file changed while you were editing. Nothing was saved." The typed text stays. The check happens again at the very moment of the write, so an agent write that lands in between is never overwritten.
 5. **Smallest change.** Only the edited part of a file changes. Line endings, comments, indentation and everything else stay byte for byte.
 6. **Text stays text.** What the user types is written as text; it can never become markup or a script.
-7. **Contained.** Only these files can be written: a page's `index.html`, a canvas's `screens/<id>.html`, `tokens.css` and the screen list in `design.json`. Never `assets/`, `DESIGN.md`, `.chamber/`, `.versions/` or anything outside the design. A file that is a link (even one pointing inside the design) is refused: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead."
+7. **Contained.** Only these files can be written: a page's `index.html`, a canvas's `screens/<id>.html`, `tokens.css` and the screen list in `design.json`. Text, style and element edits write only the file of the screen they were made on. Never `system/`, `assets/`, `DESIGN.md`, `.chamber/`, `.versions/` or anything outside the design. A file that is a link (even one pointing inside the design) is refused: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead."
 8. **Shows at once.** The service announces the change itself, marked as the user's, so every view refreshes within two seconds.
 9. **Undo.** Each edit can be undone for 30 minutes (the last 10 per design). Undo puts back exactly the bytes from before. If the file changed again since, Undo refuses: "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions." Undo records are kept on disk, so they survive a restart of the service. An edit can be undone once; a second try says "This edit can't be undone any more."
 10. **Not the agent.** The build strip never shows a hand edit as the agent "Writing" a file, and it is not counted in "Done. Updated N files".
@@ -72,7 +72,7 @@ Every refusal is one plain sentence: the design left the Designs folder, the fil
 ## Where it lives
 - `src/service/edits/pipeline.ts`: the pipeline, request checks, the writable set, Undo, rollback.
 - `src/service/edits/file.ts`: `.chamber/edits.json` (ledger, undo records, the per-design update queue).
-- `src/service/edits/op-module.ts`: the interface each edit implements; `ops-text.ts`, `ops-screens.ts`, `ops-tokens.ts` the edits.
+- `src/service/edits/op-module.ts`: the interface each edit implements; `ops-text.ts`, `ops-screens.ts`, `ops-tokens.ts`, `ops-style.ts`, `ops-element.ts` the edits.
 - `src/service/edits/trash.ts`: trash names for screen files.
 - `src/service/routes/edits.ts`: `POST /designs/:slug/edits`, `POST /designs/:slug/edits/:id/undo`, `GET /designs/:slug/tokens`, `POST /designs/:slug/hand-edits/clear`.
 - Spec: `documentation/specs/phase-2-technical.md` §2; requirements `documentation/specs/phase-2-edit-on-canvas.md` §2.

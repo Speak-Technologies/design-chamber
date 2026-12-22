@@ -15,6 +15,8 @@ import {
 import { cleanDetail, normalizeExternalUrl } from '../../shared/checks.ts';
 import type { ArtboardCheck, CheckFindingData, DesignKind, Viewport } from '../../shared/types.ts';
 import { analyzeProbe, capPerCode, sanitizeProbe } from './analyze.ts';
+import { printPageFindings } from './print-pages.ts';
+import { printPageCount, printPagesShown } from '../../shared/sizes.ts';
 import { CdpError, CdpTimeout, CdpUnavailable, DEFAULT_LAUNCH_BUDGET_MS, type CdpEvent, type CdpSession, type OpenBrowserOptions } from './cdp.ts';
 
 /** The response header every design document is served with: the guest frame's rules, offline. */
@@ -58,6 +60,13 @@ export type PlannedArtboard = {
   scheme?: 'light' | 'dark';
   /** Device pixels per CSS px (`deviceScaleFactor`); absent: 1, as every check artboard. Picture exports set 1 or 2, the wall its scale (Phase 3 AD-2). */
   scale?: number;
+  /**
+   * Phase 4 sizes (AD-C7): `print` renders this artboard with print styles (`Emulation.setEmulatedMedia`
+   * media `print`), for this artboard only, and the design check pictures it one PNG per print page.
+   */
+  media?: 'print';
+  /** The design check's extra picture of a responsive board at the width the user dragged it to (the viewport's `width` is that width). */
+  arranged?: number;
 };
 
 /**
@@ -456,6 +465,8 @@ const renderOne = async (
     return scope;
   };
 
+  /** Print styles are on for this artboard only (AD-C7): put back before the next one, even after a failure. */
+  let printMedia = false;
   try {
     // Only an artboard that asks for another scheme changes it, so a design's artboards send what they always did.
     const scheme = art.scheme ?? 'light';
@@ -463,6 +474,11 @@ const renderOne = async (
       await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures(scheme) });
       guard();
       page.scheme = scheme;
+    }
+    if (art.media === 'print') {
+      printMedia = true;
+      await page.send('Emulation.setEmulatedMedia', { media: 'print', features: renderMediaFeatures(page.scheme) });
+      guard();
     }
     await page.send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: art.scale ?? 1, mobile: false });
     const navigation = await page.send<{ frameId: string; errorText?: string }>('Page.navigate', { url });
@@ -639,8 +655,24 @@ const renderOne = async (
     const probe = evaluated.exceptionDetails === undefined ? sanitizeProbe(evaluated.result?.value) : null;
     if (probe === null) return { ok: false, reason: 'failed', detail: 'The page could not be measured.' };
 
-    const slices = Math.max(1, Math.min(CHECK_SLICES_MAX, Math.ceil(probe.scrollHeight / viewport.height)));
     const pngs: string[] = [];
+    const printed: CheckFindingData[] = [];
+    if (art.media === 'print') {
+      // One PNG per print page (AD-C7), each exactly one page tall from its page edge, up to PRINT_WALL_PAGES_MAX.
+      const pages = printPageCount(probe.scrollHeight, viewport.height);
+      const { shown } = printPagesShown(pages);
+      for (let index = 0; index < shown; index += 1) {
+        const shot = await page.send<{ data: string }>('Page.captureScreenshot', {
+          format: 'png',
+          clip: { x: 0, y: index * viewport.height, width: viewport.width, height: viewport.height, scale: 1 },
+          captureBeyondViewport: true,
+        });
+        guard();
+        pngs.push(await deps.savePng(art, index + 1, shown, Buffer.from(shot.data, 'base64')));
+      }
+      printed.push(...printPageFindings(probe, { file: art.file, screen: art.screen, viewport: viewport.id }, viewport.height, pages));
+    }
+    const slices = art.media === 'print' ? 0 : Math.max(1, Math.min(CHECK_SLICES_MAX, Math.ceil(probe.scrollHeight / viewport.height)));
     for (let slice = 1; slice <= slices; slice += 1) {
       await page.send('Runtime.evaluate', {
         expression: `window.scrollTo({ top: ${(slice - 1) * viewport.height}, behavior: 'instant' }); ${FRAMES_EXPRESSION}`,
@@ -656,11 +688,9 @@ const renderOne = async (
 
     const blocked = mine.blocked.filter((blockedUrl) => !deps.knownExternal.has(normalizeExternalUrl(blockedUrl) ?? blockedUrl));
     const requests: CheckFindingData[] = [...new Set(blocked)].slice(0, 5).map((blockedUrl) => ({ code: 'request-blocked', ...where, detail: cleanDetail(blockedUrl, CHECK_DETAIL_MAX) }));
-    const findings = capPerCode([
-      ...analyzeProbe(probe, { file: art.file, screen: art.screen, viewport: viewport.id, width: viewport.width, height: viewport.height, kind: deps.kind }),
-      ...events,
-      ...requests,
-    ]);
+    // A print size runs to as many pages as it needs, so "too tall, split it" is not said of it.
+    const measured = analyzeProbe(probe, { file: art.file, screen: art.screen, viewport: viewport.id, width: viewport.width, height: viewport.height, kind: deps.kind });
+    const findings = capPerCode([...(art.media === 'print' ? measured.filter((finding) => finding.code !== 'screen-tall') : measured), ...printed, ...events, ...requests]);
     return {
       ok: true,
       findings,
@@ -668,6 +698,7 @@ const renderOne = async (
     };
   } finally {
     for (const off of offs) off();
+    if (printMedia && alive.value) await page.send('Emulation.setEmulatedMedia', { media: '', features: renderMediaFeatures(page.scheme) }, 3000).catch(() => undefined);
     if (dom.enabled && alive.value) {
       // Back to normal speed and the domains off, so the next artboard on this page starts as it always did.
       // Best effort: a page that is going away answers nothing, and that is fine.

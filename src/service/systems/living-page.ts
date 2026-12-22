@@ -38,14 +38,14 @@ import { checkAsset } from './assets.ts';
 import { detailSourceFromTree, overlaySource } from './board.ts';
 import { listFiles, proposalDirOf, readProposalFile } from './proposal-record.ts';
 import { renderExamplePngs, type ExampleShot } from './living-examples.ts';
-import { ICON_DRAWN_MAX_BYTES, iconCopies, paintsOnlyCurrentColor } from './specimen-html.ts';
+import { ICON_DRAWN_MAX_BYTES, iconCopies, paintsOnlyCurrentColor, showsAssetGroups } from './specimen-html.ts';
 import { buildLivingPage, LIVING_ENTRY_FILE, livingSchemes, screenShotKey, type ExampleReason, type LivingExampleShot, type LivingPageDocument, type LivingPageInput, entryAt } from './living-html.ts';
 import { LIVING_PAGE_SCAN_MAX_BYTES, LIVING_PAGE_TOO_LARGE_REASON, normaliseForHash, scanLivingPage } from './living-safe.ts';
 import { ensureSystemStore, guardSystemWrite } from './store.ts';
 
 export type LivingProblem = 'too-large' | 'bundle' | 'unsafe' | 'no-snapshot' | 'secret';
 export type OmittedReason = 'too-large' | 'unsafe' | 'budget' | 'no-browser' | 'render-failed' | 'licence';
-export type Omitted = { what: 'font' | 'logo' | 'icon' | 'example'; name: string; reason: OmittedReason };
+export type Omitted = { what: 'font' | 'logo' | 'icon' | 'example' | 'picture'; name: string; reason: OmittedReason };
 
 /** `.chamber/living-page.json` (§2.14). `generator` is this build's addition: a new generator regenerates at start. */
 export type LivingPageRecord = {
@@ -102,7 +102,7 @@ export const parseLivingRecord = (text: string): LivingPageRecord | null => {
   if (!isRecord(raw) || raw.v !== 1 || typeof raw.revision !== 'number' || !Number.isInteger(raw.revision) || typeof raw.generatedAt !== 'string') return null;
   const omitted = Array.isArray(raw.omitted)
     ? raw.omitted
-        .filter((item): item is Omitted => isRecord(item) && ['font', 'logo', 'icon', 'example'].includes(String(item.what)) && typeof item.name === 'string' && (OMITTED_REASONS as readonly string[]).includes(String(item.reason)))
+        .filter((item): item is Omitted => isRecord(item) && ['font', 'logo', 'icon', 'example', 'picture'].includes(String(item.what)) && typeof item.name === 'string' && (OMITTED_REASONS as readonly string[]).includes(String(item.reason)))
         .slice(0, LIVING_PAGE_OMITTED_MAX)
         .map((item) => ({ what: item.what, name: item.name, reason: item.reason }))
     : [];
@@ -346,7 +346,11 @@ const generate = async (
   };
 
   // The text alone sets the asset budget: every asset file left out, no pictures.
-  const allAssets = new Set([...detail.fonts.map((font) => font.file), ...detail.logos.map((logo) => logo.file), ...detail.icons.map((icon) => icon.file)]);
+  // Phase 4 S1: the pictures in asset groups (assets/media/) are embedded like logos, after them.
+  const mediaPictures = showsAssetGroups(detail)
+    ? [...new Set((detail.assetGroups ?? []).flatMap((group) => group.items).filter((item) => item.kind === 'picture' && item.file.startsWith('assets/media/')).map((item) => item.file))]
+    : [];
+  const allAssets = new Set([...detail.fonts.map((font) => font.file), ...detail.logos.map((logo) => logo.file), ...detail.icons.map((icon) => icon.file), ...mediaPictures]);
   const textBytes = Buffer.byteLength(buildLivingPage(detail, { ...base, fonts: 'fallback', unusable: allAssets }).html, 'utf8');
   let budget = LIVING_PAGE_MAX_BYTES - textBytes;
 
@@ -364,6 +368,17 @@ const generate = async (
     } else if (encodedSize(file.bytes.length) > budget) {
       unusable.add(logo.file);
       pushOmitted(omitted, { what: 'logo', name, reason: 'budget' });
+    } else budget -= encodedSize(file.bytes.length);
+  }
+  // Then the asset groups' pictures (S1), by the same rules as a logo.
+  for (const rel of mediaPictures) {
+    const file = await source.read(rel).catch(() => null);
+    const name = path.posix.basename(rel);
+    const reason: OmittedReason | null =
+      file === null || !checkAsset(name, 'media', file.bytes).ok ? 'unsafe' : file.bytes.length > LIVING_PAGE_ASSET_MAX_BYTES ? 'too-large' : encodedSize(file.bytes.length) > budget ? 'budget' : null;
+    if (reason !== null || file === null) {
+      unusable.add(rel);
+      pushOmitted(omitted, { what: 'picture', name, reason: reason ?? 'unsafe' });
     } else budget -= encodedSize(file.bytes.length);
   }
   // Then icons: each is embedded once per size and ground it is drawn on.
@@ -420,6 +435,8 @@ const generate = async (
   const screenNames = new Map(detail.screens.flatMap((screen) => (screen.viewports ?? detail.viewports).map((viewport) => [screenShotKey(screen.id, viewport.id), `${screen.title} (${viewport.label})`])));
   const nameOf = (key: string): string =>
     screenNames.get(key) ??
+    // A video's still (S1): the video's file name.
+    (key.startsWith('asset:') ? path.posix.basename(key.slice('asset:'.length)) : undefined) ??
     (key.startsWith('pattern:')
       ? (detail.patterns.find((entry) => `pattern:${entry.id}` === key)?.title ?? key)
       : key.startsWith('brand:')

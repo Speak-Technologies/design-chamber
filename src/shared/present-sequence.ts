@@ -6,11 +6,13 @@
 // Order is the wall's: `planWall` rows top to bottom with no saved Show at choice; a flow's steps
 // in step order; a row group's members in order; a direction row as Current, then A, B, C, D only
 // when Include directions is on. Unwritten screens and screens not made at the chosen size are
-// skipped and named, never guessed at.
+// skipped and named, never guessed at. On a canvas with walls (Phase 4 AD-C4) the sequence is the
+// open wall's screens, then, with Include other walls, each other wall's in the walls' order.
 
 import { ENTRY_FILE } from './design-json.ts';
 import type { DesignKind, DirectionLetter, Screen, Viewport } from './types.ts';
 import { NO_CHOICES, planWall, wallRowPlans } from './wall-rows.ts';
+import { screensOfWall, type WallsResolution } from './walls.ts';
 
 /** Where Present runs. The phone lays out as the rail and remembers its choice under `rail` (AD-10). */
 export type PresentSurface = 'page' | 'rail';
@@ -49,6 +51,11 @@ export type PresentSequenceInput = {
    * the rest keep the wall's order after them. Absent: the wall's order.
    */
   order?: readonly string[];
+  /**
+   * Phase 4 AD-C4: the canvas's walls, the open wall's id and Include other walls (off by default).
+   * Absent: every screen, as before walls.
+   */
+  walls?: { resolution: WallsResolution; open: string; includeOthers: boolean };
 };
 
 const madeAt = (screen: Screen, viewport: Viewport): boolean => screen.viewports === undefined || screen.viewports.includes(viewport.id);
@@ -66,24 +73,35 @@ export const presentSequence = (input: PresentSequenceInput): PresentSequence =>
 
   // Wall order with the default choices: the per-row Show at size does not matter here, every
   // step is judged at the one Present size.
-  const ordered: Screen[] = [];
-  for (const row of wallRowPlans(input.screens, planWall(input.screens, input.viewports, NO_CHOICES))) {
-    switch (row.kind) {
-      case 'screen':
-        ordered.push(row.screen);
-        break;
-      case 'flow':
-        ordered.push(...row.row.steps);
-        break;
-      case 'row':
-        ordered.push(...row.row.members);
-        break;
-      case 'directions':
-        ordered.push(row.row.root);
-        if (input.includeDirections) ordered.push(...row.row.members);
-        break;
+  const wallOrdered = (screens: readonly Screen[]): Screen[] => {
+    const out: Screen[] = [];
+    for (const row of wallRowPlans(screens, planWall(screens, input.viewports, NO_CHOICES))) {
+      switch (row.kind) {
+        case 'screen':
+          out.push(row.screen);
+          break;
+        case 'flow':
+          out.push(...row.row.steps);
+          break;
+        case 'row':
+          out.push(...row.row.members);
+          break;
+        case 'directions':
+          out.push(row.row.root);
+          if (input.includeDirections) out.push(...row.row.members);
+          break;
+      }
     }
-  }
+    return out;
+  };
+  // A group never spans two walls, so each wall is ordered on its own (AD-C4).
+  const walls = input.walls;
+  const ordered: Screen[] =
+    walls === undefined
+      ? wallOrdered(input.screens)
+      : [walls.open, ...(walls.includeOthers ? walls.resolution.walls.map((wall) => wall.id).filter((id) => id !== walls.open) : [])].flatMap((id) =>
+          wallOrdered(screensOfWall(input.screens, walls.resolution, id)),
+        );
 
   if (input.order !== undefined) {
     const rank = new Map(input.order.map((id, index) => [id, index] as const));

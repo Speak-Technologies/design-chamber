@@ -99,13 +99,13 @@ describe('checkAsset: type by extension and content', () => {
     assert.deepEqual(checkAsset('guide.pdf', null, PDF), { ok: true, group: 'document', kind: 'source' });
   });
 
-  test('size caps per type: fonts 5 MB, pictures 10 MB, documents 20 MB', () => {
+  test('size caps per type: fonts 5 MB, pictures 10 MB, documents 32 MB', () => {
     assert.equal(checkAssetMeta('a.woff2', 'font', SYSTEM_FONT_MAX_BYTES).ok, true);
     assert.deepEqual(checkAssetMeta('a.woff2', 'font', SYSTEM_FONT_MAX_BYTES + 1), { ok: false, reason: 'a.woff2 is too large. Fonts can be up to 5 MB.' });
     assert.equal(checkAssetMeta('a.png', 'logo', SYSTEM_IMAGE_MAX_BYTES).ok, true);
     assert.deepEqual(checkAssetMeta('a.png', 'logo', SYSTEM_IMAGE_MAX_BYTES + 1), { ok: false, reason: 'a.png is too large. Pictures can be up to 10 MB.' });
     assert.equal(checkAssetMeta('a.pdf', 'source', SYSTEM_DOCUMENT_MAX_BYTES).ok, true);
-    assert.deepEqual(checkAssetMeta('a.pdf', 'source', SYSTEM_DOCUMENT_MAX_BYTES + 1), { ok: false, reason: 'a.pdf is too large. Documents can be up to 20 MB.' });
+    assert.deepEqual(checkAssetMeta('a.pdf', 'source', SYSTEM_DOCUMENT_MAX_BYTES + 1), { ok: false, reason: 'a.pdf is too large. Documents can be up to 32 MB.' });
     // The cap follows the type, not the kind: a picture kept as a source is still a picture.
     assert.equal(checkAssetMeta('a.png', 'source', SYSTEM_IMAGE_MAX_BYTES + 1).ok, false);
     // With bytes: a real WOFF2 one byte over the cap.

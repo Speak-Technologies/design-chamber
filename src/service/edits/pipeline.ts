@@ -29,7 +29,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, LayoutEditRequest, LayoutReason, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE } from '../../shared/design-json.ts';
 import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, utf8Length, type CheckedOp } from '../../shared/layout-json.ts';
-import type { JsonObject } from '../../shared/types.ts';
+import type { JsonObject, JsonValue } from '../../shared/types.ts';
 import {
   DIRECTION_OPTIONS_MAX,
   EDIT_ID_PATTERN,
@@ -49,25 +49,25 @@ import type { ChangeHub, DesignRecord, DesignStore, Logger, SelfWrites, ServiceC
 import { ApiError } from '../http.ts';
 import { resolvePlainTarget } from '../paths.ts';
 import { folderErrorSentence } from '../root.ts';
-import { screensStampOf } from '../store.ts';
+import { screensStampOf, viewportsShaOf } from '../store.ts';
 import { ensureVersionsService, toSummary, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
 import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
 import { readLayoutFile } from '../layout-file.ts';
 import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
 import { cssOp } from './ops-css.ts';
-import { elementOp } from './ops-element.ts';
+import { elementOp, parseElementRequest } from './ops-element.ts';
 import { gotoOp } from './ops-goto.ts';
 import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
 import { mediaOp } from './ops-media.ts';
 import { replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
-import { sizeOp } from './ops-sizes.ts';
-import { styleOp } from './ops-style.ts';
+import { parseSizeRequest, sizeOp } from './ops-sizes.ts';
+import { parseStyleRequest, styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
 import { tokensResetOp } from './ops-tokens-reset.ts';
-import { wallOp } from './ops-walls.ts';
+import { parseWallRequest, WALL_STALE_MESSAGE, wallOp } from './ops-walls.ts';
 import { ensureTrashDir, isOwnTrashPlace, nextTrashPlace, trashPlaceOf, trashStampOf, TRASH_PREFIX } from './trash.ts';
 
 // ---- the fixed op map (T3, T4, T5 replace only their module, never this table) ----
@@ -115,7 +115,7 @@ export const STALE_MESSAGES: Readonly<Record<EditRequest['op'], string>> = {
   'token-reset': 'This override changed since you opened the update. Reload and try again.',
   // Phase 4 library and canvas: each package may refine its own sentence.
   layout: LAYOUT_STALE_MESSAGE,
-  wall: SCREEN_LIST_STALE,
+  wall: WALL_STALE_MESSAGE,
   size: "The design's sizes changed while you were working. Nothing was changed.",
   style: FILE_STALE,
   css: FILE_STALE,
@@ -260,11 +260,18 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // op is refused before anything is read beyond the design's record.
     case 'layout':
       return layoutRequest(body);
-    case 'wall':
-    case 'size':
+    // WP-C5a: hand styling and element moves (AD-H1, AD-H2, AD-H5).
     case 'style':
-    case 'css':
+      return parseStyleRequest(body);
     case 'element':
+      return parseElementRequest(body);
+    // WP-C3 walls (AD-C4).
+    case 'wall':
+      return parseWallRequest(body);
+    // WP-C4 sizes (AD-C7).
+    case 'size':
+      return parseSizeRequest(body);
+    case 'css':
     case 'media':
     case 'goto':
     case 'replace-text':
@@ -290,19 +297,24 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
   const screenOp = op === 'reorder' || op === 'duplicate' || op === 'trash-screen' || op === 'keep-direction';
   switch (step.kind) {
     case 'write':
-      if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
-      if (op === 'text') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
+      if (op === 'layout' || op === 'wall') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
+      // Text, style and element edits only ever write the artboard's own file (AD-H2, T7).
+      if (op === 'text' || op === 'style' || op === 'element') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
       if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
-      return op === 'duplicate' && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
+      // A wall op creates layout.json when there is none yet; a wall duplicate also creates its copies' screen files.
+      if (op === 'wall' && record.design.kind === 'canvas' && isLayoutRel(step.rel)) return true;
+      return (op === 'duplicate' || op === 'wall') && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
     case 'move':
       if (record.design.kind !== 'canvas' || !listedScreen(record, step.from)) return false;
-      if (op === 'trash-screen') return isOwnTrashPlace(step.to, slug);
+      if (op === 'trash-screen' || op === 'wall') return isOwnTrashPlace(step.to, slug);
       if (op === 'keep-direction') return isOwnTrashPlace(step.to, slug) || listedScreen(record, step.to);
       return false;
     case 'screens':
-      return screenOp && record.design.kind === 'canvas';
+      // Only op `size` changes the design's sizes along with the list.
+      if (step.viewports !== undefined) return op === 'size' && record.design.kind === 'canvas';
+      return (screenOp || op === 'wall' || op === 'size') && record.design.kind === 'canvas';
     case 'comments':
       return op === 'keep-direction' && record.design.kind === 'canvas';
   }
@@ -457,7 +469,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return step.undo.kind === 'move' && step.undo.to === step.to && used !== step.to ? { ...step.undo, to: used } : step.undo;
       }
       case 'screens': {
-        const result = await store.writeScreens(run.slug, step.expectStamp, step.mutate, run.hooks);
+        const result = await store.writeScreens(run.slug, step.expectStamp, step.mutate, run.hooks, step.viewports);
         run.written.push([DESIGN_JSON_FILE, result.bytes]);
         run.files.add(DESIGN_JSON_FILE);
         run.designJson = true;
@@ -484,7 +496,16 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return exec.reverseSplice(run, step);
       case 'screens': {
         const before = step.before;
-        const result = await store.writeScreens(run.slug, step.afterStamp, () => structuredClone(before), run.hooks);
+        const sizes = step.viewports;
+        // A size edit's undo puts the sizes back only while they are still what the edit wrote (the agent's later write wins).
+        const viewports =
+          sizes === undefined
+            ? undefined
+            : (raw: JsonValue | undefined): JsonValue[] | null => {
+                if (viewportsShaOf(raw) !== sizes.afterSha) throw stale(run);
+                return sizes.before === null ? null : structuredClone(sizes.before);
+              };
+        const result = await store.writeScreens(run.slug, step.afterStamp, () => structuredClone(before), run.hooks, viewports);
         run.written.push([DESIGN_JSON_FILE, result.bytes]);
         run.files.add(DESIGN_JSON_FILE);
         run.designJson = true;

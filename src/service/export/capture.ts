@@ -12,7 +12,9 @@ import {
   EXPORT_PICTURE_SIDE_MAX,
   EXPORT_STRIP_DEVICE_PX,
   PDF_PAGE_CSS_PX_MAX,
+  PRINT_EXPORT_PAGES_MAX,
 } from '../../shared/limits.ts';
+import { printPageCount } from '../../shared/sizes.ts';
 import type { Viewport } from '../../shared/types.ts';
 import type { ExportProbeOptions } from '../../guest/probe/export-probe.ts';
 import { decodePng, PNG_STITCH_PIXELS_MAX, type DecodedPng } from '../check/png-stitch.ts';
@@ -107,8 +109,11 @@ export type CaptureSpec = {
   length: ExportLength;
   /** The `deviceScaleFactor` the page was loaded with (the artboard's `scale`). */
   deviceScale: number;
-  /** `picture`: output scale = `deviceScale`; `pdf`: `pdfPictureSize` picks it (the page loads at 1). */
-  mode: 'picture' | 'pdf';
+  /**
+   * `picture`: output scale = `deviceScale`; `pdf`: `pdfPictureSize` picks it (the page loads at 1);
+   * `print` (Phase 4 sizes): a print artboard as one PDF page per print page (`capturePrintPages`).
+   */
+  mode: 'picture' | 'pdf' | 'print';
   /** Picture caps; the wall passes its own (`WALL_EXPORT_*`). */
   sideMax?: number;
   pixelsMax?: number;
@@ -151,4 +156,60 @@ export const captureArtboard = async (page: InspectPage, spec: CaptureSpec, open
     await sink.writeRows(fitRows(decoded, size.width, stripRows(strip, size.scale)), decoded.channels);
   }
   return { ...size, docHeight, probe };
+};
+
+// ---- print pages (Phase 4 sizes, AD-C7) ----
+
+/**
+ * The pages a PDF export makes of a print artboard (pure): one per print page of `viewport.height`,
+ * `visible` only the first, at most `PRINT_EXPORT_PAGES_MAX` (checked before anything is captured).
+ * `total` is the document's own page count; `cut` says the export stops short of it. Each page is the
+ * paper size exactly (`pdfPictureSize` of one page: 2x, lowered to fit the picture caps).
+ */
+export const printExportPages = (input: { viewport: Viewport; length: ExportLength; docHeight: number | null; pagesMax?: number }): { pages: number; total: number; cut: boolean; size: PictureSize } => {
+  const pageHeight = input.viewport.height;
+  const total = input.length === 'visible' ? 1 : printPageCount(input.docHeight ?? pageHeight, pageHeight);
+  const pages = Math.max(1, Math.min(total, input.pagesMax ?? PRINT_EXPORT_PAGES_MAX));
+  const size = pdfPictureSize({ viewport: input.viewport, length: 'visible', docHeight: pageHeight });
+  return { pages, total, cut: pages < total, size };
+};
+
+/** One print page's sink: its rows, then `done` when the page is whole (the runner closes its file there). */
+export type PageSink = RowSink & { done: () => Promise<void> };
+
+export type PrintCaptureResult = { size: PictureSize; pages: number; total: number; cut: boolean; docHeight: number | null; probe: unknown };
+
+/**
+ * Picture a settled print artboard (loaded with print styles) as PDF pages: each page `viewport.height`
+ * CSS px tall from its page edge, captured past the viewport in strips straight into that page's sink.
+ * Memory holds one strip; the page count is decided (and capped) before the first capture.
+ */
+export const capturePrintPages = async (
+  page: InspectPage,
+  spec: Pick<CaptureSpec, 'viewport' | 'length' | 'deviceScale' | 'stripPx' | 'probe'> & { pagesMax?: number },
+  open: (index: number, size: PictureSize) => Promise<PageSink>,
+): Promise<PrintCaptureResult> => {
+  let probe: unknown = null;
+  if (spec.probe !== null) {
+    probe = await page.evaluate(`${spec.probe.source};__dcExportProbe.collect(${JSON.stringify(spec.probe.options)})`, { awaitPromise: false });
+  }
+  const measured = await page.evaluate(DOC_HEIGHT_EXPRESSION, { awaitPromise: false });
+  const docHeight = typeof measured === 'number' && Number.isFinite(measured) && measured > 0 ? measured : null;
+  const plan = printExportPages({ viewport: spec.viewport, length: spec.length, docHeight, ...(spec.pagesMax !== undefined ? { pagesMax: spec.pagesMax } : {}) });
+  const { size } = plan;
+  await page.scrollTo(0);
+  const clipScale = size.scale / spec.deviceScale;
+  const stripPx = Math.max(1, Math.min(spec.stripPx ?? EXPORT_STRIP_DEVICE_PX, Math.floor(PNG_STITCH_PIXELS_MAX / size.width)));
+  for (let index = 0; index < plan.pages; index += 1) {
+    const top = index * spec.viewport.height;
+    const sink = await open(index, size);
+    for (const strip of stripPlan(size.cssHeight, size.scale, stripPx)) {
+      const y = top + strip.y;
+      const png = await page.capture({ y, height: strip.height, x: 0, width: size.cssWidth, scale: clipScale, beyond: y + strip.height > spec.viewport.height });
+      const decoded = decodePng(png);
+      await sink.writeRows(fitRows(decoded, size.width, stripRows(strip, size.scale)), decoded.channels);
+    }
+    await sink.done();
+  }
+  return { size, pages: plan.pages, total: plan.total, cut: plan.cut, docHeight, probe };
 };

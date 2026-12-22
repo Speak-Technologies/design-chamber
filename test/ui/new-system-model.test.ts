@@ -78,7 +78,7 @@ test('a brand file is refused by name with the reason: a type nobody uses, too l
   assert.deepEqual(classifyBrandFile('.env', 400), { ok: false, reason: '.env isn’t a file type design systems use.' });
   assert.deepEqual(classifyBrandFile('big.woff2', 5 * MB + 1), { ok: false, reason: 'big.woff2 is too large (the limit is 5 MB).' });
   assert.deepEqual(classifyBrandFile('big.png', 10 * MB + 1), { ok: false, reason: 'big.png is too large (the limit is 10 MB).' });
-  assert.deepEqual(classifyBrandFile('big.pdf', 20 * MB + 1), { ok: false, reason: 'big.pdf is too large (the limit is 20 MB).' });
+  assert.deepEqual(classifyBrandFile('big.pdf', 32 * MB + 1), { ok: false, reason: 'big.pdf is too large (the limit is 32 MB).' });
   assert.deepEqual(classifyBrandFile('empty.txt', 0), { ok: false, reason: 'empty.txt is empty.' });
   assert.equal(classifyBrandFile('edge.woff2', 5 * MB).ok, true, 'exactly the limit is fine');
 });
@@ -109,7 +109,7 @@ test('picking past the file count or total size refuses the rest by name', () =>
   const heavy: PickedFile[] = [{ key: 'h', name: 'h.pdf', bytes: SYSTEM_BYTES_MAX - 10, kind: 'source' }];
   const overSize = takeBrandFiles([{ key: 'y', name: 'y.pdf', bytes: 11 }], heavy);
   assert.deepEqual(overSize.added, []);
-  assert.equal(overSize.refused[0]?.reason, 'y.pdf wasn’t added: a design system holds up to 100 MB of files.');
+  assert.equal(overSize.refused[0]?.reason, 'y.pdf wasn’t added: a design system holds up to 256 MB of files.');
 });
 
 test('a folder path must be a full path: a drive, a share or a root', () => {

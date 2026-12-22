@@ -39,6 +39,9 @@ const quoted = (text: string, max: number): string => `"${safe(text, max)}"`;
 
 const foldLine = (count: number): string => `- and ${count} earlier hand edit${count === 1 ? '' : 's'}`;
 
+/** Titles a reorder line names; a canvas of 120 screens would not fit one line even with every title clipped to an ellipsis. */
+const REORDER_TITLES_SHOWN = 30;
+
 /**
  * One ledger line, rendered with every quote at `quoteMax` characters. The caller shrinks that
  * cap until the line fits `HAND_EDIT_LINE_MAX`, so a long order or tweak list clips its quotes
@@ -55,7 +58,7 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
     case 'reorder':
       return `- Moved ${bare(entry.moved)} ${entry.above === null ? 'to the end' : `above ${bare(entry.above)}`} (design.json screens)`;
     case 'reorder-many':
-      return `- Reordered the screens: ${entry.order.map(bare).join(', ')}`;
+      return `- Reordered the screens: ${entry.order.slice(0, REORDER_TITLES_SHOWN).map(bare).join(', ')}${entry.order.length > REORDER_TITLES_SHOWN ? ` and ${entry.order.length - REORDER_TITLES_SHOWN} more` : ''}`;
     case 'duplicate':
       return `- Duplicated ${bare(entry.screen)} as ${bare(entry.copy)} (${safe(entry.file, HAND_EDIT_QUOTE_MAX)})`;
     case 'trash':
@@ -77,6 +80,8 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
       return `- Changed ${bare(entry.what)} in system.json`;
     case 'system-text':
       return `- Edited ${safe(entry.file, HAND_EDIT_QUOTE_MAX)}`;
+    case 'system-file-trash':
+      return `- Moved ${safe(entry.file, HAND_EDIT_QUOTE_MAX)} to the trash; leave it out of system.json`;
     // Phase 4 library and canvas §K: never coordinates; WP-K owns the final wording.
     case 'layout':
       return `- ${layoutWords(entry)} on ${bare(entry.wall)} (layout only)`;
@@ -85,7 +90,12 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
     case 'note':
       return `- ${NOTE_VERBS[entry.action]} ${NOTE_NOUNS[entry.noteKind]}${entry.text === '' ? '' : ` ${q(entry.text)}`} on ${bare(entry.wall)}`;
     case 'size':
-      return entry.action === 'add' ? `- Added the size ${bare(entry.label)} to ${bare(entry.screen)}` : `- Resized ${bare(entry.screen)} to ${widthWords(bare(entry.label))}`;
+      if (entry.action === 'add') return `- Added the size ${bare(entry.label)} to ${bare(entry.screen)}`;
+      // Save as a size (WP-C4): the responsive width the user kept as a fixed size of the screen.
+      if (entry.action === 'save-width') return `- Saved ${bare(entry.screen)} at ${widthWords(bare(entry.label))} as a size`;
+      if (entry.action === 'rename') return `- Renamed the size ${bare(entry.from ?? '')} to ${bare(entry.label)}`;
+      if (entry.action === 'remove') return `- Removed the size ${bare(entry.label)} (screens that only had it now show another size)`;
+      return `- Resized ${bare(entry.screen)} to ${widthWords(bare(entry.label))}`;
     case 'style':
       return `- Changed the ${propertyWords(entry.property, bare)} of ${q(entry.element)} on ${onScreen(entry.screen, bare)} from ${changeWords(bare(entry.before), bare(entry.after), q)}${entry.count > 1 ? ` (${entry.count} elements share it)` : ''}`;
     case 'element':
@@ -197,7 +207,7 @@ const filesOf = (entries: readonly HandEdit[]): string[] => {
             ? ['design.json']
             : entry.kind === 'system-token' || entry.kind === 'system-token-add' || entry.kind === 'system-token-remove'
               ? ['tokens.css']
-              : entry.kind === 'system-meta'
+              : entry.kind === 'system-meta' || entry.kind === 'system-file-trash'
                 ? ['system.json']
                 : entry.kind === 'system-text'
                   ? [entry.file]

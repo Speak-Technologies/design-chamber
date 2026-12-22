@@ -49,8 +49,12 @@ import { isOwnTrashPlace } from './trash.ts';
 export type UndoStep =
   /** `start` and `inserted` are UTF-16 offsets in the decoded text; `removed` is the raw source text the edit replaced. */
   | { kind: 'splice'; file: string; start: number; inserted: number; removed: string; afterSha: string; beforeSha: string }
-  /** `before` is the raw `screens` value; `afterStamp` the screen-list stamp the edit left. */
-  | { kind: 'screens'; before: JsonValue[]; afterStamp: string }
+  /**
+   * `before` is the raw `screens` value; `afterStamp` the screen-list stamp the edit left. `viewports`
+   * (op `size`, AD-C7): the raw `viewports` value before (null: the key was absent) and the hash of the
+   * value the edit wrote (`viewportsShaOf`); undo puts `before` back only while that hash still holds.
+   */
+  | { kind: 'screens'; before: JsonValue[]; afterStamp: string; viewports?: { before: JsonValue[] | null; afterSha: string } }
   /** The forward move (`from` → `to`); undo moves `to` back to `from` while it still hashes to `sha`. */
   | { kind: 'move'; from: string; to: string; sha: string }
   /** A file the edit created; undo moves it to the trash (never a hard delete) while it still hashes to `sha`. */
@@ -92,8 +96,11 @@ export const emptyEditsFile = (): EditsFile => ({ v: 1, seq: 0, ledger: [], drop
 
 /** Characters of the raw text one splice may put back (entity-heavy text, §2.1). */
 export const UNDO_REMOVED_MAX = TEXT_EDIT_MAX * 8;
-/** Steps one undo record may hold (keep-direction with four members is well under). */
-export const UNDO_STEPS_MAX = 32;
+/**
+ * Steps one undo record may hold: a wall delete moves every screen on the wall (up to `SCREENS_MAX`)
+ * to the trash, plus the list and layout.json steps (Phase 4 WP-C3).
+ */
+export const UNDO_STEPS_MAX = SCREENS_MAX + 8;
 /** Characters of an undo record's label. */
 export const UNDO_LABEL_MAX = 200;
 
@@ -212,6 +219,45 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       if (!(noteKind === 'note' || noteKind === 'sticky' || noteKind === 'section' || noteKind === 'arrow' || noteKind === 'link')) return null;
       return { ...base, kind: 'note', action, noteKind, text, wall };
     }
+    // Phase 4 WP-C5a (AD-H2, AD-H5): one entry per style or element edit; every field a short quote.
+    case 'style': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const property = quote(value.property);
+      const before = quote(value.before);
+      const after = quote(value.after);
+      if ((value.screen !== null && screen === null) || element === null || property === null || before === null || after === null) return null;
+      if (!isCount(value.count, BOARDS_MAX) || value.count < 1) return null;
+      return { ...base, kind: 'style', screen, element, property, before, after, count: value.count };
+    }
+    case 'element': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const { action } = value;
+      if ((value.screen !== null && screen === null) || element === null) return null;
+      if (!(action === 'move' || action === 'resize' || action === 'group' || action === 'ungroup' || action === 'delete' || action === 'lock' || action === 'unlock')) return null;
+      return { ...base, kind: 'element', screen, element, action };
+    }
+    // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
+    // which tells the agent nothing, reports itself) adds no entry.
+    case 'wall': {
+      const name = quote(value.name);
+      const { action, count } = value;
+      if (name === null || !isCount(count, SCREENS_MAX)) return null;
+      if (!(action === 'add' || action === 'rename' || action === 'duplicate' || action === 'delete' || action === 'move')) return null;
+      if (action === 'move' && count === 0) return null;
+      return { ...base, kind: 'wall', action, name, count };
+    }
+    // Phase 4 WP-C4 (AD-C7): one entry per size action; the label is the size's name or its new dimensions.
+    case 'size': {
+      const screen = quote(value.screen);
+      const label = quote(value.label);
+      const { action } = value;
+      if (screen === null || label === null || !(action === 'add' || action === 'change' || action === 'save-width' || action === 'rename' || action === 'remove')) return null;
+      if (action !== 'rename') return { ...base, kind: 'size', screen, action, label };
+      const from = quote(value.from);
+      return from === null ? null : { ...base, kind: 'size', screen, action, label, from };
+    }
     default:
       return null;
   }
@@ -244,7 +290,10 @@ export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => 
     case 'screens': {
       // Parsed from JSON, so every element is a JsonValue already.
       if (!Array.isArray(value.before) || !isSha(value.afterStamp)) return null;
-      return { kind: 'screens', before: value.before as JsonValue[], afterStamp: value.afterStamp };
+      if (value.viewports === undefined) return { kind: 'screens', before: value.before as JsonValue[], afterStamp: value.afterStamp };
+      const sizes = value.viewports;
+      if (!isObj(sizes) || !(sizes.before === null || Array.isArray(sizes.before)) || !isSha(sizes.afterSha)) return null;
+      return { kind: 'screens', before: value.before as JsonValue[], afterStamp: value.afterStamp, viewports: { before: sizes.before as JsonValue[] | null, afterSha: sizes.afterSha } };
     }
     case 'move': {
       const { from, to, sha } = value;

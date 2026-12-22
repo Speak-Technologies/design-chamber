@@ -126,7 +126,8 @@ const COLOUR_FUNCTION = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(([^()]*)\
 const COLOUR_SPACES: ReadonlySet<string> = new Set(['srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020', 'xyz', 'xyz-d50', 'xyz-d65']);
 const COLOUR_ARGUMENT = new RegExp(`^(?:${NUMBER}(?:%|deg|rad|grad|turn)?|none)$`, 'i');
 
-const isColour = (text: string): boolean => {
+/** A CSS colour as written or as a browser computes it: hex, a named colour, `transparent`, `currentcolor`, or one colour function with plain number arguments. */
+export const isColour = (text: string): boolean => {
   if (HEX_COLOUR.test(text) || NAMED_COLOURS.has(text.toLowerCase())) return true;
   const match = COLOUR_FUNCTION.exec(text);
   if (match === null) return false;

@@ -67,7 +67,12 @@ import { register as registerArtifactFakes } from './fakes/artifacts.ts';
 import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
 import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
 import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
+import { planFakeElement } from './fakes/element.ts';
+import { planFakeStyle } from './fakes/style.ts';
+import { planFakeSize } from './fakes/sizes.ts';
+import { planFakeWall } from './fakes/walls.ts';
 import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
+import { register as registerSystemsFilesFakes } from './fakes/systems-files.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
 import { register as registerWhiteboardFakes, type WhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
@@ -147,7 +152,7 @@ export type FakeDesign = { design: DesignJson; files: Record<string, string>; ve
 /** One ledger entry before the pipeline's `seq`/`at`/`editId` are added. */
 type HandEditBody = HandEdit extends infer T ? (T extends HandEdit ? Omit<T, keyof HandEditBase> : never) : never;
 
-type FakeSnapshot = { files: Record<string, string>; screens: Screen[]; comments: Comment[] };
+type FakeSnapshot = { files: Record<string, string>; screens: Screen[]; comments: Comment[]; viewports: DesignJson['viewports'] };
 
 type FakeUndoRecord = {
   id: string;
@@ -175,6 +180,7 @@ const snapshotOf = (entry: FakeDesign): FakeSnapshot => ({
   files: { ...entry.files },
   screens: entry.design.screens.map((screen) => ({ ...screen, ...(screen.direction ? { direction: { ...screen.direction } } : {}) })),
   comments: entry.design.comments.map((comment) => ({ ...comment })),
+  viewports: entry.design.viewports.map((viewport) => ({ ...viewport })),
 });
 
 /** The tree identity the fake coalesces on: files plus the screen list. */
@@ -491,6 +497,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     files: Record<string, string | null>;
     screens?: Screen[];
     comments?: Comment[];
+    /** Op `size` (WP-C4): the design's sizes after the change. */
+    viewports?: DesignJson['viewports'];
     touched: string[];
     stamps: EditStamps;
   };
@@ -723,6 +731,50 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           }),
           reason: 'user-edit',
         };
+      // WP-C3: walls, with the service's shared rules (src/guest/fakes/walls.ts).
+      case 'wall':
+        return {
+          ...planFakeWall(
+            entry,
+            body,
+            fakeHash,
+            (code, message) => {
+              throw new FakeHttpError(code, message);
+            },
+            screensStampOf(entry),
+          ),
+          reason: 'user-edit',
+        };
+      // WP-C4: sizes, with the service's shared rules and sentences (src/guest/fakes/sizes.ts).
+      case 'size':
+        return {
+          ...planFakeSize(
+            entry,
+            body,
+            (code, message) => {
+              throw new FakeHttpError(code, message);
+            },
+            screensStampOf(entry),
+            (screens) => fakeHash(JSON.stringify(screens)),
+          ),
+          reason: 'user-edit',
+        };
+      // WP-C5a: hand styling on an element's own style, with the service's shared rules.
+      case 'style':
+        return {
+          ...planFakeStyle(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C5a: move, group, ungroup and delete, with the service's shared planner (src/shared/element-edit.ts).
+      case 'element':
+        return {
+          ...planFakeElement(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
       default:
         throw new FakeHttpError('bad-request', BAD_EDIT);
     }
@@ -751,6 +803,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       entry.design.screens = plan.screens;
       touch(entry);
     }
+    if (plan.viewports) entry.design.viewports = plan.viewports;
     if (plan.comments) entry.design.comments = plan.comments;
     const editId = newEditId();
     entry.edits.undo.push({ id: editId, label: plan.label, before, after: snapshotOf(entry), touched: plan.touched, screensTouched: plan.screens !== undefined });
@@ -780,9 +833,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       if ((entry.files[rel] ?? null) !== (record.after.files[rel] ?? null)) throw new FakeHttpError('stale', UNDO_STALE);
     }
     if (record.screensTouched && JSON.stringify(entry.design.screens) !== JSON.stringify(record.after.screens)) throw new FakeHttpError('stale', UNDO_STALE);
+    if (record.screensTouched && JSON.stringify(entry.design.viewports) !== JSON.stringify(record.after.viewports)) throw new FakeHttpError('stale', UNDO_STALE);
     entry.files = { ...record.before.files };
     entry.design.screens = record.before.screens.map((s) => ({ ...s }));
     entry.design.comments = record.before.comments.map((c) => ({ ...c }));
+    if (record.screensTouched) entry.design.viewports = record.before.viewports.map((viewport) => ({ ...viewport }));
     entry.edits.undo = entry.edits.undo.filter((r) => r.id !== id);
     const at = entry.edits.ledger.findIndex((e) => e.editId === id);
     if (at >= 0) entry.edits.ledger.splice(at, 1);
@@ -856,6 +911,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return `- Changed ${e.what} in system.json`;
       case 'system-text':
         return `- Edited ${e.file}`;
+      case 'system-file-trash':
+        return `- Moved ${e.file} to the trash; leave it out of system.json`;
       // Phase 4 library and canvas: the fake records none of these until their lanes build them.
       case 'layout':
         return `- Moved ${e.moved} boards on ${e.wall} (layout only)`;
@@ -864,6 +921,10 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'note':
         return `- Changed a ${e.noteKind} on ${e.wall}`;
       case 'size':
+        if (e.action === 'add') return `- Added the size ${e.label} to ${e.screen}`;
+        if (e.action === 'save-width') return `- Saved ${e.screen} at ${e.label} wide as a size`;
+        if (e.action === 'rename') return `- Renamed the size ${e.from ?? ''} to ${e.label}`;
+        if (e.action === 'remove') return `- Removed the size ${e.label}`;
         return `- Resized ${e.screen} to ${e.label}`;
       case 'style':
         return `- Changed the ${e.property} of ${e.element} on ${e.screen ?? 'the page'}`;
@@ -1206,6 +1267,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   registerLayoutFakes(lane, fakeHash);
   registerSystemsReviewFakes(lane);
   registerSystemsCodeChangedFakes(lane);
+  registerSystemsFilesFakes(lane);
   const whiteboardFakes = registerWhiteboardFakes(lane);
   const dataFakes = registerDataFakes(lane);
 
@@ -1830,10 +1892,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         throw new FakeHttpError('not-found', 'That scan is no longer available. Scan the folder again.');
       }
       // ---- end Phase 2.6 E1 ----
-      // Phase 4 T0 (library and canvas §E row 6): Files answers as the service's stub does until WP-S-F builds it.
-      // Review updates (rows 3 to 5) are `fakes/systems-review.ts`, Code changed (row 7) `fakes/systems-code-changed.ts`.
-      case 'GET /systems/:id/files':
-        throw new FakeHttpError('internal', 'Not built yet.');
+      // Phase 4 library and canvas §E: Review updates (rows 3 to 5) are `fakes/systems-review.ts`, Files (row 6)
+      // `fakes/systems-files.ts`, Code changed (row 7) `fakes/systems-code-changed.ts`.
     }
   };
 

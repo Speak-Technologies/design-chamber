@@ -53,6 +53,6 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 
 ## Keeping it true
 
-Recipes name real things: preset ids, Export entries, viewport sizes, limits. When a feature changes (a renamed export, a new limit), the same piece of work updates the recipe. Sizes and limits quoted in the guides match `src/shared/limits.ts`: 20 screens in a row or flow, 40 screens in a canvas, 8 viewports, 12 tweaks, 24 artboards a check run, and the look limits (4 targets, 12 pictures, 1,600 px a side, 6 tiles, 6 animation frames).
+Recipes name real things: preset ids, Export entries, viewport sizes, limits. When a feature changes (a renamed export, a new limit), the same piece of work updates the recipe. Sizes and limits quoted in the guides match `src/shared/limits.ts`: 20 screens in a row or flow, 120 screens in a canvas, 8 viewports, 12 tweaks, 24 artboards a check run, and the look limits (4 targets, 12 pictures, 1,600 px a side, 6 tiles, 6 animation frames).
 
 Code: `rules/CHOOSER.md`, `rules/reference/*.md`, `rules/DESIGN-RULES.md`, `rules/WAYS-OUT.md`, `rules/QUESTIONS.md`; the build is `scripts/build-skill.mjs` with `src/shared/agent/skill-doc.ts` and the line filter.

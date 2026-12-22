@@ -5,6 +5,9 @@
 // (a button on the page, the ⋯ menu's entry on the rail), C's Keep off with its reason, Try 3 directions off with
 // its reason, Show at (another size, kept), a Keep that is refused (the words, the wall refreshed), Keep B with its
 // notice and Undo, Keep the current one, an old version on show (no Keep, the layout stays), and two and four directions.
+// A phone (390 px, a finger) has one more: at the zooms where the header only just fits under the board above (17 and 19.5 %)
+// and from 20.5 to 22 %, no part of it lies over a board, the ⋯'s reach takes no taps meant for the board above, and a tap on
+// the ⋯ opens its menu, also where the reach is trimmed.
 // DC_DIRECTIONS_ONLY=<tag regex> limits the variants while iterating.
 
 const VARIANTS = [
@@ -19,9 +22,97 @@ const VARIANTS = [
 const SLUG = 'coffee-subscription';
 const MENU = '.dc-popup[role="menu"]';
 
+/** A finger on a narrow screen: the header of the row under a row with a phone board (the touch label rules once lifted it). */
+const touchHead = async ({ openPage, check, checkSoon, listReady, thumbsReady, wallReady }, surface, theme) => {
+  const tag = `touch-390-${surface}-${theme}-directions`;
+  const device = { formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 };
+  const p = await openPage({ width: 390, height: 844, surface, theme, device, label: tag });
+  console.log(tag);
+  await listReady(p);
+  await thumbsReady(p);
+  await p.click(`.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+  await wallReady(p, 1);
+  await p.settle(500);
+  await p.guest(`win.__dcFake.addDirections(${JSON.stringify(SLUG)}, 'pricing', 3, 2)`);
+  await checkSoon(() => p.guest(`return doc.querySelectorAll('.dc-direction-head').length === 1`), `${tag}: the directions row is on the wall`);
+  await p.waitFor('return (doc.querySelector(".dc-build")?.dataset.phase ?? "hidden") === "hidden"', 'the build strip to clear', 15000).catch(() => undefined);
+  await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="Fit"], .dc-toolbar .oc-sdk-btn[aria-label="Fit"]').catch(() => undefined);
+  await p.settle(500);
+
+  const scaleNow = () => p.guest(`return doc.querySelector('.dc-board[data-board="home@laptop"]').getBoundingClientRect().width / 1280`);
+  /** Zoom to `wanted` about the row's first board, then pan that board to a third of the way down the wall. */
+  const zoomTo = async (wanted) => {
+    const at = await p.guest(`
+      const w = doc.querySelector('.dc-wall').getBoundingClientRect();
+      const r = doc.querySelector('.dc-board[data-board="pricing@laptop"]').getBoundingClientRect();
+      return { x: Math.min(w.right - 40, Math.max(w.left + 40, r.left)), y: Math.min(w.bottom - 80, Math.max(w.top + 80, r.top)) }`);
+    await p.wheel(at.x, at.y, 0, -Math.log(wanted / (await scaleNow())) / 0.005, { ctrl: true });
+    await p.settle(400);
+    const off = await p.guest(`
+      const w = doc.querySelector('.dc-wall').getBoundingClientRect();
+      const r = doc.querySelector('.dc-board[data-board="pricing@laptop"]').getBoundingClientRect();
+      return { x: w.left + w.width / 2, y: w.top + w.height / 2, dx: r.left - (w.left + 16), dy: r.top - (w.top + w.height / 2) }`);
+    await p.wheel(off.x, off.y, off.dx, off.dy);
+    await p.settle(500);
+  };
+  /** What of the header lies over a board, and which points of the boards above it answer to the header. */
+  const look = () =>
+    p.guest(`
+      const head = doc.querySelector('.dc-direction-head');
+      if (!head || head.hidden) return null;
+      const boards = [...doc.querySelectorAll('.dc-board')].filter((n) => n.getClientRects().length).map((n) => [n.dataset.board, n.getBoundingClientRect()]);
+      // A box cut by clip-path (the ⋯'s trimmed reach) counts from where it is cut.
+      const boxOf = (n) => { const r = n.getBoundingClientRect(); const cut = parseFloat(/inset\\(([\\d.]+)px/.exec(n.style.clipPath)?.[1] ?? '0'); const hidden = cut > 0 && n.classList.contains('dc-label-menu'); return { left: r.left, right: r.right, top: r.top + (hidden ? cut : 0), bottom: r.bottom }; };
+      const trimmed = head.querySelector('.dc-label-menu');
+      const parts = [head, ...head.querySelectorAll('*')].filter((n) => n.getClientRects().length && !(n !== trimmed && trimmed.contains(n))).map((n) => [n.getAttribute('class') || n.tagName.toLowerCase(), boxOf(n)]);
+      const over = [];
+      for (const [part, a] of parts) for (const [id, b] of boards) {
+        const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (x > 0.5 && y > 0.5) over.push(part.split(' ')[0] + ' over ' + id + ' by ' + y.toFixed(1) + ' px');
+      }
+      const h = head.getBoundingClientRect();
+      const taken = new Set();
+      for (const [id, b] of boards) {
+        if (b.bottom > h.bottom) continue; // only the boards above the header
+        for (let x = Math.max(b.left + 1, 1); x < Math.min(b.right, win.innerWidth); x += 6) for (let y = b.bottom - 30; y < b.bottom; y += 3) {
+          if (doc.elementFromPoint(x, y)?.closest('.dc-direction-head')) taken.add(id);
+        }
+      }
+      const above = boards.filter(([, b]) => b.bottom <= h.bottom).map(([id, b]) => [id, h.top - b.bottom]);
+      return { over, taken: [...taken], clear: above.length ? Math.min(...above.map(([, gap]) => gap)) : null };`);
+
+  // The ⋯ by finger, on its line.
+  const tapDots = async (at) => {
+    const menu = await p.guest(`const n = doc.querySelector('.dc-direction-head .dc-label-menu'); const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 11 }`);
+    await p.tap(menu.x, menu.y);
+    await checkSoon(() => p.guest(`return !!doc.querySelector(${JSON.stringify(MENU)})`), `${at}: a tap on the header's ⋯ opens its menu`);
+    await p.shot(`${tag}-menu`);
+    await p.key('Escape');
+    await p.waitFor(`return !doc.querySelector(${JSON.stringify(MENU)})`, 'the menu to close');
+  };
+  for (const wanted of [0.17, 0.195, 0.205, 0.21, 0.215, 0.22]) {
+    await zoomTo(wanted);
+    const at = `${tag}: at ${((await scaleNow()) * 100).toFixed(1)} %`;
+    const seen = await look();
+    check(seen !== null, `${at}: the header is on the wall`);
+    if (seen === null) continue;
+    console.log(`  ${at} header ${seen.clear?.toFixed(1)} px under the board above`);
+    await p.shot(`${tag}-${Math.round(wanted * 1000)}`);
+    check(seen.over.length === 0, `${at}: no part of the header lies over a board (${seen.over.join('; ') || 'none'})`);
+    check(seen.taken.length === 0, `${at}: the boards above keep their own taps (${seen.taken.join(', ') || 'none taken'})`);
+    if (wanted === 0.17 || wanted === 0.22) await tapDots(at);
+  }
+  await p.close();
+};
+
 export const run = async (helpers) => {
   const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep } = helpers;
   const only = process.env.DC_DIRECTIONS_ONLY ? new RegExp(process.env.DC_DIRECTIONS_ONLY) : null;
+
+  for (const [surface, theme] of [['panel', 'dark'], ['panel', 'light'], ['page', 'dark']]) {
+    if (!only || only.test(`touch-390-${surface}-${theme}-directions`)) await touchHead(helpers, surface, theme);
+  }
 
   for (const [kind, width, theme] of VARIANTS) {
     const tag = `${kind}-${width}-${theme}-directions`;
@@ -52,13 +143,27 @@ export const run = async (helpers) => {
     const names = () => p.guest(`return [...doc.querySelectorAll('.dc-label:not(.dc-direction-head) .dc-label-text')].map((n) => n.title).join('|')`);
     const keepBtn = (name) => `.dc-label-keep[aria-label^="Keep this one: ${name}"]`;
     const menuOf = (label) => `.dc-label-menu[aria-label^="Actions for ${label}"]`;
+    const headCount = () => p.guest(`return doc.querySelectorAll('.dc-direction-head').length`);
+    const fit = async () => {
+      await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+      await p.settle(500);
+    };
+    /** A panel spaces its rows like the page, so zoomed far out it hides a lower row's header as the page does: zoom in about the row. */
+    const reachHead = async (part = '.dc-direction-head') => {
+      for (let attempt = 0; attempt < 8 && !((await visible(part)) && (await inWall('.dc-direction-head'))); attempt += 1) {
+        const corner = (await box(board('pricing'))) ?? (await box(board('pricing', 'phone')));
+        if (corner === null) break;
+        await p.wheel(Math.max(4, corner.x + 4), Math.max(4, corner.y - 4), 0, -80, { ctrl: true });
+        await p.settle(250);
+      }
+    };
     // The build strip's pill floats over the top label for a few seconds after a turn: let it go first.
     await p.waitFor('return (doc.querySelector(".dc-build")?.dataset.phase ?? "hidden") === "hidden"', 'the build strip to clear', 15000).catch(() => undefined);
 
     // 1. the agent marks three directions of Pricing: A and B written, C not yet
     check((await count('.dc-direction-head')) === 0, `${tag}: no header before there are directions`);
     await p.guest(`win.__dcFake.addDirections(${q(SLUG)}, 'pricing', 3, 2)`);
-    await checkSoon(() => visible('.dc-direction-head'), `${tag}: the row's header appears when the agent marks directions`);
+    await checkSoon(async () => (await headCount()) === 1, `${tag}: the row's header appears when the agent marks directions`);
     await p.settle(500);
     check((await text('.dc-direction-title')) === 'Pricing · 3 directions', `${tag}: the header reads "Pricing · 3 directions" (${await text('.dc-direction-title')})`);
     check((await count('.dc-board[data-board^="pricing"]')) === 4, `${tag}: Current and three directions are four boards`);
@@ -81,6 +186,8 @@ export const run = async (helpers) => {
     for (const [name, selector] of [['Current', board('pricing')], ['A', board('pricing-a')], ['B', board('pricing-b')], ['C', board('pricing-c')]]) {
       check(await inWall(selector), `${tag}: ${name} is on the wall after Fit (every direction at once)`);
     }
+    check(await p.guest(`const h = doc.querySelector('.dc-direction-head'); return h.hidden || h.getBoundingClientRect().top >= doc.querySelector(${q(board('home'))}).getBoundingClientRect().bottom - 1`), `${tag}: at Fit the header covers no row above`);
+    await reachHead();
     check(await inWall('.dc-direction-head'), `${tag}: the header is on the wall`);
     check(await p.guest(`const h = doc.querySelector('.dc-direction-head').getBoundingClientRect(); const l = doc.querySelector('.dc-direction-head ~ .dc-label, .dc-label:not(.dc-direction-head)'); return h.bottom <= doc.querySelector(${q(board('pricing'))}).getBoundingClientRect().top`), `${tag}: the header sits above the row`);
     check(await p.guest(`const h = doc.querySelector('.dc-direction-head').getBoundingClientRect(); const prev = doc.querySelector(${q(board('home'))}).getBoundingClientRect(); return h.top >= prev.bottom - 1`), `${tag}: it does not cover the row above (Home)`);
@@ -88,6 +195,7 @@ export const run = async (helpers) => {
     check((await text('.dc-direction-select .oc-sdk-field-label')) === 'Show at', `${tag}: it has a visible label, "Show at"`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);
     await p.shot(`${tag}-1-row`);
+    await fit();
 
     // 2. Keep this one: a button in each written board's label on the page; the ⋯ menu's entry on the rail
     if (!rail) {
@@ -122,6 +230,7 @@ export const run = async (helpers) => {
     }
 
     // 3. the row's own menu (in the header): Try 3 directions is off with its reason inside the option
+    await reachHead();
     await p.click(`.dc-direction-head .dc-label-menu`);
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the row menu');
     check(await p.guest(`const r = doc.querySelector('${MENU} [role=menuitem][id$="-directions"]'); return r.getAttribute('aria-disabled') === 'true' && r.querySelector('.dc-menu-reason')?.textContent === 'This screen already has directions. Keep one first.'`), `${tag}: Try 3 directions says "This screen already has directions. Keep one first."`);
@@ -132,6 +241,8 @@ export const run = async (helpers) => {
 
     // 4. Show at: another size, laid out again and fitted, then back
     const openShowAt = async () => {
+      // A narrow panel drops Show at before the rest of the header: zoom in until it is there.
+      await reachHead('.dc-direction-select');
       await p.click('.dc-direction-select .oc-sdk-trigger');
       await p.waitFor(`return !!doc.querySelector('.oc-sdk-popup [role=option]')`, 'the Show at options');
     };
@@ -146,6 +257,7 @@ export const run = async (helpers) => {
     for (const [name, id] of [['Current', 'pricing'], ['A', 'pricing-a'], ['B', 'pricing-b'], ['C', 'pricing-c']]) {
       check(await inWall(board(id, 'phone')), `${tag}: ${name} is on the wall after Fit at Phone`);
     }
+    await reachHead();
     check(await inWall('.dc-direction-head'), `${tag}: the header is still on the wall at Phone`);
     check(await noOverflow(), `${tag}: no horizontal overflow at Phone`);
     await p.shot(`${tag}-4-phone`);
@@ -187,7 +299,7 @@ export const run = async (helpers) => {
 
     // 6. Keep B: a normal row again, the notice with Undo
     await press('B · Editorial');
-    await checkSoon(async () => (await count('.dc-direction-head')) === 0, `${tag}: keeping B takes the header away`);
+    await checkSoon(async () => (await headCount()) === 0, `${tag}: keeping B takes the header away`);
     check((await count('.dc-board[data-board^="pricing-"]')) === 0, `${tag}: the other directions are gone from the wall`);
     check(!!(await box(board('pricing'))) && !!(await box(board('pricing', 'phone'))), `${tag}: Pricing is a normal row again, at both sizes`);
     check((await count('.dc-label-keep')) === 0, `${tag}: no Keep buttons any more`);
@@ -196,7 +308,7 @@ export const run = async (helpers) => {
     check(await p.guest(`return doc.querySelector('.dc-notices').getAttribute('aria-live') === 'polite'`), `${tag}: it sits in the live region`);
     await p.shot(`${tag}-6-kept`);
     await p.click('.dc-notices .dc-edit-notice .oc-sdk-btn', { text: 'Undo' });
-    await checkSoon(async () => (await count('.dc-direction-head')) === 1 && (await count('.dc-board[data-board^="pricing"]')) === 4, `${tag}: Undo brings the row back`);
+    await checkSoon(async () => (await headCount()) === 1 && (await count('.dc-board[data-board^="pricing"]')) === 4, `${tag}: Undo brings the row back`);
     await checkSoon(async () => (await noticeText()) === 'Undone', `${tag}: Undone is announced`);
 
     // 7. an old version on show: no Keep, the row keeps its layout
@@ -205,7 +317,7 @@ export const run = async (helpers) => {
     await p.click('.dc-version-actions .oc-sdk-btn', { text: 'View' });
     await p.settle(500);
     check((await count('.dc-label-keep')) === 0 && (await count('.dc-label-menu:not([aria-label^="Actions for screen"])')) === 0, `${tag}: no Keep while an old version is on show`);
-    check((await count('.dc-board[data-board^="pricing"]')) === 4 && (await count('.dc-direction-head')) === 1, `${tag}: the row keeps its layout`);
+    check((await count('.dc-board[data-board^="pricing"]')) === 4 && (await headCount()) === 1, `${tag}: the row keeps its layout`);
     await p.shot(`${tag}-7-viewing`);
     if (!rail) await p.click('.dc-viewing .oc-sdk-btn', { text: 'Back to current' });
     else {
@@ -216,10 +328,10 @@ export const run = async (helpers) => {
 
     // 8. Keep the current one: the directions go to the trash
     await press('Current · Laptop');
-    await checkSoon(async () => (await count('.dc-direction-head')) === 0, `${tag}: keeping Current takes the header away`);
+    await checkSoon(async () => (await headCount()) === 0, `${tag}: keeping Current takes the header away`);
     await checkSoon(async () => (await noticeText()) === 'Kept the current Pricing. The directions are in the trash.', `${tag}: the notice says so (${await noticeText()})`);
     await p.click('.dc-notices .dc-edit-notice .oc-sdk-btn', { text: 'Undo' });
-    await checkSoon(async () => (await count('.dc-direction-head')) === 1, `${tag}: Undo brings the row back`);
+    await checkSoon(async () => (await headCount()) === 1, `${tag}: Undo brings the row back`);
 
     // 9. two and four directions on other screens: the layout holds on both surfaces
     await p.guest(`win.__dcFake.addDirections(${q(SLUG)}, 'home', 2, 2)`);

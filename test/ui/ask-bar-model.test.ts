@@ -11,6 +11,8 @@ import {
   askResultText,
   askSendState,
   askTarget,
+  ASK_CHIPS_MAX,
+  chipAddition,
   chipLabel,
   type AskKey,
 } from '../../src/ui/model/ask-bar-model.ts';
@@ -162,4 +164,21 @@ describe('copy', () => {
 
 test('failure text keeps the reason and says the message is still there', () => {
   assert.equal(askFailureText('The local service did not answer. '), "Couldn’t send. The local service did not answer. Your message is still here.");
+});
+
+describe('more than one entry chip (Ask about this on a design system)', () => {
+  const keys = (n: number): string[] => Array.from({ length: n }, (_, i) => `token:--c-${i}`);
+
+  test('a new entry joins, one already there is not added twice, and the eleventh is refused', () => {
+    assert.equal(chipAddition([], 'token:--a'), 'added');
+    assert.equal(chipAddition(['token:--a'], 'token:--b'), 'added');
+    assert.equal(chipAddition(['token:--a'], 'token:--a'), 'present');
+    assert.equal(chipAddition(keys(ASK_CHIPS_MAX - 1), 'type:body'), 'added');
+    assert.equal(chipAddition(keys(ASK_CHIPS_MAX), 'type:body'), 'full');
+    assert.equal(ASK_CHIPS_MAX, 10);
+  });
+
+  test('an entry that is already there is "present" even when the ten are taken', () => {
+    assert.equal(chipAddition(keys(ASK_CHIPS_MAX), 'token:--c-3'), 'present');
+  });
 });

@@ -60,9 +60,9 @@ const KIND_BY_EXTENSION: Readonly<Record<string, { kind: BrandKind; max: number;
   jpg: { kind: 'logo', max: SYSTEM_IMAGE_MAX_BYTES, limit: '10 MB' },
   jpeg: { kind: 'logo', max: SYSTEM_IMAGE_MAX_BYTES, limit: '10 MB' },
   webp: { kind: 'logo', max: SYSTEM_IMAGE_MAX_BYTES, limit: '10 MB' },
-  pdf: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '20 MB' },
-  md: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '20 MB' },
-  txt: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '20 MB' },
+  pdf: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '32 MB' },
+  md: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '32 MB' },
+  txt: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '32 MB' },
 };
 
 /** The accept list of the file picker: the same types the service takes. */

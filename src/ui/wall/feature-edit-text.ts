@@ -25,6 +25,7 @@ import {
 import { askBarFor } from './feature-ask-bar.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
+import { propertiesFor } from './feature-properties.ts';
 import { createSelectionToolbar, type SelectionToolbar, type ToolbarAction } from './selection-toolbar.ts';
 import { createTextEditor, type TextEditor } from './text-editor.ts';
 import type { FeatureMount } from './view-context.ts';
@@ -64,6 +65,8 @@ export const mount: FeatureMount = (ctx) => {
 
   const placeToolbarFor = (current: Toolbar): void => {
     const el = current.toolbar.el;
+    // Labels when they fit on one row inside the wall's side margins, icons when not (a narrow rail, a finger's 44 px).
+    current.toolbar.fit(wall.size().width - 16);
     // With the comment box open the wall places the two together, so the toolbar never covers its buttons.
     if (wall.cardEl()) {
       wall.setCardCompanion(el);
@@ -102,6 +105,14 @@ export const mount: FeatureMount = (ctx) => {
       wall.openComment(pick);
       return;
     }
+    if (action === 'properties') {
+      // The Properties panel takes the element (Phase 4 C-5a); the toolbar and an empty comment box go out of its way.
+      const seam = propertiesFor(wall);
+      closeToolbar();
+      wall.closeEmptyCard();
+      seam?.open(pick);
+      return;
+    }
     // Ask agent: the element goes to the ask bar as its chip and the keyboard follows. An empty comment box goes away.
     const bar = askBarFor(wall);
     closeToolbar();
@@ -130,6 +141,7 @@ export const mount: FeatureMount = (ctx) => {
     const toolbar = createSelectionToolbar({
       name: toolbarName(pick.element.tag, pick.element.text),
       labels: toolbarLabels(wall.size().width),
+      properties: propertiesFor(wall) !== undefined,
       onAction,
       onEscape: leave,
     });

@@ -119,9 +119,9 @@ test('result line wording', () => {
 });
 
 test('arguments', () => {
-  assert.deepEqual(parseArgs(['check', 'demo']), { kind: 'check', root: null, target: 'demo', screens: [], staticOnly: false, json: false, fromScreen: null });
-  assert.deepEqual(parseArgs(['--root', '/d', 'check', 'demo', '--screen', 'a', '--screen=b', '--static', '--json']), { kind: 'check', root: '/d', target: 'demo', screens: ['a', 'b'], staticOnly: true, json: true, fromScreen: null });
-  assert.deepEqual(parseArgs(['--root=/d', 'check', 'demo']), { kind: 'check', root: '/d', target: 'demo', screens: [], staticOnly: false, json: false, fromScreen: null });
+  assert.deepEqual(parseArgs(['check', 'demo']), { kind: 'check', root: null, target: 'demo', screens: [], staticOnly: false, json: false, fromScreen: null, wall: null });
+  assert.deepEqual(parseArgs(['--root', '/d', 'check', 'demo', '--screen', 'a', '--screen=b', '--static', '--json']), { kind: 'check', root: '/d', target: 'demo', screens: ['a', 'b'], staticOnly: true, json: true, fromScreen: null, wall: null });
+  assert.deepEqual(parseArgs(['--root=/d', 'check', 'demo']), { kind: 'check', root: '/d', target: 'demo', screens: [], staticOnly: false, json: false, fromScreen: null, wall: null });
   assert.equal(parseArgs([]).kind, 'help');
   assert.equal(parseArgs(['-h']).kind, 'help');
   assert.equal(parseArgs(['--root', 'a', '--root', 'b', 'check', 'x']).kind, 'error');
