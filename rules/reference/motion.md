@@ -24,7 +24,7 @@ Then write it down: `--duration-*` and `--ease-*` in tokens.css, and a Motion pa
 
 Things arrive with `cubic-bezier(0.2, 0, 0, 1)` and leave with `cubic-bezier(0.4, 0, 1, 1)`, in about two thirds of the time. An overshoot is `cubic-bezier(0.34, 1.4, 0.64, 1)`. One big moment per view beats ten small ones.
 
-A scene longer than 0.4 s is still moving when the check takes its picture (section 9). That is fine when the headline and the button are in place by then and the rest looks right half way. Then see the end: `dc look <slug> <screen> --frames 400,1500,3000`. On a page this is the only way: a page has no second screen to use as a still.
+A scene may run 1 to 3 s, but the headline, text and buttons are in place by 0.4 s (section 9).
 
 ## 4. Panels grow from what opened them
 
@@ -99,7 +99,13 @@ Every file that moves has a `prefers-reduced-motion: reduce` block: movement bec
 
 ## 9. The still picture must be right
 
-The check and every export picture a screen about 0.4 s after it loads. So entrances on a screen that gets exported finish by then, or a still screen is made for the picture. For a reveal on scroll, move or scale the thing but keep it visible: something hidden until a scroll or a script shows it exports as a blank.
+The check and every export take one picture, about 0.4 s after load.
+
+- On a page, that picture is the page: there is no second screen for a still. Headline, text and buttons finish by 0.4 s. Only extras run on (depth, glow, a drifting shape), and they look right at any moment.
+- On a canvas, do the same, or add a still screen for the export.
+- On scroll, move or scale a thing but keep it visible: what is hidden until a scroll or a script shows it exports as a blank.
+
+See the end of a long scene with `dc look <slug> <screen> --frames 400,1500,3000` (`page` for a page).
 
 ## 10. Look at it
 

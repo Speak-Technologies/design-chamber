@@ -53,7 +53,7 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 | `recipes-app.md` | 8,722 | 8,722 |
 | `recipes-social.md` | 11,691 | 11,949 |
 | `recipes-plan.md` | 8,878 | 10,516 |
-| `motion.md` | 11,834 | 11,834 |
+| `motion.md` | 11,852 | 11,852 |
 | `page.md` | 3,846 | 3,846 |
 | `canvas.md` (with section 7) | 11,986 | 11,986 |
 | `system.md` | 3,075 | 3,075 |
@@ -62,7 +62,7 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 | `recipes-flows.md` | not shipped | 10,477 |
 | `data.md` | not shipped | 7,740 |
 | `data-show.md` | not shipped | 2,367 |
-| **All reference docs** (cap 130,000) | 92,145 | 127,874 |
+| **All reference docs** (cap 130,000) | 92,163 | 127,892 |
 | SKILL.md (cap 19,000) | 18,682 | 18,970 |
 
 ## Making a video
