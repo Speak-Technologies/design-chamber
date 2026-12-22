@@ -657,6 +657,11 @@ export type CheckCode =
   | 'system-off-scale'
   // Phase 4 layout: the user's arrangement wins over the agent's (same spec, §K)
   | 'layout-file-edited'
+  // drawings.json, what the user drew over a canvas (rail-parity-and-canvas-tools.md, Part T)
+  | 'drawings-invalid'
+  | 'drawings-type'
+  | 'drawings-case'
+  | 'drawings-not-drawn'
   | 'wall-overruled'
   | 'note-edited'
   | 'placed-screen-gone'

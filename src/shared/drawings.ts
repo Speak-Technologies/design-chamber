@@ -9,6 +9,8 @@
 // put back by Undo: `createDrawingsHeld` remembers what a file held that a new drawing may not be.
 
 import { boardModel } from './board/check-rules.ts';
+import { itemTexts, orderedItems } from './board/find.ts';
+import { stripInvisible } from './display-text.ts';
 import type { BoardFile, BoardOp, BoardPage } from './board/schema.ts';
 import { lightLook } from './board/scene/look.ts';
 import { BOARD_SCHEMA, DRAWINGS_FILE, WORLD_HALF } from './limits.ts';
@@ -40,6 +42,36 @@ export const drawingsBounds = (page: BoardPage): Rect | null => {
   const bounds = boardModel({ schema: BOARD_SCHEMA, pages: [page] }, lightLook).pages[0]?.scene.bounds ?? null;
   return bounds === null ? null : { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
 };
+
+/** A drawing's words as the agent is given them: this many per wall, each this long. */
+export const DRAWING_WORDS_PER_WALL = 50;
+export const DRAWING_WORD_MAX = 80;
+
+/** One line of a drawing's words: untrusted text, so nothing invisible, no line break, cut by code points. */
+export const drawingWord = (text: string, max = DRAWING_WORD_MAX): string => {
+  const points = [...stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' ')).trim()];
+  return points.length <= max ? points.join('') : `${points.slice(0, max - 1).join('')}…`;
+};
+
+/** One wall's drawings in short: how many of each type, and their words. */
+export type DrawingsWallSummary = { wall: string; counts: [type: string, count: number][]; words: string[]; moreWords: number };
+
+/** Every wall with something drawn on it, in file order. A type this build doesn't draw counts as `other`. */
+export const drawingsSummary = (file: BoardFile): DrawingsWallSummary[] =>
+  file.pages.flatMap((page): DrawingsWallSummary[] => {
+    if (page.items.length === 0) return [];
+    const counts = new Map<string, number>();
+    const words: string[] = [];
+    for (const { item } of orderedItems(page, { includeHidden: true })) {
+      const type = isDrawingType(item.type) ? item.type : 'other';
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+      for (const text of itemTexts(item)) {
+        const word = drawingWord(text);
+        if (word !== '') words.push(word);
+      }
+    }
+    return [{ wall: page.id, counts: [...counts], words: words.slice(0, DRAWING_WORDS_PER_WALL), moreWords: Math.max(0, words.length - DRAWING_WORDS_PER_WALL) }];
+  });
 
 /** What a file has held that a new drawing may not be: asked before an item or a place is refused. */
 export type DrawingsHeld = {

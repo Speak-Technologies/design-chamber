@@ -24,6 +24,8 @@ import { countFindings, parseCheckReportText, sortFindings, withMessage } from '
 import { applyServiceState, DESIGN_JSON_FILE, ENTRY_FILE, normalizeKind, normalizeServiceState, parseDesignJsonText, serviceStateOf } from '../shared/design-json.ts';
 import { CHECK_FILE_MAX_BYTES, EDITS_FILE_MAX_BYTES, LAYOUT_JSON_MAX_BYTES, PAGE_FILL_VIEWPORT_ID, REFERENCES_FILES_MAX, SCREEN_ID_PATTERN, SLUG_PATTERN } from '../shared/limits.ts';
 import { LAYOUT_FILE, parseLayoutText } from '../shared/layout-json.ts';
+import { drawingsSummary } from '../shared/drawings.ts';
+import { readDrawingsFile } from './drawings/read.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { resolveWalls } from '../shared/walls.ts';
 import { COPY_DIR, COPY_JSON_FILE } from '../shared/system-copy.ts';
@@ -446,6 +448,17 @@ export const readLayoutOf = (design: DesignJson, read: PlainRead): ReadLayout =>
   };
 };
 
+/** A canvas's drawings for `dc read`, each wall under its name; undefined when nothing is drawn. */
+const readDrawingsOf = async (dir: string, walls: ReadLayout['walls']): Promise<ReadAnswer['drawings']> => {
+  const read = await readDrawingsFile(dir);
+  if (read.state === 'none') return undefined;
+  if (read.state === 'unreadable') return { state: 'unreadable', walls: [] };
+  const summary = drawingsSummary(read.file);
+  if (summary.length === 0) return undefined;
+  const title = (id: string): string => walls.find((wall) => wall.id === id)?.name ?? shortText(read.file.pages.find((page) => page.id === id)?.title ?? id);
+  return { state: 'ok', walls: summary.map(({ wall, ...rest }) => ({ id: wall, name: title(wall), ...rest })) };
+};
+
 /** The last check, from `.chamber/check.json`: counts, whether the files changed since, and the pictures that are really there. No render. */
 const lastCheckOf = async (folder: DesignFolder, design: DesignJson): Promise<ReadCheck> => {
   const read = await readPlainBounded(folder.dir, ['.chamber', 'check.json'], CHECK_FILE_MAX_BYTES);
@@ -525,6 +538,8 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
   // Phase 4: the user's arrangement, read without following a link and never past the cap.
   const layout = design.kind === 'canvas' ? readLayoutOf(design, await readPlainBounded(folder.dir, [LAYOUT_FILE], LAYOUT_JSON_MAX_BYTES)) : undefined;
 
+  const drawings = layout === undefined ? undefined : await readDrawingsOf(folder.dir, layout.walls);
+
   const view = await readViewFile(input.dataDir, nowMs);
   let open: ReadAnswer['open'] = { state: 'none' };
   if (view !== null && view.slug === folder.slug) open = { state: 'here', view: openViewOf(view, folder.slug, readable ? design : null, nowMs) };
@@ -551,6 +566,7 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
       check: await lastCheckOf(folder, design),
       references,
       ...(layout === undefined ? {} : { layout }),
+      ...(drawings === undefined ? {} : { drawings }),
     },
   };
 };

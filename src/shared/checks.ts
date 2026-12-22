@@ -637,6 +637,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   },
   // ---- Phase 4 layout (library and canvas spec §K): the user's arrangement wins over the agent's ----
   'layout-file-edited': { severity: 'warning', sentence: () => LAYOUT_FILE_SENTENCE },
+  'drawings-invalid': { severity: 'error', sentence: () => "drawings.json can't be read, so the user's drawings don't show. Fix it, or leave it to them." },
+  'drawings-type': {
+    severity: 'warning',
+    sentence: (f) => `drawings.json has ${f.params?.count === undefined ? 'items' : `${num(f.params.count)} item(s)`} of a kind a canvas doesn't draw. It takes text, shape, table, stroke, connector and group.`,
+  },
+  'drawings-case': { severity: 'warning', sentence: () => 'The drawings file has the wrong letter case. Rename it to drawings.json.' },
+  'drawings-not-drawn': { severity: 'info', sentence: () => "The drawings couldn't be drawn into the wall picture." },
   'wall-overruled': {
     severity: 'info',
     sentence: (f) =>
