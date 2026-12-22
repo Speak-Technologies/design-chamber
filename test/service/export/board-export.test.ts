@@ -21,7 +21,7 @@ import { createRouter, createServiceServer, listenLoopback } from '../../../src/
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
 import { ensureArtifactVersions } from '../../../src/service/versions.ts';
 import { BOARD_FILE_LINK, BOARD_ZIP_TOO_BIG, BOARD_ZIP_TOO_MANY } from '../../../src/service/whiteboard/export/board-zip.ts';
-import { BOARD_NOT_WRITTEN_SENTENCE, BOARD_UNREADABLE_SENTENCE, svgFileBytes } from '../../../src/service/whiteboard/export/kinds.ts';
+import { BOARD_ALL_HIDDEN_SENTENCE, BOARD_NOT_WRITTEN_SENTENCE, BOARD_UNREADABLE_SENTENCE, svgFileBytes } from '../../../src/service/whiteboard/export/kinds.ts';
 import { UNTRUSTED_DOCUMENT_MESSAGE } from '../../../src/service/whiteboard/render.ts';
 import { SVG_NEEDS_BROWSER } from '../../../src/service/whiteboard/export/svg-pictures.ts';
 import { GONE } from '../../../src/service/whiteboard/export/sheets.ts';
@@ -539,4 +539,81 @@ test('data parts in an SVG with no browser: a grey box and a note, never a hole'
   const job = await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
   if (job.state === 'done') assert.match(JSON.stringify(job), /2 data parts couldn't be put in this file/);
   else assert.match(JSON.stringify(job), new RegExp(SVG_NEEDS_BROWSER.slice(0, 20)));
+});
+
+// ---- hidden items (documentation/specs/borrowed-features.md section 2) ----
+
+const HIDDEN_WORDS = /unseen/;
+const HIDDEN_BOARD = {
+  schema: 'design-chamber/board@1',
+  pages: [
+    {
+      id: 'pg_1',
+      title: 'Plan',
+      items: [
+        section('s1', 0, 'First'),
+        section('s2', 700, 'unseen section'),
+        { ...section('s3', 1_400, 'Folded'), hidden: true },
+        { id: 'n1', type: 'sticky', x: 40, y: 90, w: 200, h: 200, in: 's1', text: 'unseen note', hidden: true },
+        { id: 'n2', type: 'sticky', x: 260, y: 90, w: 200, h: 200, in: 's1', text: 'plain note' },
+        { id: 'n3', type: 'sticky', x: 1_440, y: 90, w: 200, h: 200, in: 's3', text: 'unseen inside' },
+        { id: 'p1', type: 'image', x: 740, y: 90, w: 100, h: 100, in: 's2', src: 'assets/photo.png', alt: 'unseen picture' },
+        { id: 'l1', type: 'connector', from: { item: 'n1' }, to: { item: 'n2' }, label: 'unseen line' },
+        { id: 'g', type: 'group', hidden: true },
+        { id: 'far', type: 'text', x: 9_000, y: 9_000, text: 'unseen and far', hidden: true },
+      ].map((item) => (item.id === 's2' ? { ...item, in: 'g' } : item)),
+    },
+  ],
+};
+
+test('hidden items are in no PNG, PDF or SVG: not their words, their picture, their room, their page or their comments', async (t) => {
+  const r = await rig(t, { board: HIDDEN_BOARD });
+  const store = ensureArtifactStore(r.ctx);
+  const anchor = { page: 'pg_1', rect: { x: 40, y: 90, w: 200, h: 200 }, point: { x: 0.5, y: 0.5 }, text: '' };
+  await store.addComment(SLUG, { anchor: { ...anchor, kind: 'item', id: 'n1' }, body: 'unseen comment' } as never);
+  await store.addComment(SLUG, { anchor: { ...anchor, kind: 'area', ids: ['n1'] }, body: 'unseen area comment' } as never);
+  await store.addComment(SLUG, { anchor: { ...anchor, kind: 'item', id: 'n2' }, body: 'Shown comment' } as never);
+
+  const png = await r.run({ kind: 'board-png', slug: SLUG, options: opts(PAGE, { scale: 1 }) });
+  assert.equal(png.state, 'done', JSON.stringify(png));
+  assert.ok((r.seen[0]?.width ?? 9_999) < 2_200, 'what is hidden takes no room');
+  const pdf = await r.run({ kind: 'board-pdf', slug: SLUG, options: opts(PAGE, { includeComments: true }) });
+  assert.equal(pdf.state, 'done', JSON.stringify(pdf));
+  assert.deepEqual(r.seen.slice(1).map((one) => one.file), ['.dc/board-0.html', '.dc/comments-0-0.html', '.dc/board-1.html'], 'a page for First and one for Folded');
+  assert.match(JSON.stringify(pdf), /2 comments aren't in the PDF/);
+  assert.doesNotMatch(JSON.stringify(pdf), /outside every section/, 'a hidden item is not one the PDF left out');
+  assert.ok(r.seen[2]?.html.includes('Shown comment'));
+  assert.equal((await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE) })).state, 'done');
+  const svg = await readFile(path.join(r.out, 'ideas.svg'), 'utf8');
+  assert.match(svg, />plain note</);
+  assert.match(svg, />1 item</);
+  for (const text of [svg, ...r.seen.map((one) => one.html)]) assert.doesNotMatch(text, HIDDEN_WORDS);
+  assert.ok(r.seen.every((one) => one.resources.length === 0));
+
+  for (const what of [{ scope: 'section', page: 'pg_1', section: 's2' }, { scope: 'selection', page: 'pg_1', ids: ['n1', 'l1'] }]) {
+    for (const kind of ['board-png', 'board-pdf', 'board-svg']) assert.equal((await r.call('POST', '/export-jobs', { kind, slug: SLUG, options: opts(what) })).status, 404, `${kind} ${what.scope}`);
+  }
+  // The ZIP is the board itself: what is hidden is still there to be shown again.
+  assert.equal((await r.run({ kind: 'board-zip', slug: SLUG })).state, 'done');
+  const zip = readZip(await readFile(path.join(r.out, 'ideas.zip')));
+  assert.equal(zip.find((entry) => entry.name.endsWith('board.json'))?.data.toString('utf8'), JSON.stringify(HIDDEN_BOARD));
+});
+
+test('a page with everything on it hidden is refused with its own sentence, never saved as a picture of nothing', async (t) => {
+  const r = await rig(t, { board: { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Plan', items: [{ id: 'n1', type: 'sticky', x: 0, y: 0, text: 'unseen', hidden: true }] }] } });
+  for (const kind of ['board-png', 'board-pdf', 'board-svg']) {
+    const answer = await r.call('POST', '/export-jobs', { kind, slug: SLUG, options: opts(PAGE) });
+    assert.deepEqual([answer.status, answer.message], [422, BOARD_ALL_HIDDEN_SENTENCE]);
+  }
+});
+
+test('a hidden data part is not drawn for the ZIP, and is not counted as one that could not be', async (t) => {
+  const asked: string[] = [];
+  t.after(registerPartPictures({ claims: () => true, message: () => ({ light: '', dark: '' }), page: async () => ({ rev: 'r', draw: async (part) => (asked.push(part), { light: PART_SVG, dark: PART_SVG, asOf: null }) }) }));
+  const part = (id: string, name: string, more: Record<string, unknown> = {}) => ({ id, type: 'data-part', x: 0, y: 0, w: 300, h: 200, ref: `sales#${name}`, ...more });
+  const r = await rig(t, { board: { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Plan', items: [part('a', 'revenue'), part('b', 'costs', { hidden: true })] }] } });
+  const zipped = await r.run({ kind: 'board-zip', slug: SLUG });
+  assert.equal(zipped.state, 'done', JSON.stringify(zipped));
+  assert.deepEqual([...new Set(asked)], ['revenue']);
+  assert.doesNotMatch(JSON.stringify(zipped), /in the ZIP as a picture/);
 });

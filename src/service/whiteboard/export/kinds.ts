@@ -26,6 +26,7 @@ import { sceneToSvg } from '../../../shared/board/scene/svg-backend.ts';
 import { BOARD_PARTS_DRAWN_MAX, partAskOf } from '../../../shared/board/data-part.ts';
 import type { Scene, SceneLook } from '../../../shared/board/scene/build.ts';
 import type { BoardFile, BoardItem } from '../../../shared/board/schema.ts';
+import { hiddenIds, visibleItems } from '../../../shared/board/visible.ts';
 import { cleanFileStem } from '../../../shared/export-names.ts';
 import { BOARD_FILE, BOARD_FILE_BYTES_MAX, BOARD_MEDIA_BYTES_MAX, EXPORT_FILE_BYTES_MAX, EXPORT_JOB_BUDGET_MS, EXPORT_PICTURE_PIXELS_MAX, EXPORT_PICTURE_SIDE_MAX, PDF_PAGE_CSS_PX_MAX } from '../../../shared/limits.ts';
 import { ensureArtifactStore, readArtifactState, typedCommentsOf } from '../../artifacts/store.ts';
@@ -66,6 +67,7 @@ export type BoardExportKindsDeps = PictureKindsDeps & {
 export const STOPPED_SENTENCE = 'The export was stopped.';
 export const BOARD_UNREADABLE_SENTENCE = "This board's file can't be read, so it can't be exported. Run Check to see why.";
 export const BOARD_NOT_WRITTEN_SENTENCE = 'This board has nothing on it to export yet.';
+export const BOARD_ALL_HIDDEN_SENTENCE = 'Everything here is hidden, so there is nothing to export. Show an item first.';
 export const BOARD_FONTS_SENTENCE = "Some of the board's fonts are missing, so its text may look different. Install Design Chamber again to fix it.";
 
 /** PNG scale when none is asked for. */
@@ -131,6 +133,13 @@ const loadBoard = async (ctx: ServiceContext, slug: string, version: string | un
 const requireItems = (board: BoardFile, what: BoardExportWhat): void => {
   const pages = what.scope === 'pages' ? board.pages : board.pages.filter((page) => page.id === what.page);
   if (!pages.some((page) => page.items.length > 0)) throw new ApiError('invalid', BOARD_NOT_WRITTEN_SENTENCE);
+  if (!pages.some((page) => visibleItems(page).length > 0)) throw new ApiError('invalid', BOARD_ALL_HIDDEN_SENTENCE);
+};
+
+const NONE_HIDDEN: ReadonlySet<string> = new Set();
+const hiddenOn = (board: BoardFile, id: string): ReadonlySet<string> => {
+  const page = board.pages.find((one) => one.id === id);
+  return page === undefined ? NONE_HIDDEN : hiddenIds(page);
 };
 
 const shown = (sheet: Sheet, index: number): string => {
@@ -331,7 +340,7 @@ const runPdf = async (deps: BoardExportKindsDeps, slug: string, version: string 
   // A PDF page has no transparency: no background prints on white.
   const drawing = await draw(deps, slug, version, options.background === 'none' ? { ...options, background: 'white' } : options, job, { bySection: true, as: 'served' });
   const { loaded, sheets, notes } = drawing;
-  const { bySheet, outside } = options.includeComments === true ? commentsOnSheets(loaded.comments, sheets) : { bySheet: [] as SheetComments[], outside: 0 };
+  const { bySheet, outside } = options.includeComments === true ? commentsOnSheets(loaded.comments, sheets, (page) => hiddenOn(loaded.board, page)) : { bySheet: [] as SheetComments[], outside: 0 };
   const sizes = sheets.map((sheet) => fitScale(sheet.region, 1, { side: PDF_PAGE_CSS_PX_MAX, pixels: Number.POSITIVE_INFINITY }));
   const delivery = await deps.openDelivery();
   try {
@@ -467,7 +476,7 @@ const runZip = async (deps: BoardExportKindsDeps, slug: string, job: JobRun): Pr
   const { files, board, bytes, dir } = loaded;
   // board.json holds only the link, so whoever opens the ZIP elsewhere gets a still of each data part beside it.
   const stills = new Map<string, Buffer>();
-  const refs = new Set(board.pages.flatMap((page) => page.items.flatMap((item) => (item.type === 'data-part' ? [String(item.ref)] : []))));
+  const refs = new Set(board.pages.flatMap((page) => visibleItems(page).flatMap((item) => (item.type === 'data-part' ? [String(item.ref)] : []))));
   if (refs.size > 0) {
     const { parts } = await withParts(loaded, sheetsOf(board, { scope: 'pages' }, lightLook, { bySection: false }), lightLook, job);
     for (const [name, svg] of parts?.svgs ?? []) {
