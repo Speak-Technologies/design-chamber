@@ -31,7 +31,8 @@ export const run = async (helpers) => {
   await wallReady(p, 6);
   await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 40); return true`);
   await p.settle(2500);
-  const boardCount = await p.guest('return doc.querySelectorAll(".dc-board").length');
+  // The "+ Screen" box is a .dc-board too.
+  const boardCount = await p.guest('return doc.querySelectorAll(".dc-board:not(.dc-ghost)").length');
   const mapNotes = await p.guest('return doc.querySelectorAll(".dc-minimap-block[data-kind=note]").length');
   check(boardCount === 80, `${tag}: 80 boards on the wall (${boardCount})`);
   check(mapNotes === 500, `${tag}: 500 notes placed (the minimap draws ${mapNotes})`);
@@ -119,7 +120,9 @@ export const run = async (helpers) => {
   const picked = await p.guest('return doc.querySelectorAll(".dc-board[data-picked=true]").length');
   console.log(`  selection box picked ${picked} boards`);
   check(picked >= 6, `${tag}: the selection box picked several boards (${picked})`);
-  const held = await centreOf('.dc-board[data-picked="true"]');
+  // Some picked boards sit partly under the walls strip: take hold of one whose centre a pointer would hit.
+  const held = await p.guest(`for (const n of doc.querySelectorAll('.dc-board[data-picked="true"]')) { const r = n.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2; if (doc.elementFromPoint(x, y)?.closest('.dc-board') === n) return { x, y }; } return null`);
+  check(held !== null, `${tag}: a picked board can be taken hold of`);
   await start();
   await move(held, { x: held.x + 160, y: held.y + 120 }, 90);
   await p.settle(1200);
