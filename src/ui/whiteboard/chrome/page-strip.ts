@@ -1,10 +1,11 @@
 // The page strip (requirement spec "Board pages"): one tab per board page along the top of the board. Pick a page,
 // add one, rename (double-click, F2 or the menu), move earlier or later (menu entries, the click alternative to
 // dragging a tab) and delete (undoable, never the last one). A `view` mount shows the tabs alone: switching a page
-// changes nothing in the file. Page titles are agent-written: they reach the DOM through `textContent` only.
+// changes nothing in the file. A name field stays as it is through the agent's changes; a page the agent renames or
+// removes closes it. Page titles are agent-written: they reach the DOM through `textContent` only.
 
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
-import { h } from '../../components/dom.ts';
+import { h, replaceKeeping } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
 import { openMenu, type MenuEntry } from '../../components/kit.ts';
 import { PAGES_FULL_SENTENCE, canAddPage, checkPageName, pageMenuState, tabLabel, type TypedName } from './page-model.ts';
@@ -20,6 +21,9 @@ const EDGE_FADE_PX = 24;
 export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): PageStripHandle => {
   let state = initial;
   let renaming: string | null = null;
+  /** The open name field's tab: the strip draws around it, never moving it. `drop` closes it without saving. */
+  let open: { id: string; title: string; wrap: HTMLElement; drop: () => void } | null = null;
+  let drop: () => void = () => undefined;
   /** The name being typed: null when no field is open, nothing was typed, or it is not a name a page can have. */
   let typedName: () => TypedName | null = () => null;
   let closeMenu: (() => void) | null = null;
@@ -80,10 +84,12 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
         }
         done = true;
         renaming = null;
+        open = null;
         if (input.value !== opened && checked.title !== page.title) actions.renamePage(page.id, checked.title);
       } else {
         done = true;
         renaming = null;
+        open = null;
       }
       render();
       tablist.querySelector<HTMLElement>(`[data-page="${CSS.escape(page.id)}"] .dc-wb-tab`)?.focus();
@@ -106,14 +112,23 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
       // A name that is not allowed goes back to the old one on blur; the typing is only kept while the field is on screen.
       if (!done) finish(checkPageName(input.value).ok);
     });
+    drop = () => {
+      done = true;
+      renaming = null;
+      open = null;
+    };
     return h('span', { class: 'dc-wb-tab-edit' }, input, error);
   };
 
   const tabFor = (page: PageEntry, index: number): HTMLElement => {
     const selected = page.id === state.pageId;
-    const wrap = h('span', { class: 'dc-wb-tab-wrap', 'data-page': page.id, 'data-depth': String(Math.min(page.depth, 3)), 'data-selected': String(selected) });
+    const wrap = open?.id === page.id ? open.wrap : h('span', { class: 'dc-wb-tab-wrap', 'data-page': page.id });
+    wrap.dataset.depth = String(Math.min(page.depth, 3));
+    wrap.dataset.selected = String(selected);
+    if (open?.id === page.id) return wrap;
     if (renaming === page.id) {
       wrap.append(renameField(page));
+      open = { id: page.id, title: page.title, wrap, drop };
       return wrap;
     }
     const label = tabLabel(page);
@@ -150,6 +165,12 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
   };
 
   const render = (): void => {
+    // Renamed or removed by someone else: their board stands and the typing is let go.
+    let closed: string | null = null;
+    if (open !== null && state.pages.find((page) => page.id === open?.id)?.title !== open.title) {
+      if (open.wrap.contains(document.activeElement)) closed = open.id;
+      open.drop();
+    }
     const nodes = state.pages.map(tabFor);
     if (editing()) {
       const full = !canAddPage(state.pages);
@@ -160,8 +181,9 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
       });
       nodes.push(add);
     }
-    tablist.replaceChildren(...nodes);
+    replaceKeeping(tablist, nodes, open?.wrap ?? null);
     el.dataset.single = String(state.pages.length <= 1 && !editing());
+    if (closed !== null) (tablist.querySelector<HTMLElement>(`[data-page="${CSS.escape(closed)}"] .dc-wb-tab`) ?? tablist.querySelector<HTMLElement>('[data-selected="true"] .dc-wb-tab'))?.focus({ preventScroll: true });
     reveal();
   };
 

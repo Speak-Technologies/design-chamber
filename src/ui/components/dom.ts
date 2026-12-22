@@ -32,6 +32,21 @@ export const replace = (node: Element, ...children: Child[]): void => {
   append(node, ...children);
 };
 
+/**
+ * Make `parent`'s children `nodes`, in order, without ever moving `keep` (one of them, already a child): a node that
+ * leaves the document loses the focus, and a name field then saves or drops what is half typed in it.
+ */
+export const replaceKeeping = (parent: Element, nodes: readonly Node[], keep: Node | null): void => {
+  if (keep === null || keep.parentNode !== parent || !nodes.includes(keep)) {
+    parent.replaceChildren(...nodes);
+    return;
+  }
+  for (const node of [...parent.childNodes]) if (node !== keep) node.remove();
+  const at = nodes.indexOf(keep);
+  for (const node of nodes.slice(0, at)) parent.insertBefore(node, keep);
+  parent.append(...nodes.slice(at + 1));
+};
+
 /** Collects disposers so a screen can tear everything down with one call. */
 export type Scope = {
   add: <T extends () => void>(dispose: T) => T;

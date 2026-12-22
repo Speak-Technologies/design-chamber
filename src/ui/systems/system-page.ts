@@ -174,6 +174,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   let viewing: Viewing | null = null;
   let renaming = false;
   let askingNote = false;
+  /** The "needs work" box, kept while it is open: a repaint (the agent's change, a failed send) keeps its words and caret. */
+  let noteBox: { section: SystemSection; el: HTMLTextAreaElement } | null = null;
   let reviewBusy = false;
   let phoneView: PhoneView = 'board';
   /** The stage shows the specimen board or the system's screens (T13). */
@@ -1525,7 +1527,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   function paintPanel(): void {
     paintStage();
     const scrollTop = panelScroll.scrollTop;
-    const focused = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement.dataset.focusKey : undefined;
+    const active = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement : null;
+    const focused = active?.dataset.focusKey;
+    // A name field comes back as a new or re-attached node: the caret is put back where it was.
+    const caret = active instanceof HTMLInputElement && active.selectionStart !== null ? { from: active.selectionStart, to: active.selectionEnd ?? active.selectionStart } : null;
     panelScroll.replaceChildren();
     el.dataset.state = load;
     if (load === 'loading') {
@@ -1590,13 +1595,19 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       }
     }
     panelScroll.scrollTop = scrollTop;
-    if (focused) panelScroll.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
+    if (focused) {
+      const target = panelScroll.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`);
+      target?.focus();
+      if (caret !== null && target instanceof HTMLInputElement && target.selectionStart !== null) target.setSelectionRange(caret.from, caret.to);
+    }
     boardComments.el.hidden = load !== 'ready' || detail === null || buildingEl.hidden === false;
     boardComments.sync();
     paintFoot();
   }
 
   function paintFoot(): void {
+    const noteHadFocus = noteBox !== null && document.activeElement === noteBox.el;
+    if (!askingNote) noteBox = null;
     panelFoot.replaceChildren();
     if (load !== 'ready' || !detail) return;
     if (dirty() && !compact) {
@@ -1632,7 +1643,9 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
     const disabled = reviewBusy || viewing !== null;
     if (askingNote) {
-      const note = h('textarea', { class: 'oc-sdk-input dc-syspg-note', rows: 3, 'aria-label': `What needs work in ${sectionLabel(section)}?`, placeholder: 'What needs work? (optional)', maxlength: 500 });
+      const kept = noteBox?.section === section ? noteBox.el : null;
+      const note = kept ?? h('textarea', { class: 'oc-sdk-input dc-syspg-note', rows: 3, 'aria-label': `What needs work in ${sectionLabel(section)}?`, placeholder: 'What needs work? (optional)', maxlength: 500 });
+      noteBox = { section, el: note };
       panelFoot.append(
         h(
           'div',
@@ -1647,7 +1660,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           ),
         ),
       );
-      note.focus();
+      if (kept === null || noteHadFocus) note.focus();
       return;
     }
     const actions = foot.actions.map((action) =>
