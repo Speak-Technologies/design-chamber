@@ -27,7 +27,7 @@ import { centerOf, type Box, type Point } from '../../model/board/geometry.ts';
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import { dropEdit, dropTarget, type DropTarget } from '../../model/board/mindmap/drop.ts';
 import { convertToStickies, keptTopicOps, newMapOps, pageTopicIds, pasteOutline } from '../../model/board/mindmap/edits.ts';
-import { badgeAt, frameOffset, mapGeometry, togglePoint, topicAt, topicTextSize, typedBox, TOPIC_PADDING, type MapGeometry, type TopicGeo } from '../../model/board/mindmap/geometry.ts';
+import { badgeAt, mapGeometry, positionAt, togglePoint, topicAt, topicTextSize, typedBox, TOPIC_PADDING, type MapGeometry, type TopicGeo } from '../../model/board/mindmap/geometry.ts';
 import { keyInputOf, mapKeyAction, typingKeyAction, type MapKeyAction } from '../../model/board/mindmap/keys.ts';
 import { mapMenu, runMapMenu } from '../../model/board/mindmap/menu.ts';
 import { topicToward } from '../../model/board/mindmap/nav.ts';
@@ -149,8 +149,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     if (Number.isFinite(item.x) && Number.isFinite(item.y)) return item;
     const frame = view.itemFrame(id);
     if (frame === undefined) return item;
-    const from = frameOffset(item);
-    const at = { x: frame.x - from.x, y: frame.y - from.y };
+    const at = positionAt(item, frame);
     const known = placedMaps.get(item);
     if (known !== undefined && known.x === at.x && known.y === at.y) return known;
     const placed: BoardItem = { ...item, ...at };

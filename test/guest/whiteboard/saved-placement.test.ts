@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { boardDraftKey } from '../../../src/guest/whiteboard/doc.ts';
-import { placeMissing } from '../../../src/shared/board/placement.ts';
+import { defaultSize, placeMissing } from '../../../src/shared/board/placement.ts';
+import { placedPage } from '../../../src/shared/board/present.ts';
 import type { BoardFile, BoardItem, BoardOp, BoardPage } from '../../../src/shared/board/schema.ts';
 import { createRig, itemOf, moveTo, setText, settle, SLUG, viewIsFile, WRITER, type Rig } from './rig.ts';
 
@@ -72,6 +73,24 @@ describe('positions are saved with the first edit', () => {
     // Mutation: place the board as it is AFTER the edit: the section is stored one topic lower.
     for (const id of PLACED_IDS) assert.deepEqual(storedAt(rig.file(), id), START_AT[id], id);
     doc.dispose();
+  });
+
+  test('only places are saved: a section that grew to its items is drawn as big as before, and no size is in the file', async () => {
+    for (const arrange of ['grid', 'row', 'column', 'flow-down'] as const) {
+      const kids = Array.from({ length: 14 }, (_, n) => ({ id: `k_${n}`, type: arrange === 'flow-down' ? 'shape' : 'sticky', in: 'big', text: `Note ${n}` }));
+      const rig = createRig({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'Big', items: [{ id: 'big', type: 'section', arrange }, ...kids, { id: 'under', type: 'section', title: 'Under it' }] as BoardItem[] }] });
+      const doc = await rig.open();
+      const drawn = (): unknown => placedPage(pageOf(doc.state().board)).items.map((item) => [item.id, item.x, item.y, item.w ?? defaultSize(item).w, item.h ?? defaultSize(item).h]);
+      const before = drawn();
+      const big = placedPage(pageOf(doc.state().board)).items[0];
+      assert.ok(Math.max(Number(big?.w), Number(big?.h)) > 800, `${arrange}: it grew`);
+      // Mutation: grow a section only for items without a position: it falls back to 800 by 600 here.
+      doc.apply([setText('k_3', 'Edited')], 'Edit text');
+      assert.deepEqual(drawn(), before, arrange);
+      await rig.drain(doc);
+      assert.ok(pageOf(rig.file()).items.every((item) => typeof item.x === 'number' && item.w === undefined && item.h === undefined));
+      doc.dispose();
+    }
   });
 
   test('moving one item moves only that item', async () => {

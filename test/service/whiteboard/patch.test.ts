@@ -409,10 +409,10 @@ describe('board patch: the hand-changes ledger', () => {
     const parsed = parseBoard(text);
     assert.ok(parsed.ok);
     const placing = missingPlacementOps(parsed.board.pages[0] as BoardPage);
-    assert.deepEqual(placing.map((op) => (op.op === 'set' ? op.id : op.op)), ['sec', 'st_1', 'st_2']);
+    assert.deepEqual(placing.map((op) => (op.op === 'set' ? op.id : op.op)), ['st_1', 'st_2'], 'the section has its place, and its size is never saved');
     const rig = await setup(t, text);
     const store = storeOf(rig);
-    // Mutation: compare with the file as it was: moved is 2 and resized is 3.
+    // Mutation: compare with the file as it was: moved is 2.
     const first = await store.patch(target(rig), { base: sha256(text), writer: WRITER, seq: 1, ops: [...placing, setText('st_1', 'New words')] });
     const one = (await store.ledger.read(SLUG, rig.dir)).ledger[0];
     assert.ok(one !== undefined && one.kind === 'board');

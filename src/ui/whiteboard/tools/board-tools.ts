@@ -441,7 +441,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     duplicateItems: (ids, offset) => {
       const page = view.page();
       if (page === null || readOnly()) return;
-      const result = duplicateOps(page, ids, offset, taken);
+      const result = duplicateOps(page, ids, offset, taken, (id) => view.itemFrame(id));
       if (result.ops.length === 0) return;
       // A copied mind map's topics take new ids (topic ids are unique across the board).
       const topics = pageTopicIds(page.items);

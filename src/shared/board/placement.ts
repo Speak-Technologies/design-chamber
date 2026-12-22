@@ -433,8 +433,11 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
   const depth = new Map(sections.map((section) => [section.id, ancestors(section).length]));
   const order = [...sections].sort((a, b) => (depth.get(b.id) ?? 0) - (depth.get(a.id) ?? 0) || items.indexOf(a) - items.indexOf(b));
   for (const section of order) {
+    const grows = growsW(section) || growsH(section);
     const kids = (children.get(section.id) ?? []).filter(missing);
-    if (kids.length === 0) continue;
+    // What is already in a section that grows counts too: it is as big when its items' places are saved as before.
+    const there = grows && hasPosition(section) ? (children.get(section.id) ?? []).filter(hasPosition) : [];
+    if (kids.length === 0 && there.length === 0) continue;
     const size = sizes.get(section.id) ?? defaultSize(section);
     const positioned = hasPosition(section);
     const origin = positioned ? { x: num(section.x) ?? 0, y: num(section.y) ?? 0 } : { x: 0, y: 0 };
@@ -459,6 +462,12 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
       bottom = Math.max(bottom, box.y + box.h - origin.y);
       if (positioned) absolute.set(id, box);
       else relative.set(id, { x: box.x - origin.x, y: box.y - origin.y, w: box.w, h: box.h });
+    }
+    for (const item of there) {
+      const from = offsetOf(item.id);
+      const taken = footprint(item);
+      right = Math.max(right, (num(item.x) ?? 0) + from.x + taken.w - origin.x);
+      bottom = Math.max(bottom, (num(item.y) ?? 0) + from.y + taken.h - origin.y);
     }
     const extent = { w: side(Math.max(size.w, right + SECTION_PADDING)), h: side(Math.max(size.h, bottom + SECTION_PADDING)) };
     const grown = { w: growsW(section) ? extent.w : size.w, h: growsH(section) ? extent.h : size.h };
@@ -534,30 +543,27 @@ export const placementOps = (page: BoardPage, placement: Placement): BoardOp[] =
   return ops;
 };
 
-/** Whether a page has anything to place: an item without a position, or a section that grows to its items. */
-const needsPlacement = (page: BoardPage): boolean =>
-  page.items.some((item) => !UNBOXED.has(item.type) && (!hasPosition(item) || (item.type === 'section' && (positive(item.w) === undefined || positive(item.h) === undefined))));
-
-/** The ops that save a page as it is drawn now; none when the file already says where everything is. */
-export const missingPlacementOps = (page: BoardPage): BoardOp[] => (needsPlacement(page) ? placementOps(page, placeMissing(page)) : []);
-
-const BOX_KEYS: ReadonlySet<string> = new Set(['x', 'y', 'w', 'h']);
+/**
+ * The ops that save where a page's items without a position are drawn; none when the file says it for all of them.
+ * Positions only: a section or a table without a size keeps growing for what is added to it.
+ */
+export const missingPlacementOps = (page: BoardPage): BoardOp[] => {
+  if (!page.items.some((item) => !UNBOXED.has(item.type) && !hasPosition(item))) return [];
+  const placement = placeMissing(page);
+  return page.items.flatMap((item): BoardOp[] => {
+    const box = hasPosition(item) ? undefined : placement.get(item.id);
+    return box === undefined ? [] : [{ op: 'set', id: item.id, props: { x: box.x, y: box.y } }];
+  });
+};
 
 /**
  * `before` with the placement a save carries already in it, so that the hand-changes list (AD-20) counts only what the
- * user did. In a save, the first `set` that gives an item its missing position (or a section that holds items its
- * missing size) is Design Chamber's: the editor places a page before it applies an edit there. Later ones are the user's.
+ * user did. In a save, the first `set` that gives an item its missing position, and nothing else, is Design Chamber's:
+ * the editor places a page before it applies an edit there. Later ones are the user's.
  */
 export const withSavedPlacement = (before: BoardFile, ops: readonly BoardOp[]): BoardFile => {
-  const waiting = new Set<string>();
-  for (const page of before.pages) {
-    const holds = new Set(page.items.map((item) => item.in));
-    for (const item of page.items) {
-      if (UNBOXED.has(item.type)) continue;
-      if (!hasPosition(item) || (item.type === 'section' && holds.has(item.id) && (positive(item.w) === undefined || positive(item.h) === undefined))) waiting.add(item.id);
-    }
-  }
+  const waiting = new Set(before.pages.flatMap((page) => page.items.filter((item) => !UNBOXED.has(item.type) && !hasPosition(item)).map((item) => item.id)));
   if (waiting.size === 0) return before;
-  const placing = ops.filter((op) => op.op === 'set' && Object.keys(op.props).every((key) => BOX_KEYS.has(key)) && waiting.delete(op.id));
+  const placing = ops.filter((op) => op.op === 'set' && Object.keys(op.props).every((key) => key === 'x' || key === 'y') && waiting.delete(op.id));
   return placing.length === 0 ? before : applyOps(before, placing).board;
 };

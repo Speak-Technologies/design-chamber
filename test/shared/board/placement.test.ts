@@ -112,6 +112,9 @@ describe('placeMissing: the arrange rules', () => {
     const grown = placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0 }, ...many]));
     const box = grown.get('s');
     assert.ok(box !== undefined && box.h > defaultSize({ id: 's', type: 'section' } as BoardItem).h);
+    // Its items' places saved (the editor's first edit): the same size. Mutation: count only items without a place.
+    const saved = many.map((item) => ({ ...item, x: grown.get(String(item.id))?.x, y: grown.get(String(item.id))?.y }));
+    assert.deepEqual(placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0 }, ...saved])).get('s'), box);
     const small = placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0, w: 300, h: 300 }, ...many]));
     assert.equal(small.has('s'), false);
     assert.equal(small.size, 12, 'its items are still placed');
