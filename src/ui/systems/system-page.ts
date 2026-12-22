@@ -372,16 +372,17 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     if (openingChat) return; // a second press must not start a second chat
     openingChat = true;
     try {
-      const sessionId = detail?.sessionId;
-      if (sessionId) {
-        try {
+      try {
+        // A system that did not load has an unknown link, not none: a new chat would replace the saved one.
+        const { sessionId } = await chatNow();
+        if (sessionId !== null) {
           await guestHost.client.openSession(sessionId);
           return;
-        } catch (error) {
-          if (!isHostError(error, 'NO_SESSION')) {
-            toast('error', `Couldn’t open the chat. ${errorText(error)}`);
-            return;
-          }
+        }
+      } catch (error) {
+        if (!isHostError(error, 'NO_SESSION')) {
+          toast('error', `Couldn’t open the chat. ${errorText(error)}`);
+          return;
         }
       }
       await continueChat(null);
