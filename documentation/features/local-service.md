@@ -250,6 +250,9 @@ What it keeps to on disk:
   with a 32-byte key kept in `data-key` beside `settings.json` (so `DC_SETTINGS_PATH` moves it too). The key is made
   the first time a setting is saved, readable by you only, and never shown, logged or sent. A `live.json` the agent
   edited, or one from another computer, reads as the defaults.
+- **The approval counter.** `data-approvals.json`, beside the key and readable by you only, holds one number per data page.
+  It is raised before an approval is taken back, so an older `live.json` put back approves nothing
+  ([Live data sources](data-sources-and-refresh.md)). It is written whole, and a link in its place is never followed.
 - **No network.** Only files, saved rows and sources worked out from them are read in this build; a web or agent source
   says it is read in a later version.
 - **The chat prompt.** `POST /designs/:slug/prompt` answers a data page with its own messages (`continue`, `ask`,

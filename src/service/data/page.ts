@@ -18,7 +18,7 @@ import { ARTIFACT_JSON_MAX_BYTES, DATA_FILE_BYTES_MAX, DATA_JSON_MAX_BYTES, DATA
 import type { DesignWarning, IsoDate } from '../../shared/types.ts';
 import type { EngineDataset } from './engine.ts';
 import { plainFileBytes, readPlainBytes, statPlain, type PlainBytes } from './files.ts';
-import type { LiveRead } from './live.ts';
+import { approvalState, type LiveRead, type LiveRecord } from './live.ts';
 import type { DataStore } from './store.ts';
 import { readSystemTokensCss } from './system-copy.ts';
 
@@ -216,7 +216,7 @@ const summaryOf = (dataset: Dataset, definition: DataJson): string => {
  * query that follows, so a page's files are read once) to say how many rows it holds; a dataset whose rows can't be
  * read is `unreadable` with the sentence why.
  */
-export const datasetViews = async (page: PageFiles, datasets: readonly PageDataset[], store: DataStore): Promise<DatasetView[]> => {
+export const datasetViews = async (page: PageFiles, datasets: readonly PageDataset[], store: DataStore, approvals: LiveRecord['approvals']): Promise<DatasetView[]> => {
   const views: DatasetView[] = [];
   for (const dataset of page.definition.datasets) {
     const found = datasets.find((one) => one.id === dataset.id);
@@ -238,6 +238,7 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
     }
     const source = dataset.source;
     const fileName = source.kind === 'file' ? sourceFileName(source.path) : null;
+    const approval = source.kind === 'web' || source.kind === 'agent' ? approvalState(source, approvals[dataset.id]) : 'pending';
     views.push({
       id: dataset.id,
       title: dataset.title,
@@ -251,16 +252,16 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       by: null,
       source: {
         summary: summaryOf(dataset, page.definition),
-        full: null,
-        tool: null,
-        link: null,
+        full: source.kind === 'web' ? source.url : source.kind === 'agent' ? source.query : null,
+        tool: source.kind === 'agent' ? source.tool : null,
+        link: source.kind === 'agent' ? (source.link ?? null) : null,
         file:
           source.kind === 'file' && fileName !== null
             ? { name: fileName, encoding: source.read?.encoding !== undefined ? ENCODING_LABEL[source.read.encoding] : 'Found when read', delimiter: source.read?.delimiter ?? null, sheet: source.sheet ?? null }
             : null,
       },
-      // No source needs an approval in this build (web and agent sources are Phase 5's).
-      approval: 'none',
+      // A query that changed since is not approved: its status says so once its kind ships (T12, T17).
+      approval: approval === 'approved' || approval === 'declined' ? approval : 'none',
       certifiedIn: null,
       verified: null,
       badValues: 0,
@@ -282,7 +283,7 @@ export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataS
     title: page.title,
     definition: page.definition,
     definitionSha: page.sha,
-    datasets: await datasetViews(page, datasets, store),
+    datasets: await datasetViews(page, datasets, store, live.live.approvals),
     settings: live.live.settings,
     history: live.live.history,
     runs: [],

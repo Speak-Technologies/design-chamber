@@ -72,6 +72,9 @@ export const ensureDataKey = async (file: string): Promise<Buffer> => {
   const existing = await readDataKey(file);
   if (existing !== null) return existing;
   const present = await lstat(file).catch(() => null);
+  // Made by another request since the read above.
+  const made = present === null ? null : await readDataKey(file);
+  if (made !== null) return made;
   if (present !== null) throw new DataKeyError("its key file isn't one Design Chamber made");
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = path.join(path.dirname(file), `.${DATA_KEY_FILE}.${randomBytes(6).toString('hex')}.tmp`);

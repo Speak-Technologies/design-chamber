@@ -7,8 +7,8 @@
 // the type, or a newer one, is 409 with nothing read or written.
 //
 // WP-D1d builds routes 1 to 10 and 19 (read, query, trace, rows, picture, preview, add, replace, remove, undo,
-// settings); WP-D3 builds routes 20 to 22 (hand edits, saved rows and their undo). The rest answer "Not built yet."
-// until their work package: approvals, held rows and refresh runs are Phase 5's (live sources), duplicate is later.
+// settings); WP-D3 builds routes 20 to 22 (hand edits, saved rows and their undo); Phase 5 T7 builds routes 11 to 13
+// (approvals). The rest answer "Not built yet." until theirs: held rows, refresh runs and duplicate.
 
 import type {
   DataApprovalsResponse,
@@ -47,8 +47,8 @@ import type { EngineQuery } from '../data/engine.ts';
 import { dataCheckLocale } from '../data/check-adapter.ts';
 import { readWindowLocale, viewFileBeside } from '../data/date-order.ts';
 import { setDataExportSource } from '../data/export-kinds.ts';
-import { DataKeyError, ensureDataKey, readDataKey } from '../data/key.ts';
-import { CACHE_AGES, readLive, writeLive } from '../data/live.ts';
+import { approvalViews, decideApprovals, decisionsOf, removeApproval } from '../data/approvals.ts';
+import { CACHE_AGES, readPageLive, updateLive } from '../data/live.ts';
 import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, type PageFiles } from '../data/page.ts';
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
@@ -189,11 +189,9 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
   };
   /** The page's datasets as the engine reads them, slash dates no value decides read in the window's order. */
   const inputOf = async (page: PageFiles): Promise<Omit<EngineQuery, 'body'>> => engineInput(page, await service().dateOrder());
-  /** The key, when there is one (a read never makes it). */
-  const keyNow = async (): Promise<Buffer | null> => readDataKey(service().keyFile).catch(() => null);
   const pageNow = async (item: KnownItem): Promise<DataPageResponse> => {
     const page = await readPage(item.slug, item.dir);
-    return pageResponse(page, await readLive(item.dir, item.slug, await keyNow()), service().engine.store, await service().dateOrder());
+    return pageResponse(page, await readPageLive(item.dir, item.slug, service().keyFile), service().engine.store, await service().dateOrder());
   };
 
   // Embedded parts (AD-D18): the bundler draws a design's `<img data-dc-part>` with this page reading, under the same
@@ -367,20 +365,26 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     return pageNow(item);
   });
 
-  router.on('GET /data/:slug/approvals', async ({ params }): Promise<DataApprovalsResponse> => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
+  const approvalsNow = async (item: KnownItem): Promise<DataApprovalsResponse> => ({ approvals: approvalViews((await readPage(item.slug, item.dir)).definition, (await readPageLive(item.dir, item.slug, service().keyFile)).live) });
+  /** Runs an approval change alone on its page, tells the windows when it changed something, and answers the list. */
+  const changeApprovals = async (item: KnownItem, change: () => Promise<boolean>): Promise<DataApprovalsResponse> => {
+    if (await service().locked(item.slug, change)) ctx.hub.emit({ slug: item.slug, kind: 'data', dataChange: 'approvals' });
+    return approvalsNow(item);
+  };
+  const liveDeps = () => ({ keyFile: service().keyFile, now: service().now, log: ctx.log });
 
-  router.on('POST /data/:slug/approvals', async ({ params }): Promise<DataApprovalsResponse> => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+  router.on('GET /data/:slug/approvals', async ({ params }): Promise<DataApprovalsResponse> => approvalsNow(await assertDataPage(ctx, params.slug)));
+
+  router.on('POST /data/:slug/approvals', async ({ params, body }): Promise<DataApprovalsResponse> => {
+    const item = await assertDataPage(ctx, params.slug);
+    const decisions = decisionsOf(bodyOf(body, ['decisions', 'refreshNow', 'agent']));
+    return changeApprovals(item, async () => decideApprovals(liveDeps(), await readPage(item.slug, item.dir), decisions));
   });
 
   router.on('DELETE /data/:slug/approvals/:dataset', async ({ params }): Promise<DataApprovalsResponse> => {
-    assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+    const dataset = assertDataId(params.dataset);
+    const item = await assertDataPage(ctx, params.slug);
+    return changeApprovals(item, async () => removeApproval(liveDeps(), await readPage(item.slug, item.dir), dataset));
   });
 
   router.on('POST /data/:slug/held/:dataset', async ({ params }): Promise<DataPageResponse> => {
@@ -438,27 +442,18 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
           if (!page.definition.datasets.some((one) => one.id === id)) throw new ApiError('not-found', "That source isn't on this page any more.");
         }
       }
-      let key: Buffer;
-      try {
-        key = await ensureDataKey(data.keyFile);
-      } catch (error) {
-        const reason = error instanceof DataKeyError ? error.message : 'its settings folder could not be written';
-        ctx.log.warn('data.key-unavailable', { slug: item.slug, code: error instanceof DataKeyError ? 'key' : ((error as NodeJS.ErrnoException).code ?? 'error') });
-        // A key file Design Chamber didn't make (or one in use) is the user's to fix: a refusal, not a fault.
-        throw new ApiError(error instanceof DataKeyError ? 'invalid' : 'internal', `Design Chamber couldn't save your settings: ${reason}.`);
-      }
-      const before = await readLive(item.dir, item.slug, key);
-      const next = { ...before.live, settings: { ...before.live.settings, cacheAgeBySource: { ...before.live.settings.cacheAgeBySource } } };
-      if (cacheAge !== undefined) next.settings.cacheAge = cacheAge;
-      if (bySource !== undefined) {
-        for (const [id, value] of Object.entries(bySource)) {
-          if (value === null) delete next.settings.cacheAgeBySource[id];
-          else next.settings.cacheAgeBySource[id] = value;
+      await updateLive(liveDeps(), item.slug, item.dir, 'settings', (next) => {
+        if (cacheAge !== undefined) next.settings.cacheAge = cacheAge;
+        if (bySource !== undefined) {
+          for (const [id, value] of Object.entries(bySource)) {
+            if (value === null) delete next.settings.cacheAgeBySource[id];
+            else next.settings.cacheAgeBySource[id] = value;
+          }
         }
-      }
-      if (input.refreshOnOpen !== undefined) next.settings.refreshOnOpen = input.refreshOnOpen === true;
-      if (input.noticeShown === true) next.noticeShown = true;
-      await writeLive(item.dir, item.slug, key, before, next);
+        if (input.refreshOnOpen !== undefined) next.settings.refreshOnOpen = input.refreshOnOpen === true;
+        if (input.noticeShown === true) next.noticeShown = true;
+        return true;
+      });
     });
     ctx.hub.emit({ slug: item.slug, kind: 'data', dataChange: 'settings' });
     return pageNow(item);

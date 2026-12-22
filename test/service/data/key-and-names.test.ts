@@ -2,16 +2,19 @@
 // data adapter (AD-D1, AD-D3). Each test names the mutation that turns it red.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { canonicalSource } from '../../../src/shared/data/approval.ts';
 import { isSourcePath, parseDataJson } from '../../../src/shared/data/data-json.ts';
 import { SNIFF_BINARY, SNIFF_EMPTY, SNIFF_MARKUP, SNIFF_WORKBOOK, sniffDataFile } from '../../../src/shared/data/sniff.ts';
 import { dataFileClass, scaffoldDataText, summarizeData } from '../../../src/service/data/adapter.ts';
+import { raiseApprovalCounter, readApprovalCounter } from '../../../src/service/data/approval-counter.ts';
 import { DATA_KEY_FILE, dataKeyFilePath, DataKeyError, ensureDataKey, readDataKey } from '../../../src/service/data/key.ts';
-import { canonicalJson, macOf, readLive, writeLive } from '../../../src/service/data/live.ts';
+import { canonicalJson, macOf, readLive, readPageLive, updateLive } from '../../../src/service/data/live.ts';
 import { datasetIdFor, datasetTitleFor, sourceNameFor } from '../../../src/service/data/sources.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
@@ -68,15 +71,15 @@ test('live state: a record whose MAC fails, or with no key, reads as the default
   record.mac = macOf(key, 'sales', record);
   await tmp.write('sales/.chamber/data/live.json', record);
   const dir = path.join(tmp.root, 'sales');
-  assert.equal((await readLive(dir, 'sales', key)).live.settings.cacheAge, '1h');
+  assert.equal((await readLive(dir, 'sales', key, 0)).live.settings.cacheAge, '1h');
   // Another page's slug, another key, no key, and a tampered value all fail.
-  assert.equal((await readLive(dir, 'other', key)).state, 'unverified');
-  assert.equal((await readLive(dir, 'sales', Buffer.alloc(32, 2))).state, 'unverified');
-  assert.equal((await readLive(dir, 'sales', null)).live.settings.cacheAge, null);
+  assert.equal((await readLive(dir, 'other', key, 0)).state, 'unverified');
+  assert.equal((await readLive(dir, 'sales', Buffer.alloc(32, 2), 0)).state, 'unverified');
+  assert.equal((await readLive(dir, 'sales', null, 0)).live.settings.cacheAge, null);
   await tmp.write('sales/.chamber/data/live.json', { ...record, settings: { cacheAge: 'never', cacheAgeBySource: {}, refreshOnOpen: true } });
-  assert.equal((await readLive(dir, 'sales', key)).live.settings.cacheAge, null);
+  assert.equal((await readLive(dir, 'sales', key, 0)).live.settings.cacheAge, null);
   await tmp.write('sales/.chamber/data/live.json', { ...record, schema: 'design-chamber/data-live@2' });
-  assert.equal((await readLive(dir, 'sales', key)).state, 'newer');
+  assert.equal((await readLive(dir, 'sales', key, 0)).state, 'newer');
   assert.equal(canonicalJson({ b: 1, a: [{ d: 1, c: 2 }] }), '{"a":[{"c":2,"d":1}],"b":1}');
 });
 
@@ -164,24 +167,95 @@ test('data adapter: a new page parses with no warning, incoming/ is the drop box
   assert.equal((await summarizeData(path.join(tmp.root, 'page'))).warnings[0]?.code, 'data-link');
 });
 
+const record = (fields: Record<string, unknown>) => ({ schema: 'design-chamber/data-live@1', settings: {}, ...fields });
+const quiet = { info: () => undefined, warn: () => undefined, error: () => undefined };
+
 test('live.json: the approval counter reads as 0 when absent or not a count, and a write carries it on', async (t) => {
   const tmp = await useTmpRoot(t, 'dc-live-seq-');
   const dir = path.join(tmp.root, 'sales');
-  const key = Buffer.alloc(32, 1);
-  const put = (fields: Record<string, unknown>): Promise<unknown> => {
-    const record = { schema: 'design-chamber/data-live@1', settings: {}, ...fields };
-    return tmp.write('sales/.chamber/data/live.json', { ...record, mac: macOf(key, 'sales', record) });
-  };
+  const keyFile = path.join(await scratch(t), DATA_KEY_FILE);
+  const key = await ensureDataKey(keyFile);
+  const put = (fields: Record<string, unknown>): Promise<unknown> => tmp.write('sales/.chamber/data/live.json', { ...record(fields), mac: macOf(key, 'sales', record(fields)) });
   await put({});
-  assert.equal((await readLive(dir, 'sales', key)).live.seq, 0);
+  assert.equal((await readLive(dir, 'sales', key, null)).live.seq, 0);
   for (const seq of [-1, 1.5, '3', null]) {
     await put({ seq });
-    assert.equal((await readLive(dir, 'sales', key)).live.seq, 0, JSON.stringify(seq));
+    assert.equal((await readLive(dir, 'sales', key, null)).live.seq, 0, JSON.stringify(seq));
   }
-  await put({ seq: 7 });
-  const read = await readLive(dir, 'sales', key);
-  assert.equal(read.live.seq, 7);
-  await writeLive(dir, 'sales', key, read, { ...read.live, noticeShown: true });
-  const after = await readLive(dir, 'sales', key);
-  assert.deepEqual([after.state, after.live.seq, after.live.noticeShown], ['ok', 7, true]);
+  await put({ seq: 7, later: { kept: true } });
+  assert.equal((await readLive(dir, 'sales', key, null)).live.seq, 7);
+  await updateLive({ keyFile, now: Date.now, log: quiet }, 'sales', dir, 'settings', (draft) => (draft.noticeShown = true));
+  const after = await readLive(dir, 'sales', key, null);
+  // Nothing was taken back, so the number stays and no counter file is made. A key this build doesn't know is carried on.
+  assert.deepEqual([after.state, after.live.seq, after.live.noticeShown, after.kept.later], ['ok', 7, true, { kept: true }]);
+  await assert.rejects(stat(path.join(path.dirname(keyFile), 'data-approvals.json')));
+});
+
+test('live.json: approvals, rows, held rows and the refresh chat are parsed, and a malformed entry is dropped alone', async (t) => {
+  const tmp = await useTmpRoot(t, 'dc-live-parse-');
+  const dir = path.join(tmp.root, 'sales');
+  const settings = await scratch(t);
+  const keyFile = path.join(settings, DATA_KEY_FILE);
+  const key = await ensureDataKey(keyFile);
+  const at = '2026-12-22T09:00:00.000Z';
+  const query = canonicalSource({ kind: 'agent', tool: 'warehouse', language: 'sql', query: 'select 1' });
+  const web = canonicalSource({ kind: 'web', url: 'http://localhost:8080/a.csv', format: 'csv' });
+  const approval = { decision: 'approved', hash: query.hash, canonical: query.text, at, loopback: null };
+  const local = { ...approval, hash: web.hash, canonical: web.text, loopback: { host: 'localhost', port: 8080 } };
+  const rows = { sha256: 'a'.repeat(64), acceptedAt: at, by: 'web', hash: web.hash, run: 'r_0000000000000001', startedBy: 'click', verified: null, count: 3 };
+  const held = { hash: query.hash, canonical: query.text, reason: 'params', at, count: 2 };
+  const nameless = { ...held, canonical: '', hash: createHash('sha256').update('').digest('hex') };
+  const other = `${query.text} `;
+  const fields = {
+    seq: 4,
+    approvals: {
+      good: approval,
+      constructor: approval,
+      local,
+      'Bad Id': approval,
+      word: 'approved',
+      decision: { ...approval, decision: 'yes' },
+      hash: { ...approval, hash: web.hash },
+      // Its own hash, but not text `canonicalSource` writes.
+      text: { ...approval, canonical: other, hash: createHash('sha256').update(other).digest('hex') },
+      date: { ...approval, at: 'today' },
+      port: { ...local, loopback: { host: 'localhost', port: 9090 } },
+      wider: { ...approval, loopback: { host: 'localhost', port: 8080 } },
+    },
+    rows: { good: rows, sha: { ...rows, sha256: '../x' }, by: { ...rows, by: 'user' }, run: { ...rows, run: 'r_1' }, count: { ...rows, count: -1 }, startedBy: { ...rows, startedBy: 7 } },
+    held: { good: held, nameless, hash: { ...held, hash: web.hash }, reason: { ...held, reason: 'approved' }, count: { ...held, count: 1.5 } },
+    refreshChat: { sessionId: 'ses_1', startedAt: at },
+  };
+  const put = (over: Record<string, unknown> = {}): Promise<unknown> => tmp.write('sales/.chamber/data/live.json', { ...record({ ...fields, ...over }), mac: macOf(key, 'sales', record({ ...fields, ...over })) });
+  await put();
+  await writeFile(path.join(settings, 'data-approvals.json'), '{"version":1,"pages":{"sales":4}}');
+  // From the files alone, as \`dc check` reads it: no service, no context.
+  const { live } = await readPageLive(dir, 'sales', keyFile);
+  assert.deepEqual(Object.keys(live.approvals), ['good', 'constructor', 'local']);
+  assert.deepEqual(Object.keys(live.rows), ['good']);
+  assert.deepEqual(Object.keys(live.held), ['good', 'nameless']);
+  assert.deepEqual(live.refreshChat, fields.refreshChat);
+  assert.equal(live.approvals['tostring'], undefined);
+  for (const refreshChat of [{ sessionId: '../x y', startedAt: at }, { sessionId: 'ses_1' }, 'ses_1']) {
+    await put({ refreshChat });
+    assert.equal((await readPageLive(dir, 'sales', keyFile)).live.refreshChat, null);
+  }
+  // A number behind the counter: only the rows and the chat still count.
+  await writeFile(path.join(settings, 'data-approvals.json'), '{"version":1,"pages":{"sales":5}}');
+  await put();
+  const behind = await readPageLive(dir, 'sales', keyFile);
+  assert.deepEqual([Object.keys(behind.live.approvals), Object.keys(behind.live.held), Object.keys(behind.live.rows), behind.approvalsDropped], [[], [], ['good'], true]);
+});
+
+test('approval counter: full, the pages longest unused make room; the page being written always stays', async (t) => {
+  const file = path.join(await scratch(t), 'data-approvals.json');
+  const pages = Object.fromEntries(Array.from({ length: 15_300 }, (_, n) => [`page-${String(n).padStart(55, '0')}`, n + 1]));
+  await writeFile(file, JSON.stringify({ version: 1, pages }));
+  assert.ok((await stat(file)).size < 1024 * 1024);
+  const names = ['a', 'b', 'c'].map((letter) => letter.repeat(63));
+  for (let n = 0; n < 120; n += 1) await raiseApprovalCounter(file, `${names[n % 3]}${n}`.slice(-63), 0, 100_000);
+  assert.ok((await stat(file)).size <= 1024 * 1024);
+  assert.equal(await readApprovalCounter(file, `page-${'0'.repeat(55)}`), null);
+  assert.equal(await readApprovalCounter(file, `page-${String(15_299).padStart(55, '0')}`), 15_300);
+  assert.equal(await readApprovalCounter(file, `${names[2]}119`.slice(-63)), 100_001);
 });

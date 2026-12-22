@@ -3,7 +3,7 @@
 Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
-the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
+the agent (live data) are Phase 5: only their approvals are built, in the service, and nothing in the UI calls them. Filters,
 saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
 built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
@@ -268,8 +268,9 @@ A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as th
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
 Hand edits, saved rows and their Undo (routes 20 to 22) are built in the service and have no screens yet:
-`features/saved-rows.md`. Approvals, refresh runs and duplicate answer "Not built yet." until their packages. Approvals
-and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters and XLSX import.
+`features/saved-rows.md`. Approvals (routes 11 to 13) are built in the service and have no screens yet:
+`features/data-sources-and-refresh.md`. Held rows, refresh runs and duplicate answer "Not built yet." until their packages.
+Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters and XLSX import.
 
 ### Rules it keeps
 
