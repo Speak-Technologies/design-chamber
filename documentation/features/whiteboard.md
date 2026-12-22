@@ -227,7 +227,7 @@ never by writing a file itself.
   whole map and hides the bar for the whole map (Move to page, Link, Connect to). Picking the central topic, or Escape,
   brings them back. On a topic, the text formatting bar shows only while words are selected (touch screens keep it).
 - **Empty topics.** Enter or Tab in an empty topic with nothing under it finishes instead of adding another, and takes
-  back one just made.
+  back one just made. A + pressed there adds nothing either and the topic stays open. A double-click on a + adds one topic.
 - **Dragging.** The whole branch rides below the pointer. The new parent is ringed, with a dashed empty slot or a line
   between two siblings, and a sentence says the place ("Add under ...", "Under ..., before ...", "New main branch,
   before ..."). The gap between two siblings counts as before or after the nearer one.
