@@ -33,7 +33,8 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
 - **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
   paste the selection; a copy carries the board's own format and plain text, so it pastes into another board or as
   text anywhere else, and plain text from another app pastes as a sticky note (a diagram or outline asks first, see
-  [Diagrams and outlines](#diagrams-and-outlines); text too long for a note says that not all of it fitted). Ctrl+D duplicates, Ctrl+A selects
+  [Diagrams and outlines](#diagrams-and-outlines); a data page's part link becomes the part, see
+  [Data parts](#data-parts); text too long for a note says that not all of it fitted). Ctrl+D duplicates, Ctrl+A selects
   everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
 - **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
   Ideas", "1 emoji on Page 1"; every kind has its own word: pictures, videos, tables, stickers, drawings and so on); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
@@ -506,6 +507,23 @@ file name is shown without hidden direction marks, so it can't appear spelled ba
   A file the service can't read as a video shows the service's sentence there instead.
 - A video whose file is gone shows the missing box with no play button; Enter on it says "lost.webm is missing from
   the board's files, so it can't play. Ask the agent to add it again."
+
+## Data parts
+
+One part of a data page (a headline number, a chart, a table) on a board. The board keeps only the link, so the picture
+follows the page. Rules, limits and code: [Embedded parts](../features/embedded-parts.md#on-a-whiteboard).
+
+- **Add one:** paste a part link (`dc-part:<data page>#<part>`) on the board, or on a phone use **Insert, Diagram or
+  outline…**, paste it there and press **Add data part**. Ctrl or Cmd+Shift+V keeps the link as text. With a mind map
+  topic selected a pasted link goes under that topic as words, like any text.
+- **What it shows:** the part's title and picture, and under it "As of 19 Dec 2026, 09:40". An item under 180 by 130 has
+  no room for that line and shows the picture alone.
+- **Open:** the button on the selected item's toolbar, a double click or Enter opens the data page. Nothing opens while
+  you present.
+- It moves, resizes, copies, duplicates, deletes and undoes like a picture. While it is resized the picture stretches,
+  and is drawn again at the new size when you stop.
+- When the data page's files or rows change, the picture is read again. The board never refreshes a live source itself.
+- A page or part that is gone shows "This part isn’t there any more." and Check names it. The rest of the board is fine.
 
 ## Diagrams and outlines
 

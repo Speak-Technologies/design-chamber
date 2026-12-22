@@ -657,6 +657,7 @@ the file, never by its title), the item ids and the line in `board.json`:
 | `board-section-empty` | note | a section with no items |
 | `board-media-missing`, `-case`, `-type` | error | a picture or video `src` that is missing, matches only in another letter case, is not what its name says, or is not under `assets/`. The finding names the file only when its name is letters, digits, dots, dashes and underscores (at most 200 characters); any other name under `assets/` gets a sentence that says to rename it, with board.json as the file and the cleaned `src` in `detail` |
 | `board-media-cap` | warning | a picture, an SVG or a video over its size limit, or too many or too much media in all |
+| `board-part-missing` | warning | a data part whose data page, or whose part on that page, isn't there. Read from the files on disk; a page made by a newer build or one that can't be read isn't called missing |
 | `board-fonts-missing` | warning | the bundled fonts couldn't be read, so wrapping in the pictures may differ |
 | `board-pictures-partial` | note | a limit left pictures out; the sentence gives the `dc look` command for the rest |
 

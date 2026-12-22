@@ -1,8 +1,8 @@
 # Embedded parts: one data part inside a design
 
 Phase 4 PR 7 (`documentation/specs/phase-4-data-technical.md` AD-D18, WP-D7). A design can show one part of a data
-page (a headline number, a chart, a table) as a picture that stays in step with the data. The DataCard chat block and
-the whiteboard's data item use the same picture route; this page covers designs.
+page (a headline number, a chart, a table) as a picture that stays in step with the data. The DataCard chat block uses
+the same picture route. This page covers designs, then [whiteboards](#on-a-whiteboard).
 
 ## What the agent writes
 
@@ -74,6 +74,30 @@ opener leaves an open request with the slug only; `POST /open-request` takes a d
 item, only a data page that passes the data routes' guard (slug pattern, inside the designs folder, the folder's type).
 A missing folder answers 404, an item of a newer build or another type 409, and nothing is left for the rail.
 
+## On a whiteboard
+
+A board item: `{"id": "dp_rev", "type": "data-part", "x": 0, "y": 0, "w": 480, "h": 320, "ref": "sales#revenue"}`. The ref
+has the same exact shape as `data-dc-part`. A ref of another shape is kept in the file, gets a warning from Check and is
+drawn as gone; it is never turned into a path or a request.
+
+- **On screen** the board asks the picture route for each part the canvas draws, three at a time, at the item's size and
+  in the board's light or dark look. The answer is checked again and shown in an `<img>`, which runs
+  and loads nothing. At most 60 pictures are kept, those of the page on show; a part past that says "Too many data parts
+  to draw here. Open the data page to see this one." When the service doesn't answer, the picture already there stays.
+- **The library thumbnail** draws the parts too, and is drawn again when one of those data pages changes.
+- **Exports** draw each part as it is when the file is made, a saved version's too (a board never holds the numbers).
+  PNG and PDF hold the picture; an SVG file holds it as a flat PNG, which needs Chrome, else the part is a grey box and
+  the export says so.
+  The Board ZIP holds board.json as it is, plus a still of each part in light at `parts/<data page>/<part>.svg`, because
+  the data page isn't in the ZIP.
+- **Limits for one thumbnail or export:** 60 different pictures, 512 KB each, 8 MB together (a part shown twice counts
+  twice) and 15 seconds. A part past one of them is a box with one sentence. Check looks at up to 60 data pages.
+- A picture on a board holds only what is drawn, as in a design: no summary and no value from a column that isn't shown.
+- Older builds show the item as an unknown one and keep it as it is.
+
+Code: `src/shared/board/data-part.ts` (size, names, sentences), `src/shared/data/part-ref.ts` (the ref),
+`src/service/whiteboard/parts.ts` (thumbnail, exports, Check) and `src/ui/whiteboard/media/data-parts.ts` (the open board).
+
 ## Where it lives
 
 - `src/service/bundle.ts`: finds the embeds, the cap, the quiet pictures, the time and size limits.
@@ -89,4 +113,4 @@ A missing folder answers 404, an item of a newer build or another type 409, and 
 ## Not built yet
 
 - The visual harness's fake service draws no embeds (KI-401).
-- `dc check` and `dc look` draw embeds as empty images (KI-403).
+- `dc check` and `dc look` draw embeds as empty images, and a board's data part as a box with its name (KI-403).

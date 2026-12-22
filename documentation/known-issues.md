@@ -1831,7 +1831,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-403: `dc check` and `dc look` draw embedded parts as empty images
 🟣 Minor · found 2026-12-21 · `src/cli/dc.ts`, `src/service/bundle.ts` (`registerPartPictures`) · owner: backend-developer
-**What:** the agent's `dc check` and `dc look` bundle in their own process, where no part picture provider is registered (only `registerDataRoutes` in the service registers one), so an `<img data-dc-part>` stays as written and shows as an empty image with its alt text in the agent's pictures.
+**What:** the agent's `dc check` and `dc look` bundle in their own process, where no part picture provider is registered (only `registerDataRoutes` in the service registers one), so an `<img data-dc-part>` stays as written and shows as an empty image with its alt text in the agent's pictures. A data part on a whiteboard shows as a box with its name there, for the same reason.
 **Who:** the chat agent checking a design that embeds a data part · **Seen:** an empty box where the part should be in `dc look` pictures
 **Happens:** every embed, in the CLI only (the panel's Checks and the service's `design_check` draw them) · **Effect:** the agent may "fix" a design that is fine
 **Why not fixed now:** found by QA of WP-D7; the CLI is a separate entry and needs its own root and data reader
@@ -2339,3 +2339,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** only at sizes near the cap
 **Fix prompt:**
 > Either stop drawing notes that are off screen in `src/ui/wall/notes-layer.ts`, or put `content-visibility: auto` on an inner element of each note, not the note itself, so its chips and handles are not clipped. Check with `node test/ui/visual/shoot.mjs free-canvas-perf --out <folder>` and the other `free-canvas` scenarios. Run `npm run check`.
+
+### KI-536: Two `dc board import` commands at the same moment can lose one of them
+🟣 Minor · found 2026-12-22 · `src/service/paths.ts` (`replaceFileIfHashUnchanged`) · owner: backend-developer
+**What:** the file's hash is checked and the new file renamed into place with no lock between processes, so two processes writing at the same moment can both pass the check and both be told it was written. Three writers started together on the function alone: more than one was told "replaced" in 39 of 60 tries.
+**Who:** an agent running several imports on one board at once · **Seen:** both commands say they added items, and only one did
+**Happens:** only when two processes write one file within the same millisecond or so; `test/cli/dc-board-import-attack.test.ts` fails now and then because of it · **Effect:** one import has to be run again
+**Why not fixed now:** older than the whiteboard data part it was found with, and the function is shared by every board and system write
+**Fix prompt:**
+> In `src/service/paths.ts`, hold a short lock across the check and the rename in `replaceFileIfHashUnchanged`: create `<file>.lock` with the `wx` flag, answer `busy` when it exists and is younger than a few seconds, take over an older one, and always remove it. Keep the lock's name out of the designs watcher. Test: three processes started together on one file, 30 rounds, exactly one `replaced` each. Run `npm run check`.

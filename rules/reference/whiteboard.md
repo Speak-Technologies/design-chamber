@@ -40,6 +40,8 @@ Minimal `board.json`:
 - Colours are names. Stickies, shapes, sections: yellow, orange, pink, green, blue, purple, gray, white. Text and
   lines: ink, terracotta, blue, green, purple, white.
 - A table cell takes a sticky colour: `{"text": "Done", "fill": "green"}`.
+- `data-part` shows a data page's part live: `{"id": "dp_1", "type": "data-part", "ref": "sales#revenue"}` (page
+  folder, `#`, part id).
 - `widget` and `illustration` are in the worked example. Link cards are for canvases only.
 - Text is a plain string shown exactly as written. For bold, lists or links:
   `{"blocks": [{"type": "li", "runs": [{"t": "Ship ", "b": true}, {"t": "Friday"}]}]}`.
