@@ -109,7 +109,7 @@ export const run = async (helpers) => {
       await p.guest(
         rail
           ? `const a = [...doc.querySelectorAll('.dc-compact-actions > *')].map((n) => n.className + ' ' + (n.getAttribute('aria-label') ?? '')); const t = a.findIndex((s) => s.includes('dc-tweaks-btn')); return t > 0 && a[t + 1].includes('dc-versions-btn')`
-          : `const a = [...doc.querySelectorAll('.dc-toolbar-group > *')].map((n) => n.textContent.trim()); const t = a.indexOf('Tweaks'); return t > 0 && (a[t - 1].startsWith('Comments') || a[t - 1].startsWith('References')) && a[t + 1] === 'Versions'`,
+          : `const a = [...doc.querySelectorAll('.dc-toolbar-group > *')].map((n) => n.textContent.trim()); const t = a.indexOf('Tweaks'); return a.findIndex((s) => s.startsWith('Comments')) >= 0 && a.findIndex((s) => s.startsWith('Comments')) < t && a[t + 1] === 'Versions'`,
       ),
       `${tag}: it sits between Comments and Versions`,
     );

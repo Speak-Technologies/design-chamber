@@ -1253,8 +1253,9 @@ export const mount: FeatureMount = (ctx) => {
     paint();
   });
   const offDrawer = ctx.drawers.onChange(() => {
-    // One filled primary on screen: while Apply is there, Send takes the outline look.
-    askBarFor(wall)?.setQuiet(isOpen());
+    // One filled primary on screen: while Apply is there, or Tweaks' Save, Send takes the outline look. This runs after
+    // Tweaks on every drawer change and has the last word, so it answers for both.
+    askBarFor(wall)?.setQuiet(isOpen() || ctx.drawers.active() === 'tweaks');
   });
   const watcher = buildActivityFor(wall);
   const offWatch = watcher?.subscribe(() => paint());
