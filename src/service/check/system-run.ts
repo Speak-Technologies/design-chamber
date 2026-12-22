@@ -977,7 +977,16 @@ export const writeSystemCheckReport = async (systemDir: string, report: SystemCh
   return target;
 };
 
-const quietLog: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+export const quietLog: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+
+/** The designs root a CLI read was given, as a settings store that can't be written. */
+export const cliSettingsStore = (root: string, settings: SettingsFile): SettingsStore => ({
+  root: () => root,
+  defaultRoot: () => root,
+  read: () => settings,
+  update: () => Promise.reject(new Error('The check does not change settings.')),
+  onRootChange: () => () => undefined,
+});
 
 /**
  * A read-only system store for the CLI: the designs root it was given, no watcher, no settings
@@ -985,12 +994,6 @@ const quietLog: Logger = { info: () => undefined, warn: () => undefined, error: 
  * any check, and `dispose` clears it.
  */
 export const cliSystemStore = (root: string, settings: SettingsFile): SystemStore => {
-  const settingsStore: SettingsStore = {
-    root: () => root,
-    defaultRoot: () => root,
-    read: () => settings,
-    update: () => Promise.reject(new Error('The check does not change settings.')),
-    onRootChange: () => () => undefined,
-  };
+  const settingsStore = cliSettingsStore(root, settings);
   return createSystemStore({ settings: settingsStore, hub: createChangeHub('dc-check'), log: quietLog, selfWrites: createSelfWrites(), quietMs: 24 * 60 * 60 * 1000 });
 };

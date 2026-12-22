@@ -215,6 +215,25 @@ export const writeDay = (day: number, opts: FormatOptions, bucket?: ValueFormat[
   return dateFormat(opts.locale, { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }).format(date);
 };
 
+/**
+ * Days and weeks written without their year ("Sep 28"), for a category axis too narrow for the full dates. Only when
+ * they all fall in one year, so no two read the same; null for anything else.
+ */
+export const datesWithoutYear = (values: readonly (string | number | null)[], format: ValueFormat, opts: FormatOptions): string[] | null => {
+  const byDay = format.bucket === 'day' || format.bucket === 'week';
+  if (format.type === 'date' ? format.bucket !== undefined && !byDay : format.type !== 'datetime' || !byDay) return null;
+  const days: Date[] = [];
+  for (const value of values) {
+    const n = toNumber(value);
+    const day = n === null ? NaN : format.type === 'datetime' ? Math.floor(n / DAY_MS) : Math.round(n);
+    if (!(Math.abs(day) <= DAY_LIMIT)) return null;
+    days.push(new Date(day * DAY_MS));
+  }
+  if (new Set(days.map((day) => day.getUTCFullYear())).size !== 1) return null;
+  const written = dateFormat(opts.locale, { timeZone: 'UTC', month: 'short', day: 'numeric' });
+  return days.map((day) => written.format(day));
+};
+
 /** `wall`: a time written with no zone is kept as UTC and written as it is, on every computer (AD-D4 step 6). */
 const writeInstant = (ms: number, opts: FormatOptions, wall: boolean): string => {
   if (!Number.isFinite(ms) || Math.abs(ms) > DAY_LIMIT * DAY_MS) return NA;

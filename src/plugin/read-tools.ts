@@ -20,7 +20,7 @@ export const READ_TOOL_NAME = 'design_read';
 export const READ_TOOL_TIMEOUT_MS = 20_000;
 
 export const LIST_TOOL_DESCRIPTION =
-  'List the designs and design systems in the user\'s Designs folder, newest first, and say which one the user has open now.';
+  'List everything in the user\'s Designs folder (designs, whiteboards, data pages and design systems), newest first, each with its type, and say which design the user has open now.';
 export const READ_TOOL_DESCRIPTION =
   "Read one design's state: the user's open pins with the element each points at, what the user has open, hand edits waiting, the system it uses and the last check.";
 

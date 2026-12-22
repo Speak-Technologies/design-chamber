@@ -62,8 +62,9 @@ output cap, never talks to the service and never sees its token. Each stops afte
 as "Designs · <project>" and "Design · <design>".
 
 - **`design_list`** (`project`, `kind`, `text`, all optional): the designs folder, which design the user has open
-  now, then up to 50 designs newest first (kind, title, project, when it changed, open pins, system) and up to 20
-  design systems. `project` must be a full folder path and is only compared as text; `text` (up to 100
+  now, then up to 50 items newest first (designs, whiteboards and data pages: kind, title, project, when it changed,
+  open pins, system) and up to 20 design systems. An item from a newer Design Chamber, or one whose file can't be
+  read, is listed with why. `kind` still narrows to pages or canvases. `project` must be a full folder path and is only compared as text; `text` (up to 100
   characters) matches folder names and titles.
 - **`design_read`** (`design`, a bare folder name as for `design_check`): the design's title, kind, project, folder
   and RULES.md path; its system (linked with its revision, follows the project with the project's design files,
@@ -301,6 +302,9 @@ sit side by side in rows and flows read left to right." `check.json` names it as
   dc check shop --wall <id>.". A wall past 24 artboards is checked in batches; the next command keeps `--wall`.
   `--wall` with `--static` or `--system` is refused, and so is a screen that is not on that wall. A wall holding more
   than 40 screens is a `wall-full` warning naming the first screen past the cap. See `canvas-walls.md`.
+- **Boards a row leaves off.** A screen row draws every size. A marked row, a flow and a set of directions are drawn
+  at one size, so a `wall-hidden` warning names up to three screens whose other boards are off the wall, and counts
+  the rest. A flow or directions are named only for a size Show at does not offer.
 - **When there is none.** `--static`, a page design, no browser found, or a canvas with nothing to
   render write no picture. A source PNG that is a link (even inside the design) is refused and drawn
   "NOT CHECKED", never read.

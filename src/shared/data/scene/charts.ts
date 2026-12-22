@@ -23,6 +23,8 @@
 // - other x labels are thinned (every k-th) so none overlap; the end ones move inward at the edge instead of being
 //   cut, a middle one that would touch them is dropped; the first never reaches left of the plot, so it clears the
 //   lowest y label in the corner; labels cut under 4 characters mark the axis unreadable;
+// - a date is never cut: where the full ones don't fit under the bars, days and weeks of one year drop the year, and
+//   dates that still don't fit turn the bars or thin the axis;
 // - a value axis's labels never repeat (`tickLabels`: more decimals, or plain numbers, when 1K would); labels with a
 //   power of ten (5×10¹⁹) stand further from the plot, so the exponent clears the grid line;
 // - areas that can overlap are filled lightly and every area's top edge is drawn over all the fills;
@@ -31,7 +33,7 @@
 import { DATA_CHART_POINTS_MAX, DATA_LABEL_MAX, DATA_SERIES_MAX } from '../../limits.ts';
 import { clustersOf } from '../../board/fonts/layout.ts';
 import type { TraceRef } from '../types.ts';
-import { formatValue, formatX, safeLocale, safeTimeZone, tickLabels, type FormatOptions } from './format.ts';
+import { datesWithoutYear, formatValue, formatX, safeLocale, safeTimeZone, tickLabels, type FormatOptions } from './format.ts';
 import { seriesSlot } from './palette.ts';
 import { asText, ASCENT, CHART_LEGEND_LINES_MAX, FONT, layoutLegend, LEGEND_LINE_H, LINE, messageGroup, paint, READABLE_CHARS, textLine, type LegendEntry } from './prims.ts';
 import { bandScale, linearScale, type LinearScale } from './scale.ts';
@@ -343,9 +345,10 @@ const STARTS_JUDGED = 4;
  * step. A chart of thousands of near-alike names would otherwise compare each cut with all of them, step after step.
  */
 export const THIN_SEARCH_MAX = 500;
-const thinBandLabels = (labels: readonly string[], x0: number, step: number, right: number, from: number): { every: number; spans: BandSpan[]; fitted: FittedText[] } => {
+const thinBandLabels = (labels: readonly string[], x0: number, step: number, right: number, from: number, whole: boolean): { every: number; spans: BandSpan[]; fitted: FittedText[] } => {
   const count = labels.length;
-  const byWidth = count > THIN_SEARCH_MAX;
+  // `whole` (dates): every kept label has room for all of it, as past `THIN_SEARCH_MAX`.
+  const byWidth = whole || count > THIN_SEARCH_MAX;
   // Each label's need is worked out once, when first asked: a step too small fails on its first label or two.
   const needs = new Map<number, number>();
   const need = (i: number): number => {
@@ -404,7 +407,11 @@ const rowsKept = (labels: readonly string[], room: number, from: number): { ever
   }
 };
 /** The room a horizontal chart's category labels are cut to: the label column less its gap. */
-const rowLabelW = (labels: readonly string[], boxW: number): number => Math.min(boxW * 0.4, Math.max(0, ...labels.map((l) => textWidth(l, FONT.tick))) + 8);
+const rowLabelW = (labels: readonly string[], boxW: number): number => Math.min(boxW * 0.4, rowLabelNeed(labels));
+/** The label column that holds every label whole, with the room a label set keeps free (`FIT_SLACK`). */
+const rowLabelNeed = (labels: readonly string[]): number => Math.max(0, ...labels.map((l) => textWidth(l, FONT.tick))) / (1 - FIT_SLACK) + 8;
+/** A date or time axis: its labels are written whole or not at all. */
+const isDated = (format: ValueFormat): boolean => format.type === 'date' || format.type === 'datetime';
 
 /** The kept band labels drawn, cut as `fitted`: each centred on its bar, moved inside its span when it would leave it. */
 const bandLabelGroup = (ticks: readonly Tick[], spans: readonly BandSpan[], cuts: readonly FittedText[], baseline: number): { group: SceneGroup; unreadable: boolean } => {
@@ -465,20 +472,22 @@ const everyNote = (every: number, x: number, top: number, width: number): SceneT
 /** The labels kept on a horizontal chart's rows: every one when a row is `BAR_ROW_MIN` or taller, else every Nth. */
 const rowsEvery = (step: number): number => (step >= BAR_ROW_MIN - 1e-6 ? 1 : Math.ceil(BAR_ROW_MIN / Math.max(0.01, step)));
 
-type Shape = { horizontal: boolean; labelsFit: boolean; note: boolean; categories: number; legendLines: number; minHeight: number; slotRoom: number; rowsThin: boolean };
+type Shape = { horizontal: boolean; labelsFit: boolean; note: boolean; categories: number; legendLines: number; minHeight: number; slotRoom: number; rowsThin: boolean; labels: readonly string[] };
 
 const shapeOf = (c: Chart, width: number, o: FormatOptions): Shape => {
   const count = c.xValues.length;
   const left = axisRange(c, 'left');
   const right = axisRange(c, 'right');
   if (c.chart === 'sparkline' || c.series.length === 0 || count === 0 || (!left.any && !right.any)) {
-    return { horizontal: false, labelsFit: true, note: false, categories: count, legendLines: 0, minHeight: 0, slotRoom: Infinity, rowsThin: false };
+    return { horizontal: false, labelsFit: true, note: false, categories: count, legendLines: 0, minHeight: 0, slotRoom: Infinity, rowsThin: false, labels: [] };
   }
   const hasRight = c.series.some((s) => s.axis === 'right');
   const band = xModeOf(c) === 'band' && c.series.some((s) => s.as === 'bar');
   let labelsFit = true;
   let slotRoom = Infinity;
-  const labels = c.xValues.map((v) => formatX(v, c.xFormat, o));
+  const full = c.xValues.map((v) => formatX(v, c.xFormat, o));
+  const short = datesWithoutYear(c.xValues, c.xFormat, o);
+  let labels = full;
   if (band && !c.horizontal) {
     const x0 = axisWidthBound(c, 'left', width, o);
     const x1 = width - (hasRight ? axisWidthBound(c, 'right', width, o) : 6);
@@ -486,9 +495,19 @@ const shapeOf = (c: Chart, width: number, o: FormatOptions): Shape => {
     // Every label under its own bar: each readable cut at the end, and the set, cut to the slot, reads apart. The
     // drawing cuts to this same room (never more than its own slot), so it draws what was judged here.
     slotRoom = Math.max(0, step - LABEL_GAP);
-    labelsFit = slotsReadable(labels, step) && setReadable(categoryCuts(labels.map((text) => ({ text, room: slotRoom })), labels, true));
+    const fits = (set: readonly string[]): boolean =>
+      isDated(c.xFormat)
+        ? set.every((text) => textWidth(text, FONT.tick) <= slotRoom * (1 - FIT_SLACK))
+        : slotsReadable(set, step) && setReadable(categoryCuts(set.map((text) => ({ text, room: slotRoom })), set, true));
+    labelsFit = fits(full);
+    if (!labelsFit && short !== null) {
+      labels = short;
+      labelsFit = fits(short);
+    }
   }
   const horizontal = c.horizontal || (c.chart === 'bar' && band && !labelsFit);
+  // Rows asked for in a chart too narrow for a full date in its label column.
+  if (horizontal && short !== null && rowLabelW(labels, width) < rowLabelNeed(labels)) labels = short;
   // Rows whose labels, cut to the label column, don't all read apart keep every Nth, and the line under them says so.
   // Judged only up to BAR_ROWS_MAX rows: past them the line is always drawn, in room taken from the plot.
   const rowsThin = horizontal && count <= BAR_ROWS_MAX && rowsKept(labels, rowLabelW(labels, width) - 6, 1).every > 1;
@@ -498,7 +517,7 @@ const shapeOf = (c: Chart, width: number, o: FormatOptions): Shape => {
   const plot = horizontal ? Math.min(count, BAR_ROWS_MAX) * BAR_ROW_MIN : PLOT_READABLE_H;
   // Past BAR_ROWS_MAX rows the line takes its room from the plot, so the card stops growing there.
   const noteRoom = note || (rowsThin && count <= BAR_ROWS_MAX);
-  return { horizontal, labelsFit, note, categories: count, legendLines, minHeight: titleRowH(c) + 6 + plot + TICK_H + (noteRoom ? NOTE_H : 0) + legendHeight(legendLines), slotRoom, rowsThin };
+  return { horizontal, labelsFit, note, categories: count, legendLines, minHeight: titleRowH(c) + 6 + plot + TICK_H + (noteRoom ? NOTE_H : 0) + legendHeight(legendLines), slotRoom, rowsThin, labels };
 };
 
 /** What a chart needs at a scene width, decided once for the plan and the drawing. */
@@ -575,7 +594,7 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   }
 
   if (shape.horizontal) {
-    horizontalBars(c, box, top, bottom, noteH > 0 ? noteTop : null, left, o, items, marks, measures, many);
+    horizontalBars(c, box, top, bottom, noteH > 0 ? noteTop : null, left, o, items, marks, measures, many, shape.labels);
     return { items, marks, notes: c.notes, description, state: 'ok', measures };
   }
 
@@ -625,11 +644,11 @@ export function layoutChart(input: ChartInput, box: Box, o: FormatOptions): Part
   if (mode === 'band') {
     const bands = bandScale(pointCount, x0, x1, c.chart === 'line' || c.chart === 'area' ? 0 : 0.2);
     xAxis = { mode, count: pointCount, pos: bands.center, step: bands.step, band: bands.band };
-    const ticks = c.xValues.map((v, i) => ({ at: bands.center(i), label: formatX(v, c.xFormat, o) }));
+    const ticks = c.xValues.map((v, i) => ({ at: bands.center(i), label: shape.labels[i] ?? formatX(v, c.xFormat, o) }));
     if (hasBars && !shape.labelsFit) {
       // Upright bars whose names don't fit under each (a bar and line chart): every Nth, N from the room a cut label
       // needs, and the line under the chart says which. Its room was kept by the shape (`note`).
-      const thinned = thinBandLabels(ticks.map((t) => t.label), x0, bands.step, labelRight, 2);
+      const thinned = thinBandLabels(ticks.map((t) => t.label), x0, bands.step, labelRight, 2, isDated(c.xFormat));
       const labels = bandLabelGroup(ticks, thinned.spans, thinned.fitted, labelBaseline);
       if (labels.unreadable) measures.axisUnreadable = true;
       labels.group.children.push(everyNote(thinned.every, box.x, noteTop, box.w));
@@ -821,9 +840,10 @@ const horizontalBars = (
   marks: SceneMark[],
   measures: Partial<SceneMeasures>,
   many: boolean,
+  /** The category labels as the shape chose them (dates may have dropped their year). */
+  catLabels: readonly string[],
 ): void => {
   const count = c.xValues.length;
-  const catLabels = c.xValues.map((v) => formatX(v, c.xFormat, o));
   const labelW = rowLabelW(catLabels, box.w);
   const x0 = box.x + labelW;
   const x1 = box.x + box.w - 8;
@@ -888,7 +908,7 @@ const horizontalBars = (
       const h = Math.max(0.5, sub - (slots > 1 ? 1 : 0));
       const ref = refOf(c.part, s, c.xValues[i] ?? null, many);
       plot.push({ t: 'rect', x, y: topY, w, h, fill: paint(s.slot), ref });
-      const label = catLabels[i] ?? '';
+      const label = formatX(c.xValues[i] ?? null, c.xFormat, o);
       marks.push({ ref, x: Math.min(x, x1 - 4), y: topY, w: Math.max(4, w), h, label: many ? `${label}, ${s.name}` : label, value: formatValue(v, c.yFormat, o) });
     });
   });
