@@ -13,6 +13,7 @@ import { createChatClaims } from './chat-claims.ts';
 import { unavailable, type Logger, type ServiceContext } from './context.ts';
 import { createDesignIndex } from './design-index.ts';
 import { ensureHandoffSessions } from './handoff/record.ts';
+import { ensureGuard } from './guard/guard.ts';
 import { createHostCalls } from './host-calls.ts';
 import { createRouter, registerHealthRoute, type Router } from './http.ts';
 import { findSkillReferenceDir, instructionsFileOf, startInstructions } from './instructions.ts';
@@ -180,7 +181,10 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   // Eager, so expired and over-the-cap build tickets are swept at service start (Phase 2.5 §2.12).
   ensureBuildTickets(ctx);
 
-  const watcher = startWatcher({ settings, hub, log, selfWrites, ...options.watch });
+  // Before the watcher: an agent's save is settled against the user's edits before anyone hears of it (phase-5-watch.md, part 5).
+  const guard = ensureGuard(ctx);
+  ctx.guard = guard;
+  const watcher = startWatcher({ settings, hub, log, selfWrites, settle: (slug, files) => guard.settle(slug, files), ...options.watch });
   ctx.onDispose(() => watcher.stop());
 
   // Quiet mode (native-extras §4.3): with no window asking for changes, the watcher's backstop
@@ -280,6 +284,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
     // Phase 2.5 §8.5: the systems linked to the chat get their turn snapshot too.
     systemVersions: { turn: (sessionId) => ensureSystemVersions(ctx).turn(sessionId), any: () => systemStore.index().length > 0 },
     activity: ctx.activity,
+    guard,
     hub,
     log,
   });
@@ -356,7 +361,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerHandoffRoutes(router, ctx);
   registerReferencesRoutes(router, ctx);
   registerCaptureRoutes(router, ctx);
-  // Watch the agent build (documentation/specs/phase-5-watch.md, part 5); stubs until B3.
+  // Watch the agent build (documentation/specs/phase-5-watch.md, part 5): the list of what the guard kept.
   registerKeptRoutes(router, ctx);
   // Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §E). `POST /artifacts`
   // is a T0 stub until WP-L1; the layout and system stubs register with their lanes (versions, systems).

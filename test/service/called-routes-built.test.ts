@@ -1,7 +1,7 @@
 // Every route the panel, the page or the guest client can call is built: registered by the service and not one of the
 // stubs that answer "Not built yet." (`notBuilt()` in src/service/routes/whiteboards.ts). The stubs stay in the
 // contract (7 whiteboard routes for imports and embeds, 12 data routes for live sources, saved rows, hand edits and
-// Duplicate; the 2 of the "kept yours" list, documentation/specs/phase-5-watch.md B3) until their slices build them; this test says none of them can be reached from the UI meanwhile.
+// Duplicate) until their slices build them; this test says none of them can be reached from the UI meanwhile.
 //
 // "Can call" is read from the source: every quoted route key ("METHOD /path") in src/ui and src/guest, the fakes left
 // out, whether it sits in a `client.call(...)` or in one of the client's own helpers (render chunks, uploads).
@@ -68,7 +68,7 @@ test('every route the UI or the guest client can call is in the contract, regist
   }
 });
 
-test('the stubs are the 7 whiteboard routes still to build (imports, embed), 12 data ones and the 2 kept ones, each in the contract', () => {
+test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 12 data ones, each in the contract', () => {
   const { built, stubs } = registered();
   for (const key of stubs) assert.ok((ROUTE_KEYS as readonly string[]).includes(key), `${key} is a stub outside the contract`);
   const owner = (key: string): string => ROUTE_OWNERS[key as RouteKey];
@@ -96,11 +96,9 @@ test('the stubs are the 7 whiteboard routes still to build (imports, embed), 12 
     'POST /data/:slug/refresh/:runId/wait',
     'POST /data/:slug/saved/:dataset/undo',
   ]);
-  // Watch the agent build: B3 builds both (documentation/specs/phase-5-watch.md).
-  assert.deepEqual([...stubs].filter((key) => owner(key) === 'WATCH').sort(), ['GET /designs/:slug/kept', 'POST /designs/:slug/kept']);
   // WP-S-F built the last design-system stub (GET /systems/:id/files).
-  assert.deepEqual([...stubs].filter((key) => !['P4W', 'P4D', 'WATCH'].includes(owner(key))), []);
-  assert.equal(stubs.size, 21);
+  assert.deepEqual([...stubs].filter((key) => !['P4W', 'P4D'].includes(owner(key))), []);
+  assert.equal(stubs.size, 19);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });

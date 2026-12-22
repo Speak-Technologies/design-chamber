@@ -1,6 +1,6 @@
 // The "kept yours" routes (documentation/specs/phase-5-watch.md, part 5, Shapes): the checks in front of them, in order:
-// the bearer token, the path parameter, the slug's folder, then a type this build knows. A1 registers both as stubs;
-// B3 builds them and keeps these refusals.
+// the bearer token, the path parameter, the slug's folder, then a type this build knows. What the
+// list holds is tested in guard/.
 
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
@@ -88,14 +88,14 @@ test('kept: a slug that steps out is refused, a missing folder is 404, a newer t
   assert.deepEqual(await snapshot(tmp.root), before);
 });
 
-test('kept: past the checks both answer 500 "Not built yet." on a design and on a board until B3, and write nothing', async (t) => {
+test('kept: with nothing kept both answer an empty list on a design and on a board, and write nothing', async (t) => {
   const { tmp, call } = await serve(t);
   const before = await snapshot(tmp.root);
   for (const key of WATCH) {
     for (const slug of ['shop', 'ideas']) {
       const answer = await call(key, slug);
-      assert.equal(answer.status, 500, `${key} ${slug}`);
-      assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, `${key} ${slug}`);
+      assert.equal(answer.status, 200, `${key} ${slug}`);
+      assert.deepEqual(await answer.json(), { entries: [], more: 0, stopped: false, dropped: false }, `${key} ${slug}`);
     }
   }
   assert.deepEqual(await snapshot(tmp.root), before);

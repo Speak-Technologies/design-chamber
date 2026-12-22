@@ -268,6 +268,12 @@ export type WatcherOptions = {
    * left there is the echo of a hand edit and is not reported. Without it every change is reported.
    */
   selfWrites?: SelfWrites;
+  /**
+   * The guard (guard/guard.ts): the agent saved these files of an item. Undefined when it has nothing to do; else the
+   * `files` event waits for it, so no view sees the agent's save before the user's edits are back. It never rejects
+   * and ends within `GUARD_SETTLE_MS`.
+   */
+  settle?: (slug: string, files: readonly string[]) => Promise<void> | undefined;
 };
 
 export type Watcher = {
@@ -502,7 +508,13 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     const hasChecks = files.delete(CHECK_REPORT);
     const rest = [...files].sort();
     if (hasDesignJson) hub.emit({ slug, kind: 'design' });
-    if (rest.length > 0) hub.emit({ slug, kind: 'files', files: rest });
+    if (rest.length > 0) {
+      const settled = options.settle?.(slug, rest);
+      if (settled !== undefined) await settled;
+      // Stopped, or another designs folder, while it waited.
+      if (stopped || path.join(currentRoot, slug) !== dir) return;
+      hub.emit({ slug, kind: 'files', files: rest });
+    }
     if (hasReferences) hub.emit({ slug, kind: 'references' });
     if (hasChecks) hub.emit({ slug, kind: 'checks' });
   };
