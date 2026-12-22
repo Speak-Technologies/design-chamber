@@ -19,6 +19,7 @@ A page or a canvas screen shows one part of a data page as a live picture:
 `<img data-dc-part="sales#revenue" width="600" height="320" alt="Revenue this year">`
 
 - The value is the page slug, `#`, the part id: lower case letters, digits, dashes. Always write an alt.
+- A part link the user copied reads `dc-part:sales#revenue`. Leave `dc-part:` off: `data-dc-part="sales#revenue"`, or `DataCard("sales", "revenue")`.
 - width and height are pixels, 40 to 2,000 (600 by 320 when left out). Position it with class or style. Never type the part's numbers beside it.
 - Up to 20 parts a design; the rest show their alt.
 - A text part has no picture. A part that is gone says so in the picture. All pictures together are held to 8 MB and 15 seconds.

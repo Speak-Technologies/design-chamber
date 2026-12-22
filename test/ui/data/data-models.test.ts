@@ -9,7 +9,8 @@ import type { DataTraceResponse } from '../../../src/shared/api.ts';
 import type { PlannedPart, ViewPlan } from '../../../src/shared/data/view-plan.ts';
 import type { TraceRef } from '../../../src/shared/data/types.ts';
 import { fallbackTable, FALLBACK_ROWS_MAX, resultNotes, sceneInputOf, textNodesOf } from '../../../src/ui/model/data-result-model.ts';
-import { dataLayoutOf, hostPaletteTokens, partAsOf, partMenuEntries, partStateAction, viewStatus, headerChips, changeAction } from '../../../src/ui/model/data-view-model.ts';
+import { dataLayoutOf, hostPaletteTokens, partAsOf, partLink, partMenuEntries, partStateAction, viewStatus, headerChips, changeAction } from '../../../src/ui/model/data-view-model.ts';
+import { DATA_PART_REF_PATTERN } from '../../../src/shared/limits.ts';
 import { traceView, TRACE_SOURCE_LINES } from '../../../src/ui/model/data-trace-model.ts';
 import { pagesNeeded, rowsCaption, rowsWindow, ROW_HEIGHT } from '../../../src/ui/model/data-rows-model.ts';
 import { drawnDataKey, markHitBox, markIndexAfterRedraw, markLabel, markRefKey, nextMarkIndex, placeTooltip, COARSE_TARGET } from '../../../src/ui/model/data-marks-model.ts';
@@ -232,14 +233,25 @@ test('each state that is not ok gives at most one action, and the right one', ()
   assert.equal(partStateAction(part({ state: 'loading' })), null);
 });
 
-test('the part menu offers Trace on a drawn number only and Show rows on parts that have rows', () => {
-  assert.deepEqual(partMenuEntries(part(), { hasValueMark: true }).map((entry) => entry.id), ['trace', 'show-rows']);
-  assert.deepEqual(partMenuEntries(part(), { hasValueMark: false }).map((entry) => entry.id), ['show-rows']);
-  assert.deepEqual(partMenuEntries(part({ kind: 'bar' }), { hasValueMark: false }).map((entry) => entry.id), ['show-rows']);
-  assert.deepEqual(partMenuEntries(part({ kind: 'table', state: 'too-many' }), { hasValueMark: false }).map((entry) => entry.id), ['show-rows']);
-  assert.deepEqual(partMenuEntries(part({ state: 'loading' }), { hasValueMark: true }), []);
-  assert.deepEqual(partMenuEntries(part({ kind: 'text' }), { hasValueMark: false }), []);
-  assert.deepEqual(partMenuEntries(part({ kind: 'unknown', state: 'unknown' }), { hasValueMark: false }), []);
+test('the part menu offers Trace on a drawn number only, Show rows on parts that have rows and Copy part link on parts with a picture', () => {
+  const ids = (over: Partial<PlannedPart>, hasValueMark = false) => partMenuEntries(part(over), { hasValueMark }).map((entry) => entry.id);
+  assert.deepEqual(ids({}, true), ['trace', 'show-rows', 'copy-link']);
+  assert.deepEqual(ids({}), ['show-rows', 'copy-link']);
+  assert.deepEqual(ids({ kind: 'bar' }), ['show-rows', 'copy-link']);
+  assert.deepEqual(ids({ kind: 'table', state: 'too-many' }), ['show-rows', 'copy-link']);
+  // A part that can't be drawn just now still exists, so it can still be linked; a gone one can't.
+  for (const state of ['error', 'empty', 'no-rows'] as const) assert.deepEqual(ids({ state }), ['copy-link'], state);
+  assert.deepEqual(ids({ state: 'gone' }), []);
+  assert.deepEqual(ids({ state: 'loading' }, true), []);
+  assert.deepEqual(ids({ kind: 'text' }), []);
+  assert.deepEqual(ids({ kind: 'unknown', state: 'unknown' }), []);
+  assert.equal(partMenuEntries(part(), { hasValueMark: false }).at(-1)?.label, 'Copy part link');
+});
+
+test('Copy part link copies dc-part:<slug>#<part>, whose ref is what an embed reads', () => {
+  assert.equal(partLink(part()), 'dc-part:sales#revenue');
+  assert.match((partLink(part()) ?? '').slice('dc-part:'.length), DATA_PART_REF_PATTERN);
+  assert.equal(partLink(part({ ref: null })), null, 'a folder name no link can hold has none');
 });
 
 test('the open page reads itself again on its own changes and says when it is gone', () => {

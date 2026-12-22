@@ -88,8 +88,13 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
 ## The ⋯ menu
 
 Only what the part can do: **Where this number comes from** on a drawn headline number, **Show rows** on a part that
-has rows (a chart, a donut, a table, or a part that has too many rows to draw). A part with nothing to offer has no
-⋯ button. Copy as picture comes with the pictures work.
+has rows (a chart, a donut, a table, or a part that has too many rows to draw), and **Copy part link** on a number, chart
+or table in any state but loading or gone. Text parts have no picture, so no link. A part with nothing to offer has no
+⋯ button. Copy as picture comes with the pictures work. The menu is the same in Story, and hidden in Present.
+
+**Copy part link** copies `dc-part:<page folder>#<part id>` and says "Part link copied. Paste it into a chat to show this
+part in a design." If the clipboard can't be reached, the notification holds the link to copy by hand. A page whose
+folder name a link can't hold says why instead. On a touch screen each ⋯ is 44 px.
 
 ## Export
 

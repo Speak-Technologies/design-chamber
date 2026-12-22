@@ -1,8 +1,11 @@
 # Embedded parts: one data part inside a design
 
 Phase 4 PR 7 (`documentation/specs/phase-4-data-technical.md` AD-D18, WP-D7). A design can show one part of a data
-page (a headline number, a chart, a table) as a picture that stays in step with the data. The DataCard chat block and
-the whiteboard's data item use the same picture route; this page covers designs.
+page (a headline number, a chart, a table) as a picture that stays in step with the data. The DataCard chat block uses
+the same picture route; this page covers designs. A whiteboard can't show a data part yet (KI-501).
+
+**Getting the link:** the ⋯ menu on a part, **Copy part link**, puts `dc-part:<slug>#<part>` on the clipboard. Paste it
+into a chat: the agent uses the part after `dc-part:` in a design, or in a DataCard reply.
 
 ## What the agent writes
 

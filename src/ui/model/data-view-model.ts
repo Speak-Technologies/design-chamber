@@ -118,21 +118,30 @@ export const partStateAction = (part: Pick<PlannedPart, 'state'>): PartAction | 
   }
 };
 
-export type PartMenuId = 'trace' | 'show-rows';
+export type PartMenuId = 'trace' | 'show-rows' | 'copy-link';
 
 const HAS_ROWS = new Set<PlannedPart['kind']>(['number', 'line', 'area', 'bar', 'scatter', 'combo', 'donut', 'table']);
 
 /**
  * The part's ⋯ menu (AD-D14). Trace: a drawn headline number. Show rows: any part drawn from rows, also when it was too
- * much to draw. Nothing while loading, on text and on a part this build can't draw (the menu button is then left out).
+ * much to draw. Copy part link (AD-D18): any part that has a picture to embed, whatever its state, unless it is gone.
+ * Nothing while loading, on text and on a part this build can't draw (the menu button is then left out).
  */
 export const partMenuEntries = (part: Pick<PlannedPart, 'kind' | 'state'>, facts: { hasValueMark: boolean }): { id: PartMenuId; label: string }[] => {
-  if (!HAS_ROWS.has(part.kind)) return [];
+  if (!HAS_ROWS.has(part.kind) || part.state === 'loading') return [];
   const out: { id: PartMenuId; label: string }[] = [];
   if (part.state === 'ok' && part.kind === 'number' && facts.hasValueMark) out.push({ id: 'trace', label: 'Where this number comes from' });
   if (part.state === 'ok' || part.state === 'too-many') out.push({ id: 'show-rows', label: 'Show rows' });
+  if (part.state !== 'gone') out.push({ id: 'copy-link', label: 'Copy part link' });
   return out;
 };
+
+/** What Copy part link puts on the clipboard (AD-D18): `dc-part:<slug>#<part>`; null when the folder's name fits no link. */
+export const partLink = (part: Pick<PlannedPart, 'ref'>): string | null => (part.ref === null ? null : `dc-part:${part.ref}`);
+
+export const PART_LINK_COPIED = 'Part link copied. Paste it into a chat to show this part in a design.';
+export const PART_LINK_NO_NAME = 'This part has no link, because the data page’s folder name has characters a link can’t hold.';
+export const PART_LINK_NO_CLIPBOARD = 'Couldn’t reach the clipboard. The link is in this notification, so copy it from there.';
 
 const RELOAD_KINDS = new Set<string>(['added', 'design', 'files', 'data', 'versions']);
 

@@ -66,4 +66,3 @@ once, and the chart colours that follow the theme. The screen itself, state by s
 - **A design system's palette on a data page.** No service route gives a data page its design system's copy, and the
   service doesn't link a data page to a system, so the page passes no system yet and uses the host theme (known issue).
 - **Forcing light or dark** from `data.json` `appearance`, and a Light, Dark, Follow control (Phase 5).
-- **Copy part link** is the embedding work (WP-D7).

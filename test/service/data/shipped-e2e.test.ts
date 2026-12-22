@@ -24,6 +24,7 @@ import type {
   RemoveDataSourceResponse,
 } from '../../../src/shared/api.ts';
 import { ARTIFACT_TYPES } from '../../../src/shared/artifact-types.ts';
+import { partLink } from '../../../src/ui/model/data-view-model.ts';
 import { BUILT_MAIN, useServiceProcess, type RunningService } from '../../helpers/service-process.ts';
 
 const CLI = path.resolve(import.meta.dirname, '..', '..', '..', 'dist', 'cli', 'dc.mjs');
@@ -157,6 +158,19 @@ test('this build ships data pages: create, list, add a file, the agent\'s parts,
   assert.equal(checked.code, 0, `${checked.out}\n${checked.err}`);
   assert.match(checked.out, /Q4 sales/);
   assert.match(checked.out, /0 errors/);
+
+  // Copy part link copies `dc-part:<slug>#<part>`. Without the prefix it is what a design embeds
+  // (rules/reference/data-show.md), and the built service draws that part into the design.
+  const ref = (partLink({ ref: `${slug}#revenue` }) ?? '').replace(/^dc-part:/, '');
+  await mkdir(path.join(root, 'shop'));
+  await writeFile(path.join(root, 'shop', 'design.json'), JSON.stringify({ version: 1, kind: 'page', title: 'Shop', created: '2026-10-26T10:00:00.000Z', updated: '2026-10-26T10:00:00.000Z' }));
+  await writeFile(path.join(root, 'shop', 'index.html'), `<!doctype html><html><body><img data-dc-part="${ref}" alt="Revenue"></body></html>`);
+  const exported = await json<{ path: string }>(await call('/designs/shop/export', 'POST', { format: 'html' }));
+  const html = await readFile(exported.path, 'utf8');
+  assert.match(html, /<picture data-dc-part="q4-sales#revenue">/);
+  const drawn = [...html.matchAll(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g)].map((found) => Buffer.from(found[1] ?? '', 'base64').toString('utf8'));
+  assert.ok(drawn.some((svg) => svg.includes('Revenue') && svg.includes('700')), 'the picture is the part, with its number');
+  await json(await call('/designs/shop', 'DELETE'));
 
   // Delete: the folder moves to the trash; the list is empty.
   const trashed = await json<DeleteDesignResponse>(await call(`/designs/${slug}`, 'DELETE'));
