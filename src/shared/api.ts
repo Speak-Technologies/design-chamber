@@ -1501,8 +1501,17 @@ export type RefreshRunView = {
   started: IsoDate;
   deadline: IsoDate | null;
 };
+/**
+ * A version on show (AD-D17): its own data.json, sources and saved rows, with today's rows of its live sources. `note`
+ * says so when it has any ("Shows today's live data"), else null.
+ */
+export type DataVersionOnShow = { id: string; note: string | null };
+/** Route 1. `version`: that version's page, to look at only. */
+export type DataPageQuery = { version?: string };
 /** Route 1, and the answer of every route that changes the page: the definition and its sources, no rows. */
 export type DataPageResponse = {
+  /** Present only when a version was asked for. */
+  version?: DataVersionOnShow;
   slug: string;
   title: string;
   definition: DataJson;
@@ -1539,6 +1548,8 @@ export type PartResult = {
   data: PartResultData | null;
 };
 export type DataResultsResponse = {
+  /** Present only when a version was asked for. */
+  version?: DataVersionOnShow;
   results: PartResult[];
   formulas: { id: DataId; value: number | null; reason: string | null }[];
   filterOptions: Record<DataId, { values: string[]; more: number }>;
@@ -1561,7 +1572,7 @@ export type DataTraceResponse = {
   group?: string;
 };
 /** Route 4: ≤ `DATA_TABLE_PAGE_ROWS` per page, ≤ `DATA_SHOW_ROWS_MAX` in all for a trace. */
-export type DataRowsBody = { dataset?: DataId; ref?: TraceRef; filters: Record<DataId, FilterValue>; offset: number; limit: number };
+export type DataRowsBody = { dataset?: DataId; ref?: TraceRef; filters: Record<DataId, FilterValue>; offset: number; limit: number; version?: string };
 export type DataRowsResponse = {
   columns: { name: string; type: ColumnType }[];
   rows: RowValue[][];
@@ -1867,7 +1878,7 @@ export interface ApiRoutes {
   // ---- end Phase 4: whiteboard ----
 
   // ---- Phase 4: Data (DATA §4; rows 1 to 23 in table order) ----
-  'GET /data/:slug': Route<NoQuery, undefined, DataPageResponse>;
+  'GET /data/:slug': Route<DataPageQuery, undefined, DataPageResponse>;
   'POST /data/:slug/query': Route<NoQuery, DataQueryBody, DataResultsResponse>;
   'POST /data/:slug/trace': Route<NoQuery, DataTraceBody, DataTraceResponse>;
   'POST /data/:slug/rows': Route<NoQuery, DataRowsBody, DataRowsResponse>;

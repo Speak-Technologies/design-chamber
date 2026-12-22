@@ -3,7 +3,7 @@
 Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
-the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
+the agent (live data) are Phase 5: only their approvals are built, in the service, and nothing in the UI calls them. Filters,
 saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
 built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
@@ -268,8 +268,10 @@ A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as th
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
 Hand edits, saved rows and their Undo (routes 20 to 22) are built in the service and have no screens yet:
-`features/saved-rows.md`. Approvals, refresh runs and duplicate answer "Not built yet." until their packages. Approvals
-and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters and XLSX import.
+`features/saved-rows.md`. Approvals (routes 11 to 13) are built in the service and have no screens yet:
+`features/data-sources-and-refresh.md`. Held rows, refresh runs and duplicate answer "Not built yet." until their packages.
+Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters; XLSX import
+is built in the service and its sheet picker is still to come.
 
 ### Rules it keeps
 
@@ -286,6 +288,13 @@ and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-1
 - **Safe names in `sources/`.** The file's name is cleaned (no folders, no `..`, no Windows device names, no trailing
   dot or space, no hidden marks) and never replaces a file already there: a name that matches one by case or by
   accented form gets `-2`. A `sources/` folder that is a link is refused.
+- **XLSX, values only.** The preview judges an upload by its content, lists the workbook's sheets (visible ones first,
+  hidden ones marked) and reads the sheet asked for, or the first visible one when none is named. The reader takes
+  saved values, never runs formulas and never reads macros or outside links. Adding stores the sheet's name in the
+  source's `sheet`; replacing an XLSX source with a workbook that lacks that sheet is refused with "The sheet this data
+  came from isn't in the file any more. Pick a sheet." A zip that is not a workbook is refused by its content,
+  whatever its name. `.xls`, `.xlsm` and `.xlsb` are refused by name with "Save it as CSV first, then add it." A page
+  with an XLSX source stays one a build without the workbook reader opens, showing that source as unreadable.
 - **Removed files go to the trash.** Remove and Replace move the old file to `<designs folder>/.trash/`; Undo within
   30 seconds puts it back, once. Every refusal that can be known first (data.json would pass 2 MB, the page changed)
   is given before any file moves, and a write that fails later (the agent wrote data.json at that moment) puts every

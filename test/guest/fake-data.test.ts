@@ -13,7 +13,7 @@ import { FAKE_DATA_SENTENCES, fakeDataPage } from '../../src/guest/fakes/data.ts
 import { createServiceClient, ServiceError } from '../../src/guest/service-client.ts';
 import { SNIFF_WORKBOOK } from '../../src/shared/data/sniff.ts';
 import { NOT_A_DATA_PAGE_MESSAGE } from '../../src/service/routes/data.ts';
-import { DATA_JSON_BROKEN, DATASET_GONE, DATASETS_FULL, PAGE_CHANGED, PAGE_CHANGED_ADD, SHEETS_LATER, UNDO_GONE } from '../../src/service/data/sources.ts';
+import { DATA_JSON_BROKEN, DATASET_GONE, DATASETS_FULL, PAGE_CHANGED, PAGE_CHANGED_ADD, UNDO_GONE } from '../../src/service/data/sources.ts';
 import { PAGE_GONE } from '../../src/service/data/page.ts';
 import { DATA_NEWER_WRITE } from '../../src/service/data/live.ts';
 
@@ -48,7 +48,7 @@ const failsWith = (code: string, message?: string) => (error: unknown) => error 
 test('the fake data page: its sentences are the service\'s', () => {
   assert.deepEqual(
     { ...FAKE_DATA_SENTENCES, uploadGone: undefined },
-    { notDataPage: NOT_A_DATA_PAGE_MESSAGE, gone: PAGE_GONE, pageChangedAdd: PAGE_CHANGED_ADD, pageChanged: PAGE_CHANGED, broken: DATA_JSON_BROKEN, undoGone: UNDO_GONE, datasetGone: DATASET_GONE, sheetsLater: SHEETS_LATER, datasetsFull: DATASETS_FULL, uploadGone: undefined, newer: DATA_NEWER_WRITE },
+    { notDataPage: NOT_A_DATA_PAGE_MESSAGE, gone: PAGE_GONE, pageChangedAdd: PAGE_CHANGED_ADD, pageChanged: PAGE_CHANGED, broken: DATA_JSON_BROKEN, undoGone: UNDO_GONE, datasetGone: DATASET_GONE, datasetsFull: DATASETS_FULL, uploadGone: undefined, newer: DATA_NEWER_WRITE },
   );
 });
 

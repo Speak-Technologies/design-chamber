@@ -9,12 +9,14 @@ import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 
+import type { SourceKind } from '../../../src/shared/data/types.ts';
 import type { ChangeEvent } from '../../../src/shared/types.ts';
+import type { FetchSourceDeps } from '../../../src/service/data/fetch-source.ts';
 import { createArtifactRegistry } from '../../../src/service/artifacts/registry.ts';
 import { configureArtifactRegistry } from '../../../src/service/artifacts/store.ts';
 import { createChangeHub } from '../../../src/service/changes.ts';
 import { createDataAdapter } from '../../../src/service/data/adapter.ts';
-import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
+import { createRouter, createServiceServer, listenLoopback, type Router } from '../../../src/service/http.ts';
 import { registerDataRoutes } from '../../../src/service/routes/data.ts';
 import { registerUploadsRoutes } from '../../../src/service/routes/uploads.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
@@ -64,7 +66,7 @@ export type DataRig = {
   upload(bytes: Uint8Array): Promise<string>;
 };
 
-export const serveData = async (t: TestContext, options: { shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array>; now?: () => number } = {}): Promise<DataRig> => {
+export const serveData = async (t: TestContext, options: { shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array>; now?: () => number; kinds?: readonly SourceKind[]; net?: Partial<FetchSourceDeps>; more?: (router: Router, ctx: FakeContext, root: string) => void } = {}): Promise<DataRig> => {
   const tmp = await useTmpRoot(t, 'dc-data-');
   const settingsDir = await mkdtemp(path.join(os.tmpdir(), 'dc-data-settings-'));
   t.after(() => rm(settingsDir, { recursive: true, force: true }));
@@ -85,7 +87,8 @@ export const serveData = async (t: TestContext, options: { shipped?: boolean; de
   // An unexpected failure (a 500) prints its stack, so a failing test says why.
   const router = createRouter({ token: TOKEN, log: { info: () => undefined, warn: () => undefined, error: (event, data) => console.error(event, data) } });
   registerUploadsRoutes(router, ctx);
-  registerDataRoutes(router, ctx, { keyFile, ...(options.now === undefined ? {} : { now: options.now }) });
+  registerDataRoutes(router, ctx, { keyFile, ...(options.now === undefined ? {} : { now: options.now }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }), ...(options.net === undefined ? {} : { net: options.net }) });
+  options.more?.(router, ctx, tmp.root);
   const server = createServiceServer(router);
   await listenLoopback(server, 0);
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));

@@ -551,12 +551,20 @@ const P4D_BUILT: readonly string[] = [
   'POST /data/:slug/edits',
   'PATCH /data/:slug/saved/:dataset',
   'POST /data/:slug/saved/:dataset/undo',
+  // Phase 5 T7 (test/service/data/approvals.test.ts).
+  'GET /data/:slug/approvals',
+  'POST /data/:slug/approvals',
+  'DELETE /data/:slug/approvals/:dataset',
+  'POST /data/:slug/refresh',
+  'GET /data/:slug/refresh',
+  'DELETE /data/:slug/refresh/:runId',
+  'POST /data/:slug/refresh/:runId/wait',
 ];
 
 test('data: with the token, every P4D stub answers 500 "Not built yet." on a data page, a built route answers its own way, and nothing is written', async (t) => {
   const { tmp, call } = await serveData(t, { shipped: true });
   const before = await snapshot(tmp.root);
-  assert.equal(P4D.filter((key) => P4D_BUILT.includes(key)).length, 14);
+  assert.equal(P4D.filter((key) => P4D_BUILT.includes(key)).length, 21);
   for (const key of P4D) {
     const answer = await call(key, dataSample);
     const body = (await answer.json()) as { error?: string; message?: string };

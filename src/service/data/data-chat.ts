@@ -150,7 +150,7 @@ const commentInputs = async (ctx: ServiceContext, item: KnownItem, chosen: reado
     let value: string | null = null;
     const ref = part === null ? null : traceOf(part, anchor);
     if (ref !== null && Date.now() < until) {
-      datasets ??= await pageDatasets(page, service === null ? undefined : await service.dateOrder().catch(() => undefined));
+      datasets ??= service === null ? await pageDatasets(page) : await pageDatasets(page, await service.dateOrder().catch(() => undefined), await service.live(page));
       const traced = await engine.trace({ definition: page.definition, datasets, body: { view: 'dashboard', filters: {} } }, ref).catch(() => null);
       if (traced !== null && traced.ok) value = traced.trace.shown;
     }

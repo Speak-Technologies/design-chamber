@@ -1064,7 +1064,7 @@ type DataPreviewResponse = { refused: string | null; encoding: string; delimiter
   columns: { name: string; type: ColumnType; bad: number }[]; rows: string[][] /* ≤ 20, as text */; duplicateNames: string[] };
 type AddDataSourceBody = { uploadId: string; name: string; read: ReadOptions; sheet?: string; columns: { name: string; type: ColumnType }[]; baseSha: string };
 type ApprovalView = { dataset: Id; title: string; kind: 'web' | 'agent'; tool: string | null; language: string | null;
-  text: string /* canonical, full */; hash: string; params: Param[]; expectedColumns: string[];
+  text: string /* canonical, full */; format: 'csv' | 'tsv' | 'json' | null; jsonPath: string | null /* a web address's */; hash: string; params: Param[]; expectedColumns: string[];
   state: 'pending' | 'approved' | 'declined' | 'changed'; looksLikeWrite: boolean; isToolOrScript: boolean;
   loopback: { host: string; port: number } | null; refused: string | null /* key-like, private, own port */;
   held: { text: string; hash: string; count: number; at: IsoDate } | null };

@@ -1,7 +1,8 @@
 // What a data file really is, from its first bytes (documentation/specs/phase-4-data-technical.md AD-D4, AD-D22). An
 // upload's name and extension say nothing here: a staged file is judged by its content only, so a workbook renamed
 // `sales.csv`, a zip, a PDF, a picture or a program is refused with one plain sentence before anything reads it as a
-// table, and the name it is saved under gets the extension its content calls for.
+// table, and the name it is saved under gets the extension its content calls for. A zip is the workbook reader's to
+// judge, by its entries: one that holds no workbook is refused there.
 //
 // Pure, no Node imports: the guest's import preview can ask the same question of a dropped file.
 
@@ -12,27 +13,34 @@ import type { Encoding } from './read/types.ts';
 /** How much of a file's start the sniff reads. */
 export const SNIFF_BYTES = 64 * 1024;
 
-/** The kinds of table file Design Chamber reads, by content: delimited text, tab separated text, or JSON. */
-export type SniffedFormat = 'csv' | 'tsv' | 'json';
+/** The kinds of table file Design Chamber reads, by content: delimited text, tab separated text, JSON or a workbook. */
+export type SniffedFormat = 'csv' | 'tsv' | 'json' | 'xlsx';
 
 export type SniffRefusal = 'empty' | 'workbook' | 'binary' | 'markup';
 export type Sniffed = { ok: true; format: SniffedFormat; encoding: Encoding } | { ok: false; code: SniffRefusal; message: string };
 
 export const SNIFF_EMPTY = 'This file is empty, so there is nothing to add.';
-/** The owner's answer for XLSX (D10 builds the reader): until then a workbook or any zip is refused with this. */
-export const SNIFF_WORKBOOK = 'This looks like an Excel workbook or a zip file. Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.';
+/** An OLE compound file (an old binary Excel workbook, or any other old Office file). */
+export const SNIFF_WORKBOOK = "This looks like an old Excel workbook. Save it as CSV first, then add it.";
 export const SNIFF_BINARY = "This file isn't text, so Design Chamber can't read it as a table. Save it as CSV first, then add it.";
 export const SNIFF_MARKUP = "This file is a web page or XML, not a table. Save the data as CSV first, then add it.";
+/** Excel formats the workbook reader doesn't take, refused by their name before their content is read. */
+export const SNIFF_WORKBOOK_NAME = "This is an older, macro-enabled or binary Excel workbook. Save it as CSV first, then add it.";
 
-const startsWith = (bytes: Uint8Array, lead: readonly number[]): boolean => bytes.length >= lead.length && lead.every((byte, n) => bytes[n] === byte);
+const startsWith = (bytes: Uint8Array, lead: readonly number[]): boolean => bytes.length >= lead.length && lead.every((byte, n) => bytes[n] === lead[n]);
 
-/** Zip (XLSX, ODS, DOCX, any archive) and the old binary Office format. */
-const WORKBOOK_MAGIC: readonly (readonly number[])[] = [
+/** A zip archive (XLSX, ODS, DOCX, any archive): the service's workbook reader judges whether it holds a workbook. */
+const ZIP_MAGIC: readonly (readonly number[])[] = [
   [0x50, 0x4b, 0x03, 0x04],
   [0x50, 0x4b, 0x05, 0x06],
   [0x50, 0x4b, 0x07, 0x08],
-  [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1],
 ];
+
+/** An OLE compound file: an old binary Excel workbook or another old Office file. */
+const WORKBOOK_MAGIC: readonly (readonly number[])[] = [[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]];
+
+/** The sentence for a name whose extension is an Excel format the reader never reads, or null. */
+export const refusedWorkbookName = (name: string): string | null => (/\.(xls|xlsm|xlsb)$/i.test(name.trim()) ? SNIFF_WORKBOOK_NAME : null);
 
 /**
  * Other formats that are never a table: PDF, PNG, GIF, JPEG, gzip, 7z, RAR, ELF, SQLite. Only leads no CSV header
@@ -58,12 +66,13 @@ const isControl = (code: number): boolean => (code < 0x20 && code !== 0x09 && co
 
 /**
  * Judges a file by its first bytes. `head` is the first `SNIFF_BYTES` (or the whole file when `complete`). Refuses an
- * empty file, a workbook or zip, a known binary format, text with NUL or many control characters, and HTML or XML;
- * anything else is JSON when its first character opens an array or object, tab separated when tabs split its lines,
- * else delimited text.
+ * empty file, an old binary Excel workbook, a known binary format, text with NUL or many control characters, and HTML
+ * or XML; a zip is handed to the workbook reader, and anything else is JSON when its first character opens an array or
+ * object, tab separated when tabs split its lines, else delimited text.
  */
 export const sniffDataFile = (head: Uint8Array, complete: boolean): Sniffed => {
   if (head.length === 0) return { ok: false, code: 'empty', message: SNIFF_EMPTY };
+  if (ZIP_MAGIC.some((magic) => startsWith(head, magic))) return { ok: true, format: 'xlsx', encoding: 'utf-8' };
   if (WORKBOOK_MAGIC.some((magic) => startsWith(head, magic))) return { ok: false, code: 'workbook', message: SNIFF_WORKBOOK };
   if (BINARY_MAGIC.some((magic) => startsWith(head, magic))) return { ok: false, code: 'binary', message: SNIFF_BINARY };
   const sample = head.subarray(0, SNIFF_BYTES);

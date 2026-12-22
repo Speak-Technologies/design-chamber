@@ -3,14 +3,16 @@
 // and saved-row undos, a per-page lock for the service's own state writes, and the key file's path. A change to a page's files
 // forgets that page's read tables; a root change forgets them all.
 
+import { DATA_SOURCE_KINDS_SHIPPED, type SourceKind } from '../../shared/data/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ensureArtifactVersions, type VersionsService } from '../versions.ts';
 import { ensureStagedUploads, type StagedUploads } from '../staged-uploads.ts';
 import { viewFileBeside, windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
-import { pageKeyPrefix } from './page.ts';
+import { readPageLive } from './live.ts';
+import { pageKeyPrefix, type LiveInput, type PageFiles } from './page.ts';
 import type { SavedUndos } from './saved.ts';
-import type { SourceUndos } from './sources.ts';
+import type { SourceUndos, WebPreviews } from './sources.ts';
 import { setImmediateYield } from './store.ts';
 
 export type DataService = {
@@ -21,6 +23,12 @@ export type DataService = {
   /** Saved-row deletes kept for Undo (route 22). */
   savedUndos: SavedUndos;
   keyFile: string;
+  /** Web answers staged by a preview, by upload id (routes 6 and 7). */
+  webPreviews: WebPreviews;
+  /** The source kinds this build offers. */
+  kinds: readonly SourceKind[];
+  /** What a page's live sources are read with. */
+  live: (page: Pick<PageFiles, 'slug' | 'dir'>) => Promise<LiveInput>;
   /** The window's date order (from view.json), the tie-break for a file whose slash dates are all ambiguous. */
   dateOrder: () => Promise<'dmy' | 'mdy' | undefined>;
   now: () => number;
@@ -37,10 +45,12 @@ export const dataServiceOrNull = (ctx: ServiceContext): DataService | null => by
  * The context's data service, made on first use with `keyFile` (beside settings.json; tests pass a scratch path). The
  * window's view.json is read beside it unless `viewFile` says where (null: none).
  */
-export const ensureDataService = (ctx: ServiceContext, options: { keyFile: string; viewFile?: string | null; now?: () => number; engine?: DataEngine }): DataService => {
+export const ensureDataService = (ctx: ServiceContext, options: { keyFile: string; viewFile?: string | null; now?: () => number; engine?: DataEngine; kinds?: readonly SourceKind[] }): DataService => {
   const existing = byContext.get(ctx);
   if (existing !== undefined) return existing;
   const engine = options.engine ?? createDataEngine({ yieldNow: setImmediateYield });
+  const now = options.now ?? Date.now;
+  const kinds = options.kinds ?? DATA_SOURCE_KINDS_SHIPPED;
   const chains = new Map<string, Promise<unknown>>();
   const service: DataService = {
     engine,
@@ -49,8 +59,14 @@ export const ensureDataService = (ctx: ServiceContext, options: { keyFile: strin
     undos: new Map(),
     savedUndos: new Map(),
     keyFile: options.keyFile,
+    webPreviews: new Map(),
+    kinds,
+    live: async ({ slug, dir }) => {
+      const again = async () => (await readPageLive(dir, slug, options.keyFile)).live;
+      return { live: await again(), again, now, kinds };
+    },
     dateOrder: () => windowDateOrder(options.viewFile === undefined ? viewFileBeside(options.keyFile) : options.viewFile),
-    now: options.now ?? Date.now,
+    now,
     locked<T>(slug: string, fn: () => Promise<T>): Promise<T> {
       const previous = chains.get(slug) ?? Promise.resolve();
       const run = previous.then(fn, fn);
@@ -72,6 +88,7 @@ export const ensureDataService = (ctx: ServiceContext, options: { keyFile: strin
     engine.clear();
     service.undos.clear();
     service.savedUndos.clear();
+    service.webPreviews.clear();
   });
   ctx.onDispose(() => {
     unsubscribe();
