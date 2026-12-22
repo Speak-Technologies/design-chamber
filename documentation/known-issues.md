@@ -2245,7 +2245,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/pages-bar.ts` (`guardKey`), `src/ui/components/kit.ts` (`openPopover`) · owner: ui-ux-developer
 **What:** the panel's own Escape runs before the name field's. It closes the panel, the field loses the focus and saves. In the page strip Escape drops the name.
 **Who:** someone who starts renaming and changes their mind · **Seen:** visible: the page has the new name
-**Happens:** every time on the full page · **Effect:** Undo brings the old name back
+**Happens:** every time, in the rail as well as on the full page · **Effect:** Undo brings the old name back
 **Why not fixed now:** it was so before; found while checking that typed words are not lost
 **Fix prompt:**
 > In `guardKey` (`src/ui/whiteboard/pages-bar.ts`, a capture listener on the window that runs before the popover's) handle Escape when the target is `.dc-pg-rename`: stop the event and cancel the rename through a new `cancelRename` on the tree handle, leaving the panel open with the row focused. Then give the Pages panel field `drops: true` in `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check`.
@@ -2375,3 +2375,30 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the browser test asked for upright; a sideways list would sit over the slide and needs a design
 **Fix prompt:**
 > In `src/ui/whiteboard/present.ts` `frameStep`, find a place for the dock on a wide, short stage (beside the slide, with the fit leaving its width), reusing the dock `widgets.ts` already fills. Extend the `part-link-polish` scenario at 844 by 390. Run the four gates.
+
+### KI-540: Typing with an input method doubles the text if the agent changes something mid-word
+🟣 Minor · found 2026-12-22 · `src/ui/page/library-sidebar.ts` (`paint`), `src/ui/systems/system-page.ts` (`paintPanel`, `paintFoot`) · owner: ui-ux-developer
+**What:** while Japanese, Chinese or similar is still being composed in a folder name, the "needs work" note or a new group name, a repaint takes the field out and puts it back, and the text being composed is entered twice.
+**Who:** someone typing with an input method while the agent works · **Seen:** visible: the text is doubled
+**Happens:** the agent changes something in the middle of a composition · edge case · **Effect:** the extra text has to be deleted by hand
+**Why not fixed now:** ordinary typing keeps its words and caret now; composition needs the field never to leave the page
+**Fix prompt:**
+> Repaint around the field instead of taking it out: use `replaceKeeping` (`src/ui/components/dom.ts`) at each level between the root that is cleared and the field, in `paint` (`src/ui/page/library-sidebar.ts`) and in `paintPanel` and `paintFoot` (`src/ui/systems/system-page.ts`). The group views build a new name input on every paint (`editorRow` in `component-groups-view.ts` and `asset-groups-view.ts`), so keep that row first, as the rail keeps its rename row. Add a check that composes with CDP `Input.imeSetComposition` through a redraw to `test/ui/visual/scenarios/fields-through-redraw.mjs`. Run the four gates.
+
+### KI-541: Enter in a folder's rename field can undo a rename made in another window
+🟣 Minor · found 2026-12-22 · `src/ui/page/library-sidebar.ts` (`renameRow`) · owner: ui-ux-developer
+**What:** the rename field is kept through repaints with the name it opened with. If the folder is renamed from another window meanwhile, Enter without typing anything saves the old name again.
+**Who:** someone with the library open in two windows · **Seen:** visible: the folder goes back to its old name
+**Happens:** rename the folder elsewhere while its field is open, then press Enter · rare · **Effect:** the newer name is lost
+**Why not fixed now:** needs two windows renaming the same folder
+**Fix prompt:**
+> In `renameRow` (`src/ui/page/library-sidebar.ts`) remember the name the field opened with and close the field when the folder's name is no longer that one. Add a harness check: open the field, rename the folder behind it, press Enter, and the newer name stays. Run the four gates.
+
+### KI-542: A comment card can partly cover "Try again" on a system board that failed to reload
+🟣 Minor · found 2026-12-22 · `src/ui/styles.css` (`.dc-bc-layer > :not(.dc-bc-card)`), `src/ui/systems/system-board.ts` · owner: ui-ux-developer
+**What:** pins hide while the board is not ready, but an open comment card stays so typing is not lost. If the reload fails, the card can sit over part of the message's "Try again" button.
+**Who:** someone commenting on a system board · **Seen:** visible
+**Happens:** the board fails to reload while a comment card is open · rare · **Effect:** closing the card clears it
+**Why not fixed now:** rare, and closing the card is enough
+**Fix prompt:**
+> When the board's state is failed or missing (`src/ui/systems/system-board.ts`), keep the open card and its words but place it clear of the message and its "Try again" button. Do not hide the card: that drops the focus from what is being typed. Add a harness check that the button can be pressed with a card open. Run the four gates.
