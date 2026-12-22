@@ -302,7 +302,7 @@
 .dc-design:has(.dc-ask-launch) .dc-notices.dc-find-toast {
   bottom: calc(var(--dc-s3) + var(--dc-s6) + var(--dc-s2));
 }
-[data-dc-pointer='coarse'] .dc-design:has(.dc-ask-launch) .dc-notices.dc-find-toast {
+:where([data-dc-pointer='coarse']) .dc-design:has(.dc-ask-launch) .dc-notices.dc-find-toast {
   bottom: calc(var(--dc-s3) + var(--dc-touch) + var(--dc-s2));
 }
 
