@@ -1,7 +1,6 @@
 // Design-level actions shared by the rail and the page: the menu every design shows, and the
 // handlers behind it. Each one reports its outcome as a toast; failures say what happened.
 
-
 import type { SystemOpenTarget } from '../../shared/api.ts';
 import { HOST_CLIPBOARD_MAX } from '../../shared/limits.ts';
 import type { ExportFormat } from '../../shared/types.ts';

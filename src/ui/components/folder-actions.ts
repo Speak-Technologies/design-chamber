@@ -4,7 +4,6 @@
 // onto a folder. Folders and project members are labels only; none of this touches a design's own
 // folder on disk. Every failure keeps what the user typed and says what to do next.
 
-
 import type { FolderView, MembershipTarget } from '../../shared/api.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
 import { store } from '../guest.ts';
