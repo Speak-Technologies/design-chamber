@@ -30,6 +30,7 @@
 import { mountSelect, mountSpinner, type SelectHandle } from '@openchamber/sdk/ui';
 
 import { trackPins } from '../../guest/anchoring.ts';
+import { stallSentence } from '../../guest/frame-trace.ts';
 import { artboardBox, layoutWall, unionBoxes, type Box, type WallArtboard, type WallLayout as AgentLayout } from '../../guest/camera.ts';
 import { artboardIdOf, type FrameToPageMessage } from '../../shared/bridge-protocol.ts';
 import { ARTBOARD_LABEL_HEIGHT, FRAME_UNLOAD_MARGIN, PAGE_FILL_VIEWPORT_ID, WALL_GAP } from '../../shared/limits.ts';
@@ -40,19 +41,17 @@ import { DEFAULT_WALL, resolveWalls } from '../../shared/walls.ts';
 import type { LayoutJson } from '../../shared/layout-json.ts';
 import { createListeners } from '../model/listeners.ts';
 import { append, h } from '../components/dom.ts';
+import { currentDevice } from '../components/device.ts';
 import { icon } from '../components/icons.ts';
 import { btn, iconBtn, openMenu } from '../components/kit.ts';
 import {
   boardLabel,
-  DIRECTION_HEAD_ROOM,
-  DIRECTION_HEAD_ROOM_RAIL,
   DIRECTION_LINE_ROOM,
   directionColumns,
   headRoomFor,
   keepLabel,
   keepState,
   PAUSED_LINE_ROOM,
-  PAUSED_LINE_ROOM_RAIL,
   rowTitle,
   spaceGroupRows,
   wallRows,
@@ -64,19 +63,20 @@ import { artboardLabel, viewportLabel } from '../model/format.ts';
 import { createStageData } from '../model/present-data-model.ts';
 import { PRESENT_HOLD_MS, PRESENT_READY_TIMEOUT_MS, PRESENT_SWAP_FADE_MS, PRESENT_TIMEOUT_ERROR, presentPreloadCount } from '../model/present-model.ts';
 import { memberMenuLabel, rowGroupTitle, rowMemberLabel, rowMenuLabel, rowPausedLine } from '../model/row-marks-model.ts';
-import { boardAt, frameStallMessage, labelWidth, liveBoards, WALL_READY_TIMEOUT_MS, type Point } from '../model/wall-model.ts';
-import { GHOST_HEIGHT, ghostVisible, type DragRow } from '../model/screens-model.ts';
+import { boardAt, LABEL_TOUCH_REACH, labelWidth, liveBoards, WALL_READY_TIMEOUT_MS, type Point } from '../model/wall-model.ts';
+import { GHOST_HEIGHT, ghostFull, ghostVisible, type DragRow } from '../model/screens-model.ts';
 import type { CameraController } from './camera-controller.ts';
 import { createFrameSlot, type FrameSlot } from './frame-slot.ts';
+import { copyFrameReport } from './frame-report.ts';
 import type { PinLayer } from './pin-layer.ts';
 import type { PopoverLayer } from './popover-layer.ts';
-import type { WallContext } from './wall-context.ts';
+import { postMode, type WallContext } from './wall-context.ts';
 import type { Artboard, Board, BoardLookup, Rect, ScreenMenuPress, WallLayout } from './wall-types.ts';
 
 export type { Artboard, Board } from './wall-types.ts';
 
 /** A wall frame that never says `ready` shows Try again and how far it got (issue #54); a late `ready` still shows the screen. */
-const WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: frameStallMessage, recover: true };
+const WALL_READY_TIMEOUT = { ms: WALL_READY_TIMEOUT_MS, stalled: stallSentence, recover: true };
 
 export type BoardSet = BoardLookup & {
   get: (id: string) => Board | undefined;
@@ -108,6 +108,8 @@ export type BoardSet = BoardLookup & {
   groupRowOf: (rowId: string) => { kind: 'flow' | 'row'; name: string; count: number } | null;
   /** Recompute the layout: add, resize and remove boards to match the design (or the page's stage). */
   rebuild: () => void;
+  /** The "+ Screen" board's words and state again, after a change that placed no board anew. */
+  paintGhost: () => void;
   /** Load the board's frame (and its compare frame) for the version on show. Does nothing for a paused board. */
   load: (board: Board) => Promise<void>;
   /** Back to the board's own screen, scrolled to the top, and reload. */
@@ -231,6 +233,8 @@ const sameRect = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.
 const HEAD_GAP = 6;
 /** Screen px the label strip sits above its frame (see `placeLabel`). */
 const LABEL_LIFT = 26;
+/** On a coarse pointer a label's controls reach above its line (`LABEL_TOUCH_REACH`, sizes.css): headers keep clear. */
+const labelReach = (): number => (currentDevice().coarse ? LABEL_TOUCH_REACH : 0);
 
 const toRect = (box: Box): Rect => ({ x: box.x, y: box.y, w: box.width, h: box.height });
 
@@ -463,17 +467,24 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     // The gap above the label strip, on screen: the header may only use that. Zoomed far out it gives up Show at first (zoom in to
     // use it), then the paused line, and below one line it goes altogether.
     const above = heads.get(rowId);
-    const room = above === undefined ? Infinity : (current.art.rect.y - (above.y - WALL_GAP)) * view.scale - LABEL_LIFT - HEAD_GAP;
+    let room = above === undefined ? Infinity : (current.art.rect.y - (above.y - WALL_GAP)) * view.scale - LABEL_LIFT - labelReach() - HEAD_GAP;
+    // The top row has no row over it, only the wall's edge: its header may use whatever space is free there, so a narrow rail
+    // zoomed far out still names it without the rows standing further apart.
+    if (layout.boards.every((art) => art.rect.y >= current.art.rect.y)) room = Math.max(room, view.y + current.art.rect.y * view.scale - LABEL_LIFT - labelReach() - HEAD_GAP);
     if (head.root.offsetHeight > room) head.root.dataset.tight = 'true';
     if (head.root.offsetHeight > room) head.root.dataset.tight = 'bare';
     if (head.root.offsetHeight > room) {
       head.root.hidden = true;
       return;
     }
-    const y = view.y + current.art.rect.y * view.scale - LABEL_LIFT - head.root.offsetHeight - HEAD_GAP;
+    const y = view.y + current.art.rect.y * view.scale - LABEL_LIFT - labelReach() - head.root.offsetHeight - HEAD_GAP;
     // left/top, not a transform: the select's popup opens inside the header, and a transformed ancestor would become its fixed-position origin.
     head.root.style.left = `${x}px`;
     head.root.style.top = `${y}px`;
+    // On a finger the ⋯'s target reaches above its line (sizes.css). Only as far as the free room, so a tap on the board above
+    // stays the board's.
+    const cut = Math.ceil(-head.menu.offsetTop - (room - head.root.offsetHeight));
+    head.menu.style.clipPath = cut > 0 ? `inset(${cut}px 0 0)` : '';
   };
 
   /** The chevrons of every flow: centred in each gap between steps, on the frames' middle, hidden where the gap is too small on screen. */
@@ -521,6 +532,12 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     } else if (state === 'error') {
       const retry = btn({ label: 'Try again', variant: 'outline', size: 'sm', onClick: () => void load(board) });
       append(inner, icon('warning', 20), h('p', { class: 'dc-placeholder-title' }, 'This didn’t load'), h('p', { class: 'dc-placeholder-sub' }, board.main.error() ?? ''), retry.el);
+      // A frame that stalled (issue #54) offers its step report for a bug report.
+      const stall = board.main.stall();
+      if (stall !== null) {
+        const copy = btn({ label: 'Copy details', variant: 'ghost', size: 'sm', icon: 'copy', onClick: () => { copy.set({ loading: true }); void copyFrameReport(stall).finally(() => copy.set({ loading: false })); } });
+        append(inner, copy.el);
+      }
     }
     board.placeholder.append(inner);
     board.root.dataset.state = board.live ? state : 'idle';
@@ -549,7 +566,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           ? stepLabel(flow.index, flow.row.steps.length, art.screen)
           : member !== null && art.screen
             ? rowMemberLabel(member.index, member.row.members.length, member.row.name, art.screen)
-            : artboardLabel(shown, art.viewport);
+            : artboardLabel(shown, art.viewport, art.rect.w);
     // A step's number and title are read as "Step 2 of 4, Shipping"; the visible "2 · Shipping" is for the eye. A member's title
     // is read with its place in the row.
     const described = flow !== null || member !== null;
@@ -564,6 +581,29 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         : [h('span', { class: 'dc-label-sep', 'aria-hidden': 'true' }, '·'), h('span', { class: 'dc-label-dims', ...seen }, text.detail)]),
     );
     board.labelText.title = text.full;
+    // A plain screen's size is a button that opens its sizes menu (Add, Change, Rename, Remove; sizes.css): the ⋯ opens the menu for
+    // the first board only, and a screen's other sizes are reached from their own label.
+    const dims = board.labelText.querySelector<HTMLElement>('.dc-label-dims');
+    const screenId = art.screen?.id;
+    if (dims !== null && screenId !== undefined && !described && directionOf(board) === null && !pageMode && ctx.detail.design.kind === 'canvas' && ctx.mode === 'edit') {
+      dims.setAttribute('role', 'button');
+      dims.tabIndex = 0;
+      dims.dataset.sizes = 'true';
+      dims.dataset.board = art.id;
+      dims.title = `${text.full}. Change this size, or add, rename or remove one`;
+      const press = (): void => {
+        if (!ctx.disposed && ctx.screensBusy === null) deps.onScreenMenu({ screenId, anchor: dims, part: 'size', viewport: art.viewport.id });
+      };
+      // A press on the size is never the start of a label drag.
+      dims.addEventListener('pointerdown', (event) => event.stopPropagation());
+      dims.addEventListener('click', press);
+      dims.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        press();
+      });
+    }
     board.labelStatus.replaceChildren();
     const state = board.main.state();
     if (state === 'loading' && board.live) append(board.labelStatus, h('span', { class: 'dc-status dc-status-spin', role: 'status', 'aria-label': 'Loading' }));
@@ -786,7 +826,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       slug: options.slug,
       artboardId: art.id,
       title: art.viewport.id === PAGE_FILL_VIEWPORT_ID && pageMode ? `${ctx.detail.design.title}, full width` : `${art.screen?.title ?? ctx.detail.design.title} at ${viewportLabel(art.viewport)}`,
-      mode: () => ctx.frameMode(),
+      mode: () => ctx.frameMode(self),
       ...(ctx.present && options.present
         ? { keys: options.present.keys, readyTimeout: { ms: PRESENT_READY_TIMEOUT_MS, message: PRESENT_TIMEOUT_ERROR } }
         : { readyTimeout: WALL_READY_TIMEOUT }),
@@ -826,6 +866,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       pins: new Map(),
       clusters: [],
       live: false,
+      away: false,
     };
     self = board;
     tracker.subscribe((placements, scroll) => {
@@ -856,7 +897,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       slug: options.slug,
       artboardId: board.art.id,
       title: `${board.art.screen?.title ?? ctx.detail.design.title} (saved version)`,
-      mode: () => 'play',
+      mode: () => (ctx.covered ? 'edit' : 'play'),
       readyTimeout: WALL_READY_TIMEOUT,
       scroll: () => board.scroll,
       onState: () => paint(board),
@@ -914,6 +955,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.root.inert = role !== 'current';
     if (role === 'current') board.root.removeAttribute('aria-hidden');
     else board.root.setAttribute('aria-hidden', 'true');
+    // A spare waits in Edit, so a video the user started on it stops; on stage again it is back in present mode with its keys.
+    const away = role === 'spare';
+    if (away === board.away) return;
+    board.away = away;
+    postMode(ctx, board);
   };
 
   /** The artboard ids to keep loaded beside the one on show, nearest move first, within the live budget. */
@@ -1039,11 +1085,32 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     if (ghost) return ghost;
     const button = h('button', { type: 'button', class: 'dc-ghost-add', 'aria-label': 'Add a screen' }, h('span', null, icon('plus', 14), 'Screen'));
     button.addEventListener('click', () => {
-      if (!ctx.disposed) deps.onGhost(button);
+      // At a cap it stays, off, its sentence on it (`ghostFull`): a press does nothing.
+      if (!ctx.disposed && button.getAttribute('aria-disabled') !== 'true') deps.onGhost(button);
     });
     const root = h('div', { class: 'dc-board dc-ghost', 'data-ghost': 'true' }, button);
     ghost = { root, button };
     return ghost;
+  };
+
+  /** The ghost adds a screen (`full` null) or, at a cap, stays off and says why: still focusable, so its sentence can be read. */
+  const paintGhost = (full: string | null): void => {
+    const { button } = ghostBoard();
+    const wasFull = button.dataset.full === 'true';
+    if ((full !== null) === wasFull && (full === null || button.getAttribute('aria-label') === full)) return;
+    if (full === null) {
+      delete button.dataset.full;
+      button.removeAttribute('aria-disabled');
+      button.removeAttribute('title');
+      button.setAttribute('aria-label', 'Add a screen');
+      button.replaceChildren(h('span', null, icon('plus', 14), 'Screen'));
+    } else {
+      button.dataset.full = 'true';
+      button.setAttribute('aria-disabled', 'true');
+      button.setAttribute('aria-label', full);
+      button.title = full;
+      button.replaceChildren(h('span', { class: 'dc-ghost-full' }, full));
+    }
   };
 
   /** Show the ghost board in `box`, or take it off the wall (a focused button that goes hands the keyboard back to the wall). */
@@ -1186,6 +1253,13 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     }
   };
 
+  /** What decides the "+ Screen" board: the whole canvas's count (the detail here holds the open wall's screens only) and the wall's. */
+  const ghostInputNow = (): Parameters<typeof ghostFull>[0] => {
+    const { design } = ctx.detail;
+    const counts = options.screenCounts?.() ?? null;
+    return { kind: design.kind, mode: ctx.mode, viewing: ctx.readOnly(), count: counts?.all ?? design.screens.length, wallCount: counts?.open ?? 0 };
+  };
+
   const rebuild = (): void => {
     const { design } = ctx.detail;
     if (pageMode) {
@@ -1198,12 +1272,17 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       plan = design.kind === 'page' ? emptyPlan() : planWall(design.screens, design.viewports, { direction: (of) => options.directionViewport?.(of), flow: (key) => options.flowViewport?.(key), row: (key) => options.rowViewport?.(key) });
       const rows = design.kind === 'page' ? [{ id: null, title: design.title }] : wallRows(design.screens, plan);
       const first = visible[0];
-      const showGhost = first !== undefined && ghostVisible({ kind: design.kind, mode: ctx.mode, viewing: ctx.readOnly(), count: design.screens.length });
+      const ghostInput = ghostInputNow();
+      const full = ghostFull(ghostInput);
+      const showGhost = first !== undefined && (ghostVisible(ghostInput) || full !== null);
+      paintGhost(full);
       const columns = directionColumns(options.compact);
       const placed = layoutWall(rows, visible, { ...(showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {}), ...(columns !== undefined ? { directionColumns: columns } : {}) });
-      // Room above each grouped row for its header (more when a long flow makes Fit zoom far out), and between the lines of the rail's grid.
-      const headRoom = headRoomFor({ base: options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM, compact: options.compact, wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
-      const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, options.compact ? PAUSED_LINE_ROOM_RAIL : PAUSED_LINE_ROOM);
+      // Room above each grouped row for its header (more when a long flow makes Fit zoom far out), and between the lines of a grid.
+      // The rail takes the room from the page's layout, not from its own wrapped one, so its rows stand as far apart as the page's.
+      const pagePlaced = columns === undefined ? placed : layoutWall(rows, visible, showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {});
+      const headRoom = headRoomFor({ wallWidth: pagePlaced.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
+      const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
       let wall = spaced.layout;
       let headBoxes: ReadonlyMap<string, Box> = spaced.heads;
       arrangement = null;
@@ -1213,7 +1292,9 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         // above; the rail keeps its compact layout until something is arranged, then shows the page's geometry like the page does.
         const stored = ctx.detail.layout?.layout ?? null;
         const resolution = resolveWalls(design, stored);
-        const wallId = resolution.walls[0]?.id ?? DEFAULT_WALL.id;
+        // The open wall (AD-C4); the first when none is named or the one named is gone.
+        const asked = options.openWall?.() ?? null;
+        const wallId = resolution.walls.find((one) => one.id === asked)?.id ?? resolution.walls[0]?.id ?? DEFAULT_WALL.id;
         const known = new Set(resolution.walls.map((one) => one.id));
         const notes = (design.notes ?? []).filter((note) => note.wall === undefined || !known.has(note.wall) || note.wall === wallId);
         const place = (geometry: typeof spaced): Placement =>
@@ -1228,9 +1309,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         let geometry = spaced;
         let placement = place(spaced);
         if (options.compact && placement.arrangedAny) {
-          const pagePlaced = layoutWall(rows, visible, showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {});
-          const pageRoom = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: pagePlaced.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
-          geometry = spaceGroupRows(pagePlaced, plan, pageRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
+          geometry = spaceGroupRows(pagePlaced, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
           placement = place(geometry);
         }
         arrangement = arrangementOf(wallId, placement, geometry.layout.artboards, geometry.heads, plan, stored);
@@ -1502,6 +1581,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     },
     isFirstOfRow,
     rebuild,
+    // Screens added on another wall change no board here, so no rebuild: the "+ Screen" board still says whether there is room.
+    // Shown either way while it is full or has room, so only its words and its state change.
+    paintGhost: () => {
+      if (!pageMode && ghost !== null && ghost.root.isConnected) paintGhost(ghostFull(ghostInputNow()));
+    },
     load,
     reset,
     paint,

@@ -185,7 +185,7 @@ const motionIconsFlow = async (h, surface, width, theme) => {
     await p.shot(`${tag}-3-fonts`);
   } else {
     await openSection(p, 'brand', 'assets');
-    h.check((await rowText(p, 'assets')) === '5 icons, 1 file', `${tag}: the Assets row counts icons apart from files (${await rowText(p, 'assets')})`);
+    h.check((await rowText(p, 'assets')) === '1 group, 5 icons, 1 file', `${tag}: the Assets row counts groups, icons and files apart (${await rowText(p, 'assets')})`);
     await reveal(p, '.dc-syspg-area[data-area="brand"]');
   }
   h.check(await noOverflow(p), `${tag}: nothing scrolls sideways`);

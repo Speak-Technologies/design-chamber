@@ -32,8 +32,14 @@ export const viewportSize = (viewport: Pick<Viewport, 'width' | 'height'>): stri
 export const viewportLabel = (viewport: Viewport): string => `${viewport.label} ${viewportSize(viewport)}`;
 
 /** An artboard's label: "Home" + "Phone · 390×844", and the whole line for its tooltip. */
-export const artboardLabel = (screenTitle: string, viewport: Viewport): { name: string; detail: string; full: string } => {
-  const detail = `${viewport.label} · ${viewportSize(viewport)}`;
+export const artboardLabel = (screenTitle: string, viewport: Viewport, boardWidth?: number): { name: string; detail: string; full: string } => {
+  // A responsive board says the width it is drawn at ("Responsive · 1,104 wide"); a print board says it is print.
+  const detail =
+    viewport.kind === 'responsive'
+      ? `${viewport.label} · ${(boardWidth ?? viewport.width).toLocaleString('en-US')} wide`
+      : viewport.kind === 'print'
+        ? `${viewport.label} · ${viewportSize(viewport)}, print`
+        : `${viewport.label} · ${viewportSize(viewport)}`;
   return { name: screenTitle, detail, full: `${screenTitle} · ${detail}` };
 };
 
@@ -79,3 +85,8 @@ export const middlePath = (path: string, max = 48): string => {
   if (parts.length > 2 && short.length <= max) return short;
   return last.length + 2 <= max ? `…${sep}${last}` : `${last.slice(0, Math.max(1, max - 1))}…`;
 };
+
+/** "Admin wall" for a wall named Admin; a name that already ends in "wall" ("Back wall") is not doubled. */
+export const wallWords = (name: string): string => (/\bwall$/i.test(name.trim()) ? name : `${name} wall`);
+/** "the Admin wall" in a sentence. */
+export const theWall = (name: string): string => `the ${wallWords(name)}`;

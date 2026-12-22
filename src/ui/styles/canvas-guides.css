@@ -1,0 +1,131 @@
+/* ===== Phase 4 C-6: layout guides =====
+   The bands are drawn in a board's own overlay (frame px), under the hover and selection boxes, and take no pointer events. They use the
+   host's primary colour at low strength so they read on a light and a dark design alike. The card that tunes the three numbers is a
+   floating card in the stage's overlay layer, the look of the Find bar and the selection toolbar. Host tokens only. */
+
+.dc-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dc-guide-column,
+.dc-guide-margin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+}
+.dc-guide-column {
+  background: color-mix(in srgb, var(--oc-primary) 14%, transparent);
+  box-shadow:
+    inset 1px 0 0 color-mix(in srgb, var(--oc-primary) 38%, transparent),
+    inset -1px 0 0 color-mix(in srgb, var(--oc-primary) 38%, transparent);
+}
+.dc-guide-margin {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--oc-primary) 12%, transparent) 0 4px, transparent 4px 8px);
+}
+@media (forced-colors: active) {
+  .dc-guide-column {
+    outline: 1px solid Highlight;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+.dc-guides-card {
+  position: absolute;
+  top: var(--dc-s3);
+  left: var(--dc-s3);
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  box-sizing: border-box;
+  width: min(320px, calc(100% - var(--dc-s3) * 2));
+  padding: var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  pointer-events: auto;
+  cursor: default;
+}
+.dc-guides-card[hidden],
+.dc-guides-card [hidden] {
+  display: none;
+}
+.dc-guides-head {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-guides-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.dc-guides-for {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-guides-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-guides-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-guides-label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+.dc-guides-range {
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+}
+.dc-guides-input.oc-sdk-input {
+  width: 4.5rem;
+  min-width: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dc-guides-input[aria-invalid='true'] {
+  border-color: var(--dc-error-text);
+}
+.dc-guides-say {
+  margin: 0;
+  color: var(--dc-warning-text);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-guides-hint {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-guides-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-guides-spacer {
+  flex: 1;
+}
+[data-dc-pointer='coarse'] .dc-guides-card .oc-sdk-btn,
+[data-dc-pointer='coarse'] .dc-guides-card .oc-sdk-input {
+  min-height: var(--dc-touch);
+  min-width: var(--dc-touch);
+}

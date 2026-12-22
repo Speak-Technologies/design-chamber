@@ -45,7 +45,8 @@ export const VIEWPORT_WIDTH_MIN = 200;
 export const VIEWPORT_WIDTH_MAX = 3840;
 export const VIEWPORT_HEIGHT_MIN = 200;
 export const VIEWPORT_HEIGHT_MAX = 4320;
-export const SCREENS_MAX = 40;
+/** Screens in a canvas. 120 since Phase 4 PR 5 (walls hold 40 each, `SCREENS_PER_WALL_MAX`); a build from before it shows only its first 40. */
+export const SCREENS_MAX = 120;
 export const SCREEN_DESCRIPTION_MAX = 500;
 /** Characters of a session id or project directory kept in design.json. */
 export const SESSION_ID_MAX = 128;
@@ -442,13 +443,31 @@ export const SYSTEM_EXAMPLE_MAX = 20_000;
 export const SYSTEM_JSON_MAX_BYTES = 1_048_576;
 /**
  * Files and bytes across a system's assets/ and sources/. 400 since system-builder-depth Phase 2
- * (owner decision 6), so a full icon set fits; it was 200.
+ * (owner decision 6), so a full icon set fits; 1,000 files and 256 MiB since Phase 4 PR 5 (C9), so
+ * video and PDF fit.
  */
-export const SYSTEM_FILES_MAX = 400;
-export const SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
+export const SYSTEM_FILES_MAX = 1_000;
+export const SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
 export const SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
 export const SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-export const SYSTEM_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+export const SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+/** A system's video file (Phase 4 PR 5, asset groups). */
+export const SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+/** Named asset groups in a system's `system.json` `assetGroups` (Phase 4 S1, §G). */
+export const SYSTEM_ASSET_GROUPS_MAX = 24;
+/** Characters of an asset group's name (S1: 1 to 40, unique ignoring case). */
+export const SYSTEM_ASSET_GROUP_NAME_MAX = 40;
+/** Named component groups in a system's `system.json` `componentGroups` (Phase 4 S4, §G); names follow the asset group rules. */
+export const SYSTEM_COMPONENT_GROUPS_MAX = 24;
+/**
+ * Video bytes the specimen board plays (S1): videos are inlined into the board document (`RENDER_DOC_MAX_BYTES`), so
+ * past this total a video shows a sentence instead of playing. One video at its 32 MB cap does not always fit: base64 makes
+ * it about 43 MB, so with about 14 MB of fonts and logos the document passes 60 MB, and then the board is drawn once more
+ * playing no video at all, each video card saying why (KI-134, `bundleBoard` in board-assemble.ts).
+ */
+export const SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
+/** Disk-staged `media` uploads (system video, PDF and pictures, S1) open at once. */
+export const MEDIA_STAGED_OPEN_MAX = 2;
 /** Quiet period before a non-user system change bumps the revision (= VERSION_QUIET_MS). */
 export const SYSTEM_QUIET_MS = 8000;
 /** Whole-file undo text cap for a token edit; over it the edit stands with undoable: false. */
@@ -719,7 +738,7 @@ export const EXPORT_PICTURE_SIDE_MAX = 16_384;
 export const EXPORT_PICTURE_PIXELS_MAX = 64_000_000;
 /** Device px per captured strip; memory holds one strip, not the picture (AD-2). */
 export const EXPORT_STRIP_DEVICE_PX = 2048;
-/** Artboards one job renders (40 screens × 8 viewports). */
+/** Artboards one job renders (40 screens × 8 viewports; a canvas of more is exported by wall, or refused with a sentence). */
 export const EXPORT_ARTBOARDS_MAX = 320;
 /** One artboard's render, and one whole job; at the budget the job ends with what is done (AD-1). */
 export const EXPORT_ARTBOARD_TIMEOUT_MS = 20_000;
@@ -740,6 +759,8 @@ export const WALL_EXPORT_PIXELS_MAX = 64_000_000;
 /** A PDF page side in points (PDF 1.x viewers), and the CSS px length a PDF page is cut at (AD-3). */
 export const PDF_PAGE_PT_MAX = 14_400;
 export const PDF_PAGE_CSS_PX_MAX = 16_384;
+/** Pages in one PDF (WP-C4): a print size makes one page per printed page, so the total is bounded before a page is added. */
+export const PDF_PAGES_MAX = 4_000;
 /** `/Link` annotations per PDF page (B14-1). */
 export const PDF_LINKS_PER_PAGE_MAX = 500;
 /** Slides per deck (40 screens × Current + up to 3 directions). */
@@ -805,9 +826,9 @@ export const PRESENT_ACTIVITY_THROTTLE_MS = 250;
 export const PRESENT_DIGITS_MS = 1_500;
 
 // ---- Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §G) ----
-// Not here yet, by the build plan (documentation/specs/phase-4-build-plan.md): `SCREENS_MAX` stays 40
-// until walls ship (C7, T0-5), the design-system file limits and groups move with S-E (C9, T0-5), and
-// `INSPECT_PROPS` lands with the properties panel's property list (WP-C5a).
+// Not here yet, by the build plan (documentation/specs/phase-4-build-plan.md): `INSPECT_PROPS` lands
+// with the properties panel's property list (WP-C5a). `SCREENS_MAX` (120, C7) and the design-system
+// file limits (C9) were raised in T0-5.
 
 /** A new type's id in `artifact.json` (§A.2). */
 export const ARTIFACT_TYPE_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
@@ -848,8 +869,10 @@ export const NUDGE_COMMIT_MS = 400;
 export const RESPONSIVE_WIDTH_MIN = 320;
 export const RESPONSIVE_WIDTH_MAX = 1_920;
 export const RESPONSIVE_SNAP_PX = 12;
-/** Pages of a print size drawn on the wall. */
+/** Pages of a print size drawn on the wall (and pictured by the check). */
 export const PRINT_WALL_PAGES_MAX = 20;
+/** Pages of one print artboard a PDF export makes (WP-C4): each is one strip capture, inside the artboard's 20 s. */
+export const PRINT_EXPORT_PAGES_MAX = 40;
 /** Steps of an `ElementTarget` path from `<body>`, its class attribute and its text head (AD-H1). */
 export const ELEMENT_DEPTH_MAX = 64;
 export const ELEMENT_CLASS_MAX = 200;
@@ -888,9 +911,10 @@ export const REVIEW_UPDATES_ROWS = 60;
 export const REVIEW_UPDATES_APPLY_MAX = 200;
 /**
  * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
- * main agent with the measured size in the PR text.
+ * main agent with the measured size in the PR text. Measured 2,353,138 bytes with PR 6a's canvas layers, code and video
+ * and PR 6b's whiteboard media together; the cap is that plus 10%, rounded up to the next 10,000.
  */
-export const PANEL_BUNDLE_MAX_BYTES = 2_210_000; // measured 2,007,123 bytes after the PR 4 merge into 6b, plus 10%, rounded up to the next 10,000
+export const PANEL_BUNDLE_MAX_BYTES = 2_590_000;
 
 // ---- end Phase 4: library and canvas ----
 

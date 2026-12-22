@@ -28,6 +28,11 @@ export type HitController = {
   clearHover: () => void;
   /** The pointer's last position over the surface, or null once it left. */
   setPointer: (point: Point | null) => void;
+  /**
+   * A mouse or pen button is held (a width or resize handle dragged, a pan, a press): no hover outline or tag over the boards
+   * meanwhile, and an answer to a hover asked before the press is dropped. Off again when the button is let go.
+   */
+  setHeld: (held: boolean) => void;
   dispose: () => void;
 };
 
@@ -47,6 +52,7 @@ export const createHitController = (ctx: WallContext, deps: HitDeps): HitControl
   let lastHitAt = 0;
   let pendingHit: { board: Board; frame: Point; purpose: HitPurpose } | null = null;
   let hoveredBoard: Board | null = null;
+  let held = false;
 
   const requestHit = (board: Board, frame: Point, purpose: HitPurpose): void => {
     if (board.main.state() !== 'ready') return;
@@ -71,7 +77,7 @@ export const createHitController = (ctx: WallContext, deps: HitDeps): HitControl
       if (message.element) picks.begin(board, message.element, request.frame, popovers.selectionFor(board, message.element, request.frame), 'edit');
       return;
     }
-    if (hoveredBoard !== board || popovers.current()) return;
+    if (hoveredBoard !== board || popovers.current() || held) return;
     if (!message.element) {
       board.hover.hidden = true;
       return;
@@ -90,7 +96,7 @@ export const createHitController = (ctx: WallContext, deps: HitDeps): HitControl
     if (hoverTimer) return;
     hoverTimer = requestAnimationFrame(() => {
       hoverTimer = 0;
-      if (!pointer || ctx.mode !== 'edit' || ctx.readOnly() || ctx.editing || popovers.current() || deps.isPanning()) return;
+      if (!pointer || held || ctx.mode !== 'edit' || ctx.readOnly() || ctx.editing || popovers.current() || deps.isPanning()) return;
       const now = performance.now();
       if (now - lastHitAt < HOVER_MIN_INTERVAL) return scheduleHover();
       lastHitAt = now;
@@ -108,6 +114,11 @@ export const createHitController = (ctx: WallContext, deps: HitDeps): HitControl
     clearHover,
     setPointer: (point) => {
       pointer = point;
+    },
+    setHeld: (next) => {
+      if (next === held) return;
+      held = next;
+      if (held) clearHover();
     },
     dispose: () => cancelAnimationFrame(hoverTimer),
   };

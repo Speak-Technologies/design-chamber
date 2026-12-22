@@ -47,6 +47,9 @@ export type ExecRun = {
 /** The splice undo step (`edits/file.ts` `UndoStep`), the one reverse kind both designs and systems use. */
 export type SpliceStep = { file: string; start: number; inserted: number; removed: string; afterSha: string; beforeSha: string };
 
+/** Several splices in one file (`edits/file.ts` `UndoStep` kind `splices`, op `replace-text`): ascending, never overlapping. */
+export type SplicesStep = { file: string; runs: readonly { start: number; inserted: number; removed: string }[]; afterSha: string; beforeSha: string };
+
 export const UNDO_GONE_MESSAGE = "This edit can't be undone any more.";
 
 export type StepExecutor = {
@@ -66,6 +69,8 @@ export type StepExecutor = {
   readMoveSource(run: ExecRun, from: string, expect: { sha: string } | FileStamp): Promise<ExecPlace & { bytes: Buffer }>;
   /** Put a splice's removed text back while the file still hashes to what the edit left. */
   reverseSplice(run: ExecRun, step: SpliceStep): Promise<void>;
+  /** The same for several splices in one file, all put back in one write. */
+  reverseSplices(run: ExecRun, step: SplicesStep): Promise<void>;
 };
 
 export type MoveAlternatives = { renamable(place: string): boolean; next(place: string): string | null };
@@ -187,7 +192,27 @@ export const createStepExecutor = (deps: StepExecutorDeps): StepExecutor => {
     await casWrite(run, abs, step.file, step.afterSha, restored);
   };
 
-  return { stale, shaOnDisk, casWrite, createFile, movePlace, readMoveSource, reverseSplice };
+  const reverseSplices = async (run: ExecRun, step: SplicesStep): Promise<void> => {
+    const { abs } = await run.resolve(step.file, false);
+    const current = await readFile(abs).catch((error: unknown) => {
+      throw codeOf(error) === 'ENOENT' ? stale(run) : error;
+    });
+    if (sha256(current) !== step.afterSha) throw stale(run);
+    const text = current.toString('utf8');
+    // Rebuilt in one pass from the front; the runs were checked ascending and apart when the record was read.
+    let restored = '';
+    let at = 0;
+    for (const one of step.runs) {
+      if (one.start < at || one.start + one.inserted > text.length) throw new ApiError('invalid', UNDO_GONE_MESSAGE);
+      restored += text.slice(at, one.start) + one.removed;
+      at = one.start + one.inserted;
+    }
+    const bytes = Buffer.from(restored + text.slice(at), 'utf8');
+    if (sha256(bytes) !== step.beforeSha) throw new ApiError('invalid', UNDO_GONE_MESSAGE);
+    await casWrite(run, abs, step.file, step.afterSha, bytes);
+  };
+
+  return { stale, shaOnDisk, casWrite, createFile, movePlace, readMoveSource, reverseSplice, reverseSplices };
 };
 
 // ---- running a plan ----

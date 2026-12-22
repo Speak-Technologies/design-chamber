@@ -167,6 +167,26 @@ const versionsFlow = async (h, theme) => {
   await p.close();
 };
 
+// The full page's ⋯ → Continue in chat, as the rail's button does: it opens the linked chat and sends nothing, and with no
+// chat linked it starts one new chat.
+const chatMenuFlow = async (h, linked) => {
+  const tag = `syspage-chatmenu-${linked ? 'linked' : 'none'}-page-1400`;
+  const p = await h.openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: tag });
+  console.log(tag);
+  await h.listReady(p);
+  await p.host(`${FAKE}.systems.setSession('tidepool', ${linked ? "'ses_linked'" : 'null'})`);
+  await openSystem(h, p, 'page', 'tidepool', tag);
+  await p.click('.dc-syspg-tools .dc-iconbtn[aria-label="More"]');
+  await p.click('.dc-popup [role="menuitem"]', { text: 'Continue in chat' });
+  if (linked) await h.checkSoon(() => p.host('window.__host.sessionsOpened.includes("ses_linked")'), `${tag}: it opens the linked chat`);
+  else await h.checkSoon(() => p.host('window.__host.toasts.some((t) => JSON.stringify(t).includes("Started a new chat"))'), `${tag}: it says a new chat started`);
+  await p.settle(400);
+  const sent = await p.host('[window.__host.prompts.length, window.__host.composes.length, window.__host.sessionsStarted.length].join()');
+  const asked = await p.routeHits('POST /systems/:id/prompt');
+  h.check(sent === (linked ? '0,0,0' : '0,0,1') && asked === (linked ? 0 : 1), `${tag}: ${linked ? 'nothing is sent and no chat is started' : 'one new chat is started'} (prompts, composes, new chats ${sent}; messages asked for ${asked})`);
+  await p.close();
+};
+
 const stateFlow = async (h, theme) => {
   const tag = `syspage-states-page-1400-${theme}`;
   const p = await h.openPage({ width: 1400, height: 800, surface: 'page', theme, label: tag });
@@ -218,6 +238,8 @@ export const run = async (h) => {
   await go('ready-rail-light', () => readyFlow(h, 'panel', 480, 'light'));
   await go('versions-light', () => versionsFlow(h, 'light'));
   await go('versions-dark', () => versionsFlow(h, 'dark'));
+  await go('chatmenu-linked', () => chatMenuFlow(h, true));
+  await go('chatmenu-none', () => chatMenuFlow(h, false));
   await go('states-dark', () => stateFlow(h, 'dark'));
   await go('phone-light', () => phoneFlow(h, 'light'));
   await go('phone-dark', () => phoneFlow(h, 'dark'));

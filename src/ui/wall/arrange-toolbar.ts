@@ -21,6 +21,43 @@ const ALIGN_ENTRIES: readonly { id: string; label: string; action: ArrangeAction
 
 export type ArrangeToolbar = { dispose: () => void };
 
+/**
+ * A button another feature adds to this bar (Move to wall, from the walls feature). The bar is mounted on `host` (the wall's
+ * overlay); a feature adds its button to the same host, in any order, and the bar draws it with the rest and asks it for its
+ * words and whether it can act at every repaint. Every button that cannot act stays, off, with its reason as its title.
+ */
+export type ToolbarExtra = {
+  id: string;
+  label: string;
+  /** What the button does, when it can act. */
+  title: () => string;
+  /** Why it cannot act right now, or null. */
+  offReason: () => string | null;
+  press: (anchor: HTMLElement) => void;
+};
+
+type ExtraBook = { list: ToolbarExtra[]; changed: Set<() => void> };
+const extraBooks = new WeakMap<HTMLElement, ExtraBook>();
+const bookOf = (host: HTMLElement): ExtraBook => {
+  let book = extraBooks.get(host);
+  if (book === undefined) {
+    book = { list: [], changed: new Set() };
+    extraBooks.set(host, book);
+  }
+  return book;
+};
+
+/** Add a button to the bar on `host`. Returns the function that takes it off again. */
+export const addToolbarExtra = (host: HTMLElement, extra: ToolbarExtra): (() => void) => {
+  const book = bookOf(host);
+  book.list.push(extra);
+  for (const listener of book.changed) listener();
+  return () => {
+    book.list = book.list.filter((one) => one !== extra);
+    for (const listener of book.changed) listener();
+  };
+};
+
 export const mountArrangeToolbar = (host: HTMLElement, arrange: ArrangeSeam, surfaceSize: () => { width: number; height: number }): ArrangeToolbar => {
   const count = h('span', { class: 'dc-arrange-count', 'aria-live': 'polite' });
   const align = btn({
@@ -46,6 +83,8 @@ export const mountArrangeToolbar = (host: HTMLElement, arrange: ArrangeSeam, sur
   const tidy = btn({ label: 'Tidy up', variant: 'ghost', size: 'xs', onClick: () => arrange.act({ type: 'tidy' }) });
   const bar = h('div', { class: 'dc-arrange-bar', role: 'toolbar', 'aria-label': 'Selected boards', hidden: true }, count, align.el, group.el, lock.el, tidy.el);
   host.append(bar);
+  const book = bookOf(host);
+  const extraButtons = new Map<string, ReturnType<typeof btn>>();
   // The bar floats inside the wall: a press on it is the bar's, never a pan, a comment or a double-click edit of the wall's.
   for (const type of ['pointerdown', 'dblclick', 'wheel'] as const) bar.addEventListener(type, (event) => event.stopPropagation());
 
@@ -75,6 +114,23 @@ export const mountArrangeToolbar = (host: HTMLElement, arrange: ArrangeSeam, sur
     const locked = arrange.selectionLocked();
     state(lock, locked ? 'Unlock' : 'Lock', arrange.offReason({ type: 'lock' }), `${locked ? 'Unlock' : 'Lock'} these boards (Ctrl or ⌘+Shift+L)`);
     state(tidy, 'Tidy up', arrange.offReason({ type: 'tidy' }), 'Put these boards back where the agent placed them');
+    // Buttons other features added (Move to wall): drawn after Tidy up, in the order they were added.
+    const wanted = new Set(book.list.map((extra) => extra.id));
+    for (const [id, handle] of extraButtons) {
+      if (wanted.has(id)) continue;
+      handle.el.remove();
+      extraButtons.delete(id);
+    }
+    for (const extra of book.list) {
+      let handle = extraButtons.get(extra.id);
+      if (handle === undefined) {
+        const made = btn({ label: extra.label, variant: 'ghost', size: 'xs', chevron: true, onClick: () => extra.press(made.el) });
+        extraButtons.set(extra.id, made);
+        bar.append(made.el);
+        handle = made;
+      }
+      state(handle, extra.label, extra.offReason(), extra.title());
+    }
     const size = surfaceSize();
     const spot = toolbarSpot(rect, { w: bar.offsetWidth, h: bar.offsetHeight }, { w: size.width, h: size.height });
     bar.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
@@ -85,11 +141,13 @@ export const mountArrangeToolbar = (host: HTMLElement, arrange: ArrangeSeam, sur
     if (frame === 0) frame = requestAnimationFrame(paint);
   };
   const off = arrange.onChange(queue);
+  book.changed.add(queue);
   paint();
 
   return {
     dispose: () => {
       off();
+      book.changed.delete(queue);
       if (frame !== 0) cancelAnimationFrame(frame);
       bar.remove();
     },

@@ -557,3 +557,42 @@ describe('the agent recorded choice (§5.5)', () => {
     assert.equal((await rig.ctx.store.get(rig.slug)).state.systemChoiceSeen, undefined);
   });
 });
+
+describe('the design own tokens for the Properties panel (Phase 4 WP-C5a)', () => {
+  test('unlinked and linked, the view carries the design tokens.css custom properties, :root and html only', async (t) => {
+    const rig = await setup(t);
+    await rig.tmp.write(`${rig.slug}/tokens.css`, ':root {\n  --brand-500: tomato;\n  --own-gap: 3px;\n  --remote: url(https://evil.example/a.png);\n}\n@media (prefers-color-scheme: dark) { :root { --brand-500: black; } }\n');
+    const before = await rig.link.view(rig.slug);
+    assert.notEqual(before.status.state, 'linked');
+    assert.deepEqual(before.tokens, [{ name: '--brand-500', value: 'tomato' }, { name: '--own-gap', value: '3px' }]);
+    await rig.link.link(rig.slug, { to: rig.id, by: 'user', stamp: await rig.stamp(), reason: 'system-change' });
+    const after = await rig.link.view(rig.slug);
+    assert.equal(after.status.state, 'linked');
+    assert.deepEqual(after.tokens, before.tokens);
+  });
+
+  test('no tokens.css, a linked tokens.css, a file over 256 KB or one that is not UTF-8: no tokens and nothing about the file', async (t) => {
+    const rig = await setup(t);
+    await rm(rig.tmp.at(`${rig.slug}/tokens.css`));
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+
+    const outside = await useTmpRoot(t);
+    await outside.write('secret.css', ':root { --secret: 1px; }');
+    await symlink(path.join(outside.root, 'secret.css'), rig.tmp.at(`${rig.slug}/tokens.css`), 'file');
+    const linked = await rig.link.view(rig.slug);
+    assert.deepEqual(linked.tokens, []);
+    assert.equal(JSON.stringify(linked).includes(outside.root), false, 'the link target is never named');
+    assert.equal(JSON.stringify(linked).includes('--secret'), false);
+    await rm(rig.tmp.at(`${rig.slug}/tokens.css`));
+
+    await rig.tmp.write(`${rig.slug}/tokens.css`, `:root { --a: 1px; }\n/*${'x'.repeat(256 * 1024)}*/\n`);
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+    // Over the cap in bytes but not in characters: the service measures bytes.
+    await rig.tmp.write(`${rig.slug}/tokens.css`, `:root { --a: 1px; }\n/*${'é'.repeat(140 * 1024)}*/\n`);
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+    await rig.tmp.write(`${rig.slug}/tokens.css`, Buffer.concat([Buffer.from(':root { --a: 1px; --b: '), Buffer.from([0xff, 0xfe]), Buffer.from('; }')]));
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+    await rig.tmp.write(`${rig.slug}/tokens.css`, `:root { --a: 1px; }\n/*${'x'.repeat(256 * 1024 - 40)}*/\n`);
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, [{ name: '--a', value: '1px' }], 'just under the cap is read');
+  });
+});

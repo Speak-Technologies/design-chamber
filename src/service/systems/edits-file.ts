@@ -17,6 +17,7 @@ import {
   SYSTEM_TOKEN_NAME_PATTERN,
   SYSTEM_UNDO_TEXT_MAX,
 } from '../../shared/limits.ts';
+import { isSystemFileRel } from '../../shared/system-files.ts';
 import { parseProvenance, parseSources } from '../../shared/system-json.ts';
 import type { HandEdit, IsoDate, SystemState } from '../../shared/types.ts';
 import type { Logger } from '../context.ts';
@@ -61,7 +62,12 @@ export type SystemUndoStep =
   /** The whole old text, put back while the file still hashes to `afterSha` (§6.1, up to `SYSTEM_UNDO_TEXT_MAX`). */
   | { kind: 'replace'; file: string; before: string; afterSha: string }
   /** A file the edit created; undo moves it to the trash (never a hard delete) while it still hashes to `sha`. */
-  | { kind: 'create'; file: string; sha: string };
+  | { kind: 'create'; file: string; sha: string }
+  /**
+   * Phase 4 S2: a file of `assets/` or `sources/` the edit moved to `place` (the system's own trash name); undo moves it
+   * back while it still hashes to `sha` there and nothing took its old name.
+   */
+  | { kind: 'trashed'; file: string; place: string; sha: string };
 
 /**
  * What a re-sync changed in state.json (§6.3), put back by its Undo with the files: the provenance
@@ -125,6 +131,8 @@ export const parseSystemHandEdit = (value: unknown): HandEdit | null => {
     }
     case 'system-text':
       return isTextFile(value.file) ? { ...base, kind: 'system-text', file: value.file } : null;
+    case 'system-file-trash':
+      return isSystemFileRel(value.file) ? { ...base, kind: 'system-file-trash', file: value.file } : null;
     case 'undo':
       return parseHandEdit(value);
     default:
@@ -132,7 +140,16 @@ export const parseSystemHandEdit = (value: unknown): HandEdit | null => {
   }
 };
 
+/** `.trash/system.<id>.<name>-<stamp>[-n][.ext]`, the shape `systems/edits.ts` mints (the run checks the id). */
+const SYSTEM_TRASH_PLACE = /^\.trash\/system\.[a-z0-9][a-z0-9-]{0,62}\.[A-Za-z0-9._ -]{1,120}-[0-9]{14}(?:-[0-9]{1,2})?(?:\.[a-z0-9]{1,10})?$/;
+
 export const parseSystemUndoStep = (value: unknown): SystemUndoStep | null => {
+  // Phase 4 S2: a trashed file names a file of assets/ or sources/ and its own trash place, nothing else.
+  if (isObj(value) && value.kind === 'trashed') {
+    const { file, place, sha } = value;
+    if (!isSystemFileRel(file) || typeof place !== 'string' || !SYSTEM_TRASH_PLACE.test(place) || place.includes('..') || !isSha(sha)) return null;
+    return { kind: 'trashed', file, place, sha };
+  }
   if (!isObj(value) || typeof value.file !== 'string' || !isSystemEditableRel(value.file, { resync: true })) return null;
   const { file } = value;
   switch (value.kind) {

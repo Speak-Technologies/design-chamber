@@ -199,10 +199,14 @@ the screen grid; a group uses `entry.viewport`).
 - `spaceDirectionRows` becomes a wrapper over a new `spaceGroupRows(layout, plan: WallPlan, room)` that also
   reserves header room above flow rows (`heads` keyed by row id: original id or first step id; flow cells are
   always line 0). With no flow row the output equals today's (the existing tests prove it).
-- `headRoomFor({ base, compact, wallWidth, hasFlows }): number`: `base` when `!hasFlows`; else
-  `max(base, ceil(headPx × wallWidth / fitWidth))` with `headPx` 70 (page) / 96 (rail), `fitWidth` 1200 (page) /
-  272 (rail, 320 minus Fit padding). `wallWidth` = `layoutWall(...).bounds.width` before spacing. Applied to every
-  grouped row of that wall, so direction and flow headers behave alike at the zoom Fit gives.
+- `headRoomFor({ wallWidth, hasLongRows }): number`: `DIRECTION_HEAD_ROOM` (360) when `!hasLongRows`; else
+  `max(360, ceil(70 × wallWidth / 1200))`. `wallWidth` = the page's `layoutWall(...).bounds.width` before spacing.
+  Applied to every grouped row of that wall, so direction and flow headers behave alike.
+  - Changed later: the rail had its own rule (96 px over 272 px, a 780 base), which left screens of blank
+    between rows in any wider panel. The page, the rail and the service now use one rule and one width, so the gap
+    is the same at the same zoom and saved positions mean the same everywhere. Where a header does not fit,
+    `placeHead` drops Show at, then the paused line, then the header. The wall's top row may also use the free
+    space above it, since nothing is there to overlap.
 - `flow-rows-model.ts` (pure, tested): `flowRowTitle(name, count)` → `"Checkout · 4 steps"`;
   `stepLabel(index, count, screen)` → `{ name: "2", detail: "Shipping", full: "Step 2 of 4, Shipping" }`;
   `pausedLine(name)` → `"Part of Checkout, shown as rows until you keep a direction."`;

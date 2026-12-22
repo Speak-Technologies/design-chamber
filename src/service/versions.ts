@@ -202,6 +202,17 @@ export const treeHashOf = (files: Readonly<Record<string, string>>): string =>
   );
 
 /**
+ * Whether a tracked tree of `files` files and `bytes` stored bytes can be kept as a version: the one rule every
+ * snapshot applies and a hand edit's growth check (`UserEditSteps.grows`) applies before it writes, so the two never
+ * disagree.
+ */
+export const fitsInVersion = (files: number, bytes: number): boolean => files <= SNAPSHOT_FILES_MAX && bytes <= SNAPSHOT_BYTES_MAX;
+
+/** The version caps in words, for a sentence: `100 MB`, `1,000 files`. */
+export const VERSION_BYTES_WORDS = `${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
+export const VERSION_FILES_WORDS = `${SNAPSHOT_FILES_MAX.toLocaleString('en-US')} files`;
+
+/**
  * Hash (and prepare the stored bytes of) every tracked file. With `linkMedia`, large media (`isLinkedMedia`) is hashed
  * by streaming and listed in `linked` instead of counted in `bytes`.
  */
@@ -257,7 +268,7 @@ type VersionsCopy = {
   versionFirstUnreadable: string;
 };
 
-const SNAPSHOT_CAPS_TEXT = `more than ${SNAPSHOT_FILES_MAX.toLocaleString('en-US')} files or ${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
+const SNAPSHOT_CAPS_TEXT = `more than ${VERSION_FILES_WORDS} or ${VERSION_BYTES_WORDS}`;
 
 /** Linked media a version takes at most: the board's media cap and 10 %. */
 const LINKED_MEDIA_MAX = BOARD_MEDIA_BYTES_MAX * 1.1;
@@ -834,8 +845,24 @@ export type UserEditSteps<P, R> = {
   /**
    * Runs after the version; `preTree` is the tree the edit started from, `version` the version just
    * taken (null when coalesced; the copy-on-link names it in COPY.json, Phase 2.5 §2.6). Reports every file it left.
+   * `how.unversioned`: no version was taken because the folder is too large to keep one (only with `tooLarge: 'proceed'`).
    */
-  apply: (plan: P, preTree: VersionTree, version: VersionEntry | null) => Promise<{ response: R; written: readonly WrittenFile[] }>;
+  apply: (plan: P, preTree: VersionTree, version: VersionEntry | null, how?: { unversioned: boolean }) => Promise<{ response: R; written: readonly WrittenFile[] }>;
+  /**
+   * Phase 4 S2, a system's Move to trash and the Undo of one only: a version refused because the folder is over the
+   * snapshot caps does not stop the edit; `apply` runs with no version and `how.unversioned`, and must keep its own way
+   * back (Undo, or the trash). `'proceed'` always; a function decides from the precheck's plan (the Undo of a move).
+   * Absent, or the function says no: the refusal answers its "Couldn't save a version first" sentence, as for every
+   * other hand edit.
+   */
+  tooLarge?: 'proceed' | ((plan: P) => boolean);
+  /**
+   * The files the planned edit writes, with their new bytes, and its refusal when the design would then be too large
+   * to keep a version (`fitsInVersion`): `over` says which cap. Checked on the tree the version is taken from, before
+   * the version and before anything is written, so an edit can never leave a design whose next hand edit and Undo
+   * are refused. A tree already past the cap is left to the version's own refusal. Absent: no growth check.
+   */
+  grows?: (plan: P) => { files: readonly (readonly [rel: string, bytes: Uint8Array])[]; refusal: (over: 'bytes' | 'files') => string };
 };
 
 export type UserEditResult<R> = {
@@ -1114,7 +1141,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       const fileCount = Object.keys(tree.files).length - linked.size;
       let linkedBytes = 0;
       for (const size of linked.values()) linkedBytes += size;
-      const overCaps = fileCount > SNAPSHOT_FILES_MAX || tree.bytes > SNAPSHOT_BYTES_MAX;
+      const overCaps = !fitsInVersion(fileCount, tree.bytes);
       if (overCaps || linkedBytes > LINKED_MEDIA_MAX) {
         // Over either cap no version is kept at all (board.json included): a version without its media would restore a
         // board whose pictures are gone. The sentence names the cap that was passed.
@@ -1368,6 +1395,28 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     };
   };
 
+  /**
+   * The tree as the planned writes would leave it, measured exactly as `computeTree` measures (stored bytes: a
+   * file's own size, design.json's without comments), and the edit's refusal when it grows past `fitsInVersion`.
+   */
+  const checkGrowth = async (slug: string, designDir: string, tree: VersionTree, growth: ReturnType<NonNullable<UserEditSteps<unknown, unknown>['grows']>>): Promise<void> => {
+    // Already past the cap (the agent wrote it so): the version first answers its own sentence, as it always has.
+    if (!fitsInVersion(Object.keys(tree.files).length, tree.bytes)) return;
+    const tracked = await trackedOf(slug);
+    let files = Object.keys(tree.files).length;
+    let bytes = tree.bytes;
+    // A file written twice counts once, with its last bytes.
+    for (const [rel, next] of new Map(growth.files)) {
+      if (!tracked(rel)) continue;
+      if (tree.files[rel] === undefined) files += 1;
+      else if (rel === DESIGN_JSON_FILE) bytes -= tree.transformed.get(rel)?.length ?? 0;
+      else bytes -= (await stat(path.join(designDir, ...rel.split('/'))).catch(() => null))?.size ?? 0;
+      bytes += storedBytesOf(rel, asBuffer(next)).length;
+    }
+    if (fitsInVersion(files, bytes)) return;
+    throw new ApiError('too-large', growth.refusal(files > SNAPSHOT_FILES_MAX ? 'files' : 'bytes'));
+  };
+
   // Hand-edit coalescing (Phase 2 §2.4, AD-4), memory only: the tree the slug's last hand edit
   // left and when. A restart forgets it, so the next edit takes a version (the safe side).
   const coalesce = new Map<string, { afterTree: string; at: number }>();
@@ -1376,22 +1425,26 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     const plan = await steps.precheck();
     const designDir = await target.dir(slug);
     const tree = await treeOf(slug, designDir);
+    if (steps.grows !== undefined) await checkGrowth(slug, designDir, tree, steps.grows(plan));
     const last = coalesce.get(slug);
     let version: VersionEntry | null = null;
     let coalesced = false;
+    let unversioned = false;
     if (reason === 'user-edit' && last !== undefined && env.now() - last.at <= USER_EDIT_COALESCE_MS && last.afterTree === tree.treeHash) {
       coalesced = true;
     } else {
       try {
         version = (await snapshotNow(slug, reason, { required: true })) ?? (await loadIndex(designDir, env)).index.versions.at(-1) ?? null;
       } catch (error) {
-        if (error instanceof SnapshotRefusedError) throw userEditRefusal(error, steps.staleMessage, copy);
-        throw error;
+        const proceed = steps.tooLarge === 'proceed' || (typeof steps.tooLarge === 'function' && steps.tooLarge(plan));
+        if (error instanceof SnapshotRefusedError && error.refusal === 'too-large' && proceed) unversioned = true;
+        else if (error instanceof SnapshotRefusedError) throw userEditRefusal(error, steps.staleMessage, copy);
+        else throw error;
       }
     }
     let applied: Awaited<ReturnType<UserEditSteps<P, R>['apply']>>;
     try {
-      applied = await steps.apply(plan, tree, version);
+      applied = await steps.apply(plan, tree, version, { unversioned });
     } catch (error) {
       // The version taken stays (it holds the files as they were). What the failed apply left is
       // unknown, so the next hand edit must not coalesce with it.
@@ -1400,7 +1453,10 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
       throw error;
     }
     treeCache.delete(slug);
-    if (reason === 'user-edit') {
+    if (unversioned) {
+      // No version holds what this edit changed, so the next edit must try for its own and never fold into this one.
+      coalesce.delete(slug);
+    } else if (reason === 'user-edit') {
       // Never re-read from disk: the pre-apply tree with only this edit's writes swapped in, so a
       // write by anyone else after `treeOf` (the agent, to any file) makes the next edit's tree
       // differ, and that edit takes its own version holding it.

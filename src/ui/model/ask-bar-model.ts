@@ -85,3 +85,12 @@ export const askRequestToast = (outcome: AskOutcome): string | null => {
 
 /** Under the bar when a send fails; the message and the chip are still there. */
 export const askFailureText = (reason: string): string => `Couldn’t send. ${reason.trim()} Your message is still here.`;
+
+/** Entries one message can carry (Ask about this on several rows of a design system). */
+export const ASK_CHIPS_MAX = 10;
+
+/** What adding one more entry chip does: it joins, it is already there, or the ten are taken. */
+export const chipAddition = (attached: readonly string[], next: string): 'added' | 'present' | 'full' => {
+  if (attached.includes(next)) return 'present';
+  return attached.length >= ASK_CHIPS_MAX ? 'full' : 'added';
+};

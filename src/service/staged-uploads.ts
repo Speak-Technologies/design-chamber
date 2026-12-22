@@ -1,6 +1,7 @@
 // Disk-staged uploads (documentation/specs/phase-4-data-technical.md AD-D22, §11): a data file the guest sends in
 // base64 chunks goes straight to `<root>/.chamber/uploads/<id>.part`, so a 50 MB file never sits in memory. One
-// staging path, shared by every upload `purpose` (WP-D1d builds `data-file`; the library's `media` joins it later);
+// staging path, shared by every upload `purpose` (WP-D1d builds `data-file`; Phase 4 S1 adds `media`, a design system's
+// picture, video or PDF);
 // an upload without a purpose keeps the in-memory store of `uploads.ts`.
 //
 // The rules, each tested:
@@ -26,19 +27,43 @@ import { constants, lstat, mkdir, open, readdir, unlink } from 'node:fs/promises
 import path from 'node:path';
 
 import type { PutUploadChunkResponse } from '../shared/api.ts';
-import { DATA_UPLOAD_FILE_MAX, DATA_UPLOADS_OPEN_MAX, UPLOAD_ID_PATTERN, UPLOAD_TTL_MS } from '../shared/limits.ts';
+import {
+  DATA_UPLOAD_FILE_MAX,
+  DATA_UPLOADS_OPEN_MAX,
+  MEDIA_STAGED_OPEN_MAX,
+  SYSTEM_DOCUMENT_MAX_BYTES,
+  SYSTEM_IMAGE_MAX_BYTES,
+  SYSTEM_VIDEO_MAX_BYTES,
+  UPLOAD_ID_PATTERN,
+  UPLOAD_TTL_MS,
+} from '../shared/limits.ts';
 import type { Logger, ServiceContext } from './context.ts';
 import { ApiError } from './http.ts';
 import { isBase64Chunk } from './uploads.ts';
 
-export type StagedPurpose = 'data-file';
+export type StagedPurpose = 'data-file' | 'media';
 
-/** Base64 characters a purpose may announce, and how many of its uploads may be open at once. */
-const PURPOSES: Readonly<Record<StagedPurpose, { maxBytes: number; openMax: number; tooLarge: string }>> = {
+export const STAGED_BUSY = 'Another data file is still uploading. Wait a moment and try again.';
+export const STAGED_MEDIA_BUSY = 'Other files are still uploading. Wait a moment and try again.';
+export const STAGED_MEDIA_TOO_LARGE = `That file is larger than the ${SYSTEM_VIDEO_MAX_BYTES / (1024 * 1024)} MB Design Chamber takes for a video, PDF or picture.`;
+
+/**
+ * Bytes a purpose's file may have, how many of its uploads may be open at once, and its sentences. `media` (Phase 4
+ * S1) is a design system's picture, video or PDF: the per-type caps (10 MB pictures, 32 MB video and PDF) are the
+ * consumer's, by name and content, so this cap is the largest of them.
+ */
+const PURPOSES: Readonly<Record<StagedPurpose, { maxBytes: number; openMax: number; tooLarge: string; busy: string }>> = {
   'data-file': {
     maxBytes: DATA_UPLOAD_FILE_MAX,
     openMax: DATA_UPLOADS_OPEN_MAX,
     tooLarge: `That file is larger than the ${DATA_UPLOAD_FILE_MAX / (1024 * 1024)} MB a data source can be.`,
+    busy: STAGED_BUSY,
+  },
+  media: {
+    maxBytes: Math.max(SYSTEM_VIDEO_MAX_BYTES, SYSTEM_DOCUMENT_MAX_BYTES, SYSTEM_IMAGE_MAX_BYTES),
+    openMax: MEDIA_STAGED_OPEN_MAX,
+    tooLarge: STAGED_MEDIA_TOO_LARGE,
+    busy: STAGED_MEDIA_BUSY,
   },
 };
 
@@ -49,7 +74,6 @@ export const base64CharsFor = (bytes: number): number => Math.ceil(bytes / 3) * 
 
 export const STAGING_FOLDER_REFUSED = "The designs folder's .chamber folder is a link or not a folder, so Design Chamber can't take files. Remove it and try again.";
 export const STAGED_GONE = 'That upload is gone or has expired. Add the file again.';
-export const STAGED_BUSY = 'Another data file is still uploading. Wait a moment and try again.';
 /** An open upload with no chunk for this long, and none being written, has lost its frame: a new upload may take its slot. */
 export const STAGED_QUIET_MS = 20_000;
 export const STAGED_NOT_BASE64 = "This part of the file isn't valid base64. Add the file again.";
@@ -280,7 +304,7 @@ export const createStagedUploads = (options: StagedUploadsOptions): StagedUpload
       if (mine.length + reserved >= rules.openMax) {
         const quiet = mine.filter((entry) => entry.inFlight === 0 && now() - entry.heard >= STAGED_QUIET_MS).sort((a, b) => a.heard - b.heard);
         const over = mine.length + reserved - rules.openMax + 1;
-        if (quiet.length < over) throw new ApiError('conflict', STAGED_BUSY);
+        if (quiet.length < over) throw new ApiError('conflict', rules.busy);
         // `drop` marks it gone and forgets it before its first await, so the slot is free at once.
         replaced = quiet.slice(0, over).map(drop);
       }

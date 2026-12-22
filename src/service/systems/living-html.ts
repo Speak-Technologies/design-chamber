@@ -15,10 +15,11 @@
 import { LIVING_PAGE_MARK_NAME, SYSTEM_ENTRY_ID_PATTERN, SYSTEM_TOKEN_NAME_PATTERN } from '../../shared/limits.ts';
 import { darkVarOf, typeVarOf } from '../../shared/system-board.ts';
 import { AREA_OF_SECTION, screenAreaOf, SYSTEM_AREAS, SYSTEM_SECTIONS } from '../../shared/system-json.ts';
-import type { SystemArea, SystemDetail, SystemSection } from '../../shared/types.ts';
+import { validateTokenValue } from '../../shared/token-edit.ts';
+import type { SystemArea, SystemAssetItem, SystemDetail, SystemSection } from '../../shared/types.ts';
 import { LIVING_VIEWPORT, livingCssProblems } from './living-safe.ts';
 import { markdownCss } from './markdown-html.ts';
-import { AREA_TITLES, CURRENT_COLOR_CSS, escapeHtml, GROUND_TEXT, renderSpecimenSection, specimenSystemCss, type ExampleEntry } from './specimen-html.ts';
+import { AREA_TITLES, assetUrl, CURRENT_COLOR_CSS, escapeHtml, GROUND_TEXT, renderSpecimenSection, specimenSystemCss, type ExampleEntry } from './specimen-html.ts';
 
 /** The virtual entry the living page is bundled from (never a file on disk). */
 export const LIVING_ENTRY_FILE = '__living.html';
@@ -237,7 +238,17 @@ ${CURRENT_COLOR_CSS}
 .lp-screen-shots > .lp-example { max-width: 100%; min-width: 0; }
 .lp-footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid #d8d8dc; color: #62626a; font-size: 13px; }
 .lp-footer p { margin: 0 0 4px; }
-.lp-footer ul { margin: 4px 0 0; padding-left: 18px; }`;
+.lp-footer ul { margin: 4px 0 0; padding-left: 18px; }
+.dc-grid.dc-assets.dc-tile-s { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.dc-grid.dc-assets.dc-tile-l { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.dc-assets.dc-tile-l .dc-logo { max-height: 220px; }
+.dc-pdf { display: flex; align-items: center; gap: 10px; padding: 16px 8px; margin-bottom: 8px; border-radius: 6px; background: #ffffff; color: ${GROUND_TEXT.light}; }
+.dc-pdf-mark { flex: 0 0 auto; padding: 6px 8px; border-radius: 4px; background: #c4302b; color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
+.dc-pdf-pages { font-size: 13px; }
+.lp-cover { display: flex; gap: 20px; align-items: center; margin: 12px 0 8px; }
+.lp-cover-logo { display: block; max-width: 160px; max-height: 64px; }
+.lp-plates { display: flex; gap: 6px; flex-wrap: wrap; }
+.lp-plate { display: block; width: 40px; height: 40px; border-radius: 6px; border: 1px solid rgb(127 127 127 / 0.3); }`;
 
 // ---- the document ----
 
@@ -383,6 +394,45 @@ const exampleFigures =
     return (figures.length > 0 ? `<div class="lp-examples">${figures.join('')}</div>` : '') + missing.map((sentence) => `<p class="dc-muted">${escapeHtml(sentence)}</p>`).join('');
   };
 
+/** A video's still among the page's pictures (Phase 4 S1); `asset:` is never part of a component id. */
+export const assetStillKey = (file: string): string => `asset:${file}`;
+
+export const VIDEO_NO_STILL_SENTENCE = 'This video plays on the board. No still of it could be made.';
+
+/** A video in an asset group, on the page: its first frame as a picture when one was made (never the video itself). */
+const livingVideo =
+  (examples: Readonly<Record<string, readonly LivingExampleShot[]>>) =>
+  (item: SystemAssetItem): string => {
+    const key = assetStillKey(item.file);
+    const png = (Object.hasOwn(examples, key) ? examples[key]?.[0] : undefined)?.png ?? null;
+    const name = item.file.slice(item.file.lastIndexOf('/') + 1);
+    if (png === null || !PICTURE.test(png.base64) || !Number.isInteger(png.width) || !Number.isInteger(png.height)) return `<p class="dc-muted">${escapeHtml(VIDEO_NO_STILL_SENTENCE)}</p>`;
+    return `<figure class="lp-example"><img src="data:image/png;base64,${png.base64}" alt="${escapeHtml(`${name}, first frame`)}" width="${png.width}" height="${png.height}"><figcaption>Video, first frame</figcaption></figure>`;
+  };
+
+/**
+ * The cover (S5) under the name: the logo, then up to six brand colours as plates (each value checked again here; a
+ * plate's colour is a class the caller defines, never a `style` attribute), then the description when it says more
+ * than the opening line.
+ */
+const coverOf = (detail: SystemDetail, unusable: ReadonlySet<string>, styleClass: (declarations: string) => string, lede: string, redact: (text: string) => string): string => {
+  const cover = detail.cover;
+  if (cover === undefined) return '';
+  // Only a logo the page shows below too: the same file, checked and embedded by the same rules.
+  const logo = cover.logo === null || unusable.has(cover.logo) || !detail.logos.some((one) => one.file === cover.logo) ? null : cover.logo;
+  const logoUrl = logo === null ? null : assetUrl(logo);
+  const plates = cover.plates
+    .filter((plate) => SYSTEM_TOKEN_NAME_PATTERN.test(plate.name) && validateTokenValue('colours', null, plate.value).ok)
+    .map((plate) => `<span class="lp-plate ${styleClass(`background: ${plate.value}`)}" title="${escapeHtml(plate.name)}" aria-label="${escapeHtml(`${plate.name} ${plate.value}`)}"></span>`)
+    .join('');
+  const parts = [
+    logoUrl === null ? '' : `<img class="lp-cover-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(`${cover.name} logo`)}">`,
+    plates === '' ? '' : `<div class="lp-plates" role="group" aria-label="Brand colours">${plates}</div>`,
+  ].join('');
+  const description = cover.description === null || cover.description === lede ? '' : `<p class="lp-lede">${escapeHtml(redact(cover.description))}</p>\n`;
+  return (parts === '' ? '' : `<div class="lp-cover">${parts}</div>\n`) + description;
+};
+
 /** A screen picture's key among the page's pictures; `screen:` is never part of a component id. */
 export const screenShotKey = (screen: string, viewport: string): string => `screen:${screen}@${viewport}`;
 
@@ -448,7 +498,20 @@ export const buildLivingPage = (detail: SystemDetail, input: LivingPageInput): L
   // The body, with the board's entry marks, then the marks turned into ranges.
   const areas: string[] = [];
   for (const { area, sections } of AREA_SECTIONS) {
-    const rendered = sections.map((section) => renderSpecimenSection(shown, section, { unusable, tinted: input.tinted ?? new Set<string>(), still: true, styleClass, markdown: 'living', example: exampleFigures(input.examples ?? {}), screens: (area) => screenPictures(shown, area, input.examples ?? {}) })).join('\n');
+    const rendered = sections
+      .map((section) =>
+        renderSpecimenSection(shown, section, {
+          unusable,
+          tinted: input.tinted ?? new Set<string>(),
+          still: true,
+          styleClass,
+          markdown: 'living',
+          example: exampleFigures(input.examples ?? {}),
+          screens: (area) => screenPictures(shown, area, input.examples ?? {}),
+          video: livingVideo(input.examples ?? {}),
+        }),
+      )
+      .join('\n');
     areas.push(`<div class="lp-area" id="lp-area-${area}" role="group" aria-label="${escapeHtml(AREA_TITLES[area])}"><p class="lp-area-title" aria-hidden="true">${escapeHtml(AREA_TITLES[area])}</p>\n${rendered}\n</div>`);
   }
   const { text: body, marks } = stripEntryMarks(redact(areas.join('\n')));
@@ -477,6 +540,9 @@ export const buildLivingPage = (detail: SystemDetail, input: LivingPageInput): L
       addCss(`@font-face { font-family: "${font.family}"; src: url("${data}"); font-weight: ${weight}; font-style: ${font.style === 'italic' ? 'italic' : 'normal'}; font-display: block; }`, `font:${index}`);
     });
   }
+  // The cover's plate colours become classes too, so they are made before the classes are written.
+  const lede = redact(openingLine(detail));
+  const cover = coverOf(detail, unusable, styleClass, lede, redact);
   for (const [declarations, name] of classes) addCss(`.${name} { ${declarations}; }`, null);
 
   // Font notes for the footer.
@@ -504,7 +570,7 @@ export const buildLivingPage = (detail: SystemDetail, input: LivingPageInput): L
   if (input.preview !== undefined) w.push(`<p class="lp-preview" role="note">${escapeHtml(previewBandText(input.preview))}</p>\n`);
   w.push('<div class="lp-wrap">\n<header class="lp-header"><h1>');
   w.push(escapeHtml(name), 'name');
-  w.push(`</h1>\n<p class="lp-lede">${escapeHtml(redact(openingLine(detail)))}</p>\n`);
+  w.push(`</h1>\n${cover}<p class="lp-lede">${escapeHtml(lede)}</p>\n`);
   w.push(`<p class="lp-sub">${escapeHtml(`Revision ${input.revision} · ${footerDate(input.generatedAt)}`)}</p>\n</header>\n`);
   w.push(`<nav class="lp-contents" aria-label="Contents"><h2>Contents</h2><ul>${contents}</ul></nav>\n<main>\n`);
   let at = 0;

@@ -37,6 +37,7 @@ import {
   DESIGN_INDEX_REFRESH_MS,
   SESSION_ID_MAX,
   SYSTEM_BUILD_JSON_MAX_BYTES,
+  SYSTEM_DOCUMENT_MAX_BYTES,
   SYSTEM_ID_PATTERN,
   SYSTEM_JSON_MAX_BYTES,
   SYSTEM_NAME_MAX,
@@ -73,6 +74,7 @@ import { CHAMBER_REFUSED, chamberFolderOf, ensureChamberFolder, isAtomicTempName
 import { folderErrorSentence, isDirectory } from '../root.ts';
 import { treeHashOf } from '../versions.ts';
 import { systemSelfWritesKey } from '../watch.ts';
+import { pdfPagesOf } from './asset-groups.ts';
 import { currentEntry, readProposalsRecord } from './proposal-record.ts';
 
 // ---- sentences ----
@@ -586,6 +588,12 @@ export const createSystemStore = (deps: SystemStoreDeps): SystemStore => {
       build: await readBuild(systemDir),
       hashes: content.hashes,
       tooLarge,
+      // Phase 4 S1: PDF page counts, read once per content (the walk's hash is the cache key).
+      pdfPages: await pdfPagesOf(content.files, (rel) => content.hashes[rel], async (rel) => {
+        const file = await resolvePlainTarget(filesDir, rel.split('/'));
+        const read = await readBounded(file, SYSTEM_DOCUMENT_MAX_BYTES);
+        return read.over ? null : read.bytes;
+      }),
     };
   };
 

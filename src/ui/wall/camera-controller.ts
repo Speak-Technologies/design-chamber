@@ -6,7 +6,8 @@
 import { DEFAULT_CAMERA, fitArea, fitBox, focusArtboard, zoomAt, type Camera } from '../../guest/camera.ts';
 import { debounce } from '../components/dom.ts';
 import { PRESENT_GUTTER, PRESENT_GUTTER_COMPACT, presentCamera } from '../model/present-model.ts';
-import { cameraAfterResize, surfaceChange, PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera, type SurfaceBox } from '../model/wall-model.ts';
+import { currentDevice } from '../components/device.ts';
+import { cameraAfterResize, floorHintFor, LABEL_TOUCH_REACH, surfaceChange, PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera, type SurfaceBox } from '../model/wall-model.ts';
 import type { Late, WallContext } from './wall-context.ts';
 import type { Board, Rect } from './wall-types.ts';
 
@@ -20,6 +21,8 @@ export type CameraHooks = {
   /** Page presentation: size the one frame for the new stage. */
   rebuildLayout: () => void;
   placeLabels: () => void;
+  /** Fit or a zoom out stopped at the lowest zoom (`floorHintFor`): the hint says so. */
+  atFloor: () => void;
   /** Which pins fold into a count depends on the zoom. */
   scaleChanged: (scale: number) => void;
   queueSync: () => void;
@@ -104,7 +107,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   };
 
   const set = (next: Camera, user: boolean): void => {
+    const from = camera.scale;
     camera = next;
+    if (user && !pageMode && floorHintFor({ kind: 'move', from, to: next.scale })) hooks().atFloor();
     if (user) {
       userMoved = true;
       hooks().closePopover();
@@ -123,7 +128,8 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
     if (!(bounds.w > 0 && bounds.h > 0)) return { ...DEFAULT_CAMERA };
     // The first row's label is 22 px tall and sits above its frame at any zoom, so it needs about 26 px over the frame; the
     // rail's 16 px padding would clip the screen's ⋯ button. Make room at the top only (the width is what the rail is short of).
-    const labelRoom = Math.max(0, TOP_LABEL_ROOM - padding);
+    // Under a finger the label's controls reach 22 px higher (a 44 px target), and that reach stays on the stage too.
+    const labelRoom = Math.max(0, TOP_LABEL_ROOM + (currentDevice().coarse ? LABEL_TOUCH_REACH : 0) - padding);
     const fitted = fitBox({ x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h }, { width: area.width, height: area.height - labelRoom }, { padding });
     return labelRoom === 0 ? fitted : { ...fitted, y: fitted.y + labelRoom };
   };
@@ -183,8 +189,12 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
     fit: () => {
       userMoved = false;
       hooks().closePopover();
+      const from = camera.scale;
       camera = fitView();
       apply();
+      // Only on a stage that has its size: before that every fit lands on the floor and means nothing.
+      const sized = ctx.surfaceSize.w > 0 && ctx.surfaceSize.h > 0;
+      if (!pageMode && sized && floorHintFor({ kind: 'fit', from, to: camera.scale })) hooks().atFloor();
     },
     layoutPage,
     zoomAtCentre: (factor) => set(zoomAt(camera, camera.scale * factor, centre()), true),

@@ -236,14 +236,14 @@ test(`a repo system with ${SYSTEM_FILES_MAX} files is read whole and one more is
   t.after(() => tmp.cleanup());
   const folder = path.join(tmp.root, 'design-system', 'assets', 'icons');
   await mkdir(folder, { recursive: true });
-  assert.equal(SYSTEM_FILES_MAX, 400);
+  assert.equal(SYSTEM_FILES_MAX, 1_000);
   for (let n = 0; n < SYSTEM_FILES_MAX - 1; n += 1) await writeFile(path.join(folder, `i${n}.svg`), icon());
   await writeFile(path.join(folder, 'bad.svg'), 'not an svg');
   const input = { directory: tmp.root, folder: 'design-system', livingPage: 'design-system/index.html' };
   const full = await readRepoSystem(input);
   assert.equal(full.kind, 'read');
   if (full.kind !== 'read') return;
-  assert.equal(full.files.size, 399);
+  assert.equal(full.files.size, SYSTEM_FILES_MAX - 1);
   assert.deepEqual(full.skipped, [{ path: 'assets/icons/bad.svg', reason: "bad.svg isn't a real SVG file." }]);
 
   await writeFile(path.join(folder, 'one-more.svg'), icon());

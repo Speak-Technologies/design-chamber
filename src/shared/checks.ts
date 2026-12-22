@@ -15,6 +15,8 @@ import {
   CHECK_RUN_BUDGET_MS,
   CHECK_SELECTOR_MAX,
   DATA_ID_PATTERN,
+  CHECK_SLICES_MAX,
+  PRINT_WALL_PAGES_MAX,
   SCREEN_ID_PATTERN,
   SHA256_PATTERN,
   SLUG_PATTERN,
@@ -24,6 +26,7 @@ import {
   WALL_NAME_MAX,
 } from './limits.ts';
 import { flowProblemSentence, parseFlowName, rowProblemSentence } from './design-json.ts';
+import { morePagesText } from './sizes.ts';
 import { BOARD_LAYOUTS } from './system-json.ts';
 import type {
   ArtboardCheck,
@@ -208,6 +211,12 @@ export const wallOverruledSentence = (screen: string, agentWall: string, userWal
 /** The agent changed a note the user had edited: the user's text stays. */
 export const noteEditedSentence = (text: string): string => `The user edited the note "${clean(text)}"; your change to it is ignored.`;
 
+/** More screens on one wall than it shows (AD-C4): `count` past the cap, the first of them named. */
+export const wallFullSentence = (wall: string, count: number, max: number, first: string): string =>
+  count === 1
+    ? `${clean(wall)} shows up to ${num(max)} screens, so "${clean(first)}" isn't on it. Put it on another wall.`
+    : `${clean(wall)} shows up to ${num(max)} screens, so ${num(count)} screens from "${clean(first)}" on aren't on it. Put them on another wall.`;
+
 /** A board the user placed whose screen is no longer in design.json. */
 export const placedScreenGoneSentence = (screen: string): string => `${clean(screen)} had a position the user set; the screen is gone.`;
 
@@ -240,6 +249,16 @@ const boardMediaFile = (f: CheckFindingData): string => (f.file === null || f.fi
 const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   'overflow-x': { severity: 'error', sentence: (f, where) => `${where}: the content is ${num(f.params?.px)}px wide, wider than the ${num(f.params?.width)}px viewport.` },
   'text-clipped': { severity: 'warning', sentence: (_f, where) => `${where}: some text is cut off.` },
+  // Phase 4 sizes (WP-C4): a print artboard is pictured and exported one page at a time, cut at each page edge.
+  'print-page-cut': { severity: 'warning', sentence: (_f, where) => `${where}: a line of text runs across a page break, so it prints cut in half. Move it onto one page.` },
+  'print-pages-over': {
+    severity: 'info',
+    sentence: (f, where) => {
+      const shown = Math.round(f.params?.max ?? 0);
+      const more = Math.max(0, Math.round(f.params?.count ?? 0) - shown);
+      return `${where}: the first ${num(shown)} pages are pictured, ${morePagesText(more) || 'and no more'}. Export a PDF to see the rest.`;
+    },
+  },
   'text-overlap': { severity: 'warning', sentence: (_f, where) => `${where}: two pieces of text overlap.` },
   contrast: {
     severity: 'error',
@@ -618,6 +637,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     severity: 'info',
     sentence: (f) => (f.params?.text !== undefined ? noteEditedSentence(f.params.text) : 'The user edited a note; your change to it is ignored.'),
   },
+  'wall-full': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.screen !== null && f.params?.wallTo !== undefined && f.params.count !== undefined && f.params.max !== undefined
+        ? wallFullSentence(f.params.wallTo, Math.max(1, Math.round(f.params.count)), Math.round(f.params.max), f.screen)
+        : 'A wall has more screens than it shows. Put some on another wall.',
+  },
   'placed-screen-gone': {
     severity: 'info',
     sentence: (f) => (f.screen !== null ? placedScreenGoneSentence(f.screen) : 'A screen had a position the user set; the screen is gone.'),
@@ -815,6 +841,8 @@ export const severityOf = (code: CheckCode, params?: CheckParams): CheckSeverity
 const ARTBOARD_CODES: ReadonlySet<CheckCode> = new Set<CheckCode>([
   'overflow-x',
   'text-clipped',
+  'print-page-cut',
+  'print-pages-over',
   'text-overlap',
   'contrast',
   'img-alt',
@@ -915,7 +943,8 @@ export const isDesignRelativeFile = (value: unknown): value is string =>
   typeof value === 'string' && FILE_PATTERN.test(value) && !value.split('/').some((part) => part === '..' || part === '');
 
 const ARTBOARDS_MAX = 400;
-const PNGS_MAX = 4;
+/** A screen's slices, or a print size's pages (WP-C4: one PNG per page, up to PRINT_WALL_PAGES_MAX). */
+const PNGS_MAX = Math.max(CHECK_SLICES_MAX, PRINT_WALL_PAGES_MAX);
 const ENTRIES_MAX = 200;
 const PX_MAX = 1_000_000;
 /** Ids a board finding names (`CheckFindingData.board.ids`). */

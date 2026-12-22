@@ -264,8 +264,8 @@ test('eager: the check lays every section out; the page leaves off-screen sectio
   assert.ok(check.indexOf(EAGER_SECTIONS_CSS) > check.indexOf('content-visibility: auto'));
 });
 
-test('the generator version is 11 (10 gave an example room to lift), so boards cached before the Screens row, the single title and the link text are made again', () => {
-  assert.equal(BOARD_GENERATOR_VERSION, 11);
+test('the generator version is 12 (11 was the Screens row, the single title and the link text), so boards cached before asset groups are made again', () => {
+  assert.equal(BOARD_GENERATOR_VERSION, 12);
 });
 
 test('the board script measures .dc-fit (cards and table rows) and re-measures on load, fonts.ready and <html> style', () => {

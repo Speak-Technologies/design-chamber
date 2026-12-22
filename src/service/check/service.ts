@@ -4,7 +4,8 @@
 // current files (memoised until the design changes), and the RENDER part, read from
 // `.chamber/check.json` (written by the agent's CLI or by `run`) and re-validated: severities and
 // sentences come from the finding code, never from the file. A render result is `fresh` only when
-// every file it was based on is unchanged. `run` renders on demand, one design at a time.
+// every file it was based on is unchanged. `run` renders on demand, one design at a time, the whole
+// canvas or one wall.
 
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,11 +19,16 @@ import type { ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { foldsCase } from '../paths.ts';
 import { resolveBrowser, type BrowserResolution } from '../chrome.ts';
+import { readLayoutFile } from '../layout-file.ts';
+import { resolveWalls } from '../../shared/walls.ts';
 import { CheckInterrupted, runCheck } from './engine.ts';
 import { runStaticChecks, type StaticRun } from './static.ts';
 
 /** `page-height` notes are measurements for the agent's PNG list, not something to fix: left out of what the UI shows. */
 const shown = (findings: CheckFinding[]): CheckFinding[] => findings.filter((finding) => finding.code !== 'page-height');
+
+export const CHECK_WALL_NOT_CANVAS_MESSAGE = 'Only a canvas has walls to check.';
+export const CHECK_WALL_GONE_MESSAGE = "That wall isn't on this canvas any more, so it can't be checked.";
 
 /** What "Ask the agent to fix" is built from: the same findings the counts cover, so the badge and the prompt always agree. */
 export type ChecksForPrompt = { findings: CheckFinding[]; renderStale: boolean };
@@ -30,8 +36,11 @@ export type ChecksForPrompt = { findings: CheckFinding[]; renderStale: boolean }
 export type ChecksService = {
   get(slug: string): Promise<ChecksResponse>;
   forPrompt(slug: string): Promise<ChecksForPrompt>;
-  /** 202-style: starts the job and answers at once. 409 while another design is being checked, 422 without a browser. */
-  run(slug: string): Promise<ChecksRunResponse>;
+  /**
+   * 202-style: starts the job and answers at once. 409 while another design is being checked, 422 without a browser.
+   * `wall` (AD-C4, the open wall): only that wall's screens, its picture saved as `wall-<id>.png`; 422 when the canvas has no such wall.
+   */
+  run(slug: string, options?: { wall?: string }): Promise<ChecksRunResponse>;
 };
 
 export type ChecksDeps = {
@@ -188,11 +197,19 @@ export const createChecksService = (ctx: ServiceContext, deps: ChecksDeps = {}):
       return { findings: counted, renderStale };
     },
 
-    async run(slug) {
+    async run(slug, options = {}) {
       const record = await ctx.store.get(slug);
       if (job !== null) {
         if (job.slug === slug) return { state: 'running' };
         throw new ApiError('conflict', 'Another design is being checked. Try again in a moment.');
+      }
+      // The wall is checked here, before the job starts: a background run has no one to tell.
+      const wall = options.wall;
+      if (wall !== undefined) {
+        if (record.design.kind !== 'canvas') throw new ApiError('invalid', CHECK_WALL_NOT_CANVAS_MESSAGE);
+        const file = await readLayoutFile(record.path);
+        const layout = file.kind === 'read' && file.parsed.state === 'ok' ? file.parsed.layout : null;
+        if (!resolveWalls(record.design, layout).walls.some((one) => one.id === wall)) throw new ApiError('invalid', CHECK_WALL_GONE_MESSAGE);
       }
       const resolution = browser();
       if (resolution.path === null) throw new ApiError('invalid', "No Chrome, Edge or Chromium browser was found, so Design Chamber can't render this design.");
@@ -214,6 +231,7 @@ export const createChecksService = (ctx: ServiceContext, deps: ChecksDeps = {}):
         isRoot: isRoot(),
         now,
         signal: controller.signal,
+        ...(wall !== undefined ? { wall } : {}),
       })
         .catch((error: unknown) => {
           if (error instanceof CheckInterrupted) return; // shutting down

@@ -45,6 +45,8 @@ export type ViewerMenuInput = {
    * chat too (the sheet hides the ZIP there). The full-screen page has a toolbar button and its Export menu instead.
    */
   handoff?: MenuEntry | null;
+  /** A phone's way to the Layers drawer: its toolbar rows have no room for a button (Phase 4 WP-C5b UI). Off elsewhere. */
+  layers?: boolean;
 };
 
 /**
@@ -101,6 +103,7 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
       ...ask,
       // Phase 3 AD-15: the rail's way to the References drawer (the full-screen page has a toolbar button).
       { id: 'references', label: 'References' },
+      ...(input.layers ? [{ id: 'layers', label: 'Layers' } satisfies MenuEntry] : []),
       { separator: true },
       { id: 'zip', label: 'Export ZIP' },
       { id: 'html', label: input.isPage ? 'Export single-file HTML' : 'Export screen as HTML…' },

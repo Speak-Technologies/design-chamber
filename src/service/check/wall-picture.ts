@@ -38,6 +38,8 @@ export type { Box };
 
 /** The picture's file name in the run folder. It cannot collide with an artboard stem (those carry `@`). */
 export const WALL_PICTURE_FILE = 'wall.png';
+/** One wall's picture when the check was asked for that wall (`dc check --wall <id>`, AD-C4). The id is a wall id (SCREEN_ID_PATTERN). */
+export const wallPictureFileOf = (wallId: string): string => `wall-${wallId}.png`;
 /** A 1280px laptop is 384px wide at most; the picture never draws a board larger than this fraction. */
 export const WALL_PICTURE_SCALE_MAX = 0.3;
 export const WALL_PICTURE_SCALE_MIN = 0.01;

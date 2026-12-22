@@ -18,7 +18,7 @@ import {
   type NormalizeOptions,
 } from '../../src/shared/design-json.ts';
 import { parseFindingData } from '../../src/shared/checks.ts';
-import { FLOW_NAME_MAX, FLOW_STEPS_MAX } from '../../src/shared/limits.ts';
+import { FLOW_NAME_MAX, FLOW_STEPS_MAX, SCREENS_MAX } from '../../src/shared/limits.ts';
 import type { DesignWarning, FlowProblem, JsonObject, JsonValue, Screen, Viewport } from '../../src/shared/types.ts';
 
 const OPTS: NormalizeOptions = { fallbackTitle: 'shop', fallbackTime: '2026-01-01T00:00:00.000Z' };
@@ -201,9 +201,9 @@ describe('normalizeDesign: valid flows', () => {
     assert.deepEqual(marks(design.screens).map((m) => m?.key ?? null), ['checkout', null, 'checkout']);
   });
 
-  test('a screen past the 40-screen cut never counts as a step', () => {
+  test('a screen past the screen cap never counts as a step', () => {
     const screens: JsonValue[] = [step('s1', 'Checkout')];
-    for (let i = 2; i <= 40; i += 1) screens.push(plain(`p${i}`));
+    for (let i = 2; i <= SCREENS_MAX; i += 1) screens.push(plain(`p${i}`));
     screens.push(step('late', 'Checkout'));
     const { design, warnings } = run(screens);
     assert.deepEqual(codes(warnings), ['too-many-screens', 'flow-single-step']);

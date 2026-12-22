@@ -27,9 +27,11 @@ import { stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import type { EditRequest, EditResponse, EditStamps, EditTarget, FileStamp, LayoutEditRequest, LayoutReason, TokensResponse, TweakValue, UndoEditResponse } from '../../shared/api.ts';
+import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
+import { isMediaAssetRel } from '../../shared/media-sniff.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE } from '../../shared/design-json.ts';
 import { applyLayoutPatch, checkPatch, guardsHold, LAYOUT_FILE, LayoutPatchError, patchOf, serializeLayout, utf8Length, type CheckedOp } from '../../shared/layout-json.ts';
-import type { JsonObject } from '../../shared/types.ts';
+import type { JsonObject, JsonValue } from '../../shared/types.ts';
 import {
   DIRECTION_OPTIONS_MAX,
   EDIT_ID_PATTERN,
@@ -49,25 +51,25 @@ import type { ChangeHub, DesignRecord, DesignStore, Logger, SelfWrites, ServiceC
 import { ApiError } from '../http.ts';
 import { resolvePlainTarget } from '../paths.ts';
 import { folderErrorSentence } from '../root.ts';
-import { screensStampOf } from '../store.ts';
-import { ensureVersionsService, toSummary, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
+import { screensStampOf, viewportsShaOf } from '../store.ts';
+import { ensureVersionsService, toSummary, VERSION_BYTES_WORDS, VERSION_FILES_WORDS, type UserEditReason, type VersionsService, type WrittenFile } from '../versions.ts';
 import { BUSY_MESSAGE, codeOf, createStepExecutor, executeSteps, ROLLED_BACK_MESSAGE, sha256, UNDO_GONE_MESSAGE, type ExecPlace, type ExecRun, type MoveAlternatives } from './execute.ts';
 import { applyUndone, appendEdit, clearLedger, createEditsFile, findUndo, isEditableRel, isLayoutRel, screenIdOfFile, type EditsFileStore, type UndoRecord, type UndoStep } from './file.ts';
 import { readLayoutFile } from '../layout-file.ts';
-import { NOT_BUILT_MESSAGE, type OpInput, type OpModules, type OpPlan, type PlannedStep } from './op-module.ts';
-import { cssOp } from './ops-css.ts';
-import { elementOp } from './ops-element.ts';
-import { gotoOp } from './ops-goto.ts';
+import type { OpInput, OpModules, OpPlan, PlannedStep } from './op-module.ts';
+import { cssOp, parseCssRequest } from './ops-css.ts';
+import { ensureAssetsFolder, mediaOp, mediaPastVersionsMessage, parseMediaRequest } from './ops-media.ts';
+import { elementOp, parseElementRequest } from './ops-element.ts';
+import { gotoOp, parseGotoRequest } from './ops-goto.ts';
 import { LAYOUT_STALE_MESSAGE, layoutOp } from './ops-layout.ts';
-import { mediaOp } from './ops-media.ts';
-import { replaceTextOp } from './ops-replace.ts';
+import { parseReplaceRequest, replaceTextOp } from './ops-replace.ts';
 import { screensOp } from './ops-screens.ts';
-import { sizeOp } from './ops-sizes.ts';
-import { styleOp } from './ops-style.ts';
+import { parseSizeRequest, sizeOp } from './ops-sizes.ts';
+import { parseStyleRequest, parseWhere, styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
 import { tokensResetOp } from './ops-tokens-reset.ts';
-import { wallOp } from './ops-walls.ts';
+import { parseWallRequest, WALL_STALE_MESSAGE, wallOp } from './ops-walls.ts';
 import { ensureTrashDir, isOwnTrashPlace, nextTrashPlace, trashPlaceOf, trashStampOf, TRASH_PREFIX } from './trash.ts';
 
 // ---- the fixed op map (T3, T4, T5 replace only their module, never this table) ----
@@ -98,6 +100,9 @@ export const DEFAULT_OPS: OpModules = {
 export const GONE_MESSAGE = 'That design is no longer in your Designs folder.';
 export const BAD_EDIT_MESSAGE = "Design Chamber couldn't read that edit. Nothing was saved.";
 export const TOO_LONG_MESSAGE = "That's too long to edit here. Ask the agent instead.";
+/** Any other edit that would leave the design too large to keep a version (op `media`'s Replace has its own sentence). */
+export const editPastVersionsMessage = (over: 'bytes' | 'files'): string =>
+  `This change would take the design past ${over === 'bytes' ? VERSION_BYTES_WORDS : VERSION_FILES_WORDS}, which is the most it can keep versions of. Ask the agent to remove files you no longer use, then try again.`;
 export { BUSY_MESSAGE, ROLLED_BACK_MESSAGE, UNDO_GONE_MESSAGE };
 export const UNDO_STALE_MESSAGE = "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions.";
 
@@ -115,7 +120,7 @@ export const STALE_MESSAGES: Readonly<Record<EditRequest['op'], string>> = {
   'token-reset': 'This override changed since you opened the update. Reload and try again.',
   // Phase 4 library and canvas: each package may refine its own sentence.
   layout: LAYOUT_STALE_MESSAGE,
-  wall: SCREEN_LIST_STALE,
+  wall: WALL_STALE_MESSAGE,
   size: "The design's sizes changed while you were working. Nothing was changed.",
   style: FILE_STALE,
   css: FILE_STALE,
@@ -260,15 +265,28 @@ export const parseEditRequest = (body: unknown): EditRequest => {
     // op is refused before anything is read beyond the design's record.
     case 'layout':
       return layoutRequest(body);
-    case 'wall':
-    case 'size':
+    // WP-C5a: hand styling and element moves (AD-H1, AD-H2, AD-H5).
     case 'style':
-    case 'css':
+      return parseStyleRequest(body);
     case 'element':
+      return parseElementRequest(body);
+    // WP-C3 walls (AD-C4).
+    case 'wall':
+      return parseWallRequest(body);
+    // WP-C4 sizes (AD-C7).
+    case 'size':
+      return parseSizeRequest(body);
+    // WP-C5b: the Code panel's Save (AD-H4).
+    case 'css':
+      return parseCssRequest(body, parseWhere);
+    // WP-C5b: Replace and Crop (AD-H6).
     case 'media':
+      return parseMediaRequest(body);
+    // WP-C6: destinations, and find and replace (AD-H7).
     case 'goto':
+      return parseGotoRequest(body);
     case 'replace-text':
-      throw new ApiError('internal', NOT_BUILT_MESSAGE);
+      return parseReplaceRequest(body);
     default:
       return bad();
   }
@@ -290,19 +308,30 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
   const screenOp = op === 'reorder' || op === 'duplicate' || op === 'trash-screen' || op === 'keep-direction';
   switch (step.kind) {
     case 'write':
-      if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
-      if (op === 'text') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
+      if (op === 'layout' || op === 'wall') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
+      // A shared rule (WP-C5b, T7): one of the design's own stylesheets, never system/ or tokens.css.
+      if ((op === 'style' || op === 'css') && isDesignStylesheetRel(step.rel)) return true;
+      // Replace all (AD-H7, T5): the page's entry or listed screens, and layout.json for the notes' text on a canvas.
+      if (op === 'replace-text' && isLayoutRel(step.rel)) return record.design.kind === 'canvas';
+      // Text, style, element, media, link and replace edits only ever write an artboard's own file (AD-H2, AD-H6, AD-H7, T7).
+      if (op === 'text' || op === 'style' || op === 'css' || op === 'element' || op === 'media' || op === 'goto' || op === 'replace-text') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
-      if (op === 'layout') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
-      return op === 'duplicate' && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
+      if (op === 'layout' || op === 'replace-text') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
+      // A Replace adds one new file under assets/ (AD-H6, T8): a cleaned name, a media extension, never a replace.
+      if (op === 'media') return isMediaAssetRel(step.rel);
+      // A wall op creates layout.json when there is none yet; a wall duplicate also creates its copies' screen files.
+      if (op === 'wall' && record.design.kind === 'canvas' && isLayoutRel(step.rel)) return true;
+      return (op === 'duplicate' || op === 'wall') && record.design.kind === 'canvas' && screenIdOfFile(step.rel) !== null && !listedScreen(record, step.rel);
     case 'move':
       if (record.design.kind !== 'canvas' || !listedScreen(record, step.from)) return false;
-      if (op === 'trash-screen') return isOwnTrashPlace(step.to, slug);
+      if (op === 'trash-screen' || op === 'wall') return isOwnTrashPlace(step.to, slug);
       if (op === 'keep-direction') return isOwnTrashPlace(step.to, slug) || listedScreen(record, step.to);
       return false;
     case 'screens':
-      return screenOp && record.design.kind === 'canvas';
+      // Only op `size` changes the design's sizes along with the list.
+      if (step.viewports !== undefined) return op === 'size' && record.design.kind === 'canvas';
+      return (screenOp || op === 'wall' || op === 'size') && record.design.kind === 'canvas';
     case 'comments':
       return op === 'keep-direction' && record.design.kind === 'canvas';
   }
@@ -337,6 +366,8 @@ export type EditServiceDeps = {
   readTokens?: (record: DesignRecord, dir: string) => Promise<TokensResponse>;
   /** Pause before a busy retry (40/80/120 ms outside tests). */
   pause?: (ms: number) => Promise<void>;
+  /** A finished file upload's bytes, once (op `media`): `ctx.uploads.takeBytes` in the service. */
+  takeUpload?: (uploadId: string) => Buffer;
 };
 
 /** `e_` + 20 hex characters (inside `EDIT_ID_PATTERN`). */
@@ -418,7 +449,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       if (!isOwnTrashPlace(place, slug)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
       return { abs: await resolvePlainTarget(await trashDir(), [place.slice(TRASH_PREFIX.length)], { allowAbsent }), rel: null };
     }
-    if (!isEditableRel(place) && !isLayoutRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
+    if (!isEditableRel(place) && !isLayoutRel(place) && !isDesignStylesheetRel(place) && !isMediaAssetRel(place)) throw new ApiError('internal', ROLLED_BACK_MESSAGE);
     return { abs: await resolvePlainTarget(dir, place.split('/'), { allowAbsent }), rel: place };
   };
 
@@ -428,7 +459,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
     if (rel === null) return;
     run.written.push([rel, bytes]);
     run.files.add(rel);
-    if (bytes !== null) {
+    // A media file added under assets/ (op `media`) is not the file the page edits, so it never sets a stamp.
+    if (bytes !== null && !isMediaAssetRel(rel)) {
       if (rel === 'tokens.css') run.stamps.tokens = sha256(bytes);
       else run.stamps.file = sha256(bytes);
     }
@@ -447,6 +479,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return step.undo;
       }
       case 'create': {
+        // A media file's folder is made on first use, contained, never through a link (op `media`, AD-H6).
+        if (isMediaAssetRel(step.rel)) await ensureAssetsFolder(run.dir);
         await exec.createFile(run, step.rel, step.bytes);
         return step.undo;
       }
@@ -457,7 +491,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return step.undo.kind === 'move' && step.undo.to === step.to && used !== step.to ? { ...step.undo, to: used } : step.undo;
       }
       case 'screens': {
-        const result = await store.writeScreens(run.slug, step.expectStamp, step.mutate, run.hooks);
+        const result = await store.writeScreens(run.slug, step.expectStamp, step.mutate, run.hooks, step.viewports);
         run.written.push([DESIGN_JSON_FILE, result.bytes]);
         run.files.add(DESIGN_JSON_FILE);
         run.designJson = true;
@@ -482,9 +516,20 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
     switch (step.kind) {
       case 'splice':
         return exec.reverseSplice(run, step);
+      case 'splices':
+        return exec.reverseSplices(run, step);
       case 'screens': {
         const before = step.before;
-        const result = await store.writeScreens(run.slug, step.afterStamp, () => structuredClone(before), run.hooks);
+        const sizes = step.viewports;
+        // A size edit's undo puts the sizes back only while they are still what the edit wrote (the agent's later write wins).
+        const viewports =
+          sizes === undefined
+            ? undefined
+            : (raw: JsonValue | undefined): JsonValue[] | null => {
+                if (viewportsShaOf(raw) !== sizes.afterSha) throw stale(run);
+                return sizes.before === null ? null : structuredClone(sizes.before);
+              };
+        const result = await store.writeScreens(run.slug, step.afterStamp, () => structuredClone(before), run.hooks, viewports);
         run.written.push([DESIGN_JSON_FILE, result.bytes]);
         run.files.add(DESIGN_JSON_FILE);
         run.designJson = true;
@@ -505,6 +550,9 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
       }
       case 'layout':
         return reverseLayout(run, step);
+      // The media file stays (ops-media.ts): the splice the same undo reverses stops naming it.
+      case 'asset':
+        return;
       case 'comments': {
         // The reverse of each pair that moved, limited to the comment ids that moved: a comment
         // that was already on the destination before the edit stays there.
@@ -538,6 +586,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
     for (const step of [...record.steps].reverse()) {
       switch (step.kind) {
         case 'splice':
+        case 'splices':
           if ((await shaAt(step.file)) !== step.afterSha) throw stale(run);
           virtual.set(step.file, step.beforeSha);
           break;
@@ -556,6 +605,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
           virtual.set(step.file, null);
           break;
         case 'comments':
+        case 'asset':
           break;
         case 'layout':
           // Per path (AD-C3): what this edit wrote must still be there; anything else in the file may have moved on.
@@ -680,7 +730,7 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
             // Read again inside the chain: an edit queued behind another sees what that one left.
             const record = await recordOf(slug);
             const run = newRun(slug, record.path, STALE_MESSAGES[op]);
-            const plan = await planOf({ slug, record, dir: record.path, store, trashDir: run.trashDir, now }, request).catch(async (error: unknown) => {
+            const plan = await planOf({ slug, record, dir: record.path, store, trashDir: run.trashDir, now, ...(deps.takeUpload ? { takeUpload: deps.takeUpload } : {}) }, request).catch(async (error: unknown) => {
               throw await asUserError(slug, record.path, op, error);
             });
             if (!plan.steps.every((step) => stepAllowed(op, record, slug, step))) {
@@ -712,6 +762,11 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
             };
             return { response, written: run.written };
           },
+          // Never leave a design too large to keep a version: its next hand edit and Undo would be refused.
+          grows: ({ plan }) => ({
+            files: plan.steps.flatMap((step) => (step.kind === 'write' || step.kind === 'create' ? [[step.rel, step.bytes] as const] : [])),
+            refusal: request.op === 'media' && request.upload !== null ? mediaPastVersionsMessage : editPastVersionsMessage,
+          }),
         });
         log.info('edits.applied', { slug, op, coalesced: result.coalesced });
         return { ...result.response, version: result.version === null ? null : toSummary(result.version), coalesced: result.coalesced };
@@ -799,6 +854,7 @@ export const ensureEditService = (ctx: ServiceContext): EditService => {
     selfWrites: ctx.selfWrites,
     settings: ctx.settings,
     log: ctx.log,
+    takeUpload: (uploadId) => ctx.uploads.takeBytes(uploadId),
   });
   instances.set(ctx, created);
   return created;

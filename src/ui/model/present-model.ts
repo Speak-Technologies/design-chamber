@@ -11,9 +11,17 @@ import type { CameraLike } from './wall-model.ts';
 
 // ---------------------------------------------------------------- the sequence
 
+/** Phase 4 AD-C4: the open wall, and whether Present goes on to the other walls. Null on a page and on a canvas with one wall. */
+export type PresentWalls = NonNullable<Parameters<typeof presentSequence>[0]['walls']>;
+
 /** The sequence for a design as the service describes it: a file counts as written when the service found it on disk. */
-export const presentSequenceFor = (detail: Pick<DesignDetailResponse, 'design' | 'files'>, choice: Pick<PresentChoice, 'viewport' | 'includeDirections'>): PresentSequence =>
+export const presentSequenceFor = (
+  detail: Pick<DesignDetailResponse, 'design' | 'files'>,
+  choice: Pick<PresentChoice, 'viewport' | 'includeDirections'>,
+  walls?: PresentWalls | null,
+): PresentSequence =>
   presentSequence({
+    ...(walls ? { walls } : {}),
     kind: detail.design.kind,
     title: detail.design.title,
     screens: detail.design.screens,
@@ -25,8 +33,8 @@ export const presentSequenceFor = (detail: Pick<DesignDetailResponse, 'design' |
   });
 
 /** Why Present is off for this choice, or null when there is something to show. */
-export const presentOffReason = (detail: Pick<DesignDetailResponse, 'design' | 'files'>, choice: Pick<PresentChoice, 'viewport' | 'includeDirections'> | null): string | null =>
-  choice === null || presentSequenceFor(detail, choice).steps.length === 0 ? NOTHING_TO_PRESENT : null;
+export const presentOffReason = (detail: Pick<DesignDetailResponse, 'design' | 'files'>, choice: Pick<PresentChoice, 'viewport' | 'includeDirections'> | null, walls?: PresentWalls | null): string | null =>
+  choice === null || presentSequenceFor(detail, choice, walls).steps.length === 0 ? NOTHING_TO_PRESENT : null;
 
 // ---------------------------------------------------------------- the stage
 
@@ -66,7 +74,7 @@ export const PRESENT_PRELOAD_MAX = 2;
 
 /**
  * How many screens to keep loaded beside the one on stage: two, but never past the wall's own live-frame budget (the stage
- * itself takes one of it), so a phone (2 live frames) keeps only the next screen ready.
+ * itself takes one of it), so a budget of 2 keeps only the next screen ready (a phone has 4 since 2026-12-21, so it keeps both).
  */
 export const presentPreloadCount = (liveBudget: number): number => Math.max(0, Math.min(PRESENT_PRELOAD_MAX, liveBudget - 1));
 

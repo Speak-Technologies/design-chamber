@@ -5,10 +5,11 @@
 // Two writers, one rule each. The agent names walls in design.json (`walls`, `screens[].wall`); the
 // user's changes live in layout.json (`walls.added`, `walls.names`, `walls.order`, `walls.removed`,
 // `screenWall`) and win. A group (a direction row, a flow, a row group) never spans walls: every
-// member goes to the wall of the group's first screen. `screensOfWall` (the per-wall filter the
-// callers use) is WP-C3's; this module only resolves.
+// member goes to the wall of the group's first screen. `screensOfWall` is the per-wall filter every
+// caller uses (Present, exports, the check, look); `screensByWall` is "All walls".
 
-import { SCREENS_PER_WALL_MAX, WALLS_MAX } from './limits.ts';
+import { parseFlowName } from './design-json.ts';
+import { SCREEN_ID_PATTERN, SCREENS_PER_WALL_MAX, WALL_NAME_MAX, WALLS_MAX } from './limits.ts';
 import type { LayoutJson } from './layout-json.ts';
 import type { AgentWall, Screen, Viewport } from './types.ts';
 import { NO_CHOICES, planWall, rowScreenIdsOf, wallRowPlans } from './wall-rows.ts';
@@ -25,9 +26,9 @@ export type ResolvedWall = {
 
 /** Something the check reports about walls (info level; the sentence is the check's). */
 export type WallProblem =
-  /** A screen names a wall nobody lists: it is on the first wall. */
+  /** A screen names a wall nobody lists: it is on the home wall. */
   | { code: 'unknown-wall'; screen: string; wall: string }
-  /** A screen is on an agent wall the user deleted: it is on the first wall. */
+  /** A screen is on an agent wall the user deleted: it is on the home wall. */
   | { code: 'removed-wall'; screen: string; wall: string }
   /** The agent names a wall the user renamed: the user's name is shown. */
   | { code: 'renamed-wall'; wall: string; agentName: string; userName: string }
@@ -41,6 +42,12 @@ export type WallProblem =
 export type WallsResolution = {
   /** In order, never empty, at most `WALLS_MAX`. */
   walls: ResolvedWall[];
+  /**
+   * The wall a screen or note with no wall of its own is on: the first wall before the user's order
+   * (the agent's first, else the first the user added, else Main). Reordering the walls never moves
+   * a screen, so this is not `walls[0]` once the user puts another wall first.
+   */
+  home: string;
   /** Every screen id → its wall id (a wall in `walls`). */
   wallOf: Map<string, string>;
   /** Screens past `SCREENS_PER_WALL_MAX` on their wall, by id: on no wall's view. */
@@ -56,7 +63,7 @@ type DesignWalls = { screens: readonly Screen[]; viewports: readonly Viewport[];
  *    one wall "Main". `walls.order` puts the walls it names first, in its order; the rest keep theirs.
  *    A user name (`walls.names`) wins over the agent's.
  * 2. A screen: the user's `screenWall` when that wall exists, else the agent's `wall` when it exists,
- *    else the first wall (with a problem when it named one).
+ *    else the home wall, the first before `walls.order` (with a problem when it named one).
  * 3. Every member of a group follows the group's first screen, so a group never spans walls.
  * 4. Past `SCREENS_PER_WALL_MAX` on one wall, the later screens (list order) are hidden there.
  */
@@ -89,8 +96,10 @@ export const resolveWalls = (design: DesignWalls, layout: LayoutJson | null): Wa
     problems.push({ code: 'too-many-walls', count: walls.length });
     walls.length = WALLS_MAX;
   }
-  // Never empty: the cap above keeps at least the first wall.
-  const first = walls[0] ?? { ...DEFAULT_WALL, source: 'default' as const };
+  // Never empty: the cap above keeps at least the first wall. Home is the first in listing order, so a
+  // reorder (which only changes `walls`) never moves an unmarked screen.
+  const shown = new Set(walls.map((wall) => wall.id));
+  const first = listed.find((wall) => shown.has(wall.id)) ?? walls[0] ?? { ...DEFAULT_WALL, source: 'default' as const };
   const known = new Set(walls.map((wall) => wall.id));
   const agentKnown = new Set((design.walls ?? []).map((wall) => wall.id));
 
@@ -139,7 +148,63 @@ export const resolveWalls = (design: DesignWalls, layout: LayoutJson | null): Wa
     const over = design.screens.filter((screen) => hidden.has(screen.id) && wallOf.get(screen.id) === wall.id).map((screen) => screen.id);
     if (over.length > 0) problems.push({ code: 'wall-full', wall: wall.id, hidden: over });
   }
-  return { walls, wallOf, hidden, problems };
+  return { walls, home: first.id, wallOf, hidden, problems };
+};
+
+/**
+ * Every screen on `wallId` in list order, the ones past `SCREENS_PER_WALL_MAX` included: what a wall
+ * op acts on (delete moves or trashes them all, so none is left on a wall that is gone).
+ */
+export const wallMembers = <S extends Pick<Screen, 'id'>>(screens: readonly S[], resolution: WallsResolution, wallId: string): S[] =>
+  screens.filter((screen) => resolution.wallOf.get(screen.id) === wallId);
+
+/**
+ * The screens a wall shows, in list order (AD-C4): every caller (Present, exports, the check, look)
+ * filters with this first. Screens past `SCREENS_PER_WALL_MAX` are on no wall's view (`wall-full`).
+ */
+export const screensOfWall = <S extends Pick<Screen, 'id'>>(screens: readonly S[], resolution: WallsResolution, wallId: string): S[] =>
+  screens.filter((screen) => resolution.wallOf.get(screen.id) === wallId && !resolution.hidden.has(screen.id));
+
+/** "All walls": each wall in order with the screens it shows. A group stays whole, as it is on one wall. */
+export const screensByWall = <S extends Pick<Screen, 'id'>>(screens: readonly S[], resolution: WallsResolution): { wall: ResolvedWall; screens: S[] }[] =>
+  resolution.walls.map((wall) => ({ wall, screens: screensOfWall(screens, resolution, wall.id) }));
+
+/** A wall name as the user typed it, by the flow-name rules (one line, no invisible or bidi character), 1 to `WALL_NAME_MAX`; else null. */
+export const parseWallName = (value: unknown): string | null => {
+  const name = parseFlowName(value);
+  return name !== null && name.length <= WALL_NAME_MAX ? name : null;
+};
+
+/** Whether another wall than `except` already has this name, ignoring case (names are unique per canvas). */
+export const wallNameTaken = (resolution: WallsResolution, name: string, except: string | null = null): boolean => {
+  const key = name.normalize('NFC').toLowerCase();
+  return resolution.walls.some((wall) => wall.id !== except && wall.name.normalize('NFC').toLowerCase() === key);
+};
+
+/** The longest wall id `SCREEN_ID_PATTERN` allows. */
+const WALL_ID_MAX = 41;
+
+/**
+ * A new wall's id from its name (AD-C4 `WALL_ID_PATTERN` = `SCREEN_ID_PATTERN`): lower-case ASCII
+ * letters (accents dropped, ß as ss), digits and single hyphens, `wall` when nothing is left, then `-2`, `-3`… until it is not in
+ * `taken` (every id any writer ever used on this canvas, so a new wall never picks up an agent wall's
+ * screens or a removed wall's place).
+ */
+export const newWallId = (name: string, taken: ReadonlySet<string>): string => {
+  const reduced = name
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const stem = reduced === '' ? 'wall' : reduced;
+  for (let n = 1; ; n += 1) {
+    const suffix = n === 1 ? '' : `-${n}`;
+    const base = stem.slice(0, WALL_ID_MAX - suffix.length).replace(/-+$/, '') || 'wall';
+    const id = `${base}${suffix}`;
+    if (SCREEN_ID_PATTERN.test(id) && !taken.has(id)) return id;
+  }
 };
 
 /** The wall a deep link or the view state names (an id, else a name ignoring case), else the first wall. */

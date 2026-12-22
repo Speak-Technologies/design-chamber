@@ -275,8 +275,12 @@ export const touchScrollDelta = (from: Point, to: Point, scale: number): { dx: n
 export const hitMatches = <B>(pending: { board: B; frame: Point } | null, board: B, x: number, y: number): boolean =>
   pending !== null && pending.board === board && pending.frame.x === x && pending.frame.y === y;
 
-/** The mode a frame is told to run in: a saved version is always read only (Play). */
-export const frameModeOf = (mode: BridgeMode, readOnly: boolean): BridgeMode => (readOnly ? 'play' : mode);
+/**
+ * The mode a frame is told to run in. Out of the user's sight (`away`: a Present screen kept loaded beside the one on show, or a
+ * wall under the Present stage) it is Edit, where the bridge stops a video the user started; its sound would go on unseen. A
+ * saved version is read only, so Play, except on the Present stage, which is Play plus its keys either way.
+ */
+export const frameModeOf = (mode: BridgeMode, readOnly: boolean, away = false): BridgeMode => (away ? 'edit' : readOnly && mode === 'edit' ? 'play' : mode);
 
 /** What happened to the view's one undo slot (§2.7). */
 export type UndoSlotEvent =

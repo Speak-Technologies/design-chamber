@@ -5,7 +5,7 @@
 // (`src/service/edits/ops-screens.ts`); everything here is advice that saves the user a try.
 
 import type { MenuEntry, MenuNotes } from '../components/kit.ts';
-import { ASK_TEXT_MAX, SCREENS_MAX } from '../../shared/limits.ts';
+import { ASK_TEXT_MAX, SCREENS_MAX, SCREENS_PER_WALL_MAX } from '../../shared/limits.ts';
 import { directionsAsk, newScreenAsk } from '../../shared/agent/screen-asks.ts';
 import { DESIGN_JSON_UNREADABLE_MESSAGE, NO_DESIGN_JSON_MESSAGE, SCREEN_LIST_UNREADABLE_MESSAGE, SCREENS_CAP_MESSAGE } from '../../shared/screen-ops.ts';
 import { AGENT_WORKING_LINE } from './edit-text-model.ts';
@@ -70,7 +70,7 @@ export type ScreenMenuInput = ScreenGate & {
   part?: 'whole' | 'flow' | 'step' | 'row' | 'member';
   /**
    * Why Duplicate is off because the screen's flow or row is full (`flowCapReason`, `rowCapReason`), or null/absent. The
-   * 40-screen cap wins over it.
+   * screen cap wins over it.
    */
   groupCap?: string | null;
 };
@@ -127,9 +127,24 @@ export const screenMenu = (input: ScreenMenuInput): ScreenMenu => {
 
 // ---- The "+ Screen" board ----
 
-/** Edit mode, a live design, a canvas, and room for one more screen. Hidden in Play, on an old version and at the cap. */
-export const ghostVisible = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play' | 'present'; viewing: boolean; count: number }): boolean =>
-  input.kind === 'canvas' && input.mode === 'edit' && !input.viewing && input.count < SCREENS_MAX;
+/**
+ * Edit mode, a live design, a canvas, and room for one more screen: under the canvas's 120 (`count`, every wall's screens)
+ * and under the open wall's 40 (`wallCount`, a screen added to a full wall would land hidden). Hidden in Play and on an
+ * old version. `wallCount` absent: the wall is not checked.
+ */
+export const ghostVisible = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play' | 'present'; viewing: boolean; count: number; wallCount?: number }): boolean =>
+  input.kind === 'canvas' && input.mode === 'edit' && !input.viewing && input.count < SCREENS_MAX && (input.wallCount ?? 0) < SCREENS_PER_WALL_MAX;
+
+/**
+ * At a cap the "+ Screen" board stays where it was, off, and says why and what to do: the canvas's 120 first (no wall has
+ * room then), else the open wall's 40. Null where it adds a screen or would not show at all.
+ */
+export const ghostFull = (input: { kind: 'canvas' | 'page'; mode: 'edit' | 'play' | 'present'; viewing: boolean; count: number; wallCount?: number }): string | null => {
+  if (input.kind !== 'canvas' || input.mode !== 'edit' || input.viewing) return null;
+  if (input.count >= SCREENS_MAX) return `This canvas has ${SCREENS_MAX} screens, the most it holds. Move some to the trash to add more.`;
+  if ((input.wallCount ?? 0) >= SCREENS_PER_WALL_MAX) return `This wall has ${SCREENS_PER_WALL_MAX} screens, the most it holds. Add a wall or move screens.`;
+  return null;
+};
 
 /** The ghost board's height in world px (its width is the first viewport's). */
 export const GHOST_HEIGHT = 240;

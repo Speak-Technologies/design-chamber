@@ -68,7 +68,7 @@ const DIGITS_MAX = 3;
 
 const live = (buffer: DigitBuffer, now: number): string => (buffer !== null && now - buffer.at <= PRESENT_DIGITS_MS ? buffer.digits : '');
 
-/** A digit joins what was typed in the last 1.5 s; older digits are forgotten. Three digits at most (a canvas has 40 screens). */
+/** A digit joins what was typed in the last 1.5 s; older digits are forgotten. Three digits at most (a canvas has up to 120 screens). */
 export const pushDigit = (buffer: DigitBuffer, digit: string, now: number): DigitBuffer => ({ digits: `${live(buffer, now)}${digit}`.slice(-DIGITS_MAX), at: now });
 
 /**

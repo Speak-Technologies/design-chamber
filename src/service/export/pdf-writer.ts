@@ -18,7 +18,7 @@
 import type { FileHandle } from 'node:fs/promises';
 
 import { stripDisplayControls } from '../../shared/display-text.ts';
-import { EXPORT_PICTURE_SIDE_MAX, PDF_LINKS_PER_PAGE_MAX, PDF_PAGE_PT_MAX } from '../../shared/limits.ts';
+import { EXPORT_PICTURE_SIDE_MAX, PDF_LINKS_PER_PAGE_MAX, PDF_PAGE_PT_MAX, PDF_PAGES_MAX } from '../../shared/limits.ts';
 import type { CssRect, EncodedRows, PdfLink, PdfMarker, PdfPageSpec, PdfWriter } from './contracts.ts';
 
 /** 1 CSS px = 0.75 pt (96 px to the inch, 72 pt to the inch). */
@@ -214,6 +214,12 @@ export const createPdfWriter = (handle: FileHandle): PdfWriter => {
   const pages: PageRecord[] = [];
   let finished = false;
   let tail: Promise<unknown> = Promise.resolve();
+  /** Pages asked for and not refused, counted when the call is made so a queue of calls can't pass `PDF_PAGES_MAX`. */
+  let claimed = 0;
+  const claimPage = (): void => {
+    if (claimed >= PDF_PAGES_MAX) throw new PdfWriterError(`A PDF has at most ${PDF_PAGES_MAX} pages.`);
+    claimed += 1;
+  };
 
   const write = async (data: Uint8Array): Promise<void> => {
     let done = 0;
@@ -267,6 +273,7 @@ export const createPdfWriter = (handle: FileHandle): PdfWriter => {
     try {
       checkPageSize(page);
       checkImage(image);
+      claimPage();
     } catch (error) {
       return Promise.reject(error);
     }
@@ -294,6 +301,7 @@ export const createPdfWriter = (handle: FileHandle): PdfWriter => {
         nextObj = firstObj;
         offsets.delete(imageObj);
         offsets.delete(lengthObj);
+        claimed -= 1;
         throw error;
       }
       pages.push({ ...spec, pageObj: allocate(), body: { kind: 'image', imageObj } });
@@ -304,6 +312,7 @@ export const createPdfWriter = (handle: FileHandle): PdfWriter => {
   const addPlaceholderPage = (page: PdfPageSpec, text: string): Promise<number> => {
     try {
       checkPageSize(page);
+      claimPage();
     } catch (error) {
       return Promise.reject(error);
     }

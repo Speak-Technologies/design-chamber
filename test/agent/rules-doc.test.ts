@@ -28,7 +28,7 @@ const project: ProjectRules = {
   breakpoints: [{ px: 768, directions: ['min'], origin: 'css', count: 5 }],
   viewports: [
     { id: 'phone', label: 'Phone', width: 390, height: 844 },
-    { id: 'tablet', label: 'Tablet', width: 768, height: 1024 },
+    { id: 'tablet', label: 'Tablet', width: 834, height: 1194 },
   ],
   truncated: true,
   patterns: noPatterns(),
@@ -110,7 +110,7 @@ describe('RULES.md assembly', () => {
     const files = await realFiles();
     const withProject = buildRulesDoc(baseContext({ project }), files);
     assert.ok(withProject.includes('768px (min-width; 5× in @media)'));
-    assert.ok(withProject.includes('They suggest: Phone 390×844, Tablet 768×1024.'));
+    assert.ok(withProject.includes('They suggest: Phone 390×844, Tablet 834×1194.'));
     const plain = buildRulesDoc(baseContext(), files);
     assert.ok(plain.includes('found no breakpoints in the project (or no project is open)'));
     assert.ok(plain.includes('**Laptop 1280×800 + Phone 390×844**'));
@@ -288,7 +288,7 @@ describe('RULES.md assembly', () => {
         ],
         viewports: [
           { id: 'phone', label: 'Phone', width: 390, height: 844 },
-          { id: 'tablet', label: 'Tablet', width: 768, height: 1024 },
+          { id: 'tablet', label: 'Tablet', width: 834, height: 1194 },
           { id: 'laptop', label: 'Laptop', width: 1280, height: 800 },
         ],
       },

@@ -7,7 +7,6 @@ import { NO_CHOICES, planWall, rowScreenIdsOf, wallRowPlans } from '../../src/sh
 import {
   boardLabel,
   DIRECTION_HEAD_ROOM,
-  DIRECTION_HEAD_ROOM_RAIL,
   DIRECTION_LINE_ROOM,
   directionColumns,
   directionsOffReason,
@@ -377,24 +376,20 @@ test('a direction row whose original is a paused step gets the paused line’s r
 });
 
 test('headRoomFor keeps the base room without a flow, whatever the wall’s width', () => {
-  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 40_000, hasLongRows: false }), DIRECTION_HEAD_ROOM);
-  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM_RAIL, compact: true, wallWidth: 40_000, hasLongRows: false }), DIRECTION_HEAD_ROOM_RAIL);
+  assert.equal(headRoomFor({ wallWidth: 40_000, hasLongRows: false }), DIRECTION_HEAD_ROOM);
 });
 
 test('headRoomFor grows with a flow wall’s width so the header keeps its screen px at Fit', () => {
-  // A 12-step laptop flow on the page: 12 × 1280 + 11 × 96 = 16,416 px wide; Fit gives about 1200 / 16416 of that.
-  const page = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 16_416, hasLongRows: true });
-  assert.equal(page, Math.ceil((70 * 16_416) / 1200));
-  assert.ok(page * (1200 / 16_416) >= 70, 'at Fit the room is at least 70 screen px');
-  const rail = headRoomFor({ base: DIRECTION_HEAD_ROOM_RAIL, compact: true, wallWidth: 5_408, hasLongRows: true });
-  assert.equal(rail, Math.ceil((96 * 5_408) / 272));
+  // A 12-step laptop flow: 12 × 1280 + 11 × 96 = 16,416 px wide; the page's Fit gives about 1200 / 16416 of that.
+  const room = headRoomFor({ wallWidth: 16_416, hasLongRows: true });
+  assert.equal(room, Math.ceil((70 * 16_416) / 1200));
+  assert.ok(room * (1200 / 16_416) >= 70, 'at Fit the room is at least 70 screen px');
 });
 
 test('headRoomFor never goes below the base, and a wall with no width keeps the base', () => {
-  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: 2_000, hasLongRows: true }), DIRECTION_HEAD_ROOM);
-  assert.equal(headRoomFor({ base: DIRECTION_HEAD_ROOM_RAIL, compact: true, wallWidth: 1_000, hasLongRows: true }), DIRECTION_HEAD_ROOM_RAIL);
-  assert.equal(headRoomFor({ base: 360, compact: false, wallWidth: 0, hasLongRows: true }), 360);
-  assert.equal(headRoomFor({ base: 360, compact: false, wallWidth: Number.NaN, hasLongRows: true }), 360);
+  assert.equal(headRoomFor({ wallWidth: 2_000, hasLongRows: true }), DIRECTION_HEAD_ROOM);
+  assert.equal(headRoomFor({ wallWidth: 0, hasLongRows: true }), DIRECTION_HEAD_ROOM);
+  assert.equal(headRoomFor({ wallWidth: Number.NaN, hasLongRows: true }), DIRECTION_HEAD_ROOM);
 });
 
 test('moving a flow takes its steps along in order, next to each other, even when the agent split them', () => {
@@ -464,14 +459,14 @@ test('a row group on the rail wraps 2 per line, and its second line gets the lin
   const list = [homeA, homeB, homeC, checkout];
   const plan = planWall(list, VIEWPORTS, NO_CHOICES);
   const placed = layoutWall(wallRows(list, plan), VIEWPORTS, { directionColumns: 2 });
-  const spaced = spaceGroupRows(placed, plan, DIRECTION_HEAD_ROOM_RAIL, DIRECTION_LINE_ROOM);
+  const spaced = spaceGroupRows(placed, plan, DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM);
   const before = (id: string) => placed.artboards.find((cell) => cell.screen === id && cell.viewport.id === 'laptop');
   const after = (id: string) => spaced.layout.artboards.find((cell) => cell.screen === id && cell.viewport.id === 'laptop');
   assert.equal(after('home-a')?.frame.y, after('home-b')?.frame.y, 'A and B share the first line');
   assert.equal(after('home-c')?.line, 1, 'C starts the second line');
   assert.equal((after('home-c')?.frame.y ?? 0) - (after('home-a')?.frame.y ?? 0), (before('home-c')?.frame.y ?? 0) - (before('home-a')?.frame.y ?? 0) + DIRECTION_LINE_ROOM);
   // The row below moved by the header and the one extra line of room.
-  assert.equal(after('checkout')?.frame.y, (before('checkout')?.frame.y ?? 0) + DIRECTION_HEAD_ROOM_RAIL + DIRECTION_LINE_ROOM);
+  assert.equal(after('checkout')?.frame.y, (before('checkout')?.frame.y ?? 0) + DIRECTION_HEAD_ROOM + DIRECTION_LINE_ROOM);
 });
 
 test('a direction row whose original is a member of a paused row gets the paused line’s room on top of its header', () => {

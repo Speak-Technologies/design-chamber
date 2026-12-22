@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { normalizeDesign } from '../../src/shared/design-json.ts';
-import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, SCREENS_PER_WALL_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
 import {
   collapseFlowSteps,
   copyTitle,
@@ -56,6 +56,26 @@ describe('listedSlots', () => {
     const slots = listedSlots(many);
     assert.equal(slots.length, SCREENS_MAX);
     assert.deepEqual(slots.map((slot) => slot.id), normalisedIds(many));
+  });
+});
+
+describe('the screen cap and a build with a lower one', () => {
+  test('a canvas holds 120 screens, 40 to a wall (Phase 4 PR 5, C7)', () => {
+    assert.equal(SCREENS_MAX, 120);
+    assert.equal(SCREENS_PER_WALL_MAX, 40);
+  });
+
+  test('past its cap a build lists only the first screens, and a screen action keeps every other entry in place, byte for byte', () => {
+    // An older build had a cap of 40 and met a 120-screen canvas the same way this build meets one past
+    // its own cap: the entries past the cap are not listed, so no action reads or moves them.
+    const many: JsonValue[] = Array.from({ length: SCREENS_MAX + 5 }, (_, n) => ({ id: `s${n}`, title: `S${n}`, file: `screens/s${n}.html`, 'x-later': n }));
+    const listed = listedSlots(many).map((slot) => slot.id);
+    assert.equal(listed.length, SCREENS_MAX);
+    const reversed = reorderRaw(many, [...listed].reverse());
+    assert.ok(reversed !== null);
+    assert.equal(reversed.length, many.length);
+    for (let index = SCREENS_MAX; index < many.length; index += 1) assert.deepEqual(reversed[index], many[index], `entry ${index} past the cap stays where it was`);
+    assert.deepEqual(reversed.slice(0, SCREENS_MAX).map((entry) => (entry as { id: string }).id), [...listed].reverse());
   });
 });
 
