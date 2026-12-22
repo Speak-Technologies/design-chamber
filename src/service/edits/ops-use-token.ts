@@ -70,7 +70,7 @@ const offeredToken = async (dir: string, rel: string, html: string, colour: stri
   try {
     const { inputs } = await bundleDocument(source, rel, { mode: 'export' });
     const loaded = await loadedTokensOf(source, rel, html, inputs);
-    return loaded === null ? null : tokenFixer(html, loaded)(colour);
+    return loaded === null ? null : tokenFixer(html, loaded)(colour)?.fix ?? null;
   } catch (error) {
     if (error instanceof BundleTooLarge || error instanceof BundleMissingEntry) return null;
     throw error;

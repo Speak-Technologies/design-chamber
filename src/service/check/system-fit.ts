@@ -16,7 +16,7 @@ import { cleanDetail, COLOUR_PARAM, EXAMPLE_PARAM, FINDING_TOKENS_MAX, hardcoded
 import { CHECK_DETAIL_MAX } from '../../shared/limits.ts';
 import { overridesOf, tokenValues } from '../../shared/system-copy.ts';
 import { classifyToken } from '../../shared/token-edit.ts';
-import { colourKey } from '../../shared/token-use.ts';
+import { colourKey, type TokenFix } from '../../shared/token-use.ts';
 import { dropDefinitions, dropFontFaces, dropFunctions, dropVarFallbacks, styleBlocks, withoutCssComments, withoutHtmlComments } from './css-scan.ts';
 
 /** Findings one run returns, warnings first. */
@@ -49,7 +49,7 @@ export type SystemFitSystem = {
  * One document of the design: a page's `index.html` or one canvas screen. `name` is how the sentence calls it. `fixFor` is the
  * token that is safe to use in place of a colour on it (`tokenFixer`); absent, nothing is offered.
  */
-export type SystemFitDoc = { file: string; screen: string | null; name: string; html: string; fixFor?: (colour: string) => string | null };
+export type SystemFitDoc = { file: string; screen: string | null; name: string; html: string; fixFor?: (colour: string) => TokenFix | null };
 
 export type SystemFitFinding = {
   code: SystemFitCode;
@@ -61,7 +61,7 @@ export type SystemFitFinding = {
   message: string;
   /** The first examples (off-scale only), one line, clipped. */
   detail?: string;
-  params: { system: string; name: string; font?: string; colour?: string; tokens?: string[]; fix?: string; scale?: OffScaleKind; count?: number; example?: string };
+  params: { system: string; name: string; font?: string; colour?: string; tokens?: string[]; fix?: string; fixDark?: string; scale?: OffScaleKind; count?: number; example?: string };
 };
 
 // ---- reading CSS ----
@@ -237,7 +237,7 @@ const exemptionsOf = (copyCss: string | null, designCss: string | null): Exempt 
 const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { families: Set<string>; colours: Map<string, string[]>; scales: Scales }, exempt: Exempt): SystemFitFinding[] => {
   const where = { file: doc.file, screen: doc.screen };
   const fonts = new Map<string, string>();
-  const colours = new Map<string, { shown: string; tokens: string[]; fix: string | null }>();
+  const colours = new Map<string, { shown: string; tokens: string[]; fix: TokenFix | null }>();
   const off: Record<OffScaleKind, { count: number; examples: string[] }> = {
     spacing: { count: 0, examples: [] },
     radius: { count: 0, examples: [] },
@@ -273,7 +273,7 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
       if (tokens === undefined || exempt.colours.has(key) || colours.has(key) || !COLOUR_PARAM.test(shown)) continue;
       // Asked only for the colours that are reported, and offered only when the token is one of the system's own.
       const fix = colours.size < SYSTEM_FIT_COLOURS_PER_SCREEN ? (doc.fixFor?.(shown) ?? null) : null;
-      colours.set(key, { shown, tokens: tokens.slice(0, FINDING_TOKENS_MAX), fix: fix !== null && tokens.includes(fix) ? fix : null });
+      colours.set(key, { shown, tokens: tokens.slice(0, FINDING_TOKENS_MAX), fix: fix !== null && tokens.includes(fix.fix) ? fix : null });
     }
   }
 
@@ -287,7 +287,7 @@ const docFindings = (doc: SystemFitDoc, system: SystemFitSystem, known: { famili
       severity: 'warning',
       ...where,
       message: hardcodedColourSentence(doc.name, colour.shown, colour.tokens),
-      params: { system: system.name, name: doc.name, colour: colour.shown, tokens: colour.tokens, ...(colour.fix === null ? {} : { fix: colour.fix }) },
+      params: { system: system.name, name: doc.name, colour: colour.shown, tokens: colour.tokens, ...colour.fix },
     });
   }
   for (const kind of ['spacing', 'radius', 'font-size'] as const) {

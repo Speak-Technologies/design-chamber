@@ -62,6 +62,7 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
         postMode(ctx, board);
         deps.docHeight?.(board, message.docHeight);
         // A new document: whatever the Properties panel had previewed or read in the old one is gone.
+        picks.settleRing(board);
         deps.inspect?.notifyReady(board);
         return;
       case 'size':
@@ -70,6 +71,8 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
       case 'scroll':
         // The pin tracker repaints the pins; an empty card anchored to the old position closes, a half-written one stays.
         if (popovers.current()?.board === board) popovers.closeForMove();
+        // A ring with no comment box has nothing else to move it; a box still open keeps its own ring on its part.
+        if (popovers.current()?.board !== board) picks.followRing(board);
         picks.notifyMoved();
         return;
       case 'hit':

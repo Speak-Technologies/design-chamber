@@ -233,3 +233,18 @@ describe('properties (1,000 seeds)', () => {
     }
   });
 });
+
+describe('links to hidden items', () => {
+  test('a hidden item, or one in a hidden group, asks to be shown first', () => {
+    const made = board([page('p1', [{ id: 'a', type: 'sticky', hidden: true }, { id: 'g', type: 'group', hidden: true }, { id: 'b', type: 'sticky', in: 'g' }, { id: 's', type: 'section', hidden: true }, { id: 'l', type: 'connector', from: { item: 'a' }, to: { x: 0, y: 0 } }])]);
+    const revealOf = (id: string) => {
+      const found = resolveLink(made, `#item:${id}`);
+      return found.state === 'item' ? found.goTo.reveal : 'not an item';
+    };
+    assert.equal(revealOf('a'), 'a');
+    assert.equal(revealOf('b'), 'g');
+    assert.equal(revealOf('l'), 'a');
+    // A hidden section shows its title: only what it holds is hidden.
+    assert.equal(revealOf('s'), null);
+  });
+});

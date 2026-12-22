@@ -818,6 +818,11 @@ export type CheckParams = {
    * Set only by the live file check. The `check.json` parser (`parseParams`) never reads it, so a forged report can't offer a fix.
    */
   fix?: string;
+  /**
+   * Beside `fix`: the token's value in dark, after the design's own overrides, only when it is not the light value. Design text on one
+   * line (≤ 80), a formula as written: show it, never use it as CSS. Live file check only and dropped by the parser, as `fix` is.
+   */
+  fixDark?: string;
   /** `system-off-scale` only: which scale (`count` is how many values are off it). */
   scale?: 'spacing' | 'radius' | 'font-size';
   /** `system-off-scale` only: the first value off the scale, a px or rem length. */

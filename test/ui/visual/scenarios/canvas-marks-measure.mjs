@@ -3,7 +3,7 @@
 const EXTRA = [{ code: 'ref-missing', file: 'screens/home.html', screen: 'home', viewport: null, detail: 'assets/steam.png', selector: 'h1' }];
 
 export const run = async ({ openPage, check, checkSoon, listReady, wallReady, thumbsReady }) => {
-  for (const [surface, width, theme] of [['page', 1400, 'dark'], ['page', 1400, 'light'], ['panel', 480, 'light']]) {
+  for (const [surface, width, theme] of [['page', 1400, 'dark'], ['page', 1400, 'light'], ['panel', 480, 'light']].filter((one) => !process.env.DC_MARKS_ONLY || new RegExp(process.env.DC_MARKS_ONLY).test(one.join('-')))) {
     const rail = surface === 'panel';
     const tag = `marks-measure-${surface}-${width}-${theme}`;
     const p = await openPage({ width, height: rail ? 780 : 900, surface, theme, label: tag });
@@ -51,5 +51,46 @@ export const run = async ({ openPage, check, checkSoon, listReady, wallReady, th
     await p.settle(600);
     check((await overlaps()) === 0, `${tag}: no marker under the Ask button with the box open`);
     await p.shot(`${tag}-3-ask-open`);
+
+    // A comment box with words in it has Alt to itself (AltGr, word jumps): nothing is measured and the box stays solid.
+    await p.click('.dc-ask-launch');
+    await p.click('.dc-group .oc-sdk-btn, .dc-toolbar-compact .oc-sdk-btn', { text: 'Fit' });
+    await p.settle(600);
+    // The rail leaves the first screen unloaded at Fit.
+    const screen = rail ? 'pricing' : 'home';
+    const spot = (fx, fy) => p.guest(`const r = doc.querySelector('.dc-board[data-board="${screen}@laptop"] iframe').getBoundingClientRect(); return { x: r.x + r.width * ${fx}, y: r.y + r.height * ${fy} };`);
+    const picked = await spot(rail ? 0.08 : 0.2, rail ? 0.3 : 0.2);
+    await p.clickAt(picked.x, picked.y);
+    await p.waitFor(`return !!doc.querySelector('.dc-composer textarea')`, 'the comment box').catch(async (error) => {
+      await p.shot(`${tag}-failed-pick`);
+      throw error;
+    });
+    await p.settle(500);
+    await p.guest(`doc.querySelector('.dc-composer textarea').focus(); return true`);
+    // A block inside the picked section.
+    const elsewhere = await spot(rail ? 0.5 : 0.75, rail ? 0.65 : 0.5);
+    const holdAlt = async () => {
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: elsewhere.x, y: elsewhere.y });
+      await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, modifiers: 1 });
+      await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: elsewhere.x + 2, y: elsewhere.y, modifiers: 1 });
+      await p.settle(500);
+    };
+    const letGo = async () => {
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, modifiers: 0 });
+      await p.settle(300);
+    };
+    const lines = () => p.guest(`return !!doc.querySelector('.dc-measure:not([hidden]) .dc-measure-value')`);
+    await holdAlt();
+    check(await lines(), `${tag}: an empty comment box still lets Alt measure`);
+    await letGo();
+    await p.send('Input.insertText', { text: 'Make this bigger' });
+    await p.settle(200);
+    await holdAlt();
+    check(!(await lines()), `${tag}: with words in the comment box Alt draws no lines`);
+    check(await p.guest(`return getComputedStyle(doc.querySelector('.dc-pop')).opacity === '1'`), `${tag}: and the box stays solid`);
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: elsewhere.x, y: elsewhere.y, modifiers: 1 });
+    await p.settle(400);
+    check(!(await lines()), `${tag}: nor does moving the pointer with Alt held`);
+    await letGo();
   }
 };

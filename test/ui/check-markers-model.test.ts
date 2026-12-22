@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 
 import type { ChecksResponse } from '../../src/shared/api.ts';
 import type { CheckFinding } from '../../src/shared/types.ts';
-import { markersOf, placeMarkers, placedName, MARKER_SIZE, type MarkerBoard } from '../../src/ui/model/check-markers-model.ts';
+import { markersOf, placeMarkers, placedName, MARKER_GAP, MARKER_SIZE, type MarkerBoard } from '../../src/ui/model/check-markers-model.ts';
 
 const finding = (over: Partial<CheckFinding> = {}): CheckFinding => ({ code: 'doc-title', severity: 'warning', message: 'No title.', file: 'screens/home.html', screen: 'home', viewport: null, ...over }) as CheckFinding;
 
@@ -134,6 +134,26 @@ describe('placeMarkers: corner, merge and edge pins', () => {
     assert.ok(placed !== undefined);
     const clear = placed.x + MARKER_SIZE / 2 <= minimap.x || placed.y - MARKER_SIZE / 2 >= minimap.y + minimap.h || placed.x - MARKER_SIZE / 2 >= minimap.x + minimap.w;
     assert.ok(clear, `${placed.x},${placed.y} is under the minimap`);
+  });
+});
+
+describe('placeMarkers: an edge pin and a marker on screen never share a spot', () => {
+  // The first screen's corner is at the right edge, half way down; the second is far off to the right, so its pin lands there.
+  const boards = [board('near', 'home', 'laptop', 200, 400), board('far', 'pricing', 'laptop', 5000, 0)];
+  const statics = [finding(), finding({ screen: 'pricing', severity: 'error' })];
+  const apart = (placed: { x: number; y: number }[]) => placed.every((one, i) => placed.slice(i + 1).every((other) => Math.hypot(one.x - other.x, one.y - other.y) >= MARKER_GAP));
+
+  test('the pin moves clear of the marker', () => {
+    const placed = at({ x: 0, y: 0, scale: 1 }, statics, boards);
+    assert.deepEqual(placed.map((one) => [one.edge, one.count]), [[false, 1], [true, 1]]);
+    assert.ok(apart(placed), JSON.stringify(placed.map((one) => [one.x, one.y])));
+  });
+
+  test('with nowhere to move to, the two become one marker', () => {
+    const chrome = [{ x: 1100, y: 340, w: 60, h: 120 }, { x: 1140, y: 300, w: 60, h: 70 }, { x: 1140, y: 430, w: 60, h: 70 }];
+    const placed = at({ x: 0, y: 0, scale: 1 }, statics, boards, chrome);
+    assert.deepEqual(placed.map((one) => [one.edge, one.count, one.severity, one.targets.map((t) => t.board)]), [[false, 2, 'error', ['near', 'far']]]);
+    assert.equal(placed[0]?.findings[0]?.severity, 'error');
   });
 });
 

@@ -117,3 +117,16 @@ export const baseTransform = (composed: Camera, camera: Camera, dpr: number): { 
 
 /** The device pixel ratio the board draws at: the screen's, at most 2 (AD-13). */
 export const boardDpr = (devicePixelRatio: number): number => (Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? Math.min(2, Math.max(1, devicePixelRatio)) : 1);
+
+/**
+ * Whether items changed places in the stack between two versions of a page (a z operation), so everything redraws.
+ * `before` and `after` are the page's ids bottom first, `was` and `now` what each version draws.
+ */
+export const restacked = (before: readonly string[], after: readonly string[], was: ReadonlyMap<string, unknown>, now: ReadonlyMap<string, unknown>): boolean => {
+  // Only what both versions draw can have changed places: a hidden item has no drawing in either.
+  const stays = new Set(after);
+  const drawn = (id: string): boolean => was.has(id) && now.has(id);
+  const old = before.filter((id) => stays.has(id) && drawn(id));
+  const next = after.filter(drawn);
+  return old.length !== next.length || old.some((id, i) => id !== next[i]);
+};

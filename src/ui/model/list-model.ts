@@ -4,7 +4,7 @@
 
 import { ARTIFACT_TYPES, artifactTypeOf, type ArtifactTypeId, type ArtifactTypeSpec } from '../../shared/artifact-types.ts';
 import { FOLDER_ID_PATTERN, FOLDER_NAME_MAX, FOLDERS_MAX, OPENED_MAX, SYSTEM_ID_PATTERN } from '../../shared/limits.ts';
-import { sameDirectory } from '../../shared/path-compare.ts';
+import { isChatFolder, sameDirectory } from '../../shared/path-compare.ts';
 import type { ArtifactSummary, KnownArtifactSummary, ProjectMembersView, UnknownArtifactSummary } from '../../shared/api.ts';
 import type { DesignKind, DesignSummary, SystemSummary } from '../../shared/types.ts';
 import { plural } from './format.ts';
@@ -255,12 +255,12 @@ const parentName = (directory: string): string => {
 };
 
 /**
- * The project folder a design belongs to, or null: none recorded, or the folder is the designs folder itself or inside it
- * (a chat opened there), which counts as No project.
+ * The project folder a design belongs to, or null: none recorded, a chat's own folder (a chat with no project), or the
+ * designs folder itself or inside it (a chat opened there), which all count as No project.
  */
 export const projectOf = (design: Pick<DesignSummary, 'projectDirectory'>, designsRoot: string): string | null => {
   const directory = design.projectDirectory;
-  if (directory === null || directory.trim() === '') return null;
+  if (directory === null || directory.trim() === '' || isChatFolder(directory)) return null;
   if (designsRoot !== '' && isInsideOrEqualDirectory(designsRoot, directory)) return null;
   return directory;
 };

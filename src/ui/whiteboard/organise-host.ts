@@ -3,6 +3,7 @@
 // board and the view, make one undo step, say a sentence in the notices band and move the camera. Nothing here is
 // markup. Page titles, item text and links are agent-written data: they reach the DOM through `textContent` only.
 
+import type { SheetHandle } from '../components/kit.ts';
 import type { GoTo } from '../../shared/board/links.ts';
 import type { BoardFile, BoardId, BoardItem, BoardOp } from '../../shared/board/schema.ts';
 import type { BoardLayout, ExtraControl } from './chrome/port.ts';
@@ -35,6 +36,12 @@ export type OrganiseHost = {
   popupHost: () => HTMLElement;
   /** The keyboard goes back to the board. */
   focusBoard: () => void;
+  /** Undo or Redo pressed in a part's own panel, outside the board: true when it was one of them, and done. */
+  historyKey: (event: KeyboardEvent) => boolean;
+  /** A part is about to open a panel beside the board: the editor closes its own where the window can't take both. */
+  makeRoom: () => void;
+  /** The rail of a computer or tablet: the drawer docked under the board, where a part's panel goes instead of a sheet over it. */
+  dockPanel?: (title: string, onClose: () => void) => SheetHandle;
   /** A web address: ask first, then open it in the user's browser (the same path every other link takes). Never `javascript:`. */
   openExternal: (url: string) => void;
   /** Show a link target: switch page, show a hidden section, select the item and move the camera there (smooth, instant under reduced motion). */

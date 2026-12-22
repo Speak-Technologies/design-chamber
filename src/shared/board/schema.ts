@@ -134,6 +134,10 @@ export type BoardItemBase = {
   rotation?: number;
   /** The section or group that holds it. Membership is written on the child only. */
   in?: BoardId;
+  /** Not drawn, exported or presented, nor is what a group holds. On a section: what it holds is hidden, its title stays (visible.ts). */
+  hidden?: boolean;
+  /** Its name in the layers list, at most `BOARD_TITLE_MAX`; a section and a widget go by their `title`. */
+  layerName?: string;
   lock?: boolean;
   /** Author mark; the editor sets `user` when the user edits the text. */
   by?: 'agent' | 'user';
@@ -178,8 +182,6 @@ export type SectionItem = BoardItemBase & {
   color?: BoardColor;
   preset?: BoardSectionPreset;
   arrange?: BoardArrange;
-  /** W5. */
-  hidden?: boolean;
 };
 
 /** W5: bounds come from its members. */

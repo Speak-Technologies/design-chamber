@@ -25,6 +25,7 @@ import { BOARD_FACES, type FaceId } from '../../shared/board/fonts/faces.ts';
 import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
 import type { BoardFile, BoardItem } from '../../shared/board/schema.ts';
+import { hiddenIds } from '../../shared/board/visible.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
 import { bytesSource, sniffMedia } from '../../shared/board/media-sniff.ts';
 import { boxesMeet, type Scene, type SceneLook } from '../../shared/board/scene/build.ts';
@@ -594,7 +595,9 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     const sections = new Map<string, { page: string; box: Rect }>();
     const items = new Map<string, { page: string; box: Rect; map: string | null }>();
     const empty = new Set<string>();
+    const hidden = new Set<string>();
     for (const page of loaded.model.pages) {
+      for (const id of hiddenIds(page.page)) hidden.add(id);
       pages.push({ id: page.page.id, content: page.scene.bounds === null ? null : { ...page.scene.bounds } });
       for (const node of page.scene.items) {
         const item = page.items.get(node.id);
@@ -627,7 +630,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
       for (const item of page.items.values()) {
         if (item.type !== 'group' || items.has(item.id)) continue;
         const box = around.get(item.id);
-        if (box === undefined) empty.add(item.id);
+        if (box === undefined) empty.add(item.id); // A hidden one too: the look says hidden first.
         else items.set(item.id, { page: page.page.id, box, map: null });
       }
       // A mind map is drawn whole in the scene, so a topic id stands for its map's box.
@@ -639,7 +642,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
         }
       }
     }
-    return { pages, sections, items, empty };
+    return { pages, sections, items, empty, hidden };
   };
 
   const facts: WhiteboardCheck['facts'] = async (dir) => {

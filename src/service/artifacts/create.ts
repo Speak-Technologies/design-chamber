@@ -108,6 +108,7 @@ export const createArtifact = async (deps: CreateDeps, input: CreateArtifactInpu
     }
     try {
       const state: ArtifactState = { version: 1, type, created: nowIso, brief, sessionId: input.sessionId, projectDirectory: input.projectDirectory, comments: [] };
+      if (input.from === 'library' && brief.trim() === '') state.byHand = true;
       await writeArtifactState(dir, state);
       const contract = { schema: ARTIFACT_SCHEMA, type, title, updated: nowIso };
       await writeFileAtomic(await resolvePlainTarget(dir, [ARTIFACT_JSON_FILE], { allowAbsent: true }), serializeJson(contract), { createDirs: false });

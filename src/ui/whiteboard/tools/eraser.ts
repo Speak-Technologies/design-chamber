@@ -6,6 +6,8 @@
 
 import { createEraseSession, eraserRadius, strokesAt, type EraseSession } from '../../model/board/erase-model.ts';
 import { readStroke } from '../../../shared/board/ink/stroke.ts';
+import type { BoardItem } from '../../../shared/board/schema.ts';
+import { visibleItems } from '../../../shared/board/visible.ts';
 import type { Point } from '../../model/board/geometry.ts';
 import type { BoardPointer, BoardTool, BoardView } from '../render/board-view-types.ts';
 import type { ToolHost } from './tool-host.ts';
@@ -19,7 +21,11 @@ export const createEraserTool = (host: ToolHost): BoardTool => {
 
   const radiusFor = (kind: BoardPointer['kind'], v: BoardView): number => eraserRadius(v.camera().scale, kind);
 
-  const items = () => view.page()?.items ?? [];
+  /** What is on the board: a hidden drawing is not there to be rubbed out. */
+  const items = (): readonly BoardItem[] => {
+    const page = view.page();
+    return page === null ? [] : visibleItems(page);
+  };
 
   /** An outline round a stroke (screen px, in the host's accent), thicker than the line so it reads on any colour. */
   const outline = (ctx: CanvasRenderingContext2D, v: BoardView, id: string, alpha: number, dashed: boolean): void => {

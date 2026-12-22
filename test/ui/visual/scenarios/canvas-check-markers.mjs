@@ -6,20 +6,70 @@ const BADGE = '.dc-checks-badge';
 const MARK = '.dc-checkmark';
 const CARD = '.dc-checkcard';
 const COLOUR = '#b4532a';
+/** A token's dark value as a long formula, with markup in it that must stay words. */
+const DARK = 'color-mix(in srgb, <b>var(--ink)</b> 30%, light-dark(#111111, #eeeeee))';
 
 const finding = (code, screen, over = {}) => ({ code, file: `screens/${screen}.html`, screen, viewport: null, ...over });
 const EXTRA = [
   finding('ref-missing', 'home', { detail: 'assets/steam.png', selector: 'h1' }),
-  finding('system-colour-token', 'home', { params: { system: 'Ember', name: 'Home', colour: COLOUR, tokens: ['--accent'], fix: '--accent' } }),
+  finding('system-colour-token', 'home', { params: { system: 'Ember', name: 'Home', colour: COLOUR, tokens: ['--accent'], fix: '--accent', fixDark: DARK } }),
   finding('doc-title', 'checkout', { selector: '.not-in-this-screen' }),
 ];
+const NOTE = finding('token-hardcoded', 'home', { params: { count: 4, colour: COLOUR, fix: '--brand-500', fixDark: DARK } });
 
+// DC_CHECKS_ONLY=<regex of canvas, page, touch> limits the parts while iterating.
 export const run = async (helpers) => {
-  for (const theme of ['dark', 'light']) {
+  const wanted = (part) => !process.env.DC_CHECKS_ONLY || new RegExp(process.env.DC_CHECKS_ONLY).test(part);
+  for (const theme of wanted('canvas') ? ['dark', 'light'] : []) {
     await canvas(helpers, { surface: 'page', width: 1400, theme });
     await canvas(helpers, { surface: 'panel', width: 320, theme });
   }
-  await page(helpers, { theme: 'light' });
+  if (wanted('page')) await page(helpers, { theme: 'light' });
+  if (wanted('touch')) await touch(helpers, { theme: 'dark' });
+};
+
+/** A finger (tablet, coarse pointer): every marker is a 44 px target, and where two targets meet the nearer marker wins. */
+const touch = async ({ openPage, check, checkSoon, listReady, wallReady, thumbsReady }, { theme }) => {
+  const tag = `check-markers-touch-${theme}`;
+  const p = await openPage({ width: 1024, height: 768, surface: 'page', theme, label: tag, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+  console.log(tag);
+  await listReady(p);
+  await thumbsReady(p);
+  // Two small parts side by side, so their two markers can be brought close by zooming.
+  await p.route('GET /designs/:slug/render/chunk', { body: '<!doctype html><html><head><style>body{margin:0;height:800px;background:#fff}div{position:absolute;top:300px;width:60px;height:60px;background:#c7d2fe}#one{left:440px}#two{left:540px}</style></head><body><div id="one"></div><div id="two"></div></body></html>' });
+  await p.click('.dc-card[data-slug="coffee-subscription"] .dc-card-main');
+  await wallReady(p, 2);
+  await p.settle(600);
+  await p.host(`window.frames[0].__dcFake.checks.setExtra('coffee-subscription', ${JSON.stringify([finding('doc-title', 'home', { selector: '#one' }), finding('doc-lang', 'home', { selector: '#two' })])})`);
+  const pair = () =>
+    p.guest(`const all = [...doc.querySelectorAll('${MARK}')].map((el) => { const r = el.getBoundingClientRect(); return { name: el.getAttribute('aria-label'), edge: el.dataset.edge === 'true', x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      const one = all.findIndex((m) => !m.edge && m.name.includes('no <title>') && m.name.includes('home.html')); const two = all.findIndex((m) => !m.edge && m.name.includes('no lang') && m.name.includes('home.html'));
+      if (one < 0 || two < 0) return null; const [a, b] = [all[Math.min(one, two)], all[Math.max(one, two)]]; return { a, b, gap: Math.hypot(a.x - b.x, a.y - b.y) };`);
+  await checkSoon(() => p.guest(`return doc.querySelectorAll('${MARK}').length > 0`), `${tag}: markers show`);
+  let close = await pair();
+  for (let step = 0; step < 16 && !(close !== null && close.gap >= 26 && close.gap < 40); step += 1) {
+    const at = await p.guest(`const r = doc.querySelector('.dc-board iframe').getBoundingClientRect(); return { x: r.x + r.width * 0.39, y: r.y + r.height * 0.4 };`);
+    await p.wheel(at.x, at.y, 0, close !== null && close.gap >= 40 ? 40 : -40, { ctrl: true });
+    await p.settle(400);
+    close = await pair();
+  }
+  check(close !== null && close.gap >= 26 && close.gap < 40, `${tag}: two markers stand close (${close?.gap})`);
+  if (close === null) return;
+  const { a, b, gap } = close;
+  const expanded = (name) => p.guest(`return doc.querySelector('${MARK}[aria-label=${JSON.stringify(name)}]')?.getAttribute('aria-expanded') === 'true'`);
+  /** A point this far from `from`, towards (or with a minus, away from) `to`. */
+  const towards = (from, to, by) => ({ x: from.x + ((to.x - from.x) / gap) * by, y: from.y + ((to.y - from.y) / gap) * by });
+  await p.shot(`${tag}-1-close`);
+  // Outside the 24 px box, inside the 44 px target.
+  const out = towards(a, b, -18);
+  await p.tap(out.x, out.y);
+  await checkSoon(() => expanded(a.name), `${tag}: a tap just beside a marker opens it`);
+  await p.key('Escape');
+  await p.settle(600);
+  // Nearer the first one, but under the second one's target.
+  const near = towards(a, b, gap / 2 - 2);
+  await p.tap(near.x, near.y);
+  await checkSoon(() => expanded(a.name), `${tag}: between two markers the nearer one is pressed`);
 };
 
 const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbsReady }, { surface, width, theme }) => {
@@ -129,6 +179,9 @@ const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbs
   await p.waitFor(`return !!doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]')`, 'the token button');
   await p.shot(`${tag}-6-token-card`);
   check(await p.guest(`return doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]').textContent.trim() === 'Use --accent'`), `${tag}: the button names the token`);
+  const dark = await p.guest(`const button = doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]'); const line = button.closest('.dc-checkcard-item').querySelector('.dc-checkcard-dark'); if (!line) return null;
+    const r = line.getBoundingClientRect(); return { text: line.textContent, inside: line.children.length, below: r.top >= button.getBoundingClientRect().bottom - 1, lines: r.height / parseFloat(win.getComputedStyle(line).lineHeight) };`);
+  check(dark !== null && dark.text === `Dark mode value: ${DARK}` && dark.inside === 0 && dark.below && dark.lines > 0.9 && dark.lines < 2.2, `${tag}: one line under the button gives the dark value as words, two lines high at most (${JSON.stringify(dark)})`);
   await p.click(`${CARD} .oc-sdk-btn[title*="var("]`);
   await checkSoon(() => p.guest(`return [...doc.querySelectorAll('.dc-notices .oc-sdk-banner, .oc-sdk-banner')].some((el) => /Used --accent in \\d+ places? in Home\\./.test(el.textContent))`), `${tag}: the notice says what was done`);
   const sent = await p.routeLastBody('POST /designs/:slug/edits');
@@ -136,6 +189,30 @@ const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbs
   await p.shot(`${tag}-7-used`);
   await p.click('.oc-sdk-banner .oc-sdk-btn', { text: 'Undo' });
   await checkSoon(() => p.guest(`return [...doc.querySelectorAll('.oc-sdk-banner')].some((el) => el.textContent.includes('Undone'))`), `${tag}: Undo takes it back`);
+
+  // A colour of the design's own tokens.css is a note: it has no marker, so the Checks list carries the button.
+  const extra = (findings) => p.host(`window.frames[0].__dcFake.checks.setExtra('coffee-subscription', ${JSON.stringify(findings)})`);
+  await extra(EXTRA);
+  await p.settle(1500);
+  const before = await total();
+  await extra([...EXTRA, NOTE]);
+  await p.click(BADGE);
+  await p.waitFor('return !!doc.querySelector(".dc-checks-group summary")', 'the notes group');
+  await p.settle(400);
+  check((await total()) === before, `${tag}: a note still has no marker (${before}, then ${await total()})`);
+  await p.click('.dc-checks-group summary', { text: 'Notes' });
+  const ROW = '.dc-checks-item .oc-sdk-btn[title*="var("]';
+  await p.waitFor(`return !!doc.querySelector('${ROW}')`, 'the button on the note');
+  await p.settle(400);
+  await p.shot(`${tag}-9-note`);
+  const row = await p.guest(`const button = doc.querySelector('${ROW}'); const line = button.closest('.dc-checks-item').querySelector('.dc-checkcard-dark'); return { button: button.textContent.trim(), dark: line?.textContent ?? null };`);
+  check(row.button === 'Use --brand-500' && row.dark === `Dark mode value: ${DARK}`, `${tag}: the note names the token and its dark value (${JSON.stringify(row)})`);
+  await p.click(ROW);
+  await checkSoon(() => p.guest(`return !doc.querySelector('.dc-checks-panel') && [...doc.querySelectorAll('.oc-sdk-banner')].some((el) => /Used --brand-500 in /.test(el.textContent))`), `${tag}: one press uses the token, closes the list and says so`);
+  const noted = await p.routeLastBody('POST /designs/:slug/edits');
+  check(noted?.op === 'use-token' && noted.screen === 'home' && noted.colour === COLOUR && noted.token === '--brand-500' && typeof noted.base === 'string', `${tag}: with the same request as the card (${JSON.stringify(noted)})`);
+  await p.click('.oc-sdk-banner .oc-sdk-btn', { text: 'Undo' });
+  await checkSoon(() => p.guest(`return [...doc.querySelectorAll('.oc-sdk-banner')].some((el) => el.textContent.includes('Undone'))`), `${tag}: and Undo takes it back`);
 
   // Show on the wall: off hides them, is remembered, on brings them back.
   const openChecks = async () => {
@@ -168,7 +245,7 @@ const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbs
 };
 
 /** A page design: the frame fills the stage, so there is no zoom; the markers follow the frame's scroll. */
-const page = async ({ openPage, checkSoon, listReady, wallReady, thumbsReady }, { theme }) => {
+const page = async ({ openPage, check, checkSoon, listReady, wallReady, thumbsReady }, { theme }) => {
   const tag = `check-markers-pagedesign-${theme}`;
   // A short window, so the page has somewhere to scroll.
   const p = await openPage({ width: 1400, height: 560, surface: 'page', theme, label: tag });
@@ -198,4 +275,15 @@ const page = async ({ openPage, checkSoon, listReady, wallReady, thumbsReady }, 
   await p.click(MARK);
   await checkSoon(async () => (await p.guest(`return doc.querySelector('${MARK}')?.dataset.edge === 'false'`)) === true, `${tag}: pressing the pin scrolls the page back to its element`);
   await p.shot(`${tag}-4-back`);
+
+  // The ring round the part the marker picked goes with it when the page scrolls.
+  const ringTop = () => p.guest(`const el = [...doc.querySelectorAll('.dc-board .dc-selected')].find((one) => !one.hidden); return el ? Math.round(el.getBoundingClientRect().y) : null;`);
+  await checkSoon(async () => (await ringTop()) !== null, `${tag}: the part is ringed`);
+  await p.settle(600);
+  const [ringWas, markWas] = [await ringTop(), await top()];
+  await p.wheel(at.x, at.y, 0, 60);
+  await p.settle(700);
+  const [ringNow, markNow] = [await ringTop(), await top()];
+  check(ringWas !== null && ringNow !== null && ringWas - ringNow >= 40, `${tag}: the ring moves with the page (${ringWas} -> ${ringNow}, marker ${markWas} -> ${markNow})`);
+  await p.shot(`${tag}-5-ring`);
 };

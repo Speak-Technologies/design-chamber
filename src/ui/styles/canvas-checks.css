@@ -55,6 +55,17 @@
   outline-offset: 1px;
 }
 
+/* A finger gets 44 px, as the Checks badge does. Where two targets meet, the press goes to the nearer marker (feature-check-markers.ts). */
+[data-dc-pointer='coarse'] .dc-checkmarks .dc-checkmark::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  height: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  transform: translate(-50%, -50%);
+}
+
 .dc-checkmark-glyph {
   display: inline-flex;
 }
@@ -154,6 +165,23 @@
   font-size: 0.8125rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+.dc-checkcard-dark {
+  display: -webkit-box;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A note's Use --token in the Checks list: as wide as its words. */
+.dc-checks-item > .oc-sdk-btn {
+  align-self: flex-start;
 }
 
 .dc-checkcard-foot {

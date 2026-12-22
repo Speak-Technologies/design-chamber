@@ -232,6 +232,8 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     const active = el.ownerDocument.activeElement;
     opener = active instanceof HTMLElement && active !== el.ownerDocument.body && !el.contains(active) ? active : null;
     el.hidden = !available;
+    // A short window or a touch screen: the field, Send and close share one row, so the canvas keeps its room.
+    el.toggleAttribute('data-compact', currentDevice().coarse || el.ownerDocument.defaultView?.matchMedia('(max-height: 620px)').matches === true);
     fit();
     paint();
     if (available) enterMotion(el, 'pop', origin(), box);

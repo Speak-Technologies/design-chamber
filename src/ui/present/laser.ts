@@ -7,7 +7,7 @@ import { h } from '../components/dom.ts';
 import { LASER_TRAIL_MS, trailOf, type LaserPoint } from '../model/laser-model.ts';
 
 export type Laser = {
-  /** L went down; `release` when it comes up. Letting go leaves it on if the button turned it on too. */
+  /** L went down; `release` when it comes up. Letting go leaves it on if the button had turned it on. */
   hold: () => void;
   release: () => void;
   /** The bar's button. */
@@ -162,9 +162,11 @@ export const createLaser = (stage: HTMLElement, options: { onChange: (active: bo
   return {
     hold: () => change(() => (held = true)),
     release,
+    // The button shows the laser as on, so a press then puts it away: also after a hold whose key-up never came.
     toggle: () =>
       change(() => {
-        latched = !latched;
+        latched = !active();
+        held = false;
       }),
     off: () =>
       change(() => {

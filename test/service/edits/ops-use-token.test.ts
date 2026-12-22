@@ -93,6 +93,17 @@ describe('op use-token', () => {
     assert.deepEqual(await readFile(rig.tmp.at(`shop/${HOME_REL}`)), Buffer.from(HOME, 'utf8'));
   });
 
+  test('rules that show only in dark keep every byte, and the offer names the dark value', async (t) => {
+    const dark = `@media (prefers-color-scheme: dark) {\r\n  .a { color: ${HEX}; }\r\n}\r\n[data-theme="dark"] .a { color: ${HEX} }`;
+    const rig = await setup(t, { [HOME_REL]: screen(HEX, { css: dark }) });
+    const found = (await runStaticChecks(rig.tmp.at('shop'), 30_000)).findings.find((one) => one.params?.fix !== undefined);
+    assert.deepEqual([found?.params?.fix, found?.params?.fixDark], [TOKEN, '#58a6ff']);
+    assert.equal((await use(rig)).edit.label, 'Used --brand-500 in 4 places in Home.');
+    assert.equal(await rig.tmp.read(`shop/${HOME_REL}`), screen(`var(${TOKEN})`, { css: dark }));
+    assert.deepEqual(await offers(rig), [], 'the dark places are not offered');
+    await assert.rejects(use(rig), rejectsWith('invalid', TOKEN_NO_PLACE_MESSAGE));
+  });
+
   test('pressed twice, or the agent wrote meanwhile: the second is stale and nothing is saved', async (t) => {
     const rig = await setup(t);
     const base = sha256(HOME);
