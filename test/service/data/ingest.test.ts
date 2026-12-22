@@ -2,10 +2,12 @@
 // files, approvals made through the real routes, and rows files an agent could leave. No chat is started, no model asked.
 //
 // Mutations that must turn these red (each was run, see the T17 report): remove a file without checking that it is
-// unchanged; read a rows file through a link; use a held file without its check value.
+// unchanged; read a rows file through a link; use a held file without its check value; keep rows without looking again at
+// the decision while live.json is written; call rows of another text fresh; let a refused file end a run at work.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { access, mkdir, readFile, symlink, truncate, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -17,9 +19,11 @@ import type { DataLive, LiveSource, SourceKind } from '../../../src/shared/data/
 import { FAKE_LIVE_SENTENCES } from '../../../src/guest/fakes/data-live.ts';
 import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import type { HostCalls, TurnEventType } from '../../../src/service/context.ts';
+import { approvalCounterPath } from '../../../src/service/data/approval-counter.ts';
 import { HASH_CHANGED } from '../../../src/service/data/approvals.ts';
 import { createIngest, HELD_CHANGED, HELD_FOR_VALUES, HELD_GONE, HELD_TOO_LONG, INCOMPLETE_MS, type IngestService } from '../../../src/service/data/ingest.ts';
 import type { TurnEvent } from '../../../src/service/turn-events.ts';
+import { OTHER_ROWS } from '../../../src/service/data/page.ts';
 import { serveData, sha256, SLUG, type DataRig } from './data-fixtures.ts';
 
 type AgentSource = Extract<LiveSource, { kind: 'agent' }>;
@@ -220,6 +224,59 @@ test('a decision changed while the file was being read is the one that counts', 
   assert.deepEqual([await kept(edited.rig), (await liveOf(edited.rig)).held.orders?.reason], [null, 'changed-query']);
 });
 
+test('a decision another service writes while the rows are being saved is the one that counts', async (t) => {
+  const r = await ingestRig(t);
+  await r.drop(rowsOf());
+  await r.look();
+  const files = [chamber(r.rig, 'live.json'), approvalCounterPath(r.rig.keyFile)];
+  const read = () => Promise.all(files.map((file) => readFile(file)));
+  const write = (contents: Buffer[]): void => files.forEach((file, at) => writeFileSync(file, contents[at] ?? ''));
+  const approved = await read();
+  await decide(r.rig, ['orders'], 'decline');
+  const declined = await read();
+  write(approved);
+  const file = await r.drop(rowsOf({ rows: [['EU', 9]] }));
+  // The clock is first asked when the judged rows are about to be written.
+  const { now } = r.clock;
+  let swapped = false;
+  Object.defineProperty(r.clock, 'now', {
+    get: () => {
+      if (!swapped) write(declined);
+      swapped = true;
+      return now;
+    },
+  });
+  await r.look();
+  const live = await liveOf(r.rig);
+  assert.deepEqual([swapped, await kept(r.rig), live.approvals.orders?.decision, live.held, await exists(file)], [true, [['EU', 1], ['US', 2]], 'declined', {}, true]);
+  assert.equal((await viewOf(r.rig)).status, 'declined');
+  await r.look();
+  assert.deepEqual([await kept(r.rig), (await liveOf(r.rig)).held.orders?.reason], [[['EU', 1], ['US', 2]], 'declined']);
+});
+
+test('approving a source never makes rows of another text, or of none, look approved', async (t) => {
+  const salaries = agentSet('orders', { query: OTHER.text });
+  const moved = await ingestRig(t, { datasets: [salaries], approve: [] });
+  await moved.drop(rowsOf({ queryHash: canonicalSource(source({ query: OTHER.text })).hash }));
+  await moved.look();
+  assert.equal((await viewOf(moved.rig)).status, 'not-approved');
+  await writeFile(path.join(moved.rig.dir, 'data.json'), JSON.stringify(definition([agentSet()])));
+  await decide(moved.rig, ['orders'], 'approve');
+
+  const silent = await ingestRig(t, { approve: [] });
+  await silent.drop(rowsOf({ queryHash: undefined }));
+  await silent.look();
+  await decide(silent.rig, ['orders'], 'approve');
+
+  for (const { rig, look, drop } of [moved, silent]) {
+    const view = await viewOf(rig);
+    assert.deepEqual([view.approval, view.status, view.reason], ['approved', 'stale', OTHER_ROWS]);
+    await drop(rowsOf());
+    await look();
+    assert.deepEqual([(await viewOf(rig)).status, (await viewOf(rig)).reason], ['fresh', null]);
+  }
+});
+
 const NO_LINKS = { skip: process.platform === 'win32' ? 'needs symlinks' : false };
 
 test('nothing is read or removed through a link: the file, its CSV, the folder, or what is no file', NO_LINKS, async (t) => {
@@ -414,6 +471,7 @@ test('held rows of another query can be used once: the text read is named, and t
   assert.equal(answer.status, 200, answer.text);
   const live = await liveOf(r.rig);
   assert.deepEqual([await shown(r.rig), live.held, live.approvals.orders?.hash], [[['XX', 5]], {}, HASH]);
+  assert.deepEqual([(await viewOf(r.rig)).status, (await viewOf(r.rig)).reason], ['stale', OTHER_ROWS]);
   assert.equal(await exists(chamber(r.rig, 'held', 'orders.json')), false);
   const again = await hold(r.rig, hash, 'approve');
   assert.deepEqual([again.status, messageOf(again)], [404, HELD_GONE]);
@@ -493,31 +551,45 @@ test('rows left while the service was off are read when it starts, and new ones 
   assert.deepEqual(rig.events.filter((event) => event.kind === 'files'), [], 'rows arriving are not the agent writing');
 });
 
-test('a refresh through the agent, end to end: the chat is asked, its rows file is read, and the run is done', async (t) => {
+/** The service with a fake OpenChamber chat: nothing is started and no model is asked. */
+const chatRig = async (t: TestContext, set: ReturnType<typeof agentSet>) => {
   let heard: (event: TurnEvent) => void = () => assert.fail('nobody listens');
+  let say: (slug: string) => void = () => assert.fail('nobody listens');
   const prompts: string[] = [];
+  const chat = { busy: false };
   const hostCalls: HostCalls = {
     setInstructions: async () => 'unavailable',
     setMark: async () => 'unavailable',
     startSession: async ({ prompt }) => (prompts.push(prompt), { code: 'started', sessionId: 'ses_1' }),
     sendToSession: async (_id, prompt) => (prompts.push(prompt), 'sent'),
-    sessionStatus: async () => (busy ? 'busy' : 'idle'),
+    sessionStatus: async () => (chat.busy ? 'busy' : 'idle'),
     stopSession: async () => 'stopped',
   };
-  let busy = false;
-  const rig = await serveData(t, { definition: definition([agentSet()]), files: {}, kinds: KINDS, hostCalls, turns: { onSession: (listener) => ((heard = listener), () => undefined) } });
+  const rig = await serveData(t, { definition: definition([set]), files: {}, kinds: KINDS, hostCalls, turns: { onSession: (listener) => ((heard = listener), () => undefined) }, drops: { onIncoming: (listener) => ((say = listener), () => undefined), ready: async () => undefined } });
   await ensureArtifactStore(rig.ctx).patch(SLUG, { projectDirectory: '/home/you/shop' });
   await decide(rig, ['orders'], 'approve');
-  const event = (type: TurnEventType): void => heard({ id: 'evt', type, at: Date.now(), session: { id: 'ses_1', parentId: null }, project: { directory: '/home/you/shop' }, linked: [] });
-  const refresh = async (): Promise<string> => {
-    const answer = await rig.call('POST', `/data/${SLUG}/refresh`, { reason: 'click', datasets: ['orders'] });
-    assert.equal(answer.status, 200, answer.text);
-    const id = (answer.json as RefreshResponse).runs[0]?.id;
-    assert.ok(id, answer.text);
-    await until('the message', async () => prompts.at(-1)?.includes(id) === true && (await state(id)) === 'running');
-    return id;
+  const entry = async (id: string) => ((await rig.call('GET', `/data/${SLUG}/refresh`)).json as RefreshResponse).runs.find((run) => run.id === id)?.datasets[0];
+  const state = async (id: string): Promise<string | undefined> => (await entry(id))?.state;
+  return {
+    rig,
+    chat,
+    entry,
+    state,
+    changed: () => say(SLUG),
+    event: (type: TurnEventType): void => heard({ id: 'evt', type, at: Date.now(), session: { id: 'ses_1', parentId: null }, project: { directory: '/home/you/shop' }, linked: [] }),
+    refresh: async (more: Record<string, unknown> = {}): Promise<string> => {
+      const answer = await rig.call('POST', `/data/${SLUG}/refresh`, { reason: 'click', datasets: ['orders'], ...more });
+      assert.equal(answer.status, 200, answer.text);
+      const id = (answer.json as RefreshResponse).runs[0]?.id;
+      assert.ok(id, answer.text);
+      await until('the message', async () => prompts.at(-1)?.includes(id) === true && (await state(id)) === 'running');
+      return id;
+    },
   };
-  const state = async (id: string): Promise<string | undefined> => ((await rig.call('GET', `/data/${SLUG}/refresh`)).json as RefreshResponse).runs.find((run) => run.id === id)?.datasets[0]?.state;
+};
+
+test('a refresh through the agent, end to end: the chat is asked, its rows file is read, and the run is done', async (t) => {
+  const { rig, chat, state, event, refresh } = await chatRig(t, agentSet());
 
   const first = await refresh();
   await rig.tmp.write(`${SLUG}/incoming/orders.json`, JSON.stringify(rowsOf({ run: first, startedBy: 'refresh' })));
@@ -527,14 +599,43 @@ test('a refresh through the agent, end to end: the chat is asked, its rows file 
 
   // While the agent is still at work and the watcher says nothing, the expected file is looked at every 3 seconds.
   const second = await refresh();
-  busy = true;
+  chat.busy = true;
   await rig.tmp.write(`${SLUG}/incoming/orders.json`, JSON.stringify(rowsOf({ run: second, rows: [['EU', 3]] })));
   await until('the second run is done', async () => (await state(second)) === 'done', 10_000);
   assert.deepEqual(await shown(rig), [['EU', 3]]);
   event('turn-finished');
-  busy = false;
+  chat.busy = false;
 
   const third = await refresh();
   event('turn-finished');
   await until('the run without rows fails', async () => (await state(third)) === 'failed');
+});
+
+test('rows written before their CSV are judged by the values asked for: a refused file ends nothing while the agent is at work', async (t) => {
+  const params = [{ name: 'region', type: 'text' as const, default: 'EU' }];
+  const { hash } = canonicalSource(source({ params }));
+  const { rig, state, entry, changed, event, refresh } = await chatRig(t, agentSet('orders', { params }));
+  const json = (run: string) => rig.tmp.write(`${SLUG}/incoming/orders.json`, JSON.stringify(rowsOf({ run, queryHash: hash, params: { region: 'US' }, rows: undefined, rowsFile: 'orders.csv' })));
+  const refusals = async (): Promise<number> => (await liveOf(rig)).history.filter((line) => line.what === 'failed').length;
+
+  const first = await refresh({ params: { region: 'US' } });
+  await json(first);
+  changed();
+  await until('the refusal', async () => (await refusals()) === 1);
+  assert.deepEqual([await state(first), (await viewOf(rig)).status], ['running', 'refreshing']);
+  await rig.tmp.write(`${SLUG}/incoming/orders.csv`, 'region,revenue\nUS,5\n');
+  changed();
+  await until('the run is done', async () => (await state(first)) === 'done');
+  assert.deepEqual([await shown(rig), (await viewOf(rig)).status, (await liveOf(rig)).held], [[['US', 5]], 'fresh', {}]);
+  event('turn-finished');
+
+  // The CSV never comes: the turn's end says why the file was refused, once.
+  const second = await refresh({ params: { region: 'US' } });
+  await json(second);
+  changed();
+  await until('the next refusal', async () => (await refusals()) === 2);
+  event('turn-finished');
+  await until('the run fails', async () => (await state(second)) === 'failed');
+  assert.match(String((await entry(second))?.message), /orders\.csv, which isn't there/);
+  assert.deepEqual([await refusals(), (await viewOf(rig)).status, (await viewOf(rig)).reason], [2, 'failed', (await entry(second))?.message]);
 });

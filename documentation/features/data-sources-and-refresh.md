@@ -109,11 +109,16 @@ The agent writes its rows to `incoming/<source>.json` in the page's folder, with
 | The rows | What happens |
 |---|---|
 | Name the approved query, which the page still uses, with the values that were asked for | They replace the old rows |
-| Come from a source you never decided about | Shown, marked "Not approved for refresh." Nothing is approved |
+| Come from a source you never decided about | Shown, marked "Not approved for refresh." Nothing is approved, and approving the source later doesn't vouch for them (below) |
 | Name another query, no query, a declined one, or other values | Held for you. The old rows stay |
 | Are for a web address or an unknown source, lack a column, or can't be read | Refused. The source says why |
 | Answer a refresh you stopped in the last hour | Thrown away |
 
+- **Approving a source doesn't vouch for the rows it already has.** Rows of any other text than the approved one, or that name no
+  query, read as out of date: "These rows did not come from the approved text. Refresh to load them again." The same goes for
+  held rows you used from another query, and for a web address you changed and approved without loading it.
+- **A refused file doesn't end a refresh** while the agent is still at work: it may write the CSV or a better file next, and that
+  is judged by the values you asked for. When the turn ends, the source says why its last file was refused.
 - **Afterwards.** A file that was kept, held or thrown away is removed, unless newer rows were written meanwhile: those are
   read next. A CSV goes too when it is named after its source. A refused file stays, and is read again when it, its CSV or
   `data.json` changes.
