@@ -153,11 +153,11 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
 
   const paintFileMeta = (next: File, state: PreviewState | null): void => {
     const base = fileSize(next.size, locale);
-    if (format !== 'xlsx' || state?.kind === 'refused') {
+    if (format !== 'xlsx' || (state?.kind === 'refused' && state.sheets === null)) {
       fileMeta.textContent = base;
       return;
     }
-    if (state?.kind === 'ready' && state.sheets !== null) {
+    if ((state?.kind === 'ready' || state?.kind === 'refused') && state.sheets !== null) {
       fileMeta.textContent = `${base} · ${plural(state.sheets.length, 'sheet', 'sheets')}`;
       return;
     }
@@ -171,7 +171,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
     if (file === null) title = 'Add a file first';
     else if (preview === null) title = format === 'xlsx' ? (previewStalled ? 'Choose the file again to read the workbook' : 'Wait for the workbook preview first') : '';
     else if (state?.kind === 'reading') title = 'Wait for the preview first';
-    else if (state?.kind === 'refused') title = 'This file can’t be added as it is. Choose another.';
+    else if (state?.kind === 'refused') title = state.sheets === null ? 'This file can’t be added as it is. Choose another.' : 'This sheet can’t be added. Pick another.';
     start.set({ disabled: !ready || starting, title });
   };
 
@@ -206,11 +206,31 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
       const slug = made.slug;
       if (slug === null) return;
       line.clear();
+      let sending: Promise<string | null> | null = null;
+      /** The staged workbook, sent again when a refused add used it up. */
+      const upload = (): Promise<string | null> => {
+        if (made.uploadId !== null) return Promise.resolve(made.uploadId);
+        sending ??= line
+          .send(next)
+          .then((id) => {
+            if (mine !== previewSeq || closed) {
+              if (id !== null) void freeUpload(id);
+              return null;
+            }
+            if (id !== null) line.clear();
+            made.uploadId = id;
+            return id;
+          })
+          .finally(() => {
+            sending = null;
+          });
+        return sending;
+      };
       const active = mountImportPreview({
         file: next,
         format: nextFormat,
         layout,
-        xlsx: { slug, uploadId },
+        xlsx: { slug, upload },
         onState: (state) => {
           if (mine !== previewSeq) return;
           paintFileMeta(next, state);

@@ -1582,15 +1582,18 @@ export type DataPictureResponse = { svg: string; asOf: IsoDate | null; title: st
  */
 export type ApprovedWebAddress = Pick<WebSource, 'url' | 'format' | 'jsonPath'> & { hash: string; allowLoopback?: boolean };
 /** Route 6: exactly one of `uploadId`, `dataset` and `web`. With `web` the service fetches the address once. */
-export type DataPreviewBody = { uploadId?: string; dataset?: DataId; web?: ApprovedWebAddress; read?: ReadOptions; sheet?: string };
+export type DataPreviewBody = { uploadId?: string; dataset?: DataId; web?: ApprovedWebAddress; read?: ReadOptions; sheet?: string; columns?: { name: string; type: ColumnType }[] };
 export type DataPreviewResponse = {
   refused: string | null;
   encoding: string;
   delimiter: string | null;
   header: boolean;
+  /** False when nothing showed whether the first row is the column names, so the preview asks. */
+  headerSure: boolean;
   decimal: '.' | ',';
   dateOrder: 'dmy' | 'mdy' | 'ymd' | null;
-  sheets: { name: string; hidden: boolean }[] | null;
+  /** `rows` are data rows (no header row) and `columns` their width; null when the sheet doesn't say. */
+  sheets: { name: string; hidden: boolean; rows: number | null; columns: number | null }[] | null;
   columns: { name: string; type: ColumnType; bad: number }[];
   /** ≤ `DATA_PREVIEW_ROWS`, as text. */
   rows: string[][];
@@ -1604,8 +1607,8 @@ export type DataPreviewResponse = {
  * data.json, its approval is recorded, and the staged rows are its first load.
  */
 export type AddDataSourceBody = { uploadId: string; name: string; read: ReadOptions; sheet?: string; columns: { name: string; type: ColumnType }[]; baseSha: string; web?: ApprovedWebAddress };
-/** Route 8: the old file goes to `.trash`. */
-export type ReplaceDataSourceBody = { uploadId: string };
+/** Route 8: the old file goes to `.trash`. `sheet`: the workbook sheet to read now, when the stored one is gone. */
+export type ReplaceDataSourceBody = { uploadId: string; sheet?: string };
 /** Route 9: the file goes to `.trash` and the dataset leaves data.json. */
 export type RemoveDataSourceBody = { baseSha: string };
 export type RemoveDataSourceResponse = { undoId: string };

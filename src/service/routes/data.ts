@@ -52,7 +52,7 @@ import { CACHE_AGES, readLive, writeLive } from '../data/live.ts';
 import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, type PageFiles } from '../data/page.ts';
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
-import { addSource, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, sheetNameOf, undoRemove, type SourceDeps } from '../data/sources.ts';
+import { addSource, columnHintsOf, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, sheetNameOf, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { editData } from '../data/edits.ts';
 import { patchSaved, undoSaved } from '../data/saved.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
@@ -324,18 +324,19 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
 
   router.on('POST /data/:slug/sources/preview', async ({ params, body }): Promise<DataPreviewResponse> => {
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['uploadId', 'dataset', 'read', 'sheet', 'name']);
+    const input = bodyOf(body, ['uploadId', 'dataset', 'read', 'sheet', 'name', 'columns']);
     if ((input.uploadId === undefined) === (input.dataset === undefined)) throw new ApiError('bad-request', 'Preview an upload or one of the page\'s sources, one of the two.');
     const sheet = sheetNameOf(input.sheet);
     const read = readOptionsOf(input.read);
+    const columns = columnHintsOf(input.columns);
     const uploadId = input.uploadId;
     if (uploadId !== undefined && (typeof uploadId !== 'string' || !UPLOAD_ID_PATTERN.test(uploadId))) throw new ApiError('not-found', 'That upload is gone or has expired. Add the file again.');
     const dataset = input.dataset === undefined ? undefined : idOf(input.dataset, 'dataset');
     const name = typeof input.name === 'string' && input.name.length <= 255 ? input.name : 'data.csv';
     const order = await service().dateOrder();
-    if (typeof uploadId === 'string') return previewUpload(service().staged, uploadId, read, name, order, sheet);
+    if (typeof uploadId === 'string') return previewUpload(service().staged, uploadId, read, name, order, sheet, columns);
     // Safe: exactly one of the two is set (checked above), and it is not the upload.
-    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order, sheet);
+    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order, sheet, columns);
   });
 
   router.on('POST /data/:slug/sources', async ({ params, body }): Promise<DataPageResponse> => {
@@ -348,8 +349,8 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
   router.on('POST /data/:slug/sources/:dataset/replace', async ({ params, body }): Promise<DataPageResponse> => {
     assertDataId(params.dataset);
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['uploadId']);
-    await replaceSource(sourceDeps(), item.slug, item.dir, params.dataset, { uploadId: input.uploadId });
+    const input = bodyOf(body, ['uploadId', 'sheet']);
+    await replaceSource(sourceDeps(), item.slug, item.dir, params.dataset, { uploadId: input.uploadId, sheet: input.sheet });
     return pageNow(item);
   });
 

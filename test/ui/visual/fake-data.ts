@@ -70,6 +70,7 @@ export type FakeDataHooks = {
   /** Every data-file upload chunk takes this long (ms): the progress line and Stop stay up. 0 lets them through. */
   slowUploads: (ms: number) => void;
   /** The next `n` source adds (and replaces) are refused with `message`. */
+  failPreviews: (n: number) => void;
   failAdds: (n: number, message?: string) => void;
   /** Every `POST /artifacts` for a data page takes this long (ms) before it answers: the page is made at the end. */
   slowCreates: (ms: number) => void;
@@ -110,7 +111,7 @@ const afterChange = (result: PartResult, change: AgentChange | undefined): PartR
 export type FakeDataLog = {
   uploads: { id: string; total: number; chunks: number; deleted: boolean; used: boolean }[];
   adds: { slug: string; name: string; uploadId: string; read: unknown; columns: { name: string; type: string }[]; sheet?: string }[];
-  replaces: { slug: string; dataset: string; uploadId: string }[];
+  replaces: { slug: string; dataset: string; uploadId: string; sheet?: string }[];
   removes: { slug: string; dataset: string }[];
   undos: string[];
   creates: { title: string; brief: string }[];
@@ -130,7 +131,19 @@ type FakeSheet = {
   rows: number;
   columns: { name: string; type: ColumnType }[];
   preview: string[][];
+  /** Nothing shows whether the first row is the column names (all text): `preview` is what follows that row. */
+  unsure?: boolean;
 };
+
+const COVER_BOOK: FakeSheet[] = [
+  { name: 'Cover', hidden: false, rows: 0, columns: [], preview: [] },
+  { name: 'Data', hidden: false, rows: 1, columns: [{ name: 'name', type: 'text' }], preview: [['alpha']] },
+];
+const PEOPLE_BOOK: FakeSheet[] = [
+  { name: 'People', hidden: false, rows: 2, unsure: true, columns: [{ name: 'Ada', type: 'text' }, { name: 'London', type: 'text' }], preview: [['Grace', 'Leeds'], ['Edith', 'York']] },
+];
+const DEC_BOOK: FakeSheet[] = [{ name: 'Dec', hidden: false, rows: 1, columns: [{ name: 'month', type: 'text' }], preview: [['2026-12']] }];
+const bookFor = (name: string): FakeSheet[] => (/one-sheet/i.test(name) ? ONE_SHEET_BOOK : /cover/i.test(name) ? COVER_BOOK : /people/i.test(name) ? PEOPLE_BOOK : /dec/i.test(name) ? DEC_BOOK : ORDERS_BOOK);
 
 const ORDERS_BOOK: FakeSheet[] = [
   {
@@ -198,6 +211,7 @@ const refusedPreview = (message: string, sheets: DataPreviewResponse['sheets'] =
   encoding: 'utf-8',
   delimiter: null,
   header: true,
+  headerSure: true,
   decimal: '.',
   dateOrder: null,
   sheets,
@@ -207,7 +221,7 @@ const refusedPreview = (message: string, sheets: DataPreviewResponse['sheets'] =
 });
 
 const sheetsOf = (book: FakeSheet[]): DataPreviewResponse['sheets'] =>
-  book.map(({ name, hidden, rows, columns }) => ({ name, hidden, rows, columns: columns.length })) as unknown as DataPreviewResponse['sheets'];
+  book.map(({ name, hidden, rows, columns }) => ({ name, hidden, rows: columns.length === 0 ? null : rows, columns: columns.length === 0 ? null : columns.length }));
 
 /** A small deterministic generator, so every run draws the same numbers. */
 const seeded = (seed: number): (() => number) => {
@@ -708,20 +722,32 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const name = body.name ?? 'book.xlsx';
       if (!/\.xlsx$/i.test(name)) return refusedPreview("This file isn't a workbook.");
       if (/broken/i.test(name)) return refusedPreview("This isn't an Excel workbook Design Chamber can read. Save it as CSV first, then add it.");
-      const book = /one-sheet/i.test(name) ? ONE_SHEET_BOOK : ORDERS_BOOK;
+      const book = bookFor(name);
+      if (previewFailures > 0) {
+        previewFailures -= 1;
+        throw new ServiceError('conflict', 'The file changed while it was read.');
+      }
       const chosenName = body.sheet ?? book.find((sheet) => !sheet.hidden)?.name ?? book[0]?.name;
       const sheet = book.find((one) => one.name === chosenName);
       if (sheet === undefined) return refusedPreview("The sheet this data came from isn't in the file any more. Pick a sheet.", sheetsOf(book));
+      if (sheet.columns.length === 0) return refusedPreview('This file has no rows, so there is nothing to add.', sheetsOf(book));
+      const asData = sheet.unsure === true && body.read?.header === false;
+      const names = asData ? sheet.columns.map((_, n) => `Column ${n + 1}`) : sheet.columns.map((column) => column.name);
+      const previewRows = asData ? [sheet.columns.map((column) => column.name), ...sheet.preview] : sheet.preview;
       return {
         refused: null,
         encoding: 'utf-8',
         delimiter: null,
-        header: true,
+        header: !asData,
+        headerSure: sheet.unsure !== true || body.read?.header !== undefined,
         decimal: '.',
         dateOrder: null,
         sheets: sheetsOf(book),
-        columns: sheet.columns.map((column) => ({ name: column.name, type: column.type, bad: 0 })),
-        rows: sheet.preview.slice(0, DATA_PREVIEW_ROWS),
+        columns: sheet.columns.map((column, at) => {
+          const type = body.columns?.find((one) => one.name === names[at])?.type ?? column.type;
+          return { name: names[at] ?? '', type, bad: type === 'number' ? previewRows.filter((row) => Number.isNaN(Number(row[at]))).length : 0 };
+        }),
+        rows: previewRows.slice(0, DATA_PREVIEW_ROWS),
         duplicateNames: [],
       } satisfies DataPreviewResponse;
     },
@@ -750,9 +776,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
       const id = req.params.dataset ?? '';
-      const body = req.body as { uploadId: string };
+      const body = req.body as { uploadId: string; sheet?: string };
       const upload = takeUpload(body.uploadId);
-      log.replaces.push({ slug, dataset: id, uploadId: body.uploadId });
+      log.replaces.push({ slug, dataset: id, uploadId: body.uploadId, ...(body.sheet === undefined ? {} : { sheet: body.sheet }) });
       await wait();
       refuseIfAsked();
       const at = page.datasets.findIndex((d) => d.id === id);
@@ -798,6 +824,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   let undoN = 0;
   let slowChunk = 0;
   let addFailures = 0;
+  let previewFailures = 0;
   let addFailMessage = 'The service couldn’t read the file.';
   let createFailures = 0;
   const log: FakeDataLog = { uploads: [], adds: [], replaces: [], removes: [], undos: [], creates: [], prompts: [] };
@@ -834,6 +861,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       uploadN += 1;
       const uploadId = `u_fakedata${String(uploadN).padStart(8, '0')}`;
       const body = req.body as CreateUploadBody;
+      // One data file is staged at a time, as the service holds it.
+      if ([...uploads.values()].some((upload) => !upload.deleted && !upload.used)) throw new ServiceError('conflict', 'Another data file is still uploading. Wait a moment and try again.');
       uploads.set(uploadId, { total: body.total, received: 0, chunks: 0, deleted: false, used: false });
       logUpload(uploadId);
       return { uploadId };
@@ -959,6 +988,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   };
 
   const hooks: FakeDataHooks = {
+    failPreviews: (n: number) => {
+      previewFailures = n;
+    },
     seed: () => {
       if (pages.size > 0) return;
       add('store-performance', 'Store performance', { definition: storeDefinition, results: storeResults });

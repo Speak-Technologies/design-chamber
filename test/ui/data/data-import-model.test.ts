@@ -317,9 +317,10 @@ describe('the workbook sheets', () => {
       encoding: 'utf-8',
       delimiter: null,
       header: true,
+      headerSure: true,
       decimal: '.' as const,
       dateOrder: null,
-      sheets: sheets.map(({ name, hidden }) => ({ name, hidden })),
+      sheets,
       columns: [
         { name: 'date', type: 'date' as const, bad: 0 },
         { name: 'amount', type: 'number' as const, bad: 0 },
@@ -334,6 +335,13 @@ describe('the workbook sheets', () => {
     assert.equal(columnsToAdd(table)[1]?.type, 'money');
     const one = xlsxPreview(response, NO_CHOICES, { name: 'Orders', hidden: false, rows: 1, columns: 2 });
     assert.equal(one.view.caption, 'All 1 row in the sheet.');
+  });
+
+  test('a workbook asks about its header when the service had no evidence', () => {
+    const response = { refused: null, encoding: 'utf-8', delimiter: null, header: true, headerSure: false, decimal: '.' as const, dateOrder: null, sheets: null, columns: [{ name: 'Ada', type: 'text' as const, bad: 0 }], rows: [['Grace']], duplicateNames: [] };
+    assert.equal(xlsxPreview(response, NO_CHOICES, null).view.askHeader, true);
+    assert.equal(xlsxPreview({ ...response, headerSure: true }, NO_CHOICES, null).view.askHeader, false);
+    assert.equal(xlsxPreview(response, withChoice(NO_CHOICES, 'header', true), null).view.askHeader, false);
   });
 });
 

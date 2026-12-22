@@ -10,7 +10,7 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
 release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
 answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
-a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). Filters, saved rows and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). See "Wired and fake" below.
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). Filters and saved rows are Phase 5 too (owner, 2026-12-21); XLSX import (PR 6c) is built. See "Wired and fake" below.
 
 ## What the user sees
 
@@ -244,10 +244,14 @@ sentence instead of the table, and Add is off with the reason on hover. While it
 drawn in grey.
 
 **Workbooks.** An XLSX file goes up to the service first and is previewed by `POST /data/:slug/sources/preview`:
-**Which sheet?** lists the workbook's sheets, visible ones first, hidden ones marked ("Hidden"), and the picked one
-is marked "Picked". A workbook with one sheet asks nothing. Changing sheets keeps the file and resets the column
-types; the sheet shows the same table, column types and caption as a CSV, without the delimiter, encoding or header
-controls. The picked sheet's name is stored on the source when it is added. New data page makes its page before the
+**Which sheet?** lists the workbook's sheets, visible ones first, hidden ones marked ("Hidden"), each with its data
+rows and columns, and the picked one is marked "Picked". A workbook with one sheet asks nothing. Changing sheets keeps
+the file and resets the column types and the header answer. The table, column types and caption are a CSV's; the one
+reading choice is **First row is the column names**, with the same question when the sheet doesn't show it. A header
+or type change reads the sheet again, so the counts of unreadable values follow. A sheet that can't be read (an empty
+cover sheet) says why under the list, Add stays off and another sheet can be picked. **Replace file…** with a workbook
+that no longer has the source's sheet asks **Which sheet?** on the source's row, with **Use this sheet** and
+**Cancel**; nothing changes until then. The picked sheet's name is stored on the source when it is added. New data page makes its page before the
 workbook preview and removes it again when the sheet closes before Start.
 
 **The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at

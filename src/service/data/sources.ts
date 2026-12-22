@@ -38,7 +38,7 @@ import type { VersionsService } from '../versions.ts';
 import { ensurePlainFolder, FolderRefusedError, plainFileBytes, plainFileHead, statPlain } from './files.ts';
 import { DATA_NEWER_WRITE } from './live.ts';
 import { DATA_JSON_FILE, dataJsonText, readPage, sourceFileName, type PageFiles } from './page.ts';
-import { readXlsx, typeXlsxTable } from './xlsx/sheet.ts';
+import { readXlsx, typeXlsxTable, type XlsxSheet } from './xlsx/sheet.ts';
 import { openFileSource, XlsxRefused } from './xlsx/zip-read.ts';
 
 export const SOURCES_DIR = 'sources';
@@ -146,8 +146,9 @@ export const sniffFile = async (checked: { file: string; ino: number }, size: nu
   return sniffed.ok ? { ok: true, format: sniffed.format } : { ok: false, message: sniffed.message };
 };
 
-type SheetList = { name: string; hidden: boolean }[];
-const sheetListOf = (sheets: readonly { name: string; hidden: boolean }[]): SheetList => sheets.map(({ name, hidden }) => ({ name, hidden }));
+type SheetList = NonNullable<DataPreviewResponse['sheets']>;
+/** A sheet's declared size counts its header row, so one row comes off. The picked sheet gets its read counts instead. */
+const sheetListOf = (sheets: readonly XlsxSheet[]): SheetList => sheets.map(({ name, hidden, rows, columns }) => ({ name, hidden, rows: rows === null ? null : Math.max(0, rows - 1), columns }));
 type WorkbookRead = { ok: true; table: ReadTable; sheet: string; sheets: SheetList } | { ok: false; message: string; sheets: SheetList | null };
 
 /** Reads one sheet of a workbook whole, through the service's own reader, typed into the CSV reader's table. */
@@ -172,7 +173,8 @@ const readWorkbook = async (checked: { file: string; ino: number }, name: string
     if (result.parsed.refusal !== null) return { ok: false, message: result.parsed.refusal.message, sheets };
     const typed = await typeXlsxTable(result.parsed, columns, yieldNow);
     if (!typed.ok) return { ok: false, message: typed.refusal.message, sheets };
-    return { ok: true, table: typed.table, sheet: result.sheet, sheets };
+    const counts = { rows: typed.table.store.rowCount, columns: typed.table.columns.length };
+    return { ok: true, table: typed.table, sheet: result.sheet, sheets: sheets.map((one) => (one.name === result.sheet ? { ...one, ...counts } : one)) };
   } catch (error) {
     if (error instanceof XlsxRefused) return { ok: false, message: error.refusal.message, sheets: null };
     throw error;
@@ -204,7 +206,7 @@ export const readWhole = async (checked: { file: string; ino: number }, name: st
 
 // ---- the preview (route 6) ----
 
-const refusedPreview = (message: string, sheets: DataPreviewResponse['sheets'] = null): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, decimal: '.', dateOrder: null, sheets, columns: [], rows: [], duplicateNames: [] });
+const refusedPreview = (message: string, sheets: DataPreviewResponse['sheets'] = null): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, headerSure: true, decimal: '.', dateOrder: null, sheets, columns: [], rows: [], duplicateNames: [] });
 
 /**
  * The first `DATA_PREVIEW_BYTES` of a delimited file, cut after its last line break so no half row is read; a JSON
@@ -222,12 +224,12 @@ const previewSource = (checked: { file: string; ino: number }, format: SniffedFo
 };
 
 /** Route 6: what a staged upload or one of the page's files reads as, its first rows as text. */
-export const previewFile = async (checked: { file: string; ino: number }, name: string, size: number, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy', sheet?: string): Promise<DataPreviewResponse> => {
+export const previewFile = async (checked: { file: string; ino: number }, name: string, size: number, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy', sheet?: string, columns: readonly ColumnHint[] = []): Promise<DataPreviewResponse> => {
   const sniffed = await sniffFile(checked, size, name);
   if (!sniffed.ok) return refusedPreview(sniffed.message);
   if (sniffed.format === 'xlsx') {
     const named = sourceNameFor(name, sniffed.format);
-    const workbook = await readWorkbook(checked, named, read, [], sheet, localeDateOrder);
+    const workbook = await readWorkbook(checked, named, read, columns, sheet, localeDateOrder);
     if (!workbook.ok) return refusedPreview(workbook.message, workbook.sheets);
     const table = workbook.table;
     return {
@@ -235,6 +237,7 @@ export const previewFile = async (checked: { file: string; ino: number }, name: 
       encoding: table.encoding,
       delimiter: null,
       header: table.header,
+      headerSure: table.headerSure,
       decimal: table.decimal,
       dateOrder: table.dateOrder,
       sheets: workbook.sheets,
@@ -249,6 +252,7 @@ export const previewFile = async (checked: { file: string; ino: number }, name: 
     name: named,
     declaredBytes: sniffed.format === 'json' || size <= DATA_PREVIEW_BYTES ? size : DATA_PREVIEW_BYTES,
     read,
+    columns,
     yieldBetweenChunks: yieldNow,
     // The order it answers (`dateOrder`) is this one when no date in the file decides it.
     ...(localeDateOrder === undefined ? {} : { localeDateOrder }),
@@ -260,6 +264,7 @@ export const previewFile = async (checked: { file: string; ino: number }, name: 
     encoding: table.encoding,
     delimiter: table.delimiter,
     header: table.header,
+    headerSure: table.headerSure,
     decimal: table.decimal,
     dateOrder: table.dateOrder,
     sheets: null,
@@ -515,9 +520,10 @@ export const addSource = async (deps: SourceDeps, slug: string, dir: string, bod
  * Route 8: a file source's new bytes. The old file goes to `<root>/.trash`, the new one takes its place (same name
  * when the content is the same kind; otherwise a new name and data.json's path follows it, compare-and-swapped).
  */
-export const replaceSource = async (deps: SourceDeps, slug: string, dir: string, datasetId: DataId, body: { uploadId: unknown }): Promise<void> => {
+export const replaceSource = async (deps: SourceDeps, slug: string, dir: string, datasetId: DataId, body: { uploadId: unknown; sheet?: unknown }): Promise<void> => {
   let release: (() => Promise<void>) | null = null;
   try {
+    const chosen = sheetNameOf(body.sheet);
     await deps.versions.userEdit(slug, 'user-edit', {
       staleMessage: PAGE_CHANGED,
       precheck: async () => {
@@ -529,7 +535,7 @@ export const replaceSource = async (deps: SourceDeps, slug: string, dir: string,
         const oldName = sourceFileName(dataset.source.path);
         const read = dataset.source.read ?? {};
         const hints = dataset.columns.map((column): ColumnHint => ({ name: column.name, type: column.type, ...(column.currency !== undefined ? { currency: column.currency } : {}) }));
-        const taken = await takeUpload(deps, body.uploadId, oldName, read, hints, dataset.source.sheet, true);
+        const taken = await takeUpload(deps, body.uploadId, oldName, read, hints, chosen ?? dataset.source.sheet, chosen === undefined);
         release = taken.claimed.release;
         const pageCap = checkPageSourcesBytes([...(await pageSourceSizes(page, datasetId)), taken.claimed.size]);
         if (pageCap !== null) throw new ApiError('invalid', pageCap.message);
@@ -729,13 +735,13 @@ const undoSteps = async (deps: SourceDeps, undos: SourceUndos, undoId: string, u
 };
 
 /** Route 6 for a staged upload. */
-export const previewUpload = async (staged: StagedUploads, uploadId: string, read: ReadOptions, name: string, localeDateOrder?: 'dmy' | 'mdy', sheet?: string): Promise<DataPreviewResponse> => {
+export const previewUpload = async (staged: StagedUploads, uploadId: string, read: ReadOptions, name: string, localeDateOrder?: 'dmy' | 'mdy', sheet?: string, columns?: readonly ColumnHint[]): Promise<DataPreviewResponse> => {
   const file: StagedFile = await staged.peek(uploadId, 'data-file');
-  return previewFile(file, name, file.size, read, localeDateOrder, sheet);
+  return previewFile(file, name, file.size, read, localeDateOrder, sheet, columns);
 };
 
 /** Route 6 for a file already in the page. */
-export const previewDataset = async (page: PageFiles, datasetId: DataId, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy', sheet?: string): Promise<DataPreviewResponse> => {
+export const previewDataset = async (page: PageFiles, datasetId: DataId, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy', sheet?: string, columns?: readonly ColumnHint[]): Promise<DataPreviewResponse> => {
   const dataset = page.definition.datasets.find((one) => one.id === datasetId);
   if (dataset === undefined) throw new ApiError('not-found', DATASET_GONE);
   if (dataset.source.kind !== 'file') throw new ApiError('invalid', 'Only a file source has a file to preview.');
@@ -743,5 +749,5 @@ export const previewDataset = async (page: PageFiles, datasetId: DataId, read: R
   const found = await statPlain(page.dir, dataset.source.path.split('/'));
   if (found.kind === 'missing') return refusedPreview(`${shownName(name)} isn't in this page's sources folder.`);
   if (found.kind !== 'ok') return refusedPreview(`${shownName(name)} is a link or not a plain file, so Design Chamber won't read it.`);
-  return previewFile(found, name, found.size, { ...(dataset.source.read ?? {}), ...read }, localeDateOrder, sheet ?? dataset.source.sheet);
+  return previewFile(found, name, found.size, { ...(dataset.source.read ?? {}), ...read }, localeDateOrder, sheet ?? dataset.source.sheet, columns);
 };

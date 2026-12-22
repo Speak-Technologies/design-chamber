@@ -371,7 +371,7 @@ export const xlsxPreview = (response: DataPreviewResponse, choices: ImportChoice
     encodingNote: null,
     delimiter: null,
     header: response.header,
-    headerSure: true,
+    headerSure: response.headerSure,
     decimal: response.decimal,
     dateOrder: response.dateOrder,
     columns,

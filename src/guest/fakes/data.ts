@@ -266,7 +266,7 @@ export const register = (fake: FakeLane): DataFakes => {
     return { format: sniffed.format, text: textOfBytes(bytes), table: result.table };
   };
 
-  const refused = (message: string): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
+  const refused = (message: string): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, headerSure: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
   const previewOf = async (bytes: Uint8Array | null, read: ReadOptions, name?: string): Promise<DataPreviewResponse> => {
     if (bytes === null) return fake.fail('not-found', FAKE_DATA_SENTENCES.uploadGone);
     const byName = name === undefined ? null : refusedWorkbookName(name);
@@ -282,6 +282,7 @@ export const register = (fake: FakeLane): DataFakes => {
       encoding: table.encoding,
       delimiter: table.delimiter,
       header: table.header,
+      headerSure: table.headerSure,
       decimal: table.decimal,
       dateOrder: table.dateOrder,
       sheets: null,
