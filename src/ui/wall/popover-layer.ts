@@ -13,6 +13,7 @@ import { fitsHeight, placeCardAndToolbar, type Box } from '../model/card-place-m
 import { composerDraftKey, createDraftStore, threadDraftKey } from '../model/comment-drafts.ts';
 import { viewportOf } from '../model/comments-model.ts';
 import { frameToScreen, pinFramePoint, type Point } from '../model/wall-model.ts';
+import { boxOf, enterMotion, leaveMotion } from '../components/motion.ts';
 import { createComposer, createThread, type CardHandle } from './comment-ui.ts';
 import type { CameraController } from './camera-controller.ts';
 import type { WallContext } from './wall-context.ts';
@@ -114,14 +115,17 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     follow();
   };
 
-  const close = (): void => {
+  /** `moving`: the wall is about to move, so the card goes at once instead of shrinking over a moving wall. */
+  const dismiss = (moving: boolean): void => {
     if (!popover) return;
+    const pin = boxOf(opener());
     const current = popover;
     popover = null;
     anchorBox = null;
     resized.unobserve(current.card.el);
     drafts.keep(current.draftKey, current.card.draft());
-    current.card.el.remove();
+    if (moving) current.card.el.remove();
+    else leaveMotion(current.card.el, 'card', { trigger: pin });
     current.board.selected.hidden = true;
     for (const pin of current.board.pins.values()) pin.removeAttribute('aria-expanded');
     document.querySelector('.dc-temp-pin')?.remove();
@@ -129,8 +133,10 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     if (current.commentId === null) deps.emitSelection({ type: 'cleared' });
   };
 
+  const close = (): void => dismiss(false);
+
   const closeForMove = (): void => {
-    if (popover && popover.card.draft() === null) close();
+    if (popover && popover.card.draft() === null) dismiss(true);
   };
 
   /** The card's text was saved or thrown away: forget it, and close the card if it is still the open one. */
@@ -155,6 +161,13 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     ctx.overlay.append(card.el);
     resized.observe(card.el);
     follow();
+    enterMotion(card.el, 'card', boxOf(opener()));
+  };
+
+  /** The pin the open card belongs to: it grows out of it and shrinks back into it. */
+  const opener = (): Element | null => {
+    if (!popover) return null;
+    return popover.commentId === null ? document.querySelector('.dc-temp-pin') : (popover.board.pins.get(popover.commentId) ?? null);
   };
 
   const openThread = (board: Board, commentId: string): void => {
