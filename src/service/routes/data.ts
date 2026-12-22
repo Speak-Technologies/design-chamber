@@ -52,7 +52,7 @@ import { CACHE_AGES, readLive, writeLive } from '../data/live.ts';
 import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, type PageFiles } from '../data/page.ts';
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
-import { addSource, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, undoRemove, type SourceDeps } from '../data/sources.ts';
+import { addSource, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, sheetNameOf, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { editData } from '../data/edits.ts';
 import { patchSaved, undoSaved } from '../data/saved.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
@@ -326,16 +326,16 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     const item = await assertDataPage(ctx, params.slug);
     const input = bodyOf(body, ['uploadId', 'dataset', 'read', 'sheet', 'name']);
     if ((input.uploadId === undefined) === (input.dataset === undefined)) throw new ApiError('bad-request', 'Preview an upload or one of the page\'s sources, one of the two.');
-    if (input.sheet !== undefined) throw new ApiError('invalid', 'Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.');
+    const sheet = sheetNameOf(input.sheet);
     const read = readOptionsOf(input.read);
     const uploadId = input.uploadId;
     if (uploadId !== undefined && (typeof uploadId !== 'string' || !UPLOAD_ID_PATTERN.test(uploadId))) throw new ApiError('not-found', 'That upload is gone or has expired. Add the file again.');
     const dataset = input.dataset === undefined ? undefined : idOf(input.dataset, 'dataset');
     const name = typeof input.name === 'string' && input.name.length <= 255 ? input.name : 'data.csv';
     const order = await service().dateOrder();
-    if (typeof uploadId === 'string') return previewUpload(service().staged, uploadId, read, name, order);
+    if (typeof uploadId === 'string') return previewUpload(service().staged, uploadId, read, name, order, sheet);
     // Safe: exactly one of the two is set (checked above), and it is not the upload.
-    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order);
+    return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order, sheet);
   });
 
   router.on('POST /data/:slug/sources', async ({ params, body }): Promise<DataPageResponse> => {
