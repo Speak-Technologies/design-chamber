@@ -122,12 +122,13 @@ export const surfaceChange = (before: SurfaceBox | null, after: SurfaceBox): 'si
  * goes, or eases its edge there frame by frame) keeps the zoom and only shifts the view by how far the surface's top moved,
  * so what is on screen stays put, whether the camera is the fitted one or one the user moved (a pan or zoom made meanwhile
  * is already in `camera` and is kept as it is). Otherwise (the first real size, a change of width: the rail dragged) a
- * camera the user moved stays and an untouched one fits everything again.
+ * camera the user moved stays and an untouched one fits everything again. With a board `held` in the hand that fit
+ * waits (the board would jump from the pointer): the camera stays, and the controller fits on release.
  */
-export const cameraAfterResize = (input: { camera: CameraLike; userMoved: boolean; before: SurfaceBox | null; after: SurfaceBox; fit: () => CameraLike }): CameraLike => {
+export const cameraAfterResize = (input: { camera: CameraLike; userMoved: boolean; held?: boolean; before: SurfaceBox | null; after: SurfaceBox; fit: () => CameraLike }): CameraLike => {
   const { before, after } = input;
   if (before !== null && surfaceChange(before, after) === 'height') return { ...input.camera, y: input.camera.y - (after.top - before.top) };
-  return input.userMoved ? input.camera : input.fit();
+  return input.userMoved || (input.held === true && before !== null) ? input.camera : input.fit();
 };
 
 /** The same zoom, with the content's top edge `padding` below the top of the surface instead of centred. */

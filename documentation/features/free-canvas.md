@@ -17,6 +17,8 @@ on show move nothing either.
 - Drag a board by its picture or its label. It follows the pointer with no lag, across other boards' frames (they
   take no pointer input in Edit mode), and eases into place over 120 ms when dropped. The drop is saved as one
   change; the board stays selected.
+- If the rail is made wider or narrower while a board is held, the board stays under the pointer. A wall that was
+  fitted fits again when you let go.
 - A click that doesn't drag is still a comment, as before, and clears the selection.
 - A grouped row moves by its header.
 - Boards snap to an 8 px grid and to other boards' edges and centres (6 screen pixels from them); a guide line
