@@ -343,6 +343,8 @@ export type LoopInput = LookCommon & {
   artboardMs: number;
   /** Time kept back after the loop (the wall's composition). */
   reserveMs: number;
+  /** Frames picture the animations at the times asked for, so only then are they left running (`still.ts`). */
+  keepMotion?: boolean;
 };
 
 export const runLoop = async (input: LoopInput, started: number): Promise<{ outcome: RenderOutcome; labelOf: (key: string | null) => string; planned: number }> => {
@@ -351,6 +353,7 @@ export const runLoop = async (input: LoopInput, started: number): Promise<{ outc
   const runMs = input.budgets?.runMs ?? LOOK_RUN_BUDGET_MS;
   const browserPath = input.browserPath ?? '';
   const outcome = await (input.render ?? renderArtboards)({
+    keepMotion: input.keepMotion === true,
     openBrowser: (launch) =>
       openCdp(browserPath, checkBrowserArgs({ workDir: input.workDir, platform: input.platform, isRoot: input.isRoot, join: path.join }), launchOpenOptions(launch, BROWSER_START_MS)),
     deadlineAt: started + runMs - input.reserveMs,
@@ -543,7 +546,7 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
       return loading;
     };
 
-    const loop = await runLoop({ ...input, dir, workDir: work.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? CHECK_ARTBOARD_TIMEOUT_MS, reserveMs: WALL_PICTURE_BUDGET_MS * wallCaptures.length }, started);
+    const loop = await runLoop({ ...input, dir, workDir: work.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? CHECK_ARTBOARD_TIMEOUT_MS, reserveMs: WALL_PICTURE_BUDGET_MS * wallCaptures.length, keepMotion: input.options.frames !== null }, started);
     if (input.signal?.aborted !== true && loop.outcome.stoppedBy !== 'aborted') {
       // Rows: each granted picture stitched from its boards, a board that didn't draw shown as a blank.
       for (const row of rows) {

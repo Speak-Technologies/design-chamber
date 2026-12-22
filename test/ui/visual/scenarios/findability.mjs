@@ -12,8 +12,8 @@ const tipAndHeader = async (h, width, theme) => {
   await h.listReady(p);
   await h.thumbsReady(p);
   await p.settle(300);
-  h.check(await p.guest('return !!doc.querySelector(".dc-rail-tip .oc-sdk-banner") && !doc.querySelector(".dc-rail-tip").hidden'), `${tag}: the first-run tip shows above the search`);
-  h.check(await p.guest('const tip = doc.querySelector(".dc-rail-tip"); const search = doc.querySelector(".dc-rail-filters"); return !!(tip.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: the tip sits between the header and the filters`);
+  h.check(await p.guest('return !!doc.querySelector(".dc-rail-tip .oc-sdk-banner") && !doc.querySelector(".dc-rail-tip").hidden'), `${tag}: the first-run tip shows under the search`);
+  h.check(await p.guest('const tip = doc.querySelector(".dc-rail-tip"); const search = doc.querySelector(".dc-rail-filters"); return search.getBoundingClientRect().bottom <= tip.getBoundingClientRect().top && !!(search.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: the tip sits between the search and the list`);
   h.check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth'), `${tag}: no horizontal overflow with the tip`);
   await p.shot(`${tag}-1-tip`);
 

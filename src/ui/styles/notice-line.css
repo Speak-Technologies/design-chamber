@@ -1,0 +1,83 @@
+/* A notice on one line of the rail (components/notice-line.ts): the kit banner as a row, its sentence cut
+   with an ellipsis until the user opens it; the rest of the text then sits under the row. */
+.dc-app .oc-sdk-banner.dc-notice-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title actions'
+    'detail detail';
+  align-items: center;
+  column-gap: var(--dc-s2);
+  /* The kit's flex gap would otherwise sit under the line, where the hidden text's row is. */
+  row-gap: 0;
+  padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s3);
+}
+.dc-notice-line > .oc-sdk-banner-text {
+  display: contents;
+}
+.dc-notice-line .oc-sdk-banner-title {
+  grid-area: title;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dc-notice-line .oc-sdk-banner-body {
+  grid-area: detail;
+  padding-bottom: var(--dc-s1);
+  overflow-wrap: anywhere;
+}
+.dc-notice-line .oc-sdk-banner-body[hidden] {
+  display: none;
+}
+.dc-notice-line > .oc-sdk-banner-action {
+  grid-area: actions;
+}
+.dc-notice-line .dc-row-actions {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.dc-notice-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-notice-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-notice-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-notice-toggle[aria-expanded='true'] .dc-notice-text {
+  white-space: normal;
+}
+.dc-notice-chev {
+  display: inline-flex;
+  flex: none;
+  color: var(--oc-muted);
+  transition: transform 0.12s ease;
+}
+.dc-notice-toggle[aria-expanded='true'] .dc-notice-chev {
+  transform: rotate(180deg);
+}
+[data-dc-pointer='coarse'] .dc-notice-toggle {
+  min-height: var(--dc-touch);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-notice-chev {
+    transition: none;
+  }
+}

@@ -173,7 +173,7 @@ const railViews = async (h, width, theme) => {
   h.check(await p.guest('return !!doc.querySelector(".dc-rail-head .dc-iconbtn[aria-label=\\"Settings\\"]")'), `${tag}: the gear is on the rail head, named Settings`);
   h.check(await p.guest('return doc.querySelector(".dc-rail-filter-area")?.hidden === true && doc.querySelector(".dc-filters-btn")?.getAttribute("aria-expanded") === "false"'), `${tag}: the Filters area starts hidden`);
   await openFilters(p);
-  h.check(await p.guest('const a = doc.querySelector(".dc-rail-filter-area"); return !!a.querySelector(".dc-system-select") && !!a.querySelector(".dc-sort-select") && !!a.querySelector(".dc-rail-view-toggle")'), `${tag}: System, Sort and View sit in the Filters area`);
+  h.check(await p.guest('const a = doc.querySelector(".dc-rail-filter-area"); return !!a.querySelector(".dc-rail-show-select") && !!a.querySelector(".dc-system-select") && !!a.querySelector(".dc-sort-select") && !!a.querySelector(".dc-rail-view-toggle")'), `${tag}: Show, System, Sort and View sit in the Filters area`);
   h.check((await firstTitle(p, 'rail')) === 'Coffee subscription', `${tag}: the seeded Title sort lands (${await firstTitle(p, 'rail')})`);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow`);
   if (width === 320) {
@@ -198,7 +198,7 @@ const railViews = async (h, width, theme) => {
   // The empty state at rail width: every filter named, Clear filters keeps the folder.
   await seedFolder(p);
   await linkWorld(p);
-  await pickOption(p, '.dc-rail-show-select', 'Folder · Q4 launch');
+  await pickRail(p, '.dc-rail-show-select', 'Folder · Q4 launch');
   await h.checkSoon(async () => (await rowCount(p)) === 1, `${tag}: the Show select scopes to the folder`);
   await p.type('.dc-search input', 'hero');
   await pickRail(p, '.dc-type-select', 'Pages');
