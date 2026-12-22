@@ -1759,22 +1759,21 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.key('Escape', { code: 'Escape', focus: '.dc-wb-editor-input' });
     await checkSoon(async () => !(await typing()), `${tag}: Escape closes the field`);
     check((await count()) === n0 + 1, `${tag}: a new topic with words stays`);
-    // Enter from an empty new topic goes on to the next one: the empty one stays; the next, left empty, goes.
+    // Enter in an empty new topic finishes: it is taken back and no blank one is left behind.
     await onTopic('t_price');
     await p.key('Tab', { code: 'Tab', focus: '.dc-wb-surface' });
     await checkSoon(typing, `${tag}: Tab once more`);
     await p.key('Enter', { code: 'Enter', focus: '.dc-wb-editor-input' });
-    await checkSoon(async () => (await count()) === n0 + 3, `${tag}: Enter adds a sibling and keeps the empty one before it`);
-    await checkSoon(typing, `${tag}: the sibling is ready for typing`);
-    await p.key('Escape', { code: 'Escape', focus: '.dc-wb-editor-input' });
-    await checkSoon(async () => (await count()) === n0 + 2, `${tag}: Escape takes only the last empty one away`);
+    await checkSoon(async () => !(await typing()), `${tag}: Enter on an empty topic finishes`);
+    await checkSoon(async () => (await count()) === n0 + 1, `${tag}: and leaves no blank topic`);
+    await checkSoon(async () => (await focusOn()) === 't_price', `${tag}: with the topic it was made from selected`);
     // The central topic is never taken away, emptied or not.
     await onTopic('t_root');
     await p.key('F2', { code: 'F2', focus: '.dc-wb-surface' });
     await checkSoon(typing, `${tag}: F2 opens the central topic`);
     await p.key('Escape', { code: 'Escape', focus: '.dc-wb-editor-input' });
     await sleep(300);
-    check((await count()) === n0 + 2 && !!(await p.guest(`return ${ED}.view.item("map_launch")?.root?.id`)), `${tag}: the central topic stays`);
+    check((await count()) === n0 + 1 && !!(await p.guest(`return ${ED}.view.item("map_launch")?.root?.id`)), `${tag}: the central topic stays`);
     await p.shot(`${tag}-01-after`);
     await p.close();
   }
