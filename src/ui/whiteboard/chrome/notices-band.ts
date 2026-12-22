@@ -7,7 +7,7 @@ import { plural } from '../../model/format.ts';
 import { foldOut } from '../../components/motion.ts';
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
-import { noticesMax, noticeView, runNoticeAction, visibleNotices, type BandNotice, type NoticeAction, type NoticeView } from './notice-model.ts';
+import { BOARD_WORDS, noticesMax, noticeView, runNoticeAction, visibleNotices, type BandNotice, type NoticeAction, type NoticeView, type NoticeWords } from './notice-model.ts';
 import type { ChromeActions, ChromeNotice, ChromeState } from './port.ts';
 import { markScrollEdges, watchScrollEdges } from './scroll-edges.ts';
 
@@ -29,7 +29,7 @@ export const withSaveNotice = (state: Pick<ChromeState, 'notices' | 'save'>): re
   state.save.kind === 'failed' && !state.notices.some((notice) => notice.kind === 'save-failed') ? [...state.notices, { kind: 'save-failed', id: 'save-failed', reason: state.save.reason }] : state.notices;
 
 /** `coarse`: a touch screen (one notice at a time in the rail, see `noticesMax`). */
-export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState, coarse = false): NoticesBandHandle => {
+export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState, coarse = false, words: NoticeWords = BOARD_WORDS): NoticesBandHandle => {
   // Each notice is its own live region (`status`, or `alert` when urgent): the band around them is not one too, so a
   // notice is read once.
   const el = h('div', { class: 'dc-wb-notices' });
@@ -116,7 +116,7 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState, c
     const keep = new Set<string>();
     const ordered: HTMLElement[] = [];
     for (const notice of shown) {
-      const view = noticeView(notice, state.pages);
+      const view = noticeView(notice, state.pages, words);
       keep.add(view.id);
       const key = JSON.stringify([notice, layout, view.text]);
       const known = nodes.get(view.id);

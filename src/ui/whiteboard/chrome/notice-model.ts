@@ -121,8 +121,47 @@ const capitalised = (text: string): string => text.charAt(0).toUpperCase() + tex
 const putBackName = (name: string): string => `Put back ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 const discardName = (name: string): string => `Discard what you typed in ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 
+/** What the notices call the thing on show: the whiteboard's words, or the design canvas's for its drawings. */
+export type NoticeWords = {
+  here: string;
+  notWritten: string;
+  kept: string;
+  /** `where`: ` (line 4)` or nothing. */
+  damagedLast: (where: string) => string;
+  damaged: (where: string) => string;
+  unreadLast: (reason: string) => string;
+  unread: (reason: string) => string;
+  readOnly: string;
+  opensAgain: string;
+  newer: string;
+};
+export const BOARD_WORDS: NoticeWords = {
+  here: 'this board',
+  notWritten: 'the board could not be written',
+  kept: 'Your changes are still on the board and will be tried again.',
+  damagedLast: (where) => `The agent’s last change left the board file damaged${where}, so it can’t be read. Showing the last good version.`,
+  damaged: (where) => `The board file is damaged${where}, so it can’t be read.`,
+  unreadLast: (reason) => `The agent’s last change to the board can’t be read: ${reason}. Showing the last good version.`,
+  unread: (reason) => `This board’s file can’t be read: ${reason}.`,
+  readOnly: 'The board is read only until the file is fixed.',
+  opensAgain: 'The board opens again once the file reads.',
+  newer: 'This board was made by a newer Design Chamber. You can look at it here, but not change it.',
+};
+export const DRAWINGS_WORDS: NoticeWords = {
+  here: 'this wall',
+  notWritten: 'the drawings could not be written',
+  kept: 'Your drawings are still here and will be tried again.',
+  damagedLast: (where) => `The agent’s last change left the drawings file damaged${where}, so it can’t be read. Showing the last good drawings.`,
+  damaged: (where) => `The drawings file is damaged${where}, so it can’t be read.`,
+  unreadLast: (reason) => `The agent’s last change to the drawings can’t be read: ${reason}. Showing the last good drawings.`,
+  unread: (reason) => `The drawings on this canvas can’t be read: ${reason}.`,
+  readOnly: 'The drawings are read only until the file is fixed.',
+  opensAgain: 'The drawings show again once the file reads.',
+  newer: 'These drawings were made by a newer Design Chamber. You can look at them here, but not change them.',
+};
+
 /** `pages`: the board's pages now; an agent change on a page that is gone says the page was removed. */
-export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): NoticeView => {
+export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[], words: NoticeWords = BOARD_WORDS): NoticeView => {
   switch (notice.kind) {
     case 'agent-change': {
       if (pages !== undefined && !pages.some((page) => page.id === notice.pageId)) {
@@ -132,7 +171,7 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
         const actions: NoticeAction[] = notice.undoable ? [{ id: 'undo', label: 'Undo', describe: 'Undo the agent’s changes' }] : [];
         return { id: notice.id, tone: 'info', text, detail: notice.prunedUndo ? PRUNED_SENTENCE : null, actions, clashes: [], announce: text };
       }
-      const title = shortText(notice.pageTitle) || 'this board';
+      const title = shortText(notice.pageTitle) || words.here;
       const text = `The agent changed ${plural(notice.count, 'item')} on ${title}`;
       const actions: NoticeAction[] = [{ id: 'show', label: 'Show', describe: 'Show the items the agent changed' }];
       if (notice.undoable) actions.push({ id: 'undo', label: 'Undo', describe: 'Undo the agent’s changes' });
@@ -153,8 +192,8 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       return { id: notice.id, tone: 'warning', text, detail: null, actions: notice.clashes.length === 1 ? [{ id: 'use-mine', label: 'Use mine' }] : [{ id: 'use-mine', label: 'Use mine for all' }], clashes: notice.clashes.length > 1 ? notice.clashes.map((c) => clashRow(c, 'other')) : [], announce: text };
     }
     case 'save-failed': {
-      const text = `Not saved: ${reasonText(notice.reason) || 'the board could not be written'}.`;
-      return { id: notice.id, tone: 'warning', text, detail: 'Your changes are still on the board and will be tried again.', actions: [{ id: 'try-again', label: 'Try again' }], clashes: [], announce: text };
+      const text = `Not saved: ${reasonText(notice.reason) || words.notWritten}.`;
+      return { id: notice.id, tone: 'warning', text, detail: words.kept, actions: [{ id: 'try-again', label: 'Try again' }], clashes: [], announce: text };
     }
     case 'broken-file': {
       const damaged = damagedFile(notice.reason);
@@ -162,29 +201,29 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
         // Said in plain words: no file name, no format. Ask the agent to fix sends the parser's exact words.
         const at = damaged.line ?? (notice.line === null ? null : String(notice.line));
         const where = at === null ? '' : ` (line ${at})`;
-        const text = notice.hasLastGood ? `The agent’s last change left the board file damaged${where}, so it can’t be read. Showing the last good version.` : `The board file is damaged${where}, so it can’t be read.`;
+        const text = notice.hasLastGood ? words.damagedLast(where) : words.damaged(where);
         const actions: NoticeAction[] = [{ id: 'ask-to-fix', label: 'Ask the agent to fix' }];
         if (notice.hasLastGood && notice.canRestore) actions.push({ id: 'restore-last-good', label: 'Restore the last good version' });
-        const detail = notice.hasLastGood ? 'The board is read only until the file is fixed. Ask the agent to fix it. Your unsaved changes are kept.' : 'Ask the agent to fix it. The board opens again once the file reads.';
+        const detail = notice.hasLastGood ? `${words.readOnly} Ask the agent to fix it. Your unsaved changes are kept.` : `Ask the agent to fix it. ${words.opensAgain}`;
         return { id: notice.id, tone: 'error', text, detail, actions, clashes: [], announce: text };
       }
       const where = notice.line === null ? '' : `, line ${notice.line}`;
       const reason = reasonText(notice.reason) || 'the file breaks the rules';
-      const text = notice.hasLastGood ? `The agent’s last change to the board can’t be read: ${reason}${where}. Showing the last good version.` : `This board’s file can’t be read: ${reason}${where}.`;
+      const text = notice.hasLastGood ? words.unreadLast(`${reason}${where}`) : words.unread(`${reason}${where}`);
       const actions: NoticeAction[] = [{ id: 'ask-to-fix', label: 'Ask the agent to fix' }];
       if (notice.hasLastGood && notice.canRestore) actions.push({ id: 'restore-last-good', label: 'Restore the last good version' });
-      return { id: notice.id, tone: 'error', text, detail: notice.hasLastGood ? 'The board is read only until the file is fixed. Your unsaved changes are kept.' : null, actions, clashes: [], announce: text };
+      return { id: notice.id, tone: 'error', text, detail: notice.hasLastGood ? `${words.readOnly} Your unsaved changes are kept.` : null, actions, clashes: [], announce: text };
     }
     case 'removed-editing': {
       const label = shortText(notice.label, NAME_MAX) || 'item';
       const text = `The agent removed the ${label} you were editing.`;
-      const words = quoted(notice.words);
+      const typed = quoted(notice.words);
       const name = waitingName(label, notice.words);
       const actions: NoticeAction[] = [
         { id: 'put-back', label: 'Put back', describe: putBackName(name) },
         { id: 'discard-typed', label: 'Discard', describe: discardName(name) },
       ];
-      return { id: notice.id, tone: 'warning', text, detail: words === '' ? 'What you typed is kept.' : `What you typed is kept: ${words}`, actions, clashes: [], announce: text };
+      return { id: notice.id, tone: 'warning', text, detail: typed === '' ? 'What you typed is kept.' : `What you typed is kept: ${typed}`, actions, clashes: [], announce: text };
     }
     case 'removed-editing-all': {
       const text = `The agent removed ${plural(notice.entries.length, 'item')} you were editing.`;
@@ -199,7 +238,7 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[]): No
       return { id: notice.id, tone: 'warning', text, detail: 'What you typed in each is kept.', actions, clashes: rows, announce: text };
     }
     case 'newer-schema': {
-      const text = 'This board was made by a newer Design Chamber. You can look at it here, but not change it.';
+      const text = words.newer;
       return { id: notice.id, tone: 'warning', text, detail: null, actions: [], clashes: [], announce: text };
     }
     case 'info':

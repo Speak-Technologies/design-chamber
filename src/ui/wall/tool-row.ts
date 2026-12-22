@@ -5,6 +5,7 @@ import { h } from '../components/dom.ts';
 import { currentDevice } from '../components/device.ts';
 import { initialChromeState } from '../whiteboard/chrome/chrome.ts';
 import { mountFormatRow } from '../whiteboard/chrome/format-row.ts';
+import { DRAWINGS_WORDS } from '../whiteboard/chrome/notice-model.ts';
 import { mountNoticesBand } from '../whiteboard/chrome/notices-band.ts';
 import type { ChromeActions, ChromeState } from '../whiteboard/chrome/port.ts';
 import { mountToolbar } from '../whiteboard/chrome/toolbar.ts';
@@ -34,7 +35,7 @@ export const mountToolRow = (options: { surface: 'panel' | 'page'; actions: Chro
   let state: ChromeState = { ...initialChromeState(layout, 'edit'), loading: false };
 
   const bottom = h('div', { class: 'dc-wb-bottom' });
-  const notices = mountNoticesBand(actions, state, coarse);
+  const notices = mountNoticesBand(actions, state, coarse, DRAWINGS_WORDS);
   const el = h('div', { class: 'dc-wb-chrome dc-tool-row', 'data-layout': layout }, bottom);
   // The page's notices come in at the top; the rail's sit over its row, where the whiteboard has them.
   if (layout === 'page') el.append(notices.el);

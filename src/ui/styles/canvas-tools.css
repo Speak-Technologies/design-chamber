@@ -26,11 +26,11 @@
   bottom: calc(var(--dc-tool-row, 0px) + var(--dc-s2));
 }
 
-/* In the rail the formatting row takes the whole width: the minimap steps aside while it is up. */
+/* In the rail the formatting row and the notices take the whole width: the minimap steps aside while one is up. */
 .dc-design[data-surface='panel'] .dc-minimap {
   transition: opacity 140ms ease, visibility 140ms;
 }
-.dc-design[data-surface='panel']:has(.dc-tool-row .dc-wb-format:not([hidden])) .dc-minimap {
+.dc-design[data-surface='panel']:has(.dc-tool-row :is(.dc-wb-format:not([hidden]), .dc-wb-notice)) .dc-minimap {
   opacity: 0;
   visibility: hidden;
 }

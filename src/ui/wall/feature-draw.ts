@@ -116,6 +116,8 @@ export const mount: FeatureMount = (ctx) => {
       row.setQuiet(wall.el.dataset.mode === 'play' || ctx.viewing() !== null);
       row.update({
         tool: layer.tool(),
+        // The walls are the drawings' pages: a change on a wall that is still there is not "a page removed".
+        pages: (ctx.walls.view()?.walls ?? []).map((wallOf) => ({ id: wallOf.id, title: wallOf.name, depth: 0 })),
         shape: layer.shape(),
         draw: tools.draw(),
         route: tools.route(),
