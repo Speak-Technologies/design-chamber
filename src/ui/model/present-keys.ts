@@ -12,6 +12,7 @@ export type PresentKeyAction =
   | { type: 'last' }
   | { type: 'escape' }
   | { type: 'pins' }
+  | { type: 'laser' }
   | { type: 'digit'; digit: string }
   | { type: 'enter' };
 
@@ -21,19 +22,20 @@ export type PresentKeyInput = {
   ctrl: boolean;
   meta: boolean;
   alt: boolean;
-  /** `scroll` on a page design: Space, Page Up/Down, Home and End scroll the page, only Esc and H are ours. */
+  /** `scroll` on a page design: Space, Page Up/Down, Home and End scroll the page, only Esc, H and L are ours. */
   keys: 'sequence' | 'scroll';
 };
 
 /**
  * Right, Down, Page Down, Space: next. Left, Up, Page Up, Shift+Space: previous. Home, End: first, last.
- * Esc, H, a digit and Enter. A key held with Ctrl, Cmd or Alt is the browser's or the system's.
+ * Esc, H, L (held), a digit and Enter. A key held with Ctrl, Cmd or Alt is the browser's or the system's.
  */
 export const presentKeyAction = (input: PresentKeyInput): PresentKeyAction | null => {
   if (input.ctrl || input.meta || input.alt) return null;
   const { key } = input;
   if (key === 'Escape') return { type: 'escape' };
   if (key === 'h' || key === 'H') return { type: 'pins' };
+  if (key === 'l' || key === 'L') return { type: 'laser' };
   if (input.keys === 'scroll') return null;
   switch (key) {
     case 'ArrowRight':
@@ -57,9 +59,9 @@ export const presentKeyAction = (input: PresentKeyInput): PresentKeyAction | nul
   }
 };
 
-/** What Esc does: leave Comment's one armed click, else close the open card, else end Present. */
-export const escapeAction = (state: { armed: boolean; cardOpen: boolean }): 'disarm' | 'close-card' | 'exit' =>
-  state.armed ? 'disarm' : state.cardOpen ? 'close-card' : 'exit';
+/** What Esc does: put the laser away, else leave Comment's one armed click, else close the open card, else end Present. */
+export const escapeAction = (state: { laser?: boolean; armed: boolean; cardOpen: boolean }): 'laser-off' | 'disarm' | 'close-card' | 'exit' =>
+  state.laser ? 'laser-off' : state.armed ? 'disarm' : state.cardOpen ? 'close-card' : 'exit';
 
 /** Digits typed for "number then Enter", and when the last one came. Null is empty. */
 export type DigitBuffer = { digits: string; at: number } | null;
