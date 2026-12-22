@@ -112,29 +112,35 @@ export const toAttachRequest = (chip: DesignChip | Chip<BuildChipData>): AttachI
 // ---- §10.5 reconciliation, pure ----
 
 export type DesignLink = { slug: string; sessionId: string | null };
+export type LinkedDesign = DesignLink & { projectDirectory: string | null };
 
 /**
  * Links to repair from one sessions snapshot: for each design whose chip (`design:<slug>`) is
  * on sessions of this project — when the design has no session, or its session is not in the
  * (ready) snapshot — link it to the newest such session by `updatedAt`.
+ *
+ * The snapshot holds one project's chats only, so a linked chat missing from it may be alive in
+ * another project. A link is therefore replaced only by a chat in the design's own folder: a chip
+ * left behind on another project's chat never takes a design over (issue #69).
  */
-export const planReconciliation = (snapshot: GuestSessionsSnapshot, designs: readonly DesignLink[]): DesignLink[] => {
+export const planReconciliation = (snapshot: GuestSessionsSnapshot, designs: readonly LinkedDesign[]): DesignLink[] => {
   if (snapshot.state !== 'ready') return [];
   const known = new Set(snapshot.sessions.map((session) => session.id));
-  const newest = new Map<string, { id: string; updatedAt: number }>();
+  const newest = new Map<string, { id: string; updatedAt: number; directory: string }>();
   for (const session of snapshot.sessions) {
     for (const item of session.items) {
       if (!item.id.startsWith(CHIP_ID_PREFIX)) continue;
       const slug = item.id.slice(CHIP_ID_PREFIX.length);
       const best = newest.get(slug);
-      if (!best || session.updatedAt > best.updatedAt) newest.set(slug, { id: session.id, updatedAt: session.updatedAt });
+      if (!best || session.updatedAt > best.updatedAt) newest.set(slug, { id: session.id, updatedAt: session.updatedAt, directory: session.directory });
     }
   }
   const patches: DesignLink[] = [];
   for (const design of designs) {
     const best = newest.get(design.slug);
     if (!best || best.id === design.sessionId) continue;
-    if (design.sessionId === null || !known.has(design.sessionId)) patches.push({ slug: design.slug, sessionId: best.id });
+    const gone = design.sessionId !== null && !known.has(design.sessionId) && design.projectDirectory !== null && sameDirectory(best.directory, design.projectDirectory);
+    if (design.sessionId === null || gone) patches.push({ slug: design.slug, sessionId: best.id });
   }
   return patches;
 };
@@ -339,7 +345,7 @@ export type Flows = {
   /** Rail panel: deliver a waiting outbox to `session` when it is the one the outbox is for. */
   deliverOutbox(session?: SessionSnapshot | null): Promise<DeliverOutboxResult>;
   /** Patch every link `planReconciliation` finds; returns what was patched. */
-  reconcile(snapshot: GuestSessionsSnapshot, designs: readonly DesignLink[]): Promise<DesignLink[]>;
+  reconcile(snapshot: GuestSessionsSnapshot, designs: readonly LinkedDesign[]): Promise<DesignLink[]>;
   /** POST /versions/turn, deduped per session within TURN_SNAPSHOT_DEDUPE_MS. */
   snapshotTurn(sessionId: string): Promise<void>;
   /**
@@ -366,7 +372,7 @@ export type Flows = {
    * Reconcile on mount and on every sessions snapshot of the current project; a linked chat
    * whose turn ends there gets its turn snapshot even when it is not the selected one.
    */
-  watchSessions(designs: () => readonly DesignLink[]): () => void;
+  watchSessions(designs: () => readonly LinkedDesign[]): () => void;
   /** Open what the surface was opened for (deduped: each chip/message once). */
   watchItems(open: (target: ItemTarget) => void, onError?: (error: unknown) => void): () => void;
   /**

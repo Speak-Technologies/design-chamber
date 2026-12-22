@@ -628,11 +628,11 @@ test('planReconciliation picks the newest session carrying the chip, only for un
     sessions: [record('ses_old', 100, ['a', 'b', 'c']), record('ses_new', 300, ['a', 'b']), record('ses_mid', 200, ['a', 'd']), { ...record('ses_x', 999, []), items: [{ id: 'other:thing' }] }],
   };
   const designs = [
-    { slug: 'a', sessionId: null },
-    { slug: 'b', sessionId: 'ses_deleted' },
-    { slug: 'c', sessionId: 'ses_mid' },
-    { slug: 'd', sessionId: 'ses_mid' },
-    { slug: 'e', sessionId: null },
+    { slug: 'a', sessionId: null, projectDirectory: null },
+    { slug: 'b', sessionId: 'ses_deleted', projectDirectory: 'c:/users/you/projects/shop' },
+    { slug: 'c', sessionId: 'ses_mid', projectDirectory: null },
+    { slug: 'd', sessionId: 'ses_mid', projectDirectory: null },
+    { slug: 'e', sessionId: null, projectDirectory: null },
   ];
   assert.deepEqual(planReconciliation(snapshot, designs), [
     { slug: 'a', sessionId: 'ses_new' },
@@ -641,9 +641,17 @@ test('planReconciliation picks the newest session carrying the chip, only for un
   assert.deepEqual(planReconciliation({ ...snapshot, state: 'loading' }, designs), []);
 });
 
+test('planReconciliation: a chip left on a chat of another project never takes over a link (issue #69)', () => {
+  const snapshot = { kind: 'sessions' as const, projectId: 'proj_shop', state: 'ready' as const, coverage: [], sessions: [record('ses_leftover', 900, ['tea'])] };
+  // ses_live runs in another project, so this project's snapshot does not list it.
+  for (const projectDirectory of ['C:\\Users\\you\\projects\\tea', null]) {
+    assert.deepEqual(planReconciliation(snapshot, [{ slug: 'tea', sessionId: 'ses_live', projectDirectory }]), [], String(projectDirectory));
+  }
+});
+
 test('watchSessions subscribes for the current project and PATCHes repaired links', async () => {
   const s = setup();
-  const stop = s.flows.watchSessions(() => [{ slug: 'launch-announcement', sessionId: null }]);
+  const stop = s.flows.watchSessions(() => [{ slug: 'launch-announcement', sessionId: null, projectDirectory: null }]);
   await tick();
   s.host.emitSessions('proj_shop', [record('ses_a', 10, ['launch-announcement']), record('ses_b', 20, ['launch-announcement'])]);
   await until(() => s.service.designs.get('launch-announcement')?.design.sessionId === 'ses_b', 'link patched');
@@ -656,7 +664,7 @@ test('watchSessions subscribes for the current project and PATCHes repaired link
 
 test('turn snapshots: a linked chat that is not selected gets one when its turn ends (smoke m5)', async () => {
   const s = setup({ session: { id: 'ses_other', title: 'Other', busy: false } });
-  const stop = s.flows.watchSessions(() => [{ slug: COFFEE, sessionId: LINKED }]);
+  const stop = s.flows.watchSessions(() => [{ slug: COFFEE, sessionId: LINKED, projectDirectory: null }]);
   await tick();
   const start = s.service.requests.length;
   s.host.emitSessions('proj_shop', [record(LINKED, 10, [COFFEE], 'running'), record('ses_unlinked', 10, [], 'running')]);
