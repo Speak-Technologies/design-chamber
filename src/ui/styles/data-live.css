@@ -369,6 +369,121 @@
 [data-dc-pointer='coarse'] .dc-source-fields .oc-sdk-trigger {
   min-height: var(--dc-touch);
 }
+
+/* ---------------------------------------------------------------- live sources in the Sources panel (T15) */
+
+.dc-data-sources-top {
+  flex-wrap: wrap;
+}
+.dc-data-sources-top-text {
+  flex: 1 1 160px;
+}
+.dc-data-sources-top:has(.dc-data-sources-all:not([hidden])) .dc-data-sources-top-text {
+  flex-basis: 100%;
+}
+.dc-data-sources-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+[data-layout='phone'] .dc-data-sources-top-actions:has(.dc-data-sources-all:not([hidden])) {
+  flex: 1 1 100%;
+}
+[data-layout='phone'] .dc-data-sources-top-actions:has(.dc-data-sources-all:not([hidden])) > .oc-sdk-btn {
+  flex: 1 1 0;
+}
+/* On every card the status, and a live one's ⋯, keep the right edge; a long name is cut, never they. */
+.dc-data-source > .dc-data-source-head {
+  flex-wrap: nowrap;
+}
+.dc-data-source > .dc-data-source-head > .dc-data-source-title {
+  flex: 1 1 auto;
+}
+.dc-data-live > .dc-data-source-head > button {
+  flex: none;
+}
+.dc-data-live-says {
+  margin: var(--dc-s1) 0 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+/* Stop stays a button at full strength while its source refreshes. */
+.dc-data-source.dc-data-live[aria-busy='true'] .dc-data-source-actions {
+  opacity: 1;
+}
+.dc-data-live-first,
+.dc-data-live-answer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: var(--oc-muted-surface);
+  font-size: 0.8125rem;
+}
+.dc-data-live-first {
+  align-items: center;
+}
+.dc-data-live-first[hidden],
+.dc-data-live-answer[hidden],
+.dc-data-live-settings[hidden],
+.dc-data-live-control[hidden],
+.dc-data-sources-top-actions > .oc-sdk-btn[hidden] {
+  display: none;
+}
+.dc-data-live-first p,
+.dc-data-live-answer p {
+  margin: 0;
+}
+.dc-data-live-answer-text {
+  min-width: 0;
+}
+.dc-data-live-answer ul {
+  margin: var(--dc-s1) 0 0;
+  padding: 0;
+  color: var(--oc-muted);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.dc-data-live-first > button,
+.dc-data-live-answer > button {
+  flex: none;
+}
+.dc-data-live-ages > p {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-live-ages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+/* One choice per line: its name on the left, the select on the right. */
+.dc-data-live-control .oc-sdk-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px);
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-data-live-control .oc-sdk-select > .oc-sdk-field-label {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-live-control .oc-sdk-trigger {
+  width: 100%;
+  min-width: 0;
+}
+[data-dc-form='phone'] .dc-data-live-control .oc-sdk-trigger,
+[data-dc-pointer='coarse'] .dc-data-live-control .oc-sdk-trigger,
+[data-dc-form='phone'] .dc-data-live-settings > summary,
+[data-dc-pointer='coarse'] .dc-data-live-settings > summary {
+  min-height: var(--dc-touch);
+}
+
 @media (max-width: 359.98px) {
   .dc-source-fields {
     grid-template-columns: minmax(0, 1fr);

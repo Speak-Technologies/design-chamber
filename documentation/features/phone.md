@@ -97,3 +97,8 @@ formatting row sits above the tool bar and takes its place while the keyboard is
 
 ---
 *Last updated: 2026-12-21: four live frames (was two). Earlier: 2026-12-20, arranged canvases, and whiteboard chrome on the phone; 2026-12-19, Present; 2026-11-27, the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+
+## Live data sources on the phone
+The Sources panel of a data page fills the screen. Each live source has one full-width button (Refresh, Stop, Review… or
+Try again) and the rest in its ⋯ menu; Refresh all and Add source… share a row at the top. Every control is at least 44 px
+high. The approval sheet fills the screen too, with the same words and rules as on a computer.

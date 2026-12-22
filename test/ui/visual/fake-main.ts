@@ -48,9 +48,11 @@ registerBoardEditor((ctx, host) => {
 registerTypeView(dataTypeView);
 
 // `?sources=live`: live sources before `DATA_SOURCE_KINDS_SHIPPED` names them (Phase 5 T20), and a way to open the approval
-// sheet, whose own button in the Sources panel is T15's.
-if (new URLSearchParams(location.search).get('sources') === 'live') {
+// sheet without the Sources panel. `?sources=all` adds the ones through the agent.
+const sourcesOn = new URLSearchParams(location.search).get('sources');
+if (sourcesOn === 'live' || sourcesOn === 'all') {
   liveKinds.web = true;
+  liveKinds.agent = sourcesOn === 'all';
   (window as Window & { __dcApprove?: typeof openApprovalSheet }).__dcApprove = openApprovalSheet;
 }
 

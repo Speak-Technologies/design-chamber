@@ -2,8 +2,8 @@
 // (src/guest/fakes/data-live.ts); this file lays them over fake-data.ts's pages and reads a web address's answer with
 // the shared readers, as the service does. A page is live once a scenario calls `dataLive.seed(slug, …)`.
 
-import type { AddDataSourceBody, ApprovalView, DataPageResponse, DataPreviewBody, DataPreviewResponse, DatasetView } from '../../../src/shared/api.ts';
-import { createDataLive, liveApproval, liveDataset, type LiveRouteKey } from '../../../src/guest/fakes/data-live.ts';
+import type { AddDataSourceBody, ApprovalView, DataPageResponse, DataPreviewBody, DataPreviewResponse, DataSettingsBody, DatasetView, RefreshRunState } from '../../../src/shared/api.ts';
+import { createDataLive, liveApproval, liveDataset, liveRun, type LiveRouteKey } from '../../../src/guest/fakes/data-live.ts';
 import { canonicalSource } from '../../../src/shared/data/approval.ts';
 import { parseSourceFile, typeSourceTable } from '../../../src/shared/data/read/source.ts';
 import type { LiveSource, ReadOptions } from '../../../src/shared/data/types.ts';
@@ -16,13 +16,17 @@ type Handlers = Record<string, ((req: Req) => unknown) | undefined>;
 export type FakeDataLiveHooks = {
   /** Turn live sources on for a page, with these waiting for approval. */
   seed: (slug: string, approvals?: Partial<ApprovalView>[]) => void;
+  /** Turn live sources on for a page, with these in these states (each with its approval; a refreshing one has a run). */
+  sources: (slug: string, datasets: (Partial<DatasetView> & Pick<DatasetView, 'id' | 'status'> & { kind: LiveSource['kind'] })[], notice?: boolean) => void;
+  /** The address answers, or the agent finishes: moves a source's refresh on. */
+  settle: (slug: string, dataset: string, state: RefreshRunState, message?: string) => void;
   /** The agent rewrites a query while the sheet is open (an event follows unless `quiet`). */
   rewrite: (slug: string, dataset: string, text: string, quiet?: boolean) => void;
   /** Another window answered. */
   decide: (slug: string, dataset: string, state: ApprovalView['state']) => void;
   /** What an address answers. */
   answer: (url: string, text: string) => void;
-  log: () => { fetched: unknown[]; reads: unknown[]; added: unknown[]; decided: unknown[]; freed: string[] };
+  log: () => { refreshes: unknown[]; settings: unknown[]; fetched: unknown[]; reads: unknown[]; added: unknown[]; decided: unknown[]; freed: string[] };
 };
 
 /** The hash the service would give what the sheet shows. */
@@ -33,9 +37,11 @@ const hashOf = (view: ApprovalView): string => {
 };
 
 export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reason: DataChangeReason) => void): FakeDataLiveHooks => {
+  const saved = new Map<string, DataPageResponse['settings']>();
+  const settingsOf = (slug: string): DataPageResponse['settings'] => saved.get(slug) ?? { cacheAge: null, cacheAgeBySource: {}, refreshOnOpen: false };
   const live = createDataLive({
     assertPage: () => undefined,
-    refreshOnOpen: () => false,
+    refreshOnOpen: (slug) => settingsOf(slug).refreshOnOpen,
     changed: emit,
     fail: (code, message) => {
       throw new ServiceError(code, message);
@@ -44,7 +50,7 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
       throw new ServiceError('internal', 'Not built yet.');
     },
   });
-  const log: ReturnType<FakeDataLiveHooks['log']> = { fetched: [], reads: [], added: [], decided: [], freed: [] };
+  const log: ReturnType<FakeDataLiveHooks['log']> = { refreshes: [], settings: [], fetched: [], reads: [], added: [], decided: [], freed: [] };
   const texts = new Map<string, { text: string; format: string }>();
 
   const read = async (text: string, format: string, options: ReadOptions): Promise<DataPreviewResponse> => {
@@ -58,8 +64,25 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
   const getPage = handlers['GET /data/:slug'];
   const addFile = handlers['POST /data/:slug/sources'];
   const freeUpload = handlers['DELETE /uploads/:id'];
-  const pageOf = async (req: Req): Promise<DataPageResponse> => live.overlay((await getPage?.(req)) as DataPageResponse);
+  const pageOf = async (req: Req): Promise<DataPageResponse> => ({ ...live.overlay((await getPage?.(req)) as DataPageResponse), settings: settingsOf(req.params.slug ?? '') });
   handlers['GET /data/:slug'] = pageOf;
+  handlers['PATCH /data/:slug/settings'] = (req) => {
+    const slug = req.params.slug ?? '';
+    const body = req.body as DataSettingsBody;
+    log.settings.push(body);
+    const next = structuredClone(settingsOf(slug));
+    if (body.cacheAge !== undefined) next.cacheAge = body.cacheAge;
+    for (const [id, age] of Object.entries(body.cacheAgeBySource ?? {})) {
+      if (age === null) delete next.cacheAgeBySource[id];
+      else next.cacheAgeBySource[id] = age;
+    }
+    if (body.refreshOnOpen !== undefined) next.refreshOnOpen = body.refreshOnOpen;
+    saved.set(slug, next);
+    const page = live.pages.get(slug);
+    if (body.noticeShown === true && page !== undefined) page.notice = null;
+    emit(slug, 'settings');
+    return pageOf(req);
+  };
 
   handlers['POST /data/:slug/sources/preview'] = async (req) => {
     const body = req.body as DataPreviewBody;
@@ -96,6 +119,7 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
   for (const key of Object.keys(live.handlers) as LiveRouteKey[]) {
     handlers[key] = (req) => {
       if (key === 'POST /data/:slug/approvals') log.decided.push(req.body);
+      if (key === 'POST /data/:slug/refresh') log.refreshes.push(req.body);
       return live.handlers[key]({ params: req.params, body: (req.body ?? {}) as Record<string, unknown> }) ?? pageOf(req);
     };
   }
@@ -115,6 +139,26 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
       });
       const datasets: DatasetView[] = views.map((view) => liveDataset(view.state === 'declined' ? 'declined' : 'not-approved', { id: view.dataset, title: view.title, kind: view.kind }));
       live.seed(slug, { approvals: views, datasets });
+    },
+    sources: (slug, datasets, notice = false) => {
+      const states: Partial<Record<DatasetView['status'], ApprovalView['state']>> = { 'not-approved': 'pending', 'query-changed': 'changed', declined: 'declined' };
+      const approvals = datasets.map((one) => {
+        const view = liveApproval(states[one.status] ?? 'approved', { dataset: one.id, title: one.title ?? one.id, kind: one.kind });
+        return { ...view, hash: hashOf(view) };
+      });
+      const running = datasets.filter((one) => one.status === 'refreshing');
+      live.seed(slug, {
+        datasets: datasets.map((one) => liveDataset(one.status, one)),
+        approvals,
+        runs: running.map((one, at) => liveRun('running', { id: `r_seeded${at}`, kind: one.kind, datasets: [{ id: one.id, state: 'running', message: null }] })),
+        notice: notice ? 'first-live-source' : null,
+      });
+      emit(slug, 'rows');
+    },
+    settle: (slug, dataset, state, message) => {
+      const over = ['done', 'failed', 'cancelled', 'held'];
+      const run = live.pages.get(slug)?.runs.find((one) => one.datasets.some((entry) => entry.id === dataset && !over.includes(entry.state)));
+      if (run !== undefined) live.settle(slug, run.id, dataset, state, message);
     },
     rewrite: (slug, dataset, text, quiet = false) => {
       change(slug, dataset, { text });

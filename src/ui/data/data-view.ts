@@ -44,12 +44,12 @@ import { isBusy, startExport } from '../export/export-jobs.ts';
 import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
-import { addedLine, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { addedLine, pageChip, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
 import { DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, parseDataExportId, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
 import { dragCarriesData, filesOf } from './data-new.ts';
 import { openAddFileSheet } from './import-preview.ts';
-import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
+import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
 import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
@@ -596,8 +596,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     title.title = plan.header.title;
     asOf.hidden = plan.header.asOf === null;
     asOf.textContent = plan.header.asOf ?? '';
-    stale.hidden = plan.header.staleChip === null;
-    stale.textContent = plan.header.staleChip ?? '';
+    // Refreshing, else Stale: the numbers on show stay either way, with their As of beside the chip.
+    const chip = pageChip(page.datasets, plan.header.staleChip);
+    stale.hidden = chip === null;
+    stale.textContent = chip?.label ?? '';
+    stale.dataset.tone = chip?.tone ?? 'warning';
+    stale.title = chip?.title ?? '';
     // The filters are the bar's own (filters-bar.ts): the plan's chips only know the agent's defaults. They stay in Story
     // (the steps draw the same numbers) and go with the parts when there are none to narrow.
     filtersSlot.hidden = plan.empty !== null;
@@ -854,6 +858,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     }
   };
 
+  let openRuleAsked = false;
   const load = async (): Promise<void> => {
     loadSeq += 1;
     const seq = loadSeq;
@@ -875,6 +880,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       paintSourcesButton();
       sources?.paint();
       if (broken !== null) {
+        openRuleAsked = true;
         delete root.dataset.refreshing;
         draw();
         return;
@@ -886,6 +892,9 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       return;
     }
     draw();
+    // The user's own rule for this page (off to start with): asked once, when the page opens, never on a later read.
+    if (!openRuleAsked && locked() === null) refreshOnOpen(slug, page);
+    openRuleAsked = true;
     // The filters the user left on this page are read first, so the first numbers are the ones they were looking at.
     await filters.ready;
     if (disposed || seq !== loadSeq) return;

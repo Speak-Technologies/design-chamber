@@ -89,8 +89,8 @@ later refreshes. If the rows file is lost or changed outside, the next refresh w
 - The key, the counter and the text of a query never reach a log.
 
 ## The approval sheet
-A dialog on the full-screen page. On the rail and the phone it fills the screen and slides up from the bottom. Until the
-Sources panel gets its Review button (Phase 5 T15), only the visual harness opens it.
+A dialog on the full-screen page. On the rail and the phone it fills the screen and slides up from the bottom. **Review…** on
+a source's card in the [Sources panel](../pages/data-page.md) opens it.
 
 - **What it shows, in order:** the source's name; the tool, or the address's host with its format and where the rows are
   in the JSON; the columns it returns; warnings; the whole text with numbered lines; each value it can use with its
@@ -108,8 +108,7 @@ Sources panel gets its Review button (Phase 5 T15), only the visual harness open
   changes data, is refused or needs a box ticked. The sheet says which one.
 - **It changed meanwhile:** the sheet stays open, shows the new text and says so. The new text has to be read again. An
   answer given in another window shows too.
-- **Refresh now** is ticked to start with. Until refreshing is built the service refuses an approval that asks for it, and
-  the sheet says nothing was approved.
+- **Refresh now** is ticked to start with. It loads the web addresses just approved.
 
 ## Adding a web address by hand
 Off until web addresses ship (`DATA_SOURCE_KINDS_SHIPPED`); the Sources panel then says **Add source…** instead of **Add

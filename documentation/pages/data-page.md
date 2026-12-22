@@ -282,9 +282,41 @@ words ("1 column.", "1 thing to check."). A failed action says so on its own car
 Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
 the agent can build charts from it." with Add file… as the one action.
 
-**Live sources** are not offered yet. When web addresses ship, Add file… becomes **Add source…**, which asks for a file or
-a public web address, and a source that waits for approval opens the approval sheet. Both are described in
-[Live data sources](../features/data-sources-and-refresh.md).
+**Live sources** are not offered yet: they show once web addresses are switched on in this build. Add file… then becomes
+**Add source…** (a file or a public web address), and a web address or a query through the agent gets a card of its own:
+
+- **What a card says:** its name and status chip; its kind and how old its rows are ("Web address · Refreshed 2 days ago");
+  where it comes from, with its rows and size; and a sentence for the status, with one button. The rest is in **⋯**: Show
+  the address or query, Remove approval, Remove source.
+
+| Status | What it says | Button |
+|---|---|---|
+| Fresh | "Up to date. Goes stale after 1 hour." | Refresh |
+| Stale | "Older than 1 hour, so the numbers may be out of date." | Refresh |
+| Refreshing | What it is doing, and "The numbers from 09:14 stay until it's done." | Stop |
+| Couldn't refresh | The reason, and "Showing data from 09:14." | Try again |
+| Not approved for refresh | "Approve the address and Design Chamber can refresh it." | Review… |
+| Query changed, or Address changed | "The address changed since you approved it. Review it to refresh." | Review… |
+| Rows held back | "New rows came from a different query, so they're held back." | Refresh, until held rows can be reviewed (Phase 5 T18) |
+| Declined | "You declined this address, so it isn't refreshed." | Review again… |
+| Not read yet | "No data yet. Refresh to load it." | Refresh |
+| Changed outside | "This data changed outside Design Chamber. Refresh to load it again." | Refresh |
+| Couldn't read | "The loaded rows can't be read. Refresh to load them again." | Refresh |
+
+- **Refresh all** starts every source that may run and lists the ones it left out with the reason.
+- **Stop** ends everything started together, so after Refresh all it says how many ("Stop all 3"). It ignores a press in the first 0.6 seconds, so a double click on Refresh doesn't stop it.
+- **Offline**, a web address says "You're offline. Showing data from 09:14." and its Refresh waits for the connection. A
+  query through the agent can still be asked, because it may not need the internet.
+- **The settings line** under the head says what is set ("Stale after 1 hour · Refresh on open is off") and opens to change
+  it: when data goes stale (15 minutes to 1 week, or never) for the page or for one source, and **Refresh web addresses
+  when I open this page**, which is off to start with and never runs a query through the agent.
+- **Nothing else starts a refresh.** Opening the panel, scrolling, filtering and a theme change ask for nothing.
+- **Once,** a page's first live source says "Rows from this source are saved in this data page's folder on this computer."
+  until **Got it** is pressed. The panel shows it when the service asks for it, which the service doesn't do yet.
+- **On the page,** the chip beside As of says **Refreshing** while a source refreshes and the old numbers stay, else
+  **Stale**.
+
+The approval sheet and adding an address are described in [Live data sources](../features/data-sources-and-refresh.md).
 
 **Adding a file to an open page.** Add file… (in the panel, or in the empty page's "No data yet" screen, which now
 offers it as its one action) opens the file picker; or drag a file anywhere over the page: the page outlines itself
