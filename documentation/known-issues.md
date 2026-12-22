@@ -977,3 +977,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the WP-D6 QA; it costs one fetch
 **Fix prompt:**
 > In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-490: Presenting a whiteboard, Tab after a click or a long press puts a selection outline on the picture
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/present.ts` (`onKeyDown`, Tab), `src/ui/whiteboard/render/board-surface.ts` (`contextMenu`) · owner: ui-ux-developer
+**What:** a click on the section focuses the board, and Tab then walks the board's items instead of going to the bar. A long press runs the view's `contextMenu`, which selects the item under the finger before the editor's Present guard is asked.
+**Who:** the person presenting · **Seen:** visible, an accent outline over the section until Present ends or something else is selected
+**Happens:** click then Tab; press and hold on a phone · edge case · **Effect:** an outline on what is being shown, and Tab does not reach the bar. Nothing on the board changes
+**Why not fixed now:** nothing is lost and leaving Present puts the selection back
+**Fix prompt:**
+> In `src/ui/whiteboard/present.ts` `onKeyDown`, stop a Tab whose target is the board element from reaching the board (`stopPropagation`, no `preventDefault`), so it moves on to the bar. In the board editor's `onSelectionChange`, clear a selection made while `presenting` is not null. The `tab` and `longpress` parts of `test/ui/visual/scenarios/qa-w6-attack.mjs` go green. Run `npm run check`.
+
+### KI-491: Cancel in the board export window during its save still starts the export
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/export-sheet.ts` (`start`) · owner: ui-ux-developer
+**What:** `start` waits for `beforeStart` (the save) and then starts the job without asking whether the window was closed meanwhile.
+**Who:** end user exporting a board with unsaved changes · **Seen:** visible, the progress notice appears after Cancel
+**Happens:** Export, then Cancel or Escape before the save is done · rare, longer on a slow disk · **Effect:** a file they cancelled lands in the export folder; the notice has its own Cancel
+**Why not fixed now:** the wait is normally a fraction of a second
+**Fix prompt:**
+> In `src/ui/whiteboard/export-sheet.ts` `start`, return after `await options.beforeStart()` when `sheet.el.isConnected` is false. The "Cancel while the board is being saved" check of `test/ui/visual/scenarios/qa-w6-more.mjs` goes green. Run `npm run check`.
+
+### KI-492: A template picked after the board turned read-only does nothing and says nothing
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`insertTemplate`) · owner: ui-ux-developer
+**What:** the picker stays open when the agent writes a file that can't be read. A pick then closes it and `insertTemplate` returns without a word.
+**Who:** end user · **Seen:** visible, nothing is added; the board's own notice does say it is read only
+**Happens:** Insert, Template is open while the agent's write breaks the file · rare · **Effect:** a pick that seems ignored
+**Why not fixed now:** rare, and the notice behind the window explains it
+**Fix prompt:**
+> In `insertTemplate`, when the board is read only, call `say` with a plain sentence such as "This board can't be changed right now, so the template wasn't added." before returning. Run `npm run check`.
+
+### KI-493: A double press on a template card opens a text field on the new template
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`insertTemplate`), `src/ui/whiteboard/templates-strip.ts` · owner: ui-ux-developer
+**What:** the first press adds the template and the strip goes, so the second press lands on the board as a double click and opens the editor on whatever is under it.
+**Who:** end user who double clicks cards · **Seen:** visible, a column or topic is selected with its text field open
+**Happens:** double click on a card of the empty board's strip · edge case · **Effect:** the next keys typed (S for a sticky, say) go into that title; Escape or Undo puts it right. The template is added once
+**Why not fixed now:** easy to undo
+**Fix prompt:**
+> After a pick from the strip, ignore the board's `onActivate` for the rest of that double click (about 500 ms). The `dbl` part of `test/ui/visual/scenarios/qa-w6-attack.mjs` prints what has the focus: it should be the board, not a text field. Run `npm run check`.
