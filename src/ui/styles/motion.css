@@ -1,0 +1,155 @@
+/*
+ * Motion for the interface's own floating things (components/motion.ts). One set of times and curves: things arrive
+ * slowing down and leave speeding up, leaving quicker than arriving. Only transform and opacity move; the origin is set
+ * on each element, at the control it grew from. Nothing here reaches a design, its frame or the canvas.
+ */
+:root {
+  --dc-motion-in: 170ms; /* menus, popovers, cards, dropdowns */
+  --dc-motion-in-panel: 200ms; /* sheets, dialogs, drawers: further to travel */
+  --dc-motion-out: 110ms;
+  --dc-motion-out-panel: 130ms;
+  --dc-ease-enter: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --dc-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* ------------------------------------------------------------------ keyframes */
+
+/* `--dc-grow-from`: how small the thing starts. `--dc-from-*`: where an exit starts when it cuts an entry short. */
+@keyframes dc-grow {
+  from {
+    opacity: 0;
+    transform: scale(var(--dc-grow-from, 0.72));
+  }
+}
+/* The same, under its own name: the kit's dropdowns are recognised by it (components/motion.ts). */
+@keyframes dc-grow-kit {
+  from {
+    opacity: 0;
+    transform: scale(var(--dc-grow-from, 0.72));
+  }
+}
+@keyframes dc-shrink {
+  from {
+    opacity: var(--dc-from-opacity, 1);
+    transform: var(--dc-from-transform, none);
+  }
+  to {
+    opacity: 0;
+    transform: scale(var(--dc-grow-from, 0.72));
+  }
+}
+@keyframes dc-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(min(100%, 48px));
+  }
+}
+@keyframes dc-slide-down {
+  from {
+    opacity: var(--dc-from-opacity, 1);
+    transform: var(--dc-from-transform, none);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(var(--dc-slide-to, min(100%, 48px)));
+  }
+}
+@keyframes dc-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ menus, popovers, comment cards, kit dropdowns */
+
+.dc-popup[data-dc-motion],
+.dc-pop[data-dc-motion] {
+  animation: dc-grow var(--dc-motion-in) var(--dc-ease-enter) backwards;
+}
+.oc-sdk-popup:not(.dc-popup, [data-dc-ghost]) {
+  animation: dc-grow-kit var(--dc-motion-in) var(--dc-ease-enter) backwards;
+}
+.oc-sdk-popup[data-dc-ghost],
+.dc-pop[data-dc-ghost] {
+  animation: dc-shrink var(--dc-motion-out) var(--dc-ease-exit) forwards;
+}
+
+/* ------------------------------------------------------------------ sheets, dialogs and drawers */
+
+.dc-sheet-panel {
+  --dc-grow-from: 0.92;
+}
+.dc-sheet[data-variant='dialog'] .dc-sheet-panel {
+  --dc-grow-from: 0.84;
+}
+.dc-sheet[data-dc-motion] .dc-sheet-panel {
+  animation: dc-grow var(--dc-motion-in-panel) var(--dc-ease-enter) backwards;
+}
+.dc-sheet[data-dc-motion] .dc-sheet-scrim {
+  animation: dc-sheet-fade var(--dc-motion-in-panel) ease-out backwards;
+}
+.dc-sheet[data-dc-ghost] .dc-sheet-panel {
+  animation: dc-shrink var(--dc-motion-out-panel) var(--dc-ease-exit) forwards;
+}
+.dc-sheet[data-dc-ghost] .dc-sheet-scrim {
+  animation: dc-fade-out var(--dc-motion-out-panel) var(--dc-ease-exit) forwards;
+}
+/* Sheets that belong to the bottom edge slide, they do not grow. */
+.dc-sheet[data-variant='bottom'][data-dc-motion] .dc-sheet-panel,
+.dc-sheet[data-variant='dialog'][data-compact='true'][data-dc-motion] .dc-sheet-panel {
+  animation-name: dc-slide-up;
+}
+.dc-sheet[data-variant='bottom'][data-dc-ghost] .dc-sheet-panel,
+.dc-sheet[data-variant='dialog'][data-compact='true'][data-dc-ghost] .dc-sheet-panel {
+  animation-name: dc-slide-down;
+}
+/* The dock's left edge is the dock's own border, which the lifted copy has left behind. */
+.dc-sheet[data-variant='dock'][data-dc-ghost] {
+  z-index: var(--dc-z-sheet);
+}
+.dc-sheet[data-variant='dock'][data-dc-ghost] .dc-sheet-panel {
+  border-left: 1px solid var(--oc-border);
+}
+
+/* Swiping a bottom sheet away (components/motion.ts): the heading is what a finger drags, so it must not scroll. */
+.dc-sheet[data-variant='bottom'] .dc-sheet-head,
+.dc-sheet[data-variant='dialog'][data-compact='true'] .dc-sheet-head {
+  touch-action: none;
+}
+.dc-sheet-panel[data-dc-settling] {
+  transition: transform var(--dc-motion-in) var(--dc-ease-enter);
+}
+.dc-sheet[data-dc-ghost][data-dc-swiped] .dc-sheet-panel {
+  --dc-slide-to: 100%;
+}
+
+/* ------------------------------------------------------------------ a ghost is only a picture */
+
+[data-dc-ghost],
+[data-dc-ghost] * {
+  pointer-events: none !important;
+}
+/* Nothing inside it starts over (a fade-in, a spinner): the copy shrinks as one piece. */
+[data-dc-ghost] *:not(.dc-sheet-panel, .dc-sheet-scrim) {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* The control a menu or popover grew from glows while it is open, so the two read as one thing. */
+.dc-app [aria-haspopup][aria-expanded='true']:not(:focus-visible) {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--oc-primary) 40%, transparent),
+    0 0 var(--dc-s3) color-mix(in srgb, var(--oc-primary) 30%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dc-motion],
+  [data-dc-motion] .dc-sheet-panel,
+  [data-dc-motion] .dc-sheet-scrim,
+  .oc-sdk-popup:not(.dc-popup, [data-dc-ghost]) {
+    animation: none !important;
+  }
+  .dc-sheet-panel[data-dc-settling] {
+    transition: none;
+  }
+}

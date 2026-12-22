@@ -4,12 +4,13 @@
 // Round one reads its build ticket to know whether the chat has a project folder; round two shows
 // the calls the agent raised, each with its reason and what it proposes.
 
-import { mountBanner, mountButton, mountSpinner, mountTextField, type ButtonHandle, type TextFieldHandle } from '@openchamber/sdk/ui';
+import { mountBanner, mountButton, mountSpinner, type ButtonHandle, type TextFieldHandle } from '@openchamber/sdk/ui';
 
 import { SYSTEM_ASK_POLL_MS } from '../../shared/limits.ts';
 import type { SystemQuestion, SystemQuestionSet } from '../../shared/types.ts';
 import { isServiceError } from '../../guest/service-client.ts';
 import { h } from '../components/dom.ts';
+import { textField } from '../components/fields.ts';
 import { icon } from '../components/icons.ts';
 import type { AskPoll, PollVerdict } from '../model/ask-poll.ts';
 import type { SystemAskBlock } from '../model/block-args.ts';
@@ -184,7 +185,7 @@ export const mountInterview = (root: HTMLElement, ctx: BlockContext, ask: Interv
     const noteSlot = h('div', { class: 'dcb-ask-note' });
     body.append(noteSlot);
     noteField = own(
-      mountTextField(noteSlot, {
+      textField(noteSlot, {
         label: 'Add a note (optional)',
         value: note,
         multiline: true,

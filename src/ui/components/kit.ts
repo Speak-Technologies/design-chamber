@@ -7,6 +7,8 @@ import { mountBanner, mountSpinner, moveListSelection, navigationKey, type Banne
 import { menuRowState, type MenuRowState } from '../model/menu-model.ts';
 import { append, createScope, errorText, h, nextId, replace, type Child } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
+import { boxOf, enterMotion, leaveMotion, openingFrom, settleMotion, swipeToClose } from './motion.ts';
+import { takeTap } from './tap-away.ts';
 
 // ---------------------------------------------------------------- buttons
 
@@ -133,6 +135,7 @@ let openMenuClose: (() => void) | null = null;
  */
 export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSelect: (id: string) => void, notes: MenuNotes = {}, onDismiss?: () => void): (() => void) => {
   openMenuClose?.();
+  settleMotion('menu');
   const uid = nextId('dc-menu');
   const popup = h('div', { class: 'oc-sdk oc-sdk-popup dc-popup', role: 'menu', tabindex: '-1', 'aria-label': anchor.getAttribute('aria-label') ?? undefined });
   let activeId: string | null = null;
@@ -152,21 +155,29 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
 
   let closed = false;
   let picked = false;
+  let resized = false;
   const close = (restoreFocus = true): void => {
     if (closed) return;
     closed = true;
     document.removeEventListener('pointerdown', onOutside, true);
-    window.removeEventListener('resize', onWindowGone);
+    window.removeEventListener('resize', onResize);
     window.removeEventListener('blur', onWindowGone);
-    popup.remove();
+    // A resize moves the trigger: the menu goes at once rather than shrinking where it no longer belongs.
+    if (resized) popup.remove();
+    else leaveMotion(popup, 'menu', { trigger: boxOf(anchor) });
     anchor.setAttribute('aria-expanded', 'false');
     if (openMenuClose === close) openMenuClose = null;
     if (restoreFocus) anchor.focus();
     if (!picked) onDismiss?.();
   };
   const onWindowGone = (): void => close(false);
+  const onResize = (): void => {
+    resized = true;
+    close(false);
+  };
   const onOutside = (event: PointerEvent): void => {
     if (event.target instanceof Node && (popup.contains(event.target) || anchor.contains(event.target))) return;
+    takeTap(event);
     close(false);
   };
   const pick = (id: string): void => {
@@ -254,8 +265,9 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   const overflow = rect.left + popup.offsetWidth - window.innerWidth + 8;
   if (overflow > 0) popup.style.left = `${Math.max(8, Math.round(rect.left - overflow))}px`;
 
+  enterMotion(popup, 'menu', boxOf(anchor));
   document.addEventListener('pointerdown', onOutside, true);
-  window.addEventListener('resize', onWindowGone);
+  window.addEventListener('resize', onResize);
   window.addEventListener('blur', onWindowGone);
   anchor.setAttribute('aria-haspopup', 'menu');
   anchor.setAttribute('aria-expanded', 'true');
@@ -375,11 +387,15 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea
 
 /**
  * A panel over (`full`, `side`, `dialog`, `bottom`) or inside (`dock`) `host`. Modal variants trap Tab, close on
- * Escape and on a scrim click, and give focus back to what opened them; the non-modal ones (`dock`, `bottom`)
- * close on Escape while focus is inside, and their opener gives focus back itself.
+ * Escape and on a scrim click (a `dialog` only while nothing in it has been edited), and give focus back to what
+ * opened them; the non-modal ones (`dock`, `bottom`) close on Escape while focus is inside, and their opener gives
+ * focus back itself.
  */
 export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle => {
   const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // What it grows out of, measured before the sheet changes the layout around that control.
+  const from = openingFrom(document);
+  settleMotion('sheet');
   const titleId = nextId('dc-sheet-title');
   const modal = options.variant !== 'dock' && options.variant !== 'bottom';
   const title = h('h2', { class: 'dc-sheet-title', id: titleId }, options.title);
@@ -398,16 +414,47 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
 
   const scope = createScope();
   let closed = false;
+  let swiped = false;
   const dismiss = (): void => {
     if (closed) return;
     closed = true;
     scope.dispose();
-    el.remove();
+    leaveMotion(el, 'sheet', { target: panel, trigger: boxOf(from.element), lift: options.variant === 'dock', swiped });
     options.onClose?.();
     if (modal) returnFocus?.focus();
   };
   close.addEventListener('click', dismiss);
-  scrim?.addEventListener('pointerdown', dismiss);
+  // What a dialog holds is lost when it closes, and a quick flick or a tap beside it is easy to make by accident.
+  let touched = false;
+  const touch = (): void => void (touched = true);
+  body.addEventListener('input', touch);
+  body.addEventListener('change', touch);
+  const head = panel.querySelector<HTMLElement>('.dc-sheet-head');
+  if (head) {
+    swipeToClose(head, panel, {
+      // Only the sheets that sit on the bottom edge: a caller marks its phone dialog `data-compact` after opening.
+      // A dialog stops being one of them once something in it has been edited.
+      enabled: () => options.variant === 'bottom' || (options.variant === 'dialog' && el.dataset.compact === 'true' && !touched),
+      close: () => {
+        swiped = true;
+        dismiss();
+      },
+    });
+  }
+  // An edited dialog stays. A mouse closes on the press; a finger or a pen on the tap itself (its click), so the dimmed
+  // area takes it and nothing under it is pressed too. The press has to start there as well: a finger that slides a few
+  // pixels from the panel onto the dimmed area still counts as a tap.
+  const kept = (): boolean => options.variant === 'dialog' && touched;
+  let pressedScrim = false;
+  el.addEventListener('pointerdown', (event) => void (pressedScrim = event.target === scrim), true);
+  scrim?.addEventListener('pointerdown', (event) => {
+    // preventDefault keeps the focus (and a phone's keyboard) in the field being written in.
+    if (kept()) event.preventDefault();
+    else if (event.pointerType === 'mouse') dismiss();
+  });
+  scrim?.addEventListener('click', () => {
+    if (pressedScrim && !kept()) dismiss();
+  });
   // Non-modal docks close on Escape only while focus is inside them; modal sheets use the shared document handler below.
   if (!modal) {
     panel.addEventListener('keydown', (event) => {
@@ -424,6 +471,9 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   }
   host.append(el);
   queueMicrotask(() => {
+    if (closed) return;
+    // Now that the caller has put its content in: the panel is at its size and can be measured.
+    enterMotion(el, 'sheet', from.box, panel);
     // The first control that can really take focus: a hidden file input (the References drawer has one) would swallow the call.
     const first = [...body.querySelectorAll<HTMLElement>('input,textarea,select,button')].find((node) => !node.hidden && !(node instanceof HTMLInputElement && node.type === 'hidden') && !(node as HTMLButtonElement).disabled);
     (first ?? panel).focus({ preventScroll: true });
@@ -505,6 +555,7 @@ let openPopoverClose: (() => void) | null = null;
  */
 export const openPopover = (host: HTMLElement, first: HTMLElement, options: PopoverOptions): PopoverHandle => {
   openPopoverClose?.();
+  settleMotion('pop');
   let anchor = first;
   const titleId = nextId('dc-pop-title');
   const body = h('div', { class: 'dc-pop-body' });
@@ -512,7 +563,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   const closeButton = h('button', { type: 'button', class: 'oc-sdk dc-iconbtn', 'aria-label': `Close ${options.title.toLowerCase()}`, title: 'Close' }, icon('close', 16));
   const el = h(
     'section',
-    { class: 'dc-pop', role: 'dialog', 'aria-labelledby': titleId, tabindex: '-1' },
+    { class: 'dc-pop', role: 'dialog', 'aria-labelledby': titleId, tabindex: '-1', 'data-outside-closes': '' },
     h('header', { class: 'dc-pop-head' }, h('h2', { class: 'dc-pop-title', id: titleId }, options.title), closeButton),
     body,
     foot,
@@ -593,7 +644,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
-    el.remove();
+    leaveMotion(el, 'pop', { trigger: boxOf(anchor) });
     anchor.setAttribute('aria-expanded', 'false');
     if (openPopoverClose === closeSelf) openPopoverClose = null;
     options.onClose?.();
@@ -602,6 +653,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   const closeSelf = (): void => close(false);
   const onOutside = (event: PointerEvent): void => {
     if (event.target instanceof Node && (el.contains(event.target) || anchor.contains(event.target))) return;
+    takeTap(event);
     close(false);
   };
   const onKey = (event: KeyboardEvent): void => {
@@ -632,6 +684,10 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
 
   host.append(el);
   place();
+  // After the caller's content is in (and placed again), so it grows from the right point of the finished box.
+  queueMicrotask(() => {
+    if (!closed) enterMotion(el, 'pop', boxOf(anchor));
+  });
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', onResize);

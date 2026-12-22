@@ -7,10 +7,9 @@
 // in a new linked chat, to build the first dashboard from it. Each step is kept when a later one fails: Try again goes
 // on from where it stopped, and the file, the choices and the question are never lost.
 
-import { mountTextField } from '@openchamber/sdk/ui';
-
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { errorText, h } from '../components/dom.ts';
+import { textField } from '../components/fields.ts';
 import { toast } from '../components/actions.ts';
 import { icon } from '../components/icons.ts';
 import { btn, openSheet } from '../components/kit.ts';
@@ -120,7 +119,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
 
   // ---------------------------------------------------------------- the question
   const questionHost = h('div', { class: 'dc-data-question' });
-  const questionField = mountTextField(questionHost, {
+  const questionField = textField(questionHost, {
     label: DATA_QUESTION_LABEL,
     value: question,
     multiline: true,

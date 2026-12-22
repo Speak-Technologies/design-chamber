@@ -347,7 +347,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-01-box`);
       await p.click('.dc-wb-fill-box [data-colour=green]');
       await checkSoon(async () => JSON.stringify(cellOf(await viewItem(p, 'tb_q3'), 1, 1)) === '{"text":"120","fill":"green"}', `${tag}: a click on Green colours the cell, keeping its number as words`);
-      check(await p.guest('return doc.activeElement === doc.querySelector(".dc-wb-surface") && !doc.querySelector(".dc-wb-fill-box")'), `${tag}: the box closes and the keyboard is back in the cells`);
+      // Not the inert copy of the box that is still shrinking away (components/motion.ts).
+      check(await p.guest('return doc.activeElement === doc.querySelector(".dc-wb-surface") && !doc.querySelector(".dc-wb-fill-box:not([data-dc-ghost], [data-dc-ghost] *)")'), `${tag}: the box closes and the keyboard is back in the cells`);
       check(await p.guest('return doc.querySelector(".dc-wb-table-fill").getAttribute("aria-label")') === 'Cell colour: green', `${tag}: the button says green`);
       // Said, and not talked over by the selection once the board redraws.
       await sleep(400);
@@ -398,7 +399,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.click('.dc-wb-table-fill');
       await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box")', 'the box');
       await press(p, 'Escape');
-      check(!(await p.guest('return !!doc.querySelector(".dc-wb-fill-box")')) && cellOf(await viewItem(p, 'tb_q3'), 2, 2)?.fill === 'blue', `${tag}: Escape closes the box and changes nothing`);
+      check(!(await p.guest('return !!doc.querySelector(".dc-wb-fill-box:not([data-dc-ghost], [data-dc-ghost] *)")')) && cellOf(await viewItem(p, 'tb_q3'), 2, 2)?.fill === 'blue', `${tag}: Escape closes the box and changes nothing`);
       await p.click('.dc-wb-table-fill');
       await p.click('.dc-wb-fill-box .dc-wb-swatch-btn', { text: 'No colour' });
       // The colour comes off and the cell is plain again: its digits, as the colour kept them (shared/board/table/fill.ts).
@@ -593,6 +594,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await press(p, 'Escape');
       await p.guest('doc.querySelector(".dc-wb-table-fill").click(); return true');
       await p.waitFor('return !!doc.querySelector(".dc-wb-fill-box .dc-wb-swatches")', 'the Cell colour box');
+      // Sizes are measured below: the box has to have finished growing in.
+      await p.waitFor('return !doc.querySelector("[data-dc-motion]")', 'the box to land');
       const fillBox = await p.guest('const b = doc.querySelector(".dc-wb-fill-box").getBoundingClientRect(); const s = [...doc.querySelectorAll(".dc-wb-fill-box .dc-wb-swatch-btn")].map((n) => n.getBoundingClientRect()); return { l: b.left, r: b.right, t: b.top, bt: b.bottom, w: win.innerWidth, h: win.innerHeight, rows: new Set(s.map((n) => Math.round(n.top))).size, min: Math.min(...s.map((n) => Math.min(n.width, n.height))) }');
       check(fillBox.l >= 0 && fillBox.r <= fillBox.w && fillBox.t >= 0 && fillBox.bt <= fillBox.h + 1, `${tag}: the Cell colour box fits the screen (${JSON.stringify(fillBox)})`);
       check(fillBox.rows >= 3 && fillBox.min >= 44, `${tag}: its swatches wrap and are 44 px targets`);

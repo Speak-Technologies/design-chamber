@@ -2124,6 +2124,15 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/board/import/flow-layout.ts`, when `placeLabels` finds no spot clear of other lines, prefer a spot past the point where the links part, or give one link another side. Test in `test/shared/board/import-lines.test.ts`: for the example above, no other link's route crosses the box of the "yes" label. Gates: `npm run check`, `npm run guest-check`.
 
+### KI-454: The New design dialog opens with focus on the page behind it at 320 px
+🟣 Minor · found 2026-12-22 · `src/ui/components/kit.ts` (`openSheet`, the first control that takes focus) · owner: ui-ux-developer
+**What:** on a 320 px rail the Canvas and Page tabs turn into a select and the tab strip is hidden. `openSheet` still picks the first tab as the control to focus, because it only looks at the button's own `hidden`, so the call does nothing and focus stays on the page body. Older than the motion pass.
+**Who:** someone using the keyboard or a screen reader on a narrow rail · **Seen:** no focus ring in the dialog, and the dialog is not announced
+**Happens:** New, then Canvas at 320 px · common there · **Effect:** one Tab press moves into the dialog; Escape still closes it
+**Why not fixed now:** not from the motion change; one key press gets past it
+**Fix prompt:**
+> In `openSheet` (`src/ui/components/kit.ts`), pick the first control that is drawn (`node.getClientRects().length > 0`) as well as not hidden and not disabled. In the harness scenario `qa-p7m-attack`, take the `width !== 320` guard off the focus check. Gates: `npm run check`, `npm run guest-check`.
+
 ### KI-456: An SVG export of a board with many SVG pictures takes minutes
 🟣 Minor · found 2026-12-22 · `src/service/whiteboard/export/svg-pictures.ts` (`svgPictureDrawer`), `src/service/check/render.ts` (`SETTLE_EXPRESSION`) · owner: backend-developer
 **What:** each SVG picture is drawn as its own page, and every page waits a fixed 400 ms to settle, so each adds about 0.54 s: 10 pictures 6 s, 50 pictures 27 s, 150 pictures 82 s. The same board's PNG takes 1 s, and the SVG file was made in under a second before pictures were drawn.

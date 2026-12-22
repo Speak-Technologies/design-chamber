@@ -899,8 +899,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     const closeDrawer = (): void => {
       const current = drawer;
       drawer = null;
-      if (current) release(current);
+      // The sheet goes first, so what shrinks away still has its content in it.
       current?.sheet.close();
+      if (current) release(current);
       commentsButton.set({ pressed: false });
       versionsButton.set({ pressed: false });
       dock.hidden = true;

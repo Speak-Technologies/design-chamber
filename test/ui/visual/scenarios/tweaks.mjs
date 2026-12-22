@@ -58,7 +58,8 @@ export const run = async (helpers) => {
     const value = (name) => text(`${ROW(name)} .dc-knob-value`);
     const SAVE = '.dc-tweaks-foot .oc-sdk-btn[data-emphasis="primary"]';
     const RESET = '.dc-tweaks-foot .oc-sdk-btn[data-variant="ghost"]';
-    const sheetOpen = () => visible('.dc-tweaks-rows');
+    // Not the inert copy of a sheet that is still shrinking away (components/motion.ts).
+    const sheetOpen = () => visible('.dc-sheet:not([data-dc-ghost]) .dc-tweaks-rows');
     const back = () => p.click(rail ? '.dc-toolbar-row .dc-iconbtn[aria-label="Back to designs"]' : '.dc-toolbar .oc-sdk-btn', rail ? {} : { text: 'Library' });
     const openDesign = async (slug, boards) => {
       await p.click(rail ? `.dc-row[data-slug="${slug}"] .dc-row-main` : `.dc-card[data-slug="${slug}"] .dc-card-main`);
