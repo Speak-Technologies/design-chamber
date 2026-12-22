@@ -327,6 +327,9 @@ const sourcesOf = (item: Obj): Source[] => {
   return out;
 };
 
+/** The words of one item as plain text, in reading order (a table's cells, a map's topics). */
+export const itemTexts = (item: BoardItem): string[] => sourcesOf(item as unknown as Obj).map((source) => source.text);
+
 // ---- search ----
 
 const pagesToSearch = (board: unknown, only: BoardId | undefined): Obj[] => {

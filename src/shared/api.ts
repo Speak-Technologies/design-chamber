@@ -423,6 +423,8 @@ export type PromptBody = {
   text?: string;
   /** Ask only: the element the question is about. */
   element?: AskElement;
+  /** Ask only, a canvas: ids in drawings.json of the drawings the user picked (≤ `BOARD_ASK_IDS_MAX`). */
+  drawings?: string[];
   /** Revision only: how the page found each pinned element (from `anchoring.ts`), so the prompt can flag moved or missing elements. */
   anchorStates?: Record<string, AnchorState>;
   /** Restyle / system-update only: the version id taken before the link or update. */

@@ -18,6 +18,7 @@ import {
   createCanvas,
   decodePng,
   drawChevron,
+  drawOver,
   drawScaled,
   drawText,
   encodeCanvasAsync,
@@ -74,6 +75,8 @@ export type PictureItem =
   | ({ kind: 'label'; box: Box } & PictureCaption)
   | { kind: 'board'; box: Box; source: BoardSource }
   | { kind: 'chevron'; x: number; y: number }
+  /** The user's drawings on the wall, last: a see-through picture the caller draws (`composeWallPicture` `drawings`). */
+  | { kind: 'drawings'; box: Box }
   /** A note, sticky or section of an arranged wall (Phase 4 AD-C2): a light box with its first line as glyph text. */
   | ({ kind: 'note'; box: Box } & PictureCaption);
 
@@ -259,7 +262,7 @@ export const planArrangedWallPicture = (input: {
     return {
       width: 2 * MARGIN + Math.max(1, Math.round(bounds.width * scale)),
       height: 2 * MARGIN + BAND + Math.max(1, Math.round(bounds.height * scale)),
-      items: [...underlay, ...boards, ...cards, ...overlay],
+      items: [...underlay, ...boards, ...cards, ...overlay, ...(placed.drawings === null ? [] : [{ kind: 'drawings' as const, box: to(placed.drawings.bounds) }])],
     };
   };
   return fitPicture(at);
@@ -304,7 +307,7 @@ const drawPlaceholder = (canvas: ReturnType<typeof createCanvas>, box: Box, text
  */
 export const composeWallPicture = async (
   plan: WallPicturePlan,
-  deps: { readPng: (rel: string) => Promise<Buffer | null>; deadlineAt: number; clock: () => number; signal?: AbortSignal },
+  deps: { readPng: (rel: string) => Promise<Buffer | null>; drawings?: Buffer | null; deadlineAt: number; clock: () => number; signal?: AbortSignal },
 ): Promise<Buffer | { error: 'time' }> => {
   const { readPng, deadlineAt, clock, signal } = deps;
   const canvas = createCanvas(plan.width, plan.height, GROUND);
@@ -317,6 +320,14 @@ export const composeWallPicture = async (
       drawText(canvas, item.box.x + 4, item.box.y + 4, Math.max(1, item.box.width - 8), captionText(item), item.box.height >= 2 * BAND ? 2 : 1);
     } else if (item.kind === 'chevron') {
       drawChevron(canvas, item.x, item.y, CHEVRON_SIZE);
+    } else if (item.kind === 'drawings') {
+      // A picture that isn't there or can't be read is left out; the caller has said so.
+      if (deps.drawings === undefined || deps.drawings === null) continue;
+      try {
+        drawOver(canvas, decodePng(deps.drawings), item.box);
+      } catch (error) {
+        if (!(error instanceof PngStitchError)) throw error;
+      }
     } else {
       if (clock() > deadlineAt || signal?.aborted === true) return { error: 'time' };
       const box = item.box;
