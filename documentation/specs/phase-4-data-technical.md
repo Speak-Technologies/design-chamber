@@ -750,13 +750,11 @@ uses host tokens only (§8).
   both rendering `adapter.renderTrusted()` HTML (grid CSS plus inline SVG from the string backend, filter chips and
   "as of" lines visible) in the offline browser; Chrome missing turns them off with Phase 3's sentence.
   Note: `filters` and the export filter chips are Phase 5.
-- `data-html`: a single-file snapshot: our snapshot bundle (`dist/data-snapshot/snapshot.js`, IIFE: query engine,
-  scene, DOM backend, filter bar) inlined with the definition, the palette and the rows of every dataset a part
-  uses, as JSON with `<` escaped (the `scriptJson` rule of `frame-doc.ts`), a `<meta http-equiv="Content-Security-Policy"
-  content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">` and the line
-  "Snapshot from <date>. Numbers don't update." Over `DATA_SNAPSHOT_BYTES_MAX` 30 MiB of rows: the snapshot falls
-  back to static pictures, filters off, with that sentence in the notice. Works without Chrome.
-  Note: the snapshot's filter bar and working filters are Phase 5.
+- `data-html`: a single-file snapshot: the dashboard and every story step drawn once as one script-free document
+  (inline SVG charts, no script, link or address, no rows of their own) under the check's CSP
+  (`default-src 'none'; script-src 'none'`), with the line "Snapshot from <date>. Numbers don't update." Over
+  `DATA_SNAPSHOT_BYTES_MAX` 30 MiB it leaves later story steps out and says so. Works without Chrome.
+  Note: a snapshot with its rows, a script and working filters is Phase 5 (KI-420).
 - `data-csv { dataset } | { part, filters }`: RFC 4180, UTF-8 with BOM, CRLF; numbers written raw; dates ISO;
   **text** cells starting with `=`, `+`, `-`, `@`, tab or CR get a leading `'` (OWASP CSV injection rule); typed number
   cells are never prefixed (a negative number stays a number).

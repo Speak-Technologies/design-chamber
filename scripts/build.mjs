@@ -9,7 +9,6 @@
 //   dist/status/     index.html, status.css, main.js  — Work Status frame (IIFE, browser)
 //   dist/blocks/     index.html, blocks.css, main.js  — chat block frame (IIFE, browser)
 //   dist/attach/     index.html, main.js              — the + menu's attach dialog (IIFE, browser)
-//   dist/data-snapshot/ snapshot.js                   — the data page's single-file snapshot script, inlined by the export (IIFE, browser; not a frame)
 //   dist/skills/     design-chamber/SKILL.md, presets/<id>.md, examples/<name>/, design-system-builder/SKILL.md — the bundled agent skills
 //
 // The design-frame bridge is bundled first, in memory, and injected into the panel bundle
@@ -38,7 +37,6 @@ await mkdir(at('dist', 'plugin'), { recursive: true });
 await mkdir(at('dist', 'status'), { recursive: true });
 await mkdir(at('dist', 'blocks'), { recursive: true });
 await mkdir(at('dist', 'attach'), { recursive: true });
-await mkdir(at('dist', 'data-snapshot'), { recursive: true });
 await mkdir(at('dist', 'skills', 'design-chamber', 'presets'), { recursive: true });
 
 // (1) Bridge → in-memory IIFE string.
@@ -230,11 +228,6 @@ if ((await readFile(at('dist', 'blocks', 'main.js'), 'utf8')).replace(/^\s*\/\/ 
 await copyFile(at('src', 'ui', 'blocks', 'index.html'), at('dist', 'blocks', 'index.html'));
 await copyFile(at('src', 'ui', 'blocks', 'blocks.css'), at('dist', 'blocks', 'blocks.css'));
 
-// (10e) The data snapshot script (documentation/specs/phase-4-data-technical.md AD-D19). The export inlines it into
-// one HTML file, so it must not hold "</script".
-await build({ ...browser, entryPoints: [at('src', 'ui', 'data', 'snapshot', 'main.ts')], outfile: at('dist', 'data-snapshot', 'snapshot.js'), minify: true });
-if (/<\/script/i.test(await readFile(at('dist', 'data-snapshot', 'snapshot.js'), 'utf8'))) throw new Error('build: the data snapshot bundle contains "</script", which would end its <script> element early.');
-
 // Every frame bundle that can read __DC_PANEL_MOBILE__ must have it replaced.
 for (const file of ['panel/main.js', 'background/main.js', 'status/main.js', 'blocks/main.js', 'attach/main.js']) {
   if ((await readFile(at('dist', file), 'utf8')).replace(/^\s*\/\/ <define:__DC_PANEL_MOBILE__>\s*$/gm, '').includes('__DC_PANEL_MOBILE__')) {
@@ -253,6 +246,6 @@ for (const file of ['panel/main.js', 'background/main.js', 'status/main.js', 'bl
   }
 }
 
-const outputs = ['panel/index.html', 'panel/styles.css', 'panel/main.js', 'background/index.html', 'background/main.js', 'service/main.js', 'cli/dc.mjs', 'plugin/index.js', 'status/main.js', 'blocks/main.js', 'attach/index.html', 'attach/main.js', 'data-snapshot/snapshot.js', 'skills/design-chamber/SKILL.md', 'skills/design-system-builder/SKILL.md'];
+const outputs = ['panel/index.html', 'panel/styles.css', 'panel/main.js', 'background/index.html', 'background/main.js', 'service/main.js', 'cli/dc.mjs', 'plugin/index.js', 'status/main.js', 'blocks/main.js', 'attach/index.html', 'attach/main.js', 'skills/design-chamber/SKILL.md', 'skills/design-system-builder/SKILL.md'];
 const sizes = await Promise.all(outputs.map(async (file) => `${file} ${((await stat(at('dist', file))).size / 1024).toFixed(1)} kB`));
 console.log(`built dist/ (bridge ${(Buffer.byteLength(bridge) / 1024).toFixed(1)} kB, ${examples.length} example designs)\n  ${sizes.join('\n  ')}`);
