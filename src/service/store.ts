@@ -960,14 +960,21 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
 /**
  * Move an item folder (already contained, its class checked) to `<root>/.trash/<slug>-<yyyymmddhhmmss>`, with a
  * `-2`, `-3` suffix when that name is taken. One folder move, nothing copied or deleted. Answers the new path.
+ * A designs folder that refuses the move answers `bad-path` with the folder sentence, never a 500.
  */
 export const moveToTrash = async (root: string, slug: string, dir: string, at: Date): Promise<string> => {
   const trashRoot = await resolveInside(root, ['.trash']);
-  await mkdir(trashRoot, { recursive: true });
   const stamp = timestampOf(at);
   let target = path.join(trashRoot, `${slug}-${stamp}`);
-  for (let suffix = 2; await exists(target); suffix += 1) target = path.join(trashRoot, `${slug}-${stamp}-${suffix}`);
-  await rename(dir, target);
+  try {
+    await mkdir(trashRoot, { recursive: true });
+    for (let suffix = 2; await exists(target); suffix += 1) target = path.join(trashRoot, `${slug}-${stamp}-${suffix}`);
+    await rename(dir, target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw new ApiError('bad-path', folderErrorSentence(error, root));
+    throw error;
+  }
   return target;
 };
 

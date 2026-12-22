@@ -125,6 +125,30 @@ test('a rename keeps every key the agent wrote, in its order; only title and upd
   assert.equal(written.updated, NOW.toISOString());
 });
 
+test('a rename keeps what the agent writes into artifact.json while it is being saved', async (t) => {
+  // The item is summarized after artifact.json was read and before it is written: the agent's rewrite lands there.
+  let rewrite: (() => Promise<void>) | null = null;
+  const { tmp, store } = await rig(t, {
+    whiteboard: {
+      summarize: async () => {
+        const run = rewrite;
+        rewrite = null;
+        await run?.();
+        return { pending: false, counts: [], warnings: [] };
+      },
+    },
+  });
+  await tmp.writeDesign('plans', { 'artifact.json': contract('whiteboard', 'Old name'), 'board.json': '{"items":[1]}' });
+  await store.reconcile('plans');
+  rewrite = () => tmp.write('plans/artifact.json', contract('whiteboard', 'Old name', { agentNote: 'written during the rename' }));
+  const summary = await store.patch('plans', { title: 'New name' });
+  assert.equal(rewrite, null, 'the agent wrote during the rename');
+  assert.equal(summary.title, 'New name');
+  const written: Record<string, unknown> = JSON.parse(await tmp.read('plans/artifact.json'));
+  assert.equal(written.agentNote, 'written during the rename');
+  assert.equal(written.title, 'New name');
+});
+
 test('a rename never writes over an artifact.json that no longer parses', async (t) => {
   const { tmp, store } = await rig(t);
   await tmp.writeDesign('broken', { 'artifact.json': contract('whiteboard', 'Broken'), 'board.json': '{"items":[1]}' });

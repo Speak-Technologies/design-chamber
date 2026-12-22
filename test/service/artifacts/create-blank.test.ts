@@ -3,7 +3,7 @@
 // folder that is missing, taken names, a folder that can't be written to, and the board living like any other item.
 
 import assert from 'node:assert/strict';
-import { chmod, lstat, readdir, readFile, rm, stat, symlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, readFile, rm, stat, symlink } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -122,4 +122,23 @@ test('a blank board needs the token', async (t) => {
   const { tmp, call } = await serve(t);
   for (const token of [null, 'wrong']) assert.equal((await call('POST', '/artifacts', BLANK, token)).status, 401);
   assert.deepEqual(await readdir(tmp.root), []);
+});
+
+test('deleting from a designs folder that can’t be written to says so in plain words, and moves nothing', async (t) => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('folder modes do not refuse writes here');
+  const { tmp, call } = await serve(t);
+  const board = slugOf((await call('POST', '/artifacts', BLANK)).json);
+  await tmp.writeDesign('poster', { 'design.json': JSON.stringify({ schema: 'design-chamber/design@1', kind: 'page', title: 'Poster' }), 'index.html': '<p>hi</p>' });
+  const refusal = { error: 'bad-path', message: `Design Chamber is not allowed to write to ${tmp.root}. Pick a folder you own, for example in Documents.` };
+  // Without a trash folder yet (making it is refused), then with one (the move itself is refused).
+  for (const trashed of [false, true]) {
+    if (trashed) await mkdir(tmp.at('.trash'));
+    await chmod(tmp.root, 0o555);
+    try {
+      for (const slug of [board, 'poster']) assert.deepEqual((await call('DELETE', `/designs/${slug}`)).json, refusal, slug);
+    } finally {
+      await chmod(tmp.root, 0o755);
+    }
+    assert.deepEqual((await readdir(tmp.root)).filter((name) => !name.startsWith('.')).sort(), [board, 'poster']);
+  }
 });
