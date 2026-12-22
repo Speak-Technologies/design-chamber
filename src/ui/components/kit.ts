@@ -345,6 +345,8 @@ export type SheetHandle = {
   foot: HTMLElement;
   setTitle: (title: string) => void;
   close: () => void;
+  /** For work that fires no `input` or `change` (a file dropped or pasted in): the dialog now stays like an edited one. */
+  markEdited: () => void;
 };
 
 type ModalEntry = { panel: HTMLElement; dismiss: () => void };
@@ -478,7 +480,7 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
     const first = [...body.querySelectorAll<HTMLElement>('input,textarea,select,button')].find((node) => !node.hidden && !(node instanceof HTMLInputElement && node.type === 'hidden') && !(node as HTMLButtonElement).disabled);
     (first ?? panel).focus({ preventScroll: true });
   });
-  return { el, body, foot, setTitle: (next) => void (title.textContent = next), close: dismiss };
+  return { el, body, foot, setTitle: (next) => void (title.textContent = next), close: dismiss, markEdited: touch };
 };
 
 export type ConfirmOptions = {

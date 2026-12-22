@@ -153,6 +153,7 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
       return;
     }
     dropProblem.hidden = true;
+    sheet.markEdited();
     line.clear();
     preview?.dispose();
     file = next;

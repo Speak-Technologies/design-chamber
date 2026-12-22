@@ -926,6 +926,7 @@ export const openNewSystemSheet = (hostEl: HTMLElement, options: NewSystemOption
       }
     }
     files = [...files, ...result.added];
+    if (result.added.length > 0) sheet.markEdited();
     refused = result.refused;
     paintFiles();
     if (attempted) paintProblems();
