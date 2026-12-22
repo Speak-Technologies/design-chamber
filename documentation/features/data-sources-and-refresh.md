@@ -60,12 +60,14 @@ Sources panel gets its Review button (Phase 5 T15), only the visual harness open
 
 - **What it shows, in order:** the source's name; the tool, or the address's host with its format and where the rows are
   in the JSON; the columns it returns; warnings; the whole text with numbered lines; each value it can use with its
-  limits and default; what Design Chamber can't check.
+  limits and default; what Design Chamber can't check. Limits show for dates and numbers only, because a text value is
+  never checked against any. Each choice has its own box, so one called "EU, UK" can't pass for two.
 - **Nothing in the text can hide.** Characters that can't be seen or that turn the reading direction show as markers like
-  ⟨U+202E⟩, and a line says how many there are. Letters stay in the order they were written, right-to-left ones too. Lines
+  ⟨U+202E⟩, and a line says how many there are. That includes the few letters and marks that draw as a blank. Letters stay in the order they were written, right-to-left ones too. Lines
   wrap and nothing is cut. More than 3 blank lines in a row, or more than 40 spaces, fold into a marker that counts them.
-- **Approve waits until the end was on screen.** Until then the sheet says so and offers **Go to the end**. It is also off
-  for a moment after a new text appears, so a press meant for the last one can't land on it.
+- **Approve waits until the end was on screen.** Until then the sheet says so and offers **Go to the end**.
+- **One press answers one source.** For 0.6 seconds after a new text appears neither Approve nor Decline takes a press, and
+  a key held down counts once. A double click or a held Enter never answers the next source.
 - **It looks like it changes data:** a warning says so, and Decline is the filled button with the keyboard on it.
 - **An address on this computer** needs its box ticked first.
 - **Approve all** shows for two or more. It is on only when each one was read, and never while one of them looks like it
@@ -82,6 +84,9 @@ file…**. It asks which kind: a file, or a public web address. **Through your a
 1. Type the address. The format is taken from it and can be changed; JSON also asks where the rows are.
 2. The sheet shows exactly what will be fetched. That text is what is hashed and sent. A name in another alphabet reads as
    its real `xn--` name. A key or a sign-in in the address is refused as it is typed.
+   **Approve and preview** follows the sheet's rule: it stays off until the end of that text, with where the rows are, was
+   on screen, and for 0.6 seconds after the text changes. Enter in the address goes to **Go to the end** when the end is
+   out of view, else to the button, and approving takes a new press. Two quick Enters or a held one fetch nothing.
 3. **Approve and preview** fetches it once. The first rows show, with the name, header, decimal mark, dates and column
    types to check. Reading it another way fetches nothing again.
 4. **Add** puts it on the page. Back or closing throws the answer away and adds nothing.

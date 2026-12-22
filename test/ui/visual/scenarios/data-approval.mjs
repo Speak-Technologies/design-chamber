@@ -7,6 +7,8 @@
 //              approves it
 //   add        Add source…: choose, type an address, see what will be fetched, approve, preview, read again, add; a key
 //              in the address, an address on this computer, one that can't be reached, and closing frees the answer
+//   press-*    real keys and mouse: a held Enter, two quick ones and a double click never answer for what was not read;
+//              a long address waits for its end; a deliberate press works and the keyboard never loses its place
 // DATA_APPROVAL=<part> runs one part (development only).
 
 const FAKE = 'window.frames[0].__dcFake';
@@ -44,14 +46,14 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await sleep(800);
   };
   const foot = (label) => `[...doc.querySelectorAll('.dc-sheet-foot .oc-sdk-btn')].find((b) => (${JSON.stringify(label)} === 'Approve' ? b.textContent.trim() === 'Approve' : b.textContent.trim().startsWith(${JSON.stringify(label)})) && !b.hidden)`;
-  const isOn = (p, label) => p.guest(`const b = ${foot(label)}; return !!b && !b.disabled`);
+  const isOn = (p, label) => p.guest(`const b = ${foot(label)}; return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true'`);
   const text = (p, selector) => p.guest(`return doc.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
   const fits = async (p, tag) => {
     check(await p.guest('const b = doc.querySelector(".dc-sheet .dc-sheet-body"); return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth + 1 && b.scrollWidth <= b.clientWidth + 1'), `${tag}: nothing scrolls sideways`);
     check(await p.guest('const w = win.innerWidth, hh = win.innerHeight; return [...doc.querySelectorAll(".dc-sheet-foot .oc-sdk-btn")].filter((b) => !b.hidden).every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= w && r.bottom <= hh + 1; })'), `${tag}: every button is on screen`);
   };
 
-  const PLAIN = { dataset: 'orders', title: 'Orders by region', text: QUERY, expectedColumns: ['region', 'channel', 'day', 'orders', 'revenue'], params: [{ name: 'since', type: 'date', min: '2026-01-01', default: '2026-10-01' }, { name: 'region', type: 'choice', choices: ['EU', 'UK', 'US'], default: 'EU' }] };
+  const PLAIN = { dataset: 'orders', title: 'Orders by region', text: QUERY, expectedColumns: ['region', 'channel', 'day', 'orders', 'revenue'], params: [{ name: 'since', type: 'date', min: '2026-01-01', default: '2026-10-01' }, { name: 'region', type: 'choice', choices: ['EU, UK', 'EU', 'US'], default: 'EU' }] };
   const LONG = { dataset: 'customers', title: 'Cust\u202eomers', tool: 'crm\u200b_query', text: HOSTILE, expectedColumns: ['name'], params: [], state: 'changed' };
   const WRITE = { dataset: 'cleanup', title: 'Old carts', text: 'DELETE FROM carts WHERE age > 90', expectedColumns: [], params: [], looksLikeWrite: true };
 
@@ -69,7 +71,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(await p.guest('return doc.activeElement?.classList.contains("dc-approve-text")'), `${tag}: the keyboard starts on the text, not on Approve`);
         if (s.name !== 'page-1400') check(await p.guest('const r = doc.querySelector(".dc-approve-sheet .dc-sheet-panel").getBoundingClientRect(); const v = doc.querySelector(".dc-data-view").getBoundingClientRect(); return r.left <= v.left + 1 && r.width >= v.width - 1 && r.height >= v.height - 2'), `${tag}: the sheet fills the screen`);
         const params = await text(p, '.dc-approve-params');
-        check(params.includes('From 2026-01-01') && params.includes('2026-10-01') && params.includes('One of: EU, UK, US'), `${tag}: every value shows its limits and its default`);
+        check(params.includes('From 2026-01-01') && params.includes('2026-10-01') && params.includes('One of'), `${tag}: every value shows its limits and its default`);
+        const choices = await p.guest('return [...doc.querySelectorAll(".dc-approve-choice")].map((n) => n.textContent)');
+        check(JSON.stringify(choices) === JSON.stringify(['EU, UK', 'EU', 'US']), `${tag}: each choice is its own item, so one with a comma can't pass for two`);
         await fits(p, tag);
         await p.shot(`${tag}-01-query`);
         await p.guest('doc.querySelector(".dc-sheet-head button").click(); return true');
@@ -155,6 +159,131 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.close();
   }
 
+  if (only === '' || only.startsWith('press')) {
+    // Real key events: `text` is what makes Enter press a button, `autoRepeat` what a held key sends.
+    const enter = async (p, held = 0) => {
+      const down = (autoRepeat) => p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13, autoRepeat });
+      await down(false);
+      for (let i = 0; i < held; i += 1) {
+        await sleep(50);
+        await down(true);
+      }
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    };
+    const doubleClick = async (p, label) => {
+      const at = await p.guest(`const r = ${foot(label)}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`);
+      for (const clickCount of [1, 2]) {
+        for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+        // Inside a double click's time (500 ms), and after the next source is on show.
+        await sleep(300);
+      }
+    };
+    const focused = (p) => p.guest('const n = doc.activeElement; return n === doc.body || n === null ? "" : (n.textContent.trim() || n.tagName)');
+    const focusField = (p) => p.guest('win.focus(); doc.querySelector(".dc-source-address input").focus(); return true');
+    const count = async (p, what) => (await p.host(`${LIVE}.log()`))[what].length;
+    const addressStep = async (s, tag) => {
+      const p = await open(s, 'dark', tag);
+      await seed(p, []);
+      if (s.width < 360) {
+        await p.click('.dc-data-bar button[aria-label="More actions"]');
+        await p.click('.dc-popup [role="menuitem"]', { text: 'Sources' });
+      } else await p.click('.dc-data-sources-btn');
+      await p.click('.dc-data-sources-top .oc-sdk-btn', { text: 'Add source' });
+      await p.click('.dc-source-choice', { text: 'A public web address' });
+      await p.waitFor('return !!doc.querySelector(".dc-source-address input")', 'the address');
+      return p;
+    };
+
+    if (part('press-address')) {
+      const tag = 'page-1400-dark-data-press-address';
+      console.log(tag);
+      const p = await addressStep(SIZES[0], tag);
+      await p.host(`${LIVE}.answer(${JSON.stringify(ADDRESS)}, ${JSON.stringify(CSV)}); true`);
+      await p.type('.dc-source-address input', ADDRESS);
+      await sleep(900);
+      await focusField(p);
+      await enter(p, 24);
+      await sleep(200);
+      check((await count(p, 'fetched')) === 0, `${tag}: a held Enter fetches nothing`);
+      check((await focused(p)) === 'Approve and preview', `${tag}: Enter moved to the button (${await focused(p)})`);
+      await sleep(700);
+      await focusField(p);
+      await enter(p);
+      await sleep(150);
+      await enter(p);
+      await sleep(200);
+      check((await count(p, 'fetched')) === 0, `${tag}: two quick Enters fetch nothing`);
+      check((await focused(p)) === 'Approve and preview', `${tag}: and the keyboard stays on the button`);
+      await sleep(700);
+      await enter(p);
+      await checkSoon(async () => (await count(p, 'fetched')) === 1, `${tag}: a deliberate Enter later fetches it`);
+      await p.close();
+    }
+
+    const LONG_ADDRESS = `https://reports.example.com/exports/orders.json?ids=${'a1b2c3d4-'.repeat(200)}`.slice(0, 1_800);
+    for (const s of part('press-long') ? [SIZES[1], SIZES[3]] : []) {
+      const tag = `${s.name}-dark-data-press-long`;
+      console.log(tag);
+      const p = await addressStep(s, tag);
+      await p.type('.dc-source-address input', LONG_ADDRESS);
+      await p.type('.dc-source-path input', 'data.items');
+      await sleep(900);
+      const endSeen = () => p.guest('const rows = [...doc.querySelectorAll(".dc-source-sheet .dc-approve-block .dc-approve-runs")].at(-1); const r = rows.getBoundingClientRect(), b = doc.querySelector(".dc-source-sheet .dc-sheet-body").getBoundingClientRect(); return /Rows at/.test(rows.textContent) && r.bottom <= b.bottom + 1 && r.top >= b.top - 1');
+      check(!(await endSeen()) && !(await isOn(p, 'Approve and preview')), `${tag}: off while the end is out of view`);
+      check(/Scroll to the end before you approve/.test(await text(p, '.dc-source-sheet .dc-approve-hint')), `${tag}: the sheet says why`);
+      await fits(p, tag);
+      await p.shot(`${tag}-01-unread`);
+      await p.guest(`${foot('Approve and preview')}.click(); return true`);
+      await focusField(p);
+      await enter(p);
+      await sleep(150);
+      await enter(p);
+      await sleep(300);
+      check((await count(p, 'fetched')) === 0, `${tag}: no press fetches it unread`);
+      check((await focused(p)) !== '', `${tag}: the keyboard keeps its place (${await focused(p)})`);
+      if (!(await endSeen())) await p.guest(`${foot('Go to the end')}?.click() ?? doc.querySelector('.dc-approve-hint button').click(); return true`);
+      await checkSoon(endSeen, `${tag}: Go to the end shows the last line, Rows at included`);
+      await checkSoon(() => isOn(p, 'Approve and preview'), `${tag}: then it can be approved`);
+      check((await focused(p)) !== '', `${tag}: and the keyboard still has its place (${await focused(p)})`);
+      await fits(p, `${tag} read`);
+      await p.shot(`${tag}-02-read`);
+      await p.guest(`win.focus(); ${foot('Approve and preview')}.focus(); return true`);
+      await enter(p);
+      await checkSoon(async () => (await count(p, 'fetched')) === 1, `${tag}: a deliberate press fetches it`);
+      await p.close();
+    }
+
+    if (part('press-sheet')) {
+      const tag = 'page-1400-dark-data-press-sheet';
+      console.log(tag);
+      const p = await open(SIZES[0], 'dark', tag);
+      const small = (dataset, over = {}) => ({ dataset, title: dataset, text: `select ${dataset}`, expectedColumns: [], params: [], ...over });
+      await seed(p, [small('one'), small('two'), small('three')]);
+      await openSheet(p, SIZES[0]);
+      await doubleClick(p, 'Decline');
+      await sleep(300);
+      check((await count(p, 'decided')) === 1, `${tag}: a double click on Decline answers one source`);
+      await sleep(600);
+      await doubleClick(p, 'Decline');
+      await sleep(300);
+      check((await count(p, 'decided')) === 2, `${tag}: a deliberate press answers the next`);
+      await p.guest('doc.querySelector(".dc-sheet-head button").click(); return true');
+      await sleep(400);
+
+      await seed(p, [small('one'), WRITE]);
+      await openSheet(p, SIZES[0]);
+      await p.guest(`win.focus(); ${foot('Approve')}.focus(); return true`);
+      await enter(p, 24);
+      await sleep(300);
+      check((await count(p, 'decided')) === 3, `${tag}: a held Enter on Approve doesn't decline the write after it`);
+      check((await text(p, '.dc-approve-title')) === 'Old carts' && (await focused(p)) === 'Decline', `${tag}: the write is on show with the keyboard on Decline (${await focused(p)})`);
+      await sleep(700);
+      await enter(p);
+      await checkSoon(async () => (await count(p, 'decided')) === 4, `${tag}: a deliberate Enter declines it`);
+      await p.close();
+    }
+  }
+
   if (part('add')) {
     for (const s of SIZES) {
       for (const theme of ['dark', 'light']) {
@@ -191,6 +320,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await checkSoon(() => p.guest('const n = [...doc.querySelectorAll(".dc-source-sheet .dc-form-error")].find((e) => !e.hidden && /reach nowhere/.test(e.textContent)); return !!n && doc.querySelector(".dc-source-address input").value === "https://nowhere.example.com/x.csv"'), `${tag}: a failed fetch says so and keeps the address`);
         await p.type('.dc-source-address input', ADDRESS);
         await checkSoon(async () => (await text(p, '.dc-source-sheet .dc-approve-text')).endsWith(ADDRESS), `${tag}: exactly what will be fetched is on show`);
+        await checkSoon(() => isOn(p, 'Approve and preview'), `${tag}: and can be approved once it was`);
         await fits(p, `${tag} address`);
         await p.shot(`${tag}-03-address`);
         await p.guest(`${foot('Approve and preview')}.click(); return true`);

@@ -105,7 +105,7 @@ test('hidden characters are drawn as markers, and text that spells a marker is n
     [{ text: '\tx' }, { marker: '\u27e8U+2028\u27e9' }, { text: 'y' }, { marker: '\u27e8U+00A0\u27e9' }, { text: 'z \u27e8U+202E\u27e9' }, { marker: '\u27e8U+D800\u27e9' }],
   ]);
   assert.deepEqual(visibleQueryText('a\n\nb'), [[{ text: 'a' }], [], [{ text: 'b' }]]);
-  for (const hidden of ['\r', '\u0000', '\u007f', '\u0085', '\u00ad', '\u034f', '\u061c', '\u115f', '\u2060', '\u2066', '\u2800', '\u3000', '\u3164', '\ufeff', '\ufe0f', '\u{e0041}', '\u{e000}']) {
+  for (const hidden of ['\r', '\u0000', '\u007f', '\u0085', '\u00ad', '\u034f', '\u061c', '\u115f', '\u2060', '\u2066', '\u2800', '\u3000', '\u3164', '\ufeff', '\ufe0f', '\u{e0041}', '\u{e000}', '\u{1d159}', '\u{13441}', '\u{13442}', '\u{16fe4}']) {
     assert.deepEqual(visibleQueryText(hidden).flat().map((piece) => Object.keys(piece)[0]), ['marker'], hidden.codePointAt(0)?.toString(16));
   }
 });

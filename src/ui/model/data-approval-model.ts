@@ -99,25 +99,26 @@ export const sizeLine = (text: string): string => `${plural(text.split('\n').len
 
 const TYPE_WORD: Readonly<Record<Param['type'], string>> = { date: 'Date', number: 'Number', text: 'Text', choice: 'Choice' };
 
-export type ParamRow = { name: Piece[]; type: string; rule: Piece[]; default: Piece[] };
+/** `choices`: each on its own, so the sheet draws them apart and `EU, UK` can't pass for two. */
+export type ParamRow = { name: Piece[]; type: string; rule: Piece[]; choices: Piece[][]; default: Piece[] };
 
 const valuePieces = (value: string | number): Piece[] => (value === '' ? [{ text: '(empty)' }] : inlinePieces(String(value)));
 
 /** A parameter's limits in words, and its default: both are part of what is approved. */
 export const paramRow = (param: Param): ParamRow => {
   const rule: Piece[] = [];
-  if (param.type === 'choice') {
-    const choices = param.choices ?? [];
-    rule.push({ text: choices.length === 0 ? 'Only its default' : 'One of: ' });
-    choices.forEach((choice, at) => rule.push(...(at === 0 ? [] : [{ text: ', ' }]), ...valuePieces(choice)));
-  } else {
+  const choices = param.type === 'choice' ? (param.choices ?? []).map(valuePieces) : [];
+  if (param.type === 'choice') rule.push({ text: choices.length === 0 ? 'Only its default' : 'One of' });
+  // The limits that are checked, and only those: `allowed()` in shared/data/approval.ts reads no bounds for a text.
+  else if (param.type !== 'date' && param.type !== 'number') rule.push({ text: `Any text up to ${DATA_PARAM_TEXT_MAX} characters` });
+  else {
     const min = param.min === undefined ? null : valuePieces(param.min);
     const max = param.max === undefined ? null : valuePieces(param.max);
     if (min !== null) rule.push({ text: 'From ' }, ...min);
     if (max !== null) rule.push({ text: min === null ? 'Up to ' : ' to ' }, ...max);
-    if (min === null && max === null) rule.push({ text: param.type === 'text' ? `Any text up to ${DATA_PARAM_TEXT_MAX} characters` : `Any ${param.type}` });
+    if (min === null && max === null) rule.push({ text: `Any ${param.type}` });
   }
-  return { name: inlinePieces(param.name), type: TYPE_WORD[param.type] ?? 'Value', rule, default: valuePieces(param.default) };
+  return { name: inlinePieces(param.name), type: TYPE_WORD[param.type] ?? 'Value', rule, choices, default: valuePieces(param.default) };
 };
 
 const COLUMNS_NAMED = 8;

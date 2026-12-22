@@ -14,11 +14,11 @@ import { textField } from '../components/fields.ts';
 import { icon, type IconName } from '../components/icons.ts';
 import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
 import { client, flows, host, store } from '../guest.ts';
-import { checkAddress, formatOfAddress, inlinePieces, nameOfAddress, previewCaption, previewWarnings, queryRows, readOfPreview, WEB_FORMATS, type AddressForm } from '../model/data-approval-model.ts';
+import { checkAddress, formatOfAddress, inlinePieces, nameOfAddress, previewCaption, previewWarnings, queryRows, readOfPreview, UNREAD_HINT, WEB_FORMATS, type AddressForm } from '../model/data-approval-model.ts';
 import { DATE_ORDER_OPTIONS, DECIMAL_OPTIONS, PREVIEW_COLUMNS_SHOWN, TYPE_OPTIONS } from '../model/data-import-model.ts';
 import { curlyApostrophes } from '../model/format.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
-import { approvedText, approveNote, pieceText } from './approval-sheet.ts';
+import { approvedText, approveNote, createReadGate, ignoreHeldEnter, pieceText } from './approval-sheet.ts';
 import { freeUpload } from './data-upload.ts';
 
 /** Which live kinds the sheet offers. They follow what this build ships; the visual harness turns them on early. */
@@ -68,6 +68,7 @@ export const openAddSource = (options: AddSourceOptions): { close: () => void } 
   sheet.el.classList.add('dc-data-import-sheet', 'dc-source-sheet');
   sheet.el.dataset.compact = String(options.layout !== 'page');
   sheet.el.dataset.layout = options.layout;
+  sheet.foot.classList.add('dc-approve-foot');
 
   /** A new step: the old one's controls go, and focus starts in the new one. */
   const enter = (title: string): Scope => {
@@ -186,6 +187,20 @@ export const openAddSource = (options: AddSourceOptions): { close: () => void } 
     );
     const back = btn({ label: 'Back', variant: 'ghost', size, onClick: () => chooseStep() });
     const go = btn({ label: 'Approve and preview', variant: 'default', emphasis: 'primary', size, onClick: () => void fetchIt() });
+    ignoreHeldEnter(go);
+    // The approval sheet's rule: nothing is fetched before the end of what would be fetched was on screen.
+    const gate = createReadGate({
+      root: sheet.body,
+      phone: options.layout === 'phone',
+      onChange: () => paint(),
+      onLeft: () => toGo(),
+    });
+    scope.add(() => gate.dispose());
+    /** The keyboard goes to the button, and the press that follows has to be a new one. */
+    const toGo = (): void => {
+      gate.arm();
+      go.el.focus({ preventScroll: true });
+    };
 
     let drawn = '';
     const paint = (): void => {
@@ -210,17 +225,23 @@ export const openAddSource = (options: AddSourceOptions): { close: () => void } 
             approvedText(queryRows(ready.web.url), 'The address that will be fetched'),
             ...(ready.web.jsonPath === undefined ? [] : [h('p', { class: 'dc-approve-runs' }, h('span', { class: 'dc-approve-label' }, 'Rows at'), pieceText(inlinePieces(ready.web.jsonPath)))]),
             h('p', { class: 'dc-approve-caution' }, 'You approve exactly this address. Design Chamber fetches it from your computer, without signing in, now and when you refresh.'),
+            gate.watch(key),
           );
         }
       }
       const missing = check.state === 'empty' ? 'Type an address first' : check.state === 'refused' ? check.message : check.needsLocal ? 'Tick the box to allow an address on this computer' : '';
-      go.set({ disabled: missing !== '', loading: busy, title: missing });
+      const unread = missing === '' && !gate.read.has(key);
+      gate.say(unread && !busy ? UNREAD_HINT : '');
+      go.set({ disabled: missing !== '', loading: busy, title: unread ? UNREAD_HINT : missing });
+      // Off for now, not disabled: a disabled button would drop the keyboard.
+      if (missing === '' && (unread || !gate.armed())) go.el.setAttribute('aria-disabled', 'true');
+      else go.el.removeAttribute('aria-disabled');
       back.set({ disabled: busy });
     };
 
     const fetchIt = async (): Promise<void> => {
       const check = checkAddress(form);
-      if (busy || check.state !== 'ready' || check.needsLocal) return;
+      if (busy || check.state !== 'ready' || check.needsLocal || check.web.hash !== drawn || !gate.read.has(drawn) || !gate.armed()) return;
       busy = true;
       failure.hidden = true;
       paint();
@@ -254,14 +275,17 @@ export const openAddSource = (options: AddSourceOptions): { close: () => void } 
     addressHost.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
+      if (event.repeat) return;
       left = true;
       paint();
-      // Enter moves to the button: approving is its own press, after the address below was on screen.
-      if (!go.el.disabled) go.el.focus();
+      // Enter moves on: to Go to the end while the end is out of view, else to the button. Approving is its own press.
+      if (go.el.disabled || gate.focusToEnd()) return;
+      toGo();
+      paint();
     });
     paint();
     sheet.body.replaceChildren(h('div', { class: 'dc-source-fields' }, addressHost, formatHost), pathHost, readout, localHost, failure);
-    sheet.foot.replaceChildren(back.el, go.el);
+    sheet.foot.replaceChildren(gate.row, back.el, go.el);
     addressHost.querySelector('input')?.focus({ preventScroll: true });
   };
 

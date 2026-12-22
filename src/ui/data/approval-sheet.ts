@@ -6,8 +6,9 @@
 // What the user reads here is the safety check, so:
 //   - an agent's words go in as text (`h`, `textContent`) from the model's pieces: hidden characters are markers, letters
 //     keep their written order, lines wrap and are numbered, nothing is cut;
-//   - Approve is off until the end of the text was on screen, and for a moment after a new text appears, so a press
-//     meant for the last query never lands on the next one;
+//   - Approve is off until the end of the text was on screen (`createReadGate`, which Add a web address uses too), and
+//     no answer counts for a moment after a new text appears or from a key held down, so a press meant for the last
+//     query never lands on the next one;
 //   - a decision carries the hash of the text on screen. When the source changes meanwhile the sheet stays, shows the new
 //     text and says so.
 
@@ -23,7 +24,7 @@ import { approvalSheetView, approveAll, approveBlock, changeLine, nextToReview, 
 import { sourceTitleOf } from '../model/data-sources-model.ts';
 import { changeAction, type DataLayout } from '../model/data-view-model.ts';
 
-/** How long Approve stays off after a new text appears. */
+/** How long no answer counts after a new text appears. */
 const ARM_MS = 600;
 
 // ---------------------------------------------------------------- the text, as pieces
@@ -63,11 +64,114 @@ const paramList = (params: readonly ParamRow[]): HTMLElement =>
         'dl',
         { class: 'dc-approve-param' },
         h('div', { class: 'dc-approve-param-name' }, h('dt', null, pieceText(param.name)), h('dd', null, param.type)),
-        h('div', null, h('dt', null, 'Allowed'), h('dd', null, pieceText(param.rule))),
+        h('div', null, h('dt', null, 'Allowed'), h('dd', null, pieceText(param.rule), param.choices.length === 0 ? null : h('ul', { class: 'dc-approve-choices' }, ...param.choices.map((choice) => h('li', { class: 'dc-approve-choice' }, pieceText(choice)))))),
         h('div', null, h('dt', null, 'Default'), h('dd', null, pieceText(param.default))),
       ),
     ),
   );
+
+// ---------------------------------------------------------------- read first, then answer
+
+/** A key held down presses a button again and again: only its first press counts, so it never answers the next question. */
+export const ignoreHeldEnter = (...buttons: readonly BtnHandle[]): void => {
+  for (const { el } of buttons) {
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.repeat) event.preventDefault();
+    });
+  }
+};
+
+export type ReadGate = {
+  /** The line for the foot that says why the button is off, with Go to the end beside it. */
+  row: HTMLElement;
+  /** The texts whose end was on screen, by key. */
+  read: ReadonlySet<string>;
+  /** A new text: the returned mark goes after its last line, and no answer counts for a moment. */
+  watch: (key: string) => HTMLElement;
+  /** Start the moment again. */
+  arm: () => void;
+  armed: () => boolean;
+  /** Say why the button is off; '' for nothing to say. */
+  say: (words: string) => void;
+  /** Puts the keyboard on Go to the end while it shows. */
+  focusToEnd: () => boolean;
+  dispose: () => void;
+};
+
+/**
+ * Nothing is approved before its end was inside the sheet's own window and `ARM_MS` have passed since it appeared.
+ * `onChange`: draw the buttons again. `onLeft`: Go to the end had the keyboard and is gone, so put it somewhere.
+ */
+export const createReadGate = (options: { root: HTMLElement; phone: boolean; onChange: () => void; onLeft: () => void }): ReadGate => {
+  const read = new Set<string>();
+  let armed = false;
+  let outOfView = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let watcher: IntersectionObserver | null = null;
+  let end: HTMLElement | null = null;
+  const hint = h('span', { class: 'dc-approve-hint-text', role: 'status' });
+  const toEnd = btn({
+    label: 'Go to the end',
+    variant: 'ghost',
+    size: options.phone ? 'default' : 'xs',
+    onClick: () => end?.scrollIntoView({ block: 'end', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }),
+  });
+  ignoreHeldEnter(toEnd);
+  toEnd.el.hidden = true;
+  const row = h('div', { class: 'dc-approve-hint', hidden: true }, hint, toEnd.el);
+  const arm = (): void => {
+    armed = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      armed = true;
+      options.onChange();
+    }, ARM_MS);
+  };
+  return {
+    row,
+    read,
+    watch: (key) => {
+      watcher?.disconnect();
+      outOfView = false;
+      const mark = h('div', { class: 'dc-approve-end', 'aria-hidden': 'true' });
+      end = mark;
+      watcher = new IntersectionObserver(
+        (entries) => {
+          outOfView = !entries.some((entry) => entry.isIntersecting);
+          if (!outOfView) {
+            read.add(key);
+            watcher?.disconnect();
+          }
+          options.onChange();
+        },
+        { root: options.root },
+      );
+      watcher.observe(mark);
+      arm();
+      return mark;
+    },
+    arm,
+    armed: () => armed,
+    say: (words) => {
+      // A short text is read as soon as it is drawn: its hint waits for the first look, so it never flashes.
+      const shown = words === UNREAD_HINT && !outOfView ? '' : words;
+      const held = document.activeElement === toEnd.el;
+      if (hint.textContent !== shown) hint.textContent = shown;
+      toEnd.el.hidden = shown !== UNREAD_HINT;
+      row.hidden = shown === '';
+      if (held && toEnd.el.hidden) options.onLeft();
+    },
+    focusToEnd: () => {
+      if (toEnd.el.hidden) return false;
+      toEnd.el.focus({ preventScroll: true });
+      return true;
+    },
+    dispose: () => {
+      clearTimeout(timer);
+      watcher?.disconnect();
+    },
+  };
+};
 
 // ---------------------------------------------------------------- the sheet
 
@@ -90,18 +194,13 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
   /** The sources this sheet goes through; an answered one stays in its strip. */
   const listed = new Set<string>();
   let current: string | null = options.dataset ?? null;
-  const read = new Set<string>();
   const localOk = new Set<string>();
   let refreshNow = true;
   let busy: 'approve' | 'all' | 'decline' | null = null;
-  let armed = false;
   let closed = false;
   let seq = 0;
-  let armTimer: ReturnType<typeof setTimeout> | undefined;
   let feedTimer: ReturnType<typeof setTimeout> | undefined;
   let localBox: CheckboxHandle | null = null;
-  let watcher: IntersectionObserver | null = null;
-  let end: HTMLElement | null = null;
 
   const sheet = openSheet(options.host, {
     title: 'Approve this query',
@@ -109,9 +208,8 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
     onClose: () => {
       closed = true;
       seq += 1;
-      clearTimeout(armTimer);
       clearTimeout(feedTimer);
-      watcher?.disconnect();
+      gate.dispose();
       localBox?.dispose();
       refreshBox.dispose();
       unsubscribe();
@@ -125,14 +223,18 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
   sheet.foot.classList.add('dc-approve-foot');
 
   // ---------------------------------------------------------------- the foot: it stays while the text above it changes
-  const hint = h('span', { class: 'dc-approve-hint-text', role: 'status' });
-  const toEnd = btn({
-    label: 'Go to the end',
-    variant: 'ghost',
-    size: options.layout === 'phone' ? 'default' : 'xs',
-    onClick: () => end?.scrollIntoView({ block: 'end', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }),
+  const gate = createReadGate({
+    root: sheet.body,
+    phone: options.layout === 'phone',
+    onChange: () => {
+      paintStrip();
+      paintFoot();
+    },
+    onLeft: () => {
+      const view = shown();
+      if (view !== undefined) focusStart(view);
+    },
   });
-  const hintRow = h('div', { class: 'dc-approve-hint' }, hint, toEnd.el);
   const failure = h('p', { class: 'dc-form-error dc-approve-failure', role: 'alert', hidden: true });
   const refreshHost = h('div', { class: 'dc-approve-refresh' });
   const refreshBox = mountCheckbox(refreshHost, {
@@ -147,8 +249,9 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
   const all = btn({ label: 'Approve all', variant: 'outline', size, onClick: () => void decide(approveAll(inList(), review()).views, 'approve', 'all') });
   const approve = btn({ label: 'Approve', variant: 'default', size, onClick: () => decideOne('approve') });
   const done = btn({ label: 'Done', variant: 'default', emphasis: 'primary', size, onClick: () => goOn() });
+  ignoreHeldEnter(decline, all, approve, done);
 
-  const review = (): { read: ReadonlySet<string>; localOk: ReadonlySet<string> } => ({ read, localOk });
+  const review = (): { read: ReadonlySet<string>; localOk: ReadonlySet<string> } => ({ read: gate.read, localOk });
   const inList = (): ApprovalView[] => views.filter((view) => listed.has(view.dataset));
   const shown = (): ApprovalView | undefined => views.find((view) => view.dataset === current);
 
@@ -172,7 +275,7 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
     setFilled(decline, declineFirst);
     setFilled(approve, !declineFirst);
     const buttons = options.layout === 'phone' && !declineFirst ? [approve.el, all.el, decline.el] : [decline.el, all.el, approve.el];
-    sheet.foot.replaceChildren(failure, hintRow, refreshHost, ...buttons);
+    sheet.foot.replaceChildren(failure, gate.row, refreshHost, ...buttons);
   };
 
   const paintFoot = (): void => {
@@ -181,19 +284,16 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
     done.set({ label: next === null ? 'Done' : 'Next' });
     if (view === undefined || view.state === 'approved') return;
     const block = approveBlock(view, review());
-    approve.set({ disabled: block !== null || !armed || busy !== null, loading: busy === 'approve', title: block ?? '' });
+    approve.set({ disabled: block !== null || !gate.armed() || busy !== null, loading: busy === 'approve', title: block ?? '' });
     const batch = approveAll(inList(), review());
     all.el.hidden = !batch.shown;
-    all.set({ label: `Approve all ${batch.views.length}`, disabled: batch.block !== null || !armed || busy !== null, loading: busy === 'all', title: batch.block ?? '' });
+    all.set({ label: `Approve all ${batch.views.length}`, disabled: batch.block !== null || !gate.armed() || busy !== null, loading: busy === 'all', title: batch.block ?? '' });
     // Declined already: there is nothing left to decline.
     decline.el.hidden = view.state === 'declined';
     decline.set({ disabled: busy !== null, loading: busy === 'decline' });
     refreshBox.update({ disabled: busy !== null || view.refused !== null });
-    // A refusal is said above the text already. A short text is read as soon as it is drawn, so its hint never flashes.
-    const words = !armed || view.refused !== null ? '' : (block ?? (batch.shown ? (batch.block ?? '') : ''));
-    if (hint.textContent !== words) hint.textContent = words;
-    toEnd.el.hidden = words !== UNREAD_HINT;
-    hintRow.hidden = words === '';
+    // A refusal is said above the text already.
+    gate.say(view.refused !== null ? '' : (block ?? (batch.shown ? (batch.block ?? '') : '')));
   };
 
   // ---------------------------------------------------------------- the body
@@ -204,7 +304,7 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
     const held = strip.contains(document.activeElement);
     strip.replaceChildren(
       ...list.map((view) => {
-        const word = view.state === 'approved' ? 'Approved' : view.state === 'declined' ? 'Declined' : read.has(readKey(view)) ? 'Read' : 'Not read yet';
+        const word = view.state === 'approved' ? 'Approved' : view.state === 'declined' ? 'Declined' : gate.read.has(readKey(view)) ? 'Read' : 'Not read yet';
         const title = sourceTitleOf({ title: view.title, id: view.dataset });
         const tab = h('button', { type: 'button', class: 'oc-sdk dc-approve-tab', 'aria-current': view.dataset === current ? 'true' : null, title }, h('span', { class: 'dc-approve-tab-title' }, title), h('span', { class: 'dc-approve-tab-state' }, word));
         tab.addEventListener('click', () => {
@@ -216,28 +316,11 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
     if (held) strip.querySelector<HTMLElement>('[aria-current]')?.focus({ preventScroll: true });
   };
 
-  const markRead = (view: ApprovalView): void => {
-    if (read.has(readKey(view))) return;
-    read.add(readKey(view));
-    paintStrip();
-    paintFoot();
-  };
-
-  const arm = (): void => {
-    armed = false;
-    clearTimeout(armTimer);
-    armTimer = setTimeout(() => {
-      armed = true;
-      paintFoot();
-    }, ARM_MS);
-  };
-
   const paintSource = (view: ApprovalView, notice: string | null): void => {
     const words = approvalSheetView(view);
     sheet.setTitle(words.heading);
     localBox?.dispose();
     localBox = null;
-    watcher?.disconnect();
     const localHost = words.loopback === null ? null : h('div', { class: 'dc-approve-local' });
     if (localHost !== null && words.loopback !== null) {
       const key = readKey(view);
@@ -253,7 +336,6 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
         },
       });
     }
-    end = h('div', { class: 'dc-approve-end', 'aria-hidden': 'true' });
     sheet.body.replaceChildren(
       strip,
       h(
@@ -275,16 +357,13 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
       ...(words.params.length === 0 ? [] : [paramList(words.params)]),
       h('p', { class: 'dc-approve-caution' }, words.caution),
       ...(localHost === null ? [] : [localHost]),
-      end,
+      gate.watch(readKey(view)),
     );
     sheet.body.scrollTop = 0;
-    // Read: the end of everything there is to approve was inside the sheet's own window.
-    watcher = new IntersectionObserver((entries) => entries.some((entry) => entry.isIntersecting) && markRead(view), { root: sheet.body });
-    watcher.observe(end);
   };
 
   const say = (text: string, button?: BtnHandle): void => {
-    watcher?.disconnect();
+    gate.dispose();
     sheet.body.replaceChildren(h('div', { class: 'dc-approve-state' }, h('p', null, text), button?.el));
     arrangeFoot(undefined);
     paintFoot();
@@ -301,7 +380,6 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
     const view = shown();
     if (view === undefined) return;
     failure.hidden = true;
-    arm();
     paintSource(view, notice);
     paintStrip();
     arrangeFoot(view);
@@ -409,7 +487,8 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
 
   const decideOne = (decision: 'approve' | 'decline'): void => {
     const view = shown();
-    if (view === undefined || (decision === 'approve' && (!armed || approveBlock(view, review()) !== null))) return;
+    // Decline keeps its look and the keyboard while a press is too soon to be meant for this source.
+    if (view === undefined || !gate.armed() || (decision === 'approve' && approveBlock(view, review()) !== null)) return;
     void decide([view], decision, decision);
   };
 

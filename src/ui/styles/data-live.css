@@ -194,6 +194,26 @@
   height: 1px;
   margin-top: calc(-1 * var(--dc-s3));
 }
+.dc-approve-block > .dc-approve-end {
+  margin-top: calc(-1 * var(--dc-s2));
+}
+/* Each choice in its own box: one with a comma in it never reads as two. */
+.dc-approve-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s1);
+  margin: var(--dc-s1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-approve-choice {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: 3px;
+}
 .dc-approve-local[hidden] {
   display: none;
 }

@@ -123,8 +123,11 @@ export const checkParams = (params: readonly Param[], values: Readonly<Record<st
 
 export type VisiblePiece = { text: string } | { marker: string };
 
-/** True for a character that draws as nothing, reorders the line or passes for a plain space. */
-export const isHidden = (char: string): boolean => char !== ' ' && (/[\p{C}\p{Z}\u2800]/u.test(char) || INVISIBLE_PATTERN.test(char));
+/**
+ * True for a character that draws as nothing, reorders the line or passes for a plain space. The last four are letters or
+ * marks by category and still draw blank: a null notehead, two blank hieroglyphs and the Khitan filler.
+ */
+export const isHidden = (char: string): boolean => char !== ' ' && (/[\p{C}\p{Z}\u2800\u{1d159}\u{13441}\u{13442}\u{16fe4}]/u.test(char) || INVISIBLE_PATTERN.test(char));
 
 /**
  * A query's lines for the approval sheet: every hidden character is its own marker piece (`⟨U+202E⟩`), so text that only

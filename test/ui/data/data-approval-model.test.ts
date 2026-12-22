@@ -60,13 +60,17 @@ test('20,000 characters show whole', () => {
 test('each parameter says its limits and its default', () => {
   const words = (param: Parameters<typeof paramRow>[0]): string[] => {
     const row = paramRow(param);
-    return [flat(row.name), row.type, flat(row.rule), flat(row.default)];
+    return [flat(row.name), row.type, [flat(row.rule), ...row.choices.map(flat)].join(' | '), flat(row.default)];
   };
   assert.deepEqual(words({ name: 'since', type: 'date', min: '2026-01-01', default: '2026-10-01' }), ['since', 'Date', 'From 2026-01-01', '2026-10-01']);
   assert.deepEqual(words({ name: 'top', type: 'number', min: 0, max: 50, default: 0 }), ['top', 'Number', 'From 0 to 50', '0']);
   assert.deepEqual(words({ name: 'top', type: 'number', max: 50, default: 5 }), ['top', 'Number', 'Up to 50', '5']);
   assert.deepEqual(words({ name: 'q', type: 'text', default: '' }), ['q', 'Text', 'Any text up to 100 characters', '(empty)']);
-  assert.deepEqual(words({ name: 'r', type: 'choice', choices: ['EU', 'U\u202eK'], default: 'EU' }), ['r', 'Choice', 'One of: EU, U⟨U+202E⟩K', 'EU']);
+  assert.deepEqual(words({ name: 'r', type: 'choice', choices: ['EU', 'U\u202eK'], default: 'EU' }), ['r', 'Choice', 'One of | EU | U⟨U+202E⟩K', 'EU']);
+  // A choice with a comma in it is one choice, not two.
+  assert.deepEqual(paramRow({ name: 'r', type: 'choice', choices: ['EU, UK', 'US'], default: 'US' }).choices.map(flat), ['EU, UK', 'US']);
+  // Bounds on a text parameter are never checked (`allowed()` in approval.ts), so the sheet doesn't promise them.
+  assert.deepEqual(words({ name: 'q', type: 'text', min: 'EU', max: 'EU', default: 'EU' }), ['q', 'Text', 'Any text up to 100 characters', 'EU']);
 });
 
 test('the sheet says what runs it, warns about a write, and what it can not read', () => {
