@@ -1094,3 +1094,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** which boards should win (the first screens, or the nearest) is a product decision
 **Fix prompt:**
 > Ask the owner whether the first screens should win a tie or always be live. Then change the order in `liveBoards` (`src/ui/model/wall-model.ts`), test first in the wall model tests, and check `phone` and `android-zoom` in the harness. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-452: An imported diagram can draw a line across a section title
+🟣 Minor · found 2026-12-22 · `src/shared/board/import/flow-layout.ts` (`clearLines`, `judge`) · owner: backend-developer
+**What:** link routes are judged against shapes, labels and other links, but not against section titles, so a line can run through one. In a 47 link order flow it crosses "Payment" and "Retry loop", top down and left to right.
+**Who:** someone who imports a flow with subgraphs · **Seen:** a line through one or two letters of the title, or along it
+**Happens:** large flows whose links enter or pass a section near its top left corner · **Effect:** the title is harder to read; moving the link's end or the section clears it
+**Why not fixed now:** found by QA round 2 of the import fix; the title can still be read and nothing is wrong or lost
+**Fix prompt:**
+> In `src/shared/board/import/flow-layout.ts`, pass the title boxes (the width of the title text, `SECTION_TITLE_BAND` high) to `clearLines` and add a soft cost in `judge` for a route that crosses one, below the cost of a shared line. Keep the routes tried within `REROUTES_MAX`. Test in `test/shared/board/import-lines.test.ts`: a flow with nested subgraphs has no route through a title, and the shared line tests stay green. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-453: Another line can be drawn over an imported link's label
+🟣 Minor · found 2026-12-22 · `src/shared/board/import/flow-layout.ts` (`placeLabels`) · owner: backend-developer
+**What:** when two links leave a decision by the same side, the label of one can sit on the part they share, and the link drawn later runs through the word. Example, top down: `t -->|yes| dep` and `t -->|no| fix` where `fix` is far below: the "no" line crosses "yes".
+**Who:** someone who imports a flow with decisions · **Seen:** a thin line through a short label
+**Happens:** some decisions with a long way out beside a short one · **Effect:** the word is harder to read, still legible; dragging the label clears it
+**Why not fixed now:** found by QA round 2 of the import fix; cosmetic
+**Fix prompt:**
+> In `src/shared/board/import/flow-layout.ts`, when `placeLabels` finds no spot clear of other lines, prefer a spot past the point where the links part, or give one link another side. Test in `test/shared/board/import-lines.test.ts`: for the example above, no other link's route crosses the box of the "yes" label. Gates: `npm run check`, `npm run guest-check`.
