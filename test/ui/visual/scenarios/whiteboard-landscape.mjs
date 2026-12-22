@@ -93,7 +93,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         if (cs.display === 'none' || r.width === 0 || el.closest('[hidden]')) continue;
         // The closed message box sits off the bottom of the frame on purpose.
         if (el.closest('.dc-ask') && r.top >= vh - 1) continue;
-        out.push({ name: (el.getAttribute('aria-label') ?? el.textContent.trim()).slice(0, 24), w: Math.round(r.width), h: Math.round(r.height), inside: r.left >= -0.5 && r.right <= vw + 0.5 && r.top >= -0.5 && r.bottom <= vh + 0.5 });
+        // A template card past the edge of the one-line strip is reached by scrolling the strip: only its height is judged.
+        const strip = el.closest('.dc-wb-templates');
+        const across = strip !== null && strip.scrollWidth > strip.clientWidth;
+        out.push({ name: (el.getAttribute('aria-label') ?? el.textContent.trim()).slice(0, 24), w: Math.round(r.width), h: Math.round(r.height), inside: (across || (r.left >= -0.5 && r.right <= vw + 0.5)) && r.top >= -0.5 && r.bottom <= vh + 0.5 });
       }
       return out;`);
 

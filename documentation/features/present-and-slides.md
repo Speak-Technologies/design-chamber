@@ -114,7 +114,8 @@ everything outside it is covered.
   swipe left or right. A move glides, and cuts under reduced motion.
 - **The bar** is the one designs use: the counter, the section's name, **Pins** when there are open comments (also H),
   ⋯ with Full screen, and Exit. On the full-screen page it hides when idle.
-- **Leaving:** Esc or Exit. The view and the selection are as they were. Nothing on the board changes while presenting.
+- **Leaving:** Esc or Exit. The view and the selection are as they were. Nothing on the board changes while presenting: a paste
+  or a dropped file is ignored too.
 - **If the board changes** (the agent writes), the steps follow. A removed section says so on the bar.
 - **Not built:** a laser pointer, and a link to another board page moving Present there.
 

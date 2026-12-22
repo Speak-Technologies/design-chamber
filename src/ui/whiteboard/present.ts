@@ -312,6 +312,8 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     event.preventDefault();
     event.stopPropagation();
   };
+  // Nothing is put on the board while presenting: not from the clipboard and not from a dropped file.
+  const KEPT_OUT = ['paste', 'cut', 'dragenter', 'dragover', 'drop'] as const;
 
   // ---------------------------------------------------------------- following the board
   const update = (): void => {
@@ -350,6 +352,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   frame.addEventListener('keydown', onKeyDown, true);
   frame.addEventListener('wheel', swallow, { capture: true, passive: false });
   frame.addEventListener('contextmenu', swallow, true);
+  for (const type of KEPT_OUT) frame.addEventListener(type, swallow, true);
   frame.addEventListener('pointermove', onPointerMove);
   bar.el.addEventListener('pointerenter', onBarEnter);
   bar.el.addEventListener('pointerleave', onBarLeave);
@@ -369,6 +372,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     frame.removeEventListener('keydown', onKeyDown, true);
     frame.removeEventListener('wheel', swallow, true);
     frame.removeEventListener('contextmenu', swallow, true);
+    for (const type of KEPT_OUT) frame.removeEventListener(type, swallow, true);
     frame.removeEventListener('pointermove', onPointerMove);
     frame.ownerDocument.removeEventListener('fullscreenchange', onFullscreen);
     for (const layer of pinLayers) layer.inert = false;

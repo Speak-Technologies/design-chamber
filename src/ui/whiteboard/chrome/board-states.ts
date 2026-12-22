@@ -6,6 +6,7 @@ import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
 import type { ChromeActions, ChromeState } from './port.ts';
 import { effectiveMode } from './toolbar.ts';
+import { boardAnchorOf } from './pins-model.ts';
 
 /** The quiet "Loading board…" shows only when loading takes longer than this. */
 export const LOADING_TEXT_MS = 1000;
@@ -35,8 +36,11 @@ export const mountEmptyHint = (actions: ChromeActions, coarse: boolean, initial:
     last = state;
     const editing = effectiveMode(state) === 'edit';
     el.hidden = !(state.empty && !state.loading);
-    text.textContent = emptyHintText(coarse, editing, extra !== undefined && !extra.closed());
-    if (extraHost !== null) extraHost.hidden = !editing;
+    // The cards cover the middle of the board, so they step aside when the board itself is wanted there: a tool is
+    // armed (its click or stroke must land on the board), or a comment pin is on the page.
+    const aside = state.tool !== 'select' || state.comments.some((comment) => boardAnchorOf(comment)?.page === state.pageId);
+    text.textContent = emptyHintText(coarse, editing, extra !== undefined && !extra.closed() && !aside);
+    if (extraHost !== null) extraHost.hidden = !editing || aside || extra?.closed() === true;
     ask.hidden = !editing;
   };
   update(initial);

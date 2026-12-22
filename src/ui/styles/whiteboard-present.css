@@ -63,8 +63,9 @@
   justify-content: safe center;
   pointer-events: auto;
 }
-/* A wide screen has room for every card: two rows, nothing to scroll. */
-@media (min-width: 720px) {
+/* A wide and tall window has room for every card: two rows, nothing to scroll. A phone on its side is wide but short,
+   so it keeps the one line. */
+@media (min-width: 720px) and (min-height: 600px) {
   .dc-wb-templates[data-layout='strip'] {
     flex-wrap: wrap;
     justify-content: center;
@@ -118,6 +119,17 @@
 }
 .dc-wb-template-preview[data-blank='true'] {
   border: 1px dashed var(--oc-border);
+}
+/* A short window, such as a phone on its side, has no room for the cards and a button under them: the tool bar right
+   below already has Ask, so the second one goes. */
+@media (max-height: 500px) {
+  .dc-wb-empty {
+    gap: var(--dc-s1);
+    padding-block: var(--dc-s1);
+  }
+  .dc-wb-empty-extra:not([hidden]) + .dc-wb-empty-ask {
+    display: none;
+  }
 }
 .dc-wb-empty-extra {
   max-width: 100%;

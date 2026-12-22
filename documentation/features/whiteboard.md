@@ -618,7 +618,11 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 
 ## Templates, export and Present (the UI side, W6)
 - **An empty board** shows a strip of templates under its hint: two rows on a wide screen, one line that scrolls (a
-  mouse wheel moves along it) on the rail and the phone. **Blank** closes the strip for this view.
+  mouse wheel or a finger moves along it) on the rail and the phone. **Blank** closes the strip for this view.
+- **The strip gets out of the way** while a tool other than Select is armed, and while the page has a comment pin, so
+  clicks, strokes and pins reach the board. A file can be dropped anywhere over the board, cards included.
+- **On a short screen** (a phone on its side) the strip stays on one line and the second **Ask the agent** button goes;
+  the bar below already has Ask.
 - **Insert → Template…** opens the same cards in a small window, on a board that has things on it too.
 - **A pick** puts the template at the middle of the view as one section, selects it, brings the whole of it into view if
   it did not fit, and is one undo step. A board without room for it says so and adds nothing.
