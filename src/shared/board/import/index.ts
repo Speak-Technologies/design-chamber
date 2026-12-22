@@ -185,7 +185,7 @@ const convert = (input: string, options: ImportOptions): ImportResult => {
     const stickies = outlineToStickies(outline.rows, { page: page.id, origin, mint });
     if (!stickies.ok) return stickies;
     if (stickies.ids.length > left) return full(stickies.ids.length);
-    return { ok: true, kind: 'outline', ops: stickies.ops, ids: stickies.ids, notes: outline.notes };
+    return { ok: true, kind: 'outline', ops: stickies.ops, ids: stickies.ids, notes: [...outline.notes, ...stickies.notes] };
   }
   const id = mint('map');
   if (left < 2) return full(2);

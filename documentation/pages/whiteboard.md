@@ -519,6 +519,8 @@ Tests: `test/ui/board/diagram-paste.test.ts` and the `whiteboard-diagram-paste` 
   stickies in sections** for an outline, and always **Keep as text**. Steps: paste, Enter: 2.
 - **The words are never lost.** Esc, a press elsewhere, leaving the board or Present closes the menu and puts the text
   on a sticky note, as any paste would.
+- **Long text in stickies.** A heading too long for a section title (200 characters) is cut there and is also the
+  section's first sticky, in full. Text over 10,000 characters is cut, and a note says so.
 - **What counts.** A flowchart or mind map needs its first line (`flowchart TD`, `graph LR`, `mindmap`) and something
   under it. An outline needs two or more headings or list lines, without much plain writing round them. Anything else
   pastes as it always did. Ctrl or Cmd+Shift+V (a sticky per line) and a paste into a table cell never ask. With a

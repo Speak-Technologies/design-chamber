@@ -122,17 +122,28 @@ const stickyHeight = (text: string): number => {
   return Math.max(STICKY_W, Math.ceil((laid.height + pad) / 8) * 8);
 };
 
-export type StickiesResult = { ok: true; ops: BoardOp[]; ids: string[] } | { ok: false; message: string };
+export type StickiesResult =
+  /** `notes`: sentences for anything cut. */
+  { ok: true; ops: BoardOp[]; ids: string[]; notes: string[] } | { ok: false; message: string };
 
-/** One section per heading, its bullets as stickies in three columns; lines before the first heading stand alone. */
+const TEXT_WAS_CUT = `Some text was longer than ${BOARD_TEXT_MAX.toLocaleString('en-US')} characters and was cut.`;
+
+/**
+ * One section per heading, its bullets as stickies in three columns; lines before the first heading stand alone. A
+ * heading too long for a section title is also the section's first sticky, in full.
+ */
 export const outlineToStickies = (rows: readonly OutlineRow[], place: { page: string; origin: { x: number; y: number }; mint: (base: string) => string }): StickiesResult => {
   const groups: Group[] = [];
   let count = 0;
+  let clipped = false;
   for (const row of rows) {
-    const text = cut([row.text, ...row.more].filter((part) => part !== '').join('\n'), BOARD_TEXT_MAX);
+    const whole = [row.text, ...row.more].filter((part) => part !== '').join('\n');
+    const text = cut(whole, BOARD_TEXT_MAX);
+    if (text !== whole) clipped = true;
     if (row.heading) {
-      groups.push({ title: cut(text, BOARD_TITLE_MAX), texts: [] });
-      count += 1;
+      const texts = text.length > BOARD_TITLE_MAX ? [text] : [];
+      groups.push({ title: cut(text, BOARD_TITLE_MAX), texts });
+      count += 1 + texts.length;
       continue;
     }
     if (text === '') continue;
@@ -182,5 +193,5 @@ export const outlineToStickies = (rows: readonly OutlineRow[], place: { page: st
     x += width + SECTION_GAP;
     tallest = Math.max(tallest, height);
   }
-  return { ok: true, ops, ids };
+  return { ok: true, ops, ids, notes: clipped ? [TEXT_WAS_CUT] : [] };
 };
