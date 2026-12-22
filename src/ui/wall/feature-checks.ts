@@ -6,7 +6,9 @@
 import type { ChecksResponse } from '../../shared/api.ts';
 import { mountChecksBadge } from '../components/checks-badge.ts';
 import { host } from '../guest.ts';
+import { toast } from '../components/actions.ts';
 import { createListeners } from '../model/listeners.ts';
+import { createTokenFixes } from './use-token.ts';
 import type { FeatureMount } from './view-context.ts';
 
 /** What the check markers read: the badge's newest answer, and whether the person wants them on the wall. */
@@ -32,6 +34,7 @@ export const mount: FeatureMount = (ctx) => {
     changed.emit();
   }, () => undefined);
   feeds.set(ctx.wall, { latest: () => latest, shown: () => shown, subscribe: changed.add });
+  const tokens = createTokenFixes(ctx);
   const badge = mountChecksBadge({
     slug: ctx.slug,
     surface: ctx.surface,
@@ -42,6 +45,16 @@ export const mount: FeatureMount = (ctx) => {
       const tab = view?.walls.find((one) => one.id === view.open);
       return view !== null && view.several && tab ? { id: tab.id, name: tab.name } : null;
     },
+    // On the rail the list covers the notices, so a refusal is a toast.
+    noteControls: (finding, done) =>
+      tokens.controls(
+        finding,
+        () => {
+          done();
+          ctx.wall.focus();
+        },
+        (title, message) => toast('error', `${title}. ${message}`),
+      ),
     onChecks: (response) => {
       latest = response;
       changed.emit();
@@ -64,5 +77,6 @@ export const mount: FeatureMount = (ctx) => {
     unwatch();
     feeds.delete(ctx.wall);
     badge.dispose();
+    tokens.dispose();
   };
 };

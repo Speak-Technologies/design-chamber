@@ -179,6 +179,11 @@
   -webkit-line-clamp: 2;
 }
 
+/* A note's Use --token in the Checks list: as wide as its words. */
+.dc-checks-item > .oc-sdk-btn {
+  align-self: flex-start;
+}
+
 .dc-checkcard-foot {
   display: flex;
   justify-content: flex-end;

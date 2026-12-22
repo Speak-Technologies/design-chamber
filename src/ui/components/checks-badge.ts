@@ -31,6 +31,8 @@ export type ChecksBadgeOptions = {
   onChecks?: (response: ChecksResponse | null) => void;
   /** A wall with check markers: the panel's Show on the wall switch. */
   wallSwitch?: { on: () => boolean; set: (on: boolean) => void };
+  /** What a note's row offers to do about it: a wall's Use this token. A note has no marker, so this is its only button. `done` closes the list. */
+  noteControls?: (finding: CheckFinding, done: () => void) => readonly HTMLElement[];
 };
 
 export type ChecksBadgeHandle = {
@@ -73,7 +75,7 @@ const setPrimary = (button: HTMLElement, primary: boolean): void => {
  * disclosures, the buttons, the retry button) survives a refresh, so a refetch never drops focus
  * out of the dialog, and a group they opened stays open.
  */
-const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => void; wallName: () => string | null }, wallSwitch: ChecksBadgeOptions['wallSwitch']): PanelHandle => {
+const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => void; wallName: () => string | null; note: (finding: CheckFinding) => readonly HTMLElement[] }, wallSwitch: ChecksBadgeOptions['wallSwitch']): PanelHandle => {
   // Groups the person opened stay open, also when a group goes away and comes back.
   const opened = new Set<string>();
   const nodes = new Map<CheckGroup['id'], GroupNode>();
@@ -115,6 +117,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
       // Design text: shown as text in a code element, whole value on hover, never parsed.
       finding.detail ? h('code', { class: 'dc-path dc-checks-code', title: finding.detail }, finding.detail) : null,
       finding.selector ? h('code', { class: 'dc-path dc-checks-code', 'data-kind': 'selector', title: finding.selector }, finding.selector) : null,
+      ...(finding.severity === 'info' ? actions.note(finding) : []),
     );
 
   const createGroup = (entry: CheckGroup): GroupNode => {
@@ -139,7 +142,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
     }
     node.el.dataset.tone = entry.tone;
     node.title.textContent = `${entry.title} · ${entry.items.length}`;
-    const signature = JSON.stringify(entry.items.map((item) => [item.message, item.detail, item.selector]));
+    const signature = JSON.stringify(entry.items.map((item) => [item.message, item.detail, item.selector, item.screen, item.params?.colour, item.params?.fix, item.params?.fixDark]));
     if (signature !== node.signature) {
       node.list.replaceChildren(...entry.items.map(row));
       node.signature = signature;
@@ -364,7 +367,7 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   // ---- open and close
   const open = (): void => {
     if (closeSurface) return;
-    const handle = buildPanel({ ask: () => void askToFix(), run: () => void checkRendering(), retry: () => void load(), wallName: () => options.wall?.()?.name ?? null }, options.wallSwitch);
+    const handle = buildPanel({ ask: () => void askToFix(), run: () => void checkRendering(), retry: () => void load(), wallName: () => options.wall?.()?.name ?? null, note: (finding) => options.noteControls?.(finding, () => closeSurface?.(false)) ?? [] }, options.wallSwitch);
     let popoverEl: HTMLElement | null = null;
     const release = (): void => {
       closeSurface = null;
