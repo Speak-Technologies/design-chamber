@@ -1,6 +1,6 @@
 # Agent playbook: which type to make, and how
 
-**What it does:** Tells the user's chat agent which kind of design to make for a job (a page, a canvas, a design system, a whiteboard or a data page), gives it 52 worked recipes for the jobs people bring, one guide per type, a guide to motion and video, and a guide to looking at its own work. It is plain Markdown in `rules/`, built into the `design-chamber` skill by the skill build, so it reaches every agent while the extension is on.
+**What it does:** Tells the user's chat agent which kind of design to make for a job (a page, a canvas, a design system, a whiteboard or a data page), gives it 52 worked recipes for the jobs people bring, one guide per type, guides to motion and video, and a guide to looking at its own work. It is plain Markdown in `rules/`, built into the `design-chamber` skill by the skill build, so it reaches every agent while the extension is on.
 
 Why it exists: an agent that is only told how to make a canvas makes a canvas of everything, including a mind map or a carousel that would be better as something else. The playbook makes it choose first, say its choice in one line, and ask one round of questions.
 
@@ -15,7 +15,10 @@ Why it exists: an agent that is only told how to make a canvas makes a canvas of
 | `reference/recipes-social.md` | `reference/recipes-social.md` | sizes by platform, then R6 to R10, R15, R31 to R35: carousels, ads, stories, campaign kit, storyboard, single post, series and quote cards, thumbnails and banners, animated post, content calendar | when the job gets posted somewhere |
 | `reference/recipes-flows.md` | `reference/recipes-flows.md`, only with whiteboards | how to import Mermaid, then R19, R36 to R42: integration flow with branches and retries, architecture, automation, swimlanes, decision tree, states, database map, an existing diagram | when the job has arrows |
 | `reference/recipes-plan.md` | `reference/recipes-plan.md` | R16 to R18, R20 to R27, R49 to R51: mind map, brainstorm, retro, journey map, sitemap, roadmap, timeline, kanban and SWOT, KPI dashboard, report, a product's dashboard screen, moodboard, affinity map, story map | when the job is planning or numbers |
-| `reference/motion.md` | `reference/motion.md` | the user's words first, the project's own motion, three styles in numbers, panels that grow from what opened them, swipes, glow, reduced motion, and how to make an MP4 | when something moves |
+| `reference/motion.md` | `reference/motion.md` | the user's words first, the project's own motion, three styles in numbers, how where a thing comes from decides how it moves (edge or spot), no jank, quiet hover, glow, reduced motion, the still picture | when something moves |
+| `reference/motion-surfaces.md` | `reference/motion-surfaces.md` | working code for a menu or dialog that grows from a spot, a bottom sheet, a side panel and a swipe stack, closing included | when something opens |
+| `reference/motion-states.md` | `reference/motion-states.md` | working code for accordions, a collapsing sidebar, busy buttons and skeletons, lists that change | when something changes on screen |
+| `reference/video.md` | `reference/video.md` | how to make an MP4 | when the user wants a video |
 | `reference/page.md`, `canvas.md`, `system.md` | `reference/<type>.md` | one guide per type, ten headings each (below) | before the first file of that type |
 | `reference/see.md` | `reference/see.md` | the check, `dc look` and `design_look`: targets, options, limits | before saying done |
 | `DESIGN-RULES.md` section 7 | head of `reference/canvas.md` | rows, flows, directions, options, tweaks, decks | before writing a canvas's design.json |
@@ -40,34 +43,37 @@ This build ships every type: page, canvas, design system, whiteboard and data pa
 
 ## Sizes
 
-Measured on the source files, in characters. Each guide stays under the 12,000 cap, and all of them together under 130,000. The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
+Measured on the source files, in characters. Each guide stays under the 12,000 cap, and all of them together under 145,000 (raised from 130,000 for the motion code). The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
 
 | File | With nothing shipped | With every type shipped |
 |---|---|---|
 | Chooser (cap 1,750) | 1,492 | 1,726 |
-| `design-practice.md` | 3,612 | 3,612 |
+| `design-practice.md` | 3,723 | 3,723 |
 | `questions.md` | 5,459 | 5,459 |
-| `ways-out.md` | 4,264 | 4,724 |
+| `ways-out.md` | 4,263 | 4,723 |
 | `choose.md` | 6,035 | 7,056 |
-| `recipes-make.md` | 8,420 | 8,434 |
-| `recipes-app.md` | 8,722 | 8,722 |
-| `recipes-social.md` | 11,691 | 11,949 |
+| `recipes-make.md` | 8,430 | 8,444 |
+| `recipes-app.md` | 8,714 | 8,714 |
+| `recipes-social.md` | 11,665 | 11,923 |
 | `recipes-plan.md` | 8,878 | 10,516 |
-| `motion.md` | 11,852 | 11,852 |
+| `motion.md` | 6,071 | 6,071 |
+| `motion-surfaces.md` | 8,732 | 8,732 |
+| `motion-states.md` | 6,015 | 6,015 |
+| `video.md` | 4,360 | 4,360 |
 | `page.md` | 3,846 | 3,846 |
 | `canvas.md` (with section 7) | 11,986 | 11,986 |
 | `system.md` | 3,075 | 3,075 |
 | `see.md` | 4,323 | 4,592 |
-| `whiteboard.md` | not shipped | 11,485 |
+| `whiteboard.md` | not shipped | 11,338 |
 | `recipes-flows.md` | not shipped | 10,477 |
-| `data.md` | not shipped | 7,740 |
-| `data-show.md` | not shipped | 2,367 |
-| **All reference docs** (cap 130,000) | 92,163 | 127,892 |
-| SKILL.md (cap 19,000) | 18,682 | 18,970 |
+| `data.md` | not shipped | 9,833 |
+| `data-show.md` | not shipped | 2,517 |
+| **All reference docs** (cap 145,000) | 105,575 | 143,400 |
+| SKILL.md (cap 19,000) | 18,684 | 18,972 |
 
 ## Making a video
 
-Design Chamber has no video export. The agent makes the MP4 itself with the script in `motion.md`: a headless browser pictures the screen 30 times a second with every animation paused at that moment, and ffmpeg joins the pictures. It looks for a browser and ffmpeg first and asks before installing either. The script needs Node 22 or newer and no packages. It was run as printed: a 1080×1350 post of six seconds took 15 seconds and gave a 6.00 s H.264 file of about 840 kB.
+Design Chamber has no video export. The agent makes the MP4 itself with the script in `video.md`: a headless browser pictures the screen 30 times a second with every animation paused at that moment, and ffmpeg joins the pictures. It looks for a browser and ffmpeg first and asks before installing either. The script needs Node 22 or newer and no packages. It was run as printed: a 1080×1350 post of six seconds took 15 seconds and gave a 6.00 s H.264 file of about 840 kB.
 
 ## Platform sizes
 
