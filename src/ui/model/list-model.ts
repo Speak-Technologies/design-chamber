@@ -8,6 +8,7 @@ import { sameDirectory } from '../../shared/path-compare.ts';
 import type { ArtifactSummary, KnownArtifactSummary, ProjectMembersView, UnknownArtifactSummary } from '../../shared/api.ts';
 import type { DesignKind, DesignSummary, SystemSummary } from '../../shared/types.ts';
 import { plural } from './format.ts';
+import { BLANK_WHITEBOARD, type NewId } from './new-model.ts';
 
 /**
  * The Type filter's value (the field keeps its old name, `tab`, from the kind tabs it replaced): All types, one
@@ -978,8 +979,8 @@ export type LibraryEmpty = {
   action: 'new' | 'new-type' | 'show-all' | 'clear-filters' | 'new-system' | 'retry-systems';
   /** Replaces the action's usual label (Show all systems, where the usual one says designs). */
   actionLabel?: string;
-  /** `new-type` and `type-none`: the type the action makes. */
-  type?: ArtifactTypeId;
+  /** `new-type` and `type-none`: what the action starts (a whiteboard starts blank). */
+  type?: NewId;
   chips: EmptyChip[];
 };
 
@@ -1074,10 +1075,10 @@ export const emptyStateOf = (input: {
     return {
       kind: 'type-none',
       title: `No ${TYPE_WORDS[typeId].many} yet.`,
-      body: "Start one, and your agent writes it. It shows up here as it works.",
+      body: typeId === 'whiteboard' ? 'Start one and draw on it yourself, or ask your agent to fill it in.' : 'Start one, and your agent writes it. It shows up here as it works.',
       action: 'new-type',
       actionLabel: `New ${TYPE_WORDS[typeId].one}`,
-      ...(spec ? { type: spec.id } : {}),
+      ...(spec ? { type: spec.id === 'whiteboard' ? BLANK_WHITEBOARD : spec.id } : {}),
       chips: [],
     };
   }

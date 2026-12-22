@@ -12,7 +12,6 @@
 
 import { mountBanner, mountSearchField, mountSelect } from '@openchamber/sdk/ui';
 
-import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
 import type { NewPrefill } from '../types/registry.ts';
 import type { DesignSummary } from '../../shared/types.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
@@ -32,7 +31,7 @@ import { loadOpened, openedTimes, subscribeOpened } from '../components/opened-s
 import { mountArtifactItem, mountUnknownItem, typePlate } from '../components/unknown-card.ts';
 import { guestHost, host, store } from '../guest.ts';
 import { folderName, middlePath, plural, relativeTime } from '../model/format.ts';
-import { newEntries, newMenuEntries } from '../model/new-model.ts';
+import { newEntries, newMenuEntries, type NewId } from '../model/new-model.ts';
 import {
   ALL_SCOPE,
   ALL_SYSTEMS,
@@ -91,9 +90,9 @@ import { mountMakeRow } from './make-row.ts';
 
 export type LibraryOptions = {
   actions: ActionContext;
-  /** Start a new item of a type (a tile, New ▾, an empty state), or Something else (`any`). */
+  /** Start a new item of a type (a tile, New ▾, an empty state), a blank whiteboard, or Something else (`any`). */
   /** `prefill`: a file dropped on a type's tile (the Data tile takes one). */
-  onNew: (type: ArtifactTypeId | 'any', prefill?: NewPrefill) => void;
+  onNew: (type: NewId, prefill?: NewPrefill) => void;
   onSettings: () => void;
   /** Opens the design systems list (Phase 2.5). */
   onSystems: () => void;
@@ -622,7 +621,7 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
           case 'design':
             return libraryView === 'tiles' ? card(item.design) : mountDesignRow(item.design, { variant: 'list', view: { ...rowView, menu: menuFor(item.design) }, actions: options.actions, onOpen: options.onOpen, thumbs, swatchOf: swatches, sort, opened: openedTimes() });
           case 'artifact':
-            return withOpenedWhen(mountArtifactItem(item.artifact, libraryView === 'tiles' ? 'card' : 'list', options.onOpen), item.artifact.slug);
+            return withOpenedWhen(mountArtifactItem(item.artifact, libraryView === 'tiles' ? 'card' : 'list', options.onOpen, options.actions), item.artifact.slug);
           case 'unknown':
             return withOpenedWhen(mountUnknownItem(item.artifact, libraryView === 'tiles' ? 'card' : 'list'), item.artifact.slug);
         }

@@ -230,8 +230,8 @@ export type DesignDetailResponse = {
 /** `title` writes design.json's title (a user rename). */
 export type PatchDesignBody = { title?: string; sessionId?: string | null; projectDirectory?: string | null };
 /**
- * A page or canvas answers its `design.json`. An item of a new type that offers a linked chat (a whiteboard) takes
- * only `{ sessionId }` here (`null` unlinks) and answers `design: null` with its library entry.
+ * A page or canvas answers its `design.json`. An item of a new type (a whiteboard) takes `{ title }` and
+ * `{ sessionId }` here, where its type offers them (`null` unlinks), and answers `design: null` with its library entry.
  */
 export type PatchDesignResponse = { design: DesignJson } | { design: null; artifact: KnownArtifactSummary };
 

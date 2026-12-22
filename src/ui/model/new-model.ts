@@ -65,9 +65,15 @@ export const briefHelper = (kind: NewKind): string => (kind === 'any' ? 'Your ag
 
 // ---------------------------------------------------------------- the type entries (Phase 4 V1)
 
-/** A New ▾ entry or a tile: a type from the registry, or Something else. */
+/** An empty board opened at once, with no dialog and no chat (the `whiteboard` entry opens the New dialog instead). */
+export const BLANK_WHITEBOARD = 'blank-whiteboard';
+
+/** What New ▾, a tile or an empty state can start. */
+export type NewId = ArtifactTypeId | typeof BLANK_WHITEBOARD | 'any';
+
+/** A New ▾ entry or a tile: a type from the registry, a blank whiteboard, or Something else. */
 export type NewEntry = {
-  id: ArtifactTypeId | 'any';
+  id: NewId;
   /** "Canvas", "Something else". */
   name: string;
   /** The second line: "several screens". */
@@ -82,10 +88,22 @@ export type NewEntry = {
 };
 
 export const SOMETHING_ELSE_HINT = 'describe it, the agent picks the type';
+const BLANK_WHITEBOARD_NAME = 'Blank whiteboard';
+const BLANK_WHITEBOARD_HINT = 'opens ready to draw, no chat';
+
+const BLANK_BOARD_TITLE = 'New whiteboard';
+
+/** The name a blank board starts with: "New whiteboard", then "New whiteboard 2" and on, the first no item has. */
+export const blankBoardTitle = (taken: ReadonlyArray<string | null>): string => {
+  const used = new Set(taken.map((title) => title?.trim().toLowerCase()));
+  let title = BLANK_BOARD_TITLE;
+  for (let n = 2; used.has(title.toLowerCase()); n += 1) title = `${BLANK_BOARD_TITLE} ${n}`;
+  return title;
+};
 
 /**
- * Every type this build can make, in library order, then Something else (AD-L1). `phone` lists a type that can't be
- * made on a phone as off, with its reason (V1 phone).
+ * Every type this build can make, in library order (Blank whiteboard right after Whiteboard), then Something else (AD-L1).
+ * `phone` lists a type that can't be made on a phone as off, with its reason (V1 phone).
  */
 export const newEntries = (input: { phone: boolean; types?: readonly Readonly<ArtifactTypeSpec>[] }): NewEntry[] => {
   const types = input.types ?? ARTIFACT_TYPES;
@@ -93,16 +111,19 @@ export const newEntries = (input: { phone: boolean; types?: readonly Readonly<Ar
     .filter((spec) => spec.shipped)
     .slice()
     .sort((a, b) => a.order - b.order)
-    .map((spec): NewEntry => {
+    .flatMap((spec): NewEntry[] => {
       const why = input.phone ? spec.capabilities.create.phone : false;
-      return { id: spec.id, name: spec.name.one, hint: spec.hint, mark: spec.mark, aria: `New ${spec.name.one.toLowerCase()}, ${spec.hint}`, ...(why === false ? {} : { disabled: true, reason: why }) };
+      const off = why === false ? {} : { disabled: true, reason: why };
+      const entry: NewEntry = { id: spec.id, name: spec.name.one, hint: spec.hint, mark: spec.mark, aria: `New ${spec.name.one.toLowerCase()}, ${spec.hint}`, ...off };
+      if (spec.id !== 'whiteboard') return [entry];
+      return [entry, { id: BLANK_WHITEBOARD, name: BLANK_WHITEBOARD_NAME, hint: BLANK_WHITEBOARD_HINT, mark: spec.mark, aria: `New ${BLANK_WHITEBOARD_NAME.toLowerCase()}, ${BLANK_WHITEBOARD_HINT}`, ...off }];
     });
   return [...listed, { id: 'any', name: 'Something else', hint: SOMETHING_ELSE_HINT, mark: 'something', aria: 'Something else, describe it and the agent picks the type' }];
 };
 
-/** The New ▾ menu's rows: "Canvas…" with its hint, an off row with its reason. */
+/** The New ▾ menu's rows: "Canvas…" with its hint, an off row with its reason. Blank whiteboard asks nothing, so it has no "…". */
 export const newMenuEntries = (entries: readonly NewEntry[]): Array<{ id: string; label: string; hint?: string; disabled?: boolean; reason?: string }> =>
-  entries.map((entry) => ({ id: entry.id, label: `${entry.name}…`, ...(entry.disabled ? { disabled: true, reason: entry.reason ?? '' } : { hint: entry.hint }) }));
+  entries.map((entry) => ({ id: entry.id, label: entry.id === BLANK_WHITEBOARD ? entry.name : `${entry.name}…`, ...(entry.disabled ? { disabled: true, reason: entry.reason ?? '' } : { hint: entry.hint }) }));
 
 /** Presets list with the "no preset" choice first. */
 export const presetOptions = (presets: ReadonlyArray<{ id: string; name: string; bestFor: string }>): Array<{ id: string; label: string; hint?: string }> => [
