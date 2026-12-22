@@ -68,7 +68,7 @@ Every file that moves has a `prefers-reduced-motion: reduce` block: movement bec
 
 ## 9. The still picture must be right
 
-The check and every export picture a screen about 0.4 s after it loads. So entrances on a screen that gets exported finish by then, or a still screen is made for the picture. For a reveal on scroll, move or scale the thing but keep it visible: something hidden until a scroll or a script shows it exports as a blank.
+Exports and thumbnails picture a screen soon after it loads, with reduced motion on. So its reduced-motion styles must show the finished state at once: everything in place and visible, nothing waiting for a scroll or a script. The check and `dc look` picture it about 0.4 s after it loads with its motion running.
 
 ## 10. Look at it
 

@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
+import { decodePng } from '../../../src/service/check/png-stitch.ts';
 import { runDesignLook } from '../../../src/service/look/run.ts';
 import { LOOK_INVALID_SELECTOR, NO_LOOK_OPTIONS, parseDesignWhat, type DesignWhat, type LookOptions } from '../../../src/service/look/targets.ts';
 import { LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
@@ -91,4 +92,20 @@ test('a flow is its boards side by side; the wall is one overview and the flows 
   const flow = await pngSize(result.pictures[0]?.path ?? '');
   assert.ok(flow.width > 3 * 390 && flow.width <= LOOK_SIDE_MAX, `flow ${flow.width}×${flow.height}`);
   assert.ok(result.next.some((line) => line.startsWith('"flow:Checkout"')), result.next.join('\n'));
+});
+
+test('a look and its frames keep the motion as designed: reduced-motion styles are for exports and thumbnails', { timeout: 120_000 }, async (t) => {
+  const browser = chromeOrSkip(t);
+  if (browser === null) return;
+  const page = '<!doctype html><style>body{margin:0;background:#fff}div{position:fixed;inset:0;background:#000;animation:in 30s linear}@keyframes in{from{opacity:0}}@media (prefers-reduced-motion: reduce){div{animation:none}}</style><div></div>';
+  const files = { 'design.json': { kind: 'page', viewports: [PHONE] }, 'index.html': page };
+  const shades = async (options: Partial<LookOptions>): Promise<number[]> => {
+    const result = await run(t, browser, 'fade', files, [], options);
+    return Promise.all(result.pictures.map(async (picture) => decodePng(await readFile(picture.path)).rows[0]?.[0] ?? -1));
+  };
+  const [start, late] = await shades({ frames: [0, 9000] });
+  assert.equal(start, 255);
+  assert.ok(late !== undefined && Math.abs(late - 255 * 0.7) < 3, `30% in, got ${late}`);
+  const [still] = await shades({});
+  assert.ok(still !== undefined && still > 100, `still fading in, got ${still}`);
 });

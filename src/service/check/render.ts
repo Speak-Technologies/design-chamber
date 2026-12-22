@@ -16,7 +16,6 @@ import { cleanDetail, normalizeExternalUrl } from '../../shared/checks.ts';
 import type { ArtboardCheck, CheckFindingData, DesignKind, Viewport } from '../../shared/types.ts';
 import { analyzeProbe, capPerCode, sanitizeProbe } from './analyze.ts';
 import { CdpError, CdpTimeout, CdpUnavailable, DEFAULT_LAUNCH_BUDGET_MS, type CdpEvent, type CdpSession, type OpenBrowserOptions } from './cdp.ts';
-import { STILL_EXPRESSION } from './still.ts';
 
 /** The response header every design document is served with: the guest frame's rules, offline. */
 export const CHECK_CSP = [
@@ -213,11 +212,6 @@ export type RenderDeps = {
    * Served only while a trusted document is the current one; every other request is still failed.
    */
   resources?: ReadonlyMap<string, { mime: string; body: Buffer }>;
-  /**
-   * Leave the page's animations as they run. Only a look that pictures chosen animation times asks for it: every
-   * other picture, and the measurement before it, takes them to their end first (`still.ts`).
-   */
-  keepMotion?: boolean;
   clock?: () => number;
   signal?: AbortSignal;
   artboardTimeoutMs?: number;
@@ -228,6 +222,8 @@ export type RenderDeps = {
    * started when a launch and one artboard still fit. Defaults to `CHECK_RUN_DEADLINE_MS` from now.
    */
   deadlineAt?: number;
+  /** `reduce`: the pages are rendered with reduced motion on (exports, so an entrance is not caught half way); absent: motion as designed. */
+  motion?: 'reduce';
 };
 
 /**
@@ -259,33 +255,19 @@ type Page = {
   scheme: 'light' | 'dark';
   /** Whether the page has nothing behind it now (`PlannedArtboard.transparent`). */
   transparent: boolean;
-  /** Its document asked to leave and was kept (`STAY_ON_PAGE`). It may ask again at any time, so the tab is not used for the next artboard. */
-  stayed: boolean;
 };
-
-/**
- * Whether a paused request (`Fetch.requestPaused`) would load another document in the tab itself; a page target's
- * main frame has the target's id. Once the page to picture is there, such a request is answered with
- * `STAY_ON_PAGE`: a splash screen that moves on, or a reload, would take away the page under the picture.
- */
-export const isMainDocument = (params: Record<string, unknown>, targetId: string): boolean => params.resourceType === 'Document' && params.frameId === targetId;
-/**
- * 204 No Content: the browser drops the navigation and the page stays. A failed one shows an error page instead.
- * A page that asked while it was still loading stops loading and gets no load event: `Page.frameStoppedLoading` ends the wait.
- */
-export const STAY_ON_PAGE = Object.freeze({ responseCode: 204 });
 
 type Serving = { url: string; html: Buffer; served: boolean; blocked: string[]; trusted: boolean };
 
-const openPage = async (session: CdpSession, serving: { current: Serving | null }, resources?: ReadonlyMap<string, { mime: string; body: Buffer }>): Promise<Page> => {
+const openPage = async (session: CdpSession, serving: { current: Serving | null }, resources?: ReadonlyMap<string, { mime: string; body: Buffer }>, motion?: 'reduce'): Promise<Page> => {
   const { targetId } = await session.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await session.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-  const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light', transparent: false, stayed: false };
+  const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light', transparent: false };
   await page.send('Page.enable');
   await page.send('Runtime.enable');
   await page.send('Log.enable');
   await page.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-  await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures('light') });
+  await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures('light', motion) });
   // The storage stand-in (Phase 2 technical design §8.5): every artboard runs with empty, unsaved
   // localStorage/sessionStorage, in place before any design script so a design that legitimately
   // uses storage renders instead of failing with a console error. Registered once per page: it runs
@@ -327,15 +309,6 @@ const openPage = async (session: CdpSession, serving: { current: Serving | null 
       });
       return;
     }
-    // Another document in the tab is never loaded. Before this artboard's own is served, it is the last one's that asks.
-    if (isMainDocument(event.params, targetId)) {
-      if (current?.served === true) {
-        page.stayed = true;
-        current.blocked.push(url);
-      }
-      respond('Fetch.fulfillRequest', STAY_ON_PAGE);
-      return;
-    }
     if (url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('about:')) {
       respond('Fetch.continueRequest', {});
       return;
@@ -346,8 +319,7 @@ const openPage = async (session: CdpSession, serving: { current: Serving | null 
   return page;
 };
 
-/** After load: fonts, two frames and a moment for layout (thumbnails settle the same way). */
-export const SETTLE_EXPRESSION = `(async () => {
+const SETTLE_EXPRESSION = `(async () => {
   try { await document.fonts.ready; } catch (e) {}
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   await new Promise((resolve) => setTimeout(resolve, 400));
@@ -410,9 +382,6 @@ const renderOne = async (
   const offs = [
     session.on('Page.loadEventFired', (event) => {
       if (event.sessionId === page.sessionId) loaded();
-    }),
-    session.on('Page.frameStoppedLoading', (event) => {
-      if (event.sessionId === page.sessionId && event.params.frameId === page.targetId && page.stayed) loaded();
     }),
     session.on('Runtime.exceptionThrown', (event: CdpEvent) => {
       if (event.sessionId !== page.sessionId) return;
@@ -497,7 +466,7 @@ const renderOne = async (
     // Only an artboard that asks for another scheme changes it, so a design's artboards send what they always did.
     const scheme = art.scheme ?? 'light';
     if (scheme !== page.scheme) {
-      await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures(scheme) });
+      await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures(scheme, deps.motion) });
       guard();
       page.scheme = scheme;
     }
@@ -517,13 +486,6 @@ const renderOne = async (
     const { executionContextId } = await page.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: navigation.frameId, worldName: 'dc-probe' });
     await page.send('Runtime.evaluate', { expression: SETTLE_EXPRESSION, contextId: executionContextId, awaitPromise: true, returnByValue: true });
     guard();
-    /** Ends the page's motion before it is measured or pictured. A script cut short leaves the picture as it is. */
-    const still = async (): Promise<void> => {
-      if (deps.keepMotion === true) return;
-      await answered(() => page.send('Runtime.evaluate', { expression: STILL_EXPRESSION, contextId: executionContextId, awaitPromise: true, returnByValue: true, timeout: 5000 }));
-      guard();
-    };
-    await still();
     if (deps.inspect !== undefined) {
       // The board path: the hook measures and tiles; the console, dialog and blocked-request findings still apply.
       const captureClip = async (clip: CaptureClip): Promise<Buffer> => {
@@ -556,11 +518,7 @@ const renderOne = async (
           await page.send('Runtime.evaluate', { expression: `window.scrollTo({ top: ${y}, behavior: 'instant' }); ${FRAMES_EXPRESSION}`, contextId: executionContextId, awaitPromise: true, returnByValue: true });
           guard();
         },
-        // Again for each picture: scrolling to it can start more. The motion frames below take `captureClip` itself.
-        capture: async (clip) => {
-          await still();
-          return captureClip(clip);
-        },
+        capture: captureClip,
         save: async (label, part, parts, bytes) => {
           const rel = await deps.savePng(art, part, parts, bytes, label);
           guard();
@@ -704,7 +662,6 @@ const renderOne = async (
         returnByValue: true,
       });
       guard();
-      await still();
       const shot = await page.send<{ data: string }>('Page.captureScreenshot', { format: 'png' });
       guard();
       pngs.push(await deps.savePng(art, slice, slices, Buffer.from(shot.data, 'base64')));
@@ -850,7 +807,7 @@ export const renderArtboards = async (deps: RenderDeps): Promise<RenderOutcome> 
         }
       }
       try {
-        page ??= await openPage(session, serving, deps.resources);
+        page ??= await openPage(session, serving, deps.resources, deps.motion);
       } catch (error) {
         if (error instanceof CdpUnavailable || error instanceof CdpError) {
           failed('render-failed', 'The browser could not open a page.');
@@ -893,10 +850,6 @@ export const renderArtboards = async (deps: RenderDeps): Promise<RenderOutcome> 
       consecutiveFailures = 0;
       outcome.artboards.push(result.value.check);
       outcome.findings.push(...result.value.findings);
-      if (current.stayed) {
-        await session.send('Target.closeTarget', { targetId: current.targetId }, { timeoutMs: 3000 }).catch(() => undefined);
-        page = null;
-      }
     }
   } finally {
     await session.close();

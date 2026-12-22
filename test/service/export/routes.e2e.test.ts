@@ -8,6 +8,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { inflateSync } from 'node:zlib';
 
 import { build } from 'esbuild';
 
@@ -267,6 +268,38 @@ test('with a browser: one PNG, a ZIP of pictures, a PDF with links and markers, 
   assert.ok((await stat(path.join(h.out, 'shop.pdf'))).size > 1000);
   const logs = JSON.stringify(h.ctx.logs);
   assert.ok(!logs.includes(TOKEN));
+});
+
+test('PNG, PDF and slides are made with reduced motion on: a fade its styles switch off is finished, one that ignores it is caught on its way', { timeout: 120_000 }, async (t) => {
+  const browser = chromeOrSkip(t);
+  if (browser === null) return;
+  const h = await start(t, { browserPath: () => browser });
+  await seed(h.tmp);
+  const fade = (css: string): string => page('Fade', `<style>#in{position:fixed;inset:0;background:#000}@keyframes in{from{opacity:0}}${css}</style><div id="in"></div>`);
+  await h.tmp.write('shop/screens/cart.html', fade('#in{animation:in 3s}@media (prefers-reduced-motion: reduce){#in{animation:none}}'));
+  await h.tmp.write('shop/screens/pay.html', fade('#in{animation:in 30s linear}'));
+  const run = async (body: ExportJobBody): Promise<Buffer> => {
+    const { job } = await h.json<ExportJobResponse>('/export-jobs', { method: 'POST', body });
+    const done = await h.waitFor(job.id);
+    assert.equal(done.state, 'done', JSON.stringify(done));
+    return readFile(done.result?.path ?? '');
+  };
+  /** The red of a picture's first pixel. */
+  const shade = (png: Buffer): number => decodePng(png).rows[0]?.[0] ?? -1;
+  const picture = async (screen: string): Promise<number> => shade(await run(pngBody({ what: { scope: 'screens', screens: [screen] } })));
+
+  assert.equal(await picture('cart'), 0);
+  const caught = await picture('pay');
+  assert.ok(caught > 100, `still fading in, got ${caught}`);
+
+  const deck = new Map(readZip(await run({ kind: 'pptx', slug: 'shop', options: { viewport: 'laptop', includeDirections: false, notes: false } })).map((entry) => [entry.name, entry.data] as const));
+  assert.equal(shade(deck.get('ppt/media/image1.png') ?? Buffer.alloc(0)), 0);
+
+  // The PDF's picture is the PNG's own rows: a filter byte, then the first pixel.
+  const pdf = await run({ kind: 'pdf', slug: 'shop', options: { what: { scope: 'screens', screens: ['cart'] }, viewports: ['laptop'], length: 'visible', includeComments: false } });
+  const image = pdf.indexOf('/Subtype /Image');
+  assert.ok(image >= 0);
+  assert.equal(inflateSync(pdf.subarray(pdf.indexOf('stream\n', image) + 'stream\n'.length))[1], 0);
 });
 
 test('cancel stops a running export and leaves nothing behind', { timeout: 120_000 }, async (t) => {

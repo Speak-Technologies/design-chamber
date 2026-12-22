@@ -1,7 +1,5 @@
-// Thumbnails (docs/SPEC.md §4.4, §9.5): headless Chrome/Edge screenshots. A design is pictured on a
-// driven browser, so its animations can be ended first (thumbnail-shot.ts); a browser that cannot be driven,
-// and the trusted pictures of the other types, use the one-shot CLI approach proven by
-// spikes/thumbnail/run.mjs. Cached at `<design>/.thumb.png` with
+// Thumbnails (docs/SPEC.md §4.4, §9.5): one-shot headless Chrome/Edge screenshots — the CLI
+// approach proven by spikes/thumbnail/run.mjs, no CDP — cached at `<design>/.thumb.png` with
 // the render key in `<design>/.chamber/thumb.json`, served as base64 JSON (F2 img-src data:).
 // Queue: concurrency 1, newest-first, deduped by slug; content events re-run debounced by
 // THUMB_DEBOUNCE_MS; every run is killed after THUMB_TIMEOUT_MS; the network is blocked with
@@ -42,7 +40,6 @@ import { resolveBrowser as detectBrowser, type BrowserResolution } from './chrom
 import { chamberFolderOf, ensureChamberFolder, foldsCase } from './paths.ts';
 import { ensureRenderService } from './render-cache.ts';
 import { ensureArtifactStore } from './artifacts/store.ts';
-import { drivenShot } from './thumbnail-shot.ts';
 import { readLayoutFile } from './layout-file.ts';
 
 export const THUMB_FILE = '.thumb.png';
@@ -175,6 +172,7 @@ export const captureArgs = (input: CaptureArgsInput): string[] => [
   `--force-device-scale-factor=${input.scale}`,
   '--virtual-time-budget=1500',
   '--blink-settings=preferredColorScheme=1', // 1 = light (Blink's enum: 0 dark, 1 light)
+  '--force-prefers-reduced-motion', // an entrance is not caught half way when the design has reduced-motion styles (as exports)
   `--screenshot=${input.out}`,
   ...OFFLINE_NETWORK_ARGS,
   input.url,
@@ -284,8 +282,6 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
   const queued = new Set<string>();
   let running: string | null = null;
   let runningChild: ChildProcess | null = null;
-  /** A driven shot in progress: aborted and waited for on dispose, as the child above is stopped. */
-  let driving: { abort: AbortController; done: Promise<unknown> } | null = null;
   let disposed = false;
   let pauses = 0;
 
@@ -454,29 +450,27 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       return;
     }
     const out = path.join(work, 'thumb.png');
-    const url = pathToFileURL(path.join(record.path, ...sourceRel.split('/'))).href;
+    const args = captureArgs({
+      workDir: work,
+      out,
+      viewport,
+      scale,
+      url: pathToFileURL(path.join(record.path, ...sourceRel.split('/'))).href,
+      platform,
+      isRoot: isRoot(),
+    });
     try {
-      const abort = new AbortController();
-      const done = drivenShot({ browserPath, workDir: work, url, viewport, scale, platform, isRoot: isRoot(), timeoutMs: captureTimeoutMs, signal: abort.signal });
-      driving = { abort, done };
-      const driven = await done.finally(() => (driving = null));
-      let png: Buffer | null = null;
-      let timedOut = false;
-      let exit = '';
-      if (driven.state === 'shot') png = driven.png;
-      else if (driven.state === 'failed') timedOut = driven.timedOut;
-      else if (!disposed) {
-        const result = await runBrowser(slug, browserPath, captureArgs({ workDir: work, out, viewport, scale, url, platform, isRoot: isRoot() }));
-        png = await readFile(out).catch(() => null);
-        timedOut = result.timedOut;
-        exit = ` (exit ${result.code === null ? 'error' : result.code})`;
-      }
+      const result = await runBrowser(slug, browserPath, args);
+
+      const png = await readFile(out).catch(() => null);
       const size = png === null ? null : pngSize(png);
       if (png === null || size === null) {
         memory.set(slug, {
           state: 'failed',
           key,
-          message: timedOut ? 'The browser took too long to render this thumbnail.' : `The browser did not produce a thumbnail${exit}.`,
+          message: result.timedOut
+            ? 'The browser took too long to render this thumbnail.'
+            : `The browser did not produce a thumbnail (exit ${result.code === null ? 'error' : result.code}).`,
         });
         hub.emit({ slug, kind: 'thumb' });
         return;
@@ -743,10 +737,6 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     queue.length = 0;
     queued.clear();
     // Waited for: a browser that ignores the stop signal is killed after the grace, so none outlives the service.
-    if (driving !== null) {
-      driving.abort.abort();
-      return driving.done.then(() => undefined);
-    }
     return runningChild === null ? undefined : stopBrowser(runningChild);
   });
 

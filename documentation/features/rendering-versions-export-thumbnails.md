@@ -137,35 +137,22 @@ OS file manager — but only for paths the service itself issued this run, or a 
 every other path is refused.
 
 ## Still pictures and motion
-Exports (PNG, PDF, slides, board and data pictures), checks, `design_look` and thumbnails of designs are still
-pictures, so entrance animations are taken to their end first. Otherwise a headline that fades in is pictured
-half faded, or not at all. A web page capture doesn't do this: it pictures the page as it is.
+Exports (PNG, PDF, slides, and every other picture the export jobs make, a handoff's included) and design
+thumbnails are rendered with `prefers-reduced-motion: reduce`, so a design whose reduced-motion styles show the
+finished state is pictured finished, not half way through an entrance. Nothing else is done to the page: no script
+is added and no animation is touched.
 
-- Finite CSS animations, transitions and Web Animations are finished, also inside open shadow roots.
-- Endless ones are left running, so the picture has the frame they are on (a slideshow's current slide, a spinner
-  part way round).
-- Paused ones are left alone, since holding one frame is on purpose (a gauge drawn with a negative delay), and so
-  are ones driven by scrolling.
-- It happens again before each picture, so what scrolling starts is finished too. A page that keeps starting new
-  animations gets three passes and is then pictured as it is.
-- A page that goes somewhere else or reloads stays where it is while it is pictured, so a splash screen that moves
-  on when its entrance ends is pictured as the splash. A check still reports where it wanted to go as a blocked
-  request.
-- A thumbnail waits 1.5 s after the page has loaded, so it shows what a script brings in on a short timer.
-- Motion a script draws itself, frame by frame, isn't touched.
-- `design_look` with `frames`, the motion check's frames, Present and Play are unchanged.
-
-The step runs apart from the page's own script (`src/service/check/still.ts`), so a page that redefines the
-animation functions can't change or hold it.
+- A design with no reduced-motion styles is pictured as it is a moment after it loads, so a slow entrance can still
+  be caught on its way (KI-473).
+- Checks, `design_look` (with or without `frames`), Play, Present and web page captures keep the motion as designed.
+- A thumbnail already on disk is redrawn when the design next changes.
 
 ## Thumbnails
-Headless Chrome/Edge screenshots: 320 px wide, the design's
+One-shot headless Chrome/Edge screenshots (no debugging protocol): 320 px wide, the design's
 first viewport, network blocked and in the light colour scheme (like the wall's artboards, whatever the OS
 setting) so the thumbnail matches the in-app render. The PNG is
 cached at `<design>/.thumb.png` with its render key in `.chamber/thumb.json`, regenerated
-2 s after content changes, killed after 20 s, one at a time. A design is pictured by driving the browser, so
-its motion can be ended; a browser that can't be driven falls back to the one-shot `--screenshot` command, which
-takes the page as its animations start. A picture already on disk is redrawn when the design next changes. Without any installed browser the
+2 s after content changes, killed after 20 s, one at a time. Without any installed browser the
 state is `unavailable` and the UI falls back to live mini-frames.
 A canvas whose `layout.json` names a board with **Set as thumbnail** (Phase 4) is pictured from that
 screen at that viewport instead; the choice is part of the thumbnail's key, so changing it redraws the

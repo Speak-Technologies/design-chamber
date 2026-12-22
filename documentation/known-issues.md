@@ -1131,11 +1131,11 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/ui/rail/list-view.ts` `paintShow`, when the scope is not `all` and no entry matches it, use the scope's own label (`scopeLabel`, as `paintList` does) for `railScope` and for the select's name, and add that entry to the select's options. Test: in `test/ui/visual/scenarios/qa-p7tidy-probe.mjs`, `remembered` expects the "No project" chip. Run the four gates.
 
-### KI-471 — A screen with well over 10,000 running entrance animations is no longer pictured
-🟣 Minor · found 2026-12-22 · `src/service/check/still.ts` · owner: backend-developer
-**What:** finishing animations that end costs more per animation as their number grows. A check of 10,000 takes about 4 s, and one of 20,000 passes the 12 s screen limit, so there is no picture. Endless ones are left running: 20,000 of them are still pictured, in about 10 s.
-**Who:** end user or agent checking or exporting such a screen · **Seen:** visible: the screen times out
-**Happens:** a page that runs an entrance on more than 10,000 elements at once · rare · **Effect:** no check picture, export or thumbnail; the limit does end the job
-**Why not fixed now:** nobody draws this many by accident; 3,000 work
+### KI-473 — A design with no reduced-motion styles can still be exported or thumbnailed half way through an entrance
+🟣 Minor · found 2026-12-22 · `src/service/export/runners.ts`, `src/service/thumbnails.ts` · owner: backend-developer
+**What:** exports and thumbnails turn reduced motion on, which only helps a design that has styles for it. One that ignores it is pictured a moment after it loads, so an entrance that runs longer than that is caught on its way.
+**Who:** end user exporting such a design · **Seen:** visible: a faded or missing headline in the picture
+**Happens:** the design has an entrance of about half a second or more and no `prefers-reduced-motion` styles · uncommon, the agent's motion rules ask for them · **Effect:** that picture is wrong until the design gets the styles
+**Why not fixed now:** ending the animations from outside was tried and dropped (2026-12-22): it also plays exits and fires end events, so toasts, scenes and rotators vanished
 **Fix prompt:**
-> In `src/service/check/still.ts`, give the whole expression a time budget (about 2 s, checked with `performance.now()` every 100 animations) beside `STILL_ANIMATIONS_MAX`, and stop when it is spent. Test: 20,000 elements with a 30 s entrance still give a check picture. Run the four gates.
+> Don't touch the page's animations. In the static check (`src/service/check/static.ts`), add a note for a screen that declares an `animation` with an entrance over 400 ms and has no `@media` naming `prefers-reduced-motion`, telling the agent the export can catch it half way. Test both cases. Run the four gates.
