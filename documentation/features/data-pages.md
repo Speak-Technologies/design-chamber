@@ -3,11 +3,12 @@
 Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
-the agent (live data) are Phase 5: only their approvals are built, in the service, and nothing in the UI calls them. Filters and
-saved-row editing are Phase 5 too (owner, 2026-12-21). XLSX import (PR 6c) is built. The exports (PNG, PDF, a single
+the agent (live data) are Phase 5: built, and off until those source kinds are switched on
+([data-sources-and-refresh.md](data-sources-and-refresh.md)). Filters, saved-row editing, hand edits, comments and XLSX
+import (Phase 5, owner, 2026-12-21) are built. The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
-built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
-are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
+built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Duplicate
+is not built yet. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
 state by state, is in [pages/data-page.md](../pages/data-page.md).
@@ -267,11 +268,9 @@ its parts (`query`), say where a number comes from (`trace`), page through rows 
 A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as the file wrote it ("10.00", "20/12/2026"),
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
-Hand edits, saved rows and their Undo (routes 20 to 22) are built in the service and have no screens yet:
-`features/saved-rows.md`. Approvals (routes 11 to 13) are built in the service and have no screens yet:
-`features/data-sources-and-refresh.md`. Held rows, refresh runs and duplicate answer "Not built yet." until their packages.
-Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters. XLSX import
-is built, with its sheet picker.
+Hand edits, saved rows and their Undo (routes 20 to 22): `features/saved-rows.md`. Approvals, refresh runs and held rows
+(routes 11 to 18): `features/data-sources-and-refresh.md`. Duplicate answers "Not built yet." until its package.
+XLSX import is built, with its sheet picker.
 
 ### Rules it keeps
 
