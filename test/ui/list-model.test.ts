@@ -130,7 +130,7 @@ test('kindSummary and rowAriaLabel use the glossary words and singular/plural co
 
 test('the user sees "Page", never "artifact", in the Type filter, labels and the New dialog', () => {
   assert.deepEqual(['all' as const, ...listedTypes('page').map((t) => t.id)].map((id) => typeLabel(id)), ['All types', 'Canvases', 'Pages', 'Design systems', 'Data pages', 'Whiteboards'], 'the page lists every shipped type');
-  assert.deepEqual(listedTypes('rail').map((t) => t.name.many), ['Canvases', 'Pages', 'Data pages', 'Whiteboards'], 'the rail lists no systems: they are reached from the entry under its list');
+  assert.deepEqual(listedTypes('phone').map((t) => t.name.many), ['Canvases', 'Pages', 'Data pages', 'Whiteboards'], 'a phone lists no systems: they are reached from the entry under its list');
   assert.equal(kindLabel('page'), 'Page');
   assert.equal(kindLabel('canvas'), 'Canvas');
   assert.equal(startLabel('page'), 'Start page');
@@ -624,12 +624,12 @@ test('libraryItems: the All tab mixes systems and designs by the sort; counts in
   assert.deepEqual(itemsOf(byTitle), ['sys:acme', 'cart', 'sys:harbor', 'hero', 'loose', 'sys:tidepool'], 'A to Z, a system by its name');
 });
 
-test('libraryItems on the rail: designs only, All counts designs only, no system rows however the filters read', () => {
+test('libraryItems on a phone: designs only, All counts designs only, no system rows however the filters read', () => {
   const rail = (extra: { filters?: LibraryFilters; sort?: 'updated' | 'title' } = {}): ReturnType<typeof libraryItems> =>
-    libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: extra.filters ?? L1B_FILTERS, sort: extra.sort ?? 'updated', surface: 'rail' });
+    libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: extra.filters ?? L1B_FILTERS, sort: extra.sort ?? 'updated', surface: 'phone' });
   const all = rail();
   assert.deepEqual(itemsOf(all), ['cart', 'hero', 'loose'], 'no system rows among the designs');
-  assert.deepEqual(all.counts, { all: 3, canvas: 2, page: 1, system: 0, data: 0, whiteboard: 0, other: 0 }, 'All is the three designs, not the six items the page counts; the rail counts no systems');
+  assert.deepEqual(all.counts, { all: 3, canvas: 2, page: 1, system: 0, data: 0, whiteboard: 0, other: 0 }, 'All is the three designs, not the six items the page counts; a phone counts no systems');
   assert.equal(all.shownSystems.length, 0);
   assert.equal(all.lead, null);
   const page = libraryItems({ designs: L1B_DESIGNS, systems: L1B_SYSTEMS, scope: ALL_SCOPE, folders, designsRoot: ROOT, filters: L1B_FILTERS, sort: 'updated' });
@@ -638,13 +638,13 @@ test('libraryItems on the rail: designs only, All counts designs only, no system
   assert.deepEqual(itemsOf(filtered), ['cart', 'hero'], 'a System filter shows that system’s designs, with no lead system row');
   assert.deepEqual(filtered.counts.all, 2);
   assert.deepEqual(itemsOf(rail({ filters: { ...L1B_FILTERS, tab: 'system' } })), ['cart', 'hero', 'loose'], 'a stale Systems tab reads as All');
-  assert.deepEqual(rail({ filters: { ...L1B_FILTERS, query: 'har' } }).counts.all, 0, 'a search never counts a system on the rail');
+  assert.deepEqual(rail({ filters: { ...L1B_FILTERS, query: 'har' } }).counts.all, 0, 'a search never counts a system on a phone');
 });
 
-test('emptyStateOf on the rail: designs only, so systems never turn "no designs" into "no matches"', () => {
+test('emptyStateOf on a phone: designs only, so systems never turn "no designs" into "no matches"', () => {
   const base = { all: [] as DesignSummary[], scoped: [] as DesignSummary[], shown: [] as DesignSummary[], scope: ALL_SCOPE, scopeLabel: null, folderName: null, filters: L1B_FILTERS, systems: L1B_SYSTEMS, draggable: false };
   assert.equal(emptyStateOf(base)?.kind, 'no-matches', 'the page, with systems to show, treats an empty All as filtered');
-  assert.equal(emptyStateOf({ ...base, surface: 'rail' })?.kind, 'no-designs', 'the rail has nothing to show without designs');
+  assert.equal(emptyStateOf({ ...base, surface: 'phone' })?.kind, 'no-designs', 'a phone has nothing to show without designs');
 });
 
 test('systemsEntryLabel says the count and the action, and drops the number while it is unknown', () => {
@@ -776,9 +776,9 @@ test('the Type is remembered under list-type, read from the old kind tab once, a
   for (const [legacy, type] of [['all', 'all'], ['canvas', 'canvas'], ['page', 'page'], ['system', 'system'], ['canvases', 'canvas'], ['pages', 'page'], ['systems', 'system']] as const) {
     assert.equal(typeFromStored(undefined, legacy, 'page'), type, legacy);
   }
-  // The rail lists no systems: a remembered Systems tab or type reads as All types there.
-  assert.equal(typeFromStored(undefined, 'system', 'rail'), 'all');
-  assert.equal(typeFromStored('system', undefined, 'rail'), 'all');
+  // A phone lists no systems: a remembered Systems tab or type reads as All types there.
+  assert.equal(typeFromStored(undefined, 'system', 'phone'), 'all');
+  assert.equal(typeFromStored('system', undefined, 'phone'), 'all');
   // A downgrade: Whiteboard remembered, not shipped in this build.
   assert.equal(typeFromStored('whiteboard', undefined, 'page', BEFORE_BOARD), 'all');
   assert.equal(typeFromStored('whiteboard', undefined, 'page'), 'whiteboard', 'once it ships it is kept');
@@ -833,7 +833,7 @@ test('the Type select: All types, each shipped type with its count, Other only w
   assert.deepEqual(typeOptions({ counts: { ...counts, other: 0 }, surface: 'page', current: 'all', systems: 'ready', types: BEFORE_BOARD }).map((o) => o.id), ['all', 'canvas', 'page', 'system'], 'no Other with nothing in it');
   assert.deepEqual(typeOptions({ counts: null, surface: 'page', current: 'all', systems: 'loading', types: BEFORE_BOARD }).map((o) => o.hint), ['…', '…', '…', '…'], 'counts read … while the list loads');
   assert.equal(typeOptions({ counts, surface: 'page', current: 'all', systems: 'failed' }).find((o) => o.id === 'system')?.hint, '?', 'a failed systems list counts ?');
-  assert.deepEqual(typeOptions({ counts, surface: 'rail', current: 'all', systems: 'ready', types: BEFORE_BOARD }).map((o) => o.id), ['all', 'canvas', 'page', 'other'], 'the rail offers no systems');
+  assert.deepEqual(typeOptions({ counts, surface: 'phone', current: 'all', systems: 'ready', types: BEFORE_BOARD }).map((o) => o.id), ['all', 'canvas', 'page', 'other'], 'a phone offers no systems');
   assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: BEFORE_DATA }).map((o) => o.label), ['All types', 'Canvases', 'Pages', 'Design systems', 'Whiteboards', 'Other'], 'a shipped type takes its place in library order');
   assert.deepEqual(typeOptions({ counts, surface: 'page', current: 'all', systems: 'ready', types: WITH_WHITEBOARD }).map((o) => o.label), ['All types', 'Canvases', 'Pages', 'Design systems', 'Data pages', 'Whiteboards', 'Other'], 'this build: data before whiteboards');
 });

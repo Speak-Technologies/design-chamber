@@ -1,6 +1,6 @@
 # Design systems: the list, the New design system sheet and the system page
 
-**Route:** the page's Library toolbar → **Design systems**, and the rail's header → **Design systems** (palette icon) · **Access:** every OpenChamber user
+**Route:** the page's Library toolbar → **Design systems**, and the rail's header → **Design systems** (palette icon). A single system also opens from its row in either library · **Access:** every OpenChamber user
 **Purpose:** See every design system in the Designs folder and make a new one. A design system is a set of colours, type, spacing and components, with notes on how to use them, that the chat agent reads before it designs. What a system is, how it is made and what the service enforces: [Design systems](../features/design-systems.md). A row opens the system's own page, described under [The system page](#the-system-page).
 
 Screenshots come from `test/ui/visual/scenarios/design-systems-list.mjs` (the real UI with the in-memory fake service), in `documentation/pages/img/systems-<surface>-<width>-<theme>-*.png`.

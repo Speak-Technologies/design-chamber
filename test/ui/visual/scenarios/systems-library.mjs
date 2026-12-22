@@ -3,8 +3,8 @@
 // every design (open, Draft, deleted toast), the used-by link landing on a filtered library (from a
 // tile, a rail row and the Design systems list), the sidebar's Design systems section (heading opens
 // the list, rows set the filter and keep the scope), the Living page button, the List view's system
-// rows, the rail at 320 and 480 (no Design systems type, All types counting designs only, the pinned Design systems
-// entry under the list; the page lists the type and counts inclusively), the empty, folder and failed Systems type
+// rows, the rail at 320 and 480 (the Design systems type, inclusive counts and system rows like the page, plus the
+// pinned Design systems entry under the list), the empty, folder and failed Systems type
 // on the page and the entry's none and failed states on the rail, light and dark. The approved canvas (Designs/phase-2-6-library-ui) is the visual authority.
 
 const FAKE = 'window.frames[0].__dcFake';
@@ -231,18 +231,18 @@ const railFlow = async (h, width, theme) => {
   await h.thumbsReady(p);
   await linkWorld(p);
 
-  // Designs only: the page's Design systems type and inclusive counts are not the rail's (owner decision 2026-11-22).
+  // The rail lists what the page lists: the Design systems type, inclusive counts and system rows among the designs.
   await p.click('.dc-filters-btn');
   await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
   const railHints = await typeHints(p, '.dc-rail-filter-area ');
-  h.check(JSON.stringify(Object.keys(railHints)) === JSON.stringify(['All types', 'Canvases', 'Pages', 'Data pages', 'Whiteboards']), `${tag}: the rail's Type lists no Design systems (${JSON.stringify(railHints)})`);
-  h.check(railHints['All types'] === '6', `${tag}: All types counts the six designs, not the systems`);
+  h.check(JSON.stringify(Object.keys(railHints)) === JSON.stringify(['All types', 'Canvases', 'Pages', 'Design systems', 'Data pages', 'Whiteboards']), `${tag}: the rail's Type lists Design systems (${JSON.stringify(railHints)})`);
+  h.check(railHints['All types'] === '11' && railHints['Design systems'] === '5', `${tag}: All types counts the designs and the systems (${JSON.stringify(railHints)})`);
   h.check(await p.guest('const b = doc.querySelector(".dc-rail-filter-area .dc-type-select button"); return b.scrollWidth <= b.clientWidth + 1'), `${tag}: the Type select does not clip its value`);
   await p.click('.dc-filters-btn');
   await p.settle(200);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow`);
   if (width === 320) h.check(await p.guest('return doc.querySelector(".dc-rail-title").getBoundingClientRect().width >= 120'), `${tag}: the title keeps its 120 px budget`);
-  h.check((await count(p, '.dc-libsys')) === 0 && (await order(p)) === 'dddddd', `${tag}: All lists the six designs and no system rows (${await order(p)})`);
+  h.check((await count(p, '.dc-libsys')) === 5 && (await count(p, '.dc-rows .dc-row[data-slug]')) === 6, `${tag}: All lists the six designs and the five systems (${await order(p)})`);
   // The pinned entry under the list: the count, the accessible name, and it stays in view under the scroll.
   h.check(await p.guest('const f = doc.querySelector(".dc-rail-nav"); const r = f.getBoundingClientRect(); const list = doc.querySelector(".dc-rail-scroll").getBoundingClientRect(); return !!f && f.getAttribute("aria-label") === "Design systems, 5. Show them" && f.querySelector(".dc-rail-nav-count").textContent === "5" && r.bottom <= innerHeight + 1 && r.top >= list.bottom - 1 && r.height >= 44'), `${tag}: the Design systems entry sits under the list with its count and name`);
   h.check(await p.guest('const f = doc.querySelector(".dc-rail-nav"); const c = f.querySelector(".dc-rail-nav-count").getBoundingClientRect(); const r = f.getBoundingClientRect(); return f.scrollWidth <= f.clientWidth + 1 && c.right <= r.right'), `${tag}: the entry does not overflow`);
@@ -273,7 +273,7 @@ const railFlow = async (h, width, theme) => {
   await p.click('.dc-sys[data-id="tidepool"] .dc-sys-used');
   await h.checkSoon(async () => (await selectLabel(p, '.dc-rail-filter-area .dc-system-select')) === 'System: Tidepool', `${tag}: the used-by link filters to Tidepool (${await selectLabel(p, '.dc-rail-filter-area .dc-system-select')})`);
   h.check((await selectLabel(p, '.dc-rail-filter-area .dc-type-select')) === 'Type: All types', `${tag}: the type is All types`);
-  h.check((await count(p, '.dc-libsys')) === 0 && (await p.guest('return doc.querySelector(".dc-rows > li")?.dataset.lead ?? null')) === null, `${tag}: no system row leads the filtered list`);
+  h.check((await count(p, '.dc-libsys')) === 1 && (await p.guest('return doc.querySelector(".dc-rows > li")?.dataset.lead ?? null')) === 'true', `${tag}: the system's own row leads the filtered list`);
   h.check((await count(p, '.dc-row[data-slug]')) === 1, `${tag}: the design that uses it is the one row`);
   await p.shot(`${tag}-3-filtered`);
   await p.click('.dc-filters-btn');
