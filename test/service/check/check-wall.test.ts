@@ -40,19 +40,22 @@ const hiddenIn = (screens: Screen[]): string[] =>
 const row = { row: { key: 'set', name: 'Set' } };
 const flow = { flow: { key: 'buy', name: 'Buy' } };
 
-test('wall-hidden: a row shows one size, so the warning names each screen whose other boards are off the wall', () => {
-  const [finding] = layoutFindings({ design: sized([screen('one', row), screen('two', row)]), file: { kind: 'absent' } }) as [CheckFindingData];
-  assert.equal(finding.code, 'wall-hidden');
-  assert.equal(finding.screen, 'one');
-  assert.equal(severityOf(finding.code), 'warning');
-  assert.equal(finding.detail, undefined, 'the list is in the sentence, so it is not printed twice');
-  assert.equal(withMessage(finding).message, 'Row "Set" shows one size at a time (Post), so these boards are not on the wall: "one" at Story; "two" at Story. Take the "row" mark off to see every size, or give its screens one size.');
-  // One screen with a size the others lack is the only one named.
-  assert.match(hiddenIn([screen('one', { ...row, viewports: ['post', 'story'] }), screen('two', { ...row, viewports: ['post'] })])[0] ?? '', /on the wall: "one" at Story\./);
-  // Screens all at one size: nothing.
+test('wall-hidden: a compare row whose screens share both sizes is quiet, for Show at reaches them', () => {
+  assert.deepEqual(hiddenIn([screen('home-a', row), screen('home-b', row), screen('home-c', row)]), []);
   assert.deepEqual(hiddenIn([screen('one', { ...row, viewports: ['post'] }), screen('two', { ...row, viewports: ['post'] })]), []);
   // Outside a grouped row every size is drawn.
-  assert.deepEqual(hiddenIn([screen('one'), screen('two')]), []);
+  assert.deepEqual(hiddenIn([screen('one'), screen('two', { viewports: ['post'] })]), []);
+});
+
+test('wall-hidden: a row names only the screen with a size the others lack', () => {
+  const findings = layoutFindings({ design: sized([screen('one', { ...row, viewports: ['post'] }), screen('two', row)]), file: { kind: 'absent' } });
+  assert.equal(findings.length, 1);
+  const [finding] = findings as [CheckFindingData];
+  assert.equal(finding.code, 'wall-hidden');
+  assert.equal(finding.screen, 'two');
+  assert.equal(severityOf(finding.code), 'warning');
+  assert.equal(finding.detail, undefined, 'the list is in the sentence, so it is not printed twice');
+  assert.equal(withMessage(finding).message, 'Row "Set" is shown at Post, and these boards can\'t be shown on the wall: "two" at Story. Give its screens the same sizes, or take the "row" mark off to see every size.');
 });
 
 test('wall-hidden: a flow or directions are named only for a size Show at cannot reach', () => {
@@ -63,13 +66,16 @@ test('wall-hidden: a flow or directions are named only for a size Show at cannot
   assert.deepEqual(hiddenIn([home, tall]), ['The directions of "home" are shown at Post, and these boards can\'t be shown on the wall: "home-a" at Story. Give the directions the original\'s sizes.']);
 });
 
+/** Screens at both sizes and one at Post alone, so only Post is shared. */
+const mixedRow = (count: number): Screen[] => [...Array.from({ length: count }, (_, index) => screen(`s${index + 1}`, row)), screen('small', { ...row, viewports: ['post'] })];
+
 test('wall-hidden: a long list is cut to three screens and a count', () => {
-  const [sentence] = hiddenIn(Array.from({ length: 8 }, (_, index) => screen(`s${index + 1}`, row)));
+  const [sentence] = hiddenIn(mixedRow(8));
   assert.match(sentence ?? '', /"s1" at Story; "s2" at Story; "s3" at Story; and 5 more\./);
 });
 
 test('wall-hidden: the sentence survives a saved report', () => {
-  const [finding] = layoutFindings({ design: sized([screen('one', row), screen('two', row)]), file: { kind: 'absent' } }) as [CheckFindingData];
+  const [finding] = layoutFindings({ design: sized(mixedRow(1)), file: { kind: 'absent' } }) as [CheckFindingData];
   const read = parseFindingData(JSON.parse(JSON.stringify(finding)) as unknown);
   assert.equal(withMessage(read as CheckFindingData).message, withMessage(finding).message);
 });

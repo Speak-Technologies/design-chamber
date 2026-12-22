@@ -8,7 +8,8 @@
 //   - placed-screen-gone (note): a stored position names a screen design.json no longer lists;
 //   - wall-full (warning, AD-C4): a wall holds more than SCREENS_PER_WALL_MAX screens, so the rest are
 //     on no wall's view. Read with or without layout.json (the agent's own walls can overfill one).
-//   - wall-hidden (warning): a grouped row is drawn at one size, so some of its screens' boards are off the wall.
+//   - wall-hidden (warning): a grouped row offers only the sizes all its screens have, so a screen's other sizes are
+//     off the wall.
 // Screen ids are design.json's (SCREEN_ID_PATTERN by construction) or layout keys (checked by the
 // tolerant read); names and text are cut here and cleaned again by the report parser.
 
@@ -53,14 +54,15 @@ const HIDDEN_SCREENS_NAMED = 3;
 /** One grouped row: its members, the size it is drawn at, and the sizes a member's board can be seen at. */
 const groupOf = (row: WallRowPlan): { grouped: 'row' | 'flow' | 'directions'; name: string; members: Screen[]; shown: Viewport; reachable: Viewport[] } | null => {
   if (row.kind === 'screen') return null;
-  if (row.kind === 'row') return { grouped: 'row', name: row.row.name, members: row.row.members, shown: row.row.viewport, reachable: [row.row.viewport] };
+  if (row.kind === 'row') return { grouped: 'row', name: row.row.name, members: row.row.members, shown: row.row.viewport, reachable: row.row.options };
   if (row.kind === 'flow') return { grouped: 'flow', name: row.row.name, members: row.row.steps, shown: row.row.viewport, reachable: row.row.options };
   return { grouped: 'directions', name: row.row.root.id, members: [row.row.root, ...row.row.members], shown: row.row.viewport, reachable: row.row.options };
 };
 
 /**
- * One `wall-hidden` per grouped row that leaves boards off its wall. A plain screen row draws every size, and a `row`
- * mark only one; a flow or directions are named only for a size "Show at" never offers.
+ * One `wall-hidden` per grouped row that leaves boards off its wall. A plain screen row draws every size. A marked row,
+ * a flow and directions show one size at a time, picked with "Show at", which offers the sizes every member has: only a
+ * size some member lacks is off the wall.
  */
 const wallHiddenFindings = (design: DesignJson, walls: WallsResolution): CheckFindingData[] =>
   walls.walls.flatMap((wall) => {

@@ -662,7 +662,7 @@ export type CheckCode =
   | 'placed-screen-gone'
   // Phase 4 walls (AD-C4): a wall shows up to SCREENS_PER_WALL_MAX screens; the rest are on no wall's view
   | 'wall-full'
-  // A grouped row is drawn at one size, so a screen's other boards are off the wall
+  // A grouped row offers only the sizes all its screens have, so a screen's other sizes are off the wall
   | 'wall-hidden'
   // Phase 4 sizes (AD-C7, WP-C4): a print artboard's text cut by a page break, and pages past PRINT_WALL_PAGES_MAX
   | 'print-page-cut'
