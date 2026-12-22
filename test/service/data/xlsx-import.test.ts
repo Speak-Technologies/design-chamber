@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { crc32, deflateRawSync } from 'node:zlib';
 
-import type { DataPageResponse, DataPreviewResponse } from '../../../src/shared/api.ts';
+import type { DataPageResponse, DataPreviewResponse, DataRowsResponse } from '../../../src/shared/api.ts';
 import { parseDataJson } from '../../../src/shared/data/data-json.ts';
 import { readSourceFile } from '../../../src/shared/data/read/source.ts';
 import { XLSX_NOT_WORKBOOK } from '../../../src/service/data/xlsx/zip-read.ts';
@@ -124,6 +124,9 @@ test('xlsx add stores the sheet in source.sheet, and replace refuses a workbook 
   const uploadId = await rig.upload(BOOK);
   const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'Book.xlsx', read: {}, columns: [], sheet: 'Two', baseSha: base });
   assert.equal(added.status, 200, added.text);
+  const addedBook = (added.json as DataPageResponse).datasets.find((one) => one.id === 'book');
+  assert.equal(addedBook?.status, 'fresh');
+  assert.equal(addedBook?.rows, 1);
   const written = JSON.parse(await readFile(path.join(rig.dir, 'data.json'), 'utf8')) as { datasets: { id: string; source: Record<string, unknown> }[] };
   const book = written.datasets.find((one) => one.id === 'book');
   assert.ok(book);
@@ -150,8 +153,15 @@ test('xlsx add stores the sheet in source.sheet, and replace refuses a workbook 
   ]));
   const replaced = await rig.call('POST', `/data/${SLUG}/sources/book/replace`, { uploadId: withTwo });
   assert.equal(replaced.status, 200, replaced.text);
+  const replacedBook = (replaced.json as DataPageResponse).datasets.find((one) => one.id === 'book');
+  assert.equal(replacedBook?.status, 'fresh');
+  assert.equal(replacedBook?.rows, 1);
   const after = await rig.call('POST', `/data/${SLUG}/sources/preview`, { dataset: 'book' });
   assert.deepEqual((after.json as DataPreviewResponse).rows, [['gamma', '3']]);
+  // Numbers and rows read the stored sheet too.
+  const rows = await rig.call('POST', `/data/${SLUG}/rows`, { dataset: 'book', filters: {}, offset: 0, limit: 10 });
+  assert.equal(rows.status, 200, rows.text);
+  assert.deepEqual((rows.json as DataRowsResponse).rows, [['gamma', 3]]);
 });
 
 test('xlsx old and macro formats refuse by name with the CSV sentence', async (t) => {
@@ -185,6 +195,26 @@ test('xlsx refuses a zip that is not a workbook by its content, whatever its nam
   }
 });
 
+test('an XLSX source whose sheet is gone or whose file is refused says so plainly', async (t) => {
+  const rig = await serveData(t);
+  const base = await baseShaOf(rig);
+  const uploadId = await rig.upload(BOOK);
+  const added = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'Book.xlsx', read: {}, columns: [], sheet: 'Two', baseSha: base });
+  assert.equal(added.status, 200, added.text);
+  await rig.tmp.write(`${SLUG}/sources/Book.xlsx`, ONE_ONLY);
+  const gone = await rig.call('GET', `/data/${SLUG}`);
+  assert.equal(gone.status, 200, gone.text);
+  const goneBook = (gone.json as DataPageResponse).datasets.find((one) => one.id === 'book');
+  assert.equal(goneBook?.status, 'unreadable');
+  assert.equal(goneBook?.reason, SHEET_GONE);
+  await rig.tmp.write(`${SLUG}/sources/Book.xlsx`, zip([{ name: 'hello.txt', data: 'hi there, not a workbook' }]));
+  const refused = await rig.call('GET', `/data/${SLUG}`);
+  assert.equal(refused.status, 200, refused.text);
+  const refusedBook = (refused.json as DataPageResponse).datasets.find((one) => one.id === 'book');
+  assert.equal(refusedBook?.status, 'unreadable');
+  assert.equal(refusedBook?.reason, XLSX_NOT_WORKBOOK.message);
+});
+
 test('an XLSX page stays readable as unreadable in a build that has no workbook reader', async (t) => {
   const rig = await serveData(t);
   const base = await baseShaOf(rig);
@@ -202,12 +232,13 @@ test('an XLSX page stays readable as unreadable in a build that has no workbook 
   const oldRead = await readSourceFile([await readFile(path.join(rig.dir, 'sources', 'Book.xlsx'))], { name: 'Book.xlsx' });
   assert.equal(oldRead.ok, false);
   assert.equal(oldRead.ok ? '' : oldRead.refusal.message, CSV_REFUSAL);
+  // This build reads it through the stored sheet.
   const page = await rig.call('GET', `/data/${SLUG}`);
   assert.equal(page.status, 200, page.text);
   const body = page.json as DataPageResponse;
   assert.equal(body.warnings.some((one) => one.code.startsWith('data-')), false);
   const view = body.datasets.find((one) => one.id === 'book');
   assert.ok(view);
-  assert.equal(view.status, 'unreadable');
-  assert.equal(view.reason, CSV_REFUSAL);
+  assert.equal(view.status, 'fresh');
+  assert.equal(view.rows, 1);
 });
