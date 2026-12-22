@@ -369,3 +369,34 @@ test('what one canvas held says nothing about another', async (t) => {
   await store.read({ slug: 'one', dir: one });
   await assert.rejects(store.patch({ slug: 'two', dir: two }, { base: sha256(EMPTY), writer: WRITER, seq: 1, ops: [{ op: 'add', page: 'main', item: sticky }] }), (error) => error instanceof ApiError && error.message === DRAWING_TYPE_MESSAGE);
 });
+
+// `old` is a wall of design.json, `mine` one the user added in layout.json.
+for (const { wall, file, whole, now } of [
+  { wall: 'old', file: 'design.json', whole: DESIGN, now: null },
+  { wall: 'mine', file: 'layout.json', whole: LAYOUT, now: LAYOUT.slice(0, 60) },
+]) {
+  test(`while ${file} is ${now === null ? 'gone' : 'half written'} no wall is called gone: the save is asked to come again`, async (t) => {
+    const base = sha256(EMPTY);
+    const rig = await rigOf(t);
+    if (wall === 'old') await rm(path.join(rig.dir, 'layout.json'));
+    const target = path.join(rig.dir, file);
+    if (now === null) await rm(target);
+    else await writeFile(target, now);
+    const ops = [page(wall, wall), text('d_1', 'Kept', wall)];
+    await rig.refused(base, ops, 409, DRAWINGS_STALE_MESSAGE);
+    // Only the wall is in doubt: another refusal is as sure as ever.
+    await rig.refused(base, [{ op: 'add', page: 'main', item: { id: 's', type: 'sticky', x: 0, y: 0, w: 100, h: 100, text: 'x' } }], 422, DRAWING_TYPE_MESSAGE);
+    await rig.refused(base, [text('d_2', 'far', 'main', { x: 100_001 })], 422, DRAWING_PLACE_MESSAGE);
+    assert.equal(await rig.now(), null, file);
+    await writeFile(target, whole);
+    await rig.saved(base, ops);
+    assert.match((await rig.now()) ?? '', /Kept/, file);
+  });
+}
+
+test('a canvas with no design.json still saves what is drawn on its main wall', async (t) => {
+  const rig = await rigOf(t);
+  await rm(path.join(rig.dir, 'design.json'));
+  await rig.saved(sha256(EMPTY), [text('d_1', 'On main')]);
+  assert.match((await rig.now()) ?? '', /On main/);
+});

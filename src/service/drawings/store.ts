@@ -11,7 +11,7 @@
 //     hand edits would not survive a board ledger's rewrite);
 //   - `design.json` and `layout.json` are read for the canvas's walls and never written.
 
-import { checkDrawingOps, createDrawingsHeld, DRAWINGS_FILE, emptyDrawings } from '../../shared/drawings.ts';
+import { checkDrawingOps, createDrawingsHeld, DRAWING_WALL_MESSAGE, DRAWINGS_FILE, emptyDrawings } from '../../shared/drawings.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
 import { resolveWalls } from '../../shared/walls.ts';
@@ -70,11 +70,16 @@ const rulesFor = (ctx: ServiceContext, heldOf = createHeldByCanvas()): BoardFile
     const { design, designJson, path: dir } = await ctx.store.get(slug);
     // The agent is half way through design.json: which walls there are is not known, so the save is tried again.
     if (designJson === 'invalid') throw new ApiError('stale', DRAWINGS_STALE_MESSAGE);
-    const layout = (await readLayoutView(dir, ctx.log))?.layout ?? null;
+    const view = await readLayoutView(dir, ctx.log);
     // The pages in the file count too: a wall that was removed keeps its drawings, and they can still change.
-    const walls = [...resolveWalls(design, layout).walls.map((wall) => wall.id), ...now.pages.map((page) => page.id)];
+    const walls = [...resolveWalls(design, view?.layout ?? null).walls.map((wall) => wall.id), ...now.pages.map((page) => page.id)];
     const checked = checkDrawingOps(ops, walls, heldOf(slug, now));
-    if (!checked.ok) throw new ApiError('invalid', checked.message);
+    if (checked.ok) return;
+    // A wall is only gone when both files that list walls could be read. The view drops a drawing on a wall the service
+    // calls gone, so in doubt the save is tried again. A canvas with no design.json still has its main wall.
+    const unsure = designJson !== 'ok' || view?.state === 'unreadable';
+    if (unsure && checked.message === DRAWING_WALL_MESSAGE) throw new ApiError('stale', DRAWINGS_STALE_MESSAGE);
+    throw new ApiError('invalid', checked.message);
   },
   fullMessage: DRAWINGS_FULL_MESSAGE,
   pastVersions: editPastVersionsMessage,
