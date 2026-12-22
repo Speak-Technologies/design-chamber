@@ -73,7 +73,7 @@ A measure is `{"formula":"<id>"}` or `{"expr":"sum(amount)"}`.
 - table: "dataset", "columns" of `{"column","label"}` or `{"measure","label"}`, optional "sort" `{"by","dir"}`.
 - filter: define it in "filters", `{"id":"region","label":"Region","kind":"select","target":[{"dataset":"orders","column":"region"}],"rule":{"values":"column"}}`. The user can't change one yet, so leave filters out unless a "default" should narrow the whole page (shown as a chip). Kinds: select, multi, date-range (rule from, to, presets), search (rule maxLength).
 - text: "style" heading, body or note; "text" takes **bold**, *italic*, [links](https://...) and {{placeholders}}.
-- story: `[{"id":"s1","title","text","parts":["rev"]}]`, one or two parts a step. No "filters" in a step: the app ignores them, though the check's picture shows them. For one region make a part of its own, `sum(amount where region = "EU")`. The user can present it (with no story, the layout rows) or have it read aloud, summaries included.
+- story: `[{"id":"s1","title","text","parts":["rev"]}]`, one or two parts a step. No "filters" in a step: the app ignores them, and so do the check and exports. For one region make a part of its own, `sum(amount where region = "EU")`. The user can present it (with no story, the layout rows) or have it read aloud, summaries included.
 
 Parts need a "title" (not text or filter). A chart or donut needs a one-line "summary" (300 characters) or it is left out. Never type a number into a summary or text: use a placeholder, `{{revenue}}` or `{{paid-share:percent}}`. Titles and story text have no numbers. Every formula has "explain" in plain words and an optional "format" (number, money, percent, compact).
 

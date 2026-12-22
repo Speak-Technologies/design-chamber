@@ -130,8 +130,8 @@ A counter counts the stickies and stickers on its board page; `section` narrows 
 stickies of one colour. A checklist holds 50 tasks; a timer up to 5,999 seconds. Time left is never in the file.
 
 **A small drawing.** `d` is SVG path data that starts with M, from 0,0, and stretches to the
-item's `w` and `h`. `fill` and `stroke` are board colour names or hex: any other word draws in ink with no warning.
-One bad path and the whole drawing is a grey box. The check says neither, so look at the picture.
+item's `w` and `h`. `fill` and `stroke` are board colour names or hex: any other word draws in ink. One bad path and
+the whole drawing is a grey box. `dc check` warns about both.
 ```json
 {"id": "il_cup", "type": "illustration", "layers": [{"name": "Cup", "visible": true, "paths": [
   {"d": "M0 0 H100 V60 A30 30 0 0 1 70 90 H30 A30 30 0 0 1 0 60 Z", "fill": "orange", "stroke": "ink", "width": 4}]}]}
@@ -151,8 +151,7 @@ other top-level sections in reading order.
 ## See it
 `dc check <slug>` (or `design_check`) saves one picture per board page, plus each section, and the items outside
 sections, when a page is too big to read whole. It also lists overlapping items, text cut off or too small, low
-contrast, loose connectors, and items far from the rest or outside their section. It draws a mind map as a grey box
-(the board and exports draw it in full): read it with `dc board <slug> show`. To look closer use
+contrast, loose connectors, and items far from the rest or outside their section. To look closer use
 `design_look` or `dc look` with `page:<id>`, `section:<id>`, `item:<id>`, `items:<id>,<id>` or `region:<page
 id>:<x>,<y>,<w>,<h>`, and `--scheme dark`. For example: `dc look q4-retro section:sec_went_well`.
 

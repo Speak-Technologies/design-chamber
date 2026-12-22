@@ -12,9 +12,11 @@ import { describe, test } from 'node:test';
 import { buildAgentGuide } from '../../src/shared/agent/guide.ts';
 import { BOARD_COMMAND_DOC, buildBoardCommandText } from '../../src/shared/agent/rules-doc.ts';
 import { buildBundledSkill, buildSkillReferenceDocs, skillReferenceDocs, TYPE_DOC_HEADINGS, typeDocOutlineProblem, SKILL_REFERENCE_DOC_MAX, SKILL_SELF_BUDGET } from '../../src/shared/agent/skill-doc.ts';
+import { boardFindings, boardModel } from '../../src/shared/board/check-rules.ts';
 import { importText } from '../../src/shared/board/import/index.ts';
 import { applyOps } from '../../src/shared/board/ops.ts';
 import { parseBoard } from '../../src/shared/board/parse.ts';
+import { darkLook, lightLook } from '../../src/shared/board/scene/look.ts';
 import { shapeGeometry } from '../../src/shared/board/scene/shapes.ts';
 import { drawIllustration } from '../../src/shared/board/vector.ts';
 import { TIMER_SECONDS_MAX, WIDGET_TASKS_MAX, widgetKind } from '../../src/shared/board/widgets.ts';
@@ -128,6 +130,17 @@ describe('reference/whiteboard.md: the blocks it shows are real boards', () => {
     const names = /or (cylinder [a-z ]+); fill/.exec(guide)?.[1]?.split(' ') ?? [];
     assert.ok(names.length >= 5);
     for (const name of names) assert.notEqual(JSON.stringify(shapeGeometry(name, box)), plain, `${name} is drawn as a plain rectangle`);
+  });
+
+  test('what it says of a drawing\'s faults is what `dc check` does: a warning for a bad path and for an unknown colour', () => {
+    assert.ok(guide.includes('`dc check` warns about both.') && !guide.includes('mind map as a grey box'));
+    for (const path of [{ d: 'oops' }, { d: 'M0 0 L10 10', stroke: 'crimson' }]) {
+      const parsed = parseBoard(JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: 'p', title: 'p', items: [{ id: 'il', type: 'illustration', layers: [{ name: 'a', visible: true, paths: [path] }] }] }] }));
+      assert.ok(parsed.ok);
+      if (!parsed.ok) return;
+      const found = boardFindings(boardModel(parsed.board, lightLook), { light: lightLook, dark: darkLook }, () => undefined);
+      assert.deepEqual(found.map((finding) => finding.code), ['board-drawing'], path.d);
+    }
   });
 
   test('the numbers it states are the limits: pages, items, picture size, video size and length', () => {
