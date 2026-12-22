@@ -103,9 +103,15 @@ test('in Chrome: an exported SVG holds every SVG picture as a PNG, and opening i
 
   // Opened on its own, as somebody the file is sent to would.
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'dc-open-svg-'));
-  t.after(() => rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  // One hook, the browser first: Windows won't remove a profile Chrome still holds, and a hook that fails skips the ones
+  // after it, which left Chrome running and this process waiting on it until CI gave up.
+  let close = async (): Promise<void> => undefined;
+  t.after(async () => {
+    await close();
+    await rm(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
+  });
   const session = await openCdp(chrome, checkBrowserArgs({ workDir, platform: process.platform, isRoot: process.getuid?.() === 0, join: path.join }), launchOpenOptions(undefined, 20_000));
-  t.after(() => session.close());
+  close = () => session.close();
   const open = async (mime: string, body: Buffer): Promise<{ asked: string[]; ran: boolean }> => {
     const { targetId } = await session.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await session.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
