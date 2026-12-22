@@ -2,7 +2,7 @@
 // the note in every chat, an older skill copy, and the guide and AGENTS.md lines for agents outside OpenChamber), the browser that makes thumbnails, and the
 // opencode.json tip. Same content in the rail sheet and the page sheet.
 
-import { mountBadge, mountSelect, mountTextField } from '@openchamber/sdk/ui';
+import { mountBadge, mountSelect } from '@openchamber/sdk/ui';
 
 import { buildAgentsSnippet } from '../../shared/agent/guide.ts';
 import type { SettingsResponse } from '../../shared/api.ts';
@@ -40,6 +40,7 @@ import {
 import { toast } from './actions.ts';
 import { currentDevice } from './device.ts';
 import { append, createScope, errorText, h } from './dom.ts';
+import { textField } from './fields.ts';
 import { banner, btn, loadingRow } from './kit.ts';
 import { systems as systemsStore } from './systems-store.ts';
 
@@ -261,7 +262,7 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
     const folderHost = h('div');
     const draft = rootDraft ?? settings.root;
     const unchanged = (value: string): boolean => isSameRootInput(value, settings.root);
-    const folderField = mountTextField(folderHost, {
+    const folderField = textField(folderHost, {
       label: 'Designs folder',
       value: draft,
       mono: true,
@@ -410,7 +411,7 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
     const statusBadge = h('span');
     mountBadge(statusBadge, { label: status.title, tone: status.tone });
     const chromeHost = h('div');
-    const chromeField = mountTextField(chromeHost, {
+    const chromeField = textField(chromeHost, {
       label: 'Use a different browser',
       value: chromeDraft ?? '',
       mono: true,
