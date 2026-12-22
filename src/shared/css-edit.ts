@@ -188,13 +188,23 @@ const collapse = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, ' '
  * written. `.a>.b ,.c` and `.a > .b, .c` read the same.
  */
 export const normaliseSelector = (raw: string): string => {
-  let out = '';
+  // Joined once at the end: a string added to a character at a time and read back at each step is copied whole every time.
+  const out: string[] = [];
   let depth = 0;
   let space = false;
   let i = 0;
   const flushSpace = (): void => {
-    if (space && out !== '' && !out.endsWith(' ') && !out.endsWith('(') && !out.endsWith('[')) out += ' ';
+    const last = out.at(-1)?.slice(-1) ?? '';
+    if (space && last !== '' && last !== ' ' && last !== '(' && last !== '[') out.push(' ');
     space = false;
+  };
+  const trimEnd = (): void => {
+    for (let last = out.pop(); last !== undefined; last = out.pop()) {
+      const kept = last.trimEnd();
+      if (kept === '') continue;
+      out.push(kept);
+      return;
+    }
   };
   while (i < raw.length) {
     const char = raw.charAt(i);
@@ -208,13 +218,13 @@ export const normaliseSelector = (raw: string): string => {
       const end = stringEnd(raw, i, raw.length);
       const stop = end === -1 ? raw.length : end;
       flushSpace();
-      out += raw.slice(i, stop);
+      out.push(raw.slice(i, stop));
       i = stop;
       continue;
     }
     if (char === '\\') {
       flushSpace();
-      out += raw.slice(i, i + 2);
+      out.push(raw.slice(i, i + 2));
       i += 2;
       continue;
     }
@@ -224,26 +234,26 @@ export const normaliseSelector = (raw: string): string => {
       continue;
     }
     if (depth === 0 && (char === '>' || char === '+' || char === '~' || char === ',')) {
-      out = out.trimEnd();
-      out += char === ',' ? ', ' : ` ${char} `;
+      trimEnd();
+      out.push(char === ',' ? ', ' : ` ${char} `);
       space = false;
       i += 1;
       continue;
     }
     if (char === ')' || char === ']') {
       space = false;
-      out = out.trimEnd();
-      out += char;
+      trimEnd();
+      out.push(char);
       depth = Math.max(0, depth - 1);
       i += 1;
       continue;
     }
     flushSpace();
-    out += char;
+    out.push(char);
     if (char === '(' || char === '[') depth += 1;
     i += 1;
   }
-  return out.trim();
+  return out.join('').trim();
 };
 
 /** Read a list of rules in [from, to); false when something can't be read with certainty. */
