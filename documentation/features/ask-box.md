@@ -27,6 +27,9 @@ it while a message is still on its way, a toast says how it ended.
 
 Picking an element on a canvas attaches it as a chip but does not open the box.
 
+In a short window (a phone on its side, a small tablet) the minimap steps aside while the box is open, so it never
+covers the zoom controls. It is back as soon as the box is shut.
+
 ---
 
 *Last updated: 2026-12-22.*

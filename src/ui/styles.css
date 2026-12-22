@@ -2342,6 +2342,13 @@ body {
 [data-dc-pointer='coarse'] .dc-design:has(.dc-ask-launch) .dc-minimap {
   bottom: calc(var(--dc-s3) + var(--dc-touch) + var(--dc-s2));
 }
+/* A short window (a phone on its side, a small tablet): with the box open the canvas is too low to hold the minimap,
+   which would cover the zoom controls above it. It steps aside until the box is shut. */
+@media (max-height: 620px) {
+  .dc-design:has(.dc-bottom-dock > .dc-ask:not([hidden])) .dc-minimap {
+    display: none;
+  }
+}
 /* An unsent message: a dot in the button's corner (its name says so too). */
 :is(.dc-wb-ask, .dc-syspg-askbtn)[data-draft] {
   position: relative;
@@ -2355,6 +2362,10 @@ body {
   height: var(--dc-s2);
   border-radius: 50%;
   background: currentColor;
+}
+/* The small buttons' own padding would put the label under the dot. The tool bar's button has the room already. */
+.oc-sdk-btn:is(.dc-ask-launch, .dc-syspg-askbtn)[data-draft] {
+  padding-right: var(--dc-s4);
 }
 /* ===== end ask bar ===== */
 
