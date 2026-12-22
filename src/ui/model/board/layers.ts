@@ -182,7 +182,9 @@ export const renameOps = (item: BoardItem, text: string): BoardOp[] => {
 
 type Delta = { dx: number; dy: number };
 
-/** How far each item goes under `ops`: a `set` of `x` or `y` on an item that has a place. */
+/** Each saved position is rounded to 0.01, so two things moved together can differ by up to 0.02. */
+const alike = (a: Delta, b: Delta): boolean => Math.abs(a.dx - b.dx) <= 0.025 && Math.abs(a.dy - b.dy) <= 0.025;
+
 /** A line with both ends loose has a place of its own; one tied to an item goes wherever that item does. */
 const isLooseLine = (item: BoardItem): boolean => item.type === 'connector' && Object.keys(freeEndProps(item, (p) => p)).length === 2;
 
@@ -198,15 +200,18 @@ const lineMove = (item: BoardItem, props: BoardProps): Delta | null => {
     const now = at(props[key]);
     return was === null || now === null ? null : { dx: roundUnit(now.x - was.x), dy: roundUnit(now.y - was.y) };
   });
-  return from && to && from.dx === to.dx && from.dy === to.dy ? from : null;
+  return from && to && alike(from, to) ? from : null;
 };
 
+/** How far each item goes under `ops`: a `set` of `x` or `y` on an item that has a place. A group's own place is not one. */
 const movesOf = (byId: ReadonlyMap<BoardId, BoardItem>, ops: readonly BoardOp[]): Map<BoardId, Delta> => {
   const out = new Map<BoardId, Delta>();
   for (const op of ops) {
     if (op.op !== 'set') continue;
     const item = byId.get(op.id);
     const { x, y } = op.props;
+    // A group moves as its members do: what it has stored as x and y can be long out of date.
+    if (item?.type === 'group') continue;
     if (item?.type === 'connector') {
       const move = lineMove(item, op.props);
       if (move !== null) out.set(op.id, move);
@@ -239,7 +244,7 @@ export const hiddenMoveOps = (page: BoardPage, ops: readonly BoardOp[]): BoardOp
     // A tied line says nothing about whether the group moved, as it has no place of its own.
     const shown = (children.get(id) ?? []).filter((member) => !off.has(member.id) && (member.type !== 'connector' || isLooseLine(member))).map((member) => moveOf(member.id));
     const first = shown[0] ?? null;
-    const whole = first !== null && shown.every((move) => move !== null && move.dx === first.dx && move.dy === first.dy);
+    const whole = first !== null && shown.every((move) => move !== null && alike(move, first));
     known.set(id, whole ? first : null);
     return whole ? first : null;
   };

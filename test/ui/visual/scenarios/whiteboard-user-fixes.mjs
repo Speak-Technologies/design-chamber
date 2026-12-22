@@ -106,6 +106,37 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', modifiers: 0, windowsVirtualKeyCode: VK.Alt });
     await sleep(300);
     check((await gaps()) === null, `${tag}: let go and they are gone`);
+    const altDown = () => p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Alt', code: 'AltLeft', modifiers: 1, windowsVirtualKeyCode: VK.Alt });
+    const altUp = () => p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', modifiers: 0, windowsVirtualKeyCode: VK.Alt });
+    /** Alt held with the pointer resting on the near note. */
+    const overNear = async () => {
+      const spot = await at(p, 600, 100);
+      await move(p, spot.x, spot.y);
+      await altDown();
+      await move(p, spot.x + 1, spot.y, 1);
+      await sleep(300);
+    };
+    // the board moves under a still pointer
+    await overNear();
+    check((await gaps()) === '300', `${tag}: shown again (${await gaps()})`);
+    await p.guest(`const c = ${ED}.view.camera(); ${ED}.view.setCamera({ ...c, x: c.x + 400 }); return true`);
+    await sleep(400);
+    check((await gaps()) === null, `${tag}: gone when the board moves the item out from under the pointer (${await gaps()})`);
+    await altUp();
+    await p.guest(`const c = ${ED}.view.camera(); ${ED}.view.setCamera({ ...c, x: c.x - 400 }); return true`);
+    await sleep(400);
+    // nothing while words are being written
+    await key(p, 'Enter');
+    check(await p.guest('return !!doc.querySelector(".dc-wb-editor-input")'), `${tag}: the text editor is open`);
+    await overNear();
+    check((await gaps()) === null, `${tag}: no gaps while the text editor is open (${await gaps()})`);
+    await altUp();
+    await key(p, 'Escape');
+    await key(p, 'f', { ctrl: true });
+    check(await p.guest('return doc.activeElement?.tagName === "INPUT"'), `${tag}: the Find field has the keyboard`);
+    await overNear();
+    check((await gaps()) === null, `${tag}: no gaps while Alt is pressed in a text field (${await gaps()})`);
+    await altUp();
     await p.close();
   }
 
