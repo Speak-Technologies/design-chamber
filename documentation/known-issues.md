@@ -2213,3 +2213,31 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** OpenChamber's desktop app is not Firefox; found in the PR 7 review
 **Fix prompt:**
 > In `src/ui/model/read-aloud-reader.ts`, call `synth.resume()` after `synth.cancel()` in `start`, `stop` and `fail` (inside `quietly`). Test with the fake voice: make `cancel` keep the paused flag, then pause, stop and start, and the new piece is spoken. Run the four gates.
+
+### KI-500: Zoomed far out, "Keep this one" covers the direction's name
+🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts` · owner: ui-ux-developer
+**What:** on a canvas with a direction row, the Keep this one button keeps its size as the wall zooms out, while the board and its name shrink, so the button sits on the name.
+**Who:** someone comparing directions on the full-screen page · **Seen:** visible
+**Happens:** zoom out until the boards are narrower than the button and the name together · edge case · **Effect:** the direction's name can't be read until zooming in
+**Why not fixed now:** older than PR 7; found in its browser test
+**Fix prompt:**
+> Where the wall draws a direction row's board head (`src/ui/wall/board-set.ts`), hide or wrap Keep this one when the head is too narrow for the name and the button together; it stays in the ⋯ menu as on the rail. Add a harness check at a zoomed-out scale. Run the four gates.
+
+### KI-501: A whiteboard can't show a data part
+🟣 Minor · found 2026-12-22 · `src/shared/board/`, `src/ui/whiteboard/` · owner: architect, then backend-developer and ui-ux-developer
+**What:** `documentation/specs/phase-4-data.md` describes pasting a part link into a whiteboard, and the technical spec a data item. No board item type draws a data part, so a pasted `dc-part:` link becomes a sticky note with that text.
+**Who:** someone who copies a part link and pastes it onto a board · **Seen:** visible
+**Happens:** always · **Effect:** a note holding the link instead of the chart
+**Why not fixed now:** a new board item type is a piece of work of its own, not part of the PR 7 polish. The owner should decide whether it is built or dropped from the spec
+**Fix prompt:**
+> Ask the owner first. If it is to be built, follow `documentation/specs/phase-4-data-technical.md` on the whiteboard data item: a board item type, its picture through the part picture route, paste of `dc-part:<slug>#<part>` onto the board, exports, and `rules/reference/whiteboard.md`.
+
+### KI-502: Present on a phone held sideways keeps the small widget controls
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/present.ts` · owner: ui-ux-developer
+**What:** upright, a phone gets full-size timer and checklist controls under the slide. Sideways there is no room under it, so only the drawn controls show, often under 44 px high.
+**Who:** someone presenting a board from a phone held sideways · **Seen:** visible
+**Happens:** a section wide enough that its rows are drawn small · **Effect:** hard to hit; turning the phone upright gets the full-size ones
+**Why not fixed now:** the browser test asked for upright; a sideways list would sit over the slide and needs a design
+**Fix prompt:**
+> In `src/ui/whiteboard/present.ts` `frameStep`, find a place for the dock on a wide, short stage (beside the slide, with the fit leaving its width), reusing the dock `widgets.ts` already fills. Extend the `part-link-polish` scenario at 844 by 390. Run the four gates.
+

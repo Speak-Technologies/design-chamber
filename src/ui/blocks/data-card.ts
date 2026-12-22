@@ -50,10 +50,9 @@ const timeZoneNow = (): string => {
   }
 };
 
-/** The picture's box has the shape and the most width of the picture asked for, so it is never blown up past it. */
+/** The picture's box has the shape of the picture asked for, so nothing moves when it arrives. */
 const shape = (frame: HTMLElement, size: PictureSize): void => {
   frame.style.setProperty('--dcb-ratio', `${size.width} / ${size.height}`);
-  frame.style.setProperty('--dcb-w', `${size.width}px`);
 };
 
 export const mountDataCard = (root: HTMLElement, ctx: BlockContext, slug: string, part: string): BlockView => {

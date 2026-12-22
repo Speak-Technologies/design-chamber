@@ -113,8 +113,19 @@ test('a missing target and an item that is no page or canvas say so', async (t) 
     await tmp.writeDesign('newer', { 'artifact.json': { schema: 'design-chamber/artifact@1', type: 'hologram', title: 'Newer thing' } });
   });
   assert.match(cardHtml(got.html, 1), /<b>gone-design<\/b><span>This design isn’t there any more\.<\/span>/);
-  assert.match(cardHtml(got.html, 2), /<b>newer<\/b><span>A card can only show a page or a canvas\.<\/span>/);
+  // A newer build's item is headed with its title, as on the wall.
+  assert.match(cardHtml(got.html, 2), /<b>Newer thing<\/b><span>A card can only show a page or a canvas\.<\/span>/);
   assert.ok(!got.html.includes('<img src='), 'no picture for either');
+});
+
+test('a card on a data page or a whiteboard is headed with the item’s title, as on the wall', async (t) => {
+  const got = await exportWall(t, ['numbers', 'board'], async (tmp) => {
+    await tmp.write('numbers/artifact.json', { schema: 'design-chamber/artifact@1', type: 'data', title: 'Weekly sales' });
+    await tmp.write('board/artifact.json', { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: '<b>Launch</b> plan' });
+  });
+  assert.match(cardHtml(got.html, 1), /<b>Weekly sales<\/b><span>A card can only show a page or a canvas\.<\/span>/);
+  assert.match(cardHtml(got.html, 2), /<b>&lt;b&gt;Launch&lt;\/b&gt; plan<\/b>/);
+  assert.ok(!got.html.includes('<img src='));
 });
 
 test('a title of markup is shown as text', async (t) => {

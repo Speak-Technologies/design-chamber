@@ -78,6 +78,8 @@ export type PictureKindsDeps = {
   browserPath: () => string | null;
   /** The embedded export probe (`__DC_EXPORT_PROBE__`); null renders without links or anchors. */
   exportProbe: () => string | null;
+  /** The title of an item that is no design (a data page, a whiteboard), for a link card; null when it has none. */
+  itemTitle?: (slug: string) => Promise<string | null>;
   openDelivery: () => Promise<Delivery>;
   /** Start the browser for a job; default: `checkBrowserArgs` on a throwaway profile. Test seam. */
   launch?: (browserPath: string, designDir: string) => Promise<BrowserLaunch>;
@@ -895,7 +897,8 @@ const linkFills = async (deps: PictureKindsDeps, links: ArrangedWallInput['links
         fills.set(target, { title: record.design.title, picture });
       }
     } catch (error) {
-      if (error instanceof NotADesignError) fills.set(target, { title: target, say: LINK_CARD_UNSUPPORTED });
+      // Headed as on the wall: the item's own title, its folder name only when it has none.
+      if (error instanceof NotADesignError) fills.set(target, { title: (await deps.itemTitle?.(target)) ?? target, say: LINK_CARD_UNSUPPORTED });
       else if (error instanceof ApiError && error.code === 'not-found') fills.set(target, { title: target, say: LINK_CARD_MISSING });
       else {
         deps.log.warn('export.link-target-unreadable', { slug: target, error: error instanceof Error ? error.message : String(error) });

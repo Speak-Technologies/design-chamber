@@ -256,6 +256,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await sleep(300);
         const buttons = () => p.guest('return [...doc.querySelectorAll(".dc-wb-diagram-sheet .dc-sheet-foot button")].map((b) => b.textContent + (b.disabled ? " (off)" : ""))');
         check((await buttons()).join('|') === 'Add as text (off)', `${tag}: empty, the button is off (${await buttons()})`);
+        check(await p.guest('return [...doc.querySelectorAll(".dc-wb-diagram-sheet .dc-sheet-foot button")].every((b) => win.getComputedStyle(b).visibility === "hidden")'), `${tag}: and is not shown before anything is typed`);
         await p.shot(`${tag}-01-empty`);
         await p.type('.dc-wb-diagram-text', OUTLINE);
         await sleep(200);

@@ -526,9 +526,10 @@ Tests: `test/ui/board/diagram-paste.test.ts` and the `whiteboard-diagram-paste` 
   pastes as it always did. Ctrl or Cmd+Shift+V (a sticky per line) and a paste into a table cell never ask. With a
   mind map topic selected, a pasted outline still goes under that topic.
 - **Files.** A dropped or pasted `.mmd` or `.mermaid` file goes straight on. A `.md` file with an outline asks how.
-  One file at a time, and the board says so when more came.
+  One file at a time, and the board says so when more came. An empty file says it is empty. New files take away what
+  was said about earlier ones.
 - **Insert, Diagram or outline…** is a box to type or paste into, with **Open a file…** for a phone, where nothing can
-  be dragged. It says what it found and offers the same ways. Closing it keeps what you typed until you leave the
+  be dragged. It says what it found and offers the same ways; with nothing typed it shows no buttons. Closing it keeps what you typed until you leave the
   board. Steps: Insert, Diagram or outline, paste, Add: 4.
 - **Where it lands:** on the paste point when that part of the board is empty, else under everything already there.
   The view moves to show it. Each one is one undo step.

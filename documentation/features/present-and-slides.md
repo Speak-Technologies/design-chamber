@@ -121,6 +121,10 @@ everything outside it is covered.
   Pause or Reset. A counter keeps counting. With the keyboard, Tab goes to each row and button and Space or Enter presses
   it; the arrows, Page Up and Down, Home, End and Esc still belong to Present. A swipe that starts on a widget turns the
   section and presses nothing.
+- **A phone or tablet held upright** can draw those controls under 44 px high. Then they are also listed under the slide at full size:
+  a card per timer (Start, Pause, Resume, Reset and the time) and per checklist (a row per item, and "1 of 3"). The
+  slide moves up to make room, the list scrolls if it is long, and a section with no timer or checklist has none. The
+  board itself is not changed. Held sideways, or with a mouse, there is no list (KI-502).
 - **A tick is saved** as usual, and after leaving, Undo takes back one tick at a time.
 - **A locked widget or a board that can't be changed** stays as it is and the bar says why. A timer still runs.
 - **Nothing else on the board can be changed** while presenting: nothing is selected or moved, and a paste or a dropped

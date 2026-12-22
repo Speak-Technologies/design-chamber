@@ -71,6 +71,15 @@ const PRESS_MS = 600;
 const TICK_MS = 250;
 const PRESETS_MIN = [1, 2, 3, 5, 10, 15, 20, 25, 30, 45, 60];
 
+type Stage = {
+  ports: PresentPorts;
+  box: Rect | null;
+  buttons: Map<string, HTMLButtonElement>;
+  docked: boolean;
+  /** What the dock's cards were built from, and what brings each up to date. */
+  dock: { shape: string; paint: (() => void)[] };
+};
+
 const capital = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
 export const createWidgets = (deps: WidgetsDeps): Widgets => {
@@ -87,8 +96,8 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
   const drawn = new Map<string, string>();
   let popover: PopoverHandle | null = null;
   let closeMenu: (() => void) | null = null;
-  /** Present, while it is on. */
-  let stage: { ports: PresentPorts; box: Rect | null; buttons: Map<string, HTMLButtonElement> } | null = null;
+  /** Present, while it is on. `docked`: the controls are under the slide at full size, not over the drawn ones. */
+  let stage: Stage | null = null;
 
   // Presenting, the editor's notices and its screen reader region are away: Present's bar says it instead.
   const note = (text: string, tone: 'info' | 'warning', key?: string): void => (stage === null ? deps.say(text, tone, key) : stage.ports.say(text));
@@ -419,11 +428,76 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     return { label: `${task?.text || `Item ${index + 1}`}${of}`, checked: task?.done === true };
   };
 
+  // ---------------------------------------------------------------- Present's full-size controls
+  const dockTimer = (id: string, aside: HTMLElement, paint: (() => void)[]): HTMLElement => {
+    const start = btn({ label: 'Start', variant: 'default', onClick: () => run(id) });
+    const back = btn({ label: 'Reset', variant: 'outline', onClick: () => reset(id) });
+    paint.push(() => {
+      const item = widget(id);
+      if (item === undefined) return;
+      const shown = timer(id);
+      aside.textContent = formatClock(shown?.seconds ?? timerSecondsOf(item));
+      start.set({ label: timerRunLabel(shown?.phase ?? 'idle') });
+      // Reset goes off once it has done its work: the keyboard moves to Start, not to the page.
+      if (shown === undefined && doc.activeElement === back.el) start.el.focus({ preventScroll: true });
+      back.set({ disabled: shown === undefined });
+    });
+    return h('div', { class: 'dc-wb-dock-actions' }, start.el, back.el);
+  };
+
+  const dockTasks = (id: string, item: BoardItem, aside: HTMLElement, paint: (() => void)[]): HTMLElement => {
+    const rows = tasksOf(item).map((task, n) => {
+      const row = h('button', { type: 'button', class: 'dc-wb-dock-task', role: 'checkbox' }, h('span', { class: 'dc-wb-dock-box', 'aria-hidden': 'true' }, icon('check', 14)), h('span', { class: 'dc-wb-dock-words' }, task.text || `Item ${n + 1}`));
+      row.addEventListener('click', () => tickTask(id, n));
+      return row;
+    });
+    paint.push(() => {
+      const now = widget(id);
+      if (now === undefined) return;
+      const tasks = tasksOf(now);
+      aside.textContent = `${tasks.filter((task) => task.done).length} of ${tasks.length}`;
+      rows.forEach((row, n) => {
+        row.setAttribute('aria-checked', String(tasks[n]?.done === true));
+        // Still reachable when it can't be changed: pressing it says why.
+        if (locked(now) !== null) row.setAttribute('aria-disabled', 'true');
+        else row.removeAttribute('aria-disabled');
+      });
+    });
+    return h('div', { class: 'dc-wb-dock-tasks' }, ...rows);
+  };
+
+  /** A card per widget on show, kept while the same widgets and tasks are there, so the focus stays. */
+  const paintDock = (on: Stage, items: readonly BoardItem[]): void => {
+    const { dock: host, home } = on.ports;
+    const shape = items.length === 0 ? '' : JSON.stringify(items.map((item) => [item.id, widgetKind(item), widgetTitle(item), tasksOf(item).map((task) => task.text)]));
+    if (shape !== on.dock.shape) {
+      const at = [...host.querySelectorAll('button')].indexOf(doc.activeElement as HTMLButtonElement);
+      const paint: (() => void)[] = [];
+      host.replaceChildren(
+        ...items.map((item) => {
+          const timed = widgetKind(item) === 'timer';
+          const name = widgetTitle(item) || (timed ? 'Timer' : 'Checklist');
+          const aside = h('span', { class: 'dc-wb-dock-aside' });
+          const head = h('div', { class: 'dc-wb-dock-head' }, h('span', { class: 'dc-wb-dock-title' }, name), aside);
+          const body = timed ? dockTimer(item.id, aside, paint) : dockTasks(item.id, item, aside, paint);
+          return h('section', { class: 'dc-wb-dock-card', 'data-kind': timed ? 'timer' : 'checklist', 'aria-label': name }, head, body);
+        }),
+      );
+      on.dock = { shape, paint };
+      host.hidden = items.length === 0;
+      if (at !== -1) (host.querySelectorAll('button')[at] ?? home).focus({ preventScroll: true });
+    }
+    for (const each of on.dock.paint) each();
+  };
+
   /** Puts a button over each control on show, keeping the ones already there so the focus stays. */
   const sync = (): void => {
     if (stage === null) return;
-    const { ports, box, buttons } = stage;
-    const wanted = stageControls(view.page()?.items ?? [], (id) => view.itemFrame(id), box);
+    const { ports, box, buttons, docked } = stage;
+    const shown = stageControls(view.page()?.items ?? [], (id) => view.itemFrame(id), box);
+    paintDock(stage, docked ? [...new Set(shown.map((at) => at.id))].flatMap((id) => widget(id) ?? []) : []);
+    // One set of buttons: with the dock up, nothing sits over the drawn controls (a finger or the mouse still presses them).
+    const wanted = docked ? [] : shown;
     const keys = new Set(wanted.map((at) => `${at.id} ${at.control}`));
     for (const [name, button] of buttons) {
       if (keys.has(name)) continue;
@@ -475,15 +549,21 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     closeMenu = null;
     popover?.close(false);
     popover = null;
-    const mine = { ports, box: null as Rect | null, buttons: new Map<string, HTMLButtonElement>() };
+    const mine: Stage = { ports, box: null, buttons: new Map(), docked: false, dock: { shape: '', paint: [] } };
     stage = mine;
     return {
       place: (box) => {
         mine.box = box;
         sync();
       },
+      dock: (box, wanted) => {
+        mine.box = box;
+        mine.docked = wanted;
+        sync();
+      },
       dispose: () => {
         for (const button of mine.buttons.values()) button.remove();
+        ports.dock.replaceChildren();
         if (stage === mine) stage = null;
       },
     };

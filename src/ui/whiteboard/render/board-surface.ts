@@ -62,6 +62,8 @@ const TILE_BUDGET_IDLE_MS = 10;
 const PREFETCH_BUDGET_MS = 4;
 /** Camera moves from keys, Fit and the zoom menu ease over this long (cut under reduced motion). */
 const CAMERA_ANIMATION_MS = 180;
+/** How long after a page opens a change of size still fits it again. */
+const OPEN_FIT_MS = 1500;
 /** Ctrl/Cmd+D puts the copy this far down and right. */
 const DUPLICATE_OFFSET = 24;
 const STATS_KEEP = 600;
@@ -124,6 +126,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let size = { width: 0, height: 0 };
   // A fit asked for before the view had a size (a hidden tab, a panel not laid out yet): done at the first real size.
   let fitWaiting: 'page' | 'all' | 'selection' | null = null;
+  // What opens with a board (the ask bar) takes room just after the first fit: until then, and while the camera hasn't
+  // moved, a change of size fits the page again. 0: no longer.
+  let openFitUntil = 0;
   let dpr = boardDpr(win.devicePixelRatio);
   let level: number | null = null;
   let gesturing = false;
@@ -387,6 +392,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (exact ? clamped.x === camera.x && clamped.y === camera.y && clamped.scale === camera.scale : sameCamera(clamped, camera)) return;
     camera = clamped;
     fitWaiting = null;
+    openFitUntil = 0;
     if (page) cameras.set(page.id, camera);
     if (fromGesture) {
       gesturing = true;
@@ -625,7 +631,15 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const waiting = fitWaiting;
       fitWaiting = null;
       const box = fitBox(waiting);
-      if (box) setCameraNow(fitFor(waiting, box), false);
+      if (box) {
+        setCameraNow(fitFor(waiting, box), false);
+        if (waiting === 'page') openFitUntil = now() + OPEN_FIT_MS;
+      }
+    } else if (now() < openFitUntil) {
+      const until = openFitUntil;
+      const box = fitBox('page');
+      if (box) setCameraNow(fitFor('page', box), false);
+      openFitUntil = until;
     }
   };
 
@@ -1081,11 +1095,13 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         level = null;
         const remembered = cameras.get(next.id);
         fitWaiting = null;
+        openFitUntil = 0;
         if (remembered) camera = remembered;
         else {
           const box = fitBox('page');
           if (!sized()) fitWaiting = 'page';
           camera = box && sized() ? fitFor('page', box) : { x: size.width / 2, y: size.height / 2, scale: 1 };
+          if (box !== null && sized()) openFitUntil = now() + OPEN_FIT_MS;
         }
         options.onSelectionChange?.(selection.ids);
         options.onCameraChange?.(camera);

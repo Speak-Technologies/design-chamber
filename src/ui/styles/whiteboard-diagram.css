@@ -30,6 +30,10 @@
 .dc-wb-diagram-sheet .dc-sheet-foot {
   flex-wrap: wrap;
 }
+/* Before anything is typed there is nothing to add: the buttons are not shown, and their row keeps its height. */
+.dc-wb-diagram-sheet .dc-sheet-foot[data-empty='true'] > * {
+  visibility: hidden;
+}
 /* The menu's heading stands a little apart from its rows. */
 .dc-menu-note[data-kind='title'] {
   color: var(--oc-fg);

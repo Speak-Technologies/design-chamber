@@ -21,6 +21,7 @@ import {
   DIAGRAM_CHOICES,
   DIAGRAM_READ_ONLY,
   DIAGRAM_WORDS,
+  emptyFile,
   isMermaidFile,
   KEPT_AS_STICKY,
   notADiagramFile,
@@ -174,6 +175,10 @@ export const createDiagramPaste = (deps: DiagramPasteDeps): DiagramPaste => {
       return;
     }
     if (disposed) return;
+    if (text.trim() === '') {
+      deps.say(emptyFile(file.name), 'warning', KEY);
+      return;
+    }
     const refused = (why: string): void => deps.say(`${file.name}: ${why}`, 'warning', KEY);
     if (isMermaidFile(file.name) || text.length > BOARD_MERMAID_CHARS_MAX) {
       // A `.mmd` file says what it is, and the importer tells a flowchart from a mind map itself. Past its cap it
@@ -281,6 +286,8 @@ export const createDiagramPaste = (deps: DiagramPasteDeps): DiagramPaste => {
             ? MERMAID_ONLY
             : `${DIAGRAM_WORDS[kind]}.`;
       if (status.textContent !== words) status.textContent = words;
+      // Nothing typed, nothing to add: no greyed button. The row keeps its room, so the box doesn't jump on the first key.
+      made.foot.dataset.empty = String(empty);
       const key = `${choices.join()} ${empty}`;
       if (key === painted) return;
       painted = key;
@@ -307,6 +314,11 @@ export const createDiagramPaste = (deps: DiagramPasteDeps): DiagramPaste => {
         .text()
         .then(
           (text) => {
+            // An empty file takes nothing's place: what was typed stays, and the box says why.
+            if (text.trim() === '') {
+              fail(emptyFile(file.name));
+              return;
+            }
             typed = area.value;
             restore.el.hidden = typed.trim() === '' || typed === text;
             area.value = text;

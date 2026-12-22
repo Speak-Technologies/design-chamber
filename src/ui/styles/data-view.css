@@ -205,22 +205,16 @@
 .dc-data-part-menu:empty {
   display: none;
 }
-/* A finger gets 44 px around the ⋯ button; the title row keeps its height. */
+/* A finger gets a 44 px ⋯ button. It hangs over the card's padding, so the title row keeps its height, and sits above
+   the body, which comes later in the card and would otherwise take the lower part of the target. */
 [data-dc-pointer='coarse'] .dc-data-part-more,
 .dc-data-view[data-coarse='true'] .dc-data-part-more {
   position: relative;
-  width: var(--dc-data-title-h);
-  height: var(--dc-data-title-h);
-}
-[data-dc-pointer='coarse'] .dc-data-part-more::after,
-.dc-data-view[data-coarse='true'] .dc-data-part-more::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
+  z-index: 1;
+  flex: none;
   width: var(--dc-touch);
   height: var(--dc-touch);
-  transform: translate(-50%, -50%);
+  margin: calc((var(--dc-data-title-h) - var(--dc-touch)) / 2);
 }
 .dc-data-part-body {
   position: relative;
