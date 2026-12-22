@@ -43,8 +43,7 @@ import {
 import type { DesignJson, Viewport } from '../../shared/types.ts';
 import { captureBrowserArgs, CdpError, CdpTimeout, CdpUnavailable, launchOpenOptions, openCdp, type CdpEvent, type CdpSession, type OpenBrowserOptions } from '../check/cdp.ts';
 import { PngStitchError } from '../check/png-stitch.ts';
-import { isMainDocument, renderMediaFeatures, STAY_ON_PAGE, type CaptureClip, type InspectPage } from '../check/render.ts';
-import { STILL_EXPRESSION } from '../check/still.ts';
+import { renderMediaFeatures, type CaptureClip, type InspectPage } from '../check/render.ts';
 import type { DesignStore, Logger } from '../context.ts';
 import { captureArtboard } from '../export/capture.ts';
 import { JobFailed, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from '../export/jobs.ts';
@@ -318,7 +317,6 @@ const captureOnePage = async (input: {
   let mainFailed: string | null = null;
   let loaded = false;
   let contentLoaded = false;
-  let picturing = false;
   let wake: () => void = () => undefined;
   const changed = (): void => wake();
 
@@ -328,11 +326,6 @@ const captureOnePage = async (input: {
         if (!mine(event)) return;
         const requestId = String(event.params.requestId);
         const url = String((event.params.request as { url?: unknown } | undefined)?.url ?? '');
-        // The page being pictured stays: a splash that moves on when its entrance is ended goes nowhere, not even to the proxy.
-        if (picturing && isMainDocument(event.params, targetId)) {
-          send('Fetch.fulfillRequest', { requestId, ...STAY_ON_PAGE }).catch(() => undefined);
-          return;
-        }
         // Chrome reports a redirect (`requestWillBeSent`) before it pauses the next hop here, so the
         // hop past the cap is failed for certain, not only raced by `Page.stopLoading`.
         const pastCap = tooManyRedirects && mainRequestId !== null && String(event.params.networkId ?? '') === mainRequestId;
@@ -429,18 +422,12 @@ const captureOnePage = async (input: {
       notes.push(`${target.display} was still loading, so the picture shows the page as it was then.`);
     }
 
-    picturing = true;
     const { executionContextId } = await send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: navigation.frameId ?? targetId, worldName: 'dc-capture' });
     const evaluate = async (expression: string, awaitPromise: boolean): Promise<unknown> => {
       const answer = await send<{ result?: { value?: unknown }; exceptionDetails?: unknown }>('Runtime.evaluate', { expression, contextId: executionContextId, awaitPromise, returnByValue: true, timeout: COMMAND_TIMEOUT_MS });
       return answer.exceptionDetails === undefined ? (answer.result?.value ?? null) : null;
     };
     await evaluate(SETTLE_EXPRESSION, true);
-    // Entrances are taken to their end before the page is measured and before each strip; a script cut short leaves it.
-    const still = async (): Promise<void> => {
-      await evaluate(STILL_EXPRESSION, true).catch(() => undefined);
-    };
-    await still();
     if ((await evaluate(HAS_CONTENT_EXPRESSION, false)) !== true) return { ok: false, fatal: true, message: EMPTY_PAGE_SENTENCE };
 
     const page: InspectPage = {
@@ -449,7 +436,6 @@ const captureOnePage = async (input: {
         await evaluate(`window.scrollTo({ top: ${Math.max(0, Math.floor(y))}, behavior: 'instant' }); ${FRAMES_EXPRESSION}`, true);
       },
       capture: async (clip: CaptureClip) => {
-        await still();
         const shot = await send<{ data: string }>('Page.captureScreenshot', {
           format: 'png',
           clip: { x: clip.x ?? 0, y: clip.y, width: clip.width ?? size.viewport.width, height: clip.height, scale: clip.scale ?? 1 },

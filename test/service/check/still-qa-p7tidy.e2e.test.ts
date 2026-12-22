@@ -84,6 +84,22 @@ test('in Chrome: an endless CSS slideshow is pictured with a slide, not blank', 
   assert.deepEqual(seen(await thumbnail(t, chrome, SLIDES)), BLACK, 'thumbnail');
 });
 
+// Round 2: the loop carries the picture itself, and the element rests with none.
+const picture = (fill: string): string => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='600'%3E%3Crect width='800' height='600' fill='${fill}'/%3E%3C/svg%3E")`;
+const CARRIED: Record<string, string> = {
+  'background-image': page(`.box{background:none;animation:k 60s infinite}@keyframes k{0%,45%{background-image:${picture('black')}}55%,100%{background-image:${picture('blue')}}}`, '<div class="box"></div>'),
+  'background-color': page('.box{background:none;animation:k 60s steps(1) infinite}@keyframes k{0%{background-color:#000}50%,100%{background-color:#00f}}', '<div class="box"></div>'),
+  content: page('.box{background:none}.box::before{content:"";position:absolute;left:0;top:0;font:900px/600px sans-serif;letter-spacing:-300px;color:#000;animation:k 60s infinite}@keyframes k{0%,45%{content:"██"}55%,100%{content:"█"}}', '<div class="box"></div>'),
+};
+for (const [name, html] of Object.entries(CARRIED)) {
+  test(`in Chrome: an endless loop whose ${name} is the picture is not pictured blank`, { timeout: 90_000 }, async (t) => {
+    const chrome = chromeOrSkip(t);
+    if (chrome === null) return;
+    assert.deepEqual(seen(await slice(t, chrome, html)), BLACK, 'check, look and export pictures');
+    assert.deepEqual(seen(await thumbnail(t, chrome, html)), BLACK, 'thumbnail');
+  });
+}
+
 test('in Chrome: a splash screen that moves on when its entrance ends is still pictured by a check', { timeout: 90_000 }, async (t) => {
   const chrome = chromeOrSkip(t);
   if (chrome === null) return;

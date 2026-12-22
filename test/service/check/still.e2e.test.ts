@@ -104,11 +104,14 @@ const look = async (t: TestContext, chrome: string, keepMotion: boolean): Promis
   return { first, scrolled };
 };
 
-test('in Chrome: entrances are at their end in the picture, loops at rest, a held frame stays', { timeout: 90_000 }, async (t) => {
+test('in Chrome: entrances are at their end in the picture, a loop runs on, a held frame stays', { timeout: 90_000 }, async (t) => {
   const chrome = chromeOrSkip(t);
   if (chrome === null) return;
   const { first, scrolled } = await look(t, chrome, false);
-  assert.deepEqual(first, { css: '1', delayed: '1', trans: '1', waapi: '1', loop: '0.8', late: '0', shadow: '1', held: '120px' });
+  const { loop, ...ended } = first;
+  // Between its keyframes, not at the 0.8 it has without its animation.
+  assert.ok(Number(loop) >= 0.2 && Number(loop) <= 0.4, `the loop runs on, got ${loop}`);
+  assert.deepEqual(ended, { css: '1', delayed: '1', trans: '1', waapi: '1', late: '0', shadow: '1', held: '120px' });
   // What scrolling starts is finished before that picture too.
   assert.equal(scrolled.late, '1');
 });
@@ -143,68 +146,6 @@ test('in Chrome: a check slice of a 3 s fade is the faded-in page', { timeout: 9
   });
   assert.equal(shots.length, 1);
   assert.deepEqual(firstPixel(shots[0] ?? Buffer.alloc(0)), [0, 0, 0]);
-});
-
-/** Loops whose resting style hides them (held at their frame), and loops that rest where they can be seen (at rest). */
-const LOOPS = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Loops</title><style>
-body{margin:0}
-.box{position:relative;overflow:hidden;width:100px;height:40px}
-.box>*{width:100px;height:40px}
-@keyframes fade{0%,90%{opacity:1}100%{opacity:0}}
-@keyframes size{0%,90%{transform:none}100%{transform:scale(0)}}
-@keyframes wipe{0%,90%{clip-path:inset(0)}100%{clip-path:inset(0 100% 0 0)}}
-@keyframes show{0%,90%{visibility:visible}100%{visibility:hidden}}
-@keyframes turn{to{transform:rotate(1turn)}}
-@keyframes run{to{transform:translateX(-50%)}}
-@keyframes blink{0%,90%{opacity:0}100%{opacity:1}}
-#eased{opacity:0;transition:opacity 5s;animation:fade 60s infinite}
-#flat{transform:scale(0);animation:size 60s infinite}
-#beside{transform:translateX(100%);animation:size 60s infinite}
-#wiped{clip-path:inset(0 100% 0 0);animation:wipe 60s infinite}
-#unseen{visibility:hidden;animation:show 60s infinite}
-#before::before{content:"x";opacity:0;animation:fade 60s infinite}
-#toast{position:fixed;top:0;right:0;width:100px;height:40px;transform:translateX(100%);animation:size 60s infinite}
-#below{margin-top:1500px;opacity:0;animation:fade 60s infinite}
-#spinner{animation:turn 60s infinite linear}
-#marquee{animation:run 60s infinite linear}
-#hint{opacity:0;animation:blink 60s infinite}
-</style></head><body>
-<div class="box"><div id="eased"></div></div><div class="box"><div id="flat"></div></div><div class="box"><div id="beside"></div></div>
-<div class="box"><div id="wiped"></div></div><div class="box"><div id="unseen"></div></div><div class="box"><div id="before"></div></div>
-<div class="box"><div id="backwards" style="opacity:0"></div></div><div class="box"><div id="spinner"></div></div><div class="box"><div id="marquee"></div></div>
-<div class="box"><div id="hint"></div></div><div id="toast"></div><div class="box"><div id="below"></div></div>
-<script>
-const back = document.getElementById('backwards').animate([{ opacity: 1 }, { opacity: 1 }], { duration: 9000, iterations: Infinity });
-back.currentTime = 5000;
-back.playbackRate = -1;
-</script></body></html>`;
-
-const READ_LOOPS = `JSON.stringify(Object.fromEntries([['eased', 'opacity'], ['flat', 'transform'], ['beside', 'transform'], ['wiped', 'clipPath'], ['unseen', 'visibility'], ['before', 'opacity', '::before'], ['toast', 'transform'], ['below', 'opacity'], ['backwards', 'opacity'], ['spinner', 'transform'], ['marquee', 'transform'], ['hint', 'opacity']].map(([id, property, pseudo]) => [id, getComputedStyle(document.getElementById(id), pseudo)[property]])))`;
-
-test('in Chrome: a loop that rests out of sight is held where it showed, one that rests in sight is at rest', { timeout: 90_000 }, async (t) => {
-  const chrome = chromeOrSkip(t);
-  if (chrome === null) return;
-  const seen: unknown[] = [];
-  await renderArtboards({
-    openBrowser: await launcher(t, chrome),
-    plan: [{ file: 'index.html', screen: null, viewport: VIEWPORT }],
-    kind: 'page',
-    loadDocument: async () => ({ ok: true, html: LOOPS }),
-    probeSource: await probeSource(),
-    knownExternal: new Set(),
-    savePng: async () => 'unused.png',
-    inspect: async (page) => {
-      // Twice: the pictures after the first keep what it held.
-      for (let shot = 0; shot < 2; shot += 1) {
-        await page.capture({ y: 0, height: 200 });
-        seen.push(JSON.parse(String(await page.evaluate(READ_LOOPS, { awaitPromise: false }))));
-      }
-      return { findings: [], docHeight: 600, pngs: [] };
-    },
-  });
-  const held = { eased: '1', flat: 'none', beside: 'none', wiped: 'inset(0px)', unseen: 'visible', before: '1', toast: 'none', below: '1', backwards: '1' };
-  const resting = { spinner: 'none', marquee: 'none', hint: '0' };
-  assert.deepEqual(seen, [{ ...held, ...resting }, { ...held, ...resting }]);
 });
 
 test('in Chrome: a page that reloads or moves on, before or after its load, is still pictured and the next one too', { timeout: 90_000 }, async (t) => {

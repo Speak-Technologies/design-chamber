@@ -31,6 +31,18 @@ const PUBLIC = '93.184.216.34';
 
 const page = (body: string): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Site</title><style>html,body{margin:0;background:#fff;font:16px sans-serif}</style></head><body>${body}</body></html>`;
 
+/** Pages with nothing to show that send the visitor on as they load; each ends on a green page 900 tall. */
+const SENT_ON: Record<string, string> = {
+  '/sent/meta': page('<meta http-equiv="refresh" content="0;url=/landed">'),
+  '/sent/onload': page('<script>onload = () => location.replace("/landed");</script>'),
+  '/sent/other-site': page('<script>onload = () => location.replace("http://other.test/landed");</script>'),
+  '/sent/form': page('<form method="post" action="/landed"></form><script>onload = () => document.forms[0].submit();</script>'),
+  '/sent/cookie': page('<script>if (document.cookie.includes("seen=1")) document.write(\'<div style="height:900px;background:#0a0"></div>\'); else { document.cookie = "seen=1"; onload = () => location.reload(); }</script>'),
+  '/sent/private': page('<p>Moving</p><script>onload = () => location.replace("http://10.0.0.1/");</script>'),
+  '/sent/frame': page('<iframe style="border:0;display:block;width:1280px;height:900px" src="/sent/inner"></iframe>'),
+  '/sent/inner': page('<script>setTimeout(() => { location.href = "/landed"; }, 500);</script>'),
+};
+
 /** The test site: every path a scenario needs. `hits` counts requests by path. */
 const startSite = async (t: TestContext) => {
   const hits = new Map<string, number>();
@@ -58,14 +70,13 @@ const startSite = async (t: TestContext) => {
       response.writeHead(200, { 'content-type': 'text/html' }).end(page('<h1>Slow</h1><img src="/hang" width="10" height="10">'));
       return;
     }
-    if (url.pathname === '/splash') {
-      // Moves on when its entrance ends, to a page of its own or to a private address.
-      const entrance = '<div id="splash" style="height:1200px;background:#00f;animation:in 60s"></div><style>@keyframes in{from{opacity:0}}</style>';
-      response.writeHead(200, { 'content-type': 'text/html' }).end(page(`${entrance}<script>document.getElementById('splash').addEventListener('animationend', () => { location.href = '/home'; setTimeout(() => { location.href = 'http://10.0.0.1/'; }, 50); });</script>`));
+    if (url.pathname === '/landed') {
+      response.writeHead(200, { 'content-type': 'text/html' }).end(page('<div style="height:900px;background:#0a0"></div>'));
       return;
     }
-    if (url.pathname === '/script-redirect') {
-      response.writeHead(200, { 'content-type': 'text/html' }).end(page('<script>location.replace("/after-redirect");</script><img src="/hang">'));
+    const sent = SENT_ON[url.pathname];
+    if (sent !== undefined) {
+      response.writeHead(200, { 'content-type': 'text/html' }).end(sent);
       return;
     }
     if (url.pathname === '/empty') {
@@ -310,26 +321,29 @@ describe('URL capture with a browser', () => {
     assert.equal((await references(h)).references.length, 1);
   });
 
-  test('a splash screen that moves on when its entrance is ended is pictured, and where it goes is never asked for', async (t) => {
-    const browser = chromeOrSkip(t);
-    if (browser === null) return;
-    const h = await harness(t, browser);
-    const job = await started(h, { url: 'http://site.test/splash' });
-    assert.equal(job.state, 'done', job.error ?? '');
-    const png = decodePng(await readFile(path.join(h.tmp.root, 'd', 'references', 'site.test.png')));
-    assert.equal(png.height, 1200);
-    assert.deepEqual([...(png.rows[0] ?? Buffer.alloc(0)).subarray(0, 3)], [0, 0, 255]);
-    assert.equal(h.site.hits.get('/home'), undefined);
-    assert.deepEqual(privateConnects(h), []);
-  });
+  // The page is never made to stay where it is: a blank picture would be kept as done.
+  for (const how of ['meta', 'onload', 'other-site', 'form', 'cookie']) {
+    test(`a page that sends the visitor on as it finishes loading is followed, not kept blank (${how})`, async (t) => {
+      const browser = chromeOrSkip(t);
+      if (browser === null) return;
+      const h = await harness(t, browser);
+      const job = await started(h, { url: `http://site.test/sent/${how}` });
+      assert.equal(job.state, 'done', job.error ?? '');
+      const png = decodePng(await readFile(path.join(h.tmp.root, 'd', 'references', 'site.test.png')));
+      assert.deepEqual([...(png.rows[5] ?? Buffer.alloc(0)).subarray(0, 3)], [0, 170, 0]);
+      assert.deepEqual(privateConnects(h), []);
+    });
+  }
 
-  test('a page that sends the visitor on while it loads is still followed', async (t) => {
+  test('sent to a private address as it loads: never connected to; a frame may still move on', async (t) => {
     const browser = chromeOrSkip(t);
     if (browser === null) return;
     const h = await harness(t, browser);
-    const job = await started(h, { url: 'http://site.test/script-redirect' });
-    assert.equal(job.state, 'done', job.error ?? '');
-    assert.equal(h.site.hits.get('/after-redirect'), 1);
+    await started(h, { url: 'http://site.test/sent/private' });
+    assert.deepEqual(privateConnects(h), []);
+    assert.equal((await started(h, { url: 'http://site.test/sent/frame' })).state, 'done');
+    assert.equal(h.site.hits.get('/landed'), 1, 'the frame moved on');
+    assert.deepEqual(privateConnects(h), []);
   });
 
   test('an empty page keeps nothing', async (t) => {

@@ -137,21 +137,20 @@ OS file manager — but only for paths the service itself issued this run, or a 
 every other path is refused.
 
 ## Still pictures and motion
-Exports (PNG, PDF, slides, board and data pictures), checks, `design_look`, thumbnails and web page captures are
-still pictures, so entrance animations are taken to their end first. Otherwise a headline that fades in is
-pictured half faded, or not at all.
+Exports (PNG, PDF, slides, board and data pictures), checks, `design_look` and thumbnails of designs are still
+pictures, so entrance animations are taken to their end first. Otherwise a headline that fades in is pictured
+half faded, or not at all. A web page capture doesn't do this: it pictures the page as it is.
 
 - Finite CSS animations, transitions and Web Animations are finished, also inside open shadow roots.
-- Endless ones are cancelled, so the element shows its own resting style (a spinner unturned, a marquee at its
-  start). If that style would hide something that was showing (a CSS slideshow whose slides rest at opacity 0,
-  scaled to nothing, clipped away or moved off their box), it is held at the frame it was on instead.
+- Endless ones are left running, so the picture has the frame they are on (a slideshow's current slide, a spinner
+  part way round).
 - Paused ones are left alone, since holding one frame is on purpose (a gauge drawn with a negative delay), and so
   are ones driven by scrolling.
 - It happens again before each picture, so what scrolling starts is finished too. A page that keeps starting new
   animations gets three passes and is then pictured as it is.
 - A page that goes somewhere else or reloads stays where it is while it is pictured, so a splash screen that moves
   on when its entrance ends is pictured as the splash. A check still reports where it wanted to go as a blocked
-  request. A web page capture follows redirects until the page has loaded, and from then on it stays too.
+  request.
 - A thumbnail waits 1.5 s after the page has loaded, so it shows what a script brings in on a short timer.
 - Motion a script draws itself, frame by frame, isn't touched.
 - `design_look` with `frames`, the motion check's frames, Present and Play are unchanged.
