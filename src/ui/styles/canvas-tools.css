@@ -7,23 +7,36 @@
   inset: 0;
   pointer-events: none;
 }
-/* In Play the design works like the real thing; an old version is of the screens only. */
+/* What is being typed or edited, with its bar and its handles, is over the pins and the check markers. */
+.dc-draw-layer:has(:is(.dc-wb-editor, .dc-wb-cell-input, .dc-wb-table-grips, .dc-wb-table-options):not([hidden])) {
+  z-index: 1;
+}
+/* In Play the design works like the real thing. An old version shows its own drawings. */
 .dc-draw-layer[data-off] {
+  visibility: hidden;
+}
+/* With a tool on, a press draws: nothing says it would comment on a part. */
+.dc-wall[data-drawing] .dc-hover:not([data-drop='true']) {
   visibility: hidden;
 }
 
 .dc-tool-row > .dc-wb-bottom {
   grid-row: 3;
 }
-.dc-tool-row[data-quiet] :is(.dc-wb-format, .dc-wb-tool, .dc-wb-toolbar > :not(.dc-wb-ask)) {
+/* While the drawings now are out of sight, nothing here changes them: a notice waits with its Undo until they are back. */
+.dc-tool-row[data-quiet] :is(.dc-wb-notices, .dc-wb-format, .dc-wb-tool, .dc-wb-toolbar > :not(.dc-wb-ask)) {
   display: none;
 }
 
 /* What else sits at the bottom of the wall keeps clear of the row (`--dc-tool-row` is its height, with the gap under it). */
 .dc-design:has(.dc-tool-row)[data-surface='panel'] .dc-minimap,
-.dc-design:has(.dc-tool-row)[data-surface='page'] .dc-stage-overlay > .dc-arrange-hint:not(.dc-floor-hint),
 .dc-design:has(.dc-tool-row) .dc-notices.dc-find-toast {
   bottom: calc(var(--dc-tool-row, 0px) + var(--dc-s2));
+}
+
+/* The tip in the middle keeps clear of the tools' options as well. */
+.dc-design:has(.dc-tool-row)[data-surface='page'] .dc-stage-overlay > .dc-arrange-hint:not(.dc-floor-hint) {
+  bottom: calc(var(--dc-tool-row-all, 0px) + var(--dc-s2));
 }
 
 /* In the rail the formatting row and the notices take the whole width: the minimap steps aside while one is up. */

@@ -7,6 +7,7 @@ import type { BoardPatchResponse, BoardReadResponse, RenderChunkResponse } from 
 import { ensureArtifactStore } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
 import { ensureDrawingsStore } from '../drawings/store.ts';
+import { drawingsChunkAt, readDrawingsAt } from '../drawings/version.ts';
 import { ApiError, type Router } from '../http.ts';
 import type { BoardTarget } from '../whiteboard/board-store.ts';
 import { chunkQuery } from './whiteboards.ts';
@@ -37,6 +38,8 @@ export function registerDrawingsRoutes(router: Router, ctx: ServiceContext): voi
     const canvas = await assertCanvas(ctx, params.slug);
     const fallback = query.get('fallback');
     if (fallback !== null && fallback !== 'last-good') throw new ApiError('bad-request', 'The fallback can only be "last-good".');
+    const version = query.get('version');
+    if (version !== null) return readDrawingsAt(ctx, canvas.slug, version);
     // Pins on a canvas are the design's own comments, never part of this answer.
     return { ...(await ensureDrawingsStore(ctx).read(canvas, { lastGood: fallback === 'last-good' })), comments: [] };
   });
@@ -44,7 +47,8 @@ export function registerDrawingsRoutes(router: Router, ctx: ServiceContext): voi
   router.on('GET /designs/:slug/drawings/chunk', async ({ params, query }): Promise<RenderChunkResponse> => {
     const canvas = await assertCanvas(ctx, params.slug);
     const { key, n } = chunkQuery(query);
-    return ensureDrawingsStore(ctx).chunk(canvas, key, n);
+    const version = query.get('version');
+    return version === null ? ensureDrawingsStore(ctx).chunk(canvas, key, n) : drawingsChunkAt(ctx, canvas.slug, version, key, n);
   });
 
   router.on('POST /designs/:slug/drawings/patch', async ({ params, body }): Promise<BoardPatchResponse> => {

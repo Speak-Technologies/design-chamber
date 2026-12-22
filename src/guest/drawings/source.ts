@@ -4,20 +4,19 @@
 //
 // An older service has no such route: the first read is a 404 and the doc's phase is `failed`.
 
+import type { BoardPatchBody } from '../../shared/api.ts';
 import { checkDrawingOps, createDrawingsHeld, drawingsForWall, DRAWINGS_FILE, type DrawingsHeld } from '../../shared/drawings.ts';
 import { LAYOUT_FILE } from '../../shared/layout-json.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import type { ServiceClient } from '../service-client.ts';
-import { createBoardFileClient } from '../whiteboard/board-client.ts';
+import { createBoardFileClient, type BoardFileCalls } from '../whiteboard/board-client.ts';
 import { openBoardDoc, type ApplyOutcome, type BoardDoc, type BoardDocOptions, type BoardSource } from '../whiteboard/doc.ts';
 
 const LINK = "This canvas's drawings file is a link, so Design Chamber can't use it.";
 const UNREADABLE = "This canvas's drawings file can't be read";
 
-const client = createBoardFileClient({
-  read: (service, slug) => service.call('GET /designs/:slug/drawings', { params: { slug }, query: { fallback: 'last-good' } }),
-  chunk: (service, slug, key, n) => service.call('GET /designs/:slug/drawings/chunk', { params: { slug }, query: { key, n: String(n) } }),
-  patch: (service, slug, body) => service.call('POST /designs/:slug/drawings/patch', { params: { slug }, body }),
+const WORDS_AND_SAVE = {
+  patch: (service: ServiceClient, slug: string, body: BoardPatchBody) => service.call('POST /designs/:slug/drawings/patch', { params: { slug }, body }),
   words: {
     badAnswer: "Design Chamber got an answer about these drawings it couldn't read. Try again.",
     // The service answers an empty file for a missing one, so this is never the state of a drawings file.
@@ -25,7 +24,25 @@ const client = createBoardFileClient({
     link: LINK,
     tooLarge: "This canvas's drawings file is bigger than 5 MB, the most it can hold.",
   },
+} satisfies Partial<BoardFileCalls>;
+
+const client = createBoardFileClient({
+  ...WORDS_AND_SAVE,
+  read: (service, slug) => service.call('GET /designs/:slug/drawings', { params: { slug }, query: { fallback: 'last-good' } }),
+  chunk: (service, slug, key, n) => service.call('GET /designs/:slug/drawings/chunk', { params: { slug }, query: { key, n: String(n) } }),
 });
+
+/** The drawings a canvas had in one of its versions, to look at only; null when it had none. Throws a sentence when they can't be read. */
+export const readDrawingsVersion = async (service: ServiceClient, slug: string, version: string): Promise<BoardFile | null> => {
+  const read = await createBoardFileClient({
+    ...WORDS_AND_SAVE,
+    read: (from) => from.call('GET /designs/:slug/drawings', { params: { slug }, query: { version } }),
+    chunk: (from, _slug, key, n) => from.call('GET /designs/:slug/drawings/chunk', { params: { slug }, query: { key, n: String(n), version } }),
+  }).read(service, slug);
+  if (read.state === 'ok') return read.board;
+  if (read.state === 'missing') return null;
+  throw new Error('The drawings of this version can’t be read, so it shows without them.');
+};
 
 /** For a change that was allowed when it was made: only the walls can have changed since. */
 const ALL_HELD: DrawingsHeld = { item: () => true, place: () => true };

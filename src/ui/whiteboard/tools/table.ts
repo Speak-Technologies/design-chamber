@@ -84,6 +84,8 @@ export type TableDeps = {
   announce?: (text: string) => void;
   /** The agent removed the table while a cell was being typed in: what was typed and how to put it back. */
   onGone?: (was: TableWas, kept: KeptWords, words: string) => void;
+  /** A new table is on the board and its first cell is about to open: bring it into view. */
+  onPlaced?: (frame: Box) => void;
   /** A touch screen: bigger grips and the options button. */
   coarse?: boolean;
   /** Where the Cell colour box is mounted (the app root); the page’s body when omitted. */
@@ -964,7 +966,9 @@ export const createTableController = (deps: TableDeps): TableController => {
     const until = win.performance.now() + 3000;
     const step = (): void => {
       if (disposed) return;
-      if (tableOf(made.id) !== null && frameOf(made.id) !== null) {
+      const frame = frameOf(made.id);
+      if (tableOf(made.id) !== null && frame !== null) {
+        deps.onPlaced?.(frame);
         enter(made.id, { r: 0, c: 0 }, grid === undefined);
         return;
       }

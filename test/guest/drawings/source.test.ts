@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { drawingsSource, ensureWallPage, openDrawingsDoc } from '../../../src/guest/drawings/source.ts';
+import { drawingsSource, ensureWallPage, openDrawingsDoc, readDrawingsVersion } from '../../../src/guest/drawings/source.ts';
 import { createFakeService } from '../../../src/guest/fake-services.ts';
 import { createServiceClient, type ServiceClient } from '../../../src/guest/service-client.ts';
 import type { BoardDoc, BoardDocOptions, DocChanges } from '../../../src/guest/whiteboard/doc.ts';
@@ -204,6 +204,18 @@ test('an older service has no such route: the doc says it failed and does not ke
   assert.equal(doc.state().board, null);
   assert.equal(clock.pending(), 0);
   doc.dispose();
+});
+
+test('the drawings of an old version are read beside the open ones, null when it had none, a sentence when they can’t be read', async () => {
+  const rig = await rigOf();
+  const then = agentFile(itemOf('d_old', 'text', { text: 'Then' }));
+  rig.service.drawings.atVersion(rig.slug, 'v1', then);
+  rig.service.drawings.atVersion(rig.slug, 'v2', null);
+  rig.service.drawings.atVersion(rig.slug, 'v3', '{ "schema": ');
+  const board = await readDrawingsVersion(rig.client, rig.slug, 'v1');
+  assert.deepEqual(board?.pages.flatMap((page) => page.items.map((item) => item.id)), JSON.parse(then).pages.flatMap((page: { items: { id: string }[] }) => page.items.map((item) => item.id)));
+  assert.equal(await readDrawingsVersion(rig.client, rig.slug, 'v2'), null);
+  await assert.rejects(readDrawingsVersion(rig.client, rig.slug, 'v3'), /so it shows without them/);
 });
 
 test('a page design is refused by the fake as by the service', async () => {

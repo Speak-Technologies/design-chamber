@@ -10,6 +10,8 @@
 const SLUG = 'coffee-subscription';
 const q = (value) => JSON.stringify(value);
 
+const wallLeft = (rect) => rect.x - 1;
+
 export const run = async (helpers) => {
   const { PHONE, openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep } = helpers;
   const only = process.env.DC_TOOLS_ONLY ? new RegExp(process.env.DC_TOOLS_ONLY) : null;
@@ -161,6 +163,9 @@ export const run = async (helpers) => {
     await p.key('Escape');
     await p.settle(350);
 
+    // Before the table: in the rail it brings the wall closer, and a zoom wakes screens as it always has.
+    check((await p.guest('return win.__loads')) === 0, `${tag}: no screen loaded again`);
+
     // ---- a table, from the row
     await pick(p, 'table', 'Table');
     const cell = now({ x: spot.x + spot.w * 0.2, y: spot.y + spot.h * 0.82 });
@@ -171,9 +176,8 @@ export const run = async (helpers) => {
     await p.key('Escape');
     await p.key('Escape');
 
-    // ---- nothing else in the folder changed, and no screen was drawn again
+    // ---- nothing else in the folder changed
     check((await t.others()) === others && (await t.layout()) === layout, `${tag}: only drawings.json changed`);
-    check((await p.guest('return win.__loads')) === 0, `${tag}: no screen loaded again`);
 
     // ---- undo and redo
     await p.guest('doc.querySelector(".dc-wall").focus(); return true');
@@ -508,6 +512,304 @@ export const run = async (helpers) => {
     }
     p.close();
   }
+
+  // ------------------------------------------------------------------------------------------ what QA found
+  const qa = async (name, size, fn, theme = 'dark') => {
+    const tag = `${size.name}-${theme}-qa-${name}`;
+    if (only && !only.test(tag)) return;
+    console.log(tag);
+    const p = await open(tag, { width: size.width, height: size.height }, size.surface, theme);
+    const t = tools(p);
+    const more = {
+      write: (items, page = 'main') => p.guest(`win.__dcFake.drawings.agentWrite(${q(SLUG)}, ${q(JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: page, title: 'Main', items }] }))}); return true`),
+      /** The wall's own coordinates of a point of the frame, and back. */
+      world: async (x, y) => {
+        const c = await t.camera();
+        const wall = await p.rect('.dc-wall');
+        return { x: Math.round((x - wall.x - c.x) / c.s), y: Math.round((y - wall.y - c.y) / c.s) };
+      },
+      screen: async (x, y) => {
+        const c = await t.camera();
+        const wall = await p.rect('.dc-wall');
+        return { x: wall.x + c.x + x * c.s, y: wall.y + c.y + y * c.s };
+      },
+      focus: () => p.guest('doc.querySelector(".dc-wall").focus(); return true'),
+      double: async (at) => {
+        for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount });
+        await p.settle(500);
+      },
+      text: (selector) => p.guest(`return [...doc.querySelectorAll(${q(selector)})].filter((n) => n.getClientRects().length > 0).map((n) => n.textContent).join(' ')`),
+      mode: async (label) => {
+        await p.guest(`[...doc.querySelectorAll('button, [role=tab], [role=radio]')].find((n) => n.textContent.trim() === ${q(label)} && n.getClientRects().length > 0).click(); return true`);
+        await p.settle(400);
+      },
+      back: async () => {
+        await p.guest('[...doc.querySelectorAll("button")].find((n) => (n.textContent.trim() === "Library" || n.getAttribute("aria-label") === "Back to designs") && n.getClientRects().length > 0).click(); return true');
+        await p.settle(700);
+      },
+      reopen: async () => {
+        await listReady(p);
+        const row = await p.guest(`return !!doc.querySelector('.dc-row[data-slug="${SLUG}"]')`);
+        await p.click(row ? `.dc-row[data-slug="${SLUG}"] .dc-row-main` : `.dc-card[data-slug="${SLUG}"] .dc-card-main`);
+        await wallReady(p, 1);
+        await p.settle(900);
+      },
+      /** The words on the wall, its toasts and its notices. */
+      said: () => p.guest('return [...doc.querySelectorAll(".dc-notices, .dc-wb-notice, .oc-sdk-toast, .dc-toast, [role=status], [role=alert]")].map((n) => n.textContent).join(" ") + " " + (win.parent.document.body.textContent ?? "")'),
+    };
+    try {
+      await fn(p, t, more, tag);
+    } catch (error) {
+      check(false, `${tag}: threw ${String(error.message).slice(0, 200)}`);
+    }
+    p.close();
+  };
+  const [RAIL, , PAGE] = sizes;
+  const words = (at, text, id = 'w_1') => ({ id, type: 'text', x: at.x, y: at.y, w: 320, text, color: 'terracotta', size: 'xl' });
+  const isLine = { id: 'agent_1', type: 'text', x: 0, y: 0, w: 300, text: 'agent', color: 'blue' };
+
+  // 1. words typed into a text that was there already, which the agent takes away
+  await qa('1-existing', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const at = await m.world(b.x + b.w * 0.2, b.y + b.h * 0.4);
+    await m.write([words(at, 'mine')]);
+    await p.settle(500);
+    await m.double(await m.screen(at.x + 30, at.y + 20));
+    await t.type(' plus more');
+    await m.write([isLine]);
+    await p.settle(800);
+    check((await m.text('.dc-wb-notice')).includes('plus more'), `${tag}: the agent takes the text away: what was typed waits in a notice (${await m.text('.dc-wb-notice')})`);
+    await p.shot(tag);
+    await p.click('.dc-wb-notice button', { text: 'Put back' });
+    await checkSoon(async () => (await t.items()).some((item) => String(item.text).includes('plus more')), `${tag}: Put back brings the words back`);
+  });
+
+  // 2. leaving with words that wait
+  const cellGone = async (p, t, m, left) => {
+    const b = await t.board(0);
+    await m.focus();
+    await p.key('T', { shift: true, code: 'KeyT' });
+    await p.clickAt(b.x + b.w * 0.2, b.y + b.h * 0.3);
+    await p.settle(600);
+    await t.type('cell to keep');
+    await p.settle(700);
+    await checkSoon(async () => (await t.items()).length === 1, 'the table is saved');
+    await m.write(left);
+    await p.settle(700);
+  };
+  await qa('2-leave', PAGE, async (p, t, m, tag) => {
+    await cellGone(p, t, m, [isLine]);
+    check((await m.text('.dc-wb-notice')).includes('cell to keep'), `${tag}: the words wait in a notice`);
+    await m.back();
+    await checkSoon(async () => JSON.stringify(await t.items()).includes('cell to keep'), `${tag}: leaving puts them back`);
+    await m.reopen();
+    check(JSON.stringify(await t.items()).includes('cell to keep'), `${tag}: and they are there on the way back in`);
+  });
+  await qa('2-held', PAGE, async (p, t, m, tag) => {
+    await cellGone(p, t, m, Array.from({ length: 3000 }, (_, i) => ({ ...isLine, id: `a_${i}`, x: i * 10 })));
+    await m.back();
+    check(await t.shown('.dc-wall'), `${tag}: no room for them: the canvas stays open once`);
+    check((await m.said()).includes('can’t be put back yet'), `${tag}: and says why`);
+    await p.shot(tag);
+    await m.back();
+    check(!(await t.shown('.dc-wall')), `${tag}: the second time it leaves`);
+  });
+
+  await qa('2-typing', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    await m.focus();
+    await p.key('T', { shift: true, code: 'KeyT' });
+    await p.clickAt(b.x + b.w * 0.2, b.y + b.h * 0.3);
+    await p.settle(600);
+    await t.type('half a cell');
+    await m.back();
+    await checkSoon(async () => JSON.stringify(await t.items()).includes('half a cell'), `${tag}: leaving in the middle of a cell saves it`);
+  });
+  await qa('2-pin', PAGE, async (p, t, m, tag) => {
+    const [pin] = await p.guest('return [...doc.querySelectorAll(".dc-pin")].map((n) => n.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))');
+    await m.focus();
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await t.drag({ x: pin.x - 30, y: pin.y }, { x: pin.x + 50, y: pin.y }, 10);
+    await checkSoon(async () => (await t.items()).length === 1, `${tag}: a line can be drawn across a pin`);
+    await p.shot(tag);
+  });
+
+  // 3. Undo and Redo of what can't be seen
+  const line = async (p, t, m) => {
+    const b = await t.board(0);
+    await m.focus();
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await t.drag({ x: b.x + 30, y: b.y + 60 }, { x: b.x + 160, y: b.y + 90 });
+    await p.key('Escape');
+    await checkSoon(async () => (await t.items()).length === 1, 'the line is saved');
+  };
+  const undo = (p) => p.key('z', { ctrl: true, code: 'KeyZ' });
+  const redos = [(p) => p.key('Z', { ctrl: true, shift: true, code: 'KeyZ' }), (p) => p.key('y', { ctrl: true, code: 'KeyY' })];
+  await qa('3-play', PAGE, async (p, t, m, tag) => {
+    await line(p, t, m);
+    await m.mode('Play');
+    await m.focus();
+    await undo(p);
+    await p.settle(700);
+    check((await t.items()).length === 1, `${tag}: Undo in Play leaves the drawing`);
+    check((await m.said()).includes('Switch to Edit'), `${tag}: and says how to undo it`);
+    await m.mode('Edit');
+    await m.focus();
+    await undo(p);
+    await checkSoon(async () => (await t.items()).length === 0, `${tag}: Undo in Edit takes it back`);
+    await m.mode('Play');
+    for (const redo of redos) {
+      await m.focus();
+      await redo(p);
+      await p.settle(600);
+      check((await t.items()).length === 0, `${tag}: Redo in Play brings nothing back`);
+    }
+  });
+  await qa('3-wall', PAGE, async (p, t, m, tag) => {
+    await p.click('.dc-wall-add');
+    await p.type('.dc-wall-input', 'Admin');
+    await p.key('Enter', { focus: '.dc-wall-input' });
+    await p.settle(600);
+    const go = async (main) => {
+      await p.click(main ? '.dc-wall-tab-button[data-wall="main"]' : '.dc-wall-tab-button:not([data-wall="main"])');
+      await p.settle(600);
+      await m.focus();
+    };
+    const onMain = () => p.guest('return doc.querySelector(".dc-wall-tab-button[data-wall=main]").getAttribute("aria-selected") === "true"');
+    await go(true);
+    await line(p, t, m);
+    for (const redo of redos) {
+      await go(false);
+      await undo(p);
+      await checkSoon(async () => (await t.items()).length === 0 && (await onMain()), `${tag}: Undo on another wall opens the drawing's wall`);
+      await go(false);
+      await redo(p);
+      await checkSoon(async () => (await t.items()).length === 1 && (await onMain()), `${tag}: and so does Redo`);
+    }
+  });
+
+  // 4. the bar over the text being typed is over the pins too
+  for (const [size, theme] of [[RAIL, 'dark'], [RAIL, 'light'], [PAGE, 'dark']])
+    await qa('4-bar', size, async (p, t, m, tag) => {
+      const pins = await p.guest('return [...doc.querySelectorAll(".dc-pin")].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))');
+      const pin = await m.world(pins[0].x, pins[0].y);
+      const { s } = await t.camera();
+      const scale = size === RAIL ? Math.max(0.5, s) : s;
+      const at = { x: pin.x - 60, y: Math.round(pin.y + 46 / scale) };
+      await m.write([words(at, 'Under a pin')]);
+      await p.settle(500);
+      await m.double(await m.screen(at.x + 20, at.y + 14));
+      await p.settle(500);
+      const seen = await p.guest(`const bar = doc.querySelector('.dc-wb-editor-bar'); const r = bar.getBoundingClientRect(); const over = [...doc.querySelectorAll('.dc-pin')].map((n) => n.getBoundingClientRect()).filter((n) => n.right > r.left && n.left < r.right && n.bottom > r.top && n.top < r.bottom).length;
+        let covered = 0; for (let x = r.left + 4; x < r.right - 4; x += 5) for (const y of [r.top + 6, r.top + r.height / 2, r.bottom - 6]) { const hit = doc.elementFromPoint(x, y); if (hit !== null && !bar.contains(hit) && hit.closest('.dc-wall') !== null) covered += 1; } return { over, covered }`);
+      check(seen.over > 0, `${tag}: a pin is where the formatting bar is (${JSON.stringify(seen)})`);
+      check(seen.covered === 0, `${tag}: and the bar is over it`);
+      await p.shot(tag);
+    }, theme);
+
+  // 5. with a tool on, the comment outline does not follow the mouse
+  await qa('5-hover', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const outline = () => p.guest('return [...doc.querySelectorAll(".dc-hover")].some((n) => n.getClientRects().length > 0 && getComputedStyle(n).visibility !== "hidden")');
+    await m.focus();
+    await p.move(b.x + 80, b.y + 90);
+    await p.settle(300);
+    check(await outline(), `${tag}: Select shows the part under the mouse`);
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await p.settle(200);
+    check(!(await outline()), `${tag}: a tool on clears it at once`);
+    await p.move(b.x + 120, b.y + 130);
+    await p.settle(300);
+    check(!(await outline()), `${tag}: and it stays away`);
+    await p.key('Escape');
+    await p.settle(100);
+    check((await t.pressed()) === 'select', `${tag}: Escape puts the tool away, also with the keyboard on the wall`);
+    await p.move(b.x + 90, b.y + 100);
+    await p.settle(300);
+    check(await outline(), `${tag}: back with Select`);
+  });
+
+  // 6. the first-run tip is over the pencil's options
+  await qa('6-tip', PAGE, async (p, t, m, tag) => {
+    await m.focus();
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await p.settle(400);
+    const gap = await p.guest('const tip = doc.querySelector(".dc-arrange-hint:not(.dc-floor-hint)"); tip.dataset.shown = "true"; await new Promise((done) => setTimeout(done, 400)); const row = doc.querySelector(".dc-tool-row .dc-wb-format").getBoundingClientRect(); return Math.round(row.top - tip.getBoundingClientRect().bottom)'.replace(/^/, 'return (async () => { ').replace(/$/, ' })()'));
+    check(gap >= 4 && gap < 40, `${tag}: the tip is just above the pencil's options (${gap})`);
+    await p.shot(tag);
+  });
+
+  // 7. a new table on the rail
+  for (const theme of ['dark', 'light'])
+    await qa('7-table', RAIL, async (p, t, m, tag) => {
+      const b = await t.board(0);
+      await m.focus();
+      await p.key('T', { shift: true, code: 'KeyT' });
+      await p.clickAt(b.x + b.w * 0.5, b.y + b.h * 0.4);
+      await p.settle(900);
+      await p.shot(tag);
+      const [table] = await t.items();
+      const { s } = await t.camera();
+      check(table.w * s >= 220, `${tag}: the new table is big enough to use (${Math.round(table.w * s)} px)`);
+      const left = await m.screen(table.x, table.y);
+      const right = await m.screen(table.x + table.w, table.y + table.h);
+      check(left.x >= wallLeft(await p.rect('.dc-wall')) && right.x <= 320, `${tag}: and whole on the rail`);
+      await p.key('Escape');
+      await p.key('Escape');
+      await p.settle(400);
+      const under = await p.guest(`const out = []; for (const n of doc.querySelectorAll('.dc-draw-layer :is(.dc-wb-table-options, .dc-wb-table-fill, .dc-wb-table-grip)')) { const r = n.getBoundingClientRect(); if (r.width === 0) continue; const hit = doc.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (!n.contains(hit)) out.push(n.className + ' under ' + (hit?.className ?? 'nothing')); } return out`);
+      check(under.length === 0, `${tag}: nothing covers its buttons (${under.join(', ')})`);
+      await p.shot(`${tag}-picked`);
+    }, theme);
+
+  // 8. a copy of an arrow is a drawing
+  await qa('8-copy', PAGE, async (p, t, m, tag) => {
+    const a = await t.board(0), b = await t.board(1);
+    const from = await m.world(a.x + a.w * 0.7, a.y + a.h * 0.55), to = await m.world(b.x + b.w * 0.3, b.y + b.h * 0.55);
+    await m.write([{ id: 'c1', type: 'connector', from, to, color: 'terracotta' }]);
+    await p.settle(600);
+    const layout = await t.layout();
+    const mid = await m.screen(from.x + 60, from.y);
+    await p.clickAt(mid.x, mid.y);
+    await p.settle(300);
+    await p.key('d', { ctrl: true, code: 'KeyD' });
+    await checkSoon(async () => (await t.items()).length === 2, `${tag}: Ctrl+D copies the arrow`);
+    await p.guest('const data = new DataTransfer(); const el = doc.querySelector(".dc-draw-layer .dc-wb-surface") ?? doc.querySelector(".dc-wall"); for (const type of ["copy", "paste"]) el.dispatchEvent(new ClipboardEvent(type, { clipboardData: data, bubbles: true, cancelable: true })); return true');
+    await checkSoon(async () => (await t.items()).length === 3, `${tag}: and so does a paste`);
+    check((await t.layout()) === layout, `${tag}: the canvas's own arrows are as they were`);
+  });
+
+  // 9. an old version shows its own drawings
+  for (const [size, theme] of [[PAGE, 'dark'], [PAGE, 'light'], [sizes[1], 'dark']])
+    await qa('9-version', size, async (p, t, m, tag) => {
+      const b = await t.board(0);
+      const at = await m.world(b.x + b.w * 0.2, b.y + b.h * 0.4);
+      const old = JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: 'main', title: 'Main', items: [words(at, 'Old words')] }] });
+      await p.guest(`for (const vid of ['v1', 'v2', 'v4', 'v5']) win.__dcFake.drawings.atVersion(${q(SLUG)}, vid, ${q(old)}); return true`);
+      await m.write([words(at, 'Words now')]);
+      await p.settle(500);
+      const now = await p.guest(`return win.__dcFake.drawings.text(${q(SLUG)})`);
+      const drawn = () => p.guest('const n = doc.querySelector(".dc-draw-layer"); return getComputedStyle(n).visibility === "hidden" ? "" : [...n.querySelectorAll(".dc-wb-a11y [aria-label]")].map((one) => one.getAttribute("aria-label")).join(" ")');
+      if (size.surface === 'panel') await p.click('.dc-compact-actions .dc-versions-btn');
+      else await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Versions' });
+      await p.waitFor('return !!doc.querySelector(".dc-version")', 'the versions list');
+      await p.click('.dc-version .oc-sdk-btn', { text: 'View', nth: 1 });
+      await p.waitFor('return !!doc.querySelector(".dc-viewing")', 'the viewing banner');
+      await p.settle(800);
+      check((await drawn()).includes('Old words') && !(await drawn()).includes('Words now'), `${tag}: an old version shows its own drawings (${await m.text('.dc-viewing-text')}: ${await drawn()})`);
+      check(!(await t.shown('.dc-tool-row .dc-wb-notice')), `${tag}: no notice offers to change the drawings out of sight`);
+      const press = await m.screen(at.x + 30, at.y + 20);
+      await p.clickAt(press.x, press.y);
+      await m.double(press);
+      await p.key('Delete');
+      await p.settle(500);
+      check(!(await t.shown('.dc-wb-editor')) && !(await t.shown('.dc-tool-row .dc-wb-format')), `${tag}: and they can't be picked or typed in`);
+      check((await p.guest(`return win.__dcFake.drawings.text(${q(SLUG)})`)) === now, `${tag}: the drawings now are untouched`);
+      await p.shot(tag);
+      await p.click('.dc-viewing .oc-sdk-btn', { text: 'Back to current' });
+      await p.settle(600);
+      check((await drawn()).includes('Words now') && !(await drawn()).includes('Old words'), `${tag}: back on the current design`);
+    }, theme);
 
   // ------------------------------------------------------------------------------------------ an older service
   if (!only || only.test('older')) {

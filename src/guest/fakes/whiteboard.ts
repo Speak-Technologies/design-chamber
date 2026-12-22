@@ -35,7 +35,7 @@ export type FakeBoardFile = {
   file: string;
   routes: { read: RouteKey; chunk: RouteKey; patch: RouteKey };
   /** The text now, or null when there is no file; fails for a slug the routes refuse. */
-  textOf(slug: string): string | null;
+  textOf(slug: string, version?: string): string | null;
   setText(slug: string, text: string): void;
   /** What a missing file reads as and is first saved on; null for "not written yet". */
   empty: string | null;
@@ -52,11 +52,12 @@ const bytesOf = (text: string): number => new TextEncoder().encode(text).byteLen
 export const registerBoardFile = (fake: FakeLane, spec: FakeBoardFile): void => {
   const { routes, words } = spec;
   const memo = new Map<string, { digest: string; answer: BoardPatchResponse }>();
-  const textOf = (slug: string): string | null => spec.textOf(slug) ?? spec.empty;
+  // An old version without the file has none; only the live file starts as an empty one.
+  const textOf = (slug: string, version?: string): string | null => (version === undefined ? (spec.textOf(slug) ?? spec.empty) : spec.textOf(slug, version));
 
   fake.on(routes.read, ({ params, query }): BoardReadResponse => {
     if (query.fallback !== undefined && query.fallback !== 'last-good') fake.fail('bad-request', 'The fallback can only be "last-good".');
-    const text = textOf(params.slug ?? '');
+    const text = textOf(params.slug ?? '', query.version);
     const base = { sha: null, bytes: 0, text: null, chunk: null, problems: [], lastGood: null, media: { bytes: 0, files: 0 }, comments: [] };
     if (text === null) return { ...base, state: 'missing' };
     const bytes = bytesOf(text);
@@ -74,7 +75,7 @@ export const registerBoardFile = (fake: FakeLane, spec: FakeBoardFile): void => 
   });
 
   fake.on(routes.chunk, ({ params, query }): string => {
-    const text = textOf(params.slug ?? '');
+    const text = textOf(params.slug ?? '', query.version);
     if (!SHA256_PATTERN.test(query.key ?? '')) fake.fail('bad-request', 'That is not a board key.');
     if (!/^[0-9]{1,9}$/.test(query.n ?? '')) fake.fail('bad-request', 'That is not a chunk number.');
     if (text === null || sha256Hex(text) !== query.key || query.n !== '0') return fake.fail('stale', words.chunkStale);

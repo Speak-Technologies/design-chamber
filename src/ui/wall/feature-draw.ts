@@ -64,8 +64,8 @@ export const mount: FeatureMount = (ctx) => {
       paint();
     },
     swapShape: (choice) => layer?.tools.swapShape(choice),
-    undo: () => layer?.doc.undo(),
-    redo: () => layer?.doc.redo(),
+    undo: () => layer?.undo(),
+    redo: () => layer?.redo(),
     applyOps: (ops, label) => layer?.commit(ops, label),
     applyStyle: (patch) => layer?.tools.applyStyle(patch),
     editLabel: (id) => layer?.tools.activate(id),
@@ -164,7 +164,12 @@ export const mount: FeatureMount = (ctx) => {
     popupHost: () => ctx.actions.host,
     set: full,
     // What else floats at the bottom of the wall (the minimap, the hints) keeps clear of the row.
-    onSize: () => (design ?? wall.el.parentElement)?.style.setProperty('--dc-tool-row', `${Math.round(row?.height() ?? 0)}px`),
+    onSize: () => {
+      const { style } = design ?? wall.el;
+      style.setProperty('--dc-tool-row', `${Math.round(row?.height() ?? 0)}px`);
+      // With the options and the notices above the tools, for what sits in the middle of the wall.
+      style.setProperty('--dc-tool-row-all', `${Math.round(row?.fullHeight() ?? 0)}px`);
+    },
   });
   const bar = row;
   ctx.slots.overlay.append(bar.el);
@@ -179,7 +184,7 @@ export const mount: FeatureMount = (ctx) => {
     askButton: () => bar.askButton(),
     rowHeight: () => bar.height(),
   });
-  const stopUndo = undoSlotFor(wall).drawings({ last: () => drawings.doc.lastStep()?.ops ?? null, undo: () => void drawings.doc.undo() });
+  const stopUndo = undoSlotFor(wall).drawings({ last: () => drawings.doc.lastStep()?.ops ?? null, undo: () => drawings.undo() });
 
   // The row's letters, wherever the keyboard is on the canvas but in a field. First in line: Shift+P is the pencil, not Present.
   const onKey = (event: KeyboardEvent): void => {
@@ -189,7 +194,14 @@ export const mount: FeatureMount = (ctx) => {
       if (!drawings.doc.state().canRedo) return;
       event.preventDefault();
       event.stopPropagation();
-      drawings.doc.redo();
+      drawings.redo();
+      return;
+    }
+    // The keyboard may still be on the wall when a letter turned a tool on: Escape puts it away from there too.
+    if (event.key === 'Escape' && drawings.tool() !== 'select' && drawings.tool() !== 'hand' && event.target === wall.el) {
+      event.preventDefault();
+      event.stopPropagation();
+      drawings.setTool('select');
       return;
     }
     const action = canvasKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, repeat: event.repeat });
@@ -221,5 +233,6 @@ export const mount: FeatureMount = (ctx) => {
     // A nudge still waiting for its pause goes out now, while the free canvas feature still listens.
     notes.flush();
     (design ?? wall.el.parentElement)?.style.removeProperty('--dc-tool-row');
+    design?.style.removeProperty('--dc-tool-row-all');
   };
 };

@@ -17,7 +17,7 @@ import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
 import { stickerTiles } from '../../model/board/sticker-model.ts';
 import { newEmojiOps } from '../../model/board/emoji-model.ts';
 import { newWidgetOps, WIDGET_WORDS } from '../../model/board/widget-model.ts';
-import { centerOf, roundUnit, type Point } from '../../model/board/geometry.ts';
+import { centerOf, roundUnit, type Box, type Point } from '../../model/board/geometry.ts';
 import { pageTopicIds, remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import { newItemOps, pageTaken, type ToolItem } from '../../model/board/tools/create.ts';
 import { deleteOps, duplicateOps } from '../../model/board/tools/item-ops.ts';
@@ -91,6 +91,8 @@ export type BoardToolsDeps = {
   say?: (text: string, tone: 'info' | 'warning') => void;
   /** The agent removed the table whose cell was being typed in. */
   onTableGone?: (was: TableWas, kept: KeptWords, words: string) => void;
+  /** A new table is on the board and its first cell is about to open. */
+  onTablePlaced?: (frame: Box) => void;
   /** A touch screen: bigger grips and buttons on a table. */
   coarse?: boolean;
   /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
@@ -347,6 +349,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     say: (text, tone) => deps.say?.(text, tone),
     ...(deps.announce ? { announce: deps.announce } : {}),
     ...(deps.onTableGone ? { onGone: deps.onTableGone } : {}),
+    ...(deps.onTablePlaced ? { onPlaced: deps.onTablePlaced } : {}),
     ...(deps.popupHost ? { popupHost: deps.popupHost } : {}),
     look: () => sceneLook(),
     coarse: deps.coarse === true,

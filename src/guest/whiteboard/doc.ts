@@ -166,6 +166,8 @@ export type BoardDoc = {
   redo(): boolean;
   /** The newest step Undo would take back (its words and ops), without taking it; null when there is none. */
   lastStep(): { label: string; ops: readonly BoardOp[] } | null;
+  /** The page the next Undo or Redo changes something on; null when there is no step, or its items are gone. */
+  stepPage(which: 'undo' | 'redo'): string | null;
   /** Put the user's values back for one clash of a notice, or for all of them (`itemId` null). One undo step. */
   useMine(noticeId: string, itemId: string | null): ApplyOutcome;
   /** Re-add what the agent removed under the user's edit (the removed clashes of a notice). One undo step. */
@@ -303,6 +305,17 @@ type Flight = { request: BoardPatchRequest; txs: Set<string> };
  * timer and listener and sends one save of what is not saved yet (`closingSave`); a request still on its way is left to
  * finish and its answer is ignored.
  */
+/** The page a step changes something on: the one it names, else the one its item is on now. */
+const pageOfOps = (board: BoardFile, ops: readonly BoardOp[]): string | null => {
+  for (const op of ops) if (op.op === 'add' || op.op === 'move-to-page') return op.page;
+  for (const op of ops) {
+    const id = 'map' in op ? op.map : 'id' in op ? op.id : null;
+    const page = id === null ? undefined : board.pages.find((each) => each.id === id || each.items.some((item) => item.id === id));
+    if (page !== undefined) return page.id;
+  }
+  return null;
+};
+
 export const openBoardDoc = (service: ServiceClient, slug: string, options: BoardDocOptions = {}): BoardDoc => {
   const writer = isWriterId(options.writer) ? options.writer : newWriterId();
   const timers = options.timers ?? defaultTimers;
@@ -1298,6 +1311,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     lastStep: () => {
       const entry = editable() ? undoStack.peekUndo() : null;
       return entry === null ? null : { label: entry.label, ops: entry.forward };
+    },
+    stepPage: (which) => {
+      const entry = !editable() ? null : which === 'undo' ? undoStack.peekUndo() : undoStack.peekRedo();
+      return entry === null || current === null ? null : pageOfOps(current, [...entry.forward, ...entry.inverse]);
     },
     useMine: (noticeId, itemId) => useClashes(noticeId, (clash) => itemId === null || clash.id === itemId, 'Use mine'),
     putBack: (noticeId) => useClashes(noticeId, (clash) => clash.kind === 'removed' || clash.kind === 'page-removed', 'Put back'),

@@ -1193,8 +1193,8 @@ route first checks that the folder is a canvas this build knows: a page, another
 
 | Method & path | Request | Response |
 |---|---|---|
-| `GET /designs/:slug/drawings` | `?fallback=last-good` | `BoardReadResponse`; no file yet answers `state:"ok"` with an empty board and its sha; `comments` is always empty |
-| `GET /designs/:slug/drawings/chunk` | `RenderChunkQuery` | `RenderChunkResponse`; 409 `stale` when the key was evicted |
+| `GET /designs/:slug/drawings` | `?fallback=last-good`, or `?version=<vid>` for what that version held (`missing` when it had none; read only) | `BoardReadResponse`; no file yet answers `state:"ok"` with an empty board and its sha; `comments` is always empty |
+| `GET /designs/:slug/drawings/chunk` | `RenderChunkQuery`, with the same `version` when the read had one | `RenderChunkResponse`; 409 `stale` when the key was evicted |
 | `POST /designs/:slug/drawings/patch` | `BoardPatchBody` | `BoardPatchResponse`; the board patch's rules and refusals, then `checkDrawingOps`: a type, wall or place that isn't allowed, or more items than the file holds, is 422 `invalid` and nothing is written |
 
 `DesignSummary.pending` = no entry/screen file exists yet. Thumbnail `key` = sha256 of the render

@@ -7,24 +7,26 @@
 // on a canvas, never put in the page as HTML.
 
 import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, readPaste, writeCopy } from '../../guest/whiteboard/clipboard.ts';
-import type { BoardDoc, BoardDocState } from '../../guest/whiteboard/doc.ts';
+import type { BoardDoc } from '../../guest/whiteboard/doc.ts';
 import type { TypedWords } from '../../guest/whiteboard/draft.ts';
-import { ensureWallPage, openDrawingsDoc } from '../../guest/drawings/source.ts';
-import type { BoardItem, BoardOp, BoardPage } from '../../shared/board/schema.ts';
+import { ensureWallPage, openDrawingsDoc, readDrawingsVersion } from '../../guest/drawings/source.ts';
+import type { BoardFile, BoardItem, BoardOp, BoardPage } from '../../shared/board/schema.ts';
 import { drawingsForWall } from '../../shared/drawings.ts';
 import { h } from '../components/dom.ts';
 import { currentDevice } from '../components/device.ts';
 import { client, feed } from '../guest.ts';
 import { arrowEnds, boxPicks, CANVAS_DRAW, CANVAS_STYLE, DRAWING_TOOLS, isNoteTool, type ArrowEndSpec, type NoteTool } from '../model/canvas-tools-model.ts';
 import { toolGate } from '../model/board/tools/allowed.ts';
+import { revealCamera, type RevealArea } from '../model/board/text/edit-box.ts';
 import { mountA11yTree } from '../whiteboard/a11y-tree.ts';
 import type { ChromeNotice, ConnectorChoice, ShapeChoice, ToolId } from '../whiteboard/chrome/port.ts';
 import { hostDrafts } from '../whiteboard/editor/board-editor.ts';
-import { boardTaken, capRefusal, madeOnly, putBackPlan, removedItemLabel } from '../whiteboard/editor/editor-model.ts';
+import { boardTaken, capRefusal, madeOnly, putBackFailedSentence, putBackPlan, removedItemLabel } from '../whiteboard/editor/editor-model.ts';
 import { isTyping } from '../whiteboard/input/pointer-input.ts';
 import { createBoardView } from '../whiteboard/render/board-surface.ts';
 import type { BoardTool, BoardView } from '../whiteboard/render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../whiteboard/tools/board-tools.ts';
+import { ADD_CONNECTOR } from '../whiteboard/tools/connector-tool.ts';
 import type { KeptWords } from '../whiteboard/text-editor/text-editor.ts';
 import type { ViewContext } from './view-context.ts';
 
@@ -37,8 +39,15 @@ const CLICK_PX = 4;
 /** On the rail typing starts at this zoom or closer, so the words can be read. */
 const TYPING_SCALE_MIN = 0.5;
 const KEEP_TYPED_MS = 500;
-const LEAVE_WAIT_MS = 4000;
+/** A new table on the rail is brought up to the wall's width, less this on each side for its handles. */
+const TABLE_SIDE_PX = 32;
+/** Room above it for its own buttons. */
+const TABLE_ROOM_PX = 44;
 const FULL = 'This canvas holds as many drawings as it can.';
+const UNDO_IN_PLAY = 'Drawings are hidden in Play. Switch to Edit to undo or redo them.';
+const LEAVE_WAIT_MS = 4000;
+const LEAVE_UNSAVED = 'Your last drawings aren’t saved yet. They’re kept on this computer and saved when you open the canvas again.';
+const LEAVE_WORDS = 'What you typed can’t be put back yet, and leaving the canvas loses it. Make room and put it back, or leave again to go without it.';
 const NOT_HERE = 'Only text, shapes, arrows, tables and pencil lines can be pasted on a canvas.';
 
 export type DrawingLayerOptions = {
@@ -71,8 +80,9 @@ export type DrawingLayer = {
   notices: () => readonly ChromeNotice[];
   putBack: (noticeId: string) => void;
   dismiss: (noticeId: string) => void;
-  /** Close the open field with its words, and save. */
-  settle: () => Promise<void>;
+  /** The newest step, on the wall it was made on: that wall opens first, so the change is seen. Nothing while the drawings are hidden. */
+  undo: () => void;
+  redo: () => void;
   dispose: () => void;
 };
 
@@ -101,22 +111,48 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     const view = ctx.walls.view();
     return view?.walls.find((one) => one.id === view.open) ?? null;
   };
-  /** In Play the design works like the real thing, and an old version is of the screens: neither shows drawings. */
+  /** The drawings now are not on show: Play is the design alone, and an old version shows its own. */
   const hidden = (): boolean => wall.el.dataset.mode === 'play' || ctx.viewing() !== null;
   const readOnly = (): boolean => {
     const state = doc.state();
-    return !editable || hidden() || state.phase !== 'ready' || state.readOnlyReason !== null;
+    return !editable || (hidden() && !closing) || state.phase !== 'ready' || state.readOnlyReason !== null;
   };
+
+  /** The open field is being closed because the drawings went out of sight: its words still save. */
+  let closing = false;
 
   /** A wall nobody has drawn on has no page in the file yet. */
   let blank: BoardPage | null = null;
-  const pageNow = (state: BoardDocState): BoardPage | null => {
+  const pageOf = (board: BoardFile | null): BoardPage | null => {
     const open = wallNow();
     if (open === null) return null;
-    const found = state.board === null ? null : drawingsForWall(state.board, open.id);
+    const found = board === null ? null : drawingsForWall(board, open.id);
     if (found !== null) return found;
     if (blank?.id !== open.id) blank = { id: open.id, title: open.name, items: [] };
     return blank;
+  };
+
+  /** The old version on show and its drawings: null while they are read, and when they can't be. Comparing shows two designs at once, so neither's. */
+  let old: { id: string; board: BoardFile | null } | null = null;
+  const readOld = (): void => {
+    const viewing = ctx.viewing();
+    if (viewing === null || viewing.compare) {
+      old = null;
+      return;
+    }
+    if (old?.id === viewing.id) return;
+    const asked: { id: string; board: BoardFile | null } = { id: viewing.id, board: null };
+    old = asked;
+    // An older service has no drawings at all, so no version of them either.
+    if (available() === false) return;
+    readDrawingsVersion(client, ctx.slug, viewing.id).then(
+      (board) => {
+        if (old !== asked || !live()) return;
+        asked.board = board;
+        sync();
+      },
+      (error: unknown) => old === asked && live() && say(error instanceof Error ? error.message : String(error)),
+    );
   };
 
   let taken: { board: unknown; has: (id: string) => boolean } | null = null;
@@ -141,9 +177,11 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
 
   const commit = (ops: BoardOp[], label: string): boolean => {
     if (ops.length === 0) return true;
-    if (asCanvasArrow(ops)) return true;
     const open = wallNow();
-    if (open === null) return false;
+    return open !== null && commitOn(open, ops, label);
+  };
+
+  const commitOn = (open: { id: string; name: string }, ops: BoardOp[], label: string): boolean => {
     const page = ensureWallPage(doc, open);
     if (!page.ok) {
       say(page.message);
@@ -258,17 +296,45 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
   /** Items the agent removed while the user typed in them: the words wait in a notice. */
   const waiting = new Map<string, { page: string; item: BoardItem; index: number; kept: KeptWords | undefined; words: string }>();
   let serial = 0;
+  let leaveHeld = false;
   let editingWas: { page: string; item: BoardItem; index: number } | null = null;
   const waitFor = (entry: { page: string; item: BoardItem; index: number; kept: KeptWords | undefined; words: string }): void => {
     serial += 1;
+    // New words: a leave is held once for them too.
+    leaveHeld = false;
     waiting.set(`drawing-${serial}`, entry);
     options.onChange();
+  };
+
+  type Waiting = NonNullable<ReturnType<typeof waiting.get>>;
+  /** Put a waiting item back with what was typed in it, on the wall it came from (the open one when that is gone). Its new id, or why not. */
+  const tryPutBack = (entry: Waiting): { ok: true; id: string; wall: string } | { ok: false; message: string } => {
+    const failed = { ok: false as const, message: putBackFailedSentence(removedItemLabel(entry.item.type)) };
+    const { board, phase, readOnlyReason } = doc.state();
+    const home = ctx.walls.view()?.walls.find((one) => one.id === entry.page) ?? wallNow();
+    if (board === null || phase !== 'ready' || readOnlyReason !== null || home === null) return failed;
+    const page = ensureWallPage(doc, home);
+    if (!page.ok) return page;
+    const plan = putBackPlan(doc.state().board, home.id, entry, entry.kept);
+    if (!plan.ok) return plan;
+    const outcome = doc.apply(plan.ops, 'Put back');
+    return outcome.ok && outcome.changed ? { ok: true, id: plan.id, wall: home.id } : outcome.ok ? failed : outcome;
+  };
+  const putAllBack = (): void => {
+    for (const [id, entry] of [...waiting]) if (tryPutBack(entry).ok) waiting.delete(id);
+  };
+
+  /** What the row covers and the size of the wall, for something that must show whole. */
+  const clearArea = (): RevealArea | null => {
+    const { width, height } = wall.size();
+    return width === 0 ? null : { w: width, h: height, top: 0, right: 0, bottom: options.covered(), left: 0 };
   };
 
   const tools = createBoardTools({
     view: { ...view, setTool: (tool) => view.setTool(typeof tool === 'object' && tool.id === 'connector' ? clickArrow(tool) : tool) },
     board: () => doc.state().board,
-    commit,
+    // Only an arrow drawn just now can become the canvas's own: a copy or a paste of a drawing stays a drawing.
+    commit: (ops, label) => (label === ADD_CONNECTOR && asCanvasArrow(ops)) || commit(ops, label),
     taken: isTaken,
     gridOn: () => false,
     readOnly,
@@ -282,14 +348,29 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
       if (tool === 'shape' && option !== 'connector' && option !== 'line') shape = option;
       placing = null;
       wall.setPanTool(tool === 'hand');
-      if (live()) options.onChange();
+      if (live()) {
+        markBusy();
+        options.onChange();
+      }
     },
     onAsk: () => options.onAsk(),
     reveal: () => {
-      const { width, height } = wall.size();
-      return width === 0 ? null : { area: { w: width, h: height, top: 0, right: 0, bottom: options.covered(), left: 0 }, minScale: ctx.surface === 'panel' ? TYPING_SCALE_MIN : 0 };
+      const area = clearArea();
+      return area === null ? null : { area, minScale: ctx.surface === 'panel' ? TYPING_SCALE_MIN : 0 };
     },
-    onTyping: options.onTyping,
+    // On the rail a whole canvas is small: a new table is brought up close, or its cells and handles are too small to use.
+    onTablePlaced: (frame) => {
+      const area = clearArea();
+      if (ctx.surface !== 'panel' || area === null) return;
+      const scale = Math.max(view.camera().scale, Math.min(1, (area.w - TABLE_SIDE_PX * 2) / frame.w));
+      const side = TABLE_SIDE_PX / scale;
+      const next = revealCamera(view.camera(), { ...frame, x: frame.x - side, w: frame.w + side * 2 }, area, scale, TABLE_ROOM_PX);
+      if (next !== null) view.setCamera(next, { animate: true });
+    },
+    onTyping: (on) => {
+      if (live()) markBusy();
+      options.onTyping(on);
+    },
     onEditorClose: (id, reason, kept, words) => {
       const was = editingWas;
       editingWas = null;
@@ -305,6 +386,12 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     say,
     coarse: currentDevice().coarse,
   });
+
+  /** With a tool on, or words being typed, the comment outline doesn't follow the mouse (hit-controller.ts, canvas-tools.css). */
+  const markBusy = (): void => {
+    const busy = placing !== null || (tools.tool() !== 'select' && tools.tool() !== 'hand') || tools.editor.isOpen();
+    wall.el.toggleAttribute('data-drawing', busy);
+  };
 
   const setTool = (id: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
     if (!editable && id !== 'select' && id !== 'hand') return;
@@ -324,6 +411,7 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
       view.setSelection([]);
       placing = id;
       view.setTool(placeTool(id));
+      markBusy();
       options.onChange();
       return;
     }
@@ -356,22 +444,47 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     return phase === 'loading' ? null : phase !== 'failed';
   };
 
-  /** Keep the item being typed in as it was last on the wall, in case the agent takes it away. */
+  let shown: { page: BoardPage; readOnly: boolean } | null = null;
+
+  /** Keep the item being typed in: from the new page while it is there, else as it was last on the wall, before the agent took it away. */
   const rememberEditing = (page: BoardPage): void => {
     const id = tools.editor.isOpen() ? tools.editor.editingId() : null;
     if (id === null) return;
-    const index = page.items.findIndex((item) => item.id === id);
-    const item = page.items[index];
-    if (item !== undefined) editingWas = { page: page.id, item, index };
+    for (const from of [page, shown?.page]) {
+      const index = from?.items.findIndex((item) => item.id === id) ?? -1;
+      const item = from?.items[index];
+      if (from === undefined || item === undefined) continue;
+      editingWas = { page: from.id, item, index };
+      return;
+    }
   };
 
-  let shown: { page: BoardPage; readOnly: boolean } | null = null;
+  /** Every open field closes with its words kept, also when the drawings were hidden a moment ago. */
+  const closeFields = (): void => {
+    closing = true;
+    try {
+      if (tools.editor.isOpen()) tools.editor.close('commit');
+      const field = host.ownerDocument.activeElement;
+      if (field instanceof HTMLElement && host.contains(field) && isTyping(field)) field.blur();
+    } finally {
+      closing = false;
+    }
+  };
+
+  let wasHidden = false;
   const sync = (): void => {
     if (disposed) return;
-    const page = pageNow(doc.state());
-    const locked = readOnly();
     const off = hidden();
-    host.toggleAttribute('data-off', off);
+    if (off !== wasHidden) {
+      wasHidden = off;
+      if (off) closeFields();
+    }
+    readOld();
+    const viewing = ctx.viewing() !== null;
+    // An old version has its own drawings or none: an empty page while they are read.
+    const page = pageOf(viewing ? (old?.board ?? null) : doc.state().board);
+    const locked = readOnly();
+    host.toggleAttribute('data-off', off && !viewing);
     if (page !== null && (shown === null || shown.page !== page || shown.readOnly !== locked)) {
       const other = shown !== null && shown.page.id !== page.id;
       if (other && tools.editor.isOpen()) tools.editor.close('commit');
@@ -513,11 +626,43 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     cleanups.push(() => void (keep !== null && clearTimeout(keep)));
   }
 
-  const settle = async (): Promise<void> => {
-    if (tools.editor.isOpen()) tools.editor.close('commit');
-    const field = document.activeElement;
-    if (field instanceof HTMLElement && host.contains(field)) field.blur();
-    if (doc.state().pending > 0) await Promise.race([doc.flush(), new Promise((done) => setTimeout(done, LEAVE_WAIT_MS))]);
+  if (editable)
+    cleanups.push(
+      ctx.onBeforeLeave(async () => {
+        closeFields();
+        // Words typed into drawings the agent removed live only in this view: they go back on the wall before it closes.
+        putAllBack();
+        // What can't go back: the canvas stays open once, with a sentence, so the words are not lost unseen.
+        if (waiting.size > 0 && !leaveHeld) {
+          leaveHeld = true;
+          options.onChange();
+          say(LEAVE_WORDS);
+          return false;
+        }
+        // The last change goes out before the view closes; what can't is in the draft and saved when the canvas opens again.
+        if (doc.state().pending === 0) return true;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const waited = new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), LEAVE_WAIT_MS);
+        });
+        const saved = await Promise.race([doc.flush(), waited]);
+        clearTimeout(timer);
+        if (!saved) say(LEAVE_UNSAVED);
+        return true;
+      }),
+    );
+
+  const step = (which: 'undo' | 'redo'): void => {
+    const { canUndo, canRedo } = doc.state();
+    if (!(which === 'undo' ? canUndo : canRedo)) return;
+    if (hidden()) {
+      if (ctx.viewing() === null) say(UNDO_IN_PLAY);
+      return;
+    }
+    const at = doc.stepPage(which);
+    if (at !== null && at !== wallNow()?.id && ctx.walls.view()?.walls.some((one) => one.id === at) === true) ctx.walls.switchTo(at);
+    if (which === 'undo') doc.undo();
+    else doc.redo();
   };
 
   sync();
@@ -541,23 +686,25 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
         if (!outcome.ok) say(outcome.message);
         return;
       }
-      const plan = readOnly() ? null : putBackPlan(doc.state().board, wallNow()?.id ?? null, entry, entry.kept);
-      if (plan === null || !plan.ok) {
-        say(plan?.message ?? 'Drawings can’t be changed right now.');
+      const back = tryPutBack(entry);
+      if (!back.ok) {
+        say(back.message);
         return;
       }
-      if (!commit(plan.ops, 'Put back')) return;
       waiting.delete(id);
-      view.setSelection([plan.id]);
+      if (!hidden() && back.wall === wallNow()?.id) view.setSelection([back.id]);
       options.onChange();
     },
     dismiss: (id) => {
       if (waiting.delete(id)) options.onChange();
       else doc.dismissNotice(id);
     },
-    settle,
+    undo: () => step('undo'),
+    redo: () => step('redo'),
     dispose: () => {
-      if (tools.editor.isOpen()) tools.editor.close('commit');
+      // The view can close without asking (the design is gone, another list): the same as a leave, with nobody to hold it.
+      closeFields();
+      putAllBack();
       disposed = true;
       for (const cleanup of cleanups) cleanup();
       a11y.dispose();

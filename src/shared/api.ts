@@ -1346,6 +1346,9 @@ export type CodeChangedResponse = { changed: boolean; project: string | null; fi
 export type BoardProblem = { level: 'error' | 'warning'; code: string; message: string; id: string | null; line: number | null };
 /** `GET /whiteboards/:slug/board`: `fallback: 'last-good'` also looks for the newest version whose board.json parses. */
 export type BoardReadQuery = { fallback?: 'last-good' };
+/** A canvas's drawings: `version` reads what the file held in that version (`missing` when it had none) instead of the file now. */
+export type DrawingsReadQuery = BoardReadQuery & { version?: string };
+export type DrawingsChunkQuery = RenderChunkQuery & { version?: string };
 export type BoardReadResponse = {
   state: 'ok' | 'missing' | 'invalid' | 'newer' | 'too-large' | 'link';
   /** sha256 of the bytes read; the `base` of the next patch. */
@@ -1877,8 +1880,8 @@ export interface ApiRoutes {
 
   // ---- Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T) ----
   // The whiteboard's own shapes over `<design>/drawings.json`: no file yet answers an empty board and its sha.
-  'GET /designs/:slug/drawings': Route<BoardReadQuery, undefined, BoardReadResponse>;
-  'GET /designs/:slug/drawings/chunk': Route<RenderChunkQuery, undefined, RenderChunkResponse>;
+  'GET /designs/:slug/drawings': Route<DrawingsReadQuery, undefined, BoardReadResponse>;
+  'GET /designs/:slug/drawings/chunk': Route<DrawingsChunkQuery, undefined, RenderChunkResponse>;
   'POST /designs/:slug/drawings/patch': Route<NoQuery, BoardPatchBody, BoardPatchResponse>;
 }
 

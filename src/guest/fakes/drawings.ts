@@ -13,6 +13,8 @@ import type { FakeLane } from './lane.ts';
 import { registerBoardFile } from './whiteboard.ts';
 
 export type DrawingsFakes = {
+  /** What drawings.json held when a version was taken; null: the version has none. */
+  atVersion(slug: string, vid: string, text: string | null): void;
   /** The agent writes drawings.json: the text is replaced as it is (valid or not) and a plain `files` event follows. */
   agentWrite(slug: string, text: string): void;
   /** The service starts again: what the files held before is forgotten. */
@@ -30,13 +32,15 @@ export const register = (fake: FakeLane): DrawingsFakes => {
   };
 
   const halfWritten = new Set<string>();
+  const versions = new Map<string, string | null>();
   const STALE = 'The drawings changed since your last save. Your changes are kept and saved on top of them.';
 
   registerBoardFile(fake, {
     file: DRAWINGS_FILE,
     routes: { read: 'GET /designs/:slug/drawings', chunk: 'GET /designs/:slug/drawings/chunk', patch: 'POST /designs/:slug/drawings/patch' },
-    textOf: (slug) => {
+    textOf: (slug, version) => {
       const entry = fake.get(slug);
+      if (version !== undefined) return versions.get(`${slug}\0${version}`) ?? null;
       return entry.design.kind === 'canvas' ? (entry.files[DRAWINGS_FILE] ?? null) : fake.fail('conflict', 'Only a canvas can be drawn on.');
     },
     setText: (slug, text) => {
@@ -65,6 +69,7 @@ export const register = (fake: FakeLane): DrawingsFakes => {
   });
 
   return {
+    atVersion: (slug, vid, text) => void versions.set(`${slug}\0${vid}`, text),
     forgetHeld: () => held.clear(),
     designHalfWritten: (slug, on) => void (on ? halfWritten.add(slug) : halfWritten.delete(slug)),
     agentWrite: (slug, text) => {

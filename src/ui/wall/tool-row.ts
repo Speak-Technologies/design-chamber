@@ -25,6 +25,8 @@ export type ToolRow = {
   askButton: () => HTMLElement | null;
   /** Px from the bottom of the wall to the top of the row. */
   height: () => number;
+  /** The same with what stands on top of the tools now: their options, and in the rail the notices. */
+  fullHeight: () => number;
   dispose: () => void;
 };
 
@@ -62,6 +64,8 @@ export const mountToolRow = (options: { surface: 'panel' | 'page'; actions: Chro
     options.onSize();
   });
   sizes.observe(el);
+  // The options come and go over the tools without either changing size.
+  sizes.observe(bottom);
   sizes.observe(toolbar.el);
 
   return {
@@ -87,6 +91,10 @@ export const mountToolRow = (options: { surface: 'panel' | 'page'; actions: Chro
     height: () => {
       const bar = toolbar.el.getBoundingClientRect();
       return bar.height === 0 ? 0 : Math.max(0, el.getBoundingClientRect().bottom - bar.top);
+    },
+    fullHeight: () => {
+      const all = bottom.getBoundingClientRect();
+      return all.height === 0 ? 0 : Math.max(0, el.getBoundingClientRect().bottom - all.top);
     },
     dispose: () => {
       sizes.disconnect();

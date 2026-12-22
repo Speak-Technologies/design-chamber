@@ -424,6 +424,37 @@ test('Restore leaves the drawings on the canvas as they are, whether the version
   assert.equal(await rig.now(), current, 'and neither does the next restore');
 });
 
+test('an old version answers the drawings it had, whole or in chunks, and none when it had none', async (t) => {
+  const rig = await rigOf(t);
+  const versions = ensureVersionsService(rig.ctx);
+  const before = await versions.snapshot('shop', 'manual', { label: 'Before any drawing' });
+  await rig.saved(sha256(EMPTY), [text('d_1', 'First')]);
+  const then = (await rig.now()) ?? '';
+  const first = await versions.snapshot('shop', 'manual', { label: 'First drawing' });
+  await rig.saved(sha256(then), [text('d_2', 'Second')]);
+  const now = await rig.now();
+  assert.ok(before !== null && first !== null);
+  const at = async (vid: string): Promise<BoardReadResponse> => (await rig.call('GET', `/shop/drawings?version=${vid}`)).json as BoardReadResponse;
+  assert.deepEqual([(await at(first.id)).state, (await at(first.id)).text], ['ok', then]);
+  assert.equal((await at(before.id)).state, 'missing');
+  assert.equal((await rig.call('GET', '/shop/drawings?version=..%2f..')).status, 400);
+  assert.equal((await rig.call('GET', '/shop/drawings?version=v999')).status, 404);
+
+  // Too large for one answer: in chunks, cut from the version and never from the file now.
+  const large = serializeBoard({ schema: 'design-chamber/board@1', pages: [{ id: 'main', title: 'Main', items: Array.from({ length: 200 }, (_, i) => ({ id: `d_${i}`, type: 'text', x: i, y: 0, w: 200, h: 40, text: 'é'.repeat(Math.ceil(BOARD_READ_INLINE_BYTES_MAX / 300)) })) }] } as never);
+  await writeFile(rig.file, large);
+  const big = await versions.snapshot('shop', 'manual', { label: 'Many drawings' });
+  await writeFile(rig.file, now ?? '');
+  const read = await at(big?.id ?? '');
+  assert.deepEqual([read.state, read.text, read.chunk?.key], ['ok', null, sha256(large)]);
+  const chunk = async (n: number, key = sha256(large)) => rig.call('GET', `/shop/drawings/chunk?key=${key}&n=${n}&version=${big?.id}`);
+  let whole = '';
+  for (let n = 0; n < (read.chunk?.count ?? 0); n += 1) whole += (await chunk(n)).raw;
+  assert.equal(whole, large);
+  assert.equal((await chunk(0, sha256('other'))).status, 409);
+  assert.equal(await rig.now(), now, 'reading a version changes nothing');
+});
+
 test('Restore brings a version\'s drawings back when the canvas has none, and never replaces a newer build\'s file', async (t) => {
   const rig = await rigOf(t);
   const versions = ensureVersionsService(rig.ctx);

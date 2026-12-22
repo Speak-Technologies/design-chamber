@@ -125,7 +125,7 @@ const MEDIA_SCAN_ENTRIES_MAX = BOARD_MEDIA_FILES_MAX * 3;
 const MEDIA_SCAN_DEPTH_MAX = 4;
 const PROBLEMS_MAX = 50;
 
-const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+export const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 

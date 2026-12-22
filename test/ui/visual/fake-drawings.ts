@@ -15,6 +15,8 @@ export type FakeDrawingsHooks = {
   text: (slug: string) => string | null;
   /** The agent writes drawings.json as it is (valid or not); a `files` event follows. */
   agentWrite: (slug: string, text: string) => void;
+  /** What drawings.json held when a version was taken. */
+  atVersion: (slug: string, vid: string, text: string | null) => void;
   /** design.json now: drawing must leave it as it was. */
   design: (slug: string) => string;
 };
@@ -54,6 +56,6 @@ export const createFakeDrawings = (deps: FakeDrawingsDeps): { handlers: Record<s
   const fakes = register(lane);
   return {
     handlers: Object.fromEntries(routes),
-    hooks: { text: (slug) => get(slug).files[DRAWINGS_FILE] ?? null, agentWrite: fakes.agentWrite, design: (slug) => JSON.stringify(deps.design(slug)) },
+    hooks: { text: (slug) => get(slug).files[DRAWINGS_FILE] ?? null, agentWrite: fakes.agentWrite, atVersion: fakes.atVersion, design: (slug) => JSON.stringify(deps.design(slug)) },
   };
 };
