@@ -1,7 +1,7 @@
 // The whiteboard's check (documentation/specs/phase-4-whiteboard-technical.md AD-26, AD-21; §12 item 18, §13): the
 // `CheckAdapter` the generic engine shell runs in `dc check`, `design_check` and the service's Checks badge, the
 // trusted render of a part, and the parts `dc look` can name. Nothing here uses the editor: the picture is the pure
-// scene builder and the SVG writer, so it works with no OpenChamber window open.
+// scene builder, the exports' page drawing and the SVG writer, so it works with no OpenChamber window open.
 //
 // - static: the folder's design files, board.json read bounded and parsed, the rules of check-rules.ts on the placed,
 //   laid-out model, the media the board names, and the bundled fonts.
@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { LookPart } from '../../shared/artifact-types.ts';
-import { boardFindings, boardModel, boardPlain, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type PlaceFn } from '../../shared/board/check-rules.ts';
+import { boardFindings, boardModel, boardPlain, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type DrawFn, type PlaceFn } from '../../shared/board/check-rules.ts';
 import { BOARD_FACES, type FaceId } from '../../shared/board/fonts/faces.ts';
 import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
@@ -53,6 +53,7 @@ import { resolvePlainTarget } from '../paths.ts';
 import { contentMatches } from '../systems/assets.ts';
 import { isSafeRel } from '../versions-index.ts';
 import { picturesOf } from './export/pictures.ts';
+import { drawPage } from './export/sheets.ts';
 import { createLetterCase, type LetterCase, type ReadNames } from './letter-case.ts';
 
 /** `dc check --screen` / `design_check` `screens` on a board (AD-26). */
@@ -391,6 +392,9 @@ export type WhiteboardCheck = {
   facts: (dir: string) => Promise<{ pages: string[]; items: number } | null>;
 };
 
+/** A page as the exports draw it, so the check, thumbnails and `dc look` show what the editor shows. */
+const asExported: DrawFn = (page, look, textCache) => drawPage(page, look, textCache).scene;
+
 export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardCheck => {
   let memo: Loaded | null = null;
   let darkMemo: { key: string; model: BoardModel } | null = null;
@@ -414,14 +418,14 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
       memo = { ok: false, key, findings: parseFindings(parsed) };
       return memo;
     }
-    const model = boardModel(parsed.board, deps.looks.light, deps.place);
+    const model = boardModel(parsed.board, deps.looks.light, deps.place, asExported);
     memo = { ok: true, key, text: read.text, parsed, model, lineOf: lineIndexOf(read.text) };
     return memo;
   };
 
   /** The same board built with the dark look (a look's `--scheme dark`), once per file state. */
   const darkModel = (loaded: Extract<Loaded, { ok: true }>): BoardModel => {
-    if (darkMemo === null || darkMemo.key !== loaded.key) darkMemo = { key: loaded.key, model: boardModel(loaded.parsed.board, deps.looks.dark, deps.place) };
+    if (darkMemo === null || darkMemo.key !== loaded.key) darkMemo = { key: loaded.key, model: boardModel(loaded.parsed.board, deps.looks.dark, deps.place, asExported) };
     return darkMemo.model;
   };
 

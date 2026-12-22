@@ -624,6 +624,8 @@ exemption and the per-kind cap are unchanged.
 `dc check <board>` and `design_check` look at a whiteboard the same way they look at a canvas, with no
 OpenChamber window open: the pictures come from the board's own scene builder and SVG writer, not from the editor.
 (Spec: `documentation/specs/phase-4-whiteboard-technical.md` AD-26 and AD-5.)
+Each page is drawn the way the exports draw it, mind maps included, so the check pictures, `dc look`, thumbnails
+and exports show the same board, and the findings below measure a map at the size it is drawn.
 
 **The file checks** (no browser needed): `board.json` is read with a 5 MB cap and never through a link, parsed,
 the items without a position are placed the way the editor places them, and text is laid out with the bundled

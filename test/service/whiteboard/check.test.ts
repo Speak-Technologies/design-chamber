@@ -15,13 +15,14 @@ import { describe, test } from 'node:test';
 import { boardFindings, boardModel, lineIndexOf, parseFindings } from '../../../src/shared/board/check-rules.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
-import type { BoardFile, BoardItem } from '../../../src/shared/board/schema.ts';
+import type { BoardFile, BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
 import { parseCheckReportText, parseFindingData, withMessage } from '../../../src/shared/checks.ts';
 import { BOARD_CHECK_PNGS_MAX, CHECK_ARTBOARDS_MAX, LOOK_SCALE_MIN, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
 import type { LookPart } from '../../../src/shared/artifact-types.ts';
 import { CheckUsageError, runTypeCheck, type RunTypeCheckInput } from '../../../src/service/check/engine.ts';
 import { formatBoardCheckText } from '../../../src/service/check/report-text.ts';
 import { BOARD_SCREENS_REFUSAL, checkPart, createWhiteboardCheck } from '../../../src/service/whiteboard/check.ts';
+import { drawPage } from '../../../src/service/whiteboard/export/sheets.ts';
 import { readBoardSection } from '../../../src/service/whiteboard/board-read.ts';
 import { caseVerdictOf } from '../../../src/service/whiteboard/letter-case.ts';
 import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
@@ -370,6 +371,46 @@ describe('the plan', () => {
     assert.equal(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: 'pg_1', region: { x: 0, y: 0, w: -1, h: 10 }, scale: 1, name: 'page' }), null);
     assert.equal(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: 'pg_1', region: { x: 0, y: 0, w: 10, h: 10 }, scale: 2, name: 'page' }), null);
     assert.notEqual(checkPart({ type: 'whiteboard', label: 'x', kind: 'page', page: 'pg_1', region: { x: 0, y: 0, w: 10, h: 10 }, scale: 1, name: 'page' }), null);
+  });
+});
+
+describe('a mind map is drawn as the editor and the exports draw it', () => {
+  const launch = (): BoardFile =>
+    boardOf([
+      // At x 0 the map's left branches reach past its own x: the box is the drawn map's, not a stand-in at x, y.
+      { id: 'mm_1', type: 'mindmap', layout: 'both', x: 0, y: 0, root: { id: 't_root', text: 'Launch', children: [{ id: 't_people', text: 'People' }, { id: 't_product', text: 'Product' }] } },
+      sticky('st_note', 900, -400),
+      { id: 'cn_1', type: 'connector', from: { item: 'st_note' }, to: { item: 'mm_1' } },
+    ]);
+
+  test('the check picture, the thumbnail and dc look hold the topics, the same drawing as an export, and never the stand-in box', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const dir = await writeBoard(tmp, launch());
+    const made = adapter();
+    const { parts } = (await made.check.plan(dir, SIGNAL, null)) as { parts: LookPart[] };
+    const exported = drawPage(launch().pages[0] as BoardPage, LOOKS.light);
+    const map = exported.scene.items.find((node) => node.id === 'mm_1');
+    assert.ok(map !== undefined && map.box.x < 0);
+    for (const part of [parts[0], undefined]) {
+      const { html } = await made.renderTrusted(dir, SIGNAL, part);
+      for (const word of ['Launch', 'People', 'Product']) assert.match(html, new RegExp(`>${word}<`), `${part === undefined ? 'thumbnail' : 'check picture'}: ${word}`);
+      assert.doesNotMatch(html, />Mind map</);
+    }
+    const region = (parts[0] as LookPart).region as { x: number };
+    assert.ok(region.x <= map.box.x, 'the whole map is inside the pictured region');
+    const index = await made.lookIndex(dir, SIGNAL);
+    assert.deepEqual(index?.items.get('mm_1')?.box, map.bounds);
+    assert.deepEqual(index?.items.get('t_people'), { page: index?.pages[0]?.id, box: map.bounds, map: 'mm_1' });
+  });
+
+  test('the findings measure the drawn map: an item on a branch overlaps it', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const drawn = drawPage(launch().pages[0] as BoardPage, LOOKS.light).scene.items.find((node) => node.id === 'mm_1');
+    const box = drawn?.box as { x: number; y: number; w: number; h: number };
+    // Left of the map's own x, where only the drawn map reaches.
+    const dir = await writeBoard(tmp, boardOf([launch().pages[0]?.items[0] as BoardItem, sticky('st_on', box.x, box.y, { w: -box.x, h: box.h })]));
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    assert.deepEqual(findings.find((f) => f.code === 'board-overlap')?.board?.ids, ['mm_1', 'st_on']);
   });
 });
 

@@ -31,6 +31,7 @@ import { boxesMeet, buildScene, rotatedBounds, type PathCommand, type Point, typ
 import type { BoardProblem, ParseBoardResult } from './parse.ts';
 import type { BoardFile, BoardItem, BoardPage } from './schema.ts';
 import type { PlanPage } from './picture-plan.ts';
+import type { TextLayout } from './fonts/layout.ts';
 
 /** The file every board finding is about. */
 export const BOARD_FILE_REL = 'board.json';
@@ -85,11 +86,17 @@ const num = (value: unknown): number | undefined => (typeof value === 'number' &
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 const hasPosition = (item: BoardItem): boolean => num(item.x) !== undefined && num(item.y) !== undefined;
 
-/** The board as the editor draws it: placement applied (`placeMissing` unless a test gives another), each page built into a scene with `look`. */
-export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = placeMissing): BoardModel => {
+/** One placed page's scene. The whiteboard's check gives the exports' own (`drawPage`), which draws mind maps. */
+export type DrawFn = (page: BoardPage, look: SceneLook, textCache: Map<string, TextLayout>) => Scene;
+
+/** The shared builder alone: a mind map is its stand-in box. */
+const plainScene: DrawFn = (page, look, textCache) => buildScene({ schema: 'design-chamber/board@1', pages: [page] }, page.id, null, look, { textCache, route: createRouter(page) });
+
+/** The board as the editor draws it: placement applied (`placeMissing` unless a test gives another), each page drawn with `look`. */
+export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = placeMissing, draw: DrawFn = plainScene): BoardModel => {
   const pages: BoardPageModel[] = [];
   let count = 0;
-  const textCache = new Map();
+  const textCache = new Map<string, TextLayout>();
   (Array.isArray(board.pages) ? board.pages : []).forEach((raw, index) => {
     if (!isRecord(raw) || typeof raw.id !== 'string') return;
     const boxes = place(raw);
@@ -102,8 +109,7 @@ export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = p
     });
     count += items.length;
     const page: BoardPage = { ...raw, items };
-    const single: BoardFile = { ...board, pages: [page] };
-    const scene = buildScene(single, page.id, null, look, { textCache, route: createRouter(page) });
+    const scene = draw(page, look, textCache);
     pages.push({
       index,
       page,
