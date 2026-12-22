@@ -6,6 +6,7 @@
 
 import { h } from '../components/dom.ts';
 import { HANDLES, handlesFor, type Handle } from '../model/properties-look-model.ts';
+import { boardTakesHandles } from '../model/surface-model.ts';
 import type { Board } from './wall-types.ts';
 
 export type ResizeDrag = { handle: Handle; dx: number; dy: number; keepRatio: boolean };
@@ -101,6 +102,10 @@ export const createResizeHandles = (options: ResizeHandlesOptions): ResizeHandle
       box.style.width = `${rect.w}px`;
       box.style.height = `${rect.h}px`;
       const scale = 1 / Math.max(0.0001, options.frameScale());
+      if (!boardTakesHandles(board.art.rect.w * scale)) {
+        box.hidden = true;
+        return;
+      }
       const coarse = box.closest('[data-dc-pointer="coarse"]') !== null;
       const shown = new Set(handlesFor({ w: rect.w * scale, h: rect.h * scale }, edges, coarse ? TOUCH_PX : HANDLE_PX));
       for (const [handle, el] of handles) el.hidden = !shown.has(handle);

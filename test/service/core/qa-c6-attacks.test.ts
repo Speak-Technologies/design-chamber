@@ -141,11 +141,11 @@ describe('QA C6: replace-text containment and request shape', () => {
     assert.equal((await versionsOf(rig.tmp)).length, 0);
   });
 
-  test('122 files refused; layout.json alone or on a page refused', async (t) => {
+  test('123 files refused; layout.json alone or on a page refused', async (t) => {
     const rig = await setup(t);
     await make(rig);
     const base = sha256('x');
-    const many = Array.from({ length: 122 }, (_, at) => ({ file: `screens/s${at}.html`, base }));
+    const many = Array.from({ length: 123 }, (_, at) => ({ file: `screens/s${at}.html`, base }));
     await assert.rejects(rig.edits.apply('shop', { ...(await body(rig)), files: many }), is400);
     await assert.rejects(rig.edits.apply('shop', { ...(await body(rig)), files: [{ file: 'layout.json', base }] }), is400);
     await allAsBefore(rig);

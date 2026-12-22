@@ -1,0 +1,153 @@
+// The rail on a computer can do what the full-screen page does (documentation/specs/rail-parity-and-canvas-tools.md, Part R):
+// layout depends on width, what you can do depends on the device. Each rule the wall asks is checked here per device, and the
+// wall's own files are read so a capability can't go back to being decided by `compact` (the rail's layout flag).
+
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { PAGE_LIVE_FRAMES_MAX } from '../../src/shared/limits.ts';
+import { arrangeSurface } from '../../src/ui/model/arrange-model.ts';
+import { viewerMenuEntries, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
+import { boardTakesHandles, drawerHeight, hasFullTools, HANDLE_MIN_BOARD_PX, keepAsButton, minimapPlan, railDocksDrawers } from '../../src/ui/model/surface-model.ts';
+import { liveBudget, PHONE_LIVE_FRAMES_MAX } from '../../src/ui/model/wall-model.ts';
+
+const source = (file: string): string => readFileSync(new URL(`../../src/ui/${file}`, import.meta.url), 'utf8');
+
+test('a computer and a tablet have every tool; a phone does not', () => {
+  assert.equal(hasFullTools('desktop'), true);
+  assert.equal(hasFullTools('tablet'), true);
+  assert.equal(hasFullTools('phone'), false);
+});
+
+test('rows 1 and 2: 12 live screens wherever there is a full set of tools, 4 on a phone', () => {
+  assert.equal(liveBudget('desktop'), PAGE_LIVE_FRAMES_MAX);
+  assert.equal(liveBudget('tablet'), PAGE_LIVE_FRAMES_MAX);
+  assert.equal(liveBudget('phone'), PHONE_LIVE_FRAMES_MAX);
+  assert.equal(PHONE_LIVE_FRAMES_MAX, 4);
+});
+
+test('row 4: a canvas arranges on a computer or tablet whatever its width; a phone, a page design and Present only show', () => {
+  assert.equal(arrangeSurface({ phone: false, kind: 'canvas', present: false }), 'edit');
+  assert.equal(arrangeSurface({ phone: true, kind: 'canvas', present: false }), 'display');
+  assert.equal(arrangeSurface({ phone: false, kind: 'page', present: false }), 'display');
+  assert.equal(arrangeSurface({ phone: false, kind: 'canvas', present: true }), 'display');
+});
+
+test('row 6: width and resize handles hide on a board narrower than 60 px on screen', () => {
+  assert.equal(HANDLE_MIN_BOARD_PX, 60);
+  assert.equal(boardTakesHandles(59.9), false);
+  assert.equal(boardTakesHandles(60), true);
+});
+
+test('row 9: the minimap is there at every width; under 400 px it starts as the Map button, 120 px wide', () => {
+  for (const form of ['desktop', 'tablet'] as const) {
+    assert.deepEqual(minimapPlan({ form, surface: 'page', width: 1400 }), { available: true, startsClosed: false, w: 200, h: 128 });
+    assert.deepEqual(minimapPlan({ form, surface: 'panel', width: 480 }), { available: true, startsClosed: false, w: 160, h: 100 });
+    assert.deepEqual(minimapPlan({ form, surface: 'panel', width: 400 }), { available: true, startsClosed: false, w: 160, h: 100 });
+    assert.deepEqual(minimapPlan({ form, surface: 'panel', width: 320 }), { available: true, startsClosed: true, w: 120, h: 76 });
+  }
+});
+
+test('row 9: a phone keeps its old rule, a map from 400 px and nothing below', () => {
+  assert.deepEqual(minimapPlan({ form: 'phone', surface: 'panel', width: 390 }), { available: false, startsClosed: false, w: 160, h: 100 });
+  assert.deepEqual(minimapPlan({ form: 'phone', surface: 'panel', width: 700 }), { available: true, startsClosed: false, w: 160, h: 100 });
+});
+
+test("the wall's files decide what you can do from the device, never from the rail's layout flag", () => {
+  // Every `compact` left in these files is about size: padding, pin size, words and the page stage's gutter.
+  const capability: [string, RegExp][] = [
+    ['wall/wall-context.ts', /liveBudget\([^)]*compact/],
+    ['wall/board-set.ts', /directionColumns\([^)]*compact|placement\.arrangedAny\b[^\n]*compact|compact[^\n]*draggable|draggable[^\n]*compact/],
+    ['wall/reorder-controller.ts', /compact/],
+    ['wall/wall.ts', /arrangeSurface\([^)]*compact|compact: options\.compact/],
+  ];
+  for (const [file, pattern] of capability) {
+    const found = source(file)
+      .split('\n')
+      .filter((line) => pattern.test(line));
+    assert.deepEqual(found, [], `${file} decides a capability from compact`);
+  }
+});
+
+test('Tidy up is put in a slot the rail shows: its header has no status slot', () => {
+  assert.match(source('wall/feature-arrange.ts'), /ctx\.surface === 'page' \? ctx\.slots\.statusSlot : ctx\.slots\.railRowSlot/);
+});
+
+// ---------------------------------------------------------------- R2: header, menus, walls, drawer, Add
+
+test('row 8: Keep this one is a button where the label has room, whatever the surface, and never on a phone', () => {
+  assert.equal(keepAsButton('desktop', 199), false);
+  assert.equal(keepAsButton('desktop', 200), true);
+  assert.equal(keepAsButton('tablet', 640), true);
+  assert.equal(keepAsButton('phone', 640), false);
+});
+
+test('row 16: drawers dock under the wall in the rail of a computer or tablet only', () => {
+  assert.equal(railDocksDrawers('desktop', 'panel'), true);
+  assert.equal(railDocksDrawers('tablet', 'panel'), true);
+  assert.equal(railDocksDrawers('phone', 'panel'), false);
+  assert.equal(railDocksDrawers('desktop', 'page'), false);
+});
+
+test('row 16: a docked drawer is half height, full on a short rail, and dragging stays in bounds', () => {
+  assert.equal(drawerHeight({ wanted: null, room: 600, hostHeight: 780 }), 300);
+  assert.equal(drawerHeight({ wanted: 'full', room: 600, hostHeight: 780 }), 600);
+  assert.equal(drawerHeight({ wanted: null, room: 300, hostHeight: 419 }), 300);
+  assert.equal(drawerHeight({ wanted: 420, room: 600, hostHeight: 780 }), 420);
+  assert.equal(drawerHeight({ wanted: 40, room: 600, hostHeight: 780 }), 160);
+  assert.equal(drawerHeight({ wanted: 590, room: 600, hostHeight: 780 }), 504);
+});
+
+const RAIL_MENU: ViewerMenuInput = { compact: true, isPage: false, copyHtmlTooLarge: false, askForTweaks: true, pageData: 'enabled' };
+const ids = (input: ViewerMenuInput): string[] => viewerMenuEntries(input).flatMap((entry) => ('id' in entry ? [entry.id] : []));
+
+test("row 20: the rail's menu holds every entry of the page's menus, each menu in the page's order", () => {
+  const rail = ids(RAIL_MENU);
+  const page = ids({ ...RAIL_MENU, compact: false });
+  for (const id of page) assert.ok(rail.includes(id), `the rail's menu has no ${id}`);
+  const inOrder = (wanted: string[]): void => assert.deepEqual(rail.filter((id) => wanted.includes(id)), wanted);
+  inOrder(['zip', 'html']);
+  inOrder(['path', 'add-to-folder', 'reveal', 'page-data', 'rename', 'delete']);
+});
+
+test('rows 11 and 12: Pins has its tick in the menu, and the Present choices sit under Present', () => {
+  const entries = viewerMenuEntries({ ...RAIL_MENU, present: { reason: null }, presentChoices: [{ id: 'size:laptop', label: 'Present at Laptop' }], pins: { on: true } });
+  const all = entries.flatMap((entry) => ('id' in entry ? [entry.id] : []));
+  assert.equal(all[all.indexOf('present') + 1], 'size:laptop');
+  const pins = entries.find((entry) => 'id' in entry && entry.id === 'pins');
+  assert.ok(pins && 'id' in pins && pins.checked === true);
+  assert.ok(!ids(RAIL_MENU).includes('pins'), 'no Pins while editing');
+});
+
+// Everything the page's header and wall offer, and where the rail has it. A new page action goes in this list.
+const PAGE_ACTIONS: [action: string, file: string, inTheRail: RegExp][] = [
+  ['Designs (back)', 'wall/design-view.ts', /label: 'Back to designs'/],
+  ['Rename on the title', 'wall/design-view.ts', /dc-title-btn/],
+  ['Edit and Play', 'wall/design-view.ts', /dc-toolbar-tools' \}, modeHost/],
+  ['Device sizes', 'wall/design-view.ts', /label: 'Sizes'/],
+  ['Zoom and Fit', 'wall/design-view.ts', /slots\.railTools, .*zoomGroup/],
+  ['Present and its choices', 'wall/design-view.ts', /dc-rail-present/],
+  ['Export', 'wall/design-view.ts', /dc-rail-export/],
+  ['Drawers under the wall', 'wall/design-view.ts', /railDocksDrawers/],
+  ['Comments and Versions', 'wall/feature-findability.ts', /compactActions\.append\(chip\.el, versions\)/],
+  ['Tweaks', 'wall/feature-tweaks.ts', /compactActions\.insertBefore\(railButton/],
+  ['Checks', 'wall/feature-checks.ts', /ctx\.slots\.compactActions/],
+  ['Design system', 'wall/feature-system.ts', /ctx\.slots\.railTools/],
+  ['The bottom row: note, sticky, section, arrow, drawings and link card', 'wall/feature-draw.ts', /surface: ctx\.surface[\s\S]*ctx\.slots\.overlay\.append\(bar\.el\)/],
+  ['Layers', 'wall/feature-layers.ts', /ctx\.slots\.railRowSlot/],
+  ['Find and replace', 'wall/feature-find.ts', /ctx\.slots\.railRowSlot/],
+  ['Tidy up', 'wall/feature-arrange.ts', /ctx\.slots\.railRowSlot/],
+  ['Wall: add and every wall action', 'wall/feature-walls.ts', /openManage/],
+  ['Wall: rename and reorder by key', 'wall/feature-walls.ts', /'F2'/],
+  ['Wall: reorder by drag', 'wall/feature-walls.ts', /dc-wall-row-main[\s\S]*pointermove|pointermove[\s\S]*reorderWalls/],
+];
+
+test('every action of the page has a place in the rail', () => {
+  for (const [action, file, inTheRail] of PAGE_ACTIONS) assert.match(source(file), inTheRail, `${action}: not in the rail (${file})`);
+});
+
+test('row 8: the wall decides Keep by the label, not by the rail', () => {
+  assert.doesNotMatch(source('wall/board-set.ts'), /onPage = !options\.compact/);
+  assert.match(source('wall/board-set.ts'), /keepAsButton/);
+});

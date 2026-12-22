@@ -13,8 +13,8 @@
 //
 // Phase 2 directions (§6.3): screens the agent marked as directions of another screen draw as one row,
 // Current first, all at one viewport, under a header ("Pricing · 3 directions", Show at, ⋯). The page
-// keeps them on one line, the rail lays them out as a 2×2 grid (`directionColumns`). Each written board
-// carries "Keep this one" (a button on the page, a ⋯ menu item on the rail); the press is only reported.
+// and the rail of a computer or tablet keep them on one line, a phone lays them out as a 2×2 grid (`directionColumns`). Each written board
+// carries "Keep this one" (a button where the label has room, else a ⋯ menu item); the press is only reported.
 //
 // Flow rows (documentation/specs/flow-rows-technical.md §3.4): the steps of one flow draw as one numbered line, left to
 // right, at one size, under a header ("Checkout · 4 steps", Show at, ⋯) built like a direction row's. Chevrons in the
@@ -24,7 +24,7 @@
 //
 // Row groups (documentation/specs/row-marks-technical.md §3.4): screens the agent set side by side draw as one row at one size
 // under a header ("Home · 3 screens", Show at, ⋯) built like a flow's. Labels carry the screen title only: no number, no
-// chevron, no Keep. The page keeps one line (or wraps at the row's `rowColumns`), the rail wraps at 2 per line. Every member's
+// chevron, no Keep. The page and the rail of a computer or tablet keep one line (or wrap at the row's `rowColumns`), a phone wraps at 2 per line. Every member's
 // label carries ⋯; only the first member's label drags the row. A row whose member has directions is paused like a flow.
 
 import { mountSelect, mountSpinner, type SelectHandle } from '@openchamber/sdk/ui';
@@ -63,6 +63,7 @@ import { artboardLabel, viewportLabel } from '../model/format.ts';
 import { createStageData } from '../model/present-data-model.ts';
 import { PRESENT_HOLD_MS, PRESENT_READY_TIMEOUT_MS, PRESENT_SWAP_FADE_MS, PRESENT_TIMEOUT_ERROR, presentPreloadCount } from '../model/present-model.ts';
 import { memberMenuLabel, rowGroupTitle, rowMemberLabel, rowMenuLabel, rowPausedLine } from '../model/row-marks-model.ts';
+import { hasFullTools, keepAsButton } from '../model/surface-model.ts';
 import { boardAt, LABEL_TOUCH_REACH, labelWidth, liveBoards, WALL_READY_TIMEOUT_MS, type Point } from '../model/wall-model.ts';
 import { GHOST_HEIGHT, ghostFull, ghostVisible, type DragRow } from '../model/screens-model.ts';
 import type { CameraController } from './camera-controller.ts';
@@ -295,6 +296,8 @@ const arrangementOf = (wall: string, placement: Placement, cells: readonly WallA
 
 export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet => {
   const { options, pageMode } = ctx;
+  /** Labels drag, rows lie as on the page: a computer or a tablet, in the rail and on the page. */
+  const fullTools = hasFullTools(currentDevice().form);
   const { camera, pins, popovers } = deps;
   const boards = new Map<string, Board>();
   let layout: WallLayout = { boards: [], ghost: null, bounds: { x: 0, y: 0, w: 0, h: 0 } };
@@ -444,6 +447,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const room = rowId === null ? 0 : line > 0 ? DIRECTION_LINE_ROOM : (heads.get(rowId)?.h ?? 0);
     const crowded = (board.art.cell.row > 0 || line > 0) && (ARTBOARD_LABEL_HEIGHT + WALL_GAP + room) * current.scale < LABEL_GAP_MIN;
     board.label.hidden = width < 32 || crowded;
+    placeKeep(board);
   };
 
   /** The viewport a grouped row is shown at, or undefined when the row is gone from the plan. */
@@ -541,6 +545,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     }
     board.placeholder.append(inner);
     board.root.dataset.state = board.live ? state : 'idle';
+    board.pinHost.dataset.state = board.root.dataset.state;
   };
 
   /** `data-recent` on the board the agent just wrote (seam S5); the ring and its fade are styles.css. */
@@ -679,12 +684,12 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const name = stepMenuLabel(stepLabel(flow.index, flow.row.steps.length, screen));
     board.menu.setAttribute('aria-label', name);
     board.menu.title = name;
-    board.label.dataset.draggable = shows && flow.index === 0 && !options.compact && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
+    board.label.dataset.draggable = shows && flow.index === 0 && fullTools && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
   };
 
   /**
    * A row member's label: ⋯ on every member in Edit mode on a canvas (Duplicate, Move to trash, Try 3 directions…), page and rail
-   * alike, as on a flow step. Only the first member's label drags, and only on the page: the whole row moves. No Keep: a row is
+   * alike, as on a flow step. Only the first member's label drags, and not on a phone: the whole row moves. No Keep: a row is
    * not a choice the wall makes for the user.
    */
   const paintMemberLabel = (board: Board, screen: Screen, member: { row: RowGroupPlan; index: number }): void => {
@@ -698,32 +703,39 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const name = memberMenuLabel(rowMemberLabel(member.index, member.row.members.length, member.row.name, screen));
     board.menu.setAttribute('aria-label', name);
     board.menu.title = name;
-    board.label.dataset.draggable = shows && member.index === 0 && !options.compact && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
+    board.label.dataset.draggable = shows && member.index === 0 && fullTools && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
+  };
+
+  /** A direction board's "Keep this one": a button while its label is wide enough on screen, else the ⋯ menu's one entry. */
+  const placeKeep = (board: Board): void => {
+    if (board.label.dataset.direction !== 'true') return;
+    const shown = board.label.dataset.keep === 'true';
+    const button = shown && keepAsButton(currentDevice().form, Number.parseFloat(board.label.style.width) || 0);
+    board.keep.el.hidden = !button;
+    board.menu.hidden = !shown || button;
   };
 
   /**
-   * A direction row's board: "Keep this one" as a button in the label on the full-screen page, as the ⋯ menu's one entry on the
-   * rail (its labels are too small for a button). Off with its reason when the board is not written yet; hidden while an old
+   * A direction row's board: "Keep this one" in the label (`placeKeep`). Off with its reason when the board is not written yet; hidden while an old
    * version is on show and in Play. Only the original's label can be dragged (the group moves with its row).
    */
   const paintDirectionLabel = (board: Board, screen: Screen, direction: { row: DirectionRowPlan; current: boolean }): void => {
     const state = keepStateOf(board);
     const busy = ctx.screensBusy;
-    const onPage = !options.compact;
     const name = keepLabel(screen, direction.row.root.title);
-    board.keep.el.hidden = !(state.shown && onPage);
     board.keep.set({ disabled: state.disabled, loading: busy !== null && busy.id === screen.id, title: state.reason ?? '' });
     board.keep.el.setAttribute('aria-label', state.reason !== null ? `${name}. ${state.reason}` : name);
-    board.menu.hidden = !(state.shown && !onPage);
     const menuName = `Actions for ${boardLabel(screen, board.art.viewport).full}`;
     board.menu.setAttribute('aria-label', menuName);
     board.menu.title = menuName;
     if (busy !== null) board.menu.setAttribute('aria-disabled', 'true');
     else board.menu.removeAttribute('aria-disabled');
     board.label.dataset.direction = 'true';
+    board.label.dataset.keep = String(state.shown);
+    placeKeep(board);
     delete board.label.dataset.flow;
     delete board.label.dataset.rowMember;
-    board.label.dataset.draggable = direction.current && onPage && state.shown && !ctx.readOnly() && busy === null ? 'true' : 'false';
+    board.label.dataset.draggable = direction.current && fullTools && state.shown && !ctx.readOnly() && busy === null ? 'true' : 'false';
     const head = headEls.get(direction.row.root.id);
     if (direction.current && head) paintHeadMenu(head, `Actions for screen ${direction.row.root.title}`);
   };
@@ -731,7 +743,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   /**
    * The screen menu's button and the drag handle of a row's first label. Edit mode on a canvas only (Play uses the
    * design like a prototype). On an old version the button stays, with every entry off and the reason inside it.
-   * Dragging is the full-screen page only: labels in the rail's fit-all view are too small to hit (10-6).
+   * A label drags in the rail and on the page, not on a phone.
    */
   const paintLabelMenu = (board: Board): void => {
     const screen = board.art.screen;
@@ -767,7 +779,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       board.menu.setAttribute('aria-label', name);
       board.menu.title = name;
     }
-    board.label.dataset.draggable = shows && !options.compact && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
+    board.label.dataset.draggable = shows && fullTools && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
   };
 
   const paint = (board: Board): void => {
@@ -782,6 +794,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.root.style.transform = `translate(${rect.x}px, ${rect.y}px)`;
     board.root.style.width = `${rect.w}px`;
     board.root.style.height = `${rect.h}px`;
+    if (board.pinHost !== board.overlay) {
+      const { transform, width, height } = board.root.style;
+      Object.assign(board.pinHost.style, { transform, width, height });
+    }
     for (const slot of [board.main, board.compare]) {
       if (!slot) continue;
       slot.iframe.style.width = `${rect.w}px`;
@@ -822,6 +838,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const selected = h('div', { class: 'dc-selected', hidden: true });
     const overlayLayer = h('div', { class: 'dc-board-overlay' }, hover, selected);
     const root = h('div', { class: 'dc-board', 'data-board': art.id });
+    const pinHost = ctx.pinWorld === null ? overlayLayer : h('div', { class: 'dc-board-pins', 'data-board': art.id });
     const main = createFrameSlot({
       slug: options.slug,
       artboardId: art.id,
@@ -849,6 +866,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       root,
       placeholder,
       overlay: overlayLayer,
+      pinHost,
       hover,
       hoverTag,
       selected,
@@ -886,6 +904,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     });
     root.append(board.main.iframe, placeholder, overlayLayer);
     ctx.world.append(root);
+    ctx.pinWorld?.append(pinHost);
     ctx.labels.append(label);
     sizeBoard(board);
     return board;
@@ -919,6 +938,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.main.dispose();
     board.compare?.dispose();
     board.root.remove();
+    if (board.pinHost !== board.overlay) board.pinHost.remove();
     board.label.remove();
   };
 
@@ -1276,10 +1296,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       const full = ghostFull(ghostInput);
       const showGhost = first !== undefined && (ghostVisible(ghostInput) || full !== null);
       paintGhost(full);
-      const columns = directionColumns(options.compact);
+      // The page's own layout in the rail too, so a board is in the same place on both. Only a phone folds a row of directions.
+      const columns = directionColumns(!fullTools);
       const placed = layoutWall(rows, visible, { ...(showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {}), ...(columns !== undefined ? { directionColumns: columns } : {}) });
       // Room above each grouped row for its header (more when a long flow makes Fit zoom far out), and between the lines of a grid.
-      // The rail takes the room from the page's layout, not from its own wrapped one, so its rows stand as far apart as the page's.
+      // A phone takes the room from the page's layout, not from its own wrapped one, so its rows stand as far apart as the page's.
       const pagePlaced = columns === undefined ? placed : layoutWall(rows, visible, showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {});
       const headRoom = headRoomFor({ wallWidth: pagePlaced.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
       const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
@@ -1289,7 +1310,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       let notesBox: Box | null = null;
       if (design.kind === 'canvas' && !ctx.present) {
         // The free canvas (AD-C2, AD-C5): the user's positions over the agent layout. A wall nobody arranged keeps exactly the boxes
-        // above; the rail keeps its compact layout until something is arranged, then shows the page's geometry like the page does.
+        // above; a phone keeps its two columns until something is arranged, then shows the page's geometry like the page does.
         const stored = ctx.detail.layout?.layout ?? null;
         const resolution = resolveWalls(design, stored);
         // The open wall (AD-C4); the first when none is named or the one named is gone.
@@ -1308,7 +1329,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
           });
         let geometry = spaced;
         let placement = place(spaced);
-        if (options.compact && placement.arrangedAny) {
+        if (columns !== undefined && placement.arrangedAny) {
           geometry = spaceGroupRows(pagePlaced, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
           placement = place(geometry);
         }
@@ -1499,7 +1520,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
 
   const syncLive = (): void => {
     syncQueued = false;
-    if (ctx.disposed || ctx.surfaceSize.w === 0) return;
+    // A rail or page nobody can see loads nothing new and keeps what it has, so coming back is instant. A phone is left as it was.
+    if (ctx.disposed || ctx.surfaceSize.w === 0 || (fullTools && document.visibilityState === 'hidden')) return;
     // The part of the wall a drawer or the rail's Tweaks sheet leaves in view: its centre is where the budget aims, so the boards the user sees stay live.
     const covered = camera.coveredInsets();
     const shown = { w: Math.max(0, ctx.surfaceSize.w - covered.right), h: Math.max(0, ctx.surfaceSize.h - covered.bottom) };
@@ -1521,6 +1543,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       }
     }
   };
+
+  ctx.scope.listen(document, 'visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncLive();
+  });
 
   const reset = (board: Board): void => {
     board.screenId = board.art.screen?.id ?? null;

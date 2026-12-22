@@ -91,6 +91,7 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   const apply = (): void => {
     const { surface } = ctx;
     ctx.world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`;
+    if (ctx.pinWorld) ctx.pinWorld.style.transform = ctx.world.style.transform;
     surface.style.setProperty('--dc-inv', String(1 / camera.scale));
     surface.style.setProperty('--dc-scale', String(camera.scale));
     surface.style.setProperty('--dc-grid', `${Math.max(8, 24 * camera.scale)}px`);

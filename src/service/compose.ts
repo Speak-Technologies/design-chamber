@@ -32,6 +32,7 @@ import { dataKeyFilePath } from './data/key.ts';
 import { registerDataRoutes } from './routes/data.ts';
 import { registerDesignSystemRoutes } from './routes/design-system.ts';
 import { registerDesignsRoutes } from './routes/designs.ts';
+import { registerDrawingsRoutes } from './routes/drawings.ts';
 import { registerEditRoutes } from './routes/edits.ts';
 import { registerExportRoutes } from './routes/export.ts';
 import { registerExportJobRoutes } from './routes/export-jobs.ts';
@@ -370,6 +371,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   // answer "Not built yet." behind the bearer check and the data guard until their work packages. The data key lives
   // beside settings.json (AD-D8), so DC_SETTINGS_PATH moves it too.
   registerDataRoutes(router, ctx, { keyFile: dataKeyFilePath(options.env ?? process.env, process.platform, options.homeDir) });
+  // Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T): drawings.json over a canvas's screens.
+  registerDrawingsRoutes(router, ctx);
 
   let disposed = false;
   return {

@@ -15,6 +15,9 @@ import type { BoardPointer, BoardTool, BoardView } from '../render/board-view-ty
 import type { ChromeTheme } from '../render/chrome-theme.ts';
 import { strokePolygon, tracePath, type ToolHost } from './tool-host.ts';
 
+/** The step a newly drawn connector makes; a copy or a paste has words of its own. */
+export const ADD_CONNECTOR = 'Add connector';
+
 const ANCHOR_DOT_PX = 4.5;
 
 /** The target an end would snap to: the item's outline and its four anchors, the one in use filled. */
@@ -118,7 +121,7 @@ export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoic
       // A click, or a drag that never left where it began, makes nothing: the tool stays armed.
       if (page === null || last === null || tooShortToKeep(first, last)) return;
       const made = connectorOps(page, first, last, style(), host.taken);
-      host.commit(made.ops, choice() === 'line' ? 'Add line' : 'Add connector');
+      host.commit(made.ops, choice() === 'line' ? 'Add line' : ADD_CONNECTOR);
       host.done();
       host.made(made.id, 'select');
     },

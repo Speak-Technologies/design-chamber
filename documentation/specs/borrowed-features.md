@@ -208,6 +208,7 @@ shows. A late answer for an old pointer place is dropped. `<body>` has no useful
   its direction, clear of the toolbar and minimap.
 - Clicking one selects its element and opens a small card with the sentences, **Use --token** when offered, and **Ask the agent**. Clicking an
   edge pin first moves the camera to the nearest finding of its severity. Clicking a merged marker lists its findings.
+- A note has no marker, so where it offers a token its row in the Checks list carries **Use --token**, with the same edit, Undo and dark mode line as the card.
 - **Show on the wall** in the Checks panel turns markers off, remembered per surface; on by default. Hidden in Play, in Present, on an
   old version, and while a board is dragged.
 

@@ -113,6 +113,8 @@ export type MenuEntry =
       hint?: string;
       destructive?: boolean;
       disabled?: boolean;
+      /** A choice that is on or off: drawn with a tick while on. */
+      checked?: boolean;
       /**
        * With `disabled`: why, as a second muted line inside the option. The row stays reachable by the arrow keys
        * and does nothing on Enter, Space or click (`model/menu-model.ts`). Without a reason a disabled row is native and skipped.
@@ -216,7 +218,8 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
       'button',
       {
         type: 'button',
-        role: 'menuitem',
+        role: item.checked === undefined ? 'menuitem' : 'menuitemcheckbox',
+        'aria-checked': item.checked === undefined ? null : String(item.checked),
         tabindex: '-1',
         id: `${uid}-${item.id}`,
         class: 'oc-sdk-option',
@@ -227,6 +230,7 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
         disabled: state.nativeDisabled,
       },
       h('span', { class: 'oc-sdk-option-label' }, item.label),
+      item.checked ? h('span', { class: 'dc-menu-tick', 'aria-hidden': 'true' }, icon('check', 14)) : null,
       item.hint ? h('span', { class: 'oc-sdk-option-hint' }, item.hint) : null,
       state.showsReason ? h('span', { class: 'dc-menu-reason', id: `${uid}-${item.id}-reason` }, item.reason) : null,
     );
@@ -356,6 +360,8 @@ export type SheetOptions = {
   subtitle?: string;
   /** A press beside the sheet leaves it open while this is true (words typed in it and not yet applied). */
   keep?: () => boolean;
+  /** A sheet that sits in the layout (the rail's drawer under the wall): its place goes when it closes, as the page's dock's does. */
+  docked?: boolean;
 };
 
 export type SheetHandle = {
@@ -437,24 +443,27 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
     foot,
   );
   const scrim = modal && options.variant !== 'full' ? h('div', { class: 'dc-sheet-scrim' }) : null;
-  const el = h('div', { class: 'dc-sheet', 'data-variant': options.variant }, scrim, panel);
+  const el = h('div', { class: 'dc-sheet', 'data-variant': options.variant, 'data-docked': options.docked === true ? 'true' : null }, scrim, panel);
 
   const scope = createScope();
   // A dock emptied in this same task is being refilled: the next drawer takes the old one's place without sliding in.
-  const refills = options.variant === 'dock' && emptied.has(host);
+  const inLayout = options.variant === 'dock' || options.docked === true;
+  const refills = inLayout && emptied.has(host);
   let closed = false;
   let swiped = false;
   const dismiss = (): void => {
     if (closed) return;
     closed = true;
     scope.dispose();
-    if (options.variant === 'dock') {
+    if (inLayout) {
       emptied.add(host);
       queueMicrotask(() => emptied.delete(host));
     }
-    leaveMotion(el, 'sheet', { target: panel, trigger: boxOf(from.element), lift: options.variant === 'dock', swiped });
+    // A docked drawer is not modal, but the focus that was in it still goes back to what opened it.
+    const held = options.docked === true && el.contains(document.activeElement);
+    leaveMotion(el, 'sheet', { target: panel, trigger: boxOf(from.element), lift: inLayout, swiped });
     options.onClose?.();
-    if (modal) returnFocus?.focus();
+    if (modal || held) returnFocus?.focus();
   };
   close.addEventListener('click', dismiss);
   // What a dialog holds is lost when it closes, and a quick flick or a tap beside it is easy to make by accident.

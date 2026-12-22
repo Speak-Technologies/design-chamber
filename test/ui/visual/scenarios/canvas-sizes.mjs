@@ -39,6 +39,12 @@ export const run = async (helpers) => {
     const menuOf = (board) => `.dc-label-dims[data-board="${board}"]`;
     /** Open the sizes menu of a board: its size in the label. */
     const openSizes = async (p2, board) => {
+      // Zoomed out, a label has no room for its size (the rail at fit-all, as on the page): zoom in until it shows.
+      for (let step = 0; step < 8 && !(await visible(menuOf(board))); step += 1) {
+        await p2.guest('doc.querySelector(".dc-wall").focus()');
+        await p2.key('=', { code: 'Equal' });
+        await p2.settle(300);
+      }
       await p2.click(menuOf(board));
       await p2.waitFor('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].some((n) => n.textContent.includes("Add size"))', 'the sizes menu');
     };
@@ -340,7 +346,8 @@ export const run = async (helpers) => {
     const tag = `${kind}-${size.width}-${theme}-sizes`;
     if (only && !only.test(tag)) continue;
     console.log(tag);
-    const p = await openPage({ ...size, surface, theme, label: tag });
+    // The first-run hint is over the top labels until dismissed: these start with it seen, as the page's do.
+    const p = await openPage({ ...size, surface, theme, label: tag, storage: { 'arrange-hint': true } });
     const h = helpersFor(p);
     await openCoffee(p, 2);
     await h.openSizes(p, 'home@laptop');
@@ -370,7 +377,7 @@ export const run = async (helpers) => {
   ]) {
     if (only && !only.test(tag)) continue;
     console.log(tag);
-    const p = await openPage({ ...size, surface, theme, label: tag });
+    const p = await openPage({ ...size, surface, theme, label: tag, storage: { 'arrange-hint': true } });
     const h = helpersFor(p);
     await openCoffee(p, 2);
     await labelTargets(p, h, tag);

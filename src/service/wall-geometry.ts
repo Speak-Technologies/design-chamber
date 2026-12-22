@@ -5,11 +5,17 @@
 // (`wallRows` → `layoutWall` → `spaceGroupRows`, as `board-set.ts` `rebuild()` runs it at full size,
 // every viewport, no ghost), then `placeBoards` with layout.json.
 //
-// Pure: no I/O. The caller reads layout.json (`layout-file.ts`) and passes the parsed layout or null.
+// The user's drawings (drawings.json) sit over the placed wall, in the same px, so a wall with drawings is always
+// placed and its box grows to hold them.
+//
+// Pure: no I/O. The caller reads layout.json (`layout-file.ts`) and drawings.json (`drawings/read.ts`) and passes
+// them parsed, or null.
 
 import { LAYOUT_FILE, type LayoutJson } from '../shared/layout-json.ts';
+import type { BoardFile } from '../shared/board/schema.ts';
 import { LAYOUT_JSON_MAX_BYTES } from '../shared/limits.ts';
 import type { AgentNote, DesignJson, Screen, Viewport } from '../shared/types.ts';
+import { wallDrawingsOf, type WallDrawings } from './drawings/picture.ts';
 import type { ArrangedWallInput } from './export/contracts.ts';
 import { placeBoards, type PlaceBox, type Placement } from '../shared/wall-place.ts';
 import { NO_CHOICES, planWall, type ViewChoices, type WallPlan } from '../shared/wall-rows.ts';
@@ -28,8 +34,17 @@ export type PlacedWall = {
   plan: WallPlan;
   placement: Placement;
   heads: WallHead[];
-  /** True when the user arranged anything on this wall or there are notes to draw: pictures use the placed boxes. */
+  /** What the user drew on this wall; `placement.bounds` holds it too. */
+  drawings: WallDrawings | null;
+  /** True when the user arranged anything on this wall or there are notes or drawings: pictures use the placed boxes. */
   arranged: boolean;
+};
+
+const union = (a: PlaceBox | null, b: PlaceBox): PlaceBox => {
+  if (a === null) return b;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
 };
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
@@ -57,7 +72,13 @@ const headsOf = (plan: WallPlan, boxes: ReadonlyMap<string, PlaceBox>): WallHead
  * The wall `wanted` names (an id or a name, else the first wall) laid out and placed. Agent notes go to
  * the wall they name, or to the first wall when they name none or one that is not there.
  */
-export const placeWall = (design: DesignJson, layout: LayoutJson | null, wanted?: string | null, choices: ViewChoices = NO_CHOICES): PlacedWall => {
+export const placeWall = (
+  design: DesignJson,
+  layout: LayoutJson | null,
+  wanted?: string | null,
+  choices: ViewChoices = NO_CHOICES,
+  drawn: BoardFile | null = null,
+): PlacedWall => {
   const resolution = resolveWalls(design, layout);
   const wall = findWall(resolution, wanted);
   // An agent note with no wall (or an unknown one) is on the home wall, like an unmarked screen.
@@ -78,7 +99,17 @@ export const placeWall = (design: DesignJson, layout: LayoutJson | null, wanted?
     layout,
     notes,
   });
-  return { wall, resolution, screens, plan, placement, heads: headsOf(plan, placement.heads), arranged: placement.arrangedAny || placement.notes.length > 0 };
+  const drawings = wallDrawingsOf(drawn, wall.id);
+  return {
+    wall,
+    resolution,
+    screens,
+    plan,
+    placement: drawings === null ? placement : { ...placement, bounds: union(placement.bounds, drawings.bounds) },
+    heads: headsOf(plan, placement.heads),
+    drawings,
+    arranged: placement.arrangedAny || placement.notes.length > 0 || drawings !== null,
+  };
 };
 
 /** layout.json from a design's file source (live or a version): null when absent, over the cap or unreadable. */
@@ -102,5 +133,5 @@ export const arrangedWallOf = (placed: PlacedWall, viewports: readonly Viewport[
   });
   const notes = placed.placement.notes.flatMap((note) => (note.kind === 'link' ? [] : [{ box: note.box, text: note.text }]));
   const links = placed.placement.notes.flatMap((note) => (note.kind === 'link' ? [{ box: note.box, target: note.target }] : []));
-  return { bounds, boards, heads: placed.heads.map(({ box, name, detail }) => ({ box, name, detail })), notes, links };
+  return { bounds, boards, heads: placed.heads.map(({ box, name, detail }) => ({ box, name, detail })), notes, links, ...(placed.drawings === null ? {} : { drawings: placed.drawings }) };
 };

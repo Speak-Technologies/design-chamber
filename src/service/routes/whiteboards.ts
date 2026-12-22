@@ -53,6 +53,15 @@ export const whiteboardOrNull = async (ctx: ServiceContext, slug: string): Promi
   }
 };
 
+/** The `key` and `n` of a chunk request, for a board and for a canvas's drawings. */
+export const chunkQuery = (query: URLSearchParams): { key: string; n: number } => {
+  const key = query.get('key') ?? '';
+  if (!SHA256_PATTERN.test(key)) throw new ApiError('bad-request', 'That is not a board key.');
+  const rawN = query.get('n') ?? '';
+  if (!/^[0-9]{1,9}$/.test(rawN)) throw new ApiError('bad-request', 'That is not a chunk number.');
+  return { key, n: Number(rawN) };
+};
+
 /**
  * Registers:
  * - 'GET /whiteboards/:slug/board'
@@ -76,11 +85,8 @@ export function registerWhiteboardsRoutes(router: Router, ctx: ServiceContext): 
   router.on('GET /whiteboards/:slug/board/chunk', async ({ params, query }): Promise<RenderChunkResponse> => {
     // The slug is guarded even though the key names the text: one board's chunk is never read through another's route.
     const board = await assertWhiteboard(ctx, params.slug);
-    const key = query.get('key') ?? '';
-    if (!SHA256_PATTERN.test(key)) throw new ApiError('bad-request', 'That is not a board key.');
-    const rawN = query.get('n') ?? '';
-    if (!/^[0-9]{1,9}$/.test(rawN)) throw new ApiError('bad-request', 'That is not a chunk number.');
-    return ensureBoardStore(ctx).chunk(board, key, Number(rawN));
+    const { key, n } = chunkQuery(query);
+    return ensureBoardStore(ctx).chunk(board, key, n);
   });
 
   router.on('POST /whiteboards/:slug/board/patch', async ({ params, body }): Promise<BoardPatchResponse> => {

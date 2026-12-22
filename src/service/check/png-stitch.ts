@@ -452,6 +452,68 @@ export const drawScaled = (canvas: Canvas, decoded: DecodedPng, box: Box): void 
   }
 };
 
+/** The average colour and cover of the source pixels in one bin, colour weighted by cover. */
+const sampleBin = (decoded: DecodedPng, dx: number, dy: number, bw: number, bh: number): [r: number, g: number, b: number, a: number] => {
+  const { width: sw, height: sh, channels } = decoded;
+  const sx0 = Math.floor((dx * sw) / bw);
+  const sx1 = Math.max(sx0 + 1, Math.floor(((dx + 1) * sw) / bw));
+  const sy0 = Math.floor((dy * sh) / bh);
+  const sy1 = Math.max(sy0 + 1, Math.floor(((dy + 1) * sh) / bh));
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let a = 0;
+  let n = 0;
+  for (let sy = sy0; sy < sy1 && sy < sh; sy += 1) {
+    const row = decoded.rows[sy];
+    if (row === undefined) continue;
+    for (let sx = sx0; sx < sx1 && sx < sw; sx += 1) {
+      const at = sx * channels;
+      const alpha = channels === 4 ? (row[at + 3] ?? 255) / 255 : 1;
+      r += (row[at] ?? 0) * alpha;
+      g += (row[at + 1] ?? 0) * alpha;
+      b += (row[at + 2] ?? 0) * alpha;
+      a += alpha;
+      n += 1;
+    }
+  }
+  return a === 0 || n === 0 ? [0, 0, 0, 0] : [r / a, g / a, b / a, a / n];
+};
+
+/** `top` blended over `row` at `at` (3 colour bytes), by its cover. */
+const blend = (row: Buffer, at: number, top: readonly [number, number, number, number]): void => {
+  const [r, g, b, a] = top;
+  if (a === 0) return;
+  row[at] = Math.round(r * a + (row[at] ?? 0) * (1 - a));
+  row[at + 1] = Math.round(g * a + (row[at + 1] ?? 0) * (1 - a));
+  row[at + 2] = Math.round(b * a + (row[at + 2] ?? 0) * (1 - a));
+};
+
+/** Draw a see-through PNG into `box`, over what the canvas already shows (the drawings over a wall). */
+export const drawOver = (canvas: Canvas, decoded: DecodedPng, box: Box): void => {
+  const bw = Math.max(1, Math.floor(box.width));
+  const bh = Math.max(1, Math.floor(box.height));
+  for (let dy = 0; dy < bh; dy += 1) {
+    const py = Math.floor(box.y) + dy;
+    const out = py < 0 || py >= canvas.height ? undefined : canvas.rows[py];
+    if (out === undefined) continue;
+    for (let dx = 0; dx < bw; dx += 1) {
+      const px = Math.floor(box.x) + dx;
+      if (px >= 0 && px < canvas.width) blend(out, px * 3, sampleBin(decoded, dx, dy, bw, bh));
+    }
+  }
+};
+
+/** `top`, a see-through PNG, laid over the whole of `base` (scaled to its size): a thumbnail with its drawings. */
+export const overlayPng = (base: Buffer, top: Buffer): Buffer => {
+  const under = decodePng(base);
+  const over = decodePng(top);
+  under.rows.forEach((row, y) => {
+    for (let x = 0; x < under.width; x += 1) blend(row, x * under.channels, sampleBin(over, x, y, under.width, under.height));
+  });
+  return encodePng(under);
+};
+
 /** Whether `text` has at least one drawable glyph (a non-space character the font knows). */
 export const hasInk = (text: string): boolean => [...text.toUpperCase()].some((char) => char !== ' ' && GLYPHS[char] !== undefined);
 

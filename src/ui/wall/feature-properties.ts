@@ -83,6 +83,7 @@ import {
 import { createResizeHandles, type ResizeHandles } from './resize-handles.ts';
 import { askBarFor } from './feature-ask-bar.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
+import { drawingSeamFor } from './drawing-seam.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { mountPropertiesPanel, normalisedColour, type PanelField, type PanelView, type PropertiesPanelHandle } from './properties-panel.ts';
 import type { FeatureMount } from './view-context.ts';
@@ -1098,7 +1099,8 @@ export const mount: FeatureMount = (ctx) => {
       putBack();
       return;
     }
-    if (inTextField(event.target)) return;
+    // With a drawing picked, or a tool on, the keys are the drawing's, also while the panel stays open on its part.
+    if (inTextField(event.target) || wall.el.dataset.drawing !== undefined || (drawingSeamFor(wall)?.picked().length ?? 0) > 0) return;
     const action = partKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, alt: event.altKey, ctrl: event.ctrlKey, meta: event.metaKey });
     if (action === null) return;
     const pick = keyTarget();

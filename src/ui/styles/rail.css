@@ -13,3 +13,208 @@
     margin-left: 0;
   }
 }
+
+/* ---- the rail on a computer or tablet gets everything the page has (Part R). Layout depends on width, so these are widths. ---- */
+
+/* The title row: Export comes out of ⋯ from 440 px, right after Versions. */
+@media (max-width: 439.98px) {
+  .dc-compact-actions .dc-rail-export {
+    display: none;
+  }
+}
+/* Present is a split button from 400 px. Narrower, its choices sit under it in ⋯. */
+.dc-rail-present {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.dc-rail-present > [aria-haspopup] {
+  width: 18px;
+}
+@media (max-width: 399.98px) {
+  .dc-rail-present > [aria-haspopup] {
+    display: none;
+  }
+}
+.dc-rail-sizes {
+  flex: none;
+}
+.dc-rail-tools {
+  gap: var(--dc-s1);
+}
+.dc-rail-tools .dc-system {
+  min-width: 0;
+}
+.dc-rail-tools .dc-system-btn:not([data-compact='true']) .dc-system-label {
+  display: block;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tick on a menu choice that is on. */
+.dc-menu-tick {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--dc-s3);
+  color: var(--oc-primary);
+}
+
+/* The title is the way to rename: the same field as the page's, across the whole header row while open. */
+.dc-title-btn {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.dc-title-btn:hover {
+  background: var(--oc-hover);
+}
+.dc-title-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-title-btn {
+  min-height: 44px;
+}
+.dc-toolbar-row[data-renaming] > :not(.dc-title-input) {
+  display: none;
+}
+.dc-toolbar-row[data-renaming] > .dc-title-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border-color: var(--oc-border);
+  background: var(--oc-sdk-field-bg);
+}
+
+/* ---- the drawer docked under the wall ---- */
+.dc-design[data-docks] .dc-design-main {
+  flex-direction: column;
+}
+.dc-design[data-docks] .dc-dock {
+  position: static;
+  width: auto;
+  border-top: 1px solid var(--oc-border);
+  border-left: 0;
+  box-shadow: none;
+}
+.dc-design[data-docks] .dc-design-main[data-drawer='full'] .dc-dock {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border-top: 0;
+}
+.dc-design[data-docks] .dc-dock > .dc-sheet:not([data-dc-ghost]) {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  pointer-events: auto;
+}
+.dc-app .dc-sheet[data-docked] .dc-sheet-panel {
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.dc-drawer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: 0 var(--dc-s2);
+}
+.dc-drawer-grip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  /* Level with the button at the other end, so the line sits in the middle of the drawer. */
+  margin-left: 26px;
+  border-radius: var(--dc-r);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.dc-drawer-grip-line {
+  width: 36px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--oc-border);
+}
+.dc-drawer-grip:hover .dc-drawer-grip-line {
+  background: var(--oc-muted);
+}
+.dc-drawer-grip:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-drawer-grip {
+  height: 44px;
+  margin-left: 44px;
+}
+.dc-drawer-toggle[data-full='false'] svg {
+  transform: rotate(180deg);
+}
+
+/* ---- the Walls sheet's rows drag to reorder, as the page's tabs do ---- */
+.dc-wall-row[data-dragging='true'] {
+  position: relative;
+  z-index: 1;
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+}
+
+/* ---- the first-run tip has its own line under the rail's wall, so it covers nothing ---- */
+.dc-design[data-surface='panel'] .dc-bottom-dock > .dc-arrange-hint {
+  position: static;
+  display: none;
+  width: auto;
+  max-width: none;
+  margin: var(--dc-s1) var(--dc-s2);
+  border-radius: var(--dc-r-lg);
+  box-shadow: none;
+  transform: none;
+}
+.dc-design[data-surface='panel'] .dc-bottom-dock > .dc-arrange-hint[data-shown='true'] {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* A canvas's tools: mode, zoom and Present on the first line; the system, Add and Sizes on the second. */
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes) > :is(.dc-rail-tools, .dc-rail-sizes) {
+  order: 1;
+}
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes) {
+  row-gap: 0;
+}
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes)::after {
+  content: '';
+  flex-basis: 100%;
+}
+.dc-design[data-docks] .dc-toolbar-tools > .dc-rail-tools {
+  justify-content: flex-start;
+}
+.dc-design[data-docks] .dc-toolbar-tools > .dc-rail-sizes {
+  margin-left: auto;
+}
+
+/* The Wall row holds Manage, Layers, Find and Tidy up too: the select keeps a readable width and the rest wraps under it. */
+.dc-design[data-docks] .dc-wall-bar-row {
+  flex-wrap: wrap;
+}
+.dc-design[data-docks] .dc-wall-select:not([hidden]) {
+  min-width: 160px;
+}

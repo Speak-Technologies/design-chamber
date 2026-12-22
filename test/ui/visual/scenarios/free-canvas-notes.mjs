@@ -1,6 +1,6 @@
 // Visual scenario for notes, stickies, sections and arrows on the free canvas (Phase 4 C-2, AD-C6), on the coffee canvas.
 // The full-screen page at 1400 px, dark and light:
-//  1. an empty wall: the Add button and its menu (note, sticky, section, arrow);
+//  1. an empty wall: the bottom row has note, sticky, section and arrow;
 //  2. N writes a note in place and Ctrl+Enter saves it as one layout edit; S does the same for a sticky;
 //  3. every sticky colour keeps text contrast of at least 4.5:1 in this theme (computed from what the browser painted);
 //  4. the agent's notes (design.json) show with the Agent mark; the user edits one: it goes to noteEdits and the agent's later
@@ -89,14 +89,9 @@ export const run = async (helpers) => {
 
     // 1. an empty wall
     check((await count('.dc-note')) === 0, `${tag}: no notes to start with`);
-    check(await visible('.dc-notes-add'), `${tag}: the Add button is on the toolbar`);
-    await p.click('.dc-notes-add');
-    await checkSoon(() => visible('.dc-popup'), `${tag}: Add opens its menu`);
-    const menu = straight(await text('.dc-popup'));
-    check(['Add note', 'Add sticky', 'Add section', 'Add arrow'].every((one) => menu.includes(one)), `${tag}: it offers note, sticky, section and arrow (${menu})`);
-    await p.shot(`${tag}-1-add-menu`);
-    await p.key('Escape', { focus: '.dc-popup' });
-    await p.settle(150);
+    const inRow = await p.guest(`return [...doc.querySelectorAll('.dc-tool-row .dc-wb-tool')].map((n) => n.getAttribute('aria-label')).join(', ')`);
+    check(['Note', 'Sticky note', 'Section', 'Arrow'].every((one) => inRow.includes(one)), `${tag}: the bottom row offers note, sticky, section and arrow (${inRow})`);
+    await p.shot(`${tag}-1-row`);
 
     // 2. N writes a note in place
     await p.key('n', { focus: '.dc-wall' });
@@ -217,7 +212,8 @@ export const run = async (helpers) => {
 
     // 6. an arrow from the sticky to a board
     const stickyBox = await box('.dc-note[data-kind="sticky"][data-source="user"]');
-    await p.clickAt(stickyBox.x + stickyBox.w / 2, stickyBox.y + stickyBox.h / 2);
+    // Above its middle: a screen's label may lie over it there, and labels keep their presses.
+    await p.clickAt(stickyBox.x + stickyBox.w / 2, stickyBox.y + stickyBox.h * 0.3);
     await checkSoon(() => visible('.dc-notes-bar'), `${tag}: a press on a sticky selects it and shows its toolbar`);
     await p.shot(`${tag}-6a-selected`);
     await p.click('.dc-notes-bar .oc-sdk-btn', { text: 'Arrow' });
@@ -291,12 +287,13 @@ export const run = async (helpers) => {
 
     // 8. lock, a failed save, Undo
     const stickyNow = await box('.dc-note[data-kind="sticky"][data-source="user"]');
-    await p.clickAt(stickyNow.x + stickyNow.w / 2, stickyNow.y + stickyNow.h / 2);
+    await p.clickAt(stickyNow.x + stickyNow.w / 2, stickyNow.y + stickyNow.h * 0.3);
     await p.key('L', { focus: '.dc-note[data-kind="sticky"][data-source="user"]', ctrl: true, shift: true });
     await checkSoon(async () => (await layoutText())?.locks?.boards?.includes(`n:${sticky.id}`) === true, `${tag}: Ctrl+Shift+L locks the note`);
     await checkSoon(async () => (await p.guest(`return doc.querySelector('.dc-note[data-kind=sticky][data-source=user]').dataset.locked`)) === 'true', `${tag}: the note shows it is locked`);
+    await p.shot(`${tag}-8-lock`);
     const sentLocked = await fake('sent()');
-    await drag(centre(stickyNow), { x: centre(stickyNow).x + 80, y: centre(stickyNow).y }, { steps: 5 });
+    await drag({ x: centre(stickyNow).x, y: stickyNow.y + stickyNow.h * 0.3 }, { x: centre(stickyNow).x + 80, y: stickyNow.y + stickyNow.h * 0.3 }, { steps: 5 });
     check((await fake('sent()')) === sentLocked && straight(await toasts()).includes('locked'), `${tag}: a locked note does not move and says why (${await toasts()})`);
 
     await p.key('Delete', { focus: '.dc-note[data-kind="sticky"][data-source="user"]' });
@@ -360,7 +357,7 @@ export const run = async (helpers) => {
     await p.key('Escape', { focus: '.dc-wall' });
     await p.settle(300);
     const noteNow = await box('.dc-note[data-kind="note"][data-source="user"]:not([data-draft])');
-    await p.clickAt(noteNow.x + noteNow.w / 2, noteNow.y + noteNow.h / 2);
+    await p.clickAt(noteNow.x + noteNow.w / 2, noteNow.y + noteNow.h * 0.3);
     const movedFrom = (await layoutText()).notes.find((note) => note.text === 'Removed from a stale window');
     const sentBeforeLeave = await fake('sent()');
     for (let i = 0; i < 5; i += 1) {
@@ -403,14 +400,24 @@ export const run = async (helpers) => {
     await p.settle(900);
     const { fake, count, visible } = tools(p);
     check((await count('.dc-note')) >= 4, `${tag}: the notes show (${await count('.dc-note')})`);
-    check((await count('.dc-note[data-interactive="true"]')) === 0, `${tag}: none of them can be changed here`);
-    check(!(await visible('.dc-notes-add')), `${tag}: there is no Add button`);
-    await p.key('n', { focus: '.dc-wall' });
-    await p.settle(200);
-    check((await count('.dc-note[data-draft]')) === 0 && (await fake('sent()')) === 0, `${tag}: N does nothing`);
-    await p.guest(`const n = doc.querySelector('.dc-note[data-source="user"]'); n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true`);
-    await p.settle(200);
-    check((await count('.dc-note-edit')) === 0, `${tag}: a double-click does not open an editor`);
+    check((await visible('.dc-tool-row')) === (kind !== 'phone'), `${tag}: ${kind === 'phone' ? 'there is no bottom row' : 'the rail has the bottom row'}`);
+    if (kind === 'phone') {
+      check((await count('.dc-note[data-interactive="true"]')) === 0, `${tag}: none of them can be changed here`);
+      await p.key('n', { focus: '.dc-wall' });
+      await p.settle(200);
+      check((await count('.dc-note[data-draft]')) === 0 && (await fake('sent()')) === 0, `${tag}: N does nothing`);
+      await p.guest(`const n = doc.querySelector('.dc-note[data-source="user"]'); n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true`);
+      await p.settle(200);
+      check((await count('.dc-note-edit')) === 0, `${tag}: a double-click does not open an editor`);
+    } else {
+      // The rail writes notes as the page does.
+      check((await count('.dc-note[data-interactive="true"]')) > 0, `${tag}: they can be changed here`);
+      await p.key('n', { focus: '.dc-wall' });
+      await checkSoon(() => visible('.dc-note[data-draft="true"] textarea'), `${tag}: N opens a note to write in`);
+      await p.shot(`${tag}-writing`);
+      await p.key('Escape', { code: 'Escape' });
+      await checkSoon(async () => (await count('.dc-note-edit')) === 0, `${tag}: Escape puts it away`);
+    }
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' }).catch(() => undefined);
     await p.settle(500);
     // A note whose text runs past its card says so: the ellipsis mark, and the whole text as its tooltip

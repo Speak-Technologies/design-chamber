@@ -29,7 +29,9 @@
 // that would join an `&` or `<` already in the text into a reference or a tag fails that check and is refused.
 //
 // Bounds: at most `FIND_MATCHES_MAX` matches (then `capped`), and a comparison budget that ends the search early
-// (also `capped`), so a hostile query over a 2 MB screen stays linear in practice.
+// (also `capped`). A query longer than `PLAIN_SEARCH_MAX` is searched with a table (Knuth-Morris-Pratt), because the
+// engine's own `indexOf` compares almost the whole query at almost every place of a text made to nearly match. So a
+// hostile query over a 2 MB screen, or a 5 MB drawings file, takes time in line with its size.
 
 import { bodyOf } from './element-target.ts';
 import { ELEMENT_DEPTH_MAX, SOURCE_TEXT_MAX, TEXT_EDIT_MAX } from './limits.ts';
@@ -178,22 +180,48 @@ const pointBefore = (text: string, at: number): string => {
 };
 
 /** The query's comparable forms: as typed, NFC and NFD, each folded (duplicates dropped). */
-const queriesOf = (find: string, matchCase: boolean): string[] => [...new Set([find, find.normalize('NFC'), find.normalize('NFD')].map((one) => fold(one, matchCase).text))].filter((one) => one.length > 0);
+const queriesOf = (find: string, matchCase: boolean): Query[] =>
+  [...new Set([find, find.normalize('NFC'), find.normalize('NFD')].map((one) => fold(one, matchCase).text))].filter((one) => one.length > 0).map((text) => ({ text, indexIn: searcherOf(text) }));
 
 type Hit = { from: number; to: number };
 type Budget = { left: number };
 
+/** Longer queries are searched with a table; up to this, `indexOf` compares at most this many characters a place. */
+const PLAIN_SEARCH_MAX = 32;
+
+/** `text.indexOf(query, from)` for one query, never comparing a character of the text more than twice. */
+const searcherOf = (query: string): ((text: string, from: number) => number) => {
+  if (query.length <= PLAIN_SEARCH_MAX) return (text, from) => text.indexOf(query, from);
+  // `back[n]`: how much of the query's start the first `n + 1` characters also end with.
+  const back = new Int32Array(query.length);
+  for (let n = 1, k = 0; n < query.length; n += 1) {
+    while (k > 0 && query.charCodeAt(n) !== query.charCodeAt(k)) k = back[k - 1] ?? 0;
+    if (query.charCodeAt(n) === query.charCodeAt(k)) k += 1;
+    back[n] = k;
+  }
+  return (text, from) => {
+    for (let n = from, k = 0; n < text.length; n += 1) {
+      while (k > 0 && text.charCodeAt(n) !== query.charCodeAt(k)) k = back[k - 1] ?? 0;
+      if (text.charCodeAt(n) === query.charCodeAt(k)) k += 1;
+      if (k === query.length) return n - k + 1;
+    }
+    return -1;
+  };
+};
+
+type Query = { text: string; indexIn: (text: string, from: number) => number };
+
 /** Non-overlapping hits of the queries in one text (decoded offsets), by the rules in the file comment. */
-const hitsIn = (text: string, queries: readonly string[], options: FindOptions, budget: Budget): Hit[] => {
+const hitsIn = (text: string, queries: readonly Query[], options: FindOptions, budget: Budget): Hit[] => {
   const folded = fold(text, options.matchCase);
   const found: Hit[] = [];
-  for (const query of queries) {
+  for (const { text: query, indexIn } of queries) {
     const firstWord = WORD.test(pointAt(query, 0));
     const lastWord = WORD.test(pointBefore(query, query.length));
     let from = 0;
     for (;;) {
       if (budget.left <= 0) return found;
-      const at = folded.text.indexOf(query, from);
+      const at = indexIn(folded.text, from);
       if (at === -1) break;
       budget.left -= query.length;
       const first = folded.map[at];
@@ -487,23 +515,38 @@ export const verifyReplace = (
 
 // ---- notes (plain text, never HTML) ----
 
-/** Matches in a note's text, line by line (a match never spans a line break), with the same rules. */
-export const findInText = (text: string, find: string, options: FindOptions): { matches: { from: number; to: number }[]; capped: boolean } => {
+export type TextFinder = {
+  /** The matches in one text, line by line (a match never spans a line break). Fewer than there are once `spent`. */
+  matchesIn(text: string): Hit[];
+  /** The comparison budget all the texts share has run out: what was found is not complete. */
+  spent(): boolean;
+};
+
+/** One search over many plain texts (notes, a canvas's drawings), with the same rules and one budget for all of them. */
+export const createTextFinder = (find: string, options: FindOptions): TextFinder => {
   const queries = queriesOf(find, options.matchCase);
   const budget: Budget = { left: FIND_WORK_MAX };
-  const matches: { from: number; to: number }[] = [];
-  let start = 0;
-  for (const line of text.split('\n')) {
-    if (queries.length > 0) {
-      for (const hit of hitsIn(line, queries, options, budget)) {
-        if (matches.length >= FIND_MATCHES_MAX) return { matches, capped: true };
-        matches.push({ from: start + hit.from, to: start + hit.to });
+  return {
+    matchesIn: (text) => {
+      const matches: Hit[] = [];
+      if (queries.length === 0) return matches;
+      let start = 0;
+      for (const line of text.split('\n')) {
+        if (budget.left <= 0) break;
+        for (const hit of hitsIn(line, queries, options, budget)) matches.push({ from: start + hit.from, to: start + hit.to });
+        start += line.length + 1;
       }
-    }
-    if (budget.left <= 0) return { matches, capped: true };
-    start += line.length + 1;
-  }
-  return { matches, capped: false };
+      return matches;
+    },
+    spent: () => budget.left <= 0,
+  };
+};
+
+/** Matches in a note's text, line by line (a match never spans a line break), with the same rules. */
+export const findInText = (text: string, find: string, options: FindOptions): { matches: { from: number; to: number }[]; capped: boolean } => {
+  const finder = createTextFinder(find, options);
+  const matches = finder.matchesIn(text);
+  return matches.length > FIND_MATCHES_MAX ? { matches: matches.slice(0, FIND_MATCHES_MAX), capped: true } : { matches, capped: finder.spent() };
 };
 
 /** Replace every match in a note's text; null when there are too many to list. */

@@ -137,9 +137,9 @@ export const mount: FeatureMount = (ctx) => {
       if (disposed) return;
       if (response.edit.undoable) undoSlot.edited(response.edit.id);
       notice.saved(response.edit);
-      // The rail's full-height fallback sheet covers the notices, Undo included: close it so the notice shows
-      // (the bottom sheet and the page's dock leave the notices in view).
-      if (rail && ctx.drawers.active() === 'tweaks' && !ctx.drawers.isBottomSheet()) ctx.drawers.close();
+      // A drawer at full height covers the notices, Undo included: close it so the notice shows
+      // (a half-height drawer and the page's dock leave the notices in view).
+      if (ctx.drawers.active() === 'tweaks' && ctx.drawers.hidesNotices()) ctx.drawers.close();
     } catch {
       // The controller holds the error (`saveError`, or the stale state); the panel shows it with the values still there.
     }

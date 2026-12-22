@@ -51,6 +51,7 @@ import { createArrangeController, type ArrangeSeam } from './arrange-controller.
 import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
 import { createLinkCards } from './link-card.ts';
 import { arrangeSurface } from '../model/arrange-model.ts';
+import { hasFullTools } from '../model/surface-model.ts';
 import { currentDevice } from '../components/device.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
 import type { PickCheck } from '../model/edit-text-model.ts';
@@ -115,6 +116,8 @@ export type WallHandle = {
   recheckPick: (pick: WallPick) => Promise<PickCheck>;
   /** Outline the picked element, or hide the outline with `null`. */
   ringPick: (pick: WallPick | null) => void;
+  /** Let the picked part go, however it was picked (a press, a Layers row): its card when it is empty, its outline. A card with words in it keeps its part. */
+  dropPick: () => void;
   /**
    * Properties (Phase 4 AD-H3, AD-H4), read only like `onPick`: ask the pick's frame for its report on the element (it also
    * names the element a preview goes on), show a live preview on it (`null` clears it; values already checked by the
@@ -172,6 +175,12 @@ export type WallHandle = {
    */
   onScreenMenu: (listener: (press: ScreenMenuPress) => void) => () => void;
   onGhost: (listener: (anchor: HTMLElement) => void) => () => void;
+  /** The canvas's row: ask for a new screen from another button than the "+ Screen" board; the box opens at `anchor`. */
+  askForScreen: (anchor: HTMLElement) => void;
+  /** The canvas's row: the Hand tool on or off. */
+  setPanTool: (on: boolean) => void;
+  /** The canvas's drawings: called on every camera change, in the frame that moves the boards. */
+  onCamera: (listener: (camera: Camera) => void) => () => void;
   onReorder: (listener: (move: ScreenMove) => void) => () => void;
   /**
    * The free canvas (Phase 4 C-1): the boards as arranged, the selection, and the layout changes the user asks for (the
@@ -275,6 +284,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const screenMenu = createListeners<[ScreenMenuPress]>();
   const ghostPress = createListeners<[HTMLElement]>();
   const reorders = createListeners<[ScreenMove]>();
+  const cameraMoves = createListeners<[Camera]>();
   const storageBatches = createListeners<[string, StorageBatch]>();
   const docHeights = createListeners<[string, number]>();
   const pins = createPinLayer(ctx, camera, popovers, boardLookup);
@@ -302,6 +312,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       boards.placeLabels();
       popovers.follow();
       arrange?.cameraMoved();
+      cameraMoves.emit(camera.get());
     },
     atFloor: () => floorHint?.show(),
     scaleChanged: pins.scaleChanged,
@@ -310,17 +321,17 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   // Before the input controller, so its listeners hear a press first (they are capture listeners either way).
   const arrange = pageMode
     ? null
-    : createArrangeController(ctx, { camera, boards, popovers, hit, reorder }, arrangeSurface({ compact: options.compact, phone: currentDevice().form === 'phone', kind: initialDetail.design.kind, present: ctx.present }) === 'edit');
+    : createArrangeController(ctx, { camera, boards, popovers, hit, reorder }, arrangeSurface({ phone: !hasFullTools(currentDevice().form), kind: initialDetail.design.kind, present: ctx.present }) === 'edit');
   // Its keys go to the input controller made just below; a card's page can only send one long after.
   const links = arrange === null ? null : createLinkCards(ctx, camera, (key, shift) => void inputController.shortcut(key, shift));
   const notes = arrange === null || links === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, links, onLink: options.onExternal });
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);
-  // Play from here (WP-C6): a link to a screen of the open wall moves the camera to its board (the full-screen wall only).
+  // Play from here (WP-C6): a link to a screen of the open wall moves the camera to its board (not on a phone, which swaps the frame).
   const playMove = (from: Board, href: string): boolean => {
     if (ctx.present || options.presentation !== 'wall') return false;
     const all = [...boards.values()];
-    const id = playMoveTarget({ href, screens: ctx.screens(), onWall: new Set(all.flatMap((board) => (board.art.screen === null ? [] : [board.art.screen.id]))), compact: options.compact });
+    const id = playMoveTarget({ href, screens: ctx.screens(), onWall: new Set(all.flatMap((board) => (board.art.screen === null ? [] : [board.art.screen.id]))), compact: !hasFullTools(currentDevice().form) });
     if (id === null) return false;
     const shown = all.filter((board) => board.art.screen?.id === id);
     const to = shown.find((board) => board.art.viewport.id === from.art.viewport.id) ?? shown[0];
@@ -496,6 +507,13 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     pickBox: picks.box,
     recheckPick: picks.recheck,
     ringPick: picks.ring,
+    dropPick: () => {
+      const open = popovers.current();
+      if (open !== null && open.card.draft() !== null) return;
+      popovers.clearSelection();
+      picks.ring(null);
+      if (selected !== null) selection.emit({ type: 'cleared' });
+    },
     inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
     previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
     onFrameReady: inspect.onReady,
@@ -560,6 +578,9 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     },
     onScreenMenu: screenMenu.add,
     onGhost: ghostPress.add,
+    askForScreen: ghostPress.emit,
+    setPanTool: inputController.setPanTool,
+    onCamera: cameraMoves.add,
     onReorder: reorders.add,
     arrange,
     notes,

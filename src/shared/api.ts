@@ -424,6 +424,8 @@ export type PromptBody = {
   text?: string;
   /** Ask only: the element the question is about. */
   element?: AskElement;
+  /** Ask only, a canvas: ids in drawings.json of the drawings the user picked (≤ `BOARD_ASK_IDS_MAX`). */
+  drawings?: string[];
   /** Revision only: how the page found each pinned element (from `anchoring.ts`), so the prompt can flag moved or missing elements. */
   anchorStates?: Record<string, AnchorState>;
   /** Restyle / system-update only: the version id taken before the link or update. */
@@ -601,10 +603,12 @@ export type EditRequest =
       notes: string[];
       /**
        * Replace one place only (WP-C6): the match at `index` in `findInSource(...).matches` of `file` (document order,
-       * locked matches counted). With it, `files` is that one file, `notes` is empty and `expectCount` is 1. Without
-       * it, Replace all.
+       * locked matches counted), or in `findInDrawings(...).matches` for `drawings.json`. With it, `files` is that one
+       * file, `notes` is empty and `expectCount` is 1. Without it, Replace all.
        */
       at?: { file: string; index: number };
+      /** The walls whose drawings are replaced too (canvas only): sent exactly when `files` names `drawings.json`. */
+      drawings?: string[];
     };
 
 /** Every `EditRequest` op name. */
@@ -1362,6 +1366,9 @@ export type CodeChangedResponse = { changed: boolean; project: string | null; fi
 export type BoardProblem = { level: 'error' | 'warning'; code: string; message: string; id: string | null; line: number | null };
 /** `GET /whiteboards/:slug/board`: `fallback: 'last-good'` also looks for the newest version whose board.json parses. */
 export type BoardReadQuery = { fallback?: 'last-good' };
+/** A canvas's drawings: `version` reads what the file held in that version (`missing` when it had none) instead of the file now. */
+export type DrawingsReadQuery = BoardReadQuery & { version?: string };
+export type DrawingsChunkQuery = RenderChunkQuery & { version?: string };
 export type BoardReadResponse = {
   state: 'ok' | 'missing' | 'invalid' | 'newer' | 'too-large' | 'link';
   /** sha256 of the bytes read; the `base` of the next patch. */
@@ -1894,6 +1901,12 @@ export interface ApiRoutes {
   'POST /data/:slug/saved/:dataset/undo': Route<NoQuery, DataUndoBody, SavedRowsResponse>;
   'POST /data/:slug/duplicate': Route<NoQuery, DuplicateDataBody, DuplicateDataResponse>;
   // ---- end Phase 4: Data ----
+
+  // ---- Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T) ----
+  // The whiteboard's own shapes over `<design>/drawings.json`: no file yet answers an empty board and its sha.
+  'GET /designs/:slug/drawings': Route<DrawingsReadQuery, undefined, BoardReadResponse>;
+  'GET /designs/:slug/drawings/chunk': Route<DrawingsChunkQuery, undefined, RenderChunkResponse>;
+  'POST /designs/:slug/drawings/patch': Route<NoQuery, BoardPatchBody, BoardPatchResponse>;
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1925,6 +1938,7 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `P4L`: the Phase 4 library and canvas package that fills the route (documentation/specs/phase-4-library-and-canvas-technical.md §E).
  * `P4W`: the Phase 4 whiteboard slice that fills the route (documentation/specs/phase-4-whiteboard-technical.md §5).
  * `P4D`: the Phase 4 Data work package that fills the route (documentation/specs/phase-4-data-technical.md §4).
+ * `DRAW`: drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T).
  */
 export const ROUTE_OWNERS = {
   'GET /health': 'WP0',
@@ -2107,7 +2121,10 @@ export const ROUTE_OWNERS = {
   'PATCH /data/:slug/saved/:dataset': 'P4D',
   'POST /data/:slug/saved/:dataset/undo': 'P4D',
   'POST /data/:slug/duplicate': 'P4D',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D' | 'WATCH'>;
+  'GET /designs/:slug/drawings': 'DRAW',
+  'GET /designs/:slug/drawings/chunk': 'DRAW',
+  'POST /designs/:slug/drawings/patch': 'DRAW',
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D' | 'DRAW' | 'WATCH'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 
@@ -2121,6 +2138,7 @@ export const RAW_TEXT_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
   // Phase 4 whiteboard (WB §5 rows 2 and 23): render-chunk answers, as the design render chunk.
   'GET /whiteboards/:slug/board/chunk',
   'GET /whiteboards/:slug/embed/chunk',
+  'GET /designs/:slug/drawings/chunk',
 ]);
 
 export const splitRouteKey = <K extends RouteKey>(key: K): { method: RouteMethod<K>; pattern: RoutePattern<K> } => {

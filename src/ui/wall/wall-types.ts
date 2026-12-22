@@ -131,6 +131,8 @@ export type Board = {
   root: HTMLElement;
   placeholder: HTMLElement;
   overlay: HTMLElement;
+  /** Where the board's pins go: a box of its size over the drawings on a wall, else `overlay`. */
+  pinHost: HTMLElement;
   hover: HTMLElement;
   hoverTag: HTMLElement;
   selected: HTMLElement;
@@ -139,7 +141,7 @@ export type Board = {
   labelStatus: HTMLElement;
   /** The ⋯ button of the screen menu: shown on a canvas row's first label in Edit mode (board-set decides). */
   menu: HTMLButtonElement;
-  /** "Keep this one" on a direction row's board (the full-screen page; the rail has it in the ⋯ menu). Hidden on every other board. */
+  /** "Keep this one" on a direction row's board with room for it (else the ⋯ menu has it). Hidden on every other board. */
   keep: BtnHandle;
   main: FrameSlot;
   compare: FrameSlot | null;

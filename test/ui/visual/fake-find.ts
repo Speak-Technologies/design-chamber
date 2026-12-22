@@ -7,6 +7,7 @@ import type { FakeDesign } from '../../../src/guest/fake-services.ts';
 import { ENTRY_FILE, screenFileOf } from '../../../src/shared/design-json.ts';
 import type { DesignJson } from '../../../src/shared/types.ts';
 import { planFakeGoto, planFakeReplace } from '../../../src/guest/fakes/find.ts';
+import { DRAWINGS_FILE } from '../../../src/shared/drawings.ts';
 import { ServiceError } from './service-error.ts';
 
 export type FakeFindHooks = {
@@ -14,6 +15,9 @@ export type FakeFindHooks = {
   /** The text a screen shows now when nothing here changed it (a page's entry is screen null). */
   base: (slug: string, screen: string | null) => string;
   written: (slug: string, screen: string) => boolean;
+  /** The canvas's drawings.json, or null while it has none; and Design Chamber's own write of it. */
+  drawings: (slug: string) => string | null;
+  writeDrawings: (slug: string, text: string) => void;
   /** The design changed: its stamps move and the view is told. */
   changed: (slug: string) => void;
 };
@@ -33,7 +37,7 @@ export const sourceHash = (text: string): string => `src:${text.length}`;
 
 export const createFakeFind = (hooks: FakeFindHooks): FakeFind => {
   const changed = new Map<string, Map<string, string>>();
-  const undos = new Map<string, { slug: string; before: Map<string, string> }>();
+  const undos = new Map<string, { slug: string; before: Map<string, string>; drawings?: string }>();
   let seq = 0;
   const key = (screen: string | null): string => screen ?? '';
   const textOf = (slug: string, screen: string | null): string | undefined => changed.get(slug)?.get(key(screen));
@@ -50,6 +54,8 @@ export const createFakeFind = (hooks: FakeFindHooks): FakeFind => {
       const files: Record<string, string> = {};
       if (design.kind === 'page') files[ENTRY_FILE] = shown(slug, null);
       else for (const one of design.screens) if (hooks.written(slug, one.id)) files[screenFileOf(one.id)] = shown(slug, one.id);
+      const drawn = design.kind === 'page' ? null : hooks.drawings(slug);
+      if (drawn !== null) files[DRAWINGS_FILE] = drawn;
       const entry: FakeDesign = { design, files, versions: [], edits: { seq: 0, ledger: [], dropped: 0, undo: [], coalesce: null } };
       const plan = body.op === 'goto' ? planFakeGoto(entry, body, sourceHash, fail) : planFakeReplace(entry, body, sourceHash, fail);
       const before = new Map(changed.get(slug) ?? []);
@@ -61,7 +67,9 @@ export const createFakeFind = (hooks: FakeFindHooks): FakeFind => {
       changed.set(slug, next);
       seq += 1;
       const id = `e_find${String(seq).padStart(4, '0')}`;
-      undos.set(id, { slug, before });
+      const drawingsNext = plan.files[DRAWINGS_FILE];
+      undos.set(id, { slug, before, ...(drawingsNext === undefined || drawn === null ? {} : { drawings: drawn }) });
+      if (drawingsNext !== undefined) hooks.writeDrawings(slug, drawingsNext);
       hooks.changed(slug);
       return { edit: { id, label: plan.label, ...(plan.detail === undefined ? {} : { detail: plan.detail }), files: plan.touched, undoable: true }, version: null, coalesced: false, stamps: plan.stamps };
     },
@@ -79,6 +87,7 @@ export const createFakeFind = (hooks: FakeFindHooks): FakeFind => {
       if (kept === undefined || kept.slug !== slug) return false;
       undos.delete(id);
       changed.set(slug, kept.before);
+      if (kept.drawings !== undefined) hooks.writeDrawings(slug, kept.drawings);
       hooks.changed(slug);
       return true;
     },

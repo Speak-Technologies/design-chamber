@@ -282,6 +282,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     // The scene's ink for this text (a board colour), so the words keep their colour while they are edited.
     style.color = e.ink;
     s.input.style.caretColor = e.ink;
+    // Over a screen the words keep the edge they are drawn with.
+    style.textShadow = e.halo === undefined ? '' : ['1px 1px', '-1px 1px', '1px -1px', '-1px -1px', '0 0'].map((at) => `${at} 2px ${e.halo}`).join(', ');
     // A sticky's own fill out to its edges (the shadow is the padding), the same colour as the sticky under it.
     style.background = e.backing?.fill ?? '';
     style.boxShadow = e.backing ? `0 0 0 ${e.backing.pad}px ${e.backing.fill}` : '';

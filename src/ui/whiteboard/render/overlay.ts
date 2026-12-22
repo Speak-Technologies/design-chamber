@@ -15,6 +15,8 @@ export type OverlayState = {
   selected: readonly ViewItem[];
   /** The selection frame with handles, or null (nothing framed, or handles hidden while moving). */
   frame: Frame | null;
+  /** A picked pencil line gets a box round it: seen from far out, an outline along a thin line can't be told from the line. */
+  boxLines?: boolean;
   showHandles: boolean;
   hoverHandle: HandleId | null;
   activeHandle: HandleId | null;
@@ -54,6 +56,15 @@ const outlineItem = (ctx: CanvasRenderingContext2D, camera: Camera, item: ViewIt
     const a = toScreen(camera, { x: t.x, y: t.y });
     ctx.strokeRect(a.x, a.y, t.w * camera.scale, t.h * camera.scale);
   }
+};
+
+/** The room between a pencil line and the box round it, screen px. */
+const LINE_BOX_PX = 6;
+
+const boxLine = (ctx: CanvasRenderingContext2D, camera: Camera, { frame }: ViewItem): void => {
+  const pad = LINE_BOX_PX / camera.scale;
+  polygon(ctx, frameCorners({ ...frame, x: frame.x - pad, y: frame.y - pad, w: frame.w + pad * 2, h: frame.h + pad * 2 }).map((p) => toScreen(camera, p)));
+  ctx.stroke();
 };
 
 /** A small padlock beside the item's top-right corner, so a locked item reads as locked when selected. */
@@ -144,6 +155,7 @@ export const drawOverlay = (ctx: CanvasRenderingContext2D, camera: Camera, state
     ctx.strokeStyle = theme.accent;
     ctx.lineWidth = state.selected.length > 1 ? 1 : 1.5;
     for (const item of state.selected) outlineItem(ctx, camera, item);
+    if (state.boxLines === true) for (const item of state.selected) if (item.type === 'stroke') boxLine(ctx, camera, item);
     for (const item of state.selected) {
       if (!item.locked) continue;
       const corners = frameCorners(item.frame).map((p) => toScreen(camera, p));

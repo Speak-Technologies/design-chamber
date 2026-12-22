@@ -14,7 +14,7 @@ import { openEmojiPicker } from '../tools/emoji-picker.ts';
 import { openStickerPicker } from '../tools/stickers.ts';
 import { selectionActions } from './format-model.ts';
 import type { ChromeActions, ChromeState, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
-import { ASK, CONNECTORS, INSERT, SHAPES, connectorDef, hintOf, shapeDef, toolDef, toolbarPlan, type ToolbarPlan } from './toolbar-model.ts';
+import { BOARD_TOOL_SET, INSERT, connectorDef as connectorOf, hintOf, rowFolds, shapeDef as shapeOf, shapeTileKeys, toolDef as toolOf, toolbarPlan, type ConnectorDef, type ShapeDef, type ToolbarPlan, type ToolDef, type ToolSet } from './toolbar-model.ts';
 
 export type ToolbarHandle = {
   el: HTMLElement;
@@ -26,22 +26,27 @@ type Buttons = Map<string, HTMLButtonElement>;
 
 /** `coarse`: a touch screen, where More tools also lists Duplicate and Delete while something is selected. */
 /** The tools that make an item where the board is clicked (or in its middle, with Enter). */
-const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['sticky', 'text', 'shape', 'section', 'mindmap', 'table', 'stickers']);
+const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['note', 'sticky', 'text', 'shape', 'section', 'mindmap', 'table', 'stickers']);
 
 /** The tools whose button opens a picture picker (the shape menu, the stickers) when it is pressed. */
 const PICKERS: ReadonlySet<ToolId> = new Set<ToolId>(['shape', 'stickers']);
 
-export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coarse = false, popupHost?: () => HTMLElement): ToolbarHandle => {
+/** `set`: the tools the bar holds, their order, names and keys (default: the whiteboard's own). */
+export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coarse = false, popupHost?: () => HTMLElement, set: ToolSet = BOARD_TOOL_SET): ToolbarHandle => {
+  const toolDef = (id: ToolId): ToolDef => toolOf(id, set);
+  const shapeDef = (id: ShapeChoice): ShapeDef => shapeOf(id, set);
+  const connectorDef = (id: ConnectorChoice): ConnectorDef => connectorOf(id, set);
+  const ASK = set.ask;
   let state = initial;
   let picker: PopoverHandle | null = null;
   const host = (): HTMLElement => popupHost?.() ?? document.body;
-  let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial));
+  let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial), set);
   let planKey = '';
   let buttons: Buttons = new Map();
   let askButton: HTMLButtonElement | null = null;
   let closeMenu: (() => void) | null = null;
 
-  const el = h('div', { class: 'dc-wb-toolbar', role: 'toolbar', 'aria-label': 'Board tools', 'aria-orientation': 'horizontal' });
+  const el = h('div', { class: 'dc-wb-toolbar', role: 'toolbar', 'aria-label': set.label, 'aria-orientation': 'horizontal' });
 
   const optionOf = (id: ToolId): ShapeChoice | ConnectorChoice | undefined => (id === 'shape' ? state.shape : id === 'connector' ? state.connector : undefined);
 
@@ -79,6 +84,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
             anchor,
             current: state.shape,
             coarse,
+            keys: shapeTileKeys(set),
             onClose: done,
             onPick: (choice) => {
               pick('shape', choice);
@@ -122,7 +128,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
   /** The small menu behind Connector (a connector with an arrow, or a plain line). */
   const openChoices = (anchor: HTMLElement, id: 'connector'): void => {
     closeMenu?.();
-    const entries: MenuEntry[] = CONNECTORS.map((entry) => ({ id: entry.id, label: entry.label, hint: entry.key }));
+    const entries: MenuEntry[] = set.connectors.map((entry) => ({ id: entry.id, label: entry.label, hint: entry.key }));
     anchor.setAttribute('aria-label', `${toolDef(id).label} menu`);
     closeMenu = openMenu(anchor, entries, (choice) => {
       pick(id, choice as ShapeChoice | ConnectorChoice);
@@ -136,7 +142,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     const glyph = h('span', { class: 'dc-wb-tool-glyph' });
     button.append(glyph);
     const opensPicker = PICKERS.has(id);
-    const hasMenu = id === 'connector' || opensPicker;
+    const hasMenu = (id === 'connector' && set.connectors.length > 0) || opensPicker;
     if (hasMenu) {
       button.setAttribute('aria-haspopup', opensPicker ? 'dialog' : 'menu');
       button.append(h('span', { class: 'dc-wb-tool-caret', 'aria-hidden': 'true' }, icon('chevron', 10)));
@@ -188,10 +194,13 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       for (const id of more) {
         if (id === 'shape') entries.push({ id: 'picker:shape', label: 'Shapes…', hint: toolDef('shape').key });
         else if (id === 'stickers') entries.push({ id: 'picker:stickers', label: 'Stickers…' });
-        else if (id === 'connector') for (const entry of CONNECTORS) entries.push({ id: `connector:${entry.id}`, label: entry.label, hint: entry.key });
+        else if (id === 'connector' && set.connectors.length > 0) for (const entry of set.connectors) entries.push({ id: `connector:${entry.id}`, label: entry.label, hint: entry.key });
         else entries.push({ id, label: toolDef(id).label, ...(toolDef(id).key === '' ? {} : { hint: toolDef(id).key }) });
       }
+      const own = rowFolds(state.layout, state.width, set).insert ? set.insert : undefined;
+      if (own !== undefined) entries.push({ separator: true }, ...own.entries().map((entry) => ('id' in entry ? { ...entry, id: `insert:${entry.id}` } : entry)));
       closeMenu = openMenu(button, entries, (choice) => {
+        if (own !== undefined && choice.startsWith('insert:')) return own.pick(choice.slice('insert:'.length));
         if (choice === 'selection:duplicate') return actions.duplicateSelection();
         if (choice === 'selection:delete') return actions.deleteSelection();
         if (choice === 'picker:shape' || choice === 'picker:stickers') {
@@ -247,6 +256,21 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     return button;
   };
 
+  /** The list's own last button and its menu, where it has one (`ToolSet.insert`). */
+  const ownInsertButton = (own: NonNullable<ToolSet['insert']>): HTMLButtonElement => {
+    const button = h(
+      'button',
+      { type: 'button', class: 'oc-sdk dc-wb-tool', 'data-tool': 'insert', 'aria-label': own.label, title: own.label, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      h('span', { class: 'dc-wb-tool-glyph' }, icon(own.icon, 18)),
+    );
+    button.addEventListener('click', () => {
+      const open = button.getAttribute('aria-expanded') === 'true';
+      closeMenu?.();
+      closeMenu = open ? null : openMenu(button, own.entries(), own.pick);
+    });
+    return button;
+  };
+
   const ask = (): HTMLButtonElement => {
     const button = h(
       'button',
@@ -269,8 +293,10 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       buttons.set(id, button);
       nodes.push(button);
     }
-    if (effectiveMode(state) === 'edit' && actions.insertMedia !== undefined) {
-      const insert = insertButton();
+    const folds = rowFolds(state.layout, state.width, set);
+    el.toggleAttribute('data-ask-icon', folds.ask);
+    if (effectiveMode(state) === 'edit' && !folds.insert && (set.insert !== undefined || actions.insertMedia !== undefined)) {
+      const insert = set.insert !== undefined ? ownInsertButton(set.insert) : insertButton();
       buttons.set('insert', insert);
       nodes.push(insert);
     }
@@ -343,8 +369,8 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
 
   const update = (next: ChromeState): void => {
     state = next;
-    plan = toolbarPlan(state.layout, state.width, effectiveMode(state));
-    const key = `${plan.row.join(',')}|${plan.more.join(',')}|${effectiveMode(state)}`;
+    plan = toolbarPlan(state.layout, state.width, effectiveMode(state), set);
+    const key = `${plan.row.join(',')}|${plan.more.join(',')}|${effectiveMode(state)}|${JSON.stringify(rowFolds(state.layout, state.width, set))}`;
     if (key !== planKey) {
       planKey = key;
       build();
