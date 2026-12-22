@@ -135,6 +135,8 @@ export type BoardView = {
   zoomBy: (factor: number, at?: Point) => void;
   /** `clear`: px at the top and bottom of the view that something floats over, kept free of what is fitted. */
   fit: (what: 'page' | 'all' | 'selection', clear?: { top: number; bottom: number }) => void;
+  /** The floating bars have just been drawn: a page that has only just opened is fitted clear of them. */
+  refitOpen: () => void;
   selection: () => readonly string[];
   setSelection: (ids: readonly string[]) => void;
   setTool: (tool: BoardTool | 'select' | 'hand') => void;

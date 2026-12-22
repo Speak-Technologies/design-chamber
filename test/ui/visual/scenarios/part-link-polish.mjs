@@ -191,7 +191,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-01-empty`);
       await drop('chat.mmd', 'sequenceDiagram\n a->>b: x');
       await checkSoon(async () => (await notices()).includes('chat.mmd:'), `${tag}: the next file has its own sentence`);
-      check(!(await notices()).includes('empty.mmd'), `${tag}: and the older one is gone (${await notices()})`);
+      // The old sentence closes by its height first, so it is still drawn for a moment.
+      await checkSoon(async () => !(await notices()).includes('empty.mmd'), `${tag}: and the older one is gone (${await notices()})`);
       await p.close();
     }
 
