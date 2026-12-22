@@ -211,8 +211,12 @@ export const run = async (helpers) => {
     await p.shot(`${tag}-8-viewing`);
     await p.click('.dc-viewing .oc-sdk-btn', { text: 'Back to current' });
     await checkSoon(async () => !(await p.guest(`return doc.querySelector(${JSON.stringify(INPUT)}).disabled`)), `${tag}: the box is back on the current design`);
-    if (rail) await p.key('Escape');
-    else await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Versions' });
+    // The rail's drawer is docked and stays until it is put away; the short wall is fitted again after it.
+    if (rail) {
+      await p.click('.dc-compact-actions .dc-versions-btn');
+      await p.settle(300);
+      await p.click('[aria-label="Zoom to fit"], .dc-toolbar .oc-sdk-btn, .dc-zoom .oc-sdk-btn', { text: 'Fit' });
+    } else await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Versions' });
     await p.settle(300);
 
     // 8. Send this on a thread card

@@ -165,3 +165,17 @@ describe('placedName', () => {
     assert.equal(placedName(pin!), 'Off screen, 2 warnings: No title.');
   });
 });
+
+test('a marker in the corner between the minimap and the bottom row moves clear of both', () => {
+  const area = { w: 474, h: 546 };
+  const minimap = { x: 302, y: 385, w: 160, h: 98 };
+  const row = { x: 10, y: 493, w: 454, h: 46 };
+  // The finding is on a board below the surface to the right, so its pin lands in the bottom right corner.
+  const placed = placeMarkers(markersOf(response([finding()]), [board('home@laptop', 'home', 'laptop', 5000, 5600)], nothing, false), { x: 0, y: 0, scale: 1 }, area, [minimap, row]);
+  assert.equal(placed.length, 1);
+  const half = MARKER_SIZE / 2;
+  for (const one of placed) {
+    assert.ok(one.x >= half && one.x <= area.w - half && one.y >= half && one.y <= area.h - half, 'on the surface');
+    for (const box of [minimap, row]) assert.ok(one.x + half <= box.x || one.x - half >= box.x + box.w || one.y + half <= box.y || one.y - half >= box.y + box.h, `clear of ${JSON.stringify(box)} (${one.x}, ${one.y})`);
+  }
+});

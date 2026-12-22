@@ -49,7 +49,7 @@ On a computer or tablet the rail has everything the page's header has. A phone i
 
 - **Drawers** (Properties, Layers, Comments, Versions, References, Tweaks) dock under the wall at half height, and the wall stays live above. Drag the bar on top (or use the arrow keys on it) to change the height; the button at its end goes to full height and back. A rail under 420 px high opens them full height.
 - **Rename:** press the title. The field takes the whole header row; Enter saves, Escape keeps the old name.
-- **Sizes** is one button with the device sizes and their ticks. **Add** (notes, stickies, sections, arrows, link cards) is an icon beside it.
+- **Sizes** is one button with the device sizes and their ticks. Notes, stickies, sections, arrows, link cards and drawings are in the row at the bottom of the wall ([Drawing on a canvas](../features/canvas-drawing.md)).
 - **Present** is in ⋯ with its size and direction choices under it below 400 px, and a split button from 400 px. **Pins** is in ⋯ while a canvas plays.
 - **Export** is an icon beside Versions from 440 px. The **Checks** badge and the design system show words from 400 px.
 - **Walls:** Manage adds, renames, copies, reorders and deletes. On a row, F2 renames, Alt and the arrow keys move it, Shift+F10 opens its menu, and a mouse can drag it.

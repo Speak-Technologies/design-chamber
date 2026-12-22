@@ -28,6 +28,8 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     await p.settle(700);
 
     // Clear of the comment pins, which keep their own presses. The drawings: a shape and words over the first screen, a shape beside it on bare wall.
+    // The canvas has its own drawing layer now: this scenario mounts the bare one, so the real one steps out of the way.
+    await p.guest('for (const n of doc.querySelectorAll(".dc-tool-row, .dc-draw-layer")) n.remove(); return true');
     await p.guest(`const s = doc.createElement('script'); s.textContent = ${JSON.stringify(bundle)}; doc.head.append(s); return true`);
     await p.guest(`
       const t = doc.querySelector('.dc-wall-world').style.transform.match(/translate\\(([-\\d.]+)px, ([-\\d.]+)px\\) scale\\(([-\\d.]+)\\)/);
@@ -102,7 +104,8 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     await p.shot(`${tag}-2-selected`);
     const row2 = await p.guest('const r = doc.querySelector(".dc-wb-format"); return { hidden: r.hidden, name: r.getAttribute("aria-label") }');
     check(!row2.hidden && row2.name.startsWith('Format'), `${tag}: the formatting row is the whiteboard's (${row2.name})`);
-    const clear = await p.guest(`const v = win.__wbl.view; const w = doc.querySelector('.dc-wall').getBoundingClientRect(); for (let y = w.top + 40; y < w.bottom - 140; y += 20) for (let x = w.left + 30; x < w.right - 60; x += 20) { const n = doc.elementFromPoint(x, y); if (n && n.closest('.dc-wall') && !n.closest('button, .dc-label, .dc-pin, .dc-minimap, .dc-board') && !v.catches({ x: x - w.left, y: y - w.top })) return { x, y }; } return null`);
+    const bareWall = () => p.guest(`const v = win.__wbl.view; const w = doc.querySelector('.dc-wall').getBoundingClientRect(); for (let y = w.top + 40; y < w.bottom - 140; y += 7) for (let x = w.left + 8; x < w.right - 30; x += 7) { const n = doc.elementFromPoint(x, y); if (n && n.closest('.dc-wall') && !n.closest('button, .dc-label, .dc-pin, .dc-minimap, .dc-checkmark, .dc-board') && !v.catches({ x: x - w.left, y: y - w.top })) return { x, y }; } return null`);
+    const clear = await bareWall();
     check(clear !== null, `${tag}: found bare wall`);
     const n0 = await count();
     await drag(clear, { x: clear.x + 40, y: clear.y + 30 });
@@ -131,7 +134,9 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     const start = await middle('words_on');
     await drag({ x: start.x, y: start.y - 20 }, { x: start.x + 50, y: start.y - 34 });
     check((await count()) === n0 + 1 && (await items()).at(-1).type === 'stroke', `${tag}: with Pencil on, a drag over a screen draws`);
-    await drag(clear, { x: clear.x + 24, y: clear.y + 60 });
+    // Looked for again: the zooms before this moved what is where.
+    const bare = (await bareWall()) ?? clear;
+    await drag(bare, { x: bare.x + 24, y: bare.y + 60 });
     check((await count()) === n0 + 2 && near(c1, await camera()), `${tag}: and over bare wall too, and the wall stays put`);
     await p.settle(200);
     await p.shot(`${tag}-3-pencil`);
@@ -165,8 +170,7 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     await pickTool('select');
     await p.key('R', { code: 'KeyR', shift: true, focus: '.dc-wb-surface[data-shared]' });
     check((await p.guest('return win.__wbl.tools.tool()')) === 'select', `${tag}: Shift+R is not a letter of this list`);
-    await p.key('t', { code: 'KeyT', focus: '.dc-wb-surface[data-shared]' });
-    check((await p.guest('return win.__wbl.tools.tool()')) === 'text', `${tag}: T is Text`);
+    // The letters that are on the list go to the canvas's own row first; canvas-tools.mjs checks those.
     await p.key('Escape', { focus: '.dc-wb-surface[data-shared]' });
     await pickTool('select');
     await p.key('m', { code: 'KeyM', focus: '.dc-wb-surface[data-shared]' });

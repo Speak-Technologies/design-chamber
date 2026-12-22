@@ -104,10 +104,10 @@ New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 These are drawn on the wall as part of it (they are never design frames and never run anything; link cards, below,
 are the exception). In Edit mode on a
 canvas, on the full-screen page and in the rail of a computer or tablet, they can be added and changed. A phone shows them
-exactly as placed and changes nothing: no Add button, no keys, no editor (the same rule as arranging boards).
+exactly as placed and changes nothing: no bottom row, no keys, no editor (the same rule as arranging boards).
 
-**Adding.** The **Add** button (next to Tidy up on the page, an icon in the rail's tools row) opens a menu: note, sticky, section, arrow (and a link card, below).
-The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
+**Adding.** The row at the bottom of the wall has Note, Sticky note, Section and Arrow (and **Link card** under **+**); press one, then click the wall.
+The row's other tools are in [Drawing on a canvas](canvas-drawing.md). The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
 **S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
 note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
 
@@ -129,8 +129,8 @@ HTML. A link opens only after "Open this link in your browser?".
   move). Resizing a section takes in whatever is inside it afterwards. Select boards first and press Shift+S to wrap them.
   Sections do not nest.
 - **Arrow**: a line with a head between two boards or notes, straight or with right angles, with an optional label.
-  Start one with **Arrow** on a selected note's toolbar, or from the Add menu (with one board or note selected it starts from that one, otherwise click both ends), then click the other end (or use the
-  arrow keys to move through the boards and notes and Enter). Esc cancels. An arrow goes when either end goes.
+  Start one with **Arrow** on a selected note's toolbar, or from the right-click menu (with one board or note selected it starts from that one, otherwise click both ends), then click the other end (or use the
+  arrow keys to move through the boards and notes and Enter). Esc cancels. With **Arrow** in the bottom row, drag from one to the other. An arrow goes when either end goes.
 
 **Changing.** A press on a note selects it and shows its toolbar (Edit, Size or Colour, Arrow, Lock, Remove). Drag to
 move, drag a corner handle to resize (snapping and the 8 px grid as for boards; Ctrl or ⌘ turns snapping off). The arrow
