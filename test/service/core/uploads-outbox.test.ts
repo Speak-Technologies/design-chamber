@@ -128,16 +128,13 @@ describe('outbox', () => {
     assert.equal(code(() => outbox.put({ ...body, text: 'x'.repeat(16_001) })), 'too-large');
   });
 
-  test('the slot expires after the TTL', () => {
+  test('an old message is kept with its time: the frame that takes it decides, so none is dropped without a word', () => {
     let clock = Date.parse('2026-10-26T12:00:00.000Z');
     const outbox = createOutboxStore({ now: () => clock });
-    outbox.put(body);
-    clock += OUTBOX_TTL_MS - 1000;
-    assert.notEqual(outbox.get(), null);
-    clock += 2000;
-    assert.equal(outbox.get(), null);
-    outbox.put(body);
+    const { created } = outbox.put(body);
     clock += OUTBOX_TTL_MS + 1;
-    assert.equal(outbox.take(), null);
+    assert.equal(outbox.get()?.created, created);
+    assert.equal(outbox.take()?.created, created);
+    assert.equal(outbox.get(), null);
   });
 });

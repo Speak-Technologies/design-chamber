@@ -7,7 +7,7 @@
 import { createDesignCheckTool } from './check-tool.ts';
 import { createDesignLookTool } from './look-tool.ts';
 import { createDesignListTool, createDesignReadTool } from './read-tools.ts';
-import type { SpawnedChild, ToolDeps } from './run-cli.ts';
+import { runsOnNode, type SpawnedChild, type ToolDeps } from './run-cli.ts';
 
 type ToolRegistry = { add(tool: unknown): unknown };
 type PluginContext = { tool: { transform(edit: (tools: ToolRegistry) => void): unknown } };
@@ -18,6 +18,13 @@ const builtin = <T>(id: string): T => {
   const module = typeof get === 'function' ? get(id) : undefined;
   if (module === undefined || module === null) throw Object.assign(new Error(`${id} is not available`), { code: 'NO_BUILTIN' });
   return module as T;
+};
+
+/** Whether this process is a program built from Node into one file; a runtime without `node:sea` can't be one. */
+const isSingleFile = (): boolean => {
+  const get = (process as { getBuiltinModule?: (name: string) => unknown }).getBuiltinModule;
+  const sea = (typeof get === 'function' ? get('node:sea') : undefined) as { isSea?: () => boolean } | undefined;
+  return sea?.isSea?.() === true;
 };
 
 const nodeDeps = (): ToolDeps => {
@@ -32,6 +39,7 @@ const nodeDeps = (): ToolDeps => {
     env: process.env,
     homeDir: os.homedir(),
     opencodeExecPath: process.execPath,
+    opencodeRunsOnNode: runsOnNode(process.versions, process.execPath, path, isSingleFile()),
     // Ships in the same package as this file, so the CLI and the plugin are always one version.
     cliPath: url.fileURLToPath(new URL('../cli/dc.mjs', import.meta.url)),
     async readText(file, maxBytes) {

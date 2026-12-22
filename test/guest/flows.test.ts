@@ -403,14 +403,79 @@ test('outbox delivery: the rail delivers exactly once, only to the right session
   stopB();
 });
 
-test('outbox delivery: an outbox older than 10 minutes is ignored; busy delivery composes', async () => {
+test('the Work Status frame delivers with the rail closed, once even with the rail there too, and only to the linked chat', async () => {
+  const service = createFakeService();
+  const page = setup({ service, surface: 'page', session: { id: 'ses_other', title: 'Other', busy: false } });
+  await page.flows.ask(COFFEE, { text: ASK });
+  assert.deepEqual(toasts(page), [MESSAGES.openingChat], 'said before the page closes, for when no frame of ours is on screen there');
+
+  const status = setup({ service, surface: 'status', session: { id: 'ses_other', title: 'Other', busy: false } });
+  const rail = setup({ service, surface: 'panel', session: null });
+  status.flows.watchOutbox();
+  rail.flows.watchOutbox();
+  await tick();
+  assert.ok(service.outbox, 'another chat: it stays');
+  status.host.setSession({ id: LINKED, title: 'Coffee', busy: false });
+  rail.host.setSession({ id: LINKED, title: 'Coffee', busy: false });
+  await until(() => service.outbox === null, 'delivered');
+  await tick();
+  assert.equal(status.host.callsOf('prompt').length + rail.host.callsOf('prompt').length, 1);
+});
+
+test('outbox delivery: a chat selected while the last look is still running is not skipped', async () => {
+  const service = createFakeService();
+  service.outbox = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: [], version: null, created: new Date().toISOString() };
+  const frame = setup({ service, surface: 'status', session: { id: 'ses_other', title: 'Other', busy: false } });
+  frame.flows.watchOutbox();
+  frame.host.setSession({ id: LINKED, title: 'Coffee', busy: false }); // the first GET has not answered yet
+  await until(() => frame.host.callsOf('prompt').length === 1, 'delivered');
+});
+
+test('outbox delivery: the user moved on between the look and the send → nothing goes into the other chat, the message waits', async () => {
+  const service = createFakeService();
+  service.outbox = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: [], version: null, created: new Date().toISOString() };
+  const frame = setup({ service, surface: 'status', session: { id: 'ses_other', title: 'Other', busy: false } });
+  assert.equal(await frame.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'none');
+  assert.equal(frame.host.callsOf('prompt').length + composed(frame).length, 0);
+  assert.equal(service.outbox?.text, 'Revise');
+});
+
+test('outbox: nothing is dropped without a word (refused by the chat, replaced by a newer message, the switch refused)', async () => {
+  const waiting = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: [], version: null, created: new Date().toISOString() };
+  const refused = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  refused.service.outbox = { ...waiting };
+  refused.host.behavior.prompt = async () => ({ sent: 'no-model' });
+  assert.equal(await refused.flows.deliverOutbox(), 'none');
+  assert.deepEqual(refused.host.callsOf('toast'), [[{ kind: 'error', message: MESSAGES.notDelivered, persistent: true, copy: { text: 'Revise' } }]]);
+
+  const replaced = setup({ session: { id: 'ses_other', title: 'Other', busy: false } });
+  replaced.service.outbox = { ...waiting };
+  await replaced.flows.ask(COFFEE, { text: ASK });
+  assert.ok(replaced.service.outbox?.text.includes(ASK));
+  assert.deepEqual(replaced.host.callsOf('toast')[0], [{ kind: 'error', message: MESSAGES.replacedWaiting, persistent: true, copy: { text: 'Revise' } }]);
+
+  // The ask bar keeps the words and says it was not sent, so nothing may stay queued to go out later.
+  const stayed = setup({ session: { id: 'ses_other', title: 'Other', busy: false } });
+  stayed.host.behavior.openSession = async () => {
+    throw new HostRequestError('HOST_REJECTED', 'The user chose to stay.');
+  };
+  await assert.rejects(stayed.flows.ask(COFFEE, { text: ASK }), /chose to stay/);
+  assert.equal(stayed.service.outbox, null);
+});
+
+test('outbox delivery: a message older than 10 minutes goes into the message box, never sent by itself; busy delivery composes', async () => {
   const service = createFakeService();
   const created = '2026-10-26T18:00:00.000Z';
   service.outbox = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: ['c_hero01'], version: 1, created };
-  const late = setup({ service, surface: 'panel' }, () => Date.parse(created) + 11 * 60_000);
-  assert.equal(await late.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'none');
-  assert.ok(service.outbox);
+  const old = { ...service.outbox };
+  const late = setup({ service, surface: 'panel', session: { id: LINKED, title: 'Coffee', busy: false } }, () => Date.parse(created) + 11 * 60_000);
+  assert.equal(await late.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'composed');
+  assert.deepEqual(composed(late), [{ text: 'Revise', mode: 'append' }]);
+  assert.deepEqual(toasts(late), [MESSAGES.waitedLong]);
+  assert.equal(late.host.callsOf('prompt').length, 0);
+  assert.equal(service.outbox, null);
 
+  service.outbox = old;
   const busy = setup({ service, surface: 'panel', session: { id: LINKED, title: 'Coffee', busy: true } }, () => Date.parse(created) + 60_000);
   assert.equal(await busy.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: true }), 'composed');
   assert.deepEqual(toasts(busy), [MESSAGES.busy]);
@@ -695,11 +760,11 @@ test('planReconciliation picks the newest session carrying the chip, only for un
     sessions: [record('ses_old', 100, ['a', 'b', 'c']), record('ses_new', 300, ['a', 'b']), record('ses_mid', 200, ['a', 'd']), { ...record('ses_x', 999, []), items: [{ id: 'other:thing' }] }],
   };
   const designs = [
-    { slug: 'a', sessionId: null },
-    { slug: 'b', sessionId: 'ses_deleted' },
-    { slug: 'c', sessionId: 'ses_mid' },
-    { slug: 'd', sessionId: 'ses_mid' },
-    { slug: 'e', sessionId: null },
+    { slug: 'a', sessionId: null, projectDirectory: null },
+    { slug: 'b', sessionId: 'ses_deleted', projectDirectory: 'c:/users/you/projects/shop' },
+    { slug: 'c', sessionId: 'ses_mid', projectDirectory: null },
+    { slug: 'd', sessionId: 'ses_mid', projectDirectory: null },
+    { slug: 'e', sessionId: null, projectDirectory: null },
   ];
   assert.deepEqual(planReconciliation(snapshot, designs), [
     { slug: 'a', sessionId: 'ses_new' },
@@ -708,9 +773,17 @@ test('planReconciliation picks the newest session carrying the chip, only for un
   assert.deepEqual(planReconciliation({ ...snapshot, state: 'loading' }, designs), []);
 });
 
+test('planReconciliation: a chip left on a chat of another project never takes over a link (issue #69)', () => {
+  const snapshot = { kind: 'sessions' as const, projectId: 'proj_shop', state: 'ready' as const, coverage: [], sessions: [record('ses_leftover', 900, ['tea'])] };
+  // ses_live runs in another project, so this project's snapshot does not list it.
+  for (const projectDirectory of ['C:\\Users\\you\\projects\\tea', null]) {
+    assert.deepEqual(planReconciliation(snapshot, [{ slug: 'tea', sessionId: 'ses_live', projectDirectory }]), [], String(projectDirectory));
+  }
+});
+
 test('watchSessions subscribes for the current project and PATCHes repaired links', async () => {
   const s = setup();
-  const stop = s.flows.watchSessions(() => [{ slug: 'launch-announcement', sessionId: null }]);
+  const stop = s.flows.watchSessions(() => [{ slug: 'launch-announcement', sessionId: null, projectDirectory: null }]);
   await tick();
   s.host.emitSessions('proj_shop', [record('ses_a', 10, ['launch-announcement']), record('ses_b', 20, ['launch-announcement'])]);
   await until(() => s.service.designs.get('launch-announcement')?.design.sessionId === 'ses_b', 'link patched');
@@ -723,7 +796,7 @@ test('watchSessions subscribes for the current project and PATCHes repaired link
 
 test('turn snapshots: a linked chat that is not selected gets one when its turn ends (smoke m5)', async () => {
   const s = setup({ session: { id: 'ses_other', title: 'Other', busy: false } });
-  const stop = s.flows.watchSessions(() => [{ slug: COFFEE, sessionId: LINKED }]);
+  const stop = s.flows.watchSessions(() => [{ slug: COFFEE, sessionId: LINKED, projectDirectory: null }]);
   await tick();
   const start = s.service.requests.length;
   s.host.emitSessions('proj_shop', [record(LINKED, 10, [COFFEE], 'running'), record('ses_unlinked', 10, [], 'running')]);

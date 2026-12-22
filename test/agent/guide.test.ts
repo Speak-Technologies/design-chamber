@@ -143,7 +143,7 @@ describe('buildAgentGuide (§4)', () => {
         `- The folder names are in \`${foldersFile}\`. Read it, never write it. If the folder doesn't exist, say so and name the closest ones; never invent a folder.`,
         '- Never create, rename or delete folders, and never move files to organise them. The user does that in the library.',
         '## The library',
-        'The user browses designs and design systems in the library, as tiles or a list, filtered by project, folder, kind and system. Point the user there when they ask where a design is.',
+        'The user browses everything here in the library. Point the user there when they ask where a design is.',
         "To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools.",
         '## Design rules',
       ];

@@ -124,6 +124,7 @@ test('a bad input never reaches the runtime record or a child; a good one runs t
     env: { PATH: '/usr/bin', HOME: home, OPENCODE_SERVER_PASSWORD: 'hunter2', XDG_CONFIG_HOME: tmp.at('xdg') },
     homeDir: home,
     opencodeExecPath: opencode,
+    opencodeRunsOnNode: false,
     cliPath,
     readText: async (file, maxBytes) => {
       reads += 1;
@@ -161,4 +162,10 @@ test('a bad input never reaches the runtime record or a child; a good one runs t
   assert.equal(calls[0]?.command, await realpath(openchamber));
   assert.deepEqual(calls[0]?.args, [cliPath, 'look', 'shop', 'home', '--size=phone']);
   assert.deepEqual(calls[0]?.env, { PATH: '/usr/bin', HOME: home, ELECTRON_RUN_AS_NODE: '1' });
+
+  // Current OpenChamber runs OpenCode on its own program: the look runs on that very program, not on the one the record names.
+  const own = await tmp.write('new/openchamber', 'bin');
+  await runDesignLook({ design: 'shop' }, undefined, { ...deps, opencodeExecPath: own, opencodeRunsOnNode: true });
+  assert.equal(calls[1]?.command, await realpath(own));
+  assert.deepEqual(calls[1]?.env, { PATH: '/usr/bin', HOME: home, ELECTRON_RUN_AS_NODE: '1' });
 });

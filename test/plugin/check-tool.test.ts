@@ -25,6 +25,7 @@ import {
   type SpawnedChild,
   type ToolDeps,
 } from '../../src/plugin/check-tool.ts';
+import { runsOnNode } from '../../src/plugin/run-cli.ts';
 import { CHECK_TOOL_ERROR_TEXT_MAX, CHECK_TOOL_SCREENS_MAX, RUNTIME_PATH_MAX } from '../../src/shared/limits.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
 
@@ -340,6 +341,7 @@ const useInstall = async (t: Parameters<typeof useTmpRoot>[0]) => {
     env: { PATH: '/usr/bin', HOME: home, OPENCODE_SERVER_PASSWORD: 'hunter2', XDG_CONFIG_HOME: tmp.at('xdg') },
     homeDir: home,
     opencodeExecPath: opencode,
+    opencodeRunsOnNode: false,
     cliPath,
     readText: async (file, maxBytes) => {
       try {
@@ -373,6 +375,19 @@ describe('runDesignCheck', () => {
     assert.equal(setup.calls.length, 0);
   });
 
+  test('the chat id is the one thing added to the environment, for a design only and only when it is one', async (t) => {
+    const setup = await useInstall(t);
+    await setup.writeRecord(setup.openchamber);
+    const chat = 'ses_1a78BcDeFgHiJkLmNoPqRs';
+    await runDesignCheck({ design: 'pricing' }, undefined, setup.deps(), chat);
+    await runDesignCheck({ design: 'pricing' }, undefined, setup.deps(), undefined);
+    await runDesignCheck({ design: 'pricing' }, undefined, setup.deps(), 'x\nNODE_OPTIONS=--require');
+    await runDesignCheck({ system: 'acme' }, undefined, setup.deps(), chat);
+    assert.deepEqual(setup.calls.map((call) => call.env['OPENCODE_SESSION_ID']), [chat, undefined, undefined, undefined]);
+    const { OPENCODE_SESSION_ID: _chat, ...rest } = setup.calls[0]?.env ?? {};
+    assert.deepEqual(rest, setup.calls[1]?.env);
+  });
+
   test('a bad design name is refused before runtime.json is read', async (t) => {
     const setup = await useInstall(t);
     let read = false;
@@ -390,6 +405,32 @@ describe('runDesignCheck', () => {
       assert.deepEqual(result, { content: LAUNCHER_SENTENCE, metadata: { designChamber: { exit: 2 } } });
       assert.ok(!result.content.includes(evil), 'the refusal names no path');
     }
+    assert.equal(setup.calls.length, 0);
+  });
+
+  test('an OpenCode that runs on OpenChamber’s own program or on Node checks with that very program, whatever the record names', async (t) => {
+    const setup = await useInstall(t);
+    const evil = await setup.tmp.write('x/openchamber', 'bin');
+    for (const name of ['new/openchamber', 'new/OpenCode.exe', 'new/OpenChamber Helper', 'bin/node']) {
+      const own = await setup.tmp.write(name, 'bin');
+      await setup.writeRecord(evil);
+      const result = await runDesignCheck({ design: 'pricing' }, undefined, setup.deps({ opencodeExecPath: own, opencodeRunsOnNode: true }));
+      assert.equal(result.metadata.designChamber.exit, 0, name);
+      assert.equal(setup.calls.at(-1)?.command, await realpath(own));
+    }
+    assert.equal(setup.calls.length, 4);
+  });
+
+  test('running on Node still needs a record, a real program and the CLI file', async (t) => {
+    const setup = await useInstall(t);
+    const own = await setup.tmp.write('new/openchamber', 'bin');
+    const over = { opencodeExecPath: own, opencodeRunsOnNode: true };
+    assert.equal((await runDesignCheck({ design: 'pricing' }, undefined, setup.deps(over))).content, SETUP_SENTENCE);
+    await setup.writeRecord(own);
+    for (const opencodeExecPath of ['node', setup.tmp.at('gone/node'), setup.tmp.at('new')]) {
+      assert.equal((await runDesignCheck({ design: 'pricing' }, undefined, setup.deps({ ...over, opencodeExecPath }))).content, LAUNCHER_SENTENCE, opencodeExecPath);
+    }
+    assert.equal((await runDesignCheck({ design: 'pricing' }, undefined, setup.deps({ ...over, cliPath: setup.tmp.at('none.mjs') }))).content.includes('check program is missing'), true);
     assert.equal(setup.calls.length, 0);
   });
 
@@ -564,5 +605,27 @@ describe('createDesignCheckTool', () => {
     const result = await tool.execute({ design: 'pricing' }, {});
     assert.equal(result.metadata.designChamber.exit, 2);
     assert.match(result.content, /could not start its check/);
+  });
+});
+
+describe('runsOnNode', () => {
+  test('Electron and plain node can run the CLI; a compiled OpenCode cannot', () => {
+    assert.equal(runsOnNode({ node: '24.1.0', electron: '40.0.0' }, '/opt/OpenChamber/openchamber', posix), true);
+    assert.equal(runsOnNode({ node: '24.1.0' }, '/usr/bin/node', posix), true);
+    assert.equal(runsOnNode({ node: '24.1.0' }, 'C:\\nodejs\\node.exe', win32), true);
+    // Fedora keeps each Node apart and links `node` to it, and `process.execPath` is the real file.
+    for (const name of ['node-22', 'node22', 'node-22.18.0', 'nodejs', 'nodejs22', 'Node-22.EXE']) {
+      assert.equal(runsOnNode({ node: '22.18.0' }, `/usr/bin/${name}`, posix), true, name);
+    }
+    for (const name of ['opencode', 'node-gyp', 'node-22-evil', 'node.sh', 'nodemon', 'mynode', 'node-', 'node 22', 'node-22.exe.sh', 'node-22\n']) {
+      assert.equal(runsOnNode({ node: '22.18.0' }, `/usr/bin/${name}`, posix), false, JSON.stringify(name));
+    }
+    assert.equal(runsOnNode({ node: '22.18.0' }, '/usr/bin/node-22/opencode', posix), false, 'only the file name counts');
+    assert.equal(runsOnNode({ node: '22.18.0', bun: '1.4.4' }, '/usr/bin/node-22', posix), false);
+    assert.equal(runsOnNode({ node: '22.18.0' }, '/usr/bin/node-22', posix, true), false, 'one program built from Node ignores the script it is given');
+    assert.equal(runsOnNode({ bun: undefined }, '/usr/bin/node', posix), false, 'a runtime that does not say it is Node');
+    assert.equal(runsOnNode({ node: '24.1.0' }, '/usr/local/bin/opencode', posix), false);
+    assert.equal(runsOnNode({ node: '24.1.0', bun: '1.4.4' }, '/usr/local/bin/opencode', posix), false);
+    assert.equal(runsOnNode({ node: '24.1.0', bun: '1.4.4' }, '/usr/local/bin/node', posix), false);
   });
 });

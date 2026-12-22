@@ -15,6 +15,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { leaveChatClaim } from '../service/chat-claims.ts';
 import { CheckInterrupted, CheckUsageError, runCheck, runTypeCheck } from '../service/check/engine.ts';
 import {
   allFindings,
@@ -56,6 +57,7 @@ import { readBoardSource } from '../service/whiteboard/check.ts';
 import { readDataFacts } from '../service/data/check-adapter.ts';
 import { runDataLook } from '../service/look/data-run.ts';
 import { formatListText, formatReadText, listJson, parseReadArgs, readJson, type ReadCommand } from '../shared/agent/read-text.ts';
+import { CHAT_SESSION_ENV } from '../shared/chat-claim.ts';
 import type { SettingsFile, SystemArea } from '../shared/types.ts';
 import type { CheckScheme } from '../service/check/report-text.ts';
 
@@ -481,6 +483,10 @@ const main = async (): Promise<number> => {
   if (target.folder !== undefined && target.folder.as !== 'design') {
     return checkItem({ registry, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
   }
+
+  // Which chat checked it, for the service to link a design that has no chat (issue #69). Before the
+  // check, because the report it writes last is what makes the service look. Never the check's problem.
+  await leaveChatClaim(target.root, { slug: target.slug, sessionId: process.env[CHAT_SESSION_ENV] }, Date.now()).catch(() => false);
 
   const controller = new AbortController();
   const stop = (): void => controller.abort();

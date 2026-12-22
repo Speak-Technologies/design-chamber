@@ -216,8 +216,9 @@ file it came from (`importedFrom`: its old path, a sha256 of its bytes and the t
   in pieces and joined by the service; unfinished uploads expire after 10 minutes. A brand file
   for a design system is uploaded the same way as base64 and decoded piece by piece (at most two
   at once, 21 MB each; see [Design system brand files](design-system-brand-files.md)).
-- The outbox (a revision waiting for the right chat to be selected) holds one message for
-  10 minutes and is delivered exactly once.
+- The outbox (a revision waiting for the right chat to be selected) holds one message and
+  is delivered exactly once, by the rail or the Work Status frame of that chat. After 10 minutes it goes
+  into the chat's message box to check instead of being sent.
 - "Open as page" leaves one open request (`DELETE /open-request` takes it, once; 2 minutes)
   so the rail opens the new page.
 - A Designs folder that cannot be created or written is refused with a sentence chosen by the

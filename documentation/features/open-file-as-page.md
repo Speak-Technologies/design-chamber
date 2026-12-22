@@ -50,7 +50,7 @@ still fit in the toast.
   `<link href=".env">` copies nothing.
 - The title comes from the file's `<title>`, else from its name (`launch-day.htm` becomes "Launch day").
 - The page is filed under the project the Files list belongs to (its folder becomes the design's
-  project). It is linked to no chat: only a chip links a design to a chat.
+  project). It is linked to no chat, and a chat that later checks it does not claim it.
 - The page appears only when the copy is complete: the files go in first and `index.html` last.
 - The copy is Design Chamber's own write, not the agent's: the build strip never shows "Writing"
   for it. Each copied file is recorded before it is written, so the folder watcher drops its echo,
