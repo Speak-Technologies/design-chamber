@@ -1,5 +1,5 @@
 // Check markers, Alt gaps and the Ask button together on one canvas: a part picked from a marker can be measured from, the
-// check card and markers step back while Alt is held, and no marker sits under the Ask button.
+// check card and markers step back while Alt is held, and no marker sits under the bottom row.
 const EXTRA = [{ code: 'ref-missing', file: 'screens/home.html', screen: 'home', viewport: null, detail: 'assets/steam.png', selector: 'h1' }];
 
 export const run = async ({ openPage, check, checkSoon, listReady, wallReady, thumbsReady }) => {
@@ -17,9 +17,9 @@ export const run = async ({ openPage, check, checkSoon, listReady, wallReady, th
     await p.waitFor(`return !!doc.querySelector('.dc-checkmark')`, 'markers');
     await p.settle(800);
     const overlaps = () =>
-      p.guest(`const a = doc.querySelector('.dc-ask-launch')?.getBoundingClientRect(); if (!a) return 'no launcher';
+      p.guest(`const a = doc.querySelector('.dc-tool-row .dc-wb-toolbar')?.getBoundingClientRect(); if (!a) return 'no row';
         return [...doc.querySelectorAll('.dc-checkmark')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.left < a.right && a.left < r.right && r.top < a.bottom && a.top < r.bottom; }).length;`);
-    check((await overlaps()) === 0, `${tag}: no marker under the Ask button at Fit (${await overlaps()})`);
+    check((await overlaps()) === 0, `${tag}: no marker under the bottom row at Fit (${await overlaps()})`);
     await p.shot(`${tag}-1-fit`);
     for (let step = 0; step < 8; step += 1) {
       const at = await p.guest(`const r = doc.querySelector('.dc-board iframe').getBoundingClientRect(); return { x: r.x + r.width * 0.3, y: r.y + r.height * 0.4 };`);
@@ -27,7 +27,8 @@ export const run = async ({ openPage, check, checkSoon, listReady, wallReady, th
       await p.wheel(at.x, at.y, 0, -100, { ctrl: true });
       await p.settle(300);
     }
-    check((await overlaps()) === 0, `${tag}: no marker under the Ask button zoomed in (${await overlaps()})`);
+    await p.shot(`${tag}-1b-in`);
+    check((await overlaps()) === 0, `${tag}: no marker under the bottom row zoomed in (${await overlaps()})`);
     await p.click(`.dc-checkmark[aria-label*="links to a file"]`);
     await p.waitFor(`return !!doc.querySelector('.dc-checkcard')`, 'the card');
     await p.settle(1500);
@@ -47,13 +48,13 @@ export const run = async ({ openPage, check, checkSoon, listReady, wallReady, th
     await p.settle(300);
     check(await p.guest(`return getComputedStyle(doc.querySelector('.dc-checkcard')).opacity === '1'`), `${tag}: they come back`);
     await p.click('.dc-checkcard [aria-label="Close"]');
-    await p.click('.dc-ask-launch');
+    await p.click('.dc-wb-ask');
     await p.settle(600);
-    check((await overlaps()) === 0, `${tag}: no marker under the Ask button with the box open`);
+    check((await overlaps()) === 0, `${tag}: no marker under the bottom row with the box open`);
     await p.shot(`${tag}-3-ask-open`);
 
     // A comment box with words in it has Alt to itself (AltGr, word jumps): nothing is measured and the box stays solid.
-    await p.click('.dc-ask-launch');
+    await p.click('.dc-wb-ask');
     await p.click('.dc-group .oc-sdk-btn, .dc-toolbar-compact .oc-sdk-btn', { text: 'Fit' });
     await p.settle(600);
     // The rail leaves the first screen unloaded at Fit.

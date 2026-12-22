@@ -255,6 +255,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         );
       },
     };
+    /** Px the canvas's bottom row covers. The wall asks while it is being made, before there is a row. */
+    let rowHeight = (): number => 0;
     const wall: WallHandle = createWall(
       {
         slug,
@@ -264,7 +266,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         coveredRight: () => (!fullRail && dockEl && !dockEl.hidden && getComputedStyle(dockEl).position === 'absolute' ? dockEl.offsetWidth : 0),
         // The rail's Tweaks sheet sits over the bottom of the view; what it covers of the wall is where the sheet's top meets the stage.
         coveredBottom: () => {
-          const row = drawingSeamFor(wall)?.rowHeight() ?? 0;
+          const row = rowHeight();
           if (drawer?.sheet.el.dataset.variant !== 'bottom') return row;
           const panel = drawer.sheet.el.querySelector('.dc-sheet-panel');
           return panel ? Math.max(row, stage.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : row;
@@ -310,6 +312,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       walls.scoped(first),
     );
     walls.bind(wall, () => data);
+    rowHeight = () => drawingSeamFor(wall)?.rowHeight() ?? 0;
     stage.append(wall.el, slots.overlay);
     wall.setMode(mode);
     wall.setShowPins(showPins);

@@ -59,16 +59,14 @@ export const run = async (helpers) => {
     check((await t.shown('.dc-rail-export')) === width >= 440, `${tag}: Export is an icon from 440 px`);
     check((await t.shown('.dc-rail-present > [aria-haspopup]')) === width >= 400, `${tag}: Present has its chevron from 400 px`);
     check(await t.shown('.dc-rail-sizes'), `${tag}: the Sizes button`);
-    check(await t.shown('.dc-notes-add'), `${tag}: the Add button`);
+    check(await t.shown('.dc-tool-row'), `${tag}: the bottom row`);
     const words = await p.guest('return doc.querySelector(".dc-checks-badge")?.dataset.compact');
     check(words === (width >= 400 ? 'false' : 'true'), `${tag}: Checks has words from 400 px (compact ${words})`);
 
-    // Add, by click and by key.
-    await p.click('.dc-notes-add');
-    const add = (await t.menu()).map((e) => e.text);
-    check(['Add note', 'Add sticky', 'Add section', 'Add arrow', 'Add link card'].every((word) => add.some((text) => text.includes(word))), `${tag}: Add offers ${add.join(', ')}`);
-    await p.shot(`${tag}-2-add-menu`);
-    await t.pick('Add sticky');
+    // A sticky, by the row's button and a click on the wall; a note by its key.
+    await p.click('.dc-tool-row [data-tool="sticky"]');
+    const wallBox = await p.rect('.dc-wall');
+    await p.clickAt(wallBox.x + wallBox.w / 2, wallBox.y + wallBox.h / 2);
     await checkSoon(async () => (await t.count('.dc-note')) >= 1, `${tag}: a sticky is on the wall`);
     await p.key('Escape');
     await p.settle(600);
@@ -240,7 +238,7 @@ export const run = async (helpers) => {
       const p = await openPage({ ...PHONE, surface: 'panel', theme, label: tag });
       const t = tools(p);
       await open(p);
-      for (const selector of ['.dc-rail-sizes', '.dc-notes-add', '.dc-rail-export', '.dc-title-btn', '.dc-rail-present']) check((await t.count(selector)) === 0, `${tag}: no ${selector}`);
+      for (const selector of ['.dc-rail-sizes', '.dc-tool-row', '.dc-rail-export', '.dc-title-btn', '.dc-rail-present']) check((await t.count(selector)) === 0, `${tag}: no ${selector}`);
       check((await p.guest('return doc.querySelector(".dc-design").dataset.docks ?? null')) === null, `${tag}: drawers are not docked`);
       await p.shot(`${tag}-1`);
       await p.close();

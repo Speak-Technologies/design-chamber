@@ -153,8 +153,10 @@ export const run = async (h) => {
       await p.click(rowOf(surface, slug));
       await wallReady(p, 1);
       await p.settle(700);
-      await walk(h, p, tag, { button: '.dc-ask-launch', canvas: '.dc-stage' });
-      if (film && what === 'canvas') await motion(h, p, tag, '.dc-ask-launch');
+      // A canvas has Ask in its bottom row; a page has the small button.
+      const button = what === 'canvas' ? '.dc-wb-ask' : '.dc-ask-launch';
+      await walk(h, p, tag, { button, canvas: '.dc-stage' });
+      if (film && what === 'canvas') await motion(h, p, tag, button);
       await p.close();
     }
 
