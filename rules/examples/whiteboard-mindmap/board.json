@@ -14,7 +14,7 @@
         {"id":"st_price","type":"sticky","in":"sec_ideas","text":"Check the new price page","color":"blue"},
         {"id":"st_help","type":"sticky","in":"sec_ideas","text":"Help article for every new screen","color":"blue"},
         {"id":"st_late","type":"sticky","in":"sec_ideas","text":"What if the date moves?","color":"pink"},
-        {"id":"c_order","type":"connector","from":{"item":"st_call"},"to":{"item":"st_price"},"route":"elbow","line":{"style":"dashed"},"label":"then"}
+        {"id":"c_order","type":"connector","from":{"item":"st_call"},"to":{"item":"st_late"},"route":"elbow","line":{"style":"dashed"},"label":"then"}
       ]
     }
   ]

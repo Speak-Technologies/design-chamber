@@ -39,6 +39,8 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
 - **A broken file is left alone.** While `board.json` does not parse, nothing is saved over it.
 - **A version first.** The "Before your edits" version is taken before the first byte is written.
 - **Nothing unknown is dropped.** Keys and item types from a newer build survive a save.
+- **Items without a position are placed clear of each other.** A mind map takes the box it is drawn in,
+  both sides of its central topic, and text takes the box its words are drawn in.
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
 - **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber."

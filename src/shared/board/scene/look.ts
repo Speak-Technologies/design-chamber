@@ -124,6 +124,10 @@ export const DEFAULT_SIZE: Readonly<Record<'sticky' | 'text' | 'shape', string>>
 
 const NAMED = (table: Readonly<Record<string, number>>, size: string): number => (Object.hasOwn(table, size) ? table[size] : undefined) ?? table.m ?? 20;
 
+/** A text item's font size from its `size` (a name or a number), the same in every scheme. */
+export const textItemSize = (size: unknown): number =>
+  typeof size === 'number' && Number.isFinite(size) ? size : NAMED(TEXT_SIZES, typeof size === 'string' ? size : DEFAULT_SIZE.text);
+
 // ---- the look ----
 
 export type LookOptions = { hand?: boolean };
@@ -194,7 +198,7 @@ export function lookFor(scheme: BoardScheme, options: LookOptions = {}): SceneLo
   const textSize = (size: BoardTextSize | undefined, kind: TextKind): number => {
     if (typeof size === 'number' && Number.isFinite(size)) return size;
     if (kind === 'sticky') return NAMED(STICKY_SIZES, typeof size === 'string' ? size : DEFAULT_SIZE.sticky);
-    if (kind === 'text') return NAMED(TEXT_SIZES, typeof size === 'string' ? size : DEFAULT_SIZE.text);
+    if (kind === 'text') return textItemSize(size);
     if (kind === 'shape') return NAMED(SHAPE_SIZES, typeof size === 'string' ? size : DEFAULT_SIZE.shape);
     return FIXED_SIZES[kind];
   };

@@ -414,6 +414,16 @@ describe('a mind map is drawn as the editor and the exports draw it', () => {
   });
 });
 
+describe('the shipped mind map example', () => {
+  test('checks clean: placement keeps everything off the drawn map', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-wb-check-');
+    const source = await readFile(path.resolve(import.meta.dirname, '../../../rules/examples/whiteboard-mindmap/board.json'), 'utf8');
+    const dir = await writeBoard(tmp, source);
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    assert.deepEqual(findings.map((one) => `${one.code} ${one.board?.ids.join(' ')}`), []);
+  });
+});
+
 describe('the trusted render', () => {
   test('our document: no script, agent text escaped, fonts as data: only, the planned size', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-wb-check-');

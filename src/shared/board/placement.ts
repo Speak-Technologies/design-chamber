@@ -1,8 +1,11 @@
 // Items without a position are placed by Design Chamber (documentation/specs/phase-4-whiteboard-technical.md AD-6).
 // Pure and deterministic: the same page always gives the same placement (file order only, no randomness).
 //
-// - Sizes: a missing `w`/`h` takes the type's default (`defaultSize`), or what the caller measures (`measure`: text
-//   from the fonts, a picture's pixel size, a map's layout).
+// - Sizes: a missing `w`/`h` takes the type's default (`defaultSize`), or what the caller measures (`measure`: a
+//   picture's pixel size). Text is measured here with the board fonts, as the scene draws it: on its own lines at any
+//   length unless its `width` is `fixed`, so its stored `w`/`h` do not size it.
+// - A mind map takes the box it is drawn in (its own layout). That box starts left of and above its `x`, `y` (the
+//   central topic's corner), so `x`, `y` are worked back from the cell the box lands in, and its `w`/`h` do not size it.
 // - An item whose `in` is a section on the page is placed by that section's `arrange` (default `grid`), under the
 //   section title, avoiding everything already on the board there. `arrange` applies to direct children only, so a
 //   `row` of `grid` sections nests. A section with no `w`/`h` grows to hold what it arranges (+ 40 padding); a stored
@@ -16,9 +19,12 @@
 
 import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { layoutLayered } from './layered.ts';
+import { layoutText } from './fonts/layout.ts';
+import { layoutMap, TOPIC_MIN_H, TOPIC_MIN_W } from './mindmap/layout.ts';
 import { isObject, own } from './parse.ts';
 import { runsToPlain } from './rich-text.ts';
-import type { BoardItem, BoardOp, BoardPage, BoardProps } from './schema.ts';
+import { textItemSize } from './scene/look.ts';
+import { BOARD_FONTS, BOARD_MAP_LAYOUTS, type BoardFont, type BoardItem, type BoardOp, type BoardPage, type BoardProps, type RichText } from './schema.ts';
 import { createGridIndex, type GridIndex, type SpatialBox } from './spatial.ts';
 import { illustrationArt } from './vector.ts';
 import { checklistHeight, tasksOf, WIDGET_SIZES, widgetKind } from './widgets.ts';
@@ -148,7 +154,20 @@ export const defaultSize = (item: BoardItem): { w: number; h: number } => {
   return (Object.hasOwn(TYPE_SIZES, item.type) ? TYPE_SIZES[item.type] : TYPE_SIZES.other) ?? { w: 240, h: 160 };
 };
 
+/** The box a text item is drawn in (`itemTextBox`): its laid-out words, wrapped only at a width the user fixed. */
+const textFrame = (item: BoardItem): { w: number; h: number } => {
+  const text = own(item, 'text');
+  const fixed = own(item, 'width') === 'fixed' ? (positive(item.w) ?? defaultSize(item).w) : null;
+  const layout = layoutText(
+    typeof text === 'string' || isObject(text) ? (text as RichText) : undefined,
+    { font: BOARD_FONTS.find((one): one is BoardFont => one === own(item, 'font')) ?? 'sans', size: textItemSize(own(item, 'size')) },
+    fixed,
+  );
+  return { w: side(Math.ceil(fixed ?? layout.width)), h: side(Math.ceil(layout.height)) };
+};
+
 const sizeOf = (item: BoardItem, options: PlacementOptions): { w: number; h: number } => {
+  if (item.type === 'text') return textFrame(item);
   const w = positive(item.w);
   const h = positive(item.h);
   if (w !== undefined && h !== undefined) return { w: side(w), h: side(h) };
@@ -160,6 +179,24 @@ const sizeOf = (item: BoardItem, options: PlacementOptions): { w: number; h: num
 };
 
 type Box = SpatialBox;
+
+/** Where a box starts from its item's `x`, `y`: only a mind map's is not there. */
+const NO_OFFSET = Object.freeze({ x: 0, y: 0 });
+
+/** The box a mind map is drawn in, from its central topic's corner and on whole board units (as `mapGeometry` draws it). */
+const mapFrame = (item: BoardItem): Box => {
+  const layout = own(item, 'layout');
+  const shape = own(item, 'topicShape');
+  const { bounds, boxes } = layoutMap(own(item, 'root'), {
+    layout: BOARD_MAP_LAYOUTS.find((one) => one === layout) ?? 'right',
+    free: own(item, 'free') === true,
+    topicShape: typeof shape === 'string' ? shape : 'rounded',
+  });
+  if (boxes.length === 0) return { x: 0, y: 0, w: TOPIC_MIN_W, h: TOPIC_MIN_H };
+  const x = Math.floor(bounds.x);
+  const y = Math.floor(bounds.y);
+  return { x, y, w: Math.ceil(bounds.x + bounds.w) - x, h: Math.ceil(bounds.y + bounds.h) - y };
+};
 
 /** Boxes placed so far plus the ones already on the board: where a candidate may not go. */
 class Space {
@@ -342,7 +379,14 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
   };
   const ancestors = (item: BoardItem): BoardItem[] => lineage(item).chain;
   const sizes = new Map<string, { w: number; h: number }>();
-  for (const item of items) if (!UNBOXED.has(item.type)) sizes.set(item.id, sizeOf(item, options));
+  const offsets = new Map<string, { x: number; y: number }>();
+  for (const item of items) {
+    if (UNBOXED.has(item.type)) continue;
+    const frame = item.type === 'mindmap' ? mapFrame(item) : null;
+    sizes.set(item.id, frame ?? sizeOf(item, options));
+    offsets.set(item.id, frame ?? NO_OFFSET);
+  }
+  const offsetOf = (id: string): { x: number; y: number } => offsets.get(id) ?? NO_OFFSET;
   const placeable = (item: BoardItem): boolean => !UNBOXED.has(item.type);
   const missing = (item: BoardItem): boolean => placeable(item) && !hasPosition(item);
   const growsW = (item: BoardItem): boolean => item.type === 'section' && positive(item.w) === undefined;
@@ -369,7 +413,8 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
   for (const item of items) {
     if (!placeable(item) || !hasPosition(item)) continue;
     const size = sizes.get(item.id) ?? { w: 1, h: 1 };
-    space.add({ x: num(item.x) ?? 0, y: num(item.y) ?? 0, w: size.w, h: size.h }, item.id);
+    const from = offsetOf(item.id);
+    space.add({ x: (num(item.x) ?? 0) + from.x, y: (num(item.y) ?? 0) + from.y, w: size.w, h: size.h }, item.id);
   }
 
   const budget = { moves: MOVES_MAX };
@@ -462,7 +507,8 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
     if (box !== undefined && missing(item)) {
       // The stored or grown size, not the footprint: a section keeps the size the file gave it.
       const size = sizes.get(item.id) ?? { w: box.w, h: box.h };
-      out.set(item.id, { x: coord(box.x), y: coord(box.y), w: size.w, h: size.h });
+      const from = offsetOf(item.id);
+      out.set(item.id, { x: coord(box.x - from.x), y: coord(box.y - from.y), w: side(size.w), h: side(size.h) });
     } else if (item.type === 'section' && hasPosition(item) && (growsW(item) || growsH(item)) && children.has(item.id)) {
       const size = sizes.get(item.id);
       if (size !== undefined) out.set(item.id, { x: num(item.x) ?? 0, y: num(item.y) ?? 0, w: size.w, h: size.h });

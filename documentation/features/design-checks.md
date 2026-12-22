@@ -628,7 +628,8 @@ Each page is drawn the way the exports draw it, mind maps included, so the check
 and exports show the same board, and the findings below measure a map at the size it is drawn.
 
 **The file checks** (no browser needed): `board.json` is read with a 5 MB cap and never through a link, parsed,
-the items without a position are placed the way the editor places them, and text is laid out with the bundled
+the items without a position are placed the way the editor places them (a mind map in the box it is drawn in,
+text in the box its words take), and text is laid out with the bundled
 fonts. Then the board rules run on that placed board. Each finding names the board page ("Page 1", by its place in
 the file, never by its title), the item ids and the line in `board.json`:
 
