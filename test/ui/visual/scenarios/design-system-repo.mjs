@@ -322,6 +322,8 @@ const openRequestFlow = async (h, surface, width, theme) => { // the rail only: 
   await h.checkSoon(() => p.guest('return !!doc.querySelector(".dc-lpv") && !doc.querySelector(".dc-lpv").hidden'), `${tag}: and the living page preview frame`);
   h.check(await noOverflow(p), `${tag}: nothing scrolls sideways`);
   await p.settle(600);
+  await p.openAsk();
+  await p.settle(300);
   const clear = await p.guest('const frame = doc.querySelector(".dc-lpv-frame").getBoundingClientRect(); const ask = doc.querySelector(".dc-syspg-stage > .dc-ask").getBoundingClientRect(); return ask.top >= frame.bottom - 1');
   h.check(clear, `${tag}: the ask bar sits under the frame, not on it`);
   await p.shot(`${tag}-1-preview`);

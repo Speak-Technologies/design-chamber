@@ -57,7 +57,7 @@ const compactFlow = async (h, id, width, theme, name, status) => {
   const hint = await text(p, '.dc-syspg-railhint');
   h.check(hint.includes('Design Chamber full screen'), `${tag}: the hint sends editing to the full page (${hint})`);
   h.check((await count(p, '.dc-syspg-review')) === 1, `${tag}: the review controls are shown once`);
-  h.check((await count(p, '.dc-ask')) >= 1, `${tag}: the ask bar is in the rail`);
+  h.check((await count(p, '.dc-ask-launch')) === 1, `${tag}: the rail has the button that opens the ask bar`);
   const small = await p.guest('return [...doc.querySelectorAll(".dc-syspg-railactions .oc-sdk-btn, .dc-syspg-review .oc-sdk-btn")].filter((b) => b.getBoundingClientRect().height < 24).length');
   h.check(small === 0, `${tag}: the buttons are not squeezed (${small} under 24px)`);
   await noEditor(h, p, tag);

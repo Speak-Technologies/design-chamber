@@ -21,33 +21,29 @@ import type { WallSelection } from '../../src/ui/wall/wall-types.ts';
 const key = (name: string, extra: Partial<AskKey> = {}): AskKey => ({ key: name, shift: false, ctrl: false, meta: false, composing: false, ...extra });
 
 describe('askKeyAction', () => {
-  const none = { hasChip: false };
-  const chip = { hasChip: true };
-
   test('Enter and Ctrl or Command + Enter send', () => {
-    assert.equal(askKeyAction(key('Enter'), none), 'send');
-    assert.equal(askKeyAction(key('Enter', { ctrl: true }), none), 'send');
-    assert.equal(askKeyAction(key('Enter', { meta: true }), chip), 'send');
+    assert.equal(askKeyAction(key('Enter')), 'send');
+    assert.equal(askKeyAction(key('Enter', { ctrl: true })), 'send');
+    assert.equal(askKeyAction(key('Enter', { meta: true })), 'send');
   });
 
   test('Shift + Enter adds a line, even with Ctrl held', () => {
-    assert.equal(askKeyAction(key('Enter', { shift: true }), none), 'newline');
-    assert.equal(askKeyAction(key('Enter', { shift: true, ctrl: true }), none), 'newline');
+    assert.equal(askKeyAction(key('Enter', { shift: true })), 'newline');
+    assert.equal(askKeyAction(key('Enter', { shift: true, ctrl: true })), 'newline');
   });
 
-  test('Escape removes the chip when there is one, else leaves the bar', () => {
-    assert.equal(askKeyAction(key('Escape'), chip), 'clear-chip');
-    assert.equal(askKeyAction(key('Escape'), none), 'leave');
+  test('Escape closes the box, whatever is attached (the chip has its own ×)', () => {
+    assert.equal(askKeyAction(key('Escape')), 'close');
   });
 
   test('nothing special while an IME is composing, Enter and Escape included', () => {
-    assert.equal(askKeyAction(key('Enter', { composing: true }), none), null);
-    assert.equal(askKeyAction(key('Enter', { composing: true, ctrl: true }), none), null);
-    assert.equal(askKeyAction(key('Escape', { composing: true }), chip), null);
+    assert.equal(askKeyAction(key('Enter', { composing: true })), null);
+    assert.equal(askKeyAction(key('Enter', { composing: true, ctrl: true })), null);
+    assert.equal(askKeyAction(key('Escape', { composing: true })), null);
   });
 
   test('other keys are left alone', () => {
-    for (const name of ['a', 'Tab', 'Backspace', 'ArrowUp', ' ']) assert.equal(askKeyAction(key(name), chip), null);
+    for (const name of ['a', 'Tab', 'Backspace', 'ArrowUp', ' ']) assert.equal(askKeyAction(key(name)), null);
   });
 });
 

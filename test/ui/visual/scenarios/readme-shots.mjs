@@ -124,6 +124,7 @@ export const run = async (h) => {
     await p.clickAt(...pick);
     await p.waitFor('return !!doc.querySelector(".dc-ask-chip:not([hidden])")', 'the ask bar chip');
     await p.key('Escape', { focus: '.dc-composer textarea' });
+    await p.openAsk();
     await p.type('.dc-ask-input', 'Make this headline shorter and warmer');
     await p.host(`window.__host.setActivity("${SESSION}", "running")`);
     await p.waitFor('return doc.querySelector(".dc-build")?.dataset.phase === "working"', 'the build strip');

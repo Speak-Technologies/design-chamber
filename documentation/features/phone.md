@@ -54,7 +54,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   shortcut line. The Edit text box has a **Cancel** button there, and tapping away from a changed line says
   "Tap Save to keep this change, or Cancel to discard it." Screen readers hear touch wording for the canvas, the
   page and the ask bar.
-- **The on-screen keyboard.** The view stops above the keyboard, so the ask bar and every sheet stay in sight
+- **The on-screen keyboard.** The view stops above the keyboard, so the ask bar (when open) and every sheet stay in sight
   while you type ([keyboard open](../pages/img/phone-390-dark-page-5-keyboard.png)). While a comment card, a
   pin's thread or the Edit text box is open with the keyboard up, the ask bar, the footer hint and the banners
   step aside to give it the room, and come back when the keyboard goes. They stay if the keyboard is up because

@@ -255,7 +255,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       h('span', { class: 'dc-wb-ask-label dc-wb-ask-full' }, ASK.label),
       h('span', { class: 'dc-wb-ask-label dc-wb-ask-short', 'aria-hidden': 'true' }, 'Ask'),
     );
-    button.addEventListener('click', () => actions.askAgent());
+    button.addEventListener('click', () => actions.toggleAsk());
     return button;
   };
 
@@ -286,7 +286,18 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     paintState();
   };
 
+  const paintAsk = (): void => {
+    if (!askButton) return;
+    const { open, draft } = state.ask ?? { open: false, draft: false };
+    const name = draft && !open ? `${ASK.label} (unsent message)` : ASK.label;
+    askButton.setAttribute('aria-expanded', String(open));
+    askButton.toggleAttribute('data-draft', draft);
+    askButton.setAttribute('aria-label', name);
+    askButton.title = hintOf(name, ASK.key);
+  };
+
   const paintState = (): void => {
+    paintAsk();
     for (const id of plan.row) {
       const button = buttons.get(id);
       if (!button) continue;

@@ -314,7 +314,8 @@ const chipsFlow = async (h, theme) => {
   await p.click('[role=menuitem]', { text: 'Ask about this' });
   await h.checkSoon(async () => (await chips()) === 2, `${tag}: two chips again`);
   await p.key('Escape', { focus: '.dc-ask-input' });
-  await h.checkSoon(async () => (await chips()) === 0, `${tag}: Escape clears every chip`);
+  await h.checkSoon(() => p.guest('return doc.querySelector(".dc-ask").hidden === true'), `${tag}: Escape shuts the ask box`);
+  h.check((await p.guest('return doc.querySelectorAll(".dc-ask-chip:not([hidden])").length')) === 2, `${tag}: and the chips stay attached`);
   h.check(await noOverflow(p), `${tag}: nothing scrolls sideways`);
   await p.close();
 };

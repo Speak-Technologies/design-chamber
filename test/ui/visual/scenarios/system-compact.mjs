@@ -99,8 +99,10 @@ const upright = async (h, name, view, theme) => {
     h.check(kb.tag === 'BUTTON' && kb.type === 'button' && kb.tab >= 0 && kb.focused && !kb.disabled && kb.name.length > 3, `${tag}: the strip is a named button the keyboard can reach (${JSON.stringify(kb)})`);
     if (surface === 'panel') {
       h.check((await visible(p, '.dc-syspg-railactions')) && !(await visible(p, '.dc-syspg-askbtn')), `${tag}: upright, the rail keeps its buttons and has no Ask button`);
-      const ask = await p.guest('const r = doc.querySelector(".dc-ask").getBoundingClientRect(); return { t: r.top, b: r.bottom, vh: win.innerHeight, o: getComputedStyle(doc.querySelector(".dc-ask")).opacity }');
-      h.check(ask.o === '1' && ask.b <= ask.vh, `${tag}: upright, the message box is where it always was`);
+      await p.openAsk();
+      await p.settle(400);
+      const ask = await p.guest('const r = doc.querySelector(".dc-ask").getBoundingClientRect(); return { t: r.top, b: r.bottom, h: r.height, vh: win.innerHeight }');
+      h.check(ask.h > 40 && ask.b <= ask.vh, `${tag}: upright, the message box opens at the foot of the stage`);
     }
   } else {
     // the full page keeps the card
@@ -169,8 +171,8 @@ const sideways = async (h, size, width, height, theme) => {
   await p.settle(150);
 
   // ---- the message box is shut until Ask is tapped
-  const closed = await p.guest('const a = doc.querySelector(".dc-ask"); const r = a.getBoundingClientRect(); const s = doc.querySelector(".dc-syspg-stage").getBoundingClientRect(); return { opacity: getComputedStyle(a).opacity, below: r.top >= s.bottom - 0.5 }');
-  h.check(closed.opacity === '0' && closed.below, `${tag}: the message box is shut (below the stage, see-through)`);
+  h.check(!(await visible(p, '.dc-ask')), `${tag}: the message box is shut`);
+  h.check(!(await visible(p, '.dc-ask-launch')), `${tag}: no second button over the board here`);
   const askBtn = await p.rect('.dc-syspg-askbtn');
   h.check(askBtn !== null && askBtn.h >= 43.5, `${tag}: Ask is in the head and is 44 px tall (${Math.round(askBtn?.h ?? 0)})`);
   let taps = 0;
@@ -187,9 +189,9 @@ const sideways = async (h, size, width, height, theme) => {
   taps += 1;
   await h.checkSoon(async () => (await pageLog(p)).asks.some((a) => a.purpose === 'ask' && (a.text ?? '').includes('Make the buttons rounder')), `${tag}: it sends (${taps} taps)`);
   h.check(taps <= 2, `${tag}: opening and sending takes at most 2 taps (${taps})`);
-  // it shuts again when the focus leaves
-  await touch(p, '.dc-cover-toggle', true, { wait: 700 });
-  await h.checkSoon(async () => (await p.guest('return getComputedStyle(doc.querySelector(".dc-ask")).opacity')) === '0', `${tag}: the box shuts when the focus leaves it`);
+  // Ask in the head shuts it again
+  await touch(p, '.dc-syspg-askbtn', true, { wait: 450 });
+  await h.checkSoon(async () => !(await visible(p, '.dc-ask')), `${tag}: a second tap on Ask shuts the box`);
 
   // ---- the strip, the review and the head's buttons are fingers wide
   h.check(m.toggle !== null && m.toggle.h >= 43.5, `${tag}: the cover strip is 44 px tall (${Math.round(m.toggle?.h ?? 0)})`);

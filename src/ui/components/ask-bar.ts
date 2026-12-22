@@ -1,5 +1,7 @@
-// The ask bar: a prompt docked under the design. The user types what to change, optionally with
-// an element attached as a chip, and it goes to the design's linked chat. This file is the view;
+// The ask bar: a prompt docked under the design, hidden until it is asked for. The user types what to change,
+// optionally with an element attached as a chip, and it goes to the design's linked chat. It opens from the host's
+// own Ask button, or from the small one this file makes for the bottom right, grows out of it and shrinks back.
+// Closing loses nothing: the words and the chips stay, and the button says there is an unsent message. This file is the view;
 // the rules (keys, what Send may do, the copy) are in `model/ask-bar-model.ts`, and
 // `wall/feature-ask-bar.ts` connects it to the wall and the chat.
 
@@ -16,8 +18,10 @@ import {
   type AskKey,
 } from '../model/ask-bar-model.ts';
 import type { WallSelection } from '../wall/wall-types.ts';
+import { toast } from './actions.ts';
 import { errorText, h, nextId } from './dom.ts';
 import { btn, iconBtn } from './kit.ts';
+import { boxOf, enterMotion, leaveMotion } from './motion.ts';
 import { inputWords } from '../model/input-words.ts';
 import { currentDevice } from './device.ts';
 
@@ -34,12 +38,27 @@ export type AskBarOptions = {
   onSend: (text: string, selection: WallSelection | null, more: WallSelection[]) => Promise<AskOutcome>;
   /** The chip is gone (removed, or its message went out): the wall can forget the selected element. */
   onChipRemoved: () => void;
-  /** Escape with nothing to remove: hand the keyboard back to the wall. */
+  /** The box closed holding the keyboard and there is no button to give it to: hand it back to the wall. */
   onLeave: () => void;
+  /** The view's own Ask button, where it has one: the box grows from it and gives it the keyboard back. */
+  button?: () => HTMLElement | null;
+  /** False where the view's own button is enough and no second one belongs at the bottom right. */
+  launcher?: boolean;
+  /** The box opened or closed, or an unsent message came or went: the view's own button shows it. */
+  onState?: (state: AskState) => void;
 };
+
+export type AskState = { open: boolean; draft: boolean };
 
 export type AskBarHandle = {
   el: HTMLElement;
+  /** The small button at the bottom right: put it right before `el`. Null when `launcher` was false. */
+  launcher: HTMLElement | null;
+  /** Close an open box, or open it and move the keyboard into it. */
+  toggle: () => void;
+  state: () => AskState;
+  /** False while there is nothing to ask about: the box and its button are out, and come back as they were. */
+  setAvailable: (available: boolean) => void;
   /** Show or remove the chip. Does not call `onChipRemoved`: the caller is reacting to the wall. */
   setSelection: (selection: WallSelection | null) => void;
   selection: () => WallSelection | null;
@@ -62,7 +81,7 @@ export type AskBarHandle = {
   setText: (text: string) => void;
   /** What is in the box now (Ask about this adds its line without losing what the user typed). */
   text: () => string;
-  /** Move the keyboard into the box. */
+  /** Open the box and move the keyboard into it. */
   focus: () => void;
   setLink: (link: AskLink) => void;
   /** An old version is on show: the agent edits the current files, so asking is off. */
@@ -91,6 +110,11 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
   let viewing = false;
   let sending = false;
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  let shown = false;
+  let available = true;
+  /** Where the keyboard was when the box opened. */
+  let opener: HTMLElement | null = null;
+  let told: AskState = { open: false, draft: false };
 
   const area = h('textarea', {
     class: 'oc-sdk oc-sdk-input dc-ask-input',
@@ -112,17 +136,38 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
   const send = btn({ label: 'Send', variant: 'default', size: 'sm', icon: 'send', emphasis: 'primary', onClick: () => void submit() });
   const hint = h('span', { class: 'dc-ask-sr', id: ids.hint }, inputWords(currentDevice().form).askBar);
 
-  const el = h(
-    'form',
-    { class: 'dc-ask', 'data-surface': options.surface, 'aria-label': 'Ask the agent', novalidate: true },
-    h('div', { class: 'dc-ask-box' }, chip, extraChips, area, failure, h('div', { class: 'dc-ask-foot' }, target, status, counter, send.el), hint),
-  );
+  const closeButton = iconBtn({ icon: 'close', label: 'Close the message box', size: 'sm', onClick: () => close() });
+  closeButton.classList.add('dc-ask-close');
+  const box = h('div', { class: 'dc-ask-box' }, chip, extraChips, area, failure, h('div', { class: 'dc-ask-foot' }, target, status, counter, send.el), hint, closeButton);
+  const el = h('form', { class: 'dc-ask', 'data-surface': options.surface, 'aria-label': 'Ask the agent', novalidate: true, hidden: true }, box);
   el.addEventListener('submit', (event) => event.preventDefault());
+
+  const launch = options.launcher === false ? null : btn({ label: options.surface === 'page' ? 'Ask the agent' : 'Ask', variant: 'outline', size: 'sm', icon: 'sparkle', onClick: () => toggle() }).el;
+  launch?.classList.add('dc-ask-launch');
+  launch?.setAttribute('aria-label', 'Ask the agent');
+  launch?.setAttribute('aria-expanded', 'false');
+  const launcher = launch === null ? null : h('div', { class: 'dc-ask-corner' }, launch);
+
+  /** On screen: the host's button first, then the small one. */
+  const onScreen = (...nodes: (HTMLElement | null | undefined)[]): HTMLElement | null => nodes.find((node) => node?.isConnected && node.getClientRects().length > 0) ?? null;
+  const origin = (): ReturnType<typeof boxOf> => boxOf(onScreen(options.button?.(), launch));
+
+  const tell = (): void => {
+    const next: AskState = { open: shown, draft: area.value.trim() !== '' };
+    if (next.open === told.open && next.draft === told.draft) return;
+    told = next;
+    launch?.setAttribute('aria-expanded', String(next.open));
+    launch?.toggleAttribute('data-draft', next.draft);
+    const name = next.draft && !next.open ? 'Ask the agent (unsent message)' : 'Ask the agent';
+    launch?.setAttribute('aria-label', name);
+    if (launch) launch.title = name;
+    options.onState?.(next);
+  };
 
   /** Grow with the text up to the row limit, then scroll. Empty or not on screen yet: the CSS height. */
   const fit = (): void => {
     area.style.height = '';
-    if (!area.isConnected || area.value === '') return;
+    if (area.getClientRects().length === 0 || area.value === '') return;
     const style = getComputedStyle(area);
     const sum = (...values: string[]): number => values.reduce((total, value) => total + (Number.parseFloat(value) || 0), 0);
     const borders = sum(style.borderTopWidth, style.borderBottomWidth);
@@ -178,7 +223,48 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     removeChip.title = removeName;
     chip.setAttribute('aria-label', own ?? 'Attached element');
     removeChip.disabled = sending;
+    tell();
   };
+
+  const open = (): void => {
+    if (shown) return;
+    shown = true;
+    const active = el.ownerDocument.activeElement;
+    opener = active instanceof HTMLElement && active !== el.ownerDocument.body && !el.contains(active) ? active : null;
+    el.hidden = !available;
+    fit();
+    paint();
+    if (available) enterMotion(el, 'pop', origin(), box);
+  };
+
+  function close(): void {
+    if (!shown) return;
+    shown = false;
+    const active = el.ownerDocument.activeElement;
+    const held = active !== null && el.contains(active);
+    if (!el.hidden) {
+      // Docked, the closing picture is lifted out so the canvas has the room at once; laid over the canvas (a short
+      // window) it takes none where it is.
+      const lift = getComputedStyle(el).position !== 'absolute';
+      leaveMotion(el, 'pop', { target: box, trigger: origin(), lift, remove: () => (el.hidden = true) });
+    }
+    paint();
+    if (!held) return;
+    const back = onScreen(opener, options.button?.(), launch);
+    if (back) back.focus({ preventScroll: true });
+    else options.onLeave();
+  }
+
+  const focus = (): void => {
+    open();
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+  };
+
+  function toggle(): void {
+    if (shown) close();
+    else focus();
+  }
 
   const showStatus = (text: string): void => {
     clearTimeout(statusTimer);
@@ -237,11 +323,14 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
       paint();
       if (sent !== null && !pickedAnother) options.onChipRemoved();
       showStatus(askResultText(outcome));
+      // Closed while it was on its way: the line under the box can't be seen, so say it outside.
+      if (!shown) toast('success', askResultText(outcome));
     } catch (error) {
       sending = false;
       paint();
       showFailure(askFailureText(errorText(error)));
-      area.focus();
+      if (shown) area.focus();
+      else toast('error', askFailureText(errorText(error)));
     }
   };
 
@@ -252,28 +341,36 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     fit();
     paint();
   });
-  area.addEventListener('keydown', (event) => {
-    // Only a wall element's chip goes on Escape. A chip of the caller's own (a whiteboard's "What I'm looking at")
-    // follows the board and goes only by its ×: Escape leaves the box.
-    const action = askKeyAction(keyOf(event), { hasChip: selection !== null });
-    if (action === 'send') {
+  el.addEventListener('keydown', (event) => {
+    const action = askKeyAction(keyOf(event));
+    if (action === 'send' && event.target === area) {
       event.preventDefault();
       void submit();
-    } else if (action === 'clear-chip') {
+    } else if (action === 'close') {
       event.preventDefault();
       event.stopPropagation();
-      clearChip(true);
-    } else if (action === 'leave') {
-      event.preventDefault();
-      event.stopPropagation();
-      options.onLeave();
+      close();
     }
+  });
+  launch?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !shown) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
   });
 
   paint();
   fit();
   return {
     el,
+    launcher,
+    toggle,
+    state: () => told,
+    setAvailable: (next) => {
+      available = next;
+      el.hidden = !(shown && available);
+      if (launcher) launcher.hidden = !available;
+    },
     setSelection: (next) => {
       selection = next;
       extras = [];
@@ -308,10 +405,7 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
       paint();
     },
     text: () => area.value,
-    focus: () => {
-      area.focus();
-      area.setSelectionRange(area.value.length, area.value.length);
-    },
+    focus,
     setLink: (next) => {
       link = next;
       paint();
@@ -327,6 +421,7 @@ export const createAskBar = (options: AskBarOptions): AskBarHandle => {
     },
     dispose: () => {
       clearTimeout(statusTimer);
+      launcher?.remove();
       el.remove();
     },
   };

@@ -1,5 +1,5 @@
-// Visual scenario for the docked ask bar and "Send this" (feat/ask-bar-send-pin): page 1400 and
-// rail 320 and 480, dark and light. Per variant: the empty bar, an element chip, the character
+// Visual scenario for the ask bar and "Send this" (feat/ask-bar-send-pin): page 1400 and
+// rail 320 and 480, dark and light. Per variant: the bar shut and asked for, the empty bar, an element chip, the character
 // counter and the over-the-limit state, a failed send (text and chip kept), sending, sent, an old
 // version on show (disabled), "Send this" on a thread card and the drawer row's send button.
 // `helpers` is what the other scenarios use: openPage, check, listReady, thumbsReady, wallReady,
@@ -44,8 +44,11 @@ export const run = async (helpers) => {
       p.guest(`const a = doc.querySelector(${JSON.stringify(INPUT)}); a.value = ${JSON.stringify(value)}; a.dispatchEvent(new Event('input', { bubbles: true }));`);
     const prompts = async () => JSON.parse(await p.host('JSON.stringify(window.__host.prompts)'));
 
-    // 1. empty bar
-    check(await visible(BAR), `${tag}: the ask bar is docked under the design`);
+    // 1. shut until asked for, then the empty bar
+    check(!(await visible(BAR)), `${tag}: the ask bar is shut until asked for`);
+    await p.openAsk();
+    await p.settle(400);
+    check(await visible(BAR), `${tag}: the ask bar opens under the design`);
     check(
       await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const b = doc.querySelector(${JSON.stringify(BAR)}).getBoundingClientRect(); return w.bottom <= b.top + 1`),
       `${tag}: the bar sits below the wall and does not cover it`,
@@ -179,7 +182,7 @@ export const run = async (helpers) => {
     await p.key('Escape', { focus: '.dc-composer textarea' });
     await p.waitFor('return !doc.querySelector(".dc-composer")', 'the in-flight composer to close');
 
-    // Esc with a chip removes the chip; Esc without one hands the keyboard back to the wall.
+    // Esc shuts the box and keeps the chip; the chip's own × removes it, and its composer with it.
     await p.clickAt(...pick);
     await p.waitFor('return !!doc.querySelector(".dc-ask-chip:not([hidden])")', 'the chip again');
     // The words typed before Esc are back (they are never lost to a closed card); Cancel throws them away.
@@ -189,9 +192,13 @@ export const run = async (helpers) => {
     await p.clickAt(...pick);
     await p.waitFor('return doc.querySelector(".dc-composer textarea")?.value === ""', 'an empty composer after Cancel');
     // A loaded browser sometimes drops the synthesized key, so a press that did nothing is repeated (retry); the assertions stay.
-    check(await p.retry(() => p.key('Escape', { focus: INPUT }), async () => !(await visible('.dc-ask-chip')), 'Esc to remove the chip'), `${tag}: Esc in the box removes the chip`);
+    check(await p.retry(() => p.key('Escape', { focus: INPUT }), async () => !(await visible(BAR)), 'Esc to shut the box'), `${tag}: Esc in the box shuts it`);
+    check(await p.guest('return !!doc.querySelector(".dc-ask-chip:not([hidden])")'), `${tag}: and keeps the chip`);
+    await p.openAsk();
+    await p.settle(300);
+    await p.click('.dc-ask-chip .dc-iconbtn');
+    check(!(await visible('.dc-ask-chip')), `${tag}: the chip goes by its ×`);
     await checkSoon(async () => !(await p.guest('return !!doc.querySelector(".dc-composer")')), `${tag}: removing the chip closes its composer`);
-    check(await p.retry(() => p.key('Escape', { focus: INPUT }), () => p.guest(`return doc.activeElement !== doc.querySelector(${JSON.stringify(INPUT)})`), 'Esc to leave the box'), `${tag}: Esc without a chip leaves the box`);
 
     // 7. an old version on show: asking is off
     if (rail) await p.click('.dc-compact-actions .dc-versions-btn');
