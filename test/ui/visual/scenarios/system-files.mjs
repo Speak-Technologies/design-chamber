@@ -693,7 +693,9 @@ const railFlow = async (h, surface, width, theme, phone = false) => {
   h.check(rows.includes('5 components, 2 groups'), `${tag}: the Components row says how many groups (${rows.slice(0, 200)})`);
   h.check(!(await p.guest('return !!doc.querySelector(".dc-fv, .dc-cg")')), `${tag}: the Files list and groups are managed on the page`);
   h.check(await noOverflow(p), `${tag}: nothing scrolls sideways`);
-  h.check(await p.guest('return !!doc.querySelector(".dc-syspg-railhint, [data-testid=rail-hint]") || /full screen|Open the page|full page/i.test(doc.body.textContent)'), `${tag}: it says where to manage them`);
+  // A phone says where to manage them; a computer's rail manages them itself, in the docked drawer (rail-systems.mjs).
+  const hinted = await p.guest('return !!doc.querySelector(".dc-syspg-railhint")');
+  h.check(hinted === phone, `${tag}: ${phone ? 'it says where to manage them' : 'nothing sends the user to the full page'}`);
   await p.guest(`doc.querySelector('.dc-syspg-area[data-area="components"]')?.scrollIntoView({ block: 'center' }); return true`);
   await p.settle(150);
   await p.shot(`${tag}-1-rows`);

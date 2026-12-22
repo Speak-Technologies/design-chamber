@@ -3,7 +3,7 @@
 // (a page template at two sizes, a phone-only state, a fixed-size social card, one the reader refused) on a wall in the
 // sandboxed frame; keyboard and wheel pan and zoom; a screen that fails and Try again; a theme switch drawing the
 // screens again in the other scheme; the agent removing every screen (the empty state and the way back to the board).
-// In the rail the view is a list first; a row shows that one screen.
+// The rail of a computer has the same wall, with the list over it to jump (a phone's list-first view is in rail-systems.mjs).
 
 const FAKE = 'window.frames[0].__dcFake';
 const text = (p, selector) => p.guest(`return (doc.querySelector(${JSON.stringify(selector)})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
@@ -84,27 +84,23 @@ const flow = async (h, surface, width, theme) => {
   h.check(!(await visible(p, '.dc-sys-board')), `${tag}: the board steps aside`);
 
   if (rail) {
-    await h.checkSoon(async () => (await count(p, '.dc-sysscr-row')) === 4, `${tag}: the rail lists four screens`);
+    // A computer's rail has the page's wall; the list opens over it, to jump.
+    await h.checkSoon(async () => (await count(p, READY)) >= 4, `${tag}: the screens draw (${await count(p, READY)} ready)`);
+    h.check((await count(p, '.dc-sysscr-board')) === 6, `${tag}: six artboards on the wall`);
+    await p.click('.dc-sysscr-listbtn');
+    await h.checkSoon(async () => (await count(p, '.dc-sysscr-row')) === 4 && (await visible(p, '.dc-sysscr-list')), `${tag}: Screen list names four screens`);
     const rows = await p.guest('return [...doc.querySelectorAll(".dc-sysscr-row")].map((r) => r.textContent.trim()).join("|")');
     h.check(rows.includes('DashboardPage template · Laptop, Phone') && rows.includes('Launch cardMarketing · Social card'), `${tag}: rows say the kind and the sizes (${rows.slice(0, 120)})`);
     h.check(rows.includes('screens/checkout.html is missing.'), `${tag}: a refused screen says why in its row`);
-    h.check((await text(p, '.dc-sysscr-hint')).includes('Extension pages'), `${tag}: the rail says where every screen side by side is`);
+    h.check((await count(p, '.dc-sysscr-hint')) === 0, `${tag}: nothing sends the user to the full page`);
     h.check(await noOverflow(p), `${tag}: nothing scrolls sideways`);
     await p.shot(`${tag}-1-list`);
+    await p.key('Escape');
+    h.check(!(await visible(p, '.dc-sysscr-list')) && (await p.guest('return !!doc.activeElement?.closest(".dc-sysscr-listbtn")')), `${tag}: Escape closes the list and goes back to its button`);
+    await p.click('.dc-sysscr-listbtn');
     await p.click('.dc-sysscr-row[data-screen="dashboard"]');
-    await h.checkSoon(async () => (await count(p, READY)) === 2, `${tag}: Dashboard opens at its two sizes`);
-    h.check((await text(p, '.dc-sysscr-count')) === 'Dashboard', `${tag}: the bar names the screen`);
-    const nameFits = await p.guest('const n = doc.querySelector(".dc-sysscr-count"); return !!n && n.scrollWidth <= n.clientWidth + 1');
-    h.check(nameFits, `${tag}: the screen's name is shown whole`);
-    // Back to the list: focus returns to the row that was opened, not the first one.
-    await p.click('.dc-sysscr-bar button', { text: 'All screens' });
-    await h.checkSoon(async () => (await p.guest('return doc.activeElement?.dataset?.screen ?? ""')) === 'dashboard', `${tag}: All screens puts focus back on Dashboard`);
-    await p.click('.dc-sysscr-row[data-screen="launch-card"]');
-    await h.checkSoon(async () => (await count(p, READY)) === 1, `${tag}: Launch card opens`);
-    await p.key('Escape', { focus: '.dc-sysscr-wall' });
-    await h.checkSoon(async () => (await p.guest('return doc.activeElement?.dataset?.screen ?? ""')) === 'launch-card', `${tag}: Escape puts focus back on Launch card, the row that was opened`);
-    await p.click('.dc-sysscr-row[data-screen="dashboard"]');
-    await h.checkSoon(async () => (await count(p, READY)) === 2, `${tag}: Dashboard opens again`);
+    await h.checkSoon(async () => !(await visible(p, '.dc-sysscr-list')), `${tag}: a row closes the list`);
+    await p.key('!', { code: 'Digit1', shift: true, focus: '.dc-sysscr-wall' });
   } else {
     await h.checkSoon(async () => (await count(p, READY)) >= 4, `${tag}: the screens draw (${await count(p, READY)} ready)`);
     h.check((await count(p, '.dc-sysscr-board')) === 6, `${tag}: six artboards: Dashboard at two sizes, one each for the state and the card, two for the refused one (${await count(p, '.dc-sysscr-board')})`);
