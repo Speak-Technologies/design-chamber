@@ -24,7 +24,7 @@ import { createDataCheckAdapter } from '../../../src/service/data/check-adapter.
 import { CHANGED_OUTSIDE, ROWS_UNREADABLE } from '../../../src/service/data/accept-rows.ts';
 import { DECISION_SENTENCE } from '../../../src/service/data/page.ts';
 import type { FetchSourceDeps } from '../../../src/service/data/fetch-source.ts';
-import { createRefresh, LOCAL_BY_NAME, RUN_GONE, SKIP_SENTENCE } from '../../../src/service/data/refresh.ts';
+import { createRefresh, LOCAL_BY_NAME, NO_VALUES, RUN_GONE, SKIP_SENTENCE } from '../../../src/service/data/refresh.ts';
 import { PREVIEW_AGAIN } from '../../../src/service/data/sources.ts';
 import { DATASET_REASON, FAKE_LIVE_SENTENCES, SKIP_MESSAGE } from '../../../src/guest/fakes/data-live.ts';
 import { ensureExportJobs } from '../../../src/service/export/engine.ts';
@@ -344,6 +344,30 @@ test('an error answered as if all were well keeps the good rows: another format,
       assert.deepEqual(await cells(w.rig), [['EU', 100], ['US', 250]]);
     }
   }
+});
+
+test('an address read without a header row: a sentence that fits its columns keeps the good rows', async (t) => {
+  const w = await webRig(t, [webSet()]);
+  w.body.text = '1,2\n3,4\n';
+  const web = approvedWeb(urlOf('pairs'));
+  const read = { header: false };
+  const { uploadId, columns } = await preview(w.rig, { web, read });
+  const added = await w.rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'Pairs', read, columns: columns.map(({ name, type }) => ({ name, type })), baseSha: (await page(w.rig)).definitionSha, web });
+  assert.equal(added.status, 200, added.text);
+  const rows = async () => ((await rowsOf(w.rig, 'pairs')).json as DataRowsResponse).rows;
+  const before = await readFile(rowsFile(w.rig, 'pairs'), 'utf8');
+  assert.deepEqual(await rows(), [[1, 2], [3, 4]]);
+  w.clock.now += 10_000;
+  w.body.text = 'Rate limit exceeded, try later';
+  await refresh(w.rig, { datasets: ['pairs'] });
+  const run = await finished(w.rig);
+  assert.deepEqual(run.datasets, [{ id: 'pairs', state: 'failed', message: NO_VALUES }]);
+  assert.deepEqual([await rows(), await readFile(rowsFile(w.rig, 'pairs'), 'utf8')], [[[1, 2], [3, 4]], before]);
+  // One readable value among blanks is an answer.
+  w.clock.now += 10_000;
+  w.body.text = 'n/a,\n,7\n';
+  await loaded(w.rig, { datasets: ['pairs'] });
+  assert.deepEqual(await rows(), [[null, null], [null, 7]]);
 });
 
 test('CSV and TSV stand in for each other, and extra columns, another letter case or no rows at all are good answers', async (t) => {

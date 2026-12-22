@@ -60,7 +60,9 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 - **An error that answers as if all were well** (status 200) counts as a failed refresh too. JSON is refused where CSV or TSV
   was approved, in the preview as well ("That address answered JSON instead of CSV or TSV. It may be an error message."), and
   so is an answer without a column `data.json` lists for the source ("The rows have no "region" column."). CSV and TSV stand in
-  for each other; extra columns, another letter case and a header with no rows are fine.
+  for each other; extra columns, another letter case and a header with no rows are fine. An address read without a header row
+  has no names to check, so an answer that leaves every number and date blank is refused instead ("That address answered no
+  numbers or dates where this source has them. It may be an error message.").
 - **Changed outside.** A rows file that isn't the one Design Chamber signed for is never drawn, checked as good or exported:
   "This data changed outside Design Chamber. Refresh to load it again."
 - **Stop** drops the connection. Once the rows are being saved, they finish saving. Changing the designs folder stops every

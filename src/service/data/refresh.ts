@@ -19,7 +19,7 @@ import { missingColumn } from '../../shared/data/ingest-decision.ts';
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ColumnHint, ReadTable } from '../../shared/data/read/types.ts';
 import { sniffDataFile } from '../../shared/data/sniff.ts';
-import type { DataId, LiveSource, ReadOptions, SourceKind, WebSource } from '../../shared/data/types.ts';
+import type { ColumnType, DataId, LiveSource, ReadOptions, SourceKind, WebSource } from '../../shared/data/types.ts';
 import { DATA_FETCH_CONCURRENCY, DATA_REFRESH_MIN_GAP_MS } from '../../shared/limits.ts';
 import type { DataChangeReason } from '../../shared/types.ts';
 import type { AllowedLoopback } from '../capture/address-policy.ts';
@@ -39,6 +39,7 @@ export const APPROVAL_GONE = 'The approval was taken back while it was refreshin
 export const NOT_A_TABLE = 'That address answered something other than CSV, TSV or JSON.';
 export const JSON_ANSWER = 'That address answered JSON instead of CSV or TSV. It may be an error message.';
 export const EXCEL_ANSWER = 'That address answered an Excel file. Design Chamber reads CSV, TSV or JSON from a web address.';
+export const NO_VALUES = 'That address answered no numbers or dates where this source has them. It may be an error message.';
 export const LOCAL_BY_NAME = 'That name leads to this computer. Write the address with localhost instead.';
 const WENT_WRONG = 'Something went wrong while refreshing, so the old rows stay. Refresh again.';
 export const SKIP_SENTENCE: Readonly<Record<RefreshSkipReason, string>> = {
@@ -75,6 +76,19 @@ export const answerRefusal = (bytes: Uint8Array, format: WebSource['format']): s
   const sniffed = sniffDataFile(head, head.length === bytes.length);
   if (sniffed.ok) return sniffed.format === 'xlsx' ? EXCEL_ANSWER : sniffed.format === 'json' && format !== 'json' ? JSON_ANSWER : null;
   return sniffed.code === 'workbook' ? EXCEL_ANSWER : NOT_A_TABLE;
+};
+
+const VALUE_TYPES: ReadonlySet<ColumnType> = new Set(['number', 'money', 'percent', 'date', 'datetime']);
+
+/**
+ * Why an answer read without a header row can't be the source's rows, or null. Its columns have no names to miss, so a
+ * sentence of plain text fits them: it shows by leaving every number and date blank.
+ */
+const noValues = ({ columns, store }: ReadTable): string | null => {
+  const typed = columns.flatMap((column, at) => (VALUE_TYPES.has(column.type) ? [at] : []));
+  if (typed.length === 0 || store.rowCount === 0) return null;
+  for (let row = 0; row < store.rowCount; row += 1) if (typed.some((at) => store.value(row, at) !== null)) return null;
+  return NO_VALUES;
 };
 
 export type RefreshDeps = LiveDeps & {
@@ -252,6 +266,8 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
       // An error answered with status 200 reads as a table too, but not as this one.
       const missing = missingColumn(table.table.columns, now.page.definition.datasets.find((one) => one.id === entry.id)?.columns ?? []);
       if (missing !== null) return { code: 'columns', message: missing };
+      const blank = read.header === false ? noValues(table.table) : null;
+      if (blank !== null) return { code: 'no-values', message: blank };
       if (signal.aborted) return null;
       // From here the rows land whatever is pressed, so Stop leaves this one to finish.
       entry.keeping = true;
