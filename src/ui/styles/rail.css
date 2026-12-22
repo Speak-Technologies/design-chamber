@@ -217,4 +217,12 @@
 }
 .dc-design[data-docks] .dc-wall-select:not([hidden]) {
   min-width: 160px;
+
+/* A design system among the designs: its plate and name line up with a design row's thumbnail and title. */
+.dc-app .dc-rows > .dc-libsys {
+  padding-left: var(--dc-s2);
+  --dc-sys-indent: calc(64px + 10px);
+}
+.dc-row-titles .dc-row-main[data-static='true'] {
+  cursor: default;
 }
