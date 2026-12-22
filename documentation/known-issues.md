@@ -1079,6 +1079,15 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/ui/model/export-sheet-model.ts`, give `data-csv` and `data-html` a step line of their own (the job's `progress.label`, cleaned with `plainLine`, as the handoff model does, so a CSV reads "Exporting 2,000 of 10,000 rows"), or title them "Exporting the CSV…" and "Making the snapshot…" with a different bar label. Test in `test/ui/` that the title and the step of a running `data-csv` job are not the same text. Gates: `npm run typecheck`, `npm run build`, `npm test`.
 
+### KI-439: The Export menu offers the ZIP for a page whose data.json can't be opened, and the ZIP is then refused
+🟣 Minor · found 2026-12-22 · `src/ui/model/data-export-model.ts` (`DATA_EXPORT_BROKEN_LINE`, `dataExportEntries`) · owner: ui-ux-developer
+**What:** when `data.json` can't be opened at all (permissions, another program's lock), the menu says "only the ZIP can be saved" and leaves Export ZIP on. The service then refuses the ZIP, because it would be missing that file.
+**Who:** someone exporting a page whose `data.json` is locked or has no read permission · **Seen:** the menu offers something that fails
+**Happens:** rare; a half written or invalid `data.json` can still be zipped · **Effect:** one wasted click, then a sentence that names the file and says what to do. Nothing is saved
+**Why not fixed now:** the refusal is clear, and a lock is often gone by the time the ZIP is asked for
+**Fix prompt:**
+> In `src/ui/model/data-export-model.ts`, change `DATA_EXPORT_BROKEN_LINE` so it doesn't promise the ZIP will work, for example "This page can’t be drawn right now, so only the ZIP can be tried." Keep the row on: a lock can go at any moment and the service checks again. Update the same sentence in `test/ui/visual/scenarios/data-export.mjs` and `documentation/features/data-pages.md` if it is quoted there. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
 ### KI-450: A slow but healthy load shows "This didn't load" after 12 s, then recovers (issue #54)
 🔵 FYI, a documented change · found 2026-12-21 · `src/ui/wall/frame-slot.ts`, `src/ui/model/wall-model.ts` · owner: ui-ux-developer
 **What:** the wall and page stall timer now counts from the design file request (12 s), not from the document. A design that is only slow, a large one on a slow desktop or a held service request, can show "This didn't load" with its stuck step before it finishes. If the document then says ready, the screen shows by itself (the wall and page recover; the Present stage does not and still counts from its document). Nothing is lost; the sentence just appears earlier than before.
