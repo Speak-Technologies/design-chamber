@@ -32,6 +32,8 @@ export type ViewItem = {
   ends?: readonly string[];
   /** Connectors only: the box behind the label, which the selection outline leaves clear. */
   labelBox?: Box;
+  /** A section that hides what it holds: only its title strip is drawn, so it has no handles and takes nothing in. */
+  collapsed?: boolean;
 };
 
 /**

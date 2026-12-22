@@ -11,8 +11,8 @@
 //   blocks of rich text joined with "\n", as `runsToPlain` answers. A match always covers the whole of any combining
 //   marks that follow it, so a highlight never cuts an accent off its letter. Matches never overlap.
 // - Order is reading order: board pages in menu order, and on a page each section followed by what it holds, siblings
-//   top to bottom then left to right (the same rows rule the pictures use). Matches inside a hidden section are left out
-//   unless asked for. A table reads row by row; a mind map reads in preorder.
+//   top to bottom then left to right (the same rows rule the pictures use). Matches in hidden items (visible.ts) are left out unless
+//   asked for. A table reads row by row; a mind map reads in preorder.
 // - Results are capped at `FIND_RESULTS_MAX` (`more` says there are further ones), and the text scanned is capped at
 //   `FIND_CHARS_MAX` so a hostile board cannot stall the page.
 // - Replace: `replaceAll` and `replaceOne` answer the ops (one array = one Undo step) and counts. Locked items (or
@@ -27,7 +27,8 @@ import { defaultSize } from './placement.ts';
 import { readingOrder } from './picture-plan.ts';
 import { cleanText, hasTextControls, runsToPlain } from './rich-text.ts';
 import { cellOfText } from './table/tsv.ts';
-import type { BoardFile, BoardId, BoardItem, BoardOp } from './schema.ts';
+import { hiddenIds } from './visible.ts';
+import type { BoardFile, BoardId, BoardItem, BoardOp, BoardPage } from './schema.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -45,7 +46,7 @@ export type FindOptions = {
   page?: BoardId;
   /** Fewer matches than `FIND_RESULTS_MAX`. */
   limit?: number;
-  /** Also match inside a hidden section (the default skips them: they are not on screen). */
+  /** Also match in hidden items (the default skips them: they are not on screen). */
   includeHidden?: boolean;
   /** Where the editor placed each item (placement fills what the file leaves out); read as x, y, w, h. */
   boxes?: ReadonlyMap<BoardId, Rect>;
@@ -188,7 +189,7 @@ export type OrderedItem = {
   item: BoardItem;
   /** The item, or a section or group above it, is locked. */
   locked: boolean;
-  /** The outermost hidden section above it, or null. */
+  /** The outermost hidden section or group above it, or null. */
   hidden: BoardId | null;
 };
 
@@ -243,6 +244,7 @@ export const orderedItems = (page: unknown, options: Pick<FindOptions, 'boxes' |
     }
     return [...readingOrder(placed).map((entry) => entry.item), ...loose];
   };
+  const off = options.includeHidden === true || !isObject(page) ? null : hiddenIds(page as unknown as BoardPage);
   const out: OrderedItem[] = [];
   const seen = new Set<Obj>();
   const walk = (roots: Obj[]): void => {
@@ -259,20 +261,11 @@ export const orderedItems = (page: unknown, options: Pick<FindOptions, 'boxes' |
       const entry = stack.pop();
       if (entry === undefined || seen.has(entry.item)) continue;
       seen.add(entry.item);
-      out.push({ item: entry.item as BoardItem, locked: entry.locked, hidden: entry.hidden });
+      // What is not on the board is still walked, so it is not read again as a loose item below.
+      if (off === null || !off.has(entry.item.id as BoardId)) out.push({ item: entry.item as BoardItem, locked: entry.locked, hidden: entry.hidden });
       const kids = children.get(entry.item);
       if (kids === undefined) continue;
-      const hides = entry.item.type === 'section' && entry.item.hidden === true;
-      if (hides && options.includeHidden !== true) {
-        // What a hidden section holds is left out, and is not read again as a loose item below.
-        const below = [...kids];
-        for (let at = below.pop(); at !== undefined; at = below.pop()) {
-          if (seen.has(at)) continue;
-          seen.add(at);
-          below.push(...(children.get(at) ?? []));
-        }
-        continue;
-      }
+      const hides = entry.item.hidden === true && typeof entry.item.type === 'string' && CONTAINER_TYPES.has(entry.item.type);
       push(kids, entry.locked, entry.hidden ?? (hides && typeof entry.item.id === 'string' ? entry.item.id : null));
     }
   };

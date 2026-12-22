@@ -5,6 +5,7 @@
 
 import type { BoardItem } from '../../shared/board/schema.ts';
 import { mountArrange } from './arrange.ts';
+import { mountLayers } from './layers.ts';
 import { mountMinimap } from './minimap.ts';
 import { mountOrder } from './order.ts';
 import type { TypedName } from './chrome/page-model.ts';
@@ -30,9 +31,13 @@ export type Organise = {
 
 export const mountOrganise = (host: OrganiseHost): Organise => {
   const pages = mountPages(host);
+  const layers = mountLayers(host);
+  // Beside Pages: both are about what is on the board and where.
+  pages.el.querySelector('.dc-pg-trigger')?.after(layers.el);
   const parts: OrganisePart[] = [
     // <parts>
     pages,
+    layers,
     mountLinks(host),
     mountArrange(host),
     mountOrder(host),

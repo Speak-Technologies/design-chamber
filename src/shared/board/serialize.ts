@@ -15,14 +15,14 @@ export const BOARD_KEY_ORDER = Object.freeze(['schema', 'pages', 'style', 'setti
 export const PAGE_KEY_ORDER = Object.freeze(['id', 'title', 'parent', 'present'] as const);
 
 const BASE_HEAD = ['id', 'type', 'in', 'x', 'y', 'w', 'h', 'rotation'] as const;
-const BASE_TAIL = ['lock', 'by', 'link'] as const;
+const BASE_TAIL = ['hidden', 'layerName', 'lock', 'by', 'link'] as const;
 
 /** Each known type's own keys, in schema order (schema.ts). Unknown types write the base keys, then theirs as read. */
 const TYPE_KEYS: Readonly<Record<string, readonly string[]>> = {
   sticky: ['text', 'color', 'size', 'fit'],
   text: ['text', 'size', 'font', 'color', 'align', 'width'],
   shape: ['shape', 'fill', 'color', 'line', 'text', 'align', 'valign', 'textSize'],
-  section: ['title', 'color', 'preset', 'arrange', 'hidden'],
+  section: ['title', 'color', 'preset', 'arrange'],
   group: [],
   connector: ['from', 'to', 'route', 'heads', 'line', 'label', 'labelAt', 'lane'],
   mindmap: ['layout', 'free', 'branchStyle', 'topicShape', 'root'],
@@ -40,7 +40,7 @@ const TYPE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'data-part': ['ref'],
 };
 
-/** The fixed key order of an item of `type`: base keys, the type's keys, then lock, by and link. */
+/** The fixed key order of an item of `type`: base keys, the type's keys, then hidden, layerName, lock, by and link. */
 export const itemKeyOrder = (type: string): readonly string[] => [...BASE_HEAD, ...(Object.hasOwn(TYPE_KEYS, type) ? (TYPE_KEYS[type] ?? []) : []), ...BASE_TAIL];
 
 type Entry = [string, unknown];

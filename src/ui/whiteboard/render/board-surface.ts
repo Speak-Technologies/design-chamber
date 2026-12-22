@@ -49,6 +49,8 @@ import type { BoardPointer, BoardGrab, BoardTool, BoardView, BoardViewOptions, B
 import { createBoardScene, groupScene } from './board-scene.ts';
 import { ensureFaces } from './board-fonts.ts';
 import { drawItem } from './canvas-backend.ts';
+import { hiddenIds } from '../../../shared/board/visible.ts';
+import { hiddenMoveOps } from '../../model/board/layers.ts';
 import { readChromeTheme, sameTheme, type ChromeTheme } from './chrome-theme.ts';
 import { forcedLook, systemColours } from './forced-look.ts';
 import { drawGrid, GRID_STEP } from './grid.ts';
@@ -182,7 +184,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   });
   const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder, ...(options.media !== undefined ? { media: options.media } : {}) });
 
-  const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends, ...(s.labelBox !== undefined ? { labelBox: s.labelBox } : {}) });
+  const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ ...(type === 'section' && raw.get(s.id)?.hidden === true ? { collapsed: true } : {}), id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends, ...(s.labelBox !== undefined ? { labelBox: s.labelBox } : {}) });
 
   const tiles = createTileLayer({
     backdrop: (ctx, rect, cam, ratio) => {
@@ -221,6 +223,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     const nextRaw = new Map<string, BoardItem>();
     for (const item of next.items) if (!nextRaw.has(item.id)) nextRaw.set(item.id, item);
     raw = nextRaw;
+    // Hidden items get no scene: they are not drawn, hit, selected or routed around (visible.ts).
+    const off = hiddenIds(next);
     const changed = new Set<string>();
     /** Where items that changed were and are: an elbow connector near one is routed again (it goes around items). */
     const moved: Box[] = [];
@@ -242,8 +246,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const endsChanged = connector && endIds(item).some((end) => changed.has(end) || scenes.has(end) !== nextScenes.has(end));
       const near = connector && before !== undefined && moved.length > 0 && (item as BoardItem & { route?: unknown }).route === 'elbow' ? growBox(before.aabb, ROUTE_NEAR) : null;
       const crowded = near !== null && moved.some((b) => boxesTouch(near, b));
-      // A counter widget counts other items, so it is built again with every page.
-      const counting = widgetKind(item) === 'counter';
+      // A counter widget and a section that says how many items it hides count others, so they are built every page.
+      const counting = widgetKind(item) === 'counter' || (item.type === 'section' && item.hidden === true);
       if (!all && before && sourceOf.get(item.id) === item && sameBox && !endsChanged && !crowded && !counting && !unrouted.has(item.id)) {
         nextScenes.set(item.id, before);
       } else {
@@ -269,8 +273,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
       nextSource.set(item.id, item);
     };
-    for (const item of nextRaw.values()) if (item.type !== 'connector' && item.type !== 'group') build(item);
-    for (const item of nextRaw.values()) if (item.type === 'connector') build(item);
+    for (const item of nextRaw.values()) if (item.type !== 'connector' && item.type !== 'group' && !off.has(item.id)) build(item);
+    for (const item of nextRaw.values()) if (item.type === 'connector' && !off.has(item.id)) build(item);
     // A group draws nothing: its frame is the box around its members, so it follows them on every page.
     const groups = [...nextRaw.values()].filter((item) => item.type === 'group');
     if (groups.length > 0) {
@@ -547,7 +551,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         hover,
         selected,
         frame: branchMap ? null : overlayFrame(preview),
-        showHandles: !readOnly && preview.handles && tool === 'select' && !selected.some((i) => i.locked),
+        showHandles: !readOnly && preview.handles && tool === 'select' && !selected.some((i) => i.locked || i.collapsed === true),
         hoverHandle,
         activeHandle: preview.activeHandle,
         coarse,
@@ -761,6 +765,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   const commitOps = (effect: Extract<SelectEffect, { type: 'commit' }>): void => {
     const ops = opsForCommit({ commit: effect.commit, table, raw });
+    if (effect.commit.kind === 'move' && page !== null) ops.push(...hiddenMoveOps(page, ops));
     if (ops.length === 0) {
       applyPreview();
       return;
@@ -1023,6 +1028,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         if (roots.length === 0) return selection.ids.length > 0;
         const commit = commitFromNudge(table, withDescendants(table, roots), action.dx, action.dy);
         const ops = opsForCommit({ commit, table, raw });
+        if (page !== null) ops.push(...hiddenMoveOps(page, ops));
         if (ops.length > 0) options.onOps?.(ops, 'nudge');
         return true;
       }

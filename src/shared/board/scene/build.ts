@@ -21,7 +21,8 @@ import { brushOf } from '../ink/brushes.ts';
 import { strokeRenderPlan } from '../ink/stroke.ts';
 import { chartPalette } from '../../data/scene/palette.ts';
 import { BOARD_PART_GONE, PART_TEXT_SIZE, partBoxes, partFootText, partNameFor, type PartShown } from '../data-part.ts';
-import { defaultSize } from '../placement.ts';
+import { defaultSize, SECTION_TITLE_BAND } from '../placement.ts';
+import { heldCounts, hiddenIds } from '../visible.ts';
 import { stickerLayers } from '../stickers.ts';
 import { tablePrims } from './table.ts';
 import { illustrationPrims } from './illustration.ts';
@@ -190,7 +191,7 @@ export type ItemContext = {
   route?: (connector: BoardItem, from: Point, to: Point) => ConnectorRoute | null;
   /** Optional cache of text layouts (keyed here by the text and every input that changes it). */
   textCache?: Map<string, TextLayout>;
-  /** The page's items, which a counter widget counts. */
+  /** All the page's items, hidden ones too: a counter widget counts them, and a hidden section says how many it holds. */
   items?: () => readonly BoardItem[];
   /** A timer widget's countdown on this computer; exports have none and show its full length. */
   timer?: (id: BoardId) => TimerShown | undefined;
@@ -221,6 +222,18 @@ export function frameOf(item: BoardItem): Box | null {
   const h = num(item.h);
   const fallback = w !== undefined && w > 0 && h !== undefined && h > 0 ? null : defaultSize(item);
   return { x: clampCoord(x), y: clampCoord(y), w: clampSide(w !== undefined && w > 0 ? w : (fallback?.w ?? 1)), h: clampSide(h !== undefined && h > 0 ? h : (fallback?.h ?? 1)) };
+}
+
+/**
+ * The box an item is drawn in: its own, except a section that hides what it holds, which is only the strip its title is
+ * in. A turned one's strip stays on its own top edge (a box turns about its middle, and the strip's is another).
+ */
+export function drawnFrame(item: BoardItem): Box | null {
+  const frame = frameOf(item);
+  if (frame === null || item.type !== 'section' || item.hidden !== true || frame.h <= SECTION_TITLE_BAND) return frame;
+  const up = (frame.h - SECTION_TITLE_BAND) / 2;
+  const turn = (rotationOf(item) * Math.PI) / 180;
+  return { x: frame.x + up * Math.sin(turn), y: frame.y + up - up * Math.cos(turn), w: frame.w, h: SECTION_TITLE_BAND };
 }
 
 const rotationOf = (item: BoardItem): number => {
@@ -464,6 +477,8 @@ const fitInConvexShape = (kind: string, box: Box, pad: number, text: RichText | 
 };
 
 const valignOffset = (valign: unknown, room: number): number => (valign === 'top' ? 0 : valign === 'bottom' ? room : room / 2);
+
+const heldLabel = (count: number): string => (count === 1 ? '1 item' : `${count.toLocaleString('en-US')} items`);
 
 /** The text of a sticky, text, shape or section, laid out as the scene draws it; null for other types or no box. */
 export function itemTextBox(item: BoardItem, box: Box, ctx: ItemContext): ItemTextBox | null {
@@ -744,7 +759,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
   const base = { id: item.id, type: item.type, parent: str(item.in) ?? null, locked: item.lock === true };
   if (item.type === 'group') return null;
   if (item.type === 'connector') return { ...base, ...buildConnector(item, ctx) };
-  const frame = frameOf(item);
+  const frame = drawnFrame(item);
   if (frame === null) return null;
   const rotation = rotationOf(item);
   const prims: ScenePrim[] = [];
@@ -794,7 +809,21 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
     case 'section': {
       const fill = look.paint(str(item.color), 'section');
       prims.push({ kind: 'rect', ...frame, radius: look.radius.section, fill, stroke: { paint: look.paint(str(item.color), 'section-line'), width: look.lineWidth(1) } });
-      addText(itemTextBox(item, frame, ctx), look.paint(str(item.color), 'section-title'), true);
+      const ink = look.paint(str(item.color), 'section-title');
+      const count = item.hidden === true ? cachedLayout(ctx, heldLabel(heldCounts(ctx.items?.() ?? []).get(item.id) ?? 0), { font: 'sans', size: look.textSize(undefined, 'label') }, null) : null;
+      const pad = look.padding.section;
+      if (count === null || count.width > frame.w - pad * 2) {
+        addText(itemTextBox(item, frame, ctx), ink, true);
+        break;
+      }
+      // What it hides, counted at the other end from the title, which has the rest of the strip.
+      const taken = count.width + pad;
+      const roomy = { ...frame, w: Math.max(0, frame.w - taken) };
+      const first = itemTextBox(item, roomy, ctx);
+      const rtl = first?.layout.lines[0]?.dir === 'rtl';
+      if (roomy.w > pad * 2) addText(rtl ? itemTextBox(item, { ...roomy, x: roomy.x + taken }, ctx) : first, ink, true);
+      for (const face of count.faces) faces.add(face);
+      prims.push(textPrim(look, rtl ? frame.x + pad : frame.x + frame.w - pad - count.width, frame.y + Math.max(0, (frame.h - count.height) / 2), count, ink));
       break;
     }
     case 'image': {
@@ -960,21 +989,23 @@ function highlightersUnder(out: SceneItem[], items: readonly BoardItem[]): Scene
 const CULL_MARGIN = 400;
 
 /**
- * A board page as a scene: its items in z-order, only those meeting `region` when one is given. `page` is a page
+ * A board page as a scene: its items in z-order without the hidden ones (visible.ts), only those meeting `region` when one is given. `page` is a page
  * id; an unknown one gives an empty scene.
  */
 export function buildScene(board: BoardFile, page: BoardId, region: Box | null, look: SceneLook, options: BuildOptions = {}): Scene {
   const found: BoardPage | undefined = Array.isArray(board.pages) ? board.pages.find((p) => isRecord(p) && p.id === page) : undefined;
-  const items: BoardItem[] = found !== undefined && Array.isArray(found.items) ? found.items.filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string') : [];
+  const every: BoardItem[] = found !== undefined && Array.isArray(found.items) ? found.items.filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string') : [];
+  const hidden = found === undefined ? null : hiddenIds(found);
+  const items = hidden === null || hidden.size === 0 ? every : every.filter((item) => !hidden.has(item.id));
   // Frames first: connectors need their ends' drawn boxes (a grown sticky), which are built without connectors.
   const frames = new Map<BoardId, Box>();
-  const ctxBase = { look, items: () => items, ...(options.route !== undefined ? { route: options.route } : {}), ...(options.textCache !== undefined ? { textCache: options.textCache } : {}), ...(options.part !== undefined ? { part: options.part } : {}) };
+  const ctxBase = { look, items: () => every, ...(options.route !== undefined ? { route: options.route } : {}), ...(options.textCache !== undefined ? { textCache: options.textCache } : {}), ...(options.part !== undefined ? { part: options.part } : {}) };
   const built = new Map<BoardId, SceneItem | null>();
   const unplaced: BoardId[] = [];
   const noFrames: ItemContext = { ...ctxBase, frameOf: () => undefined };
   for (const item of items) {
     if (item.type === 'connector' || item.type === 'group') continue;
-    const frame = frameOf(item);
+    const frame = drawnFrame(item);
     if (frame === null) {
       unplaced.push(item.id);
       continue;

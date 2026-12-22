@@ -17,6 +17,7 @@ import { placedPage, presentStepsOf } from '../../../shared/board/present.ts';
 import { createRouter } from '../../../shared/board/route.ts';
 import { boxesMeet, buildItem, buildScene, rotatedBounds, type Scene, type SceneItem, type SceneLook } from '../../../shared/board/scene/build.ts';
 import type { BoardFile, BoardId, BoardItem, BoardPage } from '../../../shared/board/schema.ts';
+import { visibleItems } from '../../../shared/board/visible.ts';
 import type { TextLayout } from '../../../shared/board/fonts/layout.ts';
 import { ApiError } from '../../http.ts';
 import { mapGeometry } from '../../../ui/model/board/mindmap/geometry.ts';
@@ -168,11 +169,11 @@ export const sheetCount = (board: BoardFile, what: BoardExportWhat, options: { b
   if (page === undefined) throw new ApiError('not-found', GONE.page);
   if (what.scope === 'page') return count(page);
   if (what.scope === 'section') {
-    if (!page.items.some((item) => item.id === what.section && item.type === 'section')) throw new ApiError('not-found', GONE.section);
+    if (!visibleItems(page).some((item) => item.id === what.section && item.type === 'section')) throw new ApiError('not-found', GONE.section);
     return 1;
   }
   const ids = new Set(what.ids);
-  if (!page.items.some((item) => ids.has(item.id))) throw new ApiError('not-found', GONE.selection);
+  if (!visibleItems(page).some((item) => ids.has(item.id))) throw new ApiError('not-found', GONE.selection);
   return 1;
 };
 

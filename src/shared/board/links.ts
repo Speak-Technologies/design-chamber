@@ -112,14 +112,14 @@ export const itemLabel = (item: unknown): string => {
 
 // ---- resolving ----
 
-/** Where the camera goes for a link: switch to `page`, open `reveal` if it is hidden, select `item`, fit to it. */
+/** Where the camera goes for a link: switch to `page`, show what hides it, select `item`, fit to it. */
 export type GoTo = {
   page: BoardId;
   /** The item (or the mind map that holds the topic) to select and zoom to; null fits the whole page. */
   item: BoardId | null;
   /** The topic to focus inside the map, when the link names one. */
   topic: BoardId | null;
-  /** The outermost hidden section the item is inside, which the jump should show first; null when it is on view. */
+  /** The outermost thing hiding the item, which the jump should show first (`revealIds` has all of them); null when it is on view. */
   reveal: BoardId | null;
 };
 
@@ -130,19 +130,31 @@ export type LinkResolution =
   | { state: 'broken'; kind: 'page' | 'item'; id: BoardId; sentence: string }
   | { state: 'text' };
 
-/** The outermost hidden section above an item on its page (a chain that loops or runs long stops). */
-const hiddenAbove = (index: BoardIndex, page: BoardId, item: Obj): BoardId | null => {
-  let found: BoardId | null = null;
-  const seen = new Set<Obj>([item]);
+/**
+ * The outermost thing that keeps an item off its page: a hidden section or group above it, the item itself (a hidden
+ * section already shows its title) or, for a line, what it is attached to. A chain that loops stops.
+ */
+const hiddenAbove = (index: BoardIndex, page: BoardId, item: Obj, seen = new Set<Obj>()): BoardId | null => {
+  let found: BoardId | null = item.hidden === true && item.type !== 'section' && typeof item.id === 'string' ? item.id : null;
+  seen.add(item);
   for (let at = item.in; typeof at === 'string'; ) {
     const holder = index.items.get(at);
     if (holder === undefined || holder.page !== page || seen.has(holder.item)) break;
     seen.add(holder.item);
     if (typeof holder.item.type !== 'string' || !CONTAINER_TYPES.has(holder.item.type)) break;
-    if (holder.item.type === 'section' && holder.item.hidden === true) found = typeof holder.item.id === 'string' ? holder.item.id : found;
+    if (holder.item.hidden === true) found = typeof holder.item.id === 'string' ? holder.item.id : found;
     at = holder.item.in;
   }
-  return found;
+  if (found !== null || item.type !== 'connector') return found;
+  for (const end of [item.from, item.to]) {
+    const to = isObject(end) ? end.item : undefined;
+    if (typeof to !== 'string') continue;
+    const held = index.items.get(to) ?? index.items.get(index.topics.get(to) ?? '');
+    if (held === undefined || held.page !== page || seen.has(held.item)) continue;
+    const under = hiddenAbove(index, page, held.item, seen);
+    if (under !== null) return under;
+  }
+  return null;
 };
 
 /** What a target points at now. Never throws; one hop only (the target's own links are not read). */

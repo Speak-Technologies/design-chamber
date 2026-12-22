@@ -20,10 +20,11 @@
 
 import { BOARD_COORD_MAX, BOARD_LANE_MAX, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { isObject, own } from './parse.ts';
-import { frameOf, rotatedBounds, type ConnectorRoute } from './scene/build.ts';
+import { drawnFrame, rotatedBounds, type ConnectorRoute } from './scene/build.ts';
 import { arrowGap, hasCustomOutline, headSize, ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, shapeOutlineExit, shapeSidePoint, type Box, type Point } from './scene/shapes.ts';
 import type { BoardItem, BoardPage } from './schema.ts';
 import { createGridIndex } from './spatial.ts';
+import { visibleItems } from './visible.ts';
 
 /** An item as routing sees it: its drawn box, outline, section and whether lines go around it. */
 export type RouteItem = Box & {
@@ -77,7 +78,7 @@ export const routeItems = (page: BoardPage): Map<string, RouteItem> => {
   const out = new Map<string, RouteItem>();
   for (const item of page.items) {
     if (!isObject(item) || typeof item.id !== 'string' || out.has(item.id) || item.type === 'connector' || item.type === 'group') continue;
-    const frame = frameOf(item);
+    const frame = drawnFrame(item);
     if (frame === null) continue;
     const rotation = num(item.rotation);
     const turn = rotation !== undefined && Math.abs(rotation) <= 360 ? rotation : 0;
@@ -671,9 +672,9 @@ export const routeConnector = (connector: BoardItem, items: ReadonlyMap<string, 
   return { points, curved: route.curved };
 };
 
-/** The scene builder's `route` hook for one page: items indexed once, obstacles found through the grid index. */
+/** The scene builder's `route` hook for one page: items indexed once, obstacles found through the grid index. Hidden items are none. */
 export const createRouter = (page: BoardPage): ((connector: BoardItem, from: Point, to: Point) => ConnectorRoute) => {
-  const items = routeItems(page);
+  const items = routeItems({ ...page, items: [...visibleItems(page)] });
   const index = createGridIndex();
   for (const item of items.values()) if (item.obstacle) index.set(item.id, item.bounds);
   return (connector, from, to) => {
