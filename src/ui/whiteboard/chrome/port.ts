@@ -181,6 +181,8 @@ export type ChromeActions = {
   focusBoard: () => void;
   /** Insert, Picture or video: the file picker opens (called inside the click, so the browser lets it). Absent: no Insert menu entry. */
   insertMedia?: () => void;
+  /** Insert, Diagram or outline: the box for pasted or opened Mermaid and outlines. Absent: no entry. */
+  insertDiagram?: () => void;
   /** Insert, Emoji: put this emoji in the middle of the board, selected (one undo step). Absent: no Emoji entry in the Insert menu. */
   placeEmoji?: (char: string) => void;
   /** Insert, Template: the template picker opens. Absent: no Template entry. */

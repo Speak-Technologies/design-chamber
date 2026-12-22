@@ -19,7 +19,9 @@ export const IMPORT_STICKIES_MAX = 500;
 
 export type OutlineRow = { depth: number; heading: boolean; text: string; more: string[] };
 
-export type OutlineRead = { ok: true; rows: OutlineRow[]; notes: string[] } | { ok: false };
+export type OutlineRead =
+  /** `marks`: headings and bullets that have words. `prose`: paragraph lines of their own (a paste weighs one against the other). */
+  { ok: true; rows: OutlineRow[]; notes: string[]; marks: number; prose: number } | { ok: false };
 
 const MARKER = /^(?:[-*+]|\d{1,9}[.)])(?=$|[ \t])/;
 const RULE = /^(?:-{3,}|\*{3,}|_{3,})$/;
@@ -36,6 +38,8 @@ export const readOutline = (source: string): OutlineRead => {
   const headings: number[] = [];
   let bullets: number[] = [];
   let marked = false;
+  let marks = 0;
+  let prose = 0;
   let fenced = false;
   let code = false;
   for (const raw of source.split('\n')) {
@@ -65,6 +69,7 @@ export const readOutline = (source: string): OutlineRead => {
       bullets = [];
       marked = true;
       rows.push({ depth, heading: true, text: tidy(title), more: [] });
+      if (rows[rows.length - 1]?.text !== '') marks += 1;
       continue;
     }
     const marker = MARKER.exec(content);
@@ -74,6 +79,7 @@ export const readOutline = (source: string): OutlineRead => {
       bullets.push(indent);
       marked = true;
       rows.push({ depth, heading: false, text: tidy(content.slice(marker[0].length)), more: [] });
+      if (rows[rows.length - 1]?.text !== '') marks += 1;
       continue;
     }
     const last = rows[rows.length - 1];
@@ -83,10 +89,11 @@ export const readOutline = (source: string): OutlineRead => {
     }
     // A paragraph ends the list and sits under the heading above it.
     bullets = [];
+    prose += 1;
     rows.push({ depth: headings.length, heading: false, text: tidy(content), more: [] });
   }
   if (!marked) return { ok: false };
-  return { ok: true, rows, notes: code ? ['Code blocks were left out.'] : [] };
+  return { ok: true, rows, notes: code ? ['Code blocks were left out.'] : [], marks, prose };
 };
 
 /** The rows as one topic tree, through the mind map's own outline reader (its caps and its sentences). */

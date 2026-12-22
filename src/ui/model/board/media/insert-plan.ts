@@ -5,7 +5,7 @@
 //   `MEDIA_BOX_MAX` wide or tall), and a file whose size is not known yet takes the board’s default for its kind.
 // - Places: one file lands with its middle on the point (where it was dropped, or the middle of the view for a paste
 //   or the Insert menu); several land in rows of up to four, the group’s middle on the point.
-// - A CSV or TSV file is a table, not an upload (the table tool reads it).
+// - A CSV or TSV file is a table, not an upload (the table tool reads it); a `.mmd` or `.md` file is a diagram or outline.
 // - The tile’s words, its progress for a screen reader, and the sentence for uploads stopped by leaving the board.
 
 import type { MediaAsset } from '../../../../shared/api.ts';
@@ -14,6 +14,7 @@ import { freeId } from '../../../../shared/board/ops.ts';
 import type { BoardOp } from '../../../../shared/board/schema.ts';
 import { BOARD_COORD_MAX } from '../../../../shared/limits.ts';
 import type { JsonObject } from '../../../../shared/types.ts';
+import { isDiagramFile } from '../diagram-paste.ts';
 import type { Box, Point } from '../geometry.ts';
 
 /** The longest side a picture or video takes when it is added (board units). */
@@ -32,9 +33,10 @@ const clampCoord = (n: number): number => Math.max(-BOARD_COORD_MAX, Math.min(BO
 
 export type MediaKind = 'picture' | 'video';
 
-/** What a dropped or pasted file is to the board: a table’s cells, or a file to upload (the service judges it). */
-export const fileRole = (name: string, type: string): 'table' | 'media' => {
+/** What a dropped or pasted file is to the board: a table’s cells, a diagram or outline, or a file to upload (the service judges it). */
+export const fileRole = (name: string, type: string): 'table' | 'diagram' | 'media' => {
   const lower = name.toLowerCase();
+  if (isDiagramFile(lower)) return 'diagram';
   if (lower.endsWith('.csv') || lower.endsWith('.tsv') || type === 'text/csv' || type === 'text/tab-separated-values') return 'table';
   return 'media';
 };

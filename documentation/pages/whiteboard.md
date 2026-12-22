@@ -32,7 +32,8 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
 
 - **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
   paste the selection; a copy carries the board's own format and plain text, so it pastes into another board or as
-  text anywhere else, and plain text from another app pastes as a sticky note. Ctrl+D duplicates, Ctrl+A selects
+  text anywhere else, and plain text from another app pastes as a sticky note (a diagram or outline asks first, see
+  [Diagrams and outlines](#diagrams-and-outlines); text too long for a note says that not all of it fitted). Ctrl+D duplicates, Ctrl+A selects
   everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
 - **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
   Ideas", "1 emoji on Page 1"; every kind has its own word: pictures, videos, tables, stickers, drawings and so on); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
@@ -436,7 +437,8 @@ and the `whiteboard-media` scenario.
   couldn’t be brought from the other board, so it shows as missing." The paste is one undo step.
 - **Replace file** on a phone photo uses the photo as it shows: one taken upright stays upright, never squashed.
 - Each file keeps its shape inside 480 by 480 and never grows past its own size. Several files land in rows of up to
-  four around the point. A CSV or TSV file becomes a table instead (see [Tables](#tables)).
+  four around the point. A CSV or TSV file becomes a table instead (see [Tables](#tables)), and a `.mmd` or `.md`
+  file a diagram or outline (see [Diagrams and outlines](#diagrams-and-outlines)).
 - Files added together are **one undo step**, once all of them have finished.
 - On a board that can't be edited, nothing is added and a notice says so.
 
@@ -504,6 +506,34 @@ file name is shown without hidden direction marks, so it can't appear spelled ba
   A file the service can't read as a video shows the service's sentence there instead.
 - A video whose file is gone shows the missing box with no play button; Enter on it says "lost.webm is missing from
   the board's files, so it can't play. Ask the agent to add it again."
+
+## Diagrams and outlines
+
+Mermaid flowcharts and mind maps, and Markdown outlines, become real board items. Code:
+`src/ui/whiteboard/diagram-paste.ts`, the rules in `src/ui/model/board/diagram-paste.ts`, the reader in
+`src/shared/board/import/` (the same one `dc board <board> import` runs) and `src/ui/styles/whiteboard-diagram.css`.
+Tests: `test/ui/board/diagram-paste.test.ts` and the `whiteboard-diagram-paste` scenario.
+
+- **Paste** one and a small menu opens at the pointer (in the middle of the view when the pointer is elsewhere):
+  **Add as shapes and links** for a flowchart, **Add as a mind map** for a mind map, **Add as a mind map** or **Add as
+  stickies in sections** for an outline, and always **Keep as text**. Steps: paste, Enter: 2.
+- **The words are never lost.** Esc, a press elsewhere, leaving the board or Present closes the menu and puts the text
+  on a sticky note, as any paste would.
+- **What counts.** A flowchart or mind map needs its first line (`flowchart TD`, `graph LR`, `mindmap`) and something
+  under it. An outline needs two or more headings or list lines, without much plain writing round them. Anything else
+  pastes as it always did. Ctrl or Cmd+Shift+V (a sticky per line) and a paste into a table cell never ask. With a
+  mind map topic selected, a pasted outline still goes under that topic.
+- **Files.** A dropped or pasted `.mmd` or `.mermaid` file goes straight on. A `.md` file with an outline asks how.
+  One file at a time, and the board says so when more came.
+- **Insert, Diagram or outline…** is a box to type or paste into, with **Open a file…** for a phone, where nothing can
+  be dragged. It says what it found and offers the same ways. Closing it keeps what you typed until you leave the
+  board. Steps: Insert, Diagram or outline, paste, Add: 4.
+- **Where it lands:** on the paste point when that part of the board is empty, else under everything already there.
+  The view moves to show it. Each one is one undo step.
+- **Refusals** use the same limits and sentences as the command. Another kind of Mermaid diagram gets "Design Chamber
+  can import Mermaid flowcharts and mind maps only." Lines that only style a diagram are left out, and a note says
+  which. Pasted text that can't be drawn goes on as a sticky note with the reason; a file that can't is refused by
+  name. A board that can't be edited takes nothing.
 
 ## Tables
 

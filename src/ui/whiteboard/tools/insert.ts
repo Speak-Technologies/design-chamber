@@ -4,7 +4,8 @@
 // - Pictures and videos go to the media layer to upload: a drop lands under the pointer, a pick or a paste in the middle
 //   of the view; several files together land in rows around that point.
 // - A CSV or TSV file, and tab-separated text on the clipboard, make a table there instead (the first row a header
-//   when the file has one that is all text over numbers).
+//   when the file has one that is all text over numbers). A `.mmd` or `.md` file goes to the diagram import
+//   (diagram-paste.ts).
 // - Replace file opens the picker for one picture or video; the new file takes its place.
 // - A board that can’t change says so and adds nothing. The drop target shows while files are over the board.
 
@@ -25,6 +26,8 @@ export type InsertDeps = {
   view: BoardView;
   media: MediaLayer;
   table: TableController;
+  /** `.mmd` and `.md` files, at the point they came to. */
+  diagrams: (files: readonly File[], at: Point) => void;
   readOnly: () => boolean;
   say: (text: string, tone: 'info' | 'warning') => void;
   /** Where files may be dropped: an element holding the view and what floats over it. Absent: the view. */
@@ -95,14 +98,18 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
   const take = (files: readonly File[], at: Point): void => {
     if (files.length === 0 || refuse()) return;
     const uploads: UploadFile[] = [];
+    const diagrams: File[] = [];
     let offset = 0;
     for (const file of files) {
-      if (fileRole(file.name, file.type) === 'table') {
+      const role = fileRole(file.name, file.type);
+      if (role === 'diagram') diagrams.push(file);
+      else if (role === 'table') {
         void tableFile(file, { x: at.x + offset, y: at.y + offset });
         offset += 40;
       } else uploads.push(file);
     }
     if (uploads.length > 0) media.insert(uploads, at);
+    if (diagrams.length > 0) deps.diagrams(diagrams, at);
   };
 
   input.addEventListener('change', () => {

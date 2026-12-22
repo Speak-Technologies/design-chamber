@@ -212,7 +212,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     return button;
   };
 
-  /** Insert: Picture or video (the file picker, opened inside the click), Table, Emoji (its picker), Template and the built-in widgets. Only where the board can change. */
+  /** Insert: Picture or video (the file picker, opened inside the click), Table, Diagram or outline, Emoji (its picker), Template and the built-in widgets. Only where the board can change. */
   const insertButton = (): HTMLButtonElement => {
     const button = h(
       'button',
@@ -227,6 +227,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       }
       closeMenu?.();
       const entries: MenuEntry[] = [{ id: 'picture', label: INSERT.picture }, { id: 'table', label: toolDef('table').label, hint: toolDef('table').key }];
+      if (actions.insertDiagram !== undefined) entries.push({ id: 'diagram', label: INSERT.diagram });
       if (actions.placeEmoji !== undefined) entries.push({ id: 'emoji', label: INSERT.emoji });
       if (actions.insertTemplate !== undefined) entries.push({ id: 'template', label: INSERT.template });
       if (actions.insertWidget !== undefined) entries.push({ separator: true }, ...BOARD_WIDGETS.map((kind) => ({ id: kind, label: WIDGET_WORDS[kind] })));
@@ -235,6 +236,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
         if (widget !== undefined) actions.insertWidget?.(widget);
         else if (choice === 'template') actions.insertTemplate?.();
         else if (choice === 'picture') actions.insertMedia?.();
+        else if (choice === 'diagram') actions.insertDiagram?.();
         else if (choice === 'emoji') openEmoji(button);
         else {
           pick('table');
