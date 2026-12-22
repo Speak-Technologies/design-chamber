@@ -1,7 +1,7 @@
 // The toolbar of a selected note, sticky, section or arrow on the free canvas (documentation/features/free-canvas.md "Notes").
 // It sits above the selection like the boards' toolbar (`toolbarSpot`), with the same look (`.dc-arrange-bar`), and offers the
 // handful of things a note can change: its text, its size or colour, an arrow from it, Lock, Remove. An arrow gets its label,
-// its shape and Remove. Nothing here saves: each button hands the change to the notes layer.
+// its shape and Remove; a link card gets Open, an arrow from it, Lock and Remove. Nothing here saves: each button hands the change to the notes layer.
 
 import type { NoteSize, StickyColor } from '../../shared/types.ts';
 import type { PlacedArrow, PlacedNote } from '../../shared/wall-place.ts';
@@ -20,7 +20,7 @@ export type NotesBarActions = {
   remove: () => void;
 };
 
-export type NotesBarTarget = { type: 'note'; note: PlacedNote; locked: boolean } | { type: 'arrow'; arrow: PlacedArrow; locked: false };
+export type NotesBarTarget = { type: 'note'; note: PlacedNote; locked: boolean; /** A link card whose design can be opened. */ openable: boolean } | { type: 'arrow'; arrow: PlacedArrow; locked: false };
 
 export type NotesBar = {
   /** Show the bar for a selection whose box on the surface (px) is `rect`. */
@@ -87,10 +87,10 @@ export const mountNotesBar = (host: HTMLElement, surfaceSize: () => { width: num
     const isArrow = target.type === 'arrow';
     const kind = target.type === 'note' ? target.note.kind : 'arrow';
     const agent = target.type === 'note' && target.note.source === 'agent' && !target.note.edited;
-    title.textContent = kind === 'arrow' ? 'Arrow' : kind === 'link' ? 'Link' : `${agent ? 'Agent ' : ''}${NOTE_LABEL[kind]}`;
-    bar.setAttribute('aria-label', kind === 'arrow' ? 'Selected arrow' : `Selected ${kind === 'link' ? 'link' : NOTE_LABEL[kind]}`);
-    edit.el.hidden = false;
-    edit.set({ label: isArrow ? 'Label' : 'Edit' });
+    title.textContent = kind === 'arrow' ? 'Arrow' : kind === 'link' ? 'Link card' : `${agent ? 'Agent ' : ''}${NOTE_LABEL[kind]}`;
+    bar.setAttribute('aria-label', kind === 'arrow' ? 'Selected arrow' : `Selected ${kind === 'link' ? 'link card' : NOTE_LABEL[kind]}`);
+    edit.el.hidden = target.type === 'note' && kind === 'link' && !target.openable;
+    edit.set({ label: isArrow ? 'Label' : kind === 'link' ? 'Open' : 'Edit' });
     size.el.hidden = kind !== 'note';
     colour.el.hidden = kind !== 'sticky';
     shape.el.hidden = !isArrow;
@@ -98,7 +98,7 @@ export const mountNotesBar = (host: HTMLElement, surfaceSize: () => { width: num
     arrow.el.hidden = isArrow;
     lock.el.hidden = isArrow;
     if (target.type === 'note') {
-      const name = target.note.kind === 'link' ? 'note' : NOTE_LABEL[target.note.kind];
+      const name = target.note.kind === 'link' ? 'card' : NOTE_LABEL[target.note.kind];
       lock.set({ label: target.locked ? 'Unlock' : 'Lock', title: `${target.locked ? 'Unlock' : 'Lock'} this ${name} (Ctrl or ⌘+Shift+L)` });
     }
     const area = surfaceSize();
