@@ -160,6 +160,8 @@ test('the real build ships both skills, disjoint from the commands, and bakes th
   const blocks = await readFile(path.join(REPO, 'dist', 'blocks', 'main.js'), 'utf8');
   // esbuild leaves a "// <define:NAME>" comment above a replaced value; only a use left in code counts.
   assert.ok(!blocks.replace(/^\s*\/\/ <define:__DC_SYSTEM_QUESTIONS__>\s*$/gm, '').includes('__DC_SYSTEM_QUESTIONS__'), 'the define was replaced');
+  // Phase 4 PR 7 (T0-7): the DataCard block is drawn by the same block frame (its manifest entry is dist/blocks/index.html).
+  assert.ok(blocks.includes('DataCard'), 'the blocks bundle draws the DataCard block');
   t.diagnostic(`builder skill ${builder.length} characters; blocks bundle ${blocks.length} bytes`);
 });
 
@@ -197,13 +199,21 @@ const syntheticRules = async (t: TestContext, change: Record<string, string | nu
     'CHOOSER.md': SYNTHETIC_CHOOSER,
     'reference/choose.md': PLAIN_DOC('choose'),
     'reference/recipes-make.md': PLAIN_DOC('recipes-make'),
+    'reference/recipes-app.md': PLAIN_DOC('recipes-app'),
+    'reference/recipes-social.md': PLAIN_DOC('recipes-social'),
     'reference/recipes-plan.md': PLAIN_DOC('recipes-plan'),
+    'reference/recipes-flows.md': PLAIN_DOC('recipes-flows'),
+    'reference/motion.md': PLAIN_DOC('motion'),
+    'reference/motion-surfaces.md': PLAIN_DOC('motion-surfaces'),
+    'reference/motion-states.md': PLAIN_DOC('motion-states'),
+    'reference/video.md': PLAIN_DOC('video'),
     'reference/page.md': typeDoc('Page'),
     'reference/canvas.md': typeDoc('Canvas'),
     'reference/system.md': typeDoc('Design system'),
     'reference/see.md': PLAIN_DOC('see'),
     'reference/whiteboard.md': typeDoc('Whiteboard'),
     'reference/data.md': typeDoc('Data page', '[data-web] A web source.\n[data-agent] An agent source.\n'),
+    'reference/data-show.md': PLAIN_DOC('data-show'),
   };
   for (const [name, text] of Object.entries(change)) {
     if (text === null) delete files[name];
@@ -247,7 +257,7 @@ describe('the build follows the shipped types (playbook B.4)', () => {
     await buildDesignChamberSkill({ packageRoot, distDir, types: typesWith(false), dataSources: [] });
     assert.deepEqual(await referenceNames(distDir), skillReferenceDocs({ whiteboard: false, data: false, dataWeb: false, dataAgent: false }).sort());
     const skill = await readFile(path.join(skillFolder(distDir), 'SKILL.md'), 'utf8');
-    assert.ok(!skill.includes('whiteboard.md') && !skill.includes('data.md') && !skill.includes('Whiteboard: a board') && !skill.includes('/board'));
+    assert.ok(!skill.includes('whiteboard.md') && !skill.includes('data.md') && !skill.includes('data-show.md') && !skill.includes('Whiteboard: a board') && !skill.includes('/board'));
     const questions = await readFile(path.join(skillFolder(distDir), SKILL_REFERENCE_FOLDER, 'questions.md'), 'utf8');
     assert.equal(questions, '# Questions\n\nAsk once.\n');
   });
@@ -257,7 +267,7 @@ describe('the build follows the shipped types (playbook B.4)', () => {
     const distDir = await distWith(t, []);
     await buildDesignChamberSkill({ packageRoot, distDir, types: typesWith(true), dataSources: ['web', 'agent'] });
     const names = await referenceNames(distDir);
-    assert.ok(names.includes('whiteboard.md') && names.includes('data.md'));
+    assert.ok(names.includes('whiteboard.md') && names.includes('data.md') && names.includes('data-show.md'));
     const data = await readFile(path.join(skillFolder(distDir), SKILL_REFERENCE_FOLDER, 'data.md'), 'utf8');
     assert.ok(data.includes('\nA web source.\nA web source.'.slice(0, 0) + 'A web source.\nAn agent source.\n') && !data.includes('[data'));
     const skill = await readFile(path.join(skillFolder(distDir), 'SKILL.md'), 'utf8');
@@ -306,21 +316,21 @@ describe('the build refuses, with one sentence and nothing written (playbook B.5
     ['a missing chooser', { 'CHOOSER.md': null }, /^build: rules\/CHOOSER\.md is missing\.$/],
     ['a missing reference doc', { 'reference/see.md': null }, /^build: rules\/reference\/see\.md is missing; the skill points at it\.$/],
     ['a reference doc name off the pattern', { 'reference/Extra.md': 'x' }, /^build: rules\/reference\/Extra\.md is not a reference doc name \(lower-case letters, digits and dashes, ending \.md\)\.$/],
-    ['a doc that names a doc that does not exist', { 'reference/choose.md': '# choose\n\nRead reference/motion.md.\n' }, /^build: the design-chamber skill's reference\/choose\.md names reference\/motion\.md, which was not built\.$/],
-    ['a chooser that names a doc of a type that does not ship', { 'CHOOSER.md': `${SYNTHETIC_CHOOSER}- Motion. Read reference/motion.md.\n` }, /^build: the design-chamber skill's SKILL\.md names reference\/motion\.md, which was not built\.$/],
+    ['a doc that names a doc that does not exist', { 'reference/choose.md': '# choose\n\nRead reference/nowhere.md.\n' }, /^build: the design-chamber skill's reference\/choose\.md names reference\/nowhere\.md, which was not built\.$/],
+    ['a chooser that names a doc of a type that does not ship', { 'CHOOSER.md': `${SYNTHETIC_CHOOSER}- Video. Read reference/nowhere.md.\n` }, /^build: the design-chamber skill's SKILL\.md names reference\/nowhere\.md, which was not built\.$/],
     [
-      'the reference docs together over 90 000',
+      'the reference docs together over 145 000',
       Object.fromEntries([
-        ...['choose', 'recipes-make', 'recipes-plan', 'see'].map((name) => [`reference/${name}.md`, `# ${name}\n\n${'a'.repeat(SKILL_REFERENCE_DOC_MAX - 100)}\n`]),
+        ...['choose', 'recipes-make', 'recipes-app', 'recipes-social', 'recipes-plan', 'recipes-flows', 'motion', 'see'].map((name) => [`reference/${name}.md`, `# ${name}\n\n${'a'.repeat(SKILL_REFERENCE_DOC_MAX - 100)}\n`]),
         ...['page', 'canvas', 'system', 'whiteboard', 'data'].map((name) => [`reference/${name}.md`, typeDoc(name, `${'a'.repeat(10_500)}\n`)]),
       ]),
-      /^build: the design-chamber skill's reference docs are \d+ characters together; the cap is 90000\.$/,
+      /^build: the design-chamber skill's reference docs are \d+ characters together; the cap is 145000\.$/,
     ],
   ];
 
   for (const [label, change, sentence] of cases) {
     test(label, async (t) => {
-      assert.equal(SKILL_REFERENCE_TOTAL_MAX, 90_000);
+      assert.equal(SKILL_REFERENCE_TOTAL_MAX, 145_000);
       const packageRoot = await syntheticRules(t, change);
       const distDir = await distWith(t, []);
       // Everything shipped is the largest build, so a size or total cap that bites bites here.

@@ -25,6 +25,7 @@ import {
 import { ApiError } from '../../../src/service/http.ts';
 import { LINK_SENTENCE } from '../../../src/service/paths.ts';
 import type { Logger } from '../../../src/service/context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const SHA_A = 'a'.repeat(64);
@@ -316,7 +317,7 @@ describe('createEditsFile: the per-slug queue', () => {
 
   test('a design folder removed meanwhile is never re-created', async (t) => {
     const { dir } = await designFolder(t);
-    await rm(dir, { recursive: true });
+    await retryHeld(() => rm(dir, { recursive: true }));
     const edits = createEditsFile({ log: captureLog().log });
     await assert.rejects(edits.update('demo', dir, (file) => appendEdit(file, newEdit(1), NOW)), { code: 'not-found' });
     await assert.rejects(stat(dir), { code: 'ENOENT' });

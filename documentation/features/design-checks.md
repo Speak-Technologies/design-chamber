@@ -62,8 +62,9 @@ output cap, never talks to the service and never sees its token. Each stops afte
 as "Designs · <project>" and "Design · <design>".
 
 - **`design_list`** (`project`, `kind`, `text`, all optional): the designs folder, which design the user has open
-  now, then up to 50 designs newest first (kind, title, project, when it changed, open pins, system) and up to 20
-  design systems. `project` must be a full folder path and is only compared as text; `text` (up to 100
+  now, then up to 50 items newest first (designs, whiteboards and data pages: kind, title, project, when it changed,
+  open pins, system) and up to 20 design systems. An item from a newer Design Chamber, or one whose file can't be
+  read, is listed with why. `kind` still narrows to pages or canvases. `project` must be a full folder path and is only compared as text; `text` (up to 100
   characters) matches folder names and titles.
 - **`design_read`** (`design`, a bare folder name as for `design_check`): the design's title, kind, project, folder
   and RULES.md path; its system (linked with its revision, follows the project with the project's design files,
@@ -301,6 +302,10 @@ sit side by side in rows and flows read left to right." `check.json` names it as
   dc check shop --wall <id>.". A wall past 24 artboards is checked in batches; the next command keeps `--wall`.
   `--wall` with `--static` or `--system` is refused, and so is a screen that is not on that wall. A wall holding more
   than 40 screens is a `wall-full` warning naming the first screen past the cap. See `canvas-walls.md`.
+- **Boards a row leaves off.** A screen row draws every size. A marked row, a flow and a set of directions show one
+  size at a time, picked with Show at, which offers the sizes every screen in the group has. A size only some of them
+  have can't be shown, so a `wall-hidden` warning names up to three of those screens and counts the rest. A group
+  whose screens all have the same sizes gets no warning.
 - **When there is none.** `--static`, a page design, no browser found, or a canvas with nothing to
   render write no picture. A source PNG that is a link (even inside the design) is refused and drawn
   "NOT CHECKED", never read.
@@ -624,9 +629,12 @@ exemption and the per-kind cap are unchanged.
 `dc check <board>` and `design_check` look at a whiteboard the same way they look at a canvas, with no
 OpenChamber window open: the pictures come from the board's own scene builder and SVG writer, not from the editor.
 (Spec: `documentation/specs/phase-4-whiteboard-technical.md` AD-26 and AD-5.)
+Each page is drawn the way the exports draw it, mind maps included, so the check pictures, `dc look`, thumbnails
+and exports show the same board, and the findings below measure a map at the size it is drawn.
 
 **The file checks** (no browser needed): `board.json` is read with a 5 MB cap and never through a link, parsed,
-the items without a position are placed the way the editor places them, and text is laid out with the bundled
+the items without a position are placed the way the editor places them (a mind map in the box it is drawn in,
+text in the box its words take), and text is laid out with the bundled
 fonts. Then the board rules run on that placed board. Each finding names the board page ("Page 1", by its place in
 the file, never by its title), the item ids and the line in `board.json`:
 
@@ -640,6 +648,7 @@ the file, never by its title), the item ids and the line in `board.json`:
 | `board-text-clipped` | warning | text cut off: a `"fit": "fixed"` sticky, a shape, or an auto sticky even at its smallest text |
 | `board-text-tiny` | warning | text under 10 units tall at 100% |
 | `board-contrast` | warning | text against what is behind it (the item, else its section, else the board) under the contrast it needs, in the light or the dark rendering; the sentence says which |
+| `board-drawing` | warning | a drawing with a path that can't be read (it shows as a grey box; the sentence gives the layer and path), else one that names a colour neither palette has (drawn in ink). One warning per drawing |
 | `board-connector-loose` | warning | an end names a missing item, a free end lies more than 24 units from every item, or both ends are free |
 | `board-connector-crosses` | note | a connector runs through an item it doesn't join (sections are left out) |
 | `board-far` | warning | an item more than 40,000 units from the middle of its page |
@@ -648,6 +657,7 @@ the file, never by its title), the item ids and the line in `board.json`:
 | `board-section-empty` | note | a section with no items |
 | `board-media-missing`, `-case`, `-type` | error | a picture or video `src` that is missing, matches only in another letter case, is not what its name says, or is not under `assets/`. The finding names the file only when its name is letters, digits, dots, dashes and underscores (at most 200 characters); any other name under `assets/` gets a sentence that says to rename it, with board.json as the file and the cleaned `src` in `detail` |
 | `board-media-cap` | warning | a picture, an SVG or a video over its size limit, or too many or too much media in all |
+| `board-part-missing` | warning | a data part whose data page, or whose part on that page, isn't there. Read from the files on disk; a page made by a newer build or one that can't be read isn't called missing |
 | `board-fonts-missing` | warning | the bundled fonts couldn't be read, so wrapping in the pictures may differ |
 | `board-pictures-partial` | note | a limit left pictures out; the sentence gives the `dc look` command for the rest |
 
@@ -726,12 +736,26 @@ while the file holds the character itself, so when any line was escaped the head
 rather than by pasting the shown text.
 A build from before whiteboards shipped answers both commands with its "doesn't know the type" sentence.
 
+**Adding a diagram to a board** (the one `dc board` command that writes):
+
+- `dc board <board> import <file> [--page <id or title>]`: a Mermaid flowchart or mind map, or a Markdown outline,
+  added below what the page holds (the first page without `--page`). Flowcharts become shapes, labelled links and a
+  section per `subgraph`; `<br>` or `\n` in a label is a new line, `a<b` and `List<String>` stay as written, and any HTML
+  tag is refused. Styles, classes and clicks are left out, and the output says how many of each.
+- Links that share no end are kept apart, so an error path is never drawn along a retry loop: a long one is given other
+  sides or a lane of its own. A diagram with more than 250 links, or a very tangled one, may still have some together.
+- It only adds. Nothing on the board is moved or deleted; items with no position are saved where they already show.
+- It writes only while `board.json` still holds what it read, so a save made meanwhile is never lost. A refusal is one
+  sentence, exit 2, and nothing is written.
+- Unlike a save from the editor, it is not recorded as the user's hand edit.
+
 **Where it lives:** `src/shared/board/check-rules.ts` (the rules on the placed model), `src/shared/board/picture-plan.ts`
 (which pictures), `src/service/whiteboard/check.ts` (the check adapter, the trusted render, `lookParts`),
 `formatBoardCheckText`, `boardJsonOutput`, `formatBoardOutline` and `formatBoardShow` in
-`src/service/check/report-text.ts`, `dc board` in `src/cli/dc.ts`. Tests: `test/shared/board/check-rules.test.ts`,
+`src/service/check/report-text.ts`, `dc board` in `src/cli/dc.ts`, `import` in
+`src/service/whiteboard/board-import.ts` and `src/shared/board/import/`. Tests: `test/shared/board/check-rules.test.ts`,
 `test/shared/board/picture-plan.test.ts`, `test/service/whiteboard/check.test.ts`, `test/cli/dc-board.test.ts`,
-`test/cli/dc-board-check.test.ts`. The look: `parseBoardWhat` in `src/service/look/targets.ts` (the grammar),
+`test/cli/dc-board-check.test.ts`, `test/cli/dc-board-import.test.ts`. The look: `parseBoardWhat` in `src/service/look/targets.ts` (the grammar),
 `src/service/look/board-plan.ts` (the regions, scales and tiles), `src/service/look/board-run.ts` (the run),
 `lookIndex` in `src/service/whiteboard/check.ts`; tests `test/service/look/board-plan.test.ts`,
 `test/service/look/board-run.test.ts`, `test/cli/dc-look-whiteboard.test.ts`, `test/agent/whiteboard-guide.test.ts`.

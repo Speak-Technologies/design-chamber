@@ -6,6 +6,7 @@
 import type { BoardItem } from '../../shared/board/schema.ts';
 import { mountArrange } from './arrange.ts';
 import { mountMinimap } from './minimap.ts';
+import type { TypedName } from './chrome/page-model.ts';
 import type { ExtraControl } from './chrome/port.ts';
 import { mountFind } from './find-bar.ts';
 import { mountLinks } from './link-editor.ts';
@@ -17,6 +18,8 @@ export type Organise = {
   controls: (items: readonly BoardItem[]) => ExtraControl[];
   /** A key one part owns: true when used. */
   key: (event: KeyboardEvent) => boolean;
+  /** The page name being typed in the Pages panel, if any. */
+  typedName: () => TypedName | null;
   /** The Pages button and breadcrumb: the editor puts them beside the page strip (`chrome.setPagesEl`). */
   pagesEl: HTMLElement | null;
   update: () => void;
@@ -38,6 +41,7 @@ export const mountOrganise = (host: OrganiseHost): Organise => {
   return {
     controls: (items) => parts.flatMap((part) => part.controls?.(items) ?? []),
     key: (event) => parts.some((part) => part.key?.(event) === true),
+    typedName: () => pages.typedName(),
     pagesEl: pages.el,
     update: () => {
       for (const part of parts) part.update();

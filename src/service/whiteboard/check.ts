@@ -1,7 +1,7 @@
 // The whiteboard's check (documentation/specs/phase-4-whiteboard-technical.md AD-26, AD-21; §12 item 18, §13): the
 // `CheckAdapter` the generic engine shell runs in `dc check`, `design_check` and the service's Checks badge, the
 // trusted render of a part, and the parts `dc look` can name. Nothing here uses the editor: the picture is the pure
-// scene builder and the SVG writer, so it works with no OpenChamber window open.
+// scene builder, the exports' page drawing and the SVG writer, so it works with no OpenChamber window open.
 //
 // - static: the folder's design files, board.json read bounded and parsed, the rules of check-rules.ts on the placed,
 //   laid-out model, the media the board names, and the bundled fonts.
@@ -20,11 +20,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { LookPart } from '../../shared/artifact-types.ts';
-import { boardFindings, boardModel, boardPlain, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type PlaceFn } from '../../shared/board/check-rules.ts';
+import { boardFindings, boardModel, boardPlain, lineIndexOf, pageLabel, parseFindings, planPagesOf, BOARD_FILE_REL, type BoardModel, type DrawFn, type PlaceFn } from '../../shared/board/check-rules.ts';
 import { BOARD_FACES, type FaceId } from '../../shared/board/fonts/faces.ts';
 import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
-import type { BoardFile } from '../../shared/board/schema.ts';
+import type { BoardFile, BoardItem } from '../../shared/board/schema.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
 import { boxesMeet, type Scene, type SceneLook } from '../../shared/board/scene/build.ts';
 import { sceneToSvg } from '../../shared/board/scene/svg-backend.ts';
@@ -52,7 +52,10 @@ import { readPlainBounded } from '../root.ts';
 import { resolvePlainTarget } from '../paths.ts';
 import { contentMatches } from '../systems/assets.ts';
 import { isSafeRel } from '../versions-index.ts';
+import { picturesOf } from './export/pictures.ts';
+import { drawPage } from './export/sheets.ts';
 import { createLetterCase, type LetterCase, type ReadNames } from './letter-case.ts';
+import { drawBoardParts, missingParts, withBoardParts } from './parts.ts';
 
 /** `dc check --screen` / `design_check` `screens` on a board (AD-26). */
 export const BOARD_SCREENS_REFUSAL = 'screens is for a canvas. To look closer at a whiteboard use dc look (design_look) with page:, section: or item:.';
@@ -146,7 +149,7 @@ const readSmallFile = async (file: string, max: number): Promise<Buffer | null> 
 const WOFF2 = Buffer.from('wOF2', 'latin1');
 
 /** Every bundled face as a `data:` URL, and the faces that could not be read. */
-const loadFonts = async (given: string | undefined): Promise<{ fonts: Map<string, string>; missing: FaceId[] }> => {
+export const loadFonts = async (given: string | undefined): Promise<{ fonts: Map<string, string>; missing: FaceId[] }> => {
   for (const dir of fontCandidates(given)) {
     const fonts = new Map<string, string>();
     const missing: FaceId[] = [];
@@ -286,6 +289,26 @@ const mediaFindings = async (dir: string, model: BoardModel, lineOf: (id: string
   return out;
 };
 
+/** The data parts whose page or part isn't there: a finding each, the first of the code's limit, then "and N more". */
+const partFindings = async (dir: string, model: BoardModel, lineOf: (id: string) => number | undefined, signal: AbortSignal): Promise<CheckFindingData[]> => {
+  const missing = await missingParts(dir, model.pages.map((page) => page.page), signal);
+  const out = missing.slice(0, CHECK_FINDINGS_PER_CODE).map(({ id, page, ref, gone }): CheckFindingData => {
+    const line = lineOf(id);
+    return {
+      code: 'board-part-missing',
+      file: BOARD_FILE_REL,
+      screen: page,
+      viewport: null,
+      board: { page, ids: BOARD_ID_PATTERN.test(id) ? [id] : [], ...(line !== undefined ? { line } : {}) },
+      params: { field: gone },
+      detail: ref,
+    };
+  });
+  const more = missing.length - out.length;
+  if (more > 0) out.push({ code: 'board-part-missing', file: null, screen: null, viewport: null, params: { count: more, field: 'more' } });
+  return out;
+};
+
 /** A picture's bytes as a `data:` URL for a check picture: contained, named exactly, sniffed, capped; null otherwise (a grey box). */
 const pictureDataUrl = async (dir: string, rel: string, caseOf: (rel: string) => Promise<LetterCase>): Promise<{ url: string; bytes: number } | null> => {
   if (!isMediaRel(rel)) return null;
@@ -371,21 +394,27 @@ export const checkPart = (part: LookPart): CheckedPart | null => {
 /** What a check or look page runs before its picture is taken: ours, constant, no board text in it. */
 export const FONTS_READY = '(async () => { try { await document.fonts.ready; } catch (e) {} return true; })()';
 
-/** The page document around one SVG: ours, no script; the board background under it; an empty icon so the browser asks for no favicon. */
-export const pictureDocument = (svg: string, background: string): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board picture</title><link rel="icon" href="data:,"><style>html,body{margin:0;padding:0;overflow:hidden;background:${HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND}}svg{display:block}</style></head><body>${svg}</body></html>`;
+/**
+ * The page document around one SVG: ours, no script; the board background under it (null: nothing, for an export with
+ * no background); an empty icon so the browser asks for no favicon.
+ */
+export const pictureDocument = (svg: string, background: string | null): string =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Board picture</title><link rel="icon" href="data:,"><style>html,body{margin:0;padding:0;overflow:hidden;background:${background === null ? 'transparent' : HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND}}svg{display:block}</style></head><body>${svg}</body></html>`;
 
 // ---- the adapter ----
 
 export type WhiteboardCheck = {
   check: CheckAdapter;
-  renderTrusted: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
+  renderTrusted: (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number; dataPages?: string[] }>;
   lookParts: (dir: string, signal: AbortSignal) => Promise<LookPart[]>;
   /** The boxes `dc look` resolves its targets against (pages, sections, items, topics by id); null when board.json can't be read. */
   lookIndex: (dir: string, signal: AbortSignal) => Promise<BoardLookIndex | null>;
   /** What the check text names: board pages (in file order) and items; null when board.json can't be read. */
   facts: (dir: string) => Promise<{ pages: string[]; items: number } | null>;
 };
+
+/** A page as the exports draw it, so the check, thumbnails and `dc look` show what the editor shows. */
+const asExported: DrawFn = (page, look, textCache) => drawPage(page, look, textCache).scene;
 
 export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardCheck => {
   let memo: Loaded | null = null;
@@ -410,14 +439,14 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
       memo = { ok: false, key, findings: parseFindings(parsed) };
       return memo;
     }
-    const model = boardModel(parsed.board, deps.looks.light, deps.place);
+    const model = boardModel(parsed.board, deps.looks.light, deps.place, asExported);
     memo = { ok: true, key, text: read.text, parsed, model, lineOf: lineIndexOf(read.text) };
     return memo;
   };
 
   /** The same board built with the dark look (a look's `--scheme dark`), once per file state. */
   const darkModel = (loaded: Extract<Loaded, { ok: true }>): BoardModel => {
-    if (darkMemo === null || darkMemo.key !== loaded.key) darkMemo = { key: loaded.key, model: boardModel(loaded.parsed.board, deps.looks.dark, deps.place) };
+    if (darkMemo === null || darkMemo.key !== loaded.key) darkMemo = { key: loaded.key, model: boardModel(loaded.parsed.board, deps.looks.dark, deps.place, asExported) };
     return darkMemo.model;
   };
 
@@ -437,6 +466,7 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     stopIfAborted(signal);
     findings.push(...boardFindings(loaded.model, deps.looks, loaded.lineOf));
     findings.push(...(await mediaFindings(dir, loaded.model, loaded.lineOf, signal, deps.readNames)));
+    findings.push(...(await partFindings(dir, loaded.model, loaded.lineOf, signal)));
     if ((await fonts()).missing.length > 0) findings.push({ code: 'board-fonts-missing', file: null, screen: null, viewport: null });
     return { findings };
   };
@@ -478,23 +508,34 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     if (page === undefined) throw new Error('That board page is not in board.json any more.');
     stopIfAborted(signal);
     const items = page.scene.items.filter((node) => boxesMeet(node.bounds, checked.region));
-    const scene: Scene = { ...page.scene, items, faces: [...new Set(items.flatMap((node) => [...node.faces]))].sort() };
+    const base: Scene = { ...page.scene, items, faces: [...new Set(items.flatMap((node) => [...node.faces]))].sort() };
+    const itemOf = (_scene: Scene, id: string): BoardItem | undefined => page.items.get(id);
+    const look = deps.looks[checked.scheme];
+    // Drawn on every ask, never kept with the board: the data page may have changed since.
+    const parts = await drawBoardParts(dir, [base], itemOf, look.theme, { stop: () => stopIfAborted(signal) });
+    const scene = withBoardParts(base, itemOf, look, parts);
     const assets = new Map<string, string>();
     const caseOf = createLetterCase(dir, deps.readNames);
+    // Our own SVGs, the only ones a picture document may hold as SVG: named here one by one.
+    const served = new Set<string>();
+    for (const [name, picture] of parts?.svgs ?? []) {
+      const url = `data:image/svg+xml;base64,${Buffer.from(picture, 'utf8').toString('base64')}`;
+      assets.set(name, url);
+      served.add(url);
+    }
     let inlined = 0;
-    for (const node of items) {
-      for (const prim of node.prims) {
-        if (prim.kind !== 'image' || assets.has(prim.rel) || inlined >= INLINE_PICTURES_TOTAL_MAX) continue;
-        const picture = await pictureDataUrl(dir, prim.rel, caseOf);
-        if (picture !== null && inlined + picture.bytes <= INLINE_PICTURES_TOTAL_MAX) {
-          assets.set(prim.rel, picture.url);
-          inlined += picture.bytes;
-        }
+    // The SVG writes a picture once for every place it is shown, so it costs that many times (as an SVG export does).
+    for (const wanted of picturesOf([scene])) {
+      if (wanted.kind !== 'image' || assets.has(wanted.rel) || inlined >= INLINE_PICTURES_TOTAL_MAX) continue;
+      const picture = await pictureDataUrl(dir, wanted.rel, caseOf);
+      if (picture !== null && inlined + picture.bytes * wanted.uses <= INLINE_PICTURES_TOTAL_MAX) {
+        assets.set(wanted.rel, picture.url);
+        inlined += picture.bytes * wanted.uses;
       }
     }
     const background = deps.looks[checked.scheme].background;
-    const svg = sceneToSvg(scene, assets, (await fonts()).fonts, { region: checked.region, scale: checked.scale, background: HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND });
-    return { html: pictureDocument(svg, background), width: checked.width, height: checked.height };
+    const svg = sceneToSvg(scene, assets, (await fonts()).fonts, { region: checked.region, scale: checked.scale, background: HEX_PAINT.test(background) ? background : FALLBACK_BACKGROUND, served });
+    return { html: pictureDocument(svg, background), width: checked.width, height: checked.height, ...(parts !== null && parts.slugs.length > 0 ? { dataPages: parts.slugs } : {}) };
   };
 
   const inspect = async (part: LookPart, page: InspectPage, _signal: AbortSignal): Promise<InspectResult> => {

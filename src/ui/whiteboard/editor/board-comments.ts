@@ -5,7 +5,7 @@
 // The cards are the wall's own (`wall/comment-ui.ts`: composer and thread), docked at the top of the drawer, so a board
 // comment is written, edited, resolved, deleted and sent the way a canvas comment is. The list rows and the Send button
 // are the comments drawer's markup (`.dc-comments`). Words typed into a card and not saved are kept in memory (one store
-// for every board) and shown again by the same card.
+// for every board), mirrored to storage per board, and shown again by the same card.
 //
 // Comment bodies and item text are data: they reach the DOM through `textContent` (`h` children) only.
 
@@ -18,7 +18,7 @@ import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
 import { banner, btn, iconBtn, loadingRow, type SheetHandle } from '../../components/kit.ts';
-import { createDraftStore, threadDraftKey } from '../../model/comment-drafts.ts';
+import { createDraftStore, storedDrafts, takeStoredDrafts, threadDraftKey } from '../../model/comment-drafts.ts';
 import { COMMENT_FILTERS, countByStatus, sendResultCopy, sendState, sendThisProblem, statusLabel, type CommentFilter } from '../../model/comments-model.ts';
 import { createComposer, createThread, type CardHandle } from '../../wall/comment-ui.ts';
 import { textOf } from '../a11y-model.ts';
@@ -46,8 +46,9 @@ import {
 } from './board-comments-model.ts';
 import type { BoardCommentsClient } from './board-comments-port.ts';
 
-/** Unsaved card text, for every board, for as long as Design Chamber stays open. */
+/** Unsaved card text, for every board. */
 const drafts = createDraftStore();
+const storageKeyOf = (slug: string): string => `board-comment-drafts:${slug}`;
 const composerKey = (slug: string, anchor: BoardAnchor): string =>
   JSON.stringify(['board-new', slug, anchor.page, anchor.kind === 'area' ? [anchor.rect.x, anchor.rect.y, anchor.rect.w, anchor.rect.h] : (anchor.id ?? '')]);
 
@@ -69,6 +70,8 @@ export type BoardCommentsDeps = {
   /** Open the drawer's panel (the editor closes Versions first). `onClose` runs when it closes, whoever closes it. */
   openPanel: (onClose: () => void) => SheetHandle;
   link: () => ItemLink;
+  /** Where unsaved words outlive the frame; null keeps them in memory only. */
+  storage: { get: (key: string) => Promise<unknown>; set: (key: string, value: [string, string][]) => Promise<void>; delete: (key: string) => Promise<void> } | null;
   say: (text: string, tone: 'info' | 'warning') => void;
   /** The service's change events (a `comments` event of this board reloads the list). */
   changes: (listener: (batch: ChangeBatch) => void) => () => void;
@@ -82,6 +85,8 @@ export type BoardCommentsDeps = {
 
 export type BoardComments = {
   comments: () => readonly TypedComment[];
+  /** What is typed in the open card is kept, in storage too: the frame can be taken away with no word to it. */
+  keepTyped: () => void;
   /** The Comment tool was picked: presses on items open a composer; on the empty board, two presses mark an area. */
   startTool: () => void;
   /** Comment on an area (the board's right-click menu): the tool, with the next two presses as the area's corners. */
@@ -284,16 +289,46 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
   };
 
   // ---------------------------------------------------------------- the cards
+  /** What storage holds, as text; undefined until it was read, and nothing is written before that. */
+  let stored: string | null | undefined;
+  let storing: Promise<void> = Promise.resolve();
+  const mirrorDrafts = (): void => {
+    const { storage } = deps;
+    if (storage === null || stored === undefined) return;
+    const value = storedDrafts(drafts, slug);
+    const text = value === null ? null : JSON.stringify(value);
+    if (text === stored) return;
+    stored = text;
+    // One after the other, so an older one never lands last. One the store refuses stays in memory.
+    storing = storing.then(() => (value === null ? storage.delete(storageKeyOf(slug)) : storage.set(storageKeyOf(slug), value))).catch(() => undefined);
+  };
+  deps.storage?.get(storageKeyOf(slug)).then(
+    (value) => {
+      stored = value === undefined || value === null ? null : JSON.stringify(value);
+      takeStoredDrafts(drafts, slug, value);
+      mirrorDrafts();
+    },
+    () => (stored = null),
+  );
+
   const keepDraft = (): void => {
     if (card === null) return;
     drafts.keep(card.kind === 'new' ? card.key : threadDraftKey(slug, card.id), card.handle.draft());
+    mirrorDrafts();
+  };
+
+  const dropWords = (key: string): void => {
+    drafts.drop(key);
+    mirrorDrafts();
   };
 
   const closeCard = (keep: boolean): void => {
     if (card === null) return;
     if (keep) keepDraft();
-    card.handle.el.remove();
+    // Not the open card any more before it leaves the page: that takes the focus away, which keeps an open card's words.
+    const { el } = card.handle;
     card = null;
+    el.remove();
   };
 
   const showCard = (next: Card): void => {
@@ -375,13 +410,13 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
       enterSubmits: true,
       onSubmit: async (body) => {
         await client.add(slug, { anchor, body });
-        drafts.drop(key);
+        dropWords(key);
         closeCard(false);
         await load();
         doneWithNew();
       },
       onCancel: () => {
-        drafts.drop(key);
+        dropWords(key);
         closeCard(false);
         doneWithNew();
       },
@@ -434,7 +469,7 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
       draft: drafts.get(draftKey),
       onSave: async (body) => {
         await client.update(slug, id, { body });
-        drafts.drop(draftKey);
+        dropWords(draftKey);
         await load();
       },
       onSend: async (body) => {
@@ -442,7 +477,7 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
         const problem = sendThisProblem(current);
         if (problem !== null) throw new Error(problem);
         if (current !== undefined && body !== current.body.trim()) await client.update(slug, id, { body });
-        drafts.drop(draftKey);
+        dropWords(draftKey);
         await send([id]);
       },
       onStatus: async (status) => {
@@ -450,7 +485,7 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
       },
       onDelete: async () => {
         await client.remove(slug, id);
-        drafts.drop(draftKey);
+        dropWords(draftKey);
         closeCard(false);
         await load();
         backToBoard();
@@ -611,6 +646,7 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
 
   return {
     comments: () => comments,
+    keepTyped: keepDraft,
     startTool: () => startTool(),
     startArea: () => startTool(true),
     stopTool,

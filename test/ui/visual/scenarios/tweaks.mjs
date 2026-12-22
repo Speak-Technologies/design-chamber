@@ -58,7 +58,8 @@ export const run = async (helpers) => {
     const value = (name) => text(`${ROW(name)} .dc-knob-value`);
     const SAVE = '.dc-tweaks-foot .oc-sdk-btn[data-emphasis="primary"]';
     const RESET = '.dc-tweaks-foot .oc-sdk-btn[data-variant="ghost"]';
-    const sheetOpen = () => visible('.dc-tweaks-rows');
+    // Not the inert copy of a sheet that is still shrinking away (components/motion.ts).
+    const sheetOpen = () => visible('.dc-sheet:not([data-dc-ghost]) .dc-tweaks-rows');
     const back = () => p.click(rail ? '.dc-toolbar-row .dc-iconbtn[aria-label="Back to designs"]' : '.dc-toolbar .oc-sdk-btn', rail ? {} : { text: 'Library' });
     const openDesign = async (slug, boards) => {
       await p.click(rail ? `.dc-row[data-slug="${slug}"] .dc-row-main` : `.dc-card[data-slug="${slug}"] .dc-card-main`);
@@ -108,7 +109,8 @@ export const run = async (helpers) => {
       await p.guest(
         rail
           ? `const a = [...doc.querySelectorAll('.dc-compact-actions > *')].map((n) => n.className + ' ' + (n.getAttribute('aria-label') ?? '')); const t = a.findIndex((s) => s.includes('dc-tweaks-btn')); return t > 0 && a[t + 1].includes('dc-versions-btn')`
-          : `const a = [...doc.querySelectorAll('.dc-toolbar-group > *')].map((n) => n.textContent.trim()); const t = a.indexOf('Tweaks'); return t > 0 && (a[t - 1].startsWith('Comments') || a[t - 1].startsWith('References')) && a[t + 1] === 'Versions'`,
+          : // Layers, References and Find may stand between Comments and Tweaks; nothing else, and Versions follows at once.
+            `const a = [...doc.querySelectorAll('.dc-toolbar-group button')].filter((n) => n.getClientRects().length > 0).map((n) => n.textContent.trim()); const c = a.findIndex((s) => s.startsWith('Comments')); const t = a.indexOf('Tweaks'); return c >= 0 && t > c && a[t + 1] === 'Versions' && a.slice(c + 1, t).every((s) => ['Layers', 'References', 'Find'].includes(s))`,
       ),
       `${tag}: it sits between Comments and Versions`,
     );

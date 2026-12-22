@@ -180,6 +180,16 @@
           "entry": "dist/blocks/index.html",
           "height": 480,
           "answers": true
+        },
+        {
+          "name": "DataCard",
+          "description": "One number or chart from a data page, live, with its age and Open. slug: the data page folder name; part: the part id",
+          "args": [
+            "slug",
+            "part"
+          ],
+          "entry": "dist/blocks/index.html",
+          "height": 232
         }
       ]
     }

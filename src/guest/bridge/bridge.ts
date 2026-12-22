@@ -10,7 +10,8 @@
 // accepts only messages from `window.parent` that pass `parsePageMessage` with its own
 // artboard id and nonce. Phase 3 (§9): present mode is Play plus the present keys, the `activity`
 // and `swipe` reports, and in every mode a bare `drag-files` notice; the rules are pure, in
-// `present.ts`.
+// `present.ts`. Phase 4 Data (AD-D18): a click on an embedded part in Play or Present asks the page to open
+// its data page (`open-part`, the ref only, throttled; rules in `parts.ts`).
 
 import {
   BRIDGE_PROTOCOL_VERSION,
@@ -33,6 +34,7 @@ import { createStylePreview, inspectReportOf, type InspectEnv, type SheetRule } 
 import { paintEnvOf } from './inspect-dom.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
+import { PART_OPEN_INTERVAL_MS, routeClick } from './parts.ts';
 import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
@@ -383,13 +385,19 @@ const start = (init: BridgeInit): void => {
     }
   };
 
+  const partAllowed = createThrottle(PART_OPEN_INTERVAL_MS, () => Date.now());
   document.addEventListener(
     'click',
     (event) => {
       const origin = event.target instanceof Element ? event.target : null;
-      const target = origin?.closest('a[href], area[href], [data-dc-goto]') ?? null;
-      if (!target) return;
+      const route = routeClick(origin, mode, partAllowed);
+      if (route.kind === 'none') return;
       event.preventDefault();
+      if (route.kind === 'part') {
+        if (route.action === 'send') post({ type: 'open-part', ref: route.ref });
+        return;
+      }
+      const target = route.target;
       const goto = target.getAttribute('data-dc-goto');
       if (goto !== null) {
         act(classifyGoto(goto));

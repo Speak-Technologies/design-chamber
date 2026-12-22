@@ -1162,10 +1162,10 @@ same checks, until the slice named in the last column fills them.
 | `GET /board-templates` | none | `BoardTemplatesResponse` | W6 | stub |
 | `POST /board-templates` | `{ title, uploadId }` | `BoardTemplateView`; the fragment is validated | W6 | stub |
 | `DELETE /board-templates/:templateId` | none | `{ ok:true }` | W6 | stub |
-| `POST /whiteboard-imports` | `{ name, bytes }` | `MediaUploadStartResponse`; starts a ZIP upload | W6 | stub |
-| `PUT /whiteboard-imports/:uploadId/:index` | `{ data }` | `{ received }` | W6 | stub |
-| `POST /whiteboard-imports/:uploadId/finish` | none | `ExportJobResponse`; starts the `board-import` job | W6 | stub |
-| `DELETE /whiteboard-imports/:uploadId` | none | `{ ok:true }` | W6 | stub |
+| `POST /whiteboard-imports` | `{ name, bytes }` | `MediaUploadStartResponse`; starts a ZIP upload | none | stub, import not built |
+| `PUT /whiteboard-imports/:uploadId/:index` | `{ data }` | `{ received }` | none | stub, import not built |
+| `POST /whiteboard-imports/:uploadId/finish` | none | `ExportJobResponse`; starts the `board-import` job | none | stub, import not built |
+| `DELETE /whiteboard-imports/:uploadId` | none | `{ ok:true }` | none | stub, import not built |
 | `GET /whiteboards/:slug/embed` | `{ id }` | `RenderMeta`; the existing render bundler | W8 | stub |
 | `GET /whiteboards/:slug/embed/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W8 | stub |
 | `POST /whiteboards/:slug/embed/snapshot` | `{ id, uploadId }` | `{ ok:true }`; a PNG of a running embed, for exports | W8 | stub |

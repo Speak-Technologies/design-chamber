@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import { severityOf, withMessage } from '../../../src/shared/checks.ts';
+import { parseFindingData, severityOf, withMessage } from '../../../src/shared/checks.ts';
 import { LAYOUT_SCHEMA, serializeLayout } from '../../../src/shared/layout-json.ts';
 import { SCREENS_PER_WALL_MAX } from '../../../src/shared/limits.ts';
 import type { CheckFindingData, DesignJson, Screen } from '../../../src/shared/types.ts';
@@ -29,6 +29,56 @@ const GOOD = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
 const screen = (id: string, over: Partial<Screen> = {}): Screen => ({ id, title: id, file: `screens/${id}.html`, ...over });
 const designOf = (screens: Screen[], walls?: { id: string; name: string }[]): DesignJson =>
   ({ version: 1, kind: 'canvas', title: 'Shop', created: '2026-12-01T00:00:00.000Z', updated: '2026-12-01T00:00:00.000Z', viewports: [LAPTOP], screens, tweaks: [], comments: [], ...(walls ? { walls } : {}) }) as unknown as DesignJson;
+
+// ---- wall-hidden ----
+
+const POST = { id: 'post', label: 'Post', width: 1080, height: 1350 };
+const STORY = { id: 'story', label: 'Story', width: 1080, height: 1920 };
+const sized = (screens: Screen[]): DesignJson => ({ ...designOf(screens), viewports: [POST, STORY] }) as DesignJson;
+const hiddenIn = (screens: Screen[]): string[] =>
+  layoutFindings({ design: sized(screens), file: { kind: 'absent' } }).filter((finding) => finding.code === 'wall-hidden').map((finding) => withMessage(finding).message);
+const row = { row: { key: 'set', name: 'Set' } };
+const flow = { flow: { key: 'buy', name: 'Buy' } };
+
+test('wall-hidden: a compare row whose screens share both sizes is quiet, for Show at reaches them', () => {
+  assert.deepEqual(hiddenIn([screen('home-a', row), screen('home-b', row), screen('home-c', row)]), []);
+  assert.deepEqual(hiddenIn([screen('one', { ...row, viewports: ['post'] }), screen('two', { ...row, viewports: ['post'] })]), []);
+  // Outside a grouped row every size is drawn.
+  assert.deepEqual(hiddenIn([screen('one'), screen('two', { viewports: ['post'] })]), []);
+});
+
+test('wall-hidden: a row names only the screen with a size the others lack', () => {
+  const findings = layoutFindings({ design: sized([screen('one', { ...row, viewports: ['post'] }), screen('two', row)]), file: { kind: 'absent' } });
+  assert.equal(findings.length, 1);
+  const [finding] = findings as [CheckFindingData];
+  assert.equal(finding.code, 'wall-hidden');
+  assert.equal(finding.screen, 'two');
+  assert.equal(severityOf(finding.code), 'warning');
+  assert.equal(finding.detail, undefined, 'the list is in the sentence, so it is not printed twice');
+  assert.equal(withMessage(finding).message, 'Row "Set" is shown at Post, and these boards can\'t be shown on the wall: "two" at Story. Give its screens the same sizes, or take the "row" mark off to see every size.');
+});
+
+test('wall-hidden: a flow or directions are named only for a size Show at cannot reach', () => {
+  assert.deepEqual(hiddenIn([screen('one', flow), screen('two', flow)]), [], 'every size is shared: Show at reaches it');
+  assert.deepEqual(hiddenIn([screen('one', flow), screen('two', { ...flow, viewports: ['post'] })]), ['Flow "Buy" is shown at Post, and these boards can\'t be shown on the wall: "one" at Story. Give its steps the same sizes.']);
+  const home = screen('home', { viewports: ['post'] });
+  const tall = screen('home-a', { viewports: ['story'], direction: { of: 'home', letter: 'A', name: 'Tall' } });
+  assert.deepEqual(hiddenIn([home, tall]), ['The directions of "home" are shown at Post, and these boards can\'t be shown on the wall: "home-a" at Story. Give the directions the original\'s sizes.']);
+});
+
+/** Screens at both sizes and one at Post alone, so only Post is shared. */
+const mixedRow = (count: number): Screen[] => [...Array.from({ length: count }, (_, index) => screen(`s${index + 1}`, row)), screen('small', { ...row, viewports: ['post'] })];
+
+test('wall-hidden: a long list is cut to three screens and a count', () => {
+  const [sentence] = hiddenIn(mixedRow(8));
+  assert.match(sentence ?? '', /"s1" at Story; "s2" at Story; "s3" at Story; and 5 more\./);
+});
+
+test('wall-hidden: the sentence survives a saved report', () => {
+  const [finding] = layoutFindings({ design: sized(mixedRow(1)), file: { kind: 'absent' } }) as [CheckFindingData];
+  const read = parseFindingData(JSON.parse(JSON.stringify(finding)) as unknown);
+  assert.equal(withMessage(read as CheckFindingData).message, withMessage(finding).message);
+});
 
 // ---- wall-full ----
 

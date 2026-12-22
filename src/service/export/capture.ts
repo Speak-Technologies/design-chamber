@@ -117,6 +117,8 @@ export type CaptureSpec = {
   /** Picture caps; the wall passes its own (`WALL_EXPORT_*`). */
   sideMax?: number;
   pixelsMax?: number;
+  /** Write the picture with its transparency (the artboard is rendered `transparent`); default: on white. Pictures only, never a PDF page. */
+  alpha?: boolean;
   /** Output rows per strip; a test seam (default `EXPORT_STRIP_DEVICE_PX`). */
   stripPx?: number;
   /** The export probe source and what to ask it; null runs no probe. */

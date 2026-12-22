@@ -67,7 +67,7 @@ const TYPE_LINES: ReadonlyArray<readonly [ArtifactTypeId | null, string]> = [
   ['canvas', '- Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare.'],
   ['system', '- Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill.'],
   ['whiteboard', '- Whiteboard: a free board of stickies, shapes, arrows, mind maps, pictures and sections that the user moves by hand. Mind maps, brainstorms, retros, journeys, architecture, roadmaps.'],
-  ['data', "- Data page: the user's real numbers from files or live sources, as headline numbers, charts and tables that trace back to their rows."],
+  ['data', "- Data page: the user's real numbers from their files, as headline numbers, charts and tables that trace back to their rows."],
   [null, '- PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types.'],
 ];
 

@@ -84,7 +84,10 @@ body {
   flex-direction: column;
   height: 100%;
   min-width: 0;
+  /* Clip, not hidden: a hidden box can still be scrolled by focus(), and focusing into a sheet that is still sliding in
+     scrolled the whole app, which closed the select that had just opened. Hidden stays for engines without clip. */
   overflow: hidden;
+  overflow: clip;
   font-size: 0.875rem;
   line-height: 1.45;
   background: var(--oc-bg);
@@ -387,52 +390,10 @@ body {
   gap: 0;
 }
 
-/* Sheet entry motion: the scrim fades and the panel rises one step (--dc-s2) while it fades in (160 ms, transform and opacity only,
-   so it never reflows). The bottom dialogs on the rail and the phone slide up from the edge, a side sheet from its
-   side. The dock sits in the layout and does not animate. Entry only: closing is instant, which keeps Escape snappy. */
+/* Sheet motion, both ways, is in styles/motion.css. This fade is its scrim's and the file drop layer's. */
 @keyframes dc-sheet-fade {
   from {
     opacity: 0;
-  }
-}
-@keyframes dc-sheet-rise {
-  from {
-    opacity: 0;
-    transform: translateY(var(--dc-s2));
-  }
-}
-@keyframes dc-sheet-up {
-  from {
-    opacity: 0;
-    transform: translateY(min(100%, 48px));
-  }
-}
-@keyframes dc-sheet-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--dc-s4));
-  }
-}
-.dc-sheet:not([data-variant='dock']) .dc-sheet-scrim {
-  animation: dc-sheet-fade 160ms ease-out backwards;
-}
-.dc-sheet:not([data-variant='dock']) .dc-sheet-panel {
-  animation: dc-sheet-rise 160ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
-}
-.dc-sheet[data-variant='side'] .dc-sheet-panel {
-  animation-name: dc-sheet-in;
-}
-.dc-sheet[data-variant='dialog'][data-compact='true'] .dc-sheet-panel,
-.dc-sheet[data-variant='bottom'] .dc-sheet-panel {
-  animation-name: dc-sheet-up;
-}
-.dc-sheet[data-variant='full'] .dc-sheet-panel {
-  animation-name: dc-sheet-fade;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dc-sheet .dc-sheet-scrim,
-  .dc-sheet .dc-sheet-panel {
-    animation: none !important;
   }
 }
 
@@ -522,6 +483,16 @@ body {
   flex-direction: column;
   gap: var(--dc-s2);
   padding: 0 var(--dc-s3) var(--dc-s2) var(--dc-s4);
+}
+/* The search leads, with the Filters button on its line. */
+.dc-rail-searchrow {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-rail-searchrow > .dc-search {
+  flex: 1;
+  min-width: 0;
 }
 .dc-rail-filters .oc-sdk-tabs {
   display: flex;
@@ -976,8 +947,9 @@ body {
   gap: 6px;
   padding: 0 var(--dc-s3);
 }
-.dc-notices:not(:empty) {
-  padding-top: var(--dc-s2);
+/* The space above the first one is its own margin, so it closes with it (components/motion.ts). */
+.dc-notices > :first-child {
+  margin-top: var(--dc-s2);
 }
 .dc-viewing {
   display: flex;
@@ -3369,11 +3341,30 @@ summary.dc-checks-group-title:focus-visible {
   border-right: 1px solid var(--dc-hair);
   background: var(--oc-bg);
 }
+/* Closed, it is out of the layout and off to the left, so the designs have its room at once while it slides away. */
 .dc-library-body[data-sidebar='closed'] > .dc-side {
-  display: none;
+  position: absolute;
+  z-index: 30;
+  inset: 0 auto 0 0;
+  transform: translateX(-100%);
+  visibility: hidden;
+}
+/* `data-slide`: opened or closed by hand (library-view.ts). */
+.dc-library-body[data-slide='true'] > .dc-side {
+  transition: transform var(--dc-motion-in-panel) var(--dc-ease-enter);
+}
+.dc-library-body[data-slide='true'][data-sidebar='closed'] > .dc-side {
+  transition:
+    transform var(--dc-motion-out-panel) var(--dc-ease-exit),
+    visibility 0s var(--dc-motion-out-panel);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-library-body[data-slide='true'] > .dc-side {
+    transition: none !important;
+  }
 }
 /* Under 900 px the sidebar floats over the grid instead of squeezing it. */
-.dc-library-body[data-narrow='true'][data-sidebar='open'] > .dc-side {
+.dc-library-body[data-narrow='true'] > .dc-side {
   position: absolute;
   z-index: 30;
   inset: 0 auto 0 0;
@@ -3557,7 +3548,7 @@ summary.dc-checks-group-title:focus-visible {
   padding-bottom: var(--dc-s2);
 }
 
-/* Rail: one Show select above the tabs. */
+/* Rail: the Show select, with the folder actions beside it while a folder is shown. */
 .dc-rail-show {
   display: flex;
   align-items: center;
@@ -6642,12 +6633,7 @@ button.dc-sp-value:focus-visible {
   box-shadow: none;
 }
 
-/* Rail: System and Sort side by side under the Show select; values truncate, the title never does. */
-.dc-rail-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: var(--dc-s2);
-}
+/* Rail: the selects fill their cell of the Filters grid; values truncate, the title never does. */
 .dc-rail-pair-select .oc-sdk-select {
   width: 100%;
 }
@@ -7323,8 +7309,12 @@ button.dc-sp-value:focus-visible {
 
 /* ===== Rail filters: the Filters button, its compact area, and the one-line Titles view ===== */
 /* The button keeps the icon-button size of its neighbours; a dot in the corner says the list is narrowed. */
+/* It sits on the search's line, so it wears the same edge as the field beside it. */
 .dc-filters-btn {
   position: relative;
+  border: 1px solid var(--oc-sdk-edge);
+  background: var(--oc-sdk-raised-bg);
+  box-shadow: var(--oc-sdk-raised-lift);
 }
 .dc-filters-btn[aria-expanded='true'] {
   background: var(--oc-hover);
@@ -7347,10 +7337,11 @@ button.dc-sp-value:focus-visible {
   display: none;
 }
 
-/* The area: System on its own line, then Sort beside the View toggle. Hidden until the button opens it. */
+/* The area under the search: two controls to a row where there is room (a 480 px rail), one below. Hidden until the button opens it. */
 .dc-rail-filter-area {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc(50% - var(--dc-s2)))), 1fr));
+  align-items: center;
   gap: var(--dc-s2);
   padding: var(--dc-s2);
   border-radius: calc(var(--dc-r) + 2px);
@@ -7359,11 +7350,8 @@ button.dc-sp-value:focus-visible {
 .dc-rail-filter-area[hidden] {
   display: none;
 }
-.dc-rail-filter-area .dc-rail-pair {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
 .dc-rail-view-toggle {
+  justify-self: start;
   margin-left: 0;
 }
 .dc-rail-filter-reset {
@@ -7400,12 +7388,17 @@ button.dc-sp-value:focus-visible {
   }
 }
 
-/* The chip under the header while Filters is closed and a system filter is on: the empty state's chip, with a 24 px remove target. */
+/* The chips under the search while Filters is closed and something narrows the list: the empty state's chip, with a 24 px remove target. */
+.dc-rail-chips,
 .dc-rail-chiprow {
   display: flex;
-  padding: 0 var(--dc-s3) var(--dc-s2) var(--dc-s4);
+  flex-wrap: wrap;
+  gap: var(--dc-s1);
+  min-width: 0;
 }
-.dc-rail-chiprow[hidden] {
+.dc-rail-chips[hidden],
+.dc-rail-chiprow[hidden],
+.dc-filter-chip[hidden] {
   display: none;
 }
 .dc-filter-chip {
@@ -7451,13 +7444,6 @@ button.dc-sp-value:focus-visible {
   box-shadow: var(--dc-ring);
 }
 
-/* At the narrowest rail the header and the filters start 12 px in, so the chip does too. */
-@media (max-width: 380px) {
-  .dc-rail-chiprow {
-    padding-left: var(--dc-s3);
-  }
-}
-
 /* ------------------------------------------------------------------ comments on a system's board (system-builder-depth T21) */
 
 /* Pins and cards float over the board; the layer lets clicks through to the board where it is empty. */
@@ -7473,7 +7459,8 @@ button.dc-sp-value:focus-visible {
 .dc-bc-layer > .dc-temp-pin {
   pointer-events: none;
 }
-.dc-sys-board:not([data-state='ready']) .dc-bc-layer {
+/* Pins hide while the board redraws. An open comment card stays: hiding it would drop the focus from what is being typed. */
+.dc-sys-board:not([data-state='ready']) .dc-bc-layer > :not(.dc-bc-card) {
   display: none;
 }
 .dc-bc-pin {
@@ -7948,6 +7935,9 @@ button.dc-sp-value:focus-visible {
   cursor: default;
 }
 /* The stage has the keyboard for the whole of Present: a quiet hairline says so, not a primary ring around the slide. */
+.dc-present .dc-wall[data-presentation='present']:focus-visible {
+  box-shadow: none;
+}
 .dc-present .dc-wall[data-presentation='present']:focus-visible::after {
   content: '';
   position: absolute;
@@ -8090,9 +8080,10 @@ button.dc-sp-value:focus-visible {
 /* The full-screen page: one floating line over the bottom of the stage; it fades out when idle but stays focusable. */
 .dc-present[data-surface='page'] .dc-present-foot {
   position: absolute;
-  left: 50%;
+  /* Centred without a transform: a transform moves the size list's popup off screen, which scrolls the page shut on it. */
+  inset-inline: var(--dc-s4);
   bottom: var(--dc-s4);
-  transform: translateX(-50%);
+  margin-inline: auto;
   width: max-content;
   max-width: calc(100% - 2 * var(--dc-s4));
   border: 1px solid var(--oc-sdk-float-edge);

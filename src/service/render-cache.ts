@@ -5,8 +5,12 @@
 // guest concatenates the chunks back to the exact document.
 //
 // Cache key = sha256(entry path + version id + each input's size+mtime or the version tree
-// hash). Live entries are validated by re-statting their inputs (cheap) and are dropped on
-// hub change events; version entries are immutable. LRU over RENDER_CACHE_MAX_BYTES.
+// hash + the revision of every data page it embeds parts of, AD-D18). Live entries are
+// validated by re-statting their inputs (cheap) and are dropped on hub change events; version
+// entries are immutable, except for their embedded parts (they show today's numbers): every
+// entry with parts re-reads those pages' revisions on a hit, so a stale picture is never served.
+// LRU over RENDER_CACHE_MAX_BYTES. Each bundle notes its parts in the embed map, whose relay
+// turns a data page's change into a `files` change for the designs that embed it.
 
 import { createHash } from 'node:crypto';
 
@@ -25,11 +29,14 @@ import {
   BundleTooLarge,
   bundleDocument,
   createLiveFileSource,
+  partRevisions,
   type BundleInput,
+  type BundlePart,
   type BundleResult,
   type FileSource,
 } from './bundle.ts';
 import type { ChangeHub, DesignRecord, DesignStore, RenderService, ServiceContext } from './context.ts';
+import { createEmbedMap, relayEmbedChanges, type EmbedMap } from './design-index.ts';
 import { ApiError } from './http.ts';
 import { ensureVersionsService, type VersionsService } from './versions.ts';
 
@@ -110,7 +117,7 @@ export const resolveEntryFile = (
 
 const sha256Text = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
-const keyOf = (parts: { slug: string; entryRel: string; version: string | null; inputs: readonly BundleInput[]; treeHash?: string }): string =>
+const keyOf = (parts: { slug: string; entryRel: string; version: string | null; inputs: readonly BundleInput[]; treeHash?: string; embeds?: readonly BundlePart[] }): string =>
   sha256Text(
     JSON.stringify({
       slug: parts.slug,
@@ -118,6 +125,7 @@ const keyOf = (parts: { slug: string; entryRel: string; version: string | null; 
       version: parts.version,
       tree: parts.treeHash ?? null,
       inputs: [...parts.inputs].sort((a, b) => (a.rel < b.rel ? -1 : 1)).map((input) => [input.rel, input.size, input.mtimeMs]),
+      embeds: [...(parts.embeds ?? [])].sort((a, b) => (a.slug < b.slug ? -1 : 1)).map((embed) => [embed.slug, embed.rev]),
     }),
   );
 
@@ -129,6 +137,9 @@ type CacheEntry = {
   version: string | null;
   entryRel: string;
   inputs: BundleInput[];
+  /** The data pages the document embeds and their revisions when drawn; the design folder they were drawn for. */
+  embeds: BundlePart[];
+  designDir: string;
 };
 
 export type BrandedRenderService = RenderService & {
@@ -142,6 +153,8 @@ export type RenderDeps = {
   hub: ChangeHub;
   onDispose: (fn: () => void | Promise<void>) => void;
   versions: VersionsService;
+  /** Where each bundle notes the data pages it embeds (AD-D18); absent: nothing is noted. */
+  embeds?: EmbedMap;
 };
 
 export const createRenderService = (deps: RenderDeps): BrandedRenderService => {
@@ -202,6 +215,14 @@ export const createRenderService = (deps: RenderDeps): BrandedRenderService => {
     return true;
   };
 
+  /** Every embedded data page still at the revision its picture was drawn at (an unsettled `''` never is). */
+  const validateEmbeds = async (entry: CacheEntry): Promise<boolean> => {
+    if (entry.embeds.length === 0) return true;
+    const now = await partRevisions(entry.designDir, entry.embeds.map((embed) => embed.slug));
+    if (now === null) return false;
+    return entry.embeds.every((embed) => embed.rev !== '' && now.get(embed.slug) === embed.rev);
+  };
+
   const service: BrandedRenderService = {
     __dcRenderService: true,
     dropAll,
@@ -247,7 +268,7 @@ export const createRenderService = (deps: RenderDeps): BrandedRenderService => {
         // Move to the newest end of the LRU on every hit.
         cache.delete(cacheId);
         cache.set(cacheId, cached);
-        if (cached.version !== null || (await validateLive(cached, source))) return cached.meta;
+        if ((cached.version !== null || (await validateLive(cached, source))) && (await validateEmbeds(cached))) return cached.meta;
         drop(cacheId);
       }
 
@@ -271,7 +292,10 @@ export const createRenderService = (deps: RenderDeps): BrandedRenderService => {
         version: version ?? null,
         inputs: result.inputs,
         ...(versionEntry ? { treeHash: versionEntry.treeHash } : {}),
+        embeds: result.parts,
       });
+      // Only the live document: a version on show must not replace what the live file embeds (the relay reloads live frames).
+      if (version === undefined) deps.embeds?.note(slug, entryRel, result.parts.map((part) => part.slug));
       const chunks = splitChunks(result.html);
       const meta: RenderMeta = {
         key,
@@ -283,7 +307,7 @@ export const createRenderService = (deps: RenderDeps): BrandedRenderService => {
         external: result.external,
         warnings: result.warnings,
       };
-      put(cacheId, { key, bytes, chunks, meta, version: version ?? null, entryRel, inputs: result.inputs });
+      put(cacheId, { key, bytes, chunks, meta, version: version ?? null, entryRel, inputs: result.inputs, embeds: result.parts, designDir: source.root });
       return meta;
     },
 
@@ -314,11 +338,14 @@ export const ensureRenderService = (ctx: ServiceContext): BrandedRenderService =
   if (isReal(ctx.renders)) return ctx.renders;
   const existing = instances.get(ctx);
   if (existing) return existing;
+  const embeds = createEmbedMap();
+  ctx.onDispose(relayEmbedChanges({ hub: ctx.hub, map: embeds, isDesign: (slug) => ctx.designIndex.get(slug) !== null }));
   const created = createRenderService({
     store: ctx.store,
     hub: ctx.hub,
     onDispose: ctx.onDispose,
     versions: ensureVersionsService(ctx),
+    embeds,
   });
   instances.set(ctx, created);
   return created;

@@ -202,11 +202,13 @@ const renameLink = (renames: ReadonlyMap<string, string>, link: unknown): unknow
   return match === null ? link : `#${match[1]}:${mapId(renames, match[2]) as string}`;
 };
 
-/** References inside an item or a set's props: `in`, connector ends, `link`. */
+/** References inside an item or a set's props: `in`, connector ends, `link`, a counter's `section`. */
 const renameRefs = <T extends Obj>(renames: ReadonlyMap<string, string>, value: T): T => {
   if (renames.size === 0) return value;
+  // A widget that isn't a counter keeps its `section` as written. A `set` op's props name no type, so they go by key.
+  const foreign = value.type === 'widget' && value.widget !== 'counter';
   const out: [string, unknown][] = Object.entries(value).map(([key, v]) => {
-    if (key === 'in') return [key, mapId(renames, v)];
+    if (key === 'in' || (key === 'section' && !foreign)) return [key, mapId(renames, v)];
     if (key === 'from' || key === 'to') return [key, renameEnd(renames, v)];
     if (key === 'link') return [key, renameLink(renames, v)];
     return [key, v];

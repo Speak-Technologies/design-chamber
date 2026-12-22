@@ -144,6 +144,7 @@ describe('parseBoard: fatal problems', () => {
     assert.equal(fatalOf(one(sticky('a', { x: 1_000_001 }))).code, 'board-number');
     assert.equal(fatalOf(one(sticky('a', { w: 0 }))).code, 'board-number');
     assert.equal(fatalOf(one(sticky('a', { rotation: 361 }))).code, 'board-number');
+    for (const lane of [-1, 8, 1.5]) assert.equal(fatalOf(one({ id: 'c', type: 'connector', from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, lane })).code, 'board-number');
     assert.equal(fatalOf(one(sticky('a', { x: '10' }))).code, 'board-shape');
     assert.equal(fatalOf(one({ id: 'st', type: 'stroke', points: [0, 0, 0.5, 2e6, 0, 0.5] })).code, 'board-number');
   });

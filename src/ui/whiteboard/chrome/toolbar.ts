@@ -6,6 +6,8 @@
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
 import { openMenu, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
+import { BOARD_WIDGETS } from '../../../shared/board/schema.ts';
+import { WIDGET_WORDS } from '../../model/board/widget-model.ts';
 import { stickerTiles } from '../../model/board/sticker-model.ts';
 import { openShapesMenu } from '../tools/shapes-menu.ts';
 import { openEmojiPicker } from '../tools/emoji-picker.ts';
@@ -210,7 +212,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
     return button;
   };
 
-  /** Insert: Picture or video (the file picker, opened inside the click), Table and Emoji (its picker). Only where the board can change. */
+  /** Insert: Picture or video (the file picker, opened inside the click), Table, Diagram or outline, Emoji (its picker), Template and the built-in widgets. Only where the board can change. */
   const insertButton = (): HTMLButtonElement => {
     const button = h(
       'button',
@@ -225,9 +227,16 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
       }
       closeMenu?.();
       const entries: MenuEntry[] = [{ id: 'picture', label: INSERT.picture }, { id: 'table', label: toolDef('table').label, hint: toolDef('table').key }];
+      if (actions.insertDiagram !== undefined) entries.push({ id: 'diagram', label: INSERT.diagram });
       if (actions.placeEmoji !== undefined) entries.push({ id: 'emoji', label: INSERT.emoji });
+      if (actions.insertTemplate !== undefined) entries.push({ id: 'template', label: INSERT.template });
+      if (actions.insertWidget !== undefined) entries.push({ separator: true }, ...BOARD_WIDGETS.map((kind) => ({ id: kind, label: WIDGET_WORDS[kind] })));
       closeMenu = openMenu(button, entries, (choice) => {
-        if (choice === 'picture') actions.insertMedia?.();
+        const widget = BOARD_WIDGETS.find((kind) => kind === choice);
+        if (widget !== undefined) actions.insertWidget?.(widget);
+        else if (choice === 'template') actions.insertTemplate?.();
+        else if (choice === 'picture') actions.insertMedia?.();
+        else if (choice === 'diagram') actions.insertDiagram?.();
         else if (choice === 'emoji') openEmoji(button);
         else {
           pick('table');

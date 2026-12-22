@@ -24,8 +24,8 @@ export const SKILL_REFERENCE_FOLDER = 'reference';
 
 /** One reference doc's cap, and all of them together. */
 export const SKILL_REFERENCE_DOC_MAX = 12_000;
-/** Raised for the per-type docs (Phase 4 playbook B.5). */
-export const SKILL_REFERENCE_TOTAL_MAX = 90_000;
+/** Raised for the per-type docs (Phase 4 playbook B.5), then for the social, flow and motion guides, then for the motion code and video docs. An agent opens a few docs, never all, so the cap that protects it is the one per doc. */
+export const SKILL_REFERENCE_TOTAL_MAX = 145_000;
 
 /** Phase 4 playbook B.5: the type chooser in SKILL.md, and SKILL.md's own budget with every type shipped or none. */
 export const SKILL_CHOOSER_MAX = 1_750;
@@ -35,17 +35,17 @@ export const SKILL_SELF_BUDGET = 19_000;
 export const CHOOSER_HEADING = '## Pick the type first';
 
 /** The reference docs every build ships, in the order SKILL.md lists them. The first three come from the older rules files; the rest from rules/reference/. */
-const FIXED_REFERENCE_DOCS = ['design-practice.md', 'questions.md', 'ways-out.md', 'choose.md', 'recipes-make.md', 'recipes-plan.md', 'page.md', 'canvas.md', 'system.md', 'see.md'] as const;
+const FIXED_REFERENCE_DOCS = ['design-practice.md', 'questions.md', 'ways-out.md', 'choose.md', 'recipes-make.md', 'recipes-app.md', 'recipes-social.md', 'recipes-plan.md', 'motion.md', 'motion-surfaces.md', 'motion-states.md', 'video.md', 'page.md', 'canvas.md', 'system.md', 'see.md'] as const;
 const FROM_RULES_FILES: readonly string[] = ['design-practice.md', 'questions.md', 'ways-out.md'];
 
 /** The docs of the two types that ship behind a flag (playbook B.4): copied, and named anywhere, only when the type ships. */
-const TYPE_REFERENCE_DOCS = { whiteboard: 'whiteboard.md', data: 'data.md' } as const;
+const TYPE_REFERENCE_DOCS = { whiteboard: ['whiteboard.md', 'recipes-flows.md'], data: ['data.md', 'data-show.md'] } as const;
 
-/** The reference docs this build ships, by file name: the fixed ones, then `whiteboard.md` and `data.md` when those types ship. */
+/** The reference docs this build ships, by file name: the fixed ones, then each shipped type's own. */
 export const skillReferenceDocs = (shipped: ShippedTypes = shippedTypesOf()): string[] => [
   ...FIXED_REFERENCE_DOCS,
-  ...(shipped.whiteboard ? [TYPE_REFERENCE_DOCS.whiteboard] : []),
-  ...(shipped.data ? [TYPE_REFERENCE_DOCS.data] : []),
+  ...(shipped.whiteboard ? TYPE_REFERENCE_DOCS.whiteboard : []),
+  ...(shipped.data ? TYPE_REFERENCE_DOCS.data : []),
 ];
 
 /** The headings every type doc holds, in this order (playbook B.2). The first is any "# " title. */
@@ -201,7 +201,7 @@ const toolLines = (shipped: ShippedTypes): string[] => [
   `- ${CHECK_TOOL_NAME}: render a design, save PNGs and list what to fix.`,
   `- ${LOOK_TOOL_NAME}: picture one screen, row, wall, section or part of a design up close, at a size you can read. Use it after ${CHECK_TOOL_NAME}.`,
   `- /design and /page start a design with the rules attached.${shipped.whiteboard ? ' /board starts a whiteboard.' : ''}${shipped.data ? ' /data starts a data page.' : ''} To build a design system with the user, use /design-system or the design-system-builder skill.`,
-  `- When the user says "this", "the selected one" or "my comments", call ${READ_TOOL_NAME} first. Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.`,
+  `- When the user says "this", "the selected one" or "my comments", call ${READ_TOOL_NAME} first. No match? Ask which design; never guess. Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.`,
 ];
 
 const workflow = (presets: BundledSkillInput['presets']): string[] => [
@@ -212,7 +212,7 @@ const workflow = (presets: BundledSkillInput['presets']): string[] => [
   '- Set "updated" (and "created" for a new design.json) to the real current time. Write the title in plain words, with no em dashes.',
   `- ${PROJECT_LINE}`,
   '- When the user points at a design system a project already has (a page, docs, components), read those first and build from what is there.',
-  '- When a design is ready, show it with a DesignCard block. Options go on one canvas (reference/canvas.md has the wall layout), so the user compares them on the wall. DirectionPick only chooses between separate design folders: use it when the user asked for separate designs. Write each in a fenced openui-lang code block whose first line is root = Stack([...]): root = Stack([DesignCard("<slug>")]) or root = Stack([DirectionPick("Which direction?", "Bold|Calm", "pricing-a|pricing-b")]).',
+  '- When a design is ready, show it with a DesignCard block. Options go on one canvas (reference/canvas.md has the wall layout), so the user compares them on the wall. DirectionPick only chooses between separate design folders: use it when the user asked for separate designs. Write each in a fenced openui-lang code block whose first line is root = Stack([...]): root = Stack([DesignCard("<slug>")]) or root = Stack([DirectionPick("Which direction?", "Bold|Calm", "pricing-a|pricing-b")]). To show one number or chart from a data page, use root = Stack([DataCard("<data page slug>", "<part id>")]): it stays live and has an Open button.',
   '- Never touch .versions/, .chamber/, .thumb.png or .trash/ in a design folder.',
   "- Design systems live in _systems/<id>/. Write there only when the user or Design Chamber asks you to make or change a system; never set its status. A design's copy of its system is its system/ folder: read it, never change it.",
   "- A design task never writes a project's repo; a system's repo changes only from its own chat, after the user approves a diff.",
@@ -228,7 +228,7 @@ const questionsSection = (): string[] => [
   '',
   "- Read the brief, the project and the design folder first. Never ask what the files already answer.",
   '- When a missing answer would change the design, ask once: 3 to 6 numbered questions in one message, each with a bold recommended default, then wait. Go ahead with an "Assumptions" list when the user said go, for a small edit, or when the project already settles it.',
-  '- Always settle the viewports: from the project, else recommend Laptop 1280×800 and Phone 390×844, and record them in design.json.',
+  '- Always settle the size and record it in design.json "viewports". A website or app: from the project, else Laptop 1280×800 and Phone 390×844. A post, story, ad, deck or print piece: from where it will be used, so ask that.',
   '- When the look is open, offer two or three named directions in the same message and recommend one.',
 ];
 

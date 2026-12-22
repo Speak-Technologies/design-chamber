@@ -10,11 +10,12 @@
 // table are the table controller's (table.ts, W2). Draw, Eraser and Stickers are here too (W3: draw.ts, eraser.ts,
 // stickers.ts); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
 
-import type { BoardConnectorRoute, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import type { BoardConnectorRoute, BoardFile, BoardItem, BoardOp, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { DEFAULT_DRAW, withDraw, type DrawState } from '../../model/board/draw-model.ts';
 import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
 import { stickerTiles } from '../../model/board/sticker-model.ts';
 import { newEmojiOps } from '../../model/board/emoji-model.ts';
+import { newWidgetOps, WIDGET_WORDS } from '../../model/board/widget-model.ts';
 import { centerOf, roundUnit, type Point } from '../../model/board/geometry.ts';
 import { pageTopicIds, remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import { newItemOps, pageTaken, type ToolItem } from '../../model/board/tools/create.ts';
@@ -55,6 +56,8 @@ export type BoardToolsDeps = {
   /** Whether the grid is on (new boxes snap to it). Default: on. */
   gridOn?: () => boolean;
   readOnly?: () => boolean;
+  /** The whole board now: words being typed are kept with the board their field opened on. */
+  board?: () => BoardFile | null;
   /** Where a table's Cell colour box is mounted (the app root). */
   popupHost?: () => HTMLElement;
   /** A double-click on a picture: crop it (W2). */
@@ -112,6 +115,8 @@ export type BoardTools = {
   swapShape: (choice: ShapeChoice) => void;
   /** Put an emoji on the board, its middle at the middle of the view, selected (one undo step). False when it can't be placed. */
   placeEmoji: (char: string) => boolean;
+  /** Put a built-in widget in the middle of the view, selected. Its id, or null when it can't be placed. */
+  placeWidget: (kind: BoardWidgetKind) => string | null;
   /** Connect to…: click (or tap, or Tab and Enter) the item a new connector goes to. */
   connect: {
     /** Start from an item: the board shows the banner and waits for a pick. */
@@ -195,6 +200,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
 
   const editor = createTextEditor({
     view,
+    ...(deps.board ? { board: deps.board } : {}),
     commit: (ops, label) => deps.commit(ops, label),
     look: () => sceneLook(),
     ...(deps.announce ? { announce: deps.announce } : {}),
@@ -305,6 +311,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
 
   const table = createTableController({
     host,
+    ...(deps.board ? { board: deps.board } : {}),
     say: (text, tone) => deps.say?.(text, tone),
     ...(deps.announce ? { announce: deps.announce } : {}),
     ...(deps.onTableGone ? { onGone: deps.onTableGone } : {}),
@@ -438,7 +445,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     duplicateItems: (ids, offset) => {
       const page = view.page();
       if (page === null || readOnly()) return;
-      const result = duplicateOps(page, ids, offset, taken);
+      const result = duplicateOps(page, ids, offset, taken, (id) => view.itemFrame(id));
       if (result.ops.length === 0) return;
       // A copied mind map's topics take new ids (topic ids are unique across the board).
       const topics = pageTopicIds(page.items);
@@ -502,6 +509,15 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
         .filter((item): item is BoardItem => item !== undefined);
       const ops = swapOps(selected, choice);
       if (ops.length > 0) deps.commit(ops, 'Change shape');
+    },
+    placeWidget: (kind) => {
+      const page = view.page();
+      if (page === null || readOnly() || disposed) return null;
+      const rect = view.element.getBoundingClientRect();
+      const placed = newWidgetOps(page, kind, view.toWorld({ x: rect.width / 2, y: rect.height / 2 }), items(), taken);
+      if (!deps.commit(placed.ops, `Add ${WIDGET_WORDS[kind].toLowerCase()}`)) return null;
+      made(placed.id, 'select');
+      return placed.id;
     },
     placeEmoji: (char) => {
       const page = view.page();

@@ -204,6 +204,13 @@ export const frameOffset = (item: BoardItem): Point => {
   return { x: geo.bounds.x, y: geo.bounds.y };
 };
 
+/** The `x`, `y` that draw an item at `frame`: a mind map's are its central topic's corner, any other item's its frame's. */
+export const positionAt = (item: BoardItem, frame: Point): Point => {
+  if (item.type !== 'mindmap') return { x: frame.x, y: frame.y };
+  const from = frameOffset(item);
+  return { x: frame.x - from.x, y: frame.y - from.y };
+};
+
 const inside = (box: Box, p: Point, slop = 0): boolean => p.x >= box.x - slop && p.x <= box.x + box.w + slop && p.y >= box.y - slop && p.y <= box.y + box.h + slop;
 
 /** The topic under a world point, the deepest drawn last winning; `slop` board units of tolerance. */

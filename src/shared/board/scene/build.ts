@@ -19,9 +19,14 @@ import type { FaceId } from '../fonts/faces.ts';
 import { faceMetrics } from '../fonts/metrics.ts';
 import { brushOf } from '../ink/brushes.ts';
 import { strokeRenderPlan } from '../ink/stroke.ts';
+import { chartPalette } from '../../data/scene/palette.ts';
+import { BOARD_PART_GONE, PART_TEXT_SIZE, partBoxes, partFootText, partNameFor, type PartShown } from '../data-part.ts';
 import { defaultSize } from '../placement.ts';
 import { stickerLayers } from '../stickers.ts';
 import { tablePrims } from './table.ts';
+import { illustrationPrims } from './illustration.ts';
+import { widgetPrims } from './widget.ts';
+import type { TimerShown } from '../widgets.ts';
 import { fitText, layoutText, LINE_HEIGHT, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
 import {
   BOARD_FONTS,
@@ -161,8 +166,6 @@ const LATER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   mindmap: 'Mind map',
   sticker: 'Sticker',
   linkcard: 'Link',
-  illustration: 'Illustration',
-  widget: 'Widget',
   embed: 'Embed',
 });
 
@@ -181,6 +184,12 @@ export type ItemContext = {
   route?: (connector: BoardItem, from: Point, to: Point) => ConnectorRoute | null;
   /** Optional cache of text layouts (keyed here by the text and every input that changes it). */
   textCache?: Map<string, TextLayout>;
+  /** The page's items, which a counter widget counts. */
+  items?: () => readonly BoardItem[];
+  /** A timer widget's countdown on this computer; exports have none and show its full length. */
+  timer?: (id: BoardId) => TimerShown | undefined;
+  /** What a data part's picture is now, by its name (data-part.ts). Absent: nothing here draws parts, so it is a labelled box. */
+  part?: (name: string) => PartShown;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -515,6 +524,40 @@ const placeholder = (look: SceneLook, box: Box, label: string, ctx: ItemContext)
   return { kind: 'placeholder', ...box, label, fill: look.placeholder.fill, ink: look.placeholder.ink, text };
 };
 
+type PartInk = { fill: Paint; line: Paint; ink: Paint };
+const partInks: Partial<Record<'light' | 'dark', PartInk>> = {};
+/** The card's colours are the picture's own (part-picture-svg.ts draws with this palette), so the two read as one. */
+const partInk = (scheme: 'light' | 'dark'): PartInk => {
+  const known = partInks[scheme];
+  if (known !== undefined) return known;
+  const palette = chartPalette({ host: null, scheme });
+  const made = { fill: palette.surface, line: palette.grid, ink: palette.muted };
+  partInks[scheme] = made;
+  return made;
+};
+
+/** A data part: its picture in a card with the line saying how old its numbers are, or one sentence. */
+const partPrims = (item: BoardItem, frame: Box, ctx: ItemContext): ScenePrim[] => {
+  const { look } = ctx;
+  const name = partNameFor(item.ref, frame, look.theme);
+  if (name === null) return [placeholder(look, frame, BOARD_PART_GONE, ctx)];
+  const shown = ctx.part?.(name);
+  if (shown === undefined) return [placeholder(look, frame, `Data part: ${String(item.ref).slice(String(item.ref).indexOf('#') + 1)}`, ctx)];
+  if (shown.kind === 'message') return [placeholder(look, frame, shown.text, ctx)];
+  const { fill, line, ink } = partInk(look.theme);
+  const { picture, foot } = partBoxes(frame);
+  const prims: ScenePrim[] = [
+    { kind: 'rect', ...frame, radius: look.radius.picture, fill, stroke: { paint: look.edge ?? line, width: look.lineWidth(1) } },
+    { kind: 'image', ...picture, rel: name, alt: 'Data part', crop: null, radius: 0, flipX: false, flipY: false },
+  ];
+  const words = partFootText(shown, frame.w);
+  if (foot !== null && words !== null) {
+    const layout = cachedLayout(ctx, words, { font: 'sans', size: PART_TEXT_SIZE }, null);
+    prims.push({ kind: 'group-clip', ...foot, prims: [textPrim(look, foot.x + 12, foot.y + (foot.h - layout.height) / 2 - 2, layout, ink)] });
+  }
+  return prims;
+};
+
 const isMediaRel = (value: unknown): value is string => typeof value === 'string' && value.startsWith('assets/') && !value.includes('..') && !value.includes('\\');
 
 const unitRectOf = (value: unknown): BoardUnitRect | null => {
@@ -694,6 +737,8 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
   let box = frame;
   let textOverflow = false;
   let textSize: number | null = null;
+  /** How far past its box the item may draw. */
+  let overhang = 0;
   const faces = new Set<FaceId>();
   const addText = (text: ItemTextBox | null, paint: Paint, title = false): void => {
     if (text === null) return;
@@ -769,6 +814,12 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
       }
       break;
     }
+    case 'data-part': {
+      const drawn = partPrims(item, frame, ctx);
+      prims.push(...drawn);
+      for (const prim of drawn) if (prim.kind === 'group-clip') for (const child of prim.prims) if (child.kind === 'text') for (const face of child.layout.faces) faces.add(face);
+      break;
+    }
     case 'sticker': {
       // The picture, as path prims in the item's box (the same layers the Stickers tool previews). A name this build does
       // not draw stays a placeholder, never something else.
@@ -784,6 +835,33 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
             ...(layer.stroke !== null ? { stroke: { paint: layer.stroke, width: layer.strokeWidth, cap: 'round' as const } } : {}),
           });
         }
+      break;
+    }
+    case 'illustration': {
+      const drawn = illustrationPrims(item, frame, look);
+      if ('message' in drawn) prims.push(placeholder(look, frame, drawn.message, ctx));
+      else {
+        prims.push(...drawn.prims);
+        overhang = drawn.overhang;
+      }
+      break;
+    }
+    case 'widget': {
+      const shown = ctx.timer?.(item.id);
+      const drawn = widgetPrims(item, frame, { look, layout: (text, style, width) => cachedLayout(ctx, text, style, width), items: ctx.items ?? (() => []), ...(shown === undefined ? {} : { timer: shown }) });
+      if (drawn === null) {
+        prims.push(placeholder(look, frame, 'This widget isn’t available in this version.', ctx));
+        break;
+      }
+      box = drawn.box;
+      prims.push(...drawn.prims);
+      const addFaces = (list: readonly ScenePrim[]): void => {
+        for (const prim of list) {
+          if (prim.kind === 'group-clip') addFaces(prim.prims);
+          else if (prim.kind === 'text') for (const face of prim.layout.faces) faces.add(face);
+        }
+      };
+      addFaces(drawn.prims);
       break;
     }
     case 'emoji': {
@@ -825,7 +903,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
   }
   for (const prim of prims) if (prim.kind === 'placeholder') for (const face of prim.text.layout.faces) faces.add(face);
   const drawn = box;
-  const bounds = grow(rotatedBounds(drawn, rotation), 2);
+  const bounds = grow(rotatedBounds(drawn, rotation), 2 + overhang);
   return { ...base, box: drawn, rotation, bounds, prims, textOverflow, textSize, faces: [...faces].sort(), ends: [] };
 }
 
@@ -835,6 +913,8 @@ export type BuildOptions = {
   textCache?: Map<string, TextLayout>;
   /** Only these items (a spatial-index query); connectors whose ends are in it are kept too. */
   candidates?: ReadonlySet<BoardId>;
+  /** See `ItemContext.part`. */
+  part?: ItemContext['part'];
 };
 
 /**
@@ -874,7 +954,7 @@ export function buildScene(board: BoardFile, page: BoardId, region: Box | null, 
   const items: BoardItem[] = found !== undefined && Array.isArray(found.items) ? found.items.filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string') : [];
   // Frames first: connectors need their ends' drawn boxes (a grown sticky), which are built without connectors.
   const frames = new Map<BoardId, Box>();
-  const ctxBase = { look, ...(options.route !== undefined ? { route: options.route } : {}), ...(options.textCache !== undefined ? { textCache: options.textCache } : {}) };
+  const ctxBase = { look, items: () => items, ...(options.route !== undefined ? { route: options.route } : {}), ...(options.textCache !== undefined ? { textCache: options.textCache } : {}), ...(options.part !== undefined ? { part: options.part } : {}) };
   const built = new Map<BoardId, SceneItem | null>();
   const unplaced: BoardId[] = [];
   const noFrames: ItemContext = { ...ctxBase, frameOf: () => undefined };

@@ -30,21 +30,23 @@ export const UNTRUSTED_DOCUMENT_MESSAGE = "The board picture held something Desi
 /**
  * Refuses a board document that is not what our writer makes: a tag outside the fixed set (so no `script`, `iframe`,
  * `foreignObject`, `object`, `a`), an `on...` handler, or a link or source that is not a `data:` URL, whatever
- * quoting the attribute uses (double, single or none).
+ * quoting the attribute uses (double, single or none). `served` are the exact addresses an export serves its own
+ * pictures at from memory; everything else must be `data:`.
  */
-export const assertTrustedBoardDocument = (html: string): void => {
+export const assertTrustedBoardDocument = (html: string, served: ReadonlySet<string> = new Set()): void => {
   for (const match of html.matchAll(TAG)) {
     if (!ALLOWED_TAGS.has((match[1] ?? '').toLowerCase())) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
     const attributes = match[2] ?? '';
     if ((attributes.match(/"/g)?.length ?? 0) % 2 !== 0 || (attributes.replace(/"[^"]*"/g, '').match(/'/g)?.length ?? 0) % 2 !== 0) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
     if (HANDLER_ATTRIBUTE.test(attributes)) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
     for (const url of attributes.matchAll(URL_ATTRIBUTE)) {
-      if (!/^data:/i.test(url[1] ?? url[2] ?? url[3] ?? '')) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
+      const address = url[1] ?? url[2] ?? url[3] ?? '';
+      if (!/^data:/i.test(address) && !served.has(address)) throw new Error(UNTRUSTED_DOCUMENT_MESSAGE);
     }
   }
 };
 
-export type BoardRender = (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number }>;
+export type BoardRender = (dir: string, signal: AbortSignal, part?: LookPart) => Promise<{ html: string; width: number; height: number; dataPages?: string[] }>;
 
 /**
  * The adapter's `renderTrusted`. No part: the thumbnail, board page 1 fit to `THUMB_WIDTH`. A part: that page,

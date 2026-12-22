@@ -11,6 +11,8 @@
 //                      gone, and a part kind from a newer build
 //   quarterly-review   no sources yet           churn-analysis  sources but no parts
 //   marketing-spend    the first read fails (Try again reads it)
+//   launch-story       (`seedStory()`) the store-performance parts with a 4-step story, one step with a {{revenue}} number
+//                      in its words (the story and read-aloud scripts come from the query's `view` and `step`)
 // The scenario also opens the page with `?ship=data` (fake-main.ts), since the real registry keeps the type hidden.
 //
 // Adding data (WP-D1e E2): the staged upload (`POST /uploads` with `purpose: 'data-file'`, its chunks and its delete),
@@ -19,8 +21,9 @@
 // brand files) fall through to the fake they belong to.
 
 import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
-import type { ColumnType, DataJson, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
+import type { ColumnType, DataJson, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
+import { drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
 import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
@@ -40,6 +43,8 @@ export type FakeDataDeps = {
 export type FakeDataHooks = {
   /** List the sample data pages. */
   seed: () => void;
+  /** List the sample pages and the one with a story (`launch-story`). */
+  seedStory: () => void;
   /** Hold every query answer this long (ms) from now on: the parts' skeletons stay up. 0 lets them through. */
   holdQueries: (ms: number) => void;
   /** How many query, trace and rows requests were answered. */
@@ -55,6 +60,10 @@ export type FakeDataHooks = {
   agentWrite: (slug: string, title: string, change?: AgentChange) => void;
   /** The page's folder goes (a `removed` event). */
   remove: (slug: string) => void;
+  /** The agent takes one part off the page (a `files` event); its picture and results are gone from then on. */
+  dropPart: (slug: string, part: string) => void;
+  /** How many part pictures were drawn (`GET /data/:slug/parts/:part/picture`). */
+  pictureCount: () => number;
   /** Every data-file upload chunk takes this long (ms): the progress line and Stop stay up. 0 lets them through. */
   slowUploads: (ms: number) => void;
   /** The next `n` source adds (and replaces) are refused with `message`. */
@@ -67,6 +76,12 @@ export type FakeDataHooks = {
   log: () => FakeDataLog;
   /** The agent writes data.json that isn't JSON (true) or fixes it again (false); a `files` event follows. */
   breakJson: (slug: string, broken: boolean) => void;
+  /** The text of the page's `system/tokens.css` (a design system copy) the page answers from now on, or null for none; a `files` event follows. */
+  setSystemTokens: (slug: string, css: string | null) => void;
+  /** A dataset's title from now on (a long one, for the menus that name it); a `files` event follows. */
+  setDatasetTitle: (slug: string, id: string, title: string) => void;
+  /** The page's title, or null when this fake has no such data page (the export fake names its jobs by it). */
+  titleOf: (slug: string) => string | null;
   /** The service's warnings for a page from now on (a newer schema, a part left out); a `files` event follows. */
   setWarnings: (slug: string, warnings: { code: string; message: string }[]) => void;
 };
@@ -180,6 +195,37 @@ const storeDefinition = (): DataJson =>
       ],
     },
   }) as unknown as DataJson;
+
+/** The store page with a short story: four steps, one of them with a number worked out by the service in its words. */
+const storyDefinition = (): DataJson => ({
+  ...(storeDefinition() as unknown as Record<string, unknown>),
+  story: [
+    { id: 'where-we-are', title: 'Where we are', text: 'The quarter closed strong. Revenue is up on the 90 days before.', parts: ['revenue', 'orders-count'] },
+    { id: 'what-drove-it', title: 'What drove it', text: 'Revenue reached {{revenue:money}} on {{orders-count}} orders, led by the web.', parts: ['orders-by-day'] },
+    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'] },
+    { id: 'what-next', title: 'What next', text: 'Signups doubled after the October launch. Keep the launch going.', parts: ['signups-weekly'] },
+  ],
+}) as unknown as DataJson;
+
+/** What Read aloud would say for the page or a story step (the service's `readAloud` lines, in the shape it sends). */
+const readAloudFor = (definition: DataJson, results: PartResult[], view: string | undefined, step: string | undefined): { part: string | null; text: string }[] => {
+  const def = definition as unknown as { title?: string; parts: { id: string; title?: string; summary?: string }[]; story?: { id: string; title?: string; text: string; parts: string[] }[] };
+  const sayPart = (id: string): { part: string; text: string } | null => {
+    const part = def.parts.find((entry) => entry.id === id);
+    const result = results.find((entry) => entry.part === id);
+    if (part === undefined || result === undefined || result.state !== 'ok') return null;
+    const data = result.data as { kind?: string; value?: number; format?: ValueFormat } | null;
+    const said = data?.kind === 'number' && typeof data.value === 'number' ? `${part.title ?? id}: ${formatValue(data.value, data.format ?? { type: 'number' }, { locale: 'en-US' })}.` : `${part.title ?? id}. ${part.summary ?? ''}`.trim();
+    return { part: id, text: said };
+  };
+  if (view === 'story') {
+    const found = def.story?.find((entry) => entry.id === step);
+    if (found === undefined) return [];
+    const words = found.text.replace('{{revenue:money}}', '$1,284,312').replace('{{orders-count}}', '50,000');
+    return [{ part: null, text: `${found.title ?? 'This step'}. ${words}` }, ...found.parts.map(sayPart).filter((line): line is { part: string; text: string } => line !== null)];
+  }
+  return [{ part: null, text: 'Launch review. 12 parts.' }, ...def.parts.map((entry) => sayPart(entry.id)).filter((line): line is { part: string; text: string } => line !== null)];
+};
 
 const storeResults = (): PartResult[] => {
   const r = seeded(42);
@@ -333,7 +379,7 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
+type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -363,6 +409,8 @@ const SEED_SOURCES: Readonly<Record<string, () => DatasetView[]>> = {
     datasetView('targets', 'Targets', { rows: 12, columns: 3, bytes: 640, acceptedAt: OLD, status: 'changed-outside', reason: 'targets.csv changed on disk since it was read. Open the page again to read it.', source: { summary: 'sources/targets.csv', full: null, tool: null, link: null, file: { name: 'targets.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } }),
     datasetView('by-region', 'Revenue by region', { kind: 'calc', rows: 5, columns: 2, bytes: null, source: { summary: 'From Orders, grouped by region', full: null, tool: null, link: null, file: null } }),
   ],
+  // The story page reads the same orders (its parts are the store's), so its export menu has one CSV row.
+  'launch-story': () => [datasetView('orders', 'Orders', { rows: 50_000, columns: 6, bytes: 3_412_000, source: { summary: 'sources/orders.csv', full: null, tool: null, link: null, file: { name: 'orders.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } })],
   'support-desk': () => [
     datasetView('tickets', 'Tickets', { rows: 8_311, columns: 2, bytes: 402_000, badValues: 14, source: { summary: 'sources/tickets.csv', full: null, tool: null, link: null, file: { name: 'tickets.csv', encoding: 'utf-8', delimiter: ',', sheet: null } } }),
     datasetView('csat', 'Satisfaction survey', { rows: null, columns: 0, bytes: 12_000, status: 'unreadable', reason: 'csat.json isn’t valid JSON: a comma is missing on line 42.', source: { summary: 'sources/csat.json', full: null, tool: null, link: null, file: { name: 'csat.json', encoding: 'utf-8', delimiter: null, sheet: null } } }),
@@ -419,7 +467,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     const base = page.definition() as unknown as { datasets: { id: string }[] } & Record<string, unknown>;
     const kept = base.datasets.filter((d) => !page.removed.has(d.id));
     const added = page.datasets.filter((d) => !kept.some((k) => k.id === d.id) && !page.removed.has(d.id)).map((d) => ({ id: d.id, title: d.title, columns: [], source: { kind: 'file', path: `sources/${d.source.file?.name ?? `${d.id}.csv`}` } }));
-    return { ...base, datasets: [...kept, ...added] } as unknown as DataJson;
+    const parts = (base as unknown as { parts?: { id: string }[] }).parts;
+    const left = page.droppedParts === undefined || parts === undefined ? parts : parts.filter((one) => !page.droppedParts?.has(one.id));
+    return { ...base, datasets: [...kept, ...added], ...(left === undefined ? {} : { parts: left }) } as unknown as DataJson;
   };
   let shaTick = 0;
   const response = (slug: string, page: Page): DataPageResponse => ({
@@ -435,8 +485,11 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     warnings: page.broken === true ? [{ code: 'data-not-json', message: "data.json isn't valid JSON yet, so this page can't be shown." }] : [...(page.warnings ?? [])],
     notice: null,
     secretFiles: [],
+    ...(page.systemTokensCss !== undefined ? { systemTokensCss: page.systemTokensCss } : {}),
   });
 
+  let pictures = 0;
+  const afterChangeOf = (page: Page, result: PartResult | undefined): PartResult | undefined => (result === undefined ? undefined : afterChange(result, page.change));
   const resultOf = (slug: string, part: string): PartResult | undefined => pageOf(slug).results().find((r) => r.part === part);
 
   const trace = (slug: string, ref: TraceRef): DataTraceResponse => {
@@ -512,7 +565,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const page = pageOf(slug);
       counts.query += 1;
       await wait();
-      const body = (req.body ?? {}) as { parts?: string[] };
+      const body = (req.body ?? {}) as { parts?: string[]; view?: string; step?: string };
       let all = page.results();
       if (slug === 'support-desk') {
         firstReplyTries += body.parts === undefined || body.parts.includes('first-reply') ? 1 : 0;
@@ -520,7 +573,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       }
       all = all.map((r) => afterChange(r, page.change));
       const results = Array.isArray(body.parts) ? all.filter((r) => body.parts?.includes(r.part)) : all;
-      return { results, formulas: [], filterOptions: {}, readAloud: [], rejected: [] };
+      return { results, formulas: [], filterOptions: {}, readAloud: slug === 'launch-story' ? readAloudFor(definitionOf(page), all, body.view, body.step) : [], rejected: [] };
     },
     'POST /data/:slug/trace': (req) => {
       const slug = req.params.slug ?? '';
@@ -533,6 +586,23 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         throw new ServiceError('internal', 'The numbers couldn’t be read just now.');
       }
       return trace(slug, ref);
+    },
+    'GET /data/:slug/parts/:part/picture': (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const part = (definitionOf(page).parts as Part[]).find((one) => one.id === req.params.part);
+      if (part === undefined) throw new ServiceError('not-found', 'That part isn’t on this page.');
+      if (part.kind === 'text' || part.kind === 'filter') throw new ServiceError('invalid', TEXT_PART_PICTURE);
+      const scheme = req.query.scheme === 'dark' ? 'dark' : req.query.scheme === 'light' ? 'light' : null;
+      const width = Number(req.query.width);
+      const height = Number(req.query.height);
+      if (scheme === null || !Number.isInteger(width) || !Number.isInteger(height) || width < 40 || height < 40) throw new ServiceError('bad-request', 'Ask for a light or dark picture with a width and a height.');
+      pictures += 1;
+      const found = afterChangeOf(page, resultOf(slug, part.id));
+      const data = found?.data;
+      // The real engine puts the part's title in its result; the sample results leave it empty.
+      const result = found !== undefined && data !== null && data !== undefined && 'title' in part ? { ...found, data: { ...data, title: part.title ?? '' } as PartResultData } : found;
+      return drawPartPicture(part, result, { scheme, width, height }, { inset: PART_PICTURE_INSET });
     },
     'POST /data/:slug/rows': (req) => {
       pageOf(req.params.slug);
@@ -718,6 +788,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'data' } };
       return { text: `[Design Chamber] Continue the data page "${title}".`, commentIds: [], omitted: [], chip, handEdits: null };
     },
+    // A data page's ZIP: the service answers at once with the saved file (WP-D8); the answer has no notes field.
+    'POST /designs/:slug/export': (req) => {
+      const slug = req.params.slug ?? '';
+      pageOf(slug);
+      return { path: `C:\\Users\\you\\Downloads\\${slug}.zip`, bytes: 48_210, format: (req.body as { format?: string } | undefined)?.format ?? 'zip' };
+    },
     // A data page's checks (round 4 P3): Store performance has a warning and a note from its last check, the rest pass.
     'GET /designs/:slug/checks': (req): ChecksResponse => checksOf(req.params.slug ?? ''),
     'POST /designs/:slug/checks/run': (req): ChecksRunResponse => {
@@ -757,6 +833,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       add('churn-analysis', 'Churn analysis', { definition: unlaidDefinition, results: () => [] });
       add('marketing-spend', 'Marketing spend', { definition: spendDefinition, results: () => [ok('total-spend', { kind: 'number', value: 48_210, format: money })] }, 1);
     },
+    seedStory: () => {
+      hooks.seed();
+      if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });
+    },
     holdQueries: (ms) => {
       hold = Math.max(0, ms);
     },
@@ -782,6 +862,20 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       page.broken = broken;
       deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
     },
+    setDatasetTitle: (slug, id, title) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      page.datasets = page.datasets.map((d) => (d.id === id ? { ...d, title } : d));
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    },
+    setSystemTokens: (slug, css) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      if (css === null) delete page.systemTokensCss;
+      else page.systemTokensCss = css;
+      deps.emitEvent({ slug, kind: 'files', files: ['system/tokens.css'] });
+    },
+    titleOf: (slug) => pages.get(slug)?.title ?? null,
     setWarnings: (slug, warnings) => {
       const page = pages.get(slug);
       if (page === undefined) return;
@@ -802,6 +896,13 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       createFailures = Math.max(0, n);
     },
     log: () => structuredClone(log),
+    dropPart: (slug, part) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      page.droppedParts = new Set([...(page.droppedParts ?? []), part]);
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    },
+    pictureCount: () => pictures,
     remove: (slug) => {
       pages.delete(slug);
       summaries.delete(slug);

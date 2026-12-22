@@ -237,7 +237,7 @@ depth (**3 levels**), layout (**both sides**). Uses: whiteboard, page, png, pdf.
 
 **R17 Brainstorm.** They say: "brainstorm names", "ideas for the campaign". Make: whiteboard from the Brainstorm
 template (a question, three idea sections, a parked area), the agent's ideas as stickies, a few per section. They
-can then: add stickies, vote, cluster. Way out: PDF, PNG. Ask first: the question, the sections (**template's**),
+can then: add stickies, cluster. Way out: PDF, PNG. Ask first: the question, the sections (**template's**),
 ideas to seed (**8**). Uses: whiteboard, pdf, png.
 
 **R18 Retro.** They say: "a retro board", "sprint retro". Make: whiteboard, Retro template (went well, didn't go well,

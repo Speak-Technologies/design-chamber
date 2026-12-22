@@ -37,6 +37,8 @@ export type PresentBarView = {
 
 export type PresentBarOptions = {
   surface: 'page' | 'rail';
+  /** What the arrows and their group are called when the sequence is not screens (a data page's steps). */
+  words?: { group: string; previous: string; next: string };
   onPrevious: () => void;
   onNext: () => void;
   onPins: () => void;
@@ -61,8 +63,8 @@ export type PresentBar = {
 
 export const createPresentBar = (options: PresentBarOptions): PresentBar => {
   const rail = options.surface === 'rail';
-  const previous = iconBtn({ icon: 'chevron-left', label: 'Previous screen', onClick: options.onPrevious });
-  const next = iconBtn({ icon: 'chevron-right', label: 'Next screen', onClick: options.onNext });
+  const previous = iconBtn({ icon: 'chevron-left', label: options.words?.previous ?? 'Previous screen', onClick: options.onPrevious });
+  const next = iconBtn({ icon: 'chevron-right', label: options.words?.next ?? 'Next screen', onClick: options.onNext });
   const counter = h('span', { class: 'dc-present-counter' });
   const title = h('span', { class: 'dc-present-name' });
   const notes = h('span', { class: 'dc-present-notes' });
@@ -83,7 +85,7 @@ export const createPresentBar = (options: PresentBarOptions): PresentBar => {
   const exit = rail ? iconBtn({ icon: 'close', label: 'Exit Present (Esc)', onClick: options.onExit }) : btn({ label: 'Exit', variant: 'outline', size: 'sm', icon: 'close', title: 'Exit Present (Esc)', onClick: options.onExit }).el;
   exit.classList.add('dc-present-exit');
 
-  const nav = h('div', { class: 'dc-present-nav', role: 'group', 'aria-label': 'Screens' }, previous, counter, next);
+  const nav = h('div', { class: 'dc-present-nav', role: 'group', 'aria-label': options.words?.group ?? 'Screens' }, previous, counter, next);
   const tools = h('div', { class: 'dc-present-tools' }, pins.el, comment.el, sizeHost, more, exit);
   const bar = h('div', { class: 'dc-present-bar', role: 'toolbar', 'aria-label': 'Present' }, nav, info, tools);
   const el = h('div', { class: 'dc-present-foot', 'data-surface': options.surface }, live, bar);

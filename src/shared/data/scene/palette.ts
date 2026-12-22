@@ -21,6 +21,7 @@
 // `--dc-series-<n>` and friends on the data root only (`paletteCssVars`), and the string backend writes them.
 
 import { compositeOver, contrastRatio, parseCssColor, type Rgba } from '../../color.ts';
+import { tokenValues } from '../../system-copy.ts';
 import { SERIES_SLOTS, type SceneSlot } from './types.ts';
 
 export type PaletteScheme = 'light' | 'dark';
@@ -271,6 +272,26 @@ const fillTo8 = (kept: Rgb[], extra: readonly Rgb[], grounds: readonly Rgb[]): R
   }
   for (const c of later) if (out.length < 8 && !out.some((k) => toHex(k) === toHex(c))) out.push(c);
   while (out.length < 8) out.push(out[out.length % Math.max(1, out.length)] ?? { r: 128, g: 128, b: 128 });
+  return out;
+};
+
+/** The most of a system's `tokens.css` text read for chart colours; a longer file is read as far as this. */
+export const SYSTEM_CSS_READ_MAX = 512 * 1024;
+/** The most tokens one system gives the palette. */
+const SYSTEM_TOKENS_MAX = 2_000;
+
+/**
+ * A page's design system copy (the text of its `system/tokens.css`) as palette tokens: each custom property with its
+ * light value (top-level `:root`) and its dark value (`:root` in the dark media query), in file order. No file, an
+ * empty one or one that does not parse gives none, so the palette falls through to the host theme (rule 2). Pure.
+ */
+export const systemTokensOfCss = (css: string | null | undefined): PaletteSystemToken[] => {
+  if (typeof css !== 'string' || css === '') return [];
+  const out: PaletteSystemToken[] = [];
+  for (const [name, values] of tokenValues(css.length > SYSTEM_CSS_READ_MAX ? css.slice(0, SYSTEM_CSS_READ_MAX) : css)) {
+    out.push({ name, light: values.light, dark: values.dark });
+    if (out.length >= SYSTEM_TOKENS_MAX) break;
+  }
   return out;
 };
 

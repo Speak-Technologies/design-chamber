@@ -17,7 +17,8 @@
 // Every edit is one undo step. A cap answers with its sentence. When the agent removes the table while a cell is being
 // typed in, the words go to the editor’s "removed while you were editing" notice (`onGone`).
 
-import type { BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
+import type { BoardFile, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
 import { cellAt, cellBox, tableGeometry, tableSize } from '../../../shared/board/scene/table.ts';
 import type { SceneLook } from '../../../shared/board/scene/build.ts';
 import { cellText } from '../../../shared/board/table/copy.ts';
@@ -75,6 +76,8 @@ export type TableWas = { page: string; item: BoardItem; index: number };
 
 export type TableDeps = {
   host: ToolHost;
+  /** The board now, for `typed`. */
+  board?: () => BoardFile | null;
   /** A sentence for the user (a cap, a copy that could not be made). */
   say: (text: string, tone: 'info' | 'warning') => void;
   /** A short sentence for screen readers (the cell now). */
@@ -98,6 +101,8 @@ export type TableController = {
   enter: (id: string, cell?: Cell | Point, edit?: boolean) => boolean;
   /** The table and cell being edited now, or null. */
   active: () => { id: string; cell: Cell } | null;
+  /** The words typed so far in the open cell, as closing it would save them; null when there are none, or it was emptied. */
+  typed: () => TypedWords | null;
   /** Text pasted while in a table’s cells: fills cells from the active one. False when not in a table. */
   paste: (grid: TableGrid) => boolean;
   /** The range as safe tab-separated text (Ctrl+C in the cells), or null when not in a table. */
@@ -133,7 +138,7 @@ export const createTableController = (deps: TableDeps): TableController => {
   /** Cell mode: which table, the range’s anchor and the active cell. */
   let mode: { id: string; anchor: Cell; active: Cell } | null = null;
   /** The field open on a cell. */
-  let field: { cell: Cell; was: TableWas; original: string } | null = null;
+  let field: { cell: Cell; was: TableWas; original: string; opened: { on: BoardFile | null; item: BoardItem; cell: Cell } } | null = null;
   /** A column edge being dragged. */
   let drag: { id: string; c: number; startX: number; width: number; now: number; pointer: number } | null = null;
   /** A row or column being dragged to a new place by its handle. */
@@ -464,7 +469,7 @@ export const createTableController = (deps: TableDeps): TableController => {
     if (item === null || was === null || !changeable(item)) return;
     const cell = mode.active;
     const now = cellText((item.rows as unknown[][] | undefined)?.[cell.r]?.[cell.c] as never);
-    field = { cell, was, original: now };
+    field = { cell, was, original: now, opened: { on: deps.board?.() ?? null, item, cell } };
     // A coloured cell keeps its colour and ink while it is typed in (the board's own rendering, never a CSS name).
     const look = deps.look?.();
     const fill = cellFill((item.rows as unknown[][] | undefined)?.[cell.r]?.[cell.c]);
@@ -1055,6 +1060,12 @@ export const createTableController = (deps: TableDeps): TableController => {
       view.requestOverlay();
     },
     followCamera: placeDom,
+    typed: () => {
+      if (field === null || field.opened.on === null || input.value === field.original || input.value.trim() === '') return null;
+      const { on, item, cell } = field.opened;
+      const ops = setCellOps(item, cell, input.value);
+      return ops.length === 0 ? null : { ops, on };
+    },
     dispose: () => {
       if (disposed) return;
       disposed = true;

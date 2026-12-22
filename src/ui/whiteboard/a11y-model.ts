@@ -4,7 +4,9 @@
 // agent-written text; it is cut to a length and stripped of control characters here, and the tree sets it as an
 // attribute and `textContent`, never as markup.
 
+import { partTargetOf } from '../../shared/data/part-ref.ts';
 import { readStroke } from '../../shared/board/ink/stroke.ts';
+import { counterReading, formatClock, tasksOf, timerSecondsOf, widgetKind, widgetTitle } from '../../shared/board/widgets.ts';
 import { stickerOf } from '../../shared/board/stickers.ts';
 import { mediaLabel } from '../model/board/media/insert-plan.ts';
 import { tableLabel } from '../model/board/table/table-edit.ts';
@@ -109,6 +111,30 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
       return `${mediaLabel(item.type, item.src, item.alt)}${locked}`;
     case 'table':
       return `${tableLabel(item)}${locked}`;
+    case 'illustration': {
+      // The layers are the only words a drawing has.
+      const layers = Array.isArray(item.layers) ? (item.layers as unknown[]) : [];
+      const names = layers.map((layer) => (typeof layer === 'object' && layer !== null && typeof (layer as { name?: unknown }).name === 'string' ? (layer as { name: string }).name : '')).filter((name) => name !== '');
+      return `Illustration${names.length > 0 ? `: ${clean(names.slice(0, 6).join(', '), 80)}` : ''}${locked}`;
+    }
+    case 'widget': {
+      const title = clean(widgetTitle(item), 60);
+      const kind = widgetKind(item);
+      if (kind === 'counter') {
+        const reading = counterReading([...ctx.byId.values()], item);
+        return `Counter${title ? ` ${title}` : ''}: ${reading.count}, ${clean(reading.caption, 80)}${locked}`;
+      }
+      if (kind === 'checklist') {
+        const tasks = tasksOf(item);
+        return `Checklist${title ? ` ${title}` : ''}, ${tasks.filter((task) => task.done).length} of ${tasks.length} done${locked}`;
+      }
+      if (kind === 'timer') return `Timer${title ? ` ${title}` : ''}, ${formatClock(timerSecondsOf(item))}${locked}`;
+      return `Widget that isn’t available${locked}`;
+    }
+    case 'data-part': {
+      const target = partTargetOf(item.ref);
+      return target === null ? `Data part that isn’t there any more${locked}` : `Data part: ${target.part} on ${target.slug}${locked}`;
+    }
     case 'group':
       return `Group${locked}`;
     case 'stroke': {

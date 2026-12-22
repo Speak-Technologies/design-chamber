@@ -87,6 +87,7 @@ test('rows, headers, labels, step numbers, direction letters and chevrons follow
   for (const label of ['<b>Current</b><span>Phone 390×844</span>', '<b>A</b><span>Bold</span>', '<b>B</b><span>Calm</span>', '<b>1</b><span>Cart</span>', '<b>3</b><span>Payment</span>', '<b>Option 3</b></div>', '<b>Home</b><span>Phone 390×844</span>']) {
     assert.ok(html.includes(label), label);
   }
+  assert.match(html, /\.l span,\.h span\{[^}]*flex:0 1000 auto/, 'the size is cut long before the screen name');
   assert.equal((html.match(/<svg class="c"/g) ?? []).length, 2, 'one chevron between each pair of steps');
   assert.equal((html.match(/<img class="b"/g) ?? []).length, 11);
   assert.ok(html.includes(`<h1>Shop</h1>`));

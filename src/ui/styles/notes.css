@@ -235,6 +235,14 @@
   white-space: nowrap;
   pointer-events: auto;
 }
+/* Zoomed out, what is inside fills the section right up to its title: the title sits above the edge instead. */
+[data-far='true'] > .dc-note[data-kind='section'] .dc-note-title {
+  top: auto;
+  bottom: calc(100% + 2px * var(--dc-inv, 1));
+}
+[data-far='true'] > .dc-note[data-kind='section'][data-cards='true'] .dc-note-title {
+  bottom: calc(100% + (var(--dc-s6) + 2px) * var(--dc-inv, 1));
+}
 .dc-note[data-kind='section'][data-interactive='true']:not([data-locked='true']) .dc-note-title {
   cursor: grab;
 }

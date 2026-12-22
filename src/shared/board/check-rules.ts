@@ -26,10 +26,14 @@ import type { CheckCode, CheckFindingData, CheckParams, Rect } from '../types.ts
 import { stripInvisible } from '../display-text.ts';
 import { placeMissing } from './placement.ts';
 import { runsToPlain } from './rich-text.ts';
+import { BLOCK_COLOURS, INK_COLOURS } from './scene/look.ts';
+import { illustrationArt, parsePathData } from './vector.ts';
+import { createRouter } from './route.ts';
 import { boxesMeet, buildScene, rotatedBounds, type PathCommand, type Point, type Scene, type SceneItem, type SceneLook } from './scene/build.ts';
 import type { BoardProblem, ParseBoardResult } from './parse.ts';
 import type { BoardFile, BoardItem, BoardPage } from './schema.ts';
 import type { PlanPage } from './picture-plan.ts';
+import type { TextLayout } from './fonts/layout.ts';
 
 /** The file every board finding is about. */
 export const BOARD_FILE_REL = 'board.json';
@@ -48,6 +52,7 @@ export const BOARD_RULE_CODES: readonly CheckCode[] = Object.freeze([
   'board-overlap',
   'board-text-tiny',
   'board-contrast',
+  'board-drawing',
   'board-connector-loose',
   'board-far',
   'board-outside-section',
@@ -76,7 +81,7 @@ export type BoardPageModel = {
 
 export type BoardModel = { pages: BoardPageModel[]; items: number };
 
-/** Placement's boxes for the items of a page the file leaves without a position (placement.ts `placeMissing`). */
+/** Placement's boxes for the items of a page the file leaves without a position, or a size it grows to (placement.ts `placeMissing`). */
 export type PlaceFn = (page: BoardPage) => ReadonlyMap<string, Rect>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -84,25 +89,32 @@ const num = (value: unknown): number | undefined => (typeof value === 'number' &
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 const hasPosition = (item: BoardItem): boolean => num(item.x) !== undefined && num(item.y) !== undefined;
 
-/** The board as the editor draws it: placement applied (`placeMissing` unless a test gives another), each page built into a scene with `look`. */
-export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = placeMissing): BoardModel => {
+/** One placed page's scene. The whiteboard's check gives the exports' own (`drawPage`), which draws mind maps. */
+export type DrawFn = (page: BoardPage, look: SceneLook, textCache: Map<string, TextLayout>) => Scene;
+
+/** The shared builder alone: a mind map is its stand-in box. */
+const plainScene: DrawFn = (page, look, textCache) => buildScene({ schema: 'design-chamber/board@1', pages: [page] }, page.id, null, look, { textCache, route: createRouter(page) });
+
+/** The board as the editor draws it: placement applied (`placeMissing` unless a test gives another), each page drawn with `look`. */
+export const boardModel = (board: BoardFile, look: SceneLook, place: PlaceFn = placeMissing, draw: DrawFn = plainScene): BoardModel => {
   const pages: BoardPageModel[] = [];
   let count = 0;
-  const textCache = new Map();
+  const textCache = new Map<string, TextLayout>();
   (Array.isArray(board.pages) ? board.pages : []).forEach((raw, index) => {
     if (!isRecord(raw) || typeof raw.id !== 'string') return;
     const boxes = place(raw);
     const placed = new Set<string>();
     const items: BoardItem[] = (Array.isArray(raw.items) ? raw.items : []).filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string').map((item) => {
-      const box = hasPosition(item) ? undefined : boxes.get(item.id);
+      const box = boxes.get(item.id);
       if (box === undefined) return item;
+      // A section that grows to its items: its own place, placement's size where the file gives none.
+      if (hasPosition(item)) return { ...item, w: (num(item.w) ?? 0) > 0 ? item.w : box.w, h: (num(item.h) ?? 0) > 0 ? item.h : box.h };
       placed.add(item.id);
       return { ...item, x: box.x, y: box.y, w: box.w, h: box.h };
     });
     count += items.length;
     const page: BoardPage = { ...raw, items };
-    const single: BoardFile = { ...board, pages: [page] };
-    const scene = buildScene(single, page.id, null, look, { textCache });
+    const scene = draw(page, look, textCache);
     pages.push({
       index,
       page,
@@ -364,6 +376,51 @@ const TEXT_TYPES: ReadonlySet<string> = new Set(['sticky', 'text', 'shape', 'sec
 /** Types a connector may run through without it being reported (containers, other lines). */
 const CROSS_EXEMPT: ReadonlySet<string> = new Set(['section', 'group', 'connector', 'stroke']);
 
+/** Names a colour warning lists before it counts the rest. */
+const DRAWING_COLOURS_SHOWN = 3;
+const KNOWN_COLOURS: ReadonlySet<string> = new Set([...BLOCK_COLOURS, ...INK_COLOURS]);
+
+/** Where the first path the reader can't read is, and why; null when every visible one reads. */
+const badPathOf = (layers: unknown): string | null => {
+  for (const [l, layer] of (Array.isArray(layers) ? layers : []).entries()) {
+    if (!isRecord(layer) || layer.visible === false || !Array.isArray(layer.paths)) continue;
+    for (const [p, path] of layer.paths.entries()) {
+      const d = isRecord(path) ? str(path.d) : undefined;
+      if (d === undefined) continue;
+      const read = parsePathData(d);
+      if (!read.ok) return `Layer ${l + 1}, path ${p + 1}: ${read.error}`;
+    }
+  }
+  return null;
+};
+
+/**
+ * One warning per illustration, from the reader the editor draws with: a drawing it can't draw (a grey box), else a
+ * colour name neither palette has (drawn in ink; a value that isn't a name at all is the parser's `board-problem`).
+ */
+const drawingRules = (page: BoardPageModel, out: Findings, lineOf: (id: string) => number | undefined): void => {
+  for (const node of page.scene.items) {
+    const item = page.items.get(node.id);
+    if (item === undefined || item.type !== 'illustration') continue;
+    const art = illustrationArt(item);
+    const problem = art.problems[0];
+    if (problem !== undefined) {
+      out.add('board-drawing', () => boardFinding('board-drawing', page, [item.id], lineOf, { params: { field: 'path' }, detail: badPathOf((item as { layers?: unknown }).layers) ?? problem }));
+      continue;
+    }
+    const unknown = new Set<string>();
+    for (const shape of art.shapes) {
+      for (const colour of [shape.fill, shape.stroke]) {
+        if (colour !== undefined && !KNOWN_COLOURS.has(colour) && !colour.startsWith('#') && !colour.startsWith('token:')) unknown.add(colour);
+      }
+    }
+    if (unknown.size === 0) continue;
+    const more = unknown.size - DRAWING_COLOURS_SHOWN;
+    const names = [...unknown].slice(0, DRAWING_COLOURS_SHOWN).map((name) => `"${name}"`).join(', ');
+    out.add('board-drawing', () => boardFinding('board-drawing', page, [item.id], lineOf, { params: { field: 'colour' }, detail: more > 0 ? `${names} and ${more} more` : names }));
+  }
+};
+
 const roundTo = (n: number, digits: number): number => {
   const f = 10 ** digits;
   return Math.round(n * f) / f;
@@ -566,6 +623,7 @@ export const boardFindings = (model: BoardModel, looks: { light: SceneLook; dark
   const out = new Findings();
   for (const page of model.pages) {
     textRules(page, out, looks, lineOf);
+    drawingRules(page, out, lineOf);
     overlapRule(page, out, lineOf);
     connectorRules(page, out, lineOf);
     farRule(page, out, lineOf);

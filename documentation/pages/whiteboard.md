@@ -32,7 +32,9 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
 
 - **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
   paste the selection; a copy carries the board's own format and plain text, so it pastes into another board or as
-  text anywhere else, and plain text from another app pastes as a sticky note. Ctrl+D duplicates, Ctrl+A selects
+  text anywhere else, and plain text from another app pastes as a sticky note (a diagram or outline asks first, see
+  [Diagrams and outlines](#diagrams-and-outlines); a data page's part link becomes the part, see
+  [Data parts](#data-parts); text too long for a note says that not all of it fitted). Ctrl+D duplicates, Ctrl+A selects
   everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
 - **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
   Ideas", "1 emoji on Page 1"; every kind has its own word: pictures, videos, tables, stickers, drawings and so on); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
@@ -78,14 +80,15 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 
 | Part | Where | What it does |
 |---|---|---|
-| Page strip | Top left | One tab per page; a click switches. The ⋯ on the open tab: Rename, Move earlier, Move later, Delete page. The + adds a page. Double click renames. A single page hides the strip until a second one exists. When the tabs do not fit, the strip scrolls sideways: the open tab stays in view, and an edge with more tabs past it fades. |
+| Page strip | Top left | One tab per page; a click switches. The ⋯ on the open tab: Rename, Move earlier, Move later, Delete page. The + adds a page. Double click renames. A name being typed (here or in the Pages panel) stays while the agent changes the board; if the agent renames or removes that page, the field closes and the agent's board stands. A single page hides the strip until a second one exists. When the tabs do not fit, the strip scrolls sideways: the open tab stays in view, and an edge with more tabs past it fades. |
 | Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
 | Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
 | Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. One selected picture or video also gets **Alt text** and **Replace file**, and a picture **Crop**. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
-| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table, Emoji…) and shows only on a board that can be edited. |
+| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table, Emoji…, Template…) and shows only on a board that can be edited. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
-| Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
+| Empty hint | Centre | One line, "Pick a template, add a sticky with S, or ask the agent." (a phone says "Pick a template, add a sticky note, or ask the agent."), then the template strip and **Ask the agent**. After **Blank** the line names the sticky note instead. |
+| Export and Present | The bar above the board | Buttons on the full-screen page; under **More board actions** (⋯) on the rail and the phone. The phone has Present only. |
 | Loading | Over the board | Holds the board's thumbnail edge to edge (in a dark theme turned dark and faint, its empty board the page's own colour, as the thumbnail is drawn light), says "Loading board…" only after a second, then fades away when the board is drawn. |
 
 ### The tool bar by width
@@ -194,6 +197,7 @@ motion). Agent-written names are cut to 40 characters, flattened to one line and
 
 On the phone the chrome follows the rules in [Phone](../features/phone.md): every control is at least 44 px (the
 message box too), the formatting row sits above the tool bar and takes its place while the on-screen keyboard is up.
+On the phone and a narrow rail, Move to page, Link, Connect to… and Arrange show as their icons alone, so the row stays short.
 A board in view mode has no undo, redo, page add, page menu, formatting row or editing tool, and **Open full screen**
 is shown instead; its comment threads can be read and sent but not changed.
 
@@ -434,7 +438,8 @@ and the `whiteboard-media` scenario.
   couldn’t be brought from the other board, so it shows as missing." The paste is one undo step.
 - **Replace file** on a phone photo uses the photo as it shows: one taken upright stays upright, never squashed.
 - Each file keeps its shape inside 480 by 480 and never grows past its own size. Several files land in rows of up to
-  four around the point. A CSV or TSV file becomes a table instead (see [Tables](#tables)).
+  four around the point. A CSV or TSV file becomes a table instead (see [Tables](#tables)), and a `.mmd` or `.md`
+  file a diagram or outline (see [Diagrams and outlines](#diagrams-and-outlines)).
 - Files added together are **one undo step**, once all of them have finished.
 - On a board that can't be edited, nothing is added and a notice says so.
 
@@ -502,6 +507,54 @@ file name is shown without hidden direction marks, so it can't appear spelled ba
   A file the service can't read as a video shows the service's sentence there instead.
 - A video whose file is gone shows the missing box with no play button; Enter on it says "lost.webm is missing from
   the board's files, so it can't play. Ask the agent to add it again."
+
+## Data parts
+
+One part of a data page (a headline number, a chart, a table) on a board. The board keeps only the link, so the picture
+follows the page. Rules, limits and code: [Embedded parts](../features/embedded-parts.md#on-a-whiteboard).
+
+- **Add one:** paste a part link (`dc-part:<data page>#<part>`) on the board, or on a phone use **Insert, Diagram or
+  outline…**, paste it there and press **Add data part**. Ctrl or Cmd+Shift+V keeps the link as text. With a mind map
+  topic selected a pasted link goes under that topic as words, like any text.
+- **What it shows:** the part's title and picture, and under it "As of 19 Dec 2026, 09:40". An item under 180 by 130 has
+  no room for that line and shows the picture alone.
+- **Open:** the button on the selected item's toolbar, a double click or Enter opens the data page. Nothing opens while
+  you present.
+- It moves, resizes, copies, duplicates, deletes and undoes like a picture. While it is resized the picture stretches,
+  and is drawn again at the new size when you stop.
+- When the data page's files or rows change, the picture is read again. The board never refreshes a live source itself.
+- A page or part that is gone shows "This part isn’t there any more." and Check names it. The rest of the board is fine.
+
+## Diagrams and outlines
+
+Mermaid flowcharts and mind maps, and Markdown outlines, become real board items. Code:
+`src/ui/whiteboard/diagram-paste.ts`, the rules in `src/ui/model/board/diagram-paste.ts`, the reader in
+`src/shared/board/import/` (the same one `dc board <board> import` runs) and `src/ui/styles/whiteboard-diagram.css`.
+Tests: `test/ui/board/diagram-paste.test.ts` and the `whiteboard-diagram-paste` scenario.
+
+- **Paste** one and a small menu opens at the pointer (in the middle of the view when the pointer is elsewhere):
+  **Add as shapes and links** for a flowchart, **Add as a mind map** for a mind map, **Add as a mind map** or **Add as
+  stickies in sections** for an outline, and always **Keep as text**. Steps: paste, Enter: 2.
+- **The words are never lost.** Esc, a press elsewhere, leaving the board or Present closes the menu and puts the text
+  on a sticky note, as any paste would.
+- **Long text in stickies.** A heading too long for a section title (200 characters) is cut there and is also the
+  section's first sticky, in full. Text over 10,000 characters is cut, and a note says so.
+- **What counts.** A flowchart or mind map needs its first line (`flowchart TD`, `graph LR`, `mindmap`) and something
+  under it. An outline needs two or more headings or list lines, without much plain writing round them. Anything else
+  pastes as it always did. Ctrl or Cmd+Shift+V (a sticky per line) and a paste into a table cell never ask. With a
+  mind map topic selected, a pasted outline still goes under that topic.
+- **Files.** A dropped or pasted `.mmd` or `.mermaid` file goes straight on. A `.md` file with an outline asks how.
+  One file at a time, and the board says so when more came. An empty file says it is empty. New files take away what
+  was said about earlier ones.
+- **Insert, Diagram or outline…** is a box to type or paste into, with **Open a file…** for a phone, where nothing can
+  be dragged. It says what it found and offers the same ways; with nothing typed it shows no buttons. Closing it keeps what you typed until you leave the
+  board. Steps: Insert, Diagram or outline, paste, Add: 4.
+- **Where it lands:** on the paste point when that part of the board is empty, else under everything already there.
+  The view moves to show it. Each one is one undo step.
+- **Refusals** use the same limits and sentences as the command. Another kind of Mermaid diagram gets "Design Chamber
+  can import Mermaid flowcharts and mind maps only." Lines that only style a diagram are left out, and a note says
+  which. Pasted text that can't be drawn goes on as a sticky note with the reason; a file that can't is refused by
+  name. A board that can't be edited takes nothing.
 
 ## Tables
 
@@ -606,7 +659,8 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 - A small map of the whole page in the bottom right, above the zoom buttons: the items as boxes (sections as outlines,
   the selection in the accent colour) and a frame for what the view shows. Click or drag on it and the view moves there.
   With the keyboard on it: arrows move the view a fifth of its size (Shift: half), plus and minus zoom, Home fits the
-  page, Escape goes back to the board. The map always shows the view, even when you are panned far from every item.
+  page, Escape goes back to the board. The map always shows the view, even when you are panned far from every item. On a
+  page with nothing on it there is no map to show.
 - **On by default on the full-screen page, off on the rail** (the ⊡ button next to Fit turns it on), **none on the phone**.
   The button is named "Show minimap" or "Hide minimap". **Ctrl/Cmd+Shift+M** does the same. The choice is remembered for
   the page and for the rail separately.
@@ -691,4 +745,4 @@ in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `p
 | Success | The board, the chrome and "Saved". |
 
 ---
-*Last updated: 2026-12-21: the emoji picker and Connect to… (PR 6b); pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
+*Last updated: 2026-12-22: templates, export and Present (WP-W6 UI); the emoji picker and Connect to… (PR 6b); pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*

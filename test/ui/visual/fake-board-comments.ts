@@ -29,6 +29,8 @@ export type FakeBoardCommentsHooks = {
   all: (slug: string) => TypedComment[];
   /** A comment made elsewhere (another view, or seeded): a `comments` event follows. */
   put: (slug: string, anchor: BoardAnchor, body: string, status?: TypedComment['status']) => TypedComment;
+  /** A comment resolved or reopened elsewhere: a `comments` event follows. */
+  setStatus: (slug: string, id: string, status: TypedComment['status']) => void;
   /** The next call at this point fails once with this message (a scenario's error state). */
   failNext: (point: FailPoint, message: string) => void;
   /** The revisions sent: which comments, in which order. */
@@ -135,6 +137,10 @@ export const createFakeBoardComments = (deps: FakeBoardCommentsDeps): { client: 
   const hooks: FakeBoardCommentsHooks = {
     all: (slug) => book(slug).map((comment) => ({ ...comment })),
     put,
+    setStatus: (slug, id, status) => {
+      find(slug, id).status = status;
+      wrote(slug);
+    },
     failNext: (point, message) => void failures.set(point, message),
     sends: () => sent.map((entry) => ({ slug: entry.slug, ids: [...entry.ids] })),
   };

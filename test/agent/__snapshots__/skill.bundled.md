@@ -13,7 +13,7 @@ Design Chamber shows the user's designs inside OpenChamber. Follow this skill wh
 - design_check: render a design, save PNGs and list what to fix.
 - design_look: picture one screen, row, wall, section or part of a design up close, at a size you can read. Use it after design_check.
 - /design and /page start a design with the rules attached. /board starts a whiteboard. /data starts a data page. To build a design system with the user, use /design-system or the design-system-builder skill.
-- When the user says "this", "the selected one" or "my comments", call design_read first. Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.
+- When the user says "this", "the selected one" or "my comments", call design_read first. No match? Ask which design; never guess. Without these tools, read the comments in design.json and .chamber/check.json yourself; never change either.
 
 ## Pick the type first
 
@@ -33,7 +33,7 @@ Pick the type, then say it in one line.
 - Set "updated" (and "created" for a new design.json) to the real current time. Write the title in plain words, with no em dashes.
 - A new design for a project follows the project: its own design system if Design Chamber has one, else its design files, components and screens. Read them before you draw.
 - When the user points at a design system a project already has (a page, docs, components), read those first and build from what is there.
-- When a design is ready, show it with a DesignCard block. Options go on one canvas (reference/canvas.md has the wall layout), so the user compares them on the wall. DirectionPick only chooses between separate design folders: use it when the user asked for separate designs. Write each in a fenced openui-lang code block whose first line is root = Stack([...]): root = Stack([DesignCard("<slug>")]) or root = Stack([DirectionPick("Which direction?", "Bold|Calm", "pricing-a|pricing-b")]).
+- When a design is ready, show it with a DesignCard block. Options go on one canvas (reference/canvas.md has the wall layout), so the user compares them on the wall. DirectionPick only chooses between separate design folders: use it when the user asked for separate designs. Write each in a fenced openui-lang code block whose first line is root = Stack([...]): root = Stack([DesignCard("<slug>")]) or root = Stack([DirectionPick("Which direction?", "Bold|Calm", "pricing-a|pricing-b")]). To show one number or chart from a data page, use root = Stack([DataCard("<data page slug>", "<part id>")]): it stays live and has an Open button.
 - Never touch .versions/, .chamber/, .thumb.png or .trash/ in a design folder.
 - Design systems live in _systems/<id>/. Write there only when the user or Design Chamber asks you to make or change a system; never set its status. A design's copy of its system is its system/ folder: read it, never change it.
 - A design task never writes a project's repo; a system's repo changes only from its own chat, after the user approves a diff.
@@ -65,7 +65,7 @@ Before a new design, read reference/questions.md next to this file: when to ask,
 
 - Read the brief, the project and the design folder first. Never ask what the files already answer.
 - When a missing answer would change the design, ask once: 3 to 6 numbered questions in one message, each with a bold recommended default, then wait. Go ahead with an "Assumptions" list when the user said go, for a small edit, or when the project already settles it.
-- Always settle the viewports: from the project, else recommend Laptop 1280×800 and Phone 390×844, and record them in design.json.
+- Always settle the size and record it in design.json "viewports". A website or app: from the project, else Laptop 1280×800 and Phone 390×844. A post, story, ad, deck or print piece: from where it will be used, so ask that.
 - When the look is open, offer two or three named directions in the same message and recommend one.
 
 ## Rendering constraints

@@ -20,6 +20,7 @@ import { registerSystemsRoutes } from '../../../src/service/routes/systems.ts';
 import { registerUploadsRoutes } from '../../../src/service/routes/uploads.ts';
 import { createUploadStore } from '../../../src/service/uploads.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const TOKEN = 'assets-routes-token-0123456789';
@@ -239,10 +240,10 @@ test('per-system caps: SYSTEM_FILES_MAX (1,000) files and 256 MB across assets/ 
   assert.equal(messageOf(await add(SVG, 'b.svg', 'logo')), 'This design system already holds 1000 files.');
   // An icon is never uploaded: the route takes fonts, logos and sources.
   assert.equal((await add(SVG, 'c.svg', 'icon' as 'logo')).status, 400);
-  await rm(at('assets'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await retryHeld(() => rm(at('assets'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 
   // Bytes: one large (sparse) file, then one that would cross the line, then one at it.
-  await rm(at('sources'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await retryHeld(() => rm(at('sources'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   await mkdir(at('sources'));
   await writeFile(at('sources/big.pdf'), '');
   await truncate(at('sources/big.pdf'), SYSTEM_BYTES_MAX - 100);

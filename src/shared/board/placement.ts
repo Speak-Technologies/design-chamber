@@ -1,25 +1,37 @@
 // Items without a position are placed by Design Chamber (documentation/specs/phase-4-whiteboard-technical.md AD-6).
 // Pure and deterministic: the same page always gives the same placement (file order only, no randomness).
 //
-// - Sizes: a missing `w`/`h` takes the type's default (`defaultSize`), or what the caller measures (`measure`: text
-//   from the fonts, a picture's pixel size, a map's layout).
+// - Sizes: a missing `w`/`h` takes the type's default (`defaultSize`), or what the caller measures (`measure`: a
+//   picture's pixel size). Text is measured here with the board fonts, as the scene draws it: on its own lines at any
+//   length unless its `width` is `fixed`, so its stored `w`/`h` do not size it.
+// - A mind map takes the box it is drawn in (its own layout). That box starts left of and above its `x`, `y` (the
+//   central topic's corner), so `x`, `y` are worked back from the cell the box lands in, and its `w`/`h` do not size it.
 // - An item whose `in` is a section on the page is placed by that section's `arrange` (default `grid`), under the
 //   section title, avoiding everything already on the board there. `arrange` applies to direct children only, so a
 //   `row` of `grid` sections nests. A section with no `w`/`h` grows to hold what it arranges (+ 40 padding); a stored
 //   size that is too small stays (the check reports it), its items laid out as if it were large enough.
+// - A section that already has a place and grows for new items must not cover what is not in it: when it would, the new
+//   items go to the right of what it holds instead. With no room there either, it grows as it does without neighbours.
 // - Everything else goes in rows under the page's content: from (content left, content bottom + 80), rows at most
 //   1,600 units wide.
 // - Connectors and groups have no box of their own; mind-map topics are never placed here (the map lays them out).
 //
 // `placementOps` turns a placement into the `set` ops the view saves as one **system** transaction (AD-8: never in
-// undo, never in the hand-changes ledger, and it loses to any position the agent writes meanwhile).
+// undo, never in the hand-changes ledger, and it loses to any position the agent writes meanwhile). The open board
+// (src/guest/whiteboard/doc.ts) saves it before the user's first edit on the page.
 
 import { BOARD_COORD_MAX, BOARD_ITEM_SIDE_MAX, BOARD_ITEM_SIDE_MIN, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { layoutLayered } from './layered.ts';
+import { layoutText } from './fonts/layout.ts';
+import { layoutMap, TOPIC_MIN_H, TOPIC_MIN_W } from './mindmap/layout.ts';
+import { applyOps } from './ops.ts';
 import { isObject, own } from './parse.ts';
 import { runsToPlain } from './rich-text.ts';
-import type { BoardItem, BoardOp, BoardPage, BoardProps } from './schema.ts';
+import { textItemSize } from './scene/look.ts';
+import { BOARD_FONTS, BOARD_MAP_LAYOUTS, type BoardFile, type BoardFont, type BoardItem, type BoardOp, type BoardPage, type BoardProps, type RichText } from './schema.ts';
 import { createGridIndex, type GridIndex, type SpatialBox } from './spatial.ts';
+import { illustrationArt } from './vector.ts';
+import { checklistHeight, tasksOf, WIDGET_SIZES, widgetKind } from './widgets.ts';
 
 export type PlacedBox = { x: number; y: number; w: number; h: number };
 export type Placement = Map<string, PlacedBox>;
@@ -68,6 +80,7 @@ const TYPE_SIZES: Readonly<Record<string, { w: number; h: number }>> = Object.fr
   dot: { w: 24, h: 24 },
   linkcard: { w: 320, h: 120 },
   embed: { w: 480, h: 320 },
+  'data-part': { w: 480, h: 320 },
   other: { w: 240, h: 160 },
 });
 
@@ -111,6 +124,22 @@ export const defaultSize = (item: BoardItem): { w: number; h: number } => {
       for (let c = 0; c < count; c += 1) w += positive(Array.isArray(cols) && isObject(cols[c]) ? own(cols[c] as Record<string, unknown>, 'w') : undefined) ?? TABLE_COL_WIDTH;
       return { w: Math.max(TABLE_COL_WIDTH, w), h: Math.max(TABLE_ROW_HEIGHT, (Array.isArray(rows) ? rows.length : 0) * TABLE_ROW_HEIGHT) };
     }
+    case 'illustration': {
+      // The drawing's own size; one side given keeps the other in proportion.
+      const art = illustrationArt(item);
+      if (art.box === null || art.problems.length > 0) break;
+      const w = positive(own(item, 'w'));
+      const h = positive(own(item, 'h'));
+      if (w !== undefined && h === undefined) return { w, h: (art.box.h * w) / art.box.w };
+      if (h !== undefined && w === undefined) return { w: (art.box.w * h) / art.box.h, h };
+      return { w: art.box.w, h: art.box.h };
+    }
+    case 'widget': {
+      const kind = widgetKind(item);
+      if (kind === null) break;
+      // A checklist is as tall as its rows.
+      return kind === 'checklist' ? { w: WIDGET_SIZES.checklist.w, h: checklistHeight(tasksOf(item).length) } : { ...WIDGET_SIZES[kind] };
+    }
     case 'stroke': {
       const points = own(item, 'points');
       let w = 1;
@@ -124,12 +153,26 @@ export const defaultSize = (item: BoardItem): { w: number; h: number } => {
       return { w, h };
     }
     default:
-      // Own keys only: a type named `constructor` or `toString` must not read a function off Object.prototype.
-      return (Object.hasOwn(TYPE_SIZES, item.type) ? TYPE_SIZES[item.type] : TYPE_SIZES.other) ?? { w: 240, h: 160 };
+      break;
   }
+  // Own keys only: a type named `constructor` or `toString` must not read a function off Object.prototype.
+  return (Object.hasOwn(TYPE_SIZES, item.type) ? TYPE_SIZES[item.type] : TYPE_SIZES.other) ?? { w: 240, h: 160 };
+};
+
+/** The box a text item is drawn in (`itemTextBox`): its laid-out words, wrapped only at a width the user fixed. */
+const textFrame = (item: BoardItem): { w: number; h: number } => {
+  const text = own(item, 'text');
+  const fixed = own(item, 'width') === 'fixed' ? (positive(item.w) ?? defaultSize(item).w) : null;
+  const layout = layoutText(
+    typeof text === 'string' || isObject(text) ? (text as RichText) : undefined,
+    { font: BOARD_FONTS.find((one): one is BoardFont => one === own(item, 'font')) ?? 'sans', size: textItemSize(own(item, 'size')) },
+    fixed,
+  );
+  return { w: side(Math.ceil(fixed ?? layout.width)), h: side(Math.ceil(layout.height)) };
 };
 
 const sizeOf = (item: BoardItem, options: PlacementOptions): { w: number; h: number } => {
+  if (item.type === 'text') return textFrame(item);
   const w = positive(item.w);
   const h = positive(item.h);
   if (w !== undefined && h !== undefined) return { w: side(w), h: side(h) };
@@ -141,6 +184,24 @@ const sizeOf = (item: BoardItem, options: PlacementOptions): { w: number; h: num
 };
 
 type Box = SpatialBox;
+
+/** Where a box starts from its item's `x`, `y`: only a mind map's is not there. */
+const NO_OFFSET = Object.freeze({ x: 0, y: 0 });
+
+/** The box a mind map is drawn in, from its central topic's corner and on whole board units (as `mapGeometry` draws it). */
+const mapFrame = (item: BoardItem): Box => {
+  const layout = own(item, 'layout');
+  const shape = own(item, 'topicShape');
+  const { bounds, boxes } = layoutMap(own(item, 'root'), {
+    layout: BOARD_MAP_LAYOUTS.find((one) => one === layout) ?? 'right',
+    free: own(item, 'free') === true,
+    topicShape: typeof shape === 'string' ? shape : 'rounded',
+  });
+  if (boxes.length === 0) return { x: 0, y: 0, w: TOPIC_MIN_W, h: TOPIC_MIN_H };
+  const x = Math.floor(bounds.x);
+  const y = Math.floor(bounds.y);
+  return { x, y, w: Math.ceil(bounds.x + bounds.w) - x, h: Math.ceil(bounds.y + bounds.h) - y };
+};
 
 /** Boxes placed so far plus the ones already on the board: where a candidate may not go. */
 class Space {
@@ -179,6 +240,8 @@ const EVERYWHERE: Box = Object.freeze({ x: -BOARD_COORD_MAX * 2, y: -BOARD_COORD
 
 /** Upper bound on candidate moves for one arrangement, so a pathological board cannot spin. */
 const MOVES_MAX = 200_000;
+
+const meets = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 type Sized = { item: BoardItem; w: number; h: number };
 type Area = { left: number; top: number; width: number };
@@ -323,11 +386,27 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
   };
   const ancestors = (item: BoardItem): BoardItem[] => lineage(item).chain;
   const sizes = new Map<string, { w: number; h: number }>();
-  for (const item of items) if (!UNBOXED.has(item.type)) sizes.set(item.id, sizeOf(item, options));
+  const offsets = new Map<string, { x: number; y: number }>();
+  for (const item of items) {
+    if (UNBOXED.has(item.type)) continue;
+    const frame = item.type === 'mindmap' ? mapFrame(item) : null;
+    sizes.set(item.id, frame ?? sizeOf(item, options));
+    offsets.set(item.id, frame ?? NO_OFFSET);
+  }
+  const offsetOf = (id: string): { x: number; y: number } => offsets.get(id) ?? NO_OFFSET;
   const placeable = (item: BoardItem): boolean => !UNBOXED.has(item.type);
   const missing = (item: BoardItem): boolean => placeable(item) && !hasPosition(item);
   const growsW = (item: BoardItem): boolean => item.type === 'section' && positive(item.w) === undefined;
   const growsH = (item: BoardItem): boolean => item.type === 'section' && positive(item.h) === undefined;
+
+  /** Items by the section or group they say they are in. */
+  const heldIn = new Map<string, BoardItem[]>();
+  for (const item of items) {
+    if (typeof item.in !== 'string') continue;
+    const list = heldIn.get(item.in);
+    if (list === undefined) heldIn.set(item.in, [item]);
+    else list.push(item);
+  }
 
   // Direct children of each section, in file order; an item in a cycle of `in` is loose.
   const children = new Map<string, BoardItem[]>();
@@ -350,7 +429,8 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
   for (const item of items) {
     if (!placeable(item) || !hasPosition(item)) continue;
     const size = sizes.get(item.id) ?? { w: 1, h: 1 };
-    space.add({ x: num(item.x) ?? 0, y: num(item.y) ?? 0, w: size.w, h: size.h }, item.id);
+    const from = offsetOf(item.id);
+    space.add({ x: (num(item.x) ?? 0) + from.x, y: (num(item.y) ?? 0) + from.y, w: size.w, h: size.h }, item.id);
   }
 
   const budget = { moves: MOVES_MAX };
@@ -366,9 +446,35 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
   const sections = items.filter((item) => item.type === 'section' && children.has(item.id));
   const depth = new Map(sections.map((section) => [section.id, ancestors(section).length]));
   const order = [...sections].sort((a, b) => (depth.get(b.id) ?? 0) - (depth.get(a.id) ?? 0) || items.indexOf(a) - items.indexOf(b));
+  /** The box of an item with a position. */
+  const storedBox = (item: BoardItem): Box => {
+    const from = offsetOf(item.id);
+    // Its size only: a mind map's record holds an x and y too, which are not its place.
+    const { w, h } = footprint(item);
+    return { x: (num(item.x) ?? 0) + from.x, y: (num(item.y) ?? 0) + from.y, w, h };
+  };
+  /** The room a section at `origin` needs for `boxes`, never less than its own size. */
+  const roomFor = (size: { w: number; h: number }, origin: { x: number; y: number }, boxes: readonly Box[]): { w: number; h: number } => ({
+    w: side(boxes.reduce((w, box) => Math.max(w, box.x + box.w - origin.x + SECTION_PADDING), size.w)),
+    h: side(boxes.reduce((h, box) => Math.max(h, box.y + box.h - origin.y + SECTION_PADDING), size.h)),
+  });
+  /** What a section that grows already holds: it is as big when its items' places are saved as it was before. */
+  const heldBy = (section: BoardItem): Box[] => (hasPosition(section) && (growsW(section) || growsH(section)) ? (children.get(section.id) ?? []).filter(hasPosition).map(storedBox) : []);
+  // As big as they are drawn before anything is added, so a section arranged first knows how far its neighbours reach.
+  for (const section of order) {
+    const held = heldBy(section);
+    if (held.length > 0) footprints.set(section.id, roomFor(sizes.get(section.id) ?? defaultSize(section), { x: num(section.x) ?? 0, y: num(section.y) ?? 0 }, held));
+  }
+  /** Everything inside a section at any depth, through its groups too. */
+  const inside = (section: BoardItem): Set<string> => {
+    const out = new Set<string>([section.id]);
+    for (const id of out) for (const item of heldIn.get(id) ?? []) out.add(item.id);
+    return out;
+  };
   for (const section of order) {
     const kids = (children.get(section.id) ?? []).filter(missing);
-    if (kids.length === 0) continue;
+    const there = heldBy(section);
+    if (kids.length === 0 && there.length === 0) continue;
     const size = sizes.get(section.id) ?? defaultSize(section);
     const positioned = hasPosition(section);
     const origin = positioned ? { x: num(section.x) ?? 0, y: num(section.y) ?? 0 } : { x: 0, y: 0 };
@@ -378,24 +484,61 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
     const except = new Set([section.id, ...ancestors(section).map((entry) => entry.id)]);
     const list: Sized[] = kids.map((item) => ({ item, ...footprint(item) }));
     const rule = own(section, 'arrange');
-    const placed =
+    const arrange = (at: Area, into: Space): Map<string, Box> =>
       rule === 'row'
-        ? arrangeLine(list, area, local, except, 'x', ROW_GAP, budget)
+        ? arrangeLine(list, at, into, except, 'x', ROW_GAP, budget)
         : rule === 'column'
-          ? arrangeLine(list, area, local, except, 'y', COLUMN_GAP, budget)
+          ? arrangeLine(list, at, into, except, 'y', COLUMN_GAP, budget)
           : rule === 'flow-down' || rule === 'flow-right'
-            ? arrangeFlow(list, area, local, except, connectors, rule === 'flow-down' ? 'down' : 'right', budget)
-            : arrangeGrid(list, area, local, except, GRID_GAP, budget);
-    let right = 0;
-    let bottom = 0;
+            ? arrangeFlow(list, at, into, except, connectors, rule === 'flow-down' ? 'down' : 'right', budget)
+            : arrangeGrid(list, at, into, except, GRID_GAP, budget);
+    const drawnSize = (boxes: readonly Box[]): { w: number; h: number } => {
+      const room = roomFor(size, origin, boxes);
+      return { w: growsW(section) ? room.w : size.w, h: growsH(section) ? room.h : size.h };
+    };
+
+    /** Its new items where the section, as it grows for them, covers nothing that is not in it; null when there is no such place. */
+    const clearOfOthers = (): Map<string, Box> | null => {
+      const mine = inside(section);
+      const boxed = items.filter((item) => placeable(item) && hasPosition(item) && !except.has(item.id));
+      const members = boxed.filter((item) => mine.has(item.id)).map(storedBox);
+      const others = boxed.filter((item) => !mine.has(item.id)).map(storedBox);
+      const now = { ...origin, ...drawnSize(there) };
+      const tryAt = (put: (into: Space) => Map<string, Box>): Map<string, Box> | null => {
+        const into = new Space();
+        for (const box of members) into.add(box);
+        const boxes = put(into);
+        const next = { ...origin, ...drawnSize([...there, ...boxes.values()]) };
+        const clear = others.every((other) => (!meets(other, next) || meets(other, now)) && ![...boxes.values()].some((box) => meets(other, box)));
+        return clear ? boxes : null;
+      };
+      const asUsual = tryAt((into) => arrange(area, into));
+      // Beside what it holds only when the section can get wider.
+      if (asUsual !== null || !growsW(section)) return asUsual;
+      const cellW = Math.max(...list.map((entry) => entry.w)) + GRID_GAP;
+      const cellH = Math.max(...list.map((entry) => entry.h)) + GRID_GAP;
+      const rows = Math.max(1, Math.floor((now.h - SECTION_TITLE_BAND - SECTION_PADDING + GRID_GAP) / cellH));
+      const left = members.reduce((x, box) => Math.max(x, box.x + box.w + GRID_GAP), area.left);
+      return tryAt((into) => {
+        if (rule !== 'column') return arrange({ left, top: area.top, width: Math.ceil(list.length / rows) * cellW }, into);
+        const columns = new Map<string, Box>();
+        for (let n = 0; n < list.length; n += rows) {
+          const column = { left: left + (n / rows) * cellW, top: area.top, width: cellW };
+          for (const [id, box] of arrangeLine(list.slice(n, n + rows), column, into, except, 'y', COLUMN_GAP, budget)) columns.set(id, box);
+        }
+        return columns;
+      });
+    };
+    const clear = positioned && kids.length > 0 && (growsW(section) || growsH(section)) ? clearOfOthers() : null;
+    for (const [id, box] of clear ?? []) space.add(box, id);
+    const placed = clear ?? arrange(area, local);
     for (const [id, box] of placed) {
-      right = Math.max(right, box.x + box.w - origin.x);
-      bottom = Math.max(bottom, box.y + box.h - origin.y);
       if (positioned) absolute.set(id, box);
       else relative.set(id, { x: box.x - origin.x, y: box.y - origin.y, w: box.w, h: box.h });
     }
-    const extent = { w: side(Math.max(size.w, right + SECTION_PADDING)), h: side(Math.max(size.h, bottom + SECTION_PADDING)) };
-    const grown = { w: growsW(section) ? extent.w : size.w, h: growsH(section) ? extent.h : size.h };
+    const all = [...there, ...placed.values()];
+    const extent = roomFor(size, origin, all);
+    const grown = drawnSize(all);
     sizes.set(section.id, { w: side(grown.w), h: side(grown.h) });
     // A section too small for what it holds still takes the room its items need, so nothing lands on them.
     footprints.set(section.id, extent);
@@ -443,7 +586,8 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
     if (box !== undefined && missing(item)) {
       // The stored or grown size, not the footprint: a section keeps the size the file gave it.
       const size = sizes.get(item.id) ?? { w: box.w, h: box.h };
-      out.set(item.id, { x: coord(box.x), y: coord(box.y), w: size.w, h: size.h });
+      const from = offsetOf(item.id);
+      out.set(item.id, { x: coord(box.x - from.x), y: coord(box.y - from.y), w: side(size.w), h: side(size.h) });
     } else if (item.type === 'section' && hasPosition(item) && (growsW(item) || growsH(item)) && children.has(item.id)) {
       const size = sizes.get(item.id);
       if (size !== undefined) out.set(item.id, { x: num(item.x) ?? 0, y: num(item.y) ?? 0, w: size.w, h: size.h });
@@ -465,4 +609,29 @@ export const placementOps = (page: BoardPage, placement: Placement): BoardOp[] =
     if (Object.keys(props).length > 0) ops.push({ op: 'set', id: item.id, props });
   }
   return ops;
+};
+
+/**
+ * The ops that save where a page's items without a position are drawn; none when the file says it for all of them.
+ * Positions only: a section or a table without a size keeps growing for what is added to it.
+ */
+export const missingPlacementOps = (page: BoardPage): BoardOp[] => {
+  if (!page.items.some((item) => !UNBOXED.has(item.type) && !hasPosition(item))) return [];
+  const placement = placeMissing(page);
+  return page.items.flatMap((item): BoardOp[] => {
+    const box = hasPosition(item) ? undefined : placement.get(item.id);
+    return box === undefined ? [] : [{ op: 'set', id: item.id, props: { x: box.x, y: box.y } }];
+  });
+};
+
+/**
+ * `before` with the placement a save carries already in it, so that the hand-changes list (AD-20) counts only what the
+ * user did. In a save, the first `set` that gives an item its missing position, and nothing else, is Design Chamber's:
+ * the editor places a page before it applies an edit there. Later ones are the user's.
+ */
+export const withSavedPlacement = (before: BoardFile, ops: readonly BoardOp[]): BoardFile => {
+  const waiting = new Set(before.pages.flatMap((page) => page.items.filter((item) => !UNBOXED.has(item.type) && !hasPosition(item)).map((item) => item.id)));
+  if (waiting.size === 0) return before;
+  const placing = ops.filter((op) => op.op === 'set' && Object.keys(op.props).every((key) => key === 'x' || key === 'y') && waiting.delete(op.id));
+  return placing.length === 0 ? before : applyOps(before, placing).board;
 };

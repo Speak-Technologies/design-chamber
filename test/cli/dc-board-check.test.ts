@@ -175,8 +175,15 @@ describe('the text, from a report', () => {
     assert.ok(broken.includes(`  board-invalid  board.json can't be read: two items have the id "a" (line 3). Fix it; until then the user sees the last good version.`), broken);
   });
 
+  test('a drawing\'s warning says what is wrong with it and how to fix it', () => {
+    const say = (field: string, detail: string): string =>
+      boardSentence(withMessage({ code: 'board-drawing', file: 'board.json', screen: 'pg_1', viewport: null, board: { page: 'pg_1', ids: ['il_1'] }, params: { field }, detail }), 'Page 1', 'q');
+    assert.equal(say('path', 'Layer 1, path 2: The path data needs a number at character 4.'), 'il_1 shows as a grey box. Layer 1, path 2: The path data needs a number at character 4. Fix its paths.');
+    assert.equal(say('colour', '"crimson", "teal"'), 'il_1 uses colours the board doesn\'t have ("crimson", "teal"), so they are drawn in ink. Use palette names or #rrggbb.');
+  });
+
   test('every sentence: plain words, no em dash, the fix included', () => {
-    const codes = ['board-overlap', 'board-text-clipped', 'board-text-tiny', 'board-contrast', 'board-connector-loose', 'board-connector-crosses', 'board-far', 'board-outside-section', 'board-section-small', 'board-section-empty', 'board-media-cap', 'board-pictures-partial'] as const;
+    const codes = ['board-overlap', 'board-text-clipped', 'board-text-tiny', 'board-contrast', 'board-connector-loose', 'board-connector-crosses', 'board-far', 'board-outside-section', 'board-section-small', 'board-section-empty', 'board-media-cap', 'board-part-missing', 'board-pictures-partial'] as const;
     for (const code of codes) {
       for (const field of ['fixed', 'shape', 'auto', 'from', 'to', 'both', 'sections', 'areas', 'tiles', 'page', 'picture', 'files', 'total']) {
         const sentence = boardSentence(withMessage({ code, file: 'board.json', screen: 'pg_1', viewport: null, board: { page: 'pg_1', ids: ['a_1', 'b_2'] }, params: { field, count: 3, px: 9, ratio: 2, min: 4.5, scheme: 'dark', max: 2 } }), 'Page 1', 'q');

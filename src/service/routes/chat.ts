@@ -87,6 +87,8 @@ import { createDataChip, dataPageOrNull, dataPrompt } from '../data/data-chat.ts
 import { boardPrompt, createBoardChip } from '../whiteboard/board-chat.ts';
 import { parseElement } from './comments.ts';
 import { whiteboardOrNull } from './whiteboards.ts';
+import { assertDataPage } from './data.ts';
+import { NotADesignError } from '../artifacts/registry.ts';
 import { ensureReferences, listReferenceViews } from '../references/store.ts';
 import { readPreset, readRulesDocs } from './presets.ts';
 
@@ -881,7 +883,10 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
       await ctx.store.dir(slug);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'not-found') throw new ApiError('not-found', 'That design is no longer in your Designs folder.');
-      throw error;
+      // Phase 4 Data (AD-D18): a click on an embedded part opens its data page. Only a known data page, through the
+      // data routes' own guard (slug pattern, inside the root, the folder's type); any other item keeps its 409.
+      if (!(error instanceof NotADesignError)) throw error;
+      await assertDataPage(ctx, slug);
     }
     leaveOpenRequest(slug, intent);
     ctx.hub.emit({ slug, kind: 'open' });

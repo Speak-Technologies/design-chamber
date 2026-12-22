@@ -34,12 +34,12 @@ import { isRunId } from './check/output.ts';
 import { renderIsFresh } from './check/service.ts';
 import { discoverProjectRules } from './discovery.ts';
 import { runStaticChecks } from './check/static.ts';
-import { cliSystemStore } from './check/system-run.ts';
+import { cliSettingsStore, cliSystemStore, quietLog } from './check/system-run.ts';
 import { parseEditsFile } from './edits/file.ts';
 import { isPlainTarget, resolveInside, samePath } from './paths.ts';
 import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, readPlainBounded, type PlainRead } from './root.ts';
 import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, productionAdapters, type ArtifactRegistry } from './artifacts/registry.ts';
-import { readArtifactState } from './artifacts/store.ts';
+import { createArtifactStore, readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
 import { formatBoardSection, readBoardSection, type BoardReadSection } from './whiteboard/board-read.ts';
 import { formatDataSection, readDataSection, type DataReadSection } from './data/data-read.ts';
@@ -194,7 +194,7 @@ const systemsOf = async (root: string, settings: SettingsFile): Promise<SystemSu
   }
 };
 
-const systemLineOf = async (folder: DesignFolder, state: ServiceState, systems: readonly SystemSummary[] | null, checkCopy: boolean): Promise<DesignSystemLine> => {
+const systemLineOf = async (folder: DesignFolder, decision: ServiceState['systemDecision'], systems: readonly SystemSummary[] | null, checkCopy: boolean): Promise<DesignSystemLine> => {
   const copy = await readCopyRecord(folder.dir).catch(() => ({ kind: 'invalid' as const }));
   if (copy.kind === 'ok') {
     const row = systems?.find((one) => one.id === copy.record.id);
@@ -212,8 +212,8 @@ const systemLineOf = async (folder: DesignFolder, state: ServiceState, systems: 
     }
     return { state: 'linked', name: row?.name ?? copy.record.name, revision: copy.record.revision, complete };
   }
-  if (copy.kind === 'absent' && state.systemDecision === 'project') return { state: 'project' };
-  if (copy.kind === 'absent' && state.systemDecision === 'ask') return { state: 'ask' };
+  if (copy.kind === 'absent' && decision === 'project') return { state: 'project' };
+  if (copy.kind === 'absent' && decision === 'ask') return { state: 'ask' };
   return { state: 'none' };
 };
 
@@ -290,6 +290,35 @@ const resolveOpen = async (root: RootFolder, view: ViewFile | null, nowMs: numbe
 
 // ---- dc list ----
 
+/**
+ * Every item that is not a page or canvas (whiteboards, data pages, items of a later type or that can't be read), as
+ * rows, read the way the library reads them. Nothing is written.
+ */
+const itemRows = async (root: RootFolder, settings: SettingsFile, systems: readonly SystemSummary[] | null): Promise<ListRow[]> => {
+  const store = createArtifactStore({ settings: cliSettingsStore(root.real, settings), log: quietLog });
+  const items = await store.list().finally(() => store.dispose());
+  const rows: ListRow[] = [];
+  for (const item of items) {
+    if (item.type === 'unknown') {
+      rows.push({ slug: item.slug, readable: false, updated: item.updated, reason: item.reason, kind: item.declared, title: item.title });
+      continue;
+    }
+    const folder = { slug: item.slug, dir: path.join(root.real, item.slug), shown: path.join(root.shown, item.slug) };
+    const state = await readArtifactState(folder.dir);
+    rows.push({
+      slug: item.slug,
+      readable: true,
+      kind: item.type,
+      title: item.title,
+      projectDirectory: item.projectDirectory,
+      updated: item.updated,
+      openPins: item.openComments,
+      system: await systemLineOf(folder, state?.systemDecision, systems, false),
+    });
+  }
+  return rows;
+};
+
 export type ListInput = {
   root: string;
   settings: SettingsFile;
@@ -328,16 +357,18 @@ export const listDesigns = async (input: ListInput): Promise<ListAnswer> => {
         projectDirectory: design.projectDirectory,
         updated: design.updated,
         openPins: design.comments.filter((comment) => comment.status === 'open').length,
-        system: await systemLineOf(folder, state, systems, false),
+        system: await systemLineOf(folder, state.systemDecision, systems, false),
       },
       design,
     });
   }
 
+  for (const row of await itemRows(root, input.settings, systems)) all.push({ row, design: null });
+
   const text = input.text?.trim().toLowerCase() ?? '';
   const matches = all.filter(({ row }) => {
-    // A design that can't be read has no project or kind to match: only its folder name can.
-    if (!row.readable) return input.project === null && input.kind === null && (text === '' || row.slug.includes(text));
+    // What can't be read has no project or kind to match: only its folder name (or a later item's title) can.
+    if (!row.readable) return input.project === null && input.kind === null && (text === '' || row.slug.includes(text) || (row.title?.toLowerCase().includes(text) ?? false));
     if (input.project !== null && (row.projectDirectory === null || !sameDirectory(row.projectDirectory, input.project))) return false;
     if (input.kind !== null && row.kind !== input.kind) return false;
     if (text !== '' && !row.slug.includes(text) && !row.title.toLowerCase().includes(text)) return false;
@@ -480,7 +511,7 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
   // The systems list only names a linked copy (a renamed system); without a copy folder it isn't read.
   const hasCopy = (await lstat(path.join(folder.dir, COPY_DIR)).catch(() => null)) !== null;
   const systems = hasCopy ? await systemsOf(root.real, input.settings) : null;
-  const followed = await systemLineOf(folder, state, systems, true);
+  const followed = await systemLineOf(folder, state.systemDecision, systems, true);
   // A design that follows its project: name the project's own design files, as RULES.md layer 2 does.
   const system: DesignSystemLine = followed.state === 'project' ? { state: 'project', files: await projectFilesOf(design.projectDirectory, root.real) } : followed;
 

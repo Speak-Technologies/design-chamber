@@ -20,6 +20,7 @@ import type { EngineDataset } from './engine.ts';
 import { plainFileBytes, readPlainBytes, statPlain, type PlainBytes } from './files.ts';
 import type { LiveRead } from './live.ts';
 import type { DataStore } from './store.ts';
+import { readSystemTokensCss } from './system-copy.ts';
 
 export const DATA_JSON_FILE = 'data.json';
 /** data.json is read up to here, past the parse cap, so a file that is too big says so instead of "can't be read". */
@@ -273,6 +274,8 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
 export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataStore, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPageResponse> => {
   const datasets = await pageDatasets(page, localeDateOrder);
   const warnings: DesignWarning[] = [...page.parsed.warnings];
+  // AD-D16 rule 1: the design system copy's tokens for the chart palette, when the page holds one.
+  const systemTokensCss = await readSystemTokensCss(page.dir);
   if (live.approvalsDropped) warnings.push({ code: 'data-approvals-unverified', message: "Approvals from another computer or an older setup don't count here. Review them again." });
   return {
     slug: page.slug,
@@ -286,5 +289,6 @@ export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataS
     warnings,
     notice: null,
     secretFiles: [],
+    ...(systemTokensCss !== null ? { systemTokensCss } : {}),
   };
 };

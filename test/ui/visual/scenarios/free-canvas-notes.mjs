@@ -262,10 +262,26 @@ export const run = async (helpers) => {
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(500);
     await p.shot(`${tag}-7a-section`);
+    // Zoomed far out, the title sits above the section, clear of what is inside it.
+    let zoomedOut = 0;
+    for (; zoomedOut < 8 && (await p.guest('return doc.querySelector(".dc-notes-back")?.dataset.far')) !== 'true'; zoomedOut += 1) {
+      await p.click('.dc-toolbar [aria-label="Zoom out"]');
+      await p.settle(250);
+    }
+    const farTitle = await box('.dc-note[data-kind="section"] .dc-note-title');
+    const farSection = await box('.dc-note[data-kind="section"]');
+    check(farTitle.y + farTitle.h <= farSection.y + 1, `${tag}: zoomed out the section title is above the section (${Math.round(farTitle.y + farTitle.h)} <= ${Math.round(farSection.y)})`);
+    await p.shot(`${tag}-7c-section-far`);
+    // Back to where it was, so the steps after find the wall as they left it.
+    for (; zoomedOut > 0; zoomedOut -= 1) await p.click('.dc-toolbar [aria-label="Zoom in"]');
+    await p.settle(500);
     const title = await box('.dc-note[data-kind="section"] .dc-note-title');
     const homeBefore = await box('.dc-board[data-board="home@laptop"]');
     const sentBeforeSection = await fake('sent()');
-    await drag({ x: title.x + 20, y: title.y + title.h / 2 }, { x: title.x + 20 + 70, y: title.y + title.h / 2 + 50 });
+    // A note may lie over part of the title at this zoom: take it by a point where the title is what a pointer would hit.
+    const grab = await p.guest(`const t = doc.querySelector('.dc-note[data-kind="section"] .dc-note-title'); const r = t.getBoundingClientRect(); const f = win.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 }; for (let dy = r.height - 2; dy > 0; dy -= 2) for (let dx = 2; dx < r.width; dx += 4) { const hit = doc.elementFromPoint(r.left + dx, r.top + dy); if (hit && t.contains(hit)) return { x: dx, y: dy }; } return null`);
+    check(grab !== null, `${tag}: part of the section title can be taken hold of`);
+    await drag({ x: title.x + grab.x, y: title.y + grab.y }, { x: title.x + grab.x + 70, y: title.y + grab.y + 50 });
     await checkSoon(async () => (await fake('sent()')) === sentBeforeSection + 1, `${tag}: dragging a section is one edit (${await fake('sent()')} after ${sentBeforeSection})`);
     const homeAfter = await box('.dc-board[data-board="home@laptop"]');
     check(Math.abs(homeAfter.x - homeBefore.x - 70) < 6 && Math.abs(homeAfter.y - homeBefore.y - 50) < 6, `${tag}: the board went with the section (${Math.round(homeAfter.x - homeBefore.x)}, ${Math.round(homeAfter.y - homeBefore.y)})`);
@@ -312,6 +328,12 @@ export const run = async (helpers) => {
     // 9. Reorder keeps arranged boards where they are, and says so
     await p.guest(`win.__dcFake.layout.set(${q(SLUG)}, ${q(JSON.stringify({ schema: 'design-chamber/layout@1', boards: { 'a:home@laptop': { wall: 'main', x: 0, y: 900 } } }))}); return true`);
     await refresh();
+    // Below an 18 px gap only the top row keeps its labels, and Fit can land there: zoom in until Pricing's ⋯ is offered.
+    const pricingMenu = () => p.guest(`return [...doc.querySelectorAll('.dc-label-menu[aria-label^="Actions for screen Pricing"]')].some((n) => n.getClientRects().length > 0)`);
+    for (let step = 0; step < 4 && !(await pricingMenu()); step += 1) {
+      await p.click('.dc-toolbar [aria-label="Zoom in"]');
+      await p.settle(300);
+    }
     await p.click('.dc-label-menu[aria-label^="Actions for screen Pricing"]');
     await checkSoon(() => visible('.dc-popup[role="menu"]'), `${tag}: a screen's menu opens`);
     await p.click('.dc-popup[role="menu"] [role="menuitem"]', { text: 'Move down' });

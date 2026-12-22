@@ -24,6 +24,7 @@ import type {
   RemoveDataSourceResponse,
   SavedRowsResponse,
 } from '../../shared/api.ts';
+import { asOfLine } from '../../shared/data/as-of.ts';
 import { parseTraceRef } from '../../shared/data/trace-ref.ts';
 import type { CacheAge, DataId, FilterValue, TraceRef } from '../../shared/data/types.ts';
 import {
@@ -43,10 +44,14 @@ import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
 import type { EngineQuery } from '../data/engine.ts';
+import { dataCheckLocale } from '../data/check-adapter.ts';
+import { readWindowLocale, viewFileBeside } from '../data/date-order.ts';
+import { setDataExportSource } from '../data/export-kinds.ts';
 import { DataKeyError, ensureDataKey, readDataKey } from '../data/key.ts';
 import { CACHE_AGES, readLive, writeLive } from '../data/live.ts';
 import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, type PageFiles } from '../data/page.ts';
-import { partPicture, pictureSizeOf } from '../data/part-picture.ts';
+import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
+import { registerPartPictures } from '../bundle.ts';
 import { addSource, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
 import { notBuilt } from './whiteboards.ts';
@@ -188,6 +193,40 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     const page = await readPage(item.slug, item.dir);
     return pageResponse(page, await readLive(item.dir, item.slug, await keyNow()), service().engine.store, await service().dateOrder());
   };
+
+  // Embedded parts (AD-D18): the bundler draws a design's `<img data-dc-part>` with this page reading, under the same
+  // data guard as every route here. Nothing is made until a design embeds a part.
+  const offParts = registerPartPictures(
+    createPartPictures({
+      root: () => ctx.settings.root(),
+      locate: async (slug) => {
+        try {
+          const item = await assertDataPage(ctx, slug);
+          return { slug: item.slug, dir: item.dir };
+        } catch (error) {
+          if (error instanceof ApiError) return null;
+          throw error;
+        }
+      },
+      read: readPage,
+      input: inputOf,
+      engine: () => service().engine,
+      asOfLine: async (iso) => asOfLine(iso, { locale: dataCheckLocale(await readWindowLocale(viewFileBeside(options.keyFile))).locale, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    }),
+  );
+  ctx.onDispose(offParts);
+
+  // The ways out (AD-D19, WP-D8): the export job engine's data kinds read a page through this same guard and readers.
+  setDataExportSource(ctx, {
+    locate: async (slug) => {
+      const item = await assertDataPage(ctx, slug);
+      return { slug: item.slug, dir: item.dir };
+    },
+    read: readPage,
+    input: inputOf,
+    engine: () => service().engine,
+    viewFile: () => viewFileBeside(options.keyFile),
+  });
 
   router.on('GET /data/:slug', async ({ params }): Promise<DataPageResponse> => pageNow(await assertDataPage(ctx, params.slug)));
 

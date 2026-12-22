@@ -53,6 +53,16 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
   heading sits one grid gap (and those 8 px) above the text under it. A text part's name for a screen reader is its
   text with the numbers worked out, never the agent's `{{formula}}`.
 
+## Story, Present and Read aloud
+
+A Dashboard | Story switch is in the bar (row two on the rail and the phone, the toolbar on the page). Story shows the
+agent's story one step per screen with a counter ("3 of 6") and Previous and Next under it; a page with no story says
+"No story yet. Ask the agent to write one." with Ask the agent. Present (the page's button, the ⋯ menu on the rail and
+the phone) shows the steps one at a time on the design Present's stage. Read aloud (the page's button, the ⋯ menu on
+the rail and the phone) reads the page or the step on show with a bar for Pause and Stop; it is hidden where the device
+has no voice, and ⋯ says "Read aloud isn’t available on this device." The rules and edge cases are in
+[features/data-story-and-read-aloud.md](../features/data-story-and-read-aloud.md).
+
 ## Numbers you can trace
 
 Every drawn number is a button: a headline number, a bar, a point, a slice, a table cell, a number inside text.
@@ -78,8 +88,21 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
 ## The ⋯ menu
 
 Only what the part can do: **Where this number comes from** on a drawn headline number, **Show rows** on a part that
-has rows (a chart, a donut, a table, or a part that has too many rows to draw). A part with nothing to offer has no
-⋯ button. Copy as picture comes with the pictures work.
+has rows (a chart, a donut, a table, or a part that has too many rows to draw), and **Copy part link** on a number, chart
+or table in any state but loading or gone. Text parts have no picture, so no link. A part with nothing to offer has no
+⋯ button. Copy as picture comes with the pictures work. The menu is the same in Story, and hidden in Present.
+
+**Copy part link** copies `dc-part:<page folder>#<part id>` and says "Part link copied. Paste it into a chat to show this
+part in a design." If the clipboard can't be reached, the notification holds the link to copy by hand. A page whose
+folder name a link can't hold says why instead. On a touch screen each ⋯ is 44 px.
+
+## Export
+
+The full-screen page has an **Export** button in the bar (an icon on a page narrower than 1,320 px); the rail has the
+same rows at the end of ⋯, and a phone has one switched-off **Export** row that says why. The menu ends with "This file
+contains your data." While a file is being made, a notice under the bar shows progress with **Cancel export**; then it
+shows where the file is with **Show in folder**, or what went wrong with **Export again**. The rows and rules are in
+[features/data-pages.md](../features/data-pages.md), "The Export menu".
 
 ## States
 
@@ -176,7 +199,7 @@ Built in WP-D1e E2. The service's routes for it are in the same slice; the visua
 (see "Wired and fake (adding)" below).
 
 **The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
-path). On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
+path), with **Export** beside Sources. On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
 Continue in chat; below 360 px the Sources button leaves the bar and is in **⋯** instead. When a source needs a look
 (it failed, couldn't be read or its rows were held back) the Sources button carries a dot and its name says so. On a
 phone, Show in folder and Copy path are left out.

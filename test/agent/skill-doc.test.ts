@@ -288,11 +288,11 @@ describe('Phase 4 playbook B.3 to B.5: the chooser and the skill budget', () => 
     assert.ok(all.includes('reference/whiteboard.md') && all.includes('reference/data.md'));
   });
 
-  test('the reference docs follow the shipped types: ten fixed, whiteboard.md and data.md only when they ship, in order', () => {
-    assert.deepEqual(skillReferenceDocs(NOTHING), ['design-practice.md', 'questions.md', 'ways-out.md', 'choose.md', 'recipes-make.md', 'recipes-plan.md', 'page.md', 'canvas.md', 'system.md', 'see.md']);
-    assert.deepEqual(skillReferenceDocs(EVERYTHING).slice(10), ['whiteboard.md', 'data.md']);
-    assert.deepEqual(skillReferenceDocs({ ...NOTHING, whiteboard: true }).slice(10), ['whiteboard.md']);
-    assert.deepEqual(skillReferenceDocs({ ...NOTHING, data: true }).slice(10), ['data.md']);
+  test('the reference docs follow the shipped types: sixteen fixed, whiteboard.md with recipes-flows.md and the two data docs only when they ship, in order', () => {
+    assert.deepEqual(skillReferenceDocs(NOTHING), ['design-practice.md', 'questions.md', 'ways-out.md', 'choose.md', 'recipes-make.md', 'recipes-app.md', 'recipes-social.md', 'recipes-plan.md', 'motion.md', 'motion-surfaces.md', 'motion-states.md', 'video.md', 'page.md', 'canvas.md', 'system.md', 'see.md']);
+    assert.deepEqual(skillReferenceDocs(EVERYTHING).slice(16), ['whiteboard.md', 'recipes-flows.md', 'data.md', 'data-show.md']);
+    assert.deepEqual(skillReferenceDocs({ ...NOTHING, whiteboard: true }).slice(16), ['whiteboard.md', 'recipes-flows.md']);
+    assert.deepEqual(skillReferenceDocs({ ...NOTHING, data: true }).slice(16), ['data.md', 'data-show.md']);
   });
 
   test('buildSkillReferenceDocs: an unshipped type\'s doc is not copied; a missing source is one sentence; canvas.md is its title and intro, then §7, then the rest', () => {

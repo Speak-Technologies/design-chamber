@@ -67,7 +67,8 @@ export type CreatePdfWriter = (handle: FileHandle) => PdfWriter;
 
 /** One comment on a PDF comment list page (B14-2): only open and sent comments are passed. */
 export type CommentsPageItem = { number: number; status: CommentStatus; created: string; body: string };
-export type CommentsPageInput = { screenTitle: string; viewportLabel: string; items: readonly CommentsPageItem[] };
+/** `place`: what the page before is called ("the screen before"); a whiteboard says "page". Default "screen". */
+export type CommentsPageInput = { screenTitle: string; viewportLabel: string; items: readonly CommentsPageItem[]; place?: 'screen' | 'page' };
 /**
  * `comments-page.ts`: one or more complete, trusted HTML documents (every agent or user string
  * escaped, no script, no remote URL), each rendered by the job at `width` CSS px, full length, and
@@ -87,7 +88,11 @@ export type ArrangedWallInput = {
   boards: readonly { screen: string; title: string; viewport: Viewport; box: CssRect }[];
   heads: readonly { box: CssRect; name: string; detail: string }[];
   notes: readonly { box: CssRect; text: string }[];
+  /** Link cards: where each sits and the folder name it points at. The job says what goes in it. */
+  links: readonly { box: CssRect; target: string }[];
 };
+/** What a link card shows: a title, then our in-memory picture of the target's thumbnail or a sentence, or the title alone. */
+export type WallLinkFill = { title: string; picture?: string; say?: string };
 /** `arranged` set: the picture is the placed wall, not `rows` (which stay for the plan's other uses). */
 export type WallLayoutInput = { title: string; rows: readonly WallRowPlan[]; viewports: readonly Viewport[]; arranged?: ArrangedWallInput };
 /** One board of the wall at the plan's scale: the job captures it at `viewport` with deviceScaleFactor `scale`. */

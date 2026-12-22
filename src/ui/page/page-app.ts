@@ -48,6 +48,8 @@ export const mountPage = (root: HTMLElement): void => {
   };
 
   const showDesign = (slug: string): void => {
+    // Said now, not on mount: an open that waits for the list must not lose to the remembered design meanwhile.
+    place.giveUp();
     open?.handle.dispose();
     open = null;
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
@@ -133,7 +135,7 @@ export const mountPage = (root: HTMLElement): void => {
 
   const openSettings = (): void => {
     let settings: SettingsHandle | null = null;
-    const sheet = openSheet(app, { title: 'Settings', variant: 'side', onClose: () => settings?.dispose() });
+    const sheet = openSheet(app, { title: 'Settings', variant: 'side', keep: () => settings?.typing() === true, onClose: () => settings?.dispose() });
     settings = mountSettings(sheet.body);
   };
 
@@ -144,6 +146,8 @@ export const mountPage = (root: HTMLElement): void => {
     syncView();
   };
   const showBuild = (ticket: string): void => {
+    place.giveUp();
+    openSeq += 1;
     systemPage?.handle.dispose();
     systemPage = null;
     systemsView?.dispose();
@@ -179,6 +183,8 @@ export const mountPage = (root: HTMLElement): void => {
   };
   const showSystems = (): void => {
     if (systemsView) return;
+    place.giveUp();
+    openSeq += 1;
     buildView?.handle.dispose();
     buildView = null;
     systemsView = mountSystemsList({ surface: 'page', actions, onBack: () => closeSystems(), onOpen: (id) => openSystem(id), onShowDesigns: showDesignsOf });
@@ -237,8 +243,9 @@ export const mountPage = (root: HTMLElement): void => {
   });
   app.append(library.el);
 
+  // A system goes through `actions.onOpenSystem`, which closes an open design first (unsaved tweaks ask).
   flows.watchItems(
-    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? openSystem(target.system, target.target) : openDesign(target.slug)),
+    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? actions.onOpenSystem?.(target.system, target.target) : openDesign(target.slug)),
     (error) => toast('error', `Couldn’t open that design. ${errorText(error)}`),
   );
 };

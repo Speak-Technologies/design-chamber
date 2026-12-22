@@ -9,6 +9,7 @@ import { HOST_CLIPBOARD_MAX, PAGE_FILL_VIEWPORT_ID } from '../../shared/limits.t
 import { confirmDelete, continueInChat, copyHtml, copyPath, exportDesign, renameDesign, renameDialog, reveal, revealDesign, toast, type ActionContext } from '../components/actions.ts';
 import { mountComments, type CommentsHandle } from '../components/comments-drawer.ts';
 import { currentDevice } from '../components/device.ts';
+import { openHelp } from '../model/device-model.ts';
 import { createScope, debounce, errorText, h, replace } from '../components/dom.ts';
 import { openAddToFolder } from '../components/folder-actions.ts';
 import { mountDesignWarnings } from '../components/design-warnings.ts';
@@ -20,7 +21,9 @@ import { createRestoreFlow } from '../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../components/versions-drawer.ts';
 import type { Camera } from '../../guest/camera.ts';
 import { renderSourceKey } from '../../guest/store.ts';
-import { askSelfContained, host, isServiceError, store } from '../guest.ts';
+import { askSelfContained, client, guestHost, host, isServiceError, store } from '../guest.ts';
+import { openInRail } from '../../guest/flows.ts';
+import { createPartOpener, partOpenNotice } from '../../guest/open-part.ts';
 import { inputWords } from '../model/input-words.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
 import { viewportLabel, viewportSize, zoomPercent } from '../model/format.ts';
@@ -33,6 +36,7 @@ import { pageViewOptions, remoteBannerHidden, remoteNotice, resolvePageView, sho
 import * as arrangeFeature from './feature-arrange.ts';
 import * as askBar from './feature-ask-bar.ts';
 import * as notesFeature from './feature-notes.ts';
+import * as linkCardsFeature from './feature-link-cards.ts';
 import * as sizesFeature from './feature-sizes.ts';
 import * as wallsFeature from './feature-walls.ts';
 import { createWallsState } from './walls-state.ts';
@@ -212,7 +216,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     const pageData = createPageData({ slug, wall: () => wall, dialogHost: options.actions.host, title: () => design().title, viewing: () => viewing !== null });
     // What a comment card does, on the wall and on the Present stage alike.
     let present: PresentHandle | null = null;
-    const commentHandlers: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onExternal' | 'onNotice'> = {
+    // A click on an embedded data part (AD-D18): one opener per view, so its one-at-a-time rule holds across frames.
+    const openPart = createPartOpener({ client, open: (target) => openInRail({ client, host: guestHost.client }, target, 'view') });
+    const commentHandlers: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onExternal' | 'onNotice' | 'onOpenPart'> = {
       createComment: async (body) => {
         await store.addComment(slug, body);
       },
@@ -232,6 +238,15 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           },
         }),
       onNotice: (message) => toast('info', message),
+      onOpenPart: (ref) => {
+        openPart(ref).then(
+          (outcome) => {
+            const notice = partOpenNotice(outcome, openHelp(currentDevice(), false).notHere);
+            if (notice !== null) toast('info', notice);
+          },
+          (error: unknown) => toast('error', `Couldn’t open that data page. ${errorText(error)}`),
+        );
+      },
     };
     const wall: WallHandle = createWall(
       {
@@ -687,14 +702,15 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         'header',
         { class: 'dc-toolbar' },
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
-        h('div', { class: 'dc-toolbar-group' }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup, handoffSlot),
+        // Pins is last: it shows only in Play, and switching modes must not move the rest.
+        h('div', { class: 'dc-toolbar-group' }, modeHost, chipHost, zoomGroup, presentGroup, handoffSlot, pinsToggle.el),
         slots.statusSlot,
         h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.referencesSlot, slots.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton),
       );
     }
 
     // ---------------------------------------------------------------- notices
-    const notices = createNotices();
+    const notices = createNotices({ still: true });
     // Problems the service found in what the agent wrote (a folder or design system it could not apply); fed by `apply`.
     const warningsBand = mountDesignWarnings();
     bscope.add(() => warningsBand.dispose());
@@ -774,7 +790,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         notice.more > 0 ? h('li', { class: 'dc-remote-more' }, `+ ${notice.more} more`) : null,
       );
       // data-actions="stack": in the rail both buttons get their own row under the list (styles.css).
-      const wrap = h('div', { class: 'dc-banner dc-remote', 'data-actions': 'stack' });
+      const wrap = h('div', { class: 'dc-banner dc-remote', 'data-actions': 'stack', 'data-notice': 'remote' });
       wrap.append(...bannerWithActions('warning', notice.title, ['They’re blocked here because designs run offline:', list], [askButton.el, hide.el]));
       return wrap;
     };
@@ -817,7 +833,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       restoreBtn.el.dataset.restore = current.id;
       const backBtn = btn({ label: 'Back to current', variant: 'default', size: 'xs', onClick: () => leaveVersion() });
       const listBtn = compact ? btn({ label: 'Versions', variant: 'ghost', size: 'xs', onClick: () => toggleDrawer('versions') }) : null;
-      return h('div', { class: 'dc-viewing', role: 'status' }, icon_(), h('span', { class: 'dc-viewing-text' }, viewingBanner(number, current.compare)), h('span', { class: 'dc-viewing-actions' }, compareBtn.el, restoreBtn.el, listBtn?.el ?? null, backBtn.el));
+      return h('div', { class: 'dc-viewing', role: 'status', 'data-notice': 'viewing' }, icon_(), h('span', { class: 'dc-viewing-text' }, viewingBanner(number, current.compare)), h('span', { class: 'dc-viewing-actions' }, compareBtn.el, restoreBtn.el, listBtn?.el ?? null, backBtn.el));
     };
 
     const icon_ = (): HTMLElement => h('span', { class: 'dc-viewing-dot', 'aria-hidden': 'true' });
@@ -883,8 +899,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     const closeDrawer = (): void => {
       const current = drawer;
       drawer = null;
-      if (current) release(current);
+      // The sheet goes first, so what shrinks away still has its content in it.
       current?.sheet.close();
+      if (current) release(current);
       commentsButton.set({ pressed: false });
       versionsButton.set({ pressed: false });
       dock.hidden = true;
@@ -1038,7 +1055,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
 
     const main = h('div', { class: 'dc-design-main' }, h('div', { class: 'dc-wall-col' }, slots.wallBar, stage, slots.bottomDock), dock);
     replace(el, toolbar, warningsBand.el, notices.el, main, compact && options.hint ? h('footer', { class: 'dc-hint' }, options.hint) : null);
-    bscope.add(easeShift([warningsBand.el, notices.el], wall.el, [dock]));
+    bscope.add(easeShift([warningsBand.el, notices.el], wall.el, [dock], [slots.wallBar]));
     apply(first);
     refreshHtmlSize();
     if (isPage) {
@@ -1148,6 +1165,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('free canvas', arrangeFeature.mount),
       // After the free canvas: the notes' changes leave through its one pipeline, and its Add button sits next to Tidy up.
       mountFeature('notes', notesFeature.mount),
+      // After the notes: link cards are notes, and their entry joins the Add menu.
+      mountFeature('link cards', linkCardsFeature.mount),
       // After the free canvas: its Move to wall button joins the arrange bar, and the edit notices share the one undo slot.
       mountFeature('walls', wallsFeature.mount),
       // After the free canvas (its width and height edits leave through the one pipeline) and the screens feature (its ⋯ menu opens ours).

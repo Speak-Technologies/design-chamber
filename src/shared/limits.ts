@@ -911,10 +911,10 @@ export const REVIEW_UPDATES_ROWS = 60;
 export const REVIEW_UPDATES_APPLY_MAX = 200;
 /**
  * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
- * main agent with the measured size in the PR text. Measured 2,353,138 bytes with PR 6a's canvas layers, code and video
- * and PR 6b's whiteboard media together; the cap is that plus 10%, rounded up to the next 10,000.
+ * main agent with the measured size in the PR text. Measured 2,546,568 bytes with all of PR 7 on the final
+ * PRs 5, 6a and 6b, pasted diagrams included; the cap is that plus 10%, rounded up to the next 10,000.
  */
-export const PANEL_BUNDLE_MAX_BYTES = 2_590_000;
+export const PANEL_BUNDLE_MAX_BYTES = 2_810_000;
 
 // ---- end Phase 4: library and canvas ----
 
@@ -968,6 +968,8 @@ export const BOARD_TEXT_MAX = 10_000;
 export const BOARD_RUNS_MAX = 2_000;
 /** Every coordinate stays within this many board units of the origin, each way. */
 export const BOARD_COORD_MAX = 1_000_000;
+/** A connector's `lane`: how many steps further out than usual its elbow passes the shapes it goes round. */
+export const BOARD_LANE_MAX = 7;
 /** An item's width and height. */
 export const BOARD_ITEM_SIDE_MAX = 200_000;
 export const BOARD_ITEM_SIDE_MIN = 1;

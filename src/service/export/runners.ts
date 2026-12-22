@@ -24,11 +24,13 @@ import {
   PDF_LINKS_PER_PAGE_MAX,
   PDF_PAGES_MAX,
   PPTX_SLIDES_MAX,
+  THUMB_WIDTH,
   VIEWPORT_ID_PATTERN,
   VIEWPORTS_MAX,
   WALL_EXPORT_PIXELS_MAX,
   WALL_EXPORT_SIDE_MAX,
 } from '../../shared/limits.ts';
+import { LINK_CARD_MISSING, LINK_CARD_UNSUPPORTED } from '../../shared/link-card.ts';
 import { presentSequence, type PresentStep } from '../../shared/present-sequence.ts';
 import type { Comment, DesignJson, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans, type ViewChoices } from '../../shared/wall-rows.ts';
@@ -39,12 +41,13 @@ import { DOCUMENT_ORIGIN, renderArtboards, type InspectPage, type InspectResult,
 import type { DesignRecord, DesignStore, Logger } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { resolveInside, resolvePlainTarget } from '../paths.ts';
-import { removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
+import { NotADesignError } from '../artifacts/registry.ts';
+import { pngSize, removeStaleWorkDirs, THUMB_FILE, thumbWorkParent } from '../thumbnails.ts';
 import type { VersionsService } from '../versions.ts';
 import { writeZipFile, type ZipSource } from '../zip.ts';
 import { captureArtboard, capturePrintPages, type CaptureSpec, type PictureSize } from './capture.ts';
 import { commentsForArtboard, commentsPageHtml } from './comments-page.ts';
-import type { PdfLink, PdfMarker, WallBoardFill } from './contracts.ts';
+import type { ArrangedWallInput, PdfLink, PdfMarker, WallBoardFill, WallLinkFill } from './contracts.ts';
 import { DeliveryError, saveFailedSentence, type Delivery } from './deliver.ts';
 import { JobFailed, NOTHING_RENDERED_SENTENCE, type ExportKindHandler, type JobFailure, type JobOutcome, type JobRun, type PreparedJob } from './jobs.ts';
 import { createPdfWriter } from './pdf-writer.ts';
@@ -75,6 +78,8 @@ export type PictureKindsDeps = {
   browserPath: () => string | null;
   /** The embedded export probe (`__DC_EXPORT_PROBE__`); null renders without links or anchors. */
   exportProbe: () => string | null;
+  /** The title of an item that is no design (a data page, a whiteboard), for a link card; null when it has none. */
+  itemTitle?: (slug: string) => Promise<string | null>;
   openDelivery: () => Promise<Delivery>;
   /** Start the browser for a job; default: `checkBrowserArgs` on a throwaway profile. Test seam. */
   launch?: (browserPath: string, designDir: string) => Promise<BrowserLaunch>;
@@ -89,6 +94,13 @@ export type PictureKindsDeps = {
 };
 
 // ---- the design's files: the live folder or a saved version ----
+
+/**
+ * What `renderItems` reads of the thing it renders: the folder the browser profile may live in, the kind, the files
+ * (for documents not given as `html`) and whether they are live. A design passes its `DesignSource`; a data page its
+ * folder and only documents Design Chamber wrote (WP-D8).
+ */
+export type RenderSource = { record: Pick<DesignRecord, 'path'>; design: Pick<DesignJson, 'kind'>; source: FileSource; live: boolean } & Partial<Pick<DesignSource, 'exists' | 'versionNumber'>>;
 
 export type DesignSource = {
   record: DesignRecord;
@@ -253,7 +265,7 @@ const discard = async (writer: PngWriter | null, handle: { close: () => Promise<
 export const renderItems = async (
   deps: PictureKindsDeps,
   input: {
-    src: DesignSource;
+    src: RenderSource;
     items: readonly RenderItem[];
     job: JobRun;
     delivery: Delivery;
@@ -363,14 +375,15 @@ export const renderItems = async (
       input.onBoard?.(index, png);
       return { findings: [], docHeight: art.viewport.height, pngs: [] };
     }
-    if (item.output.spec.mode === 'print') return inspectPrint(page, art, index, item.output.stagedName, item.output.spec);
-    const file = await delivery.staged(item.output.stagedName);
+    const { spec, stagedName } = item.output;
+    if (spec.mode === 'print') return inspectPrint(page, art, index, stagedName, spec);
+    const file = await delivery.staged(stagedName);
     let handle: Awaited<ReturnType<typeof open>> | null = null;
     let writer: PngWriter | null = null;
     try {
-      const result = await captureArtboard(page, item.output.spec, async (size) => {
+      const result = await captureArtboard(page, spec, async (size) => {
         handle = await open(file, 'wx');
-        writer = await createPngWriter(handle, size.width, size.height);
+        writer = await createPngWriter(handle, size.width, size.height, spec.alpha === true ? { alpha: true } : {});
         const target = writer;
         return { writeRows: (rows, channels) => target.writeRows(rows, channels) };
       });
@@ -848,6 +861,54 @@ const prepareWall = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody,
   return { src, response, wall };
 };
 
+/** A thumbnail is `THUMB_WIDTH` wide: anything far past that is not one, and is never handed to the browser. */
+const LINK_PICTURE_WIDTH_MAX = THUMB_WIDTH * 2;
+const LINK_PICTURE_HEIGHT_MAX = THUMB_WIDTH * 24;
+const LINK_PICTURE_BYTES_MAX = 4 * 1024 * 1024;
+
+/** The target's thumbnail as it stands on disk (never rendered here): a plain file, a PNG of a thumbnail's size. */
+const linkPicture = async (designDir: string): Promise<Buffer | null> => {
+  try {
+    const file = await resolvePlainTarget(designDir, [THUMB_FILE]);
+    if ((await lstat(file)).size > LINK_PICTURE_BYTES_MAX) return null;
+    const png = await readFile(file);
+    const size = pngSize(png);
+    return size === null || size.width > LINK_PICTURE_WIDTH_MAX || size.height > LINK_PICTURE_HEIGHT_MAX ? null : png;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * What each link card of an arranged wall shows, by target: the design's title and thumbnail, looked up through the store
+ * (so only a design inside the designs folder is ever read). The target itself is never rendered or run.
+ */
+const linkFills = async (deps: PictureKindsDeps, links: ArrangedWallInput['links'], firstPicture: number, resources: Map<string, { mime: string; body: Buffer }>): Promise<Map<string, WallLinkFill>> => {
+  const fills = new Map<string, WallLinkFill>();
+  for (const { target } of links) {
+    if (fills.has(target)) continue;
+    try {
+      const record = await deps.store.get(target);
+      const png = await linkPicture(record.path);
+      if (png === null) fills.set(target, { title: record.design.title });
+      else {
+        const picture = wallPictureSrc(firstPicture + fills.size);
+        resources.set(picture, { mime: 'image/png', body: png });
+        fills.set(target, { title: record.design.title, picture });
+      }
+    } catch (error) {
+      // Headed as on the wall: the item's own title, its folder name only when it has none.
+      if (error instanceof NotADesignError) fills.set(target, { title: (await deps.itemTitle?.(target)) ?? target, say: LINK_CARD_UNSUPPORTED });
+      else if (error instanceof ApiError && error.code === 'not-found') fills.set(target, { title: target, say: LINK_CARD_MISSING });
+      else {
+        deps.log.warn('export.link-target-unreadable', { slug: target, error: error instanceof Error ? error.message : String(error) });
+        fills.set(target, { title: target });
+      }
+    }
+  }
+  return fills;
+};
+
 const runWall = async (deps: PictureKindsDeps, prep: WallPrep, job: JobRun): Promise<JobOutcome> => {
   const { src, wall } = prep;
   if ('error' in wall) throw new JobFailed('too-large', WALL_TOO_LARGE_SENTENCE);
@@ -866,12 +927,15 @@ const runWall = async (deps: PictureKindsDeps, prep: WallPrep, job: JobRun): Pro
     const counted = items.length;
     const composedIndex = items.length;
     const fills: WallBoardFill[] = [];
+    // The cards' pictures are numbered after the boards', so neither takes the other's address.
+    const cards = await linkFills(deps, wall.input.arranged?.links ?? [], wall.boards.length, resources);
     const composed: Viewport = { id: 'wall', label: 'Wall', width: wall.width, height: wall.height };
     items.push({
       art: { file: '.dc/wall.html', screen: null, viewport: composed, scale: 1 },
       trusted: true,
       html: () =>
         composeWallHtml(wall, {
+          link: (target) => cards.get(target) ?? { title: target },
           fill: (board, index) => {
             const item = boardItem.get(index);
             const fill: WallBoardFill =

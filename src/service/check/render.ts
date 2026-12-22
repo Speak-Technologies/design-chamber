@@ -60,6 +60,8 @@ export type PlannedArtboard = {
   scheme?: 'light' | 'dark';
   /** Device pixels per CSS px (`deviceScaleFactor`); absent: 1, as every check artboard. Picture exports set 1 or 2, the wall its scale (Phase 3 AD-2). */
   scale?: number;
+  /** Nothing behind the page (a whiteboard's PNG with no background); absent: Chrome's white, as every other render. */
+  transparent?: boolean;
   /**
    * Phase 4 sizes (AD-C7): `print` renders this artboard with print styles (`Emulation.setEmulatedMedia`
    * media `print`), for this artboard only, and the design check pictures it one PNG per print page.
@@ -258,6 +260,8 @@ type Page = {
   send: <T = Record<string, unknown>>(method: string, params?: object, timeoutMs?: number) => Promise<T>;
   /** The `prefers-color-scheme` the page is emulated in now. */
   scheme: 'light' | 'dark';
+  /** Whether the page has nothing behind it now (`PlannedArtboard.transparent`). */
+  transparent: boolean;
 };
 
 type Serving = { url: string; html: Buffer; served: boolean; blocked: string[]; trusted: boolean };
@@ -265,7 +269,7 @@ type Serving = { url: string; html: Buffer; served: boolean; blocked: string[]; 
 const openPage = async (session: CdpSession, serving: { current: Serving | null }, resources?: ReadonlyMap<string, { mime: string; body: Buffer }>): Promise<Page> => {
   const { targetId } = await session.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await session.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-  const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light' };
+  const page: Page = { targetId, sessionId, send: (method, params, timeoutMs) => session.send(method, params, { sessionId, ...(timeoutMs ? { timeoutMs } : {}) }), scheme: 'light', transparent: false };
   await page.send('Page.enable');
   await page.send('Runtime.enable');
   await page.send('Log.enable');
@@ -474,6 +478,13 @@ const renderOne = async (
       await page.send('Emulation.setEmulatedMedia', { features: renderMediaFeatures(scheme) });
       guard();
       page.scheme = scheme;
+    }
+    // Sent only when an artboard asks for it (and to put it back), so every other render sends what it always did.
+    const transparent = art.transparent === true;
+    if (transparent !== page.transparent) {
+      await page.send('Emulation.setDefaultBackgroundColorOverride', transparent ? { color: { r: 0, g: 0, b: 0, a: 0 } } : {});
+      guard();
+      page.transparent = transparent;
     }
     if (art.media === 'print') {
       printMedia = true;

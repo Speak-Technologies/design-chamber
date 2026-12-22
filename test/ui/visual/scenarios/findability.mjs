@@ -12,8 +12,8 @@ const tipAndHeader = async (h, width, theme) => {
   await h.listReady(p);
   await h.thumbsReady(p);
   await p.settle(300);
-  h.check(await p.guest('return !!doc.querySelector(".dc-rail-tip .oc-sdk-banner") && !doc.querySelector(".dc-rail-tip").hidden'), `${tag}: the first-run tip shows above the search`);
-  h.check(await p.guest('const tip = doc.querySelector(".dc-rail-tip"); const search = doc.querySelector(".dc-rail-filters"); return !!(tip.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: the tip sits between the header and the filters`);
+  h.check(await p.guest('return !!doc.querySelector(".dc-rail-tip .oc-sdk-banner") && !doc.querySelector(".dc-rail-tip").hidden'), `${tag}: the first-run tip shows under the search`);
+  h.check(await p.guest('const tip = doc.querySelector(".dc-rail-tip"); const search = doc.querySelector(".dc-rail-filters"); return search.getBoundingClientRect().bottom <= tip.getBoundingClientRect().top && !!(search.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: the tip sits between the search and the list`);
   h.check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth'), `${tag}: no horizontal overflow with the tip`);
   await p.shot(`${tag}-1-tip`);
 
@@ -112,7 +112,8 @@ const restoreRail = async (h, width, theme) => {
     await p.click('.dc-compact-actions .dc-versions-btn');
     await p.waitFor('return !!doc.querySelector(".dc-version")', 'versions');
     await p.click('.dc-version .oc-sdk-btn', { text: 'Restore', nth });
-    await p.waitFor('return /Undo/.test(doc.querySelector(".dc-notices")?.textContent ?? "")', 'the restore notice again');
+    // The notice eases in (the wall slides off it over 200 ms): wait until Undo is what a click would hit.
+    await p.waitFor('const undo = [...doc.querySelectorAll(".dc-restore-notice .oc-sdk-btn")].find((n) => n.textContent.trim() === "Undo"); if (!undo) return false; const r = undo.getBoundingClientRect(); return undo.contains(doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))', 'the restore notice again');
   };
   await restoreRow(1);
   await failNext('The local service stopped answering.');

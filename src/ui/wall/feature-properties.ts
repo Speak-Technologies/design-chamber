@@ -1252,10 +1252,6 @@ export const mount: FeatureMount = (ctx) => {
     syncPreview(session);
     paint();
   });
-  const offDrawer = ctx.drawers.onChange(() => {
-    // One filled primary on screen: while Apply is there, Send takes the outline look.
-    askBarFor(wall)?.setQuiet(isOpen());
-  });
   const watcher = buildActivityFor(wall);
   const offWatch = watcher?.subscribe(() => paint());
 
@@ -1291,7 +1287,6 @@ export const mount: FeatureMount = (ctx) => {
     offPick();
     offReady();
     offViewing();
-    offDrawer();
     offWatch?.();
     unregister();
     if (session) wall.previewStyle(session.pick, null);

@@ -7,10 +7,14 @@ import { describe, test } from 'node:test';
 
 import { BOARD_COORD_MAX } from '../../../src/shared/limits.ts';
 import { applyOps } from '../../../src/shared/board/ops.ts';
+import { placedPage } from '../../../src/shared/board/present.ts';
+import { buildScene } from '../../../src/shared/board/scene/build.ts';
+import { lightLook } from '../../../src/shared/board/scene/look.ts';
 import {
   COLUMN_GAP,
   defaultSize,
   GRID_GAP,
+  PAGE_FLOW_GAP,
   PAGE_FLOW_ROW_WIDTH,
   PAGE_FLOW_TOP_GAP,
   placementOps,
@@ -21,6 +25,7 @@ import {
   type PlacedBox,
 } from '../../../src/shared/board/placement.ts';
 import type { BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
+import { mapGeometry } from '../../../src/ui/model/board/mindmap/geometry.ts';
 import { board, clone, page, parsed, randomBoard } from './helpers.ts';
 
 const sticky = (id: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id, type: 'sticky', text: id, ...extra });
@@ -102,11 +107,52 @@ describe('placeMissing: the arrange rules', () => {
     assert.ok(deck !== undefined && deck.w >= s2.x + s2.w + SECTION_PADDING, 'the unsized deck grows to hold both');
   });
 
+  describe('a section with a place, growing for new items beside what is not in it', () => {
+    const cell = 200 + GRID_GAP;
+    const top = SECTION_TITLE_BAND;
+    /** Six stickies in two rows of three, as the grid leaves them. */
+    const six = Array.from({ length: 6 }, (_, n) => sticky(`a${n}`, { in: 's', x: SECTION_PADDING + (n % 3) * cell, y: top + Math.floor(n / 3) * cell }));
+    const below = sticky('below', { x: 0, y: 620, w: 800, h: 300 });
+    const three = ['n0', 'n1', 'n2'].map((id) => sticky(id, { in: 's' }));
+    const place = (section: Record<string, unknown>, ...rest: Record<string, unknown>[]): ReturnType<typeof placeMissing> => placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0, ...section }, ...six, ...rest]));
+
+    test('nothing in the way: the next row, as ever; something below: to the right, from the top, as tall as it was', () => {
+      assert.deepEqual(at(place({}, ...three), 'n0'), [SECTION_PADDING, top + 2 * cell]);
+      // Mutation: accept the first try whatever it covers.
+      const beside = place({}, below, ...three);
+      assert.deepEqual(['n0', 'n1', 'n2'].map((id) => at(beside, id)), [[712, top], [712 + cell, top], [712, top + cell]]);
+      assert.deepEqual([beside.get('s')?.w, beside.get('s')?.h], [712 + cell + 200 + SECTION_PADDING, 600]);
+      assert.equal(beside.has('below'), false, 'the neighbour is not touched');
+      const column = place({ arrange: 'column' }, below, ...three);
+      assert.deepEqual(['n0', 'n1', 'n2'].map((id) => at(column, id)), [[712, top], [712, top + cell], [712 + cell, top]], 'a column fills down first');
+    });
+
+    test('a stored width never gets items outside it: they go below, as they do with no room to the right (KI-521)', () => {
+      const right = sticky('right', { x: 820, y: 0, w: 300, h: 600 });
+      // Mutation: try the right whatever the width: n0 is at 712, outside the 800 stored.
+      for (const placed of [place({ w: 800 }, below, ...three), place({}, below, right, ...three)]) assert.deepEqual(at(placed, 'n0'), [SECTION_PADDING, 620 + 300 + GRID_GAP]);
+    });
+
+    test('a neighbour counts as big as it has grown, and an item in a group of the section is the section’s own', () => {
+      // Grown from 600 to 1,140 tall by its sticky, so its box ends at y 240, beside this section.
+      const tall = [{ id: 'b', type: 'section', x: 1_100, y: -900 }, sticky('b1', { in: 'b', x: 1_190, y: 0 })];
+      const four = [...three, sticky('n3', { in: 's' })];
+      assert.deepEqual(at(place({}, below, ...four), 'n0'), [712, top]);
+      // Mutation: take the neighbour's default height: the section goes 76 units under its edge.
+      assert.deepEqual(at(place({}, below, ...four, ...tall), 'n0'), [SECTION_PADDING, 620 + 300 + GRID_GAP]);
+      const grouped = place({}, { id: 'g', type: 'group', in: 's' }, sticky('g1', { in: 'g', x: SECTION_PADDING, y: top + 2 * cell }), ...three);
+      assert.deepEqual(at(grouped, 'n0'), [SECTION_PADDING + cell, top + 2 * cell], 'the next free cell after it');
+    });
+  });
+
   test('an unsized section grows; a stored size that is too small stays', () => {
     const many = Array.from({ length: 12 }, (_, n) => sticky(`n${n}`, { in: 's' }));
     const grown = placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0 }, ...many]));
     const box = grown.get('s');
     assert.ok(box !== undefined && box.h > defaultSize({ id: 's', type: 'section' } as BoardItem).h);
+    // Its items' places saved (the editor's first edit): the same size. Mutation: count only items without a place.
+    const saved = many.map((item) => ({ ...item, x: grown.get(String(item.id))?.x, y: grown.get(String(item.id))?.y }));
+    assert.deepEqual(placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0 }, ...saved])).get('s'), box);
     const small = placeMissing(onlyPage([{ id: 's', type: 'section', x: 0, y: 0, w: 300, h: 300 }, ...many]));
     assert.equal(small.has('s'), false);
     assert.equal(small.size, 12, 'its items are still placed');
@@ -171,6 +217,9 @@ describe('placeMissing: the page flow and the rules around it', () => {
 type Rect = { x: number; y: number; w: number; h: number };
 const overlap = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** A positioned text item's drawn box, from the scene. */
+const drawnText = (item: BoardItem): Rect => buildScene({ schema: 'design-chamber/board@1', pages: [{ id: 'p', title: 'p', items: [item] }] }, 'p', null, lightLook).items[0]?.box as Rect;
+
 describe('placeMissing: property over seeded random boards', () => {
   test('placed items never overlap positioned items or each other, except their own sections', () => {
     const SEEDS = Number(process.env.DC_SEEDS ?? 300);
@@ -189,7 +238,11 @@ describe('placeMissing: property over seeded random boards', () => {
           if (item.type === 'connector' || item.type === 'group') continue;
           const box = placed.get(item.id);
           const isPlaced = box !== undefined && (typeof item.x !== 'number' || typeof item.y !== 'number');
-          if (isPlaced) boxes.push({ id: item.id, box, placed: true });
+          // A map is where it is drawn, which is not the box from its x and y.
+          if (item.type === 'mindmap' && (isPlaced || (typeof item.x === 'number' && typeof item.y === 'number'))) boxes.push({ id: item.id, box: drawnMap(p, placed, item.id), placed: isPlaced });
+          // Text is where it is drawn too: its words, not its stored size.
+          else if (item.type === 'text' && typeof item.x === 'number' && typeof item.y === 'number') boxes.push({ id: item.id, box: drawnText(item), placed: false });
+          else if (isPlaced) boxes.push({ id: item.id, box, placed: true });
           else if (typeof item.x === 'number' && typeof item.y === 'number') {
             const size = defaultSize(item);
             boxes.push({ id: item.id, box: { x: item.x, y: item.y, w: typeof item.w === 'number' ? item.w : size.w, h: typeof item.h === 'number' ? item.h : size.h }, placed: false });
@@ -224,4 +277,106 @@ describe('placeMissing: hostile item types', () => {
       for (const op of ops) if (op.op === 'set') for (const value of Object.values(op.props)) assert.ok(typeof value === 'number' && Number.isFinite(value), `${type}: every placement number is finite`);
     }
   });
+});
+
+// ---- mind maps: the room they are drawn in, which reaches left of and above the central topic ----
+
+const branches = (names: readonly string[]): Record<string, unknown>[] => names.map((name) => ({ id: `t_${name}`, text: name, children: [{ id: `t_${name}_1`, text: `${name} first` }, { id: `t_${name}_2`, text: `${name} second` }] }));
+const mindmap = (id: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id, type: 'mindmap', layout: 'both', root: { id: `${id}_root`, text: 'Launch', children: branches(['people', 'product', 'risks']) }, ...extra });
+
+/** The map's drawn box once the page is placed, from the geometry the editor and the exports draw with. */
+const drawnMap = (p: BoardPage, placed: Map<string, PlacedBox>, id: string): Rect => {
+  const item = p.items.find((one) => one.id === id) as BoardItem;
+  const box = placed.get(id);
+  return mapGeometry(box === undefined ? item : { ...item, x: item.x ?? box.x, y: item.y ?? box.y }).bounds;
+};
+/** That box on whole board units: the size placement writes. */
+const wholeSize = (map: Rect): [number, number] => [Math.ceil(map.x + map.w) - Math.floor(map.x), Math.ceil(map.y + map.h) - Math.floor(map.y)];
+
+describe('placeMissing: mind maps', () => {
+  test('an unplaced map takes its drawn room in the flow: nothing above or left of its central topic is covered', () => {
+    for (const layout of ['both', 'right', 'down']) {
+      const p = onlyPage([sticky('before'), mindmap('mm', { layout }), sticky('after')]);
+      const placed = placeMissing(p);
+      const map = drawnMap(p, placed, 'mm');
+      for (const id of ['before', 'after']) assert.equal(overlap(map, placed.get(id) as Rect), false, `${layout}: ${id} is clear of the map`);
+      assert.ok(Math.abs(map.y) < 1 && Math.abs(map.x - 200 - PAGE_FLOW_GAP) < 1, `${layout}: its drawn corner is the next free cell, not ${map.x}, ${map.y}`);
+      const after = placed.get('after') as Rect;
+      assert.ok(after.x >= map.x + map.w || after.y >= map.y + map.h, `${layout}: what follows starts past it`);
+      assert.deepEqual([placed.get('mm')?.w, placed.get('mm')?.h], wholeSize(map), `${layout}: the size written is the drawn size`);
+    }
+  });
+
+  test('a positioned map is in the way where it is drawn, not where its x and y are; a stored w and h do not size it', () => {
+    const map = mindmap('mm', { x: 0, y: 0, w: 480, h: 320 });
+    const drawn = drawnMap(onlyPage([map]), new Map(), 'mm');
+    assert.ok(drawn.x < 0 && drawn.y < 0, 'the branches reach left of and above the central topic');
+    // A section whose first cell is where the map's left branches are.
+    const p = onlyPage([map, { id: 's', type: 'section', x: Math.floor(drawn.x) - SECTION_PADDING, y: Math.floor(drawn.y) - SECTION_TITLE_BAND, w: 2_000, h: 1_200 }, sticky('inside', { in: 's' })]);
+    assert.equal(overlap(drawn, placeMissing(p).get('inside') as Rect), false);
+    // A tall map reaches below where its x and y would suggest: a loose item goes under the drawn map.
+    const tall = onlyPage([mindmap('tall', { x: 0, y: 0, root: { id: 'r', text: 'Tall', children: branches(Array.from({ length: 12 }, (_, n) => `b${n}`)) } }), sticky('loose')]);
+    const box = drawnMap(tall, new Map(), 'tall');
+    assert.deepEqual(at(placeMissing(tall), 'loose'), [Math.floor(box.x), Math.ceil(box.y + box.h) + PAGE_FLOW_TOP_GAP]);
+  });
+
+  test('a map in a section: the section grows to the drawn map, which stays inside it', () => {
+    const p = onlyPage([{ id: 's', type: 'section' }, mindmap('mm', { in: 's' }), sticky('note', { in: 's' })]);
+    const placed = placeMissing(p);
+    const section = placed.get('s') as Rect;
+    const map = drawnMap(p, placed, 'mm');
+    assert.ok(map.x >= section.x + SECTION_PADDING && map.y >= section.y + SECTION_TITLE_BAND, 'inside, under the title');
+    assert.ok(map.x + map.w <= section.x + section.w - SECTION_PADDING && map.y + map.h <= section.y + section.h - SECTION_PADDING, 'the section holds it');
+    assert.equal(overlap(map, placed.get('note') as Rect), false);
+  });
+
+  test('the room kept is the drawn box for every kind of map, and a map with no topics is safe', () => {
+    const long = { id: 'r', text: 'A very long central topic that wraps over several lines of the map because it says a lot '.repeat(40), children: [{ id: 'a', text: 'one', shape: 'pill', collapsed: true, children: [{ id: 'b', text: 'two' }] }] };
+    for (const extra of [{}, { layout: 'down', topicShape: 'none' }, { layout: 'nonsense' }, { root: long }, { free: true, root: { id: 'r', text: 'Free', children: [{ id: 'a', text: 'far', x: -900, y: -700 }] } }, { root: null }]) {
+      const p = onlyPage([sticky('before'), sticky('other')]);
+      const withMap: BoardPage = { ...p, items: [...p.items, mindmap('mm', extra) as unknown as BoardItem] };
+      const placed = placeMissing(withMap);
+      const map = drawnMap(withMap, placed, 'mm');
+      for (const id of ['before', 'other']) assert.equal(overlap(map, placed.get(id) as Rect), false, JSON.stringify(extra).slice(0, 80));
+      assert.deepEqual([placed.get('mm')?.w, placed.get('mm')?.h], wholeSize(map), JSON.stringify(extra).slice(0, 80));
+    }
+  });
+});
+
+describe('placeMissing: text is as large as its words', () => {
+  const words = 'Launch v2: plan and first ideas';
+  const cases: [string, Record<string, unknown>][] = [
+    ['an xl title', { text: words, size: 'xl' }],
+    ['an xxl title', { text: words, size: 'xxl', font: 'serif' }],
+    ['one long line', { text: `${words}, ${words}, ${words}` }],
+    ['two lines', { text: `${words}\n${words}` }],
+    ['a fixed width that wraps', { text: `${words} ${words}`, size: 'l', width: 'fixed', w: 200 }],
+  ];
+  test('the room kept is the box the text is drawn in, so what follows never lands on it', () => {
+    for (const [name, text] of cases) {
+      const placed = placedPage(onlyPage([{ id: 'tx', type: 'text', ...text }, sticky('next')]));
+      const scene = buildScene({ schema: 'design-chamber/board@1', pages: [placed] }, placed.id, null, lightLook);
+      const [title, next] = ['tx', 'next'].map((id) => scene.items.find((node) => node.id === id)?.box as Rect) as [Rect, Rect];
+      assert.equal(overlap(title, next), false, `${name}: drawn ${Math.round(title.w)} by ${Math.round(title.h)}, the next item at ${next.x}, ${next.y}`);
+      const room = placeMissing(onlyPage([{ id: 'tx', type: 'text', ...text }, sticky('next')])).get('tx') as PlacedBox;
+      assert.deepEqual([room.w, room.h], [Math.ceil(title.w), Math.ceil(title.h)], name);
+    }
+  });
+});
+
+test('an item that has a position is never moved, and a page where everything has one is left alone', () => {
+  for (let seed = 1; seed <= 200; seed += 1) {
+    for (const p of randomBoard(seed).pages) {
+      const items = [...p.items, { id: 'mm_at', type: 'mindmap', layout: 'both', x: 5, y: 5, root: { id: 't_at', text: 'Here', children: branches(['one', 'two']) } }] as BoardItem[];
+      const placed = placeMissing({ ...p, items });
+      for (const item of items) {
+        if (typeof item.x !== 'number' || typeof item.y !== 'number') continue;
+        const box = placed.get(item.id);
+        // Only a section that grows is in the answer, and it stays where it is.
+        if (box !== undefined) assert.deepEqual([item.type, box.x, box.y], ['section', item.x, item.y], `seed ${seed}, ${item.id}`);
+      }
+      const sized = items.map((item, n) => ({ x: n * 10, y: n * 7, ...item, ...(item.type === 'section' ? { w: 400, h: 300 } : {}) })) as BoardItem[];
+      assert.equal(placeMissing({ ...p, items: sized }).size, 0, `seed ${seed}`);
+    }
+  }
 });

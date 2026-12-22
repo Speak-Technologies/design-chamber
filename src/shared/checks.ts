@@ -217,6 +217,17 @@ export const wallFullSentence = (wall: string, count: number, max: number, first
     ? `${clean(wall)} shows up to ${num(max)} screens, so "${clean(first)}" isn't on it. Put it on another wall.`
     : `${clean(wall)} shows up to ${num(max)} screens, so ${num(count)} screens from "${clean(first)}" on aren't on it. Put them on another wall.`;
 
+/**
+ * Boards a grouped row leaves off the wall, for "Show at" offers only the sizes all its screens have: `list` names them
+ * ('"one" at Story'), `shown` is the size the row is drawn at.
+ */
+export const wallHiddenSentence = (grouped: 'row' | 'flow' | 'directions', name: string, shown: string, list: string): string => {
+  if (grouped === 'row')
+    return `Row "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give its screens the same sizes, or take the "row" mark off to see every size.`;
+  if (grouped === 'flow') return `Flow "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give its steps the same sizes.`;
+  return `The directions of "${clean(name)}" are shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give the directions the original's sizes.`;
+};
+
 /** A board the user placed whose screen is no longer in design.json. */
 export const placedScreenGoneSentence = (screen: string): string => `${clean(screen)} had a position the user set; the screen is gone.`;
 
@@ -644,6 +655,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
         ? wallFullSentence(f.params.wallTo, Math.max(1, Math.round(f.params.count)), Math.round(f.params.max), f.screen)
         : 'A wall has more screens than it shows. Put some on another wall.',
   },
+  'wall-hidden': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.grouped !== undefined && f.params.rowName !== undefined && f.params.value !== undefined && f.params.list !== undefined
+        ? wallHiddenSentence(f.params.grouped, f.params.rowName, f.params.value, f.params.list)
+        : "Some boards in a row can't be shown on the wall. Give its screens the same sizes.",
+  },
   'placed-screen-gone': {
     severity: 'info',
     sentence: (f) => (f.screen !== null ? placedScreenGoneSentence(f.screen) : 'A screen had a position the user set; the screen is gone.'),
@@ -716,6 +734,10 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) => `A section is too small for its ${f.params?.count === undefined ? '' : `${num(f.params.count)} `}items. Remove its w and h so it grows.`,
   },
   'board-section-empty': { severity: 'info', sentence: () => 'A section is empty.' },
+  'board-drawing': {
+    severity: 'warning',
+    sentence: (f) => (f.params?.field === 'colour' ? "A drawing uses a colour the board doesn't have, so it is drawn in ink." : "A drawing has a path that can't be read, so it shows as a grey box."),
+  },
   'board-media-missing': {
     severity: 'error',
     // `file` is board.json when the `src` itself can't be reported: not under assets/ (or a path that leaves the
@@ -736,6 +758,10 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) => (f.params?.field === 'name' ? BOARD_MEDIA_NAME : `${boardMediaFile(f)} is not the kind of file its name says.`),
   },
   'board-media-cap': { severity: 'warning', sentence: () => "The board's pictures and videos are over a limit, so new uploads are refused." },
+  'board-part-missing': {
+    severity: 'warning',
+    sentence: (f) => `A data part points at a ${f.params?.field === 'page' ? 'data page' : 'part'} that isn't there. Use "ref": "<data page>#<part>" with a page and part that exist, or remove the item.`,
+  },
   'board-fonts-missing': { severity: 'warning', sentence: () => "The board fonts couldn't be read, so text in the pictures may wrap differently from the board." },
   'board-pictures-partial': {
     severity: 'info',
@@ -987,6 +1013,9 @@ export const FINDING_TOKENS_MAX = 2;
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | null =>
   typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : null;
 
+/** Longest `wall-hidden` board list: three named screens with their sizes, and the count of the rest. */
+const BOARD_LIST_MAX = 300;
+
 /** A name the sentence quotes: one line, clipped, never empty. */
 const nameParam = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;
@@ -1017,6 +1046,9 @@ const parseParams = (value: unknown): CheckParams | undefined => {
   const kind = oneOf(value.kind, SECRET_KINDS);
   if (kind !== null) out.kind = kind;
   if (value.access === 'dev' || value.access === 'public') out.access = value.access;
+  if (value.grouped === 'row' || value.grouped === 'flow' || value.grouped === 'directions') out.grouped = value.grouped;
+  const list = nameParam(value.list, BOARD_LIST_MAX);
+  if (list !== null) out.list = list;
   const part = oneOf(value.part, PART_NAMES);
   if (part !== null) out.part = part;
   if (value.choice === 'unknown' || value.choice === 'draft') out.choice = value.choice;

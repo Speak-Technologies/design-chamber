@@ -2,8 +2,9 @@
 
 Whiteboards ship from Phase 4 PR 3: the library lists and makes them, `/board` starts one from a chat, and
 `dc check`, `dc look` and `dc read` cover them. A build from before that release shows a whiteboard folder as a card
-from a newer Design Chamber, and every route there refuses it without reading or writing anything. Media, imports,
-templates and embeds are not built yet (their routes answer "Not built yet." and nothing in the UI calls them). The
+from a newer Design Chamber, and every route there refuses it without reading or writing anything. The import and embed
+routes are not built (they answer "Not built yet." and nothing in the UI calls them). Pasted and dropped diagrams and
+outlines need no route: the editor reads them itself. The
 screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 
 ## What it does
@@ -19,7 +20,9 @@ screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 |---|---|
 | Read the board, read a chunk of a large board, save changes | Built |
 | Media (upload, read, list, preview, poster, copy, clean up with Undo) | Built (W2) |
-| Templates and Board ZIP import | Not built yet (W6) |
+| Templates (list, read one, save, delete) | Built (W6). The editor offers the bundled templates only: nothing in the UI calls these routes yet (no Save as template) |
+| Exports (PNG, PDF, SVG, Board ZIP) | Built (W6), as export jobs: [Picture export](picture-export.md), "Whiteboards". The export window: the same page |
+| Board ZIP import | Not built. Unzip a Board ZIP into the designs folder to restore it |
 | Agent embeds | Not built yet (W8) |
 
 Every route checks the access token, then that the folder is a whiteboard. A page, a canvas or an
@@ -37,6 +40,17 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
 - **A broken file is left alone.** While `board.json` does not parse, nothing is saved over it.
 - **A version first.** The "Before your edits" version is taken before the first byte is written.
 - **Nothing unknown is dropped.** Keys and item types from a newer build survive a save.
+- **Items without a position are placed clear of each other.** A mind map takes the box it is drawn in,
+  both sides of its central topic, and text takes the box its words are drawn in.
+- **Those places are saved with the first edit.** Opening a board writes nothing. The first time the user
+  changes something on a page, the places its unpositioned items are drawn at are saved with that change, so
+  an edit (typing topics into a mind map, dragging one item) moves nothing else. They are not an undo step:
+  Undo takes back the change and leaves the places. They are not counted as the user's moves in the board
+  changes sent to the agent, and a position the agent writes always wins. Only places are saved, never sizes:
+  a section or a table without a size still grows for what the user or the agent adds to it later.
+- **A section that grows doesn't cover its neighbours.** New items go in the next free place in the section.
+  When that would make it cover something that isn't in it, they go to the right of what it holds instead.
+  Neighbours never move. With something below and to the right, it can still cover one (KI-521).
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
 - **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber."
@@ -178,6 +192,37 @@ never by writing a file itself.
   neither side of its button has the room it needs. The More tools menu is cut to the room it has and scrolls, never past
   the window's edge. The rest of the short layout (docked tool strip, closed message box) is in `pages/whiteboard.md`.
 
+## Built-in widgets (WP-W8)
+- **Three widgets:** Counter, Checklist and Timer, added from Insert (3 clicks: Insert, the kind, done). Each is a
+  `widget` item drawn on the canvas like any other, so it shows in thumbnails, exports and check pictures. It moves,
+  resizes, locks and groups as usual. There is no Poll, and nothing an agent writes runs as code.
+- **Counter** counts sticky notes and stickers on its board page, and follows them as they are added, moved or removed.
+  From the selection's toolbar you can narrow it to one section (sections inside it count too) and to one note colour. A
+  colour counts sticky notes only, and a note with no colour counts as yellow. If the chosen section is removed it shows
+  0 and says so. A section duplicated, pasted or used from a template with its counter gives a copy that counts the copy;
+  a counter copied on its own still counts the section it did. Keys: `title`, `section` (a section's id), `countColor`.
+- **Checklist:** click or tap a row to tick it. A drag from a row moves the widget and ticks nothing. **Edit list** opens
+  the title and the items (Enter adds one, Backspace on an empty one removes it); empty rows are dropped. Up to 50 items
+  of 200 characters. The box is as tall as its rows. Keys: `title`, `tasks: [{ "text", "done" }]`.
+- **Timer:** Start, Pause, Resume and Reset are on the widget and in the selection's toolbar, which also sets the length
+  (a list of lengths, or one typed as `7` or `1:30`, up to 99:59). **The countdown is kept on this computer only**, never
+  in the board file, so other people and the agent see the length. When it ends it says "Time's up." once. Keys:
+  `title`, `seconds` (300 if left out).
+- **Keyboard:** select a widget and press Enter: a timer starts or pauses, a checklist opens its list, a counter opens
+  its section menu.
+- **Locked or read only:** nothing can be ticked or changed; a timer still runs.
+- **While presenting:** ticks and timers work on the section on show ([Present](present-and-slides.md)).
+- **Editing at the same time as the agent:** if a checklist changed while its list was open, yours is saved and a message
+  says Undo brings the other back.
+- **A widget this version doesn't have** (for example `poll`) still opens. It is a grey box saying it isn't available,
+  and it is saved back exactly as it was.
+
+## The agent's drawings (WP-W7)
+- An `illustration` item is drawn from its own paths, in the board's colours, on screen, in thumbnails, exports and
+  check pictures. It stretches to its `w` and `h` and keeps its shape when resized from a corner.
+- A drawing with any problem shows the grey placeholder as a whole, never half a picture.
+- Not built yet: showing and hiding its layers, recolouring it from the board and "Pin this style".
+
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
 added, how many items were moved, resized or restyled, which text changed, what was deleted, and
@@ -318,6 +363,20 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   back and are being saved. If the agent changed or removed the same things while the board was
   closed, they are listed with **Use mine** and **Put back**, and the line says some changes
   couldn't be put back. The undo history starts empty after a reload.
+- **Words still being typed survive too.** OpenChamber can take the board away with no warning (the
+  tab closed, another project, a reload, an extension update, quitting), and nothing the board sends
+  from then on arrives. So the words in an open field (a sticky, text, shape, section, connector
+  label, mind map topic, table cell, page name or checklist) go into the draft about every half
+  second while they are typed, and at once when the focus leaves the field. They are not saved to
+  the board, and make no undo step, until the field closes or the board opens again. Escape takes
+  them out again. A field emptied to be typed again keeps the words the board has. A comment not
+  added yet comes back when its card is opened again on the same item; an area's comment doesn't
+  (KI-500). Collapsing the rail or changing its tab keeps the board as it is.
+- **The agent changes an item while its field is open.** A field nothing was typed in never writes: the
+  agent's version stays when it closes. Where something was typed and the board was taken away, the
+  board opens with the agent's version, and the typed words are listed with **Use mine**: they are
+  compared with the item as it was when the field opened. Closing a changed field writes the user's
+  words, one Undo step.
 - **Each view keeps its own draft.** The rail and the page store their unsaved changes separately,
   so one saving never clears the other's. A view that opens takes in every draft of the board it
   finds and clears each one only as it read it. The line it shows says "Changes that were not
@@ -421,7 +480,7 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   change with no file list, so it shows no agent notice.
 - **A board that can't be shown** gets one screen with a plain sentence and the way forward for each state (not
   written yet, can't be read, too large, a link, the read failed); see the page's States table.
-- **Leaving** puts the words of an open field on the board first, so they are in the save it waits for. It waits up
+- **Leaving** puts the words of an open field, and of an open **Edit list** box, on the board first, so they are in the save it waits for. It waits up
   to 4 seconds for the last save and never blocks the user. Whatever is still unsaved when
   the board closes goes out in one last save, so the agent sees it at once (no retry, and not while another save is
   on its way). It also stays in the extension's storage until that save is answered, and anything that did not land
@@ -429,6 +488,8 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   field's words in that last save too; when the frame itself goes away, they are kept in storage the same way.
 
 ## Rules it enforces
+- **A tap presses only what was under the finger.** When a tap on the board brings the selection's toolbar up where the
+  finger is, that same tap doesn't also press a button on it.
 - **Agent text is only ever text.** Titles, page names and item text are set with `textContent` or drawn on the
   canvas; `test/ui/no-html-sinks.test.ts` scans the folder.
 - **A view-only board never writes.** On a board the type only lets you look at, every editing tool, Delete, paste and
@@ -616,6 +677,33 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 - A mind map alone is told to use its own Tidy up.
 - A page of more than 600 items, or more than 160 moving items, skips the slide.
 - Not available: copying a link to an item on another board, and duplicating a board page. No screen exists for either.
+
+## Templates, export and Present (the UI side, W6)
+- **An empty board** shows a strip of templates under its hint: two rows on a wide screen, one line that scrolls (a
+  mouse wheel or a finger moves along it) on the rail and the phone. **Blank** closes the strip for this view.
+- **The strip gets out of the way** while a tool other than Select is armed, and while the page has a comment pin, so
+  clicks, strokes and pins reach the board. A file can be dropped anywhere over the board, cards included.
+- **On a short screen** (a phone on its side) the strip stays on one line and the second **Ask the agent** button goes;
+  the bar below already has Ask.
+- **Insert → Template…** opens the same cards in a small window, on a board that has things on it too.
+- **A pick** puts the template at the middle of the view as one section, selects it, brings the whole of it into view if
+  it did not fit, and is one undo step. A board without room for it says so and adds nothing.
+- **Export** is in [Picture export](picture-export.md) and **Present** in [Present](present-and-slides.md).
+- **Code:** `src/ui/whiteboard/templates-strip.ts`, `export-sheet.ts`, `present.ts`,
+  `src/ui/model/board/export-model.ts`. Scenario: `whiteboard-export-present`.
+- **Not built:** Save as template, and a list of the user's own templates.
+
+## Templates (service side, W6)
+- **Bundled:** Blank, Brainstorm, Retro, Flowchart, Roadmap, Timeline, Mind map, Kanban, 2 × 2 matrix, User journey and
+  SWOT (`src/shared/board/templates/`). Each is one section with everything in it, in palette colours, offline.
+- **The user's own:** `GET /board-templates` lists them, newest first; `?id=` also answers that template's items as
+  the board's clipboard text; `POST` saves one from a text upload; `DELETE` removes it. One file each in
+  `<designs folder>/.chamber/board-templates/`.
+- **No media is kept.** A picture, video or embed becomes a grey box with its alt text, and the template does not say
+  which board it came from.
+- **Limits:** 50 templates ("You have 50 templates, the most Design Chamber keeps. Delete one first."), 512 KB each.
+- **Edge cases:** a templates folder or file that is a link is refused, never followed or deleted through. A file there
+  that isn't a template is left out of the list and stays on disk.
 
 ## Not built yet
 These four are planned for Phase 5 and are not in this branch, so nothing here should be read as if they were:

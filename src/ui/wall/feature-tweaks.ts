@@ -16,7 +16,6 @@ import { askToSaveTweaks, mountTweaksPanel, type TweaksPanelHandle } from '../co
 import { client, feed, guestHost, store } from '../guest.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
 import { leaveDecision, tweaksButtonLabel } from '../model/tweaks-model.ts';
-import { askBarFor } from './feature-ask-bar.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import type { FeatureMount } from './view-context.ts';
@@ -173,8 +172,6 @@ export const mount: FeatureMount = (ctx) => {
   let wasOpen = false;
   const syncDrawer = (): void => {
     const open = ctx.drawers.active() === 'tweaks';
-    // One filled primary on screen: while the panel's Save is there, Send takes the outline look.
-    askBarFor(wall)?.setQuiet(open);
     paintButton();
     // A non-modal sheet gives no focus back when it closes: the button that opened it does.
     if (wasOpen && !open && (document.activeElement === document.body || document.activeElement === null)) focusOpener();

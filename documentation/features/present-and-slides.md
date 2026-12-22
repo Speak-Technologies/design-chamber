@@ -106,9 +106,40 @@ where the other exports go and never over an existing file. Options: the size, I
 - Checked automatically by opening it in LibreOffice Impress where it is installed
   (`test/service/export/pptx-libreoffice.test.ts`); PowerPoint and Keynote are checked by hand in the browser round.
 
+## Whiteboards (WP-W6)
+A board page is presented one section at a time (`src/ui/whiteboard/present.ts`). The camera moves to each section and
+everything outside it is covered.
+
+- **Starting it:** **Present** in the bar on the full-screen page, **More board actions** (⋯) → **Present** on the rail
+  and the phone, or Ctrl or Cmd+Enter on the board with nothing selected. It starts at the selected section when there is
+  one. It works on a board that can only be looked at.
+- **Moving:** the arrow keys, Page Up and Page Down, Space, Home, End, a number then Enter, the bar's two arrows, or a
+  swipe left or right. A move glides, and cuts under reduced motion.
+- **The bar** is the one designs use: the counter, the section's name, **Pins** when there are open comments (also H),
+  ⋯ with Full screen, and Exit. On the full-screen page it hides when idle.
+- **Widgets keep working** on the section on show: click or tap a checklist row to tick it, and press a timer's Start,
+  Pause or Reset. A counter keeps counting. With the keyboard, Tab goes to each row and button and Space or Enter presses
+  it; the arrows, Page Up and Down, Home, End and Esc still belong to Present. A swipe that starts on a widget turns the
+  section and presses nothing.
+- **A phone or tablet held upright** can draw those controls under 44 px high. Then they are also listed under the slide at full size:
+  a card per timer (Start, Pause, Resume, Reset and the time) and per checklist (a row per item, and "1 of 3"). The
+  slide moves up to make room, the list scrolls if it is long, and a section with no timer or checklist has none. The
+  board itself is not changed. Held sideways, or with a mouse, there is no list (KI-539).
+- **A tick is saved** as usual, and after leaving, Undo takes back one tick at a time.
+- **A locked widget or a board that can't be changed** stays as it is and the bar says why. A timer still runs.
+- **Nothing else on the board can be changed** while presenting: nothing is selected or moved, and a paste or a dropped
+  file is ignored too.
+- **Leaving:** Esc or Exit. The view and the selection are as they were.
+- **If the board changes** (the agent writes), the steps follow. A removed section says so on the bar.
+- **Not built:** a laser pointer, and a link to another board page moving Present there.
+
+The steps are the page's own `present` list, then the top-level sections it does not
+name, in reading order. A page with no sections is one step, the whole page. A section inside another is a step only when
+the list names it. Ids that are gone or aren't sections are skipped. The board PDF uses the same steps.
+
 ## Related
 [Full-screen page](../pages/full-screen-page.md) · [Rail panel](../pages/rail-panel.md) · [Phone](phone.md) ·
 `documentation/specs/phase-3-technical.md` AD-6, AD-10, AD-11 · `documentation/specs/phase-3-ways-out.md` §15
 
 ---
-*Last updated: 2026-12-19: Slides (PPTX) section (Phase 3 WP-D); first version (Phase 3 WP-C2).*
+*Last updated: 2026-12-22: widgets work while presenting; Present on a whiteboard (WP-W6); Slides (PPTX) section (Phase 3 WP-D); first version (Phase 3 WP-C2).*

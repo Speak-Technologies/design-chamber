@@ -33,11 +33,7 @@
     {"id": "avg-order", "label": "Average paid order", "explain": "Revenue divided by the number of paid orders.", "expr": "avg(amount where status = \"paid\")", "format": "money"},
     {"id": "avg-order-last", "label": "Average paid order, latest week", "explain": "The average paid order in the most recent week on the page.", "expr": "last(`avg-order`)", "format": "money"}
   ],
-  "filters": [
-    {"id": "region", "label": "Region", "kind": "select", "target": [{"dataset": "orders", "column": "region"}], "rule": {"values": "column"}}
-  ],
   "parts": [
-    {"id": "region-filter", "kind": "filter", "filter": "region"},
     {"id": "intro", "kind": "text", "style": "heading", "text": "Paid revenue to date: {{revenue}}"},
     {"id": "num-revenue", "kind": "number", "title": "Revenue, latest week", "value": {"formula": "revenue-last"},
      "compare": {"value": {"expr": "last(revenue, 1)"}, "label": "prior week", "goodWhen": "up"},
@@ -52,6 +48,9 @@
      "x": {"column": "date", "bucket": "week"}, "y": [{"measure": {"formula": "revenue"}, "label": "Revenue"}],
      "series": {"column": "region"}, "stacked": true,
      "summary": "Paid revenue by week, split by region. All weeks together: {{revenue}}."},
+    {"id": "europe", "kind": "line", "title": "Europe by week", "dataset": "orders",
+     "x": {"column": "date", "bucket": "week"}, "y": [{"measure": {"expr": "sum(amount where status = \"paid\" and region = \"EU\")"}, "label": "Europe"}],
+     "summary": "Paid revenue from Europe by week, next to {{revenue}} for every region together."},
     {"id": "by-plan", "kind": "donut", "title": "Paid revenue by plan", "dataset": "orders",
      "slice": {"column": "plan"}, "value": {"formula": "revenue"},
      "summary": "How paid revenue splits across the plans. All plans together: {{revenue}}."},
@@ -63,11 +62,12 @@
     {"parts": [{"part": "intro", "span": 4}]},
     {"parts": [{"part": "num-revenue", "span": 2}, {"part": "num-paid", "span": 1}, {"part": "num-avg", "span": 1}]},
     {"parts": [{"part": "by-week", "span": 4}]},
+    {"parts": [{"part": "europe", "span": 4}]},
     {"parts": [{"part": "by-plan", "span": 2}, {"part": "top-table", "span": 2}]}
   ]},
   "story": [
     {"id": "growth", "title": "Revenue is growing", "text": "Paid revenue is higher in the later weeks than in the earlier ones. The latest week is set against the prior week.", "parts": ["num-revenue", "by-week"]},
-    {"id": "europe", "title": "Europe on its own", "text": "The US brings in most of the revenue. With the filter on Europe, the same chart shows a smaller region with a more uneven line.", "parts": ["by-week"], "filters": {"region": "EU"}},
+    {"id": "europe", "title": "Europe on its own", "text": "The US brings in most of the revenue. Europe is a smaller region with a more uneven line.", "parts": ["europe"]},
     {"id": "who-pays", "title": "Who pays, and for which plan", "text": "The Team plan brings in the most revenue, and a few customers stand out at the top of the table.", "parts": ["by-plan", "top-table"]}
   ]
 }

@@ -17,6 +17,7 @@ import { oneLine } from '../../shared/agent/context.ts';
 import type { GuestHost } from '../../guest/host.ts';
 import { isServiceError, toServiceError, type ServiceClient } from '../../guest/service-client.ts';
 import { append, createScope, errorText, h, nextId, replace } from '../components/dom.ts';
+import { searchField } from '../components/fields.ts';
 import { icon, type IconName } from '../components/icons.ts';
 import { banner, bannerWithActions, btn, type BtnHandle } from '../components/kit.ts';
 import {
@@ -230,7 +231,7 @@ export const mountAddFlow = (root: HTMLElement, options: AddFlowOptions): AddFlo
     // The picker: a search and the list. The search keeps its place while the list under it changes.
     const searchHost = h('div');
     searchHandle?.dispose();
-    searchHandle = mountSearchField(searchHost, { value: query, placeholder: ATTACH_COPY.searchPlaceholder, label: ATTACH_COPY.searchLabel, onChange: (value) => { query = value; paintRows(); } });
+    searchHandle = searchField(searchHost, { value: query, placeholder: ATTACH_COPY.searchPlaceholder, label: ATTACH_COPY.searchLabel, onChange: (value) => { query = value; paintRows(); } });
     searchEl = searchHost.querySelector('input');
     searchEl?.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowDown') {

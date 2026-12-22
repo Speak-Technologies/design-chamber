@@ -66,6 +66,8 @@ test('the fake data page: read, query, trace, rows and a picture through the sha
   assert.deepEqual({ total: rows.total, n: rows.rows.length }, { total: 3, n: 2 });
   const picture = await client.call('GET /data/:slug/parts/:part/picture', { params: { slug: 'sales', part: 'by-region' }, query: { scheme: 'light', width: '400', height: '300' } });
   assert.match(picture.svg, /^<svg /);
+  // Room inside the picture, which keeps the size asked for.
+  assert.match(picture.svg, /width="400" height="300" viewBox="-12 -12 400 300"/);
   await assert.rejects(client.call('GET /data/:slug', { params: { slug: 'nowhere' } }), failsWith('not-found'));
 });
 

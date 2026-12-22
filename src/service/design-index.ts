@@ -184,3 +184,94 @@ export const createDesignIndex = ({ store, hub, log, handoffSessions, refreshMs 
     },
   };
 };
+
+// ---- embedded data parts (documentation/specs/phase-4-data-technical.md AD-D18) ----
+
+/** Documents (a design and one of its files) the embed map remembers; the oldest note goes first past it. */
+export const EMBED_MAP_DOCS_MAX = 4_000;
+
+/**
+ * The reverse map data slug → the designs (and their files) that embed its parts, noted each time a document is
+ * bundled. Only for the change relay: a design never bundled since the service started has no frame showing it, and
+ * the render cache key catches any change for the next one.
+ */
+export type EmbedMap = {
+  /** What `file` of `design` embeds now; an empty list forgets the document. */
+  note(design: string, file: string, dataSlugs: readonly string[]): void;
+  /** Every document of `design` (removed, or the folder changed type). */
+  forget(design: string): void;
+  /** The designs that embed parts of `dataSlug`, each with the files that do. */
+  embedders(dataSlug: string): { slug: string; files: string[] }[];
+  clear(): void;
+};
+
+export const createEmbedMap = (max: number = EMBED_MAP_DOCS_MAX): EmbedMap => {
+  /** `design \0 file` → data slugs; insertion order is the age of the note. */
+  const docs = new Map<string, { design: string; file: string; slugs: ReadonlySet<string> }>();
+  const keyOf = (design: string, file: string): string => `${design}\u0000${file}`;
+  return {
+    note(design, file, dataSlugs) {
+      const key = keyOf(design, file);
+      docs.delete(key);
+      if (dataSlugs.length === 0) return;
+      docs.set(key, { design, file, slugs: new Set(dataSlugs) });
+      for (const oldest of docs.keys()) {
+        if (docs.size <= max) break;
+        docs.delete(oldest);
+      }
+    },
+    forget(design) {
+      for (const [key, doc] of docs) if (doc.design === design) docs.delete(key);
+    },
+    embedders(dataSlug) {
+      const out = new Map<string, string[]>();
+      for (const doc of docs.values()) {
+        if (!doc.slugs.has(dataSlug)) continue;
+        const files = out.get(doc.design) ?? [];
+        files.push(doc.file);
+        out.set(doc.design, files);
+      }
+      return [...out].map(([slug, files]) => ({ slug, files }));
+    },
+    clear: () => docs.clear(),
+  };
+};
+
+/** Change kinds on a data page that can change a part's picture. */
+const EMBED_SOURCE_KINDS: ReadonlySet<ChangeKind> = new Set<ChangeKind>(['files', 'added', 'removed', 'design', 'data']);
+
+/**
+ * A change to a data page reaches the designs that embed it as a `files` change for the files that embed it, so their
+ * frames load again and the render cache draws the new picture. The relayed event is the user's (`origin: 'user'`), so
+ * no one counts it as the agent writing. One level only: an event for a design (one the index knows, or one this
+ * relay is emitting) is never relayed, so two designs naming each other can't loop.
+ */
+export const relayEmbedChanges = (deps: { hub: Pick<ChangeHub, 'subscribe' | 'emit'>; map: EmbedMap; isDesign(slug: string): boolean }): (() => void) => {
+  let relaying = false;
+  return deps.hub.subscribe((event) => {
+    if (event.kind === 'root') {
+      deps.map.clear();
+      return;
+    }
+    if (relaying || event.slug === null || !EMBED_SOURCE_KINDS.has(event.kind)) return;
+    const slug = event.slug;
+    // A removed design embeds nothing any more (a removed data page still reaches its embedders below).
+    if (event.kind === 'removed') deps.map.forget(slug);
+    const embedders = deps.map.embedders(slug).filter((one) => one.slug !== slug);
+    if (embedders.length === 0) return;
+    // A listener must never throw into the hub: an index that can't answer (not ready, a placeholder) relays nothing.
+    let design: boolean;
+    try {
+      design = deps.isDesign(slug);
+    } catch {
+      return;
+    }
+    if (design) return;
+    relaying = true;
+    try {
+      for (const one of embedders) deps.hub.emit({ slug: one.slug, kind: 'files', files: one.files, origin: 'user' });
+    } finally {
+      relaying = false;
+    }
+  });
+};

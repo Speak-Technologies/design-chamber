@@ -279,7 +279,7 @@ export const projectsOf = (design: Pick<DesignSummary, 'slug' | 'projectDirector
 
 /** One row per project folder that has designs (made for it, or filed under it by hand), labelled by the host's project name or the folder's base name. */
 export const projectGroups = (
-  designs: readonly DesignSummary[],
+  designs: readonly Held[],
   projects: readonly ProjectInfo[],
   designsRoot: string,
   projectFolders: ReadonlyArray<{ directory: string; exists: boolean }> | undefined,
@@ -331,10 +331,19 @@ export const scopeDesigns = (designs: readonly DesignSummary[], scope: ListScope
   }
 };
 
+/** What a scope counts: its place and its name. */
+export type Held = Pick<DesignSummary, 'slug' | 'projectDirectory'>;
+
+/** Everything the scopes hold, designs and items of other types, so a count agrees with the cards it stands for. */
+export const heldItems = (designs: readonly DesignSummary[], artifacts: readonly ArtifactSummary[] = []): Held[] => [
+  ...designs,
+  ...artifacts.map((artifact) => ({ slug: artifact.slug, projectDirectory: artifact.type === 'unknown' ? null : artifact.projectDirectory })),
+];
+
 export type ScopeCounts = { all: number; noProject: number; folders: Record<string, number> };
 
-/** Counts for the sidebar and the Show select. */
-export const scopeCounts = (designs: readonly DesignSummary[], folders: readonly FolderLite[], designsRoot: string, manual: ManualProjects = []): ScopeCounts => {
+/** Counts for the sidebar and the Show select, of `heldItems`. */
+export const scopeCounts = (designs: readonly Held[], folders: readonly FolderLite[], designsRoot: string, manual: ManualProjects = []): ScopeCounts => {
   const live = new Set(designs.map((design) => design.slug));
   const counts: Record<string, number> = {};
   for (const folder of folders) counts[folder.id] = new Set(folder.slugs.filter((slug) => live.has(slug))).size;
@@ -567,28 +576,36 @@ export const systemFilterLabel = (filter: SystemFilter, systems: readonly Pick<S
 };
 
 export type RailFilterState = {
-  /** The list is narrowed by a system filter. Sort and view change the look and the order, never what is listed. */
+  /** The list is narrowed by the Show scope, the type or a system. Sort and view change the look and the order, never what is listed. */
   filtering: boolean;
-  /** How many of System, Sort and View differ from the defaults, for the area's own "Reset" offer. */
+  /** How many of Show, Type, System, Sort and View differ from the defaults, for the area's own "Reset" offer. */
   changed: number;
   /** The Filters button's accessible name. */
   buttonLabel: string;
   /** The words next to the dot, for a screen reader and the tooltip; empty when nothing is filtered. */
   summary: string;
-  /** The removable chip under the header while the Filters area is closed; null when nothing is filtered. */
+  /** The removable chip under the search while the Filters area is closed: the type and the system; null when neither narrows. */
   chip: { label: string; removeLabel: string } | null;
+  /** The same for the Show scope, which has its own chip and its own ×; null on All designs. */
+  scopeChip: { label: string; removeLabel: string } | null;
 };
 
+/** The Show scope that narrows the list, named as the Show select names it (`label`); null on All designs. */
+export type RailScope = { kind: Exclude<ListScope['kind'], 'all'>; label: string } | null;
+
 /** What the Filters button shows while its area is closed: a dot when the list is narrowed, and a name that says so. */
-export const railFilterState = (input: { system: SystemFilter; sort: ListSort; view: RailView; systems: readonly Pick<SystemSummary, 'id' | 'name'>[]; type?: ListTab }): RailFilterState => {
+export const railFilterState = (input: { system: SystemFilter; sort: ListSort; view: RailView; systems: readonly Pick<SystemSummary, 'id' | 'name'>[]; type?: ListTab; scope?: RailScope }): RailFilterState => {
   const filter = input.system;
   const type = input.type ?? 'all';
-  const filtering = filter.kind !== 'all' || type !== 'all';
-  const changed = (filter.kind !== 'all' ? 1 : 0) + (type !== 'all' ? 1 : 0) + (input.sort !== DEFAULT_SORT ? 1 : 0) + (input.view !== DEFAULT_RAIL_VIEW ? 1 : 0);
+  const scope = input.scope ?? null;
+  const filtering = filter.kind !== 'all' || type !== 'all' || scope !== null;
+  const changed = (scope !== null ? 1 : 0) + (filter.kind !== 'all' ? 1 : 0) + (type !== 'all' ? 1 : 0) + (input.sort !== DEFAULT_SORT ? 1 : 0) + (input.view !== DEFAULT_RAIL_VIEW ? 1 : 0);
   const named = filter.kind === 'system' ? input.systems.find((system) => system.id === filter.id)?.name : undefined;
   const noun = type === 'all' ? 'designs' : type === 'other' ? 'items from a newer Design Chamber' : TYPE_WORDS[type].many;
   const systemPart = filter.kind === 'all' ? '' : filter.kind === 'none' ? ' with no system' : named ? ` that use ${named}` : ' that use one system';
-  const summary = filtering ? `Showing ${noun}${systemPart}` : '';
+  // The scope's words as the Show select has them ("Folder · Launch") without the separator, so a screen reader reads a sentence.
+  const scopePart = scope === null ? '' : scope.kind === 'no-project' ? ' with no project' : scope.kind === 'folder' ? ` in the ${scope.label.replace(/^Folder · /, '')} folder` : ` in ${scope.label}`;
+  const summary = filtering ? `Showing ${noun}${systemPart}${scopePart}` : '';
   const systemLabel = systemFilterLabel(filter, input.systems);
   const typePart = type === 'all' ? null : typeLabel(type);
   const label = [typePart, systemLabel].filter((part): part is string => part !== null).join(' · ');
@@ -608,6 +625,7 @@ export const railFilterState = (input: { system: SystemFilter; sort: ListSort; v
     buttonLabel: filtering ? `Filters, on. ${summary}` : 'Filters',
     summary,
     chip: label === '' ? null : { label, removeLabel },
+    scopeChip: scope === null ? null : { label: scope.label, removeLabel: `Show all designs, not only ${scope.label.replace(/^Folder · /, '')}` },
   };
 };
 

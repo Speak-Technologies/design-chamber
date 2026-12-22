@@ -7,6 +7,8 @@ import { mountBanner, mountSpinner, moveListSelection, navigationKey, type Banne
 import { menuRowState, type MenuRowState } from '../model/menu-model.ts';
 import { append, createScope, errorText, h, nextId, replace, type Child } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
+import { boxOf, enterMotion, leaveMotion, openingFrom, settleMotion, swipeToClose } from './motion.ts';
+import { takeTap } from './tap-away.ts';
 
 // ---------------------------------------------------------------- buttons
 
@@ -35,7 +37,16 @@ export const btn = (options: BtnOptions): BtnHandle => {
   const ring = h('span', { class: 'oc-sdk-spinner-ring', 'aria-hidden': 'true' });
   let glyph: SVGElement | null = options.icon ? icon(options.icon, 14) : null;
   let glyphName = options.icon;
+  let widthHeld = false;
   const paint = (): void => {
+    // A button keeps the width it had when it got busy, whatever its label says while it works.
+    if (state.loading && el.dataset.loading !== 'true' && el.isConnected) {
+      el.style.minWidth = `${el.offsetWidth}px`;
+      widthHeld = true;
+    } else if (!state.loading && widthHeld) {
+      el.style.minWidth = '';
+      widthHeld = false;
+    }
     if (state.icon !== glyphName) {
       const next = state.icon ? icon(state.icon, 14) : null;
       if (glyph && next) glyph.replaceWith(next);
@@ -52,6 +63,9 @@ export const btn = (options: BtnOptions): BtnHandle => {
     if (state.title) el.title = state.title;
     else el.removeAttribute('title');
     ring.hidden = !state.loading;
+    // The ring takes the icon's place; with no icon it sits over the label, which keeps its room and its name.
+    glyph?.toggleAttribute('data-dc-busy-hidden', Boolean(state.loading));
+    el.toggleAttribute('data-ring-over', Boolean(state.loading) && glyph === null);
   };
   append(el, ring, glyph, label, options.chevron ? icon('chevron', 14) : null);
   el.addEventListener('click', (event) => {
@@ -111,6 +125,8 @@ export type MenuEntry =
 
 /** Muted, non-interactive lines at the top and the bottom of a menu. */
 export type MenuNotes = {
+  /** A muted line naming what the menu is about, for a menu that opens by itself (a paste). */
+  title?: string;
   /** The top line, in the warning tone: the agent is working on this design, so a hand edit may be written over. */
   lead?: string;
   /** The bottom line: one sentence that explains several disabled rows (the screen cap). */
@@ -120,14 +136,18 @@ export type MenuNotes = {
 type ActionEntry = Extract<MenuEntry, { id: string }>;
 const actionsOf = (items: readonly MenuEntry[]): ActionEntry[] => items.filter((item): item is ActionEntry => 'id' in item);
 
+/** The least a menu is squeezed to in a very short window: about two rows, so there is always something to read and scroll. */
+const MENU_MIN_HEIGHT = 96;
+
 let openMenuClose: (() => void) | null = null;
 
-/** The least a menu is cut down to when the window leaves it little room (two rows and a bit), so it is still usable. */
-const MENU_MIN_HEIGHT = 88;
-
-/** Opens a menu under `anchor`. Returns its closer. One menu at a time. */
-export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSelect: (id: string) => void, notes: MenuNotes = {}): (() => void) => {
+/**
+ * Opens a menu under `anchor`. Returns its closer. One menu at a time. `onDismiss` runs when it closes with nothing
+ * picked (Escape, Tab, a press outside, the window resized or left, another menu, the closer).
+ */
+export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSelect: (id: string) => void, notes: MenuNotes = {}, onDismiss?: () => void): (() => void) => {
   openMenuClose?.();
+  settleMotion('menu');
   const uid = nextId('dc-menu');
   const popup = h('div', { class: 'oc-sdk oc-sdk-popup dc-popup', role: 'menu', tabindex: '-1', 'aria-label': anchor.getAttribute('aria-label') ?? undefined });
   let activeId: string | null = null;
@@ -146,31 +166,43 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   };
 
   let closed = false;
+  let picked = false;
+  let resized = false;
   const close = (restoreFocus = true): void => {
     if (closed) return;
     closed = true;
     document.removeEventListener('pointerdown', onOutside, true);
-    window.removeEventListener('resize', onDismiss);
-    window.removeEventListener('blur', onDismiss);
-    popup.remove();
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('blur', onWindowGone);
+    // A resize moves the trigger: the menu goes at once rather than shrinking where it no longer belongs.
+    if (resized) popup.remove();
+    else leaveMotion(popup, 'menu', { trigger: boxOf(anchor) });
     anchor.setAttribute('aria-expanded', 'false');
     if (openMenuClose === close) openMenuClose = null;
     if (restoreFocus) anchor.focus();
+    if (!picked) onDismiss?.();
   };
-  const onDismiss = (): void => close(false);
+  const onWindowGone = (): void => close(false);
+  const onResize = (): void => {
+    resized = true;
+    close(false);
+  };
   const onOutside = (event: PointerEvent): void => {
     if (event.target instanceof Node && (popup.contains(event.target) || anchor.contains(event.target))) return;
+    takeTap(event);
     close(false);
   };
   const pick = (id: string): void => {
     // A row that explains why it is off does nothing and leaves the menu open.
     if (states.get(id)?.inert) return;
+    picked = true;
     close();
     onSelect(id);
   };
 
   const note = (kind: 'lead' | 'foot', text: string): HTMLElement =>
     h('div', { class: 'dc-menu-note', role: 'presentation', 'data-kind': kind, 'data-tone': kind === 'lead' ? 'warning' : null, id: `${uid}-${kind}` }, text);
+  if (notes.title) popup.append(h('div', { class: 'dc-menu-note', role: 'presentation', 'data-kind': 'title', id: `${uid}-title` }, notes.title));
   if (notes.lead) popup.append(note('lead', notes.lead), h('div', { class: 'oc-sdk-separator', 'data-labeled': 'false' }));
 
   for (const item of items) {
@@ -204,7 +236,7 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
     popup.append(row);
   }
   if (notes.foot) popup.append(h('div', { class: 'oc-sdk-separator', 'data-labeled': 'false' }), note('foot', notes.foot));
-  const describedBy = [notes.lead ? `${uid}-lead` : null, notes.foot ? `${uid}-foot` : null].filter((id): id is string => id !== null);
+  const describedBy = [notes.title ? `${uid}-title` : null, notes.lead ? `${uid}-lead` : null, notes.foot ? `${uid}-foot` : null].filter((id): id is string => id !== null);
   if (describedBy.length > 0) popup.setAttribute('aria-describedby', describedBy.join(' '));
 
   /** The SDK skips `disabled` items: a row with a reason is reachable, so it goes in as enabled. */
@@ -235,18 +267,20 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   const room = Math.max(below, rect.top - 8) - 4;
   const whole = popup.scrollHeight + (popup.offsetHeight - popup.clientHeight);
   const fits = Math.round(Math.min(whole, room));
-  // Taller than the room it has (a short window, the kit's cap being more than is left): it takes the room and scrolls,
-  // never past the window's edge (the last tools of More tools were out of reach on a phone on its side).
-  if (popup.offsetHeight > fits) popup.style.maxHeight = `${Math.max(fits, MENU_MIN_HEIGHT)}px`;
-  else if (whole > popup.offsetHeight) popup.style.maxHeight = `${Math.max(popup.offsetHeight, fits)}px`;
+  // Cut short by the kit's cap with room to spare: it grows into the room.
+  if (whole > popup.offsetHeight && popup.offsetHeight <= fits) popup.style.maxHeight = `${fits}px`;
+  // A window shorter than the whole menu (a phone held sideways), or the kit's cap being more than is left: the menu takes
+  // the room there is and scrolls inside its own box, never past the window's edge (the last tools of More tools).
+  else if (whole > room) popup.style.maxHeight = `${Math.max(MENU_MIN_HEIGHT, Math.round(room))}px`;
   const height = popup.offsetHeight;
   if (height > below && rect.top - 8 > below) popup.style.top = `${Math.max(8, Math.round(rect.top - 4 - height))}px`;
   const overflow = rect.left + popup.offsetWidth - window.innerWidth + 8;
   if (overflow > 0) popup.style.left = `${Math.max(8, Math.round(rect.left - overflow))}px`;
 
+  enterMotion(popup, 'menu', boxOf(anchor));
   document.addEventListener('pointerdown', onOutside, true);
-  window.addEventListener('resize', onDismiss);
-  window.addEventListener('blur', onDismiss);
+  window.addEventListener('resize', onResize);
+  window.addEventListener('blur', onWindowGone);
   anchor.setAttribute('aria-haspopup', 'menu');
   anchor.setAttribute('aria-expanded', 'true');
   openMenuClose = close;
@@ -315,7 +349,14 @@ export const loadingRow = (label: string): HTMLElement => {
  */
 export type SheetVariant = 'full' | 'side' | 'dialog' | 'dock' | 'bottom';
 
-export type SheetOptions = { title: string; variant: SheetVariant; onClose?: () => void; subtitle?: string };
+export type SheetOptions = {
+  title: string;
+  variant: SheetVariant;
+  onClose?: () => void;
+  subtitle?: string;
+  /** A press beside the sheet leaves it open while this is true (words typed in it and not yet applied). */
+  keep?: () => boolean;
+};
 
 export type SheetHandle = {
   el: HTMLElement;
@@ -323,6 +364,8 @@ export type SheetHandle = {
   foot: HTMLElement;
   setTitle: (title: string) => void;
   close: () => void;
+  /** For work that fires no `input` or `change` (a file dropped or pasted in): the dialog now stays like an edited one. */
+  markEdited: () => void;
 };
 
 type ModalEntry = { panel: HTMLElement; dismiss: () => void };
@@ -363,13 +406,23 @@ const installModalKeys = (): void => {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+/** Docks whose sheet closed in the task that is running. */
+const emptied = new WeakSet<HTMLElement>();
+
 /**
  * A panel over (`full`, `side`, `dialog`, `bottom`) or inside (`dock`) `host`. Modal variants trap Tab, close on
- * Escape and on a scrim click, and give focus back to what opened them; the non-modal ones (`dock`, `bottom`)
- * close on Escape while focus is inside, and their opener gives focus back itself.
+ * Escape and on a scrim click (a `dialog` only while nothing in it has been edited, and no sheet while its `keep` says
+ * it holds typed words), and give focus back to what
+ * opened them; the non-modal ones (`dock`, `bottom`) close on Escape while focus is inside, and their opener gives
+ * focus back itself.
  */
 export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle => {
   const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // What it grows out of, measured before the sheet changes the layout around that control.
+  const from = openingFrom(document);
+  settleMotion('sheet');
+  // Opened from a menu: the menu's closing copy sits above the sheet, so it goes now instead of fading over it.
+  settleMotion('menu');
   const titleId = nextId('dc-sheet-title');
   const modal = options.variant !== 'dock' && options.variant !== 'bottom';
   const title = h('h2', { class: 'dc-sheet-title', id: titleId }, options.title);
@@ -387,17 +440,54 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   const el = h('div', { class: 'dc-sheet', 'data-variant': options.variant }, scrim, panel);
 
   const scope = createScope();
+  // A dock emptied in this same task is being refilled: the next drawer takes the old one's place without sliding in.
+  const refills = options.variant === 'dock' && emptied.has(host);
   let closed = false;
+  let swiped = false;
   const dismiss = (): void => {
     if (closed) return;
     closed = true;
     scope.dispose();
-    el.remove();
+    if (options.variant === 'dock') {
+      emptied.add(host);
+      queueMicrotask(() => emptied.delete(host));
+    }
+    leaveMotion(el, 'sheet', { target: panel, trigger: boxOf(from.element), lift: options.variant === 'dock', swiped });
     options.onClose?.();
     if (modal) returnFocus?.focus();
   };
   close.addEventListener('click', dismiss);
-  scrim?.addEventListener('pointerdown', dismiss);
+  // What a dialog holds is lost when it closes, and a quick flick or a tap beside it is easy to make by accident.
+  let touched = false;
+  const touch = (): void => void (touched = true);
+  body.addEventListener('input', touch);
+  body.addEventListener('change', touch);
+  const head = panel.querySelector<HTMLElement>('.dc-sheet-head');
+  if (head) {
+    swipeToClose(head, panel, {
+      // Only the sheets that sit on the bottom edge: a caller marks its phone dialog `data-compact` after opening.
+      // A dialog stops being one of them once something in it has been edited.
+      enabled: () => options.variant === 'bottom' || (options.variant === 'dialog' && el.dataset.compact === 'true' && !touched),
+      close: () => {
+        swiped = true;
+        dismiss();
+      },
+    });
+  }
+  // An edited dialog stays. A mouse closes on the press; a finger or a pen on the tap itself (its click), so the dimmed
+  // area takes it and nothing under it is pressed too. The press has to start there as well: a finger that slides a few
+  // pixels from the panel onto the dimmed area still counts as a tap.
+  const kept = (): boolean => (options.variant === 'dialog' && touched) || options.keep?.() === true;
+  let pressedScrim = false;
+  el.addEventListener('pointerdown', (event) => void (pressedScrim = event.target === scrim), true);
+  scrim?.addEventListener('pointerdown', (event) => {
+    // preventDefault keeps the focus (and a phone's keyboard) in the field being written in.
+    if (kept()) event.preventDefault();
+    else if (event.pointerType === 'mouse') dismiss();
+  });
+  scrim?.addEventListener('click', () => {
+    if (pressedScrim && !kept()) dismiss();
+  });
   // Non-modal docks close on Escape only while focus is inside them; modal sheets use the shared document handler below.
   if (!modal) {
     panel.addEventListener('keydown', (event) => {
@@ -414,11 +504,14 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   }
   host.append(el);
   queueMicrotask(() => {
+    if (closed) return;
+    // Now that the caller has put its content in: the panel is at its size and can be measured.
+    if (!refills) enterMotion(el, 'sheet', from.box, panel);
     // The first control that can really take focus: a hidden file input (the References drawer has one) would swallow the call.
     const first = [...body.querySelectorAll<HTMLElement>('input,textarea,select,button')].find((node) => !node.hidden && !(node instanceof HTMLInputElement && node.type === 'hidden') && !(node as HTMLButtonElement).disabled);
     (first ?? panel).focus({ preventScroll: true });
   });
-  return { el, body, foot, setTitle: (next) => void (title.textContent = next), close: dismiss };
+  return { el, body, foot, setTitle: (next) => void (title.textContent = next), close: dismiss, markEdited: touch };
 };
 
 export type ConfirmOptions = {
@@ -495,6 +588,7 @@ let openPopoverClose: (() => void) | null = null;
  */
 export const openPopover = (host: HTMLElement, first: HTMLElement, options: PopoverOptions): PopoverHandle => {
   openPopoverClose?.();
+  settleMotion('pop');
   let anchor = first;
   const titleId = nextId('dc-pop-title');
   const body = h('div', { class: 'dc-pop-body' });
@@ -502,7 +596,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   const closeButton = h('button', { type: 'button', class: 'oc-sdk dc-iconbtn', 'aria-label': `Close ${options.title.toLowerCase()}`, title: 'Close' }, icon('close', 16));
   const el = h(
     'section',
-    { class: 'dc-pop', role: 'dialog', 'aria-labelledby': titleId, tabindex: '-1' },
+    { class: 'dc-pop', role: 'dialog', 'aria-labelledby': titleId, tabindex: '-1', 'data-outside-closes': '' },
     h('header', { class: 'dc-pop-head' }, h('h2', { class: 'dc-pop-title', id: titleId }, options.title), closeButton),
     body,
     foot,
@@ -583,7 +677,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
     window.removeEventListener('resize', onResize);
-    el.remove();
+    leaveMotion(el, 'pop', { trigger: boxOf(anchor) });
     anchor.setAttribute('aria-expanded', 'false');
     if (openPopoverClose === closeSelf) openPopoverClose = null;
     options.onClose?.();
@@ -592,6 +686,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   const closeSelf = (): void => close(false);
   const onOutside = (event: PointerEvent): void => {
     if (event.target instanceof Node && (el.contains(event.target) || anchor.contains(event.target))) return;
+    takeTap(event);
     close(false);
   };
   const onKey = (event: KeyboardEvent): void => {
@@ -622,6 +717,10 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
 
   host.append(el);
   place();
+  // After the caller's content is in (and placed again), so it grows from the right point of the finished box.
+  queueMicrotask(() => {
+    if (!closed) enterMotion(el, 'pop', boxOf(anchor));
+  });
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('resize', onResize);

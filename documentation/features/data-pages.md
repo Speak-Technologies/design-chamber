@@ -4,8 +4,9 @@ Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`):
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
 the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
-saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). Exports
-(PNG, PDF, a single file, CSV, ZIP), Present, comments sent to the chat, hand edits, saved-row editing and Duplicate
+saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The exports (PNG, PDF, a single
+file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
+built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
 are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
@@ -105,6 +106,9 @@ showing the same rows another way never needs new numbers.
   chart and donut legends, in the window and in the check document. A bar's full name is always in its tooltip, its
   focus text and its screen-reader name. The window and the check document draw from the same decision
   (`chartShape`, `src/shared/data/scene/charts.ts`).
+- **A day, week or longer period is not cut.** Where full dates don't fit under the bars, days and weeks that all fall
+  in one year drop the year ("Sep 28"); dates that still don't fit turn the bars or thin the axis. Tooltips keep the
+  full date. Bars by exact time can still be cut on a small card (KI-480).
 - **Corners and exponents**: the first x label starts at the plot's edge, clear of the lowest y label, and a y label
   with a power of ten sits further from the plot so its superscript is clear of the grid line.
 - **Areas** that overlap keep a light fill (lighter for several series than for one) with each top edge drawn over every
@@ -313,9 +317,81 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **A data.json that can't be read** is shown with its problem; changes are refused until the agent fixes it.
 - **An upload refused before it is added** (a stale page, a workbook) is removed, so the next try can start at once.
 
+### Ways out (WP-D8)
+
+The service writes a data page out five ways, each through the export job engine except the ZIP, and every one says
+"This file contains your data." The kinds and their bodies are in
+[Pictures, PDF and slides export](picture-export.md), "Data pages".
+
+- **CSV.** One dataset's whole table, every row, before any filter (the page's filters, their defaults and the
+  story's are not applied, and a calculated dataset is worked out from every row of its source). `{ part }` exports the
+  dataset that part reads; a text part has none and says "That part has no rows behind it to export." UTF-8 with a
+  byte order mark, lines ending CRLF, RFC 4180 quoting (a comma, a quote or a line break, a lone CR included). Numbers,
+  money and percentages are written raw (`1234.5`, `-250`, `0.25`), dates as `2024-02-29`, dates and times as ISO
+  instants in UTC, yes/no as `yes` and `no`, an empty cell for a missing value. A NUL is dropped; every other
+  character is kept. **The formula guard:** a text cell, the header row included, that starts with `=`, `+`, `-`, `@`,
+  a tab or a carriage return (or the full-width `＝＋－＠`) gets a leading `'`, so a spreadsheet shows it as text. A
+  typed number is never prefixed, so `-250` stays a number. Over 500 MB it stops and saves nothing. A dataset or part
+  that is no longer on the page says so in a plain sentence.
+- **The single-file snapshot** (static). The dashboard, then every story step, drawn at 1,280 px as one HTML file in
+  the page's colours, under the line "Snapshot from <date>. Numbers don't update." It has no script, no link and no
+  address of any kind (the charts are inline SVG, the styles inline, a CSP that allows nothing to load), so it opens
+  anywhere and can't reach the network. Over 30 MB, later story steps are left out and the file says how many.
+  Filters can't be changed in it; an interactive snapshot is KI-420.
+- **PNG and PDF.** Drawn in the offline browser from the same script-free HTML as `dc check`, with the title, the
+  "as of" line and the design system's chart colours. The story is one picture (in a ZIP) or one PDF page per step.
+  Each step differs from the next by its own parts and text. A step's own filters are not used.
+- **ZIP** (`POST /designs/:slug/export`, `format: "zip"`, dispatched by the item's type). The page's own files under
+  `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
+  stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's
+  pictures), `incoming/`, `.versions/`, `references/`, `handoff/`, a link or a Mac metadata file; on a disk that folds
+  case, a differently cased `.Chamber` is still left out. A file that goes while the ZIP is made is left out too. A file
+  or folder that is there but can't be read (permissions, another program's lock) fails the export with a sentence that
+  names it ("sources/orders.csv can't be read, so the ZIP wasn't saved. ..."), and nothing is saved. AD-D19's `rows/`
+  (live rows) has nothing to copy until live sources ship (Phase 5); the ZIP adds it then. The answer has no notes field, so the menu shows "This file contains your data."
+  itself.
+- **The palette.** `GET /data/:slug` carries `systemTokensCss`, the text of the page's `system/tokens.css` (a plain
+  file of at most 256 KB of UTF-8 with no NUL, never through a link, never a path), for the window's chart palette;
+  the exports read the same file. The window works the colours out again when the page is read again with a different
+  copy and on a theme switch; neither asks for a number again. Without a copy the charts use the host theme's colours
+  (KI-410, KI-423).
+
+#### The Export menu
+
+- **Where it is.** The full-screen page has an **Export** button in the bar (icon only on a page narrower than
+  1,240 px, so the bar stays on one line). The rail has the same rows at the end of ⋯. A phone has one row,
+  **Export**, switched off with "Exports save a file on the computer that runs OpenChamber."
+- **Rows.** Download CSV (one row per dataset, named when there is more than one), Snapshot (one HTML file), Picture
+  and PDF of the dashboard, the story's pictures and PDF when the page has a story, and Export ZIP. Picture and PDF
+  rows are off, with their reason, when no browser is set. While an export of the page runs, every row is off and the
+  menu says so. A long dataset name wraps in its row.
+- **A page that can't be drawn.** While `data.json` can't be read (half written, too big, a link), every row but
+  Export ZIP is off and the menu's top line says so. The service refuses those exports too, so an empty file is never
+  saved. A page with no `data.json` yet is the same, and the top line reads "The agent hasn't laid out this page yet."
+  When the file itself can't be opened, the ZIP is refused as well, with the file's name.
+- **A page with nothing laid out.** A new page, or one with sources and no visible part (a filter doesn't count), has
+  nothing to draw: the snapshot, picture and PDF rows are off, the story's too, and the top line reads "Nothing is laid
+  out on this page yet, so there is no snapshot, picture or PDF to save." The service refuses them with the same
+  sentence, when the export is asked for and again when it runs. Download CSV stays on for each source, and so does
+  Export ZIP.
+- **The sentence.** The menu's last line is "This file contains your data.", kept in view while the rows scroll.
+- **What happens next.** Every kind but the ZIP is a job with the same notice a design's pictures have: progress and
+  Cancel, then the saved file with Show in folder, or what went wrong with Export again. A cancelled export leaves no
+  file. The ZIP is written at once and gets an "Export saved" notice that repeats the sentence.
+- **Steps.** Every way out is two: open Export (or ⋯), pick the row.
+
+### In chat: the DataCard block
+
+The agent can show one part of a data page in its reply with `DataCard("<slug>", "<part id>")`: the part's picture
+(drawn by the same route that draws embeds, `GET /data/:slug/parts/:part/picture`), "As of <date, time>" in the data
+page's own wording, and **Open**, which opens the data page in the rail. It follows the page live (one read for a
+burst of changes, no timer), says plainly when the numbers are stale, the source failed or the service is down, and
+a part or page that is gone shows one sentence and no buttons. Details: [Chat blocks](chat-blocks.md#datacard).
+
 ### Where it lives
 
 `src/service/routes/data.ts`, `src/service/data/` (`service.ts`, `page.ts`, `sources.ts`, `live.ts`, `key.ts`,
-`files.ts`, `part-picture.ts`, `check.ts`, `check-adapter.ts`, `adapter.ts`, `data-read.ts`), `src/service/staged-uploads.ts`,
+`files.ts`, `part-picture.ts`, `check.ts`, `check-adapter.ts`, `adapter.ts`, `data-read.ts`, and the ways out in
+`export-kinds.ts`, `export-view.ts`, `export-zip.ts`, `system-copy.ts`), `src/shared/data/csv-write.ts`, `src/service/staged-uploads.ts`,
 `src/shared/data/sniff.ts`, `src/shared/data/source-names.ts`, `src/shared/data/part-picture-svg.ts`, and the guest
 fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/` and `test/guest/fake-data.test.ts`.

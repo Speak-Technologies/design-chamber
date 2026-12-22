@@ -49,6 +49,7 @@ import { feed, store } from '../guest.ts';
 import { createWallContext, late, postMode } from './wall-context.ts';
 import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
 import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
+import { createLinkCards } from './link-card.ts';
 import { arrangeSurface } from '../model/arrange-model.ts';
 import { currentDevice } from '../components/device.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
@@ -310,7 +311,9 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const arrange = pageMode
     ? null
     : createArrangeController(ctx, { camera, boards, popovers, hit, reorder }, arrangeSurface({ compact: options.compact, phone: currentDevice().form === 'phone', kind: initialDetail.design.kind, present: ctx.present }) === 'edit');
-  const notes = arrange === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, onLink: options.onExternal });
+  // Its keys go to the input controller made just below; a card's page can only send one long after.
+  const links = arrange === null ? null : createLinkCards(ctx, camera, (key, shift) => void inputController.shortcut(key, shift));
+  const notes = arrange === null || links === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, links, onLink: options.onExternal });
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);
   // Play from here (WP-C6): a link to a screen of the open wall moves the camera to its board (the full-screen wall only).
@@ -391,6 +394,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         postMode(ctx, board);
         board.compare?.post({ type: 'set-mode', mode: covered ? 'edit' : 'play' });
       }
+      links?.sync();
     },
     setHiddenViewports: (ids) => {
       if (pageMode) return;
@@ -602,6 +606,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       cancelAnimationFrame(previewFrame);
       setSlotTokens(options.slug, []);
       notes?.dispose();
+      links?.dispose();
       arrange?.dispose();
       reorder.dispose();
       popovers.close();

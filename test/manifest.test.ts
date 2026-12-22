@@ -62,8 +62,14 @@ test('the manifest carries every SDK 2.7 key, so users approve once', () => {
   assert.equal(contributes.opencodePlugin, 'dist/plugin');
   assert.deepEqual(contributes.mentions, { label: 'Designs' });
   assert.deepEqual(contributes.tools?.map((tool) => tool.match), ['design_check', 'design_look', 'design_list', 'design_read']);
-  assert.deepEqual(contributes.blocks?.map((block) => block.name), ['DesignCard', 'DirectionPick', 'SystemAsk']);
-  assert.deepEqual(contributes.blocks?.map((block) => block.entry), ['dist/blocks/index.html', 'dist/blocks/index.html', 'dist/blocks/index.html']);
+  assert.deepEqual(contributes.blocks?.map((block) => block.name), ['DesignCard', 'DirectionPick', 'SystemAsk', 'DataCard']);
+  assert.deepEqual(contributes.blocks?.map((block) => block.entry), ['dist/blocks/index.html', 'dist/blocks/index.html', 'dist/blocks/index.html', 'dist/blocks/index.html']);
+  // The fourth and last block slot (Phase 4 PR 7, T0-7): a data part, shown in the shared block frame.
+  assert.equal(contributes.blocks?.length, GUEST_BLOCKS_MAX);
+  const dataCard = contributes.blocks?.find((block) => block.name === 'DataCard');
+  assert.deepEqual(dataCard?.args, ['slug', 'part']);
+  assert.equal(dataCard?.answers, undefined);
+  assert.ok((dataCard?.description.length ?? 0) > 0 && (dataCard?.description.length ?? 0) <= GUEST_BLOCK_DESCRIPTION_MAX);
   assert.equal(contributes.blocks?.find((block) => block.name === 'DirectionPick')?.answers, true);
   assert.equal(contributes.blocks?.find((block) => block.name === 'DesignCard')?.answers, undefined);
 });

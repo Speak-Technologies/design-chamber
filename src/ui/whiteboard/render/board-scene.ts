@@ -14,6 +14,7 @@ import { sampleCubic } from '../../../shared/board/scene/shapes.ts';
 import { placeMissing } from '../../../shared/board/placement.ts';
 import type { BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import { unionBox, type Box, type Point } from '../../model/board/geometry.ts';
+import { mapGeometry } from '../../model/board/mindmap/geometry.ts';
 import type { HitShape } from '../../model/board/view-items.ts';
 import { buildMapItem } from '../mindmap/map-scene.ts';
 import type { ItemScene, SceneContext, ScenePort } from './scene-port.ts';
@@ -140,7 +141,14 @@ export type BoardScene = ScenePort & {
   cacheSize: () => number;
 };
 
-export const createBoardScene = (): BoardScene => {
+export type BoardSceneOptions = {
+  /** A timer widget's countdown on this computer (view state, never the file). */
+  timer?: ItemContext['timer'];
+  /** What a data part shows now (view state, never the file). */
+  part?: ItemContext['part'];
+};
+
+export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene => {
   const textCache = new Map<string, TextLayout>();
   /** The page `place` last answered for, with placement applied, and the router made for it. */
   let placed: BoardPage | null = null;
@@ -149,7 +157,8 @@ export const createBoardScene = (): BoardScene => {
 
   const route = (): ItemContext['route'] => {
     if (placed === null) return undefined;
-    router ??= createRouter(placed);
+    // A map's stored place is its central topic; lines go to, and around, the box it is drawn in (as the exports draw it).
+    router ??= createRouter({ ...placed, items: placed.items.map((item) => (item.type === 'mindmap' ? { ...item, ...mapGeometry(item).bounds } : item)) });
     return router;
   };
 
@@ -173,6 +182,9 @@ export const createBoardScene = (): BoardScene => {
         look: ctx.look,
         frameOf: (id) => ctx.frameOf(id),
         textCache,
+        items: () => placed?.items ?? [],
+        ...(options.timer !== undefined ? { timer: options.timer } : {}),
+        ...(options.part !== undefined ? { part: options.part } : {}),
         // A drag draws connectors the cheap way; the route is found again when the item lands.
         ...(ctx.live === true ? {} : { route: route() }),
       };

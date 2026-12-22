@@ -138,7 +138,8 @@ export const run = async (helpers) => {
     const swap = await p.guest(`const out = []; for (const s of win.__swap) { if (!out.length || out.at(-1).s !== s) out.push({ s, n: 1 }); else out.at(-1).n += 1; } return out.map((o) => o.s + ' x' + o.n).join(', ')`);
     console.log(`  ${tag}: frames of the move, at the stage's centre: ${swap}`);
     check(!swap.includes('placeholder'), `${tag}: no frame of the move shows a loading panel`);
-    check(await p.guest(`return doc.querySelectorAll('.dc-present .dc-board[data-present=spare]').length`) <= (phone ? 1 : 2), `${tag}: at most ${phone ? 1 : 2} screens wait loaded beside the stage`);
+    // The next and the previous screen, never more (presentPreloadCount); a phone's live budget is 4, so it keeps both too.
+    check(await p.guest(`return doc.querySelectorAll('.dc-present .dc-board[data-present=spare]').length`) <= 2, `${tag}: at most 2 screens wait loaded beside the stage`);
     await p.shot(`${tag}-2-next`);
     await stageKey('Home');
     await checkSoon(async () => (await counter()) === '1 / 3', `${tag}: Home goes back to the first`);

@@ -872,3 +872,112 @@ body {
     transition: none;
   }
 }
+
+/* ------------------------------------------------------------------ DataCard */
+
+/* One part of a data page: its picture (the service draws it at the size the card asked for, so the box keeps that
+   shape before and after it arrives), then how old it is and Open. The picture never grows past 520 by 200 px. */
+.dcb-data {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  /* The widest picture (PICTURE_WIDTH_MAX) plus the card's padding and 1px border on each side. */
+  max-width: calc(520px + 2 * (var(--dc-s3) + 1px));
+}
+
+.dcb-data-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  /* The whole card, so the gap either side is the same. The picture is asked for in steps of 40 px and is a drawing, so
+     it stretches the last few pixels cleanly. */
+  width: 100%;
+  aspect-ratio: var(--dcb-ratio, 2 / 1);
+  /* PICTURE_HEIGHT_MAX: a wider box than the picture asked for must not make it taller than a chat card. */
+  max-height: 200px;
+  overflow: hidden;
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-muted-surface);
+  color: var(--oc-muted);
+}
+
+.dcb-data-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dcb-data-pic[data-state='empty'] {
+  min-height: 3rem;
+}
+
+.dcb-data-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2) var(--dc-s3);
+}
+
+.dcb-data-meta {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+
+.dcb-data-asof {
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+
+.dcb-data-note {
+  color: var(--oc-warning-text);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.dcb-data .dcb-action .oc-sdk-btn[data-emphasis='primary'] {
+  background: var(--oc-primary);
+  background-image: none;
+  color: var(--oc-primary-fg);
+  border-color: var(--oc-primary);
+}
+.dcb-data .dcb-action .oc-sdk-btn[data-emphasis='primary']:hover {
+  background: color-mix(in srgb, var(--oc-primary) 88%, var(--oc-fg));
+}
+.dcb-data .dcb-action .oc-sdk-btn[data-emphasis='primary']:active {
+  background: color-mix(in srgb, var(--oc-primary) 80%, var(--oc-fg));
+}
+.dcb-data .dcb-action .oc-sdk-btn[data-emphasis='primary']:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--oc-bg), 0 0 0 4px color-mix(in srgb, var(--oc-primary) 55%, transparent);
+}
+.dcb-data .dcb-action .oc-sdk-btn[data-emphasis='primary'] .oc-sdk-spinner-ring {
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+}
+
+.dcb-data .dcb-skel[data-size='line'] {
+  width: 45%;
+}
+
+@media (pointer: coarse) {
+  .dcb-data .oc-sdk-btn {
+    min-height: 44px;
+  }
+}
+
+/* Windows high contrast: the skeleton bars and the note take system colours (borders already do). */
+@media (forced-colors: active) {
+  .dcb-data .dcb-skel {
+    border: 1px solid GrayText;
+    background: Canvas;
+  }
+  .dcb-data-note {
+    color: CanvasText;
+  }
+}

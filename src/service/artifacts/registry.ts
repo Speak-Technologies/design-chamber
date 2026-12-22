@@ -58,7 +58,7 @@ export type CheckAdapter = {
  * A trusted render: the document, its size in CSS px, and optionally the device pixels per CSS px (1 or 2; absent 1)
  * and the colour scheme the browser emulates (absent light). Data AD-D24 draws beside-chat pictures at scale 2.
  */
-export type TrustedRender = { html: string; width: number; height: number; scale?: 1 | 2; scheme?: 'light' | 'dark' };
+export type TrustedRender = { html: string; width: number; height: number; scale?: 1 | 2; scheme?: 'light' | 'dark'; /** Data pages whose parts it shows (a whiteboard), so a thumbnail is drawn again when one changes. */ dataPages?: string[] };
 
 /** One `artifact-json` type's service side (§A.4). Every read is bounded; nothing here may follow a link out. */
 export type ArtifactAdapter = {

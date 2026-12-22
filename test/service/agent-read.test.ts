@@ -265,6 +265,31 @@ test('a check PNG that is a link is not printed', async (t) => {
   assert.deepEqual(result.answer.check.pngs.map((png) => path.basename(png)), ['real.png']);
 });
 
+test('dc list: every item is listed with its type, as the library reads it, and nothing is written', async (t) => {
+  const { tmp, root, dataDir } = await setup(t);
+  const contract = (type: string, title: string): object => ({ schema: 'design-chamber/artifact@1', type, title, updated: '2026-11-27T12:00:00.000Z' });
+  await tmp.writeDesign('designs/retro', { 'artifact.json': contract('whiteboard', 'Sprint retro') });
+  await tmp.writeDesign('designs/sales', { 'artifact.json': contract('data', 'Weekly sales') });
+  await tmp.writeDesign('designs/holo', { 'artifact.json': contract('hologram', 'From later') });
+  await tmp.writeDesign('designs/half', { 'artifact.json': '{"schema":' });
+  await tmp.writeDesign('designs/plain', { 'readme.txt': 'not an item' });
+
+  const all = await list(root, dataDir);
+  assert.deepEqual(all.rows.map((row) => row.slug).sort(), ['half', 'holo', 'pricing-page', 'retro', 'sales']);
+  assert.equal(all.total, 5);
+  const text = formatListText(all);
+  assert.match(text, /^- retro · whiteboard · "Sprint retro" · updated /m);
+  assert.match(text, /^- sales · data · "Weekly sales" · updated /m);
+  assert.match(text, /^- holo · hologram · "From later" · made with a newer Design Chamber$/m);
+  assert.match(text, /^- half · artifact\.json can't be read right now \(it may be half-written\)$/m);
+  await assert.rejects(stat(tmp.at('designs/retro/.chamber')), 'listing writes nothing into an item');
+
+  // The kind filter still means pages or canvases; text still matches a title.
+  assert.deepEqual((await list(root, dataDir, { kind: 'canvas' })).rows.map((row) => row.slug), ['pricing-page']);
+  assert.deepEqual((await list(root, dataDir, { text: 'sales' })).rows.map((row) => row.slug), ['sales']);
+  assert.deepEqual((await list(root, dataDir, { text: 'retro' })).rows.map((row) => row.slug), ['retro']);
+});
+
 test('dc list: newest first, filters by project, kind and text, and lists a damaged design by its folder name', async (t) => {
   const { tmp, root, dataDir } = await setup(t);
   await tmp.writeDesign('designs/landing', { 'design.json': design('Landing page', { kind: 'page', updated: '2026-11-27T11:00:00.000Z', projectDirectory: '/home/u/code/site' }), 'index.html': '<h1>x</h1>' });

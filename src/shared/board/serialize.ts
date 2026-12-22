@@ -24,7 +24,7 @@ const TYPE_KEYS: Readonly<Record<string, readonly string[]>> = {
   shape: ['shape', 'fill', 'color', 'line', 'text', 'align', 'valign', 'textSize'],
   section: ['title', 'color', 'preset', 'arrange', 'hidden'],
   group: [],
-  connector: ['from', 'to', 'route', 'heads', 'line', 'label', 'labelAt'],
+  connector: ['from', 'to', 'route', 'heads', 'line', 'label', 'labelAt', 'lane'],
   mindmap: ['layout', 'free', 'branchStyle', 'topicShape', 'root'],
   image: ['src', 'alt', 'crop', 'radius', 'frame', 'flipX', 'flipY'],
   video: ['src', 'alt', 'poster', 'loop', 'trim'],
@@ -35,8 +35,9 @@ const TYPE_KEYS: Readonly<Record<string, readonly string[]>> = {
   dot: ['color', 'initials'],
   linkcard: ['design', 'url'],
   illustration: ['layers'],
-  widget: ['widget'],
+  widget: ['widget', 'title', 'section', 'countColor', 'tasks', 'seconds'],
   embed: ['src', 'snapshot'],
+  'data-part': ['ref'],
 };
 
 /** The fixed key order of an item of `type`: base keys, the type's keys, then lock, by and link. */

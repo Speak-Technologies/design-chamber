@@ -99,12 +99,13 @@ New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 `free-canvas-perf.mjs` (80 boards and 500 notes; frame times printed).
 
 ## Notes, stickies, sections and arrows
-These are drawn on the wall as part of it (they are never design frames and never run anything). On the full-screen page,
+These are drawn on the wall as part of it (they are never design frames and never run anything; link cards, below,
+are the exception). On the full-screen page,
 in Edit mode, on a canvas, they can be added and changed. The rail and a phone show them exactly as placed and change
 nothing: no Add button, no keys, no editor (the same rule as arranging boards).
 
-**Adding.** The **Add** button next to Tidy up opens a menu: note, sticky, section, arrow. The same four are on a
-right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
+**Adding.** The **Add** button next to Tidy up opens a menu: note, sticky, section, arrow (and a link card, below).
+The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
 **S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
 note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
 
@@ -156,6 +157,56 @@ Flow, from an open canvas: add a note: N (1), type (2), Ctrl or ⌘+Enter (3). D
 **Arrow** (2), click the board (3). Undo any of it: **Undo** on the notice or Ctrl or ⌘+Z (1).
 
 Screens: `test/ui/visual/scenarios/free-canvas-notes.mjs`; the 500-note timing is `free-canvas-perf.mjs`.
+
+## Link cards
+A card on a canvas that shows another design from the same designs folder. It can only point at a page or a canvas
+there. There are no web address cards.
+
+**Adding** (full-screen page, Edit mode): **Add** (or a right-click on empty wall), **Add link card…**, then pick a
+design (the search matches titles and folder names). The card lands in the middle of the view, or at the pointer, and
+is selected. A canvas holds up to 50 cards.
+
+**What it shows.** A title bar with the design's name, Page or Canvas, and **Open**. A page runs inside the card in the
+same frame boards use (`sandbox="allow-scripts"`, never `allow-same-origin`, with the frame's CSP), laid out at the
+page's first size (a 1280 wide laptop if it lists none) and scaled to fit. A link inside it goes nowhere and nothing
+it saves is kept: the only things heard from it are Ctrl+wheel and the canvas keys (zoom, Fit, Esc), in Play or an old
+version, so the canvas zooms over a card as it does over a board. It runs only while the card is at least 160 px wide on screen and
+in view, and only a few at a time (a quarter of the board budget, at least one); otherwise the card shows the design's
+picture. A canvas always shows its picture, so a card never draws a wall inside a wall: two designs that link to each
+other stop after one level. In Edit mode a press selects the card; in Play mode the page inside can be used.
+
+**Opening.** **Open** on the title bar or the toolbar, a double-click, or Enter on the card. The rail and a phone show
+cards and open them, and change nothing. Back from the design goes to the designs list.
+
+**Changing.** A card is changed like a note: drag to move, drag a corner to resize, the arrow keys, Lock, Delete or
+**Remove card**, arrows to and from it, sections, **Undo**.
+
+**When there's nothing to show** the card says why: "Loading…", "Waiting for the agent." (nothing written yet), "This
+design isn’t there any more." (with **Remove card** where the wall can be changed), "A card can only show a page or a
+canvas.", "This design didn’t load." or "Couldn’t load your designs." (both with **Try again**).
+
+**By hand.** A card is an entry under `notes` in the design's `layout.json`:
+
+```json
+{
+  "schema": "design-chamber/layout@1",
+  "notes": [
+    { "id": "link-1", "kind": "link", "wall": "main", "x": 0, "y": -700, "w": 640, "h": 480, "target": "pricing-page" }
+  ]
+}
+```
+
+`target` is the other design's folder name. `wall` is the wall's id (`main` for the first wall), and `x`, `y`, `w`, `h`
+are canvas pixels. A card whose `target` isn't a folder name is ignored with a warning. `design.json` notes can't be
+link cards. `layout.json` is Design Chamber's own file, so `design_check` warns when it isn't in the form Design
+Chamber writes.
+
+**In pictures.** The whole wall export draws each card with the design's name and its thumbnail as it stands (the
+design is never rendered or run for it): the name alone when there's no thumbnail yet, and the card's own sentence when
+the design is gone or isn't a page or canvas. A card on a data page or a whiteboard is headed with that item's title,
+as on the wall. The check picture draws a box that names the target's folder.
+
+Screens: `test/ui/visual/scenarios/link-cards.mjs`; rules: `test/ui/link-card-model.test.ts`.
 
 ## Where the arrangement lives
 In `layout.json` in the design folder, next to `design.json`. Only Design Chamber writes it, and it always writes

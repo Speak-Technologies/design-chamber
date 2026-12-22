@@ -756,3 +756,23 @@ test('fake edits: malformed requests are refused with the pipeline\'s sentences'
     /too long to edit here/,
   );
 });
+
+test('store: a new picture for an item of another type reads the list again, so its card gets it', async () => {
+  const service = createFakeService();
+  let lists = 0;
+  const client = createServiceClient({
+    serviceRequest: (request) => {
+      if (request.path === '/designs') lists += 1;
+      return service.handle(request);
+    },
+  });
+  const store = createStore({ client });
+  await store.refreshDesigns();
+  const slug = store.getState().designs.data?.artifacts?.[0]?.slug ?? '';
+  assert.notEqual(slug, '');
+  await store.applyChanges({ reset: false, epoch: 'e', seq: 1, events: [{ seq: 1, slug, kind: 'thumb' }] });
+  assert.equal(lists, 2);
+  // A design's picture is read on its own, without the list.
+  await store.applyChanges({ reset: false, epoch: 'e', seq: 2, events: [{ seq: 2, slug: 'coffee-subscription', kind: 'thumb' }] });
+  assert.equal(lists, 2);
+});

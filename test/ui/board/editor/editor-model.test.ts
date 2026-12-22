@@ -533,3 +533,11 @@ test('the screen for a damaged board file says it in plain words', () => {
   assert.equal(screen?.text, 'The board file is damaged (line 20), so it can’t be opened.');
   assert.equal(stateScreenOf({ phase: 'invalid', message: 'This board’s file can’t be read: two items share the id st_1.', lastGood: null })?.text, 'This board’s file can’t be read: two items share the id st_1.', 'other reasons as they were');
 });
+
+test('Ctrl or Cmd+Enter is Present; Enter alone, with Shift, or while typing is not', () => {
+  assert.equal(editorKeyAction(key({ ctrl: true, key: 'Enter', code: 'Enter' })), 'present');
+  assert.equal(editorKeyAction(key({ mac: true, meta: true, key: 'Enter', code: 'Enter' })), 'present');
+  assert.equal(editorKeyAction(key({ key: 'Enter', code: 'Enter' })), null);
+  assert.equal(editorKeyAction(key({ ctrl: true, shift: true, key: 'Enter', code: 'Enter' })), null);
+  assert.equal(editorKeyAction(key({ ctrl: true, key: 'Enter', code: 'Enter', typing: true })), null);
+});

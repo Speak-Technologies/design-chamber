@@ -13,6 +13,7 @@ import {
   routeItems,
   routeObstacles,
   ROUTE_CURVE_SHARE,
+  ROUTE_LANE_STEP,
   ROUTE_OBSTACLE_GROWTH,
   ROUTE_OBSTACLES_MAX,
 } from '../../../src/shared/board/route.ts';
@@ -35,6 +36,36 @@ const crosses = (p: Point, q: Point, box: Box): boolean => {
 };
 const grown = (box: Box, by: number): Box => ({ x: box.x - by, y: box.y - by, w: box.w + by * 2, h: box.h + by * 2 });
 const orthogonal = (points: Point[]): boolean => points.every((p, i) => i === 0 || p.x === (points[i - 1] as Point).x || p.y === (points[i - 1] as Point).y);
+
+describe('lanes', () => {
+  const items = [shape('a', 0, 0), shape('wall', 40, 400, { w: 200, h: 200 }), shape('b', 0, 1000)];
+  const laned = (lane: unknown): Point[] => {
+    const only = pageOf(items);
+    return createRouter(only)({ ...connector({ item: 'a', side: 'right' }, { item: 'b', side: 'right' }, 'elbow'), ...(lane === undefined ? {} : { lane }) } as BoardItem, { x: 0, y: 0 }, { x: 0, y: 0 }).points;
+  };
+  const outermost = (points: readonly Point[]): number => Math.max(...points.map((p) => p.x));
+
+  test('each lane passes the shapes one step further out, still at right angles', () => {
+    for (let lane = 0; lane <= 7; lane += 1) {
+      const points = laned(lane);
+      assert.equal(outermost(points), 240 + ROUTE_OBSTACLE_GROWTH + lane * ROUTE_LANE_STEP, `lane ${lane}`);
+      assert.ok(orthogonal(points));
+      assert.deepEqual([points[0], points[points.length - 1]], [{ x: 100, y: 30 }, { x: 100, y: 1030 }]);
+    }
+  });
+
+  test('without a lane, or with one that is no lane, the line is the usual one; a huge one stops at the last lane', () => {
+    for (const lane of [undefined, 0, -3, Number.NaN, '2', null, {}]) assert.deepEqual(laned(lane), laned(0));
+    assert.deepEqual(laned(1e9), laned(7));
+  });
+
+  test('a lane wider than the room at an end still goes round the shape beside it', () => {
+    const near = [shape('a', 0, 0), shape('beside', 150, 0), shape('b', 400, 0)];
+    const map = routeItems(pageOf(near));
+    const { points } = routeConnector({ ...connector({ item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow'), lane: 5 } as unknown as BoardItem, map);
+    assert.ok(points.every((p, i) => i === 0 || !crosses(points[i - 1] as Point, p, { x: 150, y: 0, w: 100, h: 60 })));
+  });
+});
 
 describe('straight and curved', () => {
   test('a straight line between two boxes runs between their facing edges', () => {

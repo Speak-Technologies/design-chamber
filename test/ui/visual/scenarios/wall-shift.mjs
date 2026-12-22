@@ -29,7 +29,8 @@ export const run = async (helpers) => {
   // slide back up. zoom-during: a zoom while the edge slides down, and another while it slides back up.
   const cases = ['untouched', 'pan', 'zoom', 'pin', 'pan-during', 'zoom-during'];
 
-  // The side dock (Versions) beside the wall: its top edge slides with the wall's, the two within 1 px on every frame.
+  // The side dock (Versions) beside the wall: its top edge slides with the wall column's (the walls strip over the wall when
+  // there is one, else the wall itself), the two within 1 px on every frame.
   for (const theme of ['dark', 'light']) {
     const tag = `page-1400-${theme}-wall-shift-dock`;
     if (only && !only.test(tag)) continue;
@@ -45,7 +46,7 @@ export const run = async (helpers) => {
     check(await p.guest(`const dock = doc.querySelector('.dc-dock'); return !!dock && !dock.hidden && dock.getBoundingClientRect().width > 100`), `${tag}: the Versions dock is open beside the wall`);
     // Read at the end of each frame's resize pass, as below (an observer made after the app's own).
     const record = () =>
-      p.guest(`win.__dock = []; win.__dockFrame = 0; const wallEl = doc.querySelector('.dc-wall'); const dockEl = doc.querySelector('.dc-dock'); win.__dockSampler?.disconnect(); let first = true; win.__dockSampler = new win.ResizeObserver(() => { if (first) { first = false; return; } const sample = { frame: win.__dockFrame, wall: wallEl.getBoundingClientRect().top, dock: dockEl.getBoundingClientRect().top, bottom: dockEl.getBoundingClientRect().bottom }; const last = win.__dock[win.__dock.length - 1]; if (last && last.frame === sample.frame) win.__dock[win.__dock.length - 1] = sample; else win.__dock.push(sample); }); win.__dockSampler.observe(wallEl); const tick = () => win.requestAnimationFrame(() => { win.__dockFrame += 1; tick(); }); tick(); return true`);
+      p.guest(`win.__dock = []; win.__dockFrame = 0; const wallEl = doc.querySelector('.dc-wall'); const topEl = doc.querySelector('.dc-wall-strip:not([hidden])') ?? wallEl; const dockEl = doc.querySelector('.dc-dock'); win.__dockSampler?.disconnect(); let first = true; win.__dockSampler = new win.ResizeObserver(() => { if (first) { first = false; return; } const sample = { frame: win.__dockFrame, wall: topEl.getBoundingClientRect().top, dock: dockEl.getBoundingClientRect().top, bottom: dockEl.getBoundingClientRect().bottom }; const last = win.__dock[win.__dock.length - 1]; if (last && last.frame === sample.frame) win.__dock[win.__dock.length - 1] = sample; else win.__dock.push(sample); }); win.__dockSampler.observe(wallEl); const tick = () => win.requestAnimationFrame(() => { win.__dockFrame += 1; tick(); }); tick(); return true`);
     const judge = async (phase) => {
       const list = JSON.parse(await p.guest(`return JSON.stringify(win.__dock)`));
       const apart = Math.max(0, ...list.map((frame) => Math.abs(frame.dock - frame.wall)));
@@ -100,7 +101,7 @@ export const run = async (helpers) => {
       // gone, its resize observers not yet run), which is never on screen.
       const record = (ms) =>
         p.guest(
-          `win.__shift = []; win.__frame = 0; const t0 = performance.now(); const wallEl = doc.querySelector('.dc-wall'); const read = () => { const board = ${BOARD}; const sample = { frame: win.__frame, at: Math.round(performance.now() - t0), edge: wallEl.getBoundingClientRect().top, board: board ? board.getBoundingClientRect().top : null, text: (doc.querySelector('.dc-notices .oc-sdk-banner')?.textContent ?? '').slice(0, 12) }; const last = win.__shift[win.__shift.length - 1]; if (last && last.frame === sample.frame) win.__shift[win.__shift.length - 1] = sample; else win.__shift.push(sample); }; win.__sampler?.disconnect(); win.__watch?.disconnect(); win.__watch = new win.MutationObserver(() => { win.__dirty = true; }); win.__watch.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true }); let first = true; win.__sampler = new win.ResizeObserver(() => { if (first) { first = false; return; } read(); }); win.__sampler.observe(wallEl); const tick = () => win.requestAnimationFrame(() => { win.__frame += 1; const frame = win.__frame; win.__watch.takeRecords(); win.__dirty = false; win.setTimeout(() => { const changed = win.__dirty || win.__watch.takeRecords().length > 0; if (!changed && !win.__shift.some((s) => s.frame === frame)) read(); if (performance.now() - t0 < ${ms}) tick(); else { win.__sampler.disconnect(); win.__watch.disconnect(); } }, 0); }); tick(); return true`,
+          `win.__shift = []; win.__frame = 0; const t0 = performance.now(); const wallEl = doc.querySelector('.dc-wall'); const read = () => { const board = ${BOARD}; const barEl = doc.querySelector('.dc-wall-bar'); const sample = { frame: win.__frame, at: Math.round(performance.now() - t0), edge: wallEl.getBoundingClientRect().top, bar: barEl && barEl.getClientRects().length ? wallEl.getBoundingClientRect().top - barEl.getBoundingClientRect().bottom : null, board: board ? board.getBoundingClientRect().top : null, text: (doc.querySelector('.dc-notices .oc-sdk-banner')?.textContent ?? '').slice(0, 12) }; const last = win.__shift[win.__shift.length - 1]; if (last && last.frame === sample.frame) win.__shift[win.__shift.length - 1] = sample; else win.__shift.push(sample); }; win.__sampler?.disconnect(); win.__watch?.disconnect(); win.__watch = new win.MutationObserver(() => { win.__dirty = true; }); win.__watch.observe(doc.body, { subtree: true, childList: true, attributes: true, characterData: true }); let first = true; win.__sampler = new win.ResizeObserver(() => { if (first) { first = false; return; } read(); }); win.__sampler.observe(wallEl); const tick = () => win.requestAnimationFrame(() => { win.__frame += 1; const frame = win.__frame; win.__watch.takeRecords(); win.__dirty = false; win.setTimeout(() => { const changed = win.__dirty || win.__watch.takeRecords().length > 0; if (!changed && !win.__shift.some((s) => s.frame === frame)) read(); if (performance.now() - t0 < ${ms}) tick(); else { win.__sampler.disconnect(); win.__watch.disconnect(); } }, 0); }); tick(); return true`,
         );
       const frames = async () => JSON.parse(await p.guest(`return JSON.stringify(win.__shift)`));
       const wall = await rect(`doc.querySelector('.dc-wall')`);
@@ -133,6 +134,10 @@ export const run = async (helpers) => {
         if (worst > 1) console.log(`  ${tag} ${phase}: frames around it (ms: edge / board): ${boards.slice(Math.max(0, off.indexOf(worst) - 4), off.indexOf(worst) + 5).map((f) => `${f.at}: ${f.edge.toFixed(1)} / ${f.board.toFixed(1)}`).join(', ')}`);
         check(boards.length >= 10, `${tag} ${phase}: a board was on the wall on every sampled frame (${boards.length})`);
         check(worst <= 1, `${tag} ${phase}: no board is more than 1 px from its place on any frame (${worst.toFixed(2)} px)`);
+        // The walls bar (tabs on the page, the Wall row on the rail) stays on the wall's edge as it slides.
+        const gaps = list.filter((frame) => frame.bar !== null).map((frame) => frame.bar);
+        const drift = gaps.length === 0 ? 0 : Math.max(...gaps) - Math.min(...gaps);
+        check((kind === 'phone' || gaps.length > 0) && drift <= 1, `${tag} ${phase}: the walls bar slides with the wall's edge (${gaps.length} frames, ${drift.toFixed(2)} px apart at most)`);
         judgeEdge(phase, list, from, to);
       };
       /** After a gesture made while the edge slid: the board is where the gesture alone puts it. */

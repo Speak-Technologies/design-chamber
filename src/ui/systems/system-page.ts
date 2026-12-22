@@ -99,6 +99,7 @@ import { mountSystemScreens, type ScreensHandle } from './system-screens.ts';
 import { mountSystemBuild, type SystemBuildHandle } from './system-build.ts';
 import { renderSection, type SectionContext } from './section-panel.ts';
 import { createSystemRestore, mountSystemVersions, type SystemRestore, type SystemVersionsHandle } from './system-versions.ts';
+import { foldBlock } from '../components/motion.ts';
 
 export type SystemPageOptions = {
   id: string;
@@ -174,6 +175,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   let viewing: Viewing | null = null;
   let renaming = false;
   let askingNote = false;
+  /** The "needs work" box, kept while it is open: a repaint (the agent's change, a failed send) keeps its words and caret. */
+  let noteBox: { section: SystemSection; el: HTMLTextAreaElement } | null = null;
   let reviewBusy = false;
   let phoneView: PhoneView = 'board';
   /** The stage shows the specimen board or the system's screens (T13). */
@@ -1334,8 +1337,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     header.append(back, main, tools);
   }
 
+  /** `data-notice` says which notice it is across repaints (components/notices.ts). */
+  const named = (name: string, node: HTMLElement): HTMLElement => {
+    node.dataset.notice = name;
+    return node;
+  };
   const bannerOf = (spec: BannerSpec): HTMLElement =>
-    banner({ tone: spec.tone, title: spec.title, body: spec.body, ...(spec.action ? { action: { label: spec.action.label, onClick: () => bannerAction((spec.action as { id: BannerActionId }).id) } } : {}) });
+    named(spec.id, banner({ tone: spec.tone, title: spec.title, body: spec.body, ...(spec.action ? { action: { label: spec.action.label, onClick: () => bannerAction((spec.action as { id: BannerActionId }).id) } } : {}) }));
 
   function paintStatic(): void {
     const nodes: HTMLElement[] = [];
@@ -1346,19 +1354,29 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       const more = stack.more;
       nodes.push(...shown.map(bannerOf));
       if (more.length > 0) {
+        const rest = h('div', { class: 'dc-banner-more-body', id: 'dc-banner-more-body', hidden: !moreBanners }, ...more.map(bannerOf));
         const toggle = h(
           'button',
-          { type: 'button', class: 'dc-banner-more-toggle', 'aria-expanded': String(moreBanners), 'aria-controls': 'dc-banner-more-body', onClick: () => { moreBanners = !moreBanners; paintStatic(); } },
+          {
+            type: 'button',
+            class: 'dc-banner-more-toggle',
+            'aria-expanded': String(moreBanners),
+            'aria-controls': 'dc-banner-more-body',
+            onClick: () => {
+              moreBanners = !moreBanners;
+              toggle.setAttribute('aria-expanded', String(moreBanners));
+              foldBlock(rest, moreBanners);
+            },
+          },
           h('span', { class: 'dc-banner-more-chev', 'aria-hidden': 'true' }),
           `+${more.length} more`,
         );
-        const rest = h('div', { class: 'dc-banner-more-body', id: 'dc-banner-more-body', hidden: !moreBanners }, ...more.map(bannerOf));
-        nodes.push(h('div', { class: 'dc-banner-more' }, toggle, rest));
+        nodes.push(named('more', h('div', { class: 'dc-banner-more' }, toggle, rest)));
       }
-      if (!detail.unreadable && detail.problems.length > 0) nodes.push(banner({ tone: 'warning', title: `${plural(detail.problems.length, 'entry', 'entries')} couldn’t be read`, body: detail.problems.slice(0, 3).map((problem) => problem.message).join(' ') }));
+      if (!detail.unreadable && detail.problems.length > 0) nodes.push(named('problems', banner({ tone: 'warning', title: `${plural(detail.problems.length, 'entry', 'entries')} couldn’t be read`, body: detail.problems.slice(0, 3).map((problem) => problem.message).join(' ') })));
     }
     if (viewing) {
-      nodes.push(banner({ tone: 'info', title: viewingBanner(viewing.n, viewing.compare), body: OLD_VERSION_SENTENCE, action: { label: 'Back to current', onClick: () => setViewing(null) } }));
+      nodes.push(named('viewing', banner({ tone: 'info', title: viewingBanner(viewing.n, viewing.compare), body: OLD_VERSION_SENTENCE, action: { label: 'Back to current', onClick: () => setViewing(null) } })));
     }
     notices.setStatic(nodes);
   }
@@ -1525,7 +1543,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   function paintPanel(): void {
     paintStage();
     const scrollTop = panelScroll.scrollTop;
-    const focused = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement.dataset.focusKey : undefined;
+    const active = document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement : null;
+    const focused = active?.dataset.focusKey;
+    // A name field comes back as a new or re-attached node: the caret is put back where it was.
+    const caret = active instanceof HTMLInputElement && active.selectionStart !== null ? { from: active.selectionStart, to: active.selectionEnd ?? active.selectionStart } : null;
     panelScroll.replaceChildren();
     el.dataset.state = load;
     if (load === 'loading') {
@@ -1590,13 +1611,19 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       }
     }
     panelScroll.scrollTop = scrollTop;
-    if (focused) panelScroll.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`)?.focus();
+    if (focused) {
+      const target = panelScroll.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focused)}"]`);
+      target?.focus();
+      if (caret !== null && target instanceof HTMLInputElement && target.selectionStart !== null) target.setSelectionRange(caret.from, caret.to);
+    }
     boardComments.el.hidden = load !== 'ready' || detail === null || buildingEl.hidden === false;
     boardComments.sync();
     paintFoot();
   }
 
   function paintFoot(): void {
+    const noteHadFocus = noteBox !== null && document.activeElement === noteBox.el;
+    if (!askingNote) noteBox = null;
     panelFoot.replaceChildren();
     if (load !== 'ready' || !detail) return;
     if (dirty() && !compact) {
@@ -1632,7 +1659,9 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     }
     const disabled = reviewBusy || viewing !== null;
     if (askingNote) {
-      const note = h('textarea', { class: 'oc-sdk-input dc-syspg-note', rows: 3, 'aria-label': `What needs work in ${sectionLabel(section)}?`, placeholder: 'What needs work? (optional)', maxlength: 500 });
+      const kept = noteBox?.section === section ? noteBox.el : null;
+      const note = kept ?? h('textarea', { class: 'oc-sdk-input dc-syspg-note', rows: 3, 'aria-label': `What needs work in ${sectionLabel(section)}?`, placeholder: 'What needs work? (optional)', maxlength: 500 });
+      noteBox = { section, el: note };
       panelFoot.append(
         h(
           'div',
@@ -1647,7 +1676,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           ),
         ),
       );
-      note.focus();
+      if (kept === null || noteHadFocus) note.focus();
       return;
     }
     const actions = foot.actions.map((action) =>

@@ -17,7 +17,7 @@
 
 import { randomBytes } from 'node:crypto';
 
-import type { ExportJobBody, ExportJobView, ExportKind, ExportPlanBody, ExportPlanResponse } from '../../shared/api.ts';
+import { BOARD_EXPORT_KINDS, DATA_EXPORT_KINDS, type BoardExportKind, type DataExportKind, type ExportJobBody, type ExportJobView, type ExportKind, type ExportPlanBody, type ExportPlanResponse } from '../../shared/api.ts';
 import { EXPORT_JOB_BUDGET_MS, EXPORT_JOB_ID_PATTERN, EXPORT_JOBS_KEPT_MS, EXPORT_JOBS_QUEUED_MAX } from '../../shared/limits.ts';
 import type { ChangeHub, Logger } from '../context.ts';
 import { ApiError } from '../http.ts';
@@ -32,6 +32,8 @@ export const NOTHING_RENDERED_SENTENCE = 'Nothing could be rendered. Run Check t
 export const FILE_TOO_LARGE_SENTENCE = 'This export would be over 500 MB. Export fewer screens or use 1x.';
 export const UNEXPECTED_SENTENCE = "The export stopped because something went wrong. Try again, and if it keeps happening, run Check.";
 export const NOT_AVAILABLE_SENTENCE = "This kind of export isn't available in this version of Design Chamber yet.";
+/** What a board or data kind answers until the package that builds it registers its handler (C23). */
+export const NOT_BUILT_YET_SENTENCE = 'Not built yet.';
 
 /** A job failed with a sentence the notice shows as it is. `code` goes to the log. */
 export class JobFailed extends Error {
@@ -76,6 +78,28 @@ export type ExportKindHandler = {
   prepare: (body: ExportJobBody) => Promise<PreparedJob>;
   /** `POST /designs/:slug/export-plan` for this kind; absent for kinds that have no plan route. */
   plan?: (body: ExportPlanBody) => Promise<ExportPlanResponse>;
+  /** A placeholder from `notBuiltKinds`: the package that builds the kind replaces it with `register`. */
+  notBuilt?: true;
+};
+
+/** The whiteboard and data kinds typed since Phase 4 PR 3 and PR 4 (C23), in the dispatch table from PR 7 on. */
+export type WaysOutKind = BoardExportKind | DataExportKind;
+export const WAYS_OUT_KINDS: readonly WaysOutKind[] = Object.freeze([...BOARD_EXPORT_KINDS, ...DATA_EXPORT_KINDS]);
+
+/**
+ * One dispatch entry for each board and data kind. Each refuses with "Not built yet." before anything is read or
+ * written; the work package that builds a kind (W6, D8) registers its own handler over its entry, so the table
+ * always names every kind this build can be asked for.
+ */
+export const notBuiltKinds = (): Record<WaysOutKind, ExportKindHandler> => {
+  const entry: ExportKindHandler = {
+    lane: 'export',
+    prepare: async () => {
+      throw new ApiError('internal', NOT_BUILT_YET_SENTENCE);
+    },
+    notBuilt: true,
+  };
+  return Object.fromEntries(WAYS_OUT_KINDS.map((kind) => [kind, entry])) as Record<WaysOutKind, ExportKindHandler>;
 };
 
 export type ExportJobsDeps = {
@@ -315,7 +339,7 @@ export const createExportJobs = (deps: ExportJobsDeps): ExportJobs => {
     },
 
     register: (kind, handler) => {
-      if (handlers.has(kind)) throw new Error(`An export handler for "${kind}" is already registered.`);
+      if (handlers.get(kind)?.notBuilt !== true && handlers.has(kind)) throw new Error(`An export handler for "${kind}" is already registered.`);
       handlers.set(kind, handler);
     },
   };

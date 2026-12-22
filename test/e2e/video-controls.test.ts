@@ -270,10 +270,18 @@ test('video e2e: in Present the stage keeps its keys and its page while the play
     await sleep(300);
 
     // 1. After a mouse press on play and on pause, the arrows and Esc are the stage's again.
+    const focusLeft = async (): Promise<boolean> => (await stage.ask(`window.longest = document.activeElement instanceof HTMLVideoElement ? 0 : 1`)).longest === 1;
+    const waitForFocusLeft = async (): Promise<void> => {
+      const deadline = Date.now() + 5_000;
+      while (!(await focusLeft())) {
+        if (Date.now() > deadline) assert.fail('the video kept the focus for 5 s');
+        await sleep(40);
+      }
+    };
     for (const paused of [false, true]) {
       await stage.click(44, 180);
       await stage.until(paused ? 'it stops' : 'it plays', (answer) => answer.videos.plain?.paused === paused);
-      await sleep(150);
+      await waitForFocusLeft();
       const from = (await stage.log()).length;
       await press('ArrowRight', 39);
       await press('Escape', 27);

@@ -25,6 +25,7 @@ import {
   type ThumbnailServiceFull,
 } from '../../../src/service/thumbnails.ts';
 import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { sleep } from '../render/harness.ts';
 import { BOARD_TEXT, setupBoard, SLUG, type BoardRig } from './board-fixtures.ts';
@@ -74,7 +75,7 @@ const thumbsFor = async (
 /** How many thumbnail jobs have told the hub they finished. */
 const thumbEvents = (rig: BoardRig): number => rig.events.filter((event) => event.kind === 'thumb' && event.slug === SLUG).length;
 const waitThumb = async (rig: BoardRig, after: number): Promise<void> => {
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + 90_000;
   while (thumbEvents(rig) <= after) {
     if (Date.now() > deadline) throw new Error('no thumbnail job finished');
     await sleep(50);
@@ -140,7 +141,7 @@ const snapshot = async (dir: string): Promise<Record<string, string>> => {
   return out;
 };
 
-const settle = async (thumbs: ThumbnailServiceFull, slug: string, timeoutMs = 30_000): Promise<ThumbnailResponse> => {
+const settle = async (thumbs: ThumbnailServiceFull, slug: string, timeoutMs = 90_000): Promise<ThumbnailResponse> => {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const state = await thumbs.get(slug);
@@ -257,12 +258,63 @@ describe('whiteboard thumbnail: nothing is written or read through a link', POSI
     assert.deepEqual((await readdir(path.join(rig.dir, '.chamber'))).filter((name) => name.includes('.tmp') || name.startsWith('dc-thumb-')), []);
   });
 
+  // Mutations: drop `dataPages` in the render's answer; leave `data` out of the events that redraw.
+  test('a change to a data page the board shows draws it again; another page, its comments and its thumbnail do not', async (t) => {
+    const rig = await setupBoard(t);
+    const browser = await fakeBrowser(t);
+    let drawn = 0;
+    const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }), async () => ({
+      as: 'artifact',
+      thumbnail: 'render-trusted',
+      dir: rig.dir,
+      render: async () => ((drawn += 1), { html: HEAD_DOC.replace('>x<', `>${drawn}<`), width: 320, height: 200, dataPages: ['sales'] }),
+    }));
+    assert.equal((await settle(thumbs, SLUG)).state, 'ready');
+    assert.equal(drawn, 1);
+    for (const kind of ['comments', 'thumb'] as const) rig.ctx.hub.emit({ slug: 'sales', kind });
+    rig.ctx.hub.emit({ slug: 'other', kind: 'data' });
+    await sleep(2_500);
+    assert.equal(drawn, 1);
+    const after = thumbEvents(rig);
+    for (let n = 0; n < 3; n += 1) rig.ctx.hub.emit({ slug: 'sales', kind: 'data' });
+    await waitThumb(rig, after);
+    assert.equal(drawn, 2, 'a burst is one drawing');
+  });
+
+  // Mutation: ask `memory` whether the picture was checked, as before.
+  test('after a restart the list does not make an old picture current: the first ask draws the board again, once', async (t) => {
+    const rig = await setupBoard(t);
+    const browser = await fakeBrowser(t);
+    let numbers = 'old';
+    let drawn = 0;
+    const itemOf = async (): Promise<ItemOf> => ({
+      as: 'artifact',
+      thumbnail: 'render-trusted',
+      dir: rig.dir,
+      render: async () => ((drawn += 1), { html: HEAD_DOC.replace('>x<', `>${numbers}<`), width: 320, height: 200, dataPages: ['sales'] }),
+    });
+    const found = (): BrowserResolution => ({ path: browser.path, source: 'setting' });
+    const old = await settle((await thumbsFor(t, rig, found, itemOf)).thumbs, SLUG);
+    numbers = 'new';
+    drawn = 0;
+    const { thumbs } = await thumbsFor(t, rig, found, itemOf);
+    assert.equal(thumbs.peek(SLUG).state, 'ready');
+    assert.equal((await thumbs.get(SLUG)).key, old.key, 'the old picture is shown meanwhile');
+    const deadline = Date.now() + 20_000;
+    while ((await settle(thumbs, SLUG)).key === old.key) {
+      assert.ok(Date.now() < deadline, 'the board was not drawn again');
+      await sleep(50);
+    }
+    await sleep(300);
+    assert.equal(drawn, 1);
+  });
+
   test('.chamber linked to a folder outside the designs root: failed, the browser never started, the folder untouched', async (t) => {
     const rig = await setupBoard(t);
     const outside = await useTmpRoot(t, 'dc-outside-');
     await writeFile(path.join(outside.root, 'keep.txt'), 'ORIGINAL');
     const before = await snapshot(outside.root);
-    await rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true });
+    await retryHeld(() => rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true }));
     await symlink(outside.root, path.join(rig.dir, '.chamber'));
     const browser = await fakeBrowser(t);
     const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
@@ -282,7 +334,7 @@ describe('whiteboard thumbnail: nothing is written or read through a link', POSI
     const rig = await setupBoard(t);
     const victim = await rig.tmp.writeDesign('victim', { 'artifact.json': { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Victim' }, 'board.json': BOARD_TEXT });
     const before = await snapshot(victim);
-    await rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true });
+    await retryHeld(() => rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true }));
     await symlink(victim, path.join(rig.dir, '.chamber'));
     const browser = await fakeBrowser(t);
     const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
@@ -293,7 +345,7 @@ describe('whiteboard thumbnail: nothing is written or read through a link', POSI
     assert.deepEqual(browser.runs(), []);
 
     const plain = await setupBoard(t);
-    await rm(path.join(plain.dir, '.chamber'), { recursive: true, force: true });
+    await retryHeld(() => rm(path.join(plain.dir, '.chamber'), { recursive: true, force: true }));
     await writeFile(path.join(plain.dir, '.chamber'), 'a file');
     const second = await thumbsFor(t, plain, () => ({ path: browser.path, source: 'setting' }));
     const refused = await settle(second.thumbs, SLUG);

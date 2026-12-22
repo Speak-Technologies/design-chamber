@@ -2,7 +2,7 @@
 // the note in every chat, an older skill copy, and the guide and AGENTS.md lines for agents outside OpenChamber), the browser that makes thumbnails, and the
 // opencode.json tip. Same content in the rail sheet and the page sheet.
 
-import { mountBadge, mountSelect, mountTextField } from '@openchamber/sdk/ui';
+import { mountBadge, mountSelect } from '@openchamber/sdk/ui';
 
 import { buildAgentsSnippet } from '../../shared/agent/guide.ts';
 import type { SettingsResponse } from '../../shared/api.ts';
@@ -40,10 +40,13 @@ import {
 import { toast } from './actions.ts';
 import { currentDevice } from './device.ts';
 import { append, createScope, errorText, h } from './dom.ts';
+import { textField } from './fields.ts';
 import { banner, btn, loadingRow } from './kit.ts';
-import { systems as systemsStore } from './systems-store.ts';
+import { systems as systemsStore, type SystemsState } from './systems-store.ts';
+import { foldDetails } from './motion.ts';
 
-export type SettingsHandle = { dispose: () => void };
+/** `typing`: a path has been typed and not yet applied, so closing the sheet would drop it. */
+export type SettingsHandle = { typing: () => boolean; dispose: () => void };
 
 /** How long "Saved" and "Copied" stay on their buttons. */
 const ACK_MS = 2000;
@@ -73,10 +76,13 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
   const live = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
   container.append(body, live);
   let version = '';
+  const footText = (): string => (version ? `Design Chamber ${version.startsWith('v') ? version : `v${version}`}` : 'Design Chamber');
   void client.call('GET /health').then(
     (health) => {
       version = health.version;
-      paint();
+      // Only the footer changes: a repaint would close a select the user has already opened.
+      const foot = body.querySelector('.dc-settings-foot');
+      if (foot) foot.textContent = footText();
     },
     () => undefined,
   );
@@ -98,10 +104,12 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
   // Repaint only when the choices or the row sentences change (each system's name, status and the project it belongs
   // to). The reload after a save moves badges this view doesn't draw, and a repaint would close a select the user has
   // already opened.
-  let systemChoices = '';
+  const choicesKey = (state: SystemsState): string => (state.systems === null ? 'loading' : JSON.stringify(choiceSystemsOf(state.systems).map((system) => [system.id, system.name, system.status, system.belongsTo])));
+  // Starts at what is already loaded, so the reload this view asks for on open does not repaint when nothing changed.
+  let systemChoices = choicesKey(systemsStore().get());
   scope.add(
     systemsStore().subscribe((state) => {
-      const next = state.systems === null ? 'loading' : JSON.stringify(choiceSystemsOf(state.systems).map((system) => [system.id, system.name, system.status, system.belongsTo]));
+      const next = choicesKey(state);
       if (next === systemChoices) return;
       systemChoices = next;
       paint();
@@ -261,7 +269,7 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
     const folderHost = h('div');
     const draft = rootDraft ?? settings.root;
     const unchanged = (value: string): boolean => isSameRootInput(value, settings.root);
-    const folderField = mountTextField(folderHost, {
+    const folderField = textField(folderHost, {
       label: 'Designs folder',
       value: draft,
       mono: true,
@@ -398,7 +406,9 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
       );
     }
     // Native <details>: keyboard and screen reader behaviour for free. Its open state survives a repaint (Copy repaints).
-    const outside = h('details', { class: 'dc-more', 'data-agent-outside': '' }, h('summary', { class: 'dc-more-summary' }, OUTSIDE_TITLE), h('div', { class: 'dc-more-body' }, h('p', { class: 'dc-settings-p' }, OUTSIDE_TEXT), guide, snippetBlock));
+    const outsideBody = h('div', { class: 'dc-more-body' }, h('p', { class: 'dc-settings-p' }, OUTSIDE_TEXT), guide, snippetBlock);
+    const outside = h('details', { class: 'dc-more', 'data-agent-outside': '' }, h('summary', { class: 'dc-more-summary' }, OUTSIDE_TITLE), outsideBody);
+    foldDetails(outside, outsideBody);
     outside.open = outsideOpen;
     outside.addEventListener('toggle', () => {
       outsideOpen = outside.open;
@@ -410,7 +420,7 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
     const statusBadge = h('span');
     mountBadge(statusBadge, { label: status.title, tone: status.tone });
     const chromeHost = h('div');
-    const chromeField = mountTextField(chromeHost, {
+    const chromeField = textField(chromeHost, {
       label: 'Use a different browser',
       value: chromeDraft ?? '',
       mono: true,
@@ -453,7 +463,7 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
       h('div', { class: 'dc-row-actions' }, copy.el),
     );
 
-    append(body, folder, systemsSection, previous, agents, browser, permissions, h('p', { class: 'dc-settings-foot' }, version ? `Design Chamber ${version.startsWith('v') ? version : `v${version}`}` : 'Design Chamber'));
+    append(body, folder, systemsSection, previous, agents, browser, permissions, h('p', { class: 'dc-settings-foot' }, footText()));
 
     if (systemFocus !== null) {
       body.querySelector<HTMLElement>(`[data-system-select="${CSS.escape(systemFocus)}"] button`)?.focus();
@@ -469,12 +479,13 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
     }
   };
 
-  // Repaint only when settings changed: other store traffic (the designs list) must not steal focus from a field being typed in.
+  // Repaint only when what is drawn changed: other store traffic (the designs list) must not steal focus from a field being
+  // typed in, and a reload passing through "loading" with the same settings must not close a select the user has open.
   let seen = '';
   scope.add(
     store.subscribe(() => {
       const state = store.getState().settings;
-      const signature = `${state.status}:${state.data ? JSON.stringify(state.data) : ''}:${state.error?.message ?? ''}`;
+      const signature = state.data ? JSON.stringify(state.data) : state.status === 'error' ? `error:${state.error?.message ?? ''}` : 'loading';
       if (signature === seen) return;
       seen = signature;
       paint();
@@ -483,6 +494,10 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
   void store.loadSettings();
   paint();
   return {
+    typing: () => {
+      const current = store.getState().settings.data?.root;
+      return (rootDraft !== null && current !== undefined && !isSameRootInput(rootDraft, current)) || (chromeDraft ?? '').trim() !== '';
+    },
     dispose: () => {
       scope.dispose();
       for (const timer of timers) clearTimeout(timer);

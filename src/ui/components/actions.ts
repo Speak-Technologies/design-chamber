@@ -1,13 +1,12 @@
 // Design-level actions shared by the rail and the page: the menu every design shows, and the
 // handlers behind it. Each one reports its outcome as a toast; failures say what happened.
 
-import { mountTextField } from '@openchamber/sdk/ui';
-
 import type { SystemOpenTarget } from '../../shared/api.ts';
 import { HOST_CLIPBOARD_MAX } from '../../shared/limits.ts';
 import type { ExportFormat } from '../../shared/types.ts';
 import { client, flows, host, store } from '../guest.ts';
 import { errorText, h } from './dom.ts';
+import { textField } from './fields.ts';
 import { btn, confirmDialog, openSheet, type MenuEntry } from './kit.ts';
 
 export type DesignRef = { slug: string; title: string; kind: 'canvas' | 'page'; sessionId: string | null };
@@ -132,7 +131,7 @@ export const confirmDelete = (context: ActionContext, design: DesignRef): void =
 export const renameDialog = (hostEl: HTMLElement, design: DesignRef): void => {
   const sheet = openSheet(hostEl, { title: 'Rename design', variant: 'dialog' });
   let value = design.title;
-  const field = mountTextField(sheet.body, { label: 'Name', value, onChange: (next) => void (value = next), helper: 'Shown in the list and on the wall. The folder name stays the same.' });
+  const field = textField(sheet.body, { label: 'Name', value, onChange: (next) => void (value = next), helper: 'Shown in the list and on the wall. The folder name stays the same.' });
   const submit = btn({ label: 'Save name', variant: 'default', onClick: () => void save() });
   const cancel = btn({ label: 'Cancel', variant: 'ghost', onClick: () => sheet.close() });
   const save = async (): Promise<void> => {

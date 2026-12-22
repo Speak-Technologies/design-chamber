@@ -34,6 +34,7 @@ export const BOARD_ITEM_TYPES = Object.freeze([
   'illustration',
   'widget',
   'embed',
+  'data-part',
 ] as const);
 export type BoardItemType = (typeof BOARD_ITEM_TYPES)[number];
 
@@ -73,7 +74,7 @@ export type BoardRichBlockType = (typeof BOARD_RICH_BLOCK_TYPES)[number];
 export const BOARD_MAP_LAYOUTS = Object.freeze(['right', 'both', 'down'] as const);
 export type BoardMapLayout = (typeof BOARD_MAP_LAYOUTS)[number];
 
-export const BOARD_WIDGETS = Object.freeze(['counter', 'poll', 'checklist', 'timer'] as const);
+export const BOARD_WIDGETS = Object.freeze(['counter', 'checklist', 'timer'] as const);
 export type BoardWidgetKind = (typeof BOARD_WIDGETS)[number];
 
 export const BOARD_GRIDS = Object.freeze(['none', 'dots', 'lines'] as const);
@@ -197,6 +198,8 @@ export type ConnectorItem = BoardItemBase & {
   label?: string;
   /** 0 to 1 along the path. */
   labelAt?: number;
+  /** Elbow only: 1 to `BOARD_LANE_MAX`, how many steps further out than usual it passes the shapes it goes round. */
+  lane?: number;
 };
 
 /** A mind-map topic (AD-16): an entity of its own for merge and undo. `x`, `y` only in free mode, relative to the root. */
@@ -277,11 +280,29 @@ export type VectorPath = { d: string; fill?: BoardColor; stroke?: BoardColor; wi
 export type IllustrationLayer = { name: string; visible: boolean; recolor?: BoardColor; paths: VectorPath[] } & Open;
 export type IllustrationItem = BoardItemBase & { type: 'illustration'; layers: IllustrationLayer[] };
 
-/** W8: a built-in widget; its own keys follow `widget`. */
-export type WidgetItem = BoardItemBase & { type: 'widget'; widget: BoardWidgetKind };
+/**
+ * W8: a built-in widget; its own keys follow `widget`. A `widget` this version doesn't have is kept as it is and drawn
+ * as a placeholder.
+ */
+export type WidgetItem = BoardItemBase & {
+  type: 'widget';
+  widget: BoardWidgetKind;
+  title?: string;
+  /** Counter: count only in this section (by id). */
+  section?: BoardId;
+  /** Counter: count only sticky notes of this block colour. */
+  countColor?: BoardColor;
+  /** Checklist. */
+  tasks?: ({ text: string; done?: boolean } & Open)[];
+  /** Timer: its length. The countdown itself is never in the file. */
+  seconds?: number;
+};
 
 /** W8: an agent embed, `embeds/<id>/index.html`, with an optional snapshot asset. */
 export type EmbedItem = BoardItemBase & { type: 'embed'; src: string; snapshot?: string };
+
+/** A part of a data page (Phase 4 Data AD-D18): `<slug>#<part>`, a link only. Nothing the part shows is ever in board.json. */
+export type DataPartItem = BoardItemBase & { type: 'data-part'; ref: string };
 
 export type KnownBoardItem =
   | StickyItem
@@ -301,7 +322,8 @@ export type KnownBoardItem =
   | LinkCardItem
   | IllustrationItem
   | WidgetItem
-  | EmbedItem;
+  | EmbedItem
+  | DataPartItem;
 
 /** An item whose `type` this build does not know: kept as read, drawn as "Unknown item: <type>". */
 export type UnknownBoardItem = BoardItemBase;

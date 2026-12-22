@@ -5,6 +5,7 @@
 // `dc list` and `dc read <design>` (use-the-project spec §2.3) only read: the library, one design's
 // pins, hand edits, system and last check, and what the user has open. Exit 0 or 2.
 // `dc board <whiteboard> outline|show` (whiteboard AD-5) only reads board.json, bounded. Exit 0 or 2.
+// `dc board <whiteboard> import <file>` is the one command here that writes (service/whiteboard/board-import.ts).
 //
 // Built to dist/cli/dc.mjs (scripts/build.mjs) with the probe embedded as `__DC_PROBE__`; the
 // launcher the service writes (`<root>/.chamber/bin/dc`) calls it with `--root`.
@@ -50,6 +51,7 @@ import { formatItemText, listDesigns, readOneDesign, readOneItem, readViewFile }
 import { runBoardLook } from '../service/look/board-run.ts';
 import { LookInterrupted, LookRefused, runDesignLook, runSystemLook, type LookResult } from '../service/look/run.ts';
 import { lookUnshippedSentence } from '../service/look/targets.ts';
+import { importIntoBoard } from '../service/whiteboard/board-import.ts';
 import { readBoardSource } from '../service/whiteboard/check.ts';
 import { readDataFacts } from '../service/data/check-adapter.ts';
 import { runDataLook } from '../service/look/data-run.ts';
@@ -224,7 +226,7 @@ const checkItem = async (input: {
 
 /**
  * `dc board <slug> outline|show` (whiteboard AD-5): read board.json bounded and print an outline or some of its lines.
- * Reads only; exit 0 when answered, 2 when it could not (the sentence says why).
+ * `import` adds to it. Exit 0 when done, 2 when it could not (the sentence says why).
  */
 const boardRead = async (input: { registry: ArtifactRegistry; command: Extract<CliCommand, { kind: 'board' }>; target: { dir: string; slug: string; folder?: FolderClass } }): Promise<number> => {
   const { command, target } = input;
@@ -236,6 +238,12 @@ const boardRead = async (input: { registry: ArtifactRegistry; command: Extract<C
     return fail(unknownItemMessage(folder.reason));
   }
   if (folder.type !== 'whiteboard') return fail(`dc board is for a whiteboard, and ${target.slug} is a ${(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type).toLowerCase()}.`);
+  if (command.action === 'import') {
+    const done = await importIntoBoard({ dir: target.dir, slug: target.slug, file: path.resolve(command.file ?? ''), page: command.page });
+    if (!done.ok) return fail(done.message);
+    out(done.text);
+    return 0;
+  }
   try {
     const source = await readBoardSource(target.dir);
     if (!source.ok) return fail(source.message);

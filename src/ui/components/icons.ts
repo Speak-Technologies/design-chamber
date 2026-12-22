@@ -27,6 +27,8 @@ const ICONS = {
   external: ['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'm15 3 6 0 0 6', 'M10 14 21 3'],
   cursor: ['M4 4l7.07 16.97 2.51-7.39 7.39-2.51L4 4z'],
   play: ['m7 4 13 8-13 8z'],
+  // Read aloud (Phase 4 Data WP-D6): a speaker with sound waves (pause is shared with video, below).
+  speaker: ['M11 5 6 9H3v6h3l5 4z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'],
   pause: ['M8 5v14', 'M16 5v14'],
   // A speaker, with sound waves or crossed out.
   sound: ['M4 9h4l5-4v14l-5-4H4z', 'M16.5 8.5a5 5 0 0 1 0 7', 'M19 6a8.5 8.5 0 0 1 0 12'],

@@ -32,6 +32,8 @@ const GUIDE_PATH = path.join(REPO_RULES, 'reference', 'data.md');
 const EXAMPLE = path.join(REPO_RULES, 'examples', 'data-kpi');
 
 const raw = (await readFile(GUIDE_PATH, 'utf8')).replace(/\r\n?/g, '\n');
+/** Colours and showing a part elsewhere: the guide's second file, so the guide itself stays within its cap. */
+const show = (await readFile(path.join(REPO_RULES, 'reference', 'data-show.md'), 'utf8')).replace(/\r\n?/g, '\n');
 
 /** The two builds the doc ships in: this one (file, saved and calc sources) and the one with web addresses and sources through the agent. */
 const D1: ShippedTypes = { whiteboard: false, data: true, dataWeb: false, dataAgent: false };
@@ -80,8 +82,14 @@ describe('reference/data.md: size, outline and words', () => {
     assert.match(typeDocOutlineProblem('data.md', raw.replace('## Common mistakes', '## Mistakes')) ?? '', /needs the heading "## Common mistakes"/);
   });
 
+  test('the guide points at its second file, which holds the colours and how to show a part in a design or the chat', () => {
+    // Mutation: drop the pointer line from data.md, or a section from data-show.md.
+    for (const text of [d1, full]) assert.ok(text.includes('reference/data-show.md'));
+    for (const heading of ['## Chart colours from a design system', '## Showing a part in a design', '## Showing a part in the chat']) assert.ok(show.includes(`\n${heading}\n`), heading);
+  });
+
   test('no em dash, no en dash, no phrase that sounds written by a machine', () => {
-    for (const text of [raw, full]) {
+    for (const text of [raw, full, show]) {
       assert.ok(!text.includes('—') && !text.includes('–'));
       for (const phrase of ['delve', 'seamless', 'leverage', 'unlock', 'robust solution', "let's dive", 'in conclusion']) assert.ok(!text.toLowerCase().includes(phrase), phrase);
     }
@@ -177,6 +185,16 @@ describe('reference/data.md: every name it uses is one the code has, and the cod
     for (const field of ['schema', 'datasets', 'formulas', 'filters', 'parts', 'layout', 'story', 'compare', 'value', 'label', 'goodWhen', 'target', 'sparkline', 'summary', 'explain', 'format', 'expr', 'bucket', 'series', 'stacked', 'horizontal', 'jsonPath', 'read', 'delimiter', 'decimal', 'dateOrder', 'rule', 'calc', 'from', 'where', 'groupBy', 'measures', 'sort', 'limit', 'columns']) {
       assert.ok(full.includes(field), `the doc names ${field}`);
       assert.ok(words.has(field) || field === 'calc', `the code has ${field}`);
+    }
+  });
+
+  test('it promises nothing the page cannot do yet: no filtering by the user, no step filters, no hand edits', async () => {
+    // Mutation: use a step's filters in story-view.ts, or put "A table they will filter." back in the guide.
+    const storyView = await readFile(path.join(ROOT, 'src', 'ui', 'data', 'story-view.ts'), 'utf8');
+    assert.ok(storyView.includes("A step's own filters are not used"), 'the Story view uses step filters now: teach them in data.md (Layout, story) and in examples/data-kpi, then change this test');
+    for (const text of [d1, full]) {
+      assert.ok(text.includes("The user can't change one yet") && text.includes('No "filters" in a step: the app ignores them') && text.includes("They can't edit the page by hand yet"));
+      assert.ok(!text.includes('they will filter') && !text.includes('filter choices'));
     }
   });
 
@@ -286,9 +304,10 @@ describe('examples/data-kpi: the example the guide points at', () => {
     if (definition === null) return;
     assert.deepEqual(definition.datasets.map((dataset) => dataset.source.kind).sort(), ['calc', 'file']);
     assert.ok(definition.formulas?.length === 6 && definition.formulas.every((formula) => formula.explain.length > 10), 'every formula says what it works out');
-    assert.ok(definition.filters?.some((filter) => filter.kind === 'select'));
+    // Nobody can change a filter on the page and the Story view ignores a step's own (Phase 5), so the example teaches neither.
+    assert.ok(definition.filters === undefined && definition.story?.every((step) => step.filters === undefined));
     const kinds = new Set(definition.parts.map((part) => part.kind));
-    for (const kind of ['number', 'bar', 'donut', 'table', 'text', 'filter']) assert.ok(kinds.has(kind as never), kind);
+    for (const kind of ['number', 'bar', 'line', 'donut', 'table', 'text']) assert.ok(kinds.has(kind as never), kind);
     assert.equal(definition.story?.length, 3);
     for (const part of definition.parts) if (part.kind === 'bar' || part.kind === 'donut') assert.ok(part.summary !== undefined && part.summary.length > 0, `${part.id} has a summary`);
     const table = definition.parts.find((part) => part.kind === 'table');
@@ -381,6 +400,7 @@ describe('what ships when data ships (the real build steps, a scratch dist, both
     await buildDesignChamberSkill({ packageRoot: ROOT, distDir: off, types: only(false) });
     assert.deepEqual(await buildExamples({ packageRoot: ROOT, distDir: off, types: only(false) }), ['canvas-flow', 'deck', 'page-landing']);
     assert.equal(await exists(path.join(skillAt(off), 'reference', 'data.md')), false);
+    assert.equal(await exists(path.join(skillAt(off), 'reference', 'data-show.md')), false);
     assert.equal(await exists(path.join(skillAt(off), 'examples', 'data-kpi')), false);
     const skillOff = await readFile(path.join(skillAt(off), 'SKILL.md'), 'utf8');
     assert.ok(!skillOff.includes('data.md') && !skillOff.includes('/data'), 'SKILL.md names no data doc and no /data');
@@ -389,6 +409,7 @@ describe('what ships when data ships (the real build steps, a scratch dist, both
     await buildDesignChamberSkill({ packageRoot: ROOT, distDir: on, types: only(true), dataSources: [...DATA_SOURCE_KINDS_SHIPPED] });
     assert.deepEqual(await buildExamples({ packageRoot: ROOT, distDir: on, types: only(true) }), ['canvas-flow', 'data-kpi', 'deck', 'page-landing']);
     assert.equal(await readFile(path.join(skillAt(on), 'reference', 'data.md'), 'utf8'), d1, 'the doc for this build, word for word');
+    assert.equal(await readFile(path.join(skillAt(on), 'reference', 'data-show.md'), 'utf8'), show);
     assert.equal(await readFile(path.join(skillAt(on), 'examples', 'data-kpi', 'sources', 'orders.csv'), 'utf8'), await readFile(path.join(EXAMPLE, 'sources', 'orders.csv'), 'utf8'));
     const skillOn = await readFile(path.join(skillAt(on), 'SKILL.md'), 'utf8');
     assert.ok(skillOn.includes('reference/data.md') && skillOn.includes('/data starts a data page.'));

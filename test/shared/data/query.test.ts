@@ -291,8 +291,18 @@ describe('filters', () => {
     assert.equal((await count({ region: 'US', plans: ['pro'] })).n, rowsWhere((r) => r[1] === 'US' && r[2] === 'pro'));
   });
 
-  test('a story step sets its own filters, and the body cannot override them', async () => {
-    assert.equal((await count({ region: 'EU' }, { view: 'story', step: 'step' })).n, rowsWhere((r) => r[1] === 'US'));
+  // Filters on a story step wait for Phase 5: a step draws what the dashboard draws, in the app, checks and exports.
+  test('a story step\'s own filters are not used, and they stay on the definition', async () => {
+    assert.equal((await count({}, { view: 'story', step: 'step' })).n, rowsWhere((r) => r[1] === 'EU'), 'the page\'s default, not the step\'s US');
+    assert.equal((await count({ region: '' }, { view: 'story', step: 'step' })).n, ROWS.length);
+    assert.deepEqual(page.story?.[0]?.filters, { region: 'US' });
+  });
+
+  test('a value only a story step names is never reported as refused', async () => {
+    const bad = def({ ...page, story: [{ id: 'step', title: 'Mars', text: 'Mars.', parts: ['n'], filters: { region: 'Mars' } }] });
+    const run = runOf(bad, { orders: loaded(TABLE) }, { view: 'story', step: 'step' });
+    await run.runPart(bad.parts?.[0] as NonNullable<DataJson['parts']>[number]);
+    assert.deepEqual(run.rejected, []);
   });
 
   test('a chart click narrows every part of that dataset', async () => {

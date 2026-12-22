@@ -164,16 +164,18 @@ const prim = (palette: ChartPalette, p: ScenePrim): string => {
   }
 };
 
-export type SceneSvgOptions = { background?: boolean };
+/** `pad`: room around the scene, in its own units; the background covers it too. */
+export type SceneSvgOptions = { background?: boolean; pad?: number };
 
 /** The scene as one SVG document (AD-D2 string backend). The title and description are its accessible name. */
 export function sceneToSvg(scene: Scene, palette: ChartPalette, options: SceneSvgOptions = {}): string {
-  const w = ok(scene.width) ? Math.max(1, scene.width) : 1;
-  const h = ok(scene.height) ? Math.max(1, scene.height) : 1;
+  const pad = options.pad !== undefined && ok(options.pad) ? Math.max(0, options.pad) : 0;
+  const w = (ok(scene.width) ? Math.max(1, scene.width) : 1) + pad * 2;
+  const h = (ok(scene.height) ? Math.max(1, scene.height) : 1) + pad * 2;
   const label = typeof scene.a11y?.label === 'string' ? scene.a11y.label : '';
   const description = typeof scene.a11y?.description === 'string' ? scene.a11y.description : '';
   let body = el('title', [], xmlText(label)) + el('desc', [], xmlText(description));
-  if (options.background === true) body += el('rect', [['x', 0], ['y', 0], ['width', w], ['height', h], ['fill', colour(palette, { slot: 'surface' })]]);
+  if (options.background === true) body += el('rect', [['x', -pad], ['y', -pad], ['width', w], ['height', h], ['fill', colour(palette, { slot: 'surface' })]]);
   for (const p of Array.isArray(scene.items) ? scene.items : []) body += prim(palette, p);
   return el(
     'svg',
@@ -181,7 +183,7 @@ export function sceneToSvg(scene: Scene, palette: ChartPalette, options: SceneSv
       ['xmlns', 'http://www.w3.org/2000/svg'],
       ['width', w],
       ['height', h],
-      ['viewBox', `0 0 ${svgNumber(w)} ${svgNumber(h)}`],
+      ['viewBox', `${svgNumber(-pad)} ${svgNumber(-pad)} ${svgNumber(w)} ${svgNumber(h)}`],
       ['role', 'img'],
       ['aria-label', label],
       ['font-family', SCENE_FONT_STACK],

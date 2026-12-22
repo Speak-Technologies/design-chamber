@@ -11,7 +11,7 @@
 // testable on any platform via `path.win32` / `path.posix` (SPEC §15.1).
 
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, renameSync } from 'node:fs';
+import { closeSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { link as fsLink, lstat as fsLstat, realpath as fsRealpath, unlink as fsUnlink, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -386,47 +386,128 @@ export const replaceFileIfUnchanged = async (file: string, expected: string | nu
 
 const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
+const readFileOrNull = (file: string): Buffer | null => {
+  try {
+    return readFileSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+};
+
+/** A lock this old was left by a process that ended while it held it: holding one takes a few milliseconds. */
+const LOCK_STALE_MS = 5_000;
+/** Tries for the lock, about 100 ms in all, before the answer is `busy`. */
+const LOCK_TRIES = 14;
+const LOCK_PAUSE_MS = 7;
+
 /**
- * The bytes generalisation of `replaceFileIfUnchanged`, for hand edits racing the agent (who
- * takes no lock): replace `file` with `data` only while its current bytes hash to `expectedSha`
- * (`null` = the file must be absent). The sha256 is of the raw bytes, so a BOM or an invalid
- * byte the UTF-8 decoder would hide still counts as a change. The temp is written first; the
- * read, the compare and the rename then run synchronously, so the window another writer can slip
- * into is the rename itself.
+ * The lock beside `file` that its writers hold while they compare and rename. It is named as the atomic writers' temp
+ * files are (`isAtomicTempName`, dot-prefixed), so the watcher, versions, exports and lists skip it already. One name
+ * per file whatever the letter case it was asked with, because Windows and macOS open the same file by either.
+ */
+export const replaceLockPath = (file: string): string => {
+  const name = path.basename(file).toLowerCase();
+  return path.join(path.dirname(file), `.${name}.${sha256Of(Buffer.from(`replace-lock\0${name}`)).slice(0, 12)}.tmp`);
+};
+
+/** Takes the lock, or answers false: somebody holds it, or Windows is still deleting the last one. */
+const takeLock = (lock: string, token: string): boolean => {
+  let handle: number;
+  try {
+    handle = openSync(lock, 'wx');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST' && !isTransientRenameRefusal(error)) throw error;
+    return false;
+  }
+  try {
+    writeSync(handle, token);
+  } catch (error) {
+    closeSync(handle);
+    rmSync(lock, { force: true });
+    throw error;
+  }
+  closeSync(handle);
+  return true;
+};
+
+const holdsLock = (lock: string, token: string): boolean => {
+  try {
+    return readFileSync(lock, 'utf8') === token;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Removes a lock whose process is gone. It is renamed away first, so of several who see it one gets it. If a new lock
+ * took its place in that instant, that one goes: its holder checks before it writes (`holdsLock`) and starts over,
+ * unless it is already past that check.
+ */
+const clearStaleLock = (file: string, lock: string): void => {
+  const aside = atomicTempPath(file);
+  try {
+    const info = lstatSync(lock);
+    // From the future counts as old too (the clock was set back), or it would hold the file until then.
+    if (!info.isFile() || Math.abs(Date.now() - info.mtimeMs) < LOCK_STALE_MS) return;
+    renameSync(lock, aside);
+    rmSync(aside, { force: true });
+  } catch {
+    // Gone, or another process has it open: the next try sees what is there.
+  }
+};
+
+const releaseLock = (lock: string, token: string): void => {
+  if (!holdsLock(lock, token)) return;
+  try {
+    rmSync(lock, { force: true, maxRetries: 3, retryDelay: 20 });
+  } catch {
+    // Windows, a scanner has it open: it is taken over once it is old. The answer about the file stands.
+  }
+};
+
+/**
+ * The bytes generalisation of `replaceFileIfUnchanged`: replace `file` with `data` only while its current bytes hash to
+ * `expectedSha` (`null` = the file must be absent). The sha256 is of the raw bytes, so a BOM or an invalid byte the
+ * UTF-8 decoder would hide still counts as a change. The temp is written first; the read, the compare and the rename
+ * then run synchronously under a lock file (`replaceLockPath`), so of two processes writing at once the second
+ * normally finds the first one's bytes (`changed`) or the lock still held (`busy`). It is not guaranteed: a holder
+ * frozen for over 5 seconds (`LOCK_STALE_MS`) between its last check and the rename loses its lock and can still be
+ * overtaken, and then both are told `replaced` and its bytes win. The agent takes no lock: the window its write can
+ * slip into is the rename itself.
  *
- * `changed` when the bytes differ (nothing written); `busy` when Windows refuses the read or the
- * rename because another handle has the file open (EPERM/EBUSY/EACCES; nothing written, the
- * caller retries). No temp is left behind on any answer; every other error is thrown.
+ * `changed` when the bytes differ (nothing written); `busy` when another process keeps the lock, or Windows refuses the
+ * read or the rename because another handle has the file open (EPERM/EBUSY/EACCES; nothing written, the caller
+ * retries). No temp and no lock is left behind on any answer; every other error is thrown.
  */
 export const replaceFileIfHashUnchanged = async (file: string, expectedSha: string | null, data: Uint8Array): Promise<'replaced' | 'changed' | 'busy'> => {
   const tmp = atomicTempPath(file);
+  const lock = replaceLockPath(file);
+  const token = randomBytes(16).toString('hex');
   try {
     await writeFile(tmp, data);
-    let current: Buffer | null;
-    try {
-      current = readFileSync(file);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') current = null;
-      else if (isTransientRenameRefusal(error)) {
-        await rm(tmp, { force: true });
-        return 'busy';
-      } else throw error;
+    for (let attempt = 1; attempt <= LOCK_TRIES; attempt += 1) {
+      if (attempt > 1) await delay(LOCK_PAUSE_MS);
+      if (!takeLock(lock, token)) {
+        clearStaleLock(file, lock);
+        continue;
+      }
+      try {
+        const current = readFileOrNull(file);
+        if ((current === null ? null : sha256Of(current)) !== expectedSha) return 'changed';
+        if (!holdsLock(lock, token)) continue;
+        renameSync(tmp, file);
+        return 'replaced';
+      } catch (error) {
+        if (isTransientRenameRefusal(error)) return 'busy';
+        throw error;
+      } finally {
+        releaseLock(lock, token);
+      }
     }
-    if ((current === null ? null : sha256Of(current)) !== expectedSha) {
-      await rm(tmp, { force: true });
-      return 'changed';
-    }
-    try {
-      renameSync(tmp, file);
-    } catch (error) {
-      if (!isTransientRenameRefusal(error)) throw error;
-      await rm(tmp, { force: true });
-      return 'busy';
-    }
-    return 'replaced';
-  } catch (error) {
+    return 'busy';
+  } finally {
     await rm(tmp, { force: true }).catch(() => undefined);
-    throw error;
   }
 };
 

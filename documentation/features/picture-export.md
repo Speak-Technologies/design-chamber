@@ -99,3 +99,80 @@ Reads `POST /designs/:slug/export-plan` (summary and refusals, again on every ch
 `GET /export-jobs` to show a running job again. Show in folder calls `POST /reveal`. The whole-wall body carries the
 wall's Show at choices (`showAt`). The rules (names, limits, what a picture holds) are the service's; see
 [Rendering, versions, export, thumbnails](rendering-versions-export-thumbnails.md).
+
+## Data pages (WP-D8)
+A data page goes out through the same job engine and the same delivery (staged in the export folder, moved into place
+under a name that never replaces a file, nothing left behind on cancel or failure, one export per item at a time).
+The data page's Export menu starts them ([Data pages](data-pages.md), "The Export menu"). The kinds, all with
+`POST /export-jobs`:
+
+- **`data-png`** `{ view: "dashboard" | "story", width: 1280 | 390, scale: 1 | 2 }`: the dashboard as one picture, or
+  the story as a ZIP of one picture per step (`step-1@2x.png`, ...); a one-step story is a single picture named
+  `<slug>-step-1.png`, not a ZIP.
+- **`data-pdf`** `{ view }`: one PDF, 1,280 px wide. The dashboard is cut into pages between rows, each page with the
+  title and the "as of" line; a story is one page per step.
+- **`data-html`**: the single-file snapshot (below). Needs no browser.
+- **`data-csv`** `{ dataset }` or `{ part }`: one dataset's whole table as CSV. Needs no browser.
+
+PNG and PDF draw the page's own script-free HTML (the same writer and layout plan as `dc check`) in the offline
+browser, with the page's design system colours for the charts when it holds a copy (`system/tokens.css`), else the
+theme the window last showed. No browser: PNG and PDF are refused with the same sentence as a design's pictures. There
+is no plan for a data kind (`export-plan` answers "This kind of export has no plan.").
+
+Every data export says **"This file contains your data."** in its notes. Filters chosen in the window are not part of
+any export in this version: a body that names one is refused with "Exports with filters come in a later version of
+Design Chamber. Export without them." A filter's default applies, as it does on the page, and the header shows it as
+it does there. A story step's own filters are not used (they stay in `data.json`). The CSV is the exception: it holds every row, before any filter.
+Details: [Data pages](data-pages.md), "Ways out".
+
+## Whiteboards (WP-W6)
+A whiteboard goes out through the same job engine and delivery, from its own export window.
+
+**Where to start it.** The full-screen page: **Export** in the bar above the board. The rail: **More board actions** (⋯)
+→ **Export…**. The phone has no file export.
+
+**The window.** Format (PNG, PDF, SVG, Board ZIP), What (this board page, every board page, the selected section or the
+selection), Background (PNG and SVG), Theme, Scale (PNG) and Include comments (PDF), then one sentence saying what comes
+out and one button. One selected section is picked for you. The choices are remembered for each board, except What.
+Progress, Cancel and Show in folder are the same notice a design's export uses. A refused start keeps the window and the
+choices and says why. What is being typed is put on the board and saved before the export starts.
+
+**Exact post sizes.** A section is cut at its own box, so a 1080 × 1350 section comes out 1080 × 1350 at 1x and
+2160 × 2700 at 2x, and the window says the size. A board page or a selection is measured from what is drawn, so the
+window says "about". For an Instagram post, make the section the size of the post, select it and choose 1x.
+
+All with `POST /export-jobs`:
+
+- **`board-png`**, **`board-pdf`**, **`board-svg`** `{ what, background, theme, scale?, includeComments? }`. `what` is one
+  board page, every page, one section, or chosen items (with what they hold and the lines between them).
+  `background` is the board's, white, or none; `theme` is light or dark. Each takes a saved `version` too.
+- **`board-zip`**: the whole board as `<slug>.zip`.
+
+**PNG** is 2x unless 1x or 4x is chosen. A board too large for that is made smaller, and the notice names the scale. No
+background means a see-through PNG. Several pages come as `<slug>-pictures.zip`.
+
+**PDF** has one page per section, in Present order, or the whole board page when it has no sections. Items outside every
+section are not in it, and the notice says how many. With comments, open and sent ones show as numbered markers with a list
+page after; those on no page are counted in the notice. Text can't be selected. No background prints on white.
+
+**SVG** needs no browser unless the board has SVG pictures. Pictures (up to 64 MB together) and fonts are inside the file.
+There is no script and no link out.
+
+**Board ZIP** holds one folder, `<slug>/`, with `artifact.json`, `board.json` and the pictures, videos and embeds the
+board uses, and a still of each data part (`parts/<data page>/<part>.svg`), because the data page itself isn't in it.
+Unzip it into the designs folder and it is the same board. Comments, the linked chat, versions and unused files
+are not in it. At most 300 MB and 1,000 files.
+
+**Rules and edge cases**
+- A file that is a link, or is shared with a file outside the board's folder, is never read. The notice counts it.
+- An SVG picture never goes into an SVG file as SVG, because a script or a link in it would work for whoever opens the
+  file. The offline browser draws it to a PNG at twice its drawn size (at most 8 million pixels), and that goes in. One
+  that can't be drawn, or any when there is no browser, shows as a grey box, and the notice says so.
+- A board page with nothing on it yet is refused for PNG, PDF and SVG ("This board has nothing on it to export yet."):
+  the window says so and its button is off. With every page chosen, that is only when all of them are empty. The
+  Board ZIP still works.
+- A missing picture, or one named by a web address instead of a file of the board, shows as a grey box, and the notice
+  counts it. So does a video that has no still picture yet: open the board once first.
+- No browser: PNG and PDF are refused with the same sentence as a design's pictures. An SVG file is still made.
+- There is no plan for a board kind, and no ZIP import.
+

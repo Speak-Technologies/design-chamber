@@ -5,8 +5,10 @@
 
 import { BOARD_COORD_MAX } from '../../../../shared/limits.ts';
 import type { BoardItem, BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
+import { widgetKind } from '../../../../shared/board/widgets.ts';
 import type { JsonObject, JsonValue } from '../../../../shared/types.ts';
-import { roundUnit } from '../geometry.ts';
+import { roundUnit, type Point } from '../geometry.ts';
+import { positionAt } from '../mindmap/geometry.ts';
 import { newId } from './create.ts';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -75,9 +77,16 @@ export type DuplicateResult = { ops: BoardOp[]; ids: string[] };
 
 /**
  * Copies of the unlocked items among `ids` and what they hold, `offset` away, placed just above the top-most original.
- * `taken` is the board's id check (ids are unique across pages).
+ * `taken` is the board's id check (ids are unique across pages). `frameOf` is where an item is drawn: the copy of one
+ * the file gives no position starts from there.
  */
-export const duplicateOps = (page: BoardPage, ids: readonly string[], offset: { dx: number; dy: number }, taken: (id: string) => boolean): DuplicateResult => {
+export const duplicateOps = (
+  page: BoardPage,
+  ids: readonly string[],
+  offset: { dx: number; dy: number },
+  taken: (id: string) => boolean,
+  frameOf: (id: string) => Point | undefined = () => undefined,
+): DuplicateResult => {
   const byId = new Map(page.items.map((item) => [item.id, item]));
   const roots = ids.filter((id) => byId.has(id) && byId.get(id)?.lock !== true);
   const all = withContents(page, roots);
@@ -104,6 +113,8 @@ export const duplicateOps = (page: BoardPage, ids: readonly string[], offset: { 
       const parent = idOf.get(item.in);
       if (parent !== undefined) copy.in = parent;
     }
+    // A counter follows the section it counts when that was copied too.
+    if (widgetKind(item) === 'counter' && typeof copy.section === 'string') copy.section = idOf.get(copy.section) ?? copy.section;
     if (item.type === 'connector') {
       for (const key of ['from', 'to'] as const) {
         const end = (item as Record<string, unknown>)[key];
@@ -121,8 +132,10 @@ export const duplicateOps = (page: BoardPage, ids: readonly string[], offset: { 
         copy[key] = next;
       }
     } else {
-      const x = shiftNumber(item.x, offset.dx);
-      const y = shiftNumber(item.y, offset.dy);
+      const frame = Number.isFinite(item.x) && Number.isFinite(item.y) ? undefined : frameOf(id);
+      const from = frame === undefined ? item : positionAt(item, frame);
+      const x = shiftNumber(from.x, offset.dx);
+      const y = shiftNumber(from.y, offset.dy);
       if (x !== undefined) copy.x = x;
       if (y !== undefined) copy.y = y;
     }

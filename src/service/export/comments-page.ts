@@ -115,7 +115,8 @@ const pageDocument = (title: string, subtitle: string, items: readonly CommentsP
 export const commentsPageHtml = (input: CommentsPageInput, width: number): string[] => {
   if (input.items.length === 0) return [];
   const pageWidth = Number.isFinite(width) ? Math.min(2048, Math.max(320, Math.round(width))) : COMMENTS_PAGE_WIDTH;
-  const screen = cleanLine(input.screenTitle, COMMENTS_TITLE_MAX) || 'Untitled screen';
+  const place = input.place ?? 'screen';
+  const screen = cleanLine(input.screenTitle, COMMENTS_TITLE_MAX) || `Untitled ${place}`;
   const viewport = cleanLine(input.viewportLabel, COMMENTS_TITLE_MAX);
   const heading = viewport === '' ? `Comments on ${screen}` : `Comments on ${screen}, ${viewport}`;
   const room = COMMENTS_PAGE_HEIGHT - 2 * MARGIN - HEADING_HEIGHT;
@@ -138,7 +139,7 @@ export const commentsPageHtml = (input: CommentsPageInput, width: number): strin
   const count = input.items.length;
   return groups.map((items, index) => {
     const part = groups.length > 1 ? `, page ${index + 1} of ${groups.length}` : '';
-    const subtitle = `${count} ${count === 1 ? 'comment' : 'comments'}${part}. Numbers match the markers on the screen before.`;
+    const subtitle = `${count} ${count === 1 ? 'comment' : 'comments'}${part}. Numbers match the markers on the ${place} before.`;
     return pageDocument(heading, subtitle, items, pageWidth);
   });
 };

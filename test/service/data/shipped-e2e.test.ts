@@ -24,6 +24,7 @@ import type {
   RemoveDataSourceResponse,
 } from '../../../src/shared/api.ts';
 import { ARTIFACT_TYPES } from '../../../src/shared/artifact-types.ts';
+import { partLink } from '../../../src/ui/model/data-view-model.ts';
 import { BUILT_MAIN, useServiceProcess, type RunningService } from '../../helpers/service-process.ts';
 
 const CLI = path.resolve(import.meta.dirname, '..', '..', '..', 'dist', 'cli', 'dc.mjs');
@@ -130,16 +131,20 @@ test('this build ships data pages: create, list, add a file, the agent\'s parts,
   assert.ok(undone.datasets.some((one) => one.id === dataset.id));
   assert.deepEqual(await readdir(path.join(folder, 'sources')), ['sales.csv']);
 
-  // Ways out: a data page's exports are not built in this release. Each is refused with a sentence and writes nothing.
+  // Ways out (WP-D8): a body that is not one of the data kinds' shapes is refused with a sentence and writes nothing;
+  // the ZIP of the page is its tracked files, never the service's .chamber folder.
   for (const kind of ['data-csv', 'data-png', 'data-pdf', 'data-html']) {
     const refused = await call('/export-jobs', 'POST', { kind, slug, options: {} });
     assert.ok(refused.status >= 400, `${kind}: ${refused.status}`);
     assert.equal(typeof ((await refused.json()) as { message?: unknown }).message, 'string', kind);
   }
-  const zip = await call(`/designs/${slug}/export`, 'POST', { format: 'zip' });
-  assert.ok(zip.status >= 400, `zip: ${zip.status}`);
-  assert.equal(typeof ((await zip.json()) as { message?: unknown }).message, 'string');
   assert.equal(existsSync(downloads) ? (await readdir(downloads)).length : 0, 0);
+  const zip = await call(`/designs/${slug}/export`, 'POST', { format: 'zip' });
+  assert.equal(zip.status, 200, `zip: ${zip.status}`);
+  const zipped = (await zip.json()) as { path: string; format: string };
+  assert.equal(zipped.format, 'zip');
+  assert.deepEqual(await readdir(downloads), [`${slug}.zip`]);
+  assert.doesNotMatch((await readFile(zipped.path)).toString('latin1'), /\.chamber\//, 'no service state in the ZIP');
 
   // dc read and dc check, on the same folder, through the built command and its own (production) registry.
   const described = dc(root, settings, ['read', slug]);
@@ -153,6 +158,19 @@ test('this build ships data pages: create, list, add a file, the agent\'s parts,
   assert.equal(checked.code, 0, `${checked.out}\n${checked.err}`);
   assert.match(checked.out, /Q4 sales/);
   assert.match(checked.out, /0 errors/);
+
+  // Copy part link copies `dc-part:<slug>#<part>`. Without the prefix it is what a design embeds
+  // (rules/reference/data-show.md), and the built service draws that part into the design.
+  const ref = (partLink({ ref: `${slug}#revenue` }) ?? '').replace(/^dc-part:/, '');
+  await mkdir(path.join(root, 'shop'));
+  await writeFile(path.join(root, 'shop', 'design.json'), JSON.stringify({ version: 1, kind: 'page', title: 'Shop', created: '2026-10-26T10:00:00.000Z', updated: '2026-10-26T10:00:00.000Z' }));
+  await writeFile(path.join(root, 'shop', 'index.html'), `<!doctype html><html><body><img data-dc-part="${ref}" alt="Revenue"></body></html>`);
+  const exported = await json<{ path: string }>(await call('/designs/shop/export', 'POST', { format: 'html' }));
+  const html = await readFile(exported.path, 'utf8');
+  assert.match(html, /<picture data-dc-part="q4-sales#revenue">/);
+  const drawn = [...html.matchAll(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/g)].map((found) => Buffer.from(found[1] ?? '', 'base64').toString('utf8'));
+  assert.ok(drawn.some((svg) => svg.includes('Revenue') && svg.includes('700')), 'the picture is the part, with its number');
+  await json(await call('/designs/shop', 'DELETE'));
 
   // Delete: the folder moves to the trash; the list is empty.
   const trashed = await json<DeleteDesignResponse>(await call(`/designs/${slug}`, 'DELETE'));

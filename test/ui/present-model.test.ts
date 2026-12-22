@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import type { PresentSequence } from '../../src/shared/present-sequence.ts';
 import type { Comment, Viewport } from '../../src/shared/types.ts';
 import {
+  swipeOf,
   barHides,
   commentArmedHint,
   counterText,
@@ -13,6 +14,7 @@ import {
   noScreenNotice,
   otherSizeAction,
   otherSizeComments,
+  paintKeepingKeys,
   pinsLabel,
   presentCamera,
   presentMenuEntries,
@@ -186,5 +188,45 @@ describe('the bar follows the picture', () => {
   test('"There is no screen 9." says the number the user typed', () => {
     assert.equal(noScreenNotice(9), 'There is no screen 9.');
     assert.equal(noScreenNotice(0), 'There is no screen 0.');
+  });
+});
+
+test('a swipe is a long, quick, mostly sideways press: left is next, right is previous', () => {
+  assert.equal(swipeOf(-90, 5, 200), 'next');
+  assert.equal(swipeOf(90, -5, 200), 'previous');
+  assert.equal(swipeOf(-10, 0, 200), null);
+  assert.equal(swipeOf(-90, 80, 200), null);
+  assert.equal(swipeOf(-90, 5, 5_000), null);
+});
+
+describe('Present’s bar keeps the keys', () => {
+  /** A focused button, Present's box and the bar holding the button, as far as the rule reads them. */
+  const scene = (inBar: boolean) => {
+    const held = { disabled: false, hidden: false, closest: (selector: string) => (selector === '[hidden]' && held.hidden ? held : null) };
+    let focused = 0;
+    const home = { ownerDocument: { activeElement: held }, focus: () => void (focused += 1) } as unknown as HTMLElement;
+    const bar = { contains: (node: unknown) => inBar && node === held };
+    return { held, home, bar, focused: () => focused };
+  };
+
+  test('a button turned off while it holds the focus hands the focus to Present', () => {
+    const s = scene(true);
+    paintKeepingKeys(s.bar, s.home, () => void (s.held.disabled = true));
+    assert.equal(s.focused(), 1);
+  });
+
+  test('a button hidden while it holds the focus hands it over too', () => {
+    const s = scene(true);
+    paintKeepingKeys(s.bar, s.home, () => void (s.held.hidden = true));
+    assert.equal(s.focused(), 1);
+  });
+
+  test('a button still on, or one outside the bar, keeps the focus', () => {
+    const on = scene(true);
+    paintKeepingKeys(on.bar, on.home, () => undefined);
+    assert.equal(on.focused(), 0);
+    const outside = scene(false);
+    paintKeepingKeys(outside.bar, outside.home, () => void (outside.held.disabled = true));
+    assert.equal(outside.focused(), 0);
   });
 });

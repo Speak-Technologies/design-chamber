@@ -1,0 +1,5 @@
+/* A press inside a design frame never reaches the interface. On a touch screen, while a menu, dropdown or popover is
+   open, frames let the press through, so it closes that box (components/tap-away.ts) and does nothing in the design. */
+[data-dc-pointer='coarse']:has(.oc-sdk-popup:not([data-dc-ghost]), .dc-pop[data-outside-closes]:not([data-dc-ghost])) iframe {
+  pointer-events: none !important; /* over every mode that hands a frame its presses (play, page, present) */
+}

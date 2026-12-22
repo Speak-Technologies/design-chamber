@@ -346,8 +346,7 @@ Order: failed and held-back first, then stale, then the rest by name.
 - **Story**: the agent's story steps, one per screen height: a short text and one or two parts, filters fixed to that
   step's values. Scroll, arrow keys or Page Down move step by step; a step counter ("3 of 6"). Respects reduced
   motion (steps simply stack, no animation). If the agent wrote no story, the Story switch is off with "No story yet.
-  Ask the agent to write one." and **Ask the agent**. Note: fixed step filters depend on 6c (filters, Phase 5),
-  decision needed.
+  Ask the agent to write one." and **Ask the agent**. Note: fixed step filters are Phase 5.
 - A header switch **Dashboard | Story** on every surface (1 click).
 - Present mode (Phase 3) on a data page presents the story steps, with the same keys; with no story it presents the
   dashboard by rows. (Depends on Phase 3 P3-3.)
@@ -396,8 +395,8 @@ Order: failed and held-back first, then stale, then the rest by name.
 - **Download data (CSV)** per dataset (Sources panel) and per part (the rows behind it after filters). Cells starting
   with `=`, `+`, `-` or `@` are written so that a spreadsheet does not run them as formulas.
 - Every export that contains rows says so in its notice: "This file contains your data."
-- Note: filter chips in PNG and PDF, the snapshot's working filters and Download data after filters depend on 6c
-  (filters, Phase 5), decision needed.
+- Note: filter chips in PNG and PDF, the snapshot's working filters and Download data after filters are Phase 5 (with
+  filters, 6c).
 - All computer only; hidden on a phone (existing rule).
 
 ---
@@ -775,7 +774,7 @@ Files and limits
 - [ ] CSV download guards formula-leading cells.
 
 Ways out and embedding
-- [ ] PNG and PDF exports of a data page show filter chips and ages; single-file HTML says "Snapshot from <date>".
+- [ ] PNG and PDF exports of a data page show ages (filter chips are Phase 5); single-file HTML says "Snapshot from <date>".
 - [ ] Copy part link, used in a design screen, shows that part live with its age; the design cannot read its rows
   (test: a design script finds no data beyond what is drawn) and cannot start a refresh.
 - [ ] Every export containing rows says "This file contains your data."; all exports and downloads are hidden on a

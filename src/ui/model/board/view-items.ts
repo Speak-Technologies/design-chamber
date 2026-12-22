@@ -47,13 +47,15 @@ export const minSizeOf = (type: string): { w: number; h: number } => {
       return { w: 120, h: 80 };
     case 'text':
       return { w: 24, h: 12 };
+    case 'widget':
+      return { w: 200, h: 120 };
     default:
       return { w: 8, h: 8 };
   }
 };
 
-/** Sticky notes keep their square when resized from a corner (FigJam and Miro both do). */
-export const keepsAspect = (type: string): boolean => type === 'sticky';
+/** Sticky notes and drawings keep their shape when resized from a corner (Shift frees them). */
+export const keepsAspect = (type: string): boolean => type === 'sticky' || type === 'illustration';
 
 export type ItemTable = {
   byId: ReadonlyMap<string, ViewItem>;

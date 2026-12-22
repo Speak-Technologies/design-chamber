@@ -241,8 +241,9 @@ export const run = async (helpers) => {
 
     // 4. Show at: another size, laid out again and fitted, then back
     const openShowAt = async () => {
-      // A narrow panel drops Show at before the rest of the header: zoom in until it is there.
-      await reachHead('.dc-direction-select');
+      // Zoomed far out the header gives up Show at (the Fit of the 320 px rail does): zoom in on the row, as a person would.
+      // Wider windows must have it without that.
+      if (rail && width === 320) await reachHead('.dc-direction-select');
       await p.click('.dc-direction-select .oc-sdk-trigger');
       await p.waitFor(`return !!doc.querySelector('.oc-sdk-popup [role=option]')`, 'the Show at options');
     };

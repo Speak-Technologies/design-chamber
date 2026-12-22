@@ -16,6 +16,12 @@ export const run = async (helpers) => {
 
 const viewsOf = async (p) => JSON.parse(await p.guest('return JSON.stringify(win.__dcFake.views())'));
 
+/** A report without what rides along for the offline data check (the theme and locale), so its exact shape can be compared. */
+const shape = (view) => {
+  const { theme, locale, ...rest } = view ?? {};
+  return JSON.stringify(rest);
+};
+
 /** Does something, waits past the debounce, and returns the reports it caused. */
 const reportsFrom = async (p, action) => {
   const before = (await viewsOf(p)).length;
@@ -44,9 +50,11 @@ const page = async ({ openPage, check, listReady, wallReady, thumbsReady }) => {
   });
   check(opened.length === 1, `${tag}: opening a design sends one report (${opened.length})`);
   check(
-    JSON.stringify(opened.at(-1)) === JSON.stringify({ surface: 'page', slug: COFFEE, screen: null, viewport: null, mode: 'edit', selection: null }),
-    `${tag}: it names the surface, the design and Edit mode (${JSON.stringify(opened.at(-1))})`,
+    shape(opened.at(-1)) === JSON.stringify({ surface: 'page', slug: COFFEE, screen: null, viewport: null, mode: 'edit', selection: null }),
+    `${tag}: it names the surface, the design and Edit mode (${shape(opened.at(-1))})`,
   );
+  const look = opened.at(-1);
+  check(look?.theme?.scheme === 'light' && typeof look.theme.tokens?.background === 'string' && look.locale === 'en-US', `${tag}: the window's theme and locale ride along (${look?.theme?.scheme}, ${look?.locale})`);
 
   const focused = await reportsFrom(p, async () => void (await dblclickLabel(p, 'Pricing')));
   check(focused.length === 1, `${tag}: focusing a screen sends one report (${focused.length})`);
@@ -77,11 +85,14 @@ const page = async ({ openPage, check, listReady, wallReady, thumbsReady }) => {
   });
   check(cleared.length === 1 && cleared[0].selection === null, `${tag}: closing the composer reports no selection`);
 
+  const spots = () => p.guest('return JSON.stringify([...doc.querySelectorAll(".dc-toolbar .dc-group, .dc-toolbar .dc-present-entry, .dc-toolbar .dc-mode")].filter((n) => n.getClientRects().length > 0).map((n) => Math.round(n.getBoundingClientRect().left)))');
+  const editSpots = await spots();
   const played = await reportsFrom(p, () => p.click('.dc-mode [role=tab]', { text: 'Play' }));
+  check((await spots()) === editSpots && editSpots !== '[]', `${tag}: Play adds Pins without moving the toolbar (${editSpots} to ${await spots()})`);
   check(played.length === 1 && played[0].mode === 'play', `${tag}: switching to Play sends one report (${JSON.stringify(played.map((view) => view.mode))})`);
 
   const back = await reportsFrom(p, () => p.click('.dc-toolbar .oc-sdk-btn', { text: 'Library' }));
-  check(back.length === 1 && JSON.stringify(back[0]) === JSON.stringify({ surface: 'page', slug: null }), `${tag}: back to the library sends slug null alone (${JSON.stringify(back)})`);
+  check(back.length === 1 && shape(back[0]) === JSON.stringify({ surface: 'page', slug: null }), `${tag}: back to the library sends slug null alone (${shape(back[0])})`);
 
   // A page design: its view, not a screen.
   const pageDesign = await reportsFrom(p, async () => {
@@ -119,7 +130,7 @@ const rail = async ({ openPage, check, listReady, wallReady }) => {
   check(played.length === 1 && played[0].mode === 'play' && played[0].screen === 'pricing', `${tag}: Play keeps the screen and changes the mode`);
 
   const back = await reportsFrom(p, () => p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="Back to designs"]'));
-  check(back.length === 1 && JSON.stringify(back[0]) === JSON.stringify({ surface: 'rail', slug: null }), `${tag}: Back to designs sends slug null alone (${JSON.stringify(back)})`);
+  check(back.length === 1 && shape(back[0]) === JSON.stringify({ surface: 'rail', slug: null }), `${tag}: Back to designs sends slug null alone (${shape(back[0])})`);
 
   // Two quick opens inside the debounce are one report: the last one.
   const quick = await reportsFrom(p, async () => {

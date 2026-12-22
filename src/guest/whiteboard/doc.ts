@@ -21,12 +21,17 @@
 //   - A merged board is checked with the same parser as the file before the view gets it. One that breaks the rules
 //     is never shown: the changes that break it are left out and named in a notice.
 //
+// Items the agent left without a position are drawn where placement puts them, and where that is depends on everything
+// else on the page. So the user's first edit on a page saves those places first (`placementFor`, AD-6), as they were
+// before the edit, in a transaction of Design Chamber's own: no undo step, and it gives way to the agent (`rebase`).
+//
 // One thing runs at a time (`pump`): a read or a save, never both, so a merge never meets a save in flight.
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff } from '../../shared/board/diff.ts';
-import { applyOps, applyWithInverse, itemKey, pageKey } from '../../shared/board/ops.ts';
+import { applyOps, applyWithInverse, itemKey, opEntities, pageKey } from '../../shared/board/ops.ts';
 import { parseBoard, parseOps, utf8Length } from '../../shared/board/parse.ts';
+import { missingPlacementOps } from '../../shared/board/placement.ts';
 import { indexBoard, rebase, renameOp, useMineOps, type BoardClash, type BoardIndex, type PendingTx } from '../../shared/board/rebase.ts';
 import type { BoardFile, BoardOp, EntityKey } from '../../shared/board/schema.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
@@ -43,7 +48,7 @@ import {
 import type { ChangeEvent } from '../../shared/types.ts';
 import { toServiceError, type ServiceClient, type ServiceError } from '../service-client.ts';
 import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
-import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft } from './draft.ts';
+import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft, type DraftTyped, type DraftWas, type TypedWords } from './draft.ts';
 import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
 import { createUndoStack, touchedBy } from './undo.ts';
 import { isWriterId, newWriterId } from './writer-id.ts';
@@ -68,6 +73,12 @@ export type BoardDocOptions = {
   timers?: DocTimers;
   changes?: DocChanges;
   draft?: DocDraftStore | null;
+  /**
+   * Words still being typed: what closing the open field would change, and the board as the field opened on it. They go
+   * into the draft only, never into a save: the frame can be taken away with no word to it, and nothing sent from then
+   * on arrives. Asked often: it must change and say nothing, and be null once the field has closed.
+   */
+  typed?: () => TypedWords | null;
 };
 
 // ---- what the editor and the chrome see ----
@@ -133,6 +144,8 @@ export type BoardDoc = {
   retry(): void;
   /** Save now. Resolves true when nothing is left unsaved, false when the save failed or the doc was closed. */
   flush(): Promise<boolean>;
+  /** The words being typed changed, or were given up: the draft follows. Writes nothing when it already says so. */
+  keepTyped(): void;
   dispose(): void;
 };
 
@@ -180,6 +193,18 @@ const DRAFT_TOO_BIG = 'Another view of this board had more unsaved changes than 
 const defaultTimers: DocTimers = { now: () => Date.now(), set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
 const stripEnd = (text: string): string => text.replace(/[.\s]+$/, '');
+
+/** The placement to save before `ops`: of each page with an item (or a topic) they touch, or that they add one to. */
+const placementFor = (board: BoardFile, ops: readonly BoardOp[]): BoardOp[] => {
+  const items = new Set<string>();
+  const pages = new Set<string>();
+  for (const op of ops) {
+    if (op.op === 'add' || op.op === 'move-to-page') pages.add(op.page);
+    if ('map' in op) items.add(op.map);
+    else for (const entity of opEntities(op)) if (entity.startsWith('item:')) items.add(entity.slice('item:'.length));
+  }
+  return board.pages.filter((page) => pages.has(page.id) || page.items.some((item) => items.has(item.id))).flatMap(missingPlacementOps);
+};
 
 /** The board checked as the file would be: the same parser the service runs before it writes. */
 const checkBoard = (board: BoardFile): { ok: true } | { ok: false; message: string } => {
@@ -281,7 +306,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   let draftText: string | null = null;
   /** Other views' drafts taken in at open, as they were read: removed once their changes are saved or in our own draft. */
   let adopted: { key: string; text: string }[] = [];
-  let baseIndex: { of: BoardFile; index: BoardIndex } | null = null;
+  const indexes = new WeakMap<BoardFile, BoardIndex>();
   /** A read failed while changes wait to be saved: the save shows as failed until a read answers. */
   let readFailed = false;
 
@@ -407,19 +432,54 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   // ---- the draft ----
 
-  const writeDraft = (): void => {
+  const wasIn = (board: BoardFile, txs: readonly PendingTx[]): DraftWas => {
+    let index = indexes.get(board);
+    if (index === undefined) indexes.set(board, (index = indexBoard(board)));
+    return draftWas(board, index, txs);
+  };
+
+  /** The draft of `txs` and the words being typed, or null when they are too many or too big for the store. */
+  const draftOf = (from: BoardFile, sha: string, txs: readonly PendingTx[], typed: DraftTyped | null): unknown => {
+    if (txs.length > BOARD_DRAFT_TXS_MAX) return null;
+    const value = encodeDraft(writer, sha, txs, wasIn(from, txs), typed);
+    return utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX ? null : value;
+  };
+
+  /** The words still in an open field, for the draft; null when there are none. */
+  const typedNow = (): DraftTyped | null => {
+    const words = options.typed?.() ?? null;
+    // Checked here: one op that does not read back would cost the whole draft.
+    const checked = words === null || words.ops.length === 0 ? null : parseOps(words.ops);
+    if (words === null || checked === null || !checked.ok) return null;
+    const tx: PendingTx = { id: 'typed', ops: checked.ops };
+    return { tx, was: wasIn(words.on, [tx]) };
+  };
+
+  /** `changedOnly`: nothing is sent when the draft stored last says the same. */
+  const writeDraft = (changedOnly = false): void => {
     if (draft === null || !draftLoaded) return;
     let value: unknown = null;
     let whole = true;
-    if (pending.length > 0 && base !== null && baseSha !== null) {
-      if (baseIndex?.of !== base) baseIndex = { of: base, index: indexBoard(base) };
-      value = encodeDraft(writer, baseSha, pending, draftWas(base, baseIndex.index, pending));
-      // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
-      if (pending.length > BOARD_DRAFT_TXS_MAX || utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX) {
-        value = encodeLostDraft(writer, baseSha, timers.now());
-        whole = false;
+    if (base !== null && baseSha !== null) {
+      // Placement can be a whole page of items: the user's own changes are kept without it before they are given up.
+      const own = pending.filter((tx) => tx.system !== true);
+      const placed = own.length < pending.length;
+      const typed = typedNow();
+      if (typed !== null) {
+        value = draftOf(base, baseSha, pending, typed);
+        if (value === null && placed) value = draftOf(base, baseSha, own, typed);
+      }
+      if (value === null && pending.length > 0) {
+        value = draftOf(base, baseSha, pending, null);
+        if (value === null && placed && own.length > 0) value = draftOf(base, baseSha, own, null);
+        // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
+        if (value === null && own.length > 0) {
+          value = encodeLostDraft(writer, baseSha, timers.now());
+          whole = false;
+        }
       }
     }
+    if (changedOnly && (value === null ? null : JSON.stringify(value)) === draftText) return;
     // A draft taken in at open goes once its changes are saved, or are in this view's own draft.
     const release = whole ? adopted.splice(0) : [];
     if (value === null && !draftStored && release.length === 0) return;
@@ -610,12 +670,18 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let left = 0;
     let whole = true;
     let tooBig = false;
-    for (const one of drafts) {
+    // What was being typed goes last, as a change of its own: on top of that view's unsaved ones, and made on its item
+    // as it was when the field opened, whatever the file held by then.
+    const parts = drafts.flatMap((one) => {
       if (one.txs === null) {
         tooBig = true;
-        continue;
+        return [];
       }
-      const from = one.base === sha ? file : rebuildBase(file, one.was);
+      const kept = one.txs.length === 0 ? [] : [{ txs: one.txs, from: one.base === sha ? file : rebuildBase(file, one.was) }];
+      return one.typed === null ? kept : [...kept, { txs: [one.typed.tx], from: rebuildBase(file, one.typed.was) }];
+    });
+    for (const one of parts) {
+      const { from } = one;
       const merged = rebased(from, at, one.txs);
       at = merged.board;
       txs.push(...merged.txs);
@@ -987,14 +1053,18 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (reason !== null) return { ok: false, message: reason };
     const checked = parseOps(ops);
     if (!checked.ok) return { ok: false, message: checked.message };
-    const result = applyWithInverse(current, checked.ops);
-    if (result.board === current) return { ok: true, changed: false };
+    // Worked out on the page as it is before the edit, which is what the user sees.
+    const placing = system ? [] : placementFor(current, checked.ops);
+    const placed = applyOps(current, placing);
+    const result = applyWithInverse(placed.board, checked.ops);
+    if (result.board === placed.board) return { ok: true, changed: false };
     const check = checkBoard(result.board);
     if (!check.ok) return { ok: false, message: `That change can't be made: ${stripEnd(check.message)}.` };
     // Only the ops that did something: one skipped here (its id taken, its target gone) did nothing on screen, and
     // must not come to life when the change is merged onto another board, rebuilt from a draft or redone.
     const skippedAt = new Set(result.skipped.map((entry) => entry.index));
     const done = skippedAt.size === 0 ? checked.ops : checked.ops.filter((_, index) => !skippedAt.has(index));
+    if (placed.board !== current) pending.push({ id: `t${(txCount += 1)}`, ops: placing, system: true });
     const tx: PendingTx = { id: `t${(txCount += 1)}`, ops: done };
     if (system) tx.system = true;
     pending.push(tx);
@@ -1004,7 +1074,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (save.kind === 'saved') setSave({ kind: 'saving' });
     armSave();
     writeDraft();
-    emit(new Set(result.effects.map((effect) => effect.entity)));
+    emit(new Set([...placed.effects, ...result.effects].map((effect) => effect.entity)));
     return { ok: true, changed: true, inverse: result.inverse };
   };
 
@@ -1182,6 +1252,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       const done = new Promise<boolean>((resolve) => waiters.push(() => resolve(!disposed && pending.length === 0)));
       void pump();
       return done;
+    },
+    keepTyped: () => {
+      if (!disposed) writeDraft(true);
     },
     dispose: () => {
       if (disposed) return;

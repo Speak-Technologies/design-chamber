@@ -348,7 +348,8 @@ const chipValue = (value: unknown): string => {
   return 'All';
 };
 
-const readChips = (filters: unknown, values: Loose | null): ViewPlan['header']['filters'] => {
+/** The header's chips: each filter at its default. A story step's own filters are not used (Phase 5). */
+const readChips = (filters: unknown): ViewPlan['header']['filters'] => {
   const out: ViewPlan['header']['filters'] = [];
   const seen = new Set<string>();
   const list = listOf(filters);
@@ -357,8 +358,7 @@ const readChips = (filters: unknown, values: Loose | null): ViewPlan['header']['
     const raw = list[i];
     if (!isObject(raw) || typeof raw.id !== 'string' || !DATA_ID_PATTERN.test(raw.id) || seen.has(raw.id)) continue;
     seen.add(raw.id);
-    const value = values && Object.hasOwn(values, raw.id) ? values[raw.id] : raw.default;
-    out.push({ id: raw.id, label: oneLine(raw.label, DATA_LABEL_MAX) || raw.id, value: chipValue(value) });
+    out.push({ id: raw.id, label: oneLine(raw.label, DATA_LABEL_MAX) || raw.id, value: chipValue(raw.default) });
   }
   return out;
 };
@@ -476,6 +476,12 @@ const layoutSlots = (layout: unknown, parts: ReadonlyMap<string, DefPart>): Slot
 /** The locale the data window plans with: the host's when it names one, else en-US. The check uses the same rule. */
 export const dataWindowLocale = (hostLocale: unknown): string => (typeof hostLocale === 'string' && hostLocale !== '' ? hostLocale : 'en-US');
 
+/** Why a page can't be saved as a snapshot, picture or PDF while its dashboard is empty (the service's refusal and the Export menu's top line). */
+export const NOTHING_LAID_OUT_SENTENCE = 'Nothing is laid out on this page yet, so there is no snapshot, picture or PDF to save.';
+
+/** Whether the page's dashboard has nothing on it: `planDataView`'s own `empty`, so no visible part other than a filter. */
+export const dashboardIsEmpty = (definition: unknown): boolean => planDataView({ slug: '', title: '', definition, results: null, width: DATA_CHECK_FULL_WIDTH, view: { kind: 'dashboard' } }).empty !== null;
+
 export const planDataView = (input: PlanDataViewInput): ViewPlan => {
   const width = clampWidth(input.width);
   const columns: 1 | 2 | 4 = width >= DATA_VIEW_WIDE_MIN ? 4 : width >= DATA_VIEW_MEDIUM_MIN ? 2 : 1;
@@ -519,7 +525,6 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
   let empty: ViewPlanEmpty | null = null;
   let viewName = 'Dashboard';
   let story: ViewPlan['header']['story'] = null;
-  let chipValues: Loose | null = null;
   if (view.kind === 'dashboard') {
     slots = layoutSlots(definition.layout, parts);
     if (slots.length === 0) {
@@ -533,7 +538,6 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     else {
       viewName = `Story, step ${view.step} of ${steps.length}`;
       story = { step: view.step, of: steps.length, title: oneLine(step.title, DATA_LABEL_MAX) || null, text: paragraphs(step.text).join('\n') };
-      chipValues = isObject(step.filters) ? step.filters : null;
       const ids = listOf(step.parts).filter((id): id is string => typeof id === 'string');
       const shown = [...new Set(ids)].map((id) => parts.get(id)).filter((part): part is DefPart => part !== undefined).slice(0, 2);
       const span = narrow ? null : Math.max(1, Math.floor(tracks / Math.max(1, shown.length)));
@@ -665,7 +669,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     header: {
       title: oneLine(input.title, DATA_LABEL_MAX) || 'Untitled data page',
       viewName,
-      filters: readChips(definition.filters, chipValues),
+      filters: readChips(definition.filters),
       asOf: newest === null ? null : asOfText(format, newest),
       staleChip: anyStale ? 'Stale' : null,
       story,

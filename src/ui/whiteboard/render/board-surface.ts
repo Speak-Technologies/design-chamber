@@ -7,6 +7,7 @@
 // as operations through `onOps`, and the doc's next page comes back through `setPage`.
 
 import { lookFor } from '../../../shared/board/scene/look.ts';
+import { widgetKind } from '../../../shared/board/widgets.ts';
 import type { FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { BoardConnectorEnd, BoardGrid, BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import { ROUTE_OBSTACLE_GROWTH, ROUTE_STUB } from '../../../shared/board/route.ts';
@@ -61,6 +62,8 @@ const TILE_BUDGET_IDLE_MS = 10;
 const PREFETCH_BUDGET_MS = 4;
 /** Camera moves from keys, Fit and the zoom menu ease over this long (cut under reduced motion). */
 const CAMERA_ANIMATION_MS = 180;
+/** How long after a page opens a change of size still fits it again. */
+const OPEN_FIT_MS = 1500;
 /** Ctrl/Cmd+D puts the copy this far down and right. */
 const DUPLICATE_OFFSET = 24;
 const STATS_KEEP = 600;
@@ -121,6 +124,11 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let camera: Camera = { ...BOARD_DEFAULT_CAMERA };
   const cameras = new Map<string, Camera>();
   let size = { width: 0, height: 0 };
+  // A fit asked for before the view had a size (a hidden tab, a panel not laid out yet): done at the first real size.
+  let fitWaiting: 'page' | 'all' | 'selection' | null = null;
+  // What opens with a board (the ask bar) takes room just after the first fit: until then, and while the camera hasn't
+  // moved, a change of size fits the page again. 0: no longer.
+  let openFitUntil = 0;
   let dpr = boardDpr(win.devicePixelRatio);
   let level: number | null = null;
   let gesturing = false;
@@ -234,7 +242,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const endsChanged = connector && endIds(item).some((end) => changed.has(end) || scenes.has(end) !== nextScenes.has(end));
       const near = connector && before !== undefined && moved.length > 0 && (item as BoardItem & { route?: unknown }).route === 'elbow' ? growBox(before.aabb, ROUTE_NEAR) : null;
       const crowded = near !== null && moved.some((b) => boxesTouch(near, b));
-      if (!all && before && sourceOf.get(item.id) === item && sameBox && !endsChanged && !crowded && !unrouted.has(item.id)) {
+      // A counter widget counts other items, so it is built again with every page.
+      const counting = widgetKind(item) === 'counter';
+      if (!all && before && sourceOf.get(item.id) === item && sameBox && !endsChanged && !crowded && !counting && !unrouted.has(item.id)) {
         nextScenes.set(item.id, before);
       } else {
         // Finding an elbow's way is the one costly part of a scene: past the budget the rest wait (AD-17).
@@ -381,6 +391,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     const clamped = clampBoardCamera(next);
     if (exact ? clamped.x === camera.x && clamped.y === camera.y && clamped.scale === camera.scale : sameCamera(clamped, camera)) return;
     camera = clamped;
+    fitWaiting = null;
+    openFitUntil = 0;
     if (page) cameras.set(page.id, camera);
     if (fromGesture) {
       gesturing = true;
@@ -615,7 +627,26 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     baseDirty = true;
     overlayDirty = true;
     schedule();
+    if (fitWaiting !== null && sized()) {
+      const waiting = fitWaiting;
+      fitWaiting = null;
+      const box = fitBox(waiting);
+      if (box) {
+        setCameraNow(fitFor(waiting, box), false);
+        if (waiting === 'page') openFitUntil = now() + OPEN_FIT_MS;
+      }
+    } else if (now() < openFitUntil) {
+      const until = openFitUntil;
+      const box = fitBox('page');
+      if (box) setCameraNow(fitFor('page', box), false);
+      openFitUntil = until;
+    }
   };
+
+  /** A view that is not laid out measures 1 x 1: a fit against that lands on the smallest zoom. */
+  const sized = (): boolean => size.width > 1 && size.height > 1;
+  const fitBox = (what: 'page' | 'all' | 'selection'): Box | null => unionBox((what === 'selection' ? selectedItems() : [...table.byId.values()]).map((i) => i.aabb));
+  const fitFor = (what: 'page' | 'all' | 'selection', box: Box, area = size): Camera => fitBoardBox(box, area, { maxScale: what === 'selection' ? 2 : 1 });
 
   // ---- preview while dragging ----
   const applyPreview = (): void => {
@@ -931,14 +962,18 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   // ---- keys ----
-  const doFit = (what: 'page' | 'all' | 'selection'): void => {
-    const boxes = what === 'selection' ? selectedItems().map((i) => i.aabb) : [...table.byId.values()].map((i) => i.aabb);
-    const box = unionBox(boxes);
+  const doFit = (what: 'page' | 'all' | 'selection', clear = { top: 0, bottom: 0 }): void => {
+    if (!sized()) {
+      fitWaiting = what;
+      return;
+    }
+    const box = fitBox(what);
     if (!box) {
       if (what !== 'selection') animateTo({ ...BOARD_DEFAULT_CAMERA, x: size.width / 2, y: size.height / 2 });
       return;
     }
-    animateTo(fitBoardBox(box, size, { maxScale: what === 'selection' ? 2 : 1 }));
+    const fitted = fitFor(what, box, { width: size.width, height: Math.max(1, size.height - clear.top - clear.bottom) });
+    animateTo({ ...fitted, y: fitted.y + clear.top });
   };
 
   const onAction = (action: BoardKeyAction): boolean => {
@@ -1059,10 +1094,14 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (switched) {
         level = null;
         const remembered = cameras.get(next.id);
+        fitWaiting = null;
+        openFitUntil = 0;
         if (remembered) camera = remembered;
         else {
-          const box = unionBox([...table.byId.values()].map((i) => i.aabb));
-          camera = box ? fitBoardBox(box, size, { maxScale: 1 }) : { x: size.width / 2, y: size.height / 2, scale: 1 };
+          const box = fitBox('page');
+          if (!sized()) fitWaiting = 'page';
+          camera = box && sized() ? fitFor('page', box) : { x: size.width / 2, y: size.height / 2, scale: 1 };
+          if (box !== null && sized()) openFitUntil = now() + OPEN_FIT_MS;
         }
         options.onSelectionChange?.(selection.ids);
         options.onCameraChange?.(camera);
@@ -1082,7 +1121,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
     },
     zoomBy: (factor, at) => animateTo(boardZoomBy(anim?.to ?? camera, factor, at ?? viewCenter(size))),
-    fit: (what) => doFit(what),
+    fit: (what, clear) => doFit(what, clear),
     selection: () => selection.ids,
     setSelection: (ids) => setSel({ ids: normalizeIds(table, ids), scope: selection.scope }),
     setTool: (next) => {

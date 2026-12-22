@@ -20,7 +20,7 @@ Preset names. Use them unless the code has its own.
 |---|---|---|
 | `--bg` | surface | The page behind everything |
 | `--surface` | surface | Cards, panels, inputs |
-| `--surface-2` | surface | Raised or nested areas, table headers, hover rows |
+| `--surface-2` | surface | Raised or nested areas, table headers, row hover |
 | `--scrim` | surface | The dimmed layer behind modals and sheets, with alpha |
 | `--fg` | text | Body text and headings |
 | `--fg-muted` | text | Secondary text, placeholders, captions |
@@ -112,7 +112,7 @@ Set `section: "sizes"` on each. `--touch-min` applies on phone even when a contr
 
 ## Elevation and layers
 
-- Four levels, each tied to a surface and a layer, written in each shadow's note: 0 flat (page, inline content), 1 `--shadow-1` (cards that lift on hover, sticky headers), 2 `--shadow-2` (menus, popovers), 3 `--shadow-3` (modals, sheets, toasts).
+- Four levels, each tied to a surface and a layer, written in each shadow's note: 0 flat (page, inline content), 1 `--shadow-1` (raised cards, sticky headers), 2 `--shadow-2` (menus, popovers), 3 `--shadow-3` (modals, sheets, toasts).
 - Prefer a border at level 1. Dark shadows take more opacity, or `none`.
 - Layers, with gaps: `--z-base` 0, `--z-dropdown` 100, `--z-sticky` 200, `--z-overlay` 300, `--z-modal` 400, `--z-toast` 500, `--z-tooltip` 600.
 

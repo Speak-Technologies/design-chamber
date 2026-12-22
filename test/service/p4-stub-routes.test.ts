@@ -27,6 +27,7 @@ import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
 import { registerWhiteboardImportsRoutes } from '../../src/service/routes/whiteboard-imports.ts';
 import { registerWhiteboardMediaRoutes } from '../../src/service/routes/whiteboard-media.ts';
 import { NOT_A_WHITEBOARD_MESSAGE, registerWhiteboardsRoutes } from '../../src/service/routes/whiteboards.ts';
+import { retryHeld } from '../helpers/retry-held.ts';
 import { beforeBoardRegistry, beforeDataRegistry, fakeRegistry } from './artifacts/fake-types.ts';
 import { createFakeContext } from '../helpers/fake-context.ts';
 import { useServiceProcess } from '../helpers/service-process.ts';
@@ -158,8 +159,8 @@ test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that
   assert.equal(staleReplace.status, 409);
   assert.equal(((await staleReplace.json()) as ApiErrorBody).message, 'A file changed since you searched. Search again; nothing was replaced.');
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { ...replaceBody, files: [{ file: '../other/screens/home.html', base: replaceBody.files[0]?.base }] } })).status, 400, 'replace traversal');
-  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
-  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await retryHeld(() => rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true }));
+  await retryHeld(() => rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true }));
   await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
   // Op `css` (WP-C5b) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' }, token: 'wrong' })).status, 401, 'css wrong token');
@@ -195,7 +196,7 @@ test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that
     assert.equal((await service.request(`/designs/demo/source?file=${file}`)).status, 400, file);
   }
   assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css&screen=home')).status, 400);
-  await rm(path.join(root, 'demo', 'css'), { recursive: true });
+  await retryHeld(() => rm(path.join(root, 'demo', 'css'), { recursive: true }));
 
   // Op `media` (WP-C5b): behind the token, and a Replace through the real upload store (base64, taken once).
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'media', screen: 'home' }, token: 'wrong' })).status, 401, 'media wrong token');
@@ -220,9 +221,9 @@ test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that
   const again = await service.request('/designs/demo/edits', { method: 'POST', body: { ...mediaBody, base: createHash('sha256').update(await readFile(path.join(root, 'demo', 'screens', 'home.html'))).digest('hex') } });
   assert.equal(again.status, 404);
   assert.equal(((await again.json()) as { message: string }).message, "The file didn't finish uploading. Try again.");
-  await rm(path.join(root, 'demo', 'assets'), { recursive: true });
-  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
-  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await retryHeld(() => rm(path.join(root, 'demo', 'assets'), { recursive: true }));
+  await retryHeld(() => rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true }));
+  await retryHeld(() => rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true }));
   await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
   assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
   assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
@@ -327,7 +328,7 @@ test('whiteboard: every P4W route with a path parameter refuses an encoded separ
 });
 
 // Routes built so far, each with its own tests in test/service/whiteboard/: WP-W1-B (the board read, its chunks and the
-// patch) and WP-W2 (media: uploads, reads, the list, previews, posters, clean-up and copy).
+// patch), WP-W2 (media: uploads, reads, the list, previews, posters, clean-up and copy) and WP-W6 (the templates).
 const P4W_MEDIA: readonly RouteKey[] = [
   'POST /whiteboards/:slug/media-uploads',
   'PUT /whiteboards/:slug/media-uploads/:uploadId/:index',
@@ -341,7 +342,8 @@ const P4W_MEDIA: readonly RouteKey[] = [
   'POST /whiteboards/:slug/media/clean/undo',
   'POST /whiteboards/:slug/media/copy',
 ];
-const P4W_BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /whiteboards/:slug/board', 'GET /whiteboards/:slug/board/chunk', 'POST /whiteboards/:slug/board/patch', ...P4W_MEDIA]);
+const P4W_TEMPLATES: readonly RouteKey[] = ['GET /board-templates', 'POST /board-templates', 'DELETE /board-templates/:templateId'];
+const P4W_BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>(['GET /whiteboards/:slug/board', 'GET /whiteboards/:slug/board/chunk', 'POST /whiteboards/:slug/board/patch', ...P4W_MEDIA, ...P4W_TEMPLATES]);
 
 test('whiteboard: with the token, every P4W stub answers 500 "Not built yet." on a whiteboard and writes nothing', async (t) => {
   const { tmp, call } = await serveBoard(t, { shipped: true });
@@ -352,11 +354,14 @@ test('whiteboard: with the token, every P4W stub answers 500 "Not built yet." on
     assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, key);
   }
   assert.equal(P4W_ROOT.length, 7);
-  assert.equal(P4W.length - P4W_BUILT.size, 10, '10 routes are still stubs: templates (3), imports (4), embeds (3)');
+  assert.equal(P4W.length - P4W_BUILT.size, 7, '7 routes are still stubs: imports (4), embeds (3)');
   // The built ones answer for real, and an empty request to them writes nothing either.
   assert.equal((await call('GET /whiteboards/:slug/board', boardSample)).status, 200);
   assert.equal((await call('GET /whiteboards/:slug/board/chunk', boardSample)).status, 400);
   assert.equal((await call('POST /whiteboards/:slug/board/patch', boardSample)).status, 400);
+  assert.equal((await call('GET /board-templates', boardSample)).status, 200);
+  assert.equal((await call('POST /board-templates', boardSample)).status, 400);
+  assert.equal((await call('DELETE /board-templates/:templateId', boardSample)).status, 400);
   // Media: an empty body, a made-up upload id, no rel: each is refused with its own 4xx, never "Not built yet.".
   assert.equal((await call('GET /whiteboards/:slug/media/list', boardSample)).status, 200, 'an empty board lists no media');
   for (const key of P4W_MEDIA.filter((route) => route !== 'GET /whiteboards/:slug/media/list')) {
@@ -388,7 +393,7 @@ test('whiteboard: the guard refuses a design, a missing folder, and a whiteboard
   assert.deepEqual(await snapshot(own.tmp.root), before);
 });
 
-test('whiteboard: the board export kinds (C23) are refused "Not built yet." at the job and plan routes, behind the token', async (t) => {
+test('whiteboard: only board-import (C23) is refused "Not built yet." at the job and plan routes; the built kinds have no plan; all behind the token', async (t) => {
   const { fetchAt } = await serveBoard(t, { shipped: true });
   const options = { what: { scope: 'pages' }, background: 'board', theme: 'light' };
   const bodies = [
@@ -400,9 +405,13 @@ test('whiteboard: the board export kinds (C23) are refused "Not built yet." at t
   ];
   for (const body of bodies) {
     for (const url of ['/export-jobs', '/designs/ideas/export-plan']) {
-      const answer = await fetchAt('POST', url, body);
-      assert.equal(answer.status, 500, `${url} ${body.kind}`);
-      assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, `${url} ${body.kind}`);
+      const isImport = body.kind === 'board-import';
+      // The built kinds' jobs are covered by export/board-export.test.ts: started here they would write to Downloads.
+      if (isImport || url !== '/export-jobs') {
+        const answer = await fetchAt('POST', url, body);
+        assert.equal(answer.status, isImport ? 500 : 400, `${url} ${body.kind}`);
+        assert.equal(((await answer.json()) as ApiErrorBody).message, isImport ? 'Not built yet.' : 'This kind of export has no plan.', `${url} ${body.kind}`);
+      }
       assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
     }
   }
@@ -564,7 +573,7 @@ test('data: the guard refuses a design, another type, a missing folder, and a da
   assert.deepEqual(await snapshot(own.tmp.root), before);
 });
 
-test('data: the data export kinds (C23) are refused "Not built yet." at the job and plan routes, behind the token', async (t) => {
+test('data: the data export kinds (C23, built by WP-D8) have no plan, and both routes sit behind the token', async (t) => {
   const { tmp, fetchAt } = await serveData(t, { shipped: true });
   const before = await snapshot(tmp.root);
   const bodies = [
@@ -573,11 +582,12 @@ test('data: the data export kinds (C23) are refused "Not built yet." at the job 
     { kind: 'data-html', slug: 'sales' },
     { kind: 'data-csv', slug: 'sales', options: { dataset: 'orders' } },
   ];
+  // The jobs themselves are test/service/export/data-export.test.ts's (a fake browser); none is started here.
   for (const body of bodies) {
+    const plan = await fetchAt('POST', '/designs/sales/export-plan', body);
+    assert.equal(plan.status, 400, `plan ${body.kind}`);
+    assert.deepEqual(await plan.json(), { error: 'bad-request', message: 'This kind of export has no plan.' }, `plan ${body.kind}`);
     for (const url of ['/export-jobs', '/designs/sales/export-plan']) {
-      const answer = await fetchAt('POST', url, body);
-      assert.equal(answer.status, 500, `${url} ${body.kind}`);
-      assert.deepEqual(await answer.json(), { error: 'internal', message: 'Not built yet.' }, `${url} ${body.kind}`);
       assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
     }
   }

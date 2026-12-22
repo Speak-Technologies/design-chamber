@@ -1,0 +1,259 @@
+/* The whiteboard's Present, export sheet and templates (WP-W6). The bar is Phase 3's (styles.css, `.dc-present`); the
+   stage is the board view already there, with everything but the section covered. Host tokens only. */
+
+/* ---------------------------------------------------------------- present */
+
+.dc-wb-frame[data-presenting] {
+  position: relative;
+  /* Phase 3's dark neutral ground, from the host's own colours (styles.css says the same for `.dc-present`). */
+  --dc-present-ground: color-mix(in oklab, var(--oc-fg) 88%, var(--oc-bg));
+}
+:root[data-oc-theme='dark'] .dc-wb-frame[data-presenting] {
+  --dc-present-ground: var(--oc-bg);
+}
+.dc-wb-frame[data-presenting] > .dc-wb-bar,
+.dc-wb-frame[data-presenting] > .dc-ask,
+.dc-wb-frame[data-presenting] .dc-dock,
+.dc-wb-frame[data-presenting] .dc-wb-stage > :not(.dc-wb-surface):not(.dc-wb-present-cover) {
+  display: none;
+}
+/* The bar sits over the board view, which stays as it is underneath; only the bar takes a press. */
+.dc-wb-present.dc-present {
+  justify-content: flex-end;
+  background: none;
+  pointer-events: none;
+}
+.dc-wb-present .dc-present-foot {
+  pointer-events: auto;
+}
+/* On an upright touch screen a widget's drawn controls are a few px high, so they are here as well, full size. */
+.dc-wb-present-dock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  max-height: 45%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--dc-s2);
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+.dc-wb-present-dock[hidden] {
+  display: none;
+}
+.dc-wb-dock-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  padding: var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+}
+.dc-wb-dock-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--dc-s3);
+  font-weight: 600;
+}
+.dc-wb-dock-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dc-wb-dock-aside {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.dc-wb-dock-card[data-kind='timer'] .dc-wb-dock-aside {
+  font-size: 1.5rem;
+}
+.dc-wb-dock-actions {
+  display: flex;
+  gap: var(--dc-s2);
+}
+.dc-wb-dock-actions > .oc-sdk-btn {
+  flex: 1;
+  min-height: var(--dc-touch);
+}
+.dc-wb-dock-tasks {
+  display: flex;
+  flex-direction: column;
+}
+.dc-wb-dock-task {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s3);
+  width: 100%;
+  min-height: var(--dc-touch);
+  padding: var(--dc-s1) 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-wb-dock-task:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-dock-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--dc-s5);
+  height: var(--dc-s5);
+  border: 1px solid var(--oc-muted);
+  border-radius: var(--dc-r);
+}
+.dc-wb-dock-box > * {
+  visibility: hidden;
+}
+.dc-wb-dock-task[aria-checked='true'] .dc-wb-dock-box {
+  border-color: var(--oc-primary);
+  background: var(--oc-primary);
+  color: var(--oc-primary-fg);
+}
+.dc-wb-dock-task[aria-checked='true'] .dc-wb-dock-box > * {
+  visibility: visible;
+}
+.dc-wb-dock-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dc-wb-dock-task[aria-checked='true'] .dc-wb-dock-words {
+  color: var(--oc-muted);
+  text-decoration: line-through;
+}
+
+/* Covers everything outside the section: a huge shadow around a box the size of the section on screen. */
+.dc-wb-present-cover {
+  position: absolute;
+  z-index: 4;
+  box-shadow: 0 0 0 200vmax var(--dc-present-ground);
+  pointer-events: none;
+}
+.dc-wb-present-cover[hidden] {
+  display: none;
+}
+.dc-wb-frame[data-presenting][data-pins='off'] .dc-wb-pins {
+  display: none;
+}
+.dc-wb-frame[data-presenting][data-bar='hidden'],
+.dc-wb-frame[data-presenting][data-bar='hidden'] * {
+  cursor: none;
+}
+.dc-wb-frame:fullscreen {
+  background: var(--oc-bg);
+}
+
+/* ---------------------------------------------------------------- templates */
+
+.dc-wb-templates {
+  display: flex;
+  gap: var(--dc-s2);
+  max-width: 100%;
+  padding: var(--dc-s1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+/* Centred while the cards fit; the first card is reachable when they don't. */
+.dc-wb-templates[data-layout='strip'] {
+  justify-content: safe center;
+  pointer-events: auto;
+}
+/* A wide and tall window has room for every card: two rows, nothing to scroll. A phone on its side is wide but short,
+   so it keeps the one line. */
+@media (min-width: 720px) and (min-height: 600px) {
+  .dc-wb-templates[data-layout='strip'] {
+    flex-wrap: wrap;
+    justify-content: center;
+    /* Six cards of the preview's width: six above five. */
+    max-width: min(100%, calc(6 * 124px + 5 * var(--dc-s2) + 2 * var(--dc-s1)));
+    margin-inline: auto;
+    overflow-x: visible;
+  }
+}
+/* The picker: as many columns as fit, two at 320 px. */
+.dc-wb-templates[data-layout='grid'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
+  overflow-x: visible;
+}
+.dc-wb-templates[data-layout='grid'] > .dc-wb-template {
+  min-width: 0;
+}
+.dc-wb-templates[hidden] {
+  display: none;
+}
+.dc-wb-template {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 120ms ease-out;
+}
+.dc-wb-template:hover {
+  border-color: var(--oc-primary);
+}
+.dc-wb-template:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-template-preview {
+  width: 112px;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 112 / 68;
+  border-radius: var(--dc-r);
+}
+.dc-wb-template-preview[data-blank='true'] {
+  border: 1px dashed var(--oc-border);
+}
+/* A short window, such as a phone on its side, has no room for the cards and a button under them: the tool bar right
+   below already has Ask, so the second one goes. */
+@media (max-height: 500px) {
+  .dc-wb-empty {
+    gap: var(--dc-s1);
+    padding-block: var(--dc-s1);
+  }
+  .dc-wb-empty-extra:not([hidden]) + .dc-wb-empty-ask {
+    display: none;
+  }
+}
+.dc-wb-empty-extra {
+  max-width: 100%;
+  min-width: 0;
+}
+.dc-wb-empty-extra[hidden] {
+  display: none;
+}
+[data-dc-pointer='coarse'] .dc-wb-template {
+  min-height: var(--dc-touch);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-template {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- export */
+
+/* Four formats on one line, down to the narrow rail. */
+.dc-wb-export-sheet [data-field='format'] .dc-export-option-label {
+  white-space: nowrap;
+}

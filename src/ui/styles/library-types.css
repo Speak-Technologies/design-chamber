@@ -101,7 +101,13 @@
    step then moves it back on screen. */
 .oc-sdk-popup:has(.oc-sdk-option-hint) {
   width: max-content;
-  max-width: min(400px, calc(100vw - var(--dc-s4)));
+  /* A menu sits on <body>, outside .dc-app where the --dc-s* steps live, so this is a plain length. */
+  max-width: min(400px, calc(100vw - 16px));
+}
+/* A long label (a dataset's name in "Download CSV: …") wraps instead of being cut or pushing the menu wider. */
+.oc-sdk-popup:has(.oc-sdk-option-hint) .oc-sdk-option-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* ---- the Type select (page toolbar) ---- */

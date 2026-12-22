@@ -14,6 +14,8 @@ export type PlaceMemory = {
   remember: (slug: string) => void;
   /** Back on the list: forget it. */
   clear: () => void;
+  /** Something was asked for and may still be loading (a design, a system, a build): the old design is not reopened over it. */
+  giveUp: () => void;
 };
 
 export type PlaceMemoryOptions = {
@@ -57,6 +59,7 @@ export const keepPlace = ({ surface, isOpen, open }: PlaceMemoryOptions): PlaceM
   });
 
   return {
+    giveUp: settle,
     remember: (slug) => {
       settle();
       void host.storage.set(key, storedPlace(slug));

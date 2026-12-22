@@ -1107,7 +1107,7 @@ export type ExportJobBody =
   | { kind: 'pptx'; slug: string; options: PptxOptions }
   | { kind: 'handoff'; slug: string; options: HandoffOptions }
   | { kind: 'capture'; slug: string; options: CaptureOptions }
-  // Phase 4 whiteboard (C23, WB §6): refused with "Not built yet." until W6. A `board-import` job is started by
+  // Phase 4 whiteboard (C23, WB §6). `board-import` is not built (owner, 2026-12-21); its job would be started by
   // `POST /whiteboard-imports/:uploadId/finish`, never posted here, so its kind is in `ExportKind` but has no body.
   | { kind: 'board-png'; slug: string; version?: string; options: BoardExportOptions }
   | { kind: 'board-pdf'; slug: string; version?: string; options: BoardExportOptions }
@@ -1410,7 +1410,9 @@ export type MediaCopyBody = { fromSlug: string; rels: string[] };
 export type MediaCopyResponse = MediaAddResponse[];
 
 export type BoardTemplateView = { id: string; title: string; items: number; created: IsoDate };
-export type BoardTemplatesResponse = { templates: BoardTemplateView[] };
+/** `GET /board-templates`: with `?id=`, `fragment` is that template's items as the board's clipboard text (`parseFragment`). */
+export type BoardTemplatesQuery = { id?: string };
+export type BoardTemplatesResponse = { templates: BoardTemplateView[]; fragment?: string };
 /** A saved template: the fragment arrives through a text upload and is validated with `parseFragment`. */
 export type CreateBoardTemplateBody = { title: string; uploadId: string };
 
@@ -1435,7 +1437,7 @@ export type BoardExportOptions = {
   scale?: 1 | 2 | 4;
   includeComments?: boolean;
 };
-/** The board export kinds (C23): in the contract since W-T0, refused with "Not built yet." until W6 builds them. */
+/** The board export kinds (C23). `board-import` stays refused with "Not built yet." (owner, 2026-12-21: no ZIP import). */
 export type BoardExportKind = 'board-png' | 'board-pdf' | 'board-svg' | 'board-zip' | 'board-import';
 export const BOARD_EXPORT_KINDS: readonly BoardExportKind[] = Object.freeze(['board-png', 'board-pdf', 'board-svg', 'board-zip', 'board-import']);
 
@@ -1508,6 +1510,12 @@ export type DataPageResponse = {
   warnings: DesignWarning[];
   notice: 'first-live-source' | null;
   secretFiles: string[];
+  /**
+   * WP-D8 (AD-D16 rule 1): the text of the page's design system copy, `system/tokens.css`, for the chart palette
+   * (`systemTokensOfCss`). Present only when that file is a plain file of at most 256 KB of UTF-8 text with no NUL;
+   * absent otherwise, and in answers from an older service. Never a path.
+   */
+  systemTokensCss?: string;
 };
 /** Route 2 (answer ≤ `DATA_RESULTS_BYTES_MAX`). */
 export type DataQueryBody = {
@@ -1824,7 +1832,7 @@ export interface ApiRoutes {
   'POST /whiteboards/:slug/media/clean': Route<NoQuery, MediaCleanBody, MediaCleanResponse>;
   'POST /whiteboards/:slug/media/clean/undo': Route<NoQuery, MediaCleanUndoBody, OkResponse>;
   'POST /whiteboards/:slug/media/copy': Route<NoQuery, MediaCopyBody, MediaCopyResponse>;
-  'GET /board-templates': Route<NoQuery, undefined, BoardTemplatesResponse>;
+  'GET /board-templates': Route<BoardTemplatesQuery, undefined, BoardTemplatesResponse>;
   'POST /board-templates': Route<NoQuery, CreateBoardTemplateBody, BoardTemplateView>;
   'DELETE /board-templates/:templateId': Route<NoQuery, undefined, OkResponse>;
   'POST /whiteboard-imports': Route<NoQuery, BoardImportStartBody, MediaUploadStartResponse>;

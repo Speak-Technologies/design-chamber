@@ -19,45 +19,65 @@
 // when there was one, never the no-data screen and its Add file…; other warnings (a newer build's file, a part left
 // out) are a quiet notice under the bar. A page with sources but no layout yet shows its first file's first rows.
 //
+// Story, Present and Read aloud (WP-D6): a Dashboard | Story switch in the bar (`story-view.ts`), Present on the story's
+// steps or the page's rows (`data-present.ts`), and Read aloud through the browser's speech feature (`read-aloud.ts`),
+// which is offered only where the window has a voice. Present and Read aloud are menu entries on the rail and the phone.
+//
 // Built for the data type before it ships: the registry entry (`src/ui/types/registry.ts`) and the `shipped` flag are
 // the main agent's last commit; the visual harness mounts it with `?ship=data`.
 
+import { mountTabs } from '@openchamber/sdk/ui';
 import { mountChecksBadge } from '../components/checks-badge.ts';
 import type { DataPageResponse, PartResult } from '../../shared/api.ts';
-import { chartPalette, paletteCssVars } from '../../shared/data/scene/palette.ts';
+import { paletteCssVars } from '../../shared/data/scene/palette.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
 import { dataViewCssVars } from '../../shared/data/view-css.ts';
-import { dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
+import { dashboardIsEmpty, dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
-import { attachMenu, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
-import { copyPath, revealDesign } from '../components/actions.ts';
+import { attachMenu, banner, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { createNotices } from '../components/notices.ts';
+import { copyPath, exportDesign, reveal, revealDesign, toast } from '../components/actions.ts';
+import { isBusy, startExport } from '../export/export-jobs.ts';
+import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
 import { addedLine, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, parseDataExportId, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
 import { dragCarriesData, filesOf } from './data-new.ts';
 import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, headerChips, hostPaletteTokens, pageProblemsOf, partName, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, headerChips, pageProblemsOf, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { ColumnType, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
-import { createPartCard, type PartCard } from './part-card.ts';
+import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
 import { omittedNote } from '../../shared/data/view-html.ts';
 import { whenIdle } from './idle.ts';
+import { presentReason, presentSlidesOf } from '../model/data-present-model.ts';
+import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName } from '../model/data-story-model.ts';
+import { isReading, type ScriptItem } from '../model/read-aloud-model.ts';
+import { mountDataPresent, type DataPresent } from './data-present.ts';
+import { createReadAloud, type ReadAloud } from './read-aloud.ts';
+import { createStoryView, type StoryView } from './story-view.ts';
 import { markOf } from './render/scene-dom.ts';
 import { markRefKey } from '../model/data-marks-model.ts';
+import { foldBlock } from '../components/motion.ts';
 
 export const DATA_GONE_MESSAGE = 'This data page isn’t there any more.';
+/** The speech check waits this long after the page opens, so it never sits between the numbers and their drawing. */
+const READ_ALOUD_PROBE_DELAY_MS = 400;
+/** How long "Export saved" for a ZIP stays (it holds while the pointer or focus is on it). */
+const ZIP_SAVED_NOTICE_MS = 15_000;
 const LOAD_FAILED = 'Couldn’t open this data page.';
 const QUERY_FAILED = 'Couldn’t work out the numbers.';
 
@@ -115,6 +135,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     }
   };
   const meta = h('div', { class: 'dc-data-meta' }, asOf, stale);
+  // Dashboard | Story, the same switch the design view uses for Edit | Play. The choice is kept per page and surface.
+  const viewHost = h('div', { class: 'dc-mode dc-data-views' });
+  let viewName: DataViewName = 'dashboard';
+  const viewTabs = mountTabs(viewHost, { items: VIEW_TABS.map((tab) => ({ id: tab.id, label: tab.label })), activeId: viewName, trackBackground: true, onChange: (id) => setView(id === 'story' ? 'story' : 'dashboard') });
+  viewHost.title = 'Dashboard: every part of the page. Story: the agent’s steps, one at a time.';
+  scope.add(() => viewTabs.dispose());
+  // Present and Read aloud: labelled buttons on the page; on the rail and the phone they are in the ⋯ menu.
+  const presentButton = btn({ label: 'Present', variant: 'ghost', size: 'sm', icon: 'play', onClick: () => startPresentNow() });
+  const readButton = btn({ label: 'Read aloud', variant: 'ghost', size: 'sm', icon: 'speaker', pressed: false, onClick: () => readAloud?.toggle() });
+  readButton.el.classList.add('dc-data-read-btn');
+  readButton.el.hidden = true;
   // Sources: a labelled button on the page, an icon on the rail (it moves into ⋯ below 360 px, the same break Tweaks uses).
   const sourcesButton = compact
     ? iconBtn({ icon: 'layers', label: 'Sources', onClick: () => openSources() })
@@ -122,6 +153,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   sourcesButton.classList.add('dc-data-sources-btn');
   sourcesButton.setAttribute('aria-haspopup', 'dialog');
   const moreButton = iconBtn({ icon: 'more', label: 'More actions', onClick: () => undefined });
+  // Export: a labelled button on the page; the rail and the phone have the same rows in ⋯ (ways out, below).
+  const exportButton = btn({ label: 'Export', variant: 'ghost', size: 'sm', icon: 'download', chevron: true, onClick: () => undefined });
+  exportButton.el.classList.add('dc-data-export-btn');
+  // Named for screen readers even where a narrower page shows the icon alone.
+  exportButton.el.setAttribute('aria-label', 'Export');
   // The Checks badge, as on a page or canvas (design-checks.md, "A data page"): what the last check found, the findings
   // on a click, and "Ask the agent to fix it" through the chat's checks ask. The service keeps a data page's checks.
   const checks = mountChecksBadge({ slug, surface: ctx.surface, host: ctx.actions.host, renders: 'picture' });
@@ -130,13 +166,13 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         'header',
         { class: 'dc-toolbar dc-toolbar-compact dc-data-bar' },
         h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to the list', onClick: () => ctx.onBack() }), title, checks.el, iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }), sourcesButton, moreButton),
-        meta,
+        h('div', { class: 'dc-toolbar-row dc-data-subrow' }, viewHost, meta),
       )
     : h(
         'header',
         { class: 'dc-toolbar dc-data-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, meta, checks.el, sourcesButton, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
+        h('div', { class: 'dc-toolbar-group' }, viewHost, meta, checks.el, presentButton.el, readButton.el, sourcesButton, exportButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
       );
   const chips = h('ul', { class: 'dc-data-chips', 'aria-label': 'Filters on this page', hidden: true });
   const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
@@ -150,22 +186,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   // The notice under the bar (a file was added: Ask the agent), the file picker, and what a drag over the page shows.
   const notice = mountUndoNotice({ local: true });
   notice.el.classList.add('dc-data-notice');
+  // The export notice (progress with Cancel, the saved file with Show in folder, or what went wrong with Export again): the same one a design shows.
+  const exportNotices = createNotices();
+  exportNotices.el.classList.add('dc-data-export-notices');
   const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
   const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
   // What the service says about data.json: the broken-file banner, or the notices about parts it left out.
   const problems = h('div', { class: 'dc-banner dc-data-problems', hidden: true });
-  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, problems, chips, status, scroll, tip, picker, dropCover);
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, chips, status, scroll, tip, picker, dropCover);
   // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
   // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
   for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
-
-  // ---------------------------------------------------------------- the chart colours, from the host theme
-  const stopReady = host.onReady((context) => {
-    const palette = chartPalette({ system: null, host: hostPaletteTokens(context.theme?.tokens), scheme: context.theme?.mode === 'dark' ? 'dark' : 'light' });
-    for (const [name, value] of paletteCssVars(palette)) root.style.setProperty(name, value);
-    root.dataset.scheme = palette.scheme;
-  });
-  scope.add(stopReady);
 
   // ---------------------------------------------------------------- state
   let phase: Phase = { kind: 'loading' };
@@ -177,6 +208,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let disposed = false;
   let loadSeq = 0;
   const cards = new Map<string, PartCard>();
+  let story: StoryView | null = null;
+  /** The Story view is what is on show now (it is chosen, and the page can be drawn). */
+  let showingStory = false;
+  let present: DataPresent | null = null;
+  let readAloud: ReadAloud | null = null;
   let trace: TraceCard | null = null;
   let said = '';
   /** data.json can't be drawn now: the service's sentence. `page` keeps the last good page, drawn dimmed. */
@@ -244,6 +280,9 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
 
+  /** The mark buttons of a part, from the view on show (the Story view's steps or the dashboard's card). */
+  const marksOf = (partId: string): HTMLButtonElement[] => (showingStory && story !== null ? story.marks(partId) : (cards.get(partId)?.marks() ?? []));
+
   /** Which number the open trace is about, so a redraw can find its new button (KI-125). */
   let traceOn: { partId: string; ref: string } | null = null;
   const openTrace = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart): void => {
@@ -281,8 +320,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const open = trace;
     const on = traceOn;
     if (open === null || on === null || open.anchor().isConnected) return;
-    const card = cards.get(on.partId);
-    const next = card?.marks().find((b) => {
+    const next = marksOf(on.partId).find((b) => {
       const m = markOf(b);
       return m !== undefined && markRefKey(m.ref) === on.ref;
     });
@@ -306,7 +344,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     sayAgain(why);
     const doc = root.ownerDocument;
     const now = doc.activeElement;
-    if (now === null || now === doc.body || !now.isConnected) (cards.get(partId)?.marks().find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+    if (now === null || now === doc.body || !now.isConnected) (marksOf(partId).find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   };
 
   const showPartRows = (part: PlannedPart): void => {
@@ -326,12 +364,29 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
 
+  /** Copy part link: says it was copied, or why not (and then holds the link so it can be copied by hand). */
+  const copyPartLink = async (part: PlannedPart): Promise<void> => {
+    const link = partLink(part);
+    if (link === null) {
+      toast('error', PART_LINK_NO_NAME);
+      return;
+    }
+    const copied = await host.writeClipboard(link);
+    if (copied) toast('success', PART_LINK_COPIED);
+    else toast('error', PART_LINK_NO_CLIPBOARD, link);
+    sayAgain(copied ? PART_LINK_COPIED : PART_LINK_NO_CLIPBOARD);
+  };
+
   const onMenu = (part: PlannedPart, id: PartMenuId): void => {
+    if (id === 'copy-link') {
+      void copyPartLink(part);
+      return;
+    }
     if (id === 'show-rows') {
       showPartRows(part);
       return;
     }
-    const button = cards.get(part.id)?.marks().find((b) => markOf(b)?.ref.slot === 'value');
+    const button = marksOf(part.id).find((b) => markOf(b)?.ref.slot === 'value');
     const mark = button ? markOf(button) : undefined;
     if (button && mark) openTrace(button, mark, part);
   };
@@ -385,7 +440,9 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   const draw = (): void => {
     drawView();
+    syncView();
     followTrace();
+    paintActionsLater();
   };
   const drawView = (): void => {
     if (disposed) return;
@@ -470,7 +527,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       seen.add(part.id);
       let card = cards.get(part.id);
       if (card === undefined) {
-        card = createPartCard(part, { layout, coarse, locale: locale(), timeZone, onMark: openTrace, onAction, onMenu, onHint: showTip, onLink });
+        card = createPartCard(part, cardDeps());
         cards.set(part.id, card);
         grid.append(card.el);
         nearby.observe(card.el);
@@ -543,7 +600,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     toggle.addEventListener('click', () => {
       noticesOpen = !noticesOpen;
       toggle.setAttribute('aria-expanded', String(noticesOpen));
-      list.hidden = !noticesOpen;
+      foldBlock(list, noticesOpen);
     });
     const close = read.newer
       ? null
@@ -606,6 +663,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       if (typeof result?.part === 'string' && (only === null || only.includes(result.part))) next.set(result.part, result);
     }
     results = next;
+    scripts.clear();
   };
 
   /** Every part, or only `parts`; the old numbers stay on show until the new ones arrive. */
@@ -628,6 +686,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       }
     }
     draw();
+    present?.update();
   };
 
   const load = async (): Promise<void> => {
@@ -644,6 +703,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       broken = read.blocked;
       // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
       if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) page = answer;
+      repaintPaletteIfChanged();
       phase = { kind: 'ready' };
       paintProblems();
       paintSourcesButton();
@@ -717,6 +777,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const pageChanged = (next: DataPageResponse): void => {
     if (disposed) return;
     page = next;
+    repaintPaletteIfChanged();
     broken = pageProblemsOf(next.warnings).blocked;
     phase = { kind: 'ready' };
     paintProblems();
@@ -819,16 +880,342 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     else if (one.kind === 'one') addFile(one.file);
   });
 
+  // ---------------------------------------------------------------- Story, Present and Read aloud (WP-D6)
+  const noop = (): void => undefined;
+  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark: openTrace, onAction, onMenu, onHint: showTip, onLink });
+
+  /** The numbers as one list, the same array until they change (the Story view asks the service again for a new one). */
+  let listedFor: Map<string, PartResult> | null = null;
+  let listedResults: PartResult[] | null = null;
+  const resultList = (): PartResult[] | null => {
+    if (results !== listedFor) {
+      listedFor = results;
+      listedResults = results === null ? null : [...results.values()];
+    }
+    return listedResults;
+  };
+
+  /** The service's read-aloud scripts by view, kept until the numbers change: a story step's words and Read aloud share them. */
+  const scripts = new Map<string, Promise<ScriptItem[]>>();
+  const scriptFor = (key: string, body: { view: 'dashboard' } | { view: 'story'; step: string }): Promise<ScriptItem[]> => {
+    const hit = scripts.get(key);
+    if (hit !== undefined) return hit;
+    const run = client.call('POST /data/:slug/query', { params: { slug }, body: { filters: {}, ...body } }).then((answer) => {
+      const lines: ScriptItem[] = [];
+      for (const line of Array.isArray(answer.readAloud) ? answer.readAloud.slice(0, 1_000) : []) {
+        if (typeof line?.text === 'string' && (line.part === null || typeof line.part === 'string')) lines.push({ part: line.part, text: line.text });
+      }
+      return lines;
+    });
+    scripts.set(key, run);
+    run.catch(() => scripts.delete(key));
+    return run;
+  };
+  const stepScript = (stepId: string): Promise<ScriptItem[]> => scriptFor(`story:${stepId}`, { view: 'story', step: stepId });
+
+  const ensureStory = (): StoryView => {
+    if (story === null) {
+      story = createStoryView({ cardDeps: cardDeps(), stepScript, onStep: hideTip, onAsk: () => void ask(NO_STORY_ASK) });
+      scroll.after(story.el);
+    }
+    return story;
+  };
+
+  /** The page can be drawn as a story: it is ready, not broken, and has something laid out. */
+  const canShowStory = (): boolean => phase.kind === 'ready' && page !== null && plan !== null && plan.empty === null && pageProblemsOf(page.warnings).blocked === null;
+
+  /** Shows the view that is chosen: the Story view in place of the dashboard's scroll area, or the dashboard (and its screens). */
+  const syncView = (): void => {
+    const want = viewName === 'story' && canShowStory();
+    if (want !== showingStory) {
+      readAloud?.stop();
+      trace?.close();
+      hideTip();
+    }
+    showingStory = want;
+    root.dataset.view = want ? 'story' : 'dashboard';
+    scroll.hidden = want;
+    if (want && page !== null) {
+      chips.hidden = true;
+      const view = ensureStory();
+      view.update({ slug, title: page.title, definition: page.definition, results: resultList() });
+    } else if (story !== null) story.el.hidden = true;
+  };
+
+  let storedView: unknown;
+  let chose = false;
+  const setView = (next: DataViewName): void => {
+    if (next === viewName) return;
+    chose = true;
+    viewName = next;
+    viewTabs.update({ activeId: next });
+    readAloud?.stop();
+    void host.storage.set(viewStateKey(ctx.surface, slug), viewStateWith(storedView, next));
+    storedView = viewStateWith(storedView, next);
+    draw();
+    if (showingStory) story?.focus();
+  };
+  void host.storage.get(viewStateKey(ctx.surface, slug)).then((value) => {
+    if (disposed || chose) return;
+    storedView = value;
+    const name = viewNameOf(value);
+    if (name === viewName) return;
+    viewName = name;
+    viewTabs.update({ activeId: name });
+    draw();
+  });
+
+  // ---------------------------------------------------------------- the chart colours
+  // The page's design system copy (`systemTokensCss`, the text of its `system/tokens.css`) first, else the host theme. The
+  // colours are CSS variables on the window, so a theme switch or a new page repaints the drawn charts without a query.
+  let hostTheme: { tokens: unknown; dark: boolean } | null = null;
+  let paintedTokens: string | undefined;
+  const paintPalette = (): void => {
+    if (hostTheme === null) return;
+    const css = page?.systemTokensCss;
+    paintedTokens = css;
+    const palette = dataPaletteOf({ hostTokens: hostTheme.tokens, dark: hostTheme.dark, systemTokensCss: css });
+    for (const [name, value] of paletteCssVars(palette)) root.style.setProperty(name, value);
+    root.dataset.scheme = palette.scheme;
+    root.dataset.palette = palette.source;
+  };
+  /** The page was read again: the colours are worked out again only when its design system copy is not the one on show. */
+  const repaintPaletteIfChanged = (): void => {
+    if (page?.systemTokensCss !== paintedTokens) paintPalette();
+  };
+  scope.add(
+    host.onReady((context) => {
+      hostTheme = { tokens: context.theme?.tokens, dark: context.theme?.mode === 'dark' };
+      paintPalette();
+    }),
+  );
+
+  // ---------------------------------------------------------------- Read aloud
+  /** The story step being read, which moves on when a step has been said. */
+  let readStep = 0;
+  const readParts = (): readonly PlannedPart[] => (showingStory && story !== null ? story.partsOf(readStep) : (plan?.parts ?? []));
+  readAloud = createReadAloud({
+    root,
+    returnFocus: () => (compact ? moreButton : readButton.el),
+    // The voice is looked for after the first draw, in an idle moment (it costs the page's first screen nothing), and the button shows only once there is one.
+    defer: (run) => {
+      let cancelIdle: () => void = noop;
+      const timer = window.setTimeout(() => {
+        cancelIdle = whenIdle(run);
+      }, READ_ALOUD_PROBE_DELAY_MS);
+      return () => {
+        window.clearTimeout(timer);
+        cancelIdle();
+      };
+    },
+    load: () => {
+      if (showingStory && story !== null) {
+        readStep = story.current();
+        const id = story.stepId(readStep);
+        return id === null ? Promise.resolve([]) : stepScript(id);
+      }
+      return scriptFor('dashboard', { view: 'dashboard' });
+    },
+    next: () => {
+      if (!showingStory || story === null) return Promise.resolve(null);
+      const following = readStep + 1;
+      const id = story.stepId(following);
+      if (following >= story.steps() || id === null) return Promise.resolve(null);
+      readStep = following;
+      story.goTo(following);
+      return stepScript(id);
+    },
+    onReading: (reading) => {
+      if (showingStory && story !== null) story.setReading(readStep, reading === null ? false : reading.part);
+      else for (const [id, card] of cards) card.el.toggleAttribute('data-reading', reading !== null && reading.part === id);
+    },
+    nameOf: (reading) => {
+      if (reading === null) return null;
+      if (reading.part === null) return showingStory && story !== null ? story.titleOf(readStep) : (page?.title ?? null);
+      const found = readParts().find((part) => part.id === reading.part);
+      return found === undefined ? null : partName(found);
+    },
+    say: sayAgain,
+    onChange: () => paintActions(),
+  });
+  root.append(readAloud.el);
+
+  // ---------------------------------------------------------------- Present
+  let pendingPresent = ctx.startIn === 'present';
+  let slideCountFor: { definition: unknown; count: number } | null = null;
+  const slideCount = (): number => {
+    const definition = page?.definition;
+    if (slideCountFor === null || slideCountFor.definition !== definition) slideCountFor = { definition, count: presentSlidesOf(definition).length };
+    return slideCountFor.count;
+  };
+  /** Why Present can't start now, or null. */
+  const presentOff = (): string | null => {
+    if (phase.kind !== 'ready' || page === null || results === null) return presentReason(0, true);
+    if (pageProblemsOf(page.warnings).blocked !== null) return 'Present is ready when this page can be drawn.';
+    return presentReason(slideCount(), false);
+  };
+  const startPresentNow = (): void => {
+    if (present !== null || disposed) return;
+    if (phase.kind !== 'ready' || page === null || results === null) {
+      // Opened to Present before the numbers are in: it starts when they are.
+      pendingPresent = true;
+      return;
+    }
+    const why = presentOff();
+    if (why !== null) {
+      void host.toast({ kind: 'error', message: why });
+      return;
+    }
+    readAloud?.stop();
+    trace?.close();
+    hideTip();
+    present = mountDataPresent({
+      surface: ctx.surface === 'page' ? 'page' : 'rail',
+      slug,
+      title: () => page?.title ?? 'Data page',
+      definition: () => page?.definition,
+      results: resultList,
+      // The numbers in Present are for looking at: a press opens nothing under the stage.
+      cardDeps: { ...cardDeps(), onMark: noop, onAction: noop, onMenu: noop, onHint: noop, onLink: noop },
+      stepScript,
+      startAt: showingStory && story !== null ? story.current() : null,
+      onMessage: (text) => void host.toast({ kind: 'error', message: text }),
+      onExit: (index) => {
+        present = null;
+        syncView();
+        if (showingStory) story?.goTo(index, 'instant');
+        paintActions();
+        (compact ? moreButton : presentButton.el).focus({ preventScroll: true });
+      },
+    });
+    if (present !== null) {
+      root.append(present.el);
+      paintActions();
+    }
+  };
+
+  // ---------------------------------------------------------------- Export
+  // The ways out (documentation/features/data-pages.md "Ways out"): the page's Export button, and the same rows in the rail's
+  // and the phone's ⋯. Each row is a job through the design export flow (`ui/export/export-jobs.ts`), so the notice at the top
+  // shows its progress with Cancel, the saved file with Show in folder, or what went wrong with Export again. The menu says
+  // "This file contains your data." itself, because the ZIP's answer has no notes of its own.
+  // Whether a browser is set comes from Settings, read again after the first draw (it may have changed there).
+  const cancelSettingsRead = whenIdle(() => void store.loadSettings().catch(() => undefined));
+  scope.add(cancelSettingsRead);
+  const browserSet = (): boolean | null => {
+    const settings = store.getState().settings.data;
+    return settings ? settings.chrome.path !== null : null;
+  };
+  let zipping = false;
+  const exportInput = (): DataExportInput => ({
+    phone: layout === 'phone',
+    browser: browserSet(),
+    busy: isBusy(slug) || zipping,
+    broken: broken !== null,
+    missing: page?.warnings.find((warning) => warning.code === 'data-missing')?.message ?? null,
+    empty: page !== null && dashboardIsEmpty(page.definition),
+    story: page !== null && storyStepsOf(page.definition).length > 0,
+    datasets: (page?.datasets ?? []).map((dataset) => ({ id: dataset.id, title: dataset.title })),
+  });
+  const focusExport = (): void => (compact ? moreButton : exportButton.el).focus({ preventScroll: true });
+  const exportNoticesHandle = mountExportNotices({
+    slug,
+    notices: exportNotices,
+    // "Run check" after nothing could be drawn opens the Checks badge, where the check runs.
+    onRunCheck: () => checks.el.querySelector<HTMLElement>('.dc-checks-badge')?.click(),
+    focusWall: focusExport,
+  });
+  scope.add(() => {
+    exportNoticesHandle.dispose();
+    exportNotices.dispose();
+  });
+  /** The page's folder as a ZIP: not a job (the service answers at once), so its notice is made here. */
+  const exportZip = async (): Promise<void> => {
+    if (zipping) return;
+    zipping = true;
+    try {
+      const done = await exportDesign(slug, 'zip');
+      if (done !== null && !disposed) {
+        const { path } = done;
+        exportNotices.setTransient('export', banner({ tone: 'success', title: 'Export saved', body: `${DATA_EXPORT_SENTENCE} ${path}`, action: { label: 'Show in folder', onClick: () => void reveal(path) } }), ZIP_SAVED_NOTICE_MS);
+      }
+    } finally {
+      zipping = false;
+    }
+  };
+  const startDataExport = async (id: string): Promise<void> => {
+    if (id === DATA_EXPORT_OFF_ID) return;
+    const choice = parseDataExportId(id);
+    if (choice === null || disposed) return;
+    // The service does not know the device: a phone has no way to start an export, and says why.
+    if (layout === 'phone') {
+      void host.toast({ kind: 'info', message: DATA_EXPORT_PHONE_REASON });
+      return;
+    }
+    if (choice.kind === 'zip') {
+      await exportZip();
+      return;
+    }
+    const body = dataExportBody(choice, slug);
+    if (body === null) return;
+    try {
+      await startExport(body);
+    } catch (error) {
+      void host.toast({ kind: 'error', message: `Couldn’t export. ${errorText(error)}` });
+    }
+  };
+  attachMenu(exportButton.el, () => dataExportEntries(exportInput()), (id) => void startDataExport(id), () => dataExportNotes(exportInput()));
+
+  /** The buttons settle in an idle moment: working out Present's slides must not sit between the numbers and their drawing. */
+  let actionsIdle: (() => void) | null = null;
+  const paintActionsLater = (): void => {
+    if (actionsIdle !== null || disposed) return;
+    actionsIdle = whenIdle(() => {
+      actionsIdle = null;
+      paintActions();
+    });
+  };
+  scope.add(() => actionsIdle?.());
+
+  /** Present, Read aloud and the ⋯ menu follow what the page can do now. */
+  const paintActions = (): void => {
+    if (disposed) return;
+    const why = presentOff();
+    presentButton.set({ disabled: why !== null || present !== null, title: why ?? '' });
+    exportButton.set({ disabled: page === null, title: page === null ? 'Export is ready when the page has loaded.' : 'Export' });
+    const support = readAloud?.support() ?? 'checking';
+    const reading = readAloud !== null && isReading(readAloud.state());
+    const readable = canShowStory() && broken === null;
+    readButton.el.hidden = support !== 'yes';
+    readButton.set({ pressed: reading, disabled: !readable || present !== null, title: readable ? 'Read this page aloud' : 'Read aloud is ready when the page has loaded.' });
+    if (pendingPresent && present === null && phase.kind === 'ready' && results !== null) {
+      pendingPresent = false;
+      startPresentNow();
+    }
+  };
+
   // ⋯: the page-level actions, plus Continue in chat and (on a narrow rail) Sources.
   attachMenu(
     moreButton,
-    () => dataViewerMenuEntries({ compact, phone: layout === 'phone', sourcesInMenu: compact && window.matchMedia(NARROW_RAIL_QUERY).matches }),
+    () =>
+      dataViewerMenuEntries({
+        compact,
+        phone: layout === 'phone',
+        sourcesInMenu: compact && window.matchMedia(NARROW_RAIL_QUERY).matches,
+        present: compact ? { reason: presentOff() } : null,
+        readAloud: { support: readAloud?.support() ?? 'checking', reading: readAloud !== null && isReading(readAloud.state()) },
+        exports: compact ? dataExportEntries(exportInput()) : null,
+      }),
     (id) => {
       if (id === 'chat') void continueChat();
+      else if (id === 'present') startPresentNow();
+      else if (id === 'read-aloud') readAloud?.toggle();
       else if (id === 'sources') openSources();
       else if (id === 'reveal') void revealDesign(slug);
       else if (id === 'path') void copyPath(slug);
+      else if (id.startsWith('data-')) void startDataExport(id);
     },
+    () => (compact ? dataExportNotes(exportInput()) : {}),
   );
 
   void load();
@@ -837,8 +1224,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   return {
     el: root,
     beforeLeave: () => Promise.resolve(true),
+    startPresent: () => startPresentNow(),
     dispose: () => {
       disposed = true;
+      readAloud?.dispose();
+      present?.dispose();
+      story?.dispose();
       trace?.close();
       sources?.close();
       addSheet?.close();

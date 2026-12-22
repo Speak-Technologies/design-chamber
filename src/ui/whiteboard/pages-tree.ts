@@ -3,14 +3,15 @@
 // or the Menu key opens the row's menu. The keyboard alternative to dragging is Alt with the arrows (Up and Down reorder,
 // Left takes a page out one level, Right puts it inside the page above); the same moves are in the row menu for a
 // pointer. A drag shows where the page will land (a line, or the page lit when it goes inside) and says the depth
-// sentence when that is not allowed. The tree draws again in place: focus, scroll and a rename in progress survive.
+// sentence when that is not allowed. The tree draws again in place: focus, scroll and a rename in progress survive. A
+// page the agent renames or removes while its name is being typed closes the field, and the agent's board stands.
 // Page titles are agent-written: they reach the DOM through `textContent` only.
 
 import { BOARD_TITLE_MAX } from '../../shared/limits.ts';
-import { h } from '../components/dom.ts';
+import { h, replaceKeeping } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import type { DropPlace, KeyMove, PageRow } from '../model/board/pages-model.ts';
-import { checkPageName } from './chrome/page-model.ts';
+import { checkPageName, type TypedName } from './chrome/page-model.ts';
 
 export type TreeIo = {
   rows: () => PageRow[];
@@ -39,17 +40,32 @@ export type TreeHandle = {
   active: () => string | null;
   focus: () => void;
   startRename: (id: string) => void;
+  /** The page name being typed, if any. */
+  typedName: () => TypedName | null;
   dispose: () => void;
 };
 
 /** A pointer must travel this far before a press on a row is a drag (px). */
 const DRAG_START = 5;
 
+const copyAttributes = (from: Element, to: Element): void => {
+  for (const name of to.getAttributeNames()) if (!from.hasAttribute(name)) to.removeAttribute(name);
+  for (const name of from.getAttributeNames()) to.setAttribute(name, from.getAttribute(name) ?? '');
+};
+
+/** The open name field and its row. `title`: the page's title when it opened. `drop` closes it without saving. */
+type OpenName = { id: string; title: string; row: HTMLElement; edit: HTMLElement; drop: () => void };
+
 export const mountPageTree = (io: TreeIo): TreeHandle => {
   const el = h('div', { class: 'dc-pg-tree', role: 'tree', 'aria-label': 'Board pages' });
   const line = h('div', { class: 'dc-pg-dropline', 'aria-hidden': 'true', hidden: true });
   let activeId: string | null = null;
   let renaming: string | null = null;
+  /** The open name field: the tree draws around it, never moving it, so what is typed and the caret stay. */
+  let open: OpenName | null = null;
+  let drop: () => void = () => undefined;
+  /** The name being typed: null when no field is open, nothing was typed, or it is not a name a page can have. */
+  let typedName: () => TypedName | null = () => null;
   let dragging = false;
   let pending = false;
 
@@ -74,8 +90,13 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
   const renameField = (row: PageRow): HTMLElement => {
     const input = h('input', { type: 'text', class: 'oc-sdk dc-pg-rename', 'aria-label': 'Page name', maxlength: BOARD_TITLE_MAX, autocomplete: 'off', spellcheck: 'false' });
     input.value = row.title === 'Untitled page' ? '' : row.title;
+    const opened = input.value;
     const error = h('span', { class: 'dc-pg-rename-error', role: 'alert', hidden: true });
     let done = false;
+    typedName = () => {
+      const checked = done || input.value === opened ? null : checkPageName(input.value);
+      return checked?.ok === true ? { id: row.id, title: checked.title } : null;
+    };
     const finish = (commit: boolean): void => {
       if (done) return;
       if (commit) {
@@ -90,10 +111,12 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
         }
         done = true;
         renaming = null;
-        if (checked.title !== row.title) io.rename(row.id, checked.title);
+        open = null;
+        if (input.value !== opened && checked.title !== row.title) io.rename(row.id, checked.title);
       } else {
         done = true;
         renaming = null;
+        open = null;
       }
       render();
       focusItem(row.id);
@@ -115,10 +138,17 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
     input.addEventListener('blur', () => {
       if (!done) finish(checkPageName(input.value).ok);
     });
+    drop = () => {
+      done = true;
+      renaming = null;
+      open = null;
+    };
     return h('span', { class: 'dc-pg-edit' }, input, error);
   };
 
-  const rowNode = (row: PageRow, editable: boolean): HTMLElement => {
+  const nameOfRow = (row: PageRow): HTMLElement => h('span', { class: 'dc-pg-name' }, h('span', { class: 'dc-pg-title' }, row.title), h('span', { class: 'dc-pg-count' }, row.itemsLabel));
+
+  const rowNode = (row: PageRow, editable: boolean, body: HTMLElement): HTMLElement => {
     const twist = row.hasChildren
       ? h('span', { class: 'dc-pg-twist', 'data-open': String(row.expanded), 'aria-hidden': 'true' }, icon('chevron-right', 14))
       : h('span', { class: 'dc-pg-twist', 'aria-hidden': 'true' });
@@ -126,10 +156,6 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
       event.stopPropagation();
       if (row.hasChildren) io.toggle(row.id, !row.expanded);
     });
-    const body =
-      renaming === row.id
-        ? renameField(row)
-        : h('span', { class: 'dc-pg-name' }, h('span', { class: 'dc-pg-title' }, row.title), h('span', { class: 'dc-pg-count' }, row.itemsLabel));
     const item = h(
       'div',
       {
@@ -159,6 +185,28 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
     return wrap;
   };
 
+  /** The row being renamed is brought up to date around its field. */
+  const keptRow = (held: OpenName, row: PageRow, editable: boolean): HTMLElement => {
+    const now = rowNode(row, editable, h('span'));
+    const item = held.row.firstElementChild;
+    const next = now.firstElementChild;
+    if (item !== null && next !== null) {
+      copyAttributes(now, held.row);
+      copyAttributes(next, item);
+      replaceKeeping(item, [...[...next.children].slice(0, -1), held.edit], held.edit);
+    }
+    return held.row;
+  };
+
+  const drawRow = (row: PageRow, editable: boolean): HTMLElement => {
+    if (open?.id === row.id) return keptRow(open, row, editable);
+    if (renaming !== row.id) return rowNode(row, editable, nameOfRow(row));
+    const edit = renameField(row);
+    const node = rowNode(row, editable, edit);
+    open = { id: row.id, title: row.title, row: node, edit, drop };
+    return node;
+  };
+
   function render(): void {
     if (dragging) {
       pending = true;
@@ -169,10 +217,18 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
     const had = el.contains(el.ownerDocument.activeElement) && !(el.ownerDocument.activeElement instanceof HTMLInputElement) ? (el.ownerDocument.activeElement as HTMLElement).dataset.id : undefined;
     const scroll = el.scrollTop;
     if (activeId === null || !rows.some((row) => row.id === activeId)) activeId = rows.find((row) => row.current)?.id ?? rows[0]?.id ?? null;
-    el.replaceChildren(...rows.map((row) => rowNode(row, editable)), line);
+    // Renamed or removed by someone else: their board stands and the typing is let go.
+    let closed: string | undefined;
+    if (open !== null && rows.find((row) => row.id === open?.id)?.title !== open.title) {
+      if (open.edit.contains(el.ownerDocument.activeElement)) closed = open.id;
+      open.drop();
+    }
+    const nodes = rows.map((row) => drawRow(row, editable));
+    replaceKeeping(el, [...nodes, line], open?.row ?? null);
     el.scrollTop = scroll;
-    if (had !== undefined) {
-      const keep = itemOf(had) ?? (activeId === null ? null : itemOf(activeId));
+    const back = had ?? closed;
+    if (back !== undefined) {
+      const keep = itemOf(back) ?? (activeId === null ? null : itemOf(activeId));
       keep?.focus({ preventScroll: true });
     }
   }
@@ -411,6 +467,7 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
       if (id !== null) focusItem(id);
     },
     startRename,
+    typedName: () => typedName(),
     dispose: () => {
       dragging = false;
       el.remove();

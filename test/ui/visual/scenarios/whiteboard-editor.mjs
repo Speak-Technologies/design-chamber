@@ -499,6 +499,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(same(await p.guest(`return ${ED}.view.camera()`), camBefore), `${tag}: the board's camera stays where it was`);
       check(await p.guest(`return ${ED}.view.page().items.some((i) => i.id === 'st_agent1')`), `${tag}: the agent's new stickies are on the board`);
       await p.shot(`${tag}-01-notice`);
+      // Show brings the changed items between the bars, none of them under one or under the notice.
+      await p.guest('[...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Show")?.click(); return true');
+      await sleep(600);
+      const room = await p.guest(`const v = ${ED}.view; const board = v.element.getBoundingClientRect(); const rects = (s) => [...doc.querySelectorAll(s)].map((n) => n.getBoundingClientRect()).filter((r) => r.height > 0); const boxes = v.selection().map((id) => v.itemFrame(id)).filter(Boolean).map((f) => [v.toScreen({ x: f.x, y: f.y }).y + board.top, v.toScreen({ x: f.x, y: f.y + f.h }).y + board.top]); return { count: boxes.length, top: Math.min(...boxes.map((b) => b[0])), bottom: Math.max(...boxes.map((b) => b[1])), freeTop: Math.max(...rects('.dc-wb-top, .dc-wb-notices').map((r) => r.bottom)), freeBottom: Math.min(...rects('.dc-wb-bottom').map((r) => r.top)) }`);
+      check(room.count > 0 && room.top >= room.freeTop && room.bottom <= room.freeBottom, `${tag}: Show fits what changed clear of the bars and the notice (${JSON.stringify(room)})`);
+      await p.shot(`${tag}-01b-shown`);
       const clashes = await p.guest('return [...doc.querySelectorAll(".dc-wb-clash")].length');
       if (clashes === 0) await p.guest('doc.querySelector(".dc-wb-clash-toggle")?.click(); return true');
       await sleep(200);
@@ -564,6 +570,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put back"); if (b) b.click(); return !!b');
       check(put, `${tag}: the notice offers Put it back`);
       await checkSoon(() => p.guest(`return JSON.stringify(${ED}.view.item('st_docs')?.text ?? null).includes('Typed while the agent worked')`), `${tag}: Put it back returns the sticky with the typed words`);
+      await p.landed(); // a notice that goes closes first
       check(await p.guest('return ![...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("you were editing"))'), `${tag}: the notice goes once it is back`);
       check(same(await p.guest(`return [...${ED}.view.selection()]`), ['st_docs']), `${tag}: the sticky is selected`);
       await savedAll(p, `${tag}: put back`);
@@ -614,6 +621,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => (await itemWith('Shipped and typed')).includes('st_ship'), `${tag}: page gone: the sticky lands on the page on show with the typed words`);
       check(await p.guest(`return ${ED}.view.page()?.id`) === 'p_risks', `${tag}: page gone: it is on Risks`);
       check(await noticeSays('Its page is gone, so the sticky note is back on Risks.'), `${tag}: page gone: the notices say where it went`);
+      await p.landed(); // a notice that goes closes first
       check(!(await noticeSays('you were editing')), `${tag}: page gone: the removed notice goes once it is back`);
       await savedAll(p, `${tag}: page gone put back`);
       check(JSON.stringify((await fileItem(p, slug, 'p_risks', 'st_ship'))?.text ?? null).includes('Shipped and typed'), `${tag}: page gone: it is saved on Risks with the words`);
@@ -1142,6 +1150,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const bar = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button[data-action]")].map((b) => { const r = b.getBoundingClientRect(); return { label: b.getAttribute("aria-label"), w: Math.round(r.width), h: Math.round(r.height) }; })');
       // The organising buttons (Move to page, Link) sit in the same bar, so all four are 44 px targets.
       check(same(bar.map((b) => b.label), ['Move this item to another page', 'Add link', 'Connect to another item', 'Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Move to page, Link, Connect to, Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
+      // With the organising buttons as icons, a sticky's whole bar takes two rows at most, and a picture less.
+      const rows = await p.guest('return new Set([...doc.querySelectorAll(".dc-wb-format button")].map((b) => Math.round(b.getBoundingClientRect().top))).size');
+      const worded = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button > svg + .dc-wb-fmt-text")].filter((n) => n.offsetWidth > 0).length');
+      check(rows <= 2 && worded === 0, `${tag}: the selection bar stays compact (${rows} rows, ${worded} buttons with words)`);
       await p.shot(`${tag}-02-selection-bar`);
       const count0 = (await viewItems(p)).length;
       await p.click('.dc-wb-format button[data-action="duplicate"]');
@@ -1543,9 +1555,11 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     console.log(tag);
     const p = await open('page', 1400, 900, 'dark', tag);
     await openBoard(p, 'blank-board');
-    check(/Press S, then Enter or click, for a sticky note/.test(await p.guest('return doc.querySelector(".dc-wb-chrome")?.textContent ?? ""')), `${tag}: the empty hint names the keys`);
+    const hintText = () => p.guest('return doc.querySelector(".dc-wb-empty-text")?.textContent ?? ""');
+    check((await hintText()) === 'Pick a template, add a sticky with S, or ask the agent.', `${tag}: the empty hint names the key (${await hintText()})`);
     await p.guest('doc.querySelector(".dc-wb-surface").focus(); return true');
     await letter(p, 's');
+    await checkSoon(async () => /Press S, then Enter or click, for a sticky note/.test(await hintText()), `${tag}: with the sticky tool armed the hint says how to place one`);
     await p.key('Enter', { code: 'Enter', focus: '.dc-wb-surface' });
     await checkSoon(async () => (await viewItems(p)).filter((i) => i.type === 'sticky').length === 1, `${tag}: S then Enter makes a sticky`);
     const middle = await p.guest(`const it = ${ED}.view.page().items[0]; const f = ${ED}.view.itemFrame(it.id); const v = ${ED}.view; const s = v.toScreen({ x: f.x + f.w / 2, y: f.y + f.h / 2 }); const r = v.element.getBoundingClientRect(); return Math.abs(s.x - r.width / 2) < 2 && Math.abs(s.y - r.height / 2) < 2`);

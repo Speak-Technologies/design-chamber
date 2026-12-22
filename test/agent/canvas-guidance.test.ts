@@ -171,6 +171,17 @@ test('canvas.md says what the token pickers list, linked or not, as the panel do
   assert.ok(!canvas.includes('with none linked it lists none'), 'canvas.md still says the panel lists no tokens without a linked system');
 });
 
+test('canvas.md sends the user to the link card button by its real name, and a design.json note cannot be a link card', async () => {
+  // Mutation: rename the menu entry in the wall's notes, or let design.json notes be of kind "link".
+  const wall = path.resolve(import.meta.dirname, '..', '..', 'src', 'ui');
+  const sources = await Promise.all(['wall/feature-notes.ts', 'wall/feature-link-cards.ts', 'model/link-card-model.ts'].map((file) => readFile(path.join(wall, file), 'utf8').catch(() => '')));
+  assert.ok(sources.some((text) => text.includes('Add link card…')), 'the Add menu no longer says "Add link card…"');
+  mustSay('canvas.md', canvas, 'press Add, then Add link card…', 'the entry in the Add menu');
+  const json = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(canvas)?.[1] ?? '{}');
+  const read = normalizeDesign({ ...json, notes: [{ id: 'card', kind: 'link', text: 'x', target: 'other' }] }, { kind: 'canvas', fallbackTitle: 'x', fallbackTime: '2026-01-01T00:00:00Z' });
+  assert.equal(read.design.notes?.length ?? 0, 0, 'design.json notes can be link cards now: say so in canvas.md');
+});
+
 test('canvas.md as the skill ships it fits the doc cap, and neither doc has an em dash', async () => {
   const input = await realSkillInput();
   for (const [label, shipped] of [['nothing optional shipped', NOTHING], ['everything that exists shipped', existingShipped(input.reference)]] as const) {

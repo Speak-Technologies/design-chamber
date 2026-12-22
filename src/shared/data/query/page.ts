@@ -226,17 +226,16 @@ export class PageRun {
 
   /**
    * Checks filter values against their rules and keeps the ones that pass. On the first pass a refused value of a
-   * filter aimed at a calc dataset is handed back to be checked again once the calculations exist.
+   * filter aimed at a calc dataset is handed back to be checked again once the calculations exist. A story step's own
+   * `filters` are not read here or anywhere: they wait for Phase 5, so a step draws the dashboard's numbers.
    */
   private async checkFilters(filters: readonly Filter[], first: boolean): Promise<Filter[]> {
     const deferred: Filter[] = [];
-    const step = this.input.view === 'story' && this.input.step !== undefined ? (this.input.definition.story ?? []).find((one) => one.id === this.input.step) : undefined;
     const given = this.input.filters ?? {};
     const tables = this.loadedTables();
     for (const filter of filters) {
-      const fromStep = step?.filters !== undefined && Object.hasOwn(step.filters, filter.id);
-      const fromBody = !fromStep && step === undefined && Object.hasOwn(given, filter.id);
-      const raw: unknown = fromStep ? step?.filters?.[filter.id] : fromBody ? given[filter.id] : filter.default;
+      const fromBody = Object.hasOwn(given, filter.id);
+      const raw: unknown = fromBody ? given[filter.id] : filter.default;
       if (raw === undefined) continue;
       const needsColumn = (filter.kind === 'select' || filter.kind === 'multi') && (filter.rule as { values?: unknown }).values === 'column';
       const values = needsColumn ? (await columnValues(filter, tables, this.budget, Number.MAX_SAFE_INTEGER)).all : null;
@@ -249,7 +248,7 @@ export class PageRun {
         deferred.push(filter);
         continue;
       }
-      if (fromBody || fromStep) this.rejected.push({ filter: filter.id, message: checked.message });
+      if (fromBody) this.rejected.push({ filter: filter.id, message: checked.message });
       if (filter.default !== undefined) {
         const fallback = checkFilterValue(filter, filter.default, values);
         if (fallback.ok && fallback.value !== null) this.active.push({ filter, value: fallback.value });

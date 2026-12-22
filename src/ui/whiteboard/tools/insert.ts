@@ -4,7 +4,8 @@
 // - Pictures and videos go to the media layer to upload: a drop lands under the pointer, a pick or a paste in the middle
 //   of the view; several files together land in rows around that point.
 // - A CSV or TSV file, and tab-separated text on the clipboard, make a table there instead (the first row a header
-//   when the file has one that is all text over numbers).
+//   when the file has one that is all text over numbers). A `.mmd` or `.md` file goes to the diagram import
+//   (diagram-paste.ts).
 // - Replace file opens the picker for one picture or video; the new file takes its place.
 // - A board that can’t change says so and adds nothing. The drop target shows while files are over the board.
 
@@ -25,8 +26,14 @@ export type InsertDeps = {
   view: BoardView;
   media: MediaLayer;
   table: TableController;
+  /** `.mmd` and `.md` files, at the point they came to. */
+  diagrams: (files: readonly File[], at: Point) => void;
   readOnly: () => boolean;
-  say: (text: string, tone: 'info' | 'warning') => void;
+  say: (text: string, tone: 'info' | 'warning', key?: string) => void;
+  /** Files are coming to the board (dropped, picked or pasted): what was said about earlier ones goes. */
+  newFiles?: () => void;
+  /** Where files may be dropped: an element holding the view and what floats over it. Absent: the view. */
+  dropZone?: HTMLElement;
 };
 
 export type InsertTool = {
@@ -69,7 +76,7 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
 
   const refuse = (): boolean => {
     if (!deps.readOnly()) return false;
-    deps.say(READ_ONLY_DROP, 'warning');
+    deps.say(READ_ONLY_DROP, 'warning', 'drop-read-only');
     return true;
   };
 
@@ -80,27 +87,33 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
       const grid = tsv ? parseTsv(text) : parseCsv(text, csvDelimiter(text));
       if (file.size > CSV_READ_BYTES) grid.cut = true;
       if (grid.rows.length === 0 || (grid.rows[0]?.length ?? 0) === 0) {
-        deps.say(`${file.name} has no cells to make a table from.`, 'warning');
+        deps.say(`${file.name} has no cells to make a table from.`, 'warning', `drop-table-${file.name}`);
         return;
       }
       if (!disposed) table.place(at, grid, looksLikeHeader(grid));
     } catch {
-      deps.say(`${file.name} couldn’t be read. Try again.`, 'warning');
+      deps.say(`${file.name} couldn’t be read. Try again.`, 'warning', `drop-table-${file.name}`);
     }
   };
 
   /** Files to the board at `at`: tables made from CSV files, the rest uploaded together. */
   const take = (files: readonly File[], at: Point): void => {
-    if (files.length === 0 || refuse()) return;
+    if (files.length === 0) return;
+    deps.newFiles?.();
+    if (refuse()) return;
     const uploads: UploadFile[] = [];
+    const diagrams: File[] = [];
     let offset = 0;
     for (const file of files) {
-      if (fileRole(file.name, file.type) === 'table') {
+      const role = fileRole(file.name, file.type);
+      if (role === 'diagram') diagrams.push(file);
+      else if (role === 'table') {
         void tableFile(file, { x: at.x + offset, y: at.y + offset });
         offset += 40;
       } else uploads.push(file);
     }
     if (uploads.length > 0) media.insert(uploads, at);
+    if (diagrams.length > 0) deps.diagrams(diagrams, at);
   };
 
   input.addEventListener('change', () => {
@@ -156,10 +169,11 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
   const onOut = (): void => {
     last = null;
   };
-  view.element.addEventListener('dragenter', onEnter);
-  view.element.addEventListener('dragover', onOver);
-  view.element.addEventListener('dragleave', onLeave);
-  view.element.addEventListener('drop', onDrop);
+  const dropZone = deps.dropZone ?? view.element;
+  dropZone.addEventListener('dragenter', onEnter);
+  dropZone.addEventListener('dragover', onOver);
+  dropZone.addEventListener('dragleave', onLeave);
+  dropZone.addEventListener('drop', onDrop);
   view.element.addEventListener('pointermove', onMove);
   view.element.addEventListener('pointerleave', onOut);
 
@@ -207,10 +221,10 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      view.element.removeEventListener('dragenter', onEnter);
-      view.element.removeEventListener('dragover', onOver);
-      view.element.removeEventListener('dragleave', onLeave);
-      view.element.removeEventListener('drop', onDrop);
+      dropZone.removeEventListener('dragenter', onEnter);
+      dropZone.removeEventListener('dragover', onOver);
+      dropZone.removeEventListener('dragleave', onLeave);
+      dropZone.removeEventListener('drop', onDrop);
       view.element.removeEventListener('pointermove', onMove);
       view.element.removeEventListener('pointerleave', onOut);
       input.remove();

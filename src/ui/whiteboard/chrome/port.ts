@@ -8,7 +8,7 @@
 
 import type { TypedComment } from '../../../shared/artifact-types.ts';
 import type { IconName } from '../../components/icons.ts';
-import type { BoardConnectorRoute, BoardFont, BoardId, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import type { BoardConnectorRoute, BoardFont, BoardId, BoardItem, BoardOp, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import type { DrawState } from '../../model/board/draw-model.ts';
 import type { MenuShape } from '../../model/board/shapes-menu-model.ts';
 import { palettesFor } from './palettes.ts';
@@ -181,8 +181,14 @@ export type ChromeActions = {
   focusBoard: () => void;
   /** Insert, Picture or video: the file picker opens (called inside the click, so the browser lets it). Absent: no Insert menu entry. */
   insertMedia?: () => void;
+  /** Insert, Diagram or outline: the box for pasted or opened Mermaid and outlines. Absent: no entry. */
+  insertDiagram?: () => void;
   /** Insert, Emoji: put this emoji in the middle of the board, selected (one undo step). Absent: no Emoji entry in the Insert menu. */
   placeEmoji?: (char: string) => void;
+  /** Insert, Template: the template picker opens. Absent: no Template entry. */
+  insertTemplate?: () => void;
+  /** Insert, Counter, Checklist or Timer: put one in the middle of the board, selected. Absent: no widget entries. */
+  insertWidget?: (kind: BoardWidgetKind) => void;
   /** Replace file on the selected picture or video: the file picker opens (inside the click), the new file takes its place. */
   replaceMedia?: (id: BoardId) => void;
   /** Crop on the selected picture (the click alternative to a double-click). */

@@ -28,6 +28,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { guestFramePolicy } from '@openchamber/sdk';
 import { build } from 'esbuild';
 
 import { parseSystemQuestions } from '../../../src/shared/agent/system-questions.ts';
@@ -153,9 +154,10 @@ const server = createServer((request, response) => {
   // ?frames=no-blob: the frame's own page forbids `blob:` and `data:` child frames, as the Android app's WebView does in
   // effect (issue #54): such a frame fires `load` and never runs its script. A srcdoc frame is not a `frame-src` matter.
   const noBlob = url.pathname === '/panel/index.html' && url.searchParams.get('frames') === 'no-blob';
-  response
-    .writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', ...(noBlob ? { 'content-security-policy': "frame-src 'self'" } : {}) })
-    .end(body);
+  // DC_GUEST_CSP=1: the panel's document gets the policy OpenChamber gives a guest frame, which every design frame inside inherits (plus the live proxy, which stands for the host bridge).
+  const policy = process.env.DC_GUEST_CSP === '1' && url.pathname === '/panel/index.html' ? { 'content-security-policy': guestFramePolicy(`${base}/live/`) } : {};
+  const csp = noBlob ? { 'content-security-policy': "frame-src 'self'" } : policy;
+  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', ...csp }).end(body);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -276,8 +278,16 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await sleep(ms);
     },
     async waitFor(code, what, timeout) {
-      return until(() => guest(code).catch(() => null), what ?? code, timeout);
+      const value = await until(() => guest(code).catch(() => null), what ?? code, timeout);
+      await api.landed();
+      return value;
     },
+    /**
+     * Wait (a second at most) for the interface's opening and closing motion to end (components/motion.ts): what a
+     * scenario measures or looks for next is then what is there to stay, without the inert copy of what just closed.
+     */
+    landed: () =>
+      until(() => guest('return !doc.querySelector("[data-dc-ghost], [data-dc-motion]")').catch(() => null), 'the motion to end', 1000).catch(() => undefined),
     /**
      * Do `action`, then wait up to `wait` ms for `condition` (an async boolean) to hold; do it again, up to `attempts` times.
      * For synthesized input a loaded browser drops or lands on a node that was just replaced (headless Chrome loses a key or a
@@ -333,6 +343,7 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await api.dismissToastsAt(x, y);
       await api.clickAt(x, y);
       await sleep(opts.wait ?? 120);
+      await api.landed();
     },
     /** The mock host's toasts sit over the frame's bottom right for 4 s; one left over from the last step must not swallow a click or sit in a picture. Harness only: the product keeps its toasts. */
     dismissToasts: () => host(`document.getElementById('toasts')?.replaceChildren()`),
@@ -357,6 +368,7 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, text, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Escape: 27, Enter: 13, ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, ArrowUp: 38, Tab: 9, PageUp: 33, PageDown: 34, End: 35, Home: 36 }[key] });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
       await sleep(80);
+      await api.landed();
     },
     async wheel(x, y, deltaX, deltaY, { ctrl = false } = {}) {
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX, deltaY, modifiers: ctrl ? 2 : 0 });
@@ -386,7 +398,10 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
   };
   openPages.add(api);
   const mounted = mount ?? (surface === 'status' || surface === 'block' ? '#root' : '.dc-app');
-  await api.waitFor(`return !!doc.querySelector(${JSON.stringify(mounted)})`, 'the app to mount');
+  // A status or block frame's `#root` is in its HTML before its script has run: wait for the fake the script installs
+  // too, or a scenario's first `host` call can fail without a word.
+  const scripted = mount === null && (surface === 'status' || surface === 'block') ? '!!win.__dcFake && ' : '';
+  await api.waitFor(`return ${scripted}!!doc.querySelector(${JSON.stringify(mounted)})`, 'the app to mount');
   return api;
 };
 

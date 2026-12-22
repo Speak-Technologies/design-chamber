@@ -44,7 +44,9 @@ export const createTmpRoot = async (prefix = 'dc-test-'): Promise<TmpRoot> => {
       for (const [relative, content] of Object.entries(files)) await write(`${slug}/${relative}`, content);
       return at(slug);
     },
-    cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 3 }),
+    // Never throws. It usually runs before the hook that stops the test's service or browser, and a hook that fails skips
+    // the ones after it: on Windows a folder still in use would leave them running and hang the run.
+    cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined),
   };
 };
 

@@ -685,8 +685,8 @@ closes. The card's text is filled from `POST /data/:slug/trace` with `textConten
 
 ### AD-D15 Story, Present and read aloud
 - Story view: one step per viewport height, filters fixed to the step's values, scroll snap; arrow keys and Page
-  Down move; "3 of 6"; reduced motion stacks the steps. No story: the switch is off with "No story yet. Ask the agent
-  to write one." Note: fixed step filters depend on 6c (filters, Phase 5), decision needed.
+  Down move; "3 of 6"; reduced motion stacks the steps. No story: the switch stays on and the Story view says "No story yet. Ask the agent
+  to write one." with an Ask the agent button. Note: fixed step filters are Phase 5.
 - Present: `present: true` for data reuses Phase 3's bar (`src/ui/present/present-bar.ts`) and key model
   (`present-keys.ts`) over a sequence of story steps (or layout rows when there is no story); pins stay visible. Data
   is host code, so no bridge mode is involved.
@@ -749,18 +749,16 @@ uses host tokens only (§8).
   scale: 1 | 2, filters }`, `data-pdf { view, filters }` (one page per story step, or the dashboard cut into pages),
   both rendering `adapter.renderTrusted()` HTML (grid CSS plus inline SVG from the string backend, filter chips and
   "as of" lines visible) in the offline browser; Chrome missing turns them off with Phase 3's sentence.
-  Note: `filters` and the filter chips depend on 6c (filters, Phase 5), decision needed.
-- `data-html`: a single-file snapshot: our snapshot bundle (`dist/data-snapshot/snapshot.js`, IIFE: query engine,
-  scene, DOM backend, filter bar) inlined with the definition, the palette and the rows of every dataset a part
-  uses, as JSON with `<` escaped (the `scriptJson` rule of `frame-doc.ts`), a `<meta http-equiv="Content-Security-Policy"
-  content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">` and the line
-  "Snapshot from <date>. Numbers don't update." Over `DATA_SNAPSHOT_BYTES_MAX` 30 MiB of rows: the snapshot falls
-  back to static pictures, filters off, with that sentence in the notice. Works without Chrome.
-  Note: the snapshot's filter bar and working filters depend on 6c (filters, Phase 5), decision needed.
+  Note: `filters` and the export filter chips are Phase 5.
+- `data-html`: a single-file snapshot: the dashboard and every story step drawn once as one script-free document
+  (inline SVG charts, no script, link or address, no rows of their own) under the check's CSP
+  (`default-src 'none'; script-src 'none'`), with the line "Snapshot from <date>. Numbers don't update." Over
+  `DATA_SNAPSHOT_BYTES_MAX` 30 MiB it leaves later story steps out and says so. Works without Chrome.
+  Note: a snapshot with its rows, a script and working filters is Phase 5 (KI-420).
 - `data-csv { dataset } | { part, filters }`: RFC 4180, UTF-8 with BOM, CRLF; numbers written raw; dates ISO;
   **text** cells starting with `=`, `+`, `-`, `@`, tab or CR get a leading `'` (OWASP CSV injection rule); typed number
   cells are never prefixed (a negative number stays a number).
-  Note: `part` and `filters` (rows after filters) depend on 6c (filters, Phase 5), decision needed.
+  Note: rows after `filters` are Phase 5 (with filters, 6c).
 - ZIP (existing route, dispatched by type): tracked files plus `rows/` copied from `.chamber/data/rows`; never
   `live.json`, held rows or `incoming/`.
 - Every export holding rows adds "This file contains your data." All exports are `COMPUTER_ONLY`.
@@ -1785,13 +1783,13 @@ approval sheet is a security surface) for `approval-sheet.ts`, Sources panel liv
 ui-ux-developer (Sonnet) for run states, held review, Open chat; main agent for `contributes.sessionControl: {}`
 (owner: yes, with this slice). **Depends on:** WP-D4.
 ### WP-D6 Palette in use, story, present, read aloud (Med | M) **Agent:** ui-ux-developer (Sonnet) · **Depends on:**
-WP-D1e, Phase 3 WP-C2. Depends on 6c (filters, Phase 5), decision needed. **Docs:** `data-story-and-read-aloud.md`.
+WP-D1e, Phase 3 WP-C2. Step filters are Phase 5. **Docs:** `data-story-and-read-aloud.md`.
 ### WP-D7 Embedding (Med | M) **Agent:** backend-developer (**Opus**: bundler and bridge) for `bundle.ts`,
 `render-cache.ts`, `design-index.ts`, `bridge.ts` `open-part`; ui-ux-developer (Sonnet) for `blocks/data-card.ts`;
 main agent for the `blocks` manifest entry. **Depends on:** WP-D1d. **Docs:** `embedded-parts.md`, `chat-blocks.md`.
 ### WP-D8 Ways out (Med | M) **Agent:** backend-developer (**Opus**: writes) for export kinds, `csv-write.ts`,
 snapshot assembly; ui-ux-developer (Sonnet) for the export menu; main agent for the snapshot build entry.
-**Depends on:** WP-D1d, Phase 3 WP-A2. Depends on 6c (filters, Phase 5), decision needed.
+**Depends on:** WP-D1d, Phase 3 WP-A2. Export filter chips and filtered snapshots are Phase 5.
 ### WP-D9 Certified (Low | S) **Agent:** backend-developer (Sonnet) · **Depends on:** WP-D5, Open Question answer.
 ### WP-D10 XLSX (Med | M) **Agent:** backend-developer (**Opus**, judge on the strongest model) for
 `src/service/data/xlsx/**`, preview route sheet list; ui-ux (Sonnet) for the sheet picker. **Depends on:** WP-D1d.

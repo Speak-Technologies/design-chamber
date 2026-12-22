@@ -32,6 +32,7 @@ import {
   rowAriaLabel,
   sameScope,
   scopeCounts,
+  heldItems,
   scopeDesigns,
   scopeFromId,
   scopeLabel,
@@ -250,6 +251,9 @@ test('search, tab and sort work inside a scope, and tab counts follow it', () =>
 test('scopeCounts counts only designs that are in the list, per folder, and No project', () => {
   assert.deepEqual(scopeCounts(grouped, folders, ROOT), { all: 5, noProject: 2, folders: { f_aaaaaaaaaa: 2, f_bbbbbbbbbb: 1, f_cccccccccc: 0 } });
   assert.deepEqual(scopeCounts([], [], ROOT), { all: 0, noProject: 0, folders: {} });
+  // Items of other types count too: "All designs" agrees with the cards under it.
+  const data = { slug: 'sales', type: 'data', projectDirectory: null } as unknown as KnownArtifactSummary;
+  assert.deepEqual(scopeCounts(heldItems(grouped, [data]), folders, ROOT), { all: 6, noProject: 3, folders: { f_aaaaaaaaaa: 2, f_bbbbbbbbbb: 1, f_cccccccccc: 0 } });
 });
 
 test('a design in several folders is found by each, and foldersOfDesign lists them', () => {

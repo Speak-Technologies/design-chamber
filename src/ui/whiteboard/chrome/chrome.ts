@@ -4,9 +4,10 @@
 // slides in without moving anything. It reads no file and writes none: every change leaves through `ChromeActions`.
 
 import { h } from '../../components/dom.ts';
-import { mountEmptyHint, mountLoadingVeil } from './board-states.ts';
+import { mountEmptyHint, mountLoadingVeil, type EmptyExtra } from './board-states.ts';
 import { mountFormatRow } from './format-row.ts';
 import { mountNoticesBand } from './notices-band.ts';
+import type { TypedName } from './page-model.ts';
 import { mountPageStrip } from './page-strip.ts';
 import { mountPinsLayer } from './pins-layer.ts';
 import { DEFAULT_PALETTES, type ChromeActions, type ChromeState, type PinHost } from './port.ts';
@@ -23,6 +24,8 @@ export type BoardChromeOptions = {
   popupHost?: HTMLElement;
   /** A coarse pointer: the empty hint says taps, not keys, and the rail shows one notice at a time. */
   coarse: boolean;
+  /** Under the empty board's hint: the template strip. */
+  emptyExtra?: EmptyExtra;
 };
 
 export type BoardChrome = {
@@ -35,6 +38,8 @@ export type BoardChrome = {
   formatControls: () => HTMLElement[];
   /** Put an organising part's element (the Pages button) right after the page strip, or take it out with null. */
   setPagesEl: (el: HTMLElement | null) => void;
+  /** The page name being typed in the strip, if any. */
+  typedName: () => TypedName | null;
   dispose: () => void;
 };
 
@@ -70,7 +75,7 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
   const pages = mountPageStrip(options.actions, state);
   const controls = mountViewControls(options.actions, state);
   const notices = mountNoticesBand(options.actions, state, options.coarse);
-  const hint = mountEmptyHint(options.actions, options.coarse, state);
+  const hint = mountEmptyHint(options.actions, options.coarse, state, options.emptyExtra);
   const veil = mountLoadingVeil(state);
   const format = mountFormatRow(options.actions, popupHost, state, options.coarse);
   const toolbar = mountToolbar(options.actions, state, options.coarse, popupHost);
@@ -133,6 +138,7 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
       pagesExtra = extra;
       if (extra !== null) pages.el.after(extra);
     },
+    typedName: () => pages.typedName(),
     dispose: () => {
       observer?.disconnect();
       for (const part of parts) if ('dispose' in part) part.dispose();

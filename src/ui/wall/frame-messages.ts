@@ -104,6 +104,12 @@ export const createFrameMessageHandler = (ctx: WallContext, deps: FrameMessageDe
       case 'open-external':
         options.onExternal(message.url);
         return;
+      case 'open-part':
+        // AD-D18: a click on an embedded data part, in Play or the Present stage (as `navigate`). Only the ref goes on;
+        // the opener checks it again and opens nothing but a data page in the folder that has that part.
+        if (ctx.frameMode() !== 'play' && ctx.frameMode() !== 'present') return;
+        options.onOpenPart?.(message.ref);
+        return;
       case 'drag-files':
         options.onDragFiles?.();
         return;

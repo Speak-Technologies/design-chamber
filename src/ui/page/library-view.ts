@@ -16,6 +16,7 @@ import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
 import type { NewPrefill } from '../types/registry.ts';
 import type { DesignSummary } from '../../shared/types.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
+import { markMoving } from '../components/motion.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
 import { designPlate, designSystemChip, mountDesignRow, type DesignRowView } from '../components/design-row.ts';
 import { createScope, h } from '../components/dom.ts';
@@ -42,6 +43,7 @@ import {
   folderNameProblem,
   kindLabel,
   libraryItems,
+  heldItems,
   projectGroups,
   resolveScope,
   resolveSystemFilter,
@@ -265,7 +267,10 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
   };
   const setSidebar = (open: boolean): void => {
     sidebarWanted = open;
+    // It slides when it is opened or closed by hand, not when the window's width decides (styles.css).
+    body.dataset.slide = 'true';
     paintSidebarState();
+    markMoving(sidebar.el);
   };
   const toggleSidebar = (): void => {
     setSidebar(!sidebarOpen());
@@ -276,6 +281,7 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
     const next = width > 0 && width < SIDEBAR_MIN_PAGE_WIDTH;
     if (next === narrow) return;
     narrow = next;
+    delete body.dataset.slide;
     paintSidebarState();
   });
   sizeWatcher.observe(el);
@@ -521,13 +527,14 @@ export const mountLibrary = (options: LibraryOptions): LibraryHandle => {
     const foldersState: FoldersState = folderStore.get();
     const folderList = foldersState.status === 'error' ? [] : foldersState.folders;
     const manualProjects: ManualProjects = foldersState.projects;
-    const groups = projectGroups(all, projects, root, state.data.projectFolders, manualProjects);
+    const held = heldItems(all, state.data.artifacts);
+    const groups = projectGroups(held, projects, root, state.data.projectFolders, manualProjects);
     const foldersPending = chosen.kind === 'folder' && (foldersState.status === 'idle' || foldersState.status === 'loading') && foldersState.folders.length === 0;
     const effective = foldersPending ? chosen : resolveScope(chosen, groups, folderList);
     const folder = effective.kind === 'folder' ? folderList.find((entry) => entry.id === effective.id) ?? null : null;
     view = { scope: effective, groups, root, manual: manualProjects, folder: folder ? { id: folder.id, name: folder.name } : null };
     manualSlugs = new Set(effective.kind === 'project' ? foldersState.projects.find((entry) => sameDirectory(entry.directory, effective.directory))?.slugs ?? [] : []);
-    const counts4 = scopeCounts(all, folderList, root, manualProjects);
+    const counts4 = scopeCounts(held, folderList, root, manualProjects);
 
     // Systems: the filter's options are every system, because a design in any scope can carry any
     // system's copy (the canvas draws a folder scope with a system filter active). A failed load

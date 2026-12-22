@@ -5,8 +5,8 @@
 // ids through `EXPORT_JOB_ID_PATTERN`; every file the engine writes is staged under the export folder
 // (`export/deliver.ts`) and moved into it with a name that never replaces a file.
 
-import { BOARD_EXPORT_KINDS, DATA_EXPORT_KINDS, type ExportJobBody, type ExportJobResponse, type ExportJobsResponse, type ExportLength, type ExportPlanBody, type ExportPlanResponse, type ExportWhat, type OkResponse, type WallShowAt } from '../../shared/api.ts';
-import { FLOW_NAME_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, VERSION_ID_PATTERN, VIEWPORT_ID_PATTERN, VIEWPORTS_MAX } from '../../shared/limits.ts';
+import { BOARD_EXPORT_KINDS, DATA_EXPORT_KINDS, type BoardExportOptions, type BoardExportWhat, type DataCsvExportOptions, type ExportJobBody, type ExportJobResponse, type ExportJobsResponse, type ExportLength, type ExportPlanBody, type ExportPlanResponse, type ExportWhat, type OkResponse, type WallShowAt } from '../../shared/api.ts';
+import { BOARD_CLIPBOARD_ITEMS_MAX, BOARD_ID_PATTERN, DATA_ID_PATTERN, FLOW_NAME_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, VERSION_ID_PATTERN, VIEWPORT_ID_PATTERN, VIEWPORTS_MAX } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
 import { ensureExportJobs } from '../export/engine.ts';
 import { ApiError, type Router } from '../http.ts';
@@ -92,6 +92,75 @@ const parseShowAt = (value: unknown): { showAt?: WallShowAt } => {
   return { showAt: { direction: choiceMap(showAt.direction), flow: choiceMap(showAt.flow), row: choiceMap(showAt.row) } };
 };
 
+/** A data export body that names a filter (Phase 5's filters are not part of any export in this version). */
+export const DATA_FILTERS_LATER_SENTENCE = 'Exports with filters come in a later version of Design Chamber. Export without them.';
+
+/** `filters` of a data export: absent or empty, nothing else (the window's filters come with Phase 5). */
+const noFilters = (value: unknown): Record<string, never> => {
+  if (value === undefined) return {};
+  if (!isObject(value)) throw refuse();
+  if (Object.keys(value).length > 0) throw refuse(DATA_FILTERS_LATER_SENTENCE);
+  return {};
+};
+
+const dataView = (value: unknown): 'dashboard' | 'story' => {
+  if (value === 'dashboard' || value === 'story') return value;
+  throw refuse();
+};
+
+const dataId = (value: unknown): string => {
+  if (typeof value !== 'string' || !DATA_ID_PATTERN.test(value)) throw refuse();
+  return value;
+};
+
+/** `data-csv`'s options: `{ dataset }`, or `{ part }` with no filters. */
+const parseCsvOptions = (value: unknown): DataCsvExportOptions => {
+  if (isObject(value) && Object.hasOwn(value, 'dataset')) return { dataset: dataId(closed(value, ['dataset']).dataset) };
+  const options = closed(value, ['part', 'filters'], ['part']);
+  return { part: dataId(options.part), filters: noFilters(options.filters) };
+};
+
+const boardId = (value: unknown): string => {
+  if (typeof value !== 'string' || !BOARD_ID_PATTERN.test(value)) throw refuse();
+  return value;
+};
+
+/** What a board export draws: one shape per scope, ids by the board's own pattern. */
+const parseBoardWhat = (value: unknown): BoardExportWhat => {
+  const scope = isObject(value) ? value.scope : undefined;
+  switch (scope) {
+    case 'pages':
+      closed(value, ['scope']);
+      return { scope };
+    case 'page':
+      return { scope, page: boardId(closed(value, ['scope', 'page']).page) };
+    case 'section': {
+      const what = closed(value, ['scope', 'page', 'section']);
+      return { scope, page: boardId(what.page), section: boardId(what.section) };
+    }
+    case 'selection': {
+      const what = closed(value, ['scope', 'page', 'ids']);
+      const ids = idList(what.ids, BOARD_ID_PATTERN, BOARD_CLIPBOARD_ITEMS_MAX);
+      if (ids.length === 0) throw refuse('Choose at least one item.');
+      return { scope, page: boardId(what.page), ids };
+    }
+    default:
+      throw refuse();
+  }
+};
+
+/** The options of `board-png`, `board-pdf` and `board-svg`; comments only go into a PDF. */
+const parseBoardOptions = (value: unknown, comments: boolean): BoardExportOptions => {
+  const options = closed(value, ['what', 'background', 'theme', 'scale', 'includeComments'], ['what', 'background', 'theme']);
+  const { background, theme, scale, includeComments } = options;
+  if (background !== 'board' && background !== 'white' && background !== 'none') throw refuse();
+  if (theme !== 'light' && theme !== 'dark') throw refuse();
+  if (scale !== undefined && scale !== 1 && scale !== 2 && scale !== 4) throw refuse();
+  if (includeComments !== undefined && typeof includeComments !== 'boolean') throw refuse();
+  if (includeComments === true && !comments) throw refuse('Comments can only go into a PDF.');
+  return { what: parseBoardWhat(options.what), background, theme, ...(scale === undefined ? {} : { scale }), ...(includeComments === undefined ? {} : { includeComments }) };
+};
+
 /**
  * The picture kinds' bodies, checked to the last field (PNG, whole wall, PDF). PPTX, handoff and
  * capture keep their envelope checked here and their options checked by their own handler, which
@@ -99,10 +168,8 @@ const parseShowAt = (value: unknown): { showAt?: WallShowAt } => {
  */
 export const parseExportJobBody = (body: unknown, slugFromPath?: string): ExportJobBody => {
   if (!isObject(body)) throw refuse();
-  // Phase 4 whiteboard and Data (C23): the board and data kinds are in the contract; W6 and WP-D8 build them.
-  // Refused before anything is read.
-  if (BOARD_EXPORT_KINDS.some((kind) => kind === body.kind)) throw new ApiError('internal', 'Not built yet.');
-  if (DATA_EXPORT_KINDS.some((kind) => kind === body.kind)) throw new ApiError('internal', 'Not built yet.');
+  // Phase 4 whiteboard: there is no Board ZIP import (owner, 2026-12-21). Refused before anything is read.
+  if (body.kind === 'board-import') throw new ApiError('internal', 'Not built yet.');
   const slug = assertSlug(body.slug);
   if (slugFromPath !== undefined && slug !== slugFromPath) throw refuse('The design in the address and in the body must be the same.');
   switch (body.kind) {
@@ -121,6 +188,38 @@ export const parseExportJobBody = (body: unknown, slugFromPath?: string): Export
     case 'wall': {
       const top = closed(body, ['kind', 'slug', 'version', 'showAt'], ['kind', 'slug']);
       return { kind: 'wall', slug, ...parseVersion(top.version), ...parseShowAt(top.showAt) };
+    }
+    // Phase 4 whiteboard (WP-W6, AD-22). The page, section and ids are checked against the board by the kind's handler.
+    case 'board-png':
+    case 'board-pdf':
+    case 'board-svg': {
+      const top = closed(body, ['kind', 'slug', 'version', 'options'], ['kind', 'slug', 'options']);
+      return { kind: body.kind, slug, ...parseVersion(top.version), options: parseBoardOptions(top.options, body.kind === 'board-pdf') };
+    }
+    case 'board-zip': {
+      closed(body, ['kind', 'slug']);
+      return { kind: 'board-zip', slug };
+    }
+    // Phase 4 Data (WP-D8, AD-D19): every field checked here; filters must be absent or empty in this version.
+    case 'data-png': {
+      const top = closed(body, ['kind', 'slug', 'options']);
+      const options = closed(top.options, ['view', 'width', 'scale', 'filters'], ['view', 'width', 'scale']);
+      if (options.width !== 1280 && options.width !== 390) throw refuse();
+      if (options.scale !== 1 && options.scale !== 2) throw refuse();
+      return { kind: 'data-png', slug, options: { view: dataView(options.view), width: options.width, scale: options.scale, filters: noFilters(options.filters) } };
+    }
+    case 'data-pdf': {
+      const top = closed(body, ['kind', 'slug', 'options']);
+      const options = closed(top.options, ['view', 'filters'], ['view']);
+      return { kind: 'data-pdf', slug, options: { view: dataView(options.view), filters: noFilters(options.filters) } };
+    }
+    case 'data-html': {
+      closed(body, ['kind', 'slug']);
+      return { kind: 'data-html', slug };
+    }
+    case 'data-csv': {
+      const top = closed(body, ['kind', 'slug', 'options']);
+      return { kind: 'data-csv', slug, options: parseCsvOptions(top.options) };
     }
     case 'pptx':
     case 'handoff':
@@ -155,7 +254,7 @@ export function registerExportJobRoutes(router: Router, ctx: ServiceContext): vo
   router.on('POST /designs/:slug/export-plan', async ({ params, body }): Promise<ExportPlanResponse> => {
     const slug = assertSlug(params.slug);
     const parsed = parseExportJobBody(body, slug);
-    if (parsed.kind === 'handoff' || parsed.kind === 'capture') throw refuse('This kind of export has no plan.');
+    if (parsed.kind === 'handoff' || parsed.kind === 'capture' || BOARD_EXPORT_KINDS.some((kind) => kind === parsed.kind) || DATA_EXPORT_KINDS.some((kind) => kind === parsed.kind)) throw refuse('This kind of export has no plan.');
     return engine().plan(slug, parsed as ExportPlanBody);
   });
 

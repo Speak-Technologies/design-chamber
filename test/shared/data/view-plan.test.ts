@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 
 import type { PartResult } from '../../../src/shared/api.ts';
 import {
+  dashboardIsEmpty,
   DATA_VIEW_MEDIUM_MIN,
   DATA_VIEW_METRICS,
   DATA_VIEW_PAIR_MIN,
@@ -351,6 +352,17 @@ describe('the page states', () => {
     assert.equal(planDataView(input()).empty, null);
   });
 
+  test('dashboardIsEmpty is the plan’s own rule: no visible part other than a filter', () => {
+    const filter = { id: 'pick', kind: 'filter', filter: 'region' };
+    const text = { id: 'intro', kind: 'text', text: 'Notes' };
+    for (const parts of [[], [filter], [{ ...text, hidden: true }], [filter, { ...text, hidden: true }], undefined, 'no']) assert.equal(dashboardIsEmpty({ ...DEFINITION, parts }), true, JSON.stringify(parts));
+    for (const definition of [null, 7, []]) assert.equal(dashboardIsEmpty(definition), true);
+    // One part that shows is enough, even one of a kind only a newer build draws.
+    for (const parts of [[text], [filter, text], [{ id: 'x', kind: 'from-the-future', title: 'X' }]]) assert.equal(dashboardIsEmpty({ ...DEFINITION, parts }), planDataView(input({ definition: { ...DEFINITION, parts } })).empty !== null, JSON.stringify(parts));
+    assert.equal(dashboardIsEmpty({ ...DEFINITION, parts: [text] }), false);
+    assert.equal(dashboardIsEmpty(DEFINITION), false);
+  });
+
   test('a definition that is not an object plans as an empty page', () => {
     for (const definition of [null, 7, 'x', [], { parts: 'no' }]) assert.equal(planDataView(input({ definition })).empty?.kind, 'no-sources');
   });
@@ -371,7 +383,7 @@ describe('other views', () => {
     assert.deepEqual(wide.header.story, { step: 1, of: 2, title: 'Where we are', text: 'Revenue is up.' });
     assert.deepEqual(wide.rows.map((row) => row.parts), [['revenue', 'by-week']]);
     assert.deepEqual(wide.parts.map((entry) => entry.span), [2, 2]);
-    assert.equal(wide.header.filters[0]?.value, 'US', 'the step’s filter values, not the defaults');
+    assert.deepEqual(wide.header.filters, planDataView(input({ definition: story })).header.filters, 'the dashboard’s chips: a step’s own filters are not used');
     const narrow = planDataView(input({ definition: story, view: { kind: 'step', step: 1 }, width: 400 }));
     assert.deepEqual(narrow.rows.map((row) => row.parts), [['revenue'], ['by-week']]);
     const second = planDataView(input({ definition: story, view: { kind: 'step', step: 2 } }));

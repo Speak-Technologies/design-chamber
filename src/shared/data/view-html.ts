@@ -25,7 +25,7 @@ import { DATA_CHECK_STAND_IN_TOKENS, paletteHostOf, type ChromeTokens } from './
 import { resultNotes, sceneInputOf, textNodesOf } from './result-read.ts';
 import { formatValue } from './scene/format.ts';
 import { layoutPart } from './scene/layout.ts';
-import { chartPalette, type PaletteScheme } from './scene/palette.ts';
+import { chartPalette, type PaletteScheme, type PaletteSystemToken } from './scene/palette.ts';
 import { sceneToSvg } from './scene/scene-svg.ts';
 import { textWidth } from './scene/text-width.ts';
 import type { Scene, SceneMeasures } from './scene/types.ts';
@@ -40,6 +40,8 @@ export type ViewHtmlOptions = {
   scheme: PaletteScheme;
   /** The chrome tokens to draw with; none: the scheme's stand-in set (`DATA_CHECK_STAND_IN_TOKENS`). */
   tokens?: ChromeTokens | null;
+  /** The page's design system copy as palette tokens (AD-D16 rule 1); none: the series come from the tokens. */
+  system?: readonly PaletteSystemToken[] | null;
   /** The locale and zone the plan was made with (numbers and dates in the scenes). */
   locale?: string;
   timeZone?: string;
@@ -263,12 +265,15 @@ export const omittedNote = (left: number): string => `${left} ${left === 1 ? 'pa
  * The plan as one HTML document (AD-D24). `results` are the ones the plan was made from (`null` while loading: every
  * part is its skeleton). The document is `plan.width` wide; its grid is `plan.height` tall under the header.
  */
-export const viewPlanHtml = (plan: ViewPlan, results: readonly PartResult[] | null, options: ViewHtmlOptions): string => {
-  const scheme: PaletteScheme = options.scheme === 'dark' ? 'dark' : 'light';
-  const tokens = options.tokens ?? DATA_CHECK_STAND_IN_TOKENS[scheme];
-  const palette = chartPalette({ system: null, host: paletteHostOf(tokens), scheme });
-  const drawOptions = { ...(options.locale ? { locale: options.locale } : {}), ...(options.timeZone ? { timeZone: options.timeZone } : {}) };
+export const viewPlanHtml = (plan: ViewPlan, results: readonly PartResult[] | null, options: ViewHtmlOptions): string =>
+  documentHtml([{ plan, results }], options, { title: plan.header.title, fingerprint: planFingerprint(plan), notes: [] });
 
+/** What `documentHtml` draws: each view's plan and the results it was made from. */
+export type DrawnView = { plan: ViewPlan; results: readonly PartResult[] | null };
+
+/** One view's block: its header and its grid (or its one sentence), `plan.width` wide. */
+const viewHtml = (view: DrawnView, scheme: PaletteScheme, palette: ReturnType<typeof chartPalette>, drawOptions: Pick<ViewHtmlOptions, 'locale' | 'timeZone'>): string => {
+  const { plan, results } = view;
   let main: string;
   if (plan.empty !== null) {
     main = write('div', [['class', 'dc-data-screen'], ['data-dc-k', 'message']], write('p', [['class', 'dc-data-screen-text']], text(plan.empty.message)));
@@ -279,17 +284,37 @@ export const viewPlanHtml = (plan: ViewPlan, results: readonly PartResult[] | nu
     main = write('main', [['class', 'dc-data-grid'], box([['height', plan.height, 'px']])], parts);
     if (plan.omitted.parts > 0) main += write('p', [['class', 'dc-data-note']], text(omittedNote(plan.omitted.parts)));
   }
+  return write('div', [['class', 'dc-app dc-data-view'], ['data-scheme', scheme], ['data-view', plan.view.kind], box([['width', plan.width, 'px']])], headerHtml(plan) + main);
+};
 
+/**
+ * One document of one or more views, in order, with the same head, CSP and style as `viewPlanHtml` (which is this with
+ * one view and its plan fingerprint). `notes` are our own sentences, drawn above the first view as page notes.
+ */
+const documentHtml = (views: readonly DrawnView[], options: ViewHtmlOptions, extra: { title: string; fingerprint: string | null; notes: readonly string[] }): string => {
+  const scheme: PaletteScheme = options.scheme === 'dark' ? 'dark' : 'light';
+  const tokens = options.tokens ?? DATA_CHECK_STAND_IN_TOKENS[scheme];
+  const palette = chartPalette({ system: options.system ?? null, host: paletteHostOf(tokens), scheme });
+  const drawOptions = { ...(options.locale ? { locale: options.locale } : {}), ...(options.timeZone ? { timeZone: options.timeZone } : {}) };
   const head =
     write('meta', [['charset', 'utf-8']]) +
     write('meta', [['http-equiv', 'Content-Security-Policy'], ['content', DATA_VIEW_DOCUMENT_CSP]]) +
     write('meta', [['name', 'color-scheme'], ['content', scheme]]) +
-    write('meta', [['name', 'dc-plan'], ['content', planFingerprint(plan)]]) +
-    write('title', [], text(plan.header.title)) +
+    (extra.fingerprint !== null ? write('meta', [['name', 'dc-plan'], ['content', extra.fingerprint]]) : '') +
+    write('title', [], text(extra.title)) +
     write('style', [], dataViewCss({ tokens, scheme }));
-  const view = write('div', [['class', 'dc-app dc-data-view'], ['data-scheme', scheme], ['data-view', plan.view.kind], box([['width', plan.width, 'px']])], headerHtml(plan) + main);
-  return `<!doctype html>${write('html', [['lang', 'en'], ['data-scheme', scheme]], write('head', [], head) + write('body', [], view))}`;
+  const notes = extra.notes.map((note) => write('p', [['class', 'dc-data-note'], ['role', 'note']], text(note))).join('');
+  const body = notes + views.map((view) => viewHtml(view, scheme, palette, drawOptions)).join('');
+  return `<!doctype html>${write('html', [['lang', 'en'], ['data-scheme', scheme]], write('head', [], head) + write('body', [], body))}`;
 };
+
+/**
+ * The single-file snapshot (AD-D19 `data-html`, the static variant): every view in `views` (the dashboard, then the
+ * story steps) as one script-free document under the same CSP as the check's, with `notes` (the snapshot's date line)
+ * above them. Nothing loads and nothing runs: no script, no link, no address, the charts inline SVG.
+ */
+export const snapshotHtml = (views: readonly DrawnView[], options: ViewHtmlOptions, extra: { title: string; notes: readonly string[] }): string =>
+  documentHtml(views, options, { title: extra.title, fingerprint: null, notes: extra.notes });
 
 // ---- estimates ----
 

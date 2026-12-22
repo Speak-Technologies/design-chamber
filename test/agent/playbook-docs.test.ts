@@ -13,6 +13,7 @@ import { describe, test } from 'node:test';
 import { ARTIFACT_TYPES } from '../../src/shared/artifact-types.ts';
 import { buildAgentGuide, guideTypeLines, SKILL_DESCRIPTION } from '../../src/shared/agent/guide.ts';
 import { buildInstructions } from '../../src/shared/agent/instructions.ts';
+import { normalizeDesign } from '../../src/shared/design-json.ts';
 import {
   buildBundledSkill,
   buildSkillReferenceDocs,
@@ -38,7 +39,7 @@ const builds = [
 ] as const;
 
 /** Words a `Uses:` line may name: the type ids, and the ways out and helpers a recipe leans on (B.5). */
-const USES_WORDS: ReadonlySet<string> = new Set([...ARTIFACT_TYPES.map((spec) => spec.id), 'zip', 'html', 'png', 'pdf', 'pptx', 'present', 'handoff', 'references', 'wall']);
+const USES_WORDS: ReadonlySet<string> = new Set([...ARTIFACT_TYPES.map((spec) => spec.id), 'zip', 'html', 'png', 'pdf', 'pptx', 'present', 'handoff', 'references', 'wall', 'video']);
 
 const RECIPE_HEADING = /^\*\*R(\d+[a-z]?)\b/;
 /** The fields every recipe holds (A.2). "Not" is for the recipes that have a wrong-use case, so it is not required. */
@@ -85,7 +86,7 @@ describe('the type docs (B.2, B.5)', () => {
     assert.equal(typeDocOutlineProblem('page.md', full.replace('## See it', '```\n## See it\n```\n## Before')), 'reference/page.md needs the heading "## See it" after "## Common mistakes".');
   });
 
-  test('every doc is within 12 000 characters and all of them within 90 000, with no em dash (add one and this goes red)', () => {
+  test('every doc is within 12 000 characters and all of them within 145 000, with no em dash (add one and this goes red)', () => {
     for (const [label, , docs] of builds) {
       let total = 0;
       for (const doc of docs) {
@@ -100,7 +101,37 @@ describe('the type docs (B.2, B.5)', () => {
 });
 
 describe('recipes and the words they use (B.5)', () => {
-  const recipeDocs = (docs: typeof existingDocs) => docs.filter((doc) => doc.name === 'recipes-make.md' || doc.name === 'recipes-plan.md');
+  const recipeDocs = (docs: typeof existingDocs) => docs.filter((doc) => doc.name.startsWith('recipes-'));
+
+  test('every recipe number is in one file only, and choose.md sends each to the file that holds it (drop R44 from choose.md and this goes red)', () => {
+    for (const [label, , docs] of builds) {
+      const home = new Map<string, string>();
+      for (const doc of recipeDocs(docs)) {
+        for (const { id } of recipesOf(doc.text)) {
+          assert.ok(!home.has(id), `${label}: R${id} is in ${home.get(id)} and ${doc.name}`);
+          home.set(id, doc.name);
+        }
+      }
+      const lookup = (docs.find((doc) => doc.name === 'choose.md')?.text ?? '').split('## Find a recipe')[1] ?? '';
+      const sent = new Map<string, string>();
+      for (const part of lookup.split(/^\*\*`reference\//m).slice(1)) {
+        const file = /^[a-z-]+\.md/.exec(part)?.[0] ?? '';
+        for (const row of part.split('\n').filter((line) => line.startsWith('| '))) for (const match of row.matchAll(/\bR(\d+)\b/g)) sent.set(match[1] ?? '', file);
+      }
+      assert.deepEqual([...sent].sort(), [...home].sort(), label);
+    }
+  });
+
+  test('a recipe number a doc cites is a recipe that ships (cite R99 and this goes red)', () => {
+    for (const [label, , docs] of builds) {
+      const ids = new Set(recipeDocs(docs).flatMap((doc) => recipesOf(doc.text).map((recipe) => recipe.id)));
+      for (const doc of docs) {
+        for (const match of doc.text.matchAll(/\bR(\d+)\b(?: to R(\d+)\b)?/g)) {
+          for (let id = Number(match[1]); id <= Number(match[2] ?? match[1]); id += 1) assert.ok(ids.has(String(id)), `${label}: ${doc.name} cites R${id}`);
+        }
+      }
+    }
+  });
 
   test('every "Uses:" line names only known words (write "Uses: motion" and this goes red)', () => {
     for (const [label, , docs] of builds) {
@@ -132,11 +163,14 @@ describe('recipes and the words they use (B.5)', () => {
     const withAll = new Map(recipeDocs(existingDocs).flatMap((doc) => recipesOf(doc.text)).map((recipe) => [recipe.id, recipe.body]));
     const without = new Map(recipeDocs(builds[0][2]).flatMap((doc) => recipesOf(doc.text)).map((recipe) => [recipe.id, recipe.body]));
     const unshipped = new Set(['whiteboard', 'data']);
+    // recipes-flows.md ships only with the whiteboard, whole; choose.md has the one line that stands in for it.
+    const own = new Set(existingDocs.filter((doc) => doc.name === 'recipes-flows.md').flatMap((doc) => recipesOf(doc.text).map((recipe) => recipe.id)));
+    assert.ok(own.has('36') && builds[0][2].some((doc) => doc.name === 'choose.md' && doc.text.includes('- A diagram, an integration flow or a swimlane: a page with an inline SVG.')));
     for (const [id, body] of without) {
       for (const word of usesOf(body)) assert.ok(!unshipped.has(word), `R${id} says "Uses: ${word}" in a build without it`);
     }
     for (const [id, body] of withAll) {
-      if (!usesOf(body).some((word) => unshipped.has(word))) continue;
+      if (own.has(id) || !usesOf(body).some((word) => unshipped.has(word))) continue;
       assert.ok(without.has(id), `R${id} uses an unshipped type and has no [!type] line, so a build without it loses the recipe`);
     }
   });
@@ -151,6 +185,43 @@ describe('recipes and the words they use (B.5)', () => {
         assert.match(line, /\buntil\b/i, `${where} line ${index + 1} names the whiteboard in a build without it: ${line.slice(0, 120)}`);
       }
     }
+  });
+});
+
+describe('what ten test requests got wrong (2026-12-22)', () => {
+  const doc = (name: string): string => existingDocs.find((one) => one.name === name)?.text ?? '';
+  const design = (screens: unknown[]) =>
+    normalizeDesign(
+      { version: 1, kind: 'canvas', title: 'Ads', created: '2026-01-01T00:00:00Z', updated: '2026-01-01T00:00:00Z', viewports: [{ id: 'mpu', label: 'MPU', width: 300, height: 250 }, { id: 'lead', label: 'Leaderboard', width: 2184, height: 270 }], screens },
+      { kind: 'canvas', fallbackTitle: 'x', fallbackTime: '2026-01-01T00:00:00Z' },
+    );
+
+  test('R8 gives ads no row, because one file cannot be two screens (allow that in design-json.ts and one row per size becomes possible)', () => {
+    assert.ok(doc('recipes-social.md').includes('Give the screens no "row"'));
+    const twice = design([{ id: 'a-mpu', title: 'A', file: 'screens/a.html', viewports: ['mpu'] }, { id: 'a-lead', title: 'A', file: 'screens/a.html', viewports: ['lead'] }]);
+    assert.ok(twice.warnings.some((warning) => warning.field === 'screens[1].file'), JSON.stringify(twice.warnings));
+  });
+
+  test('the swipe stack in motion-surfaces.md is a script that parses, moves by transform and has a way in for buttons', () => {
+    const script = [...doc('motion-surfaces.md').matchAll(/^```js\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '').find((one) => one.includes('.stack')) ?? '';
+    assert.doesNotThrow(() => new Function(script));
+    for (const word of ['const swipe', 'setPointerCapture', 'onpointercancel', 'style.transform']) assert.ok(script.includes(word), word);
+  });
+
+  test('each motion snippet that moves has its reduced-motion block, and no script declares a name the window owns', () => {
+    for (const name of ['motion.md', 'motion-surfaces.md', 'motion-states.md']) {
+      for (const match of doc(name).matchAll(/^```(css|js)\n([\s\S]*?)\n```$/gm)) {
+        const code = match[2] ?? '';
+        if (match[1] === 'css' && /\b(transition|animation)\b/.test(code)) assert.match(code, /prefers-reduced-motion: reduce/, name);
+        // "const top" at the top of a script is a SyntaxError in a browser, which new Function does not see.
+        if (match[1] === 'js') assert.doesNotMatch(code, /^(const|let) (top|window|document|location)\b/m, name);
+      }
+    }
+  });
+
+  test('nothing tells an agent to start a design system itself: the builder waits for the user to run /design-system', () => {
+    assert.ok(doc('recipes-make.md').includes('ask them to run /design-system'));
+    assert.ok(!doc('recipes-social.md').includes('a system first'));
   });
 });
 

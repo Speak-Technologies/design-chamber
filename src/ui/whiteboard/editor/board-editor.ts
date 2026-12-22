@@ -9,23 +9,28 @@
 // reasons are agent-written data: they reach the DOM through `textContent` (`h` children) only.
 
 import type { KnownArtifactSummary } from '../../../shared/api.ts';
-import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
+import { BOARD_ITEMS_MAX } from '../../../shared/limits.ts';
+import { BLANK_TEMPLATE_ID, countFragmentItems, type BoardTemplate } from '../../../shared/board/templates/index.ts';
+import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
-import { BOARD_DUPLICATE_OFFSET, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
+import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
+import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
 import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
-import type { ItemLink } from '../../../guest/flows.ts';
+import { openInRail, type ItemLink } from '../../../guest/flows.ts';
+import { createPartOpener, partOpenNotice } from '../../../guest/open-part.ts';
 import { toast } from '../../components/actions.ts';
 import { createAskBar } from '../../components/ask-bar.ts';
 import { createScope, errorText, h } from '../../components/dom.ts';
-import { btn, confirmDialog, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
+import { attachMenu, btn, confirmDialog, iconBtn, openMenu, openSheet, type SheetHandle } from '../../components/kit.ts';
 import { createNotices } from '../../components/notices.ts';
 import { createRestoreFlow } from '../../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../../components/versions-drawer.ts';
 import { client, feed, flows, guestHost, host as hostCalls, store } from '../../guest.ts';
 import { mountOrganise, type Organise } from '../organise.ts';
 import { askResultText } from '../../model/ask-bar-model.ts';
+import { openHelp } from '../../model/device-model.ts';
 import { drawSummary } from '../../model/board/draw-model.ts';
 import { isMacPlatform } from '../../model/board/keys.ts';
 import { isMenuShape } from '../../model/board/shapes-menu-model.ts';
@@ -38,10 +43,20 @@ import type { ChromeActions, ChromeNotice, ChromeState } from '../chrome/port.ts
 import { viewActions, viewPinHost } from '../chrome/view-adapter.ts';
 import { isTyping } from '../input/pointer-input.ts';
 import { createBoardView } from '../render/board-surface.ts';
+import { createBoardScene } from '../render/board-scene.ts';
+import { createWidgets, type Widgets } from '../widgets/widgets.ts';
 import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import { createInsertTool, type InsertTool } from '../tools/insert.ts';
+import { createDiagramPaste } from '../diagram-paste.ts';
+import { TEXT_CUT } from '../../model/board/diagram-paste.ts';
+import { createDataParts, type DataParts } from '../media/data-parts.ts';
 import { createMediaLayer, type MediaLayer } from '../media-layer.ts';
+import { openBoardExportSheet } from '../export-sheet.ts';
+import { mountExportNotices } from '../../export/export-notices.ts';
+import { mountBoardPresent, type BoardPresent } from '../present.ts';
+import { createTemplatesStrip, openTemplatePicker } from '../templates-strip.ts';
+import { fitBoardBox } from '../../model/board/camera.ts';
 import { leftUploadsSentence } from '../../model/board/media/insert-plan.ts';
 import { createCropController, type CropController } from '../media/crop.ts';
 import { notBroughtSentence, pasteChoice, retargetMedia } from '../../model/board/media/paste-plan.ts';
@@ -53,6 +68,7 @@ import { boardCommentsClient } from './board-comments-port.ts';
 import {
   addPageOps,
   boardAskChip,
+  boardCount,
   boardAskTarget,
   boardLayoutOf,
   boardTaken,
@@ -96,8 +112,12 @@ export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promis
 
 /** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
 const LEAVE_WAIT_MS = 4000;
+/** How far behind the typing its copy in the draft may be: what a frame taken away can lose. */
+const KEEP_TYPED_MS = 500;
 /** A sentence of the editor's own (a refused paste, a cap) stays this long. */
 const SAY_MS = 8000;
+/** A double click on a template card: its second press must not open what the first one added. */
+const DOUBLE_PRESS_MS = 500;
 
 /** On the rail and the phone, typing starts at this zoom or closer (50%), so the words can be read. */
 const TYPING_SCALE_MIN = 0.5;
@@ -111,7 +131,7 @@ const gridOf = (board: BoardFile | null): BoardGrid => {
   return grid === 'dots' || grid === 'lines' || grid === 'none' ? grid : 'dots';
 };
 
-/** The host's extension storage as the doc's draft store (one value per view; the host caps a value at 64 KiB). */
+/** The host's extension storage for words not saved yet: the doc's drafts and the comment cards' (the host caps a value at 64 KiB). */
 const hostDrafts = (): DocDraftStore => {
   const storage = guestHost.client.storage;
   return {
@@ -137,6 +157,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let cameraRest: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  /** Present, while it is on (WP-W6). */
+  let presenting: BoardPresent | null = null;
   /** The view and the tools can call back while they are made, before the parts they call exist. */
   let started = false;
   const live = (): boolean => started && !disposed;
@@ -156,7 +178,18 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const main = h('div', { class: 'dc-wb-frame-main' }, stage, dock);
 
   // ---------------------------------------------------------------- doc and view
-  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null });
+  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null, typed: () => typedWords() });
+  /** The words in the open field (one at a time holds the focus): the text field, a table's cell, a checklist, a page's name. */
+  const typedWords = (): TypedWords | null => {
+    const board = doc.state().board;
+    if (!live() || board === null) return null;
+    const words = tools.editor.typed() ?? tools.table.typed() ?? widgets?.typed() ?? null;
+    const name = words === null ? (chrome.typedName() ?? organise?.typedName() ?? null) : null;
+    if (name === null) return words;
+    // The board now is the board the field opened on, as far as names go: a page renamed by someone else closes the field.
+    const ops = renamePageOps(board, name.id, name.title);
+    return ops.length === 0 ? null : { ops, on: board };
+  };
 
   let pageId: string | null = null;
   let shown: { page: BoardPage; readOnly: boolean; grid: BoardGrid } | null = null;
@@ -203,6 +236,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     }, SAY_MS);
     timers.add(timer);
     sayTimers.set(notice.id, timer);
+    paintChrome();
+  };
+
+  /** The sentences about files brought here before: the next files speak for themselves. */
+  const forgetFileSentences = (): void => {
+    const old = said.filter((each) => each.id.startsWith('drop-') || each.id.startsWith('diagram-paste'));
+    if (old.length === 0) return;
+    for (const each of old) said = withoutNotice(said, each.id);
     paintChrome();
   };
 
@@ -303,23 +344,55 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   // Pictures, video and uploads (W2): made before the view, which draws pictures from it.
   const media = createMediaLayer({ slug, client, doc: root.ownerDocument, coarse: ctx.device.coarse, phone: layout === 'phone', onTiles: () => paintChrome() });
 
+  /** Counter, Checklist and Timer: made once the view exists, asked by its scene. */
+  let widgets: Widgets | null = null;
+
+  /** Parts of data pages: their pictures, how old the numbers are, and Open. Asked by the scene and the canvas. */
+  const openPart = createPartOpener({ client, open: (target) => openInRail({ client, host: guestHost.client }, target, 'view') });
+  const dataParts: DataParts = createDataParts({
+    client,
+    view: () => (started ? view : null),
+    open: (ref) => {
+      openPart(ref).then(
+        (outcome) => {
+          const notice = partOpenNotice(outcome, openHelp(ctx.device, false).notHere);
+          if (notice !== null && live()) say(notice, 'info', 'data-part-open');
+        },
+        (error: unknown) => live() && say(`Couldn’t open that data page. ${errorText(error)}`, 'warning', 'data-part-open'),
+      );
+    },
+    time: () => ({ locale: hostCalls.snapshot()?.locale ?? '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+  });
+
   const view = createBoardView(stage, {
-    media: media.pictures,
+    media: { picture: (rel, px) => dataParts.picture(rel) ?? media.pictures.picture(rel, px), poster: (rel) => media.pictures.poster(rel) },
+    scene: createBoardScene({ timer: (id) => widgets?.timer(id), part: (name) => dataParts.shown(name) }),
     onOps: (ops, label) => commit(ops, OP_WORDS[label]),
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
-    onActivate: (id, world) => tools.activate(id, world),
+    onActivate: (id, world) => {
+      // Not the second press of a double click on a template card, which lands on what that card has just added.
+      if (presenting !== null || performance.now() < activateFrom || dataParts.activate(view.item(id))) return;
+      if (widgets?.activate(id, world) !== true) tools.activate(id, world);
+    },
     onContextMenu: (at) => {
-      if (live()) boardMenu(at);
+      if (live() && presenting === null) boardMenu(at);
     },
     onSelectionChange: () => {
       if (!live()) return;
+      // Nothing is selected on a board being presented: a long press picks the item under the finger before it is asked.
+      if (presenting !== null && view.selection().length > 0) {
+        view.setSelection([]);
+        return;
+      }
       attachChip = true;
       tools.table.sync();
       paintSelection();
     },
     onSchemeChange: (scheme) => {
-      if (live()) chrome.update({ palettes: palettesFor(scheme) });
+      if (!live()) return;
+      chrome.update({ palettes: palettesFor(scheme) });
+      templates.setScheme(scheme);
     },
     onCameraChange: (camera) => {
       if (!live()) return;
@@ -337,6 +410,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   const tools = createBoardTools({
     view,
+    board: () => doc.state().board,
     commit,
     taken,
     gridOn: () => gridOf(doc.state().board) !== 'none',
@@ -399,9 +473,43 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
   });
 
+  widgets = createWidgets({
+    view,
+    board: () => doc.state().board,
+    slug,
+    find: (id) => doc.state().board?.pages.flatMap((entry) => entry.items).find((item) => item.id === id),
+    commit,
+    readOnly: () => readOnlyIn(doc.state()),
+    say,
+    announce: (text) => {
+      if (live()) a11y.announce(text);
+    },
+    popupHost: () => ctx.actions.host,
+    // Safe: the timers are plain JSON numbers.
+    storage: { get: (key) => hostCalls.storage.get(key), set: (key, value) => hostCalls.storage.set(key, value as unknown as JsonValue) },
+    changed: () => {
+      if (live()) paintSelection();
+    },
+  });
   media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
   const crop = createCropController({ view, commit, readOnly: () => readOnlyIn(doc.state()), say, hold: (rel) => media.hold(rel), coarse: ctx.device.coarse });
-  const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say });
+  const insert = createInsertTool({ view, media, table: tools.table, diagrams: (files, at) => diagrams.files(files, at), readOnly: () => readOnlyIn(doc.state()), say, newFiles: forgetFileSentences, dropZone: stage });
+  // Pasted, dropped and typed-in diagrams and outlines (W9).
+  const diagrams = createDiagramPaste({
+    view,
+    stage,
+    board: () => doc.state().board,
+    pageId: () => pageId,
+    readOnly: () => readOnlyIn(doc.state()),
+    presenting: () => presenting !== null,
+    commit,
+    pointer: insert.pointer,
+    bars: () => clearOfBars(),
+    say,
+    popupHost: () => ctx.actions.host,
+    compact,
+    coarse: ctx.device.coarse,
+  });
 
   // ---------------------------------------------------------------- the board's own menu (right click, long press)
   /** Where the menu opens: a point on the board the menu hangs from; focus that lands on it goes back to the board. */
@@ -461,7 +569,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let organise: Organise | null = null;
   const actions: ChromeActions = {
     ...parts,
-    extraControls: (items) => [...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
+    extraControls: (items) => [...dataParts.controls(items), ...(widgets?.controls(items) ?? []), ...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
     say: (text) => say(text, 'info', 'editor-organise'),
     setTool: (tool, option) => tools.setTool(tool, option),
     setDraw: (patch) => {
@@ -520,14 +628,16 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       else commit(ops, label);
     },
     askAgent: () => askBar.focus(),
-    openComment: (id) => comments?.open(id),
+    openComment: (id) => {
+      if (presenting === null) comments?.open(id);
+    },
     retrySave: () => doc.retry(),
     showChange: (id) => {
       const change = doc.noticeChange(id);
       if (change === null) return;
       selectPage(change.pageId);
       view.setSelection(change.ids);
-      if (change.ids.length > 0) view.fit('selection');
+      if (change.ids.length > 0) view.fit('selection', clearOfBars());
     },
     undoAgentChange: (id) => report(doc.undoAgentChange(id)),
     useMine: (id, itemId) => report(doc.useMine(id, itemId)),
@@ -618,7 +728,81 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
-    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id) } : {}),
+    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), insertDiagram: () => diagrams.open(), insertWidget: (kind: BoardWidgetKind) => {
+      const id = tools.placeWidget(kind);
+      // A new checklist opens for its words.
+      if (id !== null && kind === 'checklist') window.requestAnimationFrame(() => widgets?.editList(id));
+    }, replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id), insertTemplate: () => pickTemplate() } : {}),
+  };
+
+  // ---------------------------------------------------------------- templates (WP-W6)
+  /** A template goes on this board page at the middle of the view as one section, one undo step (Blank closes the strip). */
+  const insertTemplate = (template: BoardTemplate): void => {
+    if (template.id === BLANK_TEMPLATE_ID) {
+      templates.close();
+      view.element.focus({ preventScroll: true });
+      return;
+    }
+    const board = doc.state().board;
+    if (board === null || pageId === null || readOnlyIn(doc.state())) {
+      say('This board can’t be changed right now, so the template wasn’t added.', 'warning');
+      return;
+    }
+    const room = BOARD_ITEMS_MAX - boardCount(board);
+    if (countFragmentItems(template.fragment.items) > room) {
+      say(boardRoomSentence(room, 'added'), 'warning', 'editor-board-full');
+      return;
+    }
+    const rect = view.element.getBoundingClientRect();
+    const result = pasteItems(board, pageId, JSON.stringify(template.fragment), { at: view.toWorld({ x: rect.width / 2, y: rect.height / 2 }) });
+    if (!result.ok) {
+      say(result.message, 'warning');
+      return;
+    }
+    const outcome = doc.apply(result.ops, 'Insert template');
+    if (!outcome.ok) {
+      say(outcome.message, 'warning');
+      return;
+    }
+    const outer = result.ops.find((op) => op.op === 'add' && op.item.type === 'section' && op.item.in === undefined);
+    if (outer?.op === 'add') showInserted(outer.item);
+    activateFrom = performance.now() + DOUBLE_PRESS_MS;
+    a11y.announce(`Added the ${template.title} template.`);
+    view.element.focus({ preventScroll: true });
+  };
+
+  /** Items are not opened before this time (see `onActivate`). */
+  let activateFrom = 0;
+
+  /** Select the new section and bring the whole of it between the bars, when it does not fit there already. */
+  const showInserted = (item: Readonly<Record<string, unknown>>): void => {
+    const { id, x, y, w, h: height } = item;
+    if (typeof id !== 'string') return;
+    view.setSelection([id]);
+    const shownIn = revealArea()?.area;
+    if (shownIn === undefined || typeof x !== 'number' || typeof y !== 'number' || typeof w !== 'number' || typeof height !== 'number') return;
+    const from = view.toScreen({ x, y });
+    const to = view.toScreen({ x: x + w, y: y + height });
+    if (from.x >= 0 && from.y >= shownIn.top && to.x <= shownIn.w && to.y <= shownIn.h - shownIn.bottom) return;
+    const camera = fitBoardBox({ x, y, w, h: height }, { width: shownIn.w, height: Math.max(80, shownIn.h - shownIn.top - shownIn.bottom) }, { padding: 16 });
+    view.setCamera({ ...camera, y: camera.y + shownIn.top }, { animate: true });
+  };
+
+  /** The dialog this editor has open (the template picker or the export sheet): it goes when the board does. */
+  let dialog: SheetHandle | null = null;
+  const pickTemplate = (): void => {
+    if (!readOnlyIn(doc.state())) dialog = openTemplatePicker({ host: ctx.actions.host, compact, scheme: view.scheme(), onPick: insertTemplate });
+  };
+  const templates = createTemplatesStrip({ scheme: view.scheme(), onPick: insertTemplate });
+
+  /** The room the floating bars and notices take at the top and bottom of the board, so shown items are not under them. */
+  const clearOfBars = (): { top: number; bottom: number } => {
+    const board = view.element.getBoundingClientRect();
+    const rects = (selector: string): DOMRect[] => [...chrome.el.querySelectorAll(selector)].map((node) => node.getBoundingClientRect()).filter((rect) => rect.height > 0);
+    return {
+      top: Math.max(0, ...rects('.dc-wb-top, .dc-wb-middle .dc-wb-notices').map((rect) => rect.bottom - board.top)),
+      bottom: Math.max(0, ...rects('.dc-wb-bottom').map((rect) => board.bottom - rect.top)),
+    };
   };
 
   const chrome = mountBoardChrome({
@@ -628,6 +812,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     pinHost: viewPinHost(view),
     popupHost: ctx.actions.host,
     coarse: ctx.device.coarse,
+    emptyExtra: templates,
   });
   stage.append(chrome.el, notices.el, screen, menuAnchor);
   const a11y = mountA11yTree(view, { mindmap: tools.mindmap, notes: () => commentNotes(comments?.comments() ?? [], pageId) });
@@ -782,6 +967,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     paintSelection();
     organise?.update();
     tools.connect.refresh();
+    presenting?.update();
     askBar.el.hidden = state.board === null;
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
@@ -837,6 +1023,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       toast('error', `Couldn’t ask the agent. ${errorText(error)}`);
     }
   };
+
+  const exportNotices = mountExportNotices({
+    slug,
+    notices,
+    onRunCheck: () => {
+      askBar.setText('Check this board and fix whatever stops it being exported.');
+      askBar.focus();
+    },
+    focusWall: () => view.element.focus({ preventScroll: true }),
+  });
+  scope.add(() => exportNotices.dispose());
 
   // ---------------------------------------------------------------- versions
   let drawer: { sheet: SheetHandle; versions: VersionsHandle } | null = null;
@@ -942,6 +1139,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     selectPage,
     openPanel: openCommentsPanel,
     link,
+    storage: mode === 'edit' ? hostDrafts() : null,
     say,
     changes: (listener) => feed.subscribe(listener),
     onChange: (list) => {
@@ -959,6 +1157,65 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   comments = commentsUi;
   stage.append(commentsUi.hint);
 
+  // ---------------------------------------------------------------- export and Present (WP-W6)
+  const openExport = (): void => {
+    const board = doc.state().board;
+    if (board === null || pageId === null) return;
+    dialog = openBoardExportSheet({
+      host: ctx.actions.host,
+      compact,
+      slug,
+      context: () => ({ board: doc.state().board ?? board, pageId: pageId ?? '', selection: view.selection(), boxOf: (id) => view.itemFrame(id) }),
+      // The export reads the file: what is being typed goes on the board and is saved first.
+      beforeStart: async () => {
+        if (tools.editor.isOpen()) tools.editor.close('commit');
+        return mode !== 'edit' || doc.flush();
+      },
+      onStarted: () => view.element.focus({ preventScroll: true }),
+    });
+  };
+
+  const startPresent = (): void => {
+    if (presenting !== null || pageId === null || doc.state().board === null) return;
+    diagrams.settle();
+    if (tools.editor.isOpen()) tools.editor.close('commit');
+    drawer?.sheet.close();
+    comments?.closeDrawer();
+    tools.setTool('select');
+    const camera = view.camera();
+    const selected = [...view.selection()];
+    const [only, more] = selected;
+    const startAt = only !== undefined && more === undefined && view.item(only)?.type === 'section' ? only : null;
+    view.setSelection([]);
+    view.setReadOnly(true);
+    const back = (): void => {
+      presenting = null;
+      view.setReadOnly(readOnlyIn(doc.state()));
+      tools.setTool('select');
+      view.setCamera(camera);
+      view.setSelection(selected);
+    };
+    presenting = mountBoardPresent({
+      surface: layout === 'page' ? 'page' : 'rail',
+      coarse: ctx.device.coarse,
+      frame: shell,
+      stage,
+      view,
+      board: () => doc.state().board,
+      pageId,
+      openComments: () => (comments === null ? 0 : openCount(comments.comments())),
+      title: titleNow,
+      startAt,
+      onExit: () => {
+        back();
+        (presentButton ?? view.element).focus({ preventScroll: true });
+      },
+      onMessage: (text) => say(text, 'info', 'editor-present'),
+      controls: widgets?.present,
+    });
+    if (presenting === null) back();
+  };
+
   // ---------------------------------------------------------------- the bar above
   const title = h('h1', { class: 'dc-title-text dc-wb-title' });
   const paintTitle = (): void => {
@@ -975,6 +1232,22 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       toast('error', `Couldn’t open the chat. ${errorText(error)}`);
     }
   };
+  // Full-screen page: Export and Present have their own buttons. Rail and phone: a ⋯ menu carries them, so the title
+  // keeps its room at 320 px; a phone has no file exports (Phase 3 rule D3).
+  const exportable = layout !== 'phone';
+  const exportButton = btn({ label: 'Export', variant: 'ghost', size: 'sm', icon: 'download', onClick: () => openExport() });
+  const presentButtonEl = btn({ label: 'Present', variant: 'ghost', size: 'sm', icon: 'present', title: 'Present one section at a time (Ctrl or Cmd + Enter)', onClick: () => startPresent() });
+  const moreIcon = iconBtn({ icon: 'more', label: 'More board actions', onClick: () => undefined });
+  attachMenu(
+    moreIcon,
+    () => [{ id: 'present', label: 'Present' }, ...(exportable ? [{ id: 'export', label: 'Export…' }] : [])],
+    (choice) => {
+      if (choice === 'present') startPresent();
+      else openExport();
+    },
+  );
+  /** Where Present gives the focus back to. */
+  const presentButton: HTMLElement = compact ? moreIcon : presentButtonEl.el;
   const header = compact
     ? h(
         'header',
@@ -987,13 +1260,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
           versionsIcon,
           commentsIcon,
           iconBtn({ icon: 'chat', label: 'Continue in chat', onClick: () => void continueChat() }),
+          moreIcon,
         ),
       )
     : h(
         'header',
         { class: 'dc-toolbar dc-wb-bar' },
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
-        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, versionsButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
+        h('div', { class: 'dc-toolbar-group' }, commentsButton.el, versionsButton.el, exportButton.el, presentButtonEl.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el),
       );
 
   const shell = h('div', { class: 'dc-wb-frame', 'data-layout': layout, 'data-mode': mode }, header, main, askBar.el);
@@ -1012,9 +1286,15 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   });
   scope.listen(stage, 'keydown', (event: KeyboardEvent) => {
     perLine = event.shiftKey && (event.key === 'V' || event.key === 'v' || event.code === 'KeyV');
-    if (event.defaultPrevented || mode !== 'edit') return;
+    if (event.defaultPrevented) return;
     const action = editorKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, mac, typing: isTyping(event.target) || tools.editor.isOpen(), composing: composing || event.isComposing });
-    if (action === null) return;
+    if (action === 'present') {
+      if (view.selection().length > 0) return;
+      event.preventDefault();
+      startPresent();
+      return;
+    }
+    if (action === null || mode !== 'edit') return;
     event.preventDefault();
     if (action === 'undo') undoOnce();
     else doc.redo();
@@ -1056,7 +1336,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const pasteIn = (event: ClipboardEvent): void => {
     const port = clipboardOf(event);
     const board = doc.state().board;
-    if (port === null || board === null || pageId === null || readOnlyIn(doc.state())) return;
+    if (port === null || board === null || pageId === null) return;
+    if (readOnlyIn(doc.state())) {
+      // Nothing goes on a board that can't change; a diagram or outline is told so.
+      if (diagrams.paste(port.getData('text/plain'))) event.preventDefault();
+      return;
+    }
     // Files (a screenshot, pictures copied in a file manager, a CSV): uploaded or made into a table. A spreadsheet
     // puts its cells and a picture of them together: the cells win (paste-plan.ts).
     const files = [...(event.clipboardData?.files ?? [])];
@@ -1076,6 +1361,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const data = choice.kind === 'text' ? { kind: 'text' as const, text: choice.text } : read;
     if (data === null) return;
     event.preventDefault();
+    // A diagram or outline is offered as what it draws. Before the cells below: indented Mermaid can look like cells.
+    // Not with Ctrl/Cmd+Shift+V (one sticky per line was asked for), nor into a table's cells.
+    if (data.kind === 'text' && !perLine && tools.table.active() === null && diagrams.paste(data.text)) return;
     // Spreadsheet cells: into the table being edited, else a new table.
     if (data.kind === 'text' && insert.pasteCells(data.text)) return;
     const box = view.element.getBoundingClientRect();
@@ -1101,12 +1389,47 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     const outcome = doc.apply(result.ops, 'Paste');
     if (!outcome.ok) say(outcome.message, 'warning');
     else view.setSelection(result.ids);
+    if (outcome.ok && result.cut === true) say(TEXT_CUT, 'warning');
   };
 
-  // The frame goes away with no Back (the rail closed, the app quit): no dispose runs, so the open field's words go on
-  // the board now; the doc keeps them in its draft, merged and saved the next time the board opens.
+  /** Every open field closes now and its words go on the board. A leave takes no focus away, so none closes by itself. */
+  const settleTyping = (): void => {
+    // A paste still waiting for its menu goes on the board too.
+    diagrams.settle();
+    // A checklist saves when its box closes.
+    widgets?.settle();
+    if (tools.editor.isOpen()) tools.editor.close('commit');
+    // What is left is a cell or a page's name: they save when they lose the focus.
+    const field = root.ownerDocument.activeElement;
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur();
+  };
+
+  // OpenChamber takes the frame away with no word to it (the tab closed, another project, a reload, quitting): nothing
+  // sent from then on arrives, `pagehide` included. So what is being typed is kept in the draft while it is typed.
+  let keepTimer: ReturnType<typeof setTimeout> | null = null;
+  const keepTyped = (): void => {
+    if (keepTimer !== null) {
+      clearTimeout(keepTimer);
+      timers.delete(keepTimer);
+      keepTimer = null;
+    }
+    doc.keepTyped();
+    comments?.keepTyped();
+  };
+  for (const kind of ['input', 'keydown', 'click'] as const) {
+    scope.listen(root.ownerDocument, kind, () => {
+      if (disposed || keepTimer !== null) return;
+      keepTimer = setTimeout(keepTyped, KEEP_TYPED_MS);
+      timers.add(keepTimer);
+    }, { capture: true });
+  }
+  // The focus leaves the field (a press elsewhere in OpenChamber, which may take the frame away next): at once.
+  scope.listen(root.ownerDocument, 'focusout', () => {
+    if (!disposed) keepTyped();
+  }, { capture: true });
+
   scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
-    if (!disposed && tools.editor.isOpen()) tools.editor.close('commit');
+    if (!disposed) settleTyping();
   });
 
   /** A paste from another board that shows its files: copy them in, point the items at the copies, then paste. */
@@ -1151,11 +1474,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     );
   }
 
-  scope.add(doc.subscribe((state) => sync(state)));
+  scope.add(
+    doc.subscribe((state) => {
+      sync(state);
+      dataParts.itemsChanged();
+    }),
+  );
   // A picture or video changed on disk (the agent wrote it, a restore brought it back): read it again.
   scope.add(
     feed.subscribe((batch) => {
       if (!live()) return;
+      dataParts.changed(batch);
       for (const event of batch.events) if (event.slug === slug && event.kind === 'files') media.filesChanged(event.files ?? null);
     }),
   );
@@ -1174,9 +1503,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   return {
     parts: { view, tools, doc, media, insert, crop },
     beforeLeave: async () => {
-      // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
-      // take the focus from the field, so it never closed by itself).
-      if (tools.editor.isOpen()) tools.editor.close('commit');
+      // First, so the wait for the last save below includes these words.
+      settleTyping();
       // Words typed into items the agent removed live only in this view: they go back on the board before it closes.
       if (mode === 'edit' && putBacks.size > 0) {
         let back = 0;
@@ -1205,14 +1533,22 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     dispose: () => {
       if (disposed) return;
+      // First, while the board is still whole.
+      settleTyping();
+      diagrams.dispose();
       disposed = true;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
       clearTimeout(cameraRest);
       drawer?.sheet.close();
+      dialog?.close();
+      presenting?.dispose();
+      presenting = null;
       comments?.dispose();
       restoreFlow.dispose();
       insert.dispose();
+      widgets?.dispose();
+      dataParts.dispose();
       crop.dispose();
       // Uploads still going stop with the board, and the user is told which way to finish them.
       const stopped = media.dispose();
@@ -1226,6 +1562,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       tools.dispose();
       view.dispose();
       notices.dispose();
+      // Words given up a moment ago are not left behind in the draft.
+      doc.keepTyped();
       doc.dispose();
       shell.remove();
     },

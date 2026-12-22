@@ -22,6 +22,12 @@ export type BlockContext = {
   device: () => Device;
   /** Whether the shipped manifest opens the Design Chamber panel on a phone. */
   panelOnPhone: boolean;
+  /** The host theme's light or dark, from the latest `ready` (light until the host says otherwise). */
+  scheme: () => 'light' | 'dark';
+  /** The host's locale, from the latest `ready`; empty until the host says. */
+  locale: () => string;
+  /** Called when the scheme changes after the first `ready`; answers the way to stop listening. */
+  onTheme: (listener: () => void) => () => void;
 };
 
 export type BlockView = {

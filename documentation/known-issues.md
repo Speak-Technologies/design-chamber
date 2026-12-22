@@ -85,7 +85,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/source-edit.ts` `locateTextTarget`, remember when a candidate with the right tag and text was skipped only because it is `foreign` or `inert`, and answer `{ reason: 'inert' }` when no other match exists. Add `'inert'` to `EditReason` and `REASON_TEXT` in `src/ui/model/edit-text-model.ts` with the §3.3 sentence "Ask the agent to change it." and to `ASK_AGENT_REASONS`. Tests: `test/shared/source-edit.test.ts` (SVG `<text>Q3</text>` and `<template><p>x</p></template>` answer `inert`, a script-made text still `not-in-source`) and `test/ui/edit-text-model.test.ts` (the sentence). Run `npm run check`.
 
-
 ### KI-20 — Restore: the letter-case rule follows the OS, not the drive the designs folder is on
 🟣 Minor · found 2026-11-13 · `src/service/versions.ts:767` (`foldsCase()` from `process.platform`) · owner: backend-developer
 **What:** `relsToRemoveOnRestore` folds case when the OS is Windows or macOS, not when the designs folder's drive ignores case. On Linux with the designs folder on an exFAT, NTFS or FAT drive (case-insensitive), a restore writes `assets/Logo.png` over the current `assets/logo.png` (the same file there) and then deletes `assets/logo.png`, which removes the file it just restored. The opposite case (a case-sensitive APFS volume on macOS) leaves an extra re-cased file behind instead of removing it.
@@ -1821,6 +1820,276 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Add a letter case finding to the design check in `src/service/check/static.ts`: for every local file a page names, ask `createLetterCase` (`src/service/whiteboard/letter-case.ts`) and report `case` with the name as written and the name on disk. Test it with an injected `ReadNames` so it runs on Linux.
 
+### KI-401: The visual harness draws no embedded parts
+🟣 Minor · found 2026-12-21 · `src/guest/fake-services.ts`, `src/guest/fakes/data.ts` · owner: backend-developer
+**What:** the harness's fake renders return the design's HTML without the bundler, so an `<img data-dc-part>` shows its alt text there, not the picture the real service draws.
+**Who:** whoever checks a design with embeds in the visual harness · **Seen:** alt text where the part should be
+**Happens:** only in the harness · **Effect:** embeds can't be checked visually without a folder install
+**Why not fixed now:** WP-D7 is the service side; the harness has no scenario with embeds yet
+**Fix prompt:**
+> In `src/guest/fake-services.ts`, where a fake render returns a document, replace each `<img data-dc-part="slug#part">` whose ref matches `DATA_PART_REF_PATTERN` and whose slug is a fake data page with `<picture data-dc-part="…"><source media="(prefers-color-scheme: dark)" srcset="data:image/svg+xml;base64,…"><img src="data:image/svg+xml;base64,…" width height alt></picture>`, drawing with `drawPartPicture(part, result, size, { drawnOnly: true })` from `src/shared/data/part-picture-svg.ts` as `src/guest/fakes/data.ts` does for the picture route, and `drawPartMessage` for a missing part. Add a scenario under `test/ui/visual/scenarios/` with one embed and one missing part. Test in `test/guest/fake-data.test.ts`. Gates: `npm run check`, then the harness with `--out` a scratch folder.
+
+### KI-403: `dc check` and `dc look` draw embedded parts as empty images
+🟣 Minor · found 2026-12-21 · `src/cli/dc.ts`, `src/service/bundle.ts` (`registerPartPictures`) · owner: backend-developer
+**What:** the agent's `dc check` and `dc look` bundle in their own process, where no part picture provider is registered (only `registerDataRoutes` in the service registers one), so an `<img data-dc-part>` stays as written and shows as an empty image with its alt text in the agent's pictures. A data part on a whiteboard shows as a box with its name there, for the same reason.
+**Who:** the chat agent checking a design that embeds a data part · **Seen:** an empty box where the part should be in `dc look` pictures
+**Happens:** every embed, in the CLI only (the panel's Checks and the service's `design_check` draw them) · **Effect:** the agent may "fix" a design that is fine
+**Why not fixed now:** found by QA of WP-D7; the CLI is a separate entry and needs its own root and data reader
+**Fix prompt:**
+> In `src/cli/dc.ts`, before a check or look runs, register a provider for the target's designs root, built as `registerDataRoutes` in `src/service/routes/data.ts` builds its own: `registerPartPictures(createPartPictures({ root, locate, read, input, engine }))` with `locate` the same data page guard (slug pattern, `resolveInside`, the folder's type), and call the returned function when the command ends. Test in `test/cli/`: `dc look` on a design with one embed pictures the part (its SVG text in the bundled HTML), and a missing part draws the quiet picture. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-404: Hand-off planning and the static check draw every embed just to list a screen's files
+🟣 Minor · found 2026-12-21 · `src/service/handoff/plan.ts` (`inputsOf`), `src/service/check/static.ts` · owner: backend-developer
+**What:** both call `bundleDocument` only for its `inputs`, but the bundler also reads each embedded data page and draws its parts, so a slow data page can add up to the 15 second picture budget per screen. Not measured.
+**Who:** someone handing off or checking a design that embeds a large or slow data page · **Seen:** a slower hand-off plan or check
+**Happens:** only with embeds of a slow page · **Effect:** a wait; the result is right
+**Why not fixed now:** found by QA of WP-D7, unverified; the callers are other lanes' files
+**Fix prompt:**
+> Add `parts?: boolean` to `BundleOptions` in `src/service/bundle.ts` (default true); when false, `embedPart` leaves the tag as authored and reads nothing. Pass `parts: false` from `inputsOf` in `src/service/handoff/plan.ts` and from the inputs-only bundle in `src/service/check/static.ts`. Test in `test/service/render/bundle-parts.test.ts`: with `parts: false` the provider is never asked and the HTML is byte for byte. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-410: A data page takes a design system's chart colours only from a copy, and only some colour formats
+🟣 Minor · found 2026-12-21 · `src/shared/color.ts` (`parseCssColor`), `src/shared/data/scene/palette.ts` (`readColour`, `systemTokensOfCss`) · owner: backend-developer
+**What:** the window now takes the chart colours from the page's copy of a design system's tokens (`GET /data/:slug` `systemTokensCss`), but the copy exists only when the agent has put the system's tokens file in the page folder as `system/tokens.css` (nothing links a data page to a design system yet, KI-423). Even then `parseCssColor` reads only hex, `rgb()` and `color(srgb)`, so a token value written as `oklch()`, `hsl()`, `var()` or `color-mix()` is silently skipped, although `rules/system-reference/foundations.md:8-9` allows all four.
+**Who:** someone whose data page should use a design system's colours · **Seen:** charts in the host theme's colours, or a system with some of its colours missing
+**Happens:** a data page with no copy, or a copy whose colours use those functions · **Effect:** the palette falls back to the host theme (or a shorter system set); nothing says which values were skipped
+**Why not fixed now:** `parseCssColor` is shared code that the contrast figures use too, outside the UI lane
+**Fix prompt:**
+> In `src/shared/color.ts` teach `parseCssColor` (or a palette-only reader in `src/shared/data/scene/palette.ts`) `hsl()`, `oklch()` and `oklab()`, and resolve `var()` and `color-mix()` against the other tokens of the same file before the palette reads them (`systemTokensOfCss`; mind the 64-character limit in `readColour`). `rules/system-reference/foundations.md:8-9` allows `oklch()`, `hsl()`, `var()` and `color-mix()` in token values, and today they are silently skipped. Tests in `test/shared/data/scene/palette.test.ts` and `test/shared/color.test.ts`: each form gives the right colour, a cycle of `var()` gives none without hanging. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-411: A data page's `appearance` and a Light, Dark or Follow control are not built
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts`, `src/shared/data/types.ts` (`DataJson.appearance`) · owner: ui-ux-developer
+**What:** `data.json` may say `appearance: "light" | "dark" | "follow"`, and the spec has a control for the user's own choice. The window follows the host theme only, so a page that asks for dark still shows light in a light theme, and there is no control, so no hand edit (`set-appearance`) either.
+**Who:** someone whose agent wrote `appearance` · **Seen:** the page in the host theme
+**Happens:** only when `appearance` is `light` or `dark` · **Effect:** none beyond the colours; nothing is lost
+**Why not fixed now:** it needs a theme island (the view's colours set from one place for the whole window) and a hand-edit route, which are Phase 5 with the other hand edits
+**Fix prompt:**
+> Give `.dc-data-view` a `data-scheme` that is the page's `appearance` (or the host's scheme for `follow`), set the `--oc-*` tokens it reads from the matching scheme's host tokens, and add a Light, Dark, Follow control in the ⋯ menu that writes the choice with `set-appearance`. Tests: the visual scenario in both host themes with `appearance: "dark"`; `chartPalette` called with the forced scheme. Gates: `npm run check`.
+
+### KI-405: No test checks that the bundle uses the `partsTimeMs` value it is passed
+🟣 Minor · found 2026-12-21 · `src/service/bundle.ts:828`, `test/service/render/bundle-parts.test.ts:143` · owner: backend-developer
+**What:** `bundleDocument` takes an optional `partsTimeMs` cap and the time-cap test passes 1500 ms, but the test only checks which pictures are quiet, never how long the bundle took. A change that ignores the passed value and always applies the 15 second default leaves the test green, after about 15 seconds.
+**Who:** whoever runs the bundle time-cap test · **Seen:** silent, the test still passes but takes about 15 seconds
+**Happens:** any change that stops reading the passed cap · edge case of the test · **Effect:** the time-cap test guards nothing and slows down by ten times
+**Why not fixed now:** found by the WP-D7 QA round 2; a missing assertion, not a product bug
+**Fix prompt:**
+> In `test/service/render/bundle-parts.test.ts`, in the time-cap test that calls `bundle(tmp.root, 1500)`, record the time before the call and assert the elapsed time is under about 10 seconds. Mutation: replace `options.partsTimeMs ?? PART_PICTURES_TIME_MS` in `src/service/bundle.ts` with `PART_PICTURES_TIME_MS`, and the test must go red in about 15 seconds. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/service/render/bundle-parts.test.ts`.
+
+### KI-406: An embedded picture can't be reached by keyboard
+🟣 Minor · found 2026-12-21 · `src/service/bundle.ts:209` · owner: ui-ux-developer
+**What:** `pictureMarkup` draws an `<img>` inside a `<picture>`, and nothing opens the part on keyboard focus or Enter: an `<img>` takes no focus. A mouse click or a tap opens its data page from Play and Present, but Tab skips the picture.
+**Who:** keyboard and screen-reader users of a design with an embedded part · **Seen:** the part opens only with a pointer; Tab skips it
+**Happens:** every embed, in Play and Present · **Effect:** a keyboard user can't open a part's data page from the design (they can still open the data page from the library)
+**Why not fixed now:** the WP-D7 spec asks only for a click on the part; found by QA round 2
+**Fix prompt:**
+> In `src/service/bundle.ts` `pictureMarkup`, wrap the `<picture>` in a focusable element with the accessible name `Open <part title>` only where it is not already inside a link, and have the bridge open the part's data page on Enter and Space as it does on click. Tests in `test/service/render/bundle-parts.test.ts` and the bridge tests: a part alone is focusable with that name and Enter opens its data page; a part inside a link keeps the link. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-420: The single-file snapshot of a data page is a picture, not a page you can filter
+🟣 Minor · found 2026-12-21 · `src/service/data/export-kinds.ts` (`runSnapshot`) · owner: backend-developer, ui-ux-developer
+**What:** AD-D19 allows a snapshot that carries its rows and a small script so its filters still work. WP-D8 built the static variant: the dashboard and every story step drawn once as script-free HTML, with no rows in the file. There is no snapshot script in the source or the build.
+**Who:** someone who sends the snapshot to a colleague who wants to change a filter · **Seen:** the numbers as the page showed them, nothing to click
+**Happens:** every snapshot · **Effect:** the reader sees the page's default view and story only
+**Why not fixed now:** filters ship with Phase 5, so there is nothing yet for an interactive snapshot to change; the build plan's acceptance asks for no script
+**Fix prompt:**
+> When Phase 5 ships filters: add `src/ui/data/snapshot/main.ts`, built as an IIFE (esbuild entry in `scripts/build.mjs`, main agent) that reads one `<script type="application/json" id="dc-snapshot">` block and redraws with `planDataView` and the shared query layer. In `src/service/data/export-kinds.ts`, write the rows as JSON with `<`, `>`, `&`, U+2028 and U+2029 escaped as `\u` sequences, inline the bundle, and set a CSP of `default-src 'none'; script-src 'sha256-<hash of the bundle>'; style-src 'unsafe-inline'`. Keep the 30 MB cap (`DATA_SNAPSHOT_BYTES_MAX`) by leaving rows out with a sentence. Tests in `test/service/export/data-export.test.ts`: a cell of `</script><script>alert(1)</script>` stays inside the JSON block; no `src`, `href` or `url(` anywhere. Mutation: drop the `<` escape and the test goes red. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-421: A differently cased .Chamber or .Versions folder counts as a design's own files
+🟣 Minor · found 2026-12-21 · `src/shared/design-files.ts` (`designFileClass`, `SERVICE_TOP`) · owner: backend-developer
+**What:** `designFileClass` compares the first folder with `.versions` and `.chamber` exactly, before it folds case. On Windows and macOS a folder the agent made as `.Chamber` is the same folder the service writes `live.json` into, and the walk then sees it as the design's content (versions, the design ZIP). The data ZIP folds the path itself (`isPageContent` in `src/service/data/export-zip.ts`), so it is safe.
+**Who:** someone on Windows or macOS whose agent made such a folder first · **Seen:** service files in a version or a ZIP
+**Happens:** only with that folder name, made before the service made its own · very rare · **Effect:** the service's state is copied into a version or a ZIP
+**Why not fixed now:** found by WP-D8 self-QA; `src/shared/design-files.ts` is shared by versions, thumbnails and checks, so the change needs its own review
+**Fix prompt:**
+> In `src/shared/design-files.ts` `designFileClass`, compare `foldsCase ? first.toLowerCase() : first` with `SERVICE_TOP`. Tests in `test/shared/design-files.test.ts`: `.Chamber/data/live.json` and `.VERSIONS/x` are `service` with `foldsCase` true and `design` with it false. Mutation: compare `first` and the first goes red. Then drop the fold in `isPageContent` in `src/service/data/export-zip.ts`. Gates: `npm run check`.
+
+### KI-422: A snapshot writes the time two ways
+🟣 Minor · found 2026-12-21 · `src/service/data/export-view.ts` (`snapshotLine`), `src/shared/data/view-plan.ts` (`asOfText`) · owner: backend-developer
+**What:** the snapshot's line writes the time as `December 21, 2026 at 8:36 PM`, while the card's "As of" line writes the same instant as `Dec 21, 2026, 20:36`: one uses the long date with short time, the other a short date with a 24-hour clock.
+**Who:** someone reading a snapshot beside the page it came from · **Seen:** two different times for one page
+**Happens:** every snapshot with a timestamp · **Effect:** only a difference in wording; the instant is the same
+**Why not fixed now:** found by WP-D8 self-QA; it is cosmetic and the two formatters are in different lanes
+**Fix prompt:**
+> Use one formatter for both lines: build one `Intl.DateTimeFormat` (locale, timeZone, the same date and time styles) and have `snapshotLine` and `asOfText` both format through it, so the snapshot line and the "As of" line read the same. Tests: one instant, one locale and zone, both lines carry the same time text. Gates: `npm run check`.
+
+### KI-423: A data page cannot be linked to a design system
+🟣 Minor · found 2026-12-21 · `src/service/systems/link.ts` (`store.get(slug)`), `src/service/data/system-copy.ts` (`readSystemTokensCss`) · owner: backend-developer, ui-ux-developer
+**What:** nothing writes `<page>/system/`: copy-on-link for data pages is not built, and `src/service/systems/link.ts` only finds designs through `store.get(slug)`. So `GET /data/:slug` answers no `systemTokensCss` and the charts use the host theme's colours, unless the agent writes `system/tokens.css` into the page folder by hand.
+**Who:** someone whose data page should use a design system's chart colours · **Seen:** charts in the host theme's colours, not the system's
+**Happens:** every data page without a hand-written copy · **Effect:** the palette follows light and dark in the host theme, not the system's brand
+**Why not fixed now:** WP-D8 built the reading of the copy; linking a data page needs its own route and menu entry
+**Fix prompt:**
+> Let `src/service/systems/link.ts` find a data page as well as a design (the artifact store knows both), with a route for it and a design system entry in the data page's menu (`src/ui/data/`) that links one; keep the containment, version-first swap and refusal rules. Add a rule for the agent in the data instructions (`src/shared/agent/data-prompts.ts`, `rules/reference/data.md`) to link the system rather than copying tokens by hand. Tests: linking writes `<page>/system/tokens.css` and `COPY.json`, `GET /data/:slug` then answers `systemTokensCss`, a non-plain `system` path is refused, undo restores. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-424: `GET /data/:slug` reads `system/tokens.css` on every call
+🟣 Minor · found 2026-12-21 · `src/service/data/page.ts` (`pageResponse`), `src/service/data/system-copy.ts` (`readSystemTokensCss`) · owner: backend-developer
+**What:** every `GET /data/:slug` answer, and every route that changes the page and builds the same answer, reads and decodes `system/tokens.css` from disk with no cache. The read is bounded at 256 KB, but the text can reach about 1.5 MB in the JSON answer after escaping.
+**Who:** someone opening or changing a data page that holds a large system copy · **Seen:** silent, a slower answer
+**Happens:** every read of such a page · **Effect:** extra disk reads on each call; the answer is right
+**Why not fixed now:** found by WP-D8 self-QA; the read is bounded and whole, so a cache is an optimisation
+**Fix prompt:**
+> In `src/service/data/system-copy.ts`, cache the text by the file's resolved path, mtime and size (stat before reading), so a changed file is read again and a missing, linked or non-plain file gives null without a read; cap the cache at a few entries. Test in `test/service/data/`: a second call on an unchanged file does not read again, and a changed file answers its new text. Gates: `npm run check`.
+
+### KI-425: The CSV formula guard does not cover a space, a non-breaking space or a BOM before `=`
+🟣 Minor · found 2026-12-21 · `src/shared/data/csv-write.ts` (`FORMULA_START`, `guardText`) · owner: backend-developer
+**What:** the formula guard covers text cells that start with `=`, `+`, `-`, `@`, a tab, a carriage return or their full-width forms. A cell that starts with a space, a non-breaking space or a byte order mark and then `=` is not guarded. That matches the specification's set (the OWASP list), but it has not been checked how Google Sheets and LibreOffice read such a cell.
+**Who:** someone exporting a CSV whose cells hold padded formulas · **Seen:** silent; not yet tried in the two spreadsheets
+**Happens:** only with that padding before a formula character · uncommon · **Effect:** none seen; a spreadsheet may still run the cell as a formula
+**Why not fixed now:** the guard matches the spec; whether to widen it depends on how both spreadsheets read those cells
+**Fix prompt:**
+> Open a CSV with cells ` =1+1`, a non-breaking space then `=1+1`, and a byte order mark then `=1+1` in Google Sheets and LibreOffice Calc and note whether either runs the formula. If either does, extend `FORMULA_START` in `src/shared/data/csv-write.ts` (or strip leading spaces, non-breaking spaces and BOM before the test) and add cases to `test/shared/data/csv-write.test.ts`; if neither does, record that in `documentation/features/picture-export.md`. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/shared/data/csv-write.test.ts`
+
+### KI-412: Present on a data page has no swipe on a touch screen
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-present.ts`, `src/ui/present/present-stage.ts:44` (`swipeOf`) · owner: ui-ux-developer
+**What:** Present on a data page moves between slides with the arrows, the keys and the on-screen buttons, but a swipe left or right does nothing. Present on a design has a swipe.
+**Who:** someone presenting a data page on a phone or a tablet · **Seen:** a swipe on the slide does nothing; the buttons work
+**Happens:** every touch-screen Present of a data page · **Effect:** one more tap per slide; nothing is lost
+**Why not fixed now:** found by the WP-D6 QA; the buttons are a full alternative
+**Fix prompt:**
+> In `src/ui/data/data-present.ts`, listen for pointer events on the stage and reuse `swipeOf` and its thresholds from `src/ui/present/present-stage.ts:44` to go to the next or previous slide, ignoring a swipe that starts on a control or inside a scrolling part. Respect `prefers-reduced-motion` as the buttons do. Tests: a unit test of the swipe decision with the shared thresholds, and a touch pass in the `present-data` visual scenario (phone, swipe left and right). Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-413: A story step with a number in it and several paragraphs becomes one paragraph once the numbers arrive
+🟣 Minor · found 2026-12-21 · `src/shared/data/query/page.ts:976`, `src/ui/data/story-view.ts:86` · owner: backend-developer
+**What:** the story view splits a step's words into paragraphs on line breaks. A step with a `{{value}}` in it is sent through the engine, which joins its line breaks with spaces (`page.ts:976`), so the paragraphs run together as soon as the numbers arrive. A step with no value keeps its paragraphs.
+**Who:** someone reading a story whose steps have several paragraphs and a number · **Seen:** a step shows paragraphs first, then one block of text
+**Happens:** every such step, once the numbers are in · **Effect:** harder to read; the words are right
+**Why not fixed now:** found by the WP-D6 QA; the join is in the engine's lane
+**Fix prompt:**
+> In `src/shared/data/query/page.ts` (the step line near line 976), keep the author's line breaks as `\n` in the step line instead of joining them with spaces, so `splitStepText` in `src/ui/data/story-view.ts:86` still splits on them. Check that the read aloud script and the snapshot, which also use the step line, still read well (a break reads as a pause, not a word). Tests in `test/shared/data/query/`: a step `A {{x}}.\n\nB` keeps two paragraphs after values are filled in. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-414: In a landscape phone the story area is short and the reader bar covers the headline number
+🟣 Minor · found 2026-12-21 · `src/ui/styles/data-story.css`, `src/ui/data/story-view.ts` · owner: ui-ux-developer
+**What:** at 844 x 390 the story area is 232 px tall (the bar, the Dashboard | Story switch and the step buttons take the rest), and while Read aloud is on its bar sits over the bottom of the area, on top of the headline number. Screenshot: `/tmp/opencode/shots/qad6-probe/` (QA round 1).
+**Who:** someone reading a story aloud on a phone held sideways · **Seen:** the bar over the headline number
+**Happens:** a reading in landscape on a phone · **Effect:** the number is hidden until the reading is stopped or the story scrolled
+**Why not fixed now:** found by the WP-D6 QA; it needs a layout choice (a smaller bar, or the bar in the step buttons' row)
+**Fix prompt:**
+> In landscape on a phone (`max-height` about 430 px), put the reader bar in the same row as the step buttons, or pad the bottom of the story scroll area by the bar's height while a reading is on, so nothing is covered. Keep the 44 px targets. Check 844 x 390 and 390 x 844, dark and light, in the `data-story` scenario (add a landscape step with a reading on). Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-415: A failed story script can delete a newer cached one
+🟣 Minor · found 2026-12-21 · `src/ui/data/data-view.ts` (`scriptFor`, `run.catch(() => scripts.delete(key))`) · owner: ui-ux-developer
+**What:** `scriptFor` keeps each read aloud and story script by key and, when a fetch fails, deletes the key. If the numbers changed while that fetch was on its way, the key may already hold the newer fetch's entry, and the failed one deletes it.
+**Who:** someone reading aloud or opening a story step as the numbers change · **Seen:** silent; one extra fetch
+**Happens:** only when a fetch fails after the numbers changed · rare · **Effect:** one more request to the service; the script is right
+**Why not fixed now:** found by the WP-D6 QA; it costs one fetch
+**Fix prompt:**
+> In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-426: A timer started in one open copy of a board is forgotten when another copy starts one
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/widgets/widgets.ts` (`save`, the one read of storage in `createWidgets`) · owner: ui-ux-developer
+**What:** each open board reads its stored countdowns once, when it opens, and every start, pause or reset writes its whole list back. With the same board open twice (the rail and the full page), the second one writes a list without the first one's timer.
+**Who:** someone with one board open in the rail and the page, running two timers · **Seen:** silent until the board is opened again
+**Happens:** start a timer in one, then another timer in the other, then close and reopen the board · rare · **Effect:** the first timer is back at its full length; it runs right while its own view stays open
+**Why not fixed now:** found by the WP-W8 QA; it needs two copies of one board and two timers
+**Fix prompt:**
+> In `src/ui/whiteboard/widgets/widgets.ts`, make a start, pause or reset read the stored list again (`readTimers(await deps.storage.get(key))`), change only its own widget's entry and write that. Chain the saves on one promise so two quick presses keep their order; a failed read or write still leaves the timer running here. Test with a fake storage shared by two stores: a timer started in each leaves both entries. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-427: A copied counter can count the agent's section when both took the same id at once
+🟣 Minor · found 2026-12-22 · `src/shared/board/rebase.ts` (`rebase`, the `add` case) · owner: backend-developer
+**What:** a merge gives an added item a new id when the other side took that id, and changes the references in the ops after it only. A counter that sits behind its section in the stack is added before it, so it keeps the old id, which is now the other side's section.
+**Who:** someone who copies a section with a counter that lies behind it · **Seen:** the copy's caption names the other section, or its count is wrong
+**Happens:** the counter is lower in the stack than the section, and the agent or another open copy of the board adds a section under the same new id before the copy is saved · rare · **Effect:** the copied counter counts the wrong section until Count in is set again
+**Why not fixed now:** found by the second QA of the widgets; it needs a clash of ids within the save delay, and Count in puts it right
+**Fix prompt:**
+> In `rebase` in `src/shared/board/rebase.ts`, an op kept earlier in the same transaction must follow a rename made later in it (work out the renames of a transaction's adds before applying its first op, or apply a corrected `set` for the kept adds that name the old id). Connectors that lie below their items go the same way. Remove the `todo` from the KI-427 test in `test/guest/whiteboard/qa-p7u2-counter-merge.test.ts`. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-428: Undo loses the step that added a section when a merge renamed the section
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`merge`, `foreign`) · owner: backend-developer
+**What:** when a merge renames a section the user just added, everything in it changes its `in` (or a counter its `section`) to the new name. That reads as the other side's change, so the user's own step is dropped from Undo.
+**Who:** someone who duplicates or pastes a section with things in it while the agent adds a section · **Seen:** Undo skips the paste or is greyed out
+**Happens:** both sides take the same new id before the copy is saved · rare · **Effect:** the copy has to be deleted by hand; nothing is lost
+**Why not fixed now:** older than the widgets (the same with a plain note in a section); found by their second QA
+**Fix prompt:**
+> In `merge` in `src/guest/whiteboard/doc.ts`, leave out of `foreign` an item whose only change is a reference the merge renamed: compare `board` with `before` after `result.renamed` is applied to its ids and references. Remove the `todo` from the KI-428 test in `test/guest/whiteboard/qa-p7u2-counter-merge.test.ts`. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-430: A DataCard's Open opens the data page, not the part
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`open`), `src/shared/api.ts` (`DesignOpenRequest`, `OpenRequestBody`) · owner: backend-developer, then ui-ux-developer
+**What:** BD-4 says Open "opens the data page at that part". The open request carries only a slug and an intent, so the rail opens the data page and nothing scrolls to or lights the part. The `open-part` click in an embed has the same limit.
+**Who:** someone pressing Open on a card of one part of a long data page · **Seen:** the page opens at the top
+**Happens:** every Open · **Effect:** the user has to find the part (its title is on the card)
+**Why not fixed now:** it needs a new field on a shared type and the open-request route (the WP0 interface files), and a part focus in the data view (`src/ui/data/`); neither is in this block's lane
+**Fix prompt:**
+> Add an optional `part` (checked with `DATA_ID_PATTERN`, only honoured for a data page) to `OpenRequestBody` and `DesignOpenRequest`, validate it in `parseOpenRequestBody` (`src/service/routes/chat.ts`), hand it to the rail's open path and have the data view scroll to that part card and give it the brief highlight the pin jump uses. Pass `part` from `src/ui/blocks/data-card.ts` and from `src/guest/open-part.ts`. Tests: the route keeps `part` for a data page and drops or refuses it for a design; a scenario opens a card and checks the part is in view. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-431: A DataCard reads twice per refresh because the picture answer has no `stale`
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card-data.ts` (`readPart`), `src/shared/api.ts` (`DataPictureResponse`) · owner: backend-developer
+**What:** `DataPictureResponse` carries the svg, the title, the age and the state, but not whether the numbers are stale or the failure's sentence. The card asks `POST /data/:slug/query` for the one part, in parallel with the picture, only to read `stale` and `message`. The engine memoises the result, so the second read is cheap, but it is a second request per change. The query route also returns the page's formulas, filter options and read-aloud lines, which the card never shows; this is not a leak, because the block frame is our own trusted code and the host proxies the answer anyway.
+**Who:** anyone with a DataCard on screen · **Seen:** silent (two requests, not one)
+**Happens:** each read of a card · **Effect:** one extra loopback request; the card is right
+**Why not fixed now:** the response type is a WP0 interface file and the route count and shape are pinned; the task forbade a change there
+**Fix prompt:**
+> Add `stale: boolean` and `message: string | null` to `DataPictureResponse` (`src/shared/api.ts`), fill them in `drawPartPicture` (`src/shared/data/part-picture-svg.ts`) from the part's result, keep embeds unchanged (they ignore them), update `src/guest/fakes/data.ts` and `test/ui/visual/fake-data.ts`, then drop the `POST /data/:slug/query` call and the `stale`/`message` plumbing from `readPart` (`src/ui/blocks/data-card-data.ts`) and its tests. Gates: `npm run check`, `npm run guest-check`, scenarios `data-card`, `data-view`.
+
+### KI-432: The DataCard writes "As of" itself instead of sharing the data page's formatter
+🟣 Minor · found 2026-12-21 · `src/ui/model/block-data-card-model.ts` (`asOfLine`), `src/shared/data/view-plan.ts` (`dateFormat`, `asOfText`) · owner: ui-ux-developer
+**What:** the data page builds "As of 19 Dec 2026, 09:40" with two private functions in `view-plan.ts`. The card repeats the same Intl options so it reads the same, but a change to the page's wording would not reach it.
+**Who:** anyone changing the data page's date wording · **Seen:** silent until the two differ
+**Happens:** only after such a change · **Effect:** a card and its page would word the age differently
+**Why not fixed now:** `src/shared/**` is outside the block's lane, and the data view is being changed in parallel
+**Fix prompt:**
+> Export `asOfText` and `dateFormat` (or one `asOfLine(iso, locale, timeZone)`) from `src/shared/data/view-plan.ts`, use it in `asOfLine` in `src/ui/model/block-data-card-model.ts` and keep its tests in `test/ui/data-card-model.test.ts`. Gates: `npm run typecheck`, `node --test --test-concurrency=1 test/ui/data-card-model.test.ts test/shared/data/view-plan.test.ts`.
+
+### KI-433: Each DataCard on screen runs its own change feed
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`createChangeFeed`) · owner: ui-ux-developer
+**What:** every chat block is its own frame, so each DataCard starts its own long-poll on `GET /changes` (15 second waits, paused while the frame is hidden, stopped when the card goes). A chat with many data cards holds that many open polls on the local service.
+**Who:** a long chat with many DataCards · **Seen:** silent; more open loopback requests
+**Happens:** one per card shown · **Effect:** a little service load; the cards stay correct
+**Why not fixed now:** frames cannot share a feed, and the host mounts a block only once it is finished and on screen, which keeps the number small
+**Fix prompt:**
+> Measure the service with 10 DataCards on screen. If it matters, have the card read once after the first answer and follow changes only while the frame is visible (it already pauses while hidden), or have the host's `ready` carry a change signal. Tests: a scenario with several cards counts `GET /changes` hits. Gates: `npm run check`.
+
+### KI-434: The first change feed answer is taken as "synced", so a change in the first few milliseconds can be missed
+🟣 Minor · found 2026-12-21 · `src/ui/blocks/data-card.ts` (`synced`) · owner: ui-ux-developer
+**What:** the feed's first answer always says "reset" and only tells where the feed is. The card ignores it, because it has just read. A change that lands between that read and the first answer is not seen until the next change. A card that mounted while the service was still starting is not affected: it asks again when the feed's first answer comes, and once more if the first read failed after the feed had answered (scenario `data-card-recover`).
+**Who:** a card that mounts at the moment the agent writes the page · **Seen:** a picture one change behind
+**Happens:** a window of a few milliseconds at mount · **Effect:** the card shows the numbers from just before the write until the next change or a reload
+**Why not fixed now:** closing it means a second read at mount on every card, which costs more than the window is worth
+**Fix prompt:**
+> After the first feed answer, compare the page's `definitionSha` or the picture's `asOf` with the first read and read again only when they differ, or start the feed before the first read. Tests: a harness hook that writes the page between the read and the first feed answer, and a check that the card catches up. Gates: `npm run check`.
+
+### KI-435: Esc stops a reading instead of closing the first sheet opened in a session
+🟣 Minor · found 2026-12-21 · `src/ui/data/read-aloud.ts` (`onKey`, added to the document when a reading starts), `src/ui/components/kit.ts` (`installModalKeys`, added when the first sheet opens) · owner: ui-ux-developer
+**What:** both listen for Esc on the document, and the one added first runs first. If a reading starts before any sheet has been opened in the session, Read aloud hears Esc first, stops the reading and marks the key handled, so the sheet stays open.
+**Who:** someone who starts Read aloud and then opens Sources for the first time · **Seen:** the first Esc stops the reading, a second one closes the sheet
+**Happens:** only for the first sheet of a session · **Effect:** one extra key press and the reading has to be started again
+**Why not fixed now:** found by the data ways out QA; nothing is lost
+**Fix prompt:**
+> Make the order independent of who listened first: in `src/ui/data/read-aloud.ts`, ignore Esc while a modal sheet or dialog is open (or listen on `window`, which runs after every document listener). Test in the `data-story` or `present-data` visual scenario: reload, start Read aloud, open Sources, press Esc once; the sheet closes and the reading goes on. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-436: Focus falls to the page body when a reading is stopped on a page that just broke
+🟣 Minor · found 2026-12-21 · `src/ui/data/read-aloud.ts` (`paint`, `returnFocus`), `src/ui/data/data-view.ts` (`returnFocus`, `paintActions`) · owner: ui-ux-developer
+**What:** stopping a reading gives focus back to Read aloud. When `data.json` broke while the page was being read, that button is already off, so it can't take focus and focus lands on the page body. The rail is not affected (focus goes to ⋯).
+**Who:** a keyboard user on the full-screen page whose page breaks while it is read · **Seen:** the focus ring disappears after Stop or Esc
+**Happens:** only when a reading is stopped on a broken page · rare · **Effect:** the next Tab starts from the top of the window
+**Why not fixed now:** found by the data ways out QA; it needs a broken file and a reading at the same moment
+**Fix prompt:**
+> In `src/ui/data/data-view.ts`, have `returnFocus` give the Read aloud button only when it is shown and enabled, else the Export button, else the bar's first button. Test in a data visual scenario: start reading from the keyboard, `breakJson` the page, press Esc; `document.activeElement` is a button in the bar. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-437: In a short window the menu row the arrow keys are on can sit under the foot note
+🟣 Minor · found 2026-12-21 · `src/ui/styles/data-export.css` (the sticky `.dc-menu-note[data-kind='foot']`), `src/ui/components/kit.ts` (`setActive`, `scrollIntoView`) · owner: ui-ux-developer
+**What:** the foot note "This file contains your data." stays stuck to the bottom of a scrolling menu. Moving down with the arrow keys scrolls the current row only to the menu's bottom edge, which is behind the note.
+**Who:** a keyboard user with a window shorter than the Export menu · **Seen:** the highlighted row is hidden or half hidden behind the sentence
+**Happens:** windows of about 420 px tall or less · **Effect:** they can't see what Enter will pick
+**Why not fixed now:** found by the data ways out QA; it needs a very short window
+**Fix prompt:**
+> In `src/ui/styles/data-export.css`, give a popup that has a sticky foot note `scroll-padding-bottom` of the note's height (`.dc-popup:has(.dc-menu-note[data-kind='foot'])`), so `scrollIntoView` stops above it. Test in the `data-export` scenario at 1400 x 300: after each ArrowDown the active row's bottom is above the note's top. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-438: A running CSV or snapshot notice says "Exporting…" twice
+🟣 Minor · found 2026-12-21 · `src/ui/model/export-sheet-model.ts` (`RUNNING_TITLE`), `src/ui/export/export-notices.ts` (the progress label falls back to the title) · owner: ui-ux-developer
+**What:** these two kinds have no step name, so the progress bar's label falls back to the notice's title and "Exporting…" shows once as the title and again over the bar.
+**Who:** someone watching a CSV or snapshot export · **Seen:** the same word twice
+**Happens:** every such export long enough to show · **Effect:** looks like a mistake; the export is fine
+**Why not fixed now:** found by the data ways out QA; wording only
+**Fix prompt:**
+> In `src/ui/model/export-sheet-model.ts`, give `data-csv` and `data-html` a step line of their own (the job's `progress.label`, cleaned with `plainLine`, as the handoff model does, so a CSV reads "Exporting 2,000 of 10,000 rows"), or title them "Exporting the CSV…" and "Making the snapshot…" with a different bar label. Test in `test/ui/` that the title and the step of a running `data-csv` job are not the same text. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-439: The Export menu offers the ZIP for a page whose data.json can't be opened, and the ZIP is then refused
+🟣 Minor · found 2026-12-22 · `src/ui/model/data-export-model.ts` (`DATA_EXPORT_BROKEN_LINE`, `dataExportEntries`) · owner: ui-ux-developer
+**What:** when `data.json` can't be opened at all (permissions, another program's lock), the menu says "only the ZIP can be saved" and leaves Export ZIP on. The service then refuses the ZIP, because it would be missing that file.
+**Who:** someone exporting a page whose `data.json` is locked or has no read permission · **Seen:** the menu offers something that fails
+**Happens:** rare; a half written or invalid `data.json` can still be zipped · **Effect:** one wasted click, then a sentence that names the file and says what to do. Nothing is saved
+**Why not fixed now:** the refusal is clear, and a lock is often gone by the time the ZIP is asked for
+**Fix prompt:**
+> In `src/ui/model/data-export-model.ts`, change `DATA_EXPORT_BROKEN_LINE` so it doesn't promise the ZIP will work, for example "This page can’t be drawn right now, so only the ZIP can be tried." Keep the row on: a lock can go at any moment and the service checks again. Update the same sentence in `test/ui/visual/scenarios/data-export.mjs` and `documentation/features/data-pages.md` if it is quoted there. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
 ### KI-450: A slow but healthy load shows "This didn't load" after 12 s, then recovers (issue #54)
 🔵 FYI, a documented change · found 2026-12-21 · `src/ui/wall/frame-slot.ts`, `src/ui/model/wall-model.ts` · owner: ui-ux-developer
 **What:** the wall and page stall timer now counts from the design file request (12 s), not from the document. A design that is only slow, a large one on a slow desktop or a held service request, can show "This didn't load" with its stuck step before it finishes. If the document then says ready, the screen shows by itself (the wall and page recover; the Present stage does not and still counts from its document). Nothing is lost; the sentence just appears earlier than before.
@@ -1837,6 +2106,69 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Ask the owner whether the first screens should win a tie or always be live. Then change the order in `liveBoards` (`src/ui/model/wall-model.ts`), test first in the wall model tests, and check `phone` and `android-zoom` in the harness. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
+### KI-452: An imported diagram can draw a line across a section title
+🟣 Minor · found 2026-12-22 · `src/shared/board/import/flow-layout.ts` (`clearLines`, `judge`) · owner: backend-developer
+**What:** link routes are judged against shapes, labels and other links, but not against section titles, so a line can run through one. In a 47 link order flow it crosses "Payment" and "Retry loop", top down and left to right.
+**Who:** someone who imports a flow with subgraphs · **Seen:** a line through one or two letters of the title, or along it
+**Happens:** large flows whose links enter or pass a section near its top left corner · **Effect:** the title is harder to read; moving the link's end or the section clears it
+**Why not fixed now:** found by QA round 2 of the import fix; the title can still be read and nothing is wrong or lost
+**Fix prompt:**
+> In `src/shared/board/import/flow-layout.ts`, pass the title boxes (the width of the title text, `SECTION_TITLE_BAND` high) to `clearLines` and add a soft cost in `judge` for a route that crosses one, below the cost of a shared line. Keep the routes tried within `REROUTES_MAX`. Test in `test/shared/board/import-lines.test.ts`: a flow with nested subgraphs has no route through a title, and the shared line tests stay green. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-453: Another line can be drawn over an imported link's label
+🟣 Minor · found 2026-12-22 · `src/shared/board/import/flow-layout.ts` (`placeLabels`) · owner: backend-developer
+**What:** when two links leave a decision by the same side, the label of one can sit on the part they share, and the link drawn later runs through the word. Example, top down: `t -->|yes| dep` and `t -->|no| fix` where `fix` is far below: the "no" line crosses "yes".
+**Who:** someone who imports a flow with decisions · **Seen:** a thin line through a short label
+**Happens:** some decisions with a long way out beside a short one · **Effect:** the word is harder to read, still legible; dragging the label clears it
+**Why not fixed now:** found by QA round 2 of the import fix; cosmetic
+**Fix prompt:**
+> In `src/shared/board/import/flow-layout.ts`, when `placeLabels` finds no spot clear of other lines, prefer a spot past the point where the links part, or give one link another side. Test in `test/shared/board/import-lines.test.ts`: for the example above, no other link's route crosses the box of the "yes" label. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-454: The New design dialog opens with focus on the page behind it at 320 px
+🟣 Minor · found 2026-12-22 · `src/ui/components/kit.ts` (`openSheet`, the first control that takes focus) · owner: ui-ux-developer
+**What:** on a 320 px rail the Canvas and Page tabs turn into a select and the tab strip is hidden. `openSheet` still picks the first tab as the control to focus, because it only looks at the button's own `hidden`, so the call does nothing and focus stays on the page body. Older than the motion pass.
+**Who:** someone using the keyboard or a screen reader on a narrow rail · **Seen:** no focus ring in the dialog, and the dialog is not announced
+**Happens:** New, then Canvas at 320 px · common there · **Effect:** one Tab press moves into the dialog; Escape still closes it
+**Why not fixed now:** not from the motion change; one key press gets past it
+**Fix prompt:**
+> In `openSheet` (`src/ui/components/kit.ts`), pick the first control that is drawn (`node.getClientRects().length > 0`) as well as not hidden and not disabled. In the harness scenario `qa-p7m-attack`, take the `width !== 320` guard off the focus check. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-456: An SVG export of a board with many SVG pictures takes minutes
+🟣 Minor · found 2026-12-22 · `src/service/whiteboard/export/svg-pictures.ts` (`svgPictureDrawer`), `src/service/check/render.ts` (`SETTLE_EXPRESSION`) · owner: backend-developer
+**What:** each SVG picture is drawn as its own page, and every page waits a fixed 400 ms to settle, so each adds about 0.54 s: 10 pictures 6 s, 50 pictures 27 s, 150 pictures 82 s. The same board's PNG takes 1 s, and the SVG file was made in under a second before pictures were drawn.
+**Who:** someone exporting an SVG of a board full of SVG icons · **Seen:** the progress line counts "Drawing 12 of 150 pictures"
+**Happens:** a board with dozens of different SVG files · edge case · **Effect:** a long wait, and other exports wait behind it; a slow computer with several hundred pictures can reach the 10 minute limit, and the rest become grey boxes the notice counts
+**Why not fixed now:** the file comes out right, the progress shows and it can be cancelled
+**Fix prompt:**
+> In `src/service/whiteboard/export/svg-pictures.ts`, make drawing many small SVG pictures faster without changing what is drawn. The cheapest way is a shorter settle for these documents (our own page with one `<img>`, no fonts of its own: the load event already waits for the picture), as an option on `PlannedArtboard` read in `src/service/check/render.ts`; every other render keeps its 400 ms. Keep one picture per page, so one that hangs costs only itself. Test: the option is only sent by the SVG drawer. `test/service/export/board-export-svg.e2e.test.ts` still passes, and 50 icons take under 10 s. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-457: A very small SVG picture with a fractional size gets thin empty bands in an exported SVG
+🟣 Minor · found 2026-12-22 · `src/service/whiteboard/export/svg-pictures.ts` (`FIT_SOURCE`) · owner: backend-developer
+**What:** the picture is sized by `naturalWidth` and `naturalHeight`, which are whole numbers. An SVG of 9.6 x 4.3 px becomes 10 x 4, its shape no longer matches its `viewBox`, and the browser adds bands: that one is drawn about 11% too narrow. At 24.5 x 7.3 it is about 6%; at 120.5 x 30.4 about 1%.
+**Who:** someone exporting a board with a small logo or rule whose size isn't a whole number · **Seen:** the picture is slightly narrower or shorter than on the board
+**Happens:** an SVG file with a fractional `width` or `height` of a few px and a `viewBox` · rare · **Effect:** empty bands at two edges
+**Why not fixed now:** only very small sizes show it; PNG and PDF exports are right
+**Fix prompt:**
+> In `FIT_SOURCE` in `src/service/whiteboard/export/svg-pictures.ts`, take the size from `img.getBoundingClientRect()` before any style is set (it keeps the fraction: 9.578 x 4.3125), not from `naturalWidth` and `naturalHeight`; keep the `naturalWidth > 0` check as the test of a loaded picture. Test in `test/service/export/board-export-svg.e2e.test.ts`: `width="0.1in" height="0.045in" viewBox="0 0 100 45"` filled with one colour in a 200 x 90 box has that colour at its left and right edges. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-470 — An empty "No project" scope on the rail has no chip, and Show reads All designs
+🟣 Minor · found 2026-12-22 · `src/ui/rail/list-view.ts` `paintShow` · owner: ui-ux-developer
+**What:** `scopeOptions` leaves "No project" out once nothing is unfiled, but the remembered scope stays. `paintShow` then finds no matching entry, so the Show select says "All designs", and there is no chip, no dot and no Reset. The select's wrong name is older; the missing chip and dot came with the tidied list head.
+**Who:** end user · **Seen:** visible: an empty list whose text names No project, while the filters say All designs
+**Happens:** Show is on No project and the last design without a project is filed under one or deleted · rare · **Effect:** the only way back is to open Filters and pick All designs, which already looks picked
+**Why not fixed now:** rare, and the empty state does name the scope
+**Fix prompt:**
+> In `src/ui/rail/list-view.ts` `paintShow`, when the scope is not `all` and no entry matches it, use the scope's own label (`scopeLabel`, as `paintList` does) for `railScope` and for the select's name, and add that entry to the select's options. Test: in `test/ui/visual/scenarios/qa-p7tidy-probe.mjs`, `remembered` expects the "No project" chip. Run the four gates.
+
+### KI-474 — Exports and thumbnails can catch a long entrance animation half done
+🟣 Minor · found 2026-12-22 · `src/service/export/runners.ts`, `src/service/thumbnails.ts` · owner: backend-developer
+**What:** a picture is taken a moment after the page loads (about 0.4 s for an export, 1.5 s of virtual time for a thumbnail). An entrance that runs longer is pictured on its way, so a headline can be faded or missing.
+**Who:** end user exporting such a design · **Seen:** visible: a faded or missing element in the picture
+**Happens:** the design has an entrance longer than that · uncommon, `rules/reference/motion.md` asks for entrances that finish by then · **Effect:** that picture is wrong; a shorter entrance fixes it
+**Why not fixed now:** two ways were built, failed QA over four rounds and were taken out (2026-12-22)
+**Fix prompt:**
+> Read what was tried first. (1) Forcing the animations to their end with `finish()` before the picture: it plays exits too and fires end events, so toasts, scenes and rotators vanish, and pages that move on when an entrance ends leave. Cancelling endless loops blanks slideshows, and holding the page in place with a 204 breaks pages that redirect as they load. Don't touch the page's animations. (2) Rendering with `prefers-reduced-motion: reduce`: with the common `* { transition-duration: .01ms !important }` reset, full-length PNG exports tore between strips and thumbnails were cut at 82% of their height. To try it again: pass reduced motion to `renderMediaFeatures` for the export renders only, wait about 100 ms plus two frames before each export strip (`src/service/export/capture.ts`), and put no `--force-prefers-reduced-motion` flag on the thumbnail command, so thumbnails stay as they are. Checks, `design_look`, Present and web page captures keep the motion as designed. Tests, in a real browser: a 3 s fade switched off under reduced motion exports finished; a full-length export of a page with the reset above and a sticky header has no torn strip. Run the four gates.
+
 ### KI-472: In a narrow panel the top row's title can cover a note placed above it
 🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts:471` (`placeHead`) · owner: ui-ux-developer
 **What:** the top row's title may use all the free space above the row, and that space is judged from the boards only. A note sitting there is not counted, so zoomed far out the title is drawn over it.
@@ -1845,3 +2177,228 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the note is too small to read at those zooms; found in the QA of the last PR 5 changes
 **Fix prompt:**
 > In `placeHead` (`src/ui/wall/board-set.ts`) take the notes' boxes (`arrangement.placement.notes`) into account for the top row: when a note lies above the row and within the title's width, keep the room under that note, not the whole space up to the wall's edge. `DC_QA_NOTES=1 DC_QA_ONLY=head node test/ui/visual/shoot.mjs qa-p5last --out <folder>` is red today and must be green; then drop the `NOTES` switch from the scenario. Run `npm run check` and `npm run guest-check`.
+
+### KI-475: A Code panel Undo right after Save leaves the undone text in the box under "Saved."
+🟣 Minor · found 2026-12-22 · `src/ui/wall/feature-layers.ts` (`saveCode`) · owner: ui-ux-developer
+**What:** after `applyEdit`, `saveCode` clears the typed drafts and marks the panel saved, then `readCode` reads the part and its files again. An Undo pressed in the gap before that first re-read finishes (about 0.4 s) reverts the file, but the read in flight still returns the saved text, which matches the box, so nothing resets it and the note stays "Saved."
+**Who:** someone editing a rule in the Code panel and undoing the save right away · **Seen:** visible: the box shows the text that was undone while the note says "Saved."
+**Happens:** Save is pressed and Undo is pressed within about 0.4 s, before the first re-read finishes · rare · **Effect:** the box and the file disagree until something reads the file again; typing and saving again would write the undone text back
+**Why not fixed now:** narrow timing gap; the file holds the old rule, only the box text and note are stale
+**Fix prompt:**
+> In `src/ui/wall/feature-layers.ts` `saveCode`, after a successful Save compare the re-read text with the `text` that was sent: when they differ, reset the box (bump `current.resetKey`, clear `current.saved`) and paint; when they are equal, leave it alone so the caret stays where it was. Add a case to `test/ui/visual/scenarios/canvas-live.mjs`: after Save, press Undo before the panel's re-read finishes and expect the box to hold the old rule with no "Saved." note. Run `npm run check`.
+
+### KI-476: A pasted diagram can land on a two-sided or downward mind map
+🟣 Minor · found 2026-12-22 · `src/shared/board/import/index.ts` (`extentOf`) · owner: backend-developer
+**What:** `extentOf` measures every mind map with `layoutMap(root, {})`, the default right-hand layout, whatever the map's own `layout`, `free` and `topicShape` say. A map that opens to both sides or downwards is judged smaller than it is drawn.
+**Who:** end user importing or pasting a diagram onto a board · **Seen:** visible: the new items overlap the map
+**Happens:** the page has a two-sided or downward mind map that reaches lower or further left than the right-hand layout would · uncommon · **Effect:** the pasted diagram lands on top of part of the map and has to be moved
+**Why not fixed now:** nothing is lost and Undo or a drag puts it right; found in the PR 7 review
+**Fix prompt:**
+> In `src/shared/board/import/index.ts` `extentOf`, lay the map out with its own settings, as `mapFrame` in `src/shared/board/placement.ts` does (`layout`, `free`, `topicShape`); share that code instead of copying it. Test beside the import tests: a page with a downward map, import a diagram, and no new item's box overlaps the map as `placement.ts` measures it. Run the four gates.
+
+### KI-477: A checklist edit is lost if the board locks while Edit list is open
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/widgets/widgets.ts` (`editList`) · owner: ui-ux-developer
+**What:** the words are saved when the Edit list box closes. If the board has turned read-only, or the widget was locked, by then, `edit` refuses and what the user typed is dropped.
+**Who:** someone editing a checklist while the agent or another window changes the board · **Seen:** visible: a short note says why, and the typed words are gone
+**Happens:** the board turns read-only or the widget is locked while the box is open · rare · **Effect:** the user types the list again
+**Why not fixed now:** rare; found in the PR 7 review
+**Fix prompt:**
+> In `src/ui/whiteboard/widgets/widgets.ts` `editList`, when the save is refused keep the title and rows for that widget, and fill the box with them the next time Edit list is opened; forget them once they are saved. Test with the widget tests or a harness scenario: type a new line, lock the widget, close the box, unlock it, open Edit list, and the line is there. Run the four gates.
+
+### KI-478: "Run check" after a failed board export replaces a half written message
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`onRunCheck`) · owner: ui-ux-developer
+**What:** the "Run check" button in the "Nothing was saved" notice puts its line in the ask bar with `askBar.setText`, which replaces whatever is in the box.
+**Who:** someone who was writing to the agent when an export failed · **Seen:** visible: their message is gone
+**Happens:** there is unsent text in the ask bar and Run check is pressed · rare · **Effect:** the message has to be typed again
+**Why not fixed now:** rare; found in the PR 7 review
+**Fix prompt:**
+> In `src/ui/whiteboard/editor/board-editor.ts` `onRunCheck`, call `askBar.setText(mergedAsk(askBar.text(), line))` with `mergedAsk` from `src/ui/model/ask-about-model.ts`. Test with a harness scenario: type in the ask bar, make a board export fail, press Run check, and both the typed text and the check line are in the box. Run the four gates.
+
+### KI-479: Read aloud can stay silent in Firefox after Pause, Stop, Read aloud
+🟣 Minor · found 2026-12-22 · `src/ui/model/read-aloud-reader.ts` · owner: ui-ux-developer
+**What:** `speechSynthesis.cancel()` does not leave the paused state in Firefox, and the reader calls `cancel()` in start, stop and fail without resuming. The next reading is queued on a paused voice.
+**Who:** someone using Read aloud on a data page in a Firefox based browser · **Seen:** visible: the window says it is reading and nothing is heard
+**Happens:** Pause, then Stop, then Read aloud · edge case · **Effect:** no sound until Pause then Resume is pressed, or the page is reloaded
+**Why not fixed now:** OpenChamber's desktop app is not Firefox; found in the PR 7 review
+**Fix prompt:**
+> In `src/ui/model/read-aloud-reader.ts`, call `synth.resume()` after `synth.cancel()` in `start`, `stop` and `fail` (inside `quietly`). Test with the fake voice: make `cancel` keep the paused flag, then pause, stop and start, and the new piece is spoken. Run the four gates.
+
+### KI-480 — Bars by exact time cut their labels on a small card
+🟣 Minor · found 2026-12-22 · `src/shared/data/scene/charts.ts` `rowLabelW` · owner: backend-developer
+**What:** a bar chart whose x column is a date and time with no bucket turns into horizontal bars on a small card, and the label column stops at 40% of the chart. "Dec 1, 2026, 09:30 AM" doesn't fit, so every row reads "Dec 1,…".
+**Who:** end user on the rail or a phone · **Seen:** visible: rows that all look alike
+**Happens:** bars by exact time in a chart about 340 px wide or narrower · rare, time series are usually bucketed or drawn as lines · **Effect:** the rows can't be told apart without the tooltip, which has the full time
+**Why not fixed now:** days and weeks were the reported fault; a time needs its own short form
+**Fix prompt:**
+> In `src/shared/data/scene/format.ts`, give `datesWithoutYear` a form for a `datetime` with no bucket ("Dec 1, 09:30" when all fall in one year, the time alone when all fall on one day), and let `shapeOf` in `charts.ts` use it for rows that would be cut. No two labels may read the same. Test in `test/shared/data/scene/bar-rows.test.ts`: 12 times at 240, 330 and 700 px, no "…". Run the four gates.
+
+### KI-500: What is typed in the last half second, and in the boxes with their own button, is lost when OpenChamber takes the whiteboard away
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`KEEP_TYPED_MS`, `keepTyped`) · owner: ui-ux-developer
+**What:** when the tab is closed by keyboard, the project changes, OpenChamber reloads or quits, the frame is removed at once: a message sent from `pagehide` never arrives, and the sandbox has no storage of its own. Words are copied out every 500 ms, so the last half second can be missing. The ask box, a comment on an area, Alt text, the link box, the diagram box and the Rename board dialog are not copied at all.
+**Who:** someone typing at the moment the app goes away · **Seen:** visible: the words are not there after reopening
+**Happens:** only with the focus still in the field; a click elsewhere in OpenChamber copies the words first · uncommon · **Effect:** a few letters, or one short text in one of those boxes, typed again
+**Why not fixed now:** the browser gives the frame no way to save once it is removed; those boxes save only with their own button
+**Fix prompt:**
+> The half second needs the host: ask OpenChamber for a "closing" message that waits for an answer before it removes an extension's frame, then call `settleTyping` and `doc.flush()` on it. For the ask box, keep its text per board through the same storage the comment cards use (`storedDrafts` in `src/ui/model/comment-drafts.ts`). For an area's comment, reopen its card from the stored key when the board opens, since no press can hit the same rectangle again. Extend `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-501: Escape while renaming a page in the Pages panel keeps the new name and closes the panel
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/pages-bar.ts` (`guardKey`), `src/ui/components/kit.ts` (`openPopover`) · owner: ui-ux-developer
+**What:** the panel's own Escape runs before the name field's. It closes the panel, the field loses the focus and saves. In the page strip Escape drops the name.
+**Who:** someone who starts renaming and changes their mind · **Seen:** visible: the page has the new name
+**Happens:** every time, in the rail as well as on the full page · **Effect:** Undo brings the old name back
+**Why not fixed now:** it was so before; found while checking that typed words are not lost
+**Fix prompt:**
+> In `guardKey` (`src/ui/whiteboard/pages-bar.ts`, a capture listener on the window that runs before the popover's) handle Escape when the target is `.dc-pg-rename`: stop the event and cancel the rename through a new `cancelRename` on the tree handle, leaving the panel open with the row focused. Then give the Pages panel field `drops: true` in `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check`.
+
+### KI-502: Opening a board for editing in a second window while the first is being typed in puts the half-typed words on the board
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`readDrafts`) · owner: backend-developer
+**What:** a view that opens takes in every draft of the board, and cannot tell a view that is gone from one still open. A draft now also holds words still being typed.
+**Who:** someone editing one board in two windows · **Seen:** visible: part of a sentence appears before it is finished
+**Happens:** the second window opens the board while a field is open in the first; the rail only looks and never does this · rare · **Effect:** closing the field in the first window writes the whole text; dropping it with Escape leaves the half-typed words, and Undo in the second window does not take them back
+**Why not fixed now:** the same was true of unsaved changes, which land a second later anyway
+**Fix prompt:**
+> Put the time in a draft that holds typed words and let `readDrafts` leave a draft alone while it is younger than a few seconds and its view is still writing it (read it again after that time and take it in only if it has not changed). Keep `BOARD_DRAFT_VERSION` readable both ways. Tests beside `two-drafts.test.ts`. Run `npm run check`.
+
+### KI-520 — Copy and paste before a board page's first edit puts the copy below the view
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/clipboard.ts:135` `copyItems` · owner: backend-developer
+**What:** an item the agent wrote without a position is copied without one, so the paste can't put it at the pointer or beside the original. It is placed like a new item, under everything on the page.
+**Who:** end user · **Seen:** visible: the pasted item is selected but off the screen
+**Happens:** the user copies an item on a page nobody has edited yet and pastes it · edge case, after the first edit every item has a position · **Effect:** they have to look for the copy or undo it
+**Why not fixed now:** nothing is lost, and the placement change was kept as small as possible
+**Fix prompt:**
+> Give `copyItems` in `src/guest/whiteboard/clipboard.ts` a `frameOf(id)` (where the item is drawn) and write that position on each copied item that has none, with `positionAt` (`src/ui/model/board/mindmap/geometry.ts`) for a mind map; move `positionAt` to `src/shared` if the guest can't import it. Never write sizes: a section or a table without one must keep growing. `copyOut` in `src/ui/whiteboard/editor/board-editor.ts` passes `(id) => view.itemFrame(id)`. Test in `test/guest/whiteboard/clipboard.test.ts`: a sticky, a section with items and a mind map, all without positions, paste centred on the pointer with no `w` or `h`. Remove the KI-520 skip in `test/ui/visual/scenarios/qa-place3.mjs`. Run the four gates and scenario `qa-place3`.
+
+### KI-521 — A growing section can still cover a neighbour when there is one below and one to the right
+🟣 Minor · found 2026-12-22 · `src/shared/board/placement.ts` `placeMissing` (`clearOfOthers`) · owner: backend-developer
+**What:** a section without a size that gets new items grows down, or to the right when something is below. With neighbours on both sides, or a stored width, it grows down over the one below. No item lands on another.
+**Who:** end user and their agent · **Seen:** visible: one section's box over another
+**Happens:** the agent adds more items than fit to a section with something close below and to the right, for example a table beside it and another section under it · common on mixed boards (8 of 150 random boards after up to 7 additions) · **Effect:** the section's box runs behind its neighbour and the new items sit below that neighbour, until the user or the agent moves one
+**Why not fixed now:** the only cure is to move a neighbour, and placed items never move
+**Fix prompt:**
+> Do not move neighbours in `placeMissing`. In the board check (`src/shared/board/check-rules.ts`), report two sections that partly cover each other, neither being inside the other, as a warning that names both and asks the agent to move one. Agree the finding code and its sentence with the architect first. Tests in `test/shared/board/check-rules.test.ts`: covering sections are reported; nested and touching ones are not. Run the four gates.
+
+### KI-522 — A section with something below it gets wider with every item added
+🟣 Minor · found 2026-12-22 · `src/shared/board/placement.ts` `placeMissing` (`clearOfOthers`) · owner: backend-developer
+**What:** when a section can't grow down, new items start to the right of everything it holds, from the top. Items added one at a time each start a column of their own, though the column before still has free cells under it.
+**Who:** end user · **Seen:** visible: a wide section with one item per column
+**Happens:** the agent adds to a full section a little at a time, with an edit in between, and another section is under it · common on boards built up in steps · **Effect:** the section goes from 800 up to 1,848 units wide over five additions, with empty space in it
+**Why not fixed now:** nothing is covered or lost, and the placement change was kept as small as possible
+**Fix prompt:**
+> In `clearOfOthers` in `src/shared/board/placement.ts`, between the usual try and the one to the right, try the free cells inside the section's current box (`now`), column by column from the top, with the same `tryAt` test; items that don't fit there go to the right as today. Test in `test/shared/board/placement.test.ts`: six stickies in a section with another section under it, then five more added one at a time with their places saved in between: they fill two to a column, nothing is covered and nothing placed moves. Run the four gates and scenarios `qa-place` and `qa-place3`.
+
+### KI-523 — A mind map that grows runs into what is below it
+🟣 Minor · found 2026-12-22 · `src/shared/board/placement.ts` `placeMissing`, `src/ui/whiteboard/mindmap/controller.ts` · owner: architect, then backend-developer
+**What:** a mind map gets taller as topics are added. Once the places on its page are saved, the items around it stay where they are, so after about 7 more topics the map is drawn over what is below it.
+**Who:** end user · **Seen:** visible: topics over the section or the stickies under the map
+**Happens:** the user or the agent adds about 7 topics to a map with something close below · common when a map is built on the board · **Effect:** the two overlap until the user moves one
+**Why not fixed now:** placed items never move by themselves, so the cure is a product decision
+**Fix prompt:**
+> Architect first: choose between leaving more room under a mind map when places are first saved, and a "Make room" offer that moves what is below as one undo step after the user agrees. Never move placed items without asking. Write the choice into AD-6 of `documentation/specs/phase-4-whiteboard-technical.md`, then build it. Test: a map with a section under it takes 10 more topics; with the choice built nothing overlaps, or the offer appears and one Undo puts everything back. Run the four gates and scenario `whiteboard-mindmap`.
+
+### KI-530: Typed words are written to an item the agent locked while its field was open
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/widgets/widgets.ts` (`listTyped`), `src/ui/whiteboard/text-editor/text-editor.ts` (`typed`) · owner: ui-ux-developer
+**What:** a locked item can't be opened for typing, but the lock is only checked when the field opens. When the agent locks the item after that, the words still go into the draft, and they are on the item once the board opens again.
+**Who:** someone typing in an item at the moment the agent locks it · **Seen:** visible: a locked item has new words
+**Happens:** the agent locks the item while its field is open, and the board is then taken away before the field closes · rare · **Effect:** the text of a locked item changes; Undo is empty after a reopen, so it is typed back by hand
+**Why not fixed now:** rare, and no words are lost; found in the review of the words kept while typing
+**Fix prompt:**
+> Decide one rule for an item locked while its field is open, for closing the field and for the draft alike: keep the words but list them with Use mine instead of writing them. In `restoreDrafts` (`src/guest/whiteboard/doc.ts`) treat a typed change to an item that is locked in the file, and was not when the field opened (`typed.was`), as a clash. Tests in `test/guest/whiteboard/sync.test.ts` and the `rewritten` part of `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check`.
+
+### KI-531: A saved comment edit can be stored again as an unsaved draft
+🟣 Minor · found 2026-12-22 · `src/ui/wall/comment-ui.ts:280` (`draft`) · owner: ui-ux-developer
+**What:** an open comment card says it has unsaved words when its text differs from the comment's text as the card opened. After Save the card stays open and the text still differs from that, so the saved words are kept again as a draft, on a whiteboard in storage too.
+**Who:** someone who edits a comment and saves it · **Seen:** visible only when the comment is changed elsewhere later: its card then shows the older words
+**Happens:** Save on an edited comment, then the card closes or the focus moves · common, but it shows rarely · **Effect:** the card offers old words as if they were unsaved; nothing is written until Save is pressed
+**Why not fixed now:** older than this change in memory; found in the review of the words kept while typing
+**Fix prompt:**
+> In `createThread` (`src/ui/wall/comment-ui.ts`) keep the last saved text in a variable that starts as `comment.body` and is set after `onSave` (and the save inside `onSend`) succeeds, and use it wherever `comment.body` is compared: `draft()`, the Save button's state and the Enter key. Extend the comment part of `test/ui/visual/scenarios/whiteboard-leaving.mjs`: edit, Save, and no `board-comment-drafts:` key is left in the host's storage. Run `npm run check`.
+
+### KI-532: Words being typed in a very large table are dropped without a word if the board is taken away
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`draftOf`, `writeDraft`) · owner: backend-developer
+**What:** words still in an open field go into the draft only while the whole draft fits the storage limit. When they push it over, the draft is written without them, or not at all when nothing else is unsaved, and nothing says so.
+**Who:** someone typing in a very large table as the app closes or reloads · **Seen:** visible: the words are not there after reopening
+**Happens:** the draft with the typed words is over 60,000 bytes · rare · **Effect:** what was typed in that field is typed again
+**Why not fixed now:** rare; found while checking the words kept while typing
+**Fix prompt:**
+> In `writeDraft` (`src/guest/whiteboard/doc.ts`), when the typed words don't fit, store the item's id and the words as plain text (cut to a safe length), and have `restoreDrafts` list them in a notice so they can be copied back. Keep `BOARD_DRAFT_VERSION` readable both ways. Tests beside `test/guest/whiteboard/two-drafts.test.ts`. Run `npm run check`.
+
+### KI-533: Put back can miss the last words typed when the agent removed the item
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`restoreDrafts`, `mine ??=`) · owner: backend-developer
+**What:** after a reopen, the board that Use mine and Put back read from is built from the first part of the drafts that clashed. An unsaved change and the words typed after it are two parts, so the later words can be left out.
+**Who:** someone whose unsaved item the agent removed before the board was reopened · **Seen:** visible: the item comes back with older words
+**Happens:** an item has an unsaved change and typed words on top of it, or two drafts clash · rare · **Effect:** the last words are typed again
+**Why not fixed now:** rare; found in the QA of the drafts work
+**Fix prompt:**
+> In `restoreDrafts` (`src/guest/whiteboard/doc.ts`) build `mine` from every clashing part in order, not only the first, and keep one clash per item and field. Test in `test/guest/whiteboard/two-drafts.test.ts`: change an item's text, type more in it, remove it in the file, reopen and use Put back; the typed words are there. Run `npm run check`.
+
+### KI-534: Words waiting in a "removed while you were editing" notice are lost if the board is taken away
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`putBacks`) · owner: ui-ux-developer
+**What:** the words held for Put back live only in the open view. Leaving the board puts them back first, but when OpenChamber removes the frame there is no chance to.
+**Who:** someone who has such a notice open when the app closes, reloads or changes project · **Seen:** visible: the notice and its words are gone
+**Happens:** the agent removed an item while it was typed in, and the notice was not answered · rare · **Effect:** the words are typed again
+**Why not fixed now:** rare; it needs its own stored form
+**Fix prompt:**
+> In `src/ui/whiteboard/editor/board-editor.ts` keep the `putBacks` entries in extension storage, one key per board (under the 64 KiB value cap), written when an entry is added or leaves, and show them again when the board opens. Extend `test/ui/visual/scenarios/whiteboard-leaving.mjs`: remove the item while typing, remove the frame, reopen, and the notice is there. Run `npm run check` and `npm run guest-check`.
+
+### KI-535: Dragging the minimap's view frame drops frames on a very full canvas
+🟣 Minor · found 2026-12-22 · `src/ui/wall/notes-layer.ts` · owner: ui-ux-developer
+**What:** with 80 boards and 500 notes, dragging the view frame on the minimap has a p95 frame time of about 33 ms, over the 20 ms gate in `free-canvas-perf`.
+**Who:** someone with a canvas full of notes · **Seen:** visible: the drag stutters
+**Happens:** a canvas near the note cap · edge case · **Effect:** less smooth panning; nothing is lost
+**Why not fixed now:** only at sizes near the cap
+**Fix prompt:**
+> Either stop drawing notes that are off screen in `src/ui/wall/notes-layer.ts`, or put `content-visibility: auto` on an inner element of each note, not the note itself, so its chips and handles are not clipped. Check with `node test/ui/visual/shoot.mjs free-canvas-perf --out <folder>` and the other `free-canvas` scenarios. Run `npm run check`.
+
+### KI-537: Zoomed far out, "Keep this one" covers the direction's name
+🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts` · owner: ui-ux-developer
+**What:** on a canvas with a direction row, the Keep this one button keeps its size as the wall zooms out, while the board and its name shrink, so the button sits on the name.
+**Who:** someone comparing directions on the full-screen page · **Seen:** visible
+**Happens:** zoom out until the boards are narrower than the button and the name together · edge case · **Effect:** the direction's name can't be read until zooming in
+**Why not fixed now:** older than PR 7; found in its browser test
+**Fix prompt:**
+> Where the wall draws a direction row's board head (`src/ui/wall/board-set.ts`), hide or wrap Keep this one when the head is too narrow for the name and the button together; it stays in the ⋯ menu as on the rail. Add a harness check at a zoomed-out scale. Run the four gates.
+
+### KI-539: Present on a phone held sideways keeps the small widget controls
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/present.ts` · owner: ui-ux-developer
+**What:** upright, a phone gets full-size timer and checklist controls under the slide. Sideways there is no room under it, so only the drawn controls show, often under 44 px high.
+**Who:** someone presenting a board from a phone held sideways · **Seen:** visible
+**Happens:** a section wide enough that its rows are drawn small · **Effect:** hard to hit; turning the phone upright gets the full-size ones
+**Why not fixed now:** the browser test asked for upright; a sideways list would sit over the slide and needs a design
+**Fix prompt:**
+> In `src/ui/whiteboard/present.ts` `frameStep`, find a place for the dock on a wide, short stage (beside the slide, with the fit leaving its width), reusing the dock `widgets.ts` already fills. Extend the `part-link-polish` scenario at 844 by 390. Run the four gates.
+
+### KI-540: Typing with an input method doubles the text if the agent changes something mid-word
+🟣 Minor · found 2026-12-22 · `src/ui/page/library-sidebar.ts` (`paint`), `src/ui/systems/system-page.ts` (`paintPanel`, `paintFoot`) · owner: ui-ux-developer
+**What:** while Japanese, Chinese or similar is still being composed in a folder name, the "needs work" note or a new group name, a repaint takes the field out and puts it back, and the text being composed is entered twice.
+**Who:** someone typing with an input method while the agent works · **Seen:** visible: the text is doubled
+**Happens:** the agent changes something in the middle of a composition · edge case · **Effect:** the extra text has to be deleted by hand
+**Why not fixed now:** ordinary typing keeps its words and caret now; composition needs the field never to leave the page
+**Fix prompt:**
+> Repaint around the field instead of taking it out: use `replaceKeeping` (`src/ui/components/dom.ts`) at each level between the root that is cleared and the field, in `paint` (`src/ui/page/library-sidebar.ts`) and in `paintPanel` and `paintFoot` (`src/ui/systems/system-page.ts`). The group views build a new name input on every paint (`editorRow` in `component-groups-view.ts` and `asset-groups-view.ts`), so keep that row first, as the rail keeps its rename row. Add a check that composes with CDP `Input.imeSetComposition` through a redraw to `test/ui/visual/scenarios/fields-through-redraw.mjs`. Run the four gates.
+
+### KI-541: Enter in a folder's rename field can undo a rename made in another window
+🟣 Minor · found 2026-12-22 · `src/ui/page/library-sidebar.ts` (`renameRow`) · owner: ui-ux-developer
+**What:** the rename field is kept through repaints with the name it opened with. If the folder is renamed from another window meanwhile, Enter without typing anything saves the old name again.
+**Who:** someone with the library open in two windows · **Seen:** visible: the folder goes back to its old name
+**Happens:** rename the folder elsewhere while its field is open, then press Enter · rare · **Effect:** the newer name is lost
+**Why not fixed now:** needs two windows renaming the same folder
+**Fix prompt:**
+> In `renameRow` (`src/ui/page/library-sidebar.ts`) remember the name the field opened with and close the field when the folder's name is no longer that one. Add a harness check: open the field, rename the folder behind it, press Enter, and the newer name stays. Run the four gates.
+
+### KI-542: A comment card can partly cover "Try again" on a system board that failed to reload
+🟣 Minor · found 2026-12-22 · `src/ui/styles.css` (`.dc-bc-layer > :not(.dc-bc-card)`), `src/ui/systems/system-board.ts` · owner: ui-ux-developer
+**What:** pins hide while the board is not ready, but an open comment card stays so typing is not lost. If the reload fails, the card can sit over part of the message's "Try again" button.
+**Who:** someone commenting on a system board · **Seen:** visible
+**Happens:** the board fails to reload while a comment card is open · rare · **Effect:** closing the card clears it
+**Why not fixed now:** rare, and closing the card is enough
+**Fix prompt:**
+> When the board's state is failed or missing (`src/ui/systems/system-board.ts`), keep the open card and its words but place it clear of the message and its "Try again" button. Do not hide the card: that drops the focus from what is being typed. Add a harness check that the button can be pressed with a card open. Run the four gates.
+
+### KI-543: A notice above a design's wall vanishes at once when it goes
+🟣 Minor · found 2026-12-22 · `src/ui/components/notices.ts`, `src/ui/wall/shift-ease.ts` · owner: ui-ux-developer
+**What:** every other notice opens and closes by its height. Above a design's wall the notice itself is gone in one frame, and only the wall eases into the room.
+**Who:** anyone who closes a notice or lets one time out on a design · **Seen:** visible
+**Happens:** every time a notice goes there · **Effect:** a small snap; nothing is lost or blocked
+**Why not fixed now:** closing it by height made the boards jump 20 px on one frame when a notice appeared (`wall-shift`, page 1400 dark), and the boards must stay still
+**Fix prompt:**
+> Give the design view's notices (`createNotices({ still: true })` in `src/ui/wall/design-view.ts`) a leaving animation that does not change layout frame by frame, or make `easeShift` in `src/ui/wall/shift-ease.ts` and the camera follow a height animation without a late frame. `node test/ui/visual/shoot.mjs '^wall-shift$' --out <dir>` must stay green, then run the four gates.
