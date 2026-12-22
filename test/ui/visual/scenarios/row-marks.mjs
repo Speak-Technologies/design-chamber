@@ -113,7 +113,9 @@ export const run = async (helpers) => {
     // 2. a member's menu: Duplicate, Move to trash, Try 3 directions… (a member does not move on its own)
     await p.click(memberMenu('Home B · Editorial'));
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the member menu');
-    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the member menu (${await entries()})`);
+    // Still no Move up or Move down on a member. Layout guides are offered on the full-screen page only.
+    const memberEntries = ['Duplicate', 'Move to trash', 'Try 3 directions…', 'Sizes…', 'Play from here', ...(rail ? [] : ['Show layout guides']), 'Export picture', 'Export PDF'].join('|');
+    check((await entries()) === memberEntries, `${tag}: the member menu (${await entries()})`);
     await p.shot(`${tag}-2-member-menu`);
     await closeMenu();
     await p.click(memberMenu('Home C · Cards'));
@@ -248,6 +250,12 @@ export const run = async (helpers) => {
 
     // 9. Move to trash down to one member: Plans is a normal row, and the band says why; Undo brings the row back
     await p.settle(300);
+    // On the rail the minimap floats over the bottom right of the wall. If it lies on this ⋯, put it away as a user would.
+    const underMap = await p.guest(`const n = doc.querySelector(${q(memberMenu('Plans B · Yearly'))}); if (!n) return false; const r = n.getBoundingClientRect(); return !!doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.dc-minimap')`);
+    if (underMap) {
+      await p.click('.dc-minimap [aria-label="Hide the minimap"]');
+      await p.settle(200);
+    }
     await p.click(memberMenu('Plans B · Yearly'));
     await p.click(`${MENU} [role=menuitem]`, { text: 'Move to trash' });
     await checkSoon(async () => (await count(ROW_HEAD)) === 1, `${tag}: one member left is no row`);

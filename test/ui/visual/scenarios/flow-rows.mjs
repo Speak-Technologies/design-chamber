@@ -109,7 +109,9 @@ export const run = async (helpers) => {
     // 2. a step's menu: Duplicate, Move to trash, Try 3 directions… (a step does not move on its own)
     await p.click(stepMenu(2, 4, 'Pricing'));
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the step menu');
-    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the step menu (${await entries()})`);
+    // Still no Move up or Move down on a step. Layout guides are offered on the full-screen page only.
+    const stepEntries = ['Duplicate', 'Move to trash', 'Try 3 directions…', 'Sizes…', 'Play from here', ...(rail ? [] : ['Show layout guides']), 'Export picture', 'Export PDF'].join('|');
+    check((await entries()) === stepEntries, `${tag}: the step menu (${await entries()})`);
     await p.shot(`${tag}-2-step-menu`);
     await closeMenu();
     await p.click(stepMenu(4, 4, 'Done'));
@@ -308,6 +310,11 @@ export const run = async (helpers) => {
       check(/scale\(([\d.]+)\)/.exec(zoomAfter)?.[1] === /scale\(([\d.]+)\)/.exec(zoomWithNotice)?.[1], `${tag}: the notice leaving keeps the zoom (${zoomWithNotice} then ${zoomAfter})`);
       await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
       await p.settle(400);
+      // With this many rows Fit can still be too far out for B's label: go to the row the way a user would (double-click its first label).
+      if (!(await visible('.dc-label-menu[aria-label^="Actions for B"]'))) {
+        await p.guest(`const t = [...doc.querySelectorAll('.dc-label[data-direction="true"] .dc-label-text')].find((n) => n.title.startsWith('Current')); t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+        await p.settle(600);
+      }
       await p.click('.dc-label-menu[aria-label^="Actions for B"]');
       await p.click(`${MENU} [role=menuitem]`, { text: 'Keep this one' });
     } else await p.click('.dc-label-keep[aria-label^="Keep this one: direction B"]');
