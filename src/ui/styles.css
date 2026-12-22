@@ -2367,6 +2367,41 @@ body {
 .oc-sdk-btn:is(.dc-ask-launch, .dc-syspg-askbtn)[data-draft] {
   padding-right: var(--dc-s4);
 }
+/* Short and touch screens (`data-compact`): one row. The chip and a refusal keep their own rows above it, and the
+   target line shows only when it has a reason to give, as in the rail. */
+.dc-ask[data-compact] {
+  padding: var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-msg) {
+  flex-basis: 100%;
+  margin-right: 0;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-right: 0;
+  order: 1;
+}
+.dc-ask[data-compact] .dc-ask-foot {
+  order: 2;
+}
+.dc-ask[data-compact] .dc-ask-target[data-reason='none'] {
+  display: none;
+}
+.dc-ask[data-compact] .dc-ask-foot:has(.dc-ask-target:not([data-reason='none'], [hidden])) {
+  flex-basis: 100%;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-close {
+  position: static;
+  order: 3;
+}
 /* ===== end ask bar ===== */
 
 /* ===== Phase 1: findability (feat/findability) ===== */
