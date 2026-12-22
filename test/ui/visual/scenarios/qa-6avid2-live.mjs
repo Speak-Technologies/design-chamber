@@ -164,8 +164,7 @@ window.__all = () => [...window.__f.values()].filter((f) => Date.now() - f.when 
   await p.key('ArrowRight', STAGE_KEYS);
   await on(2, 'ArrowRight');
   await p.settle(1200);
-  // Known issue KI-262: it plays on. Printed, not judged.
-  console.log(`  UNMUTED script-started video behind the next screen: ${JSON.stringify((await stageOf('Home')).videos.script)}`);
+  await checkSoon(async () => !(await stageOf('Home')).videos.script.playing, 'a script-started video that got its sound is paused on the way out');
   await p.shot('qa-6avid2-two');
   await p.key('Escape', STAGE_KEYS);
   await p.settle(600);

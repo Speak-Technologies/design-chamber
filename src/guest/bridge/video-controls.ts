@@ -101,12 +101,13 @@ export const createVideoControls = (doc: Document): VideoControls => {
   };
 
   /**
-   * A video with controls the design wrote, on the way to Edit or out of sight: the user can't reach them there, so it stops
-   * like one of ours. A muted autoplay one is a moving background and runs on.
+   * On the way to Edit or out of sight the user can't reach a player, so a video with sound stops, whoever started it: it
+   * would be heard behind what comes next. A muted one stops only if the design wrote its controls and it is not a moving
+   * background (`autoplay`). Muted ones wearing ours are for `takeBack`.
    */
-  const stopWritten = (video: Element): void => {
-    if (!(video instanceof VideoElement) || ours.has(video) || !has(video, 'controls') || pausedOf(video) !== false) return;
-    if (has(video, 'autoplay') && mutedOf(video) === true) return;
+  const silence = (video: Element): void => {
+    if (!(video instanceof VideoElement) || pausedOf(video) !== false) return;
+    if (mutedOf(video) === true && (ours.has(video) || !has(video, 'controls') || has(video, 'autoplay'))) return;
     apply(pause, video, []);
   };
 
@@ -164,7 +165,7 @@ export const createVideoControls = (doc: Document): VideoControls => {
         for (let at = 0; ; at += 1) {
           const video = videos[at];
           if (!video) break;
-          stopWritten(video);
+          silence(video);
         }
         for (const [video, stoodStill] of ours) takeBack(video, stoodStill);
       });

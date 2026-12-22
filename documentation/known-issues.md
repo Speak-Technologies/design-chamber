@@ -1489,15 +1489,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `video-controls.ts`, while the frame is in Present: after a pointer took focus into a player, hand it back when the pointer next moves off that video (the ⋮ menu is closed or out of use by then). Leave focus that came by Tab, and say in `documentation/features/hand-styling.md` that Tab leaves the player. Extend `test/e2e/video-controls.test.ts` ("which presses on the player keep the keys"): after ⋮ and a move off the video, ArrowRight and Escape reach the stage, and the menu still opens and works. Run the four gates.
 
-### KI-262: A video the design started by itself and that then got its sound plays on behind the next screen
-🟣 Minor · found 2026-12-22 (QA of the video controls, 6a, round 2) · `src/guest/bridge/video-controls.ts` (`stopWritten`, `takeBack`, `sweep`) · owner: backend-developer
-**What:** a frame that goes out of sight stops the videos the user started. It leaves two kinds that can have sound by then: a muted video the design's script started (it gets our controls, but was already playing when it got them), and a muted `autoplay` one without controls whose own "Sound on" button took the mute off.
-**Who:** someone presenting such a design · **Seen:** the sound of the last screen goes on over the next one, or under Present, or in Edit
-**Happens:** Present, turn the sound on, next screen · edge case (the video must start by itself and be unmuted later) · **Effect:** they go back a screen and mute it, or close Present
-**Why not fixed now:** it was so before the controls were added, needs an unusual design, and is one step to undo
-**Fix prompt:**
-> In `video-controls.ts`, when the frame goes to Edit (`set(false)`), pause every playing video that is not muted now (`mutedOf(video) !== true`), whoever started it and with or without `controls`; muted ones keep today's rules. Extend "a frame sent to Edit stops what the user started" in `test/e2e/video-controls.test.ts` with a script-started video and an autoplay one, each unmuted before the switch; the muted background still runs on. Say it in `documentation/features/hand-styling.md` ("Playing a video"). Run the four gates.
-
 ### KI-450: A slow but healthy load shows "This didn't load" after 12 s, then recovers (issue #54)
 🔵 FYI, a documented change · found 2026-12-21 · `src/ui/wall/frame-slot.ts`, `src/ui/model/wall-model.ts` · owner: ui-ux-developer
 **What:** the wall and page stall timer now counts from the design file request (12 s), not from the document. A design that is only slow, a large one on a slow desktop or a held service request, can show "This didn't load" with its stuck step before it finishes. If the document then says ready, the screen shows by itself (the wall and page recover; the Present stage does not and still counts from its document). Nothing is lost; the sentence just appears earlier than before.
