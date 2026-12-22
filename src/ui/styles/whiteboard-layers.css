@@ -178,6 +178,12 @@ button.dc-wl-twisty:not(:disabled),
   display: none;
 }
 
+/* At 320 px the Layers button leaves no room for the passing "Saving…": it squeezed the page strip until the page on show
+   was cut off, on every save. A save that waits or fails still says so. */
+.dc-wb-chrome[data-layout='rail'][data-width='narrow'] .dc-wb-save[data-state='saving'] {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dc-wl-twisty svg {
     transition: none;
