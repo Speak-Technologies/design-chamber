@@ -151,7 +151,7 @@ describe('moving without a blank: which screens wait loaded beside the stage', (
     assert.deepEqual(presentNeighbours([null], 0, 2), []);
     assert.deepEqual(presentNeighbours([], 0, 2), []);
   });
-  test('within the live budget: the page and the rail keep two, a phone one, never below none', () => {
+  test('within the live budget: the page, the rail and a phone (4 live: the stage and two spares) keep two, a budget of 2 one, never below none', () => {
     assert.equal(presentPreloadCount(12), 2);
     assert.equal(presentPreloadCount(4), 2);
     assert.equal(presentPreloadCount(2), 1);

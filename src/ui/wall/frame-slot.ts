@@ -1,19 +1,21 @@
 // One sandboxed design frame: loads a rendered document through the guest, wraps it in a blob
-// document with the bridge (`frame-doc.ts`), and talks to it through a validated frame channel
-// (`frame-channel.ts`). The frame is `sandbox="allow-scripts"` — never `allow-same-origin` — so
+// document with the bridge (`frame-doc.ts`; a srcdoc one where a blob frame does not start,
+// `frame-feed.ts`), and talks to it through a validated frame channel (`frame-channel.ts`). The frame is `sandbox="allow-scripts"` — never `allow-same-origin` — so
 // the design cannot reach this page.
 //
 // `channel` is stable across reloads: it forwards to the current document's channel, so a pin
 // tracker (`trackPins`) built on it keeps working when the document is replaced.
 
-import { createFrameChannel, type FrameChannel, type PageMessageBody } from '../../guest/frame-channel.ts';
-import { ARTBOARD_SANDBOX, createFrameDocument, type FrameDocument } from '../../guest/frame-doc.ts';
+import type { FrameChannel, PageMessageBody } from '../../guest/frame-channel.ts';
+import { ARTBOARD_SANDBOX } from '../../guest/frame-doc.ts';
+import { createLoadFilter, startFrameFeed, type FrameFeedHandle } from '../../guest/frame-feed.ts';
+import { createFrameTracer, lastStep, probeFrameKinds, type FrameTrace, type FrameTracer } from '../../guest/frame-trace.ts';
 import type { RenderMeta } from '../../shared/api.ts';
 import type { BridgeMode, FrameToPageMessage, PresentKeys } from '../../shared/bridge-protocol.ts';
 import { h } from '../components/dom.ts';
 import type { RenderDoc } from '../../guest/service-client.ts';
 import { client, isServiceError } from '../guest.ts';
-import { acceptsReady, shouldStall } from '../model/wall-model.ts';
+import { acceptsReady, readyTimerMs, shouldStall } from '../model/wall-model.ts';
 import { onReadyMessages, slotStorage, slotTokens } from '../model/slot-seed.ts';
 
 // The Tweaks preview and the saved page data a frame is seeded with live in `model/slot-seed.ts` (by design slug): a frame reads
@@ -35,10 +37,11 @@ export type SlotOptions = {
   onState: (state: SlotState) => void;
   /**
    * A document that has not said `ready` this long after it was handed to the frame turns `error`: with `message` (the
-   * Present stage), else with what `stalled` says from whether the frame's document opened (the wall). With `recover`, a
-   * `ready` that comes later still turns it `ready`; without, it stays an error until Try again.
+   * Present stage), else with what `stalled` says from the steps the frame got through (the wall, `frame-trace.ts`). With
+   * `recover`, a `ready` that comes later still turns it `ready`, and the time counts from the render request instead of
+   * the document, so a design file that never comes back gives up too; without, it stays an error until Try again.
    */
-  readyTimeout?: { ms: number; message?: string; stalled?: (opened: boolean) => string; recover?: boolean };
+  readyTimeout?: { ms: number; message?: string; stalled?: (trace: FrameTrace) => string; recover?: boolean };
 };
 
 export type FrameSlot = {
@@ -46,6 +49,8 @@ export type FrameSlot = {
   state: () => SlotState;
   meta: () => RenderMeta | null;
   error: () => string | null;
+  /** The current load's steps when it stalled (issue #54's "Copy details"), with how long it waited; null otherwise. */
+  stall: () => { trace: FrameTrace; waitedMs: number } | null;
   /** Messages from whichever document is loaded; `send` goes to it. */
   channel: FrameChannel;
   load: (screenId: string | null, version: string | null, file: string) => Promise<void>;
@@ -66,14 +71,26 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
   let state: SlotState = 'idle';
   let meta: RenderMeta | null = null;
   let error: string | null = null;
-  let doc: FrameDocument | null = null;
-  let current: FrameChannel | null = null;
+  /** The document in the frame and its channel; a blob one that does not start is fed again as srcdoc (`frame-feed.ts`). */
+  let current: FrameFeedHandle | null = null;
   let token = 0;
   let readyTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The current document's `load` event came (it arrived and parsed); read when it stalls. */
-  let opened = false;
+  /** The current load's steps, from the render request to the first size report (`frame-trace.ts`). */
+  let tracer: FrameTracer | null = null;
   /** The current document turned `error` because it stalled, not because it failed to load. */
   let stalled = false;
+  let stalledWaitMs = 0;
+  /** After a stall, says the step the current load has reached now (a step that comes late moves the sentence on). */
+  let refreshStall: (() => void) | null = null;
+  // Every `load` the frame fires counts for the current load's trace (an error page fires one too, so the count is told).
+  // An emptied frame fires a `load` for its blank page, sometimes after the next document was set: not that document's.
+  const loads = createLoadFilter();
+  iframe.addEventListener('load', () => {
+    if (!loads.counts(iframe.getAttribute('src') !== null || iframe.getAttribute('srcdoc') !== null)) return;
+    tracer?.load();
+    current?.loaded();
+    refreshStall?.();
+  });
   const listeners = new Set<(message: FrameToPageMessage) => void>();
 
   const setState = (next: SlotState): void => {
@@ -88,11 +105,11 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
 
   const drop = (): void => {
     stopReadyTimer();
-    current?.dispose();
+    current?.stop();
     current = null;
-    doc?.revoke();
-    doc = null;
+    if (iframe.getAttribute('src') !== null || iframe.getAttribute('srcdoc') !== null) loads.emptied();
     iframe.removeAttribute('src');
+    iframe.removeAttribute('srcdoc');
   };
 
   const channel: FrameChannel = {
@@ -112,6 +129,7 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
     state: () => state,
     meta: () => meta,
     error: () => error,
+    stall: () => (stalled && tracer ? { trace: tracer.get(), waitedMs: stalledWaitMs } : null),
     channel,
     load: async (screenId, version, file) => {
       token += 1;
@@ -119,7 +137,35 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
       stopReadyTimer();
       error = null;
       stalled = false;
+      const trace = createFrameTracer();
+      tracer = trace;
       setState('loading');
+      const timeout = options.readyTimeout;
+      const started = Date.now();
+      const giveUp = (): void => {
+        readyTimer = null;
+        if (!timeout || !shouldStall(mine, token, state)) return;
+        // The document stays in the frame (it may still finish): with `recover` a late `ready` shows it; Try again reloads.
+        error = timeout.message ?? timeout.stalled?.(trace.get()) ?? 'This could not be loaded.';
+        stalled = true;
+        stalledWaitMs = Date.now() - started;
+        // One quiet line where a stall can be diagnosed (chrome://inspect on a phone): the last step that came.
+        console.warn('Design Chamber: a design frame did not start', { lastStep: lastStep(trace.get()), steps: trace.get(), waitedMs: stalledWaitMs });
+        // Which kinds of frame this device starts at all, ready for "Copy details" (run once per page load).
+        void probeFrameKinds();
+        setState('error');
+      };
+      refreshStall = () => {
+        if (mine !== token || !stalled || state !== 'error' || !timeout?.stalled || timeout.message !== undefined) return;
+        error = timeout.stalled(trace.get());
+        setState('error');
+      };
+      const arm = (phase: 'request' | 'document'): void => {
+        const wait = timeout ? readyTimerMs(timeout.ms, timeout.recover === true, phase, Date.now() - started) : null;
+        if (wait !== null) readyTimer = setTimeout(giveUp, wait);
+      };
+      // The wall and the page count from the request, so a design file that never comes back stops spinning too (issue #54).
+      arm('request');
       try {
         // Only a frame that shows the live design gets the design's saved page data, and it waits for it (the controller
         // answers within 2 s either way). An old version, a compare half and every other frame run with empty, unsaved storage.
@@ -127,52 +173,48 @@ export const createFrameSlot = (options: SlotOptions): FrameSlot => {
         const fetched = options.loadDoc ? options.loadDoc(screenId, version) : client.loadRender(options.slug, screenId, version);
         const [rendered] = await Promise.all([fetched, saved?.ready]);
         if (mine !== token) return;
+        trace.mark('read');
+        refreshStall();
         meta = rendered.meta;
-        drop();
-        const tokens = [...slotTokens(options.slug)];
-        const storage = saved?.init();
-        doc = createFrameDocument(rendered.html, { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) });
-        // The channel exists before the document loads, so the bridge's first `ready` is answered.
-        const next = createFrameChannel({ artboardId: options.artboardId, nonce: doc.init.nonce, frame: iframe });
-        next.subscribe((message) => {
-          // The slot turns `ready` when the bridge reports `ready`; until then the frame is still painting.
-          if (message.type === 'ready') {
-            // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
-            for (const reply of onReadyMessages(options.slug)) next.send(reply);
-          }
-          if (message.type === 'ready' && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
-            stopReadyTimer();
-            stalled = false;
-            error = null;
-            setState('ready');
-          }
-          for (const listener of [...listeners]) listener(message);
-        });
-        current = next;
-        opened = false;
-        iframe.addEventListener(
-          'load',
-          () => {
-            if (mine === token) opened = true;
+        // The old document's feed ends here, but the frame is not emptied: the new document replaces it in one step, so no
+        // blank page fires a `load` that could be taken for the new document's. The timer starts again below with the time it had left.
+        stopReadyTimer();
+        current?.stop();
+        current = null;
+        // The feed makes the document and its channel before the document loads, so the bridge's first `ready` is answered.
+        current = startFrameFeed({
+          frame: iframe,
+          html: rendered.html,
+          // Read again for a second document (the srcdoc one): the page data and the preview as they stand then.
+          init: () => {
+            const tokens = [...slotTokens(options.slug)];
+            const storage = saved?.init();
+            return { artboardId: options.artboardId, file, mode: options.mode(), ...(options.keys ? { keys: options.keys } : {}), scroll: options.scroll(), ...(tokens.length > 0 ? { tokens } : {}), ...(storage ? { storage } : {}) };
           },
-          { once: true },
-        );
-        iframe.src = doc.url;
-        const timeout = options.readyTimeout;
-        if (timeout) {
-          readyTimer = setTimeout(() => {
-            readyTimer = null;
-            if (!shouldStall(mine, token, state)) return;
-            // The document stays in the frame (it may still finish): with `recover` a late `ready` shows it; Try again reloads.
-            error = timeout.message ?? timeout.stalled?.(opened) ?? 'This could not be loaded.';
-            stalled = true;
-            // One quiet line where a stall can be diagnosed (chrome://inspect on a phone): which step never came.
-            console.warn('Design Chamber: a design frame did not start', { artboard: options.artboardId, opened, waitedMs: timeout.ms });
-            setState('error');
-          }, timeout.ms);
-        }
+          onAttempt: (attempt) => trace.feed(attempt.feed, attempt.fallback),
+          onMessage: (message, send) => {
+            if (message.type === 'ready') trace.mark('answered');
+            if (message.type === 'size' && trace.get().at.answered !== undefined) trace.mark('sized');
+            // The slot turns `ready` when the bridge reports `ready`; until then the frame is still painting.
+            if (message.type === 'ready') {
+              // The preview may have moved while this document loaded: say where it stands now, also when it is empty (KI-20).
+              for (const reply of onReadyMessages(options.slug)) send(reply);
+            }
+            if (message.type === 'ready' && acceptsReady(state, stalled, options.readyTimeout?.recover === true)) {
+              stopReadyTimer();
+              stalled = false;
+              error = null;
+              setState('ready');
+            }
+            for (const listener of [...listeners]) listener(message);
+          },
+        });
+        trace.mark('created');
+        refreshStall();
+        if (!stalled) arm('document');
       } catch (failure) {
         if (mine !== token) return;
+        stopReadyTimer();
         meta = null;
         error = failure instanceof Error && failure.message !== '' ? failure.message : 'This could not be loaded.';
         // `no-html`: the agent has not written this file yet (the service's answer); `not-found`: the screen is not listed yet.

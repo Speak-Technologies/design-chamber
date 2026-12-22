@@ -558,10 +558,43 @@ describe('through the engine, in Chrome', () => {
     const definition = withStory(0);
     for (let p = 0; p < 21; p += 1) definition.parts.push({ id: `bar-${p}`, kind: 'bar', title: `Bar ${p}`, dataset: 'orders', x: { column: 'region' }, y: [{ measure: { expr: 'sum(revenue)' } }], summary: 'Revenue' });
     const dir = await writePage(tmp, definition);
-    const result = await run(dir, browserPath);
+    // Diagnostic for a Windows CI flake (this test once took 17 s instead of 3 s with no picture at full width): when
+    // each view's measure began and how long it ran, so a failure says whether the stall came before it or inside it.
+    const data = adapter();
+    const started = Date.now();
+    const measured: string[] = [];
+    const inspect = data.check.inspect;
+    const watched: typeof data =
+      inspect === undefined
+        ? data
+        : {
+            ...data,
+            check: {
+              ...data.check,
+              inspect: async (part, page, signal) => {
+                const at = Date.now() - started;
+                measured.push(`${part.label}: measure began at ${at} ms`);
+                try {
+                  return await inspect(part, page, signal);
+                } finally {
+                  measured.push(`${part.label}: measure ended after ${Date.now() - started - at} ms`);
+                }
+              },
+            },
+          };
+    const result = await run(dir, browserPath, watched);
+    const ms = Date.now() - started;
     const artboards = result.report.render?.artboards ?? [];
     const full = artboards.filter((one) => one.screen === 'dashboard' && one.viewport === 'full');
-    assert.ok((full[0]?.pngs.length ?? 0) >= 2, 'the page scheme takes more than one picture at full width');
+    const why = (): string =>
+      [
+        'the page scheme takes more than one picture at full width',
+        `run: ${ms} ms, state ${result.report.render?.state ?? 'none'}`,
+        ...artboards.map((one) => `artboard ${one.screen}|${one.viewport}|${one.scheme ?? ''}: ok ${one.ok}, ${one.ms} ms, ${one.pngs.length} pictures`),
+        ...measured,
+        ...(result.report.render?.findings ?? []).map((one) => `finding ${JSON.stringify(one)}`),
+      ].join('\n');
+    assert.ok((full[0]?.pngs.length ?? 0) >= 2, why());
     assert.equal(full[1]?.pngs.length, 1, 'the other scheme takes one');
     const sections = (result.report.render?.findings ?? []).filter((one) => one.code === 'data-check-partial' && one.params?.field === 'sections' && one.viewport === 'full');
     assert.deepEqual(sections, [], 'nothing of the page scheme was left out, and the other scheme says nothing');

@@ -45,17 +45,11 @@ export const pinFramePoint = (rect: Rect, point: RelPoint, scroll: Point): Point
 });
 
 /**
- * A wall frame that has not said `ready` this long after its document was handed to it shows the error state with Try
- * again, instead of a spinner that never ends (issue #54); a `ready` that comes later still shows the screen.
+ * A wall or page frame that has not said `ready` this long after its design file was asked for shows the error state with
+ * Try again, the step it stopped at and Copy details (`guest/frame-trace.ts`), instead of a spinner that never ends (issue
+ * #54); a `ready` that comes later still shows the screen.
  */
-export const WALL_READY_TIMEOUT_MS = 20_000;
-
-/**
- * What a stalled frame's error state says: how far the screen got, so a report from a device we cannot inspect says which
- * step failed. `opened`: the frame's document loaded (its `load` event), so the design arrived and only its start is missing.
- */
-export const frameStallMessage = (opened: boolean): string =>
-  opened ? 'The screen opened but never finished starting.' : 'The screen arrived but its frame never opened on this device.';
+export const WALL_READY_TIMEOUT_MS = 12_000;
 
 /**
  * Whether a frame's `ready` message is taken now: always while it loads, and after the stall timer fired only when the
@@ -63,13 +57,23 @@ export const frameStallMessage = (opened: boolean): string =>
  */
 export const acceptsReady = (state: string, stalled: boolean, recover: boolean): boolean => state === 'loading' || (state === 'error' && stalled && recover);
 
+/**
+ * How long the stall timer waits from this point, or null for no timer yet. A slot that recovers (the wall, the page) counts
+ * from the render request, so a design file that never comes back gives up too, and at the document gets the time it has
+ * left; the Present stage counts from its document only.
+ */
+export const readyTimerMs = (ms: number, recover: boolean, phase: 'request' | 'document', elapsedMs: number): number | null => {
+  if (!recover) return phase === 'document' ? ms : null;
+  return phase === 'request' ? ms : Math.max(0, ms - elapsedMs);
+};
+
 /** Whether the stall timer of load `mine` gives up on the frame: only the current load, and only while it still loads. */
 export const shouldStall = (mine: number, token: number, state: string): boolean => mine === token && state === 'loading';
 
-/** Live design frames on a phone: its memory and battery are the tightest (documentation/specs/native-extras.md §2.2). */
-export const PHONE_LIVE_FRAMES_MAX = 2;
+/** Live design frames on a phone: as many as the rail (the owner's call, 2026-12-21; it was 2 for memory and battery, documentation/specs/native-extras.md §2.2). */
+export const PHONE_LIVE_FRAMES_MAX = 4;
 
-/** How many artboards stay loaded: the page 12, the rail 4, a phone 2 whichever layout it shows. */
+/** How many artboards stay loaded: the page 12, the rail 4, a phone 4 whichever layout it shows. */
 export const liveBudget = (compact: boolean, form: 'phone' | 'tablet' | 'desktop'): number =>
   form === 'phone' ? PHONE_LIVE_FRAMES_MAX : compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX;
 

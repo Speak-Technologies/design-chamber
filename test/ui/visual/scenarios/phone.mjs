@@ -1,6 +1,6 @@
 // Visual scenario for the phone shell (documentation/specs/native-extras.md §2.2, U3) on a 390 x 844 phone, dark
 // and light: the full-screen page on a phone is the rail app (list, a canvas, a page, Settings), with no footer
-// hint and no first-run tip, at most two live frames, and no Reveal, Export or Copy path in its menus; the
+// hint and no first-run tip, at most four live frames, and no Reveal, Export or Copy path in its menus; the
 // on-screen keyboard lifts the content and the sheets above it. The phone's panel tab keeps a hint and a tip in
 // the phone's words. A desktop rail (no device) keeps every entry: the main rail and page walks in shoot.mjs
 // shoot the desktop unchanged. The keyboard part at the end is a 375 x 667 phone (and 390 x 844) with the comment
@@ -187,7 +187,7 @@ export const run = async (helpers) => {
       await p.settle(1200);
       check(await p.guest('return !doc.querySelector(".dc-hint")'), `${tag}: no footer hint on the phone page`);
       const live = await p.guest('return [...doc.querySelectorAll(".dc-board")].filter((b) => b.dataset.state && b.dataset.state !== "idle").length');
-      check(live <= 2, `${tag}: at most two live frames on a phone (${live})`);
+      check(live <= 4, `${tag}: at most four live frames on a phone (${live})`);
       await p.shot(`${tag}-3-canvas`);
       await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
       await p.waitFor('return !!doc.querySelector(".dc-popup")', 'the viewer menu');
