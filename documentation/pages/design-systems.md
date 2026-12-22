@@ -109,11 +109,14 @@ The sections below describe an **internal** system (kept in the Designs folder).
 
 ### A phone on its side (Phase 4 fixes)
 On a window wider than it is tall and under 480 px high (844 x 390, 667 x 375, 932 x 430) the system page lays out in two
-columns: the board on the left and the sections on the right (at most 24rem wide), so the sections list is at least 150 px
-tall and scrolls. The message box is shut until you tap **Ask** in the header; it opens as one row over the foot of the board
+columns: the board on the left and the sections on the right (at most 24rem wide). **Looks good** and **Needs work** stay on
+screen: the sections list takes the room that is left and scrolls, the comments keep at most 40% of the column and scroll,
+and warnings above the columns (a repo system can have two and a "+2 more") scroll in a space a quarter of the screen high.
+With two warnings up only the top of the sections list shows at first ([KI-195](../known-issues.md)). The message box is shut until you tap **Ask** in the header; it opens as one row over the foot of the board
 with the keyboard in it, and shuts again when the focus leaves (two taps: Ask, then Send). The review is one row ("Does
 Overview look right?" with **Looks good** and **Needs work**), the cover is the one-line strip, and the rail's two buttons
-(the Ready button and **Continue in chat**) are in **⋯** instead. Targets stay 44 px. Upright phones, the rail and the page
+(the Ready button and **Continue in chat**) are in **⋯** instead, where **Continue in chat** opens the system's chat as
+the button does. Targets stay 44 px. Upright phones, the rail and the page
 are not changed by this. The canvas wall on a phone on its side is not part of it ([KI-177](../known-issues.md)). Screenshots
 from `system-compact.mjs`: [844 x 390, dark](img/compact-side-844x390-dark-1-open.png).
 
@@ -122,7 +125,8 @@ from `system-compact.mjs`: [844 x 390, dark](img/compact-side-844x390-dark-1-ope
   up to six colour plates and when it last changed. The logo is the first picture of the **Logos** group (or the first
   logo); with none, the system's own mark shows in its place. Where room is short (the rail, a phone, and any window under
   480 px high that is wider than tall) the cover is one line: the mark, the name and when it changed, with a chevron. A tap
-  on the line opens the rest (the line about the system and its colours) and a second tap shuts it; it stays open while you
+  on the line opens the rest (the line about the system and its colours); once it is open the chevron in its corner is the
+  button, so a tap there shuts it (a tap elsewhere on the card does nothing). It stays open while you
   look at other sections. On the full page the cover is always the whole card. This keeps at least four whole section rows on
   a 700 px rail (they were squeezed to none under a tall cover). A rail under about 760 px tall also gives the board a little
   less, and the rail's one-line hint about editing values now sits at the end of the sections list, not in the foot.
@@ -163,7 +167,7 @@ from `system-compact.mjs`: [844 x 390, dark](img/compact-side-844x390-dark-1-ope
   A file Design Chamber can't move (a name the trash refuses, or one over 64 MB) shows a lock and "Can't be moved
   here" and has no checkbox. A thousand rows paint only where they are on screen.
 - **Move to trash.** Tick one or many files (the box at the top ticks every movable file shown, up to 100, and says
-  "Move up to 100 files to the trash at a time." when it stops), then **Move 3 files to trash**. A file something in the
+  "Move up to 100 files to the trash at a time." when it stops; while only some are ticked, pressing it clears them), then **Move 3 files to trash**. A file something in the
   system uses asks first with the service's own question ("mark.svg is the Logos group's first item. Remove it
   anyway?"), names the designs that use it, and offers **Remove anyway** or **Cancel** (Escape cancels); your ticks stay
   either way. When a file changed while you were looking, the page says nothing was moved, keeps your ticks and offers
@@ -180,7 +184,9 @@ from `system-compact.mjs`: [844 x 390, dark](img/compact-side-844x390-dark-1-ope
 - **The bar stays in sight.** The bar over the list (the tick for every file shown, "3 files picked", **Clear** and **Move 3
   files to trash**) is two rows at every width, so ticking the first file no longer changes its height. While anything is
   ticked it sticks to the top of the scroll box, so in a list of hundreds the count and the Move button are always on screen
-  (with a 44 px target on a touch screen); a ticked row that scrolls up stops under the bar. Nothing moves when it sticks.
+  (with a 44 px target on a touch screen); a ticked row that scrolls up stops under the bar. Nothing moves when it sticks,
+  except that the list shifts just enough when the row you have ticked would be under it. A refused or failed move, and
+  the question about a file in use, are brought into view under the bar, wherever in the list you were.
   A failed read says "The files could not be read." once.
 - **Where.** The rail and a phone show the Assets count; the list is on the page ([KI-141](../known-issues.md)).
 

@@ -35,7 +35,8 @@ export const renderCover = (view: CoverView, compact: boolean, state: CoverOpen 
       'aria-expanded': state.open ? 'true' : 'false',
       'aria-label': state.open ? 'Hide the cover details' : 'Show the cover details',
       'data-testid': 'cover-toggle',
-      onClick: () => state.onToggle(!state.open),
+      // Read from the button itself: a press changes the cover without drawing it again, so the state it was drawn with is stale.
+      onClick: (event: Event) => state.onToggle((event.currentTarget as HTMLElement).getAttribute('aria-expanded') !== 'true'),
     },
     h('span', { class: 'dc-cover-chev', 'aria-hidden': 'true' }),
   );

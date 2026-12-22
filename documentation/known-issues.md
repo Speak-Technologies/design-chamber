@@ -966,3 +966,49 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** inside the budget today; a safer margin needs a windowed list
 **Fix prompt:**
 > In `src/ui/systems/files-view.ts` draw only the rows near the scroll position (a windowed list with a spacer), keeping `content-visibility` as the fallback. Re-run the many-files check at CPU x4 and expect under 12 ms at the 95th percentile. Run `npm run check` and `npm run guest-check`.
+
+### KI-191: On touch, Up and Home can leave the focused file row under the Files bar
+🟣 Minor · found 2026-12-22 · `src/ui/styles/system-sticky.css:49` · owner: ui-ux-developer
+**What:** the rows keep a scroll margin of one row (`var(--dc-touch) + var(--dc-s4)`), but the bar that sticks over the list while files are ticked is two rows tall.
+**Who:** keyboard users on a touch device with files ticked · **Seen:** visible
+**Happens:** pressing Up or Home in a long Files list · edge case · **Effect:** the focused row is hidden or half hidden behind the bar
+**Why not fixed now:** needs a keyboard on a touch device; found in the QA of the PR 5 fixes
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` call `clearOfBar` for the row that takes focus (or set the rows' `scroll-margin-top` from the bar's measured height). Add a check to `test/ui/visual/scenarios/qa-p5fix.mjs` that ticks a file, presses Home on a long list at a touch size and finds the focused row below the bar. Run `npm run check` and `npm run guest-check`.
+
+### KI-192: On a phone on its side, Ask does nothing on an old version and doesn't say why
+🟣 Minor · found 2026-12-22 · `src/ui/systems/system-page.ts` (the Ask button in the header) · owner: ui-ux-developer
+**What:** while an old version is on show the message box is disabled. Ask only focuses the box, which can't take focus, so the box never opens and its reason is never seen.
+**Who:** phone users looking at an old version · **Seen:** visible
+**Happens:** tapping Ask on a phone on its side while viewing a version · rare · **Effect:** a button that seems broken
+**Why not fixed now:** found in the QA of the PR 5 fixes
+**Fix prompt:**
+> Disable the Ask button while a version is on show and give it `ASK_OFF_VIEWING` as its title, or show that sentence in a toast when it is pressed. Add a check in `test/ui/visual/scenarios/system-compact.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-193: With open comments the upright rail shows no whole section row
+🟣 Minor · found 2026-12-22 · `src/ui/styles.css` (`.dc-bc`, the rail) · owner: ui-ux-developer
+**What:** the comments list may take half the panel, so at 320 x 700 and 390 x 844 no section row is fully visible while a system has open comments.
+**Who:** rail and phone users with open comments · **Seen:** visible
+**Happens:** opening a system with comments, such as the harness's Harbor · common once comments exist · **Effect:** the sections have to be scrolled to before any can be picked
+**Why not fixed now:** found in the QA of the PR 5 fixes; the sideways phone is fixed
+**Fix prompt:**
+> In `src/ui/styles/system-compact.css` cap or fold the comments list in the upright rail so at least two whole section rows show at 320 x 700 and 390 x 844 with Harbor, keeping Send comments reachable. Add the check to `test/ui/visual/scenarios/system-compact.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-194: Ticking a file past the limit of 100 says nothing on screen deep in the list
+🟣 Minor · found 2026-12-22 · `src/ui/systems/files-view.ts` (`pick`) · owner: ui-ux-developer
+**What:** the box unticks itself and the reason is written in the message above the list, which may be hundreds of rows away.
+**Who:** users picking more than 100 files by hand · **Seen:** visible as a tick that won't stick
+**Happens:** ticking a 101st file · rare · **Effect:** looks like a broken checkbox
+**Why not fixed now:** noticed while fixing the refused move; scrolling away from the row being ticked needs a choice between that and a message in the bar
+**Fix prompt:**
+> Show the cap sentence in the Files bar (which is stuck on screen whenever files are ticked) instead of, or as well as, above the list. Add a check that ticks 101 files and finds the sentence on screen. Run `npm run check` and `npm run guest-check`.
+
+### KI-195: On a phone on its side, two warnings leave the section list almost no room
+🟣 Minor · found 2026-12-22 · `src/ui/styles/system-compact.css` (the landscape block) · owner: ui-ux-developer
+**What:** at 667 x 375 a repo system with two warnings keeps the review buttons on screen, but the list under them is about 80 px tall, so only the Sections heading shows at first.
+**Who:** phone users on a repo system that has warnings · **Seen:** visible
+**Happens:** turning the phone on its side while warnings are up · rare · **Effect:** the sections have to be scrolled a row at a time
+**Why not fixed now:** found while keeping the review on screen
+**Fix prompt:**
+> On a short wide window show one warning with its "+N more" toggle (fold the second too) so the list keeps at least two rows at 667 x 375. Extend the repo case in `test/ui/visual/scenarios/qa-p5fix.mjs`. Run `npm run check` and `npm run guest-check`.
+

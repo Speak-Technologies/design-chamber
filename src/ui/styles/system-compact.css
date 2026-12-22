@@ -205,12 +205,32 @@
     border-top: 0;
     border-left: 1px solid var(--dc-hair);
   }
-  .dc-syspg-scroll {
-    min-height: 150px;
+  /* Too short to hold everything whole: the list gives way, the comments keep at most 40% and scroll, so the review
+     stays on screen. */
+  .dc-syspg[data-surface='panel'] .dc-bc {
+    flex: 0 1 auto;
+    min-height: auto;
+    max-height: 40%;
   }
-  /* Writing a note takes the foot's room; the list may give way for that moment. */
-  .dc-syspg-panel:has(.dc-syspg-note) .dc-syspg-scroll {
+  .dc-syspg-scroll {
+    min-height: 5rem;
+  }
+  /* Writing a note or a comment takes the room for that moment: the list gives way and the card scrolls if it must. */
+  .dc-bc-dock {
     min-height: 0;
+    overflow: auto;
+  }
+  .dc-syspg[data-surface='panel'] .dc-bc:has(> .dc-bc-dock:not(:empty)) {
+    max-height: 100%;
+  }
+  .dc-syspg-panel:has(.dc-syspg-note, .dc-bc-dock:not(:empty)) .dc-syspg-scroll {
+    min-height: 0;
+  }
+  /* A repo system can carry two warnings and "+2 more" above everything: they scroll in a short space of their own. */
+  .dc-syspg[data-surface='panel'] > .dc-notices {
+    flex: none;
+    max-height: 25vh;
+    overflow-y: auto;
   }
 
   /* ---------------------------------------------------------------- the message box, shut until Ask is tapped */

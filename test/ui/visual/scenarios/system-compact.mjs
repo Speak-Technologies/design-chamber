@@ -81,6 +81,13 @@ const upright = async (h, name, view, theme) => {
     h.check((await p.guest('return doc.querySelector(".dc-cover")?.dataset.open')) === 'true' && (await visible(p, '.dc-cover-desc')) && (await visible(p, '.dc-cover-plates')), `${tag}: a tap opens the cover (its line and colours show)`);
     h.check((await p.guest('return doc.querySelector(".dc-cover-toggle")?.getAttribute("aria-expanded")')) === 'true', `${tag}: and the toggle says it is open`);
     await p.shot(`${tag}-2-cover-open`);
+    // press open, press shut, with nothing redrawn in between: the button reads its own state, not the one it was drawn with
+    const coverState = () => p.guest('return doc.querySelector(".dc-cover")?.dataset.open');
+    await touch(p, '.dc-cover-toggle', coarse);
+    h.check((await coverState()) === 'false' && !(await visible(p, '.dc-cover-desc')), `${tag}: the next press shuts it`);
+    const byKey = await p.guest('const b = doc.querySelector(".dc-cover-toggle"); b.focus(); b.click(); const a = doc.querySelector(".dc-cover").dataset.open; b.click(); return [a, doc.querySelector(".dc-cover").dataset.open, b.getAttribute("aria-expanded")].join()');
+    h.check(byKey === 'true,false,false', `${tag}: and it goes open and shut again from the keyboard's click (${byKey})`);
+    await touch(p, '.dc-cover-toggle', coarse);
     // a repaint of the panel (another section on show) does not close it
     await p.guest('const r = [...doc.querySelectorAll(".dc-syspg-row")].find((n) => n.getClientRects().length && n.textContent.includes("Colours")); r?.click(); return !!r');
     await p.settle(300);
