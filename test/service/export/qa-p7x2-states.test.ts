@@ -26,6 +26,7 @@ import { NOTHING_LAID_OUT_SENTENCE } from '../../../src/shared/data/view-plan.ts
 import { DATA_JSON_MAX_BYTES } from '../../../src/shared/limits.ts';
 import { pageProblemsOf } from '../../../src/ui/model/data-view-model.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 import { fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
 import { solidPng } from './pptx-fixtures.ts';
@@ -234,7 +235,7 @@ for (const [name, act] of BREAKS) {
     } else assert.equal(zip.status, 200, zip.text);
     await chmod(file(r), 0o644).catch(() => undefined);
     // Fixed: the same page exports again, in every kind.
-    await rm(file(r), { recursive: true, force: true });
+    await retryHeld(() => rm(file(r), { recursive: true, force: true }));
     await writeFile(file(r), good);
     for (const body of EVERY_KIND) assert.equal((await r.run(body)).state, 'done', body.kind);
   });

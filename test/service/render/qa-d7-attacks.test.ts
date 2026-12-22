@@ -11,6 +11,7 @@ import { bundleDocument, createLiveFileSource, PART_GONE } from '../../../src/se
 import { createEmbedMap } from '../../../src/service/design-index.ts';
 import { createRenderService } from '../../../src/service/render-cache.ts';
 import { createVersionsService } from '../../../src/service/versions.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { canvasDesign, pageDesign } from './harness.ts';
 import { definitionWith, serveData, SLUG } from '../data/data-fixtures.ts';
 
@@ -63,7 +64,7 @@ const rigWithCache = async (t: Parameters<typeof serveData>[0]) => {
 
 test('qa: the cache never serves the old picture after the data page is deleted (no change event)', async (t) => {
   const { rig, renders, first } = await rigWithCache(t);
-  await rm(rig.dir, { recursive: true, force: true });
+  await retryHeld(() => rm(rig.dir, { recursive: true, force: true }));
   const after = await renderDoc(renders);
   assert.notEqual(after.key, first.key);
   assert.match(pictures(after.doc).join(''), goneText);
@@ -71,7 +72,7 @@ test('qa: the cache never serves the old picture after the data page is deleted 
 
 test('qa: the cache never serves the old picture after the data page is renamed', async (t) => {
   const { rig, renders, first } = await rigWithCache(t);
-  await rename(rig.dir, path.join(rig.tmp.root, 'sales-old'));
+  await retryHeld(() => rename(rig.dir, path.join(rig.tmp.root, 'sales-old')));
   const after = await renderDoc(renders);
   assert.notEqual(after.key, first.key);
   assert.match(pictures(after.doc).join(''), goneText);
@@ -79,7 +80,7 @@ test('qa: the cache never serves the old picture after the data page is renamed'
 
 test('qa: the data page replaced by a design of the same name is the quiet picture, never its files', async (t) => {
   const { rig, renders, first } = await rigWithCache(t);
-  await rm(rig.dir, { recursive: true, force: true });
+  await retryHeld(() => rm(rig.dir, { recursive: true, force: true }));
   await rig.tmp.writeDesign(SLUG, pageDesign({ 'data.json': JSON.stringify(definitionWith()), 'sources/sales.csv': 'region,month,revenue\nEU,2024-01-01,999\n' }));
   const after = await renderDoc(renders);
   assert.notEqual(after.key, first.key);

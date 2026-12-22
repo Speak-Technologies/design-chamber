@@ -21,6 +21,7 @@ import { createDesignStore } from '../../../src/service/store.ts';
 import { parseSystemEditsFile } from '../../../src/service/systems/edits-file.ts';
 import { createUploadStore } from '../../../src/service/uploads.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const TOKEN = 'files-routes-token-0123456789abcdef';
@@ -304,7 +305,7 @@ test('Undo brings a file back even when its emptied folder was removed meanwhile
   const { at, call, put, row, trash } = await serve(t);
   await put('assets/media/old/x.png');
   const moved = await trash([await row('assets/media/old/x.png')]);
-  await rm(at('assets/media/old'), { recursive: true });
+  await retryHeld(() => rm(at('assets/media/old'), { recursive: true }));
   const undone = await undo(call, moved);
   assert.equal(undone.status, 200, JSON.stringify(undone.json));
 });

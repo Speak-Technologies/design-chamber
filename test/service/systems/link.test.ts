@@ -34,6 +34,7 @@ import {
 import { createSystemStore, type SystemStore } from '../../../src/service/systems/store.ts';
 import { createVersionsService, type VersionsService } from '../../../src/service/versions.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 
 const sha = (text: string | Buffer): string => createHash('sha256').update(text).digest('hex');
@@ -348,7 +349,7 @@ describe('staging, swap and recovery', () => {
     const design = rig.tmp.at(rig.slug);
     // The state a crash between the two renames leaves: the staged copy complete, the old one aside.
     await cp(path.join(design, 'system'), path.join(design, '.chamber', 'system-incoming-aaaa'), { recursive: true });
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-aaaa'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-aaaa')));
     await recoverCopy(design);
     assert.equal(await rig.tmp.read(`${rig.slug}/system/COPY.json`), record);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);
@@ -360,7 +361,7 @@ describe('staging, swap and recovery', () => {
     const design = rig.tmp.at(rig.slug);
     await mkdir(path.join(design, '.chamber', 'system-incoming-bbbb', 'fonts'), { recursive: true });
     await rig.tmp.write(`${rig.slug}/.chamber/system-incoming-bbbb/tokens.css`, 'half');
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-bbbb'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-bbbb')));
     await recoverCopy(design);
     assert.equal(await rig.tmp.read(`${rig.slug}/system/COPY.json`), record);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);
@@ -370,7 +371,7 @@ describe('staging, swap and recovery', () => {
     const rig = await setup(t);
     await makeCopy(rig);
     const design = rig.tmp.at(rig.slug);
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-incoming-cccc'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-incoming-cccc')));
     await rm(path.join(design, '.chamber', 'system-incoming-cccc', 'fonts.css'));
     await recoverCopy(design);
     assert.equal(await lstat(path.join(design, 'system')).catch(() => null), null, 'neither copy is complete, so none is published');
@@ -419,7 +420,7 @@ describe('staging, swap and recovery', () => {
     const rig = await setup(t);
     await makeCopy(rig);
     const design = rig.tmp.at(rig.slug);
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-removed-ffff'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-removed-ffff')));
     await rig.link.recoverAll();
     assert.equal(await lstat(path.join(design, 'system')).catch(() => null), null);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);
@@ -431,7 +432,7 @@ describe('staging, swap and recovery', () => {
     const design = rig.tmp.at(rig.slug);
     await cp(path.join(design, 'system'), path.join(design, '.chamber', 'system-removed-1111'), { recursive: true });
     await rig.tmp.write(`${rig.slug}/.chamber/system-removed-1111/COPY.json`, '{"stale":true}');
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-2222'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-2222')));
     await recoverCopy(design);
     assert.equal(await rig.tmp.read(`${rig.slug}/system/COPY.json`), record);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);

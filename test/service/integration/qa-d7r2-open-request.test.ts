@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { composeService } from '../../../src/service/compose.ts';
 import { createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { routeClick } from '../../../src/guest/bridge/parts.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { definitionWith } from '../data/data-fixtures.ts';
 
@@ -65,7 +66,7 @@ test('qa r2: POST /open-request refuses every item that is not a design or a kno
   // Mid-delete: the folder is there without its artifact.json; after a rename, the old name is gone.
   await rm(path.join(root, 'going', 'artifact.json'));
   assert.equal(await post({ slug: 'going' }), 404);
-  await rename(path.join(root, 'moving'), path.join(root, 'moved'));
+  await retryHeld(() => rename(path.join(root, 'moving'), path.join(root, 'moved')));
   assert.equal(await post({ slug: 'moving' }), 404);
   assert.equal(await taken(), null, 'nothing refused was left for the rail');
   assert.equal(await post({ slug: 'moved' }), 200);

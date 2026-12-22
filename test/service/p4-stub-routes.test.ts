@@ -27,6 +27,7 @@ import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
 import { registerWhiteboardImportsRoutes } from '../../src/service/routes/whiteboard-imports.ts';
 import { registerWhiteboardMediaRoutes } from '../../src/service/routes/whiteboard-media.ts';
 import { NOT_A_WHITEBOARD_MESSAGE, registerWhiteboardsRoutes } from '../../src/service/routes/whiteboards.ts';
+import { retryHeld } from '../helpers/retry-held.ts';
 import { beforeBoardRegistry, beforeDataRegistry, fakeRegistry } from './artifacts/fake-types.ts';
 import { createFakeContext } from '../helpers/fake-context.ts';
 import { useServiceProcess } from '../helpers/service-process.ts';
@@ -158,8 +159,8 @@ test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that
   assert.equal(staleReplace.status, 409);
   assert.equal(((await staleReplace.json()) as ApiErrorBody).message, 'A file changed since you searched. Search again; nothing was replaced.');
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { ...replaceBody, files: [{ file: '../other/screens/home.html', base: replaceBody.files[0]?.base }] } })).status, 400, 'replace traversal');
-  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
-  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await retryHeld(() => rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true }));
+  await retryHeld(() => rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true }));
   await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
   // Op `css` (WP-C5b) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' }, token: 'wrong' })).status, 401, 'css wrong token');
@@ -195,7 +196,7 @@ test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that
     assert.equal((await service.request(`/designs/demo/source?file=${file}`)).status, 400, file);
   }
   assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css&screen=home')).status, 400);
-  await rm(path.join(root, 'demo', 'css'), { recursive: true });
+  await retryHeld(() => rm(path.join(root, 'demo', 'css'), { recursive: true }));
 
   // Op `media` (WP-C5b): behind the token, and a Replace through the real upload store (base64, taken once).
   assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'media', screen: 'home' }, token: 'wrong' })).status, 401, 'media wrong token');
@@ -220,9 +221,9 @@ test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that
   const again = await service.request('/designs/demo/edits', { method: 'POST', body: { ...mediaBody, base: createHash('sha256').update(await readFile(path.join(root, 'demo', 'screens', 'home.html'))).digest('hex') } });
   assert.equal(again.status, 404);
   assert.equal(((await again.json()) as { message: string }).message, "The file didn't finish uploading. Try again.");
-  await rm(path.join(root, 'demo', 'assets'), { recursive: true });
-  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
-  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await retryHeld(() => rm(path.join(root, 'demo', 'assets'), { recursive: true }));
+  await retryHeld(() => rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true }));
+  await retryHeld(() => rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true }));
   await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
   assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
   assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');

@@ -12,6 +12,7 @@ import { test, type TestContext } from 'node:test';
 import { createChangeHub } from '../../src/service/changes.ts';
 import { foldsCase } from '../../src/service/paths.ts';
 import { createCaseRenamer, createVersionsService, defaultMediaObjectOps, letterCaseRenames, type MediaObjectOps, type VersionTarget } from '../../src/service/versions.ts';
+import { retryHeld } from '../helpers/retry-held.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
 
 const LARGE = 300 * 1024; // past the size from which a picture is linked instead of copied
@@ -93,7 +94,7 @@ for (const [name, ops] of Object.entries(OPS)) {
     await put('assets/Photo.PNG', 'two', LARGE);
     await rename(path.join(dir, 'assets', 'same.png'), path.join(dir, 'assets', 'SAME.png'));
     await rename(path.join(dir, 'assets', 'small.png'), path.join(dir, 'assets', 'Small.png'));
-    await rename(path.join(dir, 'assets', 'trip'), path.join(dir, 'assets', 'Trip'));
+    await retryHeld(() => rename(path.join(dir, 'assets', 'trip'), path.join(dir, 'assets', 'Trip')));
     await rename(path.join(dir, 'assets', 'Trip', 'a.png'), path.join(dir, 'assets', 'Trip', 'A.png'));
     await put('assets/Trip/new.png', 'new', LARGE);
     const second = await tree();

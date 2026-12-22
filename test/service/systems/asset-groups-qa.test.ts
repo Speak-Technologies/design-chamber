@@ -13,6 +13,7 @@ import { test, type TestContext } from 'node:test';
 import type { AddSystemAssetResponse, SystemEditResponse } from '../../../src/shared/api.ts';
 import { SYSTEM_BYTES_MAX, SYSTEM_FILES_MAX, SYSTEM_VIDEO_MAX_BYTES } from '../../../src/shared/limits.ts';
 import type { SystemDetail } from '../../../src/shared/types.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { BUILT_MAIN, useServiceProcess, type RunningService } from '../../helpers/service-process.ts';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 7)]);
@@ -165,7 +166,7 @@ test('QA S-E: the 256 MB and 1,000 file caps hold to the byte and the file, also
   assert.equal((await readdir(s.at('assets/media'))).length, 1);
   assert.deepEqual(await s.staging(), []);
   // One byte short of room.
-  await rm(s.at('assets/media'), { recursive: true });
+  await retryHeld(() => rm(s.at('assets/media'), { recursive: true }));
   await truncate(s.at('sources/big.pdf'), SYSTEM_BYTES_MAX - clip.length + 1);
   const short = await s.add(clip, 'c.mp4', 'media', { staged: true });
   assert.deepEqual([short.status, messageOf(short)], [422, 'c.mp4 would take this design system over 256 MB of files.']);

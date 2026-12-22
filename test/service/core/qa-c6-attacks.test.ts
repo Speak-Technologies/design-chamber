@@ -18,6 +18,7 @@ import { createEditService, DEFAULT_OPS, type EditService } from '../../../src/s
 import { ApiError } from '../../../src/service/http.ts';
 import { createVersionsService } from '../../../src/service/versions.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 import { fakeDocument, h, type FakeElement } from '../../guest/fake-dom.ts';
 
@@ -156,7 +157,7 @@ describe('QA C6: replace-text containment and request shape', () => {
     const request = await body(rig);
     await mkdir(rig.tmp.at('outside'), { recursive: true });
     await writeFile(rig.tmp.at('outside/a.html'), page('<p>Sign in</p>'));
-    await rm(rig.tmp.at('shop/screens'), { recursive: true });
+    await retryHeld(() => rm(rig.tmp.at('shop/screens'), { recursive: true }));
     await symlink(rig.tmp.at('outside'), rig.tmp.at('shop/screens'), 'dir');
     await assert.rejects(rig.edits.apply('shop', { ...request, files: [{ file: 'screens/a.html', base: sha256(page('<p>Sign in</p>')) }], expectCount: 1 }), (error: unknown) => error instanceof ApiError && error.code !== 'internal');
     assert.equal(await rig.tmp.read('outside/a.html'), page('<p>Sign in</p>'));

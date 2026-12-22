@@ -2,6 +2,8 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { retryHeld } from '../../../helpers/retry-held.ts';
+
 const link = (id, target, x, y, extra = {}) => ({ id, kind: 'link', wall: 'main', x, y, w: 1280, h: 800, target, ...extra });
 
 export const run = async (h) => {
@@ -175,9 +177,9 @@ export const run = async (h) => {
     await checkSoon(async () => (await k.count('.dc-note[data-kind="link"]')) === 1, 'targets: a hand edit of layout.json shows live');
     await k.fit();
     await checkSoon(async () => (await k.attr(`${of('link-1')} .dc-linkcard-view`, 'data-live')) === 'true', 'targets: runs');
-    await rename(path.join(root, 'gentle'), path.join(root, 'gentle-2'));
+    await retryHeld(() => rename(path.join(root, 'gentle'), path.join(root, 'gentle-2')));
     await checkSoon(async () => straight(await k.text(`${of('link-1')} .dc-linkcard-say`)) === "This design isn't there any more." && (await k.count(`${of('link-1')} iframe`)) === 0, 'targets: folder gone while running: the placeholder, no frame', 12000);
-    await rename(path.join(root, 'gentle-2'), path.join(root, 'gentle'));
+    await retryHeld(() => rename(path.join(root, 'gentle-2'), path.join(root, 'gentle')));
     await checkSoon(async () => (await k.attr(`${of('link-1')} .dc-linkcard-view`, 'data-live')) === 'true', 'targets: back again: it runs', 12000);
     // remove and Undo on the real service
     await p.key('Delete', { focus: of('link-1') });

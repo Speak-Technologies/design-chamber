@@ -25,6 +25,7 @@ import {
   type ThumbnailServiceFull,
 } from '../../../src/service/thumbnails.ts';
 import { chromeOrSkip } from '../../helpers/chrome-or-skip.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { sleep } from '../render/harness.ts';
 import { BOARD_TEXT, setupBoard, SLUG, type BoardRig } from './board-fixtures.ts';
@@ -262,7 +263,7 @@ describe('whiteboard thumbnail: nothing is written or read through a link', POSI
     const outside = await useTmpRoot(t, 'dc-outside-');
     await writeFile(path.join(outside.root, 'keep.txt'), 'ORIGINAL');
     const before = await snapshot(outside.root);
-    await rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true });
+    await retryHeld(() => rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true }));
     await symlink(outside.root, path.join(rig.dir, '.chamber'));
     const browser = await fakeBrowser(t);
     const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
@@ -282,7 +283,7 @@ describe('whiteboard thumbnail: nothing is written or read through a link', POSI
     const rig = await setupBoard(t);
     const victim = await rig.tmp.writeDesign('victim', { 'artifact.json': { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Victim' }, 'board.json': BOARD_TEXT });
     const before = await snapshot(victim);
-    await rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true });
+    await retryHeld(() => rm(path.join(rig.dir, '.chamber'), { recursive: true, force: true }));
     await symlink(victim, path.join(rig.dir, '.chamber'));
     const browser = await fakeBrowser(t);
     const { thumbs } = await thumbsFor(t, rig, () => ({ path: browser.path, source: 'setting' }));
@@ -293,7 +294,7 @@ describe('whiteboard thumbnail: nothing is written or read through a link', POSI
     assert.deepEqual(browser.runs(), []);
 
     const plain = await setupBoard(t);
-    await rm(path.join(plain.dir, '.chamber'), { recursive: true, force: true });
+    await retryHeld(() => rm(path.join(plain.dir, '.chamber'), { recursive: true, force: true }));
     await writeFile(path.join(plain.dir, '.chamber'), 'a file');
     const second = await thumbsFor(t, plain, () => ({ path: browser.path, source: 'setting' }));
     const refused = await settle(second.thumbs, SLUG);

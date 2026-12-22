@@ -26,6 +26,7 @@ import { createRouter } from '../../../src/service/http.ts';
 import { registerDataRoutes } from '../../../src/service/routes/data.ts';
 import { ensureVersionsService } from '../../../src/service/versions.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { serveData, SLUG as FIXTURE_SLUG } from './data-fixtures.ts';
 import { fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
@@ -53,7 +54,7 @@ test('the system copy reader answers UTF-8 text only, bounded, and never through
   await rm(path.join(dir, 'system', 'tokens.css'));
   await symlink(path.join(outside, 'tokens.css'), path.join(dir, 'system', 'tokens.css'));
   assert.equal(await readSystemTokensCss(dir), null, 'a link: null');
-  await rm(path.join(dir, 'system'), { recursive: true });
+  await retryHeld(() => rm(path.join(dir, 'system'), { recursive: true }));
   await symlink(outside, path.join(dir, 'system'));
   assert.equal(await readSystemTokensCss(dir), null, 'a linked folder: null');
 });
