@@ -298,13 +298,13 @@ describe('the build refuses, with one sentence and nothing written (playbook B.5
   const rules = SYNTHETIC_DESIGN_RULES;
   const cases: Array<[string, Record<string, string | null>, RegExp]> = [
     ['an over-cap SKILL.md', { 'DESIGN-RULES.md': rules.replace('## 1. Precedence', `${'x'.repeat(BUNDLED_SKILL_TEXT_MAX)}\n\n## 1. Precedence`) }, /^build: the design-chamber skill is \d+ characters; the cap is 20000\. Move detail into a reference doc\.$/],
-    ['a questions doc over its cap', { 'QUESTIONS.md': `# Q\n\n${'q'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /^build: the design-chamber skill's reference\/questions\.md is \d+ characters; the cap is 12000\.$/],
+    ['a questions doc over its cap', { 'QUESTIONS.md': `# Q\n\n${'q'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /^build: the design-chamber skill's reference\/questions\.md is \d+ characters; the cap is 13000\.$/],
     ['an em dash in questions', { 'QUESTIONS.md': '# Q\n\nAsk \u2014 then wait.\n' }, /^build: the design-chamber skill's reference\/questions\.md has an em dash/],
-    ['a ways-out doc over its cap', { 'WAYS-OUT.md': `# Ways out\n\n${'w'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /^build: the design-chamber skill's reference\/ways-out\.md is \d+ characters; the cap is 12000\.$/],
+    ['a ways-out doc over its cap', { 'WAYS-OUT.md': `# Ways out\n\n${'w'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /^build: the design-chamber skill's reference\/ways-out\.md is \d+ characters; the cap is 13000\.$/],
     ['an em dash in ways-out', { 'WAYS-OUT.md': '# Ways out\n\nExport \u2014 then stop.\n' }, /^build: the design-chamber skill's reference\/ways-out\.md has an em dash/],
     ['a missing section 4 heading', { 'DESIGN-RULES.md': rules.replace('## 4. Design best practices', '## 4. Best practices') }, /^build: rules\/DESIGN-RULES\.md has no "## 4\. Design best practices" heading/],
     ['a missing section 7 heading', { 'DESIGN-RULES.md': rules.replace('## 7. Canvas layout', '## 7. Canvas') }, /^build: rules\/DESIGN-RULES\.md has no "## 7\. Canvas layout" heading/],
-    ['an over-cap recipes-make.md', { 'reference/recipes-make.md': `# R\n\n${'r'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /^build: the design-chamber skill's reference\/recipes-make\.md is \d+ characters; the cap is 12000\.$/],
+    ['an over-cap recipes-make.md', { 'reference/recipes-make.md': `# R\n\n${'r'.repeat(SKILL_REFERENCE_DOC_MAX)}\n` }, /^build: the design-chamber skill's reference\/recipes-make\.md is \d+ characters; the cap is 13000\.$/],
     ['an em dash in a type doc', { 'reference/page.md': typeDoc('Page', 'One \u2014 two.\n') }, /^build: the design-chamber skill's reference\/page\.md has an em dash/],
     ['a type doc without its Common mistakes heading', { 'reference/page.md': typeDoc('Page').replace('## Common mistakes', '## Mistakes') }, /^build: the design-chamber skill's reference\/page\.md needs the heading "## Common mistakes" after "## Worked example"\.$/],
     ['a type doc without a title', { 'reference/system.md': typeDoc('System').replace('# System', 'System') }, /^build: the design-chamber skill's reference\/system\.md needs the heading "# <Type name>"\.$/],
