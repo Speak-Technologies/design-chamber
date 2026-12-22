@@ -363,6 +363,20 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   back and are being saved. If the agent changed or removed the same things while the board was
   closed, they are listed with **Use mine** and **Put back**, and the line says some changes
   couldn't be put back. The undo history starts empty after a reload.
+- **Words still being typed survive too.** OpenChamber can take the board away with no warning (the
+  tab closed, another project, a reload, an extension update, quitting), and nothing the board sends
+  from then on arrives. So the words in an open field (a sticky, text, shape, section, connector
+  label, mind map topic, table cell, page name or checklist) go into the draft about every half
+  second while they are typed, and at once when the focus leaves the field. They are not saved to
+  the board, and make no undo step, until the field closes or the board opens again. Escape takes
+  them out again. A field emptied to be typed again keeps the words the board has. A comment not
+  added yet comes back when its card is opened again on the same item; an area's comment doesn't
+  (KI-500). Collapsing the rail or changing its tab keeps the board as it is.
+- **The agent changes an item while its field is open.** A field nothing was typed in never writes: the
+  agent's version stays when it closes. Where something was typed and the board was taken away, the
+  board opens with the agent's version, and the typed words are listed with **Use mine**: they are
+  compared with the item as it was when the field opened. Closing a changed field writes the user's
+  words, one Undo step.
 - **Each view keeps its own draft.** The rail and the page store their unsaved changes separately,
   so one saving never clears the other's. A view that opens takes in every draft of the board it
   finds and clears each one only as it read it. The line it shows says "Changes that were not
@@ -466,7 +480,7 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   change with no file list, so it shows no agent notice.
 - **A board that can't be shown** gets one screen with a plain sentence and the way forward for each state (not
   written yet, can't be read, too large, a link, the read failed); see the page's States table.
-- **Leaving** puts the words of an open field on the board first, so they are in the save it waits for. It waits up
+- **Leaving** puts the words of an open field, and of an open **Edit list** box, on the board first, so they are in the save it waits for. It waits up
   to 4 seconds for the last save and never blocks the user. Whatever is still unsaved when
   the board closes goes out in one last save, so the agent sees it at once (no retry, and not while another save is
   on its way). It also stays in the extension's storage until that save is answered, and anything that did not land

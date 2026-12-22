@@ -29,8 +29,17 @@ type ItemWas = { item: BoardItem; page: string; index: number };
 /** What the things a draft touches were in the file it was made on. null: not there (the user added it). */
 export type DraftWas = { board: Obj | null; pages: [string, PageWas | null][]; items: [string, ItemWas | null][] };
 
+/**
+ * Words still being typed when the draft was written. `was` is what the field's item was when the field OPENED, not in
+ * the file the draft was made on: the agent may have changed it since, and only that shows the two apart.
+ */
+export type DraftTyped = { tx: PendingTx; was: DraftWas };
+
+/** What a view says is being typed: the ops closing its field would make, and the board as it was when the field opened. */
+export type TypedWords = { ops: BoardOp[]; on: BoardFile };
+
 export type BoardDraft =
-  | { writer: string; base: string; txs: PendingTx[]; was: DraftWas }
+  | { writer: string; base: string; txs: PendingTx[]; was: DraftWas; typed: DraftTyped | null }
   /** The unsaved changes were too many to keep: there is nothing to put back, only something to say. `at`: when. */
   | { writer: string; base: string; txs: null; at: number };
 
@@ -103,12 +112,13 @@ export const rebuildBase = (theirs: BoardFile, was: DraftWas): BoardFile => {
 };
 
 /** The draft as storage holds it. */
-export const encodeDraft = (writer: string, base: string, txs: readonly PendingTx[], was: DraftWas): unknown => ({
+export const encodeDraft = (writer: string, base: string, txs: readonly PendingTx[], was: DraftWas, typed: DraftTyped | null = null): unknown => ({
   v: BOARD_DRAFT_VERSION,
   writer,
   base,
   txs: txs.map((tx) => (tx.system === true ? { ops: tx.ops, system: true } : { ops: tx.ops })),
   was,
+  ...(typed === null ? {} : { typed: { ops: typed.tx.ops, was: typed.was } }),
 });
 
 /** What is stored when the unsaved changes are too many to keep. */
@@ -182,7 +192,8 @@ export const decodeDraft = (value: unknown, txId: () => string): BoardDraft | nu
     const at = own(value, 'at');
     return { writer, base, txs: null, at: typeof at === 'number' && Number.isFinite(at) ? at : 0 };
   }
-  if (!Array.isArray(txs) || txs.length === 0 || txs.length > BOARD_DRAFT_TXS_MAX) return null;
+  const words = own(value, 'typed');
+  if (!Array.isArray(txs) || (txs.length === 0 && words === undefined) || txs.length > BOARD_DRAFT_TXS_MAX) return null;
   const out: PendingTx[] = [];
   for (const tx of txs) {
     const checked = isObject(tx) ? parseOps(own(tx, 'ops')) : null;
@@ -192,5 +203,10 @@ export const decodeDraft = (value: unknown, txId: () => string): BoardDraft | nu
     out.push(entry);
   }
   const was = readWas(own(value, 'was'));
-  return was === null ? null : { writer, base, txs: out, was };
+  if (was === null) return null;
+  if (words === undefined) return { writer, base, txs: out, was, typed: null };
+  const typedOps = isObject(words) ? parseOps(own(words, 'ops')) : null;
+  const typedWas = isObject(words) ? readWas(own(words, 'was')) : null;
+  if (typedOps === null || !typedOps.ok || typedWas === null) return null;
+  return { writer, base, txs: out, was, typed: { tx: { id: txId(), ops: typedOps.ops }, was: typedWas } };
 };

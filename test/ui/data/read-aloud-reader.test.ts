@@ -159,6 +159,21 @@ describe('Pause, Resume and Stop', () => {
     assert.equal(reader.state().kind, 'idle');
   });
 
+  test('Start, Stop, Start: the first script arriving late says nothing', async () => {
+    const release: ((script: ScriptItem[]) => void)[] = [];
+    const { v, reader } = harness(() => new Promise((resolve) => release.push(resolve)));
+    reader.start();
+    reader.stop();
+    reader.start();
+    release[0]?.([{ part: null, text: 'Old words.' }]);
+    await tick();
+    assert.equal(v.spoken.length, 0);
+    assert.equal(reader.state().kind, 'loading');
+    release[1]?.([{ part: null, text: 'New words.' }]);
+    await tick();
+    assert.deepEqual(v.spoken.map((u) => u.text), ['New words.']);
+  });
+
   test('a reading started after a Stop is a new one: the old one’s late end is ignored', async () => {
     const { v, reader } = harness(PAGE);
     reader.start();

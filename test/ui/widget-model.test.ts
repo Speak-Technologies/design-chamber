@@ -50,6 +50,10 @@ test('ticking flips one task and keeps what else the agent wrote on it', () => {
   assert.deepEqual(toggleTaskOps(checklist, 9), []);
 });
 
+test('ticking a done task unticks it', () => {
+  assert.deepEqual(toggleTaskOps(checklist, 1), [{ op: 'set', id: 'w', props: { tasks: [{ text: 'Room', done: false, who: 'Ana' }, { text: 'Lunch', done: false }] } }]);
+});
+
 test('the list editor saves one change: empty rows dropped, extra keys kept with their row, nothing when nothing changed', () => {
   const drafts = draftTasks(checklist);
   assert.deepEqual(listOps(checklist, 'Offsite', drafts, 200), []);

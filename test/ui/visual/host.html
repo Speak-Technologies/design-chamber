@@ -118,11 +118,18 @@
           });
           pushSessions();
         },
+        /**
+         * Take the frame out of the page, as OpenChamber does when the tab closes, the project changes, the extension updates
+         * or the app reloads: from that moment nothing the frame sends arrives (its shell, which relays every message, went
+         * with it). What storage already holds stays. `mountFrame` puts a new frame in, as opening the panel again does.
+         */
+        removeFrame: () => { subscriptions.clear(); g.remove(); g = null; },
+        mountFrame: () => mountFrame(),
         /** Forget a session, as when the chat was deleted. */
         removeSession: (sessionId) => { sessions.delete(sessionId); pushSessions(); },
       };
-      const g = document.getElementById('g');
-      const send = (message) => g.contentWindow.postMessage({ channel: 'openchamber.sdk', v: 1, ...message }, '*');
+      let g = document.getElementById('g');
+      const send = (message) => g?.contentWindow.postMessage({ channel: 'openchamber.sdk', v: 1, ...message }, '*');
       const ready = () => ({
         theme: { mode, tokens: { ...THEMES[mode], font: FONT, mono: MONO, radius: '0.5625rem' } },
         // ?locale=de-DE: the host's locale (the data window plans numbers and dates in it); en-US by default.
@@ -152,7 +159,7 @@
         }
       }
       window.addEventListener('message', (event) => {
-        if (event.source !== g.contentWindow) return;
+        if (g === null || event.source !== g.contentWindow) return;
         const m = event.data;
         if (!m || m.channel !== 'openchamber.sdk') return;
         if (m.type === 'hello') { sendReady(); return; }
@@ -221,7 +228,15 @@
       if (surface === 'status') g.style.height = '120px';
       if (surface === 'block') g.style.height = `${BLOCK_HEIGHTS[(block && block.name) || ''] || 232}px`;
       const ENTRIES = { panel: '/panel/index.html', page: '/panel/index.html', status: '/status/index.html', block: '/blocks/index.html', attach: '/attach/index.html' };
-      g.src = (params.get('entry') === 'probe' ? '/probe/index.html' : ENTRIES[surface] || '/panel/index.html') + location.search;
+      const frameSrc = (params.get('entry') === 'probe' ? '/probe/index.html' : ENTRIES[surface] || '/panel/index.html') + location.search;
+      g.src = frameSrc;
+      function mountFrame() {
+        g = document.createElement('iframe');
+        g.id = 'g';
+        g.title = 'guest';
+        g.src = frameSrc;
+        document.body.prepend(g);
+      }
     </script>
   </body>
 </html>

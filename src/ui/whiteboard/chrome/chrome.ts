@@ -7,6 +7,7 @@ import { h } from '../../components/dom.ts';
 import { mountEmptyHint, mountLoadingVeil, type EmptyExtra } from './board-states.ts';
 import { mountFormatRow } from './format-row.ts';
 import { mountNoticesBand } from './notices-band.ts';
+import type { TypedName } from './page-model.ts';
 import { mountPageStrip } from './page-strip.ts';
 import { mountPinsLayer } from './pins-layer.ts';
 import { DEFAULT_PALETTES, type ChromeActions, type ChromeState, type PinHost } from './port.ts';
@@ -37,6 +38,8 @@ export type BoardChrome = {
   formatControls: () => HTMLElement[];
   /** Put an organising part's element (the Pages button) right after the page strip, or take it out with null. */
   setPagesEl: (el: HTMLElement | null) => void;
+  /** The page name being typed in the strip, if any. */
+  typedName: () => TypedName | null;
   dispose: () => void;
 };
 
@@ -135,6 +138,7 @@ export const mountBoardChrome = (options: BoardChromeOptions): BoardChrome => {
       pagesExtra = extra;
       if (extra !== null) pages.el.after(extra);
     },
+    typedName: () => pages.typedName(),
     dispose: () => {
       observer?.disconnect();
       for (const part of parts) if ('dispose' in part) part.dispose();

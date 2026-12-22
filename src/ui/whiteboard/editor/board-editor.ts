@@ -16,6 +16,7 @@ import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
 import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
+import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
 import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
 import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
@@ -108,6 +109,8 @@ export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promis
 
 /** How long leaving waits for the last save before it goes anyway (the unsaved changes stay in the draft). */
 const LEAVE_WAIT_MS = 4000;
+/** How far behind the typing its copy in the draft may be: what a frame taken away can lose. */
+const KEEP_TYPED_MS = 500;
 /** A sentence of the editor's own (a refused paste, a cap) stays this long. */
 const SAY_MS = 8000;
 /** A double click on a template card: its second press must not open what the first one added. */
@@ -125,7 +128,7 @@ const gridOf = (board: BoardFile | null): BoardGrid => {
   return grid === 'dots' || grid === 'lines' || grid === 'none' ? grid : 'dots';
 };
 
-/** The host's extension storage as the doc's draft store (one value per view; the host caps a value at 64 KiB). */
+/** The host's extension storage for words not saved yet: the doc's drafts and the comment cards' (the host caps a value at 64 KiB). */
 const hostDrafts = (): DocDraftStore => {
   const storage = guestHost.client.storage;
   return {
@@ -172,7 +175,18 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const main = h('div', { class: 'dc-wb-frame-main' }, stage, dock);
 
   // ---------------------------------------------------------------- doc and view
-  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null });
+  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null, typed: () => typedWords() });
+  /** The words in the open field (one at a time holds the focus): the text field, a table's cell, a checklist, a page's name. */
+  const typedWords = (): TypedWords | null => {
+    const board = doc.state().board;
+    if (!live() || board === null) return null;
+    const words = tools.editor.typed() ?? tools.table.typed() ?? widgets?.typed() ?? null;
+    const name = words === null ? (chrome.typedName() ?? organise?.typedName() ?? null) : null;
+    if (name === null) return words;
+    // The board now is the board the field opened on, as far as names go: a page renamed by someone else closes the field.
+    const ops = renamePageOps(board, name.id, name.title);
+    return ops.length === 0 ? null : { ops, on: board };
+  };
 
   let pageId: string | null = null;
   let shown: { page: BoardPage; readOnly: boolean; grid: BoardGrid } | null = null;
@@ -367,6 +381,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   const tools = createBoardTools({
     view,
+    board: () => doc.state().board,
     commit,
     taken,
     gridOn: () => gridOf(doc.state().board) !== 'none',
@@ -431,6 +446,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   widgets = createWidgets({
     view,
+    board: () => doc.state().board,
     slug,
     find: (id) => doc.state().board?.pages.flatMap((entry) => entry.items).find((item) => item.id === id),
     commit,
@@ -1094,6 +1110,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     selectPage,
     openPanel: openCommentsPanel,
     link,
+    storage: mode === 'edit' ? hostDrafts() : null,
     say,
     changes: (listener) => feed.subscribe(listener),
     onChange: (list) => {
@@ -1345,12 +1362,44 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (outcome.ok && result.cut === true) say(TEXT_CUT, 'warning');
   };
 
-  // The frame goes away with no Back (the rail closed, the app quit): no dispose runs, so the open field's words go on
-  // the board now; the doc keeps them in its draft, merged and saved the next time the board opens.
-  scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
-    if (disposed) return;
+  /** Every open field closes now and its words go on the board. A leave takes no focus away, so none closes by itself. */
+  const settleTyping = (): void => {
+    // A paste still waiting for its menu goes on the board too.
     diagrams.settle();
+    // A checklist saves when its box closes.
+    widgets?.settle();
     if (tools.editor.isOpen()) tools.editor.close('commit');
+    // What is left is a cell or a page's name: they save when they lose the focus.
+    const field = root.ownerDocument.activeElement;
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur();
+  };
+
+  // OpenChamber takes the frame away with no word to it (the tab closed, another project, a reload, quitting): nothing
+  // sent from then on arrives, `pagehide` included. So what is being typed is kept in the draft while it is typed.
+  let keepTimer: ReturnType<typeof setTimeout> | null = null;
+  const keepTyped = (): void => {
+    if (keepTimer !== null) {
+      clearTimeout(keepTimer);
+      timers.delete(keepTimer);
+      keepTimer = null;
+    }
+    doc.keepTyped();
+    comments?.keepTyped();
+  };
+  for (const kind of ['input', 'keydown', 'click'] as const) {
+    scope.listen(root.ownerDocument, kind, () => {
+      if (disposed || keepTimer !== null) return;
+      keepTimer = setTimeout(keepTyped, KEEP_TYPED_MS);
+      timers.add(keepTimer);
+    }, { capture: true });
+  }
+  // The focus leaves the field (a press elsewhere in OpenChamber, which may take the frame away next): at once.
+  scope.listen(root.ownerDocument, 'focusout', () => {
+    if (!disposed) keepTyped();
+  }, { capture: true });
+
+  scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
+    if (!disposed) settleTyping();
   });
 
   /** A paste from another board that shows its files: copy them in, point the items at the copies, then paste. */
@@ -1418,11 +1467,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   return {
     parts: { view, tools, doc, media, insert, crop },
     beforeLeave: async () => {
-      // A paste still waiting for its menu goes on the board now, so it is saved with the rest.
-      diagrams.settle();
-      // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
-      // take the focus from the field, so it never closed by itself).
-      if (tools.editor.isOpen()) tools.editor.close('commit');
+      // First, so the wait for the last save below includes these words.
+      settleTyping();
       // Words typed into items the agent removed live only in this view: they go back on the board before it closes.
       if (mode === 'edit' && putBacks.size > 0) {
         let back = 0;
@@ -1451,7 +1497,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     dispose: () => {
       if (disposed) return;
-      // First, while the board is still whole: a waiting menu keeps its words.
+      // First, while the board is still whole.
+      settleTyping();
       diagrams.dispose();
       disposed = true;
       for (const timer of timers) clearTimeout(timer);
@@ -1478,6 +1525,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       tools.dispose();
       view.dispose();
       notices.dispose();
+      // Words given up a moment ago are not left behind in the draft.
+      doc.keepTyped();
       doc.dispose();
       shell.remove();
     },

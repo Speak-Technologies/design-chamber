@@ -10,7 +10,7 @@
 // table are the table controller's (table.ts, W2). Draw, Eraser and Stickers are here too (W3: draw.ts, eraser.ts,
 // stickers.ts); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
 
-import type { BoardConnectorRoute, BoardItem, BoardOp, BoardWidgetKind } from '../../../shared/board/schema.ts';
+import type { BoardConnectorRoute, BoardFile, BoardItem, BoardOp, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { DEFAULT_DRAW, withDraw, type DrawState } from '../../model/board/draw-model.ts';
 import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
 import { stickerTiles } from '../../model/board/sticker-model.ts';
@@ -56,6 +56,8 @@ export type BoardToolsDeps = {
   /** Whether the grid is on (new boxes snap to it). Default: on. */
   gridOn?: () => boolean;
   readOnly?: () => boolean;
+  /** The whole board now: words being typed are kept with the board their field opened on. */
+  board?: () => BoardFile | null;
   /** Where a table's Cell colour box is mounted (the app root). */
   popupHost?: () => HTMLElement;
   /** A double-click on a picture: crop it (W2). */
@@ -198,6 +200,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
 
   const editor = createTextEditor({
     view,
+    ...(deps.board ? { board: deps.board } : {}),
     commit: (ops, label) => deps.commit(ops, label),
     look: () => sceneLook(),
     ...(deps.announce ? { announce: deps.announce } : {}),
@@ -308,6 +311,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
 
   const table = createTableController({
     host,
+    ...(deps.board ? { board: deps.board } : {}),
     say: (text, tone) => deps.say?.(text, tone),
     ...(deps.announce ? { announce: deps.announce } : {}),
     ...(deps.onTableGone ? { onGone: deps.onTableGone } : {}),

@@ -3,6 +3,7 @@
 //   look     the widgets on the board; the poll is a placeholder
 //   counter  the counter's Count in and Colour menus from the selection's toolbar; a note dragged out of the section
 //   list     a click on a row ticks it (saved), a drag from a row moves the widget instead; Edit list: rename, add, tick
+//   leave    words typed in Edit list are on the board after pagehide, and after leaving with no pointer press
 //   timer    Start counts down, Pause and Resume, Reset; the countdown is not in the file; Enter does it too
 //   insert   Insert, Counter / Checklist / Timer
 //   rail     320 and 480 px
@@ -136,6 +137,27 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
   const done = async (p, id) => (await fileItem(p, id))?.tasks?.map((task) => (task.done === true ? 'x' : '-')).join('') ?? '';
   const covered = (p, point) => p.guest(`const c = doc.querySelector('.dc-wb-present-cover').getBoundingClientRect(); return !(${point.x} >= c.left && ${point.x} <= c.right && ${point.y} >= c.top && ${point.y} <= c.bottom)`);
   const row = (p, id, n) => at(p, id, 150, 52 + n * 44 + 22);
+
+  if (part('leave')) {
+    // The list saves when its box closes, and neither of these presses anywhere, which is what would close it.
+    const ways = [
+      ['pagehide', 'win.dispatchEvent(new win.PageTransitionEvent("pagehide"))'],
+      ['Back to the library', '[...doc.querySelectorAll(".dc-wb-bar button")].find((b) => b.textContent.trim() === "Library").click()'],
+    ];
+    for (const [way, go] of ways) {
+      const p = await open('page', 1400, 900, 'dark', `widgets leave by ${way}`);
+      await fit(p, 1400, 900, 1);
+      await p.guest(`${ED}.view.setSelection(['w_list']); return true`);
+      await p.click('[data-key="widget-list"]', { wait: 350 });
+      const words = 'Typed just before leaving';
+      await p.type('.dc-pop input[aria-label="Item 2"]', words);
+      check((await fileItem(p, 'w_list'))?.tasks?.[1]?.text === 'Send the invites', `${way}: nothing is saved while the list is open`);
+      await p.guest(`${go}; return true`);
+      await checkSoon(async () => (await fileItem(p, 'w_list'))?.tasks?.[1]?.text === words, `${way}: the typed words are on the board`);
+      check((await p.guest('return !doc.querySelector(".dc-pop")')) === true, `${way}: and the list is closed`);
+      await p.close();
+    }
+  }
 
   for (const theme of ['dark', 'light']) {
     const p = await open('page', 1400, 900, theme, `widgets page ${theme}`);

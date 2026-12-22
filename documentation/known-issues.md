@@ -2223,6 +2223,33 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/data/scene/format.ts`, give `datesWithoutYear` a form for a `datetime` with no bucket ("Dec 1, 09:30" when all fall in one year, the time alone when all fall on one day), and let `shapeOf` in `charts.ts` use it for rows that would be cut. No two labels may read the same. Test in `test/shared/data/scene/bar-rows.test.ts`: 12 times at 240, 330 and 700 px, no "…". Run the four gates.
 
+### KI-500: What is typed in the last half second, and in the boxes with their own button, is lost when OpenChamber takes the whiteboard away
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`KEEP_TYPED_MS`, `keepTyped`) · owner: ui-ux-developer
+**What:** when the tab is closed by keyboard, the project changes, OpenChamber reloads or quits, the frame is removed at once: a message sent from `pagehide` never arrives, and the sandbox has no storage of its own. Words are copied out every 500 ms, so the last half second can be missing. The ask box, a comment on an area, Alt text, the link box, the diagram box and the Rename board dialog are not copied at all.
+**Who:** someone typing at the moment the app goes away · **Seen:** visible: the words are not there after reopening
+**Happens:** only with the focus still in the field; a click elsewhere in OpenChamber copies the words first · uncommon · **Effect:** a few letters, or one short text in one of those boxes, typed again
+**Why not fixed now:** the browser gives the frame no way to save once it is removed; those boxes save only with their own button
+**Fix prompt:**
+> The half second needs the host: ask OpenChamber for a "closing" message that waits for an answer before it removes an extension's frame, then call `settleTyping` and `doc.flush()` on it. For the ask box, keep its text per board through the same storage the comment cards use (`storedDrafts` in `src/ui/model/comment-drafts.ts`). For an area's comment, reopen its card from the stored key when the board opens, since no press can hit the same rectangle again. Extend `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-501: Escape while renaming a page in the Pages panel keeps the new name and closes the panel
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/pages-bar.ts` (`guardKey`), `src/ui/components/kit.ts` (`openPopover`) · owner: ui-ux-developer
+**What:** the panel's own Escape runs before the name field's. It closes the panel, the field loses the focus and saves. In the page strip Escape drops the name.
+**Who:** someone who starts renaming and changes their mind · **Seen:** visible: the page has the new name
+**Happens:** every time on the full page · **Effect:** Undo brings the old name back
+**Why not fixed now:** it was so before; found while checking that typed words are not lost
+**Fix prompt:**
+> In `guardKey` (`src/ui/whiteboard/pages-bar.ts`, a capture listener on the window that runs before the popover's) handle Escape when the target is `.dc-pg-rename`: stop the event and cancel the rename through a new `cancelRename` on the tree handle, leaving the panel open with the row focused. Then give the Pages panel field `drops: true` in `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check`.
+
+### KI-502: Opening a board for editing in a second window while the first is being typed in puts the half-typed words on the board
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`readDrafts`) · owner: backend-developer
+**What:** a view that opens takes in every draft of the board, and cannot tell a view that is gone from one still open. A draft now also holds words still being typed.
+**Who:** someone editing one board in two windows · **Seen:** visible: part of a sentence appears before it is finished
+**Happens:** the second window opens the board while a field is open in the first; the rail only looks and never does this · rare · **Effect:** closing the field in the first window writes the whole text; dropping it with Escape leaves the half-typed words, and Undo in the second window does not take them back
+**Why not fixed now:** the same was true of unsaved changes, which land a second later anyway
+**Fix prompt:**
+> Put the time in a draft that holds typed words and let `readDrafts` leave a draft alone while it is younger than a few seconds and its view is still writing it (read it again after that time and take it in only if it has not changed). Keep `BOARD_DRAFT_VERSION` readable both ways. Tests beside `two-drafts.test.ts`. Run `npm run check`.
+
 ### KI-520 — Copy and paste before a board page's first edit puts the copy below the view
 🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/clipboard.ts:135` `copyItems` · owner: backend-developer
 **What:** an item the agent wrote without a position is copied without one, so the paste can't put it at the pointer or beside the original. It is placed like a new item, under everything on the page.
@@ -2258,3 +2285,57 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** placed items never move by themselves, so the cure is a product decision
 **Fix prompt:**
 > Architect first: choose between leaving more room under a mind map when places are first saved, and a "Make room" offer that moves what is below as one undo step after the user agrees. Never move placed items without asking. Write the choice into AD-6 of `documentation/specs/phase-4-whiteboard-technical.md`, then build it. Test: a map with a section under it takes 10 more topics; with the choice built nothing overlaps, or the offer appears and one Undo puts everything back. Run the four gates and scenario `whiteboard-mindmap`.
+
+### KI-530: Typed words are written to an item the agent locked while its field was open
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/widgets/widgets.ts` (`listTyped`), `src/ui/whiteboard/text-editor/text-editor.ts` (`typed`) · owner: ui-ux-developer
+**What:** a locked item can't be opened for typing, but the lock is only checked when the field opens. When the agent locks the item after that, the words still go into the draft, and they are on the item once the board opens again.
+**Who:** someone typing in an item at the moment the agent locks it · **Seen:** visible: a locked item has new words
+**Happens:** the agent locks the item while its field is open, and the board is then taken away before the field closes · rare · **Effect:** the text of a locked item changes; Undo is empty after a reopen, so it is typed back by hand
+**Why not fixed now:** rare, and no words are lost; found in the review of the words kept while typing
+**Fix prompt:**
+> Decide one rule for an item locked while its field is open, for closing the field and for the draft alike: keep the words but list them with Use mine instead of writing them. In `restoreDrafts` (`src/guest/whiteboard/doc.ts`) treat a typed change to an item that is locked in the file, and was not when the field opened (`typed.was`), as a clash. Tests in `test/guest/whiteboard/sync.test.ts` and the `rewritten` part of `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check`.
+
+### KI-531: A saved comment edit can be stored again as an unsaved draft
+🟣 Minor · found 2026-12-22 · `src/ui/wall/comment-ui.ts:280` (`draft`) · owner: ui-ux-developer
+**What:** an open comment card says it has unsaved words when its text differs from the comment's text as the card opened. After Save the card stays open and the text still differs from that, so the saved words are kept again as a draft, on a whiteboard in storage too.
+**Who:** someone who edits a comment and saves it · **Seen:** visible only when the comment is changed elsewhere later: its card then shows the older words
+**Happens:** Save on an edited comment, then the card closes or the focus moves · common, but it shows rarely · **Effect:** the card offers old words as if they were unsaved; nothing is written until Save is pressed
+**Why not fixed now:** older than this change in memory; found in the review of the words kept while typing
+**Fix prompt:**
+> In `createThread` (`src/ui/wall/comment-ui.ts`) keep the last saved text in a variable that starts as `comment.body` and is set after `onSave` (and the save inside `onSend`) succeeds, and use it wherever `comment.body` is compared: `draft()`, the Save button's state and the Enter key. Extend the comment part of `test/ui/visual/scenarios/whiteboard-leaving.mjs`: edit, Save, and no `board-comment-drafts:` key is left in the host's storage. Run `npm run check`.
+
+### KI-532: Words being typed in a very large table are dropped without a word if the board is taken away
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`draftOf`, `writeDraft`) · owner: backend-developer
+**What:** words still in an open field go into the draft only while the whole draft fits the storage limit. When they push it over, the draft is written without them, or not at all when nothing else is unsaved, and nothing says so.
+**Who:** someone typing in a very large table as the app closes or reloads · **Seen:** visible: the words are not there after reopening
+**Happens:** the draft with the typed words is over 60,000 bytes · rare · **Effect:** what was typed in that field is typed again
+**Why not fixed now:** rare; found while checking the words kept while typing
+**Fix prompt:**
+> In `writeDraft` (`src/guest/whiteboard/doc.ts`), when the typed words don't fit, store the item's id and the words as plain text (cut to a safe length), and have `restoreDrafts` list them in a notice so they can be copied back. Keep `BOARD_DRAFT_VERSION` readable both ways. Tests beside `test/guest/whiteboard/two-drafts.test.ts`. Run `npm run check`.
+
+### KI-533: Put back can miss the last words typed when the agent removed the item
+🟣 Minor · found 2026-12-22 · `src/guest/whiteboard/doc.ts` (`restoreDrafts`, `mine ??=`) · owner: backend-developer
+**What:** after a reopen, the board that Use mine and Put back read from is built from the first part of the drafts that clashed. An unsaved change and the words typed after it are two parts, so the later words can be left out.
+**Who:** someone whose unsaved item the agent removed before the board was reopened · **Seen:** visible: the item comes back with older words
+**Happens:** an item has an unsaved change and typed words on top of it, or two drafts clash · rare · **Effect:** the last words are typed again
+**Why not fixed now:** rare; found in the QA of the drafts work
+**Fix prompt:**
+> In `restoreDrafts` (`src/guest/whiteboard/doc.ts`) build `mine` from every clashing part in order, not only the first, and keep one clash per item and field. Test in `test/guest/whiteboard/two-drafts.test.ts`: change an item's text, type more in it, remove it in the file, reopen and use Put back; the typed words are there. Run `npm run check`.
+
+### KI-534: Words waiting in a "removed while you were editing" notice are lost if the board is taken away
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`putBacks`) · owner: ui-ux-developer
+**What:** the words held for Put back live only in the open view. Leaving the board puts them back first, but when OpenChamber removes the frame there is no chance to.
+**Who:** someone who has such a notice open when the app closes, reloads or changes project · **Seen:** visible: the notice and its words are gone
+**Happens:** the agent removed an item while it was typed in, and the notice was not answered · rare · **Effect:** the words are typed again
+**Why not fixed now:** rare; it needs its own stored form
+**Fix prompt:**
+> In `src/ui/whiteboard/editor/board-editor.ts` keep the `putBacks` entries in extension storage, one key per board (under the 64 KiB value cap), written when an entry is added or leaves, and show them again when the board opens. Extend `test/ui/visual/scenarios/whiteboard-leaving.mjs`: remove the item while typing, remove the frame, reopen, and the notice is there. Run `npm run check` and `npm run guest-check`.
+
+### KI-535: Dragging the minimap's view frame drops frames on a very full canvas
+🟣 Minor · found 2026-12-22 · `src/ui/wall/notes-layer.ts` · owner: ui-ux-developer
+**What:** with 80 boards and 500 notes, dragging the view frame on the minimap has a p95 frame time of about 33 ms, over the 20 ms gate in `free-canvas-perf`.
+**Who:** someone with a canvas full of notes · **Seen:** visible: the drag stutters
+**Happens:** a canvas near the note cap · edge case · **Effect:** less smooth panning; nothing is lost
+**Why not fixed now:** only at sizes near the cap
+**Fix prompt:**
+> Either stop drawing notes that are off screen in `src/ui/wall/notes-layer.ts`, or put `content-visibility: auto` on an inner element of each note, not the note itself, so its chips and handles are not clipped. Check with `node test/ui/visual/shoot.mjs free-canvas-perf --out <folder>` and the other `free-canvas` scenarios. Run `npm run check`.

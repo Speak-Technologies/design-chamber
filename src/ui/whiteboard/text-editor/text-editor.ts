@@ -17,7 +17,8 @@ import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import { boardFontStack } from '../../../shared/board/fonts/faces.ts';
 import { indentBlocks, markdownShortcut, runsToPlain, setLink, toggleBlock, toggleMark, type RichMark } from '../../../shared/board/rich-text.ts';
 import type { SceneLook } from '../../../shared/board/scene/build.ts';
-import type { BoardFont, BoardItem, BoardOp, BoardProps, BoardRichBlockType, BoardTextSize, RichText } from '../../../shared/board/schema.ts';
+import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
+import type { BoardFile, BoardFont, BoardItem, BoardOp, BoardProps, BoardRichBlockType, BoardTextSize, RichText } from '../../../shared/board/schema.ts';
 import type { JsonValue } from '../../../shared/types.ts';
 import type { Box, Point } from '../../model/board/geometry.ts';
 import { roundUnit } from '../../model/board/geometry.ts';
@@ -32,8 +33,8 @@ export type EditTarget =
   | { kind: 'item'; id: string }
   /** A connector's label, edited where it sits on the line. */
   | { kind: 'label'; id: string; at: Point }
-  /** A text item that exists only once something is typed (the Text tool). `width` is fixed when it was dragged. */
-  | { kind: 'new-text'; at: Point; width: number | null; style: { size: BoardTextSize | null; font: BoardFont | null; color: string | null }; create: (text: RichText, box: Box) => void }
+  /** A text item that exists only once something is typed (the Text tool). `width` is fixed when it was dragged. `ops`: what `create` would commit. */
+  | { kind: 'new-text'; at: Point; width: number | null; style: { size: BoardTextSize | null; font: BoardFont | null; color: string | null }; create: (text: RichText, box: Box) => void; ops: (text: RichText, box: Box) => BoardOp[] }
   /**
    * A mind map's topic (`id` is the map's): the map says where the field goes for what is typed (`box`, null once the
    * topic is gone), what saving it is (`save`), and may take a key first (`key`, true when used: Enter adds a sibling).
@@ -69,6 +70,8 @@ export type KeptWords = (item: BoardItem) => BoardOp[];
 
 export type TextEditorDeps = {
   view: BoardView;
+  /** The board now, for `typed`. */
+  board?: () => BoardFile | null;
   /** One transaction (one undo step). */
   commit: (ops: BoardOp[], label: string) => void;
   /** The board's look as the view draws it now (sizes, padding, ink). */
@@ -93,6 +96,8 @@ export type TextEditor = {
   open: (target: EditTarget, options?: OpenOptions) => void;
   close: (reason?: 'commit' | 'cancel') => void;
   isOpen: () => boolean;
+  /** The words typed so far, as closing the field would save them; null when there are none, or the field was emptied. */
+  typed: () => TypedWords | null;
   /** The item being edited (null for a new text not made yet, or when closed). */
   editingId: () => string | null;
   /** The field, while open (tests and the a11y tree). */
@@ -140,7 +145,11 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     rich: boolean;
     /** The value being typed: rich text, or a plain line (title, label). */
     value: RichText;
+    /** The value the field opened with. */
     original: RichText;
+    /** The board and the item as the field opened on them: what was typed is told apart from what the agent did since. */
+    on: BoardFile | null;
+    was: BoardItem | undefined;
     root: HTMLElement;
     mirror: HTMLElement;
     input: HTMLTextAreaElement;
@@ -749,6 +758,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       rich,
       value,
       original: value,
+      on: deps.board?.() ?? null,
+      was: id === null ? undefined : view.item(id),
       root,
       mirror,
       input,
@@ -867,16 +878,15 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     if (!revealField(s)) clearKeyboard(s);
   };
 
-  /** The operations that save what was typed, or none when nothing changed. */
-  const opsFor = (s: Session): { ops: BoardOp[]; label: string } => {
+  /** The operations that save what was typed into `item`, or none when nothing was: the agent may have changed the item since. */
+  const opsFor = (s: Session, item = s.id === null ? undefined : view.item(s.id)): { ops: BoardOp[]; label: string } => {
     const t = s.target;
     if (t.kind === 'new-text') return { ops: [], label: '' };
     if (t.kind === 'topic') {
       const typed = capText(s.value).text;
       return JSON.stringify(typed) === JSON.stringify(s.original) ? { ops: [], label: '' } : t.save(typed);
     }
-    const item = view.item(t.id);
-    if (item === undefined) return { ops: [], label: '' };
+    if (item === undefined || JSON.stringify(s.value) === JSON.stringify(s.original)) return { ops: [], label: '' };
     if (t.kind === 'label' || !s.rich) {
       const next = capLine(String(s.value), BOARD_TITLE_MAX).text.trim();
       const key = t.kind === 'label' ? 'label' : 'title';
@@ -885,7 +895,6 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       return { ops: [{ op: 'set', id: t.id, props: { [key]: next === '' ? null : next } }], label: t.kind === 'label' ? 'Edit label' : 'Rename section' };
     }
     const value = capText(s.value).text;
-    if (JSON.stringify(value) === JSON.stringify(s.original) && JSON.stringify(richOf(item.text)) === JSON.stringify(s.original)) return { ops: [], label: '' };
     if (isBlank(value) && item.type === 'text') return { ops: [{ op: 'remove', id: t.id }], label: 'Delete text' };
     const props: BoardProps = { text: isBlank(value) ? null : (value as JsonValue), by: 'user' };
     if (item.type === 'text') {
@@ -894,6 +903,26 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       if (s.edit.grow === 'right') props.w = roundUnit(s.measured.w);
     }
     return { ops: [{ op: 'set', id: t.id, props }], label: 'Edit text' };
+  };
+
+  const madeBox = (s: Session): Box => ({ x: roundUnit(s.edit.box.x), y: roundUnit(s.edit.box.y), w: roundUnit(s.measured.w), h: roundUnit(s.measured.h) });
+
+  const typed = (): TypedWords | null => {
+    const s = session;
+    if (s === null || s.on === null) return null;
+    const ops = typedOps(s);
+    return ops.length === 0 ? null : { ops, on: s.on };
+  };
+
+  const typedOps = (s: Session): BoardOp[] => {
+    const t = s.target;
+    // Emptied to type it again, most likely: a frame taken away now must not cost the words that were there.
+    if (s.input.value.trim() === '') return [];
+    if (t.kind === 'new-text') return t.ops(capText(s.value).text, madeBox(s));
+    if (t.kind !== 'topic') return opsFor(s, s.was).ops;
+    // Not `save`, which speaks up when the topic is gone.
+    const value = capText(s.value).text;
+    return s.was === undefined || JSON.stringify(value) === JSON.stringify(s.original) ? [] : (t.keep?.(value, s.was) ?? []);
   };
 
   const finish = (reason: CloseReason, refocus = true): void => {
@@ -911,7 +940,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
       if (s.target.kind === 'new-text') {
         const value = capText(s.value).text;
         if (!isBlank(value)) {
-          s.target.create(value, { x: roundUnit(s.edit.box.x), y: roundUnit(s.edit.box.y), w: roundUnit(s.measured.w), h: roundUnit(s.measured.h) });
+          s.target.create(value, madeBox(s));
         }
       } else {
         const { ops, label } = opsFor(s);
@@ -961,6 +990,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     open,
     close: (reason = 'commit') => finish(reason),
     isOpen: () => session !== null,
+    typed,
     editingId: () => session?.id ?? null,
     input: () => session?.input ?? null,
     dispose: () => {

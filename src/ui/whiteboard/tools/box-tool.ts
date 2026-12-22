@@ -5,10 +5,11 @@
 // title, a text is typed first and made only when it has words.
 
 import { SNAP_PX } from '../../model/board/snap.ts';
-import { clickBox, DRAG_START_PX, dragBox, newItemOps, type CreateKind } from '../../model/board/tools/create.ts';
+import { clickBox, DRAG_START_PX, dragBox, newItemOps, type CreateKind, type NewItem } from '../../model/board/tools/create.ts';
 import type { Box, Point } from '../../model/board/geometry.ts';
 import { roundUnit } from '../../model/board/geometry.ts';
 import type { SnapGuide } from '../../model/board/snap.ts';
+import type { RichText } from '../../../shared/board/schema.ts';
 import type { ShapeChoice } from '../chrome/port.ts';
 import type { BoardPointer, BoardTool, BoardView } from '../render/board-view-types.ts';
 import { shapeGeometry } from '../../../shared/board/scene/shapes.ts';
@@ -49,15 +50,19 @@ export const createBoxTool = (kind: CreateKind, host: ToolHost, shape: () => Sha
       // A text exists once it has words: the editor opens at the point, and typing makes the item.
       const style = host.style().text;
       host.done();
+      const words = (text: RichText, measured: Box): NewItem | null => {
+        const current = view.page();
+        return current === null ? null : newItemOps({ kind: 'text', page: current, box: measured, dragged, style: host.style(), items: host.items(), taken: host.taken, text });
+      };
       host.editor.open({
         kind: 'new-text',
         at: dragged ? { x: box.x, y: box.y } : { x: roundUnit(at.x), y: roundUnit(at.y) },
         width: dragged ? box.w : null,
         style: { size: style.size, font: style.font, color: style.color },
+        ops: (text, measured) => words(text, measured)?.ops ?? [],
         create: (text, measured) => {
-          const current = view.page();
-          if (current === null) return;
-          const made = newItemOps({ kind: 'text', page: current, box: measured, dragged, style: host.style(), items: host.items(), taken: host.taken, text });
+          const made = words(text, measured);
+          if (made === null) return;
           host.commit(made.ops, LABELS.text);
           host.made(made.id, 'select');
         },
