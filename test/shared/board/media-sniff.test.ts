@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { BOARD_MEDIA_MIME, bytesSource, isSvgPicture, mediaSentences, sniffMedia, type MediaSniff } from '../../../src/shared/board/media-sniff.ts';
+import { BOARD_ANIMATED_PIXELS_MAX, BOARD_PICTURE_PIXELS_MAX } from '../../../src/shared/limits.ts';
+import { GIF_FRAMES_MAX } from '../../../src/shared/media-sniff.ts';
+import { bytes } from '../../helpers/media-bytes.ts';
 import { avif, gif, heic, jpeg, mp4, png, sizedSource, svg, webm, webpVp8l, webpVp8x } from './media-fixtures.ts';
 
 const sniff = (bytes: Uint8Array, name = 'file.bin'): Promise<MediaSniff> => sniffMedia(bytesSource(bytes), name);
@@ -136,4 +139,112 @@ test('the box walk is bounded: 3,000 empty boxes answer, they do not hang', asyn
   const filler = Array.from({ length: 3000 }, () => [0, 0, 0, 8, 0x66, 0x72, 0x65, 0x65]).flat();
   const answer = await sniff(new Uint8Array([...head, ...filler]), 'many.mp4');
   assert.equal(answer.ok, false);
+});
+
+// A GIF built block by block: `screen` its logical screen, then each block in order (as test/shared/media-sniff.test.ts).
+const le = (n: number): number[] => [n & 255, (n >>> 8) & 255];
+const frame = (left: number, top: number, width: number, height: number, local = 0): number[] => [
+  0x2c,
+  ...le(left),
+  ...le(top),
+  ...le(width),
+  ...le(height),
+  local,
+  ...(local & 0x80 ? new Array<number>(3 * 2 ** ((local & 7) + 1)).fill(0) : []),
+  2,
+  1,
+  0,
+  0,
+];
+const ext = (label: number, ...data: number[]): number[] => [0x21, label, data.length, ...data, 0];
+const gifOf = (width: number, height: number, ...blocks: number[][]): Uint8Array => bytes('GIF89a', le(width), le(height), [0, 0, 0], ...blocks, [0x3b]);
+
+/** A small seeded generator (mulberry32), so a failing fuzz case can be found again. */
+const seeded = (seed: number): (() => number) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+};
+
+test('GIF: a frame larger than the screen bounds the size, wherever it is', async () => {
+  assert.equal(await refused(gifOf(1, 1, frame(0, 0, 0xffff, 0xffff)), 'x.gif'), mediaSentences.pixels('x.gif', 65_535, 65_535));
+  // Pushed past the cap by its offset.
+  assert.equal(await refused(gifOf(1, 1, frame(60_000, 0, 500, 1_000)), 'x.gif'), mediaSentences.pixels('x.gif', 60_500, 1_000));
+  // A later frame, after an extension and a frame with a local colour table: a moving picture, so the 8 MP cap.
+  const later = gifOf(1, 1, ext(0xf9, 4, 0, 0, 0), frame(0, 0, 1, 1, 0x81), frame(0, 0, 9_000, 9_000));
+  assert.equal(await refused(later, 'x.gif'), mediaSentences.animatedPixels('x.gif', 9_000, 9_000));
+  const fine = await facts(gifOf(1, 1, frame(0, 0, 1, 1), frame(10, 20, 300, 200)), 'x.gif');
+  assert.deepEqual([fine.width, fine.height, fine.animated], [310, 220, true]);
+  assert.equal((await facts(gifOf(640, 480, frame(0, 0, 10, 10)), 'y.gif')).width, 640);
+});
+
+test('GIF: a file the walk cannot follow is refused', async () => {
+  const good = gifOf(4, 4, frame(0, 0, 4, 4));
+  await facts(good, 'x.gif');
+  const damaged = mediaSentences.damaged('x.gif');
+  assert.equal(await refused(good.subarray(0, good.length - 1), 'x.gif'), damaged, 'no trailer');
+  assert.equal(await refused(good.subarray(0, 20), 'x.gif'), damaged, 'cut inside the descriptor');
+  assert.equal(await refused(gifOf(4, 4), 'x.gif'), damaged, 'no frame');
+  assert.equal(await refused(gifOf(4, 4, [0x99]), 'x.gif'), damaged, 'an unknown block');
+  assert.equal(await refused(gifOf(4, 4, [0x21, 0xff, 200, 1, 2]), 'x.gif'), damaged, 'a sub-block past the end');
+  assert.equal(await refused(bytes('GIF89a', le(4), le(4), [0x87, 0, 0]), 'x.gif'), damaged, 'a colour table past the end');
+});
+
+test('GIF: at most 2,000 frames', async () => {
+  const many = (count: number): Uint8Array => gifOf(2, 2, ...new Array<number[]>(count).fill(frame(0, 0, 2, 2)));
+  await facts(many(GIF_FRAMES_MAX), 'm.gif');
+  assert.equal(await refused(many(GIF_FRAMES_MAX + 1), 'm.gif'), 'm.gif has too many frames. A moving picture can have up to 2,000.');
+});
+
+test('GIF: the step cap refuses a walk of millions of empty blocks, in bounded time', async () => {
+  // One frame, then 10 MB of empty comment extensions (3 bytes, 2 steps each): over 6 million steps, past the cap.
+  const body = new Uint8Array(10 * 1024 * 1024);
+  const head = gifOf(1, 1, frame(0, 0, 1, 1));
+  body.set(head.subarray(0, head.length - 1));
+  let at = head.length - 1;
+  for (; at + 4 <= body.length; at += 3) body.set([0x21, 0xfe, 0], at);
+  body[at] = 0x3b;
+  const started = performance.now();
+  assert.equal(await refused(body, 'long.gif'), mediaSentences.damaged('long.gif'));
+  assert.ok(performance.now() - started < 2_000, 'bounded');
+});
+
+test('GIF: 1,000 seeded random and mutated files: never a throw, never a size past the bound, nothing large allocated', async () => {
+  const random = seeded(0x6a6);
+  const valid = gifOf(30, 20, ext(0xf9, 4, 0, 0, 0), frame(0, 0, 30, 20, 0x81), ext(0xfe, 65, 66), frame(5, 5, 10, 10));
+  const samples: Uint8Array[] = [];
+  for (let n = 0; n < 1_000; n += 1) {
+    let sample: Uint8Array;
+    if (n % 2 === 0) {
+      // Random bytes after a GIF signature, 6 to 300 bytes long.
+      sample = new Uint8Array(6 + Math.floor(random() * 295));
+      sample.set(bytes('GIF89a'));
+      for (let at = 6; at < sample.length; at += 1) sample[at] = Math.floor(random() * 256);
+    } else {
+      // The valid GIF with 1 to 8 bytes changed, and sometimes cut short or extended.
+      sample = Uint8Array.from(valid);
+      for (let k = 1 + Math.floor(random() * 8); k > 0; k -= 1) sample[6 + Math.floor(random() * (sample.length - 6))] = random() < 0.3 ? 0xff : Math.floor(random() * 256);
+      if (random() < 0.25) sample = sample.subarray(0, 6 + Math.floor(random() * (sample.length - 6)));
+      else if (random() < 0.25) sample = Uint8Array.from([...sample, ...new Array<number>(Math.floor(random() * 40)).fill(0x2c)]);
+    }
+    samples.push(sample);
+  }
+  const before = process.memoryUsage().arrayBuffers;
+  const started = performance.now();
+  let accepted = 0;
+  for (const sample of samples) {
+    const answer = await sniff(sample, 'fuzz.gif');
+    if (!answer.ok) continue;
+    accepted += 1;
+    const { width, height, animated } = answer.facts;
+    assert.ok(width !== null && height !== null && width >= 1 && height >= 1 && width * height <= (animated ? BOARD_ANIMATED_PIXELS_MAX : BOARD_PICTURE_PIXELS_MAX));
+  }
+  assert.ok(process.memoryUsage().arrayBuffers - before < 1024 * 1024, 'no buffer allocated per sample');
+  assert.ok(performance.now() - started < 2_000, 'bounded');
+  assert.ok(accepted > 0 && accepted < samples.length, `some accepted, some refused (${accepted})`);
 });

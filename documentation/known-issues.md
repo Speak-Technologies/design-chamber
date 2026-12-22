@@ -1050,11 +1050,11 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-200: Three media sniffers follow the same rules in three places
 🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` (canvas, PR 6a), `src/shared/board/media-sniff.ts` (whiteboard, PR 6b), `src/service/systems/assets.ts` (`imageSize`, `isSvgText`) · owner: backend-developer
-**What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way; the design system's brand files have a third copy of the header readers.
+**What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way, and the GIF walk is already one (the board calls `gifSize`); the design system's brand files have a third copy of the header readers.
 **Who:** maintainers · **Seen:** not visible · **Happens:** always · **Effect:** a fix to one reader can miss the others
 **Why not fixed now:** PR 6a and PR 6b are built in parallel; neither may depend on the other's branch
 **Fix prompt:**
-> Once PR 6a and PR 6b are both on master, make `src/shared/media-sniff.ts` call `sniffMedia` from `src/shared/board/media-sniff.ts` for the type and size (keeping the canvas caps: 10 MB a picture, 32 MB a video, 64 MP and 16,384 a side, no length cap), and make `src/service/systems/assets.ts` use the same header readers for `imageSize` and `isSvgText`. Keep `test/shared/media-sniff.test.ts` green unchanged. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+> Once PR 6a and PR 6b are both on master, make `src/shared/media-sniff.ts` call `sniffMedia` from `src/shared/board/media-sniff.ts` for the type and size (moving `gifSize` there, so the two don't import each other, and keeping the canvas caps: 10 MB a picture, 32 MB a video, 64 MP and 16,384 a side, no length cap), and make `src/service/systems/assets.ts` use the same header readers for `imageSize` and `isSvgText`. Keep `test/shared/media-sniff.test.ts` green unchanged. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
 ### KI-201: A video between 21 MB and 32 MB can't be uploaded for Replace yet
 🔵 FYI · found 2026-12-21 · `src/service/uploads.ts` (in-memory base64 cap), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the merge of Phase 4 PR 4
@@ -1095,14 +1095,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** keeping media by link instead of by copy (`mediaRule: 'link'` on a version target, Whiteboard AD-11) is on PR 6b's branch
 **Fix prompt:**
 > After PR 6b is on master, give the design version target `mediaRule: 'link'` (as the whiteboard's), make `fitsInVersion` and the growth check in `userEditNow` (`src/service/versions.ts`) count only the bytes a version copies (linked media out), and keep the check so the two still agree. Change the 100 MB in `documentation/features/hand-styling.md` and `documentation/specs/phase-4-c5b-ui-contract.md` back to 200 MB. Rewrite the "96 MB to 105 MB" test in `test/service/core/edits-c5b-qa.test.ts` to expect the Replace to pass and its Undo to work. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
-
-### KI-206: The whiteboard's GIF reader bounds the logical screen only
-🟠 Should fix · found 2026-12-21 · `src/shared/board/media-sniff.ts` (`sniffGif`, PR 6b's branch) · owner: backend-developer
-**What:** PR 6a's QA found that a GIF's pixel bound read from its logical screen only lets a 30-byte GIF with a 1x1 screen and a 65,535 by 65,535 first frame through (Chrome draws a larger first frame at its own size). PR 6a's sniffer now bounds every frame's extent and caps frames at 2,000. PR 6b's `sniffGif` walks the blocks but still returns the screen's size and counts frames without a cap.
-**Who:** the OpenChamber user (a hostile GIF dropped on a board) · **Seen:** not visible · **Happens:** a crafted GIF · **Effect:** a huge decode in the sandboxed frame
-**Why not fixed now:** PR 6a must not change PR 6b's branch
-**Fix prompt:**
-> In `src/shared/board/media-sniff.ts` `sniffGif`, for every image descriptor take `left + width` and `top + height` into the size (the larger of them and the screen), and refuse past `GIF_FRAMES_MAX` frames (`src/shared/media-sniff.ts`) with a plain sentence. Port the GIF rows and the seeded fuzz test from `test/shared/media-sniff.test.ts` ("a GIF is walked block by block"). Or do it with KI-200, one reader for both. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
 ### KI-207: A Replace refused after the file is read spends the upload
 🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` · owner: backend-developer
@@ -2440,3 +2432,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the message is kept and the notice does say what to do; the SDK's toast has no way to take a lasting one down, so it needs its own design
 **Fix prompt:**
 > In Design Chamber, keep the notice about a waiting message on screen until the message is delivered or expires (more than 10 minutes old, when it goes into the composer instead of being sent), and clear it then. It is the `MESSAGES.openingChat` toast in `sendThroughOutbox` (`src/guest/flows.ts`). First check in `node_modules/@openchamber/sdk/API.md` whether a toast can be cleared by the extension: `persistent: true` alone would stay after a normal delivery. If it can't, show the waiting state somewhere we control and can clear, and bring the choice to the main agent. Failing tests first in `test/guest/flows.test.ts` (it stays while waiting, and is cleared on delivery and on expiry), then run all four gates.
+
+### KI-557: Whiteboards are missing from the @ menu
+🟣 Minor · found 2026-12-22 (chat card for other types) · `src/service/mentions.ts` (`dataPageRows`) · owner: backend-developer
+**What:** typing `@` in a chat lists canvases, pages and data pages, never whiteboards, though the type registry says a whiteboard can be mentioned (`capabilities.mentions`).
+**Who:** end user naming a whiteboard in a chat · **Seen:** visible, the board is not in the menu
+**Happens:** typing `@` and the name of a whiteboard · common · **Effect:** the user has to describe the board in words, or start from its Continue in chat
+**Why not fixed now:** the menu row is small, but picking it needs the text the agent gets for a whiteboard, which is its own piece of work
+**Fix prompt:**
+> In Design Chamber, list whiteboards in the `@` menu. `dataPageRows` in `src/service/mentions.ts` keeps only `type === 'data'`: take every shipped type whose registry `capabilities.mentions` is true, and name the type in the row's subtitle. Resolve must answer for a whiteboard as it does for a data page (`src/shared/agent/mention.ts`): title, folder, page and item counts, open comments, and the board's reference doc, with every title cleaned as the data page's is. An unknown item keeps its refusal. Failing tests first beside `test/service/data/mentions.test.ts`, then run all four gates.
+
+### KI-558: An SVG can carry a GIF that asks for a huge frame past the board's check
+🟣 Minor · found 2026-12-22 (review of the KI-206 fix) · not verified · `src/shared/board/media-sniff.ts` (`isSvgPicture`, `sniffMedia`) · owner: backend-developer
+**What:** a GIF is refused when one of its frames is larger than the board allows, but an SVG is only checked for its size and its first element. A GIF like that placed inside an SVG as a `data:` URL is still accepted. It is not tested whether Chrome decodes that GIF at its full size when the SVG is shown.
+**Who:** end user opening a board with a picture someone else made · **Seen:** not yet, no such file has been tried
+**Happens:** adding or opening an SVG made to do this · edge case · **Effect:** if Chrome does decode it at full size, a small file could use a lot of memory and slow or close the board
+**Why not fixed now:** the effect is not confirmed, and reading pictures inside an SVG needs its own rules (nested SVGs, encodings, which types to allow)
+**Fix prompt:**
+> In Design Chamber, first find out whether this is real: make an SVG with an `<image>` whose `data:` URL is the GIF from `test/ui/board/media-size.test.ts` (a 1x1 screen with a 65,535 px frame), show it on a scratch board in Chrome and measure the memory of the tab against the same SVG with a sound GIF. Try `href`, `xlink:href` and a CSS `url()`. If Chrome does not decode it at full size, delete this entry and say so. If it does, have the architect choose between refusing an SVG with such a picture and judging each embedded picture with the same limits as a file on its own (`sniffMedia` in `src/shared/board/media-sniff.ts`), for the upload, the board check and the guest's `isDecodablePicture` alike. Failing tests first in `test/shared/board/`, then run all four gates.

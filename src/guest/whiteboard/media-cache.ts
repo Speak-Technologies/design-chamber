@@ -207,6 +207,20 @@ export type UploadTaskView = {
 
 export type UploadFile = Blob & { readonly name: string };
 
+/**
+ * Whether a dropped or pasted file may be decoded here to size its tile: only a picture the board would keep, judged
+ * by its bytes before anything decodes them (a 30-byte GIF can ask for a 65,535 px frame).
+ */
+export const isDecodablePicture = async (file: UploadFile): Promise<boolean> => {
+  const source = { size: file.size, read: async (offset: number, length: number) => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer()) };
+  try {
+    const sniffed = await sniffMedia(source, file.name);
+    return sniffed.ok && sniffed.facts.kind === 'picture';
+  } catch {
+    return false; // a file that can't be read: the upload says so
+  }
+};
+
 export type UploadQueue = {
   /** Adds files to send to the board; answers their task ids. */
   add(slug: string, files: readonly UploadFile[]): string[];

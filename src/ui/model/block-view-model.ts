@@ -2,14 +2,17 @@
 // preview shows, which tile an answer marks. Pure: no DOM, no host or service calls. The check line
 // is the viewer's own badge (`badgeOf`), so a design reads the same in the chat and in the rail.
 
-import type { ChecksSummary, DesignDetailResponse, ThumbnailResponse } from '../../shared/api.ts';
+import type { ChecksSummary, DesignDetailResponse, KnownArtifactSummary, OpenIntent, ThumbnailResponse, UnknownArtifactSummary } from '../../shared/api.ts';
+import { artifactTypeOf } from '../../shared/artifact-types.ts';
 import { BLOCK_SCREEN_TITLE_MAX, BLOCK_SCREENS_SHOWN, BLOCK_TITLE_MAX, THUMB_DATA_TEXT_MAX, THUMB_RETRY_DELAYS_MS } from '../../shared/limits.ts';
-import type { DesignKind } from '../../shared/types.ts';
+import type { SystemDetail } from '../../shared/types.ts';
 import { GUEST_BLOCK_ANSWER_MAX } from '@openchamber/sdk';
 import { isServiceError } from '../../guest/service-client.ts';
 import { clipText, OPTION_LETTERS, type DirectionOption } from './block-args.ts';
 import { badgeOf, type BadgeView } from './checks-model.ts';
-import type { Device } from './device-model.ts';
+import { openHelp, type Device } from './device-model.ts';
+import { curlyApostrophes, plural } from './format.ts';
+import { unknownSentence, unknownTypeName } from './list-model.ts';
 
 // ---------------------------------------------------------------- answers
 
@@ -91,12 +94,17 @@ export const previewOf = (result: { answer: ThumbnailResponse } | { error: unkno
 
 export type CardView = {
   title: string;
-  kind: DesignKind;
+  /** The name in full, for the tooltip of a clipped title. */
+  fullTitle: string;
+  /** The type's mark (`src/ui/components/icons.ts` `markIcon`), for a preview with no picture. */
+  mark: string;
   kindLabel: string;
-  /** `Screens: Welcome, Plans, Checkout` (canvas) or `Viewports: Laptop, Phone` (page). */
+  /** `Screens: Welcome, Plans, Checkout` (canvas), `Viewports: Laptop, Phone` (page), `2 board pages, 31 items`. */
   detailLine: string;
   /** The viewer's Checks badge; null when the checks could not be read (hidden, not guessed). */
   badge: BadgeView | null;
+  /** The buttons the card offers, in order: only what the rail can carry out for this type. */
+  intents: readonly OpenIntent[];
 };
 
 const listLine = (lead: string, names: readonly string[]): string => {
@@ -107,7 +115,6 @@ const listLine = (lead: string, names: readonly string[]): string => {
 
 export const cardView = (detail: DesignDetailResponse, checks: ChecksSummary | null): CardView => {
   const { design } = detail;
-  const title = clipText(design.title, BLOCK_TITLE_MAX);
   const canvas = design.kind === 'canvas';
   const detailLine = canvas
     ? design.screens.length === 0
@@ -115,12 +122,71 @@ export const cardView = (detail: DesignDetailResponse, checks: ChecksSummary | n
       : listLine('Screens', design.screens.map((screen) => screen.title))
     : listLine('Viewports', design.viewports.map((viewport) => viewport.label));
   return {
-    title: title === '' ? detail.slug : title,
-    kind: design.kind,
+    title: cardTitle(design.title, detail.slug),
+    fullTitle: design.title,
+    mark: design.kind,
     kindLabel: canvas ? 'Canvas' : 'Page',
     detailLine,
     badge: checks === null ? null : badgeOf(checks, null, false),
+    intents: ['view', 'comment', 'present'],
   };
+};
+
+/** The name on the card, or the folder's when the title is empty. */
+const cardTitle = (title: string, slug: string): string => {
+  const clipped = clipText(title, BLOCK_TITLE_MAX);
+  return clipped === '' ? slug : clipped;
+};
+
+/** A whiteboard or a data page, from its library entry. Its comments start from a place on it, so the card has no Comment. */
+export const itemCardView = (item: KnownArtifactSummary, checks: ChecksSummary | null): CardView => {
+  const spec = artifactTypeOf(item.type);
+  const warning = item.facts.warnings[0]?.message;
+  const counts = item.facts.counts.map((count) => `${count.n} ${count.label}`).join(', ');
+  return {
+    title: cardTitle(item.title, item.slug),
+    fullTitle: item.title,
+    mark: spec?.mark ?? 'unknown',
+    kindLabel: spec?.name.one ?? 'Item',
+    detailLine: item.pending ? 'Nothing on it yet' : warning !== undefined ? curlyApostrophes(warning) : counts,
+    badge: checks === null || item.pending ? null : badgeOf(checks, null, false),
+    intents: spec?.capabilities.present === true ? ['view', 'present'] : ['view'],
+  };
+};
+
+/** A design system: the rail opens its page. */
+export const systemCardView = (system: Pick<SystemDetail, 'id' | 'name' | 'status' | 'revision' | 'components'>): CardView => ({
+  title: cardTitle(system.name, system.id),
+  fullTitle: system.name,
+  mark: 'system',
+  kindLabel: 'Design system',
+  detailLine: [system.status === 'ready' ? 'Ready' : 'Draft', `revision ${system.revision}`, ...(system.components.length > 0 ? [plural(system.components.length, 'component')] : [])].join(' · '),
+  badge: null,
+  intents: ['view'],
+});
+
+/** An item this build can't open: its name and the library card's own sentence, and nothing to press. */
+export const unknownCardView = (item: UnknownArtifactSummary): CardView => ({
+  title: cardTitle(item.title ?? '', item.slug),
+  fullTitle: item.title ?? item.slug,
+  mark: 'unknown',
+  kindLabel: unknownTypeName(item),
+  detailLine: unknownSentence(item.reason),
+  badge: null,
+  intents: [],
+});
+
+export type CardError = {
+  /** `down`: no answer came · `paused`: the extension is off · `problem`: the service answered, and `message` is what it said. */
+  reason: 'down' | 'paused' | 'problem';
+  message: string;
+};
+
+/** What the card says when it can't show the item. On a phone the service runs on the computer, and the sentence says so. */
+export const cardErrorView = (error: CardError, device: Device, panelOnPhone: boolean): { text: string; detail?: string } => {
+  if (error.reason === 'paused') return { text: 'Design Chamber is paused.', detail: 'Turn it back on in Settings → Extensions, then try again.' };
+  if (error.reason === 'problem') return { text: 'This card couldn’t load.', detail: error.message };
+  return device.form === 'phone' ? { text: openHelp(device, panelOnPhone).serviceDown } : { text: 'Design Chamber isn’t responding.', detail: 'It may still be starting.' };
 };
 
 /** Comment opens the rail on the design, so a phone without the panel has nowhere to put it. */

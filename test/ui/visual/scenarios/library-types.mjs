@@ -202,4 +202,20 @@ export const run = async (h) => {
   for (const theme of ['dark', 'light']) await firstRun(h, theme);
   for (const width of [320, 480]) for (const theme of ['dark', 'light']) await railWalk(h, width, theme);
   for (const theme of ['dark', 'light']) await phone(h, theme);
+  for (const theme of ['dark', 'light']) for (const [surface, width] of [['page', 1400], ['panel', 320]]) await pictures(h, surface, width, theme);
+};
+
+/** A whiteboard's own picture in the library: edge to edge on a card, with no dark line round it. */
+const pictures = async (h, surface, width, theme) => {
+  const tag = `${surface === 'page' ? 'page' : 'rail'}-${width}-${theme}-library-pictures`;
+  console.log(tag);
+  const p = await h.openPage({ width, height: 900, surface, theme, label: tag, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' } });
+  await p.host(`${FAKE}.whiteboards.seed(); true`);
+  await p.waitFor('return !!doc.querySelector("[data-slug=\\"sprint-retro\\"] [data-picture=ready]")', 'the whiteboard picture');
+  await p.settle(300);
+  const line = await p.guest('const s = win.getComputedStyle(doc.querySelector("[data-slug=\\"sprint-retro\\"] [data-picture=ready]")); return [s.borderLeftWidth, s.borderTopWidth].map(parseFloat)');
+  h.check(line.every((px) => px <= (surface === 'page' ? 0 : 1)), `${tag}: no heavy line round the picture (${line})`);
+  await p.guest('doc.querySelector("[data-slug=\\"sprint-retro\\"]").scrollIntoView({ block: "center" }); return true');
+  await p.shot(tag);
+  await p.close();
 };

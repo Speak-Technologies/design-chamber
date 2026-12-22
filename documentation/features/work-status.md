@@ -5,8 +5,8 @@ Spec: `documentation/specs/phase-1-5-sdk-2-7.md` §U5.
 
 ## What it is
 
-A **Designs** section in OpenChamber's Work Status for a chat. One line per design, at most 5:
-the design's name, what its agent is doing, how its checks stand, with **Check** and **Open**
+A **Designs** section in OpenChamber's Work Status for a chat. One line per design, whiteboard or
+data page, at most 5: its name, what its agent is doing, how its checks stand, with **Check** and **Open**
 buttons. It lets someone who is chatting with an agent see "Pricing page · Writing pricing.html ·
 3 issues" without opening Design Chamber.
 
@@ -47,7 +47,8 @@ starts empty each time the service starts, so a file written before the first st
 
 ## Speed and failure
 
-The answer comes from memory: the design index for the list, the activity tracker for the agent,
+The answer comes from memory: the design index for the designs, a list of the whiteboards and data pages read again
+at most every 2 seconds (waited for up to 1.5 s, the last good list kept when a read fails), the activity tracker for the agent,
 and the checks service, whose static part is cached, for the counts (at most 5 reads, in parallel,
 each under 1.5 s). A cold index is waited for 1.5 s. A missing index, a failing tracker or a slow
 check read gives an empty list or a row without a check part. The route never answers with an

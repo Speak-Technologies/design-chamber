@@ -11,17 +11,25 @@ Spec: `documentation/specs/phase-1-5-sdk-2-7.md` §U7, §U8 (also `docs/SPEC.md`
 
 ## DesignCard
 
-The agent writes `DesignCard` with one argument, `slug`: the design's folder name.
+The agent writes `DesignCard` with one argument, `slug`: the folder name of what it made. That is a canvas or a page,
+or any other item: a whiteboard, a data page or a design system (by its id).
 
 | What shows | When |
 |---|---|
 | Preview, title, Canvas or Page, the screens (`Screens: Home, Pricing, Checkout`, at most six, then `+N more`) or the viewports of a page (`Viewports: Laptop, Phone`), the Checks badge, **Open** and **Comment** | the design is there |
+| Preview, name, Whiteboard or Data, what it holds ("2 board pages, 31 items", "3 sources, 8 parts", "Nothing on it yet", or what is wrong with its file), the Checks badge, **Open** and **Present** | a whiteboard or a data page |
+| The palette mark, name, "Ready · revision 3 · 12 components" and **Open**, which goes to the system's page | a design system |
+| The unknown mark, name and "Made with a newer Design Chamber. Update to open it." (no buttons) | an item this version can't open |
 | Grey bars where the words and buttons will be, a small spinner in the preview | while it loads |
 | A spinner in the preview, asked again after 2, 5 and 10 seconds, then "Preview not ready yet" | the picture is still being made |
 | The kind's icon and "No preview without Chrome" | no Chrome, Edge or Chromium on this computer |
 | "This design is no longer in your Designs folder." (no buttons) | the folder is gone, or was renamed |
 | "This card doesn't point to a design." | the agent wrote something that is not a design folder name |
 | "Design Chamber isn't responding." with **Try again** ("Design Chamber is paused." when the extension is turned off) | the local service did not answer |
+| "This card couldn't load.", the service's own sentence, and **Try again** | the service answered with a problem, such as a Designs folder it can't read |
+
+The design route refuses an item that is not a canvas or page (409). The card then reads the item from the library list
+(`GET /designs`), so this refusal is never taken for a service that is down.
 
 The Checks badge is the viewer's own: the same words, colour and description ("3 issues",
 "No issues", "Checking"), so a design reads the same in the chat, the rail and the viewer. If the

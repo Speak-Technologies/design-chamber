@@ -318,6 +318,8 @@ export const STATUS_STARTING_GIVE_UP_MS = 10_000;
 export const STATUS_INDEX_WAIT_MS = 1500;
 /** One design's check state is read for this long; a slower read leaves that row without a check part [U5]. */
 export const STATUS_CHECK_READ_MS = 1500;
+/** How long Work Status trusts its list of whiteboards and data pages before reading it again. */
+export const STATUS_ITEMS_TTL_MS = 2000;
 /** Base64 text accepted into a thumbnail `data:` URL in a chat block [U7, U8]. */
 export const THUMB_DATA_TEXT_MAX = 4_194_304;
 /** A pending thumbnail in a chat block is asked again after these delays [U7, U8]. */

@@ -148,6 +148,7 @@ export const createWhiteboardAdapter = (deps: WhiteboardAdapterDeps): ArtifactAd
   const check = createWhiteboardCheck(deps);
   return {
     spec,
+    contentFile: BOARD_FILE,
     summarize: (dir) => summarizeBoard(dir),
     // artifact.json and the service state are written by the create itself (contract A.4); the board follows.
     scaffold: () => [{ rel: BOARD_FILE, bytes: new TextEncoder().encode(scaffoldBoardText()) }],

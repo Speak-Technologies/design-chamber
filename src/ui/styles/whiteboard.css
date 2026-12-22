@@ -586,6 +586,11 @@
   right: 0;
   bottom: 0;
 }
+/* No room beside the toolbar (chrome.ts `placeZoom`): its own row above, still the minimap's anchor. */
+.dc-wb-chrome[data-layout='page'][data-zoom='above'] .dc-wb-zoom {
+  position: relative;
+  align-self: flex-end;
+}
 .dc-wb-chrome:not([data-layout='page']) .dc-wb-zoom {
   align-self: flex-end;
 }

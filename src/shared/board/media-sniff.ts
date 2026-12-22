@@ -6,7 +6,8 @@
 // refused. Each type is recognised by its magic bytes and then read far enough to know its pixel size or its length
 // and codec, from headers only:
 //   - PNG (IHDR; APNG by an `acTL` chunk before the first IDAT), JPEG (the SOF marker), WebP (VP8, VP8L, VP8X with
-//     its animation flag), GIF (a bounded block walk: at least one frame, frames counted), AVIF (the `ispe` box);
+//     its animation flag), GIF (a bounded block walk: every frame's extent bounds the size, at most 2,000 frames),
+//     AVIF (the `ispe` box);
 //   - SVG: UTF-8 text whose first element is `<svg`, at most 5 MB, and only ever shown as a picture;
 //   - MP4: a box walk over headers (at most `BOX_WALK_MAX` boxes, `moov` found by seeking past `mdat`), the
 //     length from `mvhd`, every track's `mdhd` and the video track's `stts` sum (the longest wins, so a file whose
@@ -30,6 +31,7 @@ import {
   BOARD_VIDEO_SECONDS_MAX,
 } from '../limits.ts';
 import { stripDisplayControls } from '../display-text.ts';
+import { GIF_FRAMES_MAX, gifSize } from '../media-sniff.ts';
 
 export type BoardMediaType = 'png' | 'jpeg' | 'webp' | 'gif' | 'avif' | 'svg' | 'mp4' | 'webm';
 export type BoardMediaKind = 'picture' | 'video';
@@ -119,6 +121,7 @@ export const mediaSentences = {
     `${mediaDisplayName(name)} is too large: ${width} × ${height} pixels. Pictures can be up to ${megapixels(BOARD_PICTURE_PIXELS_MAX)} megapixels.`,
   animatedPixels: (name: string, width: number, height: number): string =>
     `${mediaDisplayName(name)} is too large: ${width} × ${height} pixels. Moving pictures can be up to ${megapixels(BOARD_ANIMATED_PIXELS_MAX)} megapixels.`,
+  frames: (name: string): string => `${mediaDisplayName(name)} has too many frames. A moving picture can have up to ${GIF_FRAMES_MAX.toLocaleString('en-US')}.`,
   tooLong: (name: string, seconds: number): string =>
     `${mediaDisplayName(name)} is too long (${Math.ceil(seconds / 60)} minutes). Videos can be up to ${BOARD_VIDEO_SECONDS_MAX / 60} minutes.`,
   codec: (name: string, codec: string): string =>
@@ -161,8 +164,6 @@ export const BOX_WALK_MAX = 2_000;
 const EBML_MASTER_READ_MAX = 256 * 1024;
 /** `stts` entries summed per track (8 bytes each); past it the samples are not measured and the length is unknown. */
 const STTS_ENTRIES_MAX = 200_000;
-/** Steps of one GIF block walk. */
-const GIF_STEPS_MAX = 5_000_000;
 
 // ---- pictures ----
 
@@ -247,48 +248,17 @@ const sniffWebp = async (source: MediaByteSource, name: string): Promise<Picture
 };
 
 /**
- * GIF: the logical screen, then a bounded walk over its blocks (extensions and image descriptors, each followed by
- * sub-blocks) to the trailer. It must hold at least one frame; more than one is a moving picture. The whole file is
- * read once (a picture is at most 20 MB).
+ * GIF: the design sniffer's bounded block walk (`gifSize`): the size is the logical screen or the furthest frame,
+ * whichever is larger, and the frames are capped. More than one frame is a moving picture. The whole file is read
+ * once (a picture is at most 20 MB).
  */
 const sniffGif = async (source: MediaByteSource, name: string): Promise<PictureHead> => {
   if (source.size > BOARD_PICTURE_BYTES_MAX) return { refused: mediaSentences.pictureBytes(name) };
-  const b = await readExact(source, 0, source.size);
-  if (b === null || b.length < 13) return { refused: mediaSentences.damaged(name) };
-  const width = u16le(b, 6);
-  const height = u16le(b, 8);
-  const packed = b[10] ?? 0;
-  let at = 13 + ((packed & 0x80) !== 0 ? 3 * 2 ** ((packed & 0x07) + 1) : 0);
-  let frames = 0;
-  let steps = 0;
-  const skipSubBlocks = (): boolean => {
-    for (;;) {
-      if (at >= b.length || (steps += 1) > GIF_STEPS_MAX) return false;
-      const size = b[at] ?? 0;
-      at += 1 + size;
-      if (size === 0) return true;
-    }
-  };
-  for (;;) {
-    if (at >= b.length || (steps += 1) > GIF_STEPS_MAX) return { refused: mediaSentences.damaged(name) };
-    const block = b[at];
-    if (block === 0x3b) break; // trailer
-    if (block === 0x21) {
-      at += 2; // introducer and label
-      if (!skipSubBlocks()) return { refused: mediaSentences.damaged(name) };
-    } else if (block === 0x2c) {
-      if (at + 10 > b.length) return { refused: mediaSentences.damaged(name) };
-      const local = b[at + 9] ?? 0;
-      at += 10 + ((local & 0x80) !== 0 ? 3 * 2 ** ((local & 0x07) + 1) : 0);
-      at += 1; // LZW minimum code size
-      if (!skipSubBlocks()) return { refused: mediaSentences.damaged(name) };
-      frames += 1;
-    } else {
-      return { refused: mediaSentences.damaged(name) };
-    }
-  }
-  if (frames === 0) return { refused: mediaSentences.damaged(name) };
-  return { type: 'gif', width, height, animated: frames > 1 };
+  const bytes = await readExact(source, 0, source.size);
+  const gif = bytes === null ? null : gifSize(bytes);
+  if (gif === 'frames') return { refused: mediaSentences.frames(name) };
+  if (gif === null) return { refused: mediaSentences.damaged(name) };
+  return { type: 'gif', width: gif.width, height: gif.height, animated: gif.frames > 1 };
 };
 
 // ---- ISO boxes (AVIF, HEIC, MP4) ----

@@ -1257,6 +1257,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(await p.guest('return [...doc.querySelectorAll(".dc-wb-a11y [aria-label]")].some((n) => /Shipped the pricing page.*1 open comment/.test(n.getAttribute("aria-label")))'), `${tag}: the screen-reader mirror says the sticky has a comment`);
       check(await p.guest('return doc.activeElement?.classList.contains("dc-wb-surface")'), `${tag}: focus goes back to the board`);
 
+      // The comments beside the board leave less room: the zoom group never covers the toolbar's end.
+      await p.guest(`${ED}.view.setSelection(['st_ship']); return true`);
+      const clear = () => p.guest('const a = doc.querySelector(".dc-wb-toolbar").getBoundingClientRect(), b = doc.querySelector(".dc-wb-zoom").getBoundingClientRect(); return b.left >= a.right || b.bottom <= a.top');
+      await checkSoon(clear, `${tag}: the zoom group is clear of the toolbar with the comments open`);
+      await p.shot(`${tag}-03b-zoom-clear`);
+
       // Enter on a selected item, the keyboard way in.
       await p.guest(`${ED}.view.setSelection(['sh_next']); return true`);
       await p.key('Enter', { focus: '.dc-wb-surface' });

@@ -67,6 +67,8 @@ export type ArtifactAdapter = {
   fileClass?: (rel: string, foldsCase: boolean) => DesignFileClass;
   /** Summary facts from the type's own files, bounded reads only (≤ `ARTIFACT_SUMMARY_READ_BYTES`). Never throws. */
   summarize: (dir: string, state: ArtifactState, signal: AbortSignal) => Promise<ArtifactFacts>;
+  /** The file the agent writes the item's content in, relative to the folder: its time counts as the item's last update. */
+  contentFile?: string;
   /** Files to write for a new item (paths relative to the folder), after artifact.json and the state. */
   scaffold: (input: { title: string; brief: string; now: IsoDate }) => { rel: string; bytes: Uint8Array }[];
   /** Validates one stored comment anchor; null drops the comment. */

@@ -1,4 +1,4 @@
-// QA round 2 of WP-D7 (AD-D18): attacks on `POST /open-request` now that it takes a data page, and on the frame's
+// QA round 2 of WP-D7 (AD-D18): attacks on `POST /open-request` now that it takes every known item, and on the frame's
 // click routing (a link around or on a part wins; anything else on a part asks to open it).
 
 import assert from 'node:assert/strict';
@@ -23,7 +23,7 @@ const dataPage = async (dir: string, schema = 'design-chamber/artifact@1', type 
   await writeFile(path.join(dir, 'data.json'), JSON.stringify(definitionWith()));
 };
 
-test('qa r2: POST /open-request refuses every item that is not a design or a known data page, and leaves nothing', async (t) => {
+test('qa r2: POST /open-request refuses every item this build can’t open, and leaves nothing', async (t) => {
   const tmp = await useTmpRoot(t);
   const root = tmp.at('designs');
   await dataPage(path.join(root, 'sales'));
@@ -52,7 +52,8 @@ test('qa r2: POST /open-request refuses every item that is not a design or a kno
   assert.equal(await post({ slug: 'newer-data' }), 200, 'another artifact.json schema reads with a warning');
   assert.equal((await taken() as { slug: string }).slug, 'newer-data');
   assert.equal(await post({ slug: 'hologram' }), 409, 'a type this build does not ship');
-  assert.equal(await post({ slug: 'board' }), 409, 'a whiteboard is not a data page');
+  assert.equal(await post({ slug: 'board' }), 200, 'a whiteboard opens from its card in a chat');
+  assert.equal((await taken() as { slug: string }).slug, 'board');
   const linked = await post({ slug: 'linked' });
   assert.ok(linked === 404 || linked === 409 || linked === 400, `a folder link to outside the root: ${linked}`);
   for (const slug of ['sales\u0000', 'a'.repeat(10_000), '\\\\server\\share', 'C:sales', '%2e%2e', 'sales/', ' sales', 'SALES']) {

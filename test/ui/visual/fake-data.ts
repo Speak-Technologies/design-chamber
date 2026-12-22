@@ -457,7 +457,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       projectDirectory: null,
       openComments: 0,
       thumb: { state: 'unavailable', key: null },
-      facts: { pending: false, counts: [], warnings: [] },
+      facts: { pending: false, counts: [{ label: 'sources', n: 3 }, { label: 'parts', n: 8 }], warnings: [] },
       warnings: [],
     };
     summaries.set(slug, summary);

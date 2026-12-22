@@ -26,7 +26,9 @@ import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
 import { parseBoard, type ParseBoardResult } from '../../shared/board/parse.ts';
 import type { BoardFile, BoardItem } from '../../shared/board/schema.ts';
 import { planBoardPictures, type PlannedBoardPicture } from '../../shared/board/picture-plan.ts';
+import { bytesSource, sniffMedia } from '../../shared/board/media-sniff.ts';
 import { boxesMeet, type Scene, type SceneLook } from '../../shared/board/scene/build.ts';
+import type { Box } from '../../shared/board/scene/shapes.ts';
 import { sceneToSvg } from '../../shared/board/scene/svg-backend.ts';
 import { cleanDetail, isDesignRelativeFile } from '../../shared/checks.ts';
 import {
@@ -319,6 +321,8 @@ const pictureDataUrl = async (dir: string, rel: string, caseOf: (rel: string) =>
     if ((await caseOf(rel)) === 'case') return null;
     const bytes = await readSmallFile(file, Math.min(INLINE_PICTURE_BYTES_MAX, capOf(type.kind)));
     if (bytes === null || !type.matches(bytes)) return null;
+    // Only what the board itself would show: the magic alone lets a tiny file ask Chrome for an enormous decode.
+    if (!(await sniffMedia(bytesSource(bytes), rel)).ok) return null;
     return { url: `data:${type.mime};base64,${bytes.toString('base64')}`, bytes: bytes.length };
   } catch {
     return null;
@@ -416,6 +420,22 @@ export type WhiteboardCheck = {
 /** A page as the exports draw it, so the check, thumbnails and `dc look` show what the editor shows. */
 const asExported: DrawFn = (page, look, textCache) => drawPage(page, look, textCache).scene;
 
+/** The library's cards and a chat card's preview are 16:10. */
+const THUMB_ASPECT = 16 / 10;
+
+/**
+ * What the thumbnail pictures: everything on the page with a margin round it. A board wider than a card gets room above
+ * and below, so a card shows all of it instead of its left end; a taller one keeps its shape and is cut at the bottom.
+ */
+export const thumbRegion = (bounds: Box | null): Box => {
+  if (bounds === null) return { x: 0, y: 0, w: 960, h: 600 };
+  const margin = Math.max(24, Math.max(bounds.w, bounds.h) * 0.05);
+  const w = bounds.w + margin * 2;
+  const own = bounds.h + margin * 2;
+  const h = Math.max(own, w / THUMB_ASPECT);
+  return { x: bounds.x - margin, y: bounds.y - margin - (h - own) / 2, w, h };
+};
+
 export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardCheck => {
   let memo: Loaded | null = null;
   let darkMemo: { key: string; model: BoardModel } | null = null;
@@ -496,9 +516,9 @@ export const createWhiteboardCheck = (deps: WhiteboardCheckDeps): WhiteboardChec
     const first = loaded.model.pages[0];
     let checked: CheckedPart | null;
     if (part === undefined) {
-      // The thumbnail: page 1 fit to `THUMB_WIDTH`.
+      // The thumbnail: page 1 fit to `THUMB_WIDTH`, framed for the library's cards.
       if (first === undefined) throw new Error('The board has no pages.');
-      const region = first.scene.bounds ?? { x: 0, y: 0, w: 800, h: 600 };
+      const region = thumbRegion(first.scene.bounds);
       const scale = Math.min(1, THUMB_WIDTH / Math.max(1, region.w));
       checked = { kind: 'page', page: first.page.id, section: null, region, scale, tile: null, name: 'thumb', width: Math.max(1, Math.round(region.w * scale)), height: Math.max(1, Math.round(region.h * scale)), readable: false, scheme: 'light' };
     } else checked = checkPart(part);

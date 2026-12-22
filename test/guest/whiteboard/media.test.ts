@@ -16,12 +16,12 @@ import type { GuestRequest, GuestRequestResult } from '@openchamber/sdk';
 
 import { createFakeService } from '../../../src/guest/fake-services.ts';
 import { createServiceClient, ServiceError, type ServiceClient } from '../../../src/guest/service-client.ts';
-import { createMediaCache, createUploadQueue, putPoster, type UploadFile } from '../../../src/guest/whiteboard/media-cache.ts';
+import { createMediaCache, createUploadQueue, isDecodablePicture, putPoster, type UploadFile } from '../../../src/guest/whiteboard/media-cache.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import { MEDIA_READ_CHUNK_BYTES, MEDIA_UPLOADS_OPEN_MAX } from '../../../src/shared/limits.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../../src/service/http.ts';
 import { registerWhiteboardMediaRoutes } from '../../../src/service/routes/whiteboard-media.ts';
-import { mp4, png } from '../../shared/board/media-fixtures.ts';
+import { gif, mp4, png } from '../../shared/board/media-fixtures.ts';
 import { ARTIFACT, setupBoard, sha256, SLUG } from '../../service/whiteboard/board-fixtures.ts';
 
 const TOKEN = 'media-guest-token-0123456789abcdef';
@@ -328,4 +328,16 @@ test('queue: cancel while the start is on its way deletes the upload the start t
   for (let n = 0; n < 20 && service.whiteboards.media.openUploads > 0; n += 1) await tick();
   assert.equal(service.whiteboards.media.openUploads, 0, 'no slot is held for 30 minutes');
   assert.deepEqual(queue.tasks().map((task) => task.state), ['cancelled', 'cancelled', 'cancelled', 'cancelled']);
+});
+
+test('a dropped or pasted file is decoded for its size only when its bytes are a picture the board keeps', async () => {
+  const file = (bytes: Uint8Array, name: string): UploadFile => Object.assign(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' }), { name });
+  assert.equal(await isDecodablePicture(file(gif(10, 10), 'ok.gif')), true);
+  assert.equal(await isDecodablePicture(file(png(10, 10), 'ok.gif')), true);
+  // A 1x1 screen with a 65,535 px first frame.
+  const bomb = Uint8Array.from([...new TextEncoder().encode('GIF89a'), 1, 0, 1, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 255, 255, 255, 255, 0, 2, 1, 0, 0, 0x3b]);
+  assert.equal(await isDecodablePicture(file(bomb, 'bomb.gif')), false);
+  assert.equal(await isDecodablePicture(file(mp4(), 'clip.gif')), false);
+  const gone = { name: 'gone.gif', size: 100, slice: () => ({ arrayBuffer: () => Promise.reject(new Error('gone')) }) } as unknown as UploadFile;
+  assert.equal(await isDecodablePicture(gone), false);
 });

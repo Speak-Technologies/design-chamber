@@ -540,7 +540,8 @@ export type StatusAgentState = 'writing' | 'working' | 'failed';
 export type StatusDesignRow = {
   slug: string;
   title: string;
-  kind: DesignKind;
+  /** What the row is: a canvas or page, or another item the library opens (a whiteboard, a data page). */
+  kind: ArtifactTypeId;
   /** Linked to the chat the frame is in. */
   here: boolean;
   agent: StatusAgentState | null;

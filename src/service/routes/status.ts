@@ -4,6 +4,8 @@
 // `directory` and `session` are compared with what the design index holds and never reach the disk.
 
 import type { StatusDesignsResponse } from '../../shared/api.ts';
+import { ensureItemChecks } from '../artifacts/checks.ts';
+import { ensureArtifactStore } from '../artifacts/store.ts';
 import { ensureChecksService } from '../check/service.ts';
 import type { ServiceContext } from '../context.ts';
 import type { Router } from '../http.ts';
@@ -14,7 +16,17 @@ import { createStatusDesigns } from '../status-designs.ts';
  * - 'GET /status/designs'
  */
 export function registerStatusRoutes(router: Router, ctx: ServiceContext): void {
-  const status = createStatusDesigns(ctx, { checksFor: (slug) => ensureChecksService(ctx).get(slug) });
+  const status = createStatusDesigns(ctx, {
+    checksFor: async (slug) => {
+      const item = await ensureArtifactStore(ctx).assertKnownType(slug);
+      return item.as === 'design' ? ensureChecksService(ctx).get(slug) : ensureItemChecks(ctx).get(item);
+    },
+    items: async () => {
+      const store = ensureArtifactStore(ctx);
+      const listed = new Set<string>(store.registry.types.filter((spec) => spec.shipped && spec.capabilities.mentions).map((spec) => spec.id));
+      return (await store.list()).flatMap((item) => (item.type !== 'unknown' && listed.has(item.type) ? [item] : []));
+    },
+  });
   router.on('GET /status/designs', ({ query }): Promise<StatusDesignsResponse> => {
     const directory = query.get('directory');
     const session = query.get('session');
