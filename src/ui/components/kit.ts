@@ -385,8 +385,9 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),textarea
 
 /**
  * A panel over (`full`, `side`, `dialog`, `bottom`) or inside (`dock`) `host`. Modal variants trap Tab, close on
- * Escape and on a scrim click, and give focus back to what opened them; the non-modal ones (`dock`, `bottom`)
- * close on Escape while focus is inside, and their opener gives focus back itself.
+ * Escape and on a scrim click (a `dialog` only while nothing in it has been edited), and give focus back to what
+ * opened them; the non-modal ones (`dock`, `bottom`) close on Escape while focus is inside, and their opener gives
+ * focus back itself.
  */
 export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle => {
   const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -421,13 +422,13 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
     if (modal) returnFocus?.focus();
   };
   close.addEventListener('click', dismiss);
+  // What a dialog holds is lost when it closes, and a quick flick or a tap beside it is easy to make by accident.
+  let touched = false;
+  const touch = (): void => void (touched = true);
+  body.addEventListener('input', touch);
+  body.addEventListener('change', touch);
   const head = panel.querySelector<HTMLElement>('.dc-sheet-head');
   if (head) {
-    // A quick flick is easy to make by accident, and what a dialog holds is lost when it closes.
-    let touched = false;
-    const touch = (): void => void (touched = true);
-    body.addEventListener('input', touch);
-    body.addEventListener('change', touch);
     swipeToClose(head, panel, {
       // Only the sheets that sit on the bottom edge: a caller marks its phone dialog `data-compact` after opening.
       // A dialog stops being one of them once something in it has been edited.
@@ -438,7 +439,11 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
       },
     });
   }
-  scrim?.addEventListener('pointerdown', dismiss);
+  scrim?.addEventListener('pointerdown', (event) => {
+    // An edited dialog stays, and preventDefault keeps the focus (and a phone's keyboard) in the field.
+    if (options.variant === 'dialog' && touched) event.preventDefault();
+    else dismiss();
+  });
   // Non-modal docks close on Escape only while focus is inside them; modal sheets use the shared document handler below.
   if (!modal) {
     panel.addEventListener('keydown', (event) => {
