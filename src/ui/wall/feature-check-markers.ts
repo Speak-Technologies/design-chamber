@@ -225,7 +225,7 @@ export const mount: FeatureMount = (ctx) => {
   /** Hand edits are off on a phone, and an old version is read only (the markers are hidden then anyway). */
   const canEdit = (): boolean => currentDevice().form !== 'phone' && ctx.viewing() === null;
 
-  const idOf = (one: CheckFinding): string => JSON.stringify([one.severity, one.code, one.message, one.screen, one.viewport, one.selector ?? null, one.params?.fix ?? null]);
+  const idOf = (one: CheckFinding): string => JSON.stringify([one.severity, one.code, one.message, one.screen, one.viewport, one.selector ?? null, one.params?.fix ?? null, one.params?.fixDark ?? null]);
 
   const openCard = (target: string): void => {
     closeCard(false);
@@ -240,9 +240,13 @@ export const mount: FeatureMount = (ctx) => {
       ...placed.findings.map((finding) => {
         const token = finding.params?.fix;
         let action: HTMLElement | null = null;
+        let dark: HTMLElement | null = null;
         if (token !== undefined && finding.params?.colour !== undefined && canEdit()) {
           const button = btn({ label: `Use ${token}`, variant: 'outline', size: 'xs', title: `Replace ${finding.params.colour} with var(${token}) in this screen`, onClick: () => void applyToken(finding, button) });
           action = button.el;
+          // The design's own words (a colour or a formula): shown as text, never used as CSS.
+          const inDark = finding.params.fixDark;
+          if (inDark !== undefined) dark = h('p', { class: 'dc-checkcard-dark', title: inDark }, `Dark mode value: ${inDark}`);
         }
         return h(
           'li',
@@ -250,6 +254,7 @@ export const mount: FeatureMount = (ctx) => {
           h('span', { class: 'dc-checkcard-severity' }, finding.severity === 'error' ? 'Error' : 'Warning'),
           h('p', { class: 'dc-checkcard-message' }, finding.message),
           action,
+          dark,
         );
       }),
     );

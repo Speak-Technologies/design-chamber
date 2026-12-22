@@ -6,11 +6,13 @@ const BADGE = '.dc-checks-badge';
 const MARK = '.dc-checkmark';
 const CARD = '.dc-checkcard';
 const COLOUR = '#b4532a';
+/** A token's dark value as a long formula, with markup in it that must stay words. */
+const DARK = 'color-mix(in srgb, <b>var(--ink)</b> 30%, light-dark(#111111, #eeeeee))';
 
 const finding = (code, screen, over = {}) => ({ code, file: `screens/${screen}.html`, screen, viewport: null, ...over });
 const EXTRA = [
   finding('ref-missing', 'home', { detail: 'assets/steam.png', selector: 'h1' }),
-  finding('system-colour-token', 'home', { params: { system: 'Ember', name: 'Home', colour: COLOUR, tokens: ['--accent'], fix: '--accent' } }),
+  finding('system-colour-token', 'home', { params: { system: 'Ember', name: 'Home', colour: COLOUR, tokens: ['--accent'], fix: '--accent', fixDark: DARK } }),
   finding('doc-title', 'checkout', { selector: '.not-in-this-screen' }),
 ];
 
@@ -176,6 +178,9 @@ const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbs
   await p.waitFor(`return !!doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]')`, 'the token button');
   await p.shot(`${tag}-6-token-card`);
   check(await p.guest(`return doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]').textContent.trim() === 'Use --accent'`), `${tag}: the button names the token`);
+  const dark = await p.guest(`const button = doc.querySelector('${CARD} .oc-sdk-btn[title*="var("]'); const line = button.closest('.dc-checkcard-item').querySelector('.dc-checkcard-dark'); if (!line) return null;
+    const r = line.getBoundingClientRect(); return { text: line.textContent, inside: line.children.length, below: r.top >= button.getBoundingClientRect().bottom - 1, lines: r.height / parseFloat(win.getComputedStyle(line).lineHeight) };`);
+  check(dark !== null && dark.text === `Dark mode value: ${DARK}` && dark.inside === 0 && dark.below && dark.lines > 0.9 && dark.lines < 2.2, `${tag}: one line under the button gives the dark value as words, two lines high at most (${JSON.stringify(dark)})`);
   await p.click(`${CARD} .oc-sdk-btn[title*="var("]`);
   await checkSoon(() => p.guest(`return [...doc.querySelectorAll('.dc-notices .oc-sdk-banner, .oc-sdk-banner')].some((el) => /Used --accent in \\d+ places? in Home\\./.test(el.textContent))`), `${tag}: the notice says what was done`);
   const sent = await p.routeLastBody('POST /designs/:slug/edits');
