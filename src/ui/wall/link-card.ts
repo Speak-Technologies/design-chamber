@@ -75,7 +75,7 @@ const LIST_EVENTS: ReadonlySet<string> = new Set(['added', 'removed', 'design', 
 const SOURCE_EVENTS: ReadonlySet<string> = new Set(['added', 'design', 'files']);
 /** A burst of agent writes reads the library once. */
 const RELIST_MS = 300;
-const READY_TIMEOUT = { ms: 12_000, recover: true };
+const READY_TIMEOUT = { ms: 12_000, recover: true, message: LINK_COPY.frameFailed };
 
 /** The card's buttons keep their own presses and keys: the wall neither drags, pans, comments nor zooms under them. */
 const own = (button: HTMLElement): HTMLElement => {

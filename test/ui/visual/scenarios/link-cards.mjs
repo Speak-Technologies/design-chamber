@@ -121,16 +121,21 @@ export const run = async (helpers) => {
       card('link-5', SLUG, 0, -2100),
       card('link-6', 'https://evil.example/', 1400, -2100),
       card('link-7', '../secrets', 2800, -2100),
+      card('link-8', 'from-newer', 4200, -2100),
     ];
+    // A folder a newer build made: in the library, but no page or canvas.
+    await p.guest(`win.__dcFake.artifacts.add({ slug: 'from-newer', type: 'unknown', declared: 'hologram', title: 'From a newer build', reason: 'newer', updated: '2026-01-01T00:00:00.000Z' }); return true`);
     await p.guest(`win.__dcFake.layout.set('habit-tracker', ${q(layout([card('link-1', SLUG, 0, -1100)]))}); win.__dcFake.layout.set(${q(SLUG)}, ${q(layout(awkward))}); return true`);
     await refresh();
     await tuck();
     await fit();
-    await checkSoon(async () => (await count('.dc-note[data-kind="link"]')) === 5, `${tag}: five cards; the web address and the path are ignored (${await count('.dc-note[data-kind="link"]')})`);
+    await checkSoon(async () => (await count('.dc-note[data-kind="link"]')) === 6, `${tag}: six cards; the web address and the path are ignored (${await count('.dc-note[data-kind="link"]')})`);
     check((await count('.dc-linkcard .dc-linkcard')) === 0, `${tag}: no card inside a card, though Habit tracker links back`);
     check((await count(`${of('link-5')} iframe.dc-frame`)) === 0 && (await count(`${of('link-2')} iframe.dc-frame`)) === 0, `${tag}: a canvas, itself too, is never run`);
     await checkSoon(async () => (await text(`${of('link-4')} .dc-linkcard-say`)) === 'This design isn’t there any more.', `${tag}: a missing design says so`);
     check((await text(`${of('link-3')} .dc-linkcard-say`)) === 'Waiting for the agent.', `${tag}: an unwritten one waits`);
+    await checkSoon(async () => (await text(`${of('link-8')} .dc-linkcard-say`)) === 'A card can only show a page or a canvas.', `${tag}: another kind of item says it can't be shown`);
+    check((await count(`${of('link-8')} iframe`)) === 0 && (await text(`${of('link-8')} .dc-linkcard-title`)) === 'From a newer build', `${tag}: by name, with no frame`);
     check(await p.guest(`return [...doc.querySelectorAll('.dc-note[data-kind="link"] iframe')].every((f) => f.getAttribute('sandbox') === 'allow-scripts' || f.getAttribute('sandbox') === '')`), `${tag}: every frame in a card is sandboxed`);
     await p.settle(900);
     await p.shot(`${tag}-3a-all-cards`);
@@ -245,6 +250,42 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await count('.dc-sheet')) === 0, `${tag}: Escape closes the picker`);
     await p.click(`${of('link-1')} .dc-linkcard-plate button`, { text: 'Try again' });
     await checkSoon(async () => (await attr(`${of('link-1')} .dc-linkcard-view`, 'data-live')) === 'true', `${tag}: the card recovers`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------------------------------------ a page that never starts, and the other ways to open
+  for (const theme of ['dark']) {
+    const tag = `page-1400-${theme}-links-open`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await openPage({ width: 1400, height: 900, surface: 'page', theme, label: tag });
+    const { count, text, attr, visible, fit } = tools(p);
+    const reopen = async () => {
+      await p.click(`.dc-card[data-slug="${SLUG}"] .dc-card-main`);
+      await wallReady(p, 6);
+      await p.settle(700);
+      await fit();
+      await checkSoon(async () => (await count(of('link-1'))) === 1, `${tag}: the card is on the canvas`);
+    };
+    const opened = async () => (await count('.dc-note[data-kind="link"]')) === 0 && ((await text('.dc-app')) ?? '').includes('Northwind pricing page');
+    const back = () => p.guest(`[...doc.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Library')?.click(); return true`);
+    await listReady(p);
+    await thumbsReady(p);
+    await p.guest(`win.__dcFake.stallFrames('northwind-pricing', true); win.__dcFake.layout.set(${q(SLUG)}, ${q(layout([card('link-1', 'northwind-pricing', 0, -1500, { w: 1920, h: 1200 })]))}); return true`);
+    await reopen();
+    await checkSoon(async () => (await text(`${of('link-1')} .dc-linkcard-say`)) === 'This design didn’t load.', `${tag}: a page that never starts says so`, 16000);
+    check((await count(`${of('link-1')} .dc-thumb`)) === 1, `${tag}: over its picture`);
+    await p.shot(`${tag}-1-failed`);
+    await p.guest(`win.__dcFake.stallFrames('northwind-pricing', false); return true`);
+    await p.click(`${of('link-1')} .dc-linkcard-plate button`, { text: 'Try again' });
+    await checkSoon(async () => (await attr(`${of('link-1')} .dc-linkcard-view`, 'data-live')) === 'true', `${tag}: Try again runs it`);
+    await p.key('Enter', { focus: of('link-1') });
+    await checkSoon(opened, `${tag}: Enter on the card opens the design`);
+    await back();
+    await checkSoon(() => visible(`.dc-card[data-slug="${SLUG}"]`), `${tag}: Back is the designs list`);
+    await reopen();
+    await p.guest(`doc.querySelector(${q(of('link-1'))}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true`);
+    await checkSoon(opened, `${tag}: a double-click opens it too`);
     await p.close();
   }
 
