@@ -113,6 +113,21 @@ export const boardExportBody = (slug: string, context: BoardExportContext, choic
   return { kind: 'board-png', slug, options: { ...base, background: choices.background, scale: choices.scale } };
 };
 
+// ---- nothing to export ----
+
+/** What the service answers for a PNG, PDF or SVG of nothing (its `BOARD_NOT_WRITTEN_SENTENCE`); the sheet says it first. */
+export const NOTHING_TO_EXPORT_SENTENCE = 'This board has nothing on it to export yet.';
+
+/**
+ * A picture or a document of the chosen board pages would be blank. The Board ZIP is the board's files, so it is always
+ * there, and a section or a selection is only offered when there is one, so neither is ever nothing.
+ */
+export const boardExportIsEmpty = (context: BoardExportContext, choices: Pick<BoardExportChoices, 'format' | 'what'>): boolean => {
+  if (choices.format === 'zip' || choices.what === 'section' || choices.what === 'selection') return false;
+  const pages = choices.what === 'pages' ? context.board.pages : context.board.pages.filter((page) => page.id === context.pageId);
+  return pages.every((page) => page.items.length === 0);
+};
+
 // ---- sizes ----
 
 const union = (boxes: readonly Rect[]): Rect | null => {
@@ -191,6 +206,10 @@ export type BoardExportSummary = {
 
 export const boardExportSummary = (context: BoardExportContext, choices: BoardExportChoices): BoardExportSummary => {
   if (choices.format === 'zip') return { line: 'The board and its pictures in one folder. Unzip it into your designs folder to open it again.', note: 'Comments and the linked chat are left out.' };
+  if (boardExportIsEmpty(context, choices)) {
+    const elsewhere = choices.what === 'page' && context.board.pages.some((page) => page.items.length > 0);
+    return { line: NOTHING_TO_EXPORT_SENTENCE, note: elsewhere ? 'Choose Every board page to export the others.' : null };
+  }
   if (choices.format === 'pdf') return { line: pdfLine(context, choices), note: 'Text in the PDF can’t be selected.' };
   if (choices.what === 'pages') {
     const count = context.board.pages.length;

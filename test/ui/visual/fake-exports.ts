@@ -144,6 +144,14 @@ export const createFakeExports = (deps: {
   const startBoard = (body: BoardBody): { job: ExportJobView } => {
     const found = deps.board?.(body.slug) ?? null;
     if (found === null) throw new ServiceError('invalid', "This board's file can't be read, so it can't be exported. Run Check to see why.");
+    // A picture or a document of board pages with nothing on them is refused; the Board ZIP is not.
+    if (body.kind !== 'board-zip') {
+      const { what } = body.options;
+      if (what.scope === 'page' || what.scope === 'pages') {
+        const pages = what.scope === 'pages' ? found.board.pages : found.board.pages.filter((page) => page.id === what.page);
+        if (pages.every((page) => page.items.length === 0)) throw new ServiceError('invalid', 'This board has nothing on it to export yet.');
+      }
+    }
     if ([...jobs.values()].some((job) => job.view.slug === body.slug && (job.view.state === 'queued' || job.view.state === 'running'))) throw new ServiceError('conflict', 'An export of this design is already running.');
     if (refusal === 'no-browser' && (body.kind === 'board-png' || body.kind === 'board-pdf')) throw new ServiceError('invalid', NO_BROWSER);
     started.push(structuredClone(body));

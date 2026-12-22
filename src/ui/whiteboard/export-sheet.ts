@@ -13,6 +13,7 @@ import { isBusy, startExport, watchExports } from '../export/export-jobs.ts';
 import { radioGroup } from '../export/export-sheet.ts';
 import {
   boardExportBody,
+  boardExportIsEmpty,
   boardExportKey,
   boardExportSummary,
   boardWhatOptions,
@@ -194,11 +195,12 @@ export const openBoardExportSheet = (options: BoardExportSheetOptions): SheetHan
     failure.textContent = startError ?? '';
     failure.hidden = startError === null;
     const action = FORMATS.find((one) => one.id === choices.format)?.action ?? 'Export';
-    go.set({ label: starting || busy ? 'Exporting…' : action, loading: starting, disabled: busy });
+    // Nothing to draw: the line above says so, and only the Board ZIP can still be made.
+    go.set({ label: starting || busy ? 'Exporting…' : action, loading: starting, disabled: busy || boardExportIsEmpty(context, choices) });
   };
 
   const start = async (): Promise<void> => {
-    if (starting || isBusy(options.slug)) return;
+    if (starting || isBusy(options.slug) || boardExportIsEmpty(context, choices)) return;
     starting = true;
     startError = null;
     paintOutcome();

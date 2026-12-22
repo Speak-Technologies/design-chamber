@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { BOARD_NOT_WRITTEN_SENTENCE } from '../../../src/service/whiteboard/export/kinds.ts';
 import type { BoardFile, BoardItem } from '../../../src/shared/board/schema.ts';
 import {
   boardExportBody,
+  boardExportIsEmpty,
   boardExportSummary,
   boardWhatOptions,
   BOARD_EXPORT_DEFAULTS,
   initialBoardChoices,
+  NOTHING_TO_EXPORT_SENTENCE,
   readRememberedBoardExport,
   type BoardExportChoices,
   type BoardExportContext,
@@ -68,6 +71,23 @@ describe('the whiteboard export sheet’s rules', () => {
     const c = context();
     assert.match(boardExportSummary(c, choices(c, { format: 'pdf' })).line, /^\d+ PDF pages: one for each section, in Present order\.$/);
     assert.equal(boardExportSummary(c, choices(c, { format: 'pdf' })).note, 'Text in the PDF can’t be selected.');
+  });
+
+  test('board pages with nothing on them make no PNG, PDF or SVG, but they still make a Board ZIP', () => {
+    assert.equal(NOTHING_TO_EXPORT_SENTENCE, BOARD_NOT_WRITTEN_SENTENCE, 'the sheet says what the service says');
+    // pg_1 holds the items; pg_2 and pg_3 are empty.
+    const empty = { ...context([], 3), pageId: 'pg_2' };
+    for (const format of ['png', 'pdf', 'svg'] as const) {
+      assert.equal(boardExportIsEmpty(empty, choices(empty, { format })), true);
+      assert.deepEqual(boardExportSummary(empty, choices(empty, { format })), { line: NOTHING_TO_EXPORT_SENTENCE, note: 'Choose Every board page to export the others.' });
+      // Every board page has something, so it can be made.
+      assert.equal(boardExportIsEmpty(empty, choices(empty, { format, what: 'pages' })), false);
+    }
+    assert.equal(boardExportIsEmpty(empty, choices(empty, { format: 'zip' })), false);
+    const blank: BoardExportContext = { ...context(), board: { schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'One', items: [] }] } as unknown as BoardFile };
+    assert.deepEqual(boardExportSummary(blank, choices(blank)), { line: NOTHING_TO_EXPORT_SENTENCE, note: null });
+    const chosen = context(['st_out']);
+    assert.equal(boardExportIsEmpty(chosen, choices(chosen, { what: 'selection' })), false);
   });
 
   test('the request carries only what its format takes', () => {
