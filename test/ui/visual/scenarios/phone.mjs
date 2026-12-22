@@ -4,7 +4,8 @@
 // on-screen keyboard lifts the content and the sheets above it. The phone's panel tab keeps a hint and a tip in
 // the phone's words. A desktop rail (no device) keeps every entry: the main rail and page walks in shoot.mjs
 // shoot the desktop unchanged. The keyboard part at the end is a 375 x 667 phone (and 390 x 844) with the comment
-// card or the text box open: the text box and its buttons stay on screen above the keyboard.
+// card or the text box open: the text box and its buttons stay on screen above the keyboard. The list's header is
+// measured at 320 to 390 px: New stays whole beside three 44 px icon buttons and the title.
 
 const CANVAS = 'coffee-subscription';
 const PAGE = 'northwind-pricing';
@@ -153,9 +154,35 @@ const keyboardCases = async ({ PHONE, openPage, check, checkSoon, listReady, thu
   }
 };
 
+/** The list's header on narrow and common phones: everything whole inside it, the title unshortened, New opens by finger. */
+const headerCases = async ({ PHONE, openPage, check, checkSoon, listReady }, theme) => {
+  for (const [width, surface] of [[320, 'panel'], [320, 'page'], [360, 'panel'], [375, 'panel'], [390, 'panel'], [390, 'page']]) {
+    const tag = `phone-${width}-${theme}-${surface}-header`;
+    const p = await openPage({ ...PHONE, width, surface, theme, label: tag });
+    console.log(tag);
+    await listReady(p);
+    const head = await p.guest(`
+      const head = doc.querySelector('.dc-rail-head'); const style = getComputedStyle(head); const box = head.getBoundingClientRect();
+      const right = Math.min(box.right, doc.documentElement.clientWidth) - parseFloat(style.paddingRight);
+      const all = [...head.children].filter((n) => !n.classList.contains('dc-spacer')).map((n) => n.getBoundingClientRect());
+      const make = head.querySelector('.oc-sdk-btn').getBoundingClientRect(); const title = head.querySelector('.dc-rail-title');
+      return { over: Math.max(0, ...all.map((r) => r.right - right)), laps: all.slice(1).filter((r, i) => r.left < all[i].right - 0.5).length, title: title.scrollWidth <= title.clientWidth,
+        icons: [...head.querySelectorAll('.dc-iconbtn')].map((n) => n.getBoundingClientRect()).every((r) => r.width >= 44 && r.height >= 44), make: { x: make.left + make.width / 2, y: make.top + make.height / 2, w: make.width, h: make.height } };`);
+    check(head.over <= 0.5 && head.laps === 0, `${tag}: every header control sits whole inside the header (${head.over.toFixed(1)} px over, ${head.laps} overlapping)`);
+    check(head.title, `${tag}: the title reads in full`);
+    check(head.icons && head.make.h >= 44, `${tag}: the header's buttons stay 44 px`);
+    await p.shot(tag);
+    await p.tap(head.make.x, head.make.y);
+    await checkSoon(() => p.guest('return !!doc.querySelector(".dc-popup")'), `${tag}: a tap on New opens its menu`);
+    await p.close();
+  }
+};
+
 export const run = async (helpers) => {
   const { PHONE, openPage, check, listReady, thumbsReady, wallReady } = helpers;
   for (const theme of ['dark', 'light']) {
+    await headerCases(helpers, theme);
+
     // ---------------------------------------------------------------- the phone page (More → Design Chamber)
     {
       const tag = `phone-390-${theme}-page`;

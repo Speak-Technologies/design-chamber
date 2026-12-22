@@ -295,6 +295,13 @@
   height: 22px;
   pointer-events: auto;
 }
+/* A group header is a `.dc-label` too, but board-set.ts places it by its own height: the board label's reach would lift it
+   onto the board above. */
+[data-dc-pointer='coarse'] .dc-label.dc-direction-head {
+  height: auto;
+  margin-top: 0;
+  padding-top: 0;
+}
 [data-dc-pointer='coarse'] .dc-label .dc-label-text {
   /* The size reaches above the line inside the text's own box. */
   margin-top: calc(22px - var(--dc-touch));

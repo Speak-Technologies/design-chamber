@@ -378,7 +378,7 @@ const errorFlow = async (h, theme) => {
   await openSystem(h, p, 'page', tag);
   await showFiles(h, p, tag, 'error');
   const message = await text(p, '.dc-fv-problem');
-  h.check(message.includes('didn’t load') && message.includes('could not be read'), `${tag}: the failure says what happened (${message})`);
+  h.check(message === 'The files could not be read.', `${tag}: the failure says what happened once, not twice (${message})`);
   await p.shot(`${tag}-1-error`);
   await p.host(`${FAKE}.systemFiles.fail(false); true`);
   await p.click('.dc-fv-message .oc-sdk-btn', { text: 'Try again' });
@@ -734,6 +734,79 @@ const touchFlow = async (h, theme) => {
   await p.close();
 };
 
+// ---------------------------------------------------------------------------------------------- the bar in a long list
+// Fix for the browser test of PR 5: ticking a file deep in a long list left the count and Move to trash far above the screen.
+// The bar sticks to the top of the scroll box while anything is picked. 30 and 200 files, a tablet with a finger, the page
+// narrowed to 480 px and the page at 1400 px; the file ticked is the 21st of 30 and the 150th of 200.
+const TABLET = { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 };
+const manyFiles = (n) => Array.from({ length: n }, (_, i) => row(`assets/media/file-${String(i + 1).padStart(3, '0')}.png`, 5000 + i * 100));
+const stickyFlow = async (h, theme, name, { width, height, device, total, pick }) => {
+  const tag = `files-sticky-${name}-${theme}`;
+  const coarse = device !== null;
+  const p = await h.openPage({ width, height, surface: 'page', theme, label: tag, device });
+  console.log(tag);
+  await h.listReady(p);
+  await seedFiles(p, manyFiles(total));
+  await openSystem(h, p, 'page', tag);
+  if (width <= 620) {
+    await p.click('.dc-syspg-mobile button', { text: 'Sections' });
+    await p.settle(300);
+  }
+  await showFiles(h, p, tag);
+  h.check((await count(p)) === total, `${tag}: ${total} files are listed (${await count(p)})`);
+  const target = `.dc-fv-row:nth-child(${pick}) .dc-fv-check`;
+  await p.guest(`doc.querySelector(${JSON.stringify(target)})?.scrollIntoView({ block: 'center' }); return true`);
+  await p.settle(300);
+  const before = await p.guest(`const s = doc.querySelector('.dc-syspg-scroll'); const l = doc.querySelector('.dc-fv-list'); return { top: s.scrollTop, list: l.offsetTop, bar: doc.querySelector('.dc-fv-bar').offsetHeight }`);
+  const at = await p.rect(target);
+  h.check(at !== null, `${tag}: the ${pick}th file's box is on screen`);
+  if (coarse) await p.tap(at.x + at.w / 2, at.y + at.h / 2);
+  else await p.clickAt(at.x + at.w / 2, at.y + at.h / 2);
+  await h.checkSoon(async () => (await text(p, '.dc-fv-picked')) === '1 file picked', `${tag}: the pick is counted (${await text(p, '.dc-fv-picked')})`);
+  await p.settle(200);
+  const after = await p.guest(`const s = doc.querySelector('.dc-syspg-scroll'); const l = doc.querySelector('.dc-fv-list'); return { top: s.scrollTop, list: l.offsetTop, bar: doc.querySelector('.dc-fv-bar').offsetHeight }`);
+  h.check(Math.abs(after.top - before.top) < 1.5 && after.list === before.list && after.bar === before.bar, `${tag}: ticking moves nothing (scroll ${before.top} to ${after.top}, list ${before.list} to ${after.list}, bar ${before.bar} to ${after.bar})`);
+  const geo = await p.guest(`
+    const box = (n) => { const r = n.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+    const s = box(doc.querySelector('.dc-syspg-scroll'));
+    const move = [...doc.querySelectorAll('.dc-fv-bar .oc-sdk-btn')].find((n) => /Move/.test(n.textContent));
+    const m = move ? box(move) : null;
+    const line = box(doc.querySelector('.dc-fv-picked'));
+    const tick = box(doc.querySelector(${JSON.stringify(target)}));
+    return { scroll: s, move: m, line, tick, vh: win.innerHeight, vw: win.innerWidth, label: move ? move.textContent.trim() : '' };`);
+  const inside = (b) => b !== null && b.t >= geo.scroll.t - 0.5 && b.b <= geo.scroll.b + 0.5 && b.t >= -0.5 && b.b <= geo.vh + 0.5 && b.l >= -0.5 && b.r <= geo.vw + 0.5;
+  h.check(geo.label === 'Move 1 file to trash', `${tag}: the button says Move 1 file to trash (${geo.label})`);
+  h.check(inside(geo.move), `${tag}: the Move button is whole inside the scroll box and the window (${JSON.stringify(geo.move)} in ${JSON.stringify({ t: geo.scroll.t, b: geo.scroll.b, vh: geo.vh })})`);
+  h.check(inside(geo.line), `${tag}: "1 file picked" is on screen`);
+  h.check(geo.move !== null && geo.move.h >= (coarse ? 43.5 : 24), `${tag}: the Move target is ${coarse ? '44' : 'at least 24'} px tall (${geo.move?.h})`);
+  const covers = geo.move !== null && geo.move.l < geo.tick.r && geo.tick.l < geo.move.r && geo.move.t < geo.tick.b && geo.tick.t < geo.move.b;
+  h.check(!covers, `${tag}: the bar is not over the box that was ticked`);
+  const barBox = await p.guest(`const r = doc.querySelector('.dc-fv-bar').getBoundingClientRect(); return { t: r.top, b: r.bottom }`);
+  h.check(geo.tick.t >= barBox.b - 0.5, `${tag}: the ticked row sits under the bar, not behind it (box ${Math.round(geo.tick.t)}, bar ends ${Math.round(barBox.b)})`);
+  await p.shot(`${tag}-1-picked`);
+  // the last rows are not hidden by the bar
+  await p.guest(`doc.querySelector('.dc-syspg-scroll').scrollTop = doc.querySelector('.dc-syspg-scroll').scrollHeight; return true`);
+  await p.settle(250);
+  const last = await p.guest(`const s = doc.querySelector('.dc-syspg-scroll').getBoundingClientRect(); const rows = doc.querySelectorAll('.dc-fv-row'); const r = rows[rows.length - 1].getBoundingClientRect(); const bar = doc.querySelector('.dc-fv-bar').getBoundingClientRect(); return { rowBottom: r.bottom, rowTop: r.top, scrollBottom: s.bottom, barBottom: bar.bottom, barTop: bar.top }`);
+  h.check(last.rowBottom <= last.scrollBottom + 1 && (last.rowTop >= last.barBottom - 1 || last.rowBottom <= last.barTop + 1), `${tag}: the last row is whole and clear of the bar`);
+  // back to the ticked row and move it: one tap, then Undo
+  await p.guest(`doc.querySelector(${JSON.stringify(target)})?.scrollIntoView({ block: 'center' }); return true`);
+  await p.settle(250);
+  const go = await p.rect('.dc-fv-bar .oc-sdk-btn', 0, 'Move 1 file');
+  h.check(go !== null, `${tag}: the Move button is still on screen after scrolling back`);
+  if (coarse) await p.tap(go.x + go.w / 2, go.y + go.h / 2);
+  else await p.clickAt(go.x + go.w / 2, go.y + go.h / 2);
+  await h.checkSoon(async () => (await count(p)) === total - 1, `${tag}: one tap moves it (${await count(p)} files left)`);
+  const undo = await p.guest(`const b = [...doc.querySelectorAll('.dc-notices .oc-sdk-btn')].find((n) => n.textContent.trim() === 'Undo'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, onScreen: r.top >= 0 && r.bottom <= win.innerHeight }`);
+  h.check(undo !== null && undo.onScreen, `${tag}: Undo is on screen`);
+  if (undo !== null) {
+    if (coarse) await p.tap(undo.x, undo.y);
+    else await p.clickAt(undo.x, undo.y);
+  }
+  await h.checkSoon(async () => (await count(p)) === total, `${tag}: Undo brings it back (${await count(p)})`);
+  await p.close();
+};
+
 export const run = async (h) => {
   const only = process.env.DC_FILES_ONLY ? new RegExp(process.env.DC_FILES_ONLY) : null;
   const go = (tag, fn) => (only && !only.test(tag) ? Promise.resolve() : fn());
@@ -748,6 +821,16 @@ export const run = async (h) => {
     await go(`phone-${theme}`, () => railFlow(h, 'page', 390, theme, true));
     await go(`touch-${theme}`, () => touchFlow(h, theme));
   }
+  for (const [theme, name, setup] of [
+    ['dark', 'tablet-30', { width: 768, height: 1024, device: TABLET, total: 30, pick: 21 }],
+    ['light', 'tablet-200', { width: 768, height: 1024, device: TABLET, total: 200, pick: 150 }],
+    ['dark', 'page-480-200', { width: 480, height: 800, device: null, total: 200, pick: 150 }],
+    ['light', 'page-480-30', { width: 480, height: 800, device: null, total: 30, pick: 21 }],
+    ['dark', 'page-1400-200', { width: 1400, height: 900, device: null, total: 200, pick: 150 }],
+    ['light', 'page-1400-30', { width: 1400, height: 900, device: null, total: 30, pick: 21 }],
+    ['dark', 'page-1400-touch-200', { width: 1400, height: 900, device: TABLET, total: 200, pick: 150 }],
+  ])
+    await go(`sticky-${name}-${theme}`, () => stickyFlow(h, theme, name, setup));
   await go('states-light', () => statesFlow(h, 'light'));
   await go('error-dark', () => errorFlow(h, 'dark'));
   await go('empty-dark', () => emptyFlow(h, 'dark'));

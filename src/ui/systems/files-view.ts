@@ -112,6 +112,8 @@ export type FilesView = {
 
 const EMPTY_INPUT: FilesInput = { state: 'idle', view: null, failure: '', locked: null, readOnlyLine: null, locale: 'en' };
 const SKELETON_ROWS = 4;
+/** Screen px left between the sticky bar and what was scrolled out from under it. */
+const BAR_GAP = 4;
 
 export const mountFilesView = (host: FilesHost): FilesView => {
   let input: FilesInput = EMPTY_INPUT;
@@ -203,8 +205,10 @@ export const mountFilesView = (host: FilesHost): FilesView => {
   const pickedLine = h('span', { class: 'dc-fv-picked' });
   const trashButton = btn({ label: 'Move to trash', variant: 'outline', size: 'xs', icon: 'trash', onClick: () => void startTrash([...picked], false) });
   trashButton.el.dataset.focusKey = 'fv:trash';
+  trashButton.el.classList.add('dc-fv-trash');
   const clearPicks = btn({ label: 'Clear', variant: 'ghost', size: 'xs', onClick: () => setPicked(new Set()) });
   clearPicks.el.setAttribute('aria-label', 'Clear the picked files');
+  clearPicks.el.classList.add('dc-fv-clear');
   const bar = h('div', { class: 'dc-fv-bar', role: 'group', 'aria-label': 'Move files to the trash', hidden: true }, h('label', { class: 'dc-fv-allbox' }, every, h('span', { class: 'dc-fv-sr' }, 'Pick every file shown')), pickedLine, h('span', { class: 'dc-spacer' }), clearPicks.el, trashButton.el);
 
   const askBox = h('div', { class: 'dc-fv-ask', role: 'group', 'aria-label': 'Remove used files?', hidden: true });
@@ -223,6 +227,18 @@ export const mountFilesView = (host: FilesHost): FilesView => {
   };
 
   // ------------------------------------------------------------ picking
+  /** While anything is picked the bar sticks to the top of the panel's scroll box and covers what is there: scroll `node` out from under it. */
+  const clearOfBar = (node: HTMLElement): void => {
+    if (bar.hidden) return;
+    const under = bar.getBoundingClientRect().bottom - node.getBoundingClientRect().top;
+    const scroller = el.closest<HTMLElement>('.dc-syspg-scroll');
+    if (under > 0 && scroller !== null) scroller.scrollTop -= under + BAR_GAP;
+  };
+  /** A message above the list may be hundreds of rows away from the press that caused it: bring it on screen. */
+  const reveal = (node: HTMLElement): void => {
+    node.scrollIntoView({ block: 'nearest' });
+    clearOfBar(node);
+  };
   const setPicked = (next: Set<string>): void => {
     picked = next;
     for (const [path, row] of rowEls) setRowPicked(row, picked.has(path));
@@ -249,9 +265,12 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     const row = rowEls.get(path);
     if (row !== undefined) setRowPicked(row, on);
     paintBar();
+    // The first tick is what makes the bar stick, right over the row just ticked.
+    if (on && row !== undefined) clearOfBar(row);
   };
   every.addEventListener('change', () => {
-    if (every.checked) {
+    // A partly ticked box clears. That is also where a second press at the first tick's spot lands, so it must not pick everything.
+    if (every.checked && pickState(shown, picked, readOnly()) !== 'some') {
       const result = selectAllShown(shown, picked, readOnly());
       notice = result.capped ? { sentence: SELECT_CAPPED, stale: false } : null;
       setPicked(result.selected);
@@ -305,12 +324,13 @@ export const mountFilesView = (host: FilesHost): FilesView => {
       question = { sentence, paths: rows.map((row) => row.path) };
       paintAll();
       askBox.querySelector<HTMLElement>('[data-focus-key="fv:cancel"]')?.focus();
-      askBox.scrollIntoView({ block: 'nearest' });
+      reveal(askBox);
       return;
     }
     question = null;
     notice = { sentence, stale: failure.kind === 'stale' };
     paintAll();
+    reveal(alertBox);
   };
 
   /**
@@ -728,7 +748,7 @@ export const mountFilesView = (host: FilesHost): FilesView => {
     }
     if (stateName === 'error') {
       showMessage(
-        h('p', { class: 'dc-fv-problem', role: 'alert' }, input.failure === '' ? FILES_FAILED : `${FILES_FAILED} ${input.failure}`),
+        h('p', { class: 'dc-fv-problem', role: 'alert' }, input.failure === '' ? FILES_FAILED : input.failure.startsWith('The files') ? input.failure : `${FILES_FAILED} ${input.failure}`),
         btn({ label: 'Try again', variant: 'outline', size: 'xs', onClick: () => host.reload() }).el,
       );
       paintStrip();

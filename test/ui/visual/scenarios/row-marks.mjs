@@ -77,6 +77,17 @@ export const run = async (helpers) => {
       await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
       await p.settle(500);
     };
+    /** Headers on the wall, shown or not: zoomed far out a rail hides a lower row's, as the page does at that zoom. */
+    const headCount = (selector) => p.guest(`return doc.querySelectorAll(${q(selector)}).length`);
+    /** Zoom in about a row's first board until its header shows. */
+    const reachHead = async (head, first) => {
+      for (let attempt = 0; attempt < 8 && !((await visible(head)) && (await inWall(head))); attempt += 1) {
+        const corner = await box(board(first));
+        if (corner === null) break;
+        await p.wheel(Math.max(4, corner.x + 4), Math.max(4, corner.y - 4), 0, -80, { ctrl: true });
+        await p.settle(250);
+      }
+    };
     await p.waitFor('return (doc.querySelector(".dc-build")?.dataset.phase ?? "hidden") === "hidden"', 'the build strip to clear', 15000).catch(() => undefined);
 
     // 1. the agent lays out the wall: the Home row (Home C not written yet), the Checkout flow, the Plans row
@@ -84,10 +95,10 @@ export const run = async (helpers) => {
     await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Home', [{ id: 'home' }, { id: 'home-b', title: 'Home B · Editorial' }, { id: 'home-c', title: 'Home C · Cards' }], 1)`);
     await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Checkout', [{ id: 'pricing' }, { id: 'checkout' }], 0)`);
     await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Plans', [{ id: 'plan-a', title: 'Plans A · Monthly' }, { id: 'plan-b', title: 'Plans B · Yearly' }], 2)`);
-    await checkSoon(async () => (await count(ROW_HEAD)) === 2, `${tag}: two row headers appear`);
+    await checkSoon(async () => (await headCount(ROW_HEAD)) === 2, `${tag}: two row headers appear`);
     await fit();
     check((await heads()) === 'Home · 3 screens|Plans · 2 screens', `${tag}: the headers read "Home · 3 screens" and "Plans · 2 screens" (${await heads()})`);
-    check((await count('.dc-direction-head[data-kind="flow"]')) === 1, `${tag}: the flow keeps its own header`);
+    check((await headCount('.dc-direction-head[data-kind="flow"]')) === 1, `${tag}: the flow keeps its own header`);
     check((await count('.dc-board[data-board^="home"][data-board$="@phone"]')) === 0, `${tag}: the row shows one size, not one board per size`);
     check((await memberNames()) === 'Home, screen 1 of 3 in row Home|Home B · Editorial, screen 2 of 3 in row Home|Home C · Cards, screen 3 of 3 in row Home', `${tag}: members in list order (${await memberNames()})`);
     check((await text('.dc-label[data-row-member="true"] .dc-label-name')) === 'Home', `${tag}: a label is the title alone`);
@@ -113,7 +124,7 @@ export const run = async (helpers) => {
     // 2. a member's menu: Duplicate, Move to trash, Try 3 directions… (a member does not move on its own)
     await p.click(memberMenu('Home B · Editorial'));
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the member menu');
-    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the member menu (${await entries()})`);
+    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Sizes…|Export picture|Export PDF', `${tag}: the member menu (${await entries()})`);
     await p.shot(`${tag}-2-member-menu`);
     await closeMenu();
     await p.click(memberMenu('Home C · Cards'));
@@ -129,10 +140,13 @@ export const run = async (helpers) => {
     check(await p.guest(`return doc.querySelector('${HOME_HEAD} .dc-label-menu').getAttribute('aria-label') === 'Actions for the Home row'`), `${tag}: the header's ⋯ names the row`);
     await p.shot(`${tag}-3-row-menu`);
     await closeMenu();
-    await p.click(`${ROW_HEAD}[data-row-head="plan-a"] .dc-label-menu`);
+    const PLANS_HEAD = `${ROW_HEAD}[data-row-head="plan-a"]`;
+    await reachHead(PLANS_HEAD, 'plan-a');
+    await p.click(`${PLANS_HEAD} .dc-label-menu`);
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the Plans menu');
     check((await reasonOf('down')) === 'This row is already at the bottom.', `${tag}: the last row says it is already at the bottom`);
     await closeMenu();
+    await fit();
 
     // 4. Show at: Phone for every member, then back. Zoomed out on the rail the header gives up Show at first (as every grouped
     // row's does), so the user zooms in on the row's corner (Ctrl + wheel around the pointer) until Show at fits.
@@ -250,7 +264,7 @@ export const run = async (helpers) => {
     await p.settle(300);
     await p.click(memberMenu('Plans B · Yearly'));
     await p.click(`${MENU} [role=menuitem]`, { text: 'Move to trash' });
-    await checkSoon(async () => (await count(ROW_HEAD)) === 1, `${tag}: one member left is no row`);
+    await checkSoon(async () => (await headCount(ROW_HEAD)) === 1, `${tag}: one member left is no row`);
     check(!!(await box(board('plan-a'))) && !!(await box(board('plan-a', 'phone'))), `${tag}: Plans A is a normal row again, at both sizes`);
     await p.guest(`win.__dcFake.setWarnings(${q(SLUG)}, [{ code: 'row-single-screen', field: 'screens[5].row', message: 'Row "Plans" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.' }])`);
     await checkSoon(async () => ((await text('.dc-warnings')) ?? '').includes('Row "Plans" has only one screen'), `${tag}: the band says why`);

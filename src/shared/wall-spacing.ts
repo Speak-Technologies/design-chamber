@@ -273,36 +273,34 @@ export const wallRows = (screens: readonly Screen[], plan: WallPlan): WallRow[] 
 // ---- Room on the wall ----
 
 /**
- * World px reserved above a row for its header ("Pricing · 3 directions", Show at). The header and the label under it are screen px
- * (about 62 of them, 88 when a narrow rail wraps the select under the title), so the room has to cover that at the zoom Fit gives:
- * about 0.17 on the full-screen page, 0.11 on the rail, whose grid is two boards wide.
+ * World px reserved above a row for its header ("Pricing · 3 directions", Show at). The page, the rail and the service's pictures
+ * use the same room, so rows stand the same distance apart at the same zoom and a saved arrangement means the same everywhere.
+ * Zoomed far out, where a header no longer fits, the wall drops Show at, then the header (`placeHead`): the rows never move
+ * apart for it.
  */
 export const DIRECTION_HEAD_ROOM = 360;
-export const DIRECTION_HEAD_ROOM_RAIL = 780;
-/** World px added between the lines of the rail's grid, so the second line's labels have room at the rail's small zoom. */
+/** World px added between the lines of a wrapped row (the rail's grid, or a row group's columns), for the second line's labels. */
 export const DIRECTION_LINE_ROOM = 160;
 
 /**
  * World px added to the header room of a direction row whose screen is a step of a paused flow, for the muted line under
- * its title ("Part of Checkout, shown as rows until you keep a direction."). The rail's line wraps, so it gets more.
+ * its title ("Part of Checkout, shown as rows until you keep a direction.").
  */
 export const PAUSED_LINE_ROOM = 140;
-export const PAUSED_LINE_ROOM_RAIL = 340;
 
-/** Screen px a row header and its label need at the zoom Fit gives, and the wall width (screen px) Fit fills, per surface. */
-const HEAD_PX = { page: 70, rail: 96 } as const;
-const FIT_WIDTH = { page: 1200, rail: 272 } as const;
+/** Screen px a row header and its label need, and the wall width (screen px) the full-screen page's Fit is taken to fill. */
+const HEAD_PX = 70;
+const FIT_WIDTH = 1200;
 
 /**
  * World px reserved above every grouped row (directions, flows and row groups) of one wall. Without a flow or a row group it is
- * `base`, exactly as before. A flow or a row group can be one long line, so Fit zooms out with the wall's width: the room grows
- * with it, so the header still has its `HEAD_PX` on screen at Fit (technical design A7, row marks T11). `wallWidth` is the
- * laid-out wall's width before any room is added.
+ * `DIRECTION_HEAD_ROOM`. A flow or a row group can be one long line, so Fit zooms out with the wall's width: the room grows
+ * with it, so the header keeps its place at Fit on the page (technical design A7, row marks T11). `wallWidth` is the width of
+ * the wall as the page lays it out, before any room is added: the rail passes that too, not the width of its wrapped grid.
  */
-export const headRoomFor = (input: { base: number; compact: boolean; wallWidth: number; hasLongRows: boolean }): number => {
-  if (!input.hasLongRows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return input.base;
-  const surface = input.compact ? 'rail' : 'page';
-  return Math.max(input.base, Math.ceil((HEAD_PX[surface] * input.wallWidth) / FIT_WIDTH[surface]));
+export const headRoomFor = (input: { wallWidth: number; hasLongRows: boolean }): number => {
+  if (!input.hasLongRows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return DIRECTION_HEAD_ROOM;
+  return Math.max(DIRECTION_HEAD_ROOM, Math.ceil((HEAD_PX * input.wallWidth) / FIT_WIDTH));
 };
 
 export type SpacedLayout = {

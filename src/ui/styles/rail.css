@@ -1,0 +1,15 @@
+/* ---- the designs list's header under a finger ----
+ * Filters, Design systems and Settings are 44 px each there, and with the title's 120 px reserve (styles.css) New ran off the
+ * side of a phone. The title takes only its words; at 320 px the gaps close up too. */
+[data-dc-pointer='coarse'] .dc-rail-head > .dc-rail-title {
+  min-width: 0;
+}
+@media (max-width: 340px) {
+  [data-dc-pointer='coarse'] .dc-rail-head {
+    gap: 0;
+    padding-right: var(--dc-s1);
+  }
+  [data-dc-pointer='coarse'] .dc-rail-head > .dc-iconbtn + .oc-sdk-btn {
+    margin-left: 0;
+  }
+}
