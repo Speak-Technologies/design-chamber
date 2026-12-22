@@ -32,6 +32,14 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
+  // One filled primary on screen: while Tweaks (Save) or Properties (Apply) is open, Send takes the outline look. Decided
+  // here alone: two panels each setting it would undo one another.
+  const syncQuiet = (): void => {
+    const open = ctx.drawers.active();
+    bar.setQuiet(open === 'tweaks' || open === 'properties');
+  };
+  const offDrawers = ctx.drawers.onChange(syncQuiet);
+
   const offSelection = ctx.wall.onSelection((event) => {
     if (event.type === 'selected') bar.setSelection(event.selection);
     // The element got a comment instead: nothing left to ask about.
@@ -55,6 +63,7 @@ export const mount: FeatureMount = (ctx) => {
   const offViewing = ctx.onViewing(syncViewing);
   syncLink();
   syncViewing();
+  syncQuiet();
   ctx.slots.bottomDock.append(bar.el);
   bars.set(ctx.wall, bar);
 
@@ -65,6 +74,7 @@ export const mount: FeatureMount = (ctx) => {
     offDetail();
     offSession();
     offViewing();
+    offDrawers();
     bar.dispose();
   };
 };
