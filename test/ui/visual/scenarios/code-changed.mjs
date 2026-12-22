@@ -144,7 +144,8 @@ const pageFlow = async (h, surface, width, theme) => {
   const line = await text(p, '.dc-syspg-codechanged');
   h.check(line === 'shop changed since this system was built.Check again', `${tag}: one calm sentence with one action (${line})`);
   h.check((await count(p, '.dc-syspg-codechanged .oc-sdk-btn')) === 1 && (await count(p, '.dc-syspg-codechanged .oc-sdk-btn[data-emphasis=primary]')) === 0, `${tag}: Check again is the only control and is not the primary action`);
-  h.check(await p.guest('const l = doc.querySelector(".dc-syspg-codechanged"); return l === l.parentElement.firstElementChild'), `${tag}: the line is first in the panel`);
+  // The system's cover leads the panel, so the line is the next thing: nothing else above it, Sections right under it, in view without scrolling.
+  h.check(await p.guest('const l = doc.querySelector(".dc-syspg-codechanged"); const all = [...l.parentElement.children]; return all.slice(0, all.indexOf(l)).every((n) => n.classList.contains("dc-cover")) && l.nextElementSibling?.classList.contains("dc-syspg-panelhead") === true && l.getBoundingClientRect().bottom <= win.innerHeight'), `${tag}: the line is at the top of the panel, under the cover only, above Sections`);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow`);
   // A touch screen gets a 44 px target for it (the app's own coarse-pointer rule for buttons).
   h.check(await p.guest('doc.documentElement.dataset.dcPointer = "coarse"; const b = doc.querySelector(".dc-syspg-codechanged .oc-sdk-btn"); const ok = b.getBoundingClientRect().height >= 44; delete doc.documentElement.dataset.dcPointer; return ok'), `${tag}: on a coarse pointer Check again is at least 44 px tall`);
