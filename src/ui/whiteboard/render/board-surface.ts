@@ -173,12 +173,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const now = (): number => win.performance.now();
 
   // ---- scene ----
-  const sceneCtx = (frameOverride?: ReadonlyMap<string, Frame>): SceneContext => ({
+  const sceneCtx = (frameOverride?: ReadonlyMap<string, Frame>, resized = false): SceneContext => ({
     look,
     frameOf: (id) => frameOverride?.get(id) ?? scenes.get(id)?.frame,
     has: (id) => raw.has(id),
     // A preview (an item being dragged) draws its connectors the cheap way.
-    ...(frameOverride !== undefined ? { live: true } : {}),
+    ...(frameOverride !== undefined ? { live: true, drag: { resized } } : {}),
   });
   const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder, ...(options.media !== undefined ? { media: options.media } : {}) });
 
@@ -669,6 +669,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     if (preview !== IDLE_PREVIEW && preview.frames.size > 0) {
       const pureMove = preview.delta !== null;
       if (pureMove) offset = preview.delta;
+      const ctx = sceneCtx(preview.frames, preview.activeHandle !== null && preview.activeHandle !== 'rotate');
       for (const [id, f] of preview.frames) {
         if (preview.duplicate) continue;
         nextHidden.add(id);
@@ -677,11 +678,11 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         if (item.type === 'connector') {
           // A connector moves by its free ends.
           const moved = offset ? shiftConnector(item, offset.dx, offset.dy) : item;
-          const built = scene.build(moved, placedOf.get(id), sceneCtx(preview.frames));
+          const built = scene.build(moved, placedOf.get(id), ctx);
           if (built) nextScenes.set(id, built);
         } else if (!pureMove) {
           const copy = { ...item, x: f.x, y: f.y, w: f.w, h: f.h, rotation: f.rotation };
-          const built = scene.build(copy, undefined, sceneCtx(preview.frames));
+          const built = scene.build(copy, undefined, ctx);
           if (built) nextScenes.set(id, built);
         }
       }
@@ -693,7 +694,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
             const item = raw.get(c);
             if (!item) continue;
             nextHidden.add(c);
-            const built = scene.build(item, placedOf.get(c), sceneCtx(preview.frames));
+            const built = scene.build(item, placedOf.get(c), ctx);
             if (built) nextScenes.set(c, built);
           }
         }
@@ -1188,7 +1189,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     scheme: () => theme.mode,
     item: (id) => raw.get(id),
     itemFrame: (id) => scenes.get(id)?.frame,
-    lineEnds: (id) => scenes.get(id)?.tips,
+    lineEnds: (id) => (previewScenes.get(id) ?? scenes.get(id))?.tips,
     labelBox: (id) => scenes.get(id)?.labelBox,
     linePath: (id) => {
       const hit = scenes.get(id)?.hit;
@@ -1212,6 +1213,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
       const boxes: Box[] = [];
       for (const id of hidden) pushBox(boxes, id);
+      // Anything held from before is let go: its timer must not clear what is shown now.
+      if (holdPreview !== null) clearTimeout(holdPreview);
+      holdPreview = null;
+      held = false;
       const built = item === null ? null : scene.build(item, placedOf.get(item.id), sceneCtx());
       hidden = new Set(built === null || item === null ? [] : [item.id]);
       previewScenes = new Map(built === null || item === null ? [] : [[item.id, built]]);

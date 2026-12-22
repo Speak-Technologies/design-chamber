@@ -6,7 +6,7 @@ import { connectDotPoints, CONNECT_DOT_HIT_PX, CONNECT_DOT_MIN_PX } from '../../
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import { endJson, findConnectTarget, sideAnchors, tooShortToKeep, type EndSpec, type Side } from '../../model/board/tools/connect.ts';
 import type { BoardConnectorRoute, BoardItem } from '../../../shared/board/schema.ts';
-import type { Point } from '../../model/board/geometry.ts';
+import { boxContains, frameAabb, type Point } from '../../model/board/geometry.ts';
 import type { BoardGrab, BoardPointer, BoardTool, BoardView } from '../render/board-view-types.ts';
 import { createConnectorTool, drawConnectTarget } from './connector-tool.ts';
 import type { ToolHost } from './tool-host.ts';
@@ -36,12 +36,24 @@ export const createConnectHandles = ({ host, route, selecting, coarse }: Connect
     return item === undefined || item.lock === true ? null : item;
   };
 
+  /**
+   * Whether a press at this spot is another item's (items close together): no dot is then drawn, hovered or taken
+   * there. A line doesn't count (lines leave from these very sides), nor what the item lies on.
+   */
+  const covered = (view: BoardView, item: BoardItem, screen: Point): boolean => {
+    const hit = view.hitTest(screen);
+    if (hit === null || hit.id === item.id || hit.part === 'interior' || view.item(hit.id)?.type === 'connector') return false;
+    const under = view.itemFrame(hit.id);
+    const frame = view.itemFrame(item.id);
+    return under === undefined || frame === undefined || !boxContains(frameAabb(under), frameAabb(frame));
+  };
+
   const dotsOf = (view: BoardView, item: BoardItem): { side: Side; at: Point }[] => {
     if (coarse || NO_DOTS.has(item.type)) return [];
     const frame = view.itemFrame(item.id);
     const scale = view.camera().scale;
     if (frame === undefined || Math.max(frame.w, frame.h) * scale < CONNECT_DOT_MIN_PX) return [];
-    return connectDotPoints(frame, scale);
+    return connectDotPoints(frame, scale).filter((dot) => !covered(view, item, view.toScreen(dot.at)));
   };
 
   const endsOf = (view: BoardView, item: BoardItem): { key: 'from' | 'to'; at: Point }[] => {
@@ -64,7 +76,7 @@ export const createConnectHandles = ({ host, route, selecting, coarse }: Connect
   };
 
   const endHit = (view: BoardView, item: BoardItem, p: BoardPointer) => near(view, endsOf(view, item), p.screen, coarse || p.kind === 'touch' ? END_HIT_COARSE_PX : CONNECT_DOT_HIT_PX + 2);
-  const dotHit = (view: BoardView, item: BoardItem, p: BoardPointer) => (p.kind === 'touch' ? null : near(view, dotsOf(view, item), p.screen, CONNECT_DOT_HIT_PX));
+  const dotHit = (view: BoardView, item: BoardItem, p: BoardPointer) => (p.kind === 'touch' || covered(view, item, p.screen) ? null : near(view, dotsOf(view, item), p.screen, CONNECT_DOT_HIT_PX));
 
   /** Drag one end of a connector onto another item, or free on the board. */
   const endDrag = (id: string, key: 'from' | 'to'): BoardTool => {
@@ -85,10 +97,10 @@ export const createConnectHandles = ({ host, route, selecting, coarse }: Connect
       return { point: p.world };
     };
 
-    const stop = (view: BoardView, keep: boolean): void => {
+    const stop = (view: BoardView): void => {
       began = null;
       next = null;
-      view.previewItem?.(null, keep);
+      view.previewItem?.(null);
       view.requestOverlay();
     };
 
@@ -113,13 +125,20 @@ export const createConnectHandles = ({ host, route, selecting, coarse }: Connect
         if (began === null) return;
         const spec = next === null ? null : specAt(p, view);
         if (spec === null) {
-          stop(view, false);
+          stop(view);
           return;
         }
-        const saved = host.commit([{ op: 'set', id, props: { [key]: endJson(spec) } }], 'Move connector end');
-        stop(view, saved);
+        // Held before the change, as a moved item is: the saved page ends the hold at once and the handles are back.
+        view.previewItem?.(null, true);
+        if (!host.commit([{ op: 'set', id, props: { [key]: endJson(spec) } }], 'Move connector end')) {
+          stop(view);
+          return;
+        }
+        began = null;
+        next = null;
+        view.requestOverlay();
       },
-      cancel: (view) => stop(view, false),
+      cancel: (view) => stop(view),
       drawOverlay: (ctx, view) => {
         if (next !== null && 'target' in next) drawConnectTarget(ctx, view, next.target, host.theme());
       },

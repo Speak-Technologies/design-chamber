@@ -45,6 +45,11 @@ export type SceneContext = {
   has: (id: string) => boolean;
   /** An item is being dragged: connectors take the cheap route (a simple elbow), the full one comes on drop (AD-17). */
   live?: boolean;
+  /**
+   * The frames are a drag's: connector ends meet each item's outline where the drag shows it, turned with it, with no
+   * way around anything. `resized`: the frames' sizes are new too (else an item keeps its stored size, as on drop).
+   */
+  drag?: { resized: boolean };
 };
 
 export type ScenePort = {

@@ -153,6 +153,8 @@ never by writing a file itself.
 ## Connectors
 - **Making one.** Drag with the Connector or Line tool, drag from a dot outside a selected item (mouse and pen only), or
   use Connect to…. A click, or a drag that never leaves where it began, makes nothing and the tool stays picked.
+  A dot that would sit on a neighbouring item is not shown, so a click there selects the neighbour. An item lying on a
+  bigger one keeps its dots.
 - **Where an end goes.** It takes the item whose outline is nearest; a much smaller item lying over it wins when the
   pointer is inside both. Near the middle of a side the end keeps the middle, elsewhere on the edge it keeps that spot,
   and well inside the item it is free to slide to the side facing the other end. **Ctrl (Cmd on a Mac) held** leaves
@@ -162,7 +164,8 @@ never by writing a file itself.
   thickness, dashed and the label, using fields older builds already read.
 - **Deleting a joined item** keeps the line, with that end free where it was. One Undo brings both back.
 - **How it runs.** Between two items a right-angle line first tries a plain way with one or two corners, and only goes
-  searching when something is in the way or there is no room. A turned item is met on its outline as drawn. An arrow
+  searching when something is in the way or there is no room. A turned item is met on its outline as drawn, during a
+  drag or a turn too. An arrow
   tip stops a few units short of the item it points at. These are worked out when the board is drawn, so boards made
   earlier may look slightly different.
 

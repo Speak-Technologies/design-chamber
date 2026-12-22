@@ -20,14 +20,14 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
   };
 
   /** The page holds just these items, then looks at them at `scale`. */
-  const stage = async (p, scale, cx, cy) => {
-    const items = [
-      sticky('a', 100, 100, 'Sticky A'),
-      sticky('b', 100, 460, 'Sticky B'),
-      { id: 'box', type: 'shape', shape: 'rect', x: 420, y: 140, w: 140, h: 90, color: 'blue' },
-      { id: 'sec', type: 'section', title: 'Section 1', x: 800, y: 60, w: 320, h: 200 },
-      { id: 'tab', type: 'table', x: 780, y: 420, w: 360, h: 120, cols: [{ w: 120 }, { w: 120 }, { w: 120 }], rows: [['', '', ''], ['', '', ''], ['', '', '']] },
-    ];
+  const STAGE = [
+    sticky('a', 100, 100, 'Sticky A'),
+    sticky('b', 100, 460, 'Sticky B'),
+    { id: 'box', type: 'shape', shape: 'rect', x: 420, y: 140, w: 140, h: 90, color: 'blue' },
+    { id: 'sec', type: 'section', title: 'Section 1', x: 800, y: 60, w: 320, h: 200 },
+    { id: 'tab', type: 'table', x: 780, y: 420, w: 360, h: 120, cols: [{ w: 120 }, { w: 120 }, { w: 120 }], rows: [['', '', ''], ['', '', ''], ['', '', '']] },
+  ];
+  const stage = async (p, scale, cx, cy, items = STAGE) => {
     await p.guest(`const e = ${ED}; const page = e.view.page(); e.tools.editor.close(); e.view.setSelection([]);
       const out = e.doc.apply([...page.items.map((i) => ({ op: 'remove', id: i.id })).reverse(), ...${JSON.stringify(items)}.map((item) => ({ op: 'add', page: page.id, item }))], 'Set up');
       return JSON.stringify(out)`).then((out) => console.log('  setup', out));
@@ -292,5 +292,84 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     await p.guest(`${ED}.view.setSelection([]); return true`);
     await sleep(200);
     await p.shot(`${tag}-11-elbows`);
+
+    // The handles are back as soon as an end is dropped, not when a timer gives up.
+    const overlayAt = (pt) => p.guest(`const c = doc.querySelector('.dc-wb-surface canvas.dc-wb-canvas:not(.dc-wb-canvas-base)'); const r = c.getBoundingClientRect(); const k = c.width / r.width; return Array.from(c.getContext('2d').getImageData(Math.round((${pt.x} - r.left - 10) * k), Math.round((${pt.y} - r.top - 10) * k), Math.round(20 * k), Math.round(20 * k)).data).join()`);
+    const dragOpen = async (from, to) => {
+      await hover(p, from);
+      await mouse(p, 'mousePressed', from);
+      for (let i = 1; i <= 8; i += 1) await mouse(p, 'mouseMoved', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 });
+    };
+    const line = (name, from, to) => ({ id: name, type: 'connector', from, to, route: 'straight', heads: { start: 'none', end: 'arrow' }, line: { weight: 2, style: 'solid' } });
+    await stage(p, 0.9, 620, 360, [...STAGE, line('drop', { item: 'a', side: 'right' }, { x: 660, y: 330 })]);
+    await select(p, ['drop']);
+    const to = await at(p, 200, 560);
+    await dragOpen((await tips(p, 'drop'))[1], to);
+    await mouse(p, 'mouseReleased', to);
+    await sleep(120);
+    const spot = (await tips(p, 'drop'))[1];
+    const soon = await overlayAt(spot);
+    await sleep(2000);
+    const later = await overlayAt(spot);
+    await check(later.split(',').some((v, i) => i % 4 === 3 && v !== '0') && soon === later, `${tag}: the end handles are drawn within 200 ms of the drop`);
+
+    // A dragged or turned item's lines meet its turned outline all the way, so nothing jumps on release.
+    const turned = [
+      { id: 't', type: 'shape', shape: 'rect', x: 420, y: 140, w: 200, h: 120, rotation: 60, color: 'blue' },
+      line('side', { x: 150, y: 500 }, { item: 't', side: 'left' }),
+      line('auto', { x: 900, y: 480 }, { item: 't' }),
+    ];
+    const steady = async (what, from, toPoint) => {
+      await dragOpen(from, toPoint);
+      await sleep(150);
+      const during = [(await tips(p, 'side'))[1], (await tips(p, 'auto'))[1]];
+      await mouse(p, 'mouseReleased', toPoint);
+      await sleep(500);
+      const after = [(await tips(p, 'side'))[1], (await tips(p, 'auto'))[1]];
+      const gap = after.map((q, i) => Math.round(Math.hypot(q.x - during[i].x, q.y - during[i].y) * 10) / 10);
+      await check(gap.every((d) => d < 1.5), `${tag}: the tips stay put when an item turned 60 degrees is let go after ${what} (moved ${JSON.stringify(gap)} px)`);
+    };
+    await stage(p, 0.9, 620, 360, turned);
+    await steady('a drag', await at(p, 520, 200), await at(p, 640, 290));
+    await stage(p, 0.9, 620, 360, turned);
+    await select(p, ['t']);
+    // The turn handle sits 36 px above the box, turned with it.
+    const arm = 60 + 36 / 0.9;
+    const around = (degrees) => at(p, 520 + arm * Math.sin((degrees * Math.PI) / 180), 200 - arm * Math.cos((degrees * Math.PI) / 180));
+    await steady('being turned', await around(60), await around(115));
+    await check(await p.guest(`return Math.abs(${ED}.view.item('t').rotation - 115) < 3`), `${tag}: the turn handle turned it`);
+
+    // Items close together at 30%: a dot that lies on the neighbour leaves the press to the neighbour.
+    const close = [sticky('a', 100, 100, 'Sticky A'), sticky('n', 320, 100, 'Neighbour')];
+    const picked = () => p.guest(`return ${ED}.view.selection().join()`);
+    const dotPoint = async () => {
+      const edge = await at(p, 300, 200);
+      return { x: edge.x + 18, y: edge.y };
+    };
+    await stage(p, 0.3, 310, 200, close);
+    await select(p, ['a']);
+    await hover(p, await at(p, 310, 600));
+    const dotSpot = await dotPoint();
+    const alpha = await p.guest(`const c = doc.querySelector('.dc-wb-surface canvas.dc-wb-canvas:not(.dc-wb-canvas-base)'); const r = c.getBoundingClientRect(); const k = c.width / r.width; return c.getContext('2d').getImageData(Math.round((${dotSpot.x} - r.left) * k), Math.round((${dotSpot.y} - r.top) * k), 1, 1).data[3]`);
+    await check(alpha === 0, `${tag}: no dot is drawn over the neighbour (alpha ${alpha})`);
+    await hover(p, dotSpot);
+    const cursor = await p.guest('return doc.querySelector(".dc-wb-surface").style.cursor');
+    await check(cursor !== 'crosshair', `${tag}: nor hovered (cursor ${cursor})`);
+    await clickAt(p, dotSpot);
+    await check((await picked()) === 'n', `${tag}: a click there selects the neighbour (${await picked()})`);
+    await select(p, ['a']);
+    const start = await dotPoint();
+    await drag(p, start, { x: start.x, y: start.y + 90 }, { steps: 6 });
+    const movedY = await p.guest(`return ${ED}.view.item('n').y`);
+    await check(movedY > 300 && (await connectors(p)).length === 0, `${tag}: a drag there moves the neighbour (y ${movedY})`);
+    await p.shot(`${tag}-22-close-dots`);
+
+    // What an item lies on is not a neighbour: its dots stay.
+    await stage(p, 0.9, 400, 300, [{ id: 'back', type: 'shape', shape: 'rect', x: 0, y: 0, w: 800, h: 600, color: 'gray' }, sticky('a', 200, 200, 'On top')]);
+    await select(p, ['a']);
+    const right = await at(p, 400, 300);
+    await drag(p, { x: right.x + 18, y: right.y }, await at(p, 650, 500), { steps: 6 });
+    const onTop = await connectors(p);
+    await check(onTop.length === 1 && onTop[0].from.item === 'a', `${tag}: an item lying on a larger shape keeps its dots (${JSON.stringify(onTop.map((c) => c.from))})`);
   }
 };
