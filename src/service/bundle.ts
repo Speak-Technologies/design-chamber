@@ -391,7 +391,7 @@ const inlineRef = async (rawRef: string, baseRelDir: string, state: BundleState)
 
 // ---- CSS ----
 
-const IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]*?))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi;
+export const IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]*?))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi;
 
 /**
  * Where a CSS comment or string starts and ends, in order: an `@import` found inside one is not an import (the

@@ -124,6 +124,13 @@ describe('op use-token', () => {
     'a stylesheet that applies only in print': { files: { [HOME_REL]: screen(HEX, { links: '<link rel="stylesheet" href="../tokens.css" media="print">' }) } },
     'a stylesheet imported for print only': { files: { [HOME_REL]: screen(HEX, { links: '<link rel="stylesheet" href="../app.css">' }), 'app.css': '@import url("tokens.css") print;' } },
     "an override that comes before the system's file": { files: { 'system/tokens.css': ':root { --brand-500: #ff0000; }', 'system/system.css': '@import "tokens.css";', [HOME_REL]: screen(HEX, { links: `${LINK}<link rel="stylesheet" href="../system/system.css">` }) } },
+    'a value under :root[data-theme=dark], on a dark page': { files: { 'tokens.css': `${TOKENS}:root[data-theme='dark'] { --brand-500: #58a6ff; }`, [HOME_REL]: screen(HEX).replace('<html lang="en">', '<html lang="en" data-theme="dark">') } },
+    'a value under .dark, in a dark section': { files: { 'tokens.css': `${TOKENS}.dark { --brand-500: #58a6ff; }`, [HOME_REL]: screen(HEX, { body: '<section class="dark"><b>x</b></section>' }) } },
+    'a tokens.css that is only preloaded': { files: { [HOME_REL]: screen(HEX, { links: '<link rel="preload" as="style" href="../tokens.css">' }) } },
+    'a tokens.css that is preloaded, its import commented out': { files: { [HOME_REL]: screen(HEX, { links: '<link rel="preload" as="style" href="../tokens.css"><style>/* @import "../tokens.css"; */</style>' }) } },
+    'a style block for print that imports it': { files: { [HOME_REL]: screen(HEX, { links: '<style media="print">@import "../tokens.css";</style>' }) } },
+    'a print import of a sheet that imports it': { files: { [HOME_REL]: screen(HEX, { links: '<style>@import "../app.css";</style>' }), 'app.css': '@import "more.css" print;', 'more.css': '@import "tokens.css";' } },
+    "the system's file imported again after the override": { files: { 'system/tokens.css': ':root { --brand-500: #ff0000; }', 'app.css': '@import "system/tokens.css";', [HOME_REL]: screen(HEX, { links: `<link rel="stylesheet" href="../system/tokens.css">${LINK}<link rel="stylesheet" href="../app.css">` }) } },
     'a token the screen redefines': { files: { [HOME_REL]: screen(HEX, { css: '.card { --brand-500: red; }' }) } },
     'a token another stylesheet redefines': { files: { [HOME_REL]: screen(HEX, { links: `${LINK}<link rel="stylesheet" href="../app.css">` }), 'app.css': '.card { --brand-500: red; }' } },
     'a token a script sets': { files: { [HOME_REL]: screen(HEX, { body: '<script src="../app.js"></script>' }), 'app.js': 'el.style.setProperty("--brand-500", "red")' } },
@@ -146,6 +153,10 @@ describe('op use-token', () => {
     assert.equal((await use(rig)).edit.label, 'Used --brand-500 in 4 places in Home.');
     const other = await setup(t, { 'app.css': '@import url("tokens.css");', [HOME_REL]: screen(HEX, { links: '<link rel="stylesheet" href="../app.css">' }) });
     assert.equal((await use(other)).edit.label, 'Used --brand-500 in 4 places in Home.');
+    for (const block of ['<style>@import "../app.css";</style>', '<style media="screen">@import url(../tokens.css);</style>', `<link rel="preload" as="style" href="../tokens.css">${LINK}`]) {
+      const one = await setup(t, { 'app.css': '@import url("tokens.css");', [HOME_REL]: screen(HEX, { links: block }) });
+      assert.equal((await use(one)).edit.label, 'Used --brand-500 in 4 places in Home.', block);
+    }
   });
 
   test("the design's own override is accepted when its file comes after the system's", async (t) => {

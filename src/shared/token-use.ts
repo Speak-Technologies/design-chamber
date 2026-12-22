@@ -6,7 +6,7 @@
 // `style` attributes. What never is: a selector, a comment, a string, `url()`, a custom property's definition, the inside of
 // `var()`, an at-rule's prelude or descriptors, a rule holding other rules, an attribute holding `&`, a script, a template,
 // a locked part. A declaration the browser drops today (an escape hack, a missing `;`, an old vendor value) is left too:
-// `var()` would make it count, and then the screen would look different.
+// `var()` would make it count, and then the screen would look different. So is a property's second declaration in one rule.
 //
 // The result is read again before it is answered: the same elements and rules, and the same colours except the ones
 // replaced. Only `var(<token>)` is ever inserted. The text is the agent's, so every scan is linear.
@@ -89,14 +89,18 @@ const closingParen = (text: string, open: number, to: number): number => {
 const coloursIn = (text: string, from: number, to: number): Found[] | null => {
   const out: Found[] = [];
   let mine: Found[] = [];
+  const declared = new Set<string>();
   let nameFrom = from;
   let colon = -1;
   let skip = false;
   let depth = 0;
   const end = (at: number): void => {
-    if (colon !== -1 && !skip && mine.length > 0) {
-      const name = text.slice(nameFrom, colon).trim().toLowerCase();
-      if (!name.startsWith('--') && CSS_PROPERTY_PATTERN.test(name) && !OLD_VENDOR_VALUE.test(text.slice(colon + 1, at))) for (const one of mine) out.push(one);
+    if (colon !== -1) {
+      const name = text.slice(nameFrom, colon).replace(/\/\*[\s\S]*?\*\//g, ' ').trim().toLowerCase();
+      // Declared before in this list: a browser that can't read this value uses the earlier one, and with `var()` it would not.
+      const first = !declared.has(name);
+      declared.add(name);
+      if (first && !skip && !name.startsWith('--') && CSS_PROPERTY_PATTERN.test(name) && !OLD_VENDOR_VALUE.test(text.slice(colon + 1, at))) for (const one of mine) out.push(one);
     }
     mine = [];
     nameFrom = at + 1;
@@ -130,7 +134,9 @@ const coloursIn = (text: string, from: number, to: number): Found[] | null => {
       if (depth < 0) return null;
     } else if (char === '#') {
       const stop = nameEnd(text, i + 1, to);
-      if (colon !== -1 && HEX_COLOUR.test(text.slice(i, Math.min(stop, i + 10)))) mine.push({ from: i, to: stop, key: colourKey(text.slice(i, stop)) });
+      // Right after a word or number (`solid#1f6feb`) `var(` would join onto it, so that one is left.
+      const joined = i > from && isNameChar(text.charCodeAt(i - 1));
+      if (colon !== -1 && !joined && HEX_COLOUR.test(text.slice(i, Math.min(stop, i + 10)))) mine.push({ from: i, to: stop, key: colourKey(text.slice(i, stop)) });
       i = stop;
       continue;
     } else if (isNameChar(code)) {
@@ -292,7 +298,17 @@ export type LoadedTokens = {
 
 /** Whether a text gives `token` a value: a definition (`--x: …`), `@property --x`, or its name as a string (`setProperty('--x', …)`). */
 export const setsToken = (text: string, token: string): boolean => {
-  let unclosed = false;
+  // Linear: many tokens inside one comment share its end and what follows it. The last search for a comment's end answers every
+  // later start before it, and a walk stops at a comment's end an earlier walk went on from (that one did not reach a `:`).
+  let searchedFrom = -1;
+  let foundAt = -1;
+  const closeAfter = (from: number): number => {
+    if (searchedFrom !== -1 && from >= searchedFrom && (foundAt === -1 || from <= foundAt)) return foundAt;
+    searchedFrom = from;
+    foundAt = text.indexOf('*/', from);
+    return foundAt;
+  };
+  const walked = new Set<number>();
   for (let at = text.indexOf(token); at !== -1; at = text.indexOf(token, at + token.length)) {
     const before = text.charAt(at - 1);
     let i = at + token.length;
@@ -301,10 +317,11 @@ export const setsToken = (text: string, token: string): boolean => {
     if (/@property\s+$/i.test(text.slice(Math.max(0, at - 40), at))) return true;
     for (;;) {
       while (/\s/.test(text.charAt(i))) i += 1;
-      if (!text.startsWith('/*', i) || unclosed) break;
-      const end = text.indexOf('*/', i + 2);
-      if (end === -1) unclosed = true;
-      else i = end + 2;
+      if (!text.startsWith('/*', i)) break;
+      const end = closeAfter(i + 2);
+      if (end === -1 || walked.has(end)) break;
+      walked.add(end);
+      i = end + 2;
     }
     if (text.charAt(i) === ':') return true;
   }
@@ -340,8 +357,8 @@ export const tokenFixer = (source: string, loaded: LoadedTokens): ((colour: stri
     if (own === null || theirs === null) return own ?? theirs;
     return loaded.designLast || colourKey(own) === colourKey(theirs) ? own : null;
   };
-  /** Set for the whole page, light or dark, and nowhere else. */
-  const plain = (one: Declaration): boolean => !one.important && !one.broken && (isLightContext(one.context, 'system') || isDarkContext(one.context, 'extraction'));
+  /** Set for the whole page, in light or by the dark media query, and nowhere else: a `.dark` or `[data-theme]` value can be the one showing. */
+  const plain = (one: Declaration): boolean => !one.important && !one.broken && (isLightContext(one.context, 'system') || isDarkContext(one.context, 'system'));
   const byColour = new Map<string, string[]>();
   for (const name of new Set([...system.keys(), ...design.keys()])) {
     const light = lightOf(name);

@@ -67,6 +67,15 @@ describe('planTokenUse: what it never changes', () => {
   never('a nested rule', '.card { color: #1f6feb; &:hover { color: #1f6feb; } }');
   never('a declaration written with an escape', 'b { color: #1f6feb\\9; }');
   never('a declaration the browser drops: a missing semicolon, an old vendor value', 'b { color: #1f6feb margin: 0; } i { filter: progid:X(a=#1f6feb); } u { background: -moz-linear-gradient(#1f6feb, red); }');
+  never('a hash written straight after a word, which var( would join', 'b { border: 1px solid#1f6feb; outline: 2px#1f6feb; }', '<p style="border: 1px solid#1f6feb">a</p><p style="outline:solid 2px#1f6feb">b</p>');
+  never('a property declared earlier in the same rule or attribute', 'b { background: red; background: #1f6feb 5; } i { Color: red; margin: 0; color/* x */: #1f6feb; }', '<p style="color:red;color:#1f6feb">a</p>');
+
+  test('a hash after a comma, a bracket, a colon or a comment, and the first of two declarations, still change', () => {
+    const css = (c: string): string => `a { background: linear-gradient(red 5%,${c},${c}); color:${c}; border: 1px solid/**/${c}; } b { color: ${c}; color: red; } i { color: ${c}; }`;
+    const plan = planned(page(css(HEX), `<p style="color:${HEX}">x</p>`));
+    assert.equal(plan.text, page(css(`var(${TOKEN})`), `<p style="color:var(${TOKEN})">x</p>`));
+  });
+
   never('an attribute holding &', 'b { margin: 0; }', '<p style="color: #1f6feb; content: &quot;x&quot;">a</p>');
   never('an attribute that cannot be read', 'b { margin: 0; }', '<p style="color: #1f6feb; width: calc(1px">a</p><p style="color: #1f6feb } x">a</p>');
   never('a script, other attributes, text and html comments', 'b { margin: 0; }', '<script>const c = "color: #1f6feb"; el.innerHTML = \'<p style="color:#1f6feb">\';</script><a href="#1f6feb" data-c="#1f6feb">#1f6feb</a><font color="#1f6feb">x</font><!-- <p style="color:#1f6feb"> -->');
@@ -139,10 +148,66 @@ describe('tokenFixer: when a token is safe', () => {
     assert.equal(fix({ others: ['b { color: var(--brand-500); --brand-500-soft: red; }'] }, page(`a { color: ${HEX}; background: var(--brand-500); }`)), TOKEN, 'using it, or a longer name, is not setting it');
   });
 
+  test('a value under a class or an attribute theme is not a plain dark value', () => {
+    for (const selector of ['.dark', ':root.dark', '[data-theme=dark]', ":root[data-theme='dark']"]) {
+      const css = `:root { --brand-500: #1f6feb; } ${selector} { --brand-500: #58a6ff; }`;
+      assert.equal(fix({ system: css }), null, selector);
+      assert.equal(fix({ system: null, design: css }), null, selector);
+    }
+  });
+
   test('the first of two; three with the same value are not guessed between', () => {
     assert.equal(fix({ system: ':root { --a: #1f6feb; --b: #1f6feb; }' }), '--a');
     assert.equal(fix({ system: ':root { --a: #1f6feb; --b: #1f6feb; --c: #1f6feb; }' }), null);
     assert.equal(fix({ system: ':root { --a: #1f6feb; --b: #1f6feb; }' }, page(`:root { --a: red; } a { color: ${HEX}; }`)), '--b');
+  });
+
+  test('setsToken: linear on 1 MB of tokens inside one comment, whatever follows it', () => {
+    const inside = '--b/*'.repeat(200_000) + '*/';
+    const HOSTILE: Record<string, string> = {
+      'one comment': inside,
+      'then spaces': inside + ' '.repeat(500_000),
+      'then comments': inside + '/**/'.repeat(125_000),
+      'many comments, each holding a token': '/*--b/**/ '.repeat(100_000),
+      'comments and an unclosed one': `${'--b/*'.repeat(100_000)}*/${'/**/'.repeat(100_000)}/*${'--b/*'.repeat(20_000)}`,
+    };
+    for (const [name, text] of Object.entries(HOSTILE)) {
+      const started = performance.now();
+      assert.equal(setsToken(text, '--b'), false, name);
+      assert.equal(setsToken(`${text}:`, '--b'), name !== 'comments and an unclosed one', `${name}, then a colon`);
+      assert.ok(performance.now() - started < 2_000, `${name} took ${Math.round(performance.now() - started)} ms`);
+    }
+  });
+
+  test('setsToken: the same answer as walking every token on its own', () => {
+    const slow = (text: string, token: string): boolean => {
+      for (let at = text.indexOf(token); at !== -1; at = text.indexOf(token, at + token.length)) {
+        if (/[A-Za-z0-9_-]/.test(text.charAt(at - 1)) || /[A-Za-z0-9_-]/.test(text.charAt(at + token.length))) continue;
+        let i = at + token.length;
+        for (;;) {
+          while (text.charAt(i) === ' ') i += 1;
+          const end = text.startsWith('/*', i) ? text.indexOf('*/', i + 2) : -1;
+          if (end === -1) break;
+          i = end + 2;
+        }
+        if (text.charAt(i) === ':') return true;
+      }
+      return false;
+    };
+    const parts = ['--b', '--b', '/*', '*/', '/', '*', ' ', ':', 'x', '/**/'];
+    let seed = 7;
+    const pick = (): string => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return parts[seed % parts.length] ?? '';
+    };
+    let yes = 0;
+    for (let n = 0; n < 30_000; n += 1) {
+      const text = Array.from({ length: 4 + (n % 12) }, pick).join('');
+      const expected = slow(text, '--b');
+      if (expected) yes += 1;
+      assert.equal(setsToken(text, '--b'), expected, JSON.stringify(text));
+    }
+    assert.ok(yes > 3_000 && yes < 27_000, `both answers are covered: ${yes}`);
   });
 
   test('a formula is not a match, and nothing to change means nothing to offer', () => {
