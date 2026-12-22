@@ -2358,15 +2358,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Where the wall draws a direction row's board head (`src/ui/wall/board-set.ts`), hide or wrap Keep this one when the head is too narrow for the name and the button together; it stays in the ⋯ menu as on the rail. Add a harness check at a zoomed-out scale. Run the four gates.
 
-### KI-538: A whiteboard can't show a data part
-🟣 Minor · found 2026-12-22 · `src/shared/board/`, `src/ui/whiteboard/` · owner: architect, then backend-developer and ui-ux-developer
-**What:** `documentation/specs/phase-4-data.md` describes pasting a part link into a whiteboard, and the technical spec a data item. No board item type draws a data part, so a pasted `dc-part:` link becomes a sticky note with that text.
-**Who:** someone who copies a part link and pastes it onto a board · **Seen:** visible
-**Happens:** always · **Effect:** a note holding the link instead of the chart
-**Why not fixed now:** a new board item type is a piece of work of its own, not part of the PR 7 polish. The owner should decide whether it is built or dropped from the spec
-**Fix prompt:**
-> Ask the owner first. If it is to be built, follow `documentation/specs/phase-4-data-technical.md` on the whiteboard data item: a board item type, its picture through the part picture route, paste of `dc-part:<slug>#<part>` onto the board, exports, and `rules/reference/whiteboard.md`.
-
 ### KI-539: Present on a phone held sideways keeps the small widget controls
 🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/present.ts` · owner: ui-ux-developer
 **What:** upright, a phone gets full-size timer and checklist controls under the slide. Sideways there is no room under it, so only the drawn controls show, often under 44 px high.

@@ -441,7 +441,8 @@ const holdsLock = (lock: string, token: string): boolean => {
 
 /**
  * Removes a lock whose process is gone. It is renamed away first, so of several who see it one gets it. If a new lock
- * took its place in that instant, that one goes: its holder checks before it writes (`holdsLock`) and starts over.
+ * took its place in that instant, that one goes: its holder checks before it writes (`holdsLock`) and starts over,
+ * unless it is already past that check.
  */
 const clearStaleLock = (file: string, lock: string): void => {
   const aside = atomicTempPath(file);
@@ -469,8 +470,11 @@ const releaseLock = (lock: string, token: string): void => {
  * The bytes generalisation of `replaceFileIfUnchanged`: replace `file` with `data` only while its current bytes hash to
  * `expectedSha` (`null` = the file must be absent). The sha256 is of the raw bytes, so a BOM or an invalid byte the
  * UTF-8 decoder would hide still counts as a change. The temp is written first; the read, the compare and the rename
- * then run synchronously under a lock file (`replaceLockPath`), so of two processes writing at once one is told
- * `changed`. The agent takes no lock: the window its write can slip into is the rename itself.
+ * then run synchronously under a lock file (`replaceLockPath`), so of two processes writing at once the second
+ * normally finds the first one's bytes (`changed`) or the lock still held (`busy`). It is not guaranteed: a holder
+ * frozen for over 5 seconds (`LOCK_STALE_MS`) between its last check and the rename loses its lock and can still be
+ * overtaken, and then both are told `replaced` and its bytes win. The agent takes no lock: the window its write can
+ * slip into is the rename itself.
  *
  * `changed` when the bytes differ (nothing written); `busy` when another process keeps the lock, or Windows refuses the
  * read or the rename because another handle has the file open (EPERM/EBUSY/EACCES; nothing written, the caller
