@@ -367,6 +367,8 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
     clearRoutes: () => host('window.frames[0].__dcFake.clearRoutes()'),
     /** How many requests a route has had since the page opened. */
     routeHits: (key) => host(`window.frames[0].__dcFake.routeHits(${JSON.stringify(key)})`),
+    /** The parsed body of a route's latest request (or null). */
+    routeLastBody: (key) => host(`window.frames[0].__dcFake.routeLastBody(${JSON.stringify(key)})`),
     /** A block frame's new call (or `null`), as the host sends it. */
     setBlock: (call) => host(`window.__host.setBlock(${JSON.stringify(call)})`),
     async shot(name) {

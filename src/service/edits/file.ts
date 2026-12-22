@@ -15,6 +15,8 @@
 // clear route takes only the queue. The queue itself is `queue-file.ts` (shared with a design
 // system's ledger, Phase 2.5 §5.3).
 
+import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
+import { isMediaAssetRel } from '../../shared/media-sniff.ts';
 import { checkPatch, LAYOUT_FILE, patchOf, type PatchOp } from '../../shared/layout-json.ts';
 import {
   BOARDS_MAX,
@@ -50,6 +52,13 @@ export type UndoStep =
   /** `start` and `inserted` are UTF-16 offsets in the decoded text; `removed` is the raw source text the edit replaced. */
   | { kind: 'splice'; file: string; start: number; inserted: number; removed: string; afterSha: string; beforeSha: string }
   /**
+   * Several splices in one file, one write (op `replace-text`, WP-C6): each run is where the edit's text now sits
+   * (`start`, `inserted`, in the text the edit left, ascending, never overlapping) and the raw text it replaced
+   * (`removed`). Undo puts them all back in one write, only while the file hashes to `afterSha`, and checks the result
+   * hashes to `beforeSha`. Only the replaced text is kept, never the file around it.
+   */
+  | { kind: 'splices'; file: string; runs: SpliceRun[]; afterSha: string; beforeSha: string }
+  /**
    * `before` is the raw `screens` value; `afterStamp` the screen-list stamp the edit left. `viewports`
    * (op `size`, AD-C7): the raw `viewports` value before (null: the key was absent) and the hash of the
    * value the edit wrote (`viewportsShaOf`); undo puts `before` back only while that hash still holds.
@@ -59,6 +68,11 @@ export type UndoStep =
   | { kind: 'move'; from: string; to: string; sha: string }
   /** A file the edit created; undo moves it to the trash (never a hard delete) while it still hashes to `sha`. */
   | { kind: 'create'; file: string; sha: string }
+  /**
+   * A media file op `media` added under `assets/` (WP-C5b, AD-H6): undo leaves it where it is (the person's file; the
+   * tag the same undo puts back no longer names it). Kept so the record says what the edit made.
+   */
+  | { kind: 'asset'; file: string; sha: string }
   | { kind: 'comments'; moves: { id: string; from: string; to: string }[] }
   /**
    * A layout.json patch (Phase 4 AD-C3): `inverse` puts back the previous value of every path the edit
@@ -66,6 +80,8 @@ export type UndoStep =
    * so an undo still works after the agent rewrote design.json or the user moved another board.
    */
   | { kind: 'layout'; inverse: PatchOp[]; wrote: PatchOp[] };
+
+export type SpliceRun = { start: number; inserted: number; removed: string };
 
 export type UndoRecord = {
   id: string;
@@ -101,6 +117,8 @@ export const UNDO_REMOVED_MAX = TEXT_EDIT_MAX * 8;
  * to the trash, plus the list and layout.json steps (Phase 4 WP-C3).
  */
 export const UNDO_STEPS_MAX = SCREENS_MAX + 8;
+/** Runs one `splices` step may hold: one per place a Replace all may change (`FIND_MATCHES_MAX`). */
+export const UNDO_RUNS_MAX = 10_000;
 /** Characters of an undo record's label. */
 export const UNDO_LABEL_MAX = 200;
 
@@ -238,6 +256,27 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       if (!(action === 'move' || action === 'resize' || action === 'group' || action === 'ungroup' || action === 'delete' || action === 'lock' || action === 'unlock')) return null;
       return { ...base, kind: 'element', screen, element, action };
     }
+    // Phase 4 WP-C5b (AD-H6): a Replace names the new file under assets/.
+    case 'media': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      if ((value.screen !== null && screen === null) || element === null || typeof value.file !== 'string' || !isMediaAssetRel(value.file)) return null;
+      return { ...base, kind: 'media', screen, element, file: value.file };
+    }
+    // Phase 4 WP-C6 (AD-H7): a destination set or removed; Replace all as one line with its counts.
+    case 'goto': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const target = value.target === null ? null : quote(value.target);
+      if ((value.screen !== null && screen === null) || element === null || (value.target !== null && target === null)) return null;
+      return { ...base, kind: 'goto', screen, element, target };
+    }
+    case 'replace-text': {
+      const find = quote(value.find);
+      const replace = quote(value.replace);
+      if (find === null || find === '' || replace === null || !isCount(value.count) || value.count < 1 || !isCount(value.screens, SCREENS_MAX)) return null;
+      return { ...base, kind: 'replace-text', find, replace, count: value.count, screens: value.screens };
+    }
     // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
     // which tells the agent nothing, reports itself) adds no entry.
     case 'wall': {
@@ -277,15 +316,36 @@ const storedPatch = (value: unknown): PatchOp[] | null => {
 const isPlace = (value: unknown, slug: string, trash: boolean): value is string =>
   typeof value === 'string' && (isEditableRel(value) || (trash && isOwnTrashPlace(value, slug)));
 
+/** A splice's file: an editable file, or a design stylesheet a shared rule edit wrote (WP-C5b, T7). */
+const isSplicePlace = (value: unknown, slug: string): value is string => isPlace(value, slug, false) || (typeof value === 'string' && isDesignStylesheetRel(value));
+
 /** One undo step, or null. Paths are checked again with `resolvePlainTarget` when the undo runs. */
 export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => {
   if (!isObj(value)) return null;
   switch (value.kind) {
     case 'splice': {
       const { file, start, inserted, removed, afterSha, beforeSha } = value;
-      if (!isPlace(file, slug, false) || !isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX)) return null;
+      if (!isSplicePlace(file, slug) || !isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX)) return null;
       if (typeof removed !== 'string' || removed.length > UNDO_REMOVED_MAX || !isSha(afterSha) || !isSha(beforeSha)) return null;
       return { kind: 'splice', file, start, inserted, removed, afterSha, beforeSha };
+    }
+    case 'splices': {
+      const { file, runs, afterSha, beforeSha } = value;
+      // Only what a Replace writes: the page's entry or a screen file, never tokens.css or a stylesheet.
+      if (typeof file !== 'string' || !(file === 'index.html' || screenIdOfFile(file) !== null) || !isSha(afterSha) || !isSha(beforeSha)) return null;
+      if (!Array.isArray(runs) || runs.length === 0 || runs.length > UNDO_RUNS_MAX) return null;
+      const parsed: SpliceRun[] = [];
+      let end = 0;
+      for (const run of runs) {
+        if (!isObj(run)) return null;
+        const { start, inserted, removed } = run;
+        if (!isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX) || typeof removed !== 'string' || removed.length > UNDO_REMOVED_MAX) return null;
+        // Ascending and apart: undo rebuilds the file from the front, so every offset must follow the one before.
+        if (start < end) return null;
+        end = start + inserted;
+        parsed.push({ start, inserted, removed });
+      }
+      return { kind: 'splices', file, runs: parsed, afterSha, beforeSha };
     }
     case 'screens': {
       // Parsed from JSON, so every element is a JsonValue already.
@@ -304,6 +364,11 @@ export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => 
       const { file, sha } = value;
       if (typeof file !== 'string' || screenIdOfFile(file) === null || !isSha(sha)) return null;
       return { kind: 'create', file, sha };
+    }
+    case 'asset': {
+      const { file, sha } = value;
+      if (typeof file !== 'string' || !isMediaAssetRel(file) || !isSha(sha)) return null;
+      return { kind: 'asset', file, sha };
     }
     case 'comments': {
       if (!Array.isArray(value.moves) || value.moves.length > COMMENTS_MAX) return null;

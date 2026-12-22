@@ -103,9 +103,11 @@ export const withFakeLayout = (inner: (request: GuestRequest) => Promise<GuestRe
             : 'Thumbnail cleared'
           : reason === 'resize'
             ? `Resized ${Math.max(moved, 1)} board${moved > 1 ? 's' : ''}`
-            : moved > 0
-              ? `Moved ${moved} board${moved === 1 ? '' : 's'}`
-              : 'Layout changed';
+            : reason === 'guides'
+              ? 'Layout guides changed'
+              : moved > 0
+                ? `Moved ${moved} board${moved === 1 ? '' : 's'}`
+                : 'Layout changed';
     return json(200, { edit: { id, label, files: ['layout.json'], undoable: true }, version: null, coalesced: seq > 1, stamps: {} });
   };
 

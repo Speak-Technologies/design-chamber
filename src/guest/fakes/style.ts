@@ -10,20 +10,18 @@ import { elementLabelOf, isEditableElement, locateElement, SCRIPT_MADE_MESSAGE }
 import { HAND_EDIT_QUOTE_MAX } from '../../shared/limits.ts';
 import { scanHtml } from '../../shared/source-edit.ts';
 import {
-  isSystemStylesheet,
   NOT_STYLABLE_MESSAGE,
   planStyleAttr,
-  SHARED_RULE_MESSAGE,
   styleLedgerWords,
   STYLE_NO_CHANGE_MESSAGE,
   STYLE_NOT_EXACT_MESSAGE,
   STYLE_TOO_LONG_MESSAGE,
   STYLE_UNREADABLE_MESSAGE,
-  SYSTEM_FILE_MESSAGE,
   valueRefusalMessage,
 } from '../../shared/style-edit.ts';
 import type { ElementTarget, HandEdit, HandEditBase } from '../../shared/types.ts';
 import type { FakeDesign } from '../fake-services.ts';
+import { planFakeStyleRule } from './css.ts';
 import type { FakeLane } from './lane.ts';
 
 type Body = Extract<HandEdit, { kind: 'style' }> extends infer T ? Omit<T, keyof HandEditBase> : never;
@@ -56,7 +54,8 @@ export const planFakeStyle = (entry: FakeDesign, body: Record<string, unknown>, 
   if ((entry.design.kind === 'page') !== (screen === null) || (screen !== null && listed === undefined)) return fail('bad-request', BAD_EDIT);
   const rel = screen === null ? ENTRY_FILE : screenFileOf(screen);
   const where = listed?.title ?? entry.design.title;
-  if (isRecord(body.where)) return fail('invalid', isSystemStylesheet(String(body.where.file ?? '')) ? SYSTEM_FILE_MESSAGE : SHARED_RULE_MESSAGE);
+  // WP-C5b: a shared rule, with the service's own rule planner (src/guest/fakes/css.ts).
+  if (isRecord(body.where)) return planFakeStyleRule(entry, body, hash, fail);
   const target = fakeTargetOf(body.target);
   const set = Array.isArray(body.set) ? body.set.filter(isRecord).map((decl) => ({ prop: String(decl.prop ?? ''), value: String(decl.value ?? '') })) : null;
   const remove = Array.isArray(body.remove) ? body.remove.map(String) : null;

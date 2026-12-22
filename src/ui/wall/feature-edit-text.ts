@@ -25,6 +25,9 @@ import {
 import { askBarFor } from './feature-ask-bar.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
+import { LOCK_COPY } from '../model/element-locks-model.ts';
+import { layersFor } from './feature-layers.ts';
+import { linksFor } from './feature-links.ts';
 import { propertiesFor } from './feature-properties.ts';
 import { createSelectionToolbar, type SelectionToolbar, type ToolbarAction } from './selection-toolbar.ts';
 import { createTextEditor, type TextEditor } from './text-editor.ts';
@@ -33,7 +36,7 @@ import type { WallPick } from './wall-types.ts';
 
 type Editable = Extract<PickCheck, { editable: true }>;
 
-type Toolbar = { kind: 'toolbar'; pick: WallPick; toolbar: SelectionToolbar; check: PickCheck | null };
+type Toolbar = { kind: 'toolbar'; pick: WallPick; toolbar: SelectionToolbar; check: PickCheck | null; locked: boolean };
 type Editing = { kind: 'editor'; pick: WallPick; editor: TextEditor; check: Editable; saving: boolean; resize: ResizeObserver };
 type Open = { kind: 'none' } | Toolbar | Editing;
 
@@ -87,9 +90,13 @@ export const mount: FeatureMount = (ctx) => {
     open = { kind: 'none' };
   };
 
-  const applyCheck = (current: Toolbar, check: PickCheck): void => {
+  /** A locked part (Layers) takes no hand edit, Edit text included. Read from the frame's report of the part, the same as every lock check. */
+  const isLocked = async (pick: WallPick): Promise<boolean> => (await layersFor(wall)?.isLocked(pick)) === true;
+
+  const applyCheck = (current: Toolbar, check: PickCheck, locked: boolean): void => {
     current.check = check;
-    current.toolbar.setEdit(check.editable ? { kind: 'ready' } : { kind: 'disabled', reason: reasonSentence(check.reason, check.detail) });
+    current.locked = locked;
+    current.toolbar.setEdit(locked ? { kind: 'disabled', reason: LOCK_COPY.sentence } : check.editable ? { kind: 'ready' } : { kind: 'disabled', reason: reasonSentence(check.reason, check.detail) });
     // The reason line makes the toolbar taller: place it again.
     placeToolbarFor(current);
   };
@@ -98,11 +105,27 @@ export const mount: FeatureMount = (ctx) => {
     if (open.kind !== 'toolbar') return;
     const { pick, check } = open;
     if (action === 'edit') {
-      if (check?.editable) openEditor(pick, check);
+      if (check?.editable && !open.locked) openEditor(pick, check);
       return;
     }
     if (action === 'comment') {
       wall.openComment(pick);
+      return;
+    }
+    if (action === 'link') {
+      // Link to… (Phase 4 C6): the Links feature opens its screen picker under the toolbar's button; the toolbar stays.
+      const button = open.toolbar.el.querySelector<HTMLElement>('[data-action="link"]');
+      if (button !== null) linksFor(wall)?.pick(pick, button);
+      return;
+    }
+    if (action === 'code' || action === 'replace' || action === 'crop') {
+      // Layers, Code, Replace and Crop (Phase 4 C-5b): the Layers feature takes the part; the toolbar and an empty comment box step aside.
+      const seam = layersFor(wall);
+      closeToolbar();
+      wall.closeEmptyCard();
+      if (action === 'code') seam?.open('code', pick);
+      else if (action === 'replace') seam?.replace(pick);
+      else seam?.crop(pick);
       return;
     }
     if (action === 'properties') {
@@ -129,6 +152,12 @@ export const mount: FeatureMount = (ctx) => {
     wall.focus();
   };
 
+  /** Replace and Crop go on the toolbar of a picture or video. */
+  const mediaButton = (pick: WallPick): { replace: string } | null => {
+    const label = propertiesFor(wall) === undefined ? null : (layersFor(wall)?.replaceLabel(pick) ?? null);
+    return label === null ? null : { replace: label };
+  };
+
   const showToolbar = (pick: WallPick): void => {
     if (open.kind === 'toolbar' && open.pick.selection.key === pick.selection.key) {
       // The double-click's pick for the element the first click picked: keep the toolbar, check again.
@@ -142,12 +171,16 @@ export const mount: FeatureMount = (ctx) => {
       name: toolbarName(pick.element.tag, pick.element.text),
       labels: toolbarLabels(wall.size().width),
       properties: propertiesFor(wall) !== undefined,
+      // The Code panel and Replace come with Properties: a phone has none of them (D-C5).
+      code: propertiesFor(wall) !== undefined && layersFor(wall) !== undefined,
+      media: mediaButton(pick),
+      link: linksFor(wall) !== undefined,
       onAction,
       onEscape: leave,
     });
     // Before the comment box in tab order: Shift+Tab from the box reaches the toolbar.
     wall.overlay.prepend(toolbar.el);
-    open = { kind: 'toolbar', pick, toolbar, check: null };
+    open = { kind: 'toolbar', pick, toolbar, check: null, locked: false };
     placeToolbarFor(open);
   };
 
@@ -222,6 +255,15 @@ export const mount: FeatureMount = (ctx) => {
     current.saving = true;
     current.editor.setSaving(true);
     try {
+      // Locked since the editor opened (Layers, or another window): nothing is written and the words stay in the box.
+      if (await isLocked(current.pick)) {
+        if (disposed || open !== current) return;
+        current.saving = false;
+        current.editor.setSaving(false);
+        current.editor.setRefusal({ text: `${LOCK_COPY.sentence} Your text is still here.`, stale: false, askAgent: false });
+        current.editor.focus();
+        return;
+      }
       const response = await store.applyEdit(slug, {
         op: 'text',
         screen: current.pick.screen,
@@ -285,11 +327,13 @@ export const mount: FeatureMount = (ctx) => {
     showToolbar(pick);
     const shown = open;
     if (shown.kind !== 'toolbar') return;
-    void pick.check.then((check) => {
+    void pick.check.then(async (check) => {
       if (disposed || open !== shown || shown.pick !== pick) return;
-      applyCheck(shown, check);
+      const locked = check.editable ? await isLocked(pick) : false;
+      if (disposed || open !== shown || shown.pick !== pick) return;
+      applyCheck(shown, check, locked);
       // A double-click opens the editor at once when the element allows it; otherwise the toolbar says why.
-      if (pick.purpose === 'edit' && check.editable) openEditor(pick, check);
+      if (pick.purpose === 'edit' && check.editable && !locked) openEditor(pick, check);
     });
   });
 

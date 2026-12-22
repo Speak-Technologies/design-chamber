@@ -39,13 +39,14 @@ import { createPinLayer } from './pin-layer.ts';
 import { createPopoverLayer } from './popover-layer.ts';
 import { createReorderController } from './reorder-controller.ts';
 import { createListeners } from '../model/listeners.ts';
+import { playMoveTarget } from '../model/links-model.ts';
 import { viewStateOf, type ViewFocus } from '../model/view-report-model.ts';
 import { reportWall } from '../components/view-report.ts';
 import { panBy } from '../../guest/camera.ts';
 import { revealPan } from '../model/screens-model.ts';
 import { screenToFrame } from '../model/wall-model.ts';
 import { feed, store } from '../guest.ts';
-import { createWallContext, late } from './wall-context.ts';
+import { createWallContext, late, postMode } from './wall-context.ts';
 import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
 import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
 import { arrangeSurface } from '../model/arrange-model.ts';
@@ -63,6 +64,8 @@ export type WallHandle = {
   size: () => { width: number; height: number };
   setDetail: (detail: DesignDetailResponse) => void;
   setMode: (mode: BridgeMode) => void;
+  /** The Present stage went up over this wall, or came down: under it the frames run in Edit, so nothing the user started plays on unseen. */
+  setCovered: (covered: boolean) => void;
   setHiddenViewports: (ids: readonly string[]) => void;
   /** Page presentation: show Full width (`PAGE_FILL_VIEWPORT_ID`) or one viewport's width. */
   setPageView: (id: string) => void;
@@ -119,6 +122,14 @@ export type WallHandle = {
   inspectPick: (pick: WallPick) => Promise<InspectAnswer>;
   previewStyle: (pick: WallPick, decls: readonly StyleDecl[] | null) => void;
   onFrameReady: (listener: (board: Board) => void) => () => void;
+  /**
+   * Layers (Phase 4 WP-C5b), read only like `onPick`: the live board that shows this screen (a page's one board is screen null), and
+   * a click at a frame point as if the user had pressed there (the composer and the pick start as they do for a press).
+   */
+  boardOf: (screen: string | null) => Board | null;
+  clickAt: (board: Board, frame: { x: number; y: number }) => void;
+  /** The live board under a client point and that point in its frame px; null when none is there or its frame isn't ready. */
+  frameAt: (client: { clientX: number; clientY: number }) => { board: Board; frame: { x: number; y: number } } | null;
   /** Open the comment composer for a pick, or focus it when it is already open. */
   openComment: (pick: WallPick) => void;
   /** The open comment card, if any (the toolbar sits next to it). */
@@ -175,6 +186,14 @@ export type WallHandle = {
   setScreensBusy: (busy: { id: string | null } | null) => void;
   /** Pan the least that shows a screen's whole row (a moved or copied one); no zoom change. */
   revealScreen: (id: string) => void;
+  /**
+   * Show links and Play from here (Phase 4 WP-C6), read only: the layer the connectors are drawn in (world px, under the camera's
+   * transform), every board with where it stands (`art.rect`, `scroll`, `live`), and a camera move to a screen's board (the one at
+   * `viewport` when it has one). `focusScreen` is false when no board shows that screen.
+   */
+  world: HTMLElement;
+  boardList: () => Board[];
+  focusScreen: (id: string, viewport?: string) => boolean;
   /** The screen the user last centred or picked an element on, or null: where Present starts (AD-10). */
   selectedScreen: () => string | null;
   /** Present stage: the target changed (another step or size); lay the one frame out again, back on the target's own screen. */
@@ -294,9 +313,21 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const notes = arrange === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, onLink: options.onExternal });
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);
+  // Play from here (WP-C6): a link to a screen of the open wall moves the camera to its board (the full-screen wall only).
+  const playMove = (from: Board, href: string): boolean => {
+    if (ctx.present || options.presentation !== 'wall') return false;
+    const all = [...boards.values()];
+    const id = playMoveTarget({ href, screens: ctx.screens(), onWall: new Set(all.flatMap((board) => (board.art.screen === null ? [] : [board.art.screen.id]))), compact: options.compact });
+    if (id === null) return false;
+    const shown = all.filter((board) => board.art.screen?.id === id);
+    const to = shown.find((board) => board.art.viewport.id === from.art.viewport.id) ?? shown[0];
+    if (to === undefined) return false;
+    camera.focusBoard(to);
+    return true;
+  };
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
   frameMessage.bind(
-    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, storage: (board, batch) => storageBatches.emit(board.art.id, batch), docHeight: (board, height) => docHeights.emit(board.art.id, height) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
+    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, playMove: (from, href) => playMove(from, href), storage: (board, batch) => storageBatches.emit(board.art.id, batch), docHeight: (board, height) => docHeights.emit(board.art.id, height) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
   );
 
   boards.rebuild();
@@ -347,11 +378,19 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       reportView();
       for (const board of boards.values()) {
         if (ctx.mode === 'edit' && board.screenId !== (board.art.screen?.id ?? null)) boards.reset(board);
-        board.main.post({ type: 'set-mode', mode: ctx.frameMode() });
+        postMode(ctx, board);
         pins.paint(board);
       }
       // The "+ Screen" board and the screens' ⋯ buttons are Edit mode's (the camera stays where it is).
       boards.rebuild();
+    },
+    setCovered: (covered) => {
+      if (covered === ctx.covered) return;
+      ctx.covered = covered;
+      for (const board of boards.values()) {
+        postMode(ctx, board);
+        board.compare?.post({ type: 'set-mode', mode: covered ? 'edit' : 'play' });
+      }
     },
     setHiddenViewports: (ids) => {
       if (pageMode) return;
@@ -456,6 +495,22 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
     previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
     onFrameReady: inspect.onReady,
+    world: ctx.world,
+    boardList: () => [...boards.values()],
+    focusScreen: (id, viewport) => {
+      const shown = [...boards.values()].filter((board) => board.art.screen?.id === id);
+      const board = shown.find((one) => one.art.viewport.id === viewport) ?? shown[0];
+      if (board === undefined) return false;
+      camera.focusBoard(board);
+      return true;
+    },
+    boardOf: (screen) => [...boards.values()].find((board) => board.live && board.main.state() === 'ready' && board.screenId === screen) ?? null,
+    clickAt: (board, frame) => hit.requestHit(board, frame, 'click'),
+    frameAt: (client) => {
+      const at = ctx.local(client);
+      const board = boards.at(at);
+      return board === null || board.main.state() !== 'ready' ? null : { board, frame: screenToFrame(camera.get(), board.art.rect, at) };
+    },
     openComment: (pick) => {
       const open = popovers.current();
       if (open?.commentId === null) open.card.focus();

@@ -536,6 +536,28 @@ describe('the writable set and links (E7, 07-7)', () => {
       { op: 'duplicate', on: 'canvas', step: comments, allowed: false, why: 'not keep-direction' },
       { op: 'trash-screen', on: 'canvas', step: comments, allowed: false, why: 'not keep-direction' },
       { op: 'keep-direction', on: 'page', step: comments, allowed: false, why: 'a page has no screens' },
+      // WP-C6: goto writes a listed screen only; Replace all writes listed screens or the entry, and layout.json (write
+      // or create) for notes on a canvas; neither moves, creates a screen or writes anything else.
+      { op: 'goto', on: 'canvas', step: write('screens/home.html'), allowed: true, why: 'a listed screen' },
+      { op: 'goto', on: 'canvas', step: write('screens/ghost.html'), allowed: false, why: 'an unlisted screen' },
+      { op: 'goto', on: 'canvas', step: write('layout.json'), allowed: false, why: 'goto never writes layout.json' },
+      { op: 'goto', on: 'canvas', step: write('design.json'), allowed: false, why: 'never design.json' },
+      { op: 'goto', on: 'page', step: write('index.html'), allowed: true, why: 'the pipeline rule; the op refuses a page first' },
+      { op: 'goto', on: 'canvas', step: create('layout.json'), allowed: false, why: 'goto never creates' },
+      { op: 'replace-text', on: 'canvas', step: write('screens/home.html'), allowed: true, why: 'a listed screen' },
+      { op: 'replace-text', on: 'canvas', step: write('screens/ghost.html'), allowed: false, why: 'an unlisted screen' },
+      { op: 'replace-text', on: 'canvas', step: write('index.html'), allowed: false, why: 'the entry of a canvas' },
+      { op: 'replace-text', on: 'canvas', step: write('tokens.css'), allowed: false, why: 'tokens belong to the tokens op' },
+      { op: 'replace-text', on: 'canvas', step: write('design.json'), allowed: false, why: 'never design.json' },
+      { op: 'replace-text', on: 'canvas', step: write('system/base.css'), allowed: false, why: 'never a stylesheet' },
+      { op: 'replace-text', on: 'canvas', step: write('layout.json'), allowed: true, why: 'notes on a canvas' },
+      { op: 'replace-text', on: 'canvas', step: create('layout.json'), allowed: true, why: 'notes on a canvas with no layout.json yet' },
+      { op: 'replace-text', on: 'canvas', step: create('screens/fresh.html'), allowed: false, why: 'never a new screen' },
+      { op: 'replace-text', on: 'canvas', step: move('screens/home.html', ownTrash), allowed: false, why: 'never moves files' },
+      { op: 'replace-text', on: 'page', step: write('index.html'), allowed: true, why: 'the entry of a page' },
+      { op: 'replace-text', on: 'page', step: write('layout.json'), allowed: false, why: 'a page has no notes' },
+      { op: 'replace-text', on: 'page', step: create('layout.json'), allowed: false, why: 'a page has no notes' },
+      { op: 'replace-text', on: 'canvas', step: screens, allowed: false, why: 'not a screen op' },
     ];
     for (const row of rows) {
       const record = row.on === 'canvas' ? canvas : page;

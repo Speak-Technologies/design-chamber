@@ -430,7 +430,7 @@ free to rewrite any file; its later write wins and the user's change is then onl
   slot** (an element the agent marked as a placeholder) to fill it. Double-click a picture or video to crop (a frame you
   drag; writes the crop as the element's fit and position). Accepted: png, jpg, webp, gif, svg (shown only as a picture),
   mp4, webm. Limits: pictures 10 MB, video 50 MB, at most 200 MB of media per design (architect to confirm the video
-  number, question 5 covers systems only). Files land in the design's `assets/` with cleaned, never-replacing names.
+  number, question 5 covers systems only; built: 32 MB a video, and 100 MB a design in all until KI-205). Files land in the design's `assets/` with cleaned, never-replacing names.
   Video plays muted in place on the wall, with controls in Play mode.
 - **Layout guides** per artboard (C1 Shift+G): columns, gutters and margins the user sets per artboard; view only, kept
   with the design so the agent can read them.

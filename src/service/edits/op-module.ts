@@ -29,6 +29,8 @@ export type OpInput<R extends EditRequest = EditRequest> = {
   /** The contained `<root>/.trash` folder, created on first use. */
   trashDir: () => Promise<string>;
   now: () => Date;
+  /** The decoded bytes of a finished file upload, once (op `media`, WP-C5b); absent where no upload store is wired. */
+  takeUpload?: (uploadId: string) => Buffer;
 };
 
 /** One step the pipeline executes, never the module. */

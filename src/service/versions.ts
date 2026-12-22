@@ -153,6 +153,17 @@ export const treeHashOf = (files: Readonly<Record<string, string>>): string =>
       .join(''),
   );
 
+/**
+ * Whether a tracked tree of `files` files and `bytes` stored bytes can be kept as a version: the one rule every
+ * snapshot applies and a hand edit's growth check (`UserEditSteps.grows`) applies before it writes, so the two never
+ * disagree.
+ */
+export const fitsInVersion = (files: number, bytes: number): boolean => files <= SNAPSHOT_FILES_MAX && bytes <= SNAPSHOT_BYTES_MAX;
+
+/** The version caps in words, for a sentence: `100 MB`, `1,000 files`. */
+export const VERSION_BYTES_WORDS = `${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
+export const VERSION_FILES_WORDS = `${SNAPSHOT_FILES_MAX.toLocaleString('en-US')} files`;
+
 /** Hash (and prepare the stored bytes of) every tracked file. */
 export const computeTree = async (designDir: string, tracked?: (rel: string) => boolean): Promise<VersionTree> => {
   const rels = await listTracked(designDir, tracked);
@@ -190,7 +201,7 @@ type VersionsCopy = {
   versionFirstUnreadable: string;
 };
 
-const SNAPSHOT_CAPS_TEXT = `more than ${SNAPSHOT_FILES_MAX.toLocaleString('en-US')} files or ${Math.round(SNAPSHOT_BYTES_MAX / (1024 * 1024))} MB`;
+const SNAPSHOT_CAPS_TEXT = `more than ${VERSION_FILES_WORDS} or ${VERSION_BYTES_WORDS}`;
 
 const copyFor = (kind: VersionTargetKind): VersionsCopy => {
   const noun = kind === 'design' ? 'design' : kind === 'artifact' ? 'item' : 'design system';
@@ -642,6 +653,13 @@ export type UserEditSteps<P, R> = {
    * other hand edit.
    */
   tooLarge?: 'proceed' | ((plan: P) => boolean);
+  /**
+   * The files the planned edit writes, with their new bytes, and its refusal when the design would then be too large
+   * to keep a version (`fitsInVersion`): `over` says which cap. Checked on the tree the version is taken from, before
+   * the version and before anything is written, so an edit can never leave a design whose next hand edit and Undo
+   * are refused. A tree already past the cap is left to the version's own refusal. Absent: no growth check.
+   */
+  grows?: (plan: P) => { files: readonly (readonly [rel: string, bytes: Uint8Array])[]; refusal: (over: 'bytes' | 'files') => string };
 };
 
 export type UserEditResult<R> = {
@@ -905,7 +923,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       tree = await treeOf(slug, designDir);
       const fileCount = Object.keys(tree.files).length;
-      if (fileCount > SNAPSHOT_FILES_MAX || tree.bytes > SNAPSHOT_BYTES_MAX) {
+      if (!fitsInVersion(fileCount, tree.bytes)) {
         log.warn('versions.snapshot-skipped', { ...who(slug), reason, fileCount, bytes: tree.bytes });
         if (options.required === true) throw new SnapshotRefusedError('invalid', copy.restorePointTooLarge, 'too-large');
         return null;
@@ -1057,6 +1075,28 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     return { restorePoint: restorePoint ? toSummary(restorePoint) : null, restored: toSummary(restored), before: toSummary(before) };
   };
 
+  /**
+   * The tree as the planned writes would leave it, measured exactly as `computeTree` measures (stored bytes: a
+   * file's own size, design.json's without comments), and the edit's refusal when it grows past `fitsInVersion`.
+   */
+  const checkGrowth = async (slug: string, designDir: string, tree: VersionTree, growth: ReturnType<NonNullable<UserEditSteps<unknown, unknown>['grows']>>): Promise<void> => {
+    // Already past the cap (the agent wrote it so): the version first answers its own sentence, as it always has.
+    if (!fitsInVersion(Object.keys(tree.files).length, tree.bytes)) return;
+    const tracked = await trackedOf(slug);
+    let files = Object.keys(tree.files).length;
+    let bytes = tree.bytes;
+    // A file written twice counts once, with its last bytes.
+    for (const [rel, next] of new Map(growth.files)) {
+      if (!tracked(rel)) continue;
+      if (tree.files[rel] === undefined) files += 1;
+      else if (rel === DESIGN_JSON_FILE) bytes -= tree.transformed.get(rel)?.length ?? 0;
+      else bytes -= (await stat(path.join(designDir, ...rel.split('/'))).catch(() => null))?.size ?? 0;
+      bytes += storedBytesOf(rel, asBuffer(next)).length;
+    }
+    if (fitsInVersion(files, bytes)) return;
+    throw new ApiError('too-large', growth.refusal(files > SNAPSHOT_FILES_MAX ? 'files' : 'bytes'));
+  };
+
   // Hand-edit coalescing (Phase 2 §2.4, AD-4), memory only: the tree the slug's last hand edit
   // left and when. A restart forgets it, so the next edit takes a version (the safe side).
   const coalesce = new Map<string, { afterTree: string; at: number }>();
@@ -1065,6 +1105,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     const plan = await steps.precheck();
     const designDir = await target.dir(slug);
     const tree = await treeOf(slug, designDir);
+    if (steps.grows !== undefined) await checkGrowth(slug, designDir, tree, steps.grows(plan));
     const last = coalesce.get(slug);
     let version: VersionEntry | null = null;
     let coalesced = false;

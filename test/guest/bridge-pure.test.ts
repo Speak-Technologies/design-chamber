@@ -87,6 +87,8 @@ test('anchor: text is normalised and capped; opening tag escaped and capped', ()
   assert.equal(elementText(el), 'Ship faster today');
   assert.equal(openingTag(el), '<h1 class="hero-title" title="a &quot;quote&quot; &amp; more">');
   assert.equal(elementText(h('p', {}, 'x'.repeat(500))).length, ANCHOR_TEXT_MAX);
+  assert.equal(openingTag(el, 'title'), '<h1 class="hero-title">', 'without the attribute to leave out');
+
   const long = openingTag(h('div', { class: 'c'.repeat(400) }));
   assert.equal(long.length, ANCHOR_HTML_MAX);
   assert.ok(long.endsWith('…>'));

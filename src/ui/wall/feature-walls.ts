@@ -410,7 +410,7 @@ export const mount: FeatureMount = (ctx) => {
     panel.setAttribute('role', 'tabpanel');
   }
   const strip = rail || phone ? null : mountWallStrip({ panelId, off, addOff: () => (view() === null ? null : addOffReason(view() ?? emptyView())), actions: { open: (id) => walls.switchTo(id), add: addWall, rename: renameWall, reorder: reorderWalls, menu: (id) => menuFor(id, 'horizontal'), run: runEntry } });
-  const select = strip === null ? mountWallSelect({ open: (id) => walls.switchTo(id), manage: phone ? null : () => openManage() }) : null;
+  const select = strip === null ? mountWallSelect({ open: (id) => walls.switchTo(id), manage: phone ? null : () => openManage(), extra: ctx.slots.railRowSlot }) : null;
   if (strip !== null) bar.append(strip.el);
   if (select !== null) bar.append(select.el);
 

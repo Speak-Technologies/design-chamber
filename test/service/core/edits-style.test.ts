@@ -12,6 +12,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { describe, test, type TestContext } from 'node:test';
 
 import { elementTargetOf } from '../../../src/guest/bridge/edit-probe.ts';
+import { STYLESHEET_NOT_ALLOWED_MESSAGE } from '../../../src/shared/css-edit.ts';
 import { SCRIPT_MADE_MESSAGE } from '../../../src/shared/element-target.ts';
 import type { ElementTarget, HandEdit, VersionEntry } from '../../../src/shared/types.ts';
 import { ROLLED_BACK_MESSAGE } from '../../../src/service/edits/execute.ts';
@@ -19,7 +20,7 @@ import type { OpModules, RequestOf } from '../../../src/service/edits/op-module.
 import { ELEMENT_NOT_EXACT_MESSAGE, elementOp, elementTreeOf, NOT_A_GROUP_MESSAGE, CANT_GROUP_HERE_MESSAGE, NOT_SIBLINGS_MESSAGE, sameElementTree } from '../../../src/service/edits/ops-element.ts';
 import { scanHtml } from '../../../src/shared/source-edit.ts';
 import { readArtboardSource } from '../../../src/service/edits/ops-style.ts';
-import { NOT_STYLABLE_MESSAGE, SHARED_RULE_MESSAGE, STYLE_NO_CHANGE_MESSAGE, STYLE_STALE_MESSAGE, STYLE_UNREADABLE_MESSAGE, SYSTEM_FILE_MESSAGE } from '../../../src/service/edits/ops-style.ts';
+import { NOT_STYLABLE_MESSAGE, STYLE_NO_CHANGE_MESSAGE, STYLE_STALE_MESSAGE, STYLE_UNREADABLE_MESSAGE, SYSTEM_FILE_MESSAGE } from '../../../src/service/edits/ops-style.ts';
 import { BAD_EDIT_MESSAGE, createEditService, DEFAULT_OPS, parseEditRequest, STALE_MESSAGES, type EditService } from '../../../src/service/edits/pipeline.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { createVersionsService } from '../../../src/service/versions.ts';
@@ -201,10 +202,13 @@ describe('op style: own style through the pipeline', () => {
     const original = await canvasWith(rig);
     const { lead } = dom();
     const sys = sha256('p { color: navy }\n');
-    for (const file of ['system/base.css', 'System/base.css', 'css/../system/base.css', '../wall/system/base.css']) {
+    for (const file of ['system/base.css', 'System/base.css', 'css/../system/base.css']) {
       await assert.rejects(style(rig, targetOf(lead), { where: { file, base: sys, selector: 'p', index: 0 }, set: [{ prop: 'color', value: 'red' }] }), rejectsWith('invalid', SYSTEM_FILE_MESSAGE), file);
     }
-    await assert.rejects(style(rig, targetOf(lead), { where: { file: 'css/site.css', base: sys, selector: 'p', index: 0 }, set: [{ prop: 'color', value: 'red' }] }), rejectsWith('invalid', SHARED_RULE_MESSAGE));
+    // WP-C5b: a path that climbs out of the design is not one of its own stylesheets.
+    await assert.rejects(style(rig, targetOf(lead), { where: { file: '../wall/system/base.css', base: sys, selector: 'p', index: 0 }, set: [{ prop: 'color', value: 'red' }] }), rejectsWith('invalid', STYLESHEET_NOT_ALLOWED_MESSAGE));
+    // WP-C5b: a design stylesheet is a rule edit now (edits-css.test.ts); one that isn't there is stale.
+    await assert.rejects(style(rig, targetOf(lead), { where: { file: 'css/site.css', base: sys, selector: 'p', index: 0 }, set: [{ prop: 'color', value: 'red' }] }), rejectsWith('stale', STYLE_STALE_MESSAGE));
     await assertNothingWritten(rig, original);
   });
 

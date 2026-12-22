@@ -103,7 +103,9 @@ export const run = async (helpers) => {
     // 2. the menu of the middle screen: five entries, text only, Move to trash and Try 3 directions apart
     await openMenuFor('Pricing');
     const entries = await p.guest(`return [...doc.querySelectorAll('${MENU} [role=menuitem]')].map((n) => n.querySelector('.oc-sdk-option-label').textContent).join('|')`);
-    check(entries === 'Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Sizes…|Export picture|Export PDF', `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions…, Sizes… (${entries})`);
+    // Play from here (WP-C6) is on every surface; Show layout guides only on the full-screen page, where guides can be changed.
+    const extras = tag.startsWith('page') ? 'Play from here|Show layout guides|' : 'Play from here|';
+    check(entries === `Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Sizes…|${extras}Export picture|Export PDF`, `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions…, Sizes…, Play from here (${entries})`);
     check(!(await p.guest(`return !!doc.querySelector('${MENU} svg')`)), `${tag}: the entries are text only`);
     check(await p.guest(`return doc.querySelectorAll('${MENU} [aria-disabled=true]').length === 0`), `${tag}: nothing is off for a middle screen`);
     check(!(await visible('.dc-menu-note')), `${tag}: no note lines while the agent is idle and the canvas is under the cap`);
@@ -111,6 +113,21 @@ export const run = async (helpers) => {
     await p.shot(`${tag}-2-menu`);
     await closeMenu();
     check(await p.guest(`return doc.activeElement === doc.querySelector(${q(menuButton('Pricing'))})`), `${tag}: focus goes back to the ⋯ button`);
+
+    // 2b. Export picture on the board's menu starts ONE export and shows no error (a stray `else` once ran it twice: "already running")
+    {
+      const started = () => p.guest('return win.__dcFake.exports.started().length');
+      const toasts = async () => JSON.parse(await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))'));
+      const [startedBefore, toastsBefore] = [await started(), (await toasts()).length];
+      await openMenuFor('Pricing');
+      await p.click(`${MENU} [role=menuitem]`, { text: 'Export picture' });
+      await p.settle(1800);
+      const errors = (await toasts()).slice(toastsBefore);
+      check(errors.length === 0, `${tag}: Export picture on a board's ⋯ shows no error toast (${errors.join(' | ')})`);
+      check((await started()) - startedBefore === 1, `${tag}: and starts one export (${(await started()) - startedBefore})`);
+      await p.guest(`doc.querySelectorAll('.dc-export-notice .oc-sdk-btn, .dc-notices [aria-label="Dismiss"]').forEach((b) => b.click()); return true`);
+      await p.settle(400);
+    }
 
     // 3. the last screen: Move down says why inside the option; the arrow keys reach it; Enter does nothing
     await openMenuFor('Checkout');

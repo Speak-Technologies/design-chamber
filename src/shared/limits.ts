@@ -911,9 +911,10 @@ export const REVIEW_UPDATES_ROWS = 60;
 export const REVIEW_UPDATES_APPLY_MAX = 200;
 /**
  * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
- * main agent with the measured size in the PR text.
+ * main agent with the measured size in the PR text. 2,400,000 since PR 6a's T0: PR 5's tip measured 2,090,693
+ * bytes, and the Layers and Code panels are still to come.
  */
-export const PANEL_BUNDLE_MAX_BYTES = 2_000_000;
+export const PANEL_BUNDLE_MAX_BYTES = 2_400_000;
 
 // ---- end Phase 4: library and canvas ----
 

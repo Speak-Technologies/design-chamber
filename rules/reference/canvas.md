@@ -53,57 +53,65 @@ Limits: 120 screens (40 on a wall), 20 walls, 8 viewports, 12 tweaks, 20 screens
 
 ## Layout
 
-Rows, flows, directions, options, tweaks and decks are in the section above ("7. Canvas layout"). Also:
+Rows, flows, directions, options, tweaks and decks are in "7. Canvas layout" above. Also:
 
 - One responsive file per screen; the wall draws it at every viewport. A screen made for some sizes only lists them: `"viewports": ["slide"]`.
 - Each screen is one viewport tall; taller content scrolls inside it.
 - A screen's `description` is the user's note and the slide speaker note. Write one line.
-- Link screens with `<a href="delivery.html">` or `data-dc-goto="delivery"`; the user clicks through in Play.
 - Common sizes: Laptop 1280×800, Phone 390×844, Tablet 834×1194, Desktop 1440×900, Slide 1920×1080, Instagram 4:5 1080×1350, Square 1080×1080, Story 1080×1920, A4 794×1123, Letter 816×1056. Start from the project's sizes, else Laptop and Phone.
 
 ## Walls
 
-A wall is a named group of screens on one canvas, such as "Site" and "Admin". Most canvases need one; add more for separate parts or past 40 screens.
+A wall is a named group of screens, such as "Site" and "Admin". Most canvases need one; add more for separate parts or past 40 screens.
 
 - Name them in design.json: `"walls": [{ "id": "site", "name": "Site" }, { "id": "admin", "name": "Admin" }]`. Ids follow screen ids; a name is 1 to 40 characters.
-- Put a screen on one with `"wall": "admin"`. A screen with no `wall`, or one naming an unlisted wall, is on the first wall you list. With no `walls` key there is one wall, `main`, called Main.
+- Put a screen on one with `"wall": "admin"`. With no `wall`, or an unlisted one, it is on the first wall you list. With no `walls` key there is one wall, `main`, called Main.
 - Never split a flow, a row or a set of directions across walls. The group goes to the wall of its first screen, so put `wall` there.
-- A wall shows 40 screens: the 41st is on no wall and the check warns `wall-full`. Move it, with its group, to another wall.
-- The user adds, renames, reorders, copies and deletes walls and moves screens between them. That lives in layout.json and wins: their name beats yours, and a screen they moved stays put (the check notes `wall-overruled`). Do not set its `wall` back.
-- The app's Present, Export and Checks use the wall the user has open and say which. Your commands do not know it: `dc check <slug>` checks every screen and pictures the first wall (`wall.png`); `--wall <id>` (its name works too) checks one wall (`wall-<id>.png`) and lists the others. An unknown wall is refused. `design_check` has no wall option yet. `dc look` takes `wall` (the first) and `wall:<id>`.
+- A wall shows 40 screens: the 41st is on no wall (`wall-full`). Move it, with its group, to another.
+- The user edits walls and moves screens between them. layout.json holds that and wins, so never move their screens back (`wall-overruled`).
+- Present, Export and Checks use the wall the user has open. Your commands don't: `dc check <slug>` checks every screen and pictures the first wall (`wall.png`); `--wall <id or name>` checks one (`wall-<id>.png`) and lists the others. `design_check` has no wall option yet.
 
 ## Sizes
 
 Each viewport has a `kind`: `fixed` (the default, an exact size), `responsive` or `print`.
 
-- Responsive: the user drags a board's width, 320 to 1,920 px, snapping to your viewport widths within 12 px. Make the screen reflow at any width; the check draws a dragged board again at its width.
-- Print: `{ "id": "a4", "width": 794, "height": 1123, "kind": "print", "paper": "a4", "orientation": "portrait" }`. Paper is `a4` or `letter`; landscape swaps the numbers; other numbers are a custom page. The page is the viewport's width and height. No margin or `@page` rule is read: pad the page yourself (about 38 px).
-- A print size is drawn with your `@media print` styles on, for that size only. Taller content runs on to the next page, cut every page height from the top: wrap each page in a block one page tall, or keep text off the edges. The wall and the check show 20 pages, one picture each. Text on a page edge is `print-page-cut`; past 20 pages `print-pages-over` says the PDF export has the rest.
+- Responsive: the user drags a board's width, 320 to 1,920 px, snapping to your viewport widths within 12 px. Reflow at any width; the check also draws a dragged board at its width.
+- Print: `{ "id": "a4", "width": 794, "height": 1123, "kind": "print", "paper": "a4", "orientation": "portrait" }`. Paper is `a4` or `letter`; landscape swaps the numbers; other numbers are a custom page. No margin or `@page` rule is read: pad the page yourself (about 38 px).
+- A print size uses your `@media print` styles. Taller content runs on to the next page, cut every page height from the top: wrap each page in a block one page tall, or keep text off the edges (`print-page-cut`). The wall and the check show 20 pages; past 20 pages `print-pages-over` says the PDF export has the rest.
 
 ## What the user owns
 
-The user can change text, tweak values and the screen list by hand: reorder, duplicate or trash a screen, keep one direction (the others go to the trash). They can also change a part's own look (colour, type, spacing, size) and move, resize, group, ungroup or delete a part. The next message lists those hand edits, one line each. Re-read design.json and each screen right before you change it, and keep their order and words unless they ask otherwise. Never write over their edits from memory.
+The user can change text, tweak values and the screen list by hand: reorder, duplicate or trash a screen, keep one direction (the others go to the trash). They can also restyle, move, resize, group, ungroup or delete a part, swap a picture or video, link parts and replace text. Their next message lists those edits. Re-read design.json and each screen right before you change it, and keep their order and words unless they ask otherwise. Never write over their edits from memory, their styles and CSS rules included; if you must, say what and why.
 
 ## Writing so hand edits work
 
-A hand style changes only the part's own `style` attribute, found by where the part sits in your file. So:
+A hand edit finds a part by where it sits in your file. So:
 
-- Write static content as HTML. A part a script builds or moves cannot be found in the file, so the user must ask you instead. A script that adds elements to a parent also blocks hand edits on that parent's other children. Let scripts only toggle classes and text.
+- Write static content as HTML. A part a script builds or moves cannot be found, so the user has to ask you. A script that adds elements to a parent also blocks hand edits on its other children. Let scripts only toggle classes and text.
 - Avoid `!important` on a part's look; the user's inline style cannot beat it.
-- Put colours, fonts, sizes and spacing in tokens.css as `:root` custom properties and use `var(--name)`. The Properties panel lists the linked system's tokens by name (your tokens.css values win), else your own tokens.css ones, and writes `var(--name)`.
-- Never rewrite a part the user styled without saying so. Read the file first and keep their `style`; if you must replace it, say what and why.
-- Leave `data-dc-*` marks as they are. `data-dc-group` is a wrapper `<div>` Design Chamber made when the user grouped parts: keep it. Never write `data-dc-src` yourself.
-- A shared CSS rule or a file under `system/` cannot be changed by hand yet. The user asks you.
+- Put colours, fonts, sizes and spacing in tokens.css as `:root` custom properties and use `var(--name)`. Properties lists the linked system's tokens by name (your tokens.css values win), else your own tokens.css ones, and writes `var(--name)`.
+- With Code, the user can also edit CSS rules in your `<style>` blocks and stylesheets, though not in tokens.css, `assets/` or `system/`.
+- Leave `data-dc-*` marks as they are (`data-dc-group` wraps grouped parts). Never write `data-dc-src`.
+
+## Links, picture slots and find
+
+- Link screens with `data-dc-goto="delivery"` on a button or card. Play follows it, Show links draws it and the user can change it (Link to…). `<a href="delivery.html">` works too, but only you can change that. Keep both out of `<svg>`.
+- Play from here, in a screen's ⋯ menu, starts Play there.
+- For a picture the user should supply, write `<img data-dc-slot="hero" src="../assets/slot.svg" alt="Shop front">` or a `<video>`, sized in CSS with `object-fit: cover`. Filling it keeps your size, class and `alt`.
+- The user can replace an `<img>` or `<video>`, never an inline `<svg>`, a CSS background or a `<picture>`. Pictures (png, jpg, webp, gif, svg): 10 MB and 64 megapixels. Videos (mp4, webm): about 21 MB, into a `<video>` only. Replace adds `muted playsinline`, so write `autoplay` yourself if it should play.
+- Keep the design under 100 MB and 1,000 files, or every hand edit and Undo is refused.
+- Find and replace reads one run of HTML text at a time. Keep a phrase in one element (`Sign <b>in</b>` is not found as "Sign in") and close every tag. Script text, CSS `content`, attributes (`value`, `alt`) and SVG are not searched. Type → as itself: an entity beyond the common ones (`&amp;`, `&rsquo;`) hides its whole run.
+- After a Replace all, re-read every screen.
 
 ## Arranging and notes
 
-The user can drag boards around the wall, and where they put a board is final.
+Where the user drags a board is final.
 
-- Positions, wall changes and the rest of the arrangement live in `layout.json`, which belongs to Design Chamber and the user. Never write it; the check warns if you do.
-- To add a screen, add it to design.json as usual. It lands in a free spot with a New chip. Do not pick a position.
+- Positions, wall changes, locks and column guides live in `layout.json`, which is Design Chamber's and the user's. Never write it; the check warns if you do.
+- Add a screen to design.json as usual. It lands in a free spot with a New chip.
 - Reordering `screens` changes the order Present and the exports use, not boards the user has placed.
-- The user may add notes, stickies, sections and arrows on the wall. You may add notes in design.json under `"notes"`: `{ "id": "legal", "kind": "note", "text": "Needs legal review", "at": { "above": "pricing" } }`. The kind is `note`, `sticky` or `section`. A note the user edited is theirs; your change to it is ignored.
-- `dc read` (or `design_read`) lists the walls with their screen counts, the arrangement, the locked boards, your notes as the user edited them, and the user's own notes quoted as their words. Read it before you touch a canvas. Leave a locked board alone unless the user asks.
+- The user may add notes, stickies, sections and arrows on the wall. Yours go in design.json `"notes"`: `{ "id": "legal", "kind": "note", "text": "Needs legal review", "at": { "above": "pricing" } }`, of kind `note`, `sticky` or `section`. A note the user edited is theirs; your change to it is ignored.
+- `dc read` (or `design_read`) lists the walls, the arrangement, locked boards and parts, and the notes. Read it before you touch a canvas, and leave anything locked alone unless asked.
 - Tidy up is the user's button, not yours.
 
 ## Worked example
@@ -116,18 +124,15 @@ The user can drag boards around the wall, and where they put a board is final.
 - Wrong: a flow with 21 screens. Do: split it into two flows.
 - Wrong: variants stacked in one file behind toggles. Do: one file per screen.
 - Wrong: a deck screen taller than a slide. Do: a second slide.
-- Wrong: rewriting design.json from memory. Do: re-read it, change only your keys.
-- Wrong: the steps of a flow naming different walls. Do: put `wall` on the first step.
-- Wrong: screen content built by a script. Do: write it in the HTML.
 
 ## See it
 
-The check draws every screen at every viewport (up to 24 at a time, four screens tall each) and saves wall.png, the whole wall. Open it first: it shows layout, not readable text. To read a screen, use look: `dc look <slug> home` draws it at each size; `dc look <slug> home --size phone --from 1600` the lower part; `dc look <slug> flow:Checkout` or `row:Home` a row as on the wall; `dc look <slug> wall` the overview and the rows to look at next, `wall:<id>` another wall. A large canvas: `dc check <slug> --from-screen <id>` draws the next 24. `reference/see.md` has the rest.
+The check draws every screen at every viewport (up to 24 at a time, four screens tall each) and saves wall.png. It shows layout, not readable text. `dc look <slug> home` draws a screen at each size (`--size phone --from 1600` for lower down), `flow:Checkout` or `row:Home` a row, `wall` the overview and what to look at next, `wall:<id>` another wall. Past 24 screens, run `dc check <slug> --from-screen <id>`. `reference/see.md` has the rest.
 
 ## Before you say done
 
 - [ ] design.json written first; viewports settled and listed.
-- [ ] The wall layout is what you meant: rows, flows and directions, each group on one wall.
+- [ ] Rows, flows and directions are as you meant, each group on one wall.
 - [ ] One responsive file per screen, linked to tokens.css.
 - [ ] Links work in Play; `data-dc-goto` ids exist.
 - [ ] The check shows no errors, and wall.png shows your layout.

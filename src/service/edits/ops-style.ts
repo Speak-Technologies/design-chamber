@@ -6,9 +6,9 @@
 // page keeps the typed values), and the element is found in these bytes by `locateElement`, never
 // taken from the frame. Every value passes `checkValue` against the file's own folder (T1, T3, T4),
 // the splice touches only the `style` attribute, and the result is re-scanned before anything is
-// planned (T2). The file is always the artboard's own (T7): the frame never names a file, and a
-// shared rule in a stylesheet (`where` a file) is not written here: `system/` files are refused with
-// the system sentence and other stylesheets with a plain "not here yet" (WP-C5b brings rule edits).
+// planned (T2). The file is always the artboard's own (T7): the frame never names a file. A shared
+// rule (`where` a file, WP-C5b) is planned by `planRuleWrite` in `ops-css.ts`: the artboard's own
+// `<style>` blocks or a design stylesheet, never `system/` (the system sentence) or tokens.css.
 // The pipeline then versions first, writes with a compare-and-swap against `base`, and keeps the
 // reverse splice as the one Undo and the one line for the agent.
 
@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import type { StyleWhere } from '../../shared/api.ts';
+import { stylesheetRefusal } from '../../shared/css-edit.ts';
 import { checkValue, isSafeProperty, propertyKey, type CssDeclaration } from '../../shared/css-safe.ts';
 import { ELEMENT_TAG_PATTERN, elementLabelOf, isEditableElement, locateElement, SCRIPT_MADE_MESSAGE } from '../../shared/element-target.ts';
 import {
@@ -52,6 +53,7 @@ import type { ElementTarget } from '../../shared/types.ts';
 import { ApiError } from '../http.ts';
 import { UNDO_REMOVED_MAX } from './file.ts';
 import type { OpModule, OpPlan, RequestOf } from './op-module.ts';
+import { planRuleWrite } from './ops-css.ts';
 import { artboardFileOf, fileRefusal, readSource, TEXT_BAD_EDIT_MESSAGE, TEXT_STALE_MESSAGE, type ArtboardFile } from './ops-text.ts';
 
 // ---- sentences (the stale and bad-request ones equal the pipeline's; a test holds them equal) ----
@@ -97,7 +99,7 @@ export const parseElementTarget = (value: unknown): ElementTarget => {
 };
 
 /** `where`: 'own', or a rule in a design stylesheet (its shape only; the op decides what may be written). */
-const parseWhere = (value: unknown): StyleWhere => {
+export const parseWhere = (value: unknown): StyleWhere => {
   if (value === 'own') return 'own';
   if (!isObj(value)) return bad();
   const file = boundedString(value.file, 260);
@@ -153,8 +155,18 @@ export const styleOp: OpModule<RequestOf<'style'>> = {
     const { request } = input;
     const artboard: ArtboardFile = artboardFileOf(input.record, request.screen);
     if (request.where !== 'own') {
-      // T7: the frame never chooses a file. A design system's copy is read only; rule edits are WP-C5b's.
-      throw new ApiError('invalid', isSystemStylesheet(request.where.file) ? SYSTEM_FILE_MESSAGE : SHARED_RULE_MESSAGE);
+      // T7: the frame never chooses a file; `ruleFileOf` allows the artboard's own or a design stylesheet only.
+      const refusal = request.where.file === artboard.rel ? null : stylesheetRefusal(request.where.file);
+      if (refusal !== null) throw new ApiError('invalid', refusal);
+      const ruleDir = folderOf(request.where.file === artboard.rel ? artboard.rel : request.where.file);
+      for (const decl of request.set) {
+        if (!isSafeProperty(decl.prop)) throw new ApiError('bad-request', valueRefusalMessage(decl.prop, "can't be written by Design Chamber"));
+        const check = checkValue(decl.value, ruleDir);
+        if (!check.ok) throw new ApiError('invalid', valueRefusalMessage(decl.prop, check.problem));
+      }
+      for (const prop of request.remove) if (!isSafeProperty(prop)) throw new ApiError('bad-request', TEXT_BAD_EDIT_MESSAGE);
+      const set: CssDeclaration[] = request.set.map((decl) => ({ prop: decl.prop, value: decl.value }));
+      return planRuleWrite(input, request.screen, request.base, request.where, { set, remove: request.remove });
     }
     const baseDir = folderOf(artboard.rel);
     for (const decl of request.set) {

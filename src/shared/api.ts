@@ -321,7 +321,12 @@ export type RenderChunkQuery = { key: string; n: string };
 /** Raw text, ≤ `RENDER_CHUNK_MAX_BYTES` UTF-8 bytes. 409 `stale` when the key was evicted. */
 export type RenderChunkResponse = string;
 
-export type SourceQuery = { screen?: string };
+/**
+ * `file` (Phase 4 WP-C5b, AD-H3, AD-H4: the Code panel and shared rule edits): a design-relative `.css` file
+ * of the design's own (not under `system/`, not tokens.css), read instead of the entry or screen; `screen` and
+ * `file` never together. Its `sha256` is the `base` a rule edit carries in `StyleWhere`.
+ */
+export type SourceQuery = { screen?: string; file?: string };
 export type SourceResponse = {
   text: string;
   bytes: number;
@@ -576,7 +581,22 @@ export type EditRequest =
   | { op: 'element'; screen: string | null; base: string; targets: ElementTarget[]; action: 'before' | 'after' | 'group' | 'ungroup' | 'delete'; neighbour?: ElementTarget }
   | { op: 'media'; screen: string | null; base: string; target: ElementTarget; upload: { uploadId: string; name: string } | null; crop?: { x: number; y: number; aspect: number | null } }
   | { op: 'goto'; screen: string; base: string; target: ElementTarget; to: string | null }
-  | { op: 'replace-text'; files: { file: string; base: string }[]; find: string; replace: string; matchCase: boolean; wholeWord: boolean; expectCount: number; notes: string[] };
+  | {
+      op: 'replace-text';
+      files: { file: string; base: string }[];
+      find: string;
+      replace: string;
+      matchCase: boolean;
+      wholeWord: boolean;
+      expectCount: number;
+      notes: string[];
+      /**
+       * Replace one place only (WP-C6): the match at `index` in `findInSource(...).matches` of `file` (document order,
+       * locked matches counted). With it, `files` is that one file, `notes` is empty and `expectCount` is 1. Without
+       * it, Replace all.
+       */
+      at?: { file: string; index: number };
+    };
 
 /** Every `EditRequest` op name. */
 export type EditOp = EditRequest['op'];

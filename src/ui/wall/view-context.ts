@@ -6,7 +6,7 @@
 import type { DesignDetailResponse } from '../../shared/api.ts';
 import type { ActionContext } from '../components/actions.ts';
 import type { Scope } from '../components/dom.ts';
-import type { SheetHandle } from '../components/kit.ts';
+import type { MenuEntry, SheetHandle } from '../components/kit.ts';
 import type { NoticesHandle } from '../components/notices.ts';
 import type { WallHandle } from './wall.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
@@ -28,13 +28,15 @@ export type ViewSlots = {
   railTools: HTMLElement;
   /** Full-screen toolbar, after Comments: the References button goes here (out of the layout while empty). */
   referencesSlot: HTMLElement;
+  /** The rail's Wall row, after Manage (the Layers button): room the tools row above does not have at 320 px. Detached on the full-screen page. */
+  railRowSlot: HTMLElement;
   /** A row between the toolbar and the wall (inside the wall's column): the walls strip on the page, the Wall select on the rail. Out of the layout while empty. */
   wallBar: HTMLElement;
 };
 
-export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references' | 'properties';
+export type DrawerKind = 'comments' | 'versions' | 'tweaks' | 'references' | 'properties' | 'layers';
 /** The drawers a feature fills (the view builds the sheet). */
-export type FilledDrawerKind = 'tweaks' | 'references' | 'properties';
+export type FilledDrawerKind = 'tweaks' | 'references' | 'properties' | 'layers';
 
 /** What a feature puts in a drawer's sheet: the view opens the sheet, the feature fills it and tears it down. */
 export type DrawerContent = { dispose: () => void };
@@ -77,6 +79,13 @@ export type ViewContext = {
   onDragFiles: (listener: () => void) => () => void;
   /** "Keep this one" was pressed on a direction row's board (Phase 2 §6.3). Returns the unsubscribe function. */
   onKeepDirection: (listener: (press: DirectionKeepPress) => void) => () => void;
+  /**
+   * A feature's entries in the viewer's ⋯ menu (Find on a phone, Show links, Play from here). `entries` is asked each time the menu opens;
+   * the entries show before the menu's first divider, and a press on one of them reaches `select` with its id. Returns the remover.
+   */
+  menu: { register: (entries: () => readonly MenuEntry[], select: (id: string) => void) => () => void };
+  /** Play from here (WP-C6): the view goes to Play and the camera to that screen (at `viewport` when it has a board there). */
+  play: (screenId: string, viewport?: string) => void;
   /** The aria-live notices region (also a seam: transient notices, S7). */
   notices: NoticesHandle;
   actions: ActionContext;

@@ -1050,14 +1050,453 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In each keydown handler listed, return early when `event.isComposing || event.keyCode === 229`, as `src/ui/whiteboard/text-editor/text-editor.ts` does. Add one harness check per surface: an Enter with `isComposing: true` saves nothing. Run `npm run check` and `npm run guest-check`.
 
-### KI-472: In a narrow panel the top row's title can cover a note placed above it
-🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts:471` (`placeHead`) · owner: ui-ux-developer
-**What:** the top row's title may use all the free space above the row, and that space is judged from the boards only. A note sitting there is not counted, so zoomed far out the title is drawn over it.
-**Who:** people looking at a canvas in the side panel, with a note above a titled first row · **Seen:** visible
-**Happens:** a six-step flow with a note 520 px above it, at Fit in a 480 px panel, or two to four presses of + at 320 px · **Effect:** the title and the tiny note overlap; zooming in separates them. The full page is fine
-**Why not fixed now:** the note is too small to read at those zooms; found in the QA of the last PR 5 changes
+### KI-200: Three media sniffers follow the same rules in three places
+🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` (canvas, PR 6a), `src/shared/board/media-sniff.ts` (whiteboard, PR 6b), `src/service/systems/assets.ts` (`imageSize`, `isSvgText`) · owner: backend-developer
+**What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way; the design system's brand files have a third copy of the header readers.
+**Who:** maintainers · **Seen:** not visible · **Happens:** always · **Effect:** a fix to one reader can miss the others
+**Why not fixed now:** PR 6a and PR 6b are built in parallel; neither may depend on the other's branch
 **Fix prompt:**
-> In `placeHead` (`src/ui/wall/board-set.ts`) take the notes' boxes (`arrangement.placement.notes`) into account for the top row: when a note lies above the row and within the title's width, keep the room under that note, not the whole space up to the wall's edge. `DC_QA_NOTES=1 DC_QA_ONLY=head node test/ui/visual/shoot.mjs qa-p5last --out <folder>` is red today and must be green; then drop the `NOTES` switch from the scenario. Run `npm run check` and `npm run guest-check`.
+> Once PR 6a and PR 6b are both on master, make `src/shared/media-sniff.ts` call `sniffMedia` from `src/shared/board/media-sniff.ts` for the type and size (keeping the canvas caps: 10 MB a picture, 32 MB a video, 64 MP and 16,384 a side, no length cap), and make `src/service/systems/assets.ts` use the same header readers for `imageSize` and `isSvgText`. Keep `test/shared/media-sniff.test.ts` green unchanged. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-201: A video between 21 MB and 32 MB can't be uploaded for Replace yet
+🔵 FYI · found 2026-12-21 · `src/service/uploads.ts` (in-memory base64 cap), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the merge of Phase 4 PR 4
+**What:** the spec stages design media on disk with `POST /uploads` `purpose: 'media'` (Data AD-D22). That staging is on PR 4's branch, so this build takes the bytes from the in-memory upload store (28,000,000 base64 characters, about 21 MB). The op itself allows 32 MB.
+**Who:** the OpenChamber user replacing a video · **Seen:** visible (the upload refusal) · **Happens:** a video over about 21 MB · **Effect:** the video can't be used until the agent adds it
+**Why not fixed now:** PR 6a must not depend on PR 4's branch
+**Fix prompt:**
+> After PR 4 (disk-staged uploads, `src/service/staged-uploads.ts`) is on master, add `purpose: 'media'` to `CreateUploadBody` (main agent, WP0), stage it like `data-file` with the cap `DESIGN_VIDEO_BYTES_MAX`, and give op `media` a `takeUpload` that returns the staged file's bytes (or streams it into the `create` step). Keep the in-memory path for pictures. Test a 30 MB video end to end in `test/service/p4-stub-routes.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-202: Undo of a Replace leaves the new file in `assets/`
+🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` (undo step `asset`) · owner: backend-developer
+**What:** Undo puts the tag back but keeps the file Replace added. Replacing and undoing several times leaves unused pictures in `assets/`, which count toward the design's 100 MB.
+**Who:** the OpenChamber user trying pictures · **Seen:** visible in the folder and in exports of `assets/` · **Happens:** every Replace that is undone · **Effect:** clutter and space, never a broken page
+**Why not fixed now:** deleting a file is the riskier side; nothing in the tag names it after the undo, but the agent might have used it meanwhile
+**Fix prompt:**
+> In `src/service/edits/pipeline.ts`, make the reverse of the `asset` undo step move the file to the design's trash (like a screen's `create` undo, a new `.trash/<slug>.assets.<name>-<stamp>` place shape in `trash.ts`) only when it still hashes to `sha` and no `.html` or `.css` file of the design names it; otherwise leave it. Test both in `test/service/core/edits-media.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-203: A rule in an inline SVG's `<style>` is shown but never editable
+🟣 Minor · found 2026-12-21 · `src/shared/css-edit.ts` (`cssRegionsOf`) · owner: backend-developer
+**What:** a browser applies a `<style>` inside an inline `<svg>` to the whole page, so the frame reports its rules as the screen's. The service's reader leaves SVG content alone (its text is parsed differently), so `ruleIndexFor` finds no such rule and the panel shows it read only. When the screen also has a plain `<style>` rule with the same selector and the same properties, `ruleIndexFor` picks that one.
+**Who:** the OpenChamber user on a design with styled inline SVGs · **Seen:** visible in the Code panel · **Happens:** rare (a same-selector, same-properties rule in both) · **Effect:** at worst the plain rule is changed instead of the SVG's
+**Why not fixed now:** the frame does not say which `<style>` element a screen rule came from
+**Fix prompt:**
+> In the inspect report (`src/guest/bridge/inspect.ts`), add each screen rule's owner position: the index of its `<style>` among the document's `<style>` elements in tree order. In `ruleIndexFor` (`src/shared/css-edit.ts`), take that position and match only rules in the same `<style>` (count the scan's `<style>` elements, SVG ones included, the same way); refuse when the owner is inside an `<svg>`. Test in `test/shared/css-edit.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-204: A video's frame size is not bounded
+🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` · owner: backend-developer
+**What:** pictures are bounded by pixels from their header; a video is bounded by its 32 MB only. Its frame size is not read (that needs a box walk of the MP4 or WebM headers).
+**Who:** the OpenChamber user · **Seen:** not visible · **Happens:** a video with huge frames under 32 MB · **Effect:** the browser decodes it in the sandboxed frame; nothing runs from it
+**Why not fixed now:** the whiteboard's sniffer (PR 6b) already reads video headers; KI-200 brings it here
+**Fix prompt:**
+> With KI-200, bound a video's width and height by `MEDIA_SIDE_MAX` and `MEDIA_PIXELS_MAX` from the sniffed facts when they are known. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-205: A design holds 100 MB in all until linked media reaches designs
+🔵 FYI · found 2026-12-21 · `src/service/versions.ts` (`fitsInVersion`, `UserEditSteps.grows`), `src/service/edits/ops-media.ts` · owner: backend-developer · planned for the rebase onto Phase 4 PR 6b
+**What:** the spec allows 200 MB of pictures and video per design (`DESIGN_MEDIA_BYTES_MAX`), but a version copies every file and refuses a design over 100 MB (`SNAPSHOT_BYTES_MAX`). A Replace that crossed 100 MB locked every later hand edit and Undo, so a Replace (and any hand edit) that would take the design past the version cap is now refused first: "This design would pass 100 MB, which is the most it can keep versions of. Remove a picture you no longer use, or pick a smaller one."
+**Who:** the OpenChamber user adding large pictures and video · **Seen:** visible (the refusal) · **Happens:** a design between 100 MB and 200 MB · **Effect:** a smaller limit than the spec's, never a locked design
+**Why not fixed now:** keeping media by link instead of by copy (`mediaRule: 'link'` on a version target, Whiteboard AD-11) is on PR 6b's branch
+**Fix prompt:**
+> After PR 6b is on master, give the design version target `mediaRule: 'link'` (as the whiteboard's), make `fitsInVersion` and the growth check in `userEditNow` (`src/service/versions.ts`) count only the bytes a version copies (linked media out), and keep the check so the two still agree. Change the 100 MB in `documentation/features/hand-styling.md` and `documentation/specs/phase-4-c5b-ui-contract.md` back to 200 MB. Rewrite the "96 MB to 105 MB" test in `test/service/core/edits-c5b-qa.test.ts` to expect the Replace to pass and its Undo to work. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-206: The whiteboard's GIF reader bounds the logical screen only
+🟠 Should fix · found 2026-12-21 · `src/shared/board/media-sniff.ts` (`sniffGif`, PR 6b's branch) · owner: backend-developer
+**What:** PR 6a's QA found that a GIF's pixel bound read from its logical screen only lets a 30-byte GIF with a 1x1 screen and a 65,535 by 65,535 first frame through (Chrome draws a larger first frame at its own size). PR 6a's sniffer now bounds every frame's extent and caps frames at 2,000. PR 6b's `sniffGif` walks the blocks but still returns the screen's size and counts frames without a cap.
+**Who:** the OpenChamber user (a hostile GIF dropped on a board) · **Seen:** not visible · **Happens:** a crafted GIF · **Effect:** a huge decode in the sandboxed frame
+**Why not fixed now:** PR 6a must not change PR 6b's branch
+**Fix prompt:**
+> In `src/shared/board/media-sniff.ts` `sniffGif`, for every image descriptor take `left + width` and `top + height` into the size (the larger of them and the screen), and refuse past `GIF_FRAMES_MAX` frames (`src/shared/media-sniff.ts`) with a plain sentence. Port the GIF rows and the seeded fuzz test from `test/shared/media-sniff.test.ts` ("a GIF is walked block by block"). Or do it with KI-200, one reader for both. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-207: A Replace refused after the file is read spends the upload
+🟣 Minor · found 2026-12-21 · `src/service/edits/ops-media.ts`, `src/service/edits/pipeline.ts` · owner: backend-developer
+**What:** the upload is taken when its bytes are sniffed. A refusal after that (the type, the size, the 100 MB version cap of KI-205) leaves no upload, so trying the same file again means uploading it again. The element checks run before the upload is taken, so picking another part keeps it.
+**Who:** the OpenChamber user · **Seen:** visible (a second upload) · **Happens:** a refused Replace · **Effect:** a wait, nothing lost
+**Why not fixed now:** the upload store hands out bytes once by design; the refusals that follow need the bytes
+**Fix prompt:**
+> Give the upload store a `peekBytes(id)` (read without taking), sniff and run the growth check on peeked bytes, and take the upload only in the step that creates the file. Test in `test/service/core/edits-media.test.ts` that a refused Replace leaves the upload usable. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-208: Undo is not held to the version cap
+🔵 FYI · found 2026-12-21 · `src/service/edits/pipeline.ts` (`undo`) · owner: backend-developer
+**What:** every edit is checked against the version cap before it writes (KI-205), but an Undo is not: an Undo that puts a deleted screen back can take a design that grew meanwhile past 100 MB, and then the next hand edit asks for a version first and is refused.
+**Who:** the OpenChamber user · **Seen:** visible (a refusal on the next edit) · **Happens:** rare (a design within a screen's size of 100 MB) · **Effect:** the user asks the agent to remove files
+**Why not fixed now:** refusing an Undo is the worse answer; the design is already at the edge
+**Fix prompt:**
+> If it is ever seen: pass a `grows` to the Undo's `versions.userEdit` in `src/service/edits/pipeline.ts` with the files its reverse steps put back, and the sentence "This would take the design past 100 MB, which is the most it can keep versions of. Ask the agent to remove files you no longer use, then undo." Test in `test/service/core/edits-c5b-qa.test.ts`. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-209: A very long file name is cut after the device-name rule ran
+🟣 Minor · found 2026-12-21 · `src/shared/media-sniff.ts` (`mediaFileName`) · owner: backend-developer
+**What:** a name over 80 characters is cut after `-file` was added for a Windows device name, so `con-_-_...x.png` can end as `con.png` and the Replace is refused with the rename sentence
+**Who:** the OpenChamber user choosing a file with a very long name starting with a device name · **Seen:** visible (a refusal) · **Happens:** very rarely · **Effect:** the user renames the file
+**Why not fixed now:** the service half was closed before the UI lane found it
+**Fix prompt:**
+> In `src/shared/media-sniff.ts` `mediaFileName`, cut the name to 80 characters first, then run the device-name check on the result. Test a 100-character name starting with `con.`
+
+### KI-210: Replace and Crop are reached from the board, not from Properties or a Layers row
+🔵 FYI · found 2026-12-21 · `src/ui/wall/feature-layers.ts`, `src/ui/wall/properties-panel.ts` · owner: ui-ux-developer
+**What:** choosing a Layers row selects the part and rings it but opens no selection toolbar, so Replace picture and Crop appear only after a press on the part itself. Properties has a picture fit control but no Replace button
+**Who:** the OpenChamber user · **Seen:** visible · **Happens:** every time they replace a picture from the list · **Effect:** one extra press
+**Why not fixed now:** polish; the flow works and is walked in `canvas-media`
+**Fix prompt:**
+> Open the selection toolbar after a Layers row is chosen (the same `closeCard` then `ringPick` path, plus the toolbar), and add a Replace picture button to the picture section of Properties that calls `media.choose(pick)`
+
+### KI-211: The Layers and Code sheets are small on the rail and the phone
+🔵 FYI · found 2026-12-21 · `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** at 320 px the Code sheet shows about ten lines before it scrolls, the phone's Layers sheet shows few rows, and there is a gap above the Layers and Code tabs
+**Who:** the OpenChamber user on a narrow rail or a phone · **Seen:** visible · **Happens:** always at those widths · **Effect:** more scrolling than needed
+**Why not fixed now:** minor polish
+**Fix prompt:**
+> Tighten the tab strip's top padding, and let the bottom sheet take up to 60% of the height at 320 px and on a phone
+
+### KI-212: A typed `@import` shows the parser's "can't contain @" sentence
+🔵 FYI · found 2026-12-21 · `src/shared/css-safe.ts` · owner: backend-developer
+**What:** typing `@import "x.css";` into a rule in the Code panel is refused, but the sentence names the character, not the import. The text is never written, so nothing is unsafe
+**Who:** the OpenChamber user writing CSS by hand · **Seen:** visible · **Happens:** a typed import · **Effect:** a less clear sentence
+**Why not fixed now:** the wording is shared with the agent-facing check
+**Fix prompt:**
+> In the declaration reader, answer a line starting with `@import` with the import sentence (`Line N: an @import can't be written here.`) before the character check. Test it in `test/shared/css-edit.test.ts`
+
+### KI-213: A lock follows an exact path, not the part
+🟣 Minor · found 2026-12-21 · `src/ui/model/element-locks-model.ts`, `src/ui/wall/feature-layers.ts` · owner: ui-ux-developer
+**What:** a lock in `layout.json` stores the part's `:nth-of-type` path. If the agent adds a paragraph above a locked one, the path now names a different part: the lock guards the wrong one and the locked part can be edited. The user's own Delete, Group or Move of an earlier sibling shifts a lock the same way, not only the agent's edits. The service's link and Replace all checks (WP-C6, `lockedBy` in `src/shared/find-text.ts`) read the same path, so they follow it too
+**Who:** the OpenChamber user · **Seen:** visible (a lock on the wrong row) · **Happens:** when the agent, or the user's own Delete, Group or Move in Layers or Properties, adds, removes or moves a sibling before a locked part · **Effect:** a part the user locked can be changed by hand
+**Why not fixed now:** it needs the lock anchors resolved in the frame the way pins are (by text and tag first, the path second), a larger change than this round
+**Fix prompt:**
+> Resolve `locks.elements` anchors through the frame like comment pins (`anchor.text`, `html` tag, then `selector`) in `lockOf` callers (`feature-layers.ts` `lockedPart`, `feature-properties.ts`, `feature-edit-text.ts`), and move the row's lock badge with it. Test: a lock keeps its part after a sibling is inserted before it
+
+### KI-214: Some Layers controls are under 44 px on a phone
+🟣 Minor · found 2026-12-21 · `src/ui/styles/canvas-layers.css` (about lines 166 to 169) · owner: ui-ux-developer
+**What:** the Layers and Code tabs are 36 px tall and the row twisty is 28 px wide under a finger
+**Who:** the OpenChamber user on a phone · **Seen:** visible · **Happens:** always on a phone · **Effect:** harder to hit
+**Why not fixed now:** polish
+**Fix prompt:**
+> Under a coarse pointer (`@media (pointer: coarse)` and `[data-dc-form='phone']`) give the tabs and the twisty `min-height` and `min-width: var(--dc-touch)`. `qa-6a-ui.mjs` prints the controls still under 44 px
+
+### KI-215: The harness backend does not apply hand edits
+🔵 FYI · found 2026-12-21 · `test/ui/visual/fake-backend.ts` (the `POST /designs/:slug/edits` handler) · owner: ui-ux-developer
+**What:** the visual harness answers `css`, `media`, `style` and `text` edits with "not built yet" unless a scenario routes them. `src/guest/fakes/css.ts` and `media.ts` (`planFakeCss`, `planFakeMedia`) can apply them, but they work on the guest fake's design model, not this backend's, so wiring them is more than a small change
+**Who:** whoever writes a scenario · **Seen:** not visible to users · **Happens:** every harness run that saves a hand edit · **Effect:** scenarios route their own answers (`canvas-media`), and the real service is checked with `live-run.mjs`
+**Why not fixed now:** the two fake models would need joining
+**Fix prompt:**
+> Make `test/ui/visual/fake-backend.ts` build on `src/guest/fake-services.ts` for `POST /designs/:slug/edits` (it already calls `planFakeCss` and `planFakeMedia`), or give it the same `FakeDesign` shape, then drop the routes in `canvas-media.mjs`
+
+### KI-225: After a Replace all the agent isn't told which files to re-read
+🟣 Minor · found 2026-12-21 · `src/shared/agent/hand-edits.ts` (`filesOf`), `src/shared/types.ts` (the `replace-text` hand edit) · owner: main agent (WP0), then backend-developer
+**What:** the hand-edit line says "Replaced "Sign in" with "Log in" in 6 places on 3 screens" but the "re-read these files" list names none of them, because the ledger entry holds counts only
+**Who:** the chat agent · **Seen:** not visible to users · **Happens:** every Replace all · **Effect:** the agent may edit a screen from its memory of the old text and write "Sign in" back
+**Why not fixed now:** the entry's fields are a WP0 type
+**Fix prompt:**
+> Add `files: string[]` (design-relative, at most `SCREENS_MAX` + 1) to the `replace-text` `HandEdit` in `src/shared/types.ts`, fill it in `ops-replace.ts` and `src/guest/fakes/find.ts` from the files written, validate it in `parseHandEdit` (`src/service/edits/file.ts`) with the same rule as the text entry's `file`, and list it in `filesOf`. Test in `test/agent/hand-edits.test.ts`
+
+### KI-226: The agent's file list names a screen by its title for style, element, media and link edits
+🟣 Minor · found 2026-12-21 · `src/shared/agent/hand-edits.ts` (`filesOf`) · owner: backend-developer
+**What:** for these entries the file to re-read is built as `screens/<screen title>.html`, so a screen titled "Home page" with id `home` is listed as `screens/Home page.html`, a file that doesn't exist
+**Who:** the chat agent · **Seen:** not visible to users · **Happens:** whenever a screen's title is not its id · **Effect:** the agent is pointed at a wrong file name; the line itself still names the screen
+**Why not fixed now:** older than WP-C6 and outside its scope; the entries carry the title, not the id
+**Fix prompt:**
+> Carry the screen's file (or id) in the `style`, `element`, `media` and `goto` hand edits and list that in `filesOf`, or leave those entries out of the file list and keep the screen named in the line. Test: a screen titled "Home page" never yields `screens/Home page.html`
+
+### KI-227: The harness backend doesn't answer links or Replace all either
+🔵 FYI · found 2026-12-21 · `test/ui/visual/fake-backend.ts` · owner: ui-ux-developer
+**What:** as KI-215 says for the other hand edits: `goto` and `replace-text` work on the guest fake (`src/guest/fakes/find.ts`, wired into `src/guest/fake-services.ts`), but a visual scenario has to route their answers itself until the two fake models are joined
+**Who:** whoever writes the find bar and link picker scenarios · **Seen:** not visible to users · **Happens:** every harness run that saves a link or a Replace all · **Effect:** one route per scenario
+**Why not fixed now:** the same join as KI-215
+**Fix prompt:**
+> When KI-215 is fixed, check `goto` and `replace-text` go through `planFakeGoto` and `planFakeReplace` in the harness too, and drop any routes the find scenarios added
+
+### KI-228: Replace one place in a screen with more than 10,000 places answers the Replace all sentence
+🟣 Minor · found 2026-12-21 (QA C6 round 1) · `src/service/edits/ops-replace.ts`, `src/shared/find-text.ts` (`planReplace` with `only`) · owner: backend-developer
+**What:** a single-place Replace (`at`) in a screen whose search is capped answers "That's more than 10,000 places. Replace on fewer screens, or ask the agent.", which is not in the contract's `at` table and does not fit one place
+**Who:** the OpenChamber user · **Seen:** visible · **Happens:** a screen with more than 10,000 places of the query · **Effect:** a sentence that names screens when they asked for one place
+**Why not fixed now:** rare (10,000 places in one screen); logged by the QA round
+**Fix prompt:**
+> In `replaceTextOp.plan`, when `request.at` is set and `planReplace` answers 'too-many', answer a sentence fitted to one place ("This screen has too many places to pick one. Use Edit text on it, or ask the agent."), add it to the `at` table in `documentation/specs/phase-4-c6-ui-contract.md`, or have the page offer no single Replace when the search is capped. Test in `test/service/core/qa-c6-attacks.test.ts` (the bounds test records today's answer)
+
+### KI-229: A lock on misnested markup can be missed by the link and Replace checks
+🟣 Minor · found 2026-12-21 (QA C6 round 1) · `src/shared/find-text.ts` (`selectorsOf`, `lockedBy`), `src/service/edits/ops-goto.ts`, `src/service/edits/ops-replace.ts` · owner: backend-developer
+**What:** on misnested markup (`<p><div>`, an `<a>` inside an `<a>`, an `<h1>` inside an `<h2>`) the browser moves elements, so the scanner's path and the frame's path differ and `lockedBy` can miss the lock: a Replace or a link can change a locked part. An extension of KI-213
+**Who:** the OpenChamber user · **Seen:** visible (a locked part changed) · **Happens:** only on markup the browser repairs · **Effect:** a lock that does not hold there
+**Why not fixed now:** it needs the lock anchors resolved in the frame, the fix KI-213 proposes
+**Fix prompt:**
+> With KI-213's fix (lock anchors resolved in the frame by text and tag first, then path), have the page send the locked parts it resolved, or resolve the anchors on the service by text and tag as `locateElement` does, and refuse a Replace or link whose target the scanner and the frame place differently. Test with `<p><div>Sign in</div></p>` under a lock on the div
+
+### KI-230: The phone menu's Layers entry doesn't say whether the drawer is open
+🟡 Nit · found 2026-12-21 (QA WP-C5b UI round 3) · `src/ui/components/kit.ts` (`MenuEntry`, `openMenu`), `src/ui/model/viewer-menu.ts` · owner: ui-ux-developer
+**What:** in the phone's ⋯ menu, Layers is a plain `menuitem`: a screen reader hears "Layers" whether the drawer is open or not. References, Tweaks and the other drawer entries are the same: the kit's menu entries carry no checked or expanded state
+**Who:** the OpenChamber user with a screen reader on a phone · **Seen:** heard only · **Happens:** opening the ⋯ menu while a drawer is open · **Effect:** they can't tell from the menu whether the drawer is open
+**Why not fixed now:** it needs a checked state in the shared menu (a `menuitemcheckbox` with `aria-checked`) for every drawer entry, not one
+**Fix prompt:**
+> Add `checked?: boolean` to `MenuEntry` in `src/ui/components/kit.ts`; when it is set, `openMenu` draws the row as `role="menuitemcheckbox"` with `aria-checked`. In `viewerMenuEntries` pass `checked` for the Layers, References and Tweaks entries from the open drawer. Test in `test/ui/viewer-menu-model.test.ts`, and the role in `qa-6a-ui-r3-header.mjs`
+
+### KI-231: On a tablet at 320 px a single page's tools row takes two lines
+🔵 FYI · found 2026-12-21 (QA WP-C5b UI round 3) · `src/ui/wall/design-view.ts` (the rail's tools row), `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** under a coarse pointer the Layers icon and Find are 44 px targets, so at 320 px the design system chip, Layers and Find go to a second line under View and Comment (161 px header, 109 px at 480). Layers alone costs no row now that Find shares it (`qa-6a-ui-r3-header` checks the header with and without it)
+**Who:** the OpenChamber user on a tablet with a narrow rail · **Seen:** visible · **Happens:** a single-page design on a 320 px rail with a finger · **Effect:** about 50 px less of the page
+**Why not fixed now:** the row is shared with Find (WP-C6); moving the tools into the ⋯ menu under a coarse pointer at that width is a header decision for both
+**Fix prompt:**
+> In `design-view.ts`, when the rail is under 360 px and the pointer is coarse, put Layers and Find in the ⋯ menu (as on a phone, `layers: true` in `viewerMenuEntries`) instead of the tools row, and assert the header height in `qa-6a-ui-r3-header.mjs`
+
+### KI-232: Your text is gone when the design is closed
+🔵 FYI · found 2026-12-21 (QA WP-C5b UI round 3) · `src/ui/wall/feature-layers.ts` (`leftover`) · owner: ui-ux-developer
+**What:** typed CSS the Code panel let go of (its rule changed, another part was picked, the drawer closed) waits in "Your text" until dismissed, but only while the design is open: leaving the design drops it with no word, as an unsaved draft in the panel always was
+**Who:** the OpenChamber user who types CSS and leaves without saving · **Seen:** not shown · **Happens:** leaving the design with Your text or a draft · **Effect:** typed text lost
+**Why not fixed now:** keeping it across designs needs a place to store drafts (the comment drafts' store is per pin), a larger change than this round
+**Fix prompt:**
+> Keep the Code drafts and Your text per design in the same session store the comment drafts use (`src/ui/model/comment-drafts.ts`), restore them when the design opens again, and say so in the panel ("Your text from before"). Test in a view-model test
+
+### KI-233: Ctrl+F or Cmd+F does not open Find while a design frame has the keyboard
+🟣 Minor · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/feature-find.ts` (the key handler), `src/guest/bridge/**` (the forwarded keys) · owner: ui-ux-developer with backend-developer
+**What:** the shortcut works anywhere in the host page, but a click inside a design frame gives that frame the keyboard, and the bridge forwards only a fixed set of keys to the page, so Ctrl+F or Cmd+F there reaches the browser instead of Find. The Find button works everywhere
+**Who:** the OpenChamber user who reaches for the shortcut right after clicking on a design · **Seen:** visible (the browser's own find opens or nothing happens) · **Happens:** a design frame has the focus · **Effect:** one extra click on Find
+**Why not fixed now:** the forwarded key set lives in `src/guest`, outside the UI lane
+**Fix prompt:**
+> Add Ctrl+F and Cmd+F to the keys the frame bridge forwards (`src/guest/bridge/`), with the usual `preventDefault` inside the frame, and let `feature-find.ts` take the forwarded key like the Layers shortcut does. Test: a scenario that clicks a design, presses Ctrl+F and expects the bar open
+
+### KI-234: Layout guides have no keyboard shortcut
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/feature-guides.ts` · owner: ui-ux-developer
+**What:** guides are turned on and tuned from a board's ⋯ menu only (two steps). A Shift+G toggle was left out: the wall's key handling is shared and a key for one feature there needs the keyboard map decided first
+**Who:** the OpenChamber user who toggles guides often · **Seen:** not shown · **Happens:** always · **Effect:** two presses instead of one key
+**Why not fixed now:** the wall's key map is a shared decision, not one feature's
+**Fix prompt:**
+> Decide the key in the wall's shortcut list (`docs/SPEC.md` keyboard section), then call the guides toggle for the selected board from `input-controller.ts`. Keep the ⋯ entries
+
+### KI-235: A line from a paused or still loading board leaves from the middle of the board
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/links-layer.ts` · owner: ui-ux-developer
+**What:** Show links finds where each linked part sits by asking its frame, so a board that is paused (the rail keeps only a few frames live) or not loaded yet has no part to ask: its lines leave from the middle of the board instead of the part. They move to the part when the frame loads
+**Who:** the OpenChamber user with Show links on in the rail · **Seen:** visible · **Happens:** a board that is not live · **Effect:** a line starts in the wrong place until the board loads
+**Why not fixed now:** the exact place needs the frame running; reading it from the source alone would mean laying the page out in the host, which the sandbox rules out
+**Fix prompt:**
+> Draw the line from the board's edge nearest the target instead of its middle while the frame is not live, and mark it dashed lighter, so it reads as "from this screen" rather than "from this part"
+
+### KI-236: Play from here following a link is covered by view-model tests only
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `test/ui/links-model.test.ts`, `src/ui/wall/wall.ts` (`playMove`) · owner: ui-ux-developer
+**What:** the harness can press the ⋯ entry and checks the camera lands on the screen, but it cannot click a link inside a design frame, so the camera following a link in Play is proved by the `playMoveTarget` tests and not by a scenario
+**Who:** a maintainer changing `playMove` · **Seen:** not shown · **Happens:** never at runtime · **Effect:** a regression there would show only in a folder install
+**Why not fixed now:** it needs the frame bridge to accept a scripted click, which the harness has no way to send
+**Fix prompt:**
+> In a folder-installed smoke test, open a canvas with a `data-dc-goto` link, press Play from here and click the link: the camera should move to the target board and the frame should not swap. Add it to `documentation/smoke/`
+
+### KI-237: The wall itself pans slowly at 120 screens when the CPU is slowed four times
+🔵 FYI · found 2026-12-21 (WP-C6 UI) · `src/ui/wall/wall.ts`, `src/ui/wall/camera-controller.ts` · owner: ui-ux-developer
+**What:** with 120 screens (81 boards drawn) and the CPU slowed four times, 90 wheel pans give a frame p95 of about 70 to 85 ms with Show links on or off. The lines add nothing to it (they are three SVG paths); the cost is the wall's own: every pan sets four custom properties on the stage (`--dc-grid-x` and the rest), which restyles every board
+**Who:** the OpenChamber user on a slow machine with a very large wall · **Seen:** visible (choppy pan) · **Happens:** a canvas at its screen cap · **Effect:** a pan that is not smooth
+**Why not fixed now:** it is the camera's design (Phase 4 C-1) and a change there touches every wall feature
+**Fix prompt:**
+> Move `--dc-grid-x`, `--dc-grid-y` and `--dc-grid` off the stage onto the grid layer's own element (or paint the grid on a canvas), so a pan changes one element's style, and re-measure with `canvas-links` (the 120 screen block prints both numbers)
+
+### KI-238: Saving one of two drafts on rules of the same selector shows a false "Nothing was saved"
+🟣 Minor · found 2026-12-21 (QA WP-C5b UI round 4) · `src/ui/wall/feature-layers.ts:633-641` (with `:752`) · owner: ui-ux-developer
+**What:** the user types drafts in two rules of one selector in one file (for example `.lead` and `@media … .lead`), then saves the first. The save rewrites the file, so the second draft can no longer be proven unchanged, and the panel shows in red "This file changed while you were editing. Nothing was saved." under the rule that was just saved, at the same moment the banner says "Style rule updated…" with Undo. Nothing is lost (the second draft goes to Your text after Reload) but the message is false
+**Who:** the user · **Seen:** visible, under the rule that was just saved
+**Happens:** two drafts on two rules of one selector in one file, then Save the first · common when a selector has a rule inside `@media` · **Effect:** a red false "Nothing was saved" while the banner says the rule was updated; the second draft is safe
+**Why not fixed now:** only the message is wrong; the save worked and the second draft goes to Your text after Reload
+**Fix prompt:**
+> In `src/ui/wall/feature-layers.ts`, when the only change since the last read is the panel's own Save (the response's new hash), take the new file as the base for the remaining drafts instead of marking them stale in `readCode`; or at least show the saved sentence for the piece that was saved. Add a test: two drafts on two rules of one selector in one file (a base rule and a rule inside `@media`), save the first, expect no "Nothing was saved" and the second draft kept in Your text after Reload. Run `npm run check`.
+
+### KI-239: Reload and try again from the keyboard drops focus and Your text is not announced
+🟣 Minor · found 2026-12-21 (QA WP-C5b UI round 4) · `src/ui/wall/code-panel.ts:221` and `:155-163` · owner: ui-ux-developer
+**What:** pressing Reload and try again with the keyboard hides the button and focus falls to the page body; the Your text box that appears is not announced (its sentence is not a live region).
+**Who:** keyboard and screen-reader users · **Seen:** keyboard focus is lost and nothing is announced
+**Happens:** every Reload that gives text back to Your text · **Effect:** the user lands on the page body with no word that their text moved to Your text
+**Why not fixed now:** found in the round 4 keyboard probe; the text is given back and can be copied
+**Fix prompt:**
+> In `src/ui/wall/code-panel.ts`, after a give-back focus the Your text box (or its Copy button), and put its sentence in a `role="status"` (the why line or the box's note), or both. Add a check to the live probe: press Reload and try again with the keyboard, expect `document.activeElement` in the Your text box or its Copy button and the sentence inside a live region. Run `npm run check`.
+
+### KI-240: Undo of a Replace all can stop part way when edits.json was hand-edited
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/service/edits/pipeline.ts:795-807`, `src/service/edits/execute.ts:195-213` · owner: backend-developer
+**What:** an Undo of a Replace all checks each file's `afterSha` before it writes (`checkUndoGuards`), while the rebuilt file's hash (`beforeSha`) is checked only as each file is reversed (`reverseSplices`). If `.chamber/edits.json` was hand-edited between the Replace all and the Undo, a record that still validates can fail on the second of two files: the first file is already put back and the second is not. Without a hand-edit the record is consistent and the Undo is all or nothing.
+**Who:** the OpenChamber user who hand-edits `.chamber/edits.json` between a Replace all and its Undo · **Seen:** visible: one screen is back and the other is not
+**Happens:** hand-change a run's `removed` text in the Undo record of a Replace all over two or more files, then press Undo · rare (hand-edited service file only) · **Effect:** the error notice says "Something went wrong part way. The version 'Before your edits' holds everything as it was; restore it from Versions."; one screen's replaced text is back and the other's is not, and a second Undo refuses the record as stale
+**Why not fixed now:** only reachable by hand-editing the service's own Undo record; no ordinary flow changes edits.json between the Replace and its Undo
+**Fix prompt:**
+> In `src/service/edits/pipeline.ts` `undo`, check every `splices` step's `beforeSha` against the rebuild `reverseSplices` would write during the precheck (dry-run each reverse step into memory) before the first write, so a hand-changed record is refused with no file changed; or roll the earlier reverse steps back when a later one fails. Add a test in `test/service/core/edits-replace.test.ts`: a Replace all over two screens, hand-change `removed` in the step undone second in `.chamber/edits.json`, press Undo, and assert both files are untouched and the Undo answers as before. Run `npm run check` and `npm run guest-check`.
+
+### KI-241: Replace one place whose match spans more than 40,000 characters of source answers the budget sentence
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/service/edits/ops-replace.ts:166-167` (`fileStep`) · owner: backend-developer
+**What:** one stored Undo run may hold at most `UNDO_REMOVED_MAX` (40,000) characters of the raw text a place replaced. A Replace one place whose single match spans more than 40,000 characters of source (for example 5,000 characters written as long `&#…;` entities) is refused before anything is written, with "That’s too much text to undo in one step. Replace in fewer screens at a time, or replace one place at a time." The advice does not fit: the user asked for one place already, and replacing one place at a time cannot help.
+**Who:** the OpenChamber user replacing text in entity-heavy markup · **Seen:** visible: the refusal sentence under the Find bar
+**Happens:** Replace one place on a match whose raw source text is over 40,000 characters · rare · **Effect:** nothing is replaced, and the sentence suggests a step that cannot work
+**Why not fixed now:** rare (entity-heavy text is the only way a 5,000-character match grows past 40,000 characters of source), and nothing is written
+**Fix prompt:**
+> In `src/service/edits/ops-replace.ts` `fileStep`, or in `replaceTextOp.plan` when `request.at` is set, refuse a run past `UNDO_REMOVED_MAX` with a sentence fitted to one place, for example "This place is too long to undo in one step. Ask the agent to change it." and add it to the `at` table in `documentation/specs/phase-4-c6-ui-contract.md`; keep the Replace all sentence as it is. Test in `test/service/core/edits-replace.test.ts`: a 5,000-character `find` on 5,000 `&#0000097;` entities (50,000 characters of raw source) through Replace one place is refused with the new sentence and the file is untouched. Run `npm run check` and `npm run guest-check`.
+
+### KI-243: After a Replace press focus ends on the wall
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/ui/wall/feature-find.ts` (`send`, `paint`) · owner: ui-ux-developer
+**What:** after a Replace press the focus ends on the wall (`dc-wall`), so a keyboard user must Tab back to the Replace button or field for each press.
+**Who:** keyboard users replacing one place at a time · **Seen:** the focus ring leaves the find card
+**Happens:** every Replace press from the keyboard · **Effect:** one extra Tab trip per press
+**Why not fixed now:** polish; the replace still works and the live region announces it
+**Fix prompt:**
+> After a Replace one or Replace all finishes, return focus to the button or field the user pressed it from. Add a check to `qa-c6r2-attacks`: press Replace with the keyboard and expect `document.activeElement` inside the find card. Run `npm run check` and `npm run guest-check`.
+
+### KI-244: The generation guard in the source reads has no test
+🟣 Minor · found 2026-12-21 (QA C6 round 2) · `src/ui/wall/source-reads.ts:39-42` (commit `4768bb2d`) · owner: backend-developer
+**What:** a read that began before `clear` must not put its old text back in the cache; the `generation` guard does this and no test covers it.
+**Who:** the OpenChamber user searching right after a Replace · **Seen:** a stale match list after a Replace if the guard were removed
+**Happens:** only if the guard is changed by mistake · **Effect:** none today
+**Why not fixed now:** the guard works; only the test is missing
+**Fix prompt:**
+> Add a unit test with a fake `store.loadSource`: a read that began before `clear` returns its text but does not cache it, and a newer read is never dropped. Run `npm run check`.
+
+### KI-245: Layers and Code on a phone turned on its side are a full-screen sheet that covers the board
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-layers.ts`, `src/ui/wall/code-panel.ts`, `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** at 844 x 390 the Layers and Code sheet covers the whole board and only two or three rows show; picking a row cannot be seen on the board behind it.
+**Who:** a phone user turning the phone on its side to pick a part or read the code · **Seen:** the board is hidden while the sheet is open
+**Happens:** every Layers or Code open on a phone at a width above its height (667 x 375, 844 x 390, 932 x 430) · **Effect:** a pick cannot be checked on the board, and about two rows fit
+**Why not fixed now:** the files were frozen after their QA rounds were used up; the Find card got its own landscape layout in the same wave and is the pattern to copy (two columns, a docked sheet, the message box giving way)
+**Fix prompt:**
+> Give the Layers and Code sheet a landscape layout like the Find card (`canvas-find.css`, the block under "A short window"): a docked panel on one side, two columns when 560 px wide or more, the rows in their own scroll box, the message box out of the way while it is open. Add a scenario `canvas-layers-landscape` with the real rectangles of the three sizes in `canvas-find-landscape.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-246: The Look in select of the find card has no dropdown arrow
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/styles/canvas-find.css` (`.dc-find-scope`) · owner: ui-ux-developer
+**What:** the "This wall" box looks like a text field: the kit input style takes the arrow off a native select and the card does not put one back. (Its height was 24 px on touch against 44 px for the buttons beside it; that is fixed.)
+**Who:** anyone who has not tried tapping it · **Seen:** nothing says the box opens a list
+**Happens:** every time the find card is open · **Effect:** people may not find This screen and All walls
+**Why not fixed now:** adding an arrow to a native select is more than a line and the layers and code selects have the same look; best done once for all of them
+**Fix prompt:**
+> Add one shared select style in `src/ui/styles.css` (a chevron from `--oc-muted` on the right, room for it in the padding) for `.dc-find-scope`, `.dc-layers-screen`, `.dc-code-piece` and `.dc-crop-shape`. Check it in the visual scenarios `canvas-find` and `canvas-layers`, light and dark. Run `npm run check`.
+
+### KI-247: Layers Hide shows only one part at a time and Lock clears the hide and its note
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-layers.ts`, `src/ui/model/layers-model.ts` · owner: ui-ux-developer
+**What:** hiding a second part quietly shows the first one again, and Lock on a hidden part clears the hide and the note that said why.
+**Who:** the OpenChamber user hiding several parts to look at one · **Seen:** a part comes back with no word
+**Happens:** Hide on part B while part A is hidden; Lock on a hidden part · **Effect:** the user thinks A is still hidden, and loses the hide note after Lock
+**Why not fixed now:** the Layers files were frozen after their QA rounds
+**Fix prompt:**
+> In `feature-layers.ts` keep a set of hidden parts, not one, and let Lock leave the hide as it is (a locked part can stay hidden). Add a check to `canvas-layers`: hide A, hide B, expect both hidden; lock A, expect A still hidden with its note. Run `npm run check`.
+
+### KI-248: Replace all above 10,000 places stays on and the service refuses it
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/model/find-model.ts` (`replaceAllView`, `totalsOf`), `src/service/edits/ops-replace.ts:233` · owner: ui-ux-developer
+**What:** the 10,000 places cap is checked per screen in the list (`capped`) and over the whole request in the service. With 5,000 places on each of three screens the button reads "Replace all (15,000)" and is on; pressing it sends the request and the service refuses it with "That's more than 10,000 places. Replace on fewer screens, or ask the agent." Nothing is written, so it is a late refusal, not a bug.
+**Who:** the OpenChamber user with a very large text · **Seen:** the sentence shows after the press, not before
+**Happens:** a search with more than 10,000 places over several screens · **Effect:** one wasted press, with a clear sentence
+**Why not fixed now:** the refusal is correct and safe; turning the button off needs a total check against `FIND_MATCHES_MAX` in `replaceAllView` and the matching model test
+**Fix prompt:**
+> In `replaceAllView` (`find-model.ts`) turn Replace all off with the service's own sentence when `totals.places` is over `FIND_MATCHES_MAX`, and add the case to `test/ui/find-model.test.ts`. Run `npm run check`.
+
+### KI-249: The rail 320 link picker opens over the comment card the pick came from
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-links.ts`, `src/ui/styles/canvas-links.css` · owner: ui-ux-developer
+**What:** in the rail at 320 px the Link to... picker opens over the comment card that the pick opened and hides it.
+**Who:** the OpenChamber user linking a part that has a comment · **Seen:** the card is gone behind the picker until the picker closes
+**Happens:** rail 320, pick a part with a comment, then Link to... · **Effect:** the user loses sight of the comment while choosing the screen
+**Why not fixed now:** found late in the browser test; the picker still works and closes back to the card
+**Fix prompt:**
+> In `feature-links.ts` place the picker so it does not cover the open comment card on a rail under 360 px (below the card, or close the card while the picker is open and bring it back after). Add a check to `canvas-links` at rail 320. Run `npm run check`.
+
+### KI-250: The rail 320 Layers sheet covers 60% of the rail with a loose title gap and a small collapse arrow
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/layers-panel.ts`, `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** in the rail at 320 px the Layers sheet covers about 60% of the rail and leaves about 200 px of wall; there is a 30 px gap between the title and the tabs; the collapse arrow is 28 px on touch.
+**Who:** the OpenChamber user on a narrow rail · **Seen:** little wall is left to check a pick
+**Happens:** rail 320, open Layers · **Effect:** a cramped wall and a small target
+**Why not fixed now:** the Layers files were frozen after their QA rounds
+**Fix prompt:**
+> In `canvas-layers.css` tighten the title to tabs gap to the scale (`--dc-s2`), make the collapse arrow `var(--dc-touch)` on coarse pointers, and lower the sheet's share of the rail so the wall keeps about 280 px. Check `canvas-layers` at rail 320 and 480. Run `npm run check`.
+
+### KI-251: The rail 320 Code panel in its stale state puts Save on a row of its own under Revert and Reload
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/code-panel.ts`, `src/ui/styles/canvas-layers.css` · owner: ui-ux-developer
+**What:** when the file changed under the panel, the three buttons do not fit one row at 320 px, and Save drops to a row of its own under Revert and Reload.
+**Who:** the OpenChamber user who has the Code panel open while the agent writes · **Seen:** Save is away from the other two buttons
+**Happens:** rail 320, Code panel, the file changes · **Effect:** the main button is easy to miss
+**Why not fixed now:** the Code files were frozen after their QA rounds
+**Fix prompt:**
+> In `code-panel.ts` keep Save first on its own full-width row on a rail under 360 px, with Revert and Reload side by side under it, and say so in the `canvas-code` scenario at rail 320. Run `npm run check`.
+
+### KI-252: The find card at 1024 x 768 shows one result row
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/styles/canvas-find.css` (`.dc-find-list`) · owner: ui-ux-developer
+**What:** on a tablet 1024 x 768 the list is capped at `min(252px, 34vh)`, but the card above it is tall with the touch sizes, so only one result row shows before the list scrolls.
+**Who:** a tablet user · **Seen:** one result at a time
+**Happens:** a tablet in landscape or portrait with Find open · **Effect:** scrolling for every result
+**Why not fixed now:** the card sits inside the wall there; a layout like the phone on its side would fit better and needs a look at the whole tablet range
+**Fix prompt:**
+> In `canvas-find.css` let the list take the card's remaining height on a coarse pointer (`flex: 1 1 0`, `max-height: none`, a minimum of three rows) and cap the card to the stage. Check at 1024 x 768 and 768 x 1024 in `canvas-find`. Run `npm run check`.
+
+### KI-253: The rail 320 find card covers the whole wall so Replace is done blind
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/styles/canvas-find.css`, `src/ui/wall/feature-find.ts` · owner: ui-ux-developer
+**What:** in the rail at 320 px the card fills the stage, so the wall behind it cannot be seen while the user steps through places or presses Replace.
+**Who:** the OpenChamber user replacing text from the rail · **Seen:** the changed text on the board is out of sight
+**Happens:** rail 320, Find open, Replace · **Effect:** the user sees only the card's own notice
+**Why not fixed now:** a rail has no room for a card and the wall side by side; the full-screen page has both
+**Fix prompt:**
+> Let the card fold to its head and fields (results hidden) on a rail under 360 px after a Replace, or add a "Show wall" toggle that lowers the card for a moment. Check it in `canvas-find` at rail 320. Run `npm run check`.
+
+### KI-254: A keyboard Undo does not clear the Undo on the find card's Replace notice
+🟣 Minor · found 2026-12-21 (Browser test 6a, Find and Replace wave) · `src/ui/wall/feature-find.ts` (`toasts`) · owner: ui-ux-developer
+**What:** the Replace notice now lives in a strip of the find card's own, so Ctrl or Cmd+Z, which shows "Undone" in the view's notices region, leaves the strip's Undo on screen for the rest of its thirty seconds. Pressing it asks the service for an edit that is already undone and shows its sentence in an error notice.
+**Who:** a user who undoes with the keyboard right after a Replace · **Seen:** a second Undo that cannot work
+**Happens:** Replace, then Ctrl or Cmd+Z, then the strip's Undo within thirty seconds · **Effect:** one error notice that says the edit cannot be undone
+**Why not fixed now:** nothing is lost: the service refuses the stale Undo and says so
+**Fix prompt:**
+> In `feature-find.ts` clear the strip (`toasts.setTransient('edit', null)`) when the view's undo slot is used (`undoSlot.key`), or watch the edit notice region for "Undone". Add a check to `canvas-replace-stable`: Replace, Ctrl+Z, expect the strip empty. Run `npm run check`.
+
+### KI-255: On a side panel 320 wide and about 500 high the strip that says what a Replace did lies over the Replace button
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:276-299` · owner: ui-ux-developer
+**What:** the strip sits at the foot of the wall. In a side panel 320 px wide and about 500 px high the find card reaches down to the foot too, so after the first Replace the strip covers the card's Replace button.
+**Who:** the OpenChamber user replacing text one place at a time in a short, narrow side panel · **Seen:** the button is under the notice
+**Happens:** side panel about 320 x 500, Find, press Replace once · edge case · **Effect:** a second press lands on the strip, or on its Undo; the strip has no Close button, so the user waits thirty seconds or makes the panel taller
+**Why not fixed now:** the panel is rarely that short, and the edit itself is right
+**Fix prompt:**
+> In `canvas-find.css` keep the find strip off the card's buttons in a side panel under 360 px wide and about 560 px high: end the card above the strip's height, or put the strip over the card's results. The card must still not move after a Replace. Add the size 320 x 500 to `canvas-replace-stable`: two presses at one point make two replacements. Run `npm run check`.
+
+### KI-256: On a 480 x 440 panel the strip that says what a Replace did is behind the find card
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:365-399` · owner: ui-ux-developer
+**What:** under 480 px high and wider than tall the card is a sheet over the view, and under 560 px wide it takes the full width. The strip keeps its place at the left foot, which is then behind the sheet.
+**Who:** the OpenChamber user replacing text in a small, low panel · **Seen:** no notice and no Undo button after a Replace
+**Happens:** a panel of 480 x 440, Find, Replace · edge case · **Effect:** the user can't see that it worked and can't press Undo there; Ctrl or Cmd+Z still works
+**Why not fixed now:** the size is rare and the keyboard Undo works
+**Fix prompt:**
+> In `canvas-find.css`, inside the `max-width: 559.98px` part of the short window rules, give the strip a place in front of the card (above it, or its own line at the foot of the sheet with the sheet ending above it) without moving the card's controls. Add 480 x 440 to `canvas-find-landscape`: the strip's Undo is the element at its own middle. Run `npm run check`.
+
+### KI-257: The strip that says what a Replace did covers the foot of the minimap and the last result rows for thirty seconds
+🟣 Minor (polish) · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/styles/canvas-find.css:276-299`, `src/ui/styles/free-canvas.css:234` · owner: ui-ux-developer
+**What:** the strip and the minimap share the bottom right corner of the wall, and the strip is in front. It also lies over the last rows of a long result list. It stays for thirty seconds.
+**Who:** the OpenChamber user who goes on working right after a Replace · **Seen:** the lower part of the minimap and the last results are hidden
+**Happens:** every Replace with the minimap on, or with a result list that reaches the foot of the wall · common · **Effect:** the user waits up to thirty seconds to reach what is under it
+**Why not fixed now:** the strip goes by itself, and moving it is a layout choice for the whole foot of the wall
+**Fix prompt:**
+> Put the find strip where it covers neither the minimap nor the card (the bottom left of the wall on the full-screen page), and give the result list room for it where the card reaches the foot. The card must not move after a Replace. Check `canvas-replace-stable` and `canvas-find` on the page at 1400 and the rail at 320 and 480. Run `npm run check`.
+
+### KI-258: A picture or video slot's button says "Replace picture", never "Fill slot" and its name
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/wall/feature-layers.ts:1007`, `src/ui/model/media-model.ts:81` · owner: ui-ux-developer
+**What:** the toolbar can say "Fill slot hero" for a part marked `data-dc-slot="hero"`, but the caller always passes `null` as the slot's name, so it says "Replace picture" or "Replace video".
+**Who:** the OpenChamber user filling the slots an agent left · **Seen:** nothing on the toolbar says the part is a slot or which one
+**Happens:** every press on a slot · common · **Effect:** the user can't tell a slot from a finished picture; filling it works the same
+**Why not fixed now:** only the label is wrong; the Layers list does show the slot's name
+**Fix prompt:**
+> In `feature-layers.ts` `replaceLabel`, pass the slot's name to `mediaTargetOf`: read it from the picked part's row in the source tree (`row.slot`), or null when the tree isn't read yet. The name is agent text: clean it with `stripDisplayControls` and cut it to a short length. Add a model test and a check in `canvas-media` that a slot's button says "Fill slot hero" and a plain picture's says "Replace picture". Run `npm run check`.
+
+### KI-259: Clicking a picture shows a greyed Edit text with a line about text that can't be found
+🟣 Minor · found 2026-12-21 (Browser test 6a, round 4) · `src/ui/wall/feature-edit-text.ts:99`, `src/ui/model/edit-text-model.ts` · owner: ui-ux-developer
+**What:** the toolbar offers Edit text for every part. A picture or video has no text, so the button is grey and the line under it says its text can't be found in the file, as if something had gone wrong.
+**Who:** the OpenChamber user who clicks a picture to replace or crop it · **Seen:** a grey button and a sentence that doesn't fit a picture
+**Happens:** every press on a picture or video · common · **Effect:** the toolbar reads like an error although Replace and Crop beside it work
+**Why not fixed now:** nothing is blocked
+**Fix prompt:**
+> On a picture or video (`mediaTargetOf` is not null) leave Edit text and its reason line off the selection toolbar, on every surface that shows Replace; on a phone keep today's toolbar. Every other part keeps its button and reason. Add a check to `canvas-media`: a picture's toolbar has Replace and Crop, no Edit text and no reason line. Run `npm run check`.
+
+### KI-260: In Present, a video whose controls the design wrote keeps the arrows and Esc after a press on it
+🟣 Minor · found 2026-12-21 (video controls fix, 6a) · `src/guest/bridge/video-controls.ts` (`release`) · owner: backend-developer
+**What:** Chrome gives the keys to the player's own button after a mouse press and tells the page nothing about them. The bridge hands the focus back for videos it gave controls to, but leaves a video the design wrote with `controls` as it is.
+**Who:** someone presenting a design with such a video by keyboard · **Seen:** the arrows and Esc do nothing until they click elsewhere
+**Happens:** Present, press play on the video, then an arrow key · edge case · **Effect:** they click beside the video, or use the bar's own buttons
+**Why not fixed now:** a video with written controls was to keep behaving as written
+**Fix prompt:**
+> In `video-controls.ts` let `release` also act on a video with written `controls` while the frame is in Present (not in Play). Focus that came by keyboard stays. Extend `test/e2e/video-controls.test.ts`: after a mouse press on the `written` video's play button, ArrowRight and Escape reach the stage. Run the four gates.
+
+### KI-261: In Present, the arrows and Esc stay with the player after its ⋮ button, or after Enter on its play button
+🟣 Minor · found 2026-12-22 (QA of the video controls, 6a) · `src/guest/bridge/video-controls.ts` (`release`) · owner: backend-developer
+**What:** the bridge hands the keys back to the stage when the player has done what a mouse press asked (play, pause, seek, volume). The ⋮ button only opens a menu, which tells the page nothing, and focus that came by keyboard is left where the user put it. Chrome keeps every key pressed on those buttons from the page.
+**Who:** someone presenting a design with a video · **Seen:** the arrows and Esc do nothing
+**Happens:** Present, press ⋮ on the player, then an arrow; or Tab to play, Enter, then an arrow · edge case · **Effect:** they click beside the video, press Tab until focus leaves the player, or use the bar's own buttons
+**Why not fixed now:** taking focus away while the ⋮ menu is open would close it, and taking it from a keyboard user would lose their place
+**Fix prompt:**
+> In `video-controls.ts`, while the frame is in Present: after a pointer took focus into a player, hand it back when the pointer next moves off that video (the ⋮ menu is closed or out of use by then). Leave focus that came by Tab, and say in `documentation/features/hand-styling.md` that Tab leaves the player. Extend `test/e2e/video-controls.test.ts` ("which presses on the player keep the keys"): after ⋮ and a move off the video, ArrowRight and Escape reach the stage, and the menu still opens and works. Run the four gates.
+
+### KI-263: The Code panel cannot save a rule that already holds `!important`, `env()` or a web address
+🟣 Minor · found 2026-12-22 (review of 6a) · `src/ui/model/code-model.ts` (`checkText`), `src/shared/css-safe.ts` (`parseDeclarations`) · owner: backend-developer
+**What:** both check the whole text strictly, so a declaration the rule already had on disk is refused like a new one.
+**Who:** someone editing a rule the agent wrote with one of these · **Seen:** Save is off and a sentence names the line
+**Happens:** change any other line of such a rule · edge case · **Effect:** they remove the old declaration or ask the agent
+**Why not fixed now:** telling old declarations from new ones has to be done by the service, against what it reads itself
+**Fix prompt:**
+> Accept declarations identical to ones already in the rule on disk (the service compares with the file it read itself, never with what the page says), and keep the strict checks for new or changed ones. `checkText` in `src/ui/model/code-model.ts` must let the same ones through, or Save stays off. Write the failing service test first. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
 ### KI-450: A slow but healthy load shows "This didn't load" after 12 s, then recovers (issue #54)
 🔵 FYI, a documented change · found 2026-12-21 · `src/ui/wall/frame-slot.ts`, `src/ui/model/wall-model.ts` · owner: ui-ux-developer
@@ -1074,3 +1513,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** which boards should win (the first screens, or the nearest) is a product decision
 **Fix prompt:**
 > Ask the owner whether the first screens should win a tie or always be live. Then change the order in `liveBoards` (`src/ui/model/wall-model.ts`), test first in the wall model tests, and check `phone` and `android-zoom` in the harness. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-472: In a narrow panel the top row's title can cover a note placed above it
+🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts:471` (`placeHead`) · owner: ui-ux-developer
+**What:** the top row's title may use all the free space above the row, and that space is judged from the boards only. A note sitting there is not counted, so zoomed far out the title is drawn over it.
+**Who:** people looking at a canvas in the side panel, with a note above a titled first row · **Seen:** visible
+**Happens:** a six-step flow with a note 520 px above it, at Fit in a 480 px panel, or two to four presses of + at 320 px · **Effect:** the title and the tiny note overlap; zooming in separates them. The full page is fine
+**Why not fixed now:** the note is too small to read at those zooms; found in the QA of the last PR 5 changes
+**Fix prompt:**
+> In `placeHead` (`src/ui/wall/board-set.ts`) take the notes' boxes (`arrangement.placement.notes`) into account for the top row: when a note lies above the row and within the title's width, keep the room under that note, not the whole space up to the wall's edge. `DC_QA_NOTES=1 DC_QA_ONLY=head node test/ui/visual/shoot.mjs qa-p5last --out <folder>` is red today and must be green; then drop the `NOTES` switch from the scenario. Run `npm run check` and `npm run guest-check`.

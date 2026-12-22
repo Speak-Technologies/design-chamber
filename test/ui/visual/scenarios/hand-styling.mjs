@@ -111,7 +111,7 @@ export const run = async (helpers) => {
     // 1. Properties in the toolbar opens the panel for the picked part
     const name = await pickWhere(/^Actions for (p|h3|h2) '/);
     check(name !== null, `${tag}: a click on text shows the toolbar (${name})`);
-    check((await p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`)) === 'Edit text|Properties|Comment|Ask agent', `${tag}: Properties sits after Edit text`);
+    check((await p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`)) === 'Edit text|Properties|Code|Link to…|Comment|Ask agent', `${tag}: Properties sits after Edit text (Link to… follows Code on a canvas)`);
     await p.click(`${TOOLBAR} [data-action=properties]`);
     await p.waitFor(`return !!doc.querySelector(${JSON.stringify(FIELD('font-size'))})`, 'the Properties fields', 15000);
     await p.settle(300);

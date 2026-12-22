@@ -140,6 +140,12 @@ is left off when the wall is zoomed out so it doesn't cover the note). The user 
 remove it; the change is stored in `layout.json` under `noteEdits` and the agent's file is never touched. From then on
 the agent's own later text or place for that note is ignored, and `design_check` says the user edited it.
 
+**Find and replace** (WP-C6) also searches the text of notes and stickies on the chosen walls (never a section title or
+a note the user deleted). Replace all writes the user's notes in place and the agent's notes as the user's edit
+(`noteEdits`), in the same version and Undo as the screens it changes; a note it would leave empty or make too long
+refuses the whole Replace. A note the agent placed with no wall counts on every wall, as it shows there. Rules:
+`documentation/features/edit-on-canvas.md`, "Links between screens and Find and replace".
+
 **Fit and the minimap** take the notes into account, so a note placed far away is not lost. A wall with no notes fits
 exactly as before.
 

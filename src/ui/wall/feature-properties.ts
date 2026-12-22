@@ -19,6 +19,7 @@ import { createEditNotice } from '../components/edit-notice.ts';
 import { currentDevice } from '../components/device.ts';
 import { client, store } from '../guest.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
+import { LOCK_COPY, lockOf } from '../model/element-locks-model.ts';
 import { curlyApostrophes } from '../model/format.ts';
 import {
   applyView,
@@ -233,6 +234,8 @@ export const mount: FeatureMount = (ctx) => {
   /** Why nothing can be styled: the file, the part, or a refusal that will not change on a retry. */
   const styleBlock = (current: Session): { text: string; ask: boolean } | null => {
     if (current.check === null) return null;
+    // A part locked on the canvas is the user's own guard against a slip: nothing is changed until it is unlocked.
+    if (current.target !== null && lockOf(ctx.detail().layout?.layout?.locks?.elements, current.pick.screen, targetSelector(current.target))) return { text: LOCK_COPY.sentence, ask: false };
     if (!current.check.ok) return { text: current.check.sentence, ask: current.check.ask };
     if (current.refusal?.blocked) return { text: current.refusal.text, ask: current.refusal.ask };
     if (current.check.styleBlocked !== null) return { text: current.check.styleBlocked, ask: true };
@@ -741,6 +744,11 @@ export const mount: FeatureMount = (ctx) => {
   const runAction = async (id: ElementActionId): Promise<void> => {
     const current = session;
     if (!current || current.busy !== null || viewing() || current.target === null || current.check?.ok !== true) return;
+    if (lockOf(ctx.detail().layout?.layout?.locks?.elements, current.pick.screen, targetSelector(current.target))) {
+      current.actionError = LOCK_COPY.sentence;
+      paint();
+      return;
+    }
     const request = elementRequestOf(id, current.check, current.pick.screen, current.target);
     if (request === null) return;
     current.busy = id;
