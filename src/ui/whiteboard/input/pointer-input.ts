@@ -23,6 +23,8 @@ export type InputPointer = {
   time: number;
   /** Positions since the last event, oldest first, surface px (pen and touch send several per frame). */
   coalesced: Point[];
+  /** The pressure of each of `coalesced` (same length). */
+  pressures?: number[];
 };
 
 /** What the board does with input. The controller owns no board state. */
@@ -119,8 +121,12 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
 
   const toPointer = (e: PointerEvent | MouseEvent, kind: PointerKind, id: number): InputPointer => {
     const coalesced: Point[] = [];
+    const pressures: number[] = [];
     if ('getCoalescedEvents' in e && typeof e.getCoalescedEvents === 'function') {
-      for (const c of e.getCoalescedEvents()) coalesced.push(local(c.clientX, c.clientY));
+      for (const c of e.getCoalescedEvents()) {
+        coalesced.push(local(c.clientX, c.clientY));
+        pressures.push(typeof c.pressure === 'number' ? c.pressure : 0.5);
+      }
     }
     return {
       id,
@@ -135,6 +141,7 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
       pressure: 'pressure' in e && typeof e.pressure === 'number' ? e.pressure : 0.5,
       time: e.timeStamp,
       coalesced,
+      pressures,
     };
   };
 

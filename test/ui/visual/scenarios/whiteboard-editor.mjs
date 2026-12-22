@@ -927,8 +927,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(() => p.guest('return doc.querySelectorAll(".dc-wb-tab-wrap").length === 3'), `${tag}: a third page`);
       await p.guest('const i = doc.querySelector(".dc-wb-tab-edit input"); if (i) i.blur(); return true');
       await sleep(300);
-      const strip = await p.guest('const t = doc.querySelector(".dc-wb-tabs"); const sel = t.querySelector("[data-selected=\\"true\\"]").getBoundingClientRect(); const box = t.getBoundingClientRect(); return { scrolls: t.scrollWidth > t.clientWidth, start: t.dataset.moreStart, end: t.dataset.moreEnd, mask: getComputedStyle(t).maskImage, inView: sel.left >= box.left - 1 && sel.right <= box.right + 1, clear: (t.dataset.moreStart !== "true" || sel.left >= box.left + 23) && (t.dataset.moreEnd !== "true" || sel.right <= box.right - 23) }');
-      check(strip.inView && strip.clear, `${tag}: the page on show is in view, clear of the edge fades`);
+      const strip = await p.guest('const t = doc.querySelector(".dc-wb-tabs"); const sel = t.querySelector("[data-selected=\\"true\\"]").getBoundingClientRect(); const box = t.getBoundingClientRect(); return { scrolls: t.scrollWidth > t.clientWidth, start: t.dataset.moreStart, end: t.dataset.moreEnd, mask: getComputedStyle(t).maskImage, inView: sel.left >= box.left - 1 && sel.right <= box.right + 1, clear: sel.width + 46 > box.width || ((t.dataset.moreStart !== "true" || sel.left >= box.left + 23) && (t.dataset.moreEnd !== "true" || sel.right <= box.right - 23)) }');
+      check(strip.inView && strip.clear, `${tag}: the page on show is in view, clear of the edge fades (or whole in view when the strip is too narrow for both fades, as at 320 px beside the Pages button)`);
       check(!strip.scrolls || ((strip.start === 'true' || strip.end === 'true') && strip.mask.includes('gradient')), `${tag}: a tab cut by an edge fades there (${JSON.stringify(strip)})`);
       await p.shot(`${tag}-01-three-pages`);
       await p.guest('const t = doc.querySelector(".dc-wb-tabs"); t.scrollLeft = 0; return true');
@@ -1023,7 +1023,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check((await p.guest('return Math.round(doc.querySelector(".dc-wb-toolbar [data-tool=\\"select\\"]").getBoundingClientRect().height)')) >= 44, `${tag}: the tools are 44 px`);
         await p.click('.dc-wb-toolbar [data-tool="more"]');
         await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the More tools menu');
-        const cut = await p.guest('const m = doc.querySelector("[role=menu]"); const rows = [...m.querySelectorAll("[role=menuitem], [role=menuitemradio]")]; const last = rows[rows.length - 1]; return Math.round(last.getBoundingClientRect().bottom) <= Math.round(m.getBoundingClientRect().bottom)');
+        // A long menu scrolls (Table made it longer in W2): its last row comes into view in full.
+        const cut = await p.guest('const m = doc.querySelector("[role=menu]"); m.scrollTop = m.scrollHeight; const rows = [...m.querySelectorAll("[role=menuitem], [role=menuitemradio]")]; const last = rows[rows.length - 1]; const full = Math.round(last.getBoundingClientRect().bottom) <= Math.round(m.getBoundingClientRect().bottom); m.scrollTop = 0; return full');
         check(cut, `${tag}: More tools shows its last row in full`);
         await p.shot(`${tag}-01-more`);
         await p.close();
@@ -1038,7 +1039,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.shot(`${tag}-01-board`);
         // The rail edits (WB "Rail"): the compact rows, the rest under More tools.
         const row = await p.guest('return [...doc.querySelectorAll(".dc-wb-toolbar [data-tool]")].filter((b) => b.offsetParent !== null && b.dataset.tool !== "more").map((b) => b.dataset.tool)');
-        const want = width < 360 ? ['select', 'sticky'] : width < 440 ? ['select', 'hand', 'sticky', 'text'] : ['select', 'hand', 'sticky', 'text', 'shape', 'connector'];
+        // Insert (W2: pictures, video, a table) stays in the row at every width.
+        // W3 put Draw in the row: below 360 px select, sticky, draw; to 440 px sticky, text, draw; wider adds Hand and Shapes (Connector is under More tools).
+        const want = width < 360 ? ['select', 'sticky', 'draw', 'insert'] : width < 440 ? ['select', 'sticky', 'text', 'draw', 'insert'] : ['select', 'hand', 'sticky', 'text', 'draw', 'shape', 'insert'];
         check(same(row, want), `${tag}: the rail's toolbar row (${row.join(', ')})`);
         check(await p.guest('return !!doc.querySelector(".dc-wb-toolbar [data-tool=\\"more\\"]")'), `${tag}: More tools holds the rest`);
         check(await p.guest('return !!doc.querySelector(".dc-wb-ask") && doc.querySelector(".dc-wb-ask").offsetParent !== null'), `${tag}: Ask the agent is in the toolbar`);
@@ -1078,7 +1081,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         let typing = null;
         await checkSoon(async () => {
           typing = await inClear();
-          return typing?.ok === true && typing.scale >= 0.5;
+          // The eased zoom lands on 50% give or take a rounding error (0.4999995): a tolerance, not a stricter camera.
+          return typing?.ok === true && typing.scale >= 0.5 - 1e-6;
         }, `${tag}: a sticky under the tool bar at 20% opens at 50%, whole and in the clear`);
         if (!(typing?.ok === true)) console.log(`  (the field: ${JSON.stringify(typing)})`);
         check(typing?.formatShown === false, `${tag}: while typing, the selection's own formatting row steps back (the field has its bar) (${JSON.stringify(typing)})`);
@@ -1136,7 +1140,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       };
       await tap(await at(p, 'st_ship'));
       const bar = await p.guest('return [...doc.querySelectorAll(".dc-wb-format button[data-action]")].map((b) => { const r = b.getBoundingClientRect(); return { label: b.getAttribute("aria-label"), w: Math.round(r.width), h: Math.round(r.height) }; })');
-      check(same(bar.map((b) => b.label), ['Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
+      // The organising buttons (Move to page, Link) sit in the same bar, so all four are 44 px targets.
+      check(same(bar.map((b) => b.label), ['Move this item to another page', 'Add link', 'Connect to another item', 'Duplicate the sticky note', 'Delete the sticky note']) && bar.every((b) => b.w >= 44 && b.h >= 44), `${tag}: the selection bar has Move to page, Link, Connect to, Duplicate and Delete at 44 px (${JSON.stringify(bar)})`);
       await p.shot(`${tag}-02-selection-bar`);
       const count0 = (await viewItems(p)).length;
       await p.click('.dc-wb-format button[data-action="duplicate"]');

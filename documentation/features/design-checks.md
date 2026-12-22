@@ -636,7 +636,7 @@ the file, never by its title), the item ids and the line in `board.json`:
 | `board-problem` | warning | part of the file was skipped: an unknown item type, a link to a missing id |
 | `board-design-files` | error | `design.json`, `index.html` or `screens/` at the top of the folder |
 | `board-cap` | error | the file or its items, pages or text are over a limit |
-| `board-overlap` | warning | two items share more than 30% of the smaller one. Not counted: an item and its own section or group, stickers, emoji and dots, strokes and connectors, two items both marked `"by": "user"` |
+| `board-overlap` | warning | two items share more than 30% of the smaller one. Not counted: an item and its own section or group, stickers, emoji, strokes and connectors, two items both marked `"by": "user"` |
 | `board-text-clipped` | warning | text cut off: a `"fit": "fixed"` sticky, a shape, or an auto sticky even at its smallest text |
 | `board-text-tiny` | warning | text under 10 units tall at 100% |
 | `board-contrast` | warning | text against what is behind it (the item, else its section, else the board) under the contrast it needs, in the light or the dark rendering; the sentence says which |

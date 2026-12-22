@@ -16,7 +16,7 @@ fix the doc and note what drifted.
 | [Settings: Design systems](pages/settings.md) | Settings → Design systems, and the New design dialog | The default and per-project pins, and the dialog's Design system field. |
 | [Attach dialog](pages/attach-dialog.md) | the chat's + menu → Design Chamber (an attach `dialog` window), and any click on one of our chips | Add pictures, PDFs and notes to a design as references and put one chip on the message: pick the design, drop files, Add. A references chip click shows the design's references; a design chip goes straight to the rail. |
 | [Data page](pages/data-page.md) | a data page open on the page, the rail or the phone, and the New data page sheet | The window for a data page: headline numbers, charts, tables and text; Where this number comes from and Show rows; the Checks badge; the Sources panel, the import preview and adding a file. |
-| [Whiteboard](pages/whiteboard.md) | a whiteboard open on the rail, the phone or the page | The board’s chrome: tool bar, formatting row, page strip, undo and zoom, notices with Use mine and Put it back, comments on items and areas with their pins, empty hint and loading. The rail edits like the page. |
+| [Whiteboard](pages/whiteboard.md) | a whiteboard open on the rail, the phone or the page | The board’s chrome: tool bar, formatting row, page strip, undo and zoom, notices with Use mine and Put it back, comments on items and areas with their pins, empty hint and loading, pictures and video with their upload tiles, and tables, find and replace, item links, nested pages with Move to page, Arrange (align, distribute, tidy) and the minimap, the emoji picker and Connect to… (click only). The rail edits like the page. |
 
 ## Features
 | Feature | One-liner | Pages involved |

@@ -4,6 +4,10 @@
 // agent-written text; it is cut to a length and stripped of control characters here, and the tree sets it as an
 // attribute and `textContent`, never as markup.
 
+import { readStroke } from '../../shared/board/ink/stroke.ts';
+import { stickerOf } from '../../shared/board/stickers.ts';
+import { mediaLabel } from '../model/board/media/insert-plan.ts';
+import { tableLabel } from '../model/board/table/table-edit.ts';
 import type { BoardItem, BoardPage, RichText } from '../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { typeName } from './chrome/format-model.ts';
@@ -100,11 +104,24 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
     case 'mindmap':
       return `Mind map${text ? `: ${text}` : ''}${locked}`;
     case 'image':
-      return `Picture${text ? `: ${text}` : ''}${locked}`;
     case 'video':
-      return `Video${text ? `: ${text}` : ''}${locked}`;
+      // "Picture: sunset.png, alt text Sunset over the bay": the file's name, then what the alt text says.
+      return `${mediaLabel(item.type, item.src, item.alt)}${locked}`;
+    case 'table':
+      return `${tableLabel(item)}${locked}`;
     case 'group':
       return `Group${locked}`;
+    case 'stroke': {
+      // "Pen drawing, 38 points": a drawing has no words, so the brush and the length say what it is.
+      const stroke = readStroke(item);
+      if (stroke === null) return `Drawing${locked}`;
+      const n = stroke.points.length;
+      return `${stroke.brush.label} drawing, ${n} ${n === 1 ? 'point' : 'points'}${locked}`;
+    }
+    case 'sticker': {
+      const def = stickerOf(item.name);
+      return `Sticker: ${def === null ? 'unknown' : def.label.toLowerCase()}${locked}`;
+    }
     default:
       return Object.hasOwn(KNOWN, item.type) ? `${typeName(item.type)}${text ? `: ${text}` : ''}${locked}` : `Unknown item: ${clean(item.type, 30) || 'no type'}${locked}`;
   }

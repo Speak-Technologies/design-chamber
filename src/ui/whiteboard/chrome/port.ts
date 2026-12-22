@@ -7,7 +7,10 @@
 // `textContent` and attributes.
 
 import type { TypedComment } from '../../../shared/artifact-types.ts';
-import type { BoardFont, BoardId, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import type { IconName } from '../../components/icons.ts';
+import type { BoardConnectorRoute, BoardFont, BoardId, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import type { DrawState } from '../../model/board/draw-model.ts';
+import type { MenuShape } from '../../model/board/shapes-menu-model.ts';
 import { palettesFor } from './palettes.ts';
 
 /** Where the board is drawn: the full-screen page, the rail (320 to 480 px) or the phone. */
@@ -16,11 +19,11 @@ export type BoardLayout = 'page' | 'rail' | 'phone';
 /** `edit`: everything. `view`: the type registry's view mode, no control that changes the board. */
 export type ChromeMode = 'edit' | 'view';
 
-/** The tools the toolbar can pick (W1 set; Draw, Mind map and Table join with their slices). */
-export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'mindmap' | 'comment';
+/** The tools the toolbar can pick. */
+export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'mindmap' | 'table' | 'comment' | 'draw' | 'eraser' | 'stickers';
 
-/** The shapes of the Shapes menu in W1. */
-export type ShapeChoice = 'rect' | 'rounded' | 'ellipse' | 'diamond';
+/** What the Shapes tool draws: any shape of the menu (a kind, or a circle). */
+export type ShapeChoice = MenuShape;
 export type ConnectorChoice = 'connector' | 'line';
 
 export type SaveState = { kind: 'saved' } | { kind: 'saving' } | { kind: 'waiting' } | { kind: 'failed'; reason: string };
@@ -67,6 +70,12 @@ export type ChromeState = {
   tool: ToolId;
   shape: ShapeChoice;
   connector: ConnectorChoice;
+  /** The brush, width and colour of the next stroke (absent: the defaults). */
+  draw?: DrawState;
+  /** How a new connector runs: straight, at right angles or curved (absent: right angles). */
+  route?: BoardConnectorRoute;
+  /** The sticker the Stickers tool places (absent: the first). */
+  sticker?: string;
   pages: readonly PageEntry[];
   pageId: BoardId | null;
   selection: ChromeSelection;
@@ -96,8 +105,42 @@ export type FormatChange =
   | { control: 'font'; value: BoardFont }
   | { control: 'align'; value: 'left' | 'center' | 'right' };
 
+/**
+ * A button an organising part (Link, Arrange) puts in the selected item's toolbar (WP-W5). The row draws it after its
+ * own controls, joins it to the keyboard route (F6 and the arrows) and presses it with `run`. `disabled`: the reason
+ * in words, shown on a button that stays reachable (aria-disabled) and said when it is pressed.
+ */
+export type ExtraControl = {
+  /** Stable name of the button (`data-key`): the row keeps focus on it when it draws again. */
+  key: string;
+  /** The words on the button; empty for an icon only button. */
+  text: string;
+  /** What a screen reader says. */
+  aria: string;
+  title?: string;
+  icon?: IconName;
+  /** The button opens a menu or a small dialog. */
+  popup?: 'menu' | 'dialog';
+  disabled?: string | null;
+  /** Pressed: the control is on (a linked item). */
+  pressed?: boolean;
+  run: (anchor: HTMLElement) => void;
+};
+
 export type ChromeActions = {
+  /** Controls the organising parts add to the selected item's toolbar, for the items selected now. */
+  extraControls?: (items: readonly BoardItem[]) => ExtraControl[];
+  /** A passing sentence in the notices band (a control that can't act says why). */
+  say?: (text: string) => void;
   setTool: (tool: ToolId, option?: ShapeChoice | ConnectorChoice) => void;
+  /** Change the next stroke's brush, width or colour (names the board offers; anything else is ignored). */
+  setDraw?: (patch: Partial<{ brush: string; width: string; color: string }>) => void;
+  /** Change how new connectors run, and the selected connectors with them. */
+  setRoute?: (route: BoardConnectorRoute) => void;
+  /** The Stickers tool places this sticker next. */
+  pickSticker?: (name: string) => void;
+  /** Swap the selected shapes for another shape of the menu (one undo step). */
+  swapShape?: (choice: ShapeChoice) => void;
   undo: () => void;
   redo: () => void;
   /** `at`: a point in board-surface px the zoom keeps still (a folded pin's spot); the view's centre when absent. */
@@ -136,6 +179,14 @@ export type ChromeActions = {
   deleteSelection: () => void;
   /** The keyboard goes to the board (a tool that makes an item was picked: Enter then makes it in the middle). */
   focusBoard: () => void;
+  /** Insert, Picture or video: the file picker opens (called inside the click, so the browser lets it). Absent: no Insert menu entry. */
+  insertMedia?: () => void;
+  /** Insert, Emoji: put this emoji in the middle of the board, selected (one undo step). Absent: no Emoji entry in the Insert menu. */
+  placeEmoji?: (char: string) => void;
+  /** Replace file on the selected picture or video: the file picker opens (inside the click), the new file takes its place. */
+  replaceMedia?: (id: BoardId) => void;
+  /** Crop on the selected picture (the click alternative to a double-click). */
+  cropMedia?: (id: BoardId) => void;
   /** The rail's read-only board: open the full-screen page on this board. Absent where there is no such page. */
   openInPage?: () => void;
 };

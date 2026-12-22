@@ -97,6 +97,20 @@ describe('dc board outline', () => {
   });
 });
 
+describe('dc board outline: media and tables', () => {
+  test('a picture or video names its file, never its bytes; a table says its size', () => {
+    const items = [
+      { id: 'im_1', type: 'image', src: 'assets/shot.png', alt: 'Team photo' },
+      { id: 'vd_1', type: 'video', src: 'assets/clip "x"\n.mp4' },
+      { id: 'tb_1', type: 'table', rows: [['a', 'b', 'c'], [1, 2]] },
+    ] as BoardItem[];
+    const text = formatBoardOutline(sourceOf({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'P', items }] }));
+    assert.ok(text.includes(`    im_1  image  "Team photo", file "assets/shot.png"`), text);
+    assert.ok(text.includes(`    vd_1  video  "", file "assets/clip 'x' .mp4"`), text);
+    assert.ok(text.includes(`    tb_1  table  "", 2 rows by 3 columns`), text);
+  });
+});
+
 describe('dc board show', () => {
   test('a page by id or title: every item as its line, with the line number', () => {
     const source = reference();

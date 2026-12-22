@@ -241,7 +241,7 @@ can then: add stickies, vote, cluster. Way out: PDF, PNG. Ask first: the questio
 ideas to seed (**8**). Uses: whiteboard, pdf, png.
 
 **R18 Retro.** They say: "a retro board", "sprint retro". Make: whiteboard, Retro template (went well, didn't go well,
-actions, dot voting). Seed only when the user gives notes; otherwise leave it empty with clear headings. Uses:
+actions). Seed only when the user gives notes; otherwise leave it empty with clear headings. Uses:
 whiteboard.
 
 **R19 Integration or architecture plan.** They say: "how our systems connect", "the Stripe and HubSpot integration",

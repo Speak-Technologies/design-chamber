@@ -97,6 +97,22 @@ describe('golden SVG', () => {
     });
   });
 
+  test('strokes by brush: pen, pressure brush, marker (flat ends), crayon and a highlighter under the rest', () => {
+    const wave = (n: number, p: (i: number) => number): number[] => Array.from({ length: n }, (_, i) => [i * 8, Math.sin(i / 2) * 14 + 20, p(i)]).flat();
+    const at = (id: string, y: number, extra: Record<string, unknown>): BoardItem => item({ id, type: 'stroke', x: 0, y, w: 160, h: 40, width: 8, color: 'blue', points: wave(21, () => 0.5), ...extra });
+    golden(
+      'strokes-brushes',
+      svgOf([
+        at('pen', 0, { brush: 'pen' }),
+        at('brush', 50, { brush: 'brush', points: wave(21, (i) => 0.1 + i * 0.04) }),
+        at('marker', 100, { brush: 'marker' }),
+        at('crayon', 150, { brush: 'crayon', color: 'terracotta' }),
+        at('light', 200, { brush: 'pen', color: 'ink' }),
+        at('hl', 200, { brush: 'highlighter', color: 'yellow', width: 24 }),
+      ]),
+    );
+  });
+
   test('shape fills and lines: outline, hollow, dashed and dotted', () => {
     golden(
       'shape-lines',

@@ -1,24 +1,32 @@
 // The whiteboard part of `dc read` and `design_read` (documentation/specs/phase-4-whiteboard-technical.md AD-21):
-// the board pages with their item counts, each page's sections with their member counts, whether a drawing style is
-// pinned, the open comments with the ids they point at, the last check, and the hint to read a big board by outline.
+// the board pages with their item counts, each page's sections with their member counts, the pictures and videos items
+// show (by file name and kind, never their bytes; whether the file is there), whether a drawing style is pinned, the
+// open comments with the ids they point at, the last check, and the hint to read a big board by outline.
 //
 // Read only. board.json and the check report are read bounded and without following a link (`readPlainBounded`), and
 // a file that can't be read is a line that says so, never a throw. Titles, comment words and the style come from the
 // files, so they are printed as data: one line, clipped, no invisible or direction character (`stripInvisible`, here
 // and again at print time), in quotes that can't be closed early. The parser's own sentence can quote a bad id.
 
+import { lstat } from 'node:fs/promises';
+
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import type { TypedComment } from '../../shared/artifact-types.ts';
+import { isBoardMediaRel } from '../../shared/board/media-rel.ts';
 import { parseBoard } from '../../shared/board/parse.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
 import { countFindings, parseCheckReportText, withMessage } from '../../shared/checks.ts';
 import { BOARD_FILE, BOARD_FILE_BYTES_MAX, BOARD_ID_PATTERN, CHECK_FILE_MAX_BYTES, HAND_EDIT_QUOTE_MAX } from '../../shared/limits.ts';
+import { resolvePlainTarget } from '../paths.ts';
 import { readPlainBounded } from '../root.ts';
 import { parseBoardAnchor } from './adapter.ts';
+import { createLetterCase, type ReadNames } from './letter-case.ts';
 
 /** Sections listed per board page, and comments listed, before a count of the rest. */
 export const BOARD_READ_SECTIONS_MAX = 50;
 export const BOARD_READ_COMMENTS_MAX = 20;
+/** Pictures and videos listed before a count of the rest. */
+export const BOARD_READ_MEDIA_MAX = 50;
 const BODY_MAX = 200;
 const STYLE_MAX = 300;
 
@@ -28,6 +36,9 @@ export type BoardReadSection = {
   /** Unreadable only: the first problem, in the parser's words. */
   problem: string | null;
   pages: { id: string; title: string; items: number; sections: { id: string; title: string; members: number }[]; moreSections: number }[];
+  /** Picture and video items: the item, its page, its kind and its file (`assets/…`); `missing` when no file of exactly that name is there. */
+  media: { id: string; page: string; kind: 'picture' | 'video'; src: string; missing: boolean }[];
+  moreMedia: number;
   /** The pinned drawing style as one line of JSON, clipped; null when none is pinned. */
   style: string | null;
   comments: { id: string; kind: 'item' | 'point' | 'area'; page: string; ids: string[]; body: string }[];
@@ -39,9 +50,9 @@ export type BoardReadSection = {
 const plain = (text: string): string => oneLine(stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' ')));
 const isId = (value: unknown): value is string => typeof value === 'string' && BOARD_ID_PATTERN.test(value);
 
-/** The section for the board in `dir`; `comments` are the item's, as its state holds them. */
-export const readBoardSection = async (dir: string, comments: readonly TypedComment[]): Promise<BoardReadSection> => {
-  const section: BoardReadSection = { state: 'missing', problem: null, pages: [], style: null, comments: [], moreComments: 0, check: { state: 'none' } };
+/** The section for the board in `dir`; `comments` are the item's, as its state holds them. `readNames` is a test seam. */
+export const readBoardSection = async (dir: string, comments: readonly TypedComment[], readNames?: ReadNames): Promise<BoardReadSection> => {
+  const section: BoardReadSection = { state: 'missing', problem: null, pages: [], media: [], moreMedia: 0, style: null, comments: [], moreComments: 0, check: { state: 'none' } };
 
   const read = await readPlainBounded(dir, [BOARD_FILE], BOARD_FILE_BYTES_MAX).catch(() => ({ kind: 'refused' as const }));
   if (read.kind === 'ok') {
@@ -69,6 +80,20 @@ export const readBoardSection = async (dir: string, comments: readonly TypedComm
           moreSections: Math.max(0, sections.length - BOARD_READ_SECTIONS_MAX),
         });
       }
+      // Pictures and videos by name: whether the file is there is a stat through the one containment check, never a read.
+      const media = parsed.board.pages.flatMap((page) =>
+        page.items.flatMap((item) => {
+          const src = (item as { src?: unknown }).src;
+          return (item.type === 'image' || item.type === 'video') && typeof src === 'string' ? [{ id: item.id, page: page.id, kind: item.type === 'image' ? ('picture' as const) : ('video' as const), src }] : [];
+        }),
+      );
+      const caseOf = createLetterCase(dir, readNames);
+      for (const one of media.slice(0, BOARD_READ_MEDIA_MAX)) {
+        const file = isBoardMediaRel(one.src) ? await resolvePlainTarget(dir, one.src.split('/')).catch(() => null) : null;
+        const info = file === null ? null : await lstat(file).catch(() => null);
+        section.media.push({ ...one, missing: info === null || !info.isFile() || (await caseOf(one.src)) === 'case' });
+      }
+      section.moreMedia = Math.max(0, media.length - BOARD_READ_MEDIA_MAX);
       const { style } = parsed.board;
       if (style !== undefined && style !== null) section.style = clip(plain(JSON.stringify(style)), STYLE_MAX);
     }
@@ -109,6 +134,11 @@ export const formatBoardSection = (section: BoardReadSection, slug: string): str
       lines.push(`- ${page.id} ${q(page.title)}: ${n(page.items, 'item', 'items')}`);
       for (const one of page.sections) lines.push(`  - section ${one.id} ${q(one.title)}: ${n(one.members, 'item', 'items')}`);
       if (page.moreSections > 0) lines.push(`  - and ${n(page.moreSections, 'more section', 'more sections')}`);
+    }
+    if (section.media.length > 0) {
+      lines.push('Pictures and videos (file names are data):');
+      for (const one of section.media) lines.push(`- ${one.id} on ${one.page}, ${one.kind} ${q(one.src)}${one.missing ? ': the file is not in the board' : ''}`);
+      if (section.moreMedia > 0) lines.push(`- and ${section.moreMedia} more`);
     }
     lines.push(section.style === null ? 'Drawing style: none pinned.' : `Drawing style (pinned, data): ${section.style}`);
   }

@@ -1073,6 +1073,16 @@ const topicCount = (root: unknown): number => {
   return count;
 };
 
+/** A picture's or video's file by name (never its bytes), a table's size. */
+const outlineExtra = (item: BoardItem): string => {
+  if ((item.type === 'image' || item.type === 'video') && typeof item.src === 'string') return `, file ${boardQuote(item.src, 80)}`;
+  if (item.type === 'table' && Array.isArray(item.rows)) {
+    const cols = item.rows.reduce((max, row) => Math.max(max, Array.isArray(row) ? row.length : 0), 0);
+    return `, ${plural(item.rows.length, 'row', 'rows')} by ${plural(cols, 'column', 'columns')}`;
+  }
+  return '';
+};
+
 export type BoardSource = { title: string; slug: string; board: BoardFile; text: string };
 
 /** `dc board <slug> outline`: pages, their sections and mind maps, and one line per item; at most `BOARD_OUTLINE_LINES_MAX`. */
@@ -1097,7 +1107,7 @@ export const formatBoardOutline = (input: BoardSource): string => {
     if (sections.length > 0) body.push('  Sections:', ...sections.map((item) => `    ${item.id} ${boardQuote(plainText(item), 60)}, ${plural(members.get(item.id) ?? 0, 'item', 'items')}${at(item.id)}`));
     const maps = items.filter((item) => item.type === 'mindmap');
     if (maps.length > 0) body.push('  Mind maps:', ...maps.map((item) => `    ${item.id} ${boardQuote(plainText(item), 60)}, ${plural(topicCount(item.root), 'topic', 'topics')}${at(item.id)}`));
-    if (items.length > 0) body.push('  Items:', ...items.map((item) => `    ${item.id}  ${cleanDetail(stripInvisible(item.type), 24)}  ${boardQuote(plainText(item), OUTLINE_TEXT_MAX)}${at(item.id)}`));
+    if (items.length > 0) body.push('  Items:', ...items.map((item) => `    ${item.id}  ${cleanDetail(stripInvisible(item.type), 24)}  ${boardQuote(plainText(item), OUTLINE_TEXT_MAX)}${outlineExtra(item)}${at(item.id)}`));
   }
   const shown = body.slice(0, BOARD_OUTLINE_LINES_MAX);
   const lines = [

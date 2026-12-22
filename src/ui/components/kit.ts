@@ -122,6 +122,9 @@ const actionsOf = (items: readonly MenuEntry[]): ActionEntry[] => items.filter((
 
 let openMenuClose: (() => void) | null = null;
 
+/** The least a menu is cut down to when the window leaves it little room (two rows and a bit), so it is still usable. */
+const MENU_MIN_HEIGHT = 88;
+
 /** Opens a menu under `anchor`. Returns its closer. One menu at a time. */
 export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSelect: (id: string) => void, notes: MenuNotes = {}): (() => void) => {
   openMenuClose?.();
@@ -231,7 +234,11 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   // row is never cut off; with less room it takes all there is and scrolls.
   const room = Math.max(below, rect.top - 8) - 4;
   const whole = popup.scrollHeight + (popup.offsetHeight - popup.clientHeight);
-  if (whole > popup.offsetHeight) popup.style.maxHeight = `${Math.max(popup.offsetHeight, Math.round(Math.min(whole, room)))}px`;
+  const fits = Math.round(Math.min(whole, room));
+  // Taller than the room it has (a short window, the kit's cap being more than is left): it takes the room and scrolls,
+  // never past the window's edge (the last tools of More tools were out of reach on a phone on its side).
+  if (popup.offsetHeight > fits) popup.style.maxHeight = `${Math.max(fits, MENU_MIN_HEIGHT)}px`;
+  else if (whole > popup.offsetHeight) popup.style.maxHeight = `${Math.max(popup.offsetHeight, fits)}px`;
   const height = popup.offsetHeight;
   if (height > below && rect.top - 8 > below) popup.style.top = `${Math.max(8, Math.round(rect.top - 4 - height))}px`;
   const overflow = rect.left + popup.offsetWidth - window.innerWidth + 8;
@@ -452,7 +459,16 @@ export const confirmDialog = (host: HTMLElement, options: ConfirmOptions): void 
 
 // ---------------------------------------------------------------- anchored popover
 
-export type PopoverOptions = { title: string; onClose?: () => void };
+export type PopoverOptions = {
+  title: string;
+  onClose?: () => void;
+  /**
+   * A box that needs room to be usable (the emoji picker: a search field and a grid you can scroll). When neither side
+   * of its anchor has the room it wants, it covers the anchor and takes the window's height less the margin, instead of
+   * being cut to a strip on the roomier side. Once it has done so it stays there until the window changes size.
+   */
+  tall?: boolean;
+};
 
 export type PopoverHandle = {
   el: HTMLElement;
@@ -492,27 +508,72 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     foot,
   );
 
+  // Once it has opened above its anchor the box keeps its top edge there when its content shrinks (the link list filtered
+  // as the user types), while content that grows may still push the top edge up: the top only ever moves up, never
+  // down. Only the first placement hangs from its bottom edge (so a line that appears later, an error, grows upwards).
+  let aboveTop: number | null = null;
+  // A `tall` box that found no room on either side of its anchor: it fills the window from its top margin.
+  let filled = false;
+
   const place = (): void => {
     // A detached anchor has no place (its box reads 0, 0): the popover stays where it is until it is given a new one.
     if (!anchor.isConnected) return;
     const rect = anchor.getBoundingClientRect();
     const width = Math.min(POPOVER_WIDTH, window.innerWidth - 2 * POPOVER_MARGIN);
     const left = Math.min(Math.max(POPOVER_MARGIN, rect.right - width), window.innerWidth - POPOVER_MARGIN - width);
-    const top = Math.round(rect.bottom + 4);
-    const below = window.innerHeight - top - POPOVER_MARGIN;
     el.style.width = `${width}px`;
     el.style.left = `${Math.round(left)}px`;
+    const fillHeight = window.innerHeight - 2 * POPOVER_MARGIN;
+    const fillWindow = (): void => {
+      filled = true;
+      el.style.maxHeight = `${fillHeight}px`;
+      el.style.top = `${POPOVER_MARGIN}px`;
+      el.style.bottom = '';
+    };
+    if (filled) {
+      fillWindow();
+      return;
+    }
+    if (options.tall === true) {
+      // Measured at the most it could take: more than either side of the anchor has room for, and it fills the window.
+      el.style.maxHeight = `${fillHeight}px`;
+      const roomiest = Math.max(window.innerHeight - (rect.bottom + 4) - POPOVER_MARGIN, rect.top - 4 - POPOVER_MARGIN);
+      if (el.offsetHeight > roomiest) {
+        fillWindow();
+        return;
+      }
+    }
+    if (aboveTop !== null) {
+      el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, rect.top - 4 - POPOVER_MARGIN))}px`;
+      const needed = Math.round(rect.top - 4 - el.offsetHeight);
+      aboveTop = Math.min(aboveTop, Math.max(POPOVER_MARGIN, needed));
+      el.style.top = `${aboveTop}px`;
+      el.style.bottom = '';
+      return;
+    }
+    const top = Math.round(rect.bottom + 4);
+    const below = window.innerHeight - top - POPOVER_MARGIN;
     el.style.top = `${top}px`;
     el.style.bottom = '';
+    // Measured at the height it wants (not already cut to the room below), so a box that does not fit there is seen to.
+    el.style.maxHeight = `${Math.round(window.innerHeight * 0.6)}px`;
+    const wanted = el.offsetHeight;
     el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, below))}px`;
     // An anchor near the bottom of the window (the "+ Screen" board): open upwards when that is where the room is,
-    // hung from its bottom edge so a line that appears later (an error) grows upwards, not over the anchor.
+    // hung from its bottom edge on this first placement so a line that appears later (an error) grows upwards, not over the anchor.
     const above = rect.top - 4 - POPOVER_MARGIN;
-    if (el.offsetHeight > below && above > below) {
+    if (wanted > below && above > below) {
       el.style.maxHeight = `${Math.max(160, Math.min(window.innerHeight * 0.6, above))}px`;
       el.style.top = 'auto';
       el.style.bottom = `${Math.round(window.innerHeight - rect.top + 4)}px`;
+      aboveTop = Math.max(POPOVER_MARGIN, Math.round(rect.top - 4 - el.offsetHeight));
     }
+  };
+
+  const onResize = (): void => {
+    aboveTop = null;
+    filled = false;
+    place();
   };
 
   let closed = false;
@@ -521,7 +582,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     closed = true;
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
-    window.removeEventListener('resize', place);
+    window.removeEventListener('resize', onResize);
     el.remove();
     anchor.setAttribute('aria-expanded', 'false');
     if (openPopoverClose === closeSelf) openPopoverClose = null;
@@ -563,7 +624,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   place();
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('keydown', onKey, true);
-  window.addEventListener('resize', place);
+  window.addEventListener('resize', onResize);
   anchor.setAttribute('aria-haspopup', 'dialog');
   anchor.setAttribute('aria-expanded', 'true');
   openPopoverClose = closeSelf;
@@ -572,6 +633,8 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
     anchor = next;
     anchor.setAttribute('aria-haspopup', 'dialog');
     anchor.setAttribute('aria-expanded', 'true');
+    aboveTop = null;
+    filled = false;
     place();
   };
   return { el, body, foot, close, reposition: place, reanchor };

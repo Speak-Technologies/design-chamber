@@ -121,13 +121,32 @@ const copyOf = (fragment: BoardFragment, text: string, count: number): CopyResul
   return { ok: true, copy: { json: JSON.stringify(fragment), text: text !== '' ? text : `Board items (${count})`, count } };
 };
 
-/** Copies items (of the one board page they are on) with what is inside the sections and groups among them. */
-export const copyItems = (board: BoardFile, ids: readonly string[], source: string | null): CopyResult => {
+/** A board file’s path when the item shows one (a picture or a video), else null. */
+const mediaRelOf = (item: BoardItem | Obj): string | null => {
+  const src = own(item, 'src');
+  return (item.type === 'image' || item.type === 'video') && typeof src === 'string' && src !== '' ? src : null;
+};
+
+/**
+ * Copies items (of the one board page they are on) with what is inside the sections and groups among them.
+ * `shaOf`: the fingerprint of this board’s file at a path, when known; each picture or video file is named once in
+ * `assets` with it, so a paste on another board can bring the file (W2). A file not known yet is left to the paste.
+ */
+export const copyItems = (board: BoardFile, ids: readonly string[], source: string | null, shaOf: (rel: string) => string | null = () => null): CopyResult => {
   const wanted = new Set(ids);
   const page = pageHolding(board, wanted);
   const items = page === null ? [] : withMembers(page, wanted);
   const text = items.map(itemPlainText).filter((words) => words !== '').join('\n');
-  return copyOf({ schema: BOARD_FRAGMENT_SCHEMA, items, topics: [], assets: [], source }, text, items.length);
+  const assets: { rel: string; sha: string }[] = [];
+  const named = new Set<string>();
+  for (const item of items) {
+    const rel = mediaRelOf(item);
+    if (rel === null || named.has(rel)) continue;
+    named.add(rel);
+    const sha = shaOf(rel);
+    if (sha !== null && /^[0-9a-f]{64}$/.test(sha)) assets.push({ rel, sha });
+  }
+  return copyOf({ schema: BOARD_FRAGMENT_SCHEMA, items, topics: [], assets, source }, text, items.length);
 };
 
 /** Copies mind-map topics with their branches; a topic under another chosen topic travels with that one. */
@@ -327,7 +346,19 @@ export const pasteItems = (board: BoardFile, pageId: string, json: string, place
     ids.push(item.id as string);
   }
   if (ops.length === 0) return { ok: false, message: NOTHING_TO_PASTE };
-  const assets = fragment.source !== null && fragment.source !== slug ? fragment.assets.map((asset) => ({ source: fragment.source as string, rel: asset.rel, sha: asset.sha })) : [];
+  // Every file the pasted items show is named, once, with its fingerprint when the copy knew it ('' when not).
+  const from = fragment.source;
+  const assets: { source: string; rel: string; sha: string }[] = [];
+  if (from !== null && from !== slug) {
+    const shas = new Map(fragment.assets.map((asset) => [asset.rel, asset.sha]));
+    const named = new Set<string>();
+    for (const op of ops) {
+      const rel = op.op === 'add' ? mediaRelOf(op.item as Obj) : null;
+      if (rel === null || named.has(rel)) continue;
+      named.add(rel);
+      assets.push({ source: from, rel, sha: shas.get(rel) ?? '' });
+    }
+  }
   return { ok: true, ops, ids, assets };
 };
 

@@ -14,6 +14,8 @@
 // | remove                        | changed only geometry                    | removed                                     |
 // | z, move-to-page               | removed the item                         | dropped silently                            |
 // | cells, rows, cols             | changed the table's row or column count  | dropped, clash                              |
+// | cells                         | changed the same cell                    | words and colour merge as two fields; a     |
+// |                               |                                          | field both changed: theirs, clash, Use mine |
 // | page-remove                   | added items to that page                 | page stays, clash                           |
 // | system op (placement)         | wrote any position for that item         | dropped silently                            |
 // | op already reflected          | n/a                                      | dropped silently                            |
@@ -27,6 +29,7 @@ import type { JsonObject, JsonValue } from '../types.ts';
 import { applyOps, createApplier, findTopic, freeId, itemKey, jsonEqual, opEntities, pageKey, topicIds, topicKey } from './ops.ts';
 import { isObject, own, PROTECTED_KEYS } from './parse.ts';
 import type { BoardFile, BoardItem, BoardOp, BoardPage, BoardProps, EntityKey, Topic } from './schema.ts';
+import { mergeCell, tableCell } from './table/fill.ts';
 
 type Obj = Record<string, unknown>;
 
@@ -450,14 +453,6 @@ const rebaseOnto = (base: BoardFile, theirs: BoardFile, pending: readonly Pendin
     const key = tableKey(x);
     return key !== null && key === tableKey(y);
   };
-  const theirCell = (id: string, r: number, c: number): boolean => {
-    const cell = (item: BoardItem | undefined): unknown => {
-      const rows = item === undefined ? undefined : own(item, 'rows');
-      const row = Array.isArray(rows) ? rows[r] : undefined;
-      return Array.isArray(row) ? row[c] : undefined;
-    };
-    return b.items.has(id) && !jsonEqual(cell(b.items.get(id)?.item), cell(t.items.get(id)?.item));
-  };
   const theyGrewPage = (id: string): boolean => {
     const before = b.pages.get(id)?.page;
     const after = t.pages.get(id)?.page;
@@ -780,10 +775,24 @@ const rebaseOnto = (base: BoardFile, theirs: BoardFile, pending: readonly Pendin
           }
           if (op.op === 'cells') {
             const tableId = op.id;
-            const mineCells = op.cells.filter((cell) => !theirCell(tableId, cell.r, cell.c));
-            const theirsCells = op.cells.filter((cell) => theirCell(tableId, cell.r, cell.c));
+            const mineCells: typeof op.cells = [];
+            const theirsCells: typeof op.cells = [];
+            for (const cell of op.cells) {
+              // What they did to this cell is read where the user wrote it: the user's own table just before the op
+              // against the merged one (the user's earlier row and column ops have moved the cells since base).
+              const before = tableCell(oursBefore, cell.r, cell.c);
+              const now = tableCell(table, cell.r, cell.c);
+              if (jsonEqual(before, now)) {
+                mineCells.push(cell);
+                continue;
+              }
+              // They changed this cell too: its words and its colour merge as two fields (table/fill.ts).
+              const merged = mergeCell({ before, now, after: cell.value });
+              if (merged.keep !== undefined) mineCells.push({ r: cell.r, c: cell.c, value: merged.keep });
+              if (merged.useMine !== undefined) theirsCells.push({ r: cell.r, c: cell.c, value: merged.useMine });
+            }
             if (theirsCells.length > 0) clash({ kind: 'cells', entity: itemKey(tableId), id: tableId, keys: [], op: { op: 'cells', id: tableId, cells: theirsCells } });
-            if (mineCells.length === 0) drop(tx.id, raw, 'clash');
+            if (mineCells.length === 0) drop(tx.id, raw, theirsCells.length > 0 ? 'clash' : 'reflected');
             else keep({ op: 'cells', id: tableId, cells: mineCells });
             break;
           }

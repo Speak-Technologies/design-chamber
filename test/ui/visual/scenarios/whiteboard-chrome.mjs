@@ -48,10 +48,14 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, root }) =>
     { surface: 'panel', width: 480, height: 780, layout: 'rail', name: 'rail-480' },
     { surface: 'page', width: 1400, height: 900, layout: 'page', name: 'page-1400' },
   ];
+  // The bars as `toolbarPlan` (src/ui/whiteboard/chrome/toolbar-model.ts) and "The tool bar by width" in
+  // documentation/pages/whiteboard.md draw them: Draw is a rail tool at every width (it took the slot Connector had at 480 px:
+  // with 44 px touch tools the 480 px row is already full, so Connector is under More tools, and Connect to… in the formatting
+  // row makes one in three taps); the page has every tool, Eraser, Table and Stickers included.
   const EXPECT = {
-    'rail-320': ['select', 'sticky', 'more'],
-    'rail-480': ['select', 'hand', 'sticky', 'text', 'shape', 'connector', 'more'],
-    'page-1400': ['select', 'hand', 'text', 'sticky', 'section', 'shape', 'connector', 'mindmap', 'comment'],
+    'rail-320': ['select', 'sticky', 'draw', 'more'],
+    'rail-480': ['select', 'hand', 'sticky', 'text', 'draw', 'shape', 'more'],
+    'page-1400': ['select', 'hand', 'text', 'sticky', 'section', 'draw', 'eraser', 'shape', 'connector', 'mindmap', 'table', 'stickers', 'comment'],
   };
 
   for (const size of sizes) {

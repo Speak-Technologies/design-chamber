@@ -6,7 +6,7 @@
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import { clickEnds, connectorOps, distinctEnds, endJson, endPoint, findConnectTarget, targetOutline, type ConnectTarget, type EndSpec } from '../../model/board/tools/connect.ts';
 import { createRouter } from '../../../shared/board/route.ts';
-import type { BoardItem } from '../../../shared/board/schema.ts';
+import type { BoardConnectorRoute, BoardItem } from '../../../shared/board/schema.ts';
 import type { Point } from '../../model/board/geometry.ts';
 import type { ConnectorChoice } from '../chrome/port.ts';
 import type { BoardPointer, BoardTool, BoardView } from '../render/board-view-types.ts';
@@ -15,7 +15,7 @@ import { strokePolygon, type ToolHost } from './tool-host.ts';
 
 const ANCHOR_DOT_PX = 4.5;
 
-export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoice): BoardTool => {
+export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoice, route?: () => BoardConnectorRoute): BoardTool => {
   let start: { end: EndSpec; screen: Point } | null = null;
   let current: EndSpec | null = null;
   let hover: ConnectTarget | null = null;
@@ -36,7 +36,8 @@ export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoic
     view.requestOverlay();
   };
 
-  const style = () => (choice() === 'line' ? host.style().line : host.style().connector);
+  // The Connector tool runs the way the toolbar says (straight, right angles or curved); a Line is always straight.
+  const style = () => (choice() === 'line' ? host.style().line : { ...host.style().connector, ...(route !== undefined ? { route: route() } : {}) });
 
   const drawTarget = (ctx: CanvasRenderingContext2D, view: BoardView, target: ConnectTarget, active: boolean, theme: ChromeTheme): void => {
     ctx.save();

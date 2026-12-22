@@ -27,7 +27,7 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
 |---|---|
 | Full-screen page | Everything: every tool, the page strip, the formatting row, copy and paste, comments, Versions. |
 | Rail (320 to 480 px) | Full editing, as on the page, with a compact tool bar (see "The tool bar by width"): a sticky takes 2 taps (Sticky, then the board), undo, comments and Ask the agent all work. Each open view keeps its own unsaved changes, so the rail beside the page never writes over the page's. |
-| Phone | The same as the rail, with 44 px controls. Connector, Line and Comment are under **More tools**. |
+| Phone | The same as the rail, with 44 px controls. Connector, Line and Comment are under **More tools**. Turned on its side (a window under 480 px tall and wider than tall) the board gets the room: see "A short screen" below. |
 | View only (a board the type lets you look at but not change) | Select and Hand, zoom, pages, the message box, and **Open full screen**, which says how to get to the page. A drag, a tool key or Delete changes nothing. |
 
 - **Keys:** Ctrl+Z (Cmd+Z on a Mac) undoes, Ctrl+Shift+Z or Ctrl+Y redoes. Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
@@ -35,7 +35,7 @@ is the message box (**Ask the agent**). Every change is saved as it is made; the
   text anywhere else, and plain text from another app pastes as a sticky note. Ctrl+D duplicates, Ctrl+A selects
   everything on the page, Delete removes the selection. Nothing happens while you type in a sticky or the message box.
 - **Ask the agent:** the chip in the message box names what is selected and the page ("2 sticky notes and 1 shape on
-  Ideas"); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
+  Ideas", "1 emoji on Page 1"; every kind has its own word: pictures, videos, tables, stickers, drawings and so on); with nothing selected it says "What I’m looking at on Ideas" and sends the part of the page on screen. The
   message carries the page and the item ids, never their text. Removing the chip (its ×) sends the message without
   them; Esc in the message box goes back to the board and keeps the chip.
   The tool bar's **Ask the agent** moves to the message box.
@@ -81,8 +81,8 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 | Page strip | Top left | One tab per page; a click switches. The ⋯ on the open tab: Rename, Move earlier, Move later, Delete page. The + adds a page. Double click renames. A single page hides the strip until a second one exists. When the tabs do not fit, the strip scrolls sideways: the open tab stays in view, and an edge with more tabs past it fades. |
 | Undo, Redo, save status | Top right | Undo and redo are the board's own history. "Saved" is quiet; "Not saved" is a button that tries again. |
 | Notices | Under the page strip on the page; above the tool bar on the rail and the phone | What the agent or the other view changed and what went wrong. See below. |
-| Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
-| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Shape, Connector, Mind map, Comment and **Ask the agent**. Each tool has a tooltip with its key. |
+| Formatting row | Above the tool bar | Appears when something is selected: colour, size, font (text only) and alignment (text only). Only the controls every selected item takes are shown. One selected picture or video also gets **Alt text** and **Replace file**, and a picture **Crop**. Colour and Size show and say their value ("Size: Medium", a size not set being the one the item is drawn at), or "mixed" when the selected items differ. On a touch screen and the phone it also has **Duplicate** and **Delete** (there is no Delete key or Ctrl+D there), each one undo step and named for what is selected ("Delete 2 sticky notes"); **More tools** lists them too, first, above a line and the tools. Steps to delete on touch: tap the item, tap Delete, 2. |
+| Tool bar | Bottom centre | Select, Hand, Text, Sticky note, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment, **Insert** and **Ask the agent**. Each tool has a tooltip with its key. Insert is a menu (Picture or video…, Table, Emoji…) and shows only on a board that can be edited. |
 | Zoom | Bottom right | The percent opens a menu (50%, 100%, 200%, fit page, fit everything, fit selection). The page also has plus and minus. |
 | Pins | On the board | Comment pins follow their item. A pin whose item is gone stays where it was, dashed. Pins closer than a pin fold into a count at low zoom. |
 | Empty hint | Centre | One line: "Press S, then Enter or click, for a sticky note. Or ask the agent to fill the board." (a phone says "Tap Sticky note, then tap the board. Or ask the agent to fill it."). No templates are offered. |
@@ -92,12 +92,15 @@ The chrome is a layer over the board. It never changes the board's size, so noth
 
 | Place | Tools in the bar | The rest |
 |---|---|---|
-| Page | All nine | |
-| Rail 440 px and wider | Select, Hand, Sticky, Text, Shape, Connector | **More tools**: Section, Mind map, Comment |
-| Rail 360 to 439 px | Select, Hand, Sticky, Text | More tools |
-| Rail under 360 px | Select, Sticky | More tools |
-| Phone (390 px) | Select, Hand, Sticky, Text | More tools: Section, Shape, Connector (and Line), Mind map, Comment |
+| Page | All thirteen: Select, Hand, Text, Sticky, Section, Draw, Eraser, Shape, Connector, Mind map, Table, Stickers, Comment; then Insert | |
+| Rail 440 px and wider | Select, Hand, Sticky, Text, Draw, Shape, Insert | **More tools**: Section, Eraser, Connector (and Line), Mind map, Table, Stickers, Comment |
+| Rail and phone, 360 to 439 px | Select, Sticky, Text, Draw, Insert | More tools: Hand, Section, Eraser, Shape, Connector (and Line), Mind map, Table, Stickers, Comment |
+| Rail under 360 px | Select, Sticky, Draw, Insert | More tools: everything else, Text and Hand included |
 | View only (a board that can’t be edited) | Select and Hand only | |
+
+Draw has a place in the rail's row at every width, and Connector is under **More tools** even at 480 px: with 44 px
+touch tools that row is already full, and **Connect to…** in the formatting row makes a connector from a selected item
+in three taps (select, Connect to…, tap the other item).
 
 Switching tools is instant: the button is pressed before anything else happens. With the keyboard, a tool that makes
 an item (Sticky note, Text, Shape, Section, Mind map) and then Enter or Space makes it in the middle of the view, as a
@@ -105,16 +108,37 @@ click there would: S, Enter is a sticky ready for typing. A tool picked from the
 menu, hands the keyboard to the board, so the next Enter makes the item (Tab to the bar, Enter on Sticky note,
 Enter: 3 steps). Enter on a selected item, or a double click, opens its words with the caret after them, a
 section's title as a sticky's text; only a section just made has its title selected, so typing replaces it. On a touch
-screen the tools are 44
-px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box. **More tools** shows every
+screen the tools are 44 px, so the rail's **Ask the agent** button shows just "Ask" to keep the row inside its box; at the
+narrowest rail (under 360 px) it is the icon alone, with its name ("Ask the agent") for a screen reader and as its
+tooltip, because the label needs about 16 px more than a 320 px row has. **More tools** shows every
 row in full when the window has room for it, above or below the button; with less room it scrolls.
+
+### A short screen
+
+A window under 480 px tall that is wider than it is tall (a phone on its side, 844 x 390, 667 x 375, 932 x 430) gives
+the board the height instead of the chrome:
+
+- The tool bar is a **docked strip** under the board, not a bar floating over it, with the zoom at its right end. Every
+  tool is still there, in the strip or under **More tools** (which takes the room the window has and scrolls).
+- The message box is **closed** until it is asked for. One tap on **Ask** opens it with the keyboard in it, as one row
+  (the chip, the field and Send) over the foot of the board and above the strip, so the tools stay in reach. A second
+  tap on **Send** sends it. It closes again when the focus leaves it (a tap on the board or a tool); what was typed is
+  kept for next time, and the confirmation stays a few seconds.
+- The bar above is a little shorter. With the on-screen keyboard up on a phone the strip goes (the board has the room
+  above the keyboard, as in portrait).
+- The emoji picker takes the window's height less a margin, covering the strip: the search and the group tabs stay in
+  view and the grid scrolls, showing at least two whole rows.
+- A 44 px control stays 44 px. Nothing else changes: the portrait phone, the rail and the page keep their layouts.
+
+At 844 x 390 the board is about 284 px tall and nothing but the page button and undo and redo sit over it.
 
 ### Notices
 
 - **The agent removed the page <page>.** When the page the change was on is gone, the notice names it and has Undo
   and Dismiss only (there is nothing left there to show); the board shows a page that is left.
 - **The agent changed N items on <page>.** Show (selects them), Undo, Dismiss. If some were items you were editing:
-  "The agent changed 2 items you were editing. Showing the agent’s version.", a list with **Use mine** per item and
+  "You were editing 2 of them. Showing the agent’s version." ("You were editing it." when it was the only one), a
+  list with **Use mine** per item and
   **Use mine for all**. If earlier undo steps had to be dropped it says so.
 - **The agent’s last change to the board can’t be read: <reason>, line N. Showing the last good version.** with Ask the
   agent to fix and Restore the last good version. It has no Dismiss and stays until the file is fixed. The board is
@@ -179,6 +203,16 @@ is shown instead; its comment threads can be read and sent but not changed.
 - The board is an application named "whiteboard". Tab walks the items in reading order (left to right, top to bottom,
   a section followed by its members) through a hidden mirror of at most 200 nodes: each item has a name such as
   "Sticky, yellow: Pricing tiers" or "Connector from Pricing tiers to Plans".
+- **A selected item's toolbar** (the formatting row, after a table's Cell colour and Table options) is reached by keys,
+  for every kind of item: **F6** or **Alt+F10** moves focus to its first button, and a screen reader hears "Picture
+  toolbar, 3 buttons. Escape goes back to the board." In it, the arrows, Home and End move along it, and so do Tab and
+  Shift+Tab; Tab past the last button or Shift+Tab before the first, and **Escape**, give focus back to the board with
+  the item still selected (so the keyboard is never trapped there). After a colour, a size or a font is picked, focus
+  stays on that button. **Shift+F10** or the Menu key opens a table's menu, and the toolbar of anything else. **F2**
+  opens a picture's or video's Alt text; **Enter** on a picture opens Crop (on a video it plays, on a text or sticky it
+  edits, on a table it goes into the cells). Tab on the board still moves the selection from item to item. Steps from a
+  selected item: Alt text, F2, the words, Enter: 3. Crop: Enter, arrows, Enter: 3. Replace file: F6, Right, Enter: 3. A
+  text's colour: F6, Enter, arrows to the colour, Enter: 4. A table's colour: F6, Enter, arrows, Enter: 4.
 - Every button has a name; the selected tool, colour and align are shown by shape as well as colour.
 - High contrast (forced colours) draws the board in the system's colours whatever the theme: items in the board's
   colour with an outline (a mind map's central topic too, not filled), words, lines and connectors in the text
@@ -200,10 +234,14 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
 | Text | T | Opens a text where you clicked; it is made once it has words | Sets the text’s width |
 | Sticky note | S | A 200 by 200 sticky, ready for typing | Draws it (always square) |
 | Section | F | A default section with its title selected | Draws it; items wholly inside go into it |
-| Shape | R (the last shape), Shift+R rounded, O ellipse, D diamond | The shape at its default size | Draws it |
-| Connector | Shift+L | A short arrow to the right | From one item to another |
+| Draw | P | A dot | Draws a line (pen, marker, crayon, brush or highlighter; see [Drawing](#drawing)) |
+| Eraser | E | Erases the line under it | Erases every line it passes over; Alt erases only the part it passes over |
+| Shape | R (the last shape), Shift+R rounded, O ellipse, D diamond; the Shapes menu has all of them | The shape at its default size | Draws it; a circle stays round |
+| Stickers | | The picked sticker, 120 by 120 | Sizes it (see [Stickers](#stickers)) |
+| Connector | Shift+L | A short arrow to the right | From one item to another (straight, right angles or curved: pick under the board) |
 | Line | L | A short line | Straight, no arrow heads |
 | Mind map | M | A central topic ready for typing (see [Mind maps](#mind-maps)) | |
+| Table | Shift+T | A 3 by 3 table, its first cell ready for typing (see [Tables](#tables)) | |
 | Comment, Ask the agent | C, A | Handled by the editor around the board | |
 
 - A drag snaps to other items’ edges and centres and to the grid, with guide lines. Shift keeps it square, Alt draws
@@ -216,7 +254,63 @@ What the tools do on the board and how text is typed (WP-W1-E2). Code: `src/ui/w
   line shown while dragging takes the same route the saved connector will.
 - Deleting a section deletes what it holds, except locked items, which stay and move out of it. Connectors to a
   deleted item stay. Duplicating a section copies what it holds inside the copy.
-- Draw (P), Eraser (E) and Table (Shift+T) come with later slices.
+
+### Drawing
+
+- **Draw** (P): drag to draw with a pen, marker, crayon, brush or highlighter. The options row above the toolbar has the
+  brush, three line widths (thin, medium, thick) and the colour. The pen, marker, crayon and brush use the ink colours;
+  the highlighter starts yellow, is see-through, has flat ends and can use the sticky colours too.
+- The line shows as you draw and settles into its smooth shape when you let go (instantly if your system asks for less
+  motion). One line is one undo step. A tap makes a dot. Escape in the middle of a line drops it; Escape again goes back to Select.
+- A pen with pressure draws wider when you press harder. A mouse and a finger draw at one width. With no pen about, one
+  finger draws. While a pen is down, or was used in the last half second, a finger only moves the board, so a
+  resting palm never draws.
+- A line belongs to the section it starts in. A locked section says so and does not take it. A line too big to save
+  says so and is not added.
+- **Eraser** (E): a ring shows how far it reaches (wider for a finger) and the lines it would take are outlined.
+  Drag over several lines and let go: they all go, as one undo step. Hold Alt to cut a line where the eraser passes and
+  keep the rest. It only erases drawn lines, never a sticky, shape, connector or picture, and leaves locked lines alone.
+  The back end (or side button) of a pen erases while you hold it, whatever tool is on.
+- With the keyboard: lines can't be drawn with keys. Shapes and stickers can: pick one with the arrow keys and Enter,
+  press Enter on the board to drop it in the middle of the view, then nudge it with the arrow keys.
+- A screen reader hears a line as "Pen drawing, 38 points".
+
+### Shapes and stickers
+
+- **Shapes** opens a menu of every shape in four groups (basic, flowchart, ideas, more). Each tile has a name; arrow keys
+  move between them, Page Up and Page Down jump a group, Enter or Space picks, Escape closes. Click the board to drop the
+  shape or drag to size it. With a shape selected, the **Shape** button in the row above the toolbar swaps it for another
+  and keeps its words, colour and connectors (one undo step).
+- <a id="stickers"></a>**Stickers** opens a picker of 14 ready-made stickers (thumbs up, heart, star, check, cross, question
+  mark, fire, four arrows, Yes, No and Later). Pick one, then click the board for the default size or drag to size it.
+  A sticker is one item: it resizes with the usual handles and lands in the section under it.
+- **Connectors** have a style: straight, right angles (the default) or curved. Pick it under the board while the Connector
+  tool is on, or select a connector and pick it there (one undo step). Connectors meet the outline of a shape, not
+  just its box, and stay attached when the shape moves.
+
+Steps, as walked, on the full-screen page: draw a line 2 (Draw, drag; 4 with a new colour: open the colour, pick it) ·
+erase 2 (Eraser, drag) · drop a shape from the menu 3 (Shapes, tile, click or drag) · place a sticker 3 (Stickers, tile,
+click or drag) · change a connector's style 2 (select it, pick the style). On the rail, Eraser, Shapes and Stickers are
+under More tools, so each of those is one step more (erase 3, shape 4, sticker 4).
+
+### Emoji and Connect to…
+
+- **Emoji:** Insert, then **Emoji…** opens a picker with a search box, Recently used, nine groups and a skin tone button.
+  Click or tap an emoji and it lands in the middle of the view, selected; it then moves, resizes, locks and groups like any
+  item. Type to search ("heart", "flag"); Enter places the first match; nothing found says **No emoji match "x".** and
+  suggests a shorter word. Down goes from the search box into the grid, the arrow keys, Home, End and Page Up and Down
+  move in it, Enter places and Escape closes and gives the focus back to Insert. On a phone the cells are 44 px and the
+  picker opens above the button when there is no room below. Recently used and the skin tone are remembered on this
+  computer, not in the board. If the computer has no colour emoji font the picker says so, and emoji show as boxes.
+  In forced colours the picker has only been checked in headless Chrome (a real Windows High Contrast check is still to do).
+- **Connect to…** is in the row above the toolbar when one item is selected. Press it, then click or tap the item to connect
+  to (a centred pill under the page tabs says so; Esc or **Cancel** ends it). The new line goes from the selected item to the one you picked, in the
+  style of the last connector, and is one undo step. Items that cannot be picked say why ("An item can’t connect to itself",
+  "These two items are already connected that way") and the mode stays on. By keyboard press Tab or the arrow keys to move
+  the outline from item to item, Enter to connect; there is nothing to type.
+
+Steps on the full-screen page: place an emoji 3 (Insert, Emoji…, the emoji) · connect two items 3 (select, Connect to…,
+click). On the rail Insert is in the toolbar row, so the counts are the same.
 
 ### Typing
 
@@ -317,7 +411,270 @@ A mind map is one item on the board: a central topic and its branches, laid out 
 - Topic words are only ever drawn as text on the board or set as plain text: markup in a topic never becomes part of
   the page.
 
+## Pictures, video and uploads
+
+What the board does with pictures and videos (WP-W2). Code: `src/ui/whiteboard/media-layer.ts` (upload tiles, the
+player, play buttons), `src/ui/whiteboard/media/pictures.ts` (the pictures the board draws),
+`src/ui/whiteboard/tools/insert.ts` (the picker, drops and pastes), the pure rules in
+`src/ui/model/board/media/insert-plan.ts`, `src/ui/styles/whiteboard-media.css`. Tests: `test/ui/board/media-insert.test.ts`
+and the `whiteboard-media` scenario.
+
+### Adding pictures and videos
+
+- **Insert, Picture or video…** opens the file picker (several files at once). The files land in the middle of the
+  view. Steps: Insert, Picture or video, pick the file: 3.
+- **Drag files onto the board**: the board shows a ring while they are over it, and they land under the pointer.
+  Steps: drop: 1.
+- **Paste** a screenshot or copied files: they land under the pointer when it is over the board, else in the middle
+  of the view. Cells copied from a spreadsheet come with a picture of them on the clipboard: the cells win and make a
+  table, and no picture is uploaded. One copied cell is pasted as words (a sticky note).
+- **Paste pictures from another board**: copy them on one board, paste on another, and their files are copied into
+  this board first. A file named like one this board already has gets a new name, so it never shows the other file.
+  A file that could not come (it is gone from the first board) shows as missing, and the board says which: "gone.png
+  couldn’t be brought from the other board, so it shows as missing." The paste is one undo step.
+- **Replace file** on a phone photo uses the photo as it shows: one taken upright stays upright, never squashed.
+- Each file keeps its shape inside 480 by 480 and never grows past its own size. Several files land in rows of up to
+  four around the point. A CSV or TSV file becomes a table instead (see [Tables](#tables)).
+- Files added together are **one undo step**, once all of them have finished.
+- On a board that can't be edited, nothing is added and a notice says so.
+
+### Upload tiles
+
+While a file uploads, a tile sits where it will land and moves with the board, so panning and zooming carry on.
+
+| Tile | What it says | Buttons |
+|---|---|---|
+| Waiting | "Waiting for the other uploads" (at most 4 go at once) | Cancel |
+| Uploading | "Uploading, 40%" and a bar (a screen reader hears "Upload progress 40 percent") | Cancel |
+| Checking | "Checking the file" | Cancel |
+| Refused | What is wrong with the file, such as "huge.png is too large. Pictures can be up to 20 MB." (also for an empty file, or a video over 100 MB, refused before any upload) | Remove |
+| Failed | The service's sentence, such as "The disk is full. Free some space and try again." | Retry, Remove |
+
+Cancel adds nothing and the tile goes. A tile small on screen shows only its bar and an icon button, with the words
+kept for screen readers. Leaving the board stops uploads still going and a toast says so: "2 uploads were stopped
+because you left the board. Add the files again to finish them." On a touch screen the buttons are 44 px. On an empty
+board the empty hint and its Ask the agent button step aside while tiles show, and come back once they are gone. A
+file name is shown without hidden direction marks, so it can't appear spelled backwards.
+
+### Pictures on the board
+
+- A picture is drawn from its file, read only when it comes into view and sharp at every zoom (a small copy far out,
+  a bigger one up close, the file itself past that). Pictures out of view are let go when memory runs short.
+- A picture whose file is gone shows a calm dashed box with "Missing: assets/name.png". A file the browser can't draw
+  says so in its box.
+- **Alt text** (the formatting row) edits the words a screen reader hears, up to 200 characters, one undo step. A
+  screen reader names a picture "Picture: sunset.png, alt text Sunset over the bay", and says when it has none or its
+  file is missing.
+- **Replace file** swaps the file and keeps the item's width and middle. A picture takes a picture, a video a video.
+- **Crop**: double-click a picture, or Crop in the formatting row. The whole picture shows dimmed with the part that
+  shows lit and eight handles: drag a handle to move that edge (Shift on a corner keeps the shape), drag the lit part
+  to move it, or use the arrows (Shift: further; Alt with an arrow moves the right or bottom edge). **Apply** or Enter
+  keeps it as one undo step, **Cancel** or Escape leaves it, **Reset** shows the whole picture, and a click away keeps
+  it. The picture keeps its size on the board; nothing is cut from the file, so a crop can be widened again. A turned
+  picture is turned back first; a locked one or a board you can only look at has no crop. On touch the handles are 44
+  px targets. Steps: double-click, drag, Apply: 3.
+- A 200-picture board pans and zooms smoothly on a slow machine: the `whiteboard-media` scenario holds the frame
+  interval p95 at or under 20 ms at CPU x4 (about 17 ms when last measured).
+
+### Animated pictures
+
+- An animated GIF, APNG or WebP plays in place when it is in view: up to 4 at once, nearest the middle first. It
+  holds still on its first frame while the board pans or zooms or you press on it, off screen, when something on the
+  board is drawn over it, when it is turned, and always when the system asks for reduced motion.
+
+### Video
+
+- A video shows its poster (the first frame) with a play button. Nothing plays by itself.
+- A click on the play button, or Enter or Space on a selected video, plays it in place. **Up to 4 videos play at
+  once** (2 on a phone); starting a fifth stops the one started first.
+- A video starts **muted**. The player has Play or Pause, Turn sound on (Mute once the sound is on), **Loop** (a
+  toggle kept in the board file, one undo step; on a board you can only look at, it holds for that play only), a
+  position slider, the time played and its length ("0:12 / 1:15") and Stop the video (44 px on a touch screen). It
+  sits over the video, clipped to the board, under the tool bar and the bars. In a small player (zoomed out, or in
+  the rail) the time is hidden and the slider gives up its width first, so every button stays in view.
+- A screen recording made in Chrome doesn't say how long it is until it has played through once. Until then the player
+  shows only the time played ("0:12"), and the position slider is greyed out with the title "Length unknown until it
+  has played once" (a screen reader hears "0:12 played, length unknown"). Once the length is known, the full time
+  shows and the slider works.
+- A video pauses when it leaves the view, when the board is hidden and when you leave the board. Escape stops it.
+- A video this device can't play says so in the player: "This device can't play this kind of video. Ask the agent
+  for an MP4 (H.264) copy."
+  A file the service can't read as a video shows the service's sentence there instead.
+- A video whose file is gone shows the missing box with no play button; Enter on it says "lost.webm is missing from
+  the board's files, so it can't play. Ask the agent to add it again."
+
+## Tables
+
+What tables do (WP-W2). Code: `src/ui/whiteboard/tools/table.ts`, the pure rules in
+`src/ui/model/board/table/table-edit.ts`, drawing in `src/shared/board/scene/table.ts`. Tests:
+`test/ui/board/table-edit.test.ts`, `test/shared/board/scene-table.test.ts` and the `whiteboard-tables` scenario.
+
+### Making a table
+
+- The **Table** tool (Shift+T, the tool bar, More tools on the rail, or Insert, Table): a click makes a 3 by 3 table
+  with its first cell open; Enter makes one in the middle of the view.
+- **Paste cells from a spreadsheet** (tab-separated text) on the board: a table in the middle of the view. Steps:
+  copy in the spreadsheet, paste on the board: 1 on the board. A first row of words over numbers becomes a header row.
+- A CSV or TSV file dropped, pasted or picked becomes a table the same way.
+- A table holds up to 200 rows, 30 columns and 5,000 cells, and a cell up to 1,000 characters. A paste past that keeps
+  what fits and a notice says what was left out.
+
+### Editing cells
+
+- Double click a cell, or select the table and press Enter, to go into its cells. The picked cell has a ring.
+- Arrows move, Shift and the arrows pick a range, Tab and Shift+Tab move along the row (wrapping), Enter and Shift+Enter
+  move down and up. Typing a character replaces the cell; F2 or Space edits what is there. Escape drops what was
+  typed, then leaves the cells.
+- A cell that holds just a number is kept as a number and sits right; everything else is words and sits left. Header
+  cells stay words.
+- Each cell typed is **one undo step**.
+- With an input method (Japanese, Chinese, Korean) the first key on a picked cell starts typing in it, as a letter
+  does; it never runs a board shortcut.
+- On a touch screen each column edge is a 44 px target; the line it shows stays the header row's height.
+- Paste in the cells fills from the picked cell and grows the table when it needs room. Ctrl+C copies the range as
+  tab-separated text a spreadsheet takes; a cell starting with =, +, - or @ is copied with a ' in front so no formula
+  runs. Delete or Backspace empties the range and keeps the cells' colours. Ctrl+A picks every cell. A paste of
+  words into a picked cell goes into that cell (a spreadsheet does the same) and keeps its colour.
+
+### Rows, columns and the look
+
+- **Table options** (the ⋯ at the table's top right, or Shift+F10): Add row above or below, Add column left or
+  right, Move row up or down, Move column left or right, the header row and the header column on or off, a column's
+  alignment, Cell colour, heat colours on a column or a row, Copy cells, Delete row, Delete column. On a phone the
+  menu scrolls.
+- **Move a row or column**: drag the handle beside the picked cell's row (at the table's left) or above its column; a
+  line shows where it lands. The cells, the column's width and alignment, and heat colours go with it, in one undo
+  step. From the keyboard: Alt+Shift+Up and Down move the row, and the menu moves either. Steps: pick a cell, drag
+  its handle: 2.
+- **Cell colour**: the swatch button beside Table options (it shows the colour now: a dot of it, empty for none,
+  half filled for mixed), or **Cell colour…** in that menu. It colours the picked cell or range, or every cell when
+  the table is selected without a pick. The box says what it colours and the colour now ("B2 to D4: mixed"), then
+  offers **No colour** and the sticky colours, each named in words; the colour now has a check. Arrow keys move
+  between them, Enter picks, Escape closes with no change. One undo step however many cells; Redo puts it back. No
+  colour takes the colour off. Typing, Delete and a paste keep a cell's colour. A screen reader hears "Green on 9
+  cells", and a cell's name says its colour ("Row 2, column 2: 120, green"). On a touch screen the swatches are
+  44 px. Steps to colour a cell by mouse: double-click the cell, Cell colour, the colour: 3. By keyboard: Enter on
+  the table, arrows to the cell, Shift+F10, arrows to Cell colour, Enter, arrows to the colour, Enter.
+- **Heat colours**: once on, the menu names the cells that aren't numbers ("2 cells aren’t numbers", with "B1 and B5
+  are left without a colour." under it) and offers the scale: green to red, red to green, or light to dark blue. A
+  legend under the selected table shows the line with its lowest and highest number, and is read as "Heat colours on
+  column B: lowest 90, highest 200". A cell with its own colour keeps it, and the legend says so ("C2 and C4 keep their
+  own colour."). In forced colours the cells and the legend show no colours.
+- Keys: Alt+Up and Alt+Down add a row, Alt+Left and Alt+Right add a column, Alt+Backspace deletes the row and
+  Alt+Shift+Backspace the column. A table keeps at least one row and one column.
+- **Column width**: drag a column's right edge in the header row, or Alt+Shift+Left and Right in 20-unit steps. The
+  table grows or shrinks with it.
+- On a touch screen a tap opens a cell, and the options button and the column edges are bigger.
+- If the agent removes a table while you type in a cell, the cell closes and a notice says "The agent removed the
+  table you were editing." with "What you typed is kept: “…”" under it. **Put it back** returns the table with your
+  words in that cell; **Discard what I typed** lets the words go.
+
+## Organising a board
+
+How to tidy, find and link things on a board (WP-W5). Code: `src/ui/whiteboard/organise.ts` mounts the parts, each
+in its own file (`arrange.ts`, `minimap.ts`, `find-bar.ts`, `link-editor.ts`, `pages-bar.ts`); the rules are in
+`src/ui/model/board/` (`align.ts`, `tidy.ts`, `minimap-model.ts`, `find-model.ts`, `link-model.ts`,
+`pages-model.ts`). Tests: `test/ui/board/` and the `whiteboard-organise`, `whiteboard-organise-find`,
+`-links` and `-pages` scenarios.
+
+### Arrange: align, distribute, tidy up
+
+- Select two or more items and the toolbar above them has **Arrange**. Its menu has Align left, centre, right, top,
+  middle and bottom, Distribute horizontally and vertically, and Tidy up. One section selected on its own offers Tidy up
+  for what it holds.
+- **One choice is one Undo step**, however many items move. A section takes what it holds along; an item selected
+  together with its section moves with it, not twice. Connectors are never moved (the ones attached follow their
+  items). A rotated item lines up by the box around it. An item that ends up outside its section leaves it, and one that
+  lands inside a section joins it, as a drag does.
+- Keys (board focused): Alt+A left, Alt+D right, Alt+W top, Alt+S bottom, Alt+H centres across, Alt+V centres down.
+- **Distribute** keeps the first and last item where they are and makes every gap between them the same. It needs three.
+- **Tidy up** puts the items in a grid in reading order (rows from the top, left to right), 24 units apart, each in a
+  cell as big as the biggest item, smaller ones centred in their cell, the top left corner kept. A mind map says it
+  tidies itself in its own menu.
+- **Locked items:** the button stays in the toolbar, reads "Arrange: unavailable, some items are locked" and, pressed,
+  says "Some of these items are locked. Unlock them first." Too few items says how many are needed ("Select 3 or more
+  items to space them out evenly.") in the menu, on the disabled row.
+- Items slide to their new places in 180 ms; with reduced motion, or more than 160 moving items, or a page of more than
+  600, they jump. Said afterwards: "Aligned 4 items to the left." and, when nothing needed to move, "Already lined up.
+  Nothing moved."
+- The toolbar's new buttons are part of the toolbar's keyboard route (F6 or Alt+F10, arrows, Home, End, Escape).
+- Steps, as walked: align 3 notes by hand: drag a box around them, Arrange, Align left: **3** (by key: drag a box,
+  Alt+A: **2**). Tidy up 5 scattered notes: drag a box, Arrange, Tidy up: **3**.
+
+### Minimap
+
+- A small map of the whole page in the bottom right, above the zoom buttons: the items as boxes (sections as outlines,
+  the selection in the accent colour) and a frame for what the view shows. Click or drag on it and the view moves there.
+  With the keyboard on it: arrows move the view a fifth of its size (Shift: half), plus and minus zoom, Home fits the
+  page, Escape goes back to the board. The map always shows the view, even when you are panned far from every item.
+- **On by default on the full-screen page, off on the rail** (the ⊡ button next to Fit turns it on), **none on the phone**.
+  The button is named "Show minimap" or "Hide minimap". **Ctrl/Cmd+Shift+M** does the same. The choice is remembered for
+  the page and for the rail separately.
+- The items are on one canvas layer drawn again only when the page, the board's contents, the size or the theme change; the
+  selected boxes are on a second, small layer, so a change of selection redraws only those and a pan only moves the frame.
+  The 3,000-item board stays inside the frame budget (p95 16.8 ms at CPU x4).
+- Steps: use the minimap to reach a far corner: on the page it is already there, click the spot: **1** (on the rail, the
+  button first: **2**).
+- In forced colours the map keeps its border and the frame its outline.
+
+### Find and replace
+
+- **Ctrl/Cmd+F** opens a bar over the top of the board with the cursor in it (a selected word is filled in); **Ctrl/Cmd+H**
+  opens it with Replace. It sits under the page strip and undo, so it covers neither. The first match, in reading
+  order, is selected and shown at once; **Enter** and **Shift+Enter** (or the arrow buttons) step, wrapping at both ends,
+  and the camera moves smoothly to each one (it jumps under reduced motion). The count reads "3 of 12" and a screen
+  reader hears "Match 3 of 12 on page Launch plan".
+- A match inside a mind-map topic selects the map and that topic, as does a link that names a topic.
+- **Match case** and **Whole word** are toggles; "this page" or "all pages" is a pair of buttons. A match on another
+  page switches to that page. The count stops at "500+" and says "More matches than shown. Narrow the search."
+  With nothing on this page it says "No matches on this page." and offers **Search all pages**; with nothing at all,
+  "No matches."
+- **Replace** changes the current match and moves on; **Replace all** changes every match on the page(s) in one Undo step.
+  Locked items, `@` page chips and text that would grow too long are skipped and counted in plain words.
+- **Esc** closes the bar, gives the keys back to the board and leaves the match selected. The search runs a moment after
+  the last key, and the highlight is drawn on the board's own canvas, so a 3,000-item board keeps its frame rate (frame
+  interval p95 16.8 ms stepping and panning at CPU x4, the same as with the bar closed).
+- Steps: find an item and jump to it: Ctrl+F, type the word: **2** (the first match is already selected and in view);
+  the next match: **1** more (Enter); close: Esc.
+
+### Links
+
+- Select an item and press **Link** in its toolbar. The box has a field and a list of the board's pages and items; type to
+  filter, or paste a web address (http or https only). Picking a row (a click, or Enter) saves the link at once, as one
+  Undo step; **Remove link** takes it off. A locked item says "Unlock it to add a link."
+- A linked item shows a small **chip** at its top right corner, named for where it goes ("Pricing note", "Roadmap",
+  "example.com"). A click on the chip goes there: an item on this page is selected and shown, an item or page on another
+  page switches to it (a hidden section is shown first), a web address asks first ("Open this link in your browser?") and then
+  opens in the browser. **Alt+Enter** follows the selected item's link and **Alt+Ctrl/Cmd+L** copies a link to it.
+- A link whose target was deleted shows "Link target was removed" with **Remove link** and **Copy link**.
+- Chips show from 35% zoom up, at most 60 at a time, only for items in view, and they move with the board as one layer
+  (60 chips on a 3,000-item board: frame interval p95 16.8 ms panning and zooming at CPU x4).
+- Steps: link two items: select the item, Link, click the target: **3**. Open a link: click the chip: **1**.
+
+### Nested board pages
+
+- The Pages button never shrinks: when the page strip is long (50 pages), the strip is the one that gives way, and it scrolls
+  inside its own box, so Pages and Undo stay clear of each other at every width (rail 320 and 480, phone, full-screen page).
+- A **Pages** button sits beside the page strip (the icon alone under 440 px, the word at 480 px and wider, the page's name
+  on the phone, where it replaces the strip). It opens a tree of the board's pages, up to three levels, each row with its
+  item count. A click opens the page; the breadcrumb ("Plan / Q1 / January") shows where you are and every part but
+  the last jumps. On the rail (any width) and the phone it hangs under the top row; on the full-screen page it sits beside the button.
+- In the tree: arrows move, Left and Right fold and unfold, **Alt+Up/Down** reorder, **Alt+Left** takes a page out one
+  level, **Alt+Right** puts it inside the page above, **F2** renames, **Shift+F10** or the row's ⋯ opens its menu (Move
+  into, Make top level, Add page inside, Delete page). Dragging does the same with a line showing where the page lands
+  and the target lit when it goes inside; **Escape** cancels the drag. A move past three levels, or into a page's own
+  page, is refused in a sentence and changes nothing. On a touch screen only the grip drags.
+- **Move to page** is a button in the toolbar of any selection: it lists the other pages (indented) and moves the
+  selected items, a section with what it holds and the connectors between moved things. Locked items stay and are
+  counted ("2 items moved. 1 locked item stayed."). One case is not counted yet: a section moved with a locked item inside it (KI-306). One Undo step.
+- **Delete page** asks first, naming the page, its item count and the pages inside it ("Delete "Plan" and its 4 items? The
+  2 pages inside it move to the top level. You can undo this."), and is one Undo step; the last page can't be deleted.
+- Not available: copied-link text for an item on another board, and duplicating a page. There is no screen for either.
+- Steps: move an item to another page: select it, Move to page, pick the page: **3**. Delete a page: Pages, the row's
+  ⋯, Delete page, Delete: **4**.
+
 ## States
+
 
 | State | What shows |
 |---|---|
@@ -330,7 +687,8 @@ A mind map is one item on the board: a central topic and its branches, laid out 
 | Made by a newer Design Chamber | The board, read only, with a notice that says so. |
 | The read failed | "Design Chamber couldn’t read this board." It tries again by itself; **Try again** and **Back to the library**. |
 | Save failed | The edit stays on the board; "Not saved" and a notice with **Try again**. |
+| A restored version is missing pictures | The restore notice starts with what did not come back, in the service's words (else "1 picture or video in this version is gone from the board's files, so it shows as missing."); those items show the missing box. |
 | Success | The board, the chrome and "Saved". |
 
 ---
-*Last updated: 2026-12-20: the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*
+*Last updated: 2026-12-21: the emoji picker and Connect to… (PR 6b); pictures, video, uploads and tables (WP-W2 UI); the open board (WP-W1-E glue); the chrome slice (WP-W1-E3); tools and typing (WP-W1-E2).*

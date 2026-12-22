@@ -184,6 +184,10 @@ test('the chip counts what is selected by type and names the page', () => {
   assert.equal(boardAskChip([{ type: 'sticky' }, { type: 'sticky' }, { type: 'shape' }], 'Ideas'), '2 sticky notes and 1 shape on Ideas');
   const many = boardAskChip([{ type: 'sticky' }, { type: 'shape' }, { type: 'text' }, { type: 'section' }, { type: 'section' }], 'Ideas');
   assert.match(many, /^1 sticky note, 1 shape and 3 more items on Ideas$/);
+  // Every kind has a name of its own, an emoji, a sticker and a drawing included (not "1 item").
+  assert.equal(boardAskChip([{ type: 'emoji' }], 'Page 1'), '1 emoji on Page 1');
+  assert.equal(boardAskChip([{ type: 'emoji' }, { type: 'emoji' }], 'Page 1'), '2 emoji on Page 1');
+  assert.equal(boardAskChip([{ type: 'sticker' }, { type: 'stroke' }], 'Page 1'), '1 sticker and 1 drawing on Page 1');
   assert.equal(boardAskChip([], ''), 'What I’m looking at on this board');
   assert.ok(boardAskChip([], 'x'.repeat(200)).length < 80, 'a long page title is cut');
 });

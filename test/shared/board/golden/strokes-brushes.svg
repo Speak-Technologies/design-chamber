@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="188" height="248" viewBox="-14 0.31 188 247.65">
+<style>text{white-space:pre;font-kerning:none;font-variant-ligatures:none;font-feature-settings:&quot;kern&quot; 0,&quot;liga&quot; 0,&quot;calt&quot; 0;font-synthesis:none}</style>
+<g data-id="hl">
+<path d="M0 220L8 226.71L16 231.78L24 233.96L32 232.73L40 228.38L48 221.98L56 215.09L64 209.4L72 206.31L80 206.58L88 210.12L96 216.09L104 223.01L112 229.2L120 233.13L128 233.85L136 231.18L144 225.77L152 218.95L160 212.38" fill="none" stroke="#1f1f1d" stroke-width="24" stroke-linecap="butt" stroke-linejoin="round" stroke-opacity="0.35"/>
+</g>
+<g data-id="pen">
+<path d="M0 20L8 26.71L16 31.78L24 33.96L32 32.73L40 28.38L48 21.98L56 15.09L64 9.4L72 6.31L80 6.58L88 10.12L96 16.09L104 23.01L112 29.2L120 33.13L128 33.85L136 31.18L144 25.77L152 18.95L160 12.38" fill="none" stroke="#2a64c4" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g data-id="brush">
+<path d="M-0.93 71.1L6.99 78.08L15.19 83.58L23.87 86.22L32.82 85.09L41.52 80.64L49.9 74.27L58 67.63L65.69 62.49L72.67 60.08L79.06 60.54L85.81 63.8L93.17 69.6L100.98 76.7L109.3 83.47L118.5 88.29L128.69 89.46L138.64 86.4L147.68 80.58L156.05 73.78L164.16 67.46L166.14 64.7L166.47 61.32L165.07 58.22L162.31 56.24L158.93 55.91L155.84 57.31L147.95 64.11L140.32 70.96L133.36 75.96L127.31 78.24L121.5 77.98L114.7 74.93L107.02 69.32L98.83 62.57L90.19 56.44L80.94 52.61L71.33 52.55L62.31 56.32L54 62.54L46.1 69.69L38.48 76.11L31.18 80.37L24.13 81.71L16.81 79.98L9.01 75.34L0.93 68.9L0.25 68.58L-0.49 68.65L-1.1 69.07L-1.42 69.75L-1.35 70.49Z" fill="#2a64c4"/>
+</g>
+<g data-id="marker">
+<path d="M0 120L8 126.71L16 131.78L24 133.96L32 132.73L40 128.38L48 121.98L56 115.09L64 109.4L72 106.31L80 106.58L88 110.12L96 116.09L104 123.01L112 129.2L120 133.13L128 133.85L136 131.18L144 125.77L152 118.95L160 112.38" fill="none" stroke="#2a64c4" stroke-width="8" stroke-linecap="butt" stroke-linejoin="round"/>
+</g>
+<g data-id="crayon">
+<path d="M0 170L8 176.71L16 181.78L24 183.96L32 182.73L40 178.38L48 171.98L56 165.09L64 159.4L72 156.31L80 156.58L88 160.12L96 166.09L104 173.01L112 179.2L120 183.13L128 183.85L136 181.18L144 175.77L152 168.95L160 162.38" fill="none" stroke="#b3501a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.92"/>
+</g>
+<g data-id="light">
+<path d="M0 220L8 226.71L16 231.78L24 233.96L32 232.73L40 228.38L48 221.98L56 215.09L64 209.4L72 206.31L80 206.58L88 210.12L96 216.09L104 223.01L112 229.2L120 233.13L128 233.85L136 231.18L144 225.77L152 218.95L160 212.38" fill="none" stroke="#1f1f1d" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

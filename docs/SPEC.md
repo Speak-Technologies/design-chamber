@@ -381,7 +381,7 @@ Notes: `palette` is a Remixicon name (falls back to `apps` if the sprite lacks i
 `sdk/DOCUMENTATION.md:44`). No `attach` key (chip clicks still reopen the rail,
 `DOCUMENTATION.md:61`). No `origins` (owner question Q2). `exec` is advisory text for the approval
 dialog (`GUEST_SERVICES.md:93`). `dist/` is gitignored; `npm run build` before folder install;
-`npm run pack` produces a zip with `package.json`, `dist/`, `rules/`, `LICENSE`, `README.md` for
+`npm run pack` produces a zip with `package.json`, `dist/`, `rules/`, `LICENSE`, `THIRD-PARTY.md`, `README.md` for
 release (owner-gated). (Phase 1.5 replaces this release path; see below.) The action is `mode: "background"`, not `"open"`: `open` parks the message for
 the rail and calls `openContextSurface`, which **toggles** (it closed an open rail and lost the parked
 message), so the hidden background frame handles the action itself (§10.7). There is no
@@ -429,7 +429,7 @@ covers what it skips (plugin and skill folders, the plugin's lack of imports, th
 
 **Distribution**: `dist/` stays gitignored on every working branch. `.github/workflows/release.yml`
 runs only on a pushed `v*` tag (the owner's act): `npm run check` + `guest-check`, tag must equal
-`version`, then commits the install tree (`package.json`, `dist/`, `rules/`, `LICENSE`, `README.md`) on
+`version`, then commits the install tree (`package.json`, `dist/`, `rules/`, `LICENSE`, `THIRD-PARTY.md`, `README.md`) on
 top of branch `release`, tags it `release-vX.Y.Z`, and attaches the `npm run pack` zip to a GitHub
 Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#release` (latest) and
 `…#release-vX.Y.Z` (pinned); the README link is

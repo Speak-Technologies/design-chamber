@@ -31,6 +31,7 @@ AD-15; requirement: `documentation/specs/phase-3-ways-out.md` §17.
 
 - The file keeps the name it had, made safe for every system: one name (no folders), no hidden dot at the start, no
   characters Windows can't hold, no trailing dots or spaces, the extension in lower case, at most 120 characters.
+- A name Windows reads as a device (`con`, `nul`, `com1`, `lpt9`, also `CON .png`, `nul . x.png` or `COM¹`) gets `-file` after it, so `CON .png` is saved as `CON-file.png`; `console.png` stays as it is.
 - A name already there (ignoring case) gets `-2`, `-3` and so on. A file already in the folder is never replaced.
 
 ## Keyboard

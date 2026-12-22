@@ -1,0 +1,607 @@
+/* Pictures, video, uploads and tables on a whiteboard (WP-W2). Everything here sits in the board view's DOM layer,
+   placed from the camera at runtime (left, top, width, height), clipped to the board, under the toolbar and the bars.
+   Colours come from the host tokens; a touch screen gets 44 px targets; forced colours and reduced motion are kept. */
+
+/* The DOM layer gives its children pointers (whiteboard-render.css); these cover the whole board, so only their own
+   controls take a pointer and the board under them keeps the rest. */
+.dc-wb-dom-layer > .dc-wb-media-layer,
+.dc-wb-dom-layer > .dc-wb-table-layer,
+.dc-wb-media-tiles,
+.dc-wb-media-plays,
+.dc-wb-table-grips {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dc-wb-file-input {
+  display: none;
+}
+
+/* ---- dropping files on the board ---- */
+.dc-wb-surface[data-drop='true'] {
+  box-shadow: inset 0 0 0 2px var(--oc-primary);
+}
+.dc-wb-surface[data-drop='true']::after {
+  content: 'Drop to add to the board';
+  position: absolute;
+  left: 50%;
+  top: var(--dc-s4);
+  transform: translateX(-50%);
+  padding: var(--dc-s1) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+
+/* ---- upload tiles ---- */
+.dc-wb-tile {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s2);
+  overflow: hidden;
+  border: 1px dashed var(--oc-border);
+  border-radius: var(--dc-r);
+  /* A surface of its own, not see-through: "Uploading, 0%" and Cancel must read over a table or a picture. */
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  font-size: 0.8125rem;
+  text-align: center;
+  pointer-events: auto;
+  animation: dc-wb-tile-in 160ms ease-out;
+}
+.dc-wb-tile[data-state='failed'],
+.dc-wb-tile[data-state='refused'] {
+  border-style: solid;
+  border-color: var(--oc-warning);
+}
+.dc-wb-tile-icon {
+  display: inline-grid;
+  color: var(--oc-muted);
+}
+.dc-wb-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wb-tile-status {
+  max-width: 100%;
+  color: var(--oc-muted);
+  overflow-wrap: anywhere;
+}
+.dc-wb-tile[data-state='failed'] .dc-wb-tile-status,
+.dc-wb-tile[data-state='refused'] .dc-wb-tile-status {
+  color: var(--dc-warning-text);
+}
+.dc-wb-tile-bar {
+  position: relative;
+  display: block;
+  width: min(100%, 220px);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--oc-border);
+}
+.dc-wb-tile-bar[hidden] {
+  display: none;
+}
+.dc-wb-tile-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--oc-primary);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 160ms ease-out;
+}
+.dc-wb-tile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--dc-s1);
+}
+.dc-wb-tile-btn {
+  gap: var(--dc-s1);
+}
+[data-dc-pointer='coarse'] .dc-wb-tile-btn {
+  min-width: var(--dc-touch);
+  min-height: var(--dc-touch);
+}
+/* Small on screen: the bar and an icon button only (the names stay for screen readers). */
+.dc-wb-tile[data-small='true'] {
+  padding: var(--dc-s1);
+}
+.dc-wb-tile[data-small='true'] .dc-wb-tile-name,
+.dc-wb-tile[data-small='true'] .dc-wb-tile-icon,
+.dc-wb-tile[data-small='true'] .dc-wb-tile-btn-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.dc-wb-tile[data-small='true'][data-state='sending'] .dc-wb-tile-status,
+.dc-wb-tile[data-small='true'][data-state='waiting'] .dc-wb-tile-status,
+.dc-wb-tile[data-small='true'][data-state='checking'] .dc-wb-tile-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@keyframes dc-wb-tile-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- video ---- */
+.dc-wb-play {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0 0 0 2px;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--oc-elevated) 88%, transparent);
+  color: var(--oc-fg);
+  box-shadow: var(--oc-sdk-float);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 120ms ease-out;
+}
+.dc-wb-play:hover {
+  background: var(--oc-elevated);
+}
+.dc-wb-play:focus-visible,
+.dc-wb-player-btn:focus-visible,
+.dc-wb-table-options:focus-visible,
+.dc-wb-table-fill:focus-visible,
+.dc-wb-player-scrub:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-wb-play {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+
+.dc-wb-player {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  /* One cell the size of the player: without it the row grows to the video's own height and the bar is clipped. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: var(--dc-r);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  pointer-events: auto;
+  animation: dc-wb-tile-in 120ms ease-out;
+}
+.dc-wb-player-video {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--oc-bg);
+}
+.dc-wb-player-message {
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-self: center;
+  max-width: calc(100% - var(--dc-s4));
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+.dc-wb-player-message[hidden] {
+  display: none;
+}
+.dc-wb-player-bar {
+  grid-area: 1 / 1;
+  align-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s1);
+  background: color-mix(in srgb, var(--oc-elevated) 90%, transparent);
+  color: var(--oc-elevated-fg);
+}
+.dc-wb-player-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.dc-wb-player-btn:hover {
+  background: var(--oc-hover);
+}
+.dc-wb-player-btn[aria-pressed='true'] {
+  background: var(--oc-selection);
+  color: var(--oc-selection-fg);
+}
+[data-dc-pointer='coarse'] .dc-wb-player-btn {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+.dc-wb-player-scrub {
+  flex: 1;
+  min-width: 40px;
+  accent-color: var(--oc-primary);
+}
+/* A recording whose length isn't known yet: the bar is still (its title says why) until it has played once. */
+.dc-wb-player-scrub:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+[data-dc-pointer='coarse'] .dc-wb-player-scrub {
+  min-height: var(--dc-touch);
+}
+.dc-wb-player-time {
+  flex: none;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-wb-player[data-small='true'] .dc-wb-player-time {
+  display: none;
+}
+/* A small player (zoomed out, or the rail) keeps every control in view: the position bar gives up its width first,
+   and on a touch screen the buttons wrap to a second line rather than being cut off. */
+.dc-wb-player[data-small='true'] .dc-wb-player-bar {
+  flex-wrap: wrap;
+}
+.dc-wb-player[data-small='true'] .dc-wb-player-scrub {
+  min-width: 0;
+}
+
+/* ---- tables ---- */
+.dc-wb-cell-input {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  border: 2px solid var(--oc-primary);
+  border-radius: 0;
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font-family: var(--oc-font);
+  line-height: 1.2;
+  resize: none;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: auto;
+  outline: none;
+  /* The text sits in the middle of the cell, as on the board. */
+  padding-block: 0;
+  align-content: center;
+}
+.dc-wb-cell-input[hidden] {
+  display: none;
+}
+.dc-wb-table-options,
+.dc-wb-table-fill {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.dc-wb-table-options:hover,
+.dc-wb-table-fill:hover {
+  background: var(--oc-hover);
+}
+.dc-wb-table-options[hidden],
+.dc-wb-table-fill[hidden],
+.dc-wb-table-grips[hidden] {
+  display: none;
+}
+[data-dc-pointer='coarse'] .dc-wb-table-options,
+[data-dc-pointer='coarse'] .dc-wb-table-fill {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+.dc-wb-table-legend {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.dc-wb-table-legend-line {
+  color: var(--oc-muted);
+}
+.dc-wb-table-legend-num {
+  font-variant-numeric: tabular-nums;
+}
+.dc-wb-table-legend-bar {
+  width: calc(var(--dc-s5) * 3);
+  height: var(--dc-s2);
+  border-radius: var(--dc-r);
+  /* The colours come from the table's heat scale (set inline): they are the table's data, as the cells are. */
+  forced-color-adjust: none;
+}
+.dc-wb-table-move {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--dc-s5);
+  height: var(--dc-s5);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-muted);
+  box-shadow: var(--oc-sdk-float);
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.dc-wb-table-move[data-axis='col'] svg {
+  transform: rotate(90deg);
+}
+.dc-wb-table-move:hover,
+.dc-wb-table-move[data-moving='true'] {
+  background: var(--oc-hover);
+  color: var(--oc-elevated-fg);
+}
+.dc-wb-table-move[data-moving='true'] {
+  cursor: grabbing;
+}
+[data-dc-pointer='coarse'] .dc-wb-table-move {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+.dc-wb-table-grip {
+  position: absolute;
+  cursor: col-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.dc-wb-table-grip::after {
+  content: '';
+  position: absolute;
+  /* The target can be taller than the header row on touch; the line stays the row's height. */
+  top: var(--dc-grip-inset, 0);
+  bottom: var(--dc-grip-inset, 0);
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--oc-primary);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.dc-wb-table-grip:hover::after {
+  opacity: 1;
+}
+
+/* ---- the alt text popover ---- */
+.dc-wb-alt {
+  display: grid;
+  gap: var(--dc-s1);
+  min-width: min(280px, 80vw);
+}
+.dc-wb-alt-input {
+  width: 100%;
+  resize: vertical;
+}
+.dc-wb-alt-hint {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-tile,
+  .dc-wb-player {
+    animation: none;
+  }
+  .dc-wb-tile-fill,
+  .dc-wb-table-grip::after,
+  .dc-wb-play {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-wb-tile,
+  .dc-wb-player,
+  .dc-wb-table-options,
+  .dc-wb-table-fill,
+  .dc-wb-table-legend,
+  .dc-wb-table-move,
+  .dc-wb-play {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .dc-wb-tile-fill,
+  .dc-wb-table-grip::after {
+    background: Highlight;
+  }
+  .dc-wb-cell-input {
+    border-color: Highlight;
+  }
+  .dc-wb-player-btn[aria-pressed='true'] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  /* The cells are drawn without heat colours here, so the legend shows only its numbers. */
+  .dc-wb-table-legend-bar {
+    display: none;
+  }
+  .dc-wb-surface[data-drop='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Animated pictures playing in place: copies over the canvas's still frame, under the selection layer. */
+.dc-wb-anim-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-wb-anim {
+  position: absolute;
+  overflow: hidden;
+}
+.dc-wb-anim-img {
+  position: absolute;
+  max-width: none;
+  user-select: none;
+}
+
+/* Crop a picture: the whole picture dimmed, the part that shows lit with eight handles, and Reset, Cancel, Apply. */
+.dc-wb-dom-layer > .dc-wb-crop-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dc-wb-crop {
+  position: absolute;
+  background: var(--oc-bg);
+  outline: none;
+  pointer-events: auto;
+  touch-action: none;
+}
+.dc-wb-crop:focus-visible .dc-wb-crop-window {
+  box-shadow: 0 0 0 1px var(--oc-bg), var(--dc-ring);
+}
+.dc-wb-crop-full,
+.dc-wb-crop-inner {
+  position: absolute;
+  max-width: none;
+  user-select: none;
+  pointer-events: none;
+}
+.dc-wb-crop-full {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.35;
+}
+.dc-wb-crop-window {
+  position: absolute;
+  outline: 2px solid var(--oc-primary);
+  cursor: move;
+}
+.dc-wb-crop-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-wb-crop-handle {
+  position: absolute;
+  width: var(--dc-s3);
+  height: var(--dc-s3);
+  margin: calc(var(--dc-s3) / -2) 0 0 calc(var(--dc-s3) / -2);
+  border: 2px solid var(--oc-primary);
+  border-radius: 2px;
+  background: var(--oc-bg);
+}
+/* On touch each handle is a 44 px target around the small square it shows. */
+.dc-wb-crop-handle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.dc-wb-crop[data-touch='true'] .dc-wb-crop-handle::before {
+  /* Measured from inside the handle's 2 px border. */
+  inset: calc((var(--dc-touch) - var(--dc-s3)) / -2 - 2px);
+}
+.dc-wb-crop-handle[data-handle='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.dc-wb-crop-handle[data-handle='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.dc-wb-crop-handle[data-handle='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.dc-wb-crop-handle[data-handle='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.dc-wb-crop-handle[data-handle='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.dc-wb-crop-handle[data-handle='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.dc-wb-crop-handle[data-handle='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.dc-wb-crop-handle[data-handle='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.dc-wb-crop-bar {
+  position: absolute;
+  display: flex;
+  gap: var(--dc-s2);
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+@media (forced-colors: active) {
+  .dc-wb-crop-window {
+    outline-color: Highlight;
+  }
+  .dc-wb-crop-handle {
+    border-color: Highlight;
+    background: Canvas;
+  }
+  .dc-wb-crop-bar {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+}
+
+/* Cell colour: the swatch button beside Table options, and its box (the board's colour grid, swatch-grid.ts). */
+.dc-wb-table-fill .dc-wb-swatch {
+  width: var(--dc-s4);
+  height: var(--dc-s4);
+}
+/* Mixed: half the button's own ink, half empty, so it reads as "more than one" without a colour of its own. */
+.dc-wb-table-fill .dc-wb-swatch[data-mixed='true'] {
+  background: linear-gradient(135deg, var(--oc-fg) 0 50%, transparent 50% 100%);
+}
+.dc-wb-fill-now {
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s2) 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wb-table-legend-own {
+  color: var(--oc-muted);
+}
+.dc-wb-table-legend-own[hidden] {
+  display: none;
+}

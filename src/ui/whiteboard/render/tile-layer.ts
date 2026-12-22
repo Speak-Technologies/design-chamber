@@ -191,8 +191,13 @@ export const createTileLayer = (source: TileSource): TileLayer => {
             holes.push(coord);
           }
         }
-        if (tile) ready.push({ tile, coord });
-        else if (boxesOverlap(tileBox(level, dpr, coord), visible)) missing = true;
+        if (tile) {
+          // Mark it used before the next tile renders: a full cache could otherwise evict and close one already
+          // queued for this frame's draw, and drawing a closed bitmap throws.
+          tick += 1;
+          tile.used = tick;
+          ready.push({ tile, coord });
+        } else if (boxesOverlap(tileBox(level, dpr, coord), visible)) missing = true;
         else blank.push(coord);
       }
       // Scaled tiles are smoothed at rest; during a gesture the cheaper nearest copy holds the frame rate.

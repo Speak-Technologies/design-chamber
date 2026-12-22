@@ -18,7 +18,7 @@ screen itself is in [pages/whiteboard.md](../pages/whiteboard.md).
 | Route | State |
 |---|---|
 | Read the board, read a chunk of a large board, save changes | Built |
-| Media (upload, list, preview, copy, clean up) | Not built yet (W2) |
+| Media (upload, read, list, preview, poster, copy, clean up with Undo) | Built (W2) |
 | Templates and Board ZIP import | Not built yet (W6) |
 | Agent embeds | Not built yet (W8) |
 
@@ -40,6 +40,143 @@ item of another type answers "That item isn't a whiteboard." even if it has a `b
 - **A board from a newer Design Chamber opens read only** and cannot be saved here.
 - **One save per request.** The same save sent twice is applied once and answers the same.
 - **The linked chat** is saved with the page and canvas route (`PATCH /designs/:slug`, body `{ "sessionId": "…" }`, `null` to unlink) in `.chamber/artifact-state.json`, never in `artifact.json` and never a `design.json`. Only that one key is accepted; a rename answers "Whiteboards can't do that in this version of Design Chamber."
+
+## Pictures and videos (W2)
+Pictures and videos live in the board's `assets/` folder. The editor adds them through the service,
+never by writing a file itself.
+- **The bytes decide what a file is**, never its name or the type the browser gave. PNG, JPEG, WebP,
+  GIF, AVIF and SVG pictures; MP4 (H.264, AV1) and WebM (VP8, VP9, AV1) videos. A PNG called
+  `photo.jpg` is saved as `photo.png`; a web page called `photo.png` is refused. HEIC and HEVC are
+  refused with a sentence that says how to convert them. An SVG is only ever shown as a picture, so
+  its scripts never run.
+- **Limits:** a picture up to 20 MB and 50 megapixels (8 for an animated one), an SVG up to 5 MB, a
+  video up to 100 MB and 10 minutes. A video whose length can't be read, such as a screen recording made in
+  Chrome, is accepted up to 100 MB; its 10 minutes can't be checked. A board holds at most 800 files and
+  250 MB. The name's limit is checked before any byte is sent; the content is checked again when the
+  upload finishes.
+- **Uploads** come in chunks of about 45 KB, up to 4 at a time, and at most 4 files at once per
+  service. The file is put together in `.chamber/media-staging/` and only then moved into `assets/`.
+  Cancel deletes it straight away, even when it lands while the upload is still being opened. One
+  left behind by a stopped service is swept when the service next starts (in the background, every
+  board with a staging folder, never through a link), and an upload idle for 30 minutes is dropped
+  the next time any media route is used. Starts sent at once never open more than 4.
+- **Names never replace a file.** The user's name is kept, cleaned, with `-2`, `-3` and so on when the
+  name is taken (`Photo.png` and `photo.png` count as the same name). A name Windows keeps for a
+  device gets `-file` (`con.tar.png` and `con .tar.png` are both saved as `con-file.tar.png`), and a name over 255 bytes is
+  cut at a whole character. The same bytes already in
+  `assets/` are used again instead of being stored twice.
+- **Reads** come in pieces of at most 4 MB with the file's fingerprint, and the first piece checks
+  again what the file is. A file that changes while it is read is read again from the start.
+- **Letter case counts, on every computer.** A board that names `photo.png` when the file is `Photo.png` shows it as
+  missing on Windows and macOS too, as it would on Linux, and the check says which name to use. Restoring a
+  version also puts back the letter case its files had.
+- **Previews and posters.** With no offline browser to make previews, the editor makes them in memory.
+  A video's poster (its first frame, WebP, at most 512 KB) is made by the editor and kept in
+  `.chamber/media-previews/`, named by the video's fingerprint, so a changed video never shows an
+  old poster. A poster for a video that changed since is refused.
+- **Clean up** moves files no item shows to the designs folder's `.trash`, with Undo for 30 seconds. It
+  never moves a file an item shows, and refuses while `board.json` can't be read.
+- **Paste from another board** copies the files into this board's `assets/` by the same rules.
+- **Not tested on a real Windows machine.** Windows read-only marks on media objects and Windows device names (a name
+  such as `CON .png`, with spaces before the dot, counts as the console too) are only checked on Linux and CI.
+- **A paste of very large videos** can run past the host's 20 second request limit and show every file as missing while
+  the service keeps copying (KI-314).
+
+## Tables (W2)
+- **Paste** from Excel, Numbers, LibreOffice Calc or Google Sheets (tab-separated text), or drop a
+  CSV or TSV file. A table holds at most 200 rows, 30 columns, 5,000 cells and 1,000 characters a
+  cell; whatever is past that is left out and the editor says so. Nothing is calculated: a cell that
+  starts with `=` is text.
+- **Numbers** are read as a spreadsheet shows them: `1,234.5`, `1.234,5`, `12%`, `(40)`, `$1,000`.
+- **Heat map** on a row or a column: green to red, red to green, or one colour light to dark. Cells that
+  are not numbers are left white and counted ("3 cells aren't numbers").
+- **Copy** gives tab-separated text a spreadsheet pastes cell for cell. A cell that starts with `=`,
+  `+`, `-`, `@`, a tab or a line break gets a `'` in front, so a spreadsheet never runs it as a formula.
+- **Cell colours** come from the sticky palette (yellow, orange, pink, green, blue, purple, gray, white).
+  A coloured cell is stored as `{"text": "Done", "fill": "green"}`; clearing the colour gives the plain
+  cell back, and a number that gets a colour keeps its digits as text (it still counts as a number for
+  heat colours). The words are drawn in the ink the palette picks for that colour, as on a sticky (every
+  pair passes 4.5:1 in light and dark). A cell's own colour wins over the heat colour and the header
+  tint; in forced colours (high contrast) no cell colours are drawn. Any other `fill` is kept in the
+  file, drawn without a colour and listed as a warning naming the row and column; a `fill` that isn't
+  text is refused. Typing, Delete and a spreadsheet paste change the words and keep the colour; copied
+  text carries no colour; a table copied as a whole, moved rows and columns, Undo and the agent's-changes
+  Undo all keep it. In the editor, **Cell colour** (the swatch button beside Table options, or Cell
+  colour in that menu) colours the picked range, or every cell when the table is selected without a
+  pick, as one `cells` op (one undo step, however many cells); **No colour** takes it off and leaves
+  the plain cell, a number's digits staying as text. The colour box is the board's one colour grid
+  (`src/ui/whiteboard/chrome/swatch-grid.ts`, shared with the format row's Colour): No colour, then
+  the palette, each named in words and ringed in the secondary text colour (3:1 or more against the box in light
+  and dark, measured by the scenario), the colour now pressed with a check and a thicker ring, none pressed for a mixed
+  range, arrow keys between them, 44 px on touch. Delete empties a cell and keeps its colour. A
+  coloured cell in a heat line keeps its colour and still counts for the lowest and highest; the
+  legend names it ("C2 and C4 keep their own colour.").
+
+## Drawing, shapes and stickers (W3)
+- **One stroke, one undo step.** A drawn line is one `add` of one `stroke` item, made by the shared ink code
+  (`src/shared/board/ink/`): points are thinned and smoothed on release (the ends never move), at most 5,000 are kept, and
+  a line wider or taller than the board's item limit is refused with a sentence. The live line is painted on the
+  overlay layer from every coalesced pointer sample and held there until the board shows the saved stroke, so nothing blinks.
+- **Pressure** is used only where a pen reports a real value (not 0 and not a constant 0.5); a mouse and a finger always
+  draw at the brush width. Widths are the brush's three names, never a number.
+- **Palm rejection** is in the input layer: a finger pans while a pen is down or was seen in the last 500 ms. Finger
+  drawing is on when no pen is about (the phone's way to draw). A second finger turns a line in progress into a pinch and drops it.
+- **Section and locks:** a stroke belongs to the innermost section it starts in; a locked section (or one inside a locked
+  one) refuses it. The eraser never touches a locked stroke.
+- **Eraser** drags build one batch of `remove` ops (plus `add` ops for the pieces left after an Alt part-erase), so one Undo
+  restores everything. A pen's eraser end (`button` 5 or `buttons & 32`) hands that touch to the eraser.
+- **Highlighter** is drawn multiplied on a light board (canvas `globalCompositeOperation`), see-through on dark, with flat ends.
+- **Shapes menu** draws each tile from the same outline the board draws (`shapeGeometry`); a circle is an ellipse kept
+  square. Swapping changes only `shape` (`swapShapeOp`).
+- **Connectors** take a `route` of `straight`, `elbow` or `curved`; ends meet the shape's outline points
+  (`shapeGeometry(...).connections`, `shapeOutlineExit` for an automatic end).
+- **Toolbar:** Draw is in the row on the rail; Eraser, Shapes and Stickers come under More tools at 320 and 440 px.
+  Keys: P Draw, E Eraser; Stickers has no key (it opens its picker). 44 px targets on touch.
+- **Colours and sizes** all come from the board palette and host tokens; strokes keep their own colour in forced colours,
+  the cursor and handles use system colours.
+
+## Emoji and Connect to… (PR 6b)
+- **An emoji is an `emoji` item**, the kind the board has had since W-T0: `{ "type": "emoji", "char": "😃", x, y, w: 64, h: 64, "by": "user" }`,
+  optionally `in` a section. No new kind and no schema change, so an older build reads it as the same thing. It moves,
+  resizes, locks, groups and lands in a section like any item. `char` is one emoji (a tone and a joiner sequence included)
+  of at most 16 characters; the picker only ever offers its own list, and the placing code refuses anything else.
+- **The picker** (Insert, Emoji…) has search, nine groups, Recent and a skin tone. **Recent (24) and the tone are kept in
+  the host's own storage** (`wb-emoji:recent`, `wb-emoji:tone`), never in the board, so they never reach the file, a
+  version or the agent. Enter in the search box places the best match; pick one, Insert, Emoji…, the emoji: 3 clicks, and
+  the emoji lands in the middle of the view, selected, as one undo step. A second one at the same spot steps aside by 24.
+- **The data** is bundled: 1,923 emoji from the Unicode emoji data (names, groups) and CLDR (search words), about 87 KB in
+  `src/ui/whiteboard/emoji/emoji-data.generated.ts`, made by `scripts/gen-emoji-data.mjs` from the `emojibase-data` package
+  (MIT; the data is under the Unicode licence, https://www.unicode.org/license.txt). The package is not a dependency of
+  the extension: install it in a scratch folder, point the script at it and commit the generated file. A newer emoji
+  (Unicode release 13 on) is hidden when this computer's font can't draw it.
+- **Search is literal.** No regular expression: `.*` finds nothing. The query is cut to 60 characters first (a 100,000
+  character paste costs the same as a short word), accents, case, curly quotes and invisible direction marks are ignored,
+  the order of words does not matter, and at most 400 results are kept. The text typed never goes into the page as markup.
+  The grid is virtual: at most 200 emoji are built at once.
+- **The font rule.** Emoji are drawn with the computer's own emoji font; nothing is bundled. On the board that is the
+  canvas, in an SVG export it is a `<text>` item whose font list ends in `sans-serif`, so whoever opens the file uses their
+  own emoji font. **A computer with no colour emoji font (a headless Chrome, a bare Linux install) shows empty boxes**
+  on the board, in thumbnails and in PNG and SVG exports made on it. The picker says so ("This computer has no emoji font, so emoji may show as empty boxes here and in exports. Install one, or use the stickers instead.") when it can tell. Checks and thumbnails made on such a machine show the same boxes; this
+  is not a bug in the board, install an emoji font (Noto Color Emoji on Linux). In forced colours the picker has only been checked in headless Chrome (a real Windows High Contrast check is still to do).
+- **Connect to…** is a button in the toolbar over one selected item (not a connector or a group). It starts a pick mode: a
+  centred pill under the page tabs ("Click the item to connect to. Esc to cancel.", "Tap the item to connect to." on touch),
+  the item under the pointer outlined. A click on the target makes one `connector` from the selected item to it, with the **last connector
+  style**, both ends sliding on their items; the connector is selected and one Undo takes it away. Escape, a click on empty
+  board, Cancel, another tool, a page change, a board that turns read-only or the item going away all end the mode with nothing added.
+- **Refusals keep the mode on** and say why in plain words: the item itself, a connector, a group, an item inside a hidden
+  section, a pair already connected the same way (the other direction is a new connector). **A locked item is a fine
+  source or target**, as it is for the Connector tool: a lock keeps an item from being changed, and a new connector changes neither end.
+- **Keyboard and screen readers.** Tab, Shift+Tab and the arrows move the outline through the items in reading order (the
+  order Find walks), Enter or Space chooses, and the name of the outlined item is said. There is no text box and no list
+  to search: the owner's decision. Touch is one tap, and Cancel is 44 px.
+- **Steps:** place an emoji 3 (Insert, Emoji…, the emoji; one more to search); connect two items 3 (select the first,
+  Connect to…, click the second).
+- **On a short screen** (a window under 480 px tall and wider than tall, a phone on its side) the picker takes the
+  window's height less an 8 px margin and covers the tool bar strip: the search and the group tabs keep their height, the
+  grid gives way and shows at least two whole rows (16 whole cells at 844 x 390 and 667 x 375, 24 at 932 x 430). Other
+  popovers keep their place beside their button; the shared popover only fills the window when it is asked to (`tall`) and
+  neither side of its button has the room it needs. The More tools menu is cut to the room it has and scrolls, never past
+  the window's edge. The rest of the short layout (docked tool strip, closed message box) is in `pages/whiteboard.md`.
 
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
@@ -100,8 +237,10 @@ on screen, joiners and selectors stay: emoji and some scripts need them.)
 
 ## What an agent reads
 `dc read <board>` lists the board pages with their item counts, each page's sections with their
-member counts, whether a drawing style is pinned, the open comments with the ids they point at,
-the last check, and a reminder to use `dc board <board> outline` on a big board. It only reads.
+member counts, the pictures and videos items show (by file name and kind, and whether the file is
+still there, never the bytes), whether a drawing style is pinned, the open comments with the ids
+they point at, the last check, and a reminder to use `dc board <board> outline` on a big board. It
+only reads. The outline names each picture's or video's file and each table's size.
 
 To see a board, an agent runs `dc look <board> <target>` or `design_look` with `page:<id>`, `section:<id>`,
 `item:<id>`, `items:<id>,<id>` or `region:<page id>:<x>,<y>,<w>,<h>`. How the pictures are cut, the caps and the
@@ -164,8 +303,9 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   "Some earlier steps can't be undone because the agent changed those items."
 - **A paste is never trusted.** It is checked by the file's rules, every pasted item gets an id
   the board does not use yet, links that are not web addresses or board links are dropped, and a
-  paste that would go over 3,000 items is refused with that number. HTML on the clipboard is never
-  read.
+  paste that would go over 3,000 items is refused with that number. HTML on the clipboard is read
+  only for a spreadsheet's table, and only when files come with it (W2): a small scanner takes the words of its cells,
+  never markup, and the cells win over the picture of them (`src/ui/model/board/media/paste-plan.ts`).
 - **A full board says so.** A board holds 3,000 items and mind map topics together. Any add past
   that (a tool, Ctrl+D or Alt-drag, a paste, a new topic, Ctrl+Enter's next sticky) changes
   nothing and says "This board has 3,000 items and topics, the most a board can hold. Delete
@@ -230,7 +370,10 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   not count towards the eight drafts one open reads.
 - **A connector pasted without the item it was attached to** is left out, unless that item is on
   the page it is pasted to.
-- **Media in a paste from another board** is named for copying, which arrives with media (W2).
+- **Media in a paste from another board (W2).** A copy names each picture and video file once with its fingerprint.
+  The paste calls the media copy route first, points the items at the files it brought (a name this board already
+  uses gets a new one), and applies everything as one undo step. A file that could not come keeps a name no file of
+  this board has, so it shows as missing, never as another file, and one sentence names it.
 
 # Whiteboard: the editor (the UI side)
 
@@ -258,6 +401,15 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
 - **Every change goes through the open board.** The tools, the formatting row, the page strip, paste and the mind
   map all hand their changes to the open board, which shows them at once and saves them. A colour, size, font or
   alignment picked for the selection is also remembered for the next item made.
+- **A selected item's toolbar by keys** (`src/ui/whiteboard/editor/item-controls.ts`, rules in
+  `src/ui/model/board/item-keys.ts`): every kind of item has the same route, since Tab on the board moves the
+  selection. F6 or Alt+F10 moves focus into the toolbar (a table's own buttons first, then the formatting row) and says
+  "Picture toolbar, 3 buttons. Escape goes back to the board."; the arrows, Home, End, Tab and Shift+Tab move along it;
+  Escape, or Tab past either end, goes back to the board with the selection kept. Shift+F10 and the Menu key open a
+  table's menu and the toolbar of anything else (no other item has a menu of its own). F2 opens a picture's or video's
+  Alt text, Enter on a picture opens Crop. The formatting row keeps focus on the same button when it draws again after
+  a change. The board lists the keys in `aria-keyshortcuts`; the buttons' titles name theirs ("Alt text (F2)", "Crop
+  (double-click or Enter)").
 - **Undo and redo keys** (Ctrl or Cmd+Z, Ctrl or Cmd+Shift+Z, Ctrl+Y off a Mac) act on the board unless the user is
   typing or composing text. A key on another keyboard layout counts by where it sits.
 - **Copy, cut and paste** go through the clipboard events, with the board's own format and plain text; HTML on the
@@ -297,3 +449,177 @@ text editor, the chrome, the screen-reader mirror, the message box and Versions.
   board still pans and zooms at about 60 frames a second on a slow machine (frame p95 16.8 ms at CPU x4).
 - **The library shows the board's picture** (`.chamber/thumb.png` through the thumbnail route) on the tile, the list
   row and the rail row once the type is shipped; a board with no picture yet keeps its mark.
+- **Pictures are read lazily and let go under pressure (W2).** A picture's file is read only when it comes into view,
+  decoded at one of three sizes (512 px, 2048 px or the file itself) by how big it shows, at most 4 reads and 2 decodes
+  at once, the nearest asked first. Decoded pictures are kept within 384 MB (128 MB on a phone), the least recently
+  drawn let go first; the bytes stay in the media cache while a picture holds them. A 200-picture board pans and zooms
+  with a frame interval p95 at or under 20 ms at CPU x4, the rule the `whiteboard-media` scenario checks (about 17 ms
+  when last measured).
+- **Uploads added together are one undo step (W2),** written once none of the batch is still going; a cancelled or
+  refused file is left out. A file refused before any upload (empty, over its size cap) keeps a tile with its sentence
+  and Remove: the queue forgets finished uploads only once no tile needs them and no batch is being handed to it.
+- **A crop is a window, never a cut (W2).** `image.crop` ({x, y, w, h} from 0 to 1) is the part of the file that
+  shows and the item's box is that part on the board (`src/ui/model/board/media/crop-plan.ts`), so the picture keeps
+  its scale while the window changes. Applying writes the box and `crop` in one `set`, one undo step; the whole
+  picture again clears `crop`. The crop closes without a change if the picture moves, changes file or goes while it is
+  open.
+- **Animated pictures play only where they are seen (W2).** The canvas draws the still first frame of every picture;
+  up to 4 animated ones in view, not turned and with nothing drawn over them, get an `<img>` of their held blob URL
+  between the board's canvas and its selection layer (`src/ui/model/board/media/animated-plan.ts` picks them). The
+  copies go while the board moves or a pointer is down and come back 200 ms after it rests; under reduced motion none
+  shows. Only the playing ones hold an image, so many GIFs cost no more than four.
+- **A forgotten picture's pixels are never counted (W2).** A picture replaced or removed while it decodes closes the
+  decoded level at once, so the 384 MB budget can't shrink for good. Leaving the board cancels uploads still going and says how many.
+- **Up to 4 videos play at once (W2),** 2 on a phone, the oldest stopped for a new one; each muted until the user
+  turns the sound on, never by itself, and it pauses off screen, when the board is hidden and
+  on leaving. The player is a DOM layer placed from the camera, clipped to the board and under the chrome.
+- **A table's cell edit is one undo step (W2),** and works on top of the agent's edits: if the agent removes the
+  table while a cell is typed in, the words go to the "removed while you were editing" notice with Put it back.
+  A cell's words and its colour merge as two fields: the user colouring a cell while the agent rewrites its words
+  keeps both; both changing the colour (or both the words) shows theirs with a clash notice and Use mine; the agent
+  adding or removing rows or columns under a pending cell edit drops it with the same notice.
+- **A restore that left pictures or videos behind says so (W2):** the restore answer's `missingMedia` is put in front
+  of the restore notice in plain words.
+
+---
+
+# Whiteboard: drawing, shapes and stickers (the model, W3)
+
+The rules behind the pens, the eraser, the shape menu, curved connectors and stickers. They are plain functions with
+no screen: the tools in `src/ui/whiteboard/tools/` call them. Code: `src/shared/board/ink/` (pens, eraser, ops),
+`src/shared/board/scene/shapes.ts` (the shape menu and geometry) and `src/shared/board/stickers.ts`.
+
+## What it does
+- **Five brushes.** Pen (fine and even), marker (broad and flat), crayon (a little grain), brush (the line follows
+  pressure) and highlighter (see-through, drawn under other ink). Each has thin, medium and thick widths.
+- **Pressure only where the pen reports it.** A mouse or a finger draws at the brush's normal width. A pen that
+  reports pressure makes the line thinner when it presses lightly (never thinner than the brush's floor, a share of
+  its width) and thicker when it presses hard. The marker and the highlighter ignore pressure.
+- **Smoothing on release.** When the pen lifts, the stroke is thinned and its corners are rounded off. The line never
+  moves further than a small bound (about half a screen pixel at the zoom it was drawn at, up to a third of the line's
+  width), and the first and last point stay exactly where the pen started and stopped. A tap becomes a dot.
+- **A stroke never outgrows the board's limit.** However long the drag, a saved stroke keeps at most 5,000 points. A
+  stroke more than 200,000 units across is not saved (the file would refuse it).
+- **The eraser takes whole strokes.** Every stroke the eraser's path touched is removed in one step, so one Undo
+  brings them all back. It only ever names strokes: stickies, shapes, connectors, pictures and everything else are
+  left alone, and so is a locked stroke. Erasing part of a stroke (Alt) cuts it where the eraser passed.
+- **The highlighter** multiplies with what is under it on a light board and draws plainly, a little stronger, on a
+  dark one. It is always drawn beneath the other brushes' strokes.
+- **The shape menu.** The shapes of the spec: basic (rectangle, rounded, circle, ellipse, pill, diamond, triangle,
+  hexagon, parallelogram, star), flowchart (terminator, process, decision, data, document, multiple documents, database,
+  queue, manual input, delay, off-page link), ideas (cloud, speech bubble, callout, arrows, person, book) and a few
+  more. Every shape knows its outline, the box its text sits in, and where a connector meets the middle of each side.
+  Swapping one shape for another changes only `shape`, so text, colours and connectors stay.
+- **Strokes look the same everywhere.** The scene draws a stroke as its brush says (width, opacity, flat or round
+  ends, a filled outline for a pen that reported pressure), in the board's light or dark colour, with highlighters under
+  the other strokes. The board view, thumbnails, exports and `dc look` all read the same scene. The highlighter's
+  multiply blend is carried on the drawing (`blend: 'multiply'`); a picture file (SVG) shows it as a see-through wash.
+- **Connectors meet the shape's outline.** A line to a pill, cloud, triangle, star, person or any other shape ends on
+  the drawn edge, not at the corner of its box. Move or resize the shape and the end follows the new edge. A line
+  from a shape to itself or between two ends in one place is still a line of two points.
+- **Curved connectors** are one smooth curve from side to side. They keep their shape when both ends move together
+  and follow the end that moves. A click on a connector counts when it is within a few pixels of the line, curved
+  or not.
+- **Stickers** are drawn from plain paths inside Design Chamber: thumbs up, heart, star, check, cross, question mark,
+  fire, four hand-drawn arrows and the labels Yes, No and Later. They need no file, no network and no emoji font, so
+  they look the same on every computer. A sticker name this build doesn't know shows as a placeholder.
+
+## Rules it enforces
+- **The board file is untrusted.** Every function here returns a plain answer (nothing, a no-op or an empty list) for
+  numbers that are not numbers, huge numbers, missing fields or a stroke that is not a stroke. None of them throws.
+- **Drawing goes through the normal ops.** A new stroke is one `add`, an erase is one `remove` per stroke, a restyle is
+  one `set` per stroke, so validation, the item cap, merge with the agent and Undo are the board's own.
+- **The eraser, the highlighter order and the style are checked in one place.** A colour that is not a palette name
+  or `#rrggbb`, an unknown brush or a width out of range never reaches the file.
+
+## Edge cases
+- A stroke drawn over a section belongs to that section.
+- A pen that reports 0 or 0.5 for every point is treated as having no pressure.
+- A very long drag is sampled before it is thinned, so a runaway pen cannot stall the page: simplifying and smoothing a
+  5,000-point stroke takes about 5 ms.
+
+# Whiteboard: finding, links and board pages (the model, W5)
+
+The rules behind Find and Replace, links between things on a board, and nested board pages. They are plain functions
+with no screen: the find bar, the page menu and the link picker call them. Code: `src/shared/board/find.ts`,
+`links.ts` and `pages.ts`.
+
+## What it does
+- **Find** looks at the words in stickies, text, shapes, mind-map topics, table cells, connector labels, section titles
+  and picture descriptions, on one board page or on all of them. It ignores capital letters and accents ("cafe" finds
+  "Café", "ÉCOLE" finds "école"). **Match case** keeps capitals and still ignores accents. **Whole word** wants a
+  non-letter, non-digit on both sides.
+- **Order** is reading order: board pages in menu order (a page, then the pages inside it), and on a page each section
+  followed by what it holds, top to bottom and then left to right. Items with no place yet come last. What a hidden
+  section holds is left out, because it is not on screen.
+- **Results** carry the item, the board page, which words (text, title, label, description, table cell or mind-map
+  topic) and where in them, so the screen can draw the highlight and zoom to it. Next and Previous wrap around. A search
+  returns at most 500 matches and says when there are more.
+- **Replace all** swaps every match in one step (one Undo). Locked items, and anything in a locked section or group, are
+  skipped and counted, and so are `@` page chips (their words are the page's name) and text that would get too long.
+  **Replace** on one match changes only that match. Bold, italic and links on the words stay as they were.
+- **Links.** An item, a piece of text or an `@` chip can point at a board page, an item, a section or a web address. A
+  link is found by its id every time, so renaming a page or retitling a section changes nothing, and moving an item to
+  another page is followed. A deleted page or item makes the link read "This page was deleted." or "This item was
+  deleted." instead of failing, and Undo brings the link back. Following a link is one step: it never follows the
+  target's own links, so two things that link to each other are fine.
+- **Go to** answers the board page, the item (or the mind map and topic), and the hidden section to open first, so the
+  jump shows what it points at.
+- **Board pages** nest up to three levels and a board holds up to 50. The model gives the menu order, the trail of names
+  above a page ("Plan › Q3 › Risks"), how many items sit on a page, and the changes: add (last in its parent), move
+  inside another page or back to the top, move up, down, first or last among its siblings, delete (never the last page;
+  pages inside move to the top). **Move items to another page** takes a section with everything in it and the
+  connectors between the things that move, leaves locked items where they are and says how many, and is one Undo.
+
+## Rules it enforces
+- **Plain text only.** The search words are never read as a pattern. A search with a line break finds nothing, and a
+  replacement with a line break is refused ("A replacement can't contain a line break.").
+- **The board file is untrusted.** Every function answers a plain value for missing pages, items that are not objects,
+  parents that loop, mentions of nothing and text of the wrong shape. None throws, and none reads without a cap (the
+  text a search reads and the links collected are both bounded).
+- **Everything goes through the normal ops** (`set`, `topic-set`, `cells`, `page-add`, `page-move`, `page-remove`,
+  `move-to-page`), so validation, the merge with the agent and Undo are the board's own.
+- **Only safe links count.** `#page:`, `#item:` and `http(s)` addresses; `javascript:`, `data:`, `file:` and the rest
+  stay plain text.
+
+## Edge cases
+- A page that is its own ancestor (a hand-edited file) is read as a top-level page; the same page is cut every time.
+- A section that is hidden still matches on its own title.
+- A match always includes the accent marks that follow it, so a highlight never cuts an accent off its letter.
+- Searching 3,000 items takes about 5 ms.
+
+# Whiteboard: arranging and the minimap (the UI side, W5)
+
+What Arrange and the minimap do and the rules they keep. Screen walk-through: `documentation/pages/whiteboard.md`
+("Organising a board"). Code: `src/ui/model/board/align.ts`, `tidy.ts` and `minimap-model.ts` (pure),
+`src/ui/whiteboard/arrange.ts` and `minimap.ts` (the screens), mounted by `src/ui/whiteboard/organise.ts`.
+
+## What it does
+- **Arrange** (align left, centre, right, top, middle, bottom; distribute across and down; Tidy up) works on the
+  selection and writes one list of `set` operations, so one choice is one Undo step.
+- The **minimap** shows the page's items as small boxes and a frame for the view; a click or drag moves the camera.
+
+## Rules it enforces
+- A locked item, or a locked item inside a moved section, refuses every Arrange entry with one sentence; nothing moves.
+- Connectors and pen strokes are never moved by Arrange. Attached connectors follow their items.
+- A section moves with everything in it; a member selected with its section is not moved twice.
+- An item moved out of its section leaves it, and one moved into a section joins it, the same as dragging.
+- Distribute needs three items, Align two. Tidy up needs two items, or one section that holds two or more.
+- Not offered when the board is read only. The slide to the new places is only a picture: the board already has
+  the final places, and anything else that changes the page (the agent, an Undo) ends the slide where it is.
+- The minimap never draws while the camera moves (only its frame moves); the items are drawn again when the page or
+  the selection changes. Its colours come from the host theme, and it follows a theme switch.
+
+## Edge cases
+- Items already in line: nothing is written and the sentence says "Already lined up. Nothing moved."
+- A rotated item lines up by the box around it.
+- A mind map alone is told to use its own Tidy up.
+- A page of more than 600 items, or more than 160 moving items, skips the slide.
+- Not available: copying a link to an item on another board, and duplicating a board page. No screen exists for either.
+
+## Not built yet
+These four are planned for Phase 5 and are not in this branch, so nothing here should be read as if they were:
+- Quick create from an edge handle (drag from a side of an item to make the next one).
+- Shape recognition, off by default: a rough rectangle, circle, triangle or arrow drawn with the pen turns into the clean shape.
+- A pen width slider (the pen has its set widths).
+- Strokes that join into one drawing (every stroke is its own item).

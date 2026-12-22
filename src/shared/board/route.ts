@@ -16,7 +16,7 @@
 import { BOARD_COORD_MAX, BOARD_SECTION_DEPTH_MAX } from '../limits.ts';
 import { isObject, own } from './parse.ts';
 import { frameOf, rotatedBounds, type ConnectorRoute } from './scene/build.ts';
-import { ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, type Box, type Point } from './scene/shapes.ts';
+import { hasCustomOutline, ROUNDED_RADIUS_MAX, ROUNDED_RADIUS_SHARE, shapeOutlineExit, shapeSidePoint, type Box, type Point } from './scene/shapes.ts';
 import type { BoardItem, BoardPage } from './schema.ts';
 import { createGridIndex } from './spatial.ts';
 
@@ -89,6 +89,11 @@ export const outlineExit = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape
   const dx = toward.x - c.x;
   const dy = toward.y - c.y;
   if (dx === 0 && dy === 0) return c;
+  // Every other shape this build draws (pill, cloud, triangle, star, person, ...): the line meets its drawn outline.
+  if (hasCustomOutline(item.shape)) {
+    const hit = shapeOutlineExit(item.shape, item, toward);
+    if (hit !== null) return hit;
+  }
   const hw = item.w / 2;
   const hh = item.h / 2;
   let s: number;
@@ -115,9 +120,13 @@ export const outlineExit = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape
   return p;
 };
 
-/** The point at `at` (0..1) along a side, moved in to the outline for an ellipse or a diamond. */
+/** The point at `at` (0..1) along a side, moved in to the outline (an ellipse, a diamond, or any other shape's drawn outline). */
 export const sideAnchor = (item: Pick<RouteItem, 'x' | 'y' | 'w' | 'h' | 'shape'>, side: Side, at: number): Point => {
   const t = Math.min(1, Math.max(0, Number.isFinite(at) ? at : 0.5));
+  if (hasCustomOutline(item.shape)) {
+    const hit = shapeSidePoint(item.shape, item, side, t);
+    if (hit !== null) return hit;
+  }
   const c = centre(item);
   const horizontal = side === 'top' || side === 'bottom';
   const u = t * 2 - 1;
@@ -483,7 +492,10 @@ export const routeConnector = (connector: BoardItem, items: ReadonlyMap<string, 
   const [a, b] = settle(readEnd(own(connector, 'from'), items, hint.from), readEnd(own(connector, 'to'), items, hint.to));
   const kind = own(connector, 'route');
   const route = kind === 'elbow' ? elbow(a, b, items, obstacles, limits) : kind === 'curved' ? curved(a, b) : straight(a, b);
-  return { points: route.points.map((p) => ({ x: clampCoord(p.x), y: clampCoord(p.y) })), curved: route.curved };
+  const points = route.points.map((p) => ({ x: clampCoord(p.x), y: clampCoord(p.y) }));
+  // Both ends at one point (a shape joined to itself, an end dragged onto the other): still a line of two points.
+  if (points.length === 1) points.push({ ...(points[0] as Point) });
+  return { points, curved: route.curved };
 };
 
 /** The scene builder's `route` hook for one page: items indexed once, obstacles found through the grid index. */
