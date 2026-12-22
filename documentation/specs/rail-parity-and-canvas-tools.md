@@ -74,7 +74,7 @@ the page, because they already use the desktop layout.
 | 25 | Whiteboard: minimap off by default, tools behind **More tools** | Minimap as row 9. More tools stays, holding every tool the page has | `toolbarPlan` already does this at 360 and 440 px |
 | 26 | Whiteboard drawers are full sheets | Docked drawer, as row 16 | |
 | 27 | Data: one column; Sources, Present, Read aloud, Export in ⋯ | **Keep** one column (charts need the width). Check every page action is in ⋯ | |
-| 28 | Present: the bar never hides and there is no full screen | The bar hides as on the page. Full screen is asked for with `requestFullscreen`; if the host refuses, the button is off with "Open the full-screen page to present full screen." | |
+| 28 | Present: the bar never hides and there is no full screen | The bar hides as on the page. Full screen is asked for with `requestFullscreen`; if the host refuses, the button is off with "Full screen isn’t available in this panel." | |
 | 29 | Library: filters, folders and picking several differ by layout | Every action of the page's list must be reachable: folders, tags, pick several, sort, New | Behind the Filters button and the row's ⋯ |
 
 R1 to R4 each start by listing the page's actions for their area in a test (`test/ui/surface-parity.test.ts`, new). It fails when an

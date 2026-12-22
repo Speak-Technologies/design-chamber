@@ -507,6 +507,8 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     if (event.target instanceof Element && event.target.closest('.dc-pop, .dc-editor')) return;
     // So does the open size list: its arrows, Enter and Esc are its own.
     if (event.target instanceof Element && event.target.closest('[role="listbox"]')) return;
+    // So do the ⋯ and Pins menus, which in full screen are mounted inside Present.
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     if (event.isComposing || isEditable(event.target)) return;
     // A focused bar button takes Space and Enter as a press, like any button.
     if ((event.key === ' ' || event.key === 'Enter') && event.target instanceof Element && event.target.closest('button, [role="button"], [role="combobox"]')) return;

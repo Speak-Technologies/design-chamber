@@ -188,7 +188,7 @@ test('row 28: the Present bar hides in the rail as on the page, never on a phone
 });
 
 test('row 28: full screen is off with the way out when the host refuses, and only in the rail of a computer or tablet', () => {
-  assert.equal(RAIL_FULLSCREEN_OFF, 'Open the full-screen page to present full screen.');
+  assert.equal(RAIL_FULLSCREEN_OFF, 'Full screen isn’t available in this panel.');
   assert.equal(fullscreenOffReason({ surface: 'rail', phone: false, allowed: false }), RAIL_FULLSCREEN_OFF);
   assert.equal(fullscreenOffReason({ surface: 'rail', phone: false, allowed: true }), null);
   assert.equal(fullscreenOffReason({ surface: 'rail', phone: true, allowed: false }), null);

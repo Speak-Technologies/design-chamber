@@ -133,6 +133,36 @@ export const run = async (helpers) => {
     await p.click('.dc-mode button', { text: 'Edit' });
     await p.settle(300);
 
+    // An untouched wall fits what a drawer leaves of it, and is as it was when the drawer closes. A zoom of your own stays.
+    const scale = () => p.guest('return Number(/scale\\(([\\d.]+)\\)/.exec(doc.querySelector(".dc-wall-world").style.transform)?.[1] ?? 0)');
+    const hidden = () => p.guest('const stage = doc.querySelector(".dc-stage").getBoundingClientRect(); return [...doc.querySelectorAll(".dc-board[data-board]")].filter((n) => n.getBoundingClientRect().bottom > stage.bottom + 1).length');
+    const fit = async () => {
+      await p.guest('doc.querySelector(".dc-wall").focus()');
+      await p.key('!', { code: 'Digit1', shift: true });
+      await p.settle(600);
+    };
+    const openDrawer = async () => {
+      await p.click('.dc-versions-btn');
+      await p.settle(700);
+    };
+    const closeDrawer = async () => {
+      await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+      await p.settle(700);
+    };
+    await fit();
+    const fitted = await scale();
+    await openDrawer();
+    check((await hidden()) === 0, `${tag}: an untouched wall fits above an open drawer (${await hidden()} boards cut off)`);
+    await closeDrawer();
+    check(Math.abs((await scale()) - fitted) < 0.0005, `${tag}: closing it gives the zoom back (${fitted}, then ${await scale()})`);
+    await p.click('.dc-toolbar [aria-label="Zoom in"]');
+    await p.settle(500);
+    const chosen = await scale();
+    await openDrawer();
+    await closeDrawer();
+    check(chosen !== fitted && Math.abs((await scale()) - chosen) < 0.0005, `${tag}: a zoom of your own is kept through a drawer (${chosen}, then ${await scale()})`);
+    await fit();
+
     // The drawer docks under the wall.
     await p.click('.dc-versions-btn');
     await p.settle(700);
@@ -161,6 +191,18 @@ export const run = async (helpers) => {
     await p.settle(600);
     check((await t.box('.dc-dock')) === null, `${tag}: closed`);
     check((await t.focused()) === 'Versions', `${tag}: focus is back on Versions (${await t.focused()})`);
+
+    // The list loads again after the drawer opens: the focus stays in it, so Escape works with no other press.
+    const inDrawer = () => p.guest('return !!doc.querySelector(".dc-dock .dc-sheet-panel")?.contains(doc.activeElement)');
+    for (const [name, button] of [['Comments', '.dc-comments-chip'], ['Versions', '.dc-versions-btn']]) {
+      await p.click(button);
+      await p.settle(1200);
+      check(await inDrawer(), `${tag}: ${name} keeps the focus in the drawer (${await t.focused()})`);
+      await p.key('Escape');
+      await p.settle(600);
+      check((await t.box('.dc-dock')) === null, `${tag}: Escape closes ${name} at once`);
+      check(await p.guest(`return doc.activeElement === doc.querySelector(${q(button)})`), `${tag}: and focus is back on its button (${await t.focused()})`);
+    }
 
     for (const [name, press] of [
       ['comments', () => p.click('.dc-comments-chip')],

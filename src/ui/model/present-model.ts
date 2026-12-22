@@ -189,7 +189,7 @@ export const foldsPins = (surface: PresentSurface, width: number): boolean => su
 export const barHides = (input: { phone: boolean; idle: boolean; focusInside: boolean; menuOpen: boolean; cardOpen: boolean; armed: boolean; hovered: boolean }): boolean =>
   !input.phone && input.idle && !input.focusInside && !input.menuOpen && !input.cardOpen && !input.armed && !input.hovered;
 
-export const RAIL_FULLSCREEN_OFF = 'Open the full-screen page to present full screen.';
+export const RAIL_FULLSCREEN_OFF = 'Full screen isn’t available in this panel.';
 
 /** Why Full screen is offered off in the rail (the host's frame refuses it); null: not the rail's case, offer it as usual. */
 export const fullscreenOffReason = (input: { surface: PresentSurface; phone: boolean; allowed: boolean }): string | null =>

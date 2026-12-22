@@ -5,7 +5,7 @@
 
 const BOARD = 'window.frames[0].__dcFake.whiteboards';
 const DATA = 'window.frames[0].__dcFake.data';
-const OFF = 'Open the full-screen page to present full screen.';
+const OFF = 'Full screen isn’t available in this panel.';
 const RAIL = [
   [320, 'dark'],
   [320, 'light'],
@@ -79,6 +79,14 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     check((await map(p)) === null, `${tag}: the button hides it`);
     await p.key('M', { code: 'KeyM', ctrl: true, shift: true, focus: '.dc-wb-minimap-toggle' });
     check((await map(p)) !== null, `${tag}: Ctrl+Shift+M shows it again`);
+
+    // Escape works straight after Comments opens: the list loading again does not drop the focus.
+    await p.click('.dc-toolbar-compact [aria-label^="Comments"]');
+    await p.settle(1200);
+    check(await p.guest('return !!doc.querySelector(".dc-wb-frame .dc-dock .dc-sheet-panel")?.contains(doc.activeElement)'), `${tag}: Comments keeps the focus in the drawer`);
+    await p.key('Escape');
+    await checkSoon(() => p.guest('return doc.querySelector(".dc-wb-frame .dc-dock").hidden'), `${tag}: and Escape closes it at once`);
+    await p.settle(600);
 
     // Comments dock under the board, which stays live above.
     await p.click('.dc-toolbar-compact [aria-label^="Comments"]');

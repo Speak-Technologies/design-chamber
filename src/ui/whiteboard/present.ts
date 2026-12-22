@@ -380,8 +380,8 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     runKey(action);
   };
   const swallow = (event: Event): void => {
-    // A long list of controls still scrolls with a wheel.
-    if (event.type === 'wheel' && event.target instanceof Node && dock.contains(event.target)) return;
+    // A long list of controls still scrolls with a wheel, and so does a menu (in full screen it is inside the board's frame).
+    if (event.type === 'wheel' && event.target instanceof Element && (dock.contains(event.target) || event.target.closest('[role="menu"]'))) return;
     event.preventDefault();
     event.stopPropagation();
   };

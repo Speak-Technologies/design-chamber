@@ -186,6 +186,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
 
   const quietFit = (): boolean => {
     if (userMoved) return false;
+    // The callers fit in the same task that docks, resizes or closes a drawer: the resize observer has not run yet.
+    const rect = ctx.surfaceRect();
+    if (rect.width > 0 && rect.height > 0) ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
     camera = fitView();
     return true;
   };

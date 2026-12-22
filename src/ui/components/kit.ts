@@ -260,7 +260,9 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
     }
   });
 
-  document.body.append(popup);
+  // Full screen paints only the full-screen element: a menu opened from inside it goes in it.
+  const full = anchor.ownerDocument.fullscreenElement;
+  (full?.contains(anchor) ? full : document.body).append(popup);
   const rect = anchor.getBoundingClientRect();
   popup.style.minWidth = `${Math.max(176, Math.round(rect.width))}px`;
   popup.style.left = `${Math.round(rect.left)}px`;
@@ -511,6 +513,15 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
       returnFocus.addEventListener('keydown', onEscape);
       scope.add(() => returnFocus.removeEventListener('keydown', onEscape));
     }
+    // A drawer that draws itself again (its list loading) takes the focused control with it, and focus falls to the body,
+    // out of Escape's reach: the panel takes it.
+    let focused: Element | null = null;
+    panel.addEventListener('focusin', (event) => void (focused = event.target instanceof Element ? event.target : null));
+    const redrawn = new MutationObserver(() => {
+      if (focused !== null && !focused.isConnected && document.activeElement === document.body) panel.focus({ preventScroll: true });
+    });
+    redrawn.observe(panel, { childList: true, subtree: true });
+    scope.add(() => redrawn.disconnect());
   } else {
     const entry: ModalEntry = { panel, dismiss };
     modalStack.push(entry);
