@@ -2501,13 +2501,3 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** moving the button changes where people look for the map's menu
 **Fix prompt:**
 > In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).
-
-### KI-584: The selection ring stays put when a screen scrolls inside its frame
-🟣 Minor · found 2026-12-22 (borrowed features) · `src/ui/wall/pick-layer.ts` (`ring`) · owner: ui-ux-developer
-**What:** a ring drawn without a comment box (a part picked from the Layers panel or a check marker, or kept by the Properties panel) is placed once, from the screen's scroll at that moment. It does not follow when the page inside the frame scrolls.
-**Who:** end user on a canvas or page design taller than its screen · **Seen:** visible
-**Happens:** a part is picked that way and the screen is then scrolled · edge case · **Effect:** the ring sits over the wrong place until something else is selected
-**Why not fixed now:** older than this work, and the comment box's ring already follows
-**Fix prompt:**
-> In `src/ui/wall/pick-layer.ts`, remember the pick that `ring` shows and place its box again (`rectToBox`) whenever that board's scroll changes (the same signal `onMoved` listeners get); stop when `ring(null)` is called, the ring is hidden or the board's frame loads again. Add a case to `test/ui/visual/scenarios/canvas-check-markers.mjs`: pick from a marker on a screen that scrolls, scroll the frame, and expect the ring to stay on its part. Run `npm run typecheck`, `npm run build`, `npm test` and that scenario.
-

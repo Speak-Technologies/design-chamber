@@ -32,6 +32,10 @@ export type PickLayer = {
   box: (pick: WallPick) => Rect;
   /** Outline the picked element (the selection ring) or hide it. */
   ring: (pick: WallPick | null) => void;
+  /** The screen scrolled inside its frame: the ring `ring` put there goes with its part. */
+  followRing: (board: Board) => void;
+  /** The board's frame loaded again: the ringed box was the old document's, so it is not followed any more. */
+  settleRing: (board: Board) => void;
   onPick: (listener: (pick: WallPick) => void) => () => void;
   /** The camera or a frame's scroll moved: anything anchored to an element box must follow. */
   onMoved: (listener: () => void) => () => void;
@@ -55,7 +59,7 @@ export const createPickLayer = (ctx: WallContext, deps: PickDeps): PickLayer => 
   const moved = createListeners();
   const pending = new Set<Pending>();
   let seq = 0;
-  let ringed: Board | null = null;
+  let ringed: { board: Board; rect: Rect | null } | null = null;
 
   // The screen the board shows, not the one it was laid out for: the edit must write the file the user is looking at.
   const screenOf = (board: Board): string | null => board.screenId;
@@ -111,19 +115,25 @@ export const createPickLayer = (ctx: WallContext, deps: PickDeps): PickLayer => 
     },
     box,
     ring: (pick) => {
-      if (ringed) ringed.selected.hidden = true;
+      if (ringed) ringed.board.selected.hidden = true;
       ringed = null;
       if (!pick) return;
       rectToBox(pick.board, pick.board.selected, pick.element.rect);
       pick.board.selected.hidden = false;
-      ringed = pick.board;
+      ringed = { board: pick.board, rect: pick.element.rect };
+    },
+    followRing: (board) => {
+      if (ringed?.board === board && ringed.rect !== null && !board.selected.hidden) rectToBox(board, board.selected, ringed.rect);
+    },
+    settleRing: (board) => {
+      if (ringed?.board === board) ringed = { board, rect: null };
     },
     onPick: picks.add,
     onMoved: moved.add,
     notifyMoved: () => moved.emit(),
     dispose: () => {
       for (const entry of [...pending]) entry.finish(null, null);
-      if (ringed) ringed.selected.hidden = true;
+      if (ringed) ringed.board.selected.hidden = true;
     },
   };
 };

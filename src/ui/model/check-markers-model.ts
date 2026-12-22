@@ -126,12 +126,15 @@ const clearOf = (centre: Point, area: { w: number; h: number }, obstacles: reado
 
 type Candidate = { marker: Marker; at: Point; direction: Point | null; distance: number };
 
+/** Close enough to be in each other's way. */
+const near = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y) < MARKER_GAP;
+
 /** Worst first, then nearest: each joins the first group within reach, which stays where its first one is. */
 const merge = (candidates: Candidate[]): Candidate[][] => {
   candidates.sort((a, b) => rank(a.marker.severity) - rank(b.marker.severity) || a.distance - b.distance || a.at.y - b.at.y || a.at.x - b.at.x);
   const groups: Candidate[][] = [];
   for (const candidate of candidates) {
-    const group = groups.find(([lead]) => lead !== undefined && Math.hypot(lead.at.x - candidate.at.x, lead.at.y - candidate.at.y) < MARKER_GAP);
+    const group = groups.find(([lead]) => lead !== undefined && near(lead.at, candidate.at));
     if (group === undefined) groups.push([candidate]);
     else group.push(candidate);
   }
@@ -165,6 +168,20 @@ export const placeMarkers = (markers: readonly Marker[], camera: { x: number; y:
     const at = { x: centre.x + direction.x * reach, y: centre.y + direction.y * reach };
     pinned.push({ marker, at: clearOf(at, area, obstacles), direction, distance });
   }
+  // An edge pin moves clear of the markers on screen; with no room to, it joins the one it would have covered.
+  const onScreen = merge(shown);
+  const taken = onScreen.map((group) => {
+    const { at } = group[0] as Candidate; // a group is made with its first member
+    return { x: at.x - half, y: at.y - half, w: MARKER_SIZE, h: MARKER_SIZE };
+  });
+  const under = (at: Point): Candidate[] | undefined => onScreen.find(([lead]) => lead !== undefined && near(lead.at, at));
+  const loose: Candidate[] = [];
+  for (const pin of pinned) {
+    const at = under(pin.at) === undefined ? pin.at : clearOf(pin.at, area, [...obstacles, ...taken]);
+    const host = under(at);
+    if (host === undefined) loose.push({ ...pin, at });
+    else host.push(pin);
+  }
   const placedOf = (group: Candidate[], edge: boolean): Placed => {
     const lead = group[0] as Candidate; // a group is made with its first member
     const findings = group.flatMap((one) => one.marker.findings).sort((a, b) => rank(a.severity) - rank(b.severity));
@@ -173,7 +190,7 @@ export const placeMarkers = (markers: readonly Marker[], camera: { x: number; y:
       x: Math.round(lead.at.x),
       y: Math.round(lead.at.y),
       count: findings.length,
-      severity: lead.marker.severity,
+      severity: group.some((one) => one.marker.severity === 'error') ? 'error' : 'warning',
       edge,
       direction: lead.direction,
       findings,
@@ -181,7 +198,7 @@ export const placeMarkers = (markers: readonly Marker[], camera: { x: number; y:
     };
   };
   const first = (placed: Placed): number => Math.min(...placed.targets.map((one) => one.order));
-  return [...merge(shown).map((group) => placedOf(group, false)), ...merge(pinned).map((group) => placedOf(group, true))].sort((a, b) => first(a) - first(b) || a.y - b.y || a.x - b.x);
+  return [...onScreen.map((group) => placedOf(group, false)), ...merge(loose).map((group) => placedOf(group, true))].sort((a, b) => first(a) - first(b) || a.y - b.y || a.x - b.x);
 };
 
 export const severityWords = (findings: readonly CheckFinding[]): string => {
