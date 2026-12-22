@@ -76,6 +76,17 @@ describe('planTokenUse: what it never changes', () => {
     assert.equal(plan.text, page(css(`var(${TOKEN})`), `<p style="color:var(${TOKEN})">x</p>`));
   });
 
+  for (const [first, second] of [['background', 'background-color'], ['background-color', 'background'], ['background-image', 'background'], ['border', 'border-color'], ['border-color', 'border'], ['border-top', 'border-color'], ['border-top-color', 'border-top'], ['border', 'border-left'], ['border-block', 'border-top'], ['outline', 'outline-color'], ['text-decoration-color', 'text-decoration']]) {
+    never(`${second} after ${first}`, `b { ${first}: red; ${second}: #1f6feb; }`);
+  }
+
+  test('a property that only shares a name with an earlier one still changes', () => {
+    for (const [first, second] of [['border-radius', 'border'], ['border', 'border-radius'], ['border-collapse', 'border-color'], ['border-top', 'border-bottom'], ['border-style', 'border-color'], ['stroke-width', 'stroke'], ['color-scheme', 'color'], ['outline-offset', 'outline'], ['border', 'background']]) {
+      const css = (c: string): string => `b { ${first}: 0; ${second}: 1px solid ${c}; }`;
+      assert.equal(planned(page(css(HEX))).text, page(css(`var(${TOKEN})`)), `${second} after ${first}`);
+    }
+  });
+
   never('an attribute holding &', 'b { margin: 0; }', '<p style="color: #1f6feb; content: &quot;x&quot;">a</p>');
   never('an attribute that cannot be read', 'b { margin: 0; }', '<p style="color: #1f6feb; width: calc(1px">a</p><p style="color: #1f6feb } x">a</p>');
   never('a script, other attributes, text and html comments', 'b { margin: 0; }', '<script>const c = "color: #1f6feb"; el.innerHTML = \'<p style="color:#1f6feb">\';</script><a href="#1f6feb" data-c="#1f6feb">#1f6feb</a><font color="#1f6feb">x</font><!-- <p style="color:#1f6feb"> -->');
@@ -107,7 +118,7 @@ describe('planTokenUse: refusals', () => {
   test('hostile text stays linear', () => {
     const started = performance.now();
     const n = 200_000;
-    for (const text of ['url(', 'rgb(', 'var(', '/*', `${TOKEN}/*`, '#1', '--', '<p style="', `<p style='rgb(`, 'a{', '"']) {
+    for (const text of ['a:b;', 'border-a:b;', 'background-a:b;', 'url(', 'rgb(', 'var(', '/*', `${TOKEN}/*`, '#1', '--', '<p style="', `<p style='rgb(`, 'a{', '"']) {
       const hostile = text.repeat(Math.floor(n / text.length));
       for (const source of [page(hostile), page('', hostile), page('', `<p style="${hostile.replaceAll('"', '')}">`)]) planTokenUse(source, HEX, TOKEN, ['body > p:nth-of-type(1)']);
       setsToken(hostile, TOKEN);

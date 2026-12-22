@@ -21,13 +21,37 @@ const SHEETS_MAX = 1_000;
 const isAlwaysOn = (media: string | null): boolean => ['', 'all', 'screen'].includes((media ?? '').trim().toLowerCase());
 
 type Import = { at: number; rel: string; plain: boolean };
+type Imports = { found: Import[]; /** Its blocks and comments all end inside it, so the sheet that imports it goes on as written. */ closed: boolean };
 
-/** The design files a stylesheet imports, as the bundler finds them (none inside a comment or a string). `plain`: without a condition or a layer. */
-const importsOf = (css: string, folder: string, root: string): Import[] => {
-  const out: Import[] = [];
+/** The design files a stylesheet imports, as the bundler finds them (none inside a comment or a string). `plain`: not in a block, without a condition or a layer. */
+const importsOf = (css: string, folder: string, root: string): Imports => {
+  const found: Import[] = [];
   const inert = cssInertSpans(css);
   const pattern = new RegExp(IMPORT_RE.source, IMPORT_RE.flags);
   let span = 0;
+  // Braces outside comments and strings, read once as the imports come in order.
+  let depth = 0;
+  let stray = false;
+  let readTo = 0;
+  let readSpan = 0;
+  const readUntil = (end: number): void => {
+    while (readTo < end) {
+      const [from, to] = inert[readSpan] ?? [css.length, css.length];
+      for (; readTo < Math.min(from, end); readTo += 1) {
+        const char = css.charAt(readTo);
+        if (char === '\\') readTo += 1;
+        else if (char === '{') depth += 1;
+        else if (char === '}') {
+          depth -= 1;
+          if (depth < 0) stray = true;
+        }
+      }
+      if (readTo >= from && readTo < end) {
+        readTo = Math.max(readTo, to);
+        readSpan += 1;
+      }
+    }
+  };
   for (let match = pattern.exec(css); match !== null; match = pattern.exec(css)) {
     while (span < inert.length && (inert[span]?.[1] ?? 0) <= match.index) span += 1;
     const around = inert[span];
@@ -36,9 +60,13 @@ const importsOf = (css: string, folder: string, root: string): Import[] => {
       continue;
     }
     const ref = classifyRef(match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? '', folder, root);
-    if (ref.kind === 'local') out.push({ at: match.index, rel: ref.rel, plain: (match[6] ?? '').trim() === '' });
+    readUntil(match.index);
+    if (ref.kind === 'local') found.push({ at: match.index, rel: ref.rel, plain: depth === 0 && !stray && (match[6] ?? '').trim() === '' });
   }
-  return out;
+  readUntil(css.length);
+  const last = inert.at(-1);
+  const openComment = last !== undefined && last[1] === css.length && css.startsWith('/*', last[0]) && (last[1] - last[0] < 4 || !css.endsWith('*/'));
+  return { found, closed: depth === 0 && !stray && !openComment };
 };
 
 const folderOf = (rel: string): string => {
@@ -70,7 +98,7 @@ const directSheets = (html: string, folder: string, root: string): string[] | nu
     found.push({ at: element.startTag[0], rel: ref.rel });
   }
   for (const [from, to] of cssRegionsOf(html, 'html', tree)) {
-    const imports = importsOf(html.slice(from, to), folder, root);
+    const imports = importsOf(html.slice(from, to), folder, root).found;
     if (imports.length === 0) continue;
     if (!isAlwaysOn(attrsOf(styleAt.get(from) ?? -1)('media')) || imports.some((one) => !one.plain)) return null;
     for (const one of imports) found.push({ at: from + one.at, rel: one.rel });
@@ -80,7 +108,7 @@ const directSheets = (html: string, folder: string, root: string): string[] | nu
 
 /** Every stylesheet of the screen in the order it applies, each import before the sheet that imports it. Null when one applies only sometimes, or there are too many. */
 const sheetsInOrder = (direct: readonly string[], texts: ReadonlyMap<string, string>, root: string): string[] | null => {
-  const importsIn = new Map<string, Import[]>();
+  const importsIn = new Map<string, Imports>();
   const order: string[] = [];
   let visits = 0;
   const visit = (rel: string, stack: readonly string[]): boolean => {
@@ -90,7 +118,7 @@ const sheetsInOrder = (direct: readonly string[], texts: ReadonlyMap<string, str
     if (css === undefined || stack.includes(rel)) return true;
     const imports = importsIn.get(rel) ?? importsOf(css, folderOf(rel), root);
     importsIn.set(rel, imports);
-    if (imports.some((one) => !one.plain) || !imports.every((one) => visit(one.rel, [...stack, rel]))) return false;
+    if ((stack.length > 0 && !imports.closed) || imports.found.some((one) => !one.plain) || !imports.found.every((one) => visit(one.rel, [...stack, rel]))) return false;
     order.push(rel);
     return true;
   };

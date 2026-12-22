@@ -6,7 +6,8 @@
 // `style` attributes. What never is: a selector, a comment, a string, `url()`, a custom property's definition, the inside of
 // `var()`, an at-rule's prelude or descriptors, a rule holding other rules, an attribute holding `&`, a script, a template,
 // a locked part. A declaration the browser drops today (an escape hack, a missing `;`, an old vendor value) is left too:
-// `var()` would make it count, and then the screen would look different. So is a property's second declaration in one rule.
+// `var()` would make it count, and then the screen would look different. So is a property declared again in
+// one rule, also as its shorthand or longhand.
 //
 // The result is read again before it is answered: the same elements and rules, and the same colours except the ones
 // replaced. Only `var(<token>)` is ever inserted. The text is the agent's, so every scan is linear.
@@ -34,6 +35,43 @@ type Found = { from: number; to: number; key: string };
 const COLOUR_TEXT_MAX = 66;
 const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const OLD_VENDOR_VALUE = /(?:^|[^\w-])-(?:moz|ms|o)-/i;
+
+/** `border`, a side of it, a part of it (`-color`), or both; never `border-radius`, `-collapse` or `-spacing`, which `border` leaves alone. */
+const BORDER = /^border(?:-(top|right|bottom|left|(?:block|inline)(?:-(?:start|end))?))?(?:-(color|style|width|image(?:-(?:source|slice|width|outset|repeat))?))?$/;
+const PHYSICAL_SIDE = /^(?:top|right|bottom|left)$/;
+/** The other shorthands that hold a colour, with their longhands. */
+const LONGHAND = /^(background|outline|text-decoration|text-emphasis|column-rule|mask|-webkit-text-stroke)-(?!offset$|blend-mode$)./;
+
+/** Whether two border properties set something in common (`border-top` and `border-color` do, `border-top` and `border-left` don't). */
+const bordersOverlap = (a: RegExpExecArray, b: RegExpExecArray): boolean => {
+  const [, sideA, partA] = a;
+  const [, sideB, partB] = b;
+  const parts = partA === undefined || partB === undefined || partA === partB || partA === 'image' && partB.startsWith('image-') || partB === 'image' && partA.startsWith('image-');
+  // A logical side (`inline-start`) is some physical one, which depends on the writing direction.
+  return parts && (sideA === undefined || sideB === undefined || sideA === sideB || !PHYSICAL_SIDE.test(sideA) || !PHYSICAL_SIDE.test(sideB));
+};
+
+/** Notes each property a list declares; answers whether it, its shorthand or one of its longhands was declared before. */
+const createDeclared = (): ((name: string) => boolean) => {
+  const seen = new Set<string>();
+  /** Few: `BORDER` matches a fixed list of names. */
+  const borders = new Map<string, RegExpExecArray>();
+  return (name) => {
+    let before = seen.has(name) || seen.has(`${name}-*`);
+    seen.add(name);
+    const shorthand = LONGHAND.exec(name)?.[1];
+    if (shorthand !== undefined) {
+      before ||= seen.has(shorthand);
+      seen.add(`${shorthand}-*`);
+    }
+    const border = BORDER.exec(name);
+    if (border !== null) {
+      before ||= [...borders.values()].some((one) => bordersOverlap(one, border));
+      borders.set(name, border);
+    }
+    return before;
+  };
+};
 
 const isNameChar = (code: number): boolean =>
   (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code === 0x2d || code === 0x5f || code >= 0x80;
@@ -89,7 +127,7 @@ const closingParen = (text: string, open: number, to: number): number => {
 const coloursIn = (text: string, from: number, to: number): Found[] | null => {
   const out: Found[] = [];
   let mine: Found[] = [];
-  const declared = new Set<string>();
+  const wasDeclared = createDeclared();
   let nameFrom = from;
   let colon = -1;
   let skip = false;
@@ -98,9 +136,8 @@ const coloursIn = (text: string, from: number, to: number): Found[] | null => {
     if (colon !== -1) {
       const name = text.slice(nameFrom, colon).replace(/\/\*[\s\S]*?\*\//g, ' ').trim().toLowerCase();
       // Declared before in this list: a browser that can't read this value uses the earlier one, and with `var()` it would not.
-      const first = !declared.has(name);
-      declared.add(name);
-      if (first && !skip && !name.startsWith('--') && CSS_PROPERTY_PATTERN.test(name) && !OLD_VENDOR_VALUE.test(text.slice(colon + 1, at))) for (const one of mine) out.push(one);
+      const again = wasDeclared(name);
+      if (!again && !skip && !name.startsWith('--') && CSS_PROPERTY_PATTERN.test(name) && !OLD_VENDOR_VALUE.test(text.slice(colon + 1, at))) for (const one of mine) out.push(one);
     }
     mine = [];
     nameFrom = at + 1;

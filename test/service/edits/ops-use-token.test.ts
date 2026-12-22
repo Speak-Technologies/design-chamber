@@ -131,6 +131,9 @@ describe('op use-token', () => {
     'a style block for print that imports it': { files: { [HOME_REL]: screen(HEX, { links: '<style media="print">@import "../tokens.css";</style>' }) } },
     'a print import of a sheet that imports it': { files: { [HOME_REL]: screen(HEX, { links: '<style>@import "../app.css";</style>' }), 'app.css': '@import "more.css" print;', 'more.css': '@import "tokens.css";' } },
     "the system's file imported again after the override": { files: { 'system/tokens.css': ':root { --brand-500: #ff0000; }', 'app.css': '@import "system/tokens.css";', [HOME_REL]: screen(HEX, { links: `<link rel="stylesheet" href="../system/tokens.css">${LINK}<link rel="stylesheet" href="../app.css">` }) } },
+    'an import inside a block': { files: { [HOME_REL]: screen(HEX, { links: '<link rel="stylesheet" href="../app.css">' }), 'app.css': '@media print {\n@import "tokens.css";\n}' } },
+    'an imported sheet that leaves a block open': { files: { [HOME_REL]: screen(HEX, { links: '<link rel="stylesheet" href="../app.css">' }), 'app.css': '@import "open.css";\n@import "tokens.css";', 'open.css': '@media print { .x { margin: 0; }' } },
+    'an imported sheet that leaves a comment open': { files: { [HOME_REL]: screen(HEX, { links: '<link rel="stylesheet" href="../app.css">' }), 'app.css': '@import "open.css";\n@import "tokens.css";', 'open.css': '.x { margin: 0; } /* open' } },
     'a token the screen redefines': { files: { [HOME_REL]: screen(HEX, { css: '.card { --brand-500: red; }' }) } },
     'a token another stylesheet redefines': { files: { [HOME_REL]: screen(HEX, { links: `${LINK}<link rel="stylesheet" href="../app.css">` }), 'app.css': '.card { --brand-500: red; }' } },
     'a token a script sets': { files: { [HOME_REL]: screen(HEX, { body: '<script src="../app.js"></script>' }), 'app.js': 'el.style.setProperty("--brand-500", "red")' } },
@@ -157,6 +160,12 @@ describe('op use-token', () => {
       const one = await setup(t, { 'app.css': '@import url("tokens.css");', [HOME_REL]: screen(HEX, { links: block }) });
       assert.equal((await use(one)).edit.label, 'Used --brand-500 in 4 places in Home.', block);
     }
+  });
+
+  test('braces in a comment or a string open no block, and a closed block before an import is no block around it', async (t) => {
+    const app = '/* { */ .x::after { content: "{"; } @charset "{";\n@import "more.css";\n@import "tokens.css";';
+    const rig = await setup(t, { [HOME_REL]: screen(HEX, { links: '<link rel="stylesheet" href="../app.css">' }), 'app.css': app, 'more.css': '.y::before { content: "}{{"; } /* { */' });
+    assert.equal((await use(rig)).edit.label, 'Used --brand-500 in 4 places in Home.');
   });
 
   test("the design's own override is accepted when its file comes after the system's", async (t) => {
