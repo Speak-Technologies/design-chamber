@@ -48,9 +48,11 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
   const wall = await wallBox();
   const moved = await boards();
   const inside = (x, y) => moved.some((b) => x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4);
+  // Empty means the wall itself is on top there: not a board, and not something floating over the wall such as the minimap.
+  const bareWall = (x, y) => p.guest(`const n = doc.elementFromPoint(${x}, ${y}); return !!n && !!n.closest('.dc-wall') && !n.closest('.dc-board, .dc-label, .dc-note, .dc-pin, .dc-minimap, button')`);
   let empty = null;
-  for (const cand of [[wall.x + wall.w - 15, wall.y + wall.h - 15], [wall.x + wall.w - 15, wall.y + 30], [wall.x + 15, wall.y + wall.h - 15]]) {
-    if (!inside(cand[0], cand[1])) { empty = cand; break; }
+  for (const cand of [[wall.x + wall.w - 15, wall.y + wall.h - 15], [wall.x + wall.w - 15, wall.y + 30], [wall.x + 15, wall.y + wall.h - 15], [wall.x + 15, wall.y + wall.h / 2], [wall.x + wall.w / 2, wall.y + wall.h - 15]]) {
+    if (!inside(cand[0], cand[1]) && (await bareWall(cand[0], cand[1]))) { empty = cand; break; }
   }
   check(empty !== null, `${tag}: found an empty wall point`);
   if (empty) {
