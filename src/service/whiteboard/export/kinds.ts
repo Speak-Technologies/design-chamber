@@ -7,7 +7,8 @@
 // - PNG and PDF: the board's scene as an SVG in a page Design Chamber wrote, drawn by the offline browser exactly as
 //   Phase 3's pictures are (`renderItems`, `TRUSTED_DOCUMENT_CSP`: no script, no network). The board's pictures are
 //   served to it from memory. Chrome missing refuses them with Phase 3's sentence.
-// - SVG: the same writer straight to a file, no browser: pictures and fonts inside it, no script, no link out.
+// - SVG: the same writer straight to a file: pictures and fonts inside it, no script, no link out. A browser is only
+//   needed for a board with SVG pictures, which go in as drawn PNGs (`svg-pictures.ts`).
 // - ZIP: `board-zip.ts`.
 //
 // Every document is checked by `assertTrustedBoardDocument` before it is drawn or saved. Titles are agent text: they are
@@ -44,7 +45,8 @@ import { assertTrustedBoardDocument } from '../render.ts';
 import { boardZipSources, BOARD_FILE_LINK } from './board-zip.ts';
 import { commentsOnSheets, markersOf, type SheetComments } from './comments.ts';
 import { liveBoardFiles, versionBoardFiles, type BoardFiles } from './files.ts';
-import { leftOutNotes, loadPictures, misnamedCount, picturesOf, type LoadedPictures } from './pictures.ts';
+import { leftOutNotes, loadPictures, misnamedCount, picturesOf, type DrawSvgPictures, type LoadedPictures } from './pictures.ts';
+import { svgPictureDrawer } from './svg-pictures.ts';
 import { fitScale, sheetCount, sheetsOf, snapshotsOf, withSnapshots, type Sheet } from './sheets.ts';
 
 /** The kinds built here; `board-import` stays refused. */
@@ -170,17 +172,15 @@ const entryNames = (sheets: readonly Sheet[], suffix: string): string[] => {
 type Drawing = { loaded: LoadedBoard; sheets: Sheet[]; pictures: LoadedPictures; fonts: Map<string, string>; notes: string[]; background: string | null };
 
 /** The board read again now (it may have changed while the job waited), its sheets built and their pictures loaded. */
-const draw = async (deps: BoardExportKindsDeps, slug: string, version: string | undefined, options: BoardExportOptions, job: JobRun, how: { bySection: boolean; as: 'served' | 'inline' }): Promise<Drawing> => {
+const draw = async (deps: BoardExportKindsDeps, slug: string, version: string | undefined, options: BoardExportOptions, job: JobRun, how: { bySection: boolean; as: 'served' } | { bySection: boolean; as: 'inline'; drawSvg: (dir: string) => DrawSvgPictures }): Promise<Drawing> => {
   const loaded = await loadBoard(deps.ctx, slug, version);
   stopIfAborted(job);
   const look = options.theme === 'dark' ? darkLook : lightLook;
   const built = sheetsOf(loaded.board, options.what, look, { bySection: how.bySection });
   requireItems(loaded.board, options.what);
-  const wanted = picturesOf(built.map((sheet) => sheet.scene));
   const snapshots = snapshotsOf(loaded.board);
-  const drawnIds = new Set(built.flatMap((sheet) => sheet.scene.items.map((node) => node.id)));
-  for (const [id, rel] of snapshots) if (drawnIds.has(id) && !wanted.some((one) => one.rel === rel)) wanted.push({ rel, kind: 'snapshot', uses: 1 });
-  const pictures = await loadPictures(loaded.files, wanted, { as: how.as, bytesMax: how.as === 'served' ? BOARD_MEDIA_BYTES_MAX : SVG_PICTURES_BYTES_MAX, stop: () => stopIfAborted(job) });
+  const wanted = picturesOf(built.map((sheet) => sheet.scene), snapshots);
+  const pictures = await loadPictures(loaded.files, wanted, { as: how.as, bytesMax: how.as === 'served' ? BOARD_MEDIA_BYTES_MAX : SVG_PICTURES_BYTES_MAX, stop: () => stopIfAborted(job), ...(how.as === 'inline' ? { drawSvg: how.drawSvg(loaded.dir) } : {}) });
   pictures.leftOut.missing += misnamedCount(loaded.board, built);
   const { fonts, missing } = await loadFonts(deps.fontsDir);
   const background = options.background === 'none' ? null : options.background === 'white' ? WHITE : look.background;
@@ -409,17 +409,19 @@ export const svgFileBytes = (svg: string): Buffer => {
 };
 
 const runSvg = async (deps: BoardExportKindsDeps, slug: string, version: string | undefined, options: BoardExportOptions, job: JobRun): Promise<JobOutcome> => {
-  // The pictures of every sheet together stay within one file's cap, so a ZIP of pages is bounded too.
-  const drawing = await draw(deps, slug, version, options, job, { bySection: false, as: 'inline' });
-  const { loaded, sheets, pictures, fonts, notes, background } = drawing;
   const delivery = await deps.openDelivery();
   try {
+    const svgNotes: string[] = [];
+    // The pictures of every sheet together stay within one file's cap, so a ZIP of pages is bounded too.
+    const drawing = await draw(deps, slug, version, options, job, { bySection: false, as: 'inline', drawSvg: (dir) => svgPictureDrawer({ deps, job, delivery, dir, options, notes: svgNotes }) });
+    const { loaded, sheets, pictures, fonts, notes, background } = drawing;
+    notes.push(...svgNotes);
     const files: string[] = [];
     let total = 0;
     for (const [index, sheet] of sheets.entries()) {
       stopIfAborted(job);
       job.progress(index, sheets.length, `Exporting ${index + 1} of ${sheets.length} ${sheets.length === 1 ? 'file' : 'files'}`);
-      const svg = sceneToSvg(sheet.scene, pictures.assets, fonts, { region: sheet.region, scale: options.scale ?? 1, background, svgPictures: true });
+      const svg = sceneToSvg(sheet.scene, pictures.assets, fonts, { region: sheet.region, scale: options.scale ?? 1, background });
       const bytes = svgFileBytes(svg);
       total += bytes.length;
       if (total > EXPORT_FILE_BYTES_MAX) throw new PictureTooLarge('bytes');

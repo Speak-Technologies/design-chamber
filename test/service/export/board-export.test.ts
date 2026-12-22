@@ -23,6 +23,7 @@ import { ensureArtifactVersions } from '../../../src/service/versions.ts';
 import { BOARD_FILE_LINK, BOARD_ZIP_TOO_BIG, BOARD_ZIP_TOO_MANY } from '../../../src/service/whiteboard/export/board-zip.ts';
 import { BOARD_NOT_WRITTEN_SENTENCE, BOARD_UNREADABLE_SENTENCE, svgFileBytes } from '../../../src/service/whiteboard/export/kinds.ts';
 import { UNTRUSTED_DOCUMENT_MESSAGE } from '../../../src/service/whiteboard/render.ts';
+import { SVG_NEEDS_BROWSER } from '../../../src/service/whiteboard/export/svg-pictures.ts';
 import { GONE } from '../../../src/service/whiteboard/export/sheets.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
@@ -74,7 +75,7 @@ const rig = async (t: TestContext, options: { board?: unknown; browser?: boolean
       seen.push({ file: art.file, html: loaded.html, trusted: loaded.trusted === true, width, height, transparent: art.transparent === true, resources: [...(deps.resources?.keys() ?? [])] });
       if (options.hold !== undefined) await options.hold;
       const page: InspectPage = {
-        evaluate: async () => height,
+        evaluate: async (expression) => (expression.includes('naturalWidth') ? !loaded.html.includes('/picture/2"') : height),
         scrollTo: async () => undefined,
         capture: async (clip) => solidPng(Math.round((clip.width ?? width) * (clip.scale ?? 1)), Math.round(clip.height * (clip.scale ?? 1)), [10, 120, 200]),
         save: async () => '',
@@ -437,4 +438,22 @@ test('an empty page: alone it is refused, among others it is fine, and a board e
   }
   assert.equal(view.state, 'failed');
   assert.ok(JSON.stringify(view).includes(BOARD_NOT_WRITTEN_SENTENCE), JSON.stringify(view));
+});
+
+test('SVG pictures in an SVG file: drawn PNGs, never SVG; one that fails, or no browser at all, is a grey box the notice counts', async (t) => {
+  const item = (id: string, x: number) => ({ id, type: 'image', x, y: 0, w: 100, h: 50, src: `assets/${id}.svg` });
+  const board = { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: [item('a', 0), item('b', 200)] }] };
+  for (const browser of [true, false]) {
+    const r = await rig(t, { board, browser });
+    for (const id of ['a', 'b']) await r.tmp.write(`${SLUG}/assets/${id}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" id="${id}"><script>alert(1)</script></svg>`);
+    const job = await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE, { scale: 2 }) });
+    assert.equal(job.state, 'done', JSON.stringify(job));
+    const text = await readFile(path.join(r.out, 'ideas.svg'), 'utf8');
+    assertInert(text);
+    assert.doesNotMatch(text, /svg\+xml|PHN2Zy/);
+    assert.equal(text.match(/data:image\/png;base64,/g)?.length ?? 0, browser ? 1 : 0);
+    assert.deepEqual(r.seen.map((one) => [one.width, one.height, one.trusted, one.transparent]), browser ? [[400, 200, true, true], [400, 200, true, true]] : []);
+    assert.deepEqual(job.result?.notes, browser ? ["1 SVG picture couldn't be drawn, so it shows as a grey box."] : ["2 SVG pictures couldn't be drawn, so they show as a grey box.", SVG_NEEDS_BROWSER]);
+    assert.deepEqual(await r.made(), ['ideas.svg']);
+  }
 });

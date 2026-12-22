@@ -12,9 +12,8 @@ import type { ScenePrim } from '../../../src/shared/board/scene/build.ts';
 import type { BoardFile, BoardItem } from '../../../src/shared/board/schema.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { liveBoardFiles } from '../../../src/service/whiteboard/export/files.ts';
-import { isInertSvg } from '../../../src/service/whiteboard/export/inert-svg.ts';
 import { leftOutNotes, loadPictures, picturesOf } from '../../../src/service/whiteboard/export/pictures.ts';
-import { fitScale, GONE, sheetCount, sheetsOf } from '../../../src/service/whiteboard/export/sheets.ts';
+import { fitScale, GONE, sheetCount, sheetsOf, snapshotsOf } from '../../../src/service/whiteboard/export/sheets.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { solidPng } from '../export/pptx-fixtures.ts';
 import { sha256 } from './board-fixtures.ts';
@@ -96,45 +95,6 @@ test('a hard link is taken only when every name of the file is the board\'s own'
 
 const svg = (inner: string, open = ''): Buffer => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"${open}>${inner}</svg>`);
 
-test('isInertSvg: a plain picture passes; anything that runs, loads or could hide either is refused', () => {
-  for (const ok of [
-    svg('<rect width="10" height="10" fill="#f00"/>'),
-    svg('<defs><linearGradient id="g"><stop offset="0"/></linearGradient></defs><rect fill="url(#g)" width="5" height="5"/><use href="#g"/><use xlink:href="#g"/>'),
-    svg('<style>.a{fill:url("#g")}</style><image href="data:image/png;base64,AAAA"/>'),
-    svg('<text>onions = good</text>'),
-  ]) assert.equal(isInertSvg(ok), true, ok.toString());
-  for (const bad of [
-    svg('<script>alert(1)</script>'),
-    svg('<svg:script xmlns:svg="http://www.w3.org/2000/svg">alert(1)</svg:script>'),
-    svg('', ' onload="alert(1)"'),
-    svg('<rect\nonclick=alert(1) />'),
-    svg('<rect x="1"onclick="alert(1)"/>'),
-    svg('<foreignObject><p>hi</p></foreignObject>'),
-    svg('<a href="https://evil.example"><rect/></a>'),
-    svg('<a xlink:href=\'javascript:alert(1)\'><rect/></a>'),
-    svg('<image href="https://evil.example/x.png"/>'),
-    svg('<image href="file:///etc/passwd"/>'),
-    svg('<image href="data:image/svg+xml;base64,AAAA"/>'),
-    svg('<use href="other.svg#x"/>'),
-    svg('<rect fill="url(https://evil.example/x)"/>'),
-    svg('<rect style="fill:url(&quot;https://evil.example&quot;)"/>'),
-    svg('<style>@import "https://evil.example/a.css";</style>'),
-    svg('<style>.a{background:\\75rl(https://evil.example)}</style>'),
-    svg('<style>.a{background:u&#114;l(https://evil.example)}</style>'),
-    svg('<a h&#114;ef="x"/><image href="&#104;ttps://evil.example"/>'),
-    svg('<set attributeName="href" to="javascript:alert(1)"/>'),
-    svg('<animate attributeName="xlink:href" values="https://evil.example"/>'),
-    svg('<style>@&#92;import &quot;x&quot;;</style>'),
-    svg('<x:p xmlns:x="http://www.w3.org/1999&#x2f;xhtml"/>'),
-    svg('<g xml:base="https://evil.example/"><use href="#x"/></g>'),
-    svg('<style>.a{fill:src("https://evil.example/x")}</style>'),
-    svg('<style>.a{fill:image-set("https://evil.example/x" 1x)}</style>'),
-    Buffer.from('<!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg"/>'),
-    Buffer.from('<?xml-stylesheet href="https://evil.example/a.css"?><svg xmlns="http://www.w3.org/2000/svg"/>'),
-    Buffer.from('\ufeff<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>', 'utf16le'),
-  ]) assert.equal(isInertSvg(bad), false, bad.toString());
-});
-
 const boardOf = (items: BoardItem[], more: Partial<BoardFile['pages'][number]> = {}): BoardFile => ({ schema: 'design-chamber/board@1', pages: [{ id: 'pg_1', title: 'One', items, ...more }] }) as BoardFile;
 const picture = (id: string, src: string, x = 0): BoardItem => ({ id, type: 'image', x, y: 0, w: 100, h: 100, src }) as BoardItem;
 
@@ -149,9 +109,11 @@ test('pictures are told by their bytes, capped together, and counted once per pl
   assert.deepEqual(wanted.map((one) => [one.rel, one.uses]), [['assets/a.png', 2], ['assets/fake.png', 1], ['assets/evil.svg', 1]]);
   const load = (as: 'served' | 'inline', bytesMax: number) => loadPictures(files, wanted, { as, bytesMax, stop: () => undefined });
   const inline = await load('inline', 10_000);
+  // Nobody to draw it: an SVG picture is left out and counted, never put in as it is.
+  assert.equal(inline.assets.has('assets/evil.svg'), false);
   assert.match(inline.assets.get('assets/a.png') ?? '', /^data:image\/png;base64,/);
-  assert.deepEqual(inline.leftOut, { missing: 1, tooMuch: 0, unsafe: 1, noPoster: 0 });
-  assert.equal(leftOutNotes(inline.leftOut).length, 2);
+  assert.deepEqual(inline.leftOut, { missing: 1, tooMuch: 0, undrawn: 1, noPoster: 0 });
+  assert.deepEqual(leftOutNotes(inline.leftOut), ["1 picture or video couldn't be read, so it shows as a grey box. Run Check to see which.", "1 SVG picture couldn't be drawn, so it shows as a grey box."]);
   // One copy fits, two do not: the SVG file writes it twice, the browser is served it once.
   assert.equal((await load('inline', png.length * 2 - 1)).leftOut.tooMuch, 1);
   const served = await load('served', 10_000);
@@ -216,42 +178,25 @@ test('fitScale keeps every picture within the caps, for any shape', () => {
   assert.deepEqual(fitScale({ w: 100, h: 50 }, 2, caps), { scale: 2, width: 200, height: 100 });
 });
 
-// ---- QA (qa-tester): each of these made a request in Chrome when the picture was opened on its own ----
-
-for (const [name, body] of [
-  ['a CSS escape in @import', '<style>@\\import "http://127.0.0.1:9/a";</style>'],
-  ['a CSS escape in url()', '<style>rect{fill:u\\rl(http://127.0.0.1:9/a)}</style>'],
-  ['an XHTML video poster', '<h:video xmlns:h="http://www.w3.org/1999/xhtml" poster="http://127.0.0.1:9/a"/>'],
-  ['an XHTML srcset', '<h:img xmlns:h="http://www.w3.org/1999/xhtml" srcset="http://127.0.0.1:9/a 1x"/>'],
-  ['an XHTML refresh', '<h:meta xmlns:h="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=http://127.0.0.1:9/a"/>'],
-] as const) test(`QA: isInertSvg refuses ${name}`, () => {
-  assert.equal(isInertSvg(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">${body}<rect width="9" height="9"/></svg>`)), false);
-});
-
-// ---- QA round 2: each of these made a request (or ran its script) in Chrome when the picture was opened on its own ----
-
-const LOADS = 'http://127.0.0.1:9/a';
-for (const [name, body] of [
-  ['@import split by CDATA', `<style>@im<![CDATA[port "${LOADS}";]]></style>`],
-  ['@import split at the end of CDATA', `<style><![CDATA[@im]]>port "${LOADS}";</style>`],
-  ['@import split by a comment', `<style>@im<!-- -->port "${LOADS}";</style>`],
-  ['@import split by a processing instruction', `<style>@im<?x y?>port "${LOADS}";</style>`],
-  ['@import split by an element', `<style>@im<g/>port "${LOADS}";</style>`],
-  ['url() split by a comment', `<style>rect{fill:u<!-- -->rl(${LOADS}#a)}</style>`],
-  ['a link with a prefix outside ASCII', `<image xmlns:é="http://www.w3.org/1999/xlink" width="9" height="9" é:href="${LOADS}"/>`],
-  ['a script with a prefix outside ASCII', `<é:script xmlns:é="http://www.w3.org/2000/svg">fetch("${LOADS}")</é:script>`],
-  ['an animated link with a prefix outside ASCII', `<image xmlns:é="http://www.w3.org/1999/xlink" width="9" height="9"><set attributeName="é:href" to="${LOADS}"/></image>`],
-  ['a link hidden behind a harmless one in another value', `<image width="9" height="9" class=" href='#" href="${LOADS}" id=''/>`],
-  ['a url() hidden behind a harmless one in a comment', `<style>/*url(#*/rect{fill:url(${LOADS}#a)}</style>`],
-] as const) test(`QA: isInertSvg refuses ${name}`, () => {
-  assert.equal(isInertSvg(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">${body}<rect width="9" height="9"/></svg>`)), false);
-});
-
-test('QA: isInertSvg takes ordinary pictures (Illustrator, CorelDRAW, Inkscape and Figma shapes)', () => {
-  for (const inner of [
-    '<style type="text/css">.st0{fill:#fff}.st1{fill:url(#g)}</style><path class="st0" d="M0 0h9"/>',
-    '<defs><style type="text/css"><![CDATA[ .fil0 {fill:#E31E24} ]]></style></defs><path class="fil0" d="M0 0h9"/>',
-    '<!-- Created with Inkscape --><metadata><r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></metadata><style id="s"></style><g/>',
-    '<g clip-path="url(#c)"><use xlink:href="#p"/></g><image xlink:href="data:image/png;base64,iVBORw0KGgo="/>',
-  ]) assert.equal(isInertSvg(Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${inner}</svg>`)), true, inner);
+test('an SVG picture for an SVG file goes to the drawer at its largest size, and only its PNG comes back', async (t) => {
+  const { dir, files } = await folder(t);
+  await writeFile(path.join(dir, 'assets', 'v.svg'), svg('<rect width="10" height="10"/>'));
+  await writeFile(path.join(dir, 'assets', 'shot.svg'), svg('<circle r="4"/>'));
+  const half = { ...picture('b', 'assets/v.svg', 200), w: 300, h: 60, crop: { x: 0, y: 0, w: 0.5, h: 1 } } as BoardItem;
+  const board = boardOf([picture('a', 'assets/v.svg'), half, { id: 'e', type: 'embed', x: 0, y: 300, w: 320, h: 200, src: 'embeds/x/index.html', snapshot: 'assets/shot.svg' } as BoardItem]);
+  const sheets = sheetsOf(board, { scope: 'pages' }, lightLook, { bySection: false });
+  const wanted = picturesOf(sheets.map((sheet) => sheet.scene), snapshotsOf(board));
+  assert.deepEqual(wanted.map(({ rel, kind, uses, size }) => [rel, kind, uses, size.w, size.h]), [['assets/v.svg', 'image', 2, 600, 100], ['assets/shot.svg', 'snapshot', 1, 320, 200]]);
+  const png = solidPng(4, 4, [1, 2, 3]);
+  const asked: string[] = [];
+  const load = (bytesMax: number) => loadPictures(files, wanted, { as: 'inline', bytesMax, stop: () => undefined, drawSvg: async (pictures) => {
+    asked.push(...pictures.map((one) => one.rel));
+    return new Map([['assets/v.svg', async () => png]]);
+  } });
+  const out = await load(10_000);
+  assert.deepEqual(asked, ['assets/v.svg', 'assets/shot.svg']);
+  assert.deepEqual([...out.assets], [['assets/v.svg', `data:image/png;base64,${png.toString('base64')}`]]);
+  // The embed's own picture not drawn: it keeps its labelled box, so nothing is counted.
+  assert.equal(out.leftOut.undrawn, 0);
+  assert.equal((await load(png.length * 2 - 1)).leftOut.tooMuch, 1, 'the drawn PNG counts once per place');
 });
