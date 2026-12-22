@@ -1,0 +1,50 @@
+/* Files on the design system page: the bar over the list stays in sight while something is picked (Phase 4 PR 5 fixes). Host
+   tokens only. This file's name sorts after system-files.css on purpose: the bar's layout there is replaced here. */
+
+/* ================================================================ Files: the bar stays in sight while something is picked */
+/* In a list of hundreds the bar is far above the row being ticked. While anything is picked it sticks to the top of the
+   scroll box (it is in the flow, so nothing moves when it sticks), opaque so rows don't show through, and a row that the
+   keyboard or a screen reader brings into view stops under it, not behind it. */
+/* The bar is two rows at every width, so ticking the first file (when "Pick files to move them to the trash." gives way to
+   "1 file picked") never changes its height and the rows under the finger stay where they are: the count on the first, Clear
+   and the Move button on the second. */
+.dc-fv-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-fv-bar > .dc-spacer {
+  display: none;
+}
+.dc-fv-bar > .dc-fv-allbox {
+  grid-column: 1;
+  grid-row: 1;
+}
+.dc-fv-bar > .dc-fv-picked {
+  grid-column: 2 / -1;
+  grid-row: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-fv-bar > .dc-fv-clear {
+  grid-column: 3;
+  grid-row: 2;
+}
+.dc-fv-bar > .dc-fv-trash {
+  grid-column: 4;
+  grid-row: 2;
+}
+.dc-fv-bar:not([data-count='0']) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-color: var(--oc-border);
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+}
+.dc-fv-row {
+  scroll-margin-top: calc(var(--dc-touch) + var(--dc-s4));
+}

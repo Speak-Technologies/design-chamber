@@ -20,11 +20,9 @@ export { pickViewport, planDirections, rowViewports, type DirectionPlan, type Di
 // way); these names stay here so every importer keeps working.
 export {
   DIRECTION_HEAD_ROOM,
-  DIRECTION_HEAD_ROOM_RAIL,
   DIRECTION_LINE_ROOM,
   headRoomFor,
   PAUSED_LINE_ROOM,
-  PAUSED_LINE_ROOM_RAIL,
   spaceGroupRows,
   wallRows,
   type SpacedLayout,

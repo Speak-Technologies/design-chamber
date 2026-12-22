@@ -36,7 +36,7 @@ window.__log = [];
 addEventListener('message', (e) => { if (e.data && 'log' in e.data) window.__log.push(e.data.log); });
 </script></body></html>`;
 
-type Video = { controls: string | null; paused: boolean; at: number };
+type Video = { controls: string | null; paused: boolean; muted: boolean; at: number };
 type Answer = { test: string; id: number; videos: Record<string, Video>; count: number; withControls: number; longest: number };
 type Entry = { frame?: string; key?: string; design?: Answer | string };
 
@@ -330,7 +330,7 @@ test("video e2e: a comment's tag has the controls the design wrote, never ours",
   });
 });
 
-test('video e2e: a frame sent to Edit stops what the user started, written controls too, and leaves a moving background', { timeout: 90_000 }, async (t) => {
+test('video e2e: a frame sent to Edit stops what the user started and whatever has sound, and leaves a muted background', { timeout: 90_000 }, async (t) => {
   await withStage(t, async (stage) => {
     await stage.load('plain', 'present');
     await stage.until('controls', (answer) => answer.videos.plain?.controls === '');
@@ -340,9 +340,14 @@ test('video e2e: a frame sent to Edit stops what the user started, written contr
     await stage.click(44, 180);
     await stage.click(384, 180);
     await stage.until('both play', (answer) => ['plain', 'written', 'hero', 'bg'].every((id) => answer.videos[id]?.paused === false));
+    // Two the user never started with a player, each given its sound afterwards: one the design's script started, and a
+    // background whose own "Sound on" button took the mute off. After the clicks, so the browser allows the sound.
+    await stage.ask(`['scripted', 'sounded'].forEach(function (id) { var v = document.getElementById('hero').cloneNode(); v.id = id; if (id === 'scripted') v.removeAttribute('autoplay'); v.muted = true; v.style.top = '1400px'; document.body.append(v); v.play().then(function () { v.muted = false; }); })`);
+    await sleep(QUIET_MS);
+    await stage.until('both play with sound', (answer) => ['scripted', 'sounded'].every((id) => answer.videos[id]?.paused === false && answer.videos[id].muted === false));
     await stage.mode('edit');
     const away = await stage.until('ours are gone', (answer) => answer.videos.plain?.controls === null);
-    assert.deepEqual(['plain', 'written', 'hero', 'bg'].map((id) => away.videos[id]?.paused), [true, true, false, false]);
+    assert.deepEqual(['plain', 'written', 'scripted', 'sounded', 'hero', 'bg'].map((id) => away.videos[id]?.paused), [true, true, true, true, false, false]);
     assert.equal(away.videos.written?.controls, '', 'the written ones stay');
     await stage.mode('present');
     await stage.until('back in Present', (answer) => answer.videos.plain?.controls === '');

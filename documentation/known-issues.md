@@ -12,7 +12,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 
 <!-- entry format:
-### KI-1 — short title
+### KI-1: short title
 🟣 Minor · found YYYY-MM-DD · `path/file.ext:line` · owner: agent-name
 **What:** the issue, one or two sentences
 **Who:** end user / admin / operator · **Seen:** visible in UI / silent — what it affects
@@ -22,7 +22,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 > self-contained prompt for the owning agent: what to change, the test to add, the gates to run
 -->
 
-### KI-9 — ZIP export silently leaves out a file it could not read
+### KI-9: ZIP export silently leaves out a file it could not read
 🟣 Minor · found 2026-11-08 · `src/service/export.ts:96` · owner: backend-developer
 **What:** the ZIP source reads each file with `readFile(file).catch(() => null)`, and `null` means "vanished, skip it". Every read error is treated that way, not only a missing file, so a file that exists but cannot be read is dropped and the export still reports success. Older than phase 0b (master had the same catch).
 **Who:** end user exporting a ZIP · **Seen:** silent until they open the archive and a file is missing
@@ -31,7 +31,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/export.ts` `writeZipExport`, the `read` of each ZIP source should answer `null` only when the file is gone (`ENOENT`, also from the `stat` above it); any other read error should fail the export with a plain sentence naming the file, for example "Design Chamber could not read assets/x.png. Close any program that has it open and export again." (map it to an `ApiError`, and make sure the tmp file is still removed, which `deliver` already does). Add a test in `test/service/render/export.test.ts`: on POSIX (skip on win32 and when running as root), `chmod 000` one asset, export ZIP, expect a rejection naming the file and an empty downloads folder; restore the mode in `t.after`. Mutation-check it by putting the blanket `.catch(() => null)` back. Run `npm run check`.
 
-### KI-11 — Checks: a focused group disclosure loses focus when a group above it goes away
+### KI-11: Checks: a focused group disclosure loses focus when a group above it goes away
 🟣 Minor · found 2026-11-08 · `src/ui/components/checks-badge.ts:40` · owner: ui-ux-developer
 **What:** `syncChildren` puts each wanted node in place with `insertBefore` before it removes stale children. When a group above a collapsed one disappears (for example "Needs fixing" empties after the agent fixes the errors), the Notes or "From before your latest changes" `<details>` is moved, and moving a focused node blurs it. Proven in Chrome: with groups `[errors, warnings, notes]` and focus on the Notes summary, syncing to `[warnings, notes]` left `document.activeElement` on `BODY`.
 **Who:** keyboard and screen-reader users of the Checks popover or sheet · **Seen:** visible (focus ring gone, screen reader loses its place)
@@ -40,7 +40,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/ui/components/checks-badge.ts`, change `syncChildren` to first remove every child of `parent` that is not in `wanted`, then insert the wanted nodes that are out of place. That way a node that keeps its relative order is never moved. Add a visual assertion to `test/ui/visual/scenarios/checks.mjs`: focus the Notes summary on a design whose errors group then empties (add a fake-checks hook that clears the static errors and emits `checks`), and check that focus is still on that summary. Run `npm run check` and `node test/ui/visual/shoot.mjs checks --out /tmp/x`.
 
-### KI-12 — Turn events: a design linked in the last moment of a turn gets no turn version from the event
+### KI-12: Turn events: a design linked in the last moment of a turn gets no turn version from the event
 🟣 Minor · found 2026-11-10 · `src/service/turn-events.ts:111` · owner: backend-developer
 **What:** with a loaded index, the worker trusts `index.bySession(id)`. The index refreshes `WATCH_DEBOUNCE_MS` + `DESIGN_INDEX_REFRESH_MS` (about 0.6 s, plus the list) after a `design.json` change, so a design whose `sessionId` was written moments before `turn-finished` arrives is not yet in it, and the event takes no snapshot. Reproduced on the composed service: a `turn-finished` posted right after `store.create({ sessionId })` gave 0 turn versions; the same event after the index caught up (305 ms) gave 1.
 **Who:** end user restoring from the Versions drawer · **Seen:** visible there: the turn that created or linked the design has no "After agent turn" version (a quiet-period "Auto-saved" one follows)
@@ -49,7 +49,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/design-index.ts`, add `settled(timeoutMs): Promise<void>` that resolves once no refresh is scheduled or in flight (or the timeout passes). In `src/service/turn-events.ts` `handle`, for `turn-finished`/`turn-failed` with a loaded index, `await index.settled(...)` (bounded by a new `limits.ts` constant, about 1 500 ms, through the main agent since `limits.ts` is a WP0 file) before `bySession`. Keep the "no disk read for an unknown session" rule: `settled` only waits for a refresh already triggered by a change. Add a test in `test/service/integration/turn-events-composed.test.ts`: remove the index wait before the post and expect one turn version. Mutation-check by skipping the `settled` call. Run `npm run check`.
 
-### KI-13 — Rail reconciliation can link a new design to an old chat that carried a deleted design's chip
+### KI-13: Rail reconciliation can link a new design to an old chat that carried a deleted design's chip
 🟣 Minor · found 2026-11-10 · `src/guest/flows.ts:87` (`planReconciliation`) · owner: backend-developer
 **What:** reconciliation matches a chat to a design by the chip id `design:<slug>` alone. A chip stays on its chat for good and a deleted design's slug is free again, so an old chat still carrying `design:tea` counts as the chat of a new, unrelated `tea`. The service-side linker (`src/service/session-links.ts`) checks the design's created-time marker since `c8f3c26`; the rail path does not. Present since the initial commit (`d3f31fe`).
 **Who:** end user working in a project · **Seen:** visible: Continue in chat, Send comments and the ask bar go to the old chat
@@ -58,7 +58,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/agent/chip.ts` `buildChip`, add the design's marker to the chip data: `data: { slug, kind, created: chipMarkerOf(input.created) }` (the host passes `data` back in `GuestSessionsSnapshot` `sessions[].items[].data`). In `src/guest/flows.ts` `planReconciliation`, pass each design's `created` in `DesignLink`, read `item.data.created` (a string from untrusted data: check its type) and count a chat for a design only when the marker equals `chipMarkerOf(design.created)`; an item with no marker counts for nothing, as in `session-links.ts`. Keep the "never move a link to a chat that still exists" rule. Add a test in `test/guest/` with two sessions in one snapshot: an old chat carrying `design:tea` with the old design's marker, a new one with the new marker, and the new `tea` stub; expect the link to the new chat only. Run `npm run check`.
 
-### KI-17 — Checks: text parked where no scrolling reaches still gets a contrast warning
+### KI-17: Checks: text parked where no scrolling reaches still gets a contrast warning
 🟣 Minor · found 2026-11-11 · `src/guest/probe/probe.ts:185` (`clippingOf`), `:284` (`visuallyHidden`) · owner: backend-developer
 **What:** a box scrolls only towards its bottom and right edges (its end edges in right-to-left or `column-reverse` layouts), but `clippingOf` marks an `auto`/`scroll` axis as scrolling whenever there is content past its far edge, so text sticking out of the start edge (above or to the left) counts as reachable. The page has the same gap: the root never cuts, so the off-screen idiom `position:absolute; left:-9999px` is never hidden. Proven in Chrome: a skip link with `top:-60px` inside a scrolling list, and a body-level link at `left:-9999px`, both get `hidden: false` and a contrast finding. The probe before 9d250e5 gave the same result, so this is not a regression of the C1 rounds.
 **Who:** end user reading the Checks badge (and the agent it asks to fix things) · **Seen:** visible: a contrast warning for text nobody can see
@@ -67,7 +67,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/guest/probe/probe.ts`, treat overflow past a box's scroll-start edge as unreachable: in `paintedText`, before spreading `reach` over a scroll box, cut lines that lie wholly before the box's start edge on the scrolling axis (top and left in a left-to-right, top-to-bottom box; use the computed `direction` and `flex-direction: *-reverse` to find the start edge). Do the same for the document: text whose lines all sit at negative document coordinates (`x + w <= 0` or `y + h <= 0`) is hidden. Keep "scrolling never hides text" for content past the end edge. Add real-Chrome cases to `test/service/check/overlap-scroll-qa3.e2e.test.ts`: the skip link above a scrolling list and the `left:-9999px` link get no contrast finding, while a `column-reverse` chat's older messages still do. Mutation-check by removing the start-edge cut. Run `npm run check`.
 
-### KI-18 — Build strip: a quick second hand edit or Undo can show the user's own writes as the agent's
+### KI-18: Build strip: a quick second hand edit or Undo can show the user's own writes as the agent's
 🟣 Minor · found 2026-11-11 · `src/service/edits/pipeline.ts:341` (`casWrite` records before the rename), `src/service/watch.ts:336-337` (`dropEchoes` forgets on a miss) · owner: backend-developer
 **What:** `casWrite` records the new bytes in the self-write registry before `replaceFileIfHashUnchanged` renames them in. If the watcher's flush for the previous hand edit runs `isEcho` inside that record→rename gap, the file still holds the previous edit's bytes, so `isEcho` answers false and the watcher calls `forget`. The previous edit's event is then emitted without `origin`, and when the new rename lands its event is not an echo either (the entry is gone). Reproduced against `createSelfWrites` directly: both `isEcho` calls answer false. The gap is widened by the busy-retry pauses when Windows holds the file just after a rename.
 **Who:** end user · **Seen:** visible: the build strip shows "Writing index.html" and counts the file in "Done. Updated N files" for their own edit, against E10
@@ -76,7 +76,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/self-writes.ts`, keep the previous entry for a `(slug, rel)` while a newer write is pending: let `record` hold a small list (the last settled bytes plus the pending ones) and have `isEcho` answer true when the file matches any of them; `casWrite` (`src/service/edits/pipeline.ts:340`) marks the pending entry settled after `replaced` and drops it on `changed`/`conflict` instead of calling `forget` on the whole key. The watcher's `forget` on a miss must not drop a pending entry. Add a test in `test/service/core/self-writes.test.ts`: record A, file A, record B (pending), `isEcho` true (A), then file B, `isEcho` true; and one in `test/service/core/watch-echo.test.ts` with a flush between record and rename. Mutation-check by restoring the old `forget`. Run `npm run check`.
 
-### KI-19 — Edit text: SVG text and other inert text gets the "made by the page's script" reason
+### KI-19: Edit text: SVG text and other inert text gets the "made by the page's script" reason
 🟣 Minor · found 2026-11-11 · `src/shared/source-edit.ts:496` (inert and foreign elements skipped), `src/ui/model/edit-text-model.ts:15` (no `inert` reason) · owner: backend-developer
 **What:** the technical design (§3.3, §3.6) gives text in SVG `<text>`, `<template>`, `<title>` and similar its own `inert` reason, "Ask the agent to change it.". The locator skips foreign and inert elements, so nothing matches and the toolbar says `not-in-source`: "This text is made by the page's script. Ask the agent to change it."
 **Who:** end user · **Seen:** visible: a wrong reason under **Edit text**
@@ -85,7 +85,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/shared/source-edit.ts` `locateTextTarget`, remember when a candidate with the right tag and text was skipped only because it is `foreign` or `inert`, and answer `{ reason: 'inert' }` when no other match exists. Add `'inert'` to `EditReason` and `REASON_TEXT` in `src/ui/model/edit-text-model.ts` with the §3.3 sentence "Ask the agent to change it." and to `ASK_AGENT_REASONS`. Tests: `test/shared/source-edit.test.ts` (SVG `<text>Q3</text>` and `<template><p>x</p></template>` answer `inert`, a script-made text still `not-in-source`) and `test/ui/edit-text-model.test.ts` (the sentence). Run `npm run check`.
 
-### KI-20 — Restore: the letter-case rule follows the OS, not the drive the designs folder is on
+### KI-20: Restore: the letter-case rule follows the OS, not the drive the designs folder is on
 🟣 Minor · found 2026-11-13 · `src/service/versions.ts:767` (`foldsCase()` from `process.platform`) · owner: backend-developer
 **What:** `relsToRemoveOnRestore` folds case when the OS is Windows or macOS, not when the designs folder's drive ignores case. On Linux with the designs folder on an exFAT, NTFS or FAT drive (case-insensitive), a restore writes `assets/Logo.png` over the current `assets/logo.png` (the same file there) and then deletes `assets/logo.png`, which removes the file it just restored. The opposite case (a case-sensitive APFS volume on macOS) leaves an extra re-cased file behind instead of removing it.
 **Who:** end user on Linux whose designs folder is on a USB or shared Windows drive · **Seen:** visible: an image or stylesheet is missing from the design after a restore
@@ -94,7 +94,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/service/versions.ts` restore, decide `caseFolds` from the design folder itself rather than `foldsCase()`: probe once per restore (for example `stat` the design folder path with its last segment's letter case swapped and compare `ino`/`dev` with the real folder, falling back to `foldsCase()` when the name has no letters or the probe errors). Pass that to `relsToRemoveOnRestore`. Make the probe a small named function in `src/service/paths.ts` with an injectable `stat` so it is unit-testable on Linux (fake a case-insensitive answer). Add a versions test using the fake that proves the re-cased file survives a restore on a "case-insensitive" Linux folder; mutation-check by forcing the probe to `false`. Run `npm run check`.
 
-### KI-29 — Downgrading to 0.4.0 drops manual project members on its next write
+### KI-29: Downgrading to 0.4.0 drops manual project members on its next write
 🟣 Minor · found 2026-11-22 · `src/service/folders.ts` (registry schema `design-chamber/folders@1`, additive `projects[]`) · owner: deliberate, no fix planned
 **What:** 0.4.0 reads `folders.json` without the `projects[]` key and writes the file back without it, so manual project members filed in 0.5.0 are lost on the older version's next registry write. Folders and their members are untouched.
 **Who:** a user who downgrades the extension after filing designs under projects · **Seen:** the designs leave the project groups (they stay in All designs and in any folders)
@@ -859,6 +859,195 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > On reload in `src/ui/systems/system-page.ts` (~400), compare each chip's label with `entryLabel(next, key)` and drop the chip when the name changed, or key logos, fonts, icons and pairs by file in `src/shared/system-board.ts`. Add a check that attaches `logo:2`, deletes logo 1 and expects the chip gone or still naming the same logo. Run `npm run check` and `npm run guest-check`.
 
+### KI-177: The canvas wall on a phone on its side leaves the wall 119 px of 390
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (wall chrome, minimap), `src/ui/wall/**` · owner: ui-ux-developer
+**What:** at 844 x 390 (coarse pointer) the canvas wall's chrome (header, Checks, build strip, the ask bar, the toolbar) takes most of the height, so the wall itself is about 119 px tall, and the minimap covers about a third of it. Pre-existing, the same on the base of PR 5; the design system page got its landscape fix in this PR, the wall did not.
+**Who:** phone users holding the phone sideways on a canvas · **Seen:** visible (a thin strip of wall, the minimap over it)
+**Happens:** any canvas opened on a window under 480 px high that is wider than tall, a common phone pose · **Effect:** the wall cannot be read or panned comfortably; the user turns the phone upright
+**Why not fixed now:** it is outside PR 5's design system page and needs its own pass on the wall chrome
+**Fix prompt:**
+> In `src/ui/wall/` and its styles, add a `@media (max-height: 480px) and (min-aspect-ratio: 1/1)` block that follows `src/ui/styles/system-compact.css`: dock the toolbar into one strip, shut the ask bar until Ask is tapped (opens as one row), fold the build strip into the header, hide the minimap or cut it to a small corner square, and give the wall at least 60% of the window height. Add a scenario at 844x390, 667x375 and 932x430 (coarse, dark and light) that asserts the wall is at least 200 px tall, the minimap under 20% of it and every target 44 px. Run `npm run check` and `npm run guest-check`.
+
+### KI-178: Touch targets on the design system page and the canvas wall are under 44 px
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-syspg-row`, `.dc-syspg-area-head`, `.dc-bc-headbtn`, `.dc-syspg-title`, wall Checks badge, the design system chip, pins) · owner: ui-ux-developer
+**What:** on a phone and tablet the section rows and area heads in the rail are 32 px high, the Comments head is 32 px, the system title is 71 x 23, the wall's Checks badge is 33 x 26, the Design system chip is 26 x 26 and the comment pins are 18 x 18. Older code; only the full-page phone layout (620 px and under) raises the rows to 44 px.
+**Who:** touch users · **Seen:** visible (small targets, near misses)
+**Happens:** any tap on those controls with a finger · **Effect:** missed taps on the controls that open sections, comments and checks
+**Why not fixed now:** older code across several screens; one change to the shared sizes is better than many local ones
+**Fix prompt:**
+> In `src/ui/styles.css` raise the listed controls to `min-height: var(--dc-touch)` under `[data-dc-pointer='coarse']` (rows, area heads, the Comments head, the title button, the Checks badge, the Design system chip) and give pins a 44 px hit area with `::after` or padding while the dot stays 18 px. Add a scenario that walks the rail and the wall on a coarse pointer and fails for any visible button, link or input under 43.5 px. Run `npm run check` and `npm run guest-check`.
+
+### KI-179: The Ask bar with ten chips cuts its rows and shows literal angle brackets
+🟣 Minor · found 2026-12-21 · `src/ui/components/ask-bar.ts`, `src/ui/styles.css` (`.dc-ask-extra`, `.dc-ask-chip`) · owner: ui-ux-developer
+**What:** with ten entries attached, the first chip sits alone on its row and is bigger than the rest, the box of the others scrolls inside so rows are cut half way, and the token chip shows its tag with literal angle brackets.
+**Who:** users asking about many entries at once · **Seen:** visible
+**Happens:** ten chips attached · **Effect:** looks broken, and the cut rows are hard to read and remove
+**Why not fixed now:** found in the browser test of PR 5; the ten-chip case is rare and the message still carries every key
+**Fix prompt:**
+> In `src/ui/components/ask-bar.ts` render the first chip with the same class and size as the others, show the token tag without the angle brackets, and let the chip box grow to about four rows before it scrolls, cut on a whole row. Add a check with ten chips at the rail 320 and the page 1400 that every chip has the same height. Run `npm run check` and `npm run guest-check`.
+
+### KI-180: The green Undone and Saved banners push the stage down 42 to 80 px
+🟣 Minor · found 2026-12-21 · `src/ui/systems/system-page.ts` (notices), `src/ui/styles.css` (`.dc-notices`) · owner: ui-ux-developer
+**What:** when a save or an Undo finishes, a banner is added above the body and the whole stage, including the board under the user's pointer, moves down 42 to 80 px, and moves up again when the banner goes.
+**Who:** users who save or undo, then keep working on the board · **Seen:** visible (a jump)
+**Happens:** after Save, Undo or a move to trash · **Effect:** layout shift while pointing at something
+**Why not fixed now:** found in the browser test of PR 5; a fix changes how every banner on the page is placed
+**Fix prompt:**
+> Draw the success banners as an overlay (position absolute inside the page, with a slot of its own) or reserve their height while they show, so the stage does not move. Add a check that measures the board's top before and during a banner. Run `npm run check` and `npm run guest-check`.
+
+### KI-181: The lone More button in the 390 px header sits alone on its own row with low contrast
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-syspg-top`, `.dc-syspg-tools`) · owner: ui-ux-developer
+**What:** on the 390 px page the toolbar wraps under the title and the three-dot button ends up alone on its own row, in a muted colour that is hard to see.
+**Who:** phone users on the design system page · **Seen:** visible
+**Happens:** a 390 px full-screen page with a system that has few toolbar buttons · **Effect:** a wasted row and a control that is easy to miss
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> In `src/ui/styles.css` (`@media (max-width: 620px)`) keep More on the title's row (`flex-wrap: nowrap` on the title wrap, the rest of the toolbar wrapping under it) and give the icon the normal foreground colour. Add a check at 390 px that More shares a row with the title and its contrast is at least 4.5:1. Run `npm run check` and `npm run guest-check`.
+
+### KI-182: The sticky Comments bar takes about 130 px of the 360 px panel and covers the heading of the section you scroll to
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-bc`), `src/ui/systems/board-pins.ts` · owner: ui-ux-developer
+**What:** on the full-screen page the Comments bar sticks above the panel with its head, its list and its hint, about 130 px of a 360 px panel, and a section heading scrolled to the top sits behind it.
+**Who:** users reading a section on the page · **Seen:** visible
+**Happens:** scrolling to a section with the Comments bar open or holding comments · **Effect:** the heading is hidden and the panel is cramped
+**Why not fixed now:** found in the browser test of PR 5; the bar is shared with the rail
+**Fix prompt:**
+> Collapse the Comments bar to its head line by default on the page when it holds no open comment, cap its body at 30% of the panel, and give the section headings `scroll-margin-top` equal to the bar's height. Add a check that scrolls to a section and finds its heading under the bar's bottom edge. Run `npm run check` and `npm run guest-check`.
+
+### KI-183: Files and asset groups use only about 300 px of the 1400 px stage
+🟣 Minor · found 2026-12-21 · `src/ui/styles/system-files.css`, `src/ui/styles/system-assets.css` · owner: ui-ux-developer
+**What:** the Files list and the asset groups live in the 360 px side panel at 1400 px, so about 300 px of content is used while the stage beside it shows the board.
+**Who:** users managing many files or groups on a wide screen · **Seen:** visible
+**Happens:** Assets on a wide page · **Effect:** long lists and small tiles where room is free
+**Why not fixed now:** found in the browser test of PR 5; a wider layout is a design decision
+**Fix prompt:**
+> On the page at 1100 px and wider let the Assets section take the stage (the board steps aside, as the Screens view does) so the files list and the groups can use 700 px or more. Add a scenario at 1400 that checks the list width and that the board comes back on leaving Assets. Run `npm run check` and `npm run guest-check`.
+
+### KI-184: A persistent orange outline stays on the Inter 400 normal font card
+🟣 Minor · found 2026-12-21 · `src/ui/styles/system-assets.css` (font cards) · owner: ui-ux-developer
+**What:** the font card for Inter 400 normal keeps an orange outline in the Fonts group even when nothing is focused or selected.
+**Who:** users looking at the fonts group · **Seen:** visible
+**Happens:** Assets with fonts · **Effect:** it looks like a selection that is not there
+**Why not fixed now:** found in the browser test of PR 5; the cause is not clear yet
+**Fix prompt:**
+> Find why the card matches a focus or selected rule when nothing is focused (check `:focus-within` and `[aria-current]` on the font card in `src/ui/styles/system-assets.css` and `asset-groups-view.ts`) and remove it. Add a check that no font card has an outline while the page has no focus. Run `npm run check` and `npm run guest-check`.
+
+### KI-185: The delete-wall dialog stacks two notices that use about 80 px
+🟣 Minor · found 2026-12-21 · `src/ui/wall/**`, `src/ui/styles.css` (dialog notices) · owner: ui-ux-developer
+**What:** deleting a wall shows two banners one on top of the other inside the dialog, about 80 px together, before the question the user has to answer.
+**Who:** users deleting a wall · **Seen:** visible
+**Happens:** deleting a wall that holds screens · **Effect:** the question is pushed down and the dialog is taller than it needs to be
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> Merge the two notices into one sentence under the dialog title, or move the lesser one into the body text, so the dialog's question and buttons show in the first 240 px. Add a check on the dialog's height at the rail 320. Run `npm run check` and `npm run guest-check`.
+
+### KI-186: The rail Walls sheet is 780 px tall for two rows
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (the Walls sheet) · owner: ui-ux-developer
+**What:** the rail's Walls sheet opens at 780 px high with only two rows in it, so most of it is empty space.
+**Who:** rail users with few walls · **Seen:** visible
+**Happens:** opening the Walls sheet in the rail · **Effect:** a sheet that covers the rail for no reason
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> Size the sheet to its content with a maximum of 70% of the rail's height, as the other sheets do. Add a check with two rows that the sheet is under 400 px tall. Run `npm run check` and `npm run guest-check`.
+
+### KI-187: The rail build strip covers the first board's label
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (`.dc-build`, rail wall) · owner: ui-ux-developer
+**What:** while the agent writes, the build strip floats over the top of the rail and hides the label of the first board.
+**Who:** rail users while the agent builds · **Seen:** visible
+**Happens:** the agent building a canvas with the rail open · **Effect:** the first board's name cannot be read until the strip goes
+**Why not fixed now:** found in the browser test of PR 5; the strip floats on purpose, the first board sits under it
+**Fix prompt:**
+> Reserve a row for the strip in the rail wall while it shows, or push the first board's label down by the strip's height. Add a check that the strip and the first label do not overlap at the rail 320 and 480. Run `npm run check` and `npm run guest-check`.
+
+### KI-188: The rail 320 Properties sheet leaves the wall about 110 px and the selection box sits on the sheet's top border
+🟣 Minor · found 2026-12-21 · `src/ui/styles.css` (Properties sheet, rail) · owner: ui-ux-developer
+**What:** with the Properties sheet open at 320 px the wall above it is about 110 px tall, and the selection box of the chosen element is drawn on the sheet's top border.
+**Who:** rail users editing properties · **Seen:** visible
+**Happens:** Properties open on a 320 px rail · **Effect:** hard to see what is being edited
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> Cap the sheet at 55% of the rail height and scroll the wall so the selected element is centred in the space above the sheet while it is open. Add a check at 320 that the wall keeps 200 px and the selection box is whole above the sheet. Run `npm run check` and `npm run guest-check`.
+
+### KI-189: Context menus open flush with the right edge of the window
+🟣 Minor · found 2026-12-21 · `src/ui/components/kit.ts` (`attachMenu`, popup placement) · owner: ui-ux-developer
+**What:** a menu opened from a control near the right edge touches the edge of the window with no margin.
+**Who:** users of menus near the right edge · **Seen:** visible
+**Happens:** opening a menu from the rightmost control · **Effect:** looks cramped and the menu's border is cut by the edge on some displays
+**Why not fixed now:** found in the browser test of PR 5
+**Fix prompt:**
+> In the popup placement of `src/ui/components/kit.ts` keep at least `var(--dc-s2)` between the menu and every window edge. Add a check that opens a menu from the rightmost button at 320 and 1400 and measures the gap. Run `npm run check` and `npm run guest-check`.
+
+### KI-190: The 1,000-file perf figure is close to its 20 ms budget
+🟣 Minor · found 2026-12-21 · `test/ui/visual/scenarios/system-files.mjs` (the many-files run), `src/ui/systems/files-view.ts` · owner: ui-ux-developer
+**What:** scrolling 1,000 files at CPU x4 measured 19.3 ms at the 95th percentile against a 20 ms budget, so a slower machine would fail the check or drop frames.
+**Who:** users with a very large Files list on a slow device, and the visual harness on a loaded machine · **Seen:** invisible today, a flaky check later
+**Happens:** a list near 1,000 files on a slow CPU · **Effect:** a check that fails on a busy machine, or a list that scrolls in jumps
+**Why not fixed now:** inside the budget today; a safer margin needs a windowed list
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` draw only the rows near the scroll position (a windowed list with a spacer), keeping `content-visibility` as the fallback. Re-run the many-files check at CPU x4 and expect under 12 ms at the 95th percentile. Run `npm run check` and `npm run guest-check`.
+
+### KI-191: On touch, Up and Home can leave the focused file row under the Files bar
+🟣 Minor · found 2026-12-22 · `src/ui/styles/system-sticky.css:49` · owner: ui-ux-developer
+**What:** the rows keep a scroll margin of one row (`var(--dc-touch) + var(--dc-s4)`), but the bar that sticks over the list while files are ticked is two rows tall.
+**Who:** keyboard users on a touch device with files ticked · **Seen:** visible
+**Happens:** pressing Up or Home in a long Files list · edge case · **Effect:** the focused row is hidden or half hidden behind the bar
+**Why not fixed now:** needs a keyboard on a touch device; found in the QA of the PR 5 fixes
+**Fix prompt:**
+> In `src/ui/systems/files-view.ts` call `clearOfBar` for the row that takes focus (or set the rows' `scroll-margin-top` from the bar's measured height). Add a check to `test/ui/visual/scenarios/qa-p5fix.mjs` that ticks a file, presses Home on a long list at a touch size and finds the focused row below the bar. Run `npm run check` and `npm run guest-check`.
+
+### KI-192: On a phone on its side, Ask does nothing on an old version and doesn't say why
+🟣 Minor · found 2026-12-22 · `src/ui/systems/system-page.ts` (the Ask button in the header) · owner: ui-ux-developer
+**What:** while an old version is on show the message box is disabled. Ask only focuses the box, which can't take focus, so the box never opens and its reason is never seen.
+**Who:** phone users looking at an old version · **Seen:** visible
+**Happens:** tapping Ask on a phone on its side while viewing a version · rare · **Effect:** a button that seems broken
+**Why not fixed now:** found in the QA of the PR 5 fixes
+**Fix prompt:**
+> Disable the Ask button while a version is on show and give it `ASK_OFF_VIEWING` as its title, or show that sentence in a toast when it is pressed. Add a check in `test/ui/visual/scenarios/system-compact.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-193: With open comments the upright rail shows no whole section row
+🟣 Minor · found 2026-12-22 · `src/ui/styles.css` (`.dc-bc`, the rail) · owner: ui-ux-developer
+**What:** the comments list may take half the panel, so at 320 x 700 and 390 x 844 no section row is fully visible while a system has open comments.
+**Who:** rail and phone users with open comments · **Seen:** visible
+**Happens:** opening a system with comments, such as the harness's Harbor · common once comments exist · **Effect:** the sections have to be scrolled to before any can be picked
+**Why not fixed now:** found in the QA of the PR 5 fixes; the sideways phone is fixed
+**Fix prompt:**
+> In `src/ui/styles/system-compact.css` cap or fold the comments list in the upright rail so at least two whole section rows show at 320 x 700 and 390 x 844 with Harbor, keeping Send comments reachable. Add the check to `test/ui/visual/scenarios/system-compact.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-194: Ticking a file past the limit of 100 says nothing on screen deep in the list
+🟣 Minor · found 2026-12-22 · `src/ui/systems/files-view.ts` (`pick`) · owner: ui-ux-developer
+**What:** the box unticks itself and the reason is written in the message above the list, which may be hundreds of rows away.
+**Who:** users picking more than 100 files by hand · **Seen:** visible as a tick that won't stick
+**Happens:** ticking a 101st file · rare · **Effect:** looks like a broken checkbox
+**Why not fixed now:** noticed while fixing the refused move; scrolling away from the row being ticked needs a choice between that and a message in the bar
+**Fix prompt:**
+> Show the cap sentence in the Files bar (which is stuck on screen whenever files are ticked) instead of, or as well as, above the list. Add a check that ticks 101 files and finds the sentence on screen. Run `npm run check` and `npm run guest-check`.
+
+### KI-195: On a phone on its side, two warnings leave the section list almost no room
+🟣 Minor · found 2026-12-22 · `src/ui/styles/system-compact.css` (the landscape block) · owner: ui-ux-developer
+**What:** at 667 x 375 a repo system with two warnings keeps the review buttons on screen, but the list under them is about 80 px tall, so only the Sections heading shows at first.
+**Who:** phone users on a repo system that has warnings · **Seen:** visible
+**Happens:** turning the phone on its side while warnings are up · rare · **Effect:** the sections have to be scrolled a row at a time
+**Why not fixed now:** found while keeping the review on screen
+**Fix prompt:**
+> On a short wide window show one warning with its "+N more" toggle (fold the second too) so the list keeps at least two rows at 667 x 375. Extend the repo case in `test/ui/visual/scenarios/qa-p5fix.mjs`. Run `npm run check` and `npm run guest-check`.
+
+### KI-196: Escape during a mouse drag of a board's width handle does not cancel
+🟣 Minor · found 2026-12-22 · `src/ui/wall/feature-sizes.ts` (`makeHandle`) · owner: ui-ux-developer
+**What:** the handle hears Escape only while it has focus, and pressing it with the mouse does not give it focus.
+**Who:** people resizing a responsive board with the mouse · **Seen:** visible
+**Happens:** pressing Escape while the button is still held · rare · **Effect:** the drag goes on and the new width is saved on release
+**Why not fixed now:** found in the last browser check of PR 5; the old width is one more drag or an Undo away
+**Fix prompt:**
+> In `makeHandle` (`src/ui/wall/feature-sizes.ts`) listen for Escape on the document from `pointerdown` until the drag ends, call `finish(false)`, release the pointer capture and stop the key there so nothing else closes. Remove the listener in `finish`. Add a check to `test/ui/visual/scenarios/canvas-sizes.mjs`: drag, press Escape, release, and the width is unchanged. Run `npm run check` and `npm run guest-check`.
+
+### KI-197: Enter that accepts a composed word also saves a wall, size or group name
+🟣 Minor · found 2026-12-22 · `src/ui/systems/asset-groups-view.ts:225`, `src/ui/systems/component-groups-view.ts:185`, `src/ui/wall/feature-walls.ts:334`, `src/ui/wall/wall-strip.ts:155`, `src/ui/wall/size-dialogs.ts:226` and `:302` · owner: ui-ux-developer
+**What:** these name fields save on Enter without looking at `isComposing`.
+**Who:** people typing names with an input method (Japanese, Chinese, Korean) · **Seen:** visible
+**Happens:** pressing Enter to accept a word · every time with such a keyboard · **Effect:** the name is saved and the field closes before the person has finished
+**Why not fixed now:** found in the last browser check of PR 5; renaming again puts it right
+**Fix prompt:**
+> In each keydown handler listed, return early when `event.isComposing || event.keyCode === 229`, as `src/ui/whiteboard/text-editor/text-editor.ts` does. Add one harness check per surface: an Enter with `isComposing: true` saves nothing. Run `npm run check` and `npm run guest-check`.
+
 ### KI-200: Three media sniffers follow the same rules in three places
 🔵 FYI · found 2026-12-21 · `src/shared/media-sniff.ts` (canvas, PR 6a), `src/shared/board/media-sniff.ts` (whiteboard, PR 6b), `src/service/systems/assets.ts` (`imageSize`, `isSvgText`) · owner: backend-developer
 **What:** the canvas's Replace has its own small sniffer because the whiteboard's longer one (lengths, codecs, frames) is on another branch. Both decide by content and bound pixels the same way; the design system's brand files have a third copy of the header readers.
@@ -1297,6 +1486,15 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** taking focus away while the ⋮ menu is open would close it, and taking it from a keyboard user would lose their place
 **Fix prompt:**
 > In `video-controls.ts`, while the frame is in Present: after a pointer took focus into a player, hand it back when the pointer next moves off that video (the ⋮ menu is closed or out of use by then). Leave focus that came by Tab, and say in `documentation/features/hand-styling.md` that Tab leaves the player. Extend `test/e2e/video-controls.test.ts` ("which presses on the player keep the keys"): after ⋮ and a move off the video, ArrowRight and Escape reach the stage, and the menu still opens and works. Run the four gates.
+
+### KI-263: The Code panel cannot save a rule that already holds `!important`, `env()` or a web address
+🟣 Minor · found 2026-12-22 (review of 6a) · `src/ui/model/code-model.ts` (`checkText`), `src/shared/css-safe.ts` (`parseDeclarations`) · owner: backend-developer
+**What:** both check the whole text strictly, so a declaration the rule already had on disk is refused like a new one.
+**Who:** someone editing a rule the agent wrote with one of these · **Seen:** Save is off and a sentence names the line
+**Happens:** change any other line of such a rule · edge case · **Effect:** they remove the old declaration or ask the agent
+**Why not fixed now:** telling old declarations from new ones has to be done by the service, against what it reads itself
+**Fix prompt:**
+> Accept declarations identical to ones already in the rule on disk (the service compares with the file it read itself, never with what the page says), and keep the strict checks for new or changed ones. `checkText` in `src/ui/model/code-model.ts` must let the same ones through, or Save stays off. Write the failing service test first. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
 ### KI-301: Finger drawing is on only when no pen has been seen, and there is no switch for a pen user who also wants to draw with a finger
 🟣 Minor · found 2026-12-21 · `src/ui/whiteboard/input/pointer-input.ts` (`downRoute` input) · owner: ui-ux-developer, with a product decision first
@@ -1944,7 +2142,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `FIT_SOURCE` in `src/service/whiteboard/export/svg-pictures.ts`, take the size from `img.getBoundingClientRect()` before any style is set (it keeps the fraction: 9.578 x 4.3125), not from `naturalWidth` and `naturalHeight`; keep the `naturalWidth > 0` check as the test of a loaded picture. Test in `test/service/export/board-export-svg.e2e.test.ts`: `width="0.1in" height="0.045in" viewBox="0 0 100 45"` filled with one colour in a 200 x 90 box has that colour at its left and right edges. Gates: `npm run check`, `npm run guest-check`.
 
-### KI-470 — An empty "No project" scope on the rail has no chip, and Show reads All designs
+### KI-470: An empty "No project" scope on the rail has no chip, and Show reads All designs
 🟣 Minor · found 2026-12-22 · `src/ui/rail/list-view.ts` `paintShow` · owner: ui-ux-developer
 **What:** `scopeOptions` leaves "No project" out once nothing is unfiled, but the remembered scope stays. `paintShow` then finds no matching entry, so the Show select says "All designs", and there is no chip, no dot and no Reset. The select's wrong name is older; the missing chip and dot came with the tidied list head.
 **Who:** end user · **Seen:** visible: an empty list whose text names No project, while the filters say All designs
@@ -1953,7 +2151,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `src/ui/rail/list-view.ts` `paintShow`, when the scope is not `all` and no entry matches it, use the scope's own label (`scopeLabel`, as `paintList` does) for `railScope` and for the select's name, and add that entry to the select's options. Test: in `test/ui/visual/scenarios/qa-p7tidy-probe.mjs`, `remembered` expects the "No project" chip. Run the four gates.
 
-### KI-474 — Exports and thumbnails can catch a long entrance animation half done
+### KI-474: Exports and thumbnails can catch a long entrance animation half done
 🟣 Minor · found 2026-12-22 · `src/service/export/runners.ts`, `src/service/thumbnails.ts` · owner: backend-developer
 **What:** a picture is taken a moment after the page loads (about 0.4 s for an export, 1.5 s of virtual time for a thumbnail). An entrance that runs longer is pictured on its way, so a headline can be faded or missing.
 **Who:** end user exporting such a design · **Seen:** visible: a faded or missing element in the picture
@@ -1961,3 +2159,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** two ways were built, failed QA over four rounds and were taken out (2026-12-22)
 **Fix prompt:**
 > Read what was tried first. (1) Forcing the animations to their end with `finish()` before the picture: it plays exits too and fires end events, so toasts, scenes and rotators vanish, and pages that move on when an entrance ends leave. Cancelling endless loops blanks slideshows, and holding the page in place with a 204 breaks pages that redirect as they load. Don't touch the page's animations. (2) Rendering with `prefers-reduced-motion: reduce`: with the common `* { transition-duration: .01ms !important }` reset, full-length PNG exports tore between strips and thumbnails were cut at 82% of their height. To try it again: pass reduced motion to `renderMediaFeatures` for the export renders only, wait about 100 ms plus two frames before each export strip (`src/service/export/capture.ts`), and put no `--force-prefers-reduced-motion` flag on the thumbnail command, so thumbnails stay as they are. Checks, `design_look`, Present and web page captures keep the motion as designed. Tests, in a real browser: a 3 s fade switched off under reduced motion exports finished; a full-length export of a page with the reset above and a sticky header has no torn strip. Run the four gates.
+
+### KI-472: In a narrow panel the top row's title can cover a note placed above it
+🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts:471` (`placeHead`) · owner: ui-ux-developer
+**What:** the top row's title may use all the free space above the row, and that space is judged from the boards only. A note sitting there is not counted, so zoomed far out the title is drawn over it.
+**Who:** people looking at a canvas in the side panel, with a note above a titled first row · **Seen:** visible
+**Happens:** a six-step flow with a note 520 px above it, at Fit in a 480 px panel, or two to four presses of + at 320 px · **Effect:** the title and the tiny note overlap; zooming in separates them. The full page is fine
+**Why not fixed now:** the note is too small to read at those zooms; found in the QA of the last PR 5 changes
+**Fix prompt:**
+> In `placeHead` (`src/ui/wall/board-set.ts`) take the notes' boxes (`arrangement.placement.notes`) into account for the top row: when a note lies above the row and within the title's width, keep the room under that note, not the whole space up to the wall's edge. `DC_QA_NOTES=1 DC_QA_ONLY=head node test/ui/visual/shoot.mjs qa-p5last --out <folder>` is red today and must be green; then drop the `NOTES` switch from the scenario. Run `npm run check` and `npm run guest-check`.

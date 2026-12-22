@@ -11,7 +11,7 @@ import { mountBadge } from '@openchamber/sdk/ui';
 import type { AssetGroupInput, CodeChangedResponse, ComponentGroupInput, SystemEditResponse, SystemExportResponse, SystemFilesView } from '../../shared/api.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import { toServiceError } from '../../guest/service-client.ts';
-import type { AskOutcome } from '../../guest/flows.ts';
+import { isHostError, type AskOutcome } from '../../guest/flows.ts';
 import type { SystemArea, SystemDetail, SystemSection } from '../../shared/types.ts';
 import { SYSTEM_SECTIONS, AREA_OF_SECTION } from '../../shared/system-json.ts';
 import { reveal, toast, type ActionContext } from '../components/actions.ts';
@@ -153,6 +153,9 @@ const describeChange = (change: PendingChange): string => {
   }
 };
 
+/** A window wider than it is tall and under 480 px high (a phone on its side): the same query as `system-compact.css`. */
+const SHORT_WINDOW = '(max-height: 480px) and (min-aspect-ratio: 1/1)';
+
 export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle => {
   const { id, surface } = options;
   const compact = surface === 'panel';
@@ -205,6 +208,16 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   let filesStale = false;
   let filesFailure = '';
   let filesTicket = 0;
+  /** The one-line cover (rail, phone, short window) is opened: kept here so a repaint of the panel doesn't close it. */
+  let coverOpen = false;
+  const setCoverOpen = (open: boolean): void => {
+    coverOpen = open;
+    const cover = panelScroll.querySelector<HTMLElement>('.dc-cover');
+    cover?.setAttribute('data-open', open ? 'true' : 'false');
+    const toggle = cover?.querySelector<HTMLElement>('.dc-cover-toggle');
+    toggle?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle?.setAttribute('aria-label', open ? 'Hide the cover details' : 'Show the cover details');
+  };
 
   // ------------------------------------------------------------ the parts
   const notices = createNotices();
@@ -347,21 +360,33 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     askBar.setQuiet(dirty());
   };
 
+  // The linked chat opens and nothing is sent. With no chat, or a deleted one, a new linked chat starts.
+  let openingChat = false;
   const openChat = async (): Promise<void> => {
-    if (!detail?.sessionId) {
-      toast('info', 'This system has no chat yet. Send a message below to start one.');
-      return;
-    }
+    if (openingChat) return; // a second press must not start a second chat
+    openingChat = true;
     try {
-      await guestHost.client.openSession(detail.sessionId);
-    } catch (error) {
-      toast('error', `Couldn’t open the chat. ${errorText(error)}`);
+      const sessionId = detail?.sessionId;
+      if (sessionId) {
+        try {
+          await guestHost.client.openSession(sessionId);
+          return;
+        } catch (error) {
+          if (!isHostError(error, 'NO_SESSION')) {
+            toast('error', `Couldn’t open the chat. ${errorText(error)}`);
+            return;
+          }
+        }
+      }
+      await continueChat(null);
+    } finally {
+      openingChat = false;
     }
   };
 
-  const continueChat = async (): Promise<void> => {
+  const continueChat = async (sessionId: string | null = detail?.sessionId ?? null): Promise<void> => {
     try {
-      const outcome = await sendSystemMessage(id, { sessionId: detail?.sessionId ?? null }, { purpose: 'continue' });
+      const outcome = await sendSystemMessage(id, { sessionId }, { purpose: 'continue' });
       toast('success', askResultText(outcome));
       void reload();
     } catch (error) {
@@ -1272,6 +1297,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       if (!compact) tools.append(ready.el);
       if (!compact && repoHome() !== null) tools.append(btn({ label: 'Reveal', variant: 'outline', size: 'default', icon: 'external', title: `Reveal ${repoHome()?.label ?? 'the repo'} in your file manager`, onClick: () => void revealTarget('repo') }).el);
       if (!compact) tools.append(btn({ label: 'Versions', variant: 'outline', size: 'default', icon: 'history', onClick: () => openVersions() }).el);
+      // On a window too short for the message box (a phone on its side) the box is shut until this is tapped (system-compact.css).
+      const askButton = btn({ label: 'Ask', variant: 'outline', size: 'sm', icon: 'chat', title: 'Ask the agent', onClick: () => askBar.focus() });
+      askButton.el.classList.add('dc-syspg-askbtn');
+      tools.append(askButton.el);
       const more = iconBtn({ icon: 'more', label: 'More', onClick: () => undefined });
       attachMenu(
         more,
@@ -1281,6 +1310,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           // On the page a Ready system has its own button; the rail and a Draft keep the action here (a Draft's says why it is off).
           ...(compact || newDesign.disabled ? [{ id: 'new-design', label: newDesign.label, ...(newDesign.reason === null ? {} : { disabled: true, reason: newDesign.reason }) }] : []),
           { id: 'chat', label: 'Continue in chat' },
+          // The rail's Ready button is hidden on a short window (a phone on its side), so its action is here.
+          ...(compact && window.matchMedia(SHORT_WINDOW).matches ? [{ id: 'ready', label: control.label, ...(viewing !== null ? { disabled: true, reason: OLD_VERSION_SENTENCE } : {}) }] : []),
           ...(canResync() ? [resyncEntry()] : []),
           ...reviewMenu(),
           exportMenuEntry({ viewing: viewing !== null, dirty: dirty(), unreadable: detail?.unreadable != null }),
@@ -1289,7 +1320,9 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         (choice) => {
           if (choice === 'rename') startRename();
           else if (choice === 'new-design') startNewDesign();
-          else if (choice === 'chat') void continueChat();
+          // Same as the rail's button, on the page and in the rail alike.
+          else if (choice === 'chat') void openChat();
+          else if (choice === 'ready') void toggleReady();
           else if (choice === 'resync') startResync();
           else if (choice === 'review-updates') startReviewUpdates();
           else if (choice === 'export') openExport();
@@ -1525,7 +1558,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       const codeEl = codeChangedNote();
       if (codeEl !== null) panelScroll.prepend(codeEl);
       // The cover leads the panel (S5): the system's own words and colours, from data the service already checked.
-      if (detail.cover !== undefined) panelScroll.prepend(renderCover(coverView(detail.cover, pictures.view().pictures, Date.now(), localeOf()), compact));
+      if (detail.cover !== undefined) panelScroll.prepend(renderCover(coverView(detail.cover, pictures.view().pictures, Date.now(), localeOf()), compact, { open: coverOpen, onToggle: setCoverOpen }));
       if (!compact && section === 'assets') {
         assetsView.update({ groups: groupsOf(detail.assetGroups), cover: detail.cover?.logo ?? null, locked: groupsLock(), locale: localeOf() });
         paintFiles();
@@ -1535,6 +1568,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       const areas = panelScroll.lastElementChild;
       if (readOnlyEl !== null) areas?.before(readOnlyEl);
       if (railEl !== null) areas?.before(railEl);
+      // The rail's hint closes the list (not the foot): the foot is the review and the buttons, and a short rail needs its room for sections.
+      if (compact && detail.home.kind !== 'repo') panelScroll.append(h('p', { class: 'dc-muted dc-syspg-railhint' }, railHint(detail, document.documentElement.dataset.dcForm === 'phone')));
       if (!compact) {
         const editable = locked() === null;
         panelScroll.append(
@@ -1589,7 +1624,6 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
           btn({ label: control.label, variant: control.emphasis === 'primary' ? 'default' : 'outline', size: 'sm', ...(control.emphasis === 'primary' ? { emphasis: 'primary' as const } : {}), disabled: viewing !== null, onClick: () => void toggleReady() }).el,
           btn({ label: 'Continue in chat', variant: 'outline', size: 'sm', icon: 'chat', onClick: () => void openChat() }).el,
         ),
-        ...(detail.home.kind === 'repo' ? [] : [h('p', { class: 'dc-muted dc-syspg-railhint' }, railHint(detail, document.documentElement.dataset.dcForm === 'phone'))]),
       );
     };
     if (foot.kind === 'uncovered') {

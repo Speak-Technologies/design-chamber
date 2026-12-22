@@ -12,11 +12,12 @@ declare const __CLIP__: string;
 /** The design's own reporter: every video by id, its `controls` attribute as it is (null: none), and whether it plays. */
 const REPORT = `
   var nativeControls = Element.prototype.getAttribute;
+  var nativeMuted = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'muted').get;
   function say(id) {
     var out = {};
     var all = [].slice.call(document.querySelectorAll('video[id]'));
     if (window.kept) all.push(window.kept);
-    all.forEach(function (v) { out[v.id] = { controls: nativeControls.call(v, 'controls'), paused: v.__lookupGetter__ && window.realPaused ? window.realPaused.call(v) : v.paused, at: v.currentTime }; });
+    all.forEach(function (v) { out[v.id] = { controls: nativeControls.call(v, 'controls'), paused: v.__lookupGetter__ && window.realPaused ? window.realPaused.call(v) : v.paused, muted: nativeMuted.call(v), at: v.currentTime }; });
     parent.postMessage({ test: 'videos', id: id, videos: out, count: document.querySelectorAll('video').length, withControls: document.querySelectorAll('video[controls]').length, y: scrollY, longest: window.longest || 0 }, '*');
   }
   addEventListener('message', function (event) {

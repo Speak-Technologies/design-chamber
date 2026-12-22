@@ -430,7 +430,7 @@
   outline: none;
   box-shadow: none;
 }
-.dc-code-text[readonly] {
+.dc-code-text[data-editable='false'] {
   color: var(--oc-muted);
   cursor: default;
 }

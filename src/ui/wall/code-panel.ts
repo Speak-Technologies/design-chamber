@@ -30,6 +30,8 @@ export type CodeView =
       /** Read only because of where the user is (a phone, an old version), not because of the piece. */
       lockedWhy: string | null;
       save: { disabled: boolean; reason: string | null; busy: boolean };
+      /** A Save is on its way or the file is being read after it: the box takes no typing, and keeps focus and caret. */
+      saving: boolean;
       revert: boolean;
       stale: boolean;
       /** Reload and try again is reading. */
@@ -198,7 +200,7 @@ export const mountCodePanel = (handlers: CodeHandlers): CodePanelHandle => {
     else meta.push(CODE_COPY.ownHint);
     metaEl.textContent = meta.join('. ');
     const editable = piece.editable && view.lockedWhy === null;
-    area.readOnly = !editable;
+    area.readOnly = !editable || view.saving;
     area.dataset.editable = String(editable);
     if (view.resetKey !== resetKey) {
       resetKey = view.resetKey;

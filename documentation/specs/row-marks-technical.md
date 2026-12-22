@@ -208,7 +208,7 @@ export type WallRowPlan = ... | { kind: 'row'; row: RowGroupPlan };
   paused room applies when `directions.rows.has(rowId) && (flows.paused.has(rowId) || rowGroups.paused.has(rowId))`.
   Multi-line row groups (rail, L1) reuse the line room exactly like the rail's direction grid. With no row group the
   output equals today's (existing tests pin it).
-- `headRoomFor({ base, compact, wallWidth, hasLongRows })` (T11).
+- `headRoomFor({ wallWidth, hasLongRows })` (T11; one rule for the page, the rail and the service, flow rows technical §3.3).
 - `src/ui/model/row-marks-model.ts` (**new**, pure, tested):
   `rowGroupTitle(name, count)` → `"Home · 3 screens"` (`"1 screen"` for one, unreachable but correct);
   `rowMemberLabel(index, count, rowName, screen)` → `{ name: screen.title, detail: '', full: "Home B · Editorial, screen 2 of 3 in row Home" }`;
