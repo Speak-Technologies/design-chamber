@@ -5,6 +5,7 @@
 
 import path from 'node:path';
 
+import { ensureArtifactStore } from '../artifacts/store.ts';
 import { resolveBrowser } from '../chrome.ts';
 import type { ServiceContext } from '../context.ts';
 import { defaultDownloads } from '../export.ts';
@@ -48,6 +49,13 @@ export const ensureExportJobs = (ctx: ServiceContext, overrides: ExportEngineOve
     browserPath: overrides.browserPath ?? (() => resolveBrowser(ctx.settings.read()).path),
     exportProbe: overrides.exportProbe ?? defaultExportProbe,
     openDelivery: () => openDelivery(deliveryDeps),
+    itemTitle: (slug) =>
+      ensureArtifactStore(ctx)
+        .summary(slug)
+        .then(
+          (item) => item.title,
+          () => null,
+        ),
     ...(overrides.launch !== undefined ? { launch: overrides.launch } : {}),
     ...(overrides.render !== undefined ? { render: overrides.render } : {}),
     ...(overrides.artboardTimeoutMs !== undefined ? { artboardTimeoutMs: overrides.artboardTimeoutMs } : {}),

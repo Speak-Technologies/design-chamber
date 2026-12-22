@@ -42,6 +42,7 @@ export const DIAGRAM_READ_ONLY = 'This board can’t be changed, so nothing was 
 export const KEPT_AS_STICKY = 'It went on as a sticky note instead.';
 export const TEXT_CUT = `Not all of that text fitted. A sticky note holds ${BOARD_TEXT_MAX.toLocaleString('en-US')} characters and one paste makes up to ${BOARD_PASTE_LINES_MAX} notes; your copy still has it all.`;
 
+export const emptyFile = (name: string): string => `${name} is empty.`;
 export const notADiagramFile = (name: string): string => `${name} has no diagram or outline in it, so nothing was added. A list with - or # makes one.`;
 export const oneAtATime = (left: number): string => `One diagram or outline goes on at a time, so ${left === 1 ? 'the other file wasn’t' : `the other ${left} files weren’t`} added.`;
 

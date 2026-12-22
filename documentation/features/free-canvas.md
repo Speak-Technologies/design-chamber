@@ -203,7 +203,8 @@ Chamber writes.
 
 **In pictures.** The whole wall export draws each card with the design's name and its thumbnail as it stands (the
 design is never rendered or run for it): the name alone when there's no thumbnail yet, and the card's own sentence when
-the design is gone or isn't a page or canvas. The check picture draws a box that names the target's folder.
+the design is gone or isn't a page or canvas. A card on a data page or a whiteboard is headed with that item's title,
+as on the wall. The check picture draws a box that names the target's folder.
 
 Screens: `test/ui/visual/scenarios/link-cards.mjs`; rules: `test/ui/link-card-model.test.ts`.
 

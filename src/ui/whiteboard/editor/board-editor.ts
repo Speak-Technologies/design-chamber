@@ -236,6 +236,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     paintChrome();
   };
 
+  /** The sentences about files brought here before: the next files speak for themselves. */
+  const forgetFileSentences = (): void => {
+    const old = said.filter((each) => each.id.startsWith('drop-') || each.id.startsWith('diagram-paste'));
+    if (old.length === 0) return;
+    for (const each of old) said = withoutNotice(said, each.id);
+    paintChrome();
+  };
+
   const forgetSaid = (id: string): void => {
     said = withoutNotice(said, id);
     putBacks.delete(id);
@@ -464,7 +472,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   });
   media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
   const crop = createCropController({ view, commit, readOnly: () => readOnlyIn(doc.state()), say, hold: (rel) => media.hold(rel), coarse: ctx.device.coarse });
-  const insert = createInsertTool({ view, media, table: tools.table, diagrams: (files, at) => diagrams.files(files, at), readOnly: () => readOnlyIn(doc.state()), say, dropZone: stage });
+  const insert = createInsertTool({ view, media, table: tools.table, diagrams: (files, at) => diagrams.files(files, at), readOnly: () => readOnlyIn(doc.state()), say, newFiles: forgetFileSentences, dropZone: stage });
   // Pasted, dropped and typed-in diagrams and outlines (W9).
   const diagrams = createDiagramPaste({
     view,
@@ -1168,6 +1176,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     };
     presenting = mountBoardPresent({
       surface: layout === 'page' ? 'page' : 'rail',
+      coarse: ctx.device.coarse,
       frame: shell,
       stage,
       view,

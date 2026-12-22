@@ -889,9 +889,12 @@ body {
   position: relative;
   display: grid;
   place-items: center;
+  /* The whole card, so the gap either side is the same. The picture is asked for in steps of 40 px and is a drawing, so
+     it stretches the last few pixels cleanly. */
   width: 100%;
-  max-width: var(--dcb-w, 520px);
   aspect-ratio: var(--dcb-ratio, 2 / 1);
+  /* PICTURE_HEIGHT_MAX: a wider box than the picture asked for must not make it taller than a chat card. */
+  max-height: 200px;
   overflow: hidden;
   border: 1px solid var(--oc-border);
   border-radius: var(--dc-r);

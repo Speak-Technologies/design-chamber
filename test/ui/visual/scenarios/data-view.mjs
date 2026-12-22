@@ -421,7 +421,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
     await p.click('.dc-data-part[data-part="orders-table"] .dc-data-part-more');
     await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=menuitem], .dc-popup [role=menuitem]")', 'the part menu');
     const entries = await p.guest('return [...doc.querySelectorAll(".oc-sdk-popup [role=menuitem], .dc-popup [role=menuitem]")].map((n) => n.textContent.trim())');
-    check(entries.join() === 'Show rows', `${tag}: the table's menu offers Show rows (${entries.join(', ')})`);
+    check(entries.join() === 'Show rows,Copy part link', `${tag}: the table's menu offers Show rows and Copy part link (${entries.join(', ')})`);
     await p.shot(`${tag}-01-menu`);
     await p.click('.oc-sdk-popup [role=menuitem], .dc-popup [role=menuitem]', { text: 'Show rows' });
     await p.waitFor('return doc.querySelectorAll(".dc-data-rows-row:not([data-state=loading])").length > 10', 'the 50,000 rows');

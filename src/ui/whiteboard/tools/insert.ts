@@ -29,7 +29,9 @@ export type InsertDeps = {
   /** `.mmd` and `.md` files, at the point they came to. */
   diagrams: (files: readonly File[], at: Point) => void;
   readOnly: () => boolean;
-  say: (text: string, tone: 'info' | 'warning') => void;
+  say: (text: string, tone: 'info' | 'warning', key?: string) => void;
+  /** Files are coming to the board (dropped, picked or pasted): what was said about earlier ones goes. */
+  newFiles?: () => void;
   /** Where files may be dropped: an element holding the view and what floats over it. Absent: the view. */
   dropZone?: HTMLElement;
 };
@@ -74,7 +76,7 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
 
   const refuse = (): boolean => {
     if (!deps.readOnly()) return false;
-    deps.say(READ_ONLY_DROP, 'warning');
+    deps.say(READ_ONLY_DROP, 'warning', 'drop-read-only');
     return true;
   };
 
@@ -85,18 +87,20 @@ export const createInsertTool = (deps: InsertDeps): InsertTool => {
       const grid = tsv ? parseTsv(text) : parseCsv(text, csvDelimiter(text));
       if (file.size > CSV_READ_BYTES) grid.cut = true;
       if (grid.rows.length === 0 || (grid.rows[0]?.length ?? 0) === 0) {
-        deps.say(`${file.name} has no cells to make a table from.`, 'warning');
+        deps.say(`${file.name} has no cells to make a table from.`, 'warning', `drop-table-${file.name}`);
         return;
       }
       if (!disposed) table.place(at, grid, looksLikeHeader(grid));
     } catch {
-      deps.say(`${file.name} couldn’t be read. Try again.`, 'warning');
+      deps.say(`${file.name} couldn’t be read. Try again.`, 'warning', `drop-table-${file.name}`);
     }
   };
 
   /** Files to the board at `at`: tables made from CSV files, the rest uploaded together. */
   const take = (files: readonly File[], at: Point): void => {
-    if (files.length === 0 || refuse()) return;
+    if (files.length === 0) return;
+    deps.newFiles?.();
+    if (refuse()) return;
     const uploads: UploadFile[] = [];
     const diagrams: File[] = [];
     let offset = 0;

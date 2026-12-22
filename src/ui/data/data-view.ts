@@ -39,7 +39,7 @@ import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
 import { attachMenu, banner, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
 import { createNotices } from '../components/notices.ts';
-import { copyPath, exportDesign, reveal, revealDesign } from '../components/actions.ts';
+import { copyPath, exportDesign, reveal, revealDesign, toast } from '../components/actions.ts';
 import { isBusy, startExport } from '../export/export-jobs.ts';
 import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
@@ -52,7 +52,7 @@ import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, dataPaletteOf, headerChips, pageProblemsOf, partName, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, headerChips, pageProblemsOf, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { ColumnType, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
@@ -363,7 +363,24 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     });
   };
 
+  /** Copy part link: says it was copied, or why not (and then holds the link so it can be copied by hand). */
+  const copyPartLink = async (part: PlannedPart): Promise<void> => {
+    const link = partLink(part);
+    if (link === null) {
+      toast('error', PART_LINK_NO_NAME);
+      return;
+    }
+    const copied = await host.writeClipboard(link);
+    if (copied) toast('success', PART_LINK_COPIED);
+    else toast('error', PART_LINK_NO_CLIPBOARD, link);
+    sayAgain(copied ? PART_LINK_COPIED : PART_LINK_NO_CLIPBOARD);
+  };
+
   const onMenu = (part: PlannedPart, id: PartMenuId): void => {
+    if (id === 'copy-link') {
+      void copyPartLink(part);
+      return;
+    }
     if (id === 'show-rows') {
       showPartRows(part);
       return;

@@ -404,7 +404,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(() => onSection(t, 2), `${theme}: a swipe from a widget turns the section`);
       check((await done(t, 'w_list')) === 'xx', `${theme}: and ticks nothing`);
       await tap(t, await at(t, 'w_timer', 70, 176 - 34));
-      await checkSoon(async () => (await controls(t)).startsWith('Pause timer'), `${theme}: a tap starts the timer`);
+      // Upright, the full-size buttons are under the slide (part-link-polish walks them).
+      const trayRun = () => t.guest('return doc.querySelector(".dc-wb-present-dock .dc-wb-dock-actions button")?.textContent ?? ""');
+      await checkSoon(async () => (await trayRun()) === 'Pause', `${theme}: a tap starts the timer (${await trayRun()})`);
       await sleep(1200);
       await t.shot(`${tag}-05-phone-timer`);
       await t.close();

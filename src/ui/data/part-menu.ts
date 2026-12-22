@@ -1,5 +1,5 @@
 // A part's ⋯ menu (documentation/specs/phase-4-data-technical.md §8, AD-D14): the kit's menu on an icon button in the
-// card's title row. In this slice it holds Where this number comes from (a drawn headline number) and Show rows; the
+// card's title row. It holds Where this number comes from (a drawn headline number), Show rows and Copy part link; the
 // entries come from `partMenuEntries`, so a part with nothing to offer has no button at all.
 
 import type { PlannedPart } from '../../shared/data/view-plan.ts';

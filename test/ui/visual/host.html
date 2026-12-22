@@ -174,7 +174,10 @@
           document.getElementById('toasts').append(el);
           setTimeout(() => el.remove(), 4000);
           ok({});
-        } else if (m.type === 'clipboard-write') { window.__host.clipboard.push(m.payload.text); ok({}); }
+        } else if (m.type === 'clipboard-write') {
+          if (window.__host.clipboardFails) fail('The clipboard isn’t available here.');
+          else { window.__host.clipboard.push(m.payload.text); ok({}); }
+        }
         else if (m.type === 'open-url') { window.__host.opened.push(m.payload.url); ok({}); }
         else if (m.type === 'open-surface') {
           window.__host.surfacesOpened.push(m.payload.surfaceId);

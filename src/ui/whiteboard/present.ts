@@ -8,6 +8,7 @@ import { boardPresentSequence, type BoardPresentStep } from '../../shared/board/
 import { PAGE_MARGIN, EMPTY_PAGE_REGION } from '../../shared/board/picture-plan.ts';
 import { rotatedBounds } from '../../shared/board/scene/build.ts';
 import { lightLook } from '../../shared/board/scene/look.ts';
+import { WIDGET_ROW } from '../../shared/board/widgets.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { BOARD_CAMERA_SCALE_MAX, PRESENT_BAR_IDLE_MS } from '../../shared/limits.ts';
@@ -26,11 +27,15 @@ const TAP_SLOP_PX = 8;
 /** Space around a section on the stage, px. */
 const PADDING_PAGE_PX = 24;
 const PADDING_COMPACT_PX = 8;
+/** The least a finger can hit, px (`--dc-touch`). */
+const TOUCH_PX = 44;
 
 /** What Present lends to what stays usable on a presented section (the widgets): it keeps its keys and its swipes. */
 export type PresentPorts = {
   /** Where the keyboard's buttons go: over the board, before the bar in the Tab order. */
   layer: HTMLElement;
+  /** Under the slide, above the bar: where full-size controls go for a finger. */
+  dock: HTMLElement;
   /** Where the focus goes when a button under it goes away. */
   home: HTMLElement;
   /** A sentence shown on the bar (the editor's notices are away), and said. */
@@ -42,11 +47,15 @@ export type PresentPorts = {
 export type PresentControls = {
   /** The section on show (null: the whole board page), or the camera or the board moved. */
   place: (box: Rect | null) => void;
+  /** Whether the section's controls also go in the dock (`wanted`: the drawn ones are too small for a finger). */
+  dock: (box: Rect | null, wanted: boolean) => void;
   dispose: () => void;
 };
 
 export type BoardPresentOptions = {
   surface: 'page' | 'rail';
+  /** A finger is the pointer. */
+  coarse: boolean;
   /** The editor's own box: it is marked as presenting, and the bar goes into it. */
   frame: HTMLElement;
   /** What holds the board view: the cover around the section goes into it. */
@@ -121,7 +130,10 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     onExit: () => exit(),
   });
   const layer = h('div', { class: 'dc-wb-present-controls' });
-  const root = h('section', { class: 'dc-present dc-wb-present', 'data-surface': options.surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, layer, bar.el, live);
+  const dock = h('div', { class: 'dc-wb-present-dock', role: 'group', 'aria-label': 'Controls on this section', hidden: true });
+  /** The room the dock takes under the slide, px, as it was when the camera was last moved. */
+  let docked = 0;
+  const root = h('section', { class: 'dc-present dc-wb-present', 'data-surface': options.surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, layer, dock, bar.el, live);
   let controls: PresentControls | null = null;
   const fullscreenOffered = (): boolean => frame.ownerDocument.fullscreenEnabled === true && typeof frame.requestFullscreen === 'function';
 
@@ -199,9 +211,17 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     // The bar floats over the foot of the stage on the page and takes the foot on the rail and phone: keep clear of it.
     const foot = bar.el.offsetHeight + (options.surface === 'page' ? 2 * 16 : 0);
     const height = Math.max(80, stage.clientHeight - foot);
+    // The page's bar floats, so it takes no room of its own: the dock stands clear of it.
+    if (options.surface === 'page') dock.style.marginBottom = `${foot}px`;
     if (width <= 0) return;
     const padding = options.surface === 'page' ? PADDING_PAGE_PX : PADDING_COMPACT_PX;
-    view.setCamera(fitBoardBox(box, { width, height }, { padding, maxScale: BOARD_CAMERA_SCALE_MAX }), { animate });
+    const fit = (room: number): ReturnType<typeof fitBoardBox> => fitBoardBox(box, { width, height: room }, { padding, maxScale: BOARD_CAMERA_SCALE_MAX });
+    let camera = fit(height);
+    // On an upright touch screen there is room under the slide: controls drawn too small for a finger go there too.
+    controls?.dock(current.box, options.coarse && stage.clientHeight > width && WIDGET_ROW * camera.scale < TOUCH_PX);
+    docked = dock.offsetHeight;
+    if (docked > 0) camera = fit(Math.max(80, height - docked));
+    view.setCamera(camera, { animate });
     placeCover();
   };
 
@@ -340,6 +360,8 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     runKey(action);
   };
   const swallow = (event: Event): void => {
+    // A long list of controls still scrolls with a wheel.
+    if (event.type === 'wheel' && event.target instanceof Node && dock.contains(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
   };
@@ -364,7 +386,11 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     const current = step();
     paint();
     if (current !== undefined && shownBox !== JSON.stringify([current.section, current.box ?? pageBox()])) frameStep(false);
-    else placeCover();
+    else {
+      placeCover();
+      // A task came or went: the slide moves to leave the dock its new room.
+      if (dock.offsetHeight !== docked) frameStep(false);
+    }
     if (removed) say('That section was removed.');
   };
 
@@ -429,7 +455,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     idle = false;
     say(text);
   };
-  controls = options.controls?.({ layer, home: root, say: sayShown, announce }) ?? null;
+  controls = options.controls?.({ layer, dock, home: root, say: sayShown, announce }) ?? null;
   frameStep(false);
   resized.observe(stage);
   queueMicrotask(() => {
