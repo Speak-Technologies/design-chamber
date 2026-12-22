@@ -41,7 +41,7 @@ import { toast } from './actions.ts';
 import { currentDevice } from './device.ts';
 import { append, createScope, errorText, h } from './dom.ts';
 import { banner, btn, loadingRow } from './kit.ts';
-import { systems as systemsStore } from './systems-store.ts';
+import { systems as systemsStore, type SystemsState } from './systems-store.ts';
 
 export type SettingsHandle = { dispose: () => void };
 
@@ -73,10 +73,13 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
   const live = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
   container.append(body, live);
   let version = '';
+  const footText = (): string => (version ? `Design Chamber ${version.startsWith('v') ? version : `v${version}`}` : 'Design Chamber');
   void client.call('GET /health').then(
     (health) => {
       version = health.version;
-      paint();
+      // Only the footer changes: a repaint would close a select the user has already opened.
+      const foot = body.querySelector('.dc-settings-foot');
+      if (foot) foot.textContent = footText();
     },
     () => undefined,
   );
@@ -98,10 +101,12 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
   // Repaint only when the choices or the row sentences change (each system's name, status and the project it belongs
   // to). The reload after a save moves badges this view doesn't draw, and a repaint would close a select the user has
   // already opened.
-  let systemChoices = '';
+  const choicesKey = (state: SystemsState): string => (state.systems === null ? 'loading' : JSON.stringify(choiceSystemsOf(state.systems).map((system) => [system.id, system.name, system.status, system.belongsTo])));
+  // Starts at what is already loaded, so the reload this view asks for on open does not repaint when nothing changed.
+  let systemChoices = choicesKey(systemsStore().get());
   scope.add(
     systemsStore().subscribe((state) => {
-      const next = state.systems === null ? 'loading' : JSON.stringify(choiceSystemsOf(state.systems).map((system) => [system.id, system.name, system.status, system.belongsTo]));
+      const next = choicesKey(state);
       if (next === systemChoices) return;
       systemChoices = next;
       paint();
@@ -453,7 +458,7 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
       h('div', { class: 'dc-row-actions' }, copy.el),
     );
 
-    append(body, folder, systemsSection, previous, agents, browser, permissions, h('p', { class: 'dc-settings-foot' }, version ? `Design Chamber ${version.startsWith('v') ? version : `v${version}`}` : 'Design Chamber'));
+    append(body, folder, systemsSection, previous, agents, browser, permissions, h('p', { class: 'dc-settings-foot' }, footText()));
 
     if (systemFocus !== null) {
       body.querySelector<HTMLElement>(`[data-system-select="${CSS.escape(systemFocus)}"] button`)?.focus();
@@ -469,12 +474,13 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
     }
   };
 
-  // Repaint only when settings changed: other store traffic (the designs list) must not steal focus from a field being typed in.
+  // Repaint only when what is drawn changed: other store traffic (the designs list) must not steal focus from a field being
+  // typed in, and a reload passing through "loading" with the same settings must not close a select the user has open.
   let seen = '';
   scope.add(
     store.subscribe(() => {
       const state = store.getState().settings;
-      const signature = `${state.status}:${state.data ? JSON.stringify(state.data) : ''}:${state.error?.message ?? ''}`;
+      const signature = state.data ? JSON.stringify(state.data) : state.status === 'error' ? `error:${state.error?.message ?? ''}` : 'loading';
       if (signature === seen) return;
       seen = signature;
       paint();

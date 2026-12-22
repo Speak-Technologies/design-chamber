@@ -63,7 +63,8 @@ export const run = async (helpers) => {
       p.guest(`const dt = new win.DataTransfer(); ${specs.map((spec) => `dt.items.add(${fileCode(spec)});`).join(' ')} ${plain === null ? '' : `dt.setData('text/plain', ${JSON.stringify(plain)});`}
         doc.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); return true`);
     const openDrawer = async () => {
-      if (page) await p.click('.dc-references-slot .oc-sdk-btn');
+      // The slot also holds Layers and Find, so name the button.
+      if (page) await p.click('.dc-references-slot .oc-sdk-btn', { text: 'References' });
       else {
         await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
         await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the menu');
@@ -90,7 +91,8 @@ export const run = async (helpers) => {
 
     // ---- 1. the entry and the empty folder
     if (page) {
-      check((await text('.dc-references-slot .oc-sdk-btn')) === 'References', `${tag}: the toolbar button says References (${await text('.dc-references-slot .oc-sdk-btn')})`);
+      const slot = await p.guest(`return [...doc.querySelectorAll('.dc-references-slot .oc-sdk-btn')].filter((n) => n.getClientRects().length > 0).map((n) => n.textContent.trim()).join('|')`);
+      check(slot.split('|').filter((label) => label === 'References').length === 1, `${tag}: the toolbar has one button saying References (${slot})`);
     } else {
       await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
       await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the menu');

@@ -14,7 +14,8 @@ const VARIANTS = [
 ];
 
 const SLUG = 'coffee-subscription';
-const HINT = '.dc-arrange-hint';
+// Not the zoom floor's pill, which borrows the same look (floor-hint.ts) and is on the rail too.
+const HINT = '.dc-arrange-hint:not(.dc-floor-hint)';
 const HINT_TEXT = 'Drag a board to move it. Tidy up puts them back.';
 
 export const run = async (helpers) => {

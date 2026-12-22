@@ -43,7 +43,8 @@ export const run = async (helpers) => {
     const typeAddress = (value) => p.type('.dc-cap-input', value);
     const press = (label) => p.click('.dc-cap .oc-sdk-btn', { text: label });
     const openDrawer = async () => {
-      if (page) await p.click('.dc-references-slot .oc-sdk-btn');
+      // The slot also holds Layers and Find, so name the button.
+      if (page) await p.click('.dc-references-slot .oc-sdk-btn', { text: 'References' });
       else {
         await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
         await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the menu');

@@ -66,6 +66,8 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   };
 
   const showViewer = (slug: string, options: { startIn?: 'view' | 'comment' | 'present' }): void => {
+    // Said now, not on mount: an open that waits for the list must not lose to the remembered design meanwhile.
+    place.giveUp();
     viewer?.handle.dispose();
     viewer = null;
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
@@ -170,6 +172,8 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     syncView();
   };
   const showBuild = (ticket: string): void => {
+    place.giveUp();
+    openSeq += 1;
     systemPage?.handle.dispose();
     systemPage = null;
     systemsView?.dispose();
@@ -205,6 +209,8 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   };
   const showSystems = (): void => {
     if (systemsView) return;
+    place.giveUp();
+    openSeq += 1;
     buildView?.handle.dispose();
     buildView = null;
     systemsView = mountSystemsList({ surface: 'panel', actions, onBack: () => closeSystems(), onOpen: (id) => openSystem(id), onShowDesigns: showDesignsOf });
@@ -265,9 +271,10 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   });
   app.append(list.el);
 
-  // A chip click or "Open as page" opens the viewer here.
+  // A chip click or "Open as page" opens the viewer here. A system goes through `actions.onOpenSystem`, which closes an
+  // open design first (unsaved tweaks ask), so the two are never in the window together.
   flows.watchItems(
-    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? openSystem(target.system, target.target) : openViewer(target.slug)),
+    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? actions.onOpenSystem?.(target.system, target.target) : openViewer(target.slug)),
     (error) => toast('error', `Couldn’t open that design. ${errorText(error)}`),
   );
   // "Open as page" (background frame), a Work Status row or a chat block leaves a design for us to open.
@@ -278,6 +285,6 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     (listener) => feed.subscribe(listener),
     // `present` (Phase 3 B15-1) opens the design and starts Present on the rail.
     (target) => openViewer(target.slug, { startIn: target.intent ?? 'view' }),
-    (target) => openSystem(target.system, target.target),
+    (target) => actions.onOpenSystem?.(target.system, target.target),
   );
 };

@@ -1054,7 +1054,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
 
     const main = h('div', { class: 'dc-design-main' }, h('div', { class: 'dc-wall-col' }, slots.wallBar, stage, slots.bottomDock), dock);
     replace(el, toolbar, warningsBand.el, notices.el, main, compact && options.hint ? h('footer', { class: 'dc-hint' }, options.hint) : null);
-    bscope.add(easeShift([warningsBand.el, notices.el], wall.el, [dock]));
+    bscope.add(easeShift([warningsBand.el, notices.el], wall.el, [dock], [slots.wallBar]));
     apply(first);
     refreshHtmlSize();
     if (isPage) {
