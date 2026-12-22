@@ -322,3 +322,20 @@ describe('placeMissing: text is as large as its words', () => {
     }
   });
 });
+
+test('an item that has a position is never moved, and a page where everything has one is left alone', () => {
+  for (let seed = 1; seed <= 200; seed += 1) {
+    for (const p of randomBoard(seed).pages) {
+      const items = [...p.items, { id: 'mm_at', type: 'mindmap', layout: 'both', x: 5, y: 5, root: { id: 't_at', text: 'Here', children: branches(['one', 'two']) } }] as BoardItem[];
+      const placed = placeMissing({ ...p, items });
+      for (const item of items) {
+        if (typeof item.x !== 'number' || typeof item.y !== 'number') continue;
+        const box = placed.get(item.id);
+        // Only a section that grows is in the answer, and it stays where it is.
+        if (box !== undefined) assert.deepEqual([item.type, box.x, box.y], ['section', item.x, item.y], `seed ${seed}, ${item.id}`);
+      }
+      const sized = items.map((item, n) => ({ x: n * 10, y: n * 7, ...item, ...(item.type === 'section' ? { w: 400, h: 300 } : {}) })) as BoardItem[];
+      assert.equal(placeMissing({ ...p, items: sized }).size, 0, `seed ${seed}`);
+    }
+  }
+});
