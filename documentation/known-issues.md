@@ -2501,3 +2501,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** moving the button changes where people look for the map's menu
 **Fix prompt:**
 > In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).
+
+### KI-585: A hidden loose line stays behind when its group moves
+🟣 Minor · found 2026-12-22 (code review of the whiteboard extras) · `src/ui/model/board/layers.ts` (`hiddenMoveOps`) · owner: ui-ux-developer
+**What:** `hiddenMoveOps` skips every item without a stored `x` and `y`, and a connector has none. A hidden connector with a free end, in a group, is not moved with the group. Resizing or turning the group does take it along (`hiddenChangeOps`).
+**Who:** end user · **Seen:** unseen until the line is shown again
+**Happens:** group some items and a loose line, hide the line in Layers, move the group, show the line · rare · **Effect:** the line is where the group used to be; it can be dragged back
+**Why not fixed now:** rare, and nothing is lost
+**Fix prompt:**
+> In Design Chamber's `src/ui/model/board/layers.ts` `hiddenMoveOps`, for a hidden `connector` whose section or group moved, push a `set` with `freeEndProps(item, (p) => ({ x: p.x + move.dx, y: p.y + move.dy }))` when it has any props, as `hiddenChangeOps` does. Test in `test/ui/board/layers.test.ts`: a group holding a shape and a hidden connector with two free ends; moving the shape by 100 moves both ends by 100. Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-586: Moving a turned section that hides its contents makes it jump
+🟣 Minor · found 2026-12-22 (code review of the whiteboard extras) · `src/ui/model/board/commit-ops.ts` (`opsForCommit`) · owner: ui-ux-developer
+**What:** a section with hidden contents is drawn as its title strip (`drawnFrame`). When the section is turned, the strip's corner is not the stored corner, but a move saves the strip's `x` and `y` as the section's own. A 400 by 400 section turned 90 degrees and moved 10 to the right is saved 182 to the right, and what it hides moves by the same amount.
+**Who:** end user · **Seen:** visible, the strip jumps on release
+**Happens:** a turned section, contents hidden in Layers, then dragged or nudged · rare · **Effect:** the section and its contents land in the wrong place; Undo puts them back
+**Why not fixed now:** turned sections are rare and Undo works
+**Fix prompt:**
+> In Design Chamber's `src/ui/model/board/commit-ops.ts` `opsForCommit`, for a `move` of a section whose table entry is `collapsed`, write the stored `x` and `y` plus `commit.delta` (or the frame's difference from its start) instead of the drawn frame's corner. Test in `test/ui/board/input-commit.test.ts`: a section 400 by 400 at 0,0, `rotation: 90`, `hidden: true`, moved by 10,0 is saved as `x: 10`, and a hidden item in it moves by 10. Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
