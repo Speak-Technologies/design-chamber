@@ -9,6 +9,7 @@
 // No Node import here, static or dynamic: built-ins arrive through `ToolDeps`, which index.ts fills
 // from `process.getBuiltinModule` when the tool runs. Type-only imports are erased by esbuild.
 
+import { CHAT_SESSION_ENV, isChatSessionId } from '../shared/chat-claim.ts';
 import {
   CHECK_TOOL_ERROR_TEXT_MAX,
   CHECK_TOOL_SCREENS_MAX,
@@ -212,8 +213,12 @@ export const toolResult = (outcome: ChildOutcome, system = false): ToolAnswer =>
 
 // ---- execute ----
 
-/** The whole `execute`, in the order of §U3.3. Never rejects. */
-export const runDesignCheck = async (input: unknown, signal: AbortSignal | undefined, deps: ToolDeps): Promise<ToolAnswer> => {
+/**
+ * The whole `execute`, in the order of §U3.3. Never rejects. `sessionId` is the chat OpenCode ran the
+ * tool for: the one thing added to the child's allowlisted environment, so the CLI can say which chat
+ * checked the design (issue #69). Not for a design system, and not when it is no OpenCode session id.
+ */
+export const runDesignCheck = async (input: unknown, signal: AbortSignal | undefined, deps: ToolDeps, sessionId?: string): Promise<ToolAnswer> => {
   try {
     const parsed = parseToolInput(input);
     if (!parsed.ok) return answer(parsed.message, 2);
@@ -221,7 +226,9 @@ export const runDesignCheck = async (input: unknown, signal: AbortSignal | undef
     if (!runtime.ok) return answer(runtime.reason === 'setup' ? SETUP_SENTENCE : runtime.reason === 'cli-missing' ? CLI_MISSING_SENTENCE : LAUNCHER_SENTENCE, 2);
     if (signal?.aborted) return answer(STOPPED_SENTENCE, 2);
 
-    const outcome = await runChild(deps, runtime.execPath, buildChildArgs(deps.cliPath, parsed), childEnv(deps.env, deps.platform), signal);
+    const env = childEnv(deps.env, deps.platform);
+    if ('design' in parsed && isChatSessionId(sessionId)) env[CHAT_SESSION_ENV] = sessionId;
+    const outcome = await runChild(deps, runtime.execPath, buildChildArgs(deps.cliPath, parsed), env, signal);
     return toolResult(outcome, 'system' in parsed);
   } catch (error) {
     return answer(`Design Chamber could not start its check (${errorCode(error)}).`, 2);
@@ -252,6 +259,6 @@ export const createDesignCheckTool = (deps: () => ToolDeps): DesignCheckTool => 
     } catch (error) {
       return answer(`Design Chamber could not start its check (${errorCode(error)}).`, 2);
     }
-    return runDesignCheck(input, context?.signal, built);
+    return runDesignCheck(input, context?.signal, built, context?.sessionID);
   },
 });

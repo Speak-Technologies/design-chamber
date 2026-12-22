@@ -150,4 +150,6 @@ Check the design with the design_check tool after each change, before you say yo
 
     sh '/home/you/Documents/Designs/.chamber/bin/dc' check pricing-page
 
+Run it in the turn you make a design: the check links it to this chat, so the user's comments come back to you.
+
 The check renders every screen at every viewport in design.json, saves PNGs in the design's .chamber/check/ folder and lists what it found: files that don't load, content wider than the viewport, cut-off or overlapping text, low contrast, images without alt text, fields without labels, script errors. Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that it shows the layout you chose (options side by side in rows, each flow numbered left to right, single screens where you meant them). If not, fix the marks or the order of `screens` and check again. Say in your reply, in one line, how the wall is laid out. The command exits with 0 when there are no errors. If the check says no browser was found, it still checks the files; say in your reply that the design was not rendered.

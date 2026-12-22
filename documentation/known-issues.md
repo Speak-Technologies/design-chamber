@@ -266,3 +266,41 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Ask the owner whether the first screens should win a tie or always be live. Then change the order in `liveBoards` (`src/ui/model/wall-model.ts`), test first in the wall model tests, and check `phone` and `android-zoom` in the harness. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
+
+### KI-550: A design linked to the wrong chat before 0.10.3 stays linked to it
+🟣 Minor · `src/guest/flows.ts:142` · A design linked to the wrong chat before 0.10.3 stays linked to it: 0.10.3 stops a chip on another project's chat from taking over a design but does not repair wrong links. Comments keep going to that chat until it is deleted. The right chat can't be told from the files. Fix prompt: add a 'Use another chat' action to a design's menu that sets `sessionId` to null through `PATCH /designs/:slug`, so the next comment starts a new linked chat; add a flow test and run the gates.
+
+### KI-551: The design tools can't find their setup file when OpenCode's config folder was moved
+🔵 FYI · found 2026-12-22 (hands-on test of 0.10.3) · `src/plugin/run-cli.ts` (`runtimeRecordFile`), `src/shared/app-data.ts` · owner: backend-developer
+**What:** on Linux with `XDG_CONFIG_HOME` set for OpenChamber itself, the service can write `runtime.json` under that folder while the plugin always reads `~/.config/design-chamber/`, so `design_check`, `design_list` and `design_read` answer "Design Chamber hasn't set up its check tool yet", and opening the panel does not help.
+**Who:** the chat agent of a Linux user with a custom `XDG_CONFIG_HOME` · **Seen:** visible in the chat · **Happens:** every tool call in that setup · rare · **Effect:** the agent has to use the check command from the Designs folder's AGENTS.md
+**Why not fixed now:** the plugin leaves the variable out on purpose (OpenCode's own environment may differ from the service's), so this needs both sides to agree on one folder
+**Fix prompt:**
+> In Design Chamber, make the service and the OpenCode plugin agree on the app-data folder on Linux. In `src/plugin/run-cli.ts`, when `~/.config/design-chamber/runtime.json` is missing and `XDG_CONFIG_HOME` is an absolute path, read `<XDG_CONFIG_HOME>/design-chamber/runtime.json`, and pass `XDG_CONFIG_HOME` to the child only in that case so `dc` reads the same settings. Failing tests first in `test/plugin/check-tool.test.ts`, then run all four gates.
+
+### KI-552: A message waiting for the linked chat can be lost, or an old one sent unchecked, in rare moments
+🟣 Minor · found 2026-12-22 (QA of 0.10.3) · `src/guest/flows.ts` (`takeAndDeliver`, `sendThroughOutbox`), `src/service/outbox.ts` · owner: backend-developer
+**What:** four gaps around the one-slot outbox. (1) Leaving the linked chat in the instant a frame takes the message puts it back with a new time, so an old message can later be sent without the check it should get. (2) Putting it back can overwrite a newer message. (3) If the service fails at that instant, or while a new message replaces an old one, the text is lost. (4) The slot is in memory only, so a service restart drops a waiting message.
+**Who:** end user sending from the full-screen page to a chat that is not selected · **Seen:** silent
+**Happens:** switching chats at the moment of delivery, or the service failing or restarting while a message waits · rare · **Effect:** a message never arrives, or one older than 10 minutes goes out without being put in the composer first
+**Why not fixed now:** each needs a narrow moment, and closing them changes the route body and adds a stored file, too much for the hotfix
+**Fix prompt:**
+> In Design Chamber, make the outbox keep every waiting message. Add an optional `created` to `PutOutboxBody` (`src/shared/api.ts`, a WP0 file, through the main agent), validated in `src/service/routes/outbox.ts` as a time in the past; a PUT that carries it is stored only into an empty slot, so putting a message back in `takeAndDeliver` (`src/guest/flows.ts`) keeps its age and never overwrites a newer one. When putting back or replacing fails in `takeAndDeliver` or `sendThroughOutbox`, call `offerCopy` with the text. Keep the slot in the service data folder, written atomically, and read it at start (`src/service/outbox.ts`). Failing tests first in `test/guest/flows.test.ts` and `test/service/core/uploads-outbox.test.ts`, then run all four gates.
+
+### KI-554: Comments still waiting for the linked chat can be shown as sent
+🟣 Minor · found 2026-12-22 (QA of 0.10.3) · `src/ui/model/comments-model.ts` (`sendResultCopy`) · owner: ui-ux-developer
+**What:** for the outcome `outbox` the notice says "Comment 2 sent to the chat." while the message is only waiting to be delivered in the linked chat.
+**Who:** end user sending comments to a chat that is not selected · **Seen:** visible
+**Happens:** sending comments while another chat is selected, where Design Chamber stays on screen · edge case · **Effect:** the notice says sent next to the one that says the linked chat is opening, so a message that still waits looks delivered
+**Why not fixed now:** the other notice already says what to do, and the comments stay open until the message is delivered
+**Fix prompt:**
+> In `src/ui/model/comments-model.ts` `sendResultCopy`, return null for the outcome `outbox`, as `askRequestToast` in `src/ui/model/ask-bar-model.ts` does, because the flow already told the user. Do the same for the `outbox` notice in `src/ui/model/board-comments-model.ts`. Update the model tests first (`test/ui/comments-versions-model.test.ts`, `test/ui/board-comments-model.test.ts`), then run all four gates.
+
+### KI-555: The notice about a waiting message fades while the message still waits
+🟣 Minor · found 2026-12-22 (0.10.3) · `src/guest/flows.ts` (`sendThroughOutbox`, `MESSAGES.openingChat`) · owner: backend-developer
+**What:** when the rail is closed in the linked chat and the Designs section of its Work Status is hidden or folded, nothing can deliver the message. The notice that says to open Design Chamber in that chat fades within about 13 seconds, and after that nothing shows that a message still waits.
+**Who:** end user sending from the full-screen page to a chat that is not selected · **Seen:** visible, then gone
+**Happens:** sending with the rail closed and that section hidden or folded · edge case · **Effect:** someone who misses the notice thinks the message was sent; it goes out once Design Chamber is opened in that chat
+**Why not fixed now:** the message is kept and the notice does say what to do; the SDK's toast has no way to take a lasting one down, so it needs its own design
+**Fix prompt:**
+> In Design Chamber, keep the notice about a waiting message on screen until the message is delivered or expires (more than 10 minutes old, when it goes into the composer instead of being sent), and clear it then. It is the `MESSAGES.openingChat` toast in `sendThroughOutbox` (`src/guest/flows.ts`). First check in `node_modules/@openchamber/sdk/API.md` whether a toast can be cleared by the extension: `persistent: true` alone would stay after a normal delivery. If it can't, show the waiting state somewhere we control and can clear, and bring the choice to the main agent. Failing tests first in `test/guest/flows.test.ts` (it stays while waiting, and is cleared on delivery and on expiry), then run all four gates.

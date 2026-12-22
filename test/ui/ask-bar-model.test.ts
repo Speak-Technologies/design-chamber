@@ -155,7 +155,7 @@ describe('copy', () => {
   test('"Ask the agent to fix it" says each outcome once; a busy agent already got its own toast', () => {
     assert.equal(askRequestToast('sent'), 'Sent to the chat.');
     assert.equal(askRequestToast('composed'), null);
-    assert.equal(askRequestToast('outbox'), 'Opening the linked chat to send it.');
+    assert.equal(askRequestToast('outbox'), null, 'the flow says it, with what to do if the message does not show up');
     assert.equal(askRequestToast('new-session'), 'Started a new chat with the request.');
   });
 });

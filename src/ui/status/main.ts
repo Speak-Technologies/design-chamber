@@ -13,7 +13,7 @@ import { applyHostReady, mountSpinner } from '@openchamber/sdk/ui';
 import type { StatusDesignsQuery, StatusDesignsResponse } from '../../shared/api.ts';
 import { STATUS_REFETCH_DEBOUNCE_MS, STATUS_STARTING_GIVE_UP_MS } from '../../shared/limits.ts';
 import { createChangeFeed } from '../../guest/changes.ts';
-import { PANEL_SURFACE_ID, isHostError, openInRail } from '../../guest/flows.ts';
+import { PANEL_SURFACE_ID, createFlows, isHostError, openInRail } from '../../guest/flows.ts';
 import { getGuestHost } from '../../guest/host.ts';
 import { createServiceClient, isServiceError, toServiceError } from '../../guest/service-client.ts';
 import { applyDevice } from '../components/device.ts';
@@ -422,6 +422,8 @@ feed.onStatus((status) => {
   }
 });
 feed.start();
+// A message left for this chat from the full-screen page goes out from here too, so the rail need not be open.
+createFlows({ host: guestHost, client }).watchOutbox();
 
 window.addEventListener('pagehide', () => {
   feed.stop();

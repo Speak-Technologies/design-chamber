@@ -9,7 +9,7 @@ import { describe, test } from 'node:test';
 import { checkCommandFor } from '../../src/shared/agent/check-command.ts';
 import { noProject } from '../../src/shared/agent/context.ts';
 import { buildChipText } from '../../src/shared/agent/chip.ts';
-import { buildAgentGuide, buildSkillDoc } from '../../src/shared/agent/guide.ts';
+import { buildAgentGuide, buildSkillDoc, CHECK_LINKS_SENTENCE } from '../../src/shared/agent/guide.ts';
 import { buildChecksPrompt, type ChecksFinding } from '../../src/shared/agent/revision-prompt.ts';
 import { buildRulesDoc } from '../../src/shared/agent/rules-doc.ts';
 import { CHECK_PROMPT_FINDINGS_MAX, CHIP_TEXT_HARD_MAX, GUIDE_TEXT_MAX, REVISION_TEXT_MAX, SKILL_TEXT_MAX } from '../../src/shared/limits.ts';
@@ -80,7 +80,7 @@ describe('guide and skill', () => {
     assert.ok(
       guide.includes(
         "## Check your work\n\nBefore you say a design is done, check it with the `design_check` tool and fix every error it lists. It renders the design, saves PNGs in the design's .chamber/check/ folder and lists what to fix.\n" +
-          `If you don't have that tool, run \`${command}\` with the design's folder name. Exit code 0 means no errors.\n`,
+          `If you don't have that tool, run \`${command}\` with the design's folder name. Exit code 0 means no errors.\n${CHECK_LINKS_SENTENCE}\n`,
       ),
     );
     assert.ok(guide.indexOf('## Check your work') < guide.indexOf('## Leave these alone'));
@@ -94,6 +94,7 @@ describe('guide and skill', () => {
     assert.ok(guide.includes('check it with the `design_check` tool'));
     assert.ok(guide.includes("If you don't have that tool, read your HTML once more for overflow, contrast, alt text and labels."));
     assert.ok(!guide.includes('.chamber/bin/dc'));
+    assert.ok(guide.includes(CHECK_LINKS_SENTENCE), 'issue #69: the tool links the design as well');
   });
 
   test('the skill gets one bullet after the relative-paths bullet', () => {

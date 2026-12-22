@@ -45,6 +45,6 @@ export const startApp = (guestHost: GuestHost, client: ServiceClient): void => {
       flows.watchOutbox();
     }
     flows.watchTurns();
-    flows.watchSessions(() => (store.getState().designs.data?.designs ?? []).map(({ slug, sessionId }) => ({ slug, sessionId })));
+    flows.watchSessions(() => (store.getState().designs.data?.designs ?? []).map(({ slug, sessionId, projectDirectory }) => ({ slug, sessionId, projectDirectory })));
   });
 };

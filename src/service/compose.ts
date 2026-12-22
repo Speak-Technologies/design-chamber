@@ -9,6 +9,7 @@ import type { AgentInstructionsState } from '../shared/api.ts';
 import { createActivityTracker } from './activity.ts';
 import { createAgentSetup } from './agent-setup.ts';
 import { createChangeHub } from './changes.ts';
+import { createChatClaims } from './chat-claims.ts';
 import { unavailable, type Logger, type ServiceContext } from './context.ts';
 import { createDesignIndex } from './design-index.ts';
 import { ensureHandoffSessions } from './handoff/record.ts';
@@ -41,7 +42,7 @@ import { registerPageStateRoutes } from './routes/page-state.ts';
 import { registerPresetsRoutes } from './routes/presets.ts';
 import { registerReferencesRoutes } from './routes/references.ts';
 import { registerRenderRoutes } from './routes/render.ts';
-import { registerSessionEventsRoutes } from './routes/session-events.ts';
+import { registerSessionEventsRoutes, sessionLinksOf } from './routes/session-events.ts';
 import { registerSettingsRoutes } from './routes/settings.ts';
 import { registerStatusRoutes } from './routes/status.ts';
 import { registerSystemAssetRoutes } from './routes/system-assets.ts';
@@ -269,6 +270,14 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   });
   ctx.onDispose(() => turnEvents.dispose());
 
+  // A design an ordinary chat made and checked is linked to that chat (issue #69), from the claim its
+  // check left: when the check lands and on turn events. Shutdown waits for a link write in flight.
+  const chatClaims = createChatClaims({ settings, store, index: designIndex, hub, log });
+  ctx.onDispose(async () => {
+    chatClaims.dispose();
+    await chatClaims.idle();
+  });
+
   // runtime.json for the OpenCode design_check tool; it never rejects, and shutdown waits for it.
   const runtimeRecord = writeRuntimeRecord({
     log,
@@ -297,7 +306,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerPresetsRoutes(router, ctx);
   registerChatRoutes(router, ctx);
   // Phase 1.5: host-called routes and Work Status (documentation/specs/phase-1-5-sdk-2-7.md §3.5)
-  registerSessionEventsRoutes(router, ctx, turnEvents);
+  registerSessionEventsRoutes(router, ctx, turnEvents, sessionLinksOf(ctx), chatClaims);
   registerMentionsRoutes(router, ctx);
   registerStatusRoutes(router, ctx);
   // Phase 2: hand edits (the edit pipeline) and saved page data (per-design page state).
