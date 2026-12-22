@@ -8,6 +8,7 @@
 
 import { PROJECT_DIRECTORY_MAX, SLUG_PATTERN } from '../limits.ts';
 import type { CheckCounts } from '../checks.ts';
+import type { ArtifactTypeId, UnknownReason } from '../artifact-types.ts';
 import type { Comment, DesignKind, IsoDate, Screen, Viewport } from '../types.ts';
 import { clip, codeSpan, oneLine, rulesPathOf } from './context.ts';
 import { referenceListLines } from './references-block.ts';
@@ -223,14 +224,16 @@ export type ListRow =
   | {
       slug: string;
       readable: true;
-      kind: DesignKind;
+      /** `page` or `canvas`, else the item's type id (`whiteboard`, `data`). */
+      kind: ArtifactTypeId;
       title: string;
       projectDirectory: string | null;
       updated: IsoDate;
       openPins: number;
       system: DesignSystemLine;
     }
-  | { slug: string; readable: false; updated: IsoDate };
+  /** A design.json that can't be read; with `reason`, an item this build can't open (its type and title when it says them). */
+  | { slug: string; readable: false; updated: IsoDate; reason?: UnknownReason; kind?: string | null; title?: string | null };
 
 export type ListSystem = { id: string; name: string; status: 'ready' | 'draft'; project: string | null; unreadable: boolean };
 
@@ -254,8 +257,19 @@ const systemWords = (system: DesignSystemLine): string | null => {
   return null;
 };
 
+const unreadableLine = (row: Extract<ListRow, { readable: false }>): string => {
+  if (row.reason === undefined) return `- ${row.slug} · design.json can't be read right now (it may be half-written)`;
+  const why =
+    row.reason === 'newer'
+      ? 'made with a newer Design Chamber'
+      : row.reason === 'conflict'
+        ? 'design.json says it is not a page or a canvas'
+        : "artifact.json can't be read right now (it may be half-written)";
+  return `- ${[row.slug, ...(row.kind ? [bare(row.kind)] : []), ...(row.title ? [quoted(row.title)] : []), why].join(' · ')}`;
+};
+
 const rowLine = (row: ListRow): string => {
-  if (!row.readable) return `- ${row.slug} · design.json can't be read right now (it may be half-written)`;
+  if (!row.readable) return unreadableLine(row);
   const parts = [
     row.slug,
     row.kind,

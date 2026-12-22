@@ -62,8 +62,9 @@ output cap, never talks to the service and never sees its token. Each stops afte
 as "Designs · <project>" and "Design · <design>".
 
 - **`design_list`** (`project`, `kind`, `text`, all optional): the designs folder, which design the user has open
-  now, then up to 50 designs newest first (kind, title, project, when it changed, open pins, system) and up to 20
-  design systems. `project` must be a full folder path and is only compared as text; `text` (up to 100
+  now, then up to 50 items newest first (designs, whiteboards and data pages: kind, title, project, when it changed,
+  open pins, system) and up to 20 design systems. An item from a newer Design Chamber, or one whose file can't be
+  read, is listed with why. `kind` still narrows to pages or canvases. `project` must be a full folder path and is only compared as text; `text` (up to 100
   characters) matches folder names and titles.
 - **`design_read`** (`design`, a bare folder name as for `design_check`): the design's title, kind, project, folder
   and RULES.md path; its system (linked with its revision, follows the project with the project's design files,
