@@ -558,6 +558,17 @@ describe('the writable set and links (E7, 07-7)', () => {
       { op: 'replace-text', on: 'page', step: write('layout.json'), allowed: false, why: 'a page has no notes' },
       { op: 'replace-text', on: 'page', step: create('layout.json'), allowed: false, why: 'a page has no notes' },
       { op: 'replace-text', on: 'canvas', step: screens, allowed: false, why: 'not a screen op' },
+      { op: 'use-token', on: 'canvas', step: write('screens/home.html'), allowed: true, why: 'a listed screen' },
+      { op: 'use-token', on: 'canvas', step: write('screens/ghost.html'), allowed: false, why: 'an unlisted screen' },
+      { op: 'use-token', on: 'canvas', step: write('index.html'), allowed: false, why: 'the entry of a canvas' },
+      { op: 'use-token', on: 'canvas', step: write('tokens.css'), allowed: false, why: 'tokens belong to the tokens op' },
+      { op: 'use-token', on: 'canvas', step: write('css/site.css'), allowed: false, why: 'never a shared stylesheet' },
+      { op: 'use-token', on: 'canvas', step: write('layout.json'), allowed: false, why: 'never the layout' },
+      { op: 'use-token', on: 'canvas', step: create('screens/fresh.html'), allowed: false, why: 'never a new file' },
+      { op: 'use-token', on: 'canvas', step: move('screens/home.html', ownTrash), allowed: false, why: 'never moves files' },
+      { op: 'use-token', on: 'canvas', step: screens, allowed: false, why: 'not a screen op' },
+      { op: 'use-token', on: 'page', step: write('index.html'), allowed: true, why: 'the entry of a page' },
+      { op: 'use-token', on: 'page', step: write('screens/home.html'), allowed: false, why: 'a page has no screens' },
     ];
     for (const row of rows) {
       const record = row.on === 'canvas' ? canvas : page;

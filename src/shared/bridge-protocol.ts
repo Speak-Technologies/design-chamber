@@ -138,6 +138,12 @@ export type HitElement = {
    * a design frame's entry is ignored everywhere else.
    */
   entry?: string | null;
+  /**
+   * The parent element's box in document px like `rect`, for the gaps shown while Alt is held (borrowed features, item 4).
+   * `null` when there is no useful one (the parent is `<body>` or `<html>`). Checked exactly as `rect` is, so a message with a
+   * bad box is dropped whole. Advisory: only used to draw, never part of a write.
+   */
+  container?: Rect | null;
 };
 export type AnchorResult = { id: string; found: boolean; rect: Rect | null; exact: boolean };
 
@@ -252,20 +258,20 @@ export type FrameToPageMessage =
 
 /**
  * Every key a frame may forward (Phase 3 §9): the wall shortcuts (Escape, Space, + and = unshifted, −, 0,
- * 1), P to start Present, and the present keys (arrows, Page Up/Down, Home, End, Enter, H, 2 to 9).
+ * 1), P to start Present, and the present keys (arrows, Page Up/Down, Home, End, Enter, H, L, 2 to 9).
  * Which subset the bridge forwards depends on the mode: `BRIDGE_WALL_KEYS` in Edit and Play, all of
  * these in present mode with `keys: 'sequence'`, `BRIDGE_PRESENT_SCROLL_KEYS` with `keys: 'scroll'`.
  */
 export const BRIDGE_KEYS = [
   'Escape', ' ', '+', '=', '-', '0', '1', 'p', 'P',
-  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H',
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H', 'l', 'L',
   '2', '3', '4', '5', '6', '7', '8', '9',
 ] as const;
 export type BridgeKey = (typeof BRIDGE_KEYS)[number];
 /** The keys Edit and Play forward: the wall shortcuts plus P. */
 export const BRIDGE_WALL_KEYS: readonly BridgeKey[] = ['Escape', ' ', '+', '=', '-', '0', '1', 'p', 'P'];
 /** The keys present mode forwards on a page design (`keys: 'scroll'`): the rest scroll the frame natively. */
-export const BRIDGE_PRESENT_SCROLL_KEYS: readonly BridgeKey[] = ['Escape', 'h', 'H'];
+export const BRIDGE_PRESENT_SCROLL_KEYS: readonly BridgeKey[] = ['Escape', 'h', 'H', 'l', 'L'];
 
 export type PageToFrameType = PageToFrameMessage['type'];
 export type FrameToPageType = FrameToPageMessage['type'];
@@ -315,7 +321,8 @@ const isHitElement = (value: unknown): value is HitElement =>
   isRect(value.rect) &&
   isId(value.tag, BRIDGE_TAG_MAX) &&
   // Phase 2.5 §4.2: optional; null or a board entry key, nothing else.
-  (value.entry === undefined || value.entry === null || (typeof value.entry === 'string' && isBoardEntryKey(value.entry)));
+  (value.entry === undefined || value.entry === null || (typeof value.entry === 'string' && isBoardEntryKey(value.entry))) &&
+  (value.container === undefined || value.container === null || isRect(value.container));
 
 const isInt = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value);
 

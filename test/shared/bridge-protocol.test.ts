@@ -126,6 +126,20 @@ describe('hit entry (Phase 2.5 §4.2)', () => {
   });
 });
 
+describe('hit container (borrowed features, item 4)', () => {
+  const element = { selector: 'main > h1', text: 'Hi', html: '<h1>', rect: { x: 0, y: 0, w: 10, h: 10 }, tag: 'h1' };
+  const hit = (container: unknown) => parseFrameMessage({ ...env, type: 'hit', x: 1, y: 1, element: { ...element, container } });
+  test('absent, null or a box parses', () => {
+    for (const container of [undefined, null, { x: -4, y: 0, w: 300, h: 0 }]) assert.notEqual(hit(container), null, JSON.stringify(container));
+  });
+  test('a bad box drops the whole message, as a bad rect does', () => {
+    // Mutation: dropping the container line in isHitElement turns this red.
+    for (const container of [{}, [], 'main', 7, { x: 0, y: 0, w: -1, h: 1 }, { x: 0, y: 0, w: 1 }, { x: Number.NaN, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: Number.POSITIVE_INFINITY, h: 1 }, { x: 1e12, y: 0, w: 1, h: 1 }, { x: '0', y: 0, w: 1, h: 1 }]) {
+      assert.equal(hit(container), null, JSON.stringify(container));
+    }
+  });
+});
+
 describe('set-tokens', () => {
   test('valid preview values parse, including an empty list (clear)', () => {
     assert.notEqual(parsePageMessage({ ...env, type: 'set-tokens', vars: [] }), null);
@@ -227,7 +241,7 @@ describe('present mode (Phase 3 §9)', () => {
   });
 
   test('the present keys are forwardable; anything else is still refused', () => {
-    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H', 'p', 'P', '2', '5', '9']) {
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H', 'l', 'L', 'p', 'P', '2', '5', '9']) {
       assert.notEqual(parseFrameMessage({ ...env, type: 'key', key, ctrl: false, meta: false, shift: false }), null, key);
     }
     for (const key of ['Tab', 'Backspace', 'a', 'F11', 'ArrowLeftX', '10', 'Delete']) {
@@ -235,12 +249,12 @@ describe('present mode (Phase 3 §9)', () => {
     }
   });
 
-  test('Edit and Play forward the old wall keys plus P; a page design in present forwards only Esc and H', () => {
+  test('Edit and Play forward the old wall keys plus P; a page design in present forwards only Esc, H and L', () => {
     assert.deepEqual([...BRIDGE_WALL_KEYS], ['Escape', ' ', '+', '=', '-', '0', '1', 'p', 'P']);
-    assert.deepEqual([...BRIDGE_PRESENT_SCROLL_KEYS], ['Escape', 'h', 'H']);
+    assert.deepEqual([...BRIDGE_PRESENT_SCROLL_KEYS], ['Escape', 'h', 'H', 'l', 'L']);
     for (const key of [...BRIDGE_WALL_KEYS, ...BRIDGE_PRESENT_SCROLL_KEYS]) assert.ok((BRIDGE_KEYS as readonly string[]).includes(key), key);
     // Arrows and H pan the wall and toggle its pan tool, so they must never ride in Edit or Play.
-    for (const key of ['ArrowLeft', 'ArrowDown', 'h', 'H', 'Home', 'Enter']) assert.ok(!BRIDGE_WALL_KEYS.includes(key as (typeof BRIDGE_KEYS)[number]), key);
+    for (const key of ['ArrowLeft', 'ArrowDown', 'h', 'H', 'l', 'L', 'Home', 'Enter']) assert.ok(!BRIDGE_WALL_KEYS.includes(key as (typeof BRIDGE_KEYS)[number]), key);
   });
 
   test('activity and drag-files are envelope only, frame to page only', () => {
