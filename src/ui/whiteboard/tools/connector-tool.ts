@@ -6,7 +6,7 @@
 
 import { DRAG_START_PX } from '../../model/board/tools/create.ts';
 import { connectorOps, endJson, endPoint, findConnectTarget, targetOutline, tooShortToKeep, type ConnectTarget, type EndSpec } from '../../model/board/tools/connect.ts';
-import { createRouter } from '../../../shared/board/route.ts';
+import { createRouter, lineWidthOf } from '../../../shared/board/route.ts';
 import { arrowGap, connectorPath, gapTips } from '../../../shared/board/scene/shapes.ts';
 import type { BoardConnectorRoute, BoardItem } from '../../../shared/board/schema.ts';
 import type { Point } from '../../model/board/geometry.ts';
@@ -146,11 +146,11 @@ export const createConnectorTool = (host: ToolHost, choice: () => ConnectorChoic
       // The same route the scene will draw once it is saved (around items for an elbow, a true curve).
       const made = style();
       const preview: BoardItem = { id: 'preview', type: 'connector', from: endJson(start.end), to: endJson(current), route: made.route };
-      const routed = router?.({ ...preview, heads: { start: made.start, end: made.end } } as BoardItem, from, to) ?? { points: [from, to], curved: false };
+      const routed = router?.({ ...preview, heads: { start: made.start, end: made.end }, line: { weight: made.weight ?? 2 } } as BoardItem, from, to) ?? { points: [from, to], curved: false };
       const points = routed.points.map((pt) => ({ ...pt }));
       if (points.length < 2) return;
       // The same stop short of an item as the scene's.
-      gapTips(points, ['target' in start.end && made.start !== 'none', 'target' in current && made.end !== 'none'], arrowGap(2.5));
+      gapTips(points, ['target' in start.end && made.start !== 'none', 'target' in current && made.end !== 'none'], arrowGap(lineWidthOf(made.weight)));
       ctx.save();
       ctx.strokeStyle = theme.accent;
       ctx.lineWidth = 2;

@@ -48,6 +48,12 @@ describe('a right-angle line between items that are close', () => {
     assert.ok(points[3]!.x - points[2]!.x >= 20.75, JSON.stringify(points));
   });
 
+  test('a thicker line needs longer legs, so the same gap is not plain for it', () => {
+    const items = [shape('a', 0, 0), shape('b', 132, 50)];
+    const thick = route(items, { item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow', { line: { weight: 4 } });
+    assert.notDeepEqual(round(thick), round(route(items, { item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow')));
+  });
+
   test('a shape in the way still sends the line round it', () => {
     const wall = shape('w', 160, -100, { w: 40, h: 300 });
     const points = route([shape('a', 0, 0), shape('b', 300, 0), wall], { item: 'a', side: 'right' }, { item: 'b', side: 'left' }, 'elbow');

@@ -500,12 +500,14 @@ const simpleElbow = (starts: readonly End[], goals: readonly End[], obstacles: r
   return best;
 };
 
+/** A connector's drawn width from its `line.weight`, as the board's looks draw it. */
+export const lineWidthOf = (weight: unknown): number => (weight === 1 ? 1.5 : weight === 4 ? 5 : 2.5);
+
 /** The shortest leg each end of a plain way may have: room for its head and the gap before it, a corner's worth without one. */
 const legsOf = (connector: BoardItem): [number, number] => {
   const line = own(connector, 'line');
   const heads = own(connector, 'heads');
-  const weight = isObject(line) ? own(line, 'weight') : undefined;
-  const width = weight === 1 ? 1.5 : weight === 4 ? 5 : 2.5;
+  const width = lineWidthOf(isObject(line) ? own(line, 'weight') : undefined);
   const head = headSize(width) + arrowGap(width);
   const start = isObject(heads) ? own(heads, 'start') : undefined;
   const end = isObject(heads) ? own(heads, 'end') : undefined;

@@ -2440,3 +2440,27 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the message is kept and the notice does say what to do; the SDK's toast has no way to take a lasting one down, so it needs its own design
 **Fix prompt:**
 > In Design Chamber, keep the notice about a waiting message on screen until the message is delivered or expires (more than 10 minutes old, when it goes into the composer instead of being sent), and clear it then. It is the `MESSAGES.openingChat` toast in `sendThroughOutbox` (`src/guest/flows.ts`). First check in `node_modules/@openchamber/sdk/API.md` whether a toast can be cleared by the extension: `persistent: true` alone would stay after a normal delivery. If it can't, show the waiting state somewhere we control and can clear, and bring the choice to the main agent. Failing tests first in `test/guest/flows.test.ts` (it stays while waiting, and is cleared on delivery and on expiry), then run all four gates.
+
+### KI-570: A connector's end can only be moved by dragging
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/tools/connect-handles.ts` (`endDrag`) · owner: ui-ux-developer
+**What:** a selected connector's end handles move an end by drag only. There is no click or keyboard way to move one end to another item.
+**Who:** end user who can't drag, or works by keyboard · **Effect:** they delete the line and make a new one with Connect to…
+**Why not fixed now:** it needs a pick mode of its own, like Connect to…, which did not fit the time.
+**Fix prompt:**
+> In Design Chamber's whiteboard, add "Move start…" and "Move end…" to a selected connector's toolbar. Each starts the same pick mode as Connect to… (`src/ui/whiteboard/tools/connect-pick.ts`), with its banner, keys and outline, and sets only that end in one undo step. Failing model tests first, then check it in the visual harness in light and dark at 320 px and the page.
+
+### KI-571: A thick line with two arrowheads is crowded between items that are very close
+🟣 Minor · found 2026-12-22 · `src/shared/board/route.ts` (`simpleElbow`, `plainElbow`) · owner: backend-developer
+**What:** with less than about 60 board units between two items, a thick right-angle line with a head at both ends draws the heads over its own step.
+**Who:** end user joining items that nearly touch · **Seen:** visible · **Happens:** thick or two-headed lines only · edge case
+**Why not fixed now:** there is no room for both heads and a step; it needs a rule for dropping to a straight diagonal, which changes how saved boards draw.
+**Fix prompt:**
+> In `src/shared/board/route.ts`, when an elbow between two items has no plain way and the gap between the facing sides is shorter than both legs (`legsOf`), draw a straight line between the two side anchors. Failing test first in `test/shared/board/route-rules.test.ts`, then run all four gates.
+
+### KI-572: In dark themes a connector's label sits on a box slightly unlike the board
+🟣 Minor · found 2026-12-22 · `src/shared/board/scene/build.ts` (`buildConnector`, `look.background`) · owner: ui-ux-developer
+**What:** the box behind a label uses the board look's own background, while the editor's canvas uses the host's `--oc-bg`. In a dark theme the two differ enough to show a faint rectangle.
+**Who:** end user in a dark theme · **Seen:** visible, faint · **Happens:** every labelled connector
+**Why not fixed now:** the same look draws exports and pictures, where the look's background is right.
+**Fix prompt:**
+> Give the on-screen board look (the one `src/ui/whiteboard/render` builds from the host theme) the host background as `look.background`, leaving export and check looks as they are. Check a labelled connector in light and dark in the visual harness scenario `whiteboard-connectors`.
