@@ -85,7 +85,7 @@ test('live state: a record whose MAC fails, or with no key, reads as the default
 
 test('sniff: a file is judged by its content, never its name (mutation: drop the zip magic, drop the NUL test)', () => {
   const cases: [string, Uint8Array, boolean, string | null][] = [
-    ['xlsx', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0]), true, SNIFF_WORKBOOK],
+    ['xlsx', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0]), true, null],
     ['old excel', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0]), true, SNIFF_WORKBOOK],
     ['pdf', Buffer.from('%PDF-1.7\n'), true, SNIFF_BINARY],
     ['png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), true, SNIFF_BINARY],
@@ -111,6 +111,8 @@ test('sniff: a file is judged by its content, never its name (mutation: drop the
   assert.ok(json.ok && json.format === 'json');
   const tsv = sniffDataFile(Buffer.from('a\tb\n1\t2\n3\t4\n'), true);
   assert.ok(tsv.ok && tsv.format === 'tsv');
+  const xlsx = sniffDataFile(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 6, 0]), true);
+  assert.ok(xlsx.ok && xlsx.format === 'xlsx');
 });
 
 test('source names: cleaned, contained, the extension from the content, always a valid source path (mutation: keep the given extension)', () => {

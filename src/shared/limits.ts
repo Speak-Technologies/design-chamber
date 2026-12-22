@@ -1152,6 +1152,8 @@ export const DATA_XLSX_RATIO_MAX = 200;
 export const DATA_XLSX_SHEETS_MAX = 100;
 export const DATA_XML_DEPTH_MAX = 64;
 export const DATA_SHARED_STRINGS_MAX = 2_000_000;
+/** Characters of shared strings held while one sheet is read. */
+export const DATA_XLSX_SHARED_CHARS_MAX = 64 * 1024 * 1024;
 /** The import preview. */
 export const DATA_PREVIEW_ROWS = 20;
 export const DATA_PREVIEW_BYTES = 256 * 1024;

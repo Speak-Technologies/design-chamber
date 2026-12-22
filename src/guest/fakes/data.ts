@@ -27,7 +27,7 @@ import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ReadTable } from '../../shared/data/read/types.ts';
 import { parseSaved } from '../../shared/data/rows.ts';
 import { formatValue, NA } from '../../shared/data/scene/format.ts';
-import { sniffDataFile, type SniffedFormat } from '../../shared/data/sniff.ts';
+import { sniffDataFile, refusedWorkbookName, SNIFF_WORKBOOK, type SniffedFormat } from '../../shared/data/sniff.ts';
 import { datasetIdFor, datasetTitleFor } from '../../shared/data/source-names.ts';
 import { parseTraceRef } from '../../shared/data/trace-ref.ts';
 import { DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type ColumnType, type DataId, type DataJson, type Dataset, type FilterValue, type ReadOptions, type SavedRowsFile, type SourceKind, type TraceRef } from '../../shared/data/types.ts';
@@ -62,7 +62,6 @@ export const FAKE_DATA_SENTENCES = {
   broken: "data.json can't be read right now, so Design Chamber won't change it. Ask the agent to fix it, then try again.",
   undoGone: 'That can no longer be undone.',
   datasetGone: "That source isn't on this page any more.",
-  sheetsLater: 'Design Chamber reads XLSX in a later version, so save it as CSV first, then add it.',
   datasetsFull: `This page already has ${DATA_DATASETS_MAX} sources, the most it can hold. Remove one first.`,
   uploadGone: 'That upload is gone or has expired. Add the file again.',
   newer: 'Update Design Chamber to change this data page.',
@@ -92,7 +91,8 @@ const ID_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567
 const keysOnly = (body: Record<string, unknown>, allowed: readonly string[]): string | null => Object.keys(body).find((key) => !allowed.includes(key)) ?? null;
 
 const EMPTY: DataJson = { schema: 'design-chamber/data@1', datasets: [], parts: [] };
-const EXTENSION: Readonly<Record<SniffedFormat, string>> = { csv: 'csv', tsv: 'tsv', json: 'json' };
+const EXTENSION: Readonly<Record<SniffedFormat, string>> = { csv: 'csv', tsv: 'tsv', json: 'json', xlsx: 'xlsx' };
+const SHEETS_ONLY = 'Only an Excel workbook has sheets.';
 const isRec = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const fileName = (sourcePath: string): string => sourcePath.slice(sourcePath.lastIndexOf('/') + 1);
 const shipped = (kind: SourceKind): boolean => DATA_SOURCE_KINDS_SHIPPED.includes(kind);
@@ -253,21 +253,27 @@ export const register = (fake: FakeLane): DataFakes => {
   const idsOf = (datasets: readonly unknown[]): string[] => datasets.flatMap((one) => (isRec(one) && typeof one.id === 'string' ? [one.id] : []));
 
   /** The upload's bytes, judged by content, read whole. Taken uploads are gone for good, as the service's are. */
-  const readUpload = async (base64: string | null, read: ReadOptions): Promise<{ format: SniffedFormat; text: string; table: ReadTable }> => {
+  const readUpload = async (base64: string | null, read: ReadOptions, name?: string): Promise<{ format: SniffedFormat; text: string; table: ReadTable }> => {
     const bytes = base64 === null ? null : bytesFromBase64(base64);
     if (bytes === null) return fake.fail('not-found', FAKE_DATA_SENTENCES.uploadGone);
+    const byName = name === undefined ? null : refusedWorkbookName(name);
+    if (byName !== null) return fake.fail('invalid', byName);
     const sniffed = sniffDataFile(bytes, true);
     if (!sniffed.ok) return fake.fail('invalid', sniffed.message);
+    if (sniffed.format === 'xlsx') return fake.fail('invalid', SNIFF_WORKBOOK);
     const result = await readSourceFile([bytes], { name: `data.${EXTENSION[sniffed.format]}`, declaredBytes: bytes.byteLength, read });
     if (!result.ok) return fake.fail('invalid', result.refusal.message);
     return { format: sniffed.format, text: textOfBytes(bytes), table: result.table };
   };
 
   const refused = (message: string): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
-  const previewOf = async (bytes: Uint8Array | null, read: ReadOptions): Promise<DataPreviewResponse> => {
+  const previewOf = async (bytes: Uint8Array | null, read: ReadOptions, name?: string): Promise<DataPreviewResponse> => {
     if (bytes === null) return fake.fail('not-found', FAKE_DATA_SENTENCES.uploadGone);
+    const byName = name === undefined ? null : refusedWorkbookName(name);
+    if (byName !== null) return refused(byName);
     const sniffed = sniffDataFile(bytes, true);
     if (!sniffed.ok) return refused(sniffed.message);
+    if (sniffed.format === 'xlsx') return refused(SNIFF_WORKBOOK);
     const result = await readSourceFile([bytes], { name: `data.${EXTENSION[sniffed.format]}`, declaredBytes: bytes.byteLength, read });
     if (!result.ok) return refused(result.refusal.message);
     const table = result.table;
@@ -396,7 +402,7 @@ export const register = (fake: FakeLane): DataFakes => {
 
   fake.on('POST /data/:slug/sources/preview', async ({ params, body }): Promise<DataPreviewResponse> => {
     const page = pageOf(params.slug ?? '');
-    if (body.sheet !== undefined) return fake.fail('invalid', FAKE_DATA_SENTENCES.sheetsLater);
+    if (body.sheet !== undefined) return fake.fail('invalid', SHEETS_ONLY);
     const read = readOf(body.read);
     if (asksWeb(params.slug ?? '', body)) {
       if (body.uploadId !== undefined || body.dataset !== undefined) return fake.fail('bad-request', 'Preview an upload, a source or a web address, one of the three.');
@@ -407,12 +413,12 @@ export const register = (fake: FakeLane): DataFakes => {
     }
     if (typeof body.uploadId === 'string') {
       const base64 = fake.peekUpload?.(body.uploadId) ?? null;
-      return previewOf(base64 === null ? null : bytesFromBase64(base64), read);
+      return previewOf(base64 === null ? null : bytesFromBase64(base64), read, typeof body.name === 'string' ? body.name : undefined);
     }
     const dataset = definitionOf(page).definition.datasets.find((one) => one.id === body.dataset);
     if (dataset === undefined || dataset.source.kind !== 'file') return fake.fail('not-found', FAKE_DATA_SENTENCES.datasetGone);
     const text = page.files.get(dataset.source.path);
-    return previewOf(text === undefined ? null : bytesOf(text), read);
+    return previewOf(text === undefined ? null : bytesOf(text), read, fileName(dataset.source.path));
   });
 
   fake.on('POST /data/:slug/sources', async ({ params, body }): Promise<DataPageResponse> => {
@@ -438,13 +444,13 @@ export const register = (fake: FakeLane): DataFakes => {
       return pageResponse(slug);
     }
     const base64 = fake.takeUpload(uploadId);
-    if (body.sheet !== undefined) return fake.fail('invalid', FAKE_DATA_SENTENCES.sheetsLater);
+    if (body.sheet !== undefined) return fake.fail('invalid', SHEETS_ONLY);
     if (body.baseSha !== shaOf(page)) return fake.fail('conflict', FAKE_DATA_SENTENCES.pageChangedAdd);
     const raw = rawOf(page);
     if (raw.datasets.length >= DATA_DATASETS_MAX) return fake.fail('invalid', FAKE_DATA_SENTENCES.datasetsFull);
     const name = typeof body.name === 'string' ? body.name : 'data.csv';
     const read = readOf(body.read);
-    const upload = await readUpload(base64, read);
+    const upload = await readUpload(base64, read, name);
     const taken = new Set([...page.files.keys()].filter((key) => key.startsWith('sources/')).map((key) => fileName(key).toLowerCase()));
     const saved = sourceNameOf(name, upload.format, taken);
     const hints = Array.isArray(body.columns) ? (body.columns as { name: string; type: string }[]) : [];
@@ -463,7 +469,7 @@ export const register = (fake: FakeLane): DataFakes => {
     const base64 = typeof body.uploadId === 'string' ? fake.takeUpload(body.uploadId) : null;
     const dataset = definitionOf(page).definition.datasets.find((one) => one.id === datasetId);
     if (dataset === undefined || dataset.source.kind !== 'file') return fake.fail('not-found', FAKE_DATA_SENTENCES.datasetGone);
-    const upload = await readUpload(base64, dataset.source.read ?? {});
+    const upload = await readUpload(base64, dataset.source.read ?? {}, fileName(dataset.source.path));
     page.files.set(dataset.source.path, upload.text);
     fake.emit(slug, 'files', [dataset.source.path], 'user');
     return pageResponse(slug);

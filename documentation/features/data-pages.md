@@ -270,7 +270,8 @@ rows and the rows behind a traced number don't carry it.
 Hand edits, saved rows and their Undo (routes 20 to 22) are built in the service and have no screens yet:
 `features/saved-rows.md`. Approvals (routes 11 to 13) are built in the service and have no screens yet:
 `features/data-sources-and-refresh.md`. Held rows, refresh runs and duplicate answer "Not built yet." until their packages.
-Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters and XLSX import.
+Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). So are filters; XLSX import
+is built in the service and its sheet picker is still to come.
 
 ### Rules it keeps
 
@@ -287,6 +288,13 @@ Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (own
 - **Safe names in `sources/`.** The file's name is cleaned (no folders, no `..`, no Windows device names, no trailing
   dot or space, no hidden marks) and never replaces a file already there: a name that matches one by case or by
   accented form gets `-2`. A `sources/` folder that is a link is refused.
+- **XLSX, values only.** The preview judges an upload by its content, lists the workbook's sheets (visible ones first,
+  hidden ones marked) and reads the sheet asked for, or the first visible one when none is named. The reader takes
+  saved values, never runs formulas and never reads macros or outside links. Adding stores the sheet's name in the
+  source's `sheet`; replacing an XLSX source with a workbook that lacks that sheet is refused with "The sheet this data
+  came from isn't in the file any more. Pick a sheet." A zip that is not a workbook is refused by its content,
+  whatever its name. `.xls`, `.xlsm` and `.xlsb` are refused by name with "Save it as CSV first, then add it." A page
+  with an XLSX source stays one a build without the workbook reader opens, showing that source as unreadable.
 - **Removed files go to the trash.** Remove and Replace move the old file to `<designs folder>/.trash/`; Undo within
   30 seconds puts it back, once. Every refusal that can be known first (data.json would pass 2 MB, the page changed)
   is given before any file moves, and a write that fails later (the agent wrote data.json at that moment) puts every

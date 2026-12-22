@@ -13,7 +13,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import type { DataPageResponse, DataPictureResponse, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, RemoveDataSourceResponse } from '../../../src/shared/api.ts';
-import { SNIFF_WORKBOOK } from '../../../src/shared/data/sniff.ts';
+import { XLSX_DAMAGED } from '../../../src/service/data/xlsx/zip-read.ts';
 import { NOT_A_DATA_PAGE_MESSAGE } from '../../../src/service/routes/data.ts';
 import { DATA_NEWER_WRITE } from '../../../src/service/data/live.ts';
 import { PAGE_CHANGED_ADD, SOURCES_LINKED, UNDO_GONE } from '../../../src/service/data/sources.ts';
@@ -192,7 +192,7 @@ test('data routes: a workbook, a picture or a binary renamed .csv is refused by 
     const uploadId = await rig.upload(bytes);
     const answer = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'sales-2.csv', read: {}, columns: [], baseSha: base });
     assert.equal(answer.status, 422, `${label}: ${answer.text}`);
-    if (label === 'zip') assert.equal((answer.json as { message: string }).message, SNIFF_WORKBOOK);
+    if (label === 'zip') assert.equal((answer.json as { message: string }).message, XLSX_DAMAGED.message);
     assert.deepEqual(await readdir(path.join(rig.tmp.root, '.chamber', 'uploads')), [], label);
   }
   assert.deepEqual(await snapshot(rig.dir), before);
@@ -254,7 +254,7 @@ test('data routes: preview a staged upload and a file already in the page', asyn
   assert.equal((own.json as DataPreviewResponse).rows.length, 4);
   const zip = await rig.upload(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]));
   const refused = await rig.call('POST', `/data/${SLUG}/sources/preview`, { uploadId: zip });
-  assert.equal((refused.json as DataPreviewResponse).refused, SNIFF_WORKBOOK);
+  assert.equal((refused.json as DataPreviewResponse).refused, XLSX_DAMAGED.message);
 });
 
 test('data routes: a key file the user can fix is a 422 with its sentence, and nothing is written', async (t) => {
