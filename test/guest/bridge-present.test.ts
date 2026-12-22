@@ -39,7 +39,7 @@ describe('keyDecision: which keys leave the frame, and when the frame keeps its 
     }
   });
 
-  test('present on a page design (scroll): only Esc and H leave the frame, unprevented; Space, Page Down, Home, End scroll natively', () => {
+  test('present on a page design (scroll): only Esc, H and L leave the frame, unprevented; Space, Page Down, Home, End scroll natively', () => {
     for (const key of BRIDGE_PRESENT_SCROLL_KEYS) assert.deepEqual(press(key, { keys: 'scroll' }), { action: 'forward', key, prevent: false }, key);
     for (const key of [' ', 'PageDown', 'PageUp', 'Home', 'End', 'ArrowDown', 'ArrowRight', 'Enter', '3', 'p']) {
       assert.deepEqual(press(key, { keys: 'scroll' }), { action: 'none' }, key);

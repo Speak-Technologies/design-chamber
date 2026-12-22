@@ -69,6 +69,7 @@ import { parseStyleRequest, parseWhere, styleOp } from './ops-style.ts';
 import { textOp } from './ops-text.ts';
 import { readTokens, tokensOp } from './ops-tokens.ts';
 import { tokensResetOp } from './ops-tokens-reset.ts';
+import { parseUseTokenRequest, useTokenOp } from './ops-use-token.ts';
 import { parseWallRequest, WALL_STALE_MESSAGE, wallOp } from './ops-walls.ts';
 import { ensureTrashDir, isOwnTrashPlace, nextTrashPlace, trashPlaceOf, trashStampOf, TRASH_PREFIX } from './trash.ts';
 
@@ -93,6 +94,8 @@ export const DEFAULT_OPS: OpModules = {
   media: mediaOp,
   goto: gotoOp,
   'replace-text': replaceTextOp,
+  // Borrowed features, item 5b: Use this token.
+  'use-token': useTokenOp,
 };
 
 // ---- sentences (§2.8) ----
@@ -128,6 +131,7 @@ export const STALE_MESSAGES: Readonly<Record<EditRequest['op'], string>> = {
   media: FILE_STALE,
   goto: FILE_STALE,
   'replace-text': 'A file changed since you searched. Search again; nothing was replaced.',
+  'use-token': FILE_STALE,
 };
 
 const VERSION_LABELS: Readonly<Record<UserEditReason, string>> = {
@@ -287,6 +291,9 @@ export const parseEditRequest = (body: unknown): EditRequest => {
       return parseGotoRequest(body);
     case 'replace-text':
       return parseReplaceRequest(body);
+    // Borrowed features, item 5b: Use this token.
+    case 'use-token':
+      return parseUseTokenRequest(body);
     default:
       return bad();
   }
@@ -313,8 +320,8 @@ export const stepAllowed = (op: EditRequest['op'], record: DesignRecord, slug: s
       if ((op === 'style' || op === 'css') && isDesignStylesheetRel(step.rel)) return true;
       // Replace all (AD-H7, T5): the page's entry or listed screens, and layout.json for the notes' text on a canvas.
       if (op === 'replace-text' && isLayoutRel(step.rel)) return record.design.kind === 'canvas';
-      // Text, style, element, media, link and replace edits only ever write an artboard's own file (AD-H2, AD-H6, AD-H7, T7).
-      if (op === 'text' || op === 'style' || op === 'css' || op === 'element' || op === 'media' || op === 'goto' || op === 'replace-text') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
+      // Text, style, element, media, link, replace and token edits only ever write an artboard's own file (AD-H2, AD-H6, AD-H7, T7).
+      if (op === 'text' || op === 'style' || op === 'css' || op === 'element' || op === 'media' || op === 'goto' || op === 'replace-text' || op === 'use-token') return record.design.kind === 'page' ? step.rel === ENTRY_FILE : record.design.kind === 'canvas' && listedScreen(record, step.rel);
       return (op === 'tokens' || op === 'token-reset') && step.rel === 'tokens.css';
     case 'create':
       if (op === 'layout' || op === 'replace-text') return record.design.kind === 'canvas' && isLayoutRel(step.rel);
@@ -710,6 +717,8 @@ export const createEditService = (deps: EditServiceDeps): EditService => {
         return ops.goto.plan({ ...base, request });
       case 'replace-text':
         return ops['replace-text'].plan({ ...base, request });
+      case 'use-token':
+        return ops['use-token'].plan({ ...base, request });
     }
   };
 

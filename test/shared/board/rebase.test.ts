@@ -533,6 +533,103 @@ describe('rebase: the user\'s own save that landed unconfirmed (KI-98)', () => {
   });
 });
 
+describe('rebase: order changes that landed are never replayed (KI-76)', () => {
+  /** The landed file, with something of the agent's too: then no run of transactions matches it exactly and each op is judged on its own. */
+  const agent: BoardOp = { op: 'set', id: 'tb', props: { title: 'agent' } };
+  const order = (value: BoardFile, pageId: string): string[] => value.pages.find((entry) => entry.id === pageId)?.items.map((entry) => entry.id) ?? [];
+  const LISTS: Record<string, BoardOp[]> = {
+    'two z ops': [{ op: 'z', id: 'a', index: 4 }, { op: 'z', id: 'b', index: 2 }],
+    'two z ops on neighbours': [{ op: 'z', id: 'a', index: 1 }, { op: 'z', id: 'loose', index: 0 }],
+    'two move-to-page ops': [{ op: 'move-to-page', id: 'a', page: 'p2', index: 0 }, { op: 'move-to-page', id: 'b', page: 'p2', index: 0 }],
+    'an add then z': [{ op: 'add', page: 'p1', item: { id: 'n', type: 'sticky', text: 'mine' } }, { op: 'z', id: 'n', index: 0 }, { op: 'z', id: 'a', index: 3 }],
+    'z, then a move to a page and z there': [{ op: 'z', id: 'a', index: 3 }, { op: 'move-to-page', id: 'a', page: 'p2', index: 0 }, { op: 'z', id: 'c', index: 0 }],
+    'z ops, then one of them removed': [{ op: 'z', id: 'a', index: 4 }, { op: 'z', id: 'b', index: 2 }, { op: 'z', id: 'loose', index: 1 }, { op: 'remove', id: 'b' }],
+  };
+
+  for (const [name, ops] of Object.entries(LISTS)) {
+    test(`${name}: landed, nothing changes and no op is kept`, () => {
+      const base = BASE();
+      const landed = applyOps(base, ops);
+      assert.deepEqual(landed.skipped, []);
+      for (const theirs of [landed.board, applyOps(landed.board, [agent]).board]) {
+        const result = rebase(base, theirs, ops.map((op, n) => ({ id: `t${n}`, ops: [op] })));
+        assert.deepEqual(result.ops, []);
+        assert.deepEqual(result.board, theirs);
+        assert.deepEqual(result.clashes, []);
+      }
+    });
+
+    test(`${name}: on the untouched base every op applies, also when the agent only changed words`, () => {
+      const base = BASE();
+      const mine = applyOps(base, ops).board;
+      for (const theirs of [base, applyOps(base, [agent]).board]) {
+        const result = rebase(base, theirs, [{ id: 't', ops }]);
+        assert.deepEqual(result.ops, ops);
+        for (const id of ['p1', 'p2']) assert.deepEqual(order(result.board, id), order(mine, id));
+      }
+    });
+  }
+
+  test('only the first of two saves landed: it is not replayed, the second still applies', () => {
+    const base = BASE();
+    const ops: BoardOp[] = [{ op: 'z', id: 'a', index: 4 }, { op: 'z', id: 'b', index: 2 }, { op: 'z', id: 'm', index: 0 }];
+    const theirs = applyOps(base, [...ops.slice(0, 2), agent]).board;
+    const result = rebase(base, theirs, ops.map((op, n) => ({ id: `t${n}`, ops: [op] })));
+    assert.deepEqual(result.ops, ops.slice(2));
+    assert.deepEqual(order(result.board, 'p1'), order(applyOps(base, ops).board, 'p1'));
+  });
+
+  test('the agent added an item to the landed page: the order still counts as landed', () => {
+    const base = BASE();
+    const ops = LISTS['two z ops'] as BoardOp[];
+    const theirs = applyOps(base, [...ops, { op: 'add', page: 'p1', item: { id: 'agent-1', type: 'sticky' }, index: 2 }]).board;
+    const result = rebase(base, theirs, [{ id: 't', ops }]);
+    assert.deepEqual(result.ops, []);
+    assert.deepEqual(result.board, theirs);
+  });
+
+  test('the agent put the items in another order: the user\'s order change is kept', () => {
+    const base = BASE();
+    const theirs = applyOps(base, [{ op: 'z', id: 'tb', index: 0 }]).board;
+    const result = rebase(base, theirs, [{ id: 't', ops: [{ op: 'z', id: 'a', index: 4 }] }]);
+    assert.deepEqual(result.ops, [{ op: 'z', id: 'a', index: 4 }]);
+    assert.equal(order(result.board, 'p1').at(-1), 'a');
+  });
+
+  test('an agent item with the id of the user\'s new one is not taken for it', () => {
+    const base = BASE();
+    const theirs = applyOps(base, [{ op: 'add', page: 'p1', item: { id: 'n', type: 'shape', text: 'agent' }, index: 0 }]).board;
+    const ops: BoardOp[] = [{ op: 'add', page: 'p1', item: { id: 'n', type: 'sticky', text: 'mine' } }, { op: 'z', id: 'n', index: 0 }];
+    const result = rebase(base, theirs, [{ id: 't', ops }]);
+    assert.equal(order(result.board, 'p1')[0], 'n_2', 'the user\'s own is at the back, where they put it');
+  });
+
+  test('landed order changes over random boards: the result is the file', () => {
+    for (let seed = 1; seed <= 300; seed += 1) {
+      const base = parsed(randomBoard(seed, 14));
+      const random = rng(seed * 7);
+      const all = base.pages.flatMap((entry) => entry.items.map((one) => one.id));
+      if (all.length < 3) continue;
+      const pageIds = base.pages.map((entry) => entry.id);
+      const pickOf = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)] as T;
+      const wanted = Array.from({ length: 6 }, (): BoardOp => (random() < 0.7 ? { op: 'z', id: pickOf(all), index: Math.floor(random() * 10) } : { op: 'move-to-page', id: pickOf(all), page: pickOf(pageIds), index: Math.floor(random() * 6) }));
+      const landed = applyOps(base, wanted).board;
+      const theirs = applyOps(landed, [{ op: 'board-set', props: { settings: { grid: 'lines' } } }]).board;
+      const result = rebase(base, theirs, wanted.map((op, n) => ({ id: `t${n}`, ops: [op] })));
+      assert.deepEqual(result.board, theirs, `seed ${seed}`);
+    }
+  });
+
+  test('thousands of pending order changes on a full page stay quick', () => {
+    const base = parsed(board([page('p1', Array.from({ length: 3_000 }, (_, n) => ({ id: `s${n}`, type: 'sticky' })))]));
+    const ops: BoardOp[] = Array.from({ length: 2_000 }, (_, n) => ({ op: 'z', id: `s${(n * 37) % 3_000}`, index: (n * 101) % 3_000 }));
+    const theirs = applyOps(base, [{ op: 'board-set', props: { settings: { grid: 'dots' } } }]).board;
+    const started = performance.now();
+    rebase(base, theirs, [{ id: 't', ops }]);
+    assert.ok(performance.now() - started < 5_000, `took ${Math.round(performance.now() - started)} ms`);
+  });
+});
+
 // ---- properties ----
 
 /** The user's work that did not survive: each entry names an entity that changed in `mine` but not in the result, with no clash for it. */
