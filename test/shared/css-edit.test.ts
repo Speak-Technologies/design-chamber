@@ -36,6 +36,98 @@ describe('normaliseSelector', () => {
     assert.equal(normaliseSelector('a[title="x > y"]'), 'a[title="x > y"]');
     assert.equal(normaliseSelector('.a\\>b'), '.a\\>b');
   });
+
+  test('hostile text stays linear: 400 KB of commas, spaces, brackets or letters outside ASCII', () => {
+    const run = (text: string): string => text.repeat(Math.ceil(400_000 / text.length));
+    const pairs = 400_000 / 10;
+    for (const text of [run('.a,'), run('a '), run(':not(.a)'), run('é '), run('a>'), run('[a="b"] '), run('\\ '), run('/**/a'), '[a=b '.repeat(pairs) + ']'.repeat(pairs)]) {
+      const started = performance.now();
+      normaliseSelector(text);
+      assert.ok(performance.now() - started < 1_000, `${text.slice(0, 8)} took ${Math.round(performance.now() - started)} ms`);
+    }
+  });
+
+  test('the same answer as building the text a character at a time', () => {
+    // The reader as it was before it was made linear, word for word.
+    const isWs = (char: string): boolean => char !== '' && ' \t\n\r\f'.includes(char);
+    const stringEnd = (text: string, at: number): number => {
+      for (let i = at + 1; i < text.length; i += 1) {
+        const char = text.charAt(i);
+        if (char === '\\') i += 1;
+        else if (char === '\n' || char === '\r' || char === '\f') return -1;
+        else if (char === text.charAt(at)) return i + 1;
+      }
+      return -1;
+    };
+    const slow = (raw: string): string => {
+      let out = '';
+      let depth = 0;
+      let space = false;
+      let i = 0;
+      const flushSpace = (): void => {
+        if (space && out !== '' && !out.endsWith(' ') && !out.endsWith('(') && !out.endsWith('[')) out += ' ';
+        space = false;
+      };
+      while (i < raw.length) {
+        const char = raw.charAt(i);
+        if (char === '/' && raw.charAt(i + 1) === '*') {
+          const end = raw.indexOf('*/', i + 2);
+          i = end === -1 ? raw.length : end + 2;
+          space = true;
+          continue;
+        }
+        if (char === '"' || char === "'") {
+          const end = stringEnd(raw, i);
+          const stop = end === -1 ? raw.length : end;
+          flushSpace();
+          out += raw.slice(i, stop);
+          i = stop;
+          continue;
+        }
+        if (char === '\\') {
+          flushSpace();
+          out += raw.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+        if (isWs(char)) {
+          space = true;
+          i += 1;
+          continue;
+        }
+        if (depth === 0 && (char === '>' || char === '+' || char === '~' || char === ',')) {
+          out = out.trimEnd();
+          out += char === ',' ? ', ' : ` ${char} `;
+          space = false;
+          i += 1;
+          continue;
+        }
+        if (char === ')' || char === ']') {
+          space = false;
+          out = out.trimEnd();
+          out += char;
+          depth = Math.max(0, depth - 1);
+          i += 1;
+          continue;
+        }
+        flushSpace();
+        out += char;
+        if (char === '(' || char === '[') depth += 1;
+        i += 1;
+      }
+      return out.trim();
+    };
+    const parts = ['.a', 'b', ' ', '  ', '\n', '\t', '\f', ',', '>', '+', '~', '(', ')', '[', ']', ':not(', '"', "'", '"x > y"', "'  '", '\\', '\\ ', '\\,', '/*', '*/', '/* c */', '/', 'é', '\u00a0', '\ufeff', '\u2028', '漢', '😀', '=', '&'];
+    let seed = 7;
+    const pick = (): string => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return parts[seed % parts.length] ?? '';
+    };
+    for (let n = 0; n < 60_000; n += 1) {
+      const text = Array.from({ length: 1 + (n % 16) }, pick).join('');
+      assert.equal(normaliseSelector(text), slow(text), JSON.stringify(text));
+    }
+  });
 });
 
 describe('listRules', () => {
