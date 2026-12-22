@@ -255,6 +255,9 @@ What it keeps to on disk:
   ([Live data sources](data-sources-and-refresh.md)). It is written whole, and a link in its place is never followed.
 - **No network.** Only files, saved rows and sources worked out from them are read in this build; a web or agent source
   says it is read in a later version.
+- **Web addresses of data pages.** Besides Capture, the one place the service asks the internet for something: an address the
+  user approved, when they click, or when they open a page they set to refresh. Private addresses are refused as in Capture,
+  and there is no timer ([Live data sources](data-sources-and-refresh.md#refreshing-a-web-address)). Off in this version.
 - **The chat prompt.** `POST /designs/:slug/prompt` answers a data page with its own messages (`continue`, `ask`,
   `checks`): the page by title and folder name and the `dc read` outline, never a row or a value (see
   [Data pages](data-pages.md#rules-it-keeps)). The link to its chat is kept in the page's service state, set with

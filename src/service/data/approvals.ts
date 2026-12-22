@@ -31,7 +31,7 @@ const isLive = (dataset: Dataset): dataset is LiveDataset => dataset.source.kind
  * Why a source can't be approved, or null. An address is judged as written, with its parameters' defaults, and nothing is
  * looked up: a name that leads somewhere private is refused when it is fetched, by the same policy.
  */
-const refusalOf = (source: LiveSource, readable: boolean): string | null => {
+export const refusalOf = (source: LiveSource, readable: boolean): string | null => {
   if (source.kind === 'web') {
     if (addressCarriesKey(source.url)) return ADDRESS_KEY_REFUSED;
     const filled = fillAddress(source.url, source.params ?? [], {});
@@ -98,8 +98,6 @@ export const decisionsOf = (body: Record<string, unknown>): ApproveBody['decisio
     return { dataset, hash, decision, allowLoopback: allowLoopback === true };
   });
   if (new Set(out.map((one) => one.dataset)).size !== out.length) throw new ApiError('bad-request', 'Decide each source once.');
-  // Until T12 builds the refresh: refused before anything is recorded, so the answer is never half done.
-  if (refreshNow) throw new ApiError('internal', 'Not built yet.');
   return out;
 };
 

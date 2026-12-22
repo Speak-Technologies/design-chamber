@@ -8,7 +8,10 @@
 //
 // WP-D1d builds routes 1 to 10 and 19 (read, query, trace, rows, picture, preview, add, replace, remove, undo,
 // settings); WP-D3 builds routes 20 to 22 (hand edits, saved rows and their undo); Phase 5 T7 builds routes 11 to 13
-// (approvals). The rest answer "Not built yet." until theirs: held rows, refresh runs and duplicate.
+// (approvals) and T12 routes 15 to 18 (refresh). The rest answer "Not built yet." until theirs: held rows and duplicate.
+//
+// Three routes can make a request to the internet, each from a click or the user's own signed setting: 6 with `web`, 12
+// with `refreshNow` and 15. Everything they fetch goes through `refresh.ts`.
 
 import type {
   DataApprovalsResponse,
@@ -26,13 +29,15 @@ import type {
 } from '../../shared/api.ts';
 import { asOfLine } from '../../shared/data/as-of.ts';
 import { parseTraceRef } from '../../shared/data/trace-ref.ts';
-import type { CacheAge, DataId, FilterValue, TraceRef } from '../../shared/data/types.ts';
+import { DATA_SOURCE_KINDS_SHIPPED, type CacheAge, type DataId, type FilterValue, type LiveSource, type SourceKind, type TraceRef } from '../../shared/data/types.ts';
 import {
   DATA_DATASETS_MAX,
   DATA_FILTER_OPTIONS_MAX,
   DATA_FILTERS_MAX,
   DATA_ID_PATTERN,
   DATA_LABEL_MAX,
+  DATA_PARAM_TEXT_MAX,
+  DATA_PARAMS_MAX,
   DATA_PARTS_MAX,
   DATA_ROWS_MAX,
   DATA_RUN_ID_PATTERN,
@@ -49,10 +54,12 @@ import { readWindowLocale, viewFileBeside } from '../data/date-order.ts';
 import { setDataExportSource } from '../data/export-kinds.ts';
 import { approvalViews, decideApprovals, decisionsOf, removeApproval } from '../data/approvals.ts';
 import { CACHE_AGES, readPageLive, updateLive } from '../data/live.ts';
-import { pageDatasets, pageKeyPrefix, pageResponse, readPage, sourceFileName, type PageFiles } from '../data/page.ts';
+import type { FetchSourceDeps } from '../data/fetch-source.ts';
+import { kindLaterSentence, pageDatasets, pageKeyPrefix, pageResponse, readPage, shownSource, sourceFileName, type LiveInput, type PageFiles } from '../data/page.ts';
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
-import { addSource, previewDataset, previewUpload, readOptionsOf, removeSource, replaceSource, sheetNameOf, undoRemove, type SourceDeps } from '../data/sources.ts';
+import { createRefresh, type RefreshStart } from '../data/refresh.ts';
+import { addSource, addWebSource, approvedWebOf, previewDataset, previewUpload, previewWeb, previewWebAgain, readOptionsOf, PREVIEW_AGAIN, removeSource, replaceSource, sheetNameOf, SHEETS_ONLY, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { editData } from '../data/edits.ts';
 import { patchSaved, undoSaved } from '../data/saved.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
@@ -142,6 +149,9 @@ const traceRefOf = (value: unknown): TraceRef => {
   return parsed.ref;
 };
 
+/** The words that run, in full. */
+const textOf = (source: LiveSource): string => (source.kind === 'web' ? source.url : source.query);
+
 /** A query for an older version's numbers is WP-D3's (AD-D17). */
 const refuseVersion = (value: unknown): void => {
   if (value !== undefined) throw new ApiError('invalid', "Numbers for an older version can't be shown in this version of Design Chamber.");
@@ -152,7 +162,25 @@ const refuseVersion = (value: unknown): void => {
 const optionsOf = (page: PageFiles, datasets: EngineQuery['datasets']): Omit<EngineQuery, 'body'> => ({ definition: page.definition, datasets });
 
 /** The page's datasets as the engine reads them. */
-const engineInput = async (page: PageFiles, localeDateOrder: 'dmy' | 'mdy' | undefined): Promise<Omit<EngineQuery, 'body'>> => optionsOf(page, await pageDatasets(page, localeDateOrder));
+const engineInput = async (page: PageFiles, localeDateOrder: 'dmy' | 'mdy' | undefined, live: LiveInput): Promise<Omit<EngineQuery, 'body'>> => optionsOf(page, await pageDatasets(page, localeDateOrder, live));
+
+/** Route 15's body, checked; each value is judged against its parameter's approved rule where it is used. */
+const refreshOf = (body: Rec): RefreshStart => {
+  const { datasets, reason, agent, params } = body;
+  if (datasets !== 'all' && !(Array.isArray(datasets) && datasets.length > 0 && datasets.length <= DATA_DATASETS_MAX)) throw new ApiError('bad-request', 'Say which sources to refresh.');
+  if (reason !== 'click' && reason !== 'approve' && reason !== 'open') throw new ApiError('bad-request', 'Say what started the refresh.');
+  if (agent !== undefined && agent !== null && !(typeof agent === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(agent))) throw new ApiError('bad-request', "That isn't an agent's name.");
+  const start: RefreshStart = { datasets: datasets === 'all' ? 'all' : datasets.map((one) => idOf(one, 'dataset')), reason };
+  if (params === undefined) return start;
+  // Opening a page, or approving, runs the values that were approved.
+  if (reason !== 'click') throw new ApiError('bad-request', 'Values can only be chosen with a click on Refresh.');
+  if (!isRec(params) || Object.keys(params).length > DATA_PARAMS_MAX) throw new ApiError('bad-request', 'The values are an object of parameter values.');
+  const values: [string, string | number][] = Object.entries(params).map(([name, value]) => {
+    if ((typeof value !== 'string' || value.length > DATA_PARAM_TEXT_MAX) && (typeof value !== 'number' || !Number.isFinite(value))) throw new ApiError('bad-request', 'Each value is text or a number.');
+    return [name, value];
+  });
+  return { ...start, params: Object.fromEntries(values) };
+};
 
 /**
  * Registers:
@@ -180,18 +208,50 @@ const engineInput = async (page: PageFiles, localeDateOrder: 'dmy' | 'mdy' | und
  * - 'POST /data/:slug/saved/:dataset/undo'
  * - 'POST /data/:slug/duplicate'
  */
-export function registerDataRoutes(router: Router, ctx: ServiceContext, options: { keyFile: string; now?: () => number }): void {
+export function registerDataRoutes(
+  router: Router,
+  ctx: ServiceContext,
+  /** `kinds` and `net` are test seams: the source kinds on offer, and how an address is looked up and connected to. */
+  options: { keyFile: string; now?: () => number; kinds?: readonly SourceKind[]; net?: Partial<FetchSourceDeps> },
+): void {
   /** Made on first use, so a build that never opens a data page makes no engine. */
-  const service = (): DataService => ensureDataService(ctx, options);
+  const service = (): DataService => ensureDataService(ctx, { keyFile: options.keyFile, ...(options.now === undefined ? {} : { now: options.now }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }) });
   const sourceDeps = (): SourceDeps => {
     const data = service();
     return { ctx, staged: data.staged, versions: data.versions, forget: (slug) => data.engine.store.drop(pageKeyPrefix(slug)), now: data.now };
   };
   /** The page's datasets as the engine reads them, slash dates no value decides read in the window's order. */
-  const inputOf = async (page: PageFiles): Promise<Omit<EngineQuery, 'body'>> => engineInput(page, await service().dateOrder());
+  const inputOf = async (page: PageFiles): Promise<Omit<EngineQuery, 'body'>> => engineInput(page, await service().dateOrder(), await service().live(page));
   const pageNow = async (item: KnownItem): Promise<DataPageResponse> => {
     const page = await readPage(item.slug, item.dir);
-    return pageResponse(page, await readPageLive(item.dir, item.slug, service().keyFile), service().engine.store, await service().dateOrder());
+    return pageResponse(page, await readPageLive(item.dir, item.slug, service().keyFile), service().engine.store, await service().dateOrder(), {
+      ...(await service().live(item)),
+      runs: refresh.list(item.slug),
+      failures: refresh.failures(item.slug),
+    });
+  };
+  const liveDeps = () => ({ keyFile: service().keyFile, now: service().now, log: ctx.log });
+
+  const refresh = createRefresh({
+    keyFile: options.keyFile,
+    now: options.now ?? Date.now,
+    log: ctx.log,
+    kinds: options.kinds ?? DATA_SOURCE_KINDS_SHIPPED,
+    locate: async (slug) => assertDataPage(ctx, slug),
+    locked: (slug, fn) => service().locked(slug, fn),
+    dateOrder: () => service().dateOrder(),
+    forget: (slug) => service().engine.store.drop(pageKeyPrefix(slug)),
+    // Never a `files` change: rows arriving are not the agent writing.
+    emit: (slug, dataChange) => void ctx.hub.emit({ slug, kind: 'data', dataChange }),
+    ...(options.net === undefined ? {} : { net: options.net }),
+  });
+  const offRoot = ctx.settings.onRootChange(() => void refresh.stopAll());
+  ctx.onDispose(() => {
+    offRoot();
+    return refresh.stopAll();
+  });
+  const webShipped = (): void => {
+    if (!service().kinds.includes('web')) throw new ApiError('invalid', kindLaterSentence('web'));
   };
 
   // Embedded parts (AD-D18): the bundler draws a design's `<img data-dc-part>` with this page reading, under the same
@@ -272,7 +332,7 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
             ? 'Rows saved in this page'
             : source.kind === 'calc'
               ? `Worked out from ${page.definition.datasets.find((one) => one.id === source.from)?.title ?? source.from}`
-              : trace.dataset.title;
+              : textOf(shownSource(source));
     return {
       // A value that can't be worked out shows why beside it; otherwise the reason is the engine's alone.
       shown: trace.raw === null && trace.reason !== null ? `${trace.shown} (${trace.reason})` : trace.shown,
@@ -322,8 +382,8 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
 
   router.on('POST /data/:slug/sources/preview', async ({ params, body }): Promise<DataPreviewResponse> => {
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['uploadId', 'dataset', 'read', 'sheet', 'name']);
-    if ((input.uploadId === undefined) === (input.dataset === undefined)) throw new ApiError('bad-request', 'Preview an upload or one of the page\'s sources, one of the two.');
+    const input = bodyOf(body, ['uploadId', 'dataset', 'web', 'read', 'sheet', 'name']);
+    if ([input.uploadId, input.dataset, input.web].filter((one) => one !== undefined).length !== 1) throw new ApiError('bad-request', "Preview an upload, one of the page's sources or a web address, one of the three.");
     const sheet = sheetNameOf(input.sheet);
     const read = readOptionsOf(input.read);
     const uploadId = input.uploadId;
@@ -331,14 +391,29 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     const dataset = input.dataset === undefined ? undefined : idOf(input.dataset, 'dataset');
     const name = typeof input.name === 'string' && input.name.length <= 255 ? input.name : 'data.csv';
     const order = await service().dateOrder();
-    if (typeof uploadId === 'string') return previewUpload(service().staged, uploadId, read, name, order, sheet);
-    // Safe: exactly one of the two is set (checked above), and it is not the upload.
+    const web = { staged: service().staged, previews: service().webPreviews, refresh };
+    if (input.web !== undefined) {
+      webShipped();
+      if (sheet !== undefined) throw new ApiError('invalid', SHEETS_ONLY);
+      return previewWeb(web, item.slug, approvedWebOf(input.web), read, order);
+    }
+    if (typeof uploadId === 'string') return (await previewWebAgain(web, item.slug, uploadId, read, order)) ?? previewUpload(service().staged, uploadId, read, name, order, sheet);
+    // Safe: exactly one of the three is set (checked above), and it is this one.
     return previewDataset(await readPage(item.slug, item.dir), dataset as DataId, read, order, sheet);
   });
 
   router.on('POST /data/:slug/sources', async ({ params, body }): Promise<DataPageResponse> => {
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['uploadId', 'name', 'read', 'sheet', 'columns', 'baseSha']);
+    const input = bodyOf(body, ['uploadId', 'name', 'read', 'sheet', 'columns', 'baseSha', 'web']);
+    if (input.web !== undefined) {
+      webShipped();
+      if (input.sheet !== undefined) throw new ApiError('invalid', SHEETS_ONLY);
+      const data = service();
+      await addWebSource({ ...sourceDeps(), previews: data.webPreviews, live: liveDeps(), locked: data.locked }, item.slug, item.dir, { uploadId: input.uploadId, name: input.name, read: input.read, columns: input.columns, baseSha: input.baseSha, web: approvedWebOf(input.web) });
+      return pageNow(item);
+    }
+    // An answer fetched from an address is only ever added as that address.
+    if (typeof input.uploadId === 'string' && service().webPreviews.has(input.uploadId)) throw new ApiError('conflict', PREVIEW_AGAIN);
     await addSource(sourceDeps(), item.slug, item.dir, { uploadId: input.uploadId, name: input.name, read: input.read, columns: input.columns, baseSha: input.baseSha, ...(input.sheet !== undefined ? { sheet: input.sheet } : {}) });
     return pageNow(item);
   });
@@ -371,14 +446,17 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     if (await service().locked(item.slug, change)) ctx.hub.emit({ slug: item.slug, kind: 'data', dataChange: 'approvals' });
     return approvalsNow(item);
   };
-  const liveDeps = () => ({ keyFile: service().keyFile, now: service().now, log: ctx.log });
-
   router.on('GET /data/:slug/approvals', async ({ params }): Promise<DataApprovalsResponse> => approvalsNow(await assertDataPage(ctx, params.slug)));
 
   router.on('POST /data/:slug/approvals', async ({ params, body }): Promise<DataApprovalsResponse> => {
     const item = await assertDataPage(ctx, params.slug);
-    const decisions = decisionsOf(bodyOf(body, ['decisions', 'refreshNow', 'agent']));
-    return changeApprovals(item, async () => decideApprovals(liveDeps(), await readPage(item.slug, item.dir), decisions));
+    const input = bodyOf(body, ['decisions', 'refreshNow', 'agent']);
+    const decisions = decisionsOf(input);
+    const answer = await changeApprovals(item, async () => decideApprovals(liveDeps(), await readPage(item.slug, item.dir), decisions));
+    const approved = decisions.filter((one) => one.decision === 'approve').map((one) => one.dataset);
+    // The decision is saved: a source that can't start says why in its own status, and never undoes the answer.
+    if (input.refreshNow === true && approved.length > 0) await refresh.start(item, { datasets: approved, reason: 'approve' }).catch((error: unknown) => ctx.log.warn('data.refresh-not-started', { slug: item.slug, code: error instanceof ApiError ? error.code : 'error' }));
+    return answer;
   });
 
   router.on('DELETE /data/:slug/approvals/:dataset', async ({ params }): Promise<DataApprovalsResponse> => {
@@ -393,26 +471,22 @@ export function registerDataRoutes(router: Router, ctx: ServiceContext, options:
     return notBuilt();
   });
 
-  router.on('POST /data/:slug/refresh', async ({ params }): Promise<RefreshResponse> => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /data/:slug/refresh', async ({ params, body }): Promise<RefreshResponse> => {
+    const item = await assertDataPage(ctx, params.slug);
+    return refresh.start(item, refreshOf(bodyOf(body, ['datasets', 'reason', 'agent', 'params'])));
   });
 
-  router.on('GET /data/:slug/refresh', async ({ params }): Promise<RefreshResponse> => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
-  });
+  router.on('GET /data/:slug/refresh', async ({ params }): Promise<RefreshResponse> => ({ runs: refresh.list((await assertDataPage(ctx, params.slug)).slug), skipped: [] }));
 
   router.on('DELETE /data/:slug/refresh/:runId', async ({ params }): Promise<OkResponse> => {
-    assertRunId(params.runId);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+    const runId = assertRunId(params.runId);
+    refresh.stop((await assertDataPage(ctx, params.slug)).slug, runId);
+    return { ok: true };
   });
 
   router.on('POST /data/:slug/refresh/:runId/wait', async ({ params }): Promise<RefreshResponse> => {
-    assertRunId(params.runId);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+    const runId = assertRunId(params.runId);
+    return { runs: refresh.wait((await assertDataPage(ctx, params.slug)).slug, runId), skipped: [] };
   });
 
   router.on('PATCH /data/:slug/settings', async ({ params, body }): Promise<DataPageResponse> => {

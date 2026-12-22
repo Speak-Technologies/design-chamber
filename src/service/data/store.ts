@@ -36,7 +36,8 @@ export type DatasetSource =
   /** Rows the caller turns into a table itself (saved rows, accepted rows): `key` is their content hash. */
   | { kind: 'table'; key: string; dataset: Dataset; load: () => Promise<StoreLoad> };
 
-export type StoreLoad = { ok: true; table: DataTable } | { ok: false; message: string };
+/** `outside`: accepted rows whose bytes are not the ones this service wrote. */
+export type StoreLoad = { ok: true; table: DataTable } | { ok: false; message: string; outside?: true };
 
 export type DataStore = {
   load: (source: DatasetSource) => Promise<StoreLoad>;

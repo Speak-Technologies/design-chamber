@@ -1,8 +1,9 @@
 # Live data sources: approving and refreshing
 
 **What it does:** a data page can get rows from a web address, or from a query the user's own agent runs. Neither runs
-until the user has read it word for word and approved it. This page describes what is built so far: approvals. Fetching,
-the refresh chat and held rows come with their own packages (Phase 5), and until then these sources are not offered.
+until the user has read it word for word and approved it. This page describes what is built so far: approvals, and
+refreshing web addresses. The refresh chat for agent queries and held rows come with their own packages (Phase 5). None of
+these sources is offered until web addresses are switched on in this build.
 
 ## Approving a source
 - **What is approved.** The exact query and its tool and language, or the exact address, format and JSON path, with every
@@ -14,7 +15,7 @@ the refresh chat and held rows come with their own packages (Phase 5), and until
 - **States.** Pending (never decided), approved, declined, changed (decided for another text; it asks again).
 - **Repeating is safe.** Approving or declining the same text twice changes nothing and adds no second history line.
 - **Remove approval** forgets the decision and keeps the rows already loaded.
-- **Refresh now** answers "Not built yet." and saves nothing until refreshing is built.
+- **Refresh now** saves the decision, then loads the web addresses approved in it. Agent queries wait for their package.
 
 ## Addresses that can't be approved
 One that carries a key or a sign-in, a private network address, a public address on an unusual port, and Design Chamber's
@@ -44,7 +45,36 @@ used before.
 **The honest limit.** The agent runs as you, so one that sets out to can read and write both files in the settings folder.
 This stops a careless or misled agent. It is not a wall against a hostile program.
 
+## Refreshing a web address
+- **What can start a fetch.** Previewing an address you typed and approved, Approve with Refresh now, and Refresh. Nothing
+  else, and there is no timer. Refresh when the page opens counts only when you turned it on: `data.json` has no say, only
+  approved addresses past their age are loaded, and only with the approved values.
+- **What is fetched** is read out of the approved text. The approval is checked at the click, again just before the fetch and
+  once more before the rows are kept. Take it back or change the address meanwhile, and the rows are not used.
+- **Pace.** A second click joins the refresh that is running. The same address is not asked again within 5 seconds. At most 4
+  addresses are asked at once, previews included.
+- **Where rows go.** `.chamber/data/rows/<source>.json` first, then their check value in the signed `live.json`. If the
+  second write fails, the old rows go back. No other place in the page or outside it is written.
+- **A failed refresh** keeps the old rows and their age, and the source says why. The history keeps only a short code, never
+  an address.
+- **Changed outside.** A rows file that isn't the one Design Chamber signed for is never drawn, checked as good or exported:
+  "This data changed outside Design Chamber. Refresh to load it again."
+- **Stop** drops the connection. Once the rows are being saved, they finish saving. Changing the designs folder stops every
+  refresh, and a restart forgets them.
+- **Age.** The source's own setting, then the page's, then `cacheAge` in `data.json`, then one hour.
+- **Not agent writing.** Rows arriving make no version, no "Agent is working" line and no unread mark. Restoring a version
+  keeps today's rows. The ZIP holds them as `rows/<source>.json`, and CSV has them too.
+
+## Adding an address by hand
+The address is fetched once for the preview, and its answer waits in the designs folder's upload area. Other read options
+read that answer again without a new fetch. Add writes the source, your approval and the first rows together: if the rows
+can't be saved, the source isn't added. An answer is only ever added as the address it came from ("That address changed
+since its preview. Preview it again."). How you had it read (decimal comma, header row) is kept with the rows and used by
+later refreshes. If the rows file is lost or changed outside, the next refresh works those out again by itself.
+
 ## Limits and edge cases
+- Numbers for an older version of the page can't be asked for yet, so no view of one says "Shows today's live data".
+- Removing a web source leaves its loaded rows in `.chamber`, so Undo brings them back.
 - `live.json` holds up to 4 MB, because a page's choice lists are part of what is approved. An approval that would not fit
   is refused with a sentence and nothing changes; decisions for sources the page no longer has are dropped first to make
   room. Versions up to 0.10.3 read 1 MB and leave a larger file alone.
@@ -58,5 +88,6 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 ## Where it lives
 Routes 11 to 13 in `src/service/routes/data.ts`; `src/service/data/approvals.ts` (the sheet's answer and the decisions),
 `live.ts` (`readPageLive` reads with no service running; `updateLive` is the only writer and raises the counter by
-itself), `approval-counter.ts`, `key.ts`; the rules in `src/shared/data/approval.ts`. Tests:
-`test/service/data/approvals.test.ts`, `key-and-names.test.ts`.
+itself), `approval-counter.ts`, `key.ts`; routes 6, 7 and 15 to 18 with `refresh.ts` (the only caller of `fetch-source.ts`),
+`accept-rows.ts` (rows and their check value) and `sources.ts` (adding by hand); the rules in `src/shared/data/approval.ts`. Tests:
+`test/service/data/approvals.test.ts`, `key-and-names.test.ts`, `refresh.test.ts`.

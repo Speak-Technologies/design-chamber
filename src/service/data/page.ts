@@ -6,19 +6,21 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
-import type { DataPageResponse, DatasetStatus, DatasetView } from '../../shared/api.ts';
+import type { DataPageResponse, DatasetStatus, DatasetView, RefreshRunView } from '../../shared/api.ts';
 import { parseArtifactJson } from '../../shared/artifact-types.ts';
+import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
 import { parseDataJson, type ParseDataJsonResult } from '../../shared/data/data-json.ts';
 import { ENCODING_LABEL } from '../../shared/data/read/encoding.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { parseSaved } from '../../shared/data/rows.ts';
 import { savedTable } from '../../shared/data/query/build.ts';
-import { DATA_JSON_SCHEMA, DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type DataId, type DataJson, type Dataset, type Part, type SourceKind } from '../../shared/data/types.ts';
+import { DATA_JSON_SCHEMA, DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type DataId, type DataJson, type Dataset, type LiveSource, type Part, type SourceKind } from '../../shared/data/types.ts';
 import { ARTIFACT_JSON_MAX_BYTES, DATA_FILE_BYTES_MAX, DATA_JSON_MAX_BYTES, DATA_SAVED_BYTES_MAX } from '../../shared/limits.ts';
 import type { DesignWarning, IsoDate } from '../../shared/types.ts';
+import { acceptedSource, isStale } from './accept-rows.ts';
 import type { EngineDataset } from './engine.ts';
 import { plainFileBytes, readPlainBytes, statPlain, type PlainBytes } from './files.ts';
-import { approvalState, type LiveRead, type LiveRecord } from './live.ts';
+import { approvalState, emptyLive, type LiveRead, type LiveRecord } from './live.ts';
 import type { DataStore } from './store.ts';
 import { readSystemTokensCss } from './system-copy.ts';
 
@@ -99,20 +101,43 @@ export const sourceFileName = (sourcePath: string): string => sourcePath.slice(s
 /** One dataset the engine can read, with what the Sources panel needs to know about its file. */
 export type PageDataset = EngineDataset & { dataset: Dataset; bytes: number | null };
 
+export const NEVER_LOADED = "This data hasn't been loaded yet.";
+/** Why a source isn't refreshed, by what the user decided. */
+export const DECISION_SENTENCE = { 'not-approved': 'Not approved for refresh.', changed: 'Query changed: approve to refresh.', declined: 'You declined this query.' } as const;
+const LAST_FAILED = 'The last refresh failed.';
+
+/** What the page's live sources are read with. Without it (a test of file sources) no live rows are found. */
+export type LiveInput = {
+  live: LiveRecord;
+  /** live.json read once more, for a rows file that is newer than its record. */
+  again?: () => Promise<LiveRecord>;
+  now?: () => number;
+  /** The source kinds this build offers. */
+  kinds?: readonly SourceKind[];
+};
+
 const iso = (ms: number): IsoDate => new Date(ms).toISOString();
 
 /**
  * The page's datasets for the engine: a file through a bounded, no-link stream keyed by path, size, time and inode
  * (so the store re-reads it the moment its bytes may have changed); saved rows as a table keyed by their hash; a
- * source kind this build does not ship as a dataset with no rows and the sentence why. Calc datasets are the engine's.
+ * source kind this build does not ship as a dataset with no rows and the sentence why; a live source as its accepted
+ * rows, only when they are the ones this service signed for. Calc datasets are the engine's.
  */
-export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'mdy'): Promise<PageDataset[]> => {
+export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'mdy', input: LiveInput = { live: emptyLive() }): Promise<PageDataset[]> => {
+  const { live, again = async () => live, now = Date.now, kinds = DATA_SOURCE_KINDS_SHIPPED } = input;
   const out: PageDataset[] = [];
   for (const dataset of page.definition.datasets) {
     const source = dataset.source;
     if (source.kind === 'calc') continue;
-    if (!isShippedKind(source.kind)) {
+    if (!kinds.includes(source.kind)) {
       out.push({ id: dataset.id, dataset, source: null, failed: kindLaterSentence(source.kind), asOf: null, stale: false, bytes: null });
+      continue;
+    }
+    if (source.kind === 'web' || source.kind === 'agent') {
+      const record = live.rows[dataset.id];
+      if (record === undefined) out.push({ id: dataset.id, dataset, source: null, failed: NEVER_LOADED, asOf: null, stale: false, bytes: null });
+      else out.push({ id: dataset.id, dataset, ...(await acceptedSource(pageKeyPrefix(page.slug), page.dir, dataset, record, again)), asOf: record.acceptedAt, stale: isStale(page.definition, live, dataset.id, now()) });
       continue;
     }
     if (source.kind === 'file') {
@@ -193,6 +218,12 @@ export const usedByOf = (definition: DataJson, id: DataId): DataId[] => {
   return used;
 };
 
+/** A live source as its approval would show it: the text that runs, not data.json's spelling of it. */
+export const shownSource = (source: LiveSource): LiveSource => {
+  const { text: canonical, hash } = canonicalSource(source);
+  return readApproval({ hash, canonical }) ?? source;
+};
+
 const summaryOf = (dataset: Dataset, definition: DataJson): string => {
   const source = dataset.source;
   switch (source.kind) {
@@ -205,40 +236,67 @@ const summaryOf = (dataset: Dataset, definition: DataJson): string => {
       return `Worked out from ${from?.title ?? source.from}`;
     }
     case 'web':
-      return 'A web address';
+      return URL.canParse(source.url) ? new URL(source.url).host : 'A web address';
     default:
       return 'Through the agent';
   }
 };
 
+/** `failures`: why each source's last refresh failed, while the service remembers; live.json keeps only that it did. */
+export type PageInput = LiveInput & { runs?: readonly RefreshRunView[]; failures?: ReadonlyMap<DataId, string> };
+const RUN_ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled', 'held']);
+
 /**
  * The Sources panel's view of every dataset. `load` reads a dataset's rows through the store (shared with the
  * query that follows, so a page's files are read once) to say how many rows it holds; a dataset whose rows can't be
- * read is `unreadable` with the sentence why.
+ * read is `unreadable` with the sentence why. A live source's status says first what the user can act on: a refresh on
+ * its way, rows that aren't ours, a decision to make, held rows, a failed refresh, then its age.
  */
-export const datasetViews = async (page: PageFiles, datasets: readonly PageDataset[], store: DataStore, approvals: LiveRecord['approvals']): Promise<DatasetView[]> => {
+export const datasetViews = async (page: PageFiles, datasets: readonly PageDataset[], store: DataStore, input: PageInput): Promise<DatasetView[]> => {
+  const { live, runs = [], failures = new Map<DataId, string>(), kinds = DATA_SOURCE_KINDS_SHIPPED } = input;
+  const refreshing = new Set(runs.flatMap((run) => run.datasets.filter((one) => !RUN_ENDED.has(one.state)).map((one) => one.id)));
   const views: DatasetView[] = [];
   for (const dataset of page.definition.datasets) {
     const found = datasets.find((one) => one.id === dataset.id);
     let status: DatasetStatus = 'fresh';
     let reason: string | null = null;
     let rows: number | null = null;
+    let loadedOutside = false;
     if (found !== undefined) {
       if (found.source === null) {
-        status = isShippedKind(dataset.source.kind) ? 'unreadable' : 'never-loaded';
+        status = kinds.includes(dataset.source.kind) ? 'unreadable' : 'never-loaded';
         reason = found.failed ?? null;
       } else {
         const loaded = await store.load(found.source);
         if (loaded.ok) rows = loaded.table.store.rowCount;
         else {
+          loadedOutside = loaded.outside === true;
           status = 'unreadable';
           reason = loaded.message;
         }
       }
     }
-    const source = dataset.source;
+    const source = dataset.source.kind === 'web' || dataset.source.kind === 'agent' ? shownSource(dataset.source) : dataset.source;
     const fileName = source.kind === 'file' ? sourceFileName(source.path) : null;
-    const approval = source.kind === 'web' || source.kind === 'agent' ? approvalState(source, approvals[dataset.id]) : 'pending';
+    const approval = source.kind === 'web' || source.kind === 'agent' ? approvalState(source, live.approvals[dataset.id]) : 'pending';
+    const record = live.rows[dataset.id];
+    const isLive = (source.kind === 'web' || source.kind === 'agent') && kinds.includes(source.kind);
+    if (isLive) {
+      const last = live.history.find((one) => one.dataset === dataset.id && (one.what === 'refreshed' || one.what === 'failed'));
+      const set = (next: DatasetStatus, why: string | null = null): void => {
+        status = next;
+        reason = why;
+      };
+      if (refreshing.has(dataset.id)) set('refreshing');
+      else if (loadedOutside) set('changed-outside', reason);
+      else if (approval === 'declined') set('declined', DECISION_SENTENCE.declined);
+      else if (approval === 'changed') set('query-changed', DECISION_SENTENCE.changed);
+      else if (approval === 'pending') set('not-approved', DECISION_SENTENCE['not-approved']);
+      else if (live.held[dataset.id] !== undefined) set('held', 'New rows came from a different query. Review them.');
+      else if (last?.what === 'failed') set('failed', failures.get(dataset.id) ?? LAST_FAILED);
+      else if (record === undefined) set('never-loaded');
+      else if (status === 'fresh' && found?.stale === true) set('stale');
+    }
     views.push({
       id: dataset.id,
       title: dataset.title,
@@ -249,9 +307,9 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       status,
       reason,
       acceptedAt: found?.asOf ?? null,
-      by: null,
+      by: isLive ? (record?.by ?? null) : null,
       source: {
-        summary: summaryOf(dataset, page.definition),
+        summary: summaryOf({ ...dataset, source }, page.definition),
         full: source.kind === 'web' ? source.url : source.kind === 'agent' ? source.query : null,
         tool: source.kind === 'agent' ? source.tool : null,
         link: source.kind === 'agent' ? (source.link ?? null) : null,
@@ -260,10 +318,10 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
             ? { name: fileName, encoding: source.read?.encoding !== undefined ? ENCODING_LABEL[source.read.encoding] : 'Found when read', delimiter: source.read?.delimiter ?? null, sheet: source.sheet ?? null }
             : null,
       },
-      // A query that changed since is not approved: its status says so once its kind ships (T12, T17).
+      // A query that changed since is not approved: its status says so.
       approval: approval === 'approved' || approval === 'declined' ? approval : 'none',
       certifiedIn: null,
-      verified: null,
+      verified: isLive ? (record?.verified ?? null) : null,
       badValues: 0,
       usedBy: usedByOf(page.definition, dataset.id),
     });
@@ -272,8 +330,9 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
 };
 
 /** Route 1's answer, and every route's that changes the page. */
-export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataStore, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPageResponse> => {
-  const datasets = await pageDatasets(page, localeDateOrder);
+export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataStore, localeDateOrder?: 'dmy' | 'mdy', input: Omit<PageInput, 'live'> = {}): Promise<DataPageResponse> => {
+  const liveInput: PageInput = { ...input, live: live.live };
+  const datasets = await pageDatasets(page, localeDateOrder, liveInput);
   const warnings: DesignWarning[] = [...page.parsed.warnings];
   // AD-D16 rule 1: the design system copy's tokens for the chart palette, when the page holds one.
   const systemTokensCss = await readSystemTokensCss(page.dir);
@@ -283,10 +342,10 @@ export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataS
     title: page.title,
     definition: page.definition,
     definitionSha: page.sha,
-    datasets: await datasetViews(page, datasets, store, live.live.approvals),
+    datasets: await datasetViews(page, datasets, store, liveInput),
     settings: live.live.settings,
     history: live.live.history,
-    runs: [],
+    runs: [...(input.runs ?? [])],
     warnings,
     notice: null,
     secretFiles: [],

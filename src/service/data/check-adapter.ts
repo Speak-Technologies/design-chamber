@@ -57,6 +57,9 @@ import { settingsFilePath } from '../settings.ts';
 import { dataStaticIssues, type DataIssue } from './check.ts';
 import { windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
+import { dataKeyFilePath } from './key.ts';
+import { readPageLive } from './live.ts';
+import type { SourceKind } from '../../shared/data/types.ts';
 import { pageDatasets, readPage, type PageDataset, type PageFiles } from './page.ts';
 import { setImmediateYield } from './store.ts';
 
@@ -470,6 +473,10 @@ export type DataCheckDeps = {
   /** All the views' compute in one plan (default `DATA_CHECK_COMPUTE_MS`). Tests shorten it. */
   computeMs?: number;
   now?: () => number;
+  /** The key that signs live rows; default the one beside settings.json. */
+  keyFile?: string;
+  /** The source kinds this build offers (tests). */
+  kinds?: readonly SourceKind[];
 };
 
 export type DataCheck = {
@@ -583,6 +590,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   const engine = deps.engine ?? createDataEngine({ yieldNow: setImmediateYield, timeZone, locale: DATA_CHECK_LOCALE });
   const computeMs = deps.computeMs ?? DATA_CHECK_COMPUTE_MS;
   const now = deps.now ?? Date.now;
+  const keyFile = deps.keyFile ?? dataKeyFilePath();
   const viewFile = deps.viewFile === undefined ? path.join(path.dirname(settingsFilePath()), VIEW_FILE) : deps.viewFile;
 
   /** Results per page state and query, so plan, render and inspect never work a view out twice in a run. */
@@ -600,8 +608,9 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     // Slash dates no value decides are read in the window's order, as the window reads them. The order changes the
     // results without changing a file, so it is part of the key.
     const order = deps.locale !== undefined ? (localeDateOrderOf(deps.locale) ?? undefined) : await windowDateOrder(viewFile);
-    const datasets = await pageDatasets(page, order);
-    const key = JSON.stringify([page.sha, order ?? null, datasets.map((one) => (one.source === null ? `x:${one.failed ?? ''}` : one.source.key))]);
+    const again = async () => (await readPageLive(dir, slug, keyFile)).live;
+    const datasets = await pageDatasets(page, order, { live: await again(), again, now, ...(deps.kinds === undefined ? {} : { kinds: deps.kinds }) });
+    const key = JSON.stringify([page.sha, order ?? null, datasets.map((one) => (one.source === null ? `x:${one.failed ?? ''}` : [one.source.key, one.asOf, one.stale]))]);
     return { key, slug, page, datasets };
   };
 

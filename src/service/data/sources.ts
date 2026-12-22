@@ -19,13 +19,14 @@ import { lstat, mkdir, readdir, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { DataPreviewResponse, RemoveDataSourceResponse } from '../../shared/api.ts';
-import { isSourcePath } from '../../shared/data/data-json.ts';
 import { checkPageSourcesBytes, shownName, sourceFormat } from '../../shared/data/read/bytes.ts';
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ByteSource, ColumnHint, ReadTable } from '../../shared/data/read/types.ts';
 import { datasetIdFor, datasetTitleFor } from '../../shared/data/source-names.ts';
 import { SNIFF_BYTES, refusedWorkbookName, sniffDataFile, type SniffedFormat } from '../../shared/data/sniff.ts';
-import type { ColumnType, DataId, ReadOptions } from '../../shared/data/types.ts';
+import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
+import { isSourcePath, parseDataJson } from '../../shared/data/data-json.ts';
+import type { ColumnType, DataId, ReadOptions, WebSource } from '../../shared/data/types.ts';
 import { DATA_COLUMNS_MAX, DATA_DATASETS_MAX, DATA_FILE_BYTES_MAX, DATA_JSON_MAX_BYTES, DATA_LABEL_MAX, DATA_PREVIEW_BYTES, DATA_PREVIEW_ROWS, DATA_UNDO_MS } from '../../shared/limits.ts';
 import type { JsonValue } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
@@ -36,7 +37,11 @@ import { recordOwnWrite } from '../self-writes.ts';
 import type { StagedFile, StagedUploads } from '../staged-uploads.ts';
 import type { VersionsService } from '../versions.ts';
 import { ensurePlainFolder, FolderRefusedError, plainFileBytes, plainFileHead, statPlain } from './files.ts';
-import { DATA_NEWER_WRITE } from './live.ts';
+import type { AllowedLoopback } from '../capture/address-policy.ts';
+import { acceptRows } from './accept-rows.ts';
+import { CONFIRM_LOCAL, HASH_CHANGED, refusalOf } from './approvals.ts';
+import { DATA_NEWER_WRITE, loopbackOf, type LiveDeps } from './live.ts';
+import { answerRefusal, readAnswer, type RefreshService } from './refresh.ts';
 import { DATA_JSON_FILE, dataJsonText, readPage, sourceFileName, type PageFiles } from './page.ts';
 import { readXlsx, typeXlsxTable } from './xlsx/sheet.ts';
 import { openFileSource, XlsxRefused } from './xlsx/zip-read.ts';
@@ -439,15 +444,21 @@ const withSource = (datasets: readonly unknown[], datasetId: DataId, name: strin
     return { ...one, source: { ...source, path: `${SOURCES_DIR}/${name}`, ...(sheet === null ? {} : { sheet }) } };
   });
 
-/** The dataset entry a new file source writes into data.json. */
-const newDatasetEntry = (id: DataId, title: string, name: string, table: ReadTable, read: ReadOptions, hints: readonly ColumnHint[], sheet: string | null): Record<string, unknown> => {
-  const columns = table.columns.map((column) => {
+/** A new source's columns for data.json, in the types the user picked. */
+const newColumns = (table: ReadTable, hints: readonly ColumnHint[]): Record<string, unknown>[] =>
+  table.columns.map((column) => {
     const picked = hints.find((hint) => hint.name.toLowerCase() === column.name.toLowerCase());
     const type = picked?.type ?? column.type;
     return { name: column.name, type, ...(type === 'money' && column.currency !== undefined ? { currency: column.currency } : {}) };
   });
-  return { id, title, columns, source: { kind: 'file', path: `${SOURCES_DIR}/${name}`, ...(sheet === null ? {} : { sheet }), ...(Object.keys(read).length > 0 ? { read } : {}) } };
-};
+
+/** The dataset entry a new file source writes into data.json. */
+const newDatasetEntry = (id: DataId, title: string, name: string, table: ReadTable, read: ReadOptions, hints: readonly ColumnHint[], sheet: string | null): Record<string, unknown> => ({
+  id,
+  title,
+  columns: newColumns(table, hints),
+  source: { kind: 'file', path: `${SOURCES_DIR}/${name}`, ...(sheet === null ? {} : { sheet }), ...(Object.keys(read).length > 0 ? { read } : {}) },
+});
 
 /**
  * Route 7: the upload into `sources/`, its dataset into data.json. Checked first (`baseSha`, the newer build, the
@@ -744,4 +755,172 @@ export const previewDataset = async (page: PageFiles, datasetId: DataId, read: R
   if (found.kind === 'missing') return refusedPreview(`${shownName(name)} isn't in this page's sources folder.`);
   if (found.kind !== 'ok') return refusedPreview(`${shownName(name)} is a link or not a plain file, so Design Chamber won't read it.`);
   return previewFile(found, name, found.size, { ...(dataset.source.read ?? {}), ...read }, localeDateOrder, sheet ?? dataset.source.sheet);
+};
+
+// ---- a web address added by hand (phase-5-data-plan.md §4.1) ----
+
+export const PREVIEW_AGAIN = 'That address changed since its preview. Preview it again.';
+const PAGE_CHANGED_WEB = 'The agent changed this page. Preview the address again.';
+const NOT_AN_ADDRESS = "That address can't be a source. Check it and try again.";
+/** Base64 in a multiple of 4 characters, so each piece decodes alone. */
+const STAGE_CHARS = 4 * 1024 * 1024;
+
+/** An address the user approved on the sheet: `hash` is of `canonical`, the text they read. */
+export type ApprovedWeb = { source: WebSource; hash: string; canonical: string; loopback: AllowedLoopback | null };
+/** Each staged answer's page and the address it came from, by upload id. */
+export type WebPreviews = Map<string, { slug: string; web: ApprovedWeb }>;
+
+const WEB_KEYS: ReadonlySet<string> = new Set(['url', 'format', 'jsonPath', 'hash', 'allowLoopback']);
+
+/**
+ * `web` of routes 6 and 7, checked: a source data.json could hold, for the very text the hash names, that could be
+ * approved. What is fetched and saved is read back out of that text.
+ */
+export const approvedWebOf = (value: unknown): ApprovedWeb => {
+  if (!isRec(value) || Object.keys(value).some((key) => !WEB_KEYS.has(key))) throw new ApiError('bad-request', 'A web address is { "url", "format", "jsonPath", "hash" }.');
+  const { url, format, jsonPath, hash, allowLoopback } = value;
+  if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) throw new ApiError('bad-request', 'Name the address you approved with "hash".');
+  if (allowLoopback !== undefined && typeof allowLoopback !== 'boolean') throw new ApiError('bad-request', '"allowLoopback" is true or false.');
+  const entry = { id: 'web', title: 'Web', columns: [], source: { kind: 'web', url, format, ...(jsonPath === undefined ? {} : { jsonPath }) } };
+  const written = parseDataJson(JSON.stringify({ schema: 'design-chamber/data@1', datasets: [entry], parts: [] })).definition?.datasets[0]?.source;
+  if (written?.kind !== 'web') throw new ApiError('invalid', NOT_AN_ADDRESS);
+  const { text: canonical, hash: actual } = canonicalSource(written);
+  if (actual !== hash) throw new ApiError('conflict', HASH_CHANGED);
+  const source = readApproval({ hash, canonical });
+  const refused = refusalOf(written, source !== null);
+  if (refused !== null || source?.kind !== 'web') throw new ApiError('invalid', refused ?? NOT_AN_ADDRESS);
+  const loopback = loopbackOf(source);
+  if (loopback !== null && allowLoopback !== true) throw new ApiError('invalid', CONFIRM_LOCAL);
+  return { source, hash, canonical, loopback };
+};
+
+const webPreviewOf = async (bytes: Uint8Array, source: WebSource, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
+  const answer = await readAnswer(bytes, source, [], read, localeDateOrder);
+  if (!answer.ok) return refusedPreview(answer.message);
+  const { table } = answer;
+  return {
+    refused: null,
+    encoding: table.encoding,
+    delimiter: table.delimiter,
+    header: table.header,
+    decimal: table.decimal,
+    dateOrder: table.dateOrder,
+    sheets: null,
+    columns: table.columns.map((column) => ({ name: column.name, type: column.type, bad: column.bad })),
+    rows: table.preview.slice(0, DATA_PREVIEW_ROWS),
+    duplicateNames: table.duplicateNames,
+  };
+};
+
+const stagedBytes = async (file: StagedFile): Promise<Buffer> => {
+  const pieces: Uint8Array[] = [];
+  for await (const piece of plainFileBytes(file, DATA_FILE_BYTES_MAX)) pieces.push(piece);
+  return Buffer.concat(pieces);
+};
+
+export type WebDeps = { staged: StagedUploads; previews: WebPreviews; refresh: Pick<RefreshService, 'fetchAddress'> };
+
+/**
+ * Route 6 with `web`: fetches the address once and stages its answer for route 7. An answer that can't be read as the
+ * approved format is refused and nothing is kept.
+ */
+export const previewWeb = async (deps: WebDeps, slug: string, web: ApprovedWeb, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
+  const answer = await deps.refresh.fetchAddress(web.source, web.loopback);
+  if (!answer.ok) return refusedPreview(answer.message);
+  const refused = answerRefusal(answer.bytes);
+  if (refused !== null) return refusedPreview(refused);
+  const preview = await webPreviewOf(answer.bytes, web.source, read, localeDateOrder);
+  if (preview.refused !== null) return preview;
+  // This page's earlier preview makes room for the new one.
+  for (const [id, one] of deps.previews) {
+    if (one.slug === slug) await deps.staged.discard(id);
+    if (!deps.staged.has(id)) deps.previews.delete(id);
+  }
+  const text = Buffer.from(answer.bytes).toString('base64');
+  const uploadId = await deps.staged.create(text.length, 'data-file');
+  try {
+    for (let at = 0, index = 0; at < text.length; at += STAGE_CHARS, index += 1) await deps.staged.put(uploadId, index, text.slice(at, at + STAGE_CHARS));
+  } catch (error) {
+    await deps.staged.discard(uploadId);
+    throw error;
+  }
+  deps.previews.set(uploadId, { slug, web });
+  return { ...preview, uploadId };
+};
+
+/** Route 6 for an answer already staged: read again with other options, never fetched again. Null for a plain upload. */
+export const previewWebAgain = async (deps: Pick<WebDeps, 'staged' | 'previews'>, slug: string, uploadId: string, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse | null> => {
+  const known = deps.previews.get(uploadId);
+  if (known === undefined || known.slug !== slug) return null;
+  const preview = await webPreviewOf(await stagedBytes(await deps.staged.peek(uploadId, 'data-file')), known.web.source, read, localeDateOrder);
+  return { ...preview, uploadId };
+};
+
+/**
+ * Route 7 with `web`: the source into data.json, then its approval and the staged rows as its first load, in one
+ * live.json write. When that fails data.json goes back as it was, so no source is left that nobody approved.
+ */
+export const addWebSource = async (
+  deps: SourceDeps & { previews: WebPreviews; live: LiveDeps; locked: <T>(slug: string, fn: () => Promise<T>) => Promise<T> },
+  slug: string,
+  dir: string,
+  body: { uploadId: unknown; name: unknown; read: unknown; columns: unknown; baseSha: unknown; web: ApprovedWeb },
+): Promise<void> => {
+  const uploadId = typeof body.uploadId === 'string' ? body.uploadId : null;
+  try {
+    if (uploadId === null) throw new ApiError('bad-request', 'Name the upload with "uploadId".');
+    if (typeof body.baseSha !== 'string' || !/^([0-9a-f]{64})?$/.test(body.baseSha)) throw new ApiError('bad-request', 'Say which data.json you saw with "baseSha".');
+    if (typeof body.name !== 'string' || body.name.length === 0 || body.name.length > 255) throw new ApiError('bad-request', "Give the source's name (at most 255 characters).");
+    const { name, baseSha, web } = { name: body.name, baseSha: body.baseSha, web: body.web };
+    const read = readOptionsOf(body.read);
+    const hints = columnHintsOf(body.columns);
+    const preview = deps.previews.get(uploadId);
+    if (preview === undefined || preview.slug !== slug || preview.web.hash !== web.hash) throw new ApiError('conflict', PREVIEW_AGAIN);
+    await deps.versions.userEdit(slug, 'user-edit', {
+      staleMessage: PAGE_CHANGED_WEB,
+      precheck: async () => {
+        const page = await readPage(slug, dir);
+        if (page.sha !== baseSha) throw new ApiError('stale', PAGE_CHANGED_WEB);
+        const raw = rawDefinitionOf(page);
+        if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError('invalid', DATASETS_FULL);
+        const answer = await readAnswer(await stagedBytes(await deps.staged.peek(uploadId, 'data-file')), web.source, hints, read);
+        if (!answer.ok) throw new ApiError('invalid', answer.message);
+        const id = datasetIdFor(name, datasetIdsOf(raw.datasets));
+        const { params: _none, ...source } = web.source;
+        const bytes = definitionBytes({ ...raw.raw, datasets: [...raw.datasets, { id, title: datasetTitleFor(name), columns: newColumns(answer.table, hints), source }] });
+        return { page, id, bytes, table: answer.table };
+      },
+      apply: async ({ page, id, bytes, table }) => {
+        await writeDefinition(deps, page, bytes, PAGE_CHANGED_WEB);
+        try {
+          await deps.locked(slug, () =>
+            acceptRows(deps.live, { slug, dir }, id, table, { by: 'web', hash: web.hash, run: null, startedBy: 'click', verified: null, history: 'click', read }, (draft) => {
+              const at = new Date(deps.now()).toISOString();
+              draft.approvals[id] = { decision: 'approved', hash: web.hash, canonical: web.canonical, at, loopback: web.loopback };
+              // Left behind by a removed source of the same name.
+              delete draft.held[id];
+              delete draft.settings.cacheAgeBySource[id];
+              draft.history.unshift({ at, what: 'approved', dataset: id, by: 'click' });
+            }),
+          );
+        } catch (error) {
+          const file = await resolvePlainTarget(dir, [DATA_JSON_FILE], { allowAbsent: true });
+          const before = page.data.kind === 'ok' ? page.data.bytes : definitionBytes({ schema: 'design-chamber/data@1', datasets: [], parts: [] });
+          recordOwnWrite(deps.ctx.selfWrites, slug, DATA_JSON_FILE, before);
+          await replaceFileIfHashUnchanged(file, createHash('sha256').update(bytes).digest('hex'), before).catch(() => undefined);
+          throw error;
+        } finally {
+          forgetPage(deps, page, [DATA_JSON_FILE]);
+        }
+        deps.ctx.hub.emit({ slug, kind: 'data', dataChange: 'rows' });
+        return { response: { id }, written: [[DATA_JSON_FILE, bytes]] };
+      },
+    });
+  } finally {
+    // Added or refused, the staged answer never outlives the call.
+    if (uploadId !== null) {
+      deps.previews.delete(uploadId);
+      await deps.staged.discard(uploadId);
+    }
+  }
 };

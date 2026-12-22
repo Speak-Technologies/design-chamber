@@ -336,13 +336,10 @@ test('an address that carries a key, a private one or our own can\'t be approved
   assert.deepEqual((await readJson<DataLive>(liveFile(rig))).approvals.local?.loopback, { host: '127.0.0.1', port: 8080 });
 });
 
-test('refresh now answers "Not built yet." and records nothing; bad bodies are refused', async (t) => {
+test('a bad body, a missing source or a wrong token records nothing', async (t) => {
   const rig = await rigWith(t, agentSet());
   const good = { dataset: 'orders', hash: (await one(rig)).hash, decision: 'approve' };
   const before = await snapshot(rig.tmp.root);
-  const now = await decide(rig, [good], { refreshNow: true });
-  assert.equal(now.status, 500);
-  assert.equal(messageOf(now), 'Not built yet.');
   for (const [decisions, more, status] of [
     [[], {}, 400],
     [[good, good], {}, 400],

@@ -4,14 +4,15 @@
 //   - `liveDataset`, `liveRun` and `liveApproval` make one view in the state asked for;
 //   - `createDataLive` answers the routes. `data.ts` registers it for the fake service; the visual harness
 //     (test/ui/visual/fake-data.ts) can call the same handlers.
-// A page answers "Not built yet.", as the service does, until a test calls `seed(slug)`. Nothing is fetched and no chat
+// A page answers "Not built yet." until a test calls `seed(slug)`. Nothing is fetched and no chat
 // is started: `answers` holds what an address answers, and `settle` plays the web answer or the agent.
-// The sentences are this fake's until the service has its own (T7, T12, T16, T17); a test then keeps them equal.
+// The sentences are the service's where it has them (test/service/data/refresh.test.ts keeps those equal); the agent's
+// are this fake's until T16 and T17.
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import type { ApiErrorCode, ApprovalView, DataApprovalsResponse, DataPageResponse, DatasetStatus, DatasetView, RefreshResponse, RefreshRunState, RefreshRunView, RefreshSkipReason } from '../../shared/api.ts';
 import type { DataId, LiveSource } from '../../shared/data/types.ts';
-import { DATA_AGENT_WAIT_MS, DATA_FETCH_TIMEOUT_MS } from '../../shared/limits.ts';
+import { DATA_AGENT_WAIT_MS } from '../../shared/limits.ts';
 import type { DataChangeReason } from '../../shared/types.ts';
 
 export const FAKE_LIVE_SENTENCES = {
@@ -22,7 +23,7 @@ export const FAKE_LIVE_SENTENCES = {
   previewAgain: 'That address changed since its preview. Preview it again.',
 } as const;
 
-const DATASET_REASON: Readonly<Record<DatasetStatus, string | null>> = {
+export const DATASET_REASON: Readonly<Record<DatasetStatus, string | null>> = {
   fresh: null,
   stale: null,
   refreshing: null,
@@ -46,7 +47,7 @@ const RUN_MESSAGE: Readonly<Record<RefreshRunState, string | null>> = {
   cancelled: null,
   held: 'The rows came from a different query, so they are held for you to review.',
 };
-const SKIP_MESSAGE: Readonly<Record<RefreshSkipReason, string>> = {
+export const SKIP_MESSAGE: Readonly<Record<RefreshSkipReason, string>> = {
   'not-approved': 'Not approved for refresh.',
   changed: 'Query changed: approve to refresh.',
   declined: 'You declined this query.',
@@ -242,7 +243,8 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
         kind,
         sessionId: kind === 'web' ? null : 'ses_refresh',
         started: iso(),
-        deadline: iso(now() + (kind === 'web' ? DATA_FETCH_TIMEOUT_MS : DATA_AGENT_WAIT_MS)),
+        // A web fetch ends by itself; only the agent is waited for.
+        deadline: kind === 'web' ? null : iso(now() + DATA_AGENT_WAIT_MS),
       });
     }
     return skipped;

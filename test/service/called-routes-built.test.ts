@@ -81,18 +81,14 @@ test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 
     'POST /whiteboards/:slug/embed/snapshot',
     'PUT /whiteboard-imports/:uploadId/:index',
   ]);
-  // Data: held rows and refresh runs (live sources, Phase 5) and Duplicate.
+  // Data: held rows (Phase 5) and Duplicate.
   assert.deepEqual([...stubs].filter((key) => owner(key) === 'P4D').sort(), [
-    'DELETE /data/:slug/refresh/:runId',
-    'GET /data/:slug/refresh',
     'POST /data/:slug/duplicate',
     'POST /data/:slug/held/:dataset',
-    'POST /data/:slug/refresh',
-    'POST /data/:slug/refresh/:runId/wait',
   ]);
   // WP-S-F built the last design-system stub (GET /systems/:id/files).
   assert.deepEqual([...stubs].filter((key) => owner(key) !== 'P4W' && owner(key) !== 'P4D'), []);
-  assert.equal(stubs.size, 13);
+  assert.equal(stubs.size, 9);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });
