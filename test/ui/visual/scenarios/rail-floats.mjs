@@ -1,4 +1,4 @@
-// An open drawer and anything floating (the wall's row of buttons, Map, Ask, the message box, the whiteboard's tools,
+// An open drawer and anything floating (the wall's row of buttons, the drawing tools and their options, Find, Map, Ask, the message box, the whiteboard's tools,
 // a board's buttons) never cover each other: every drawer of a canvas, a whiteboard and a design system, at 316 and
 // 480 px, short and tall, with a mouse and on a tablet, as it opens, with the message box open and after a resize.
 // A drawer at full height covers the view above it whole, so there nothing may show through or over it.
@@ -7,10 +7,13 @@
 const SLUG = 'coffee-subscription';
 const TABLET = { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 };
 
+/** The canvas's drawing tools, the row of the tool's options and the notices over them (tool-row.ts). */
+const TOOLS = ['.dc-tool-row .dc-wb-toolbar', '.dc-tool-row .dc-wb-format', '.dc-tool-row .dc-wb-notice'];
+
 const CANVAS = {
   main: '.dc-design-main',
   column: '.dc-wall-col',
-  floats: ['.dc-wall-bar select', '.dc-wall-bar button', '.dc-ask-launch', '.dc-minimap-show', '.dc-minimap-map', '.dc-arrange-bar', '.dc-floor-hint[data-shown="true"]', '.dc-ask:not([data-dc-ghost]) .dc-ask-box'],
+  floats: ['.dc-wall-bar select', '.dc-wall-bar button', '.dc-ask-launch', '.dc-minimap-show', '.dc-minimap-map', '.dc-arrange-bar', '.dc-floor-hint[data-shown="true"]', '.dc-ask:not([data-dc-ghost]) .dc-ask-box', ...TOOLS],
 };
 const BOARD = {
   main: '.dc-wb-frame-main',
@@ -37,9 +40,10 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
   /** Everything that floats or sits above the drawer, and what is wrong with each. */
   const probe = (p, spec) =>
     p.guest(`const main = doc.querySelector(${q(spec.main)}); const dock = main?.querySelector(':scope > .dc-dock'); const col = doc.querySelector(${q(spec.column)});
-      if (!dock || !dock.querySelector('.dc-sheet') || !dock.getClientRects().length) return { drawer: null, bad: ['no drawer is open'] };
-      const d = dock.getBoundingClientRect(); const c = col.getBoundingClientRect(); const full = main.dataset.drawer === 'full';
-      const els = [...new Set(${q(spec.floats)}.flatMap((s) => [...doc.querySelectorAll(s)]))].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[data-dc-ghost], [hidden]') && !dock.contains(n); });
+      const shut = !dock || !dock.querySelector('.dc-sheet') || !dock.getClientRects().length;
+      if (shut && !${q(spec.noDrawer ?? false)}) return { drawer: null, bad: ['no drawer is open'] };
+      const d = shut ? { top: main.getBoundingClientRect().bottom, bottom: main.getBoundingClientRect().bottom, height: 0 } : dock.getBoundingClientRect(); const c = col.getBoundingClientRect(); const full = main.dataset.drawer === 'full';
+      const els = [...new Set(${q(spec.floats)}.flatMap((s) => [...doc.querySelectorAll(s)]))].filter((n) => { const r = n.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(n).visibility !== 'hidden' && !n.closest('[data-dc-ghost], [hidden]') && !(dock && dock.contains(n)); });
       const name = (n) => (n.getAttribute('aria-label') || n.textContent.trim() || n.className).replace(/\\s+/g, ' ').slice(0, 22);
       const bad = [];
       for (const n of els) {
@@ -151,6 +155,52 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
     await p.settle(700);
   };
 
+  /** The drawing tools with their options, a drawing in the hand's box, and Find over them: with no drawer, then with one open. */
+  const tools = async (p, tag, open, close) => {
+    const here = { ...CANVAS, floats: [...CANVAS.floats, '.dc-find'], noDrawer: true };
+    const free = () => p.guest('const w = doc.querySelector(".dc-wall").getBoundingClientRect(); const row = doc.querySelector(".dc-tool-row .dc-wb-bottom").getBoundingClientRect(); for (let y = w.top + 14; y < row.top - 14; y += 10) for (let x = w.left + 24; x < w.right - 80; x += 16) { const at = doc.elementFromPoint(x, y); if (at && at.closest(".dc-wall") && !at.closest(".dc-pin, .dc-checkmark, button")) return { x, y }; } return null');
+    for (const drawer of [false, true]) {
+      const name = `${tag}-tools${drawer ? '-drawer' : ''}`;
+      if (drawer) {
+        await open();
+        await p.settle(900);
+        if ((await p.guest('return doc.querySelector(".dc-design-main").dataset.drawer')) !== 'part') continue;
+      }
+      await verify(p, here, `${name}: at rest`);
+      await p.click('.dc-tool-row .dc-wb-tool[data-tool="text"]');
+      await p.settle(600);
+      await verify(p, here, `${name}: a tool on`);
+      await p.shot(`rail-floats-${name}`);
+      const at = await free();
+      if (at) {
+        await p.clickAt(at.x, at.y);
+        await p.settle(300);
+        await p.send('Input.insertText', { text: drawer ? 'Two' : 'One' });
+        await p.key('Escape');
+        await p.settle(700);
+        await verify(p, here, `${name}: a drawing picked`);
+        await p.shot(`rail-floats-${name}-picked`);
+      } else console.log(`${name}: no free place to draw`);
+      await p.key('Escape');
+      await p.key('v', { focus: '.dc-wall' });
+      await p.settle(300);
+      await p.key('f', { ctrl: true });
+      await p.settle(900);
+      await verify(p, here, `${name}: Find open`);
+      await p.shot(`rail-floats-${name}-find`);
+      await p.key('Escape', { focus: '.dc-find-input' });
+      await p.settle(500);
+      if (drawer) await close();
+      else if (await askButton(p)) {
+        await p.openAsk();
+        await p.settle(800);
+        await verify(p, here, `${name}: the message box`);
+        await p.guest('doc.querySelector(".dc-ask:not([data-dc-ghost]):not([hidden]) .dc-ask-close")?.click(); return true');
+      }
+      await p.settle(700);
+    }
+  };
+
   const closeSheet = (p, spec) => async () => {
     await p.guest(`doc.querySelector(${q(`${spec.main} > .dc-dock .dc-sheet-head .dc-iconbtn[aria-label^="Close"]`)})?.click() ?? doc.querySelector(${q(`${spec.main} > .dc-dock .dc-sheet-head .dc-iconbtn`)})?.click(); return true`);
   };
@@ -193,6 +243,7 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
           };
           for (const [name, open] of Object.entries(drawers)) await round(p, CANVAS, `${tag}-${name}`, { height, open, close });
           await overlays(p, `${tag}: comments`, drawers.comments, close);
+          await tools(p, tag, drawers.layers, close);
           // The message box first, then a drawer over the same view.
           if (await askButton(p)) {
             await p.openAsk();

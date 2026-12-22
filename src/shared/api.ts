@@ -441,8 +441,12 @@ export type PromptResponse = {
   omitted: string[];
   /** Context chip for `startSession`. */
   chip: DesignChip;
-  /** The hand-edit block this message carries, for the guest's ledger clear; null when none (Phase 2 §7.3). */
-  handEdits: { upTo: number; count: number } | null;
+  /**
+   * The hand-edit block this message carries, for the guest's ledger clear; null when none (Phase 2 §7.3).
+   * `drawingsUpTo`: it carries hand changes to a canvas's drawings too, which count in their own ledger; `upTo` is 0
+   * when it carries only those.
+   */
+  handEdits: { upTo: number; count: number; drawingsUpTo?: number } | null;
   /**
    * Phase 3 AD-15: the references block this message carries, for `POST .../references/told` after
    * delivery; null when none. Optional until WP-E fills it (absent reads as null).
@@ -677,8 +681,11 @@ export type UndoEditResponse = { files: string[]; stamps: EditStamps; version: V
 export type TweakState = { var: string; state: 'ok' | 'value' | 'missing' | 'formula' | 'unit' | 'no-file'; value: number | string | null; fileUnit: string | null; alsoSet: string[] };
 export type TokensResponse = { exists: boolean; editable: boolean; sha256: string | null; knobs: TweakState[] };
 
-/** Removes ledger entries with `seq ≤ upTo` once the message reached the chat; idempotent. */
-export type HandEditsClearBody = { upTo: number };
+/**
+ * Removes ledger entries with `seq ≤ upTo` once the message reached the chat; idempotent. `drawingsUpTo` (designs
+ * only) does the same in the drawings' own ledger; `upTo` may be 0 beside it.
+ */
+export type HandEditsClearBody = { upTo: number; drawingsUpTo?: number };
 
 /** Saved page data: pairs, not an object, so key order is insertion order and any key is plain data (§8.1). */
 export type PageStateItems = [string, string][];

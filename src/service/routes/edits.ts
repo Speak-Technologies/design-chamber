@@ -9,16 +9,17 @@
 import type { EditResponse, OkResponse, TokensResponse, UndoEditResponse } from '../../shared/api.ts';
 import { EDIT_ID_PATTERN } from '../../shared/limits.ts';
 import type { ServiceContext } from '../context.ts';
+import { ensureDrawingsStore } from '../drawings/store.ts';
 import { ensureEditService, GONE_MESSAGE } from '../edits/pipeline.ts';
 import { ApiError, type Router } from '../http.ts';
 import { ensureBoardStore } from '../whiteboard/board-store.ts';
 import { clearBoardLedger } from '../whiteboard/ledger.ts';
 import { whiteboardOrNull } from './whiteboards.ts';
 
-/** The design exists and is contained, or the edit routes' own 404 sentence. */
-const resolveDesign = async (ctx: ServiceContext, slug: string): Promise<void> => {
+/** The folder of a design that exists and is contained, or the edit routes' own 404 sentence. */
+const resolveDesign = async (ctx: ServiceContext, slug: string): Promise<string> => {
   try {
-    await ctx.store.dir(slug);
+    return await ctx.store.dir(slug);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'not-found') throw new ApiError('not-found', GONE_MESSAGE);
     throw error;
@@ -60,11 +61,15 @@ export function registerEditRoutes(router: Router, ctx: ServiceContext): void {
       return { ok: true };
     }
     const edits = ensureEditService(ctx);
-    await resolveDesign(ctx, params.slug);
-    if (!isPlainObject(body) || typeof body.upTo !== 'number' || !Number.isSafeInteger(body.upTo) || body.upTo < 1) {
+    const dir = await resolveDesign(ctx, params.slug);
+    const { upTo, drawingsUpTo }: Record<string, unknown> = isPlainObject(body) ? body : {};
+    const isSeq = (value: unknown, min: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
+    // A message may have carried the drawings only (`upTo` 0): their hand changes count in a ledger of their own.
+    if (!isSeq(upTo, drawingsUpTo === undefined ? 1 : 0) || (drawingsUpTo !== undefined && !isSeq(drawingsUpTo, 1))) {
       throw new ApiError('bad-request', 'That hand-edit position is not one Design Chamber handed out.');
     }
-    await edits.clearHandEdits(params.slug, body.upTo);
+    if (upTo > 0) await edits.clearHandEdits(params.slug, upTo);
+    if (drawingsUpTo !== undefined) await ensureDrawingsStore(ctx).ledger.update(params.slug, dir, (file) => clearBoardLedger(file, drawingsUpTo));
     return { ok: true };
   });
 }

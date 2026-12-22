@@ -1792,7 +1792,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'POST /designs/:slug/hand-edits/clear': {
         const entry = editGet(slug);
         const upTo = body.upTo;
-        if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1) throw new FakeHttpError('bad-request', 'That hand-edit position is not one Design Chamber handed out.');
+        // `drawingsUpTo` beside it: the message carried hand changes to the drawings (the fake keeps no list of those).
+        if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < (body.drawingsUpTo === undefined ? 1 : 0)) throw new FakeHttpError('bad-request', 'That hand-edit position is not one Design Chamber handed out.');
         entry.edits.ledger = entry.edits.ledger.filter((item) => item.seq > upTo);
         return { ok: true };
       }

@@ -12,7 +12,7 @@ import { noProject, type AgentContext } from '../../src/shared/agent/context.ts'
 import { createDesignDocument, defaultViewports, normalizeServiceState, serializeJson } from '../../src/shared/design-json.ts';
 import type { Comment, JsonObject, ServiceState } from '../../src/shared/types.ts';
 import type { CreateDesignInput, DesignRecord, DesignStore, ServiceContext } from '../../src/service/context.ts';
-import { createRouter, createServiceServer, listenLoopback } from '../../src/service/http.ts';
+import { createRouter, createServiceServer, listenLoopback, type Router } from '../../src/service/http.ts';
 import { registerChatRoutes } from '../../src/service/routes/chat.ts';
 import { registerPresetsRoutes } from '../../src/service/routes/presets.ts';
 import { createFakeContext, type FakeContext } from '../helpers/fake-context.ts';
@@ -144,10 +144,11 @@ export const comment = (id: string, overrides: Partial<Comment> = {}): Comment =
 export type Reply = { status: number; json: Record<string, unknown> };
 
 /** The chat + presets routes behind a real router and a loopback server. */
-export const serveRoutes = async (t: TestContext, ctx: ServiceContext) => {
+export const serveRoutes = async (t: TestContext, ctx: ServiceContext, options: { more?: (router: Router) => void } = {}) => {
   const router = createRouter({ token: TOKEN, log: ctx.log });
   registerPresetsRoutes(router, ctx);
   registerChatRoutes(router, ctx);
+  options.more?.(router);
   const server = createServiceServer(router);
   await listenLoopback(server, 0);
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));

@@ -35,6 +35,7 @@ arrows is the whiteboard's red; every other colour is there to pick. A sticky ke
 - **Asking.** With drawings picked, the ask box shows "Drawing, 2 drawings" and the message names them. Picking a drawing takes the place of a picked screen part.
 - **Undo** takes back whatever came last, a drawing or a moved screen. **Redo** (Ctrl or ⌘+Shift+Z, Ctrl+Y) brings back drawings only. A step made on another wall opens that wall first, so the change is seen. While the drawings are out of sight neither touches them; in Play a sentence says to switch to Edit.
   "Last" is when it was made: when Replace, the agent or another view changes a drawing, your own steps on it can't be undone any more, and an older step never goes before a newer edit because of that. When nothing else is left to undo, a sentence says why.
+- **Undo of a Replace** takes its "Replaced" notice away too, whether you press Undo on it or Ctrl+Z.
 - **Replace** (Find and replace) never runs over drawings that aren't saved. When a save has failed nothing is replaced, a sentence says so, and Find looks again once the save went through.
 - **Copies.** A copy or a paste of a drawn arrow is a drawing, whatever its ends lie on.
 - **A tool on** clears the outline that shows which part a comment would go to, and Alt measures nothing. A press on a pin or a check marker draws there. Escape puts the tool away, and pins and markers take their presses again.
@@ -60,6 +61,8 @@ screens and `layout.json` are not touched. Notes, stickies, sections and the can
 ## When something goes wrong
 - A save that fails keeps the drawing on the wall and says so, with **Try again**.
 - A `drawings.json` that can't be read leaves the last good drawings on show, read only, and says to ask the agent to fix it.
+- **Your next message** to the agent (comments, an ask, a fix) lists what you changed in the drawings by hand since the last one, beside your other hand edits. Only what was sent is ticked off: what you draw meanwhile goes with the message after. **Continue in chat** carries no list.
+- **In the rail** the tools, their options, the Map button, Find, the message box and an open drawer never cover each other. Find ends above the tools and scrolls; when it steps to a drawing it gets shorter, so the drawing shows under it. The Map button is away while Find or the options are up.
 - When the agent changes the drawings a notice says how many, with **Undo** where that is possible. No screen loads again.
 - Drawings from a newer Design Chamber can be looked at, not changed.
 - When the agent removes the text or the table you are typing in, a notice keeps what you typed, with **Put back**. Leaving the canvas puts it back by itself. If there is no room for it the canvas stays open once and says so.

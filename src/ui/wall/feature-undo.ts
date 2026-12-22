@@ -19,8 +19,11 @@ export type DrawnSteps = {
 export type UndoSlot = {
   /** Ctrl/⌘+Z covers the drawings too: whichever came last goes first. Returns the way to stop. */
   drawings: (steps: DrawnSteps) => () => void;
-  /** A hand edit made by this view went through; it replaces whatever the slot held. */
-  edited: (id: string) => void;
+  /**
+   * A hand edit made by this view went through; it replaces whatever the slot held. `taken`: Ctrl/⌘+Z took this edit back, so a
+   * notice that still offers its Undo can go (the key answers in a notice of its own).
+   */
+  edited: (id: string, taken?: () => void) => void;
   /** Undo was pressed on that edit's own notice: the slot empties when it held it. */
   noticeUndo: (id: string) => void;
   /**
@@ -37,6 +40,7 @@ export const undoSlotFor = (wall: WallHandle): UndoSlot => {
   const found = slots.get(wall);
   if (found) return found;
   let slot: string | null = null;
+  let onTaken: (() => void) | undefined;
   let drawn: DrawnSteps | null = null;
   /** The newest number a drawing step had when the slot's edit was made. */
   let after = 0;
@@ -48,7 +52,8 @@ export const undoSlotFor = (wall: WallHandle): UndoSlot => {
         if (drawn === steps) drawn = null;
       };
     },
-    edited: (id) => {
+    edited: (id, taken) => {
+      onTaken = taken;
       after = drawn?.steps().made ?? 0;
       slot = nextUndoSlot(slot, { type: 'edited', id }).slot;
     },
@@ -63,6 +68,7 @@ export const undoSlotFor = (wall: WallHandle): UndoSlot => {
       }
       const next = nextUndoSlot(slot, { type: 'undo-key' }, viewing);
       slot = next.slot;
+      if (next.undo !== null) onTaken?.();
       return { undo: next.undo, refusal: next.refusal };
     },
   };

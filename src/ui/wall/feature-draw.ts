@@ -173,7 +173,7 @@ export const mount: FeatureMount = (ctx) => {
       if (drawings.doc.state().pending > 0) await Promise.race([drawings.doc.flush(), new Promise((done) => setTimeout(done, FLUSH_WAIT_MS))]);
       return drawings.doc.state().pending === 0;
     },
-    show: (wallId, itemId, cover) => {
+    show: (wallId, itemId, coverNow) => {
       if (ctx.walls.open() !== wallId) ctx.walls.switchTo(wallId);
       // In Play and on an old version no drawings show, so there is nothing to bring into view.
       if (wall.el.dataset.mode === 'play' || ctx.viewing() !== null) return;
@@ -185,14 +185,14 @@ export const mount: FeatureMount = (ctx) => {
       const camera = wall.getCamera();
       if (frame === undefined) return;
       const box = frameAabb(frame);
+      const cover = coverNow();
       const area = wall.el.getBoundingClientRect();
       // The find card is over the top of a narrow wall and down the right of a wide one.
       const wide = cover !== null && cover.width > area.width * 0.6;
       const top = cover !== null && wide ? Math.max(0, Math.min(cover.bottom - area.top, area.height * 0.7)) : 0;
       const right = cover !== null && !wide ? Math.max(0, area.right - cover.left) : 0;
-      // The formatting bar of the drawing just picked sits above the row.
-      const format = row?.el.querySelector('.dc-wb-format')?.getBoundingClientRect();
-      const bottom = format !== undefined && format.height > 0 ? Math.min(area.height * 0.4, Math.max(0, area.bottom - format.top)) : (row?.height() ?? 0);
+      // The formatting bar of the drawing just picked, and any notice, sit above the tools.
+      const bottom = Math.min(area.height * 0.5, row?.fullHeight() ?? 0);
       const pan = revealPan(
         { x: camera.x + box.x * camera.scale, y: camera.y + box.y * camera.scale - top, w: box.w * camera.scale, h: box.h * camera.scale },
         { w: area.width - right, h: area.height - top - bottom },

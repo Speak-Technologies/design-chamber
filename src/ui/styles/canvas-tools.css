@@ -43,11 +43,12 @@
   bottom: calc(var(--dc-tool-row-all, 0px) + var(--dc-s2));
 }
 
-/* In the rail the formatting row and the notices take the whole width: the minimap steps aside while one is up. */
+/* In the rail the formatting row and the notices take the whole width: the minimap steps aside while one is up,
+   and while Find is. */
 .dc-design[data-surface='panel'] .dc-minimap {
   transition: opacity 140ms ease, visibility 140ms;
 }
-.dc-design[data-surface='panel']:has(.dc-tool-row :is(.dc-wb-format:not([hidden]), .dc-wb-notice)) .dc-minimap {
+.dc-design[data-surface='panel']:has(.dc-tool-row :is(.dc-wb-format:not([hidden]), .dc-wb-notice), .dc-find:not([hidden])) .dc-minimap {
   opacity: 0;
   visibility: hidden;
 }
@@ -55,4 +56,47 @@
   .dc-design[data-surface='panel'] .dc-minimap {
     transition: none;
   }
+}
+
+/* The rail's Find card ends above the tools, over a docked drawer's wall as well (so it is not the short window's sheet, which
+   would lie over the drawer). It scrolls in what is left. */
+.dc-app .dc-design[data-docks] .dc-find {
+  position: absolute;
+  top: var(--dc-s2);
+  right: var(--dc-s2);
+  bottom: auto;
+  left: var(--dc-s2);
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  max-height: calc(100% - var(--dc-tool-row-all, 0px) - var(--dc-s2) * 2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dc-app .dc-design[data-docks] .dc-find > * {
+  flex: none;
+}
+/* A step to a drawing: the card leaves a band of the wall under it, where the drawing is shown. */
+.dc-app .dc-design[data-docks] .dc-find[data-yields] {
+  max-height: max(calc(var(--dc-s6) * 3), calc(100% - var(--dc-tool-row-all, 0px) - var(--dc-s6) * 4));
+}
+
+/* The tools take the whole width of the rail, so beside a docked drawer the Map button sits above them, not next to Ask. */
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer] .dc-minimap[data-hidden='true'] {
+  right: var(--dc-s3);
+  bottom: calc(var(--dc-tool-row, 0px) + var(--dc-s2));
+}
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) + var(--dc-s3));
+}
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-minimap[data-hidden='false']:not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 4 + var(--dc-s4));
+}
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 6);
+}
+/* Hidden, not taken out: its height is part of what the drawer's room is worked out from. */
+.dc-app .dc-design [data-tight] .dc-tool-row,
+.dc-app .dc-design [data-tight] .dc-tool-row * {
+  visibility: hidden;
 }

@@ -104,6 +104,14 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await camera()) !== before, `${tag}: the wall moved to it`);
     await p.settle(500);
     if (!phone) await checkSoon(async () => (await said('.dc-ask-chip, .dc-composer-chip')) !== '' || (await p.guest('return !!doc.querySelector(".dc-tool-row .dc-wb-format")?.getClientRects().length')), `${tag}: and it is picked`);
+    if (!phone) {
+      const seen = await p.guest(`const card = doc.querySelector('${BAR}').getBoundingClientRect(); const row = doc.querySelector('.dc-tool-row .dc-wb-bottom').getBoundingClientRect(); const wall = doc.querySelector('.dc-wall').getBoundingClientRect();
+        // Drawn on a canvas element, so where it is comes from the wall's camera: the far text's own place, one line high.
+        const m = new win.DOMMatrix(getComputedStyle(doc.querySelector('.dc-wall-world')).transform); const left = wall.left + m.e + 5200 * m.a, top = wall.top + m.f + 2600 * m.a; const r = { left, top, right: left + 520 * m.a, bottom: top + 40 * m.a }; const foot = row.top;
+        const across = r.left < card.right && r.right > card.left; const clear = !across || r.top >= card.bottom - 1 || r.bottom <= card.top + 1;
+        return clear && r.top >= wall.top - 1 && r.bottom <= foot + 1 ? '' : JSON.stringify({ card: [card.top, card.bottom], drawing: [r.left, r.top, r.right, r.bottom], foot })`);
+      check(seen === '', `${tag}: clear of the Find card and the tools ${seen}`);
+    }
     await p.shot(`${tag}-2-jumped`);
     check(await stepTo('Locked'), `${tag}: Next reaches the locked drawing`);
     await p.settle(400);
@@ -273,6 +281,18 @@ export const run = async (helpers) => {
     await t.undo();
     check((await t.words()) === 'bag of tea' && (await t.said('.dc-notices')).includes('Nothing left to undo.'), `${tag}: the text's own step was dropped by the replace, and the wall says so (${await t.said('.dc-notices')})`);
     await p.shot(`${tag}-nothing-left`);
+  });
+
+  await variant('page-undo-clears-replaced', async (p, t, tag) => {
+    await t.text('bag of tea');
+    await t.find('bag', 'sack');
+    await p.click('.dc-find-all');
+    await checkSoon(async () => (await t.said('.dc-find-toast')).includes('Replaced'), `${tag}: the notice says what was replaced`, 12000);
+    await t.undo();
+    await checkSoon(async () => (await t.words()) === 'bag of tea', `${tag}: Ctrl+Z took it back (${await t.words()})`);
+    await checkSoon(async () => (await t.said('.dc-find-toast')) === '', `${tag}: and the notice with its Undo is gone (${await t.said('.dc-find-toast')})`);
+    check(!(await t.said('.dc-find')).includes('Replaced'), `${tag}: the card doesn't say it either`);
+    await p.shot(`${tag}-gone`);
   });
 
   await variant('page-undo-after-move', async (p, t, tag) => {

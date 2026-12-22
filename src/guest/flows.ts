@@ -699,8 +699,9 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
   ): Promise<Delivery> => {
     const delivery = await deliverOnce(slug, prompt, design, version, busyMessage);
     if (prompt.handEdits) {
+      const { upTo, drawingsUpTo } = prompt.handEdits;
       try {
-        await client.call('POST /designs/:slug/hand-edits/clear', { params: { slug }, body: { upTo: prompt.handEdits.upTo } });
+        await client.call('POST /designs/:slug/hand-edits/clear', { params: { slug }, body: { upTo, ...(drawingsUpTo === undefined ? {} : { drawingsUpTo }) } });
       } catch (error) {
         console.warn('Design Chamber: the hand-edit ledger could not be cleared after the message was delivered', error);
       }

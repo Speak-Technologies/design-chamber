@@ -1058,7 +1058,7 @@ longer in your Designs folder."; no body carries a path (screens by `SCREEN_ID_P
 | `POST /designs/:slug/edits` | `EditRequest`, one op: `text { screen, base, target, before, after }` · `tokens { base, values }` · `reorder { screens, order }` · `duplicate { screens, id, file }` · `trash-screen { screens, id, file }` · `keep-direction { screens, of, keep, files: { id, file }[] }` (`screens` = the screens stamp, `file` = `FileStamp { size, mtime }`) | `EditResponse { edit: { id, label, detail?, files, undoable }, version: VersionSummary \| null, coalesced, stamps: { file?, tokens?, screens? }, created?: { id, title } }`; 400 malformed op · 404 gone · 409 `stale` (per-op sentence) or `conflict` (a lock) · 413 `too-large` · 422 `invalid` (cannot place, not UTF-8, a link, version first failed, design.json unreadable) · 500 with the folder sentence. Failure table P2 §2.8 | `routes/edits.ts`, `edits/pipeline.ts` |
 | `POST /designs/:slug/edits/:id/undo` | `{}` (anything else 400); `:id` matches `EDIT_ID_PATTERN` (400) | `UndoEditResponse { files, stamps, version }`; 404 "This edit can't be undone any more." (unknown, expired, already undone); 409 `stale` "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions." | same |
 | `GET /designs/:slug/tokens` | — | `TokensResponse { exists, editable, sha256, knobs: TweakState[] }` (each knob `ok`, `value`, `missing`, `formula`, `unit` or `no-file`, with `value`, `fileUnit`, `alsoSet`) | `edits/ops-tokens.ts` `readTokens` |
-| `POST /designs/:slug/hand-edits/clear` | `{ upTo }` (positive integer) | `{ ok:true }`; removes ledger entries with `seq ≤ upTo`; idempotent | `routes/edits.ts` |
+| `POST /designs/:slug/hand-edits/clear` | `{ upTo, drawingsUpTo? }` (positive integers; `upTo` may be 0 beside `drawingsUpTo`) | `{ ok:true }`; removes ledger entries with `seq ≤ upTo`, and with `drawingsUpTo` the same in `.chamber/drawings-edits.json`; idempotent | `routes/edits.ts` |
 | `GET /designs/:slug/page-state` | — | `{ items: [string, string][], chars, gen, damaged?: true }` | `routes/page-state.ts`, `page-state.ts` |
 | `PATCH /designs/:slug/page-state` | `{ gen, clear?, changes?: [string, string \| null][] }` (≤ `PAGE_STATE_CHANGES_MAX`) or `{ gen, uploadId }` | `{ chars, gen }`; 409 `stale` when `gen` predates a Clear (nothing applied); 413 `too-large` "This design tried to save more than 1 MB of page data. The extra wasn't saved." (nothing of the delta applied); 400 malformed (a missing or ill-formed `gen` included) | same |
 | `DELETE /designs/:slug/page-state` | — | `{ ok:true, gen }` (removes the file, bumps the clear counter) | same |
@@ -1293,7 +1293,7 @@ inputs; the guest caches thumbnails by key in memory.
     fetched data. Clear cancels the flush, waits for an in-flight `PATCH`, then `DELETE`s.
   - `build-activity.ts` `batchAgentFiles` ignores events with `origin: "user"` (no "Writing …", not counted
     in "Done"); the store still reloads those boards.
-  - `flows.ts` `deliver` calls `POST /designs/:slug/hand-edits/clear { upTo }` after `sent`, `composed`,
+  - `flows.ts` `deliver` calls `POST /designs/:slug/hand-edits/clear { upTo, drawingsUpTo? }` after `sent`, `composed`,
     `outbox` or `new-session`; a failure there is logged and ignored (the lines may repeat once). A failed
     delivery clears nothing.
   - `camera.ts` `layoutWall` takes an optional ghost row (the "+ Screen" board) and direction rows

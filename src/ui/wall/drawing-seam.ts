@@ -23,9 +23,9 @@ export type DrawingFind = {
   flush: () => Promise<boolean>;
   /**
    * Show a drawing: its wall, the drawing picked, the wall panned so it is clear of what floats over it.
-   * `cover`: the card that floats over the wall, as the browser measures it.
+   * `cover`: the card that floats over the wall, as the browser measures it once the drawing is picked.
    */
-  show: (wall: string, item: string, cover: DOMRect | null) => void;
+  show: (wall: string, item: string, cover: () => DOMRect | null) => void;
   /** Let go of the drawing `show` picked, if it is still the one picked. */
   hide: () => void;
   /** Called when the drawings change, and when a save that had failed went through. Returns the way to stop. */

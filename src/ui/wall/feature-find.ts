@@ -119,6 +119,12 @@ export const mount: FeatureMount = (ctx) => {
     viewing: () => ctx.viewing() !== null,
     onViewing: ctx.onViewing,
   });
+  /** Ctrl+Z took the last replace back: neither the strip with its Undo nor the card goes on saying it was done. */
+  const takenBack = (): void => {
+    toasts.setTransient('edit', null);
+    result = null;
+    paint();
+  };
   const agentWorking = (): boolean => {
     const watcher = buildActivityFor(wall);
     return watcher !== undefined && agentIsWorking(phaseOf(watcher.get(), Date.now()));
@@ -236,7 +242,10 @@ export const mount: FeatureMount = (ctx) => {
       if (done.drawing !== undefined) {
         const ahead = items[current];
         if (ahead?.kind === 'match' && ahead.drawing !== undefined) showDrawing(ahead.drawing);
-        else drawingFindFor(wall)?.hide();
+        else {
+          bar?.el.removeAttribute('data-yields');
+          drawingFindFor(wall)?.hide();
+        }
       }
     }
     const totals = totalsOf(next);
@@ -292,11 +301,16 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
-  const showDrawing = (match: DrawingMatch): void => drawingFindFor(wall)?.show(match.wall, match.item, bar?.el.getBoundingClientRect() ?? null);
+  const showDrawing = (match: DrawingMatch): void => {
+    // On a narrow wall the card covers most of it: it gets shorter, and the drawing goes under it.
+    bar?.el.toggleAttribute('data-yields', true);
+    drawingFindFor(wall)?.show(match.wall, match.item, () => bar?.el.getBoundingClientRect() ?? null);
+  };
 
   const go = (index: number): void => {
     const item = items[index];
     if (item === undefined) return;
+    bar?.el.removeAttribute('data-yields');
     current = index;
     refusal = null;
     if (item.kind === 'match' && item.drawing !== undefined) {
@@ -335,7 +349,7 @@ export const mount: FeatureMount = (ctx) => {
     try {
       const response = await store.applyEdit(slug, request);
       if (disposed) return;
-      if (response.edit.undoable) undoSlot.edited(response.edit.id);
+      if (response.edit.undoable) undoSlot.edited(response.edit.id, takenBack);
       notice.saved(response.edit, HAND_STYLE_NOTICE_MS);
       reads.clear();
       afterReplace = written;
@@ -443,6 +457,7 @@ export const mount: FeatureMount = (ctx) => {
     if (bar !== null) return bar;
     bar = mountFindBar({
       onFind: (text) => {
+        bar?.el.removeAttribute('data-yields');
         query = { ...query, find: text };
         refusal = null;
         result = null;

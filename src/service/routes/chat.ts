@@ -14,6 +14,7 @@ import { AskTooLongError, buildAskPrompt, type AskDrawing } from '../../shared/a
 import { itemTexts } from '../../shared/board/find.ts';
 import { isDrawingType } from '../../shared/drawings.ts';
 import { readDrawingsFile } from '../drawings/read.ts';
+import { ensureDrawingsStore } from '../drawings/store.ts';
 import { buildAnyTypeChip, buildChip, titleFromBrief } from '../../shared/agent/chip.ts';
 import { clip, noProject, type AgentContext, type AgentPreset, type AgentReferences, type ProjectRules } from '../../shared/agent/context.ts';
 import { buildHandEditsBlock, type HandEditsBlock } from '../../shared/agent/hand-edits.ts';
@@ -44,6 +45,7 @@ import {
   ARTIFACT_TYPE_PATTERN,
   ASK_TEXT_MAX,
   BRIEF_MAX,
+  HAND_EDITS_BLOCK_MAX,
   COMMENT_ID_PATTERN,
   COMMENTS_MAX,
   DISCOVERY_TIME_MAX_MS,
@@ -73,7 +75,7 @@ import type { EffectiveSystemChoice } from '../../shared/types.ts';
 import { ensureLinkService, LINK_NO_COPY_MESSAGE, LINK_SYSTEM_GONE_MESSAGE, linkDraftMessage } from '../systems/link.ts';
 import { ensureSystemStore, SYSTEM_GONE_MESSAGE } from '../systems/store.ts';
 import { agentSystemOf } from '../agent-system.ts';
-import type { AnchorState, Comment, DesignJson, DesignKind } from '../../shared/types.ts';
+import type { AnchorState, Comment, DesignJson, DesignKind, HandEdit } from '../../shared/types.ts';
 import type { DesignRecord, ServiceContext } from '../context.ts';
 import { assertCreatable } from '../artifacts/create.ts';
 import { ensureArtifactStore } from '../artifacts/store.ts';
@@ -534,12 +536,29 @@ const selectComments = (all: readonly Comment[], ids: readonly string[] | null):
  * The blocks in front of a message: the hand edits first, then the references, each followed by a
  * blank line, then the message; the budget leaves room for all of them.
  */
-export type Blocks = { hand: HandEditsBlock | null; refs: ReferencesBlock | null };
+export type Blocks = { hand: HandBlock | null; refs: ReferencesBlock | null };
+/** `drawingsUpTo`: the text carries hand changes to the drawings up to there; `upTo` is 0 when it carries only those. */
+type HandBlock = HandEditsBlock & { drawingsUpTo?: number };
+type Ledger = { ledger: readonly HandEdit[]; dropped: number };
 const BLOCK_SEPARATOR = '\n\n';
+
+/**
+ * The design's hand edits and the hand changes to its drawings (their own ledger, src/service/drawings/store.ts) as
+ * one block: they shrink, go and are cleared together. They share one cap; the drawings take half of it at most, and
+ * a list that still does not fit stays in its ledger for the next message.
+ */
+const handBlockOf = (edits: Ledger, drawings: Ledger, compact = false): HandBlock | null => {
+  const drawn = buildHandEditsBlock(drawings.ledger, drawings.dropped, { drawings: true, compact, maxChars: Math.floor(HAND_EDITS_BLOCK_MAX / 2) });
+  if (drawn === null) return buildHandEditsBlock(edits.ledger, edits.dropped, { compact });
+  const hand = buildHandEditsBlock(edits.ledger, edits.dropped, { compact, maxChars: HAND_EDITS_BLOCK_MAX - drawn.text.length - BLOCK_SEPARATOR.length });
+  if (hand === null) return { ...drawn, upTo: 0, drawingsUpTo: drawn.upTo };
+  return { ...hand, text: `${hand.text}${BLOCK_SEPARATOR}${drawn.text}`, count: hand.count + drawn.count, drawingsUpTo: drawn.upTo };
+};
 const blockTexts = (blocks: Blocks): string[] => [...(blocks.hand === null ? [] : [blocks.hand.text]), ...(blocks.refs === null ? [] : [blocks.refs.text])];
 export const budgetFor = (blocks: Blocks): number => REVISION_TEXT_MAX - blockTexts(blocks).reduce((sum, text) => sum + text.length + BLOCK_SEPARATOR.length, 0);
 export const withBlocks = (blocks: Blocks, text: string): string => [...blockTexts(blocks), text].join(BLOCK_SEPARATOR);
-const handEditsOf = (blocks: Blocks): PromptResponse['handEdits'] => (blocks.hand === null ? null : { upTo: blocks.hand.upTo, count: blocks.hand.count });
+const handEditsOf = (blocks: Blocks): PromptResponse['handEdits'] =>
+  blocks.hand === null ? null : { upTo: blocks.hand.upTo, count: blocks.hand.count, ...(blocks.hand.drawingsUpTo === undefined ? {} : { drawingsUpTo: blocks.hand.drawingsUpTo }) };
 const referencesOf = (blocks: Blocks): PromptResponse['references'] => (blocks.refs === null ? null : { upTo: blocks.refs.upTo });
 
 /**
@@ -727,6 +746,7 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
     // The user's hand edits since the last message ride along on every other purpose (§7.3).
     // A read only: the edits file is replaced atomically, and a damaged one reads as empty.
     const edits = await ensureEditService(ctx).editsFile.read(record.slug, record.path);
+    const drawn = design.kind === 'canvas' ? await ensureDrawingsStore(ctx).ledger.read(record.slug, record.path) : { ledger: [], dropped: 0 };
     // Phase 3 AD-15: the references added, removed or re-noted since the last message. Reading them
     // brings the record in line with the folder (an agent's or a file manager's change is found here).
     const ledger = await ensureReferences(ctx)
@@ -736,9 +756,9 @@ export function registerChatRoutes(router: Router, ctx: ServiceContext): void {
         ctx.log.warn('agent.references-pending-failed', { slug: record.slug, error: error instanceof ApiError ? error.code : ((error as NodeJS.ErrnoException | null)?.code ?? 'unknown') });
         return [];
       });
-    const block: Blocks = { hand: buildHandEditsBlock(edits.ledger, edits.dropped), refs: buildReferencesBlock(ledger) };
+    const block: Blocks = { hand: handBlockOf(edits, drawn), refs: buildReferencesBlock(ledger) };
     const compact: Blocks = {
-      hand: block.hand === null ? null : buildHandEditsBlock(edits.ledger, edits.dropped, { compact: true }),
+      hand: block.hand === null ? null : handBlockOf(edits, drawn, true),
       refs: block.refs === null ? null : buildReferencesBlock(ledger, { compact: true }),
     };
 
