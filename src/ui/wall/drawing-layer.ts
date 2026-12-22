@@ -15,7 +15,7 @@ import { drawingsForWall } from '../../shared/drawings.ts';
 import { h } from '../components/dom.ts';
 import { currentDevice } from '../components/device.ts';
 import { client, feed } from '../guest.ts';
-import { arrowEnds, CANVAS_DRAW, CANVAS_STYLE, DRAWING_TOOLS, isNoteTool, type ArrowEndSpec, type NoteTool } from '../model/canvas-tools-model.ts';
+import { arrowEnds, boxPicks, CANVAS_DRAW, CANVAS_STYLE, DRAWING_TOOLS, isNoteTool, type ArrowEndSpec, type NoteTool } from '../model/canvas-tools-model.ts';
 import { toolGate } from '../model/board/tools/allowed.ts';
 import { mountA11yTree } from '../whiteboard/a11y-tree.ts';
 import type { ChromeNotice, ConnectorChoice, ShapeChoice, ToolId } from '../whiteboard/chrome/port.ts';
@@ -426,6 +426,28 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
       if (view.selection().length > 0) view.setSelection([]);
     });
     if (arrange !== null) cleanups.push(arrange.onChange(() => arrange.selection().length > 0 && view.selection().length > 0 && view.setSelection([])));
+    // A selection box round drawings picks them, on top of the ones picked before it, as on the whiteboard.
+    let boxed: readonly string[] = [];
+    if (arrange !== null)
+      cleanups.push(
+        arrange.onBox({
+          start: () => {
+            boxed = [...view.selection()];
+          },
+          take: (box, wholeScreens) => {
+            const inside = hidden() ? [] : (view.inBox?.(box) ?? []);
+            if (boxPicks({ drawings: inside.length, wholeScreens }) === 'drawings') {
+              view.setSelection([...new Set([...boxed, ...inside])]);
+              // Delete, the arrows and copy are the drawings' now.
+              view.element.focus({ preventScroll: true });
+              return true;
+            }
+            // Smaller again than it was: back to what was picked before. The screens the box catches let these go themselves.
+            if (view.selection().length !== boxed.length) view.setSelection(boxed);
+            return false;
+          },
+        }),
+      );
     if (notes !== null) cleanups.push(notes.onChange(() => notes.selected() !== null && view.selection().length > 0 && view.setSelection([])));
 
     // ------------------------------------------------------------ copy, cut and paste of drawings

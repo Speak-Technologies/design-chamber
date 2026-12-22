@@ -92,6 +92,13 @@ export const undoTarget = (edit: { id: string; after: unknown } | null, drawn: u
   return drawn === null || drawn === edit.after ? 'edit' : 'draw';
 };
 
+/**
+ * What a selection box takes, when it holds this many drawings and this many screens whole. A screen is caught by touching it,
+ * and most drawings lie on one, so a box round drawings that only cuts into the screen takes the drawings. Never both: they are
+ * in two files and do not move together.
+ */
+export const boxPicks = (input: { drawings: number; wholeScreens: number }): 'drawings' | 'screens' => (input.drawings > 0 && input.wholeScreens === 0 ? 'drawings' : 'screens');
+
 export type ArrowEndSpec = Point | { item: string };
 /** The two boards or notes an arrow joins, when neither end is on a drawing or a bare spot; else null (it is a drawing). */
 export const arrowEnds = (ends: { from: ArrowEndSpec; to: ArrowEndSpec }, keyAt: (point: Point) => string | null): { from: string; to: string } | null => {

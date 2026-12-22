@@ -6,7 +6,7 @@
 import { boardModel } from '../../shared/board/check-rules.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import type { Scene } from '../../shared/board/scene/build.ts';
-import { lightLook } from '../../shared/board/scene/look.ts';
+import { lightLook, overScreens } from '../../shared/board/scene/look.ts';
 import { sceneToSvg } from '../../shared/board/scene/svg-backend.ts';
 import { drawingsForWall } from '../../shared/drawings.ts';
 import { BOARD_SCHEMA, WORLD_HALF } from '../../shared/limits.ts';
@@ -21,7 +21,7 @@ export type WallDrawings = { scene: Scene; bounds: { x: number; y: number; width
 export const wallDrawingsOf = (file: BoardFile | null, wall: string): WallDrawings | null => {
   const page = file === null ? null : drawingsForWall(file, wall);
   if (page === null || page.items.length === 0) return null;
-  const scene = boardModel({ schema: BOARD_SCHEMA, pages: [page] }, lightLook).pages[0]?.scene;
+  const scene = boardModel({ schema: BOARD_SCHEMA, pages: [page] }, overScreens(lightLook)).pages[0]?.scene;
   const bounds = scene?.bounds ?? null;
   if (scene === undefined || bounds === null) return null;
   const clamp = (value: number): number => Math.min(WORLD_HALF, Math.max(-WORLD_HALF, value));

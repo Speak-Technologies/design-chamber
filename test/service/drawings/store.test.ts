@@ -400,3 +400,45 @@ test('a canvas with no design.json still saves what is drawn on its main wall', 
   await rig.saved(sha256(EMPTY), [text('d_1', 'On main')]);
   assert.match((await rig.now()) ?? '', /On main/);
 });
+
+// ---- an old version never takes the drawings on the canvas away ----
+
+test('Restore leaves the drawings on the canvas as they are, whether the version has other drawings or none', async (t) => {
+  const rig = await rigOf(t);
+  const versions = ensureVersionsService(rig.ctx);
+  const before = await versions.snapshot('shop', 'manual', { label: 'Before any drawing' });
+  await rig.saved(sha256(EMPTY), [text('d_1', 'First')]);
+  const first = await versions.snapshot('shop', 'manual', { label: 'First drawing' });
+  await rig.saved(sha256((await rig.now()) ?? ''), [text('d_2', 'Second')]);
+  await writeFile(path.join(rig.dir, 'screens/home.html'), '<h1>New</h1>');
+  const current = await rig.now();
+  assert.ok(before !== null && first !== null && current !== null);
+
+  await versions.restore('shop', first.id);
+  assert.equal(await rig.now(), current, 'a version with other drawings does not write over them');
+  assert.equal(await readFile(path.join(rig.dir, 'screens/home.html'), 'utf8'), HOME, 'the rest of the version is back');
+  await versions.restore('shop', before.id);
+  assert.equal(await rig.now(), current, 'a version from before the first drawing does not delete them');
+  const again = await rig.versions();
+  await versions.restore('shop', again[0]?.id ?? '');
+  assert.equal(await rig.now(), current, 'and neither does the next restore');
+});
+
+test('Restore brings a version\'s drawings back when the canvas has none, and never replaces a newer build\'s file', async (t) => {
+  const rig = await rigOf(t);
+  const versions = ensureVersionsService(rig.ctx);
+  await rig.saved(sha256(EMPTY), [text('d_1', 'Bring me back')]);
+  const drawn = await rig.now();
+  const kept = await versions.snapshot('shop', 'manual', { label: 'With drawings' });
+  assert.ok(kept !== null && drawn !== null);
+  await rig.saved(sha256(drawn), [{ op: 'remove', id: 'd_1' }]);
+  await versions.restore('shop', kept.id);
+  assert.equal(await rig.now(), drawn, 'every drawing was deleted: they are back');
+  await rm(rig.file);
+  await versions.restore('shop', kept.id);
+  assert.equal(await rig.now(), drawn, 'the file was gone: it is back');
+  const newer = JSON.stringify({ schema: 'design-chamber/board@9', pages: [] });
+  await writeFile(rig.file, newer);
+  await versions.restore('shop', kept.id);
+  assert.equal(await rig.now(), newer, 'what a newer build wrote stays');
+});

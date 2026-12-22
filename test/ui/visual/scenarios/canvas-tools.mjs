@@ -395,6 +395,120 @@ export const run = async (helpers) => {
     p.close();
   }
 
+  // ------------------------------------------------------------------------------------------ a selection box, labels, an old version
+  for (const size of sizes) for (const theme of ['dark', 'light']) {
+    const tag = `${size.name}-${theme}-box`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await open(tag, { width: size.width, height: size.height }, size.surface, theme);
+    const t = tools(p);
+    // Four drawings on the first screen (two of them labelled outlines), one label on the second screen's dark part.
+    const made = await p.guest(`const m = doc.querySelector('.dc-wall-world').style.transform.match(/translate\\(([-\\d.e]+)px, ([-\\d.e]+)px\\) scale\\(([-\\d.e]+)\\)/); const wall = doc.querySelector('.dc-wall').getBoundingClientRect();
+      const at = (id, fx, fy, fw, fh) => { const r = doc.querySelector('.dc-board iframe[title*="' + id + '"], .dc-board[data-board*="' + id + '"] iframe')?.getBoundingClientRect(); if (!r) return null; return { x: Math.round((r.left + r.width * fx - wall.left - m[1]) / m[3]), y: Math.round((r.top + r.height * fy - wall.top - m[2]) / m[3]), w: Math.round(r.width * fw / m[3]), h: Math.round(r.height * fh / m[3]) }; };
+      const shape = (id, box, text) => ({ id, type: 'shape', shape: 'rect', ...box, color: 'terracotta', fill: 'hollow', size: 'l', text });
+      const items = [shape('s_light', at('Home', 0.04, 0.3, 0.36, 0.22), 'Light screen'), { id: 't_light', type: 'text', ...at('Home', 0.04, 0.6, 0.36, 0.08), text: 'Plain words', color: 'terracotta', size: 'xl' }, shape('s_arch', at('Home', 0.6, 0.4, 0.3, 0.2), 'On red'), shape('s_dark', at('Pricing', 0.37, 0.46, 0.26, 0.24), 'Dark part')];
+      const wallId = JSON.parse(win.__dcFake.drawings.text(${q(SLUG)}) ?? 'null')?.pages[0]?.id ?? 'main';
+      win.__dcFake.drawings.agentWrite(${q(SLUG)}, JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: wallId, title: 'Main', items }] })); return items`);
+    await p.settle(900);
+    const notice = '.dc-tool-row .dc-wb-notice [aria-label*="ismiss"]';
+    if (await t.shown(notice)) await p.click(notice);
+    await p.settle(200);
+    await p.shot(`${tag}-1-labels`);
+    /** A box from bare wall, Shift held. */
+    const shiftDrag = async (from, to) => {
+      const mouse = (type, x, y, buttons) => p.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && buttons === 0 ? 'none' : 'left', buttons, clickCount: 1, modifiers: 8 });
+      await mouse('mouseMoved', from.x, from.y, 0);
+      await mouse('mousePressed', from.x, from.y, 1);
+      for (let i = 1; i <= 8; i += 1) {
+        await mouse('mouseMoved', from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8, 1);
+        await sleep(15);
+      }
+      await p.shot(`${tag}-2-box`);
+      await mouse('mouseReleased', to.x, to.y, 0);
+      await p.settle(250);
+    };
+    const wallBox = await p.rect('.dc-wall');
+    const px = async (item, fx, fy) => {
+      const c = await t.camera();
+      return { x: wallBox.x + c.x + (item.x + item.w * fx) * c.s, y: wallBox.y + c.y + (item.y + item.h * fy) * c.s };
+    };
+    const picked = () => p.guest('return [...doc.querySelectorAll(".dc-draw-layer [aria-selected=true], .dc-draw-layer [aria-current=true]")].length');
+    const count = async () => (await t.items()).length;
+    const [light, plain] = made;
+    const layout = await t.layout();
+    const from = { x: wallBox.x + 5, y: (await px(light, 0, -0.25)).y };
+    const to = { x: (await px(light, 1.12, 0)).x, y: (await px(plain, 0, 1.6)).y };
+    const ask = async () => p.guest('return doc.querySelector(".dc-ask-chip:not([hidden])")?.textContent ?? ""');
+
+    // ---- round two drawings, cutting into their screen: the drawings, and one Undo for the move
+    await shiftDrag(from, to);
+    check((await ask()).includes('2 drawings'), `${tag}: a box round two drawings picks the two (${await ask()}, ${await picked()})`);
+    check(!(await t.shown('.dc-arrange-bar')), `${tag}: and no screen`);
+    const was = await t.items();
+    const grip = await px(light, 0, 0.5);
+    await t.drag(grip, { x: grip.x + 12, y: grip.y + 9 });
+    await checkSoon(async () => (await t.items()).filter((item, i) => item.x !== was[i].x).length === 2, `${tag}: a drag moves both`);
+    const moved = (await t.items()).map((item, i) => [item.x - was[i].x, item.y - was[i].y]);
+    check(moved[0].join() === moved[1].join(), `${tag}: by the same amount (${JSON.stringify(moved.slice(0, 2))})`);
+    await p.key('z', { ctrl: true, code: 'KeyZ' });
+    await checkSoon(async () => JSON.stringify((await t.items()).map(({ x, y }) => [x, y])) === JSON.stringify(was.map(({ x, y }) => [x, y])), `${tag}: one Undo puts both back`);
+    await p.key('Escape');
+    await shiftDrag(from, to);
+    await p.key('Delete');
+    await checkSoon(async () => (await count()) === 2, `${tag}: a box and Delete take both away`);
+    await p.key('z', { ctrl: true, code: 'KeyZ' });
+    await checkSoon(async () => (await count()) === 4, `${tag}: one Undo brings both back`);
+    await p.key('Escape');
+    check((await t.layout()) === layout, `${tag}: no screen moved`);
+
+    // ---- round a whole screen with its drawings: the screen, as before
+    const home = await p.guest('const r = [...doc.querySelectorAll(".dc-board:not([data-ghost])")][0].getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom }');
+    await shiftDrag({ x: wallBox.x + 5, y: Math.max(wallBox.y + 3, home.y - 30) }, { x: home.r + 5, y: home.b + 4 });
+    check(!(await ask()).includes('drawing') && (await p.guest('return doc.querySelectorAll(".dc-board[data-picked=true]").length')) >= 1, `${tag}: a box round a whole screen picks the screen, not its drawings`);
+    await p.key('Escape');
+    await p.settle(200);
+
+    // ---- close up: labels and plain words over a light, a red and a dark part of a screen
+    for (const [name, item] of [['light', light], ['red', made[2]], ['dark', made[3]]]) {
+      await p.key('!', { shift: true, code: 'Digit1' });
+      await p.settle(400);
+      for (let i = 0; i < 5; i += 1) {
+        const at = await px(item, 0.5, 0.5);
+        await p.wheel(at.x, at.y, 0, -100, { ctrl: true });
+        await p.settle(120);
+      }
+      await p.settle(500);
+      await p.shot(`${tag}-4-close-${name}`);
+    }
+    await p.key('!', { shift: true, code: 'Digit1' });
+    await p.settle(400);
+
+    // ---- an old version on show: nothing the user presses reaches the drawings
+    if (size.name !== 'rail-320') {
+      const text = await p.guest(`return win.__dcFake.drawings.text(${q(SLUG)})`);
+      if (size.surface === 'panel') await p.click('.dc-compact-actions .dc-versions-btn');
+      else await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Versions' });
+      await p.waitFor('return !!doc.querySelector(".dc-version")', 'the versions list');
+      await p.click('.dc-version .oc-sdk-btn', { text: 'View', nth: 1 });
+      await p.waitFor('return !!doc.querySelector(".dc-viewing")', 'the viewing banner');
+      await p.settle(500);
+      await p.guest('doc.querySelector(".dc-wall").focus(); return true');
+      await p.key('r');
+      const v = await p.rect('.dc-wall');
+      await t.drag({ x: v.x + 40, y: v.y + 60 }, { x: v.x + 140, y: v.y + 120 });
+      await p.key('a', { ctrl: true, code: 'KeyA' });
+      await p.key('Delete');
+      await p.key('z', { ctrl: true, code: 'KeyZ' });
+      await p.settle(700);
+      await p.shot(`${tag}-3-old-version`);
+      check((await p.guest(`return win.__dcFake.drawings.text(${q(SLUG)})`)) === text, `${tag}: with an old version on show the drawings can't be changed`);
+      await p.click('.dc-viewing .oc-sdk-btn', { text: 'Back to current' });
+      await p.settle(700);
+      check((await count()) === 4 && !(await p.guest('return doc.querySelector(".dc-draw-layer").hasAttribute("data-off")')), `${tag}: back on the current design they are all there`);
+    }
+    p.close();
+  }
+
   // ------------------------------------------------------------------------------------------ an older service
   if (!only || only.test('older')) {
     const p = await open('rail-480-dark-tools-older', { width: 480, height: 780 }, 'panel', 'dark', { before: (page) => page.route('GET /designs/:slug/drawings', { status: 404, body: { error: { code: 'not-found', message: 'No such route.' } } }) });

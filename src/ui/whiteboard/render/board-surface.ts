@@ -6,7 +6,7 @@
 // `createBoardView` returns the `BoardView` port (board-view-types.ts). It writes nothing: a finished gesture leaves
 // as operations through `onOps`, and the doc's next page comes back through `setPage`.
 
-import { lookFor } from '../../../shared/board/scene/look.ts';
+import { lookFor, overScreens } from '../../../shared/board/scene/look.ts';
 import { widgetKind } from '../../../shared/board/widgets.ts';
 import type { FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { BoardConnectorEnd, BoardGrid, BoardItem, BoardPage } from '../../../shared/board/schema.ts';
@@ -38,7 +38,7 @@ import { frameOffset } from '../../model/board/mindmap/geometry.ts';
 import { boxContains, boxesTouch, frameAabb, growBox, unionBox, type Box, type Frame, type Point } from '../../model/board/geometry.ts';
 import { GESTURE_SETTLE_MS, pointerKindOf } from '../../model/board/gesture.ts';
 import type { SpatialIndex } from '../../model/board/grid-index.ts';
-import { hitTest as hitAt } from '../../model/board/hit.ts';
+import { boxSelect, hitTest as hitAt } from '../../model/board/hit.ts';
 import type { BoardKeyAction } from '../../model/board/keys.ts';
 import type { HandleId } from '../../model/board/transform.ts';
 import { createSelectTool, IDLE_PREVIEW, type SelectEffect, type SelectPreview, type ToolPointer } from '../../model/board/select-tool.ts';
@@ -149,7 +149,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let anim: { from: Camera; to: Camera; start: number } | null = null;
   let theme: ChromeTheme = readChromeTheme(doc.documentElement, win);
   /** The content's look: the theme's palette, or the system's colours under forced colours (high contrast). */
-  const lookOf = (next: ChromeTheme): SceneLook => (next.forced ? forcedLook(lookFor(next.mode), systemColours(doc)) : lookFor(next.mode));
+  const lookOf = (next: ChromeTheme): SceneLook => {
+    const own = next.forced ? forcedLook(lookFor(next.mode), systemColours(doc)) : lookFor(next.mode);
+    return clear ? overScreens(own) : own;
+  };
   let look: SceneLook = lookOf(theme);
   let editing: string | null = null;
   let tool: BoardTool | 'select' | 'hand' = 'select';
@@ -1250,6 +1253,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const hit = scenes.get(id)?.hit;
       return hit?.kind === 'line' ? hit.points : undefined;
     },
+    inBox: (box) => boxSelect(table, index, box, 'inside').filter((id) => raw.get(id)?.hidden !== true),
     hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale, edgeOnly }),
     catches: (screen, event) => {
       if (tool === 'hand') return false;

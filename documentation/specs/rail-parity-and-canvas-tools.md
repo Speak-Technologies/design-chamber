@@ -246,7 +246,8 @@ send the change event. The first save of a missing file only creates: if a file 
 
 ## Versions, Undo and live changes
 
-- **Versions.** The file is part of the design, so agent-turn and manual versions already hold it and Restore brings it back.
+- **Versions.** The file is part of the design, so agent-turn and manual versions already hold it. Restore brings it back
+  only when the canvas has no drawings now or the file can't be read: it never deletes or replaces current drawings (owner, 22 December 2026).
   Showing an old version shows its drawings, read only.
 - **Undo.** The canvas has one undo slot today; drawings have a stack. `UndoSlot` gains `drew()` and Ctrl/Cmd+Z undoes whichever
   came last. A run of drawing steps undoes one by one. Once a board edit has been made after them, that is undone first,

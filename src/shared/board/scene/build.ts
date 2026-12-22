@@ -75,7 +75,7 @@ export type Paint = string;
 export type Stroke = { paint: Paint; width: number; dash?: readonly number[]; cap?: 'round' | 'butt' };
 
 /** Laid-out text at `x`, `y` (the layout's top left). `title` keeps its letters at low zoom (AD-13). */
-export type SceneText = { kind: 'text'; x: number; y: number; layout: TextLayout; paint: Paint; linkPaint: Paint; title?: boolean };
+export type SceneText = { kind: 'text'; x: number; y: number; layout: TextLayout; paint: Paint; linkPaint: Paint; title?: boolean; /** An edge round the letters (`SceneLook.halo`). */ halo?: Paint };
 
 export type ScenePrim =
   | { kind: 'rect'; x: number; y: number; w: number; h: number; radius?: number; fill?: Paint; stroke?: Stroke; shadow?: boolean }
@@ -162,6 +162,8 @@ export type SceneLook = {
    * to the board's colour and an item would otherwise lose its edges. Absent: no outline is added.
    */
   edge?: Paint;
+  /** The edge round words of this ink that have nothing of their own behind them. Set where a scene lies over a canvas's screens (`overScreens`); absent: none. */
+  halo?(ink: Paint): Paint;
 };
 
 // ---- per-item building ----
@@ -301,7 +303,7 @@ const cachedFit = (ctx: ItemContext, text: RichText | undefined, style: LayoutSt
   return made;
 };
 
-const textPrim = (look: SceneLook, x: number, y: number, layout: TextLayout, paint: Paint, title = false): SceneText => ({
+const textPrim = (look: SceneLook, x: number, y: number, layout: TextLayout, paint: Paint, title = false, bare = false): SceneText => ({
   kind: 'text',
   x,
   y,
@@ -309,6 +311,7 @@ const textPrim = (look: SceneLook, x: number, y: number, layout: TextLayout, pai
   paint,
   linkPaint: look.link,
   ...(title ? { title: true } : {}),
+  ...(bare && look.halo !== undefined ? { halo: look.halo(paint) } : {}),
 });
 
 /** The layout of an item's text and where it sits: what the scene draws and the check reads (AD-26). */
@@ -769,12 +772,12 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
   /** How far past its box the item may draw. */
   let overhang = 0;
   const faces = new Set<FaceId>();
-  const addText = (text: ItemTextBox | null, paint: Paint, title = false): void => {
+  const addText = (text: ItemTextBox | null, paint: Paint, title = false, bare = false): void => {
     if (text === null) return;
     for (const face of text.layout.faces) faces.add(face);
     textSize = text.layout.size;
     textOverflow ||= text.overflow;
-    if (text.layout.lines.length > 0) prims.push(clipped(text, textPrim(look, text.x, text.y, text.layout, paint, title)));
+    if (text.layout.lines.length > 0) prims.push(clipped(text, textPrim(look, text.x, text.y, text.layout, paint, title, bare)));
   };
 
   switch (item.type) {
@@ -789,7 +792,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
     case 'text': {
       const text = itemTextBox(item, frame, ctx);
       if (text !== null) box = { x: frame.x, y: frame.y, w: Math.max(BOARD_ITEM_SIDE_MIN, text.clip.w), h: Math.max(BOARD_ITEM_SIDE_MIN, text.layout.height) };
-      addText(text, look.paint(str(item.color), 'text'));
+      addText(text, look.paint(str(item.color), 'text'), false, true);
       break;
     }
     case 'shape': {
@@ -803,7 +806,7 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
       const stroke: Stroke | undefined = mode !== 'fill' || line !== null ? (dash === undefined ? { paint: linePaint, width } : { paint: linePaint, width, dash }) : look.edge !== undefined ? { paint: look.edge, width: look.lineWidth(1) } : undefined;
       const fill = mode === 'fill' ? blockFill : mode === 'outline' ? look.background : undefined;
       prims.push({ kind: 'path', commands: shapePath(kind, frame), ...(fill !== undefined ? { fill } : {}), ...(stroke !== undefined ? { stroke } : {}) });
-      addText(itemTextBox(item, frame, ctx), fill !== undefined && mode === 'fill' ? look.inkOn(fill) : look.paint(undefined, 'text'));
+      addText(itemTextBox(item, frame, ctx), fill !== undefined && mode === 'fill' ? look.inkOn(fill) : look.paint(undefined, 'text'), false, fill === undefined);
       break;
     }
     case 'section': {

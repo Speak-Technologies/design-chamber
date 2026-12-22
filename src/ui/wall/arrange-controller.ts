@@ -104,6 +104,11 @@ export type ArrangeSeam = {
   centreOn: (point: Point) => void;
   // What the notes layer needs of the arranging (documentation/features/free-canvas.md, notes): it saves through the same request
   // pipeline (one layout edit, the notice with Undo, the shared undo slot, the revert on a failed save), and reads and previews boards.
+  /**
+   * The drawings' say in a selection box. `start`: a box begins; `take`: whether they take this one (world px, and how many
+   * screens it holds whole), and the screens are let go. Returns the way to stop.
+   */
+  onBox: (taker: BoxTaker) => () => void;
   /** Send a layout change the notes layer made: saved, announced and undone exactly like a move. */
   submit: (request: ArrangeRequest) => void;
   /** A save failed and the boards went back: the notes go back too. Returns the unsubscribe function. */
@@ -132,6 +137,8 @@ export type ArrangeSeam = {
   flush: () => void;
   dispose: () => void;
 };
+
+export type BoxTaker = { start: () => void; take: (box: ModelRect, wholeScreens: number) => boolean };
 
 export type ArrangeDeps = {
   camera: CameraController;
@@ -166,6 +173,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
   /** A press that may become a move (a board's body or a row's header) or a selection box (Shift on empty wall). */
   let press: { id: number; start: Point; key: string | null; board: Board | null; shift: boolean; kind: 'move' | 'marquee' | 'clear'; touch: boolean } | null = null;
   let drag: { id: number; start: Point; moving: Item[]; others: ModelRect[]; delta: Point } | null = null;
+  let boxTaker: BoxTaker | null = null;
   let marquee: { id: number; start: Point; before: string[] } | null = null;
   /** Arrow presses not sent yet: they add up and leave as one patch `NUDGE_COMMIT_MS` after the last. */
   let nudge: { keys: string[]; dx: number; dy: number; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -623,6 +631,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       press = { id: event.pointerId, start: at, key, board, shift: event.shiftKey, kind: action, touch };
       if (action === 'marquee') {
         marquee = { id: event.pointerId, start: at, before: [...selection] };
+        boxTaker?.start();
         try {
           surface.setPointerCapture(event.pointerId);
         } catch {
@@ -649,6 +658,11 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
         const world = (point: Point): Point => ({ x: (point.x - view.x) / view.scale, y: (point.y - view.y) / view.scale });
         const rect = boxFrom(world(marquee.start), world(at));
         drawMarquee(rect);
+        const whole = tops.filter(({ visual: v }) => v.x >= rect.x && v.y >= rect.y && v.x + v.w <= rect.x + rect.w && v.y + v.h <= rect.y + rect.h).length;
+        if (boxTaker?.take(rect, whole) === true) {
+          setSelection([]);
+          return;
+        }
         const caught = marqueeHits(tops.map(toArrangeItem).map((item, index) => ({ ...item, box: tops[index]?.visual ?? item.box })), rect);
         setSelection([...marquee.before, ...caught.filter((key) => !marquee?.before.includes(key))]);
         return;
@@ -909,6 +923,12 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     centreOn: (point) => {
       const view = camera.get();
       camera.set({ x: ctx.surfaceSize.w / 2 - point.x * view.scale, y: ctx.surfaceSize.h / 2 - point.y * view.scale, scale: view.scale }, true);
+    },
+    onBox: (taker) => {
+      boxTaker = taker;
+      return () => {
+        if (boxTaker === taker) boxTaker = null;
+      };
     },
     submit: send,
     onRevert: reverted.add,

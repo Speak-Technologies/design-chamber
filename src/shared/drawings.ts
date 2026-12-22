@@ -12,6 +12,7 @@ import { boardModel } from './board/check-rules.ts';
 import { itemTexts, orderedItems } from './board/find.ts';
 import { stripInvisible } from './display-text.ts';
 import type { BoardFile, BoardOp, BoardPage } from './board/schema.ts';
+import { parseBoard } from './board/parse.ts';
 import { lightLook } from './board/scene/look.ts';
 import { BOARD_SCHEMA, DRAWINGS_FILE, WORLD_HALF } from './limits.ts';
 import type { Rect } from './types.ts';
@@ -51,6 +52,17 @@ export const DRAWING_WORD_MAX = 80;
 export const drawingWord = (text: string, max = DRAWING_WORD_MAX): string => {
   const points = [...stripInvisible(text.replace(/\ufeff/g, '').replace(/\s+/g, ' ')).trim()];
   return points.length <= max ? points.join('') : `${points.slice(0, max - 1).join('')}…`;
+};
+
+/**
+ * Whether a restore leaves this file as it is: it holds drawings, or a newer build wrote it. One with none, or one that can't
+ * be read, may be replaced by the version's (a restore is the way out of a broken file).
+ */
+export const holdsDrawings = (text: string): boolean => {
+  const read = parseBoard(text);
+  // A newer build's file may break rules this build knows: it is still that build's, not a broken one.
+  if (!read.ok) return read.problems.some((problem) => problem.code === 'board-newer');
+  return read.readOnly || read.board.pages.some((page) => page.items.length > 0);
 };
 
 /** One wall's drawings in short: how many of each type, and their words. */

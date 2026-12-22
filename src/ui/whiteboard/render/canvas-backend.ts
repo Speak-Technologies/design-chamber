@@ -8,6 +8,7 @@
 import { boardFontStack, faceInfo, type FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { LaidLine } from '../../../shared/board/fonts/layout.ts';
 import { checkTick, spanDecorations, type PathCommand, type Paint, type SceneText, type Stroke } from '../../../shared/board/scene/build.ts';
+import { HALO_SHARE } from '../../../shared/board/scene/look.ts';
 import { centerOf, type Box } from '../../model/board/geometry.ts';
 import type { PictureDraw, PictureSource } from './board-view-types.ts';
 import type { ItemScene, ScenePrim } from './scene-port.ts';
@@ -20,6 +21,8 @@ export const TITLE_MIN_PX = 12;
 export const TEXT_MIN_PX = 3;
 /** Below this on-screen size text is not drawn at all (a bar would be under a pixel). */
 export const TEXT_HIDE_PX = 1.5;
+/** The thinnest edge round words over a screen, screen px (both sides together). */
+const HALO_MIN_PX = 2.5;
 
 export type DrawOptions = {
   /** Board-to-device scale (zoom × device pixel ratio), for the level of detail. */
@@ -180,6 +183,26 @@ const drawLine = (ctx: CanvasRenderingContext2D, prim: SceneText, line: LaidLine
   }
 };
 
+/** The words of a line as an edge (`SceneText.halo`); the stroke is set by the caller. */
+const drawEdge = (ctx: CanvasRenderingContext2D, prim: SceneText, line: LaidLine): void => {
+  const baseline = prim.y + line.baseline;
+  const { marker } = line;
+  if (marker !== null && marker.kind !== 'check') {
+    ctx.font = fontOf(marker.face, prim.layout.size);
+    ctx.strokeText(marker.text, prim.x + marker.x, baseline);
+  }
+  for (const span of line.spans) {
+    if (span.text === '') continue;
+    ctx.font = fontOf(span.face, span.size);
+    const rtl = span.dir === 'rtl';
+    ctx.direction = rtl ? 'rtl' : 'ltr';
+    ctx.textAlign = rtl ? 'right' : 'left';
+    ctx.strokeText(span.text, prim.x + span.x + (rtl ? span.width : 0), baseline);
+  }
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'left';
+};
+
 const drawText = (ctx: CanvasRenderingContext2D, prim: SceneText, { scale, minLine }: DrawOptions): void => {
   const onScreen = prim.layout.size * scale;
   // Too small to show even as bars.
@@ -193,6 +216,14 @@ const drawText = (ctx: CanvasRenderingContext2D, prim: SceneText, { scale, minLi
   ctx.fontKerning = 'none';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
+  if (prim.halo !== undefined) {
+    // The edge under all the lines first, so one line's edge never covers another's letters. Wide enough to see far out.
+    ctx.strokeStyle = prim.halo;
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([]);
+    ctx.lineWidth = Math.max(prim.layout.size * HALO_SHARE, HALO_MIN_PX / scale);
+    for (const line of prim.layout.lines) drawEdge(ctx, prim, line);
+  }
   for (const line of prim.layout.lines) drawLine(ctx, prim, line);
 };
 

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { affectedSources } from '../../src/guest/store.ts';
 import { INK_COLOURS } from '../../src/shared/board/scene/look.ts';
 import { DRAWING_TYPES } from '../../src/shared/drawings.ts';
-import { arrowEnds, CANVAS_DRAW, CANVAS_STYLE, canvasKeyAction, canvasToolSet, DRAWING_TOOLS, isNoteTool, undoTarget } from '../../src/ui/model/canvas-tools-model.ts';
+import { arrowEnds, CANVAS_DRAW, CANVAS_STYLE, canvasKeyAction, boxPicks, canvasToolSet, DRAWING_TOOLS, isNoteTool, undoTarget } from '../../src/ui/model/canvas-tools-model.ts';
 import { toolGate } from '../../src/ui/model/board/tools/allowed.ts';
 import { strokeStyleOf } from '../../src/ui/model/board/draw-model.ts';
 import { partKeyAction } from '../../src/ui/model/properties-look-model.ts';
@@ -117,4 +117,10 @@ test('an arrow between two screens or notes is the canvas’s own; any end on a 
 
 test('a saved drawing reloads no screen', () => {
   assert.deepEqual(affectedSources({ kind: 'canvas', screens: [] }, ['drawings.json']), []);
+});
+
+test('a selection box: drawings inside it, unless it goes round a whole screen; then the screens, as before', () => {
+  assert.equal(boxPicks({ drawings: 2, wholeScreens: 0 }), 'drawings', 'a box that only cuts into a screen to reach the drawings on it');
+  assert.equal(boxPicks({ drawings: 2, wholeScreens: 1 }), 'screens');
+  assert.equal(boxPicks({ drawings: 0, wholeScreens: 0 }), 'screens');
 });

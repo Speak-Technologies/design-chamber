@@ -171,6 +171,8 @@ export type BoardView = {
   labelBox?: (id: string) => Box | undefined;
   /** The path a connector is drawn along. */
   linePath?: (id: string) => readonly Point[] | undefined;
+  /** The items wholly inside a box (board units), as a drag box takes them: locked and hidden ones are left out. */
+  inBox?: (box: Box) => string[];
   hitTest: (screen: Point) => HitResult | null;
   /** Whether a press at `screen` would do something here: a tool is on, or an item, a handle or a connect dot is under it. */
   catches?: (screen: Point, event?: PointerEvent | MouseEvent) => boolean;

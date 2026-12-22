@@ -35,12 +35,17 @@ arrows is the whiteboard's red; every other colour is there to pick. A sticky ke
 - **Asking.** With drawings picked, the ask box shows "Drawing, 2 drawings" and the message names them. Picking a drawing takes the place of a picked screen part.
 - **Undo** takes back whatever came last, a drawing or a moved screen. **Redo** (Ctrl or ⌘+Shift+Z, Ctrl+Y) brings back drawings only.
 - **Fingers.** With a tool on, one finger draws. Two fingers always pan and zoom.
-- A selection box picks screens. It does not pick screens and drawings together.
+- **A selection box** (Shift and a drag from bare wall) round drawings picks them, on top of the ones picked before; they then move or go as one step, with one Undo. A box that holds a whole screen, or no whole drawing, picks screens as before. It never picks both: the spec allows it (one gesture, two saves), but it is not built.
+- **Words over a screen** with nothing of their own behind them (plain text, the label of an empty outline) have a thin edge in the opposite tone, so they read on light and dark screens in either theme, on the wall and in its pictures.
 
 ## What is written
 Drawings go to `drawings.json` in the design's folder through the drawings routes, one page per wall. `design.json`, the
 screens and `layout.json` are not touched. Notes, stickies, sections and the canvas's own arrows stay in `layout.json`
 (`free-canvas.md`).
+
+## Old versions
+- A version holds `drawings.json` with the rest of the design. While one is on show the drawings are hidden and can't be changed. The spec expects that version's own drawings to show, read only; that is not built.
+- **Restore never takes the current drawings away.** It leaves `drawings.json` as it is, also when the version has other drawings or none. The version's drawings come back only when the canvas has none, or when the file can't be read. This replaces the spec's "Restore brings it back".
 
 ## When something goes wrong
 - A save that fails keeps the drawing on the wall and says so, with **Try again**.
