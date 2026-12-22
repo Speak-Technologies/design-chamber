@@ -808,6 +808,7 @@ test('whiteboard: the 21 board codes exist with the severities of the AD-26 tabl
     'board-media-case': 'error',
     'board-media-type': 'error',
     'board-media-cap': 'warning',
+    'board-part-missing': 'warning',
     'board-fonts-missing': 'warning',
     'board-pictures-partial': 'info',
   };

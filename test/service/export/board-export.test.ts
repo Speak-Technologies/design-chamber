@@ -25,6 +25,8 @@ import { BOARD_NOT_WRITTEN_SENTENCE, BOARD_UNREADABLE_SENTENCE, svgFileBytes } f
 import { UNTRUSTED_DOCUMENT_MESSAGE } from '../../../src/service/whiteboard/render.ts';
 import { SVG_NEEDS_BROWSER } from '../../../src/service/whiteboard/export/svg-pictures.ts';
 import { GONE } from '../../../src/service/whiteboard/export/sheets.ts';
+import { registerPartPictures } from '../../../src/service/bundle.ts';
+import { BOARD_PART_GONE } from '../../../src/shared/board/data-part.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { readZip } from '../render/zip-reader.ts';
@@ -456,4 +458,72 @@ test('SVG pictures in an SVG file: drawn PNGs, never SVG; one that fails, or no 
     assert.deepEqual(job.result?.notes, browser ? ["1 SVG picture couldn't be drawn, so it shows as a grey box."] : ["2 SVG pictures couldn't be drawn, so they show as a grey box.", SVG_NEEDS_BROWSER]);
     assert.deepEqual(await r.made(), ['ideas.svg']);
   }
+});
+
+const PART_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="474" height="288"><title>Revenue</title><rect width="474" height="288"/></svg>';
+const PART_BOARD = {
+  schema: BOARD.schema,
+  pages: [
+    {
+      id: 'pg_1',
+      title: 'One',
+      items: [
+        { id: 'd1', type: 'data-part', x: 0, y: 0, w: 480, h: 320, ref: 'sales#revenue' },
+        { id: 'd2', type: 'data-part', x: 600, y: 0, w: 480, h: 320, ref: 'sales#gone' },
+        { id: 'd3', type: 'data-part', x: 1200, y: 0, w: 480, h: 320, ref: '../../secret#x' },
+      ],
+    },
+  ],
+};
+
+// Mutations: leave `parts` out of `loadPictures`; drop the stills from the ZIP; write the still under the ref as typed.
+test('data parts: every way out holds the part as it is now, a gone one is a sentence, and the ZIP has a still beside the link', async (t) => {
+  const asked: string[] = [];
+  const claimed: string[] = [];
+  t.after(
+    registerPartPictures({
+      claims: () => true,
+      message: () => ({ light: '', dark: '' }),
+      asOfLine: async () => 'As of 19 Dec 2026, 09:40',
+      page: async (slug) => {
+        claimed.push(slug);
+        return { rev: 'r', draw: async (part) => (asked.push(part), part === 'revenue' ? { light: PART_SVG, dark: PART_SVG, asOf: '2026-12-19T09:40:00.000Z' } : { light: '', dark: '', asOf: null, gone: true }) };
+      },
+    }),
+  );
+  const r = await rig(t, { board: PART_BOARD });
+  const words = (html: string): string => [...html.matchAll(/<text[^>]*>(.*?)<\/text>/g)].map((m) => (m[1] ?? '').replace(/<[^>]+>/g, '')).join(' ');
+
+  const png = await r.run({ kind: 'board-png', slug: SLUG, options: opts(PAGE) });
+  assert.equal(png.state, 'done', JSON.stringify(png));
+  const [shot] = r.seen;
+  assert.deepEqual(shot?.resources, ['https://design.invalid/board/1'], 'one picture, served from memory');
+  assertInert((shot?.html ?? '').replace('<link rel="icon" href="data:,">', ''), shot?.resources);
+  assert.match(words(shot?.html ?? ''), /As of 19 Dec 2026, 09:40/);
+  assert.equal(words(shot?.html ?? '').split(BOARD_PART_GONE).length - 1, 2);
+
+  assert.equal((await r.run({ kind: 'board-pdf', slug: SLUG, options: opts(PAGE, { includeComments: false }) })).state, 'done');
+  assert.deepEqual(r.seen.at(-1)?.resources, ['https://design.invalid/board/1']);
+
+  assert.equal((await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE) })).state, 'done');
+  const svg = await readFile(path.join(r.out, (await r.made()).find((name) => name.endsWith('.svg')) ?? ''), 'utf8');
+  assertInert(svg);
+  assert.match(svg, /href="data:image\/png;base64,/, 'an SVG file holds the part as a flat picture');
+  assert.doesNotMatch(svg, /dc-part:|secret/);
+
+  asked.length = 0;
+  assert.equal((await r.run({ kind: 'board-zip', slug: SLUG })).state, 'done');
+  const entries = readZip(await readFile(path.join(r.out, 'ideas.zip')));
+  assert.deepEqual(entries.map((entry) => entry.name).sort(), ['ideas/artifact.json', 'ideas/board.json', 'ideas/parts/sales/revenue.svg']);
+  assert.equal(entries.find((entry) => entry.name.endsWith('.svg'))?.data.toString('utf8'), PART_SVG);
+  assert.equal(entries.find((entry) => entry.name.endsWith('board.json'))?.data.toString('utf8'), JSON.stringify(PART_BOARD));
+  assert.deepEqual([...new Set(claimed)], ['sales'], 'a ref that steps out is never asked for');
+});
+
+test('data parts in an SVG with no browser: a grey box and a note, never a hole', async (t) => {
+  t.after(registerPartPictures({ claims: () => true, message: () => ({ light: '', dark: '' }), page: async () => ({ rev: 'r', draw: async () => ({ light: PART_SVG, dark: PART_SVG, asOf: null }) }) }));
+  const r = await rig(t, { board: PART_BOARD, browser: false });
+  const job = await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
+  if (job.state === 'done') assert.match(JSON.stringify(job), /2 data parts couldn't be put in this file/);
+  else assert.match(JSON.stringify(job), new RegExp(SVG_NEEDS_BROWSER.slice(0, 20)));
 });

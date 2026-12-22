@@ -15,7 +15,7 @@ import { DOCUMENT_ORIGIN } from '../../check/render.ts';
 import type { BoardFiles } from './files.ts';
 import type { Sheet } from './sheets.ts';
 
-export type LeftOut = { missing: number; tooMuch: number; undrawn: number; noPoster: number };
+export type LeftOut = { missing: number; tooMuch: number; undrawn: number; noPoster: number; /** Data parts that were drawn but aren't in the file. */ parts: number };
 
 export type LoadedPictures = {
   /** File rel to what the SVG writer puts in `href`. */
@@ -38,6 +38,8 @@ export type PictureOptions = {
   stop: () => void;
   /** How an SVG picture gets into an SVG file (`inline`); without it, it is left out as not drawn. */
   drawSvg?: DrawSvgPictures;
+  /** Data parts drawn by Design Chamber (parts.ts), by their name in the scene: never a file of the board. */
+  parts?: ReadonlyMap<string, string>;
 };
 
 /** `snapshot`: an embed's own picture; without it the embed keeps its labelled box, so nothing is counted as left out. */
@@ -91,7 +93,7 @@ export const misnamedCount = (board: BoardFile, sheets: readonly Sheet[]): numbe
 };
 
 export const loadPictures = async (files: BoardFiles, wanted: readonly Wanted[], options: PictureOptions): Promise<LoadedPictures> => {
-  const out: LoadedPictures = { assets: new Map(), resources: new Map(), leftOut: { missing: 0, tooMuch: 0, undrawn: 0, noPoster: 0 } };
+  const out: LoadedPictures = { assets: new Map(), resources: new Map(), leftOut: { missing: 0, tooMuch: 0, undrawn: 0, noPoster: 0, parts: 0 } };
   let held = 0;
   const keep = (rel: string, mime: string, body: Buffer, uses: number): boolean => {
     const cost = body.length * (options.as === 'inline' ? uses : 1);
@@ -112,10 +114,17 @@ export const loadPictures = async (files: BoardFiles, wanted: readonly Wanted[],
     const smaller = sha === null ? null : await files.preview(sha, '2048');
     return smaller !== null && keep(rel, BOARD_MEDIA_MIME.webp, smaller, uses);
   };
-  const vectors: (SvgPicture & { uses: number; leftOut: LeftOut })[] = [];
+  const vectors: (SvgPicture & { uses: number; leftOut: LeftOut; part: boolean })[] = [];
   let vectorBytes = 0;
   for (const { rel, kind, uses, size } of wanted) {
     options.stop();
+    const part = options.parts?.get(rel);
+    if (part !== undefined) {
+      const body = Buffer.from(part, 'utf8');
+      if (options.as === 'inline') vectors.push({ rel, body, size, uses, leftOut: out.leftOut, part: true });
+      else if (!keep(rel, BOARD_MEDIA_MIME.svg, body, uses)) out.leftOut.parts += 1;
+      continue;
+    }
     if (kind === 'video') {
       const sha = await files.sha(rel);
       const poster = sha === null ? null : await files.preview(sha, 'poster');
@@ -124,7 +133,7 @@ export const loadPictures = async (files: BoardFiles, wanted: readonly Wanted[],
       else if (!keep(rel, BOARD_MEDIA_MIME.webp, poster, uses)) out.leftOut.tooMuch += 1;
       continue;
     }
-    const leftOut = kind === 'snapshot' ? { missing: 0, tooMuch: 0, undrawn: 0, noPoster: 0 } : out.leftOut;
+    const leftOut = kind === 'snapshot' ? { missing: 0, tooMuch: 0, undrawn: 0, noPoster: 0, parts: 0 } : out.leftOut;
     const read = await files.read(rel, BOARD_PICTURE_BYTES_MAX);
     if (read.kind !== 'ok') {
       if (read.kind === 'too-large') leftOut.tooMuch += 1;
@@ -142,7 +151,7 @@ export const loadPictures = async (files: BoardFiles, wanted: readonly Wanted[],
       if (vectorBytes + read.bytes.length > BOARD_MEDIA_BYTES_MAX) leftOut.tooMuch += 1;
       else {
         vectorBytes += read.bytes.length;
-        vectors.push({ rel, body: read.bytes, size, uses, leftOut });
+        vectors.push({ rel, body: read.bytes, size, uses, leftOut, part: false });
       }
       continue;
     }
@@ -150,10 +159,12 @@ export const loadPictures = async (files: BoardFiles, wanted: readonly Wanted[],
   }
   if (vectors.length === 0) return out;
   const drawn = await options.drawSvg?.(vectors);
-  for (const { rel, uses, leftOut } of vectors) {
+  for (const { rel, uses, leftOut, part } of vectors) {
     options.stop();
     const png = await drawn?.get(rel)?.();
-    if (png === undefined) leftOut.undrawn += 1;
+    if (part) {
+      if (png === undefined || !keep(rel, BOARD_MEDIA_MIME.png, png, uses)) leftOut.parts += 1;
+    } else if (png === undefined) leftOut.undrawn += 1;
     else if (!(await keepOrSmaller(rel, BOARD_MEDIA_MIME.png, png, uses))) leftOut.tooMuch += 1;
   }
   return out;
@@ -167,6 +178,7 @@ export const leftOutNotes = (leftOut: LeftOut): string[] => {
   if (leftOut.missing > 0) notes.push(`${count(leftOut.missing, "picture or video couldn't be read, so it shows", "pictures or videos couldn't be read, so they show")} as a grey box. Run Check to see which.`);
   if (leftOut.tooMuch > 0) notes.push(`${count(leftOut.tooMuch, 'picture was too large for this file, so it shows', 'pictures were too large for this file, so they show')} as a grey box.`);
   if (leftOut.undrawn > 0) notes.push(`${count(leftOut.undrawn, "SVG picture couldn't be drawn, so it shows", "SVG pictures couldn't be drawn, so they show")} as a grey box.`);
+  if (leftOut.parts > 0) notes.push(`${count(leftOut.parts, "data part couldn't be put in this file, so it shows", "data parts couldn't be put in this file, so they show")} as a grey box.`);
   if (leftOut.noPoster > 0) notes.push(`${count(leftOut.noPoster, 'video has no still picture yet, so it shows', 'videos have no still picture yet, so they show')} as a grey box. Open the board once, then export again.`);
   return notes;
 };

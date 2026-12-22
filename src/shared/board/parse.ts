@@ -49,6 +49,7 @@ import {
 } from '../limits.ts';
 import { BOARD_LINK_MAX, hasTextControls, localLinkTarget, RICH_INDENT_MAX, safeLink } from './rich-text.ts';
 import { BLOCK_COLOURS } from './scene/look.ts';
+import { partTargetOf } from '../data/part-ref.ts';
 import { TIMER_SECONDS_MAX, WIDGET_TASK_TEXT_MAX, WIDGET_TASKS_MAX } from './widgets.ts';
 import {
   BOARD_ARRANGE_RULES,
@@ -729,6 +730,11 @@ class Validator {
         this.string(item, 'src', at, NAME_MAX, true);
         this.string(item, 'snapshot', at, NAME_MAX);
         return;
+      case 'data-part': {
+        const ref = this.string(item, 'ref', at, NAME_MAX, true);
+        if (ref !== undefined && partTargetOf(ref) === null) this.warn('board-link', `${at.label}: "ref" isn't a data page and a part, such as "sales#revenue", so it shows as a part that isn't there.`, id);
+        return;
+      }
     }
   }
 

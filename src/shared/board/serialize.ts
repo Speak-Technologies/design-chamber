@@ -37,6 +37,7 @@ const TYPE_KEYS: Readonly<Record<string, readonly string[]>> = {
   illustration: ['layers'],
   widget: ['widget', 'title', 'section', 'countColor', 'tasks', 'seconds'],
   embed: ['src', 'snapshot'],
+  'data-part': ['ref'],
 };
 
 /** The fixed key order of an item of `type`: base keys, the type's keys, then lock, by and link. */

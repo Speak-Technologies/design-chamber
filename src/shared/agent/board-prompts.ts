@@ -56,6 +56,7 @@ const NOUNS: Readonly<Record<string, readonly [string, string]>> = {
   illustration: ['illustration', 'illustrations'],
   widget: ['widget', 'widgets'],
   embed: ['embed', 'embeds'],
+  'data-part': ['data part', 'data parts'],
 };
 /** "sticky" for a type this build knows, else "item": a type name is never printed as an agent wrote it. */
 export const boardNoun = (type: string, n: number): string => {

@@ -7,21 +7,12 @@
 import { PART_OPEN_INTERVAL_MS } from './bridge/parts.ts';
 import type { OpenInRailOutcome } from './flows.ts';
 import { isServiceError, type ServiceClient } from './service-client.ts';
-import { DATA_ID_PATTERN, DATA_PART_REF_PATTERN, SLUG_PATTERN } from '../shared/limits.ts';
+import { partTargetOf, type PartTarget } from '../shared/data/part-ref.ts';
 
 /** `refused`: not a part link · `busy`: one is opening, or one opened a moment ago · `gone`: no such data page or part. */
 export type PartOpenOutcome = OpenInRailOutcome | 'refused' | 'busy';
 
-export type PartTarget = { slug: string; part: string };
-
-/** The data page and part a ref names, or null when it is not a part link. Pure. */
-export const partTargetOf = (ref: unknown): PartTarget | null => {
-  if (typeof ref !== 'string' || !DATA_PART_REF_PATTERN.test(ref)) return null;
-  const hash = ref.indexOf('#');
-  const slug = ref.slice(0, hash);
-  const part = ref.slice(hash + 1);
-  return SLUG_PATTERN.test(slug) && DATA_ID_PATTERN.test(part) ? { slug, part } : null;
-};
+export { partTargetOf, type PartTarget };
 
 /** What the user is told after a click on a part, or null for nothing (it opened, or a click came too soon). Pure. */
 export const partOpenNotice = (outcome: PartOpenOutcome, notHere: string): string | null => {

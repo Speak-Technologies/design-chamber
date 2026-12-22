@@ -34,6 +34,7 @@ export const BOARD_ITEM_TYPES = Object.freeze([
   'illustration',
   'widget',
   'embed',
+  'data-part',
 ] as const);
 export type BoardItemType = (typeof BOARD_ITEM_TYPES)[number];
 
@@ -300,6 +301,9 @@ export type WidgetItem = BoardItemBase & {
 /** W8: an agent embed, `embeds/<id>/index.html`, with an optional snapshot asset. */
 export type EmbedItem = BoardItemBase & { type: 'embed'; src: string; snapshot?: string };
 
+/** A part of a data page (Phase 4 Data AD-D18): `<slug>#<part>`, a link only. Nothing the part shows is ever in board.json. */
+export type DataPartItem = BoardItemBase & { type: 'data-part'; ref: string };
+
 export type KnownBoardItem =
   | StickyItem
   | TextItem
@@ -318,7 +322,8 @@ export type KnownBoardItem =
   | LinkCardItem
   | IllustrationItem
   | WidgetItem
-  | EmbedItem;
+  | EmbedItem
+  | DataPartItem;
 
 /** An item whose `type` this build does not know: kept as read, drawn as "Unknown item: <type>". */
 export type UnknownBoardItem = BoardItemBase;

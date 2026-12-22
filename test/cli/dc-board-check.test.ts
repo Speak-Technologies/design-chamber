@@ -183,7 +183,7 @@ describe('the text, from a report', () => {
   });
 
   test('every sentence: plain words, no em dash, the fix included', () => {
-    const codes = ['board-overlap', 'board-text-clipped', 'board-text-tiny', 'board-contrast', 'board-connector-loose', 'board-connector-crosses', 'board-far', 'board-outside-section', 'board-section-small', 'board-section-empty', 'board-media-cap', 'board-pictures-partial'] as const;
+    const codes = ['board-overlap', 'board-text-clipped', 'board-text-tiny', 'board-contrast', 'board-connector-loose', 'board-connector-crosses', 'board-far', 'board-outside-section', 'board-section-small', 'board-section-empty', 'board-media-cap', 'board-part-missing', 'board-pictures-partial'] as const;
     for (const code of codes) {
       for (const field of ['fixed', 'shape', 'auto', 'from', 'to', 'both', 'sections', 'areas', 'tiles', 'page', 'picture', 'files', 'total']) {
         const sentence = boardSentence(withMessage({ code, file: 'board.json', screen: 'pg_1', viewport: null, board: { page: 'pg_1', ids: ['a_1', 'b_2'] }, params: { field, count: 3, px: 9, ratio: 2, min: 4.5, scheme: 'dark', max: 2 } }), 'Page 1', 'q');

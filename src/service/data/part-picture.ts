@@ -84,6 +84,8 @@ export type PartPicturesDeps = {
   /** The page's datasets as the engine reads them. */
   input(page: PageFiles): Promise<Omit<EngineQuery, 'body'>>;
   engine(): DataEngine;
+  /** The "As of" line as the window writes it (a whiteboard's data part). */
+  asOfLine?(iso: string | null): Promise<string | null>;
 };
 
 const bytesOf = (svgs: PartSvgs): number => Buffer.byteLength(svgs.light, 'utf8') + Buffer.byteLength(svgs.dark, 'utf8');
@@ -124,7 +126,8 @@ export const createPartPictures = (deps: PartPicturesDeps): PartPictures => {
     dark: drawPartMessage(sentence, { scheme: 'dark', ...size }),
   });
 
-  const gone: EmbeddedPage = { rev: GONE_REV, draw: async (_part, size) => message(PART_GONE, size) };
+  const goneSvgs = (size: PartSize): PartSvgs => ({ ...message(PART_GONE, size), asOf: null, gone: true });
+  const gone: EmbeddedPage = { rev: GONE_REV, draw: async (_part, size) => goneSvgs(size) };
 
   return {
     claims: (designDir) => {
@@ -132,6 +135,7 @@ export const createPartPictures = (deps: PartPicturesDeps): PartPictures => {
       return rootsNow().some((root) => samePath(parent, root));
     },
     message,
+    ...(deps.asOfLine === undefined ? {} : { asOfLine: deps.asOfLine }),
     async page(slug) {
       if (!SLUG_PATTERN.test(slug)) return gone;
       const item = await deps.locate(slug);
@@ -142,19 +146,18 @@ export const createPartPictures = (deps: PartPicturesDeps): PartPictures => {
       const rev = pageRevision(files, query);
       return {
         rev,
-        async draw(partId, size) {
+        async draw(partId, size, options = {}) {
           const part = DATA_ID_PATTERN.test(partId) ? query.definition.parts.find((one) => one.id === partId) : undefined;
-          if (part === undefined) return message(PART_GONE, size);
+          if (part === undefined) return goneSvgs(size);
           if (part.kind === 'text' || part.kind === 'filter') return message(TEXT_PART_PICTURE, size);
-          const key = `${rev}\u0000${partId}\u0000${size.width}x${size.height}`;
+          const inset = options.inset ?? 0;
+          const key = `${rev}\u0000${partId}\u0000${size.width}x${size.height}+${inset}`;
           const known = memo.get(key);
           if (known !== undefined) return known;
           const answer = await deps.engine().query({ ...query, body: { view: 'dashboard', parts: [partId] } });
           const result = answer.results.find((one) => one.part === partId);
-          const svgs: PartSvgs = {
-            light: drawPartPicture(part, result, { scheme: 'light', ...size }, { drawnOnly: true }).svg,
-            dark: drawPartPicture(part, result, { scheme: 'dark', ...size }, { drawnOnly: true }).svg,
-          };
+          const light = drawPartPicture(part, result, { scheme: 'light', ...size }, { drawnOnly: true, inset });
+          const svgs: PartSvgs = { light: light.svg, dark: drawPartPicture(part, result, { scheme: 'dark', ...size }, { drawnOnly: true, inset }).svg, asOf: light.asOf };
           // A part that failed (the work budget, a source that couldn't be read) is drawn again next time.
           if (result !== undefined && result.state !== 'error') remember(key, svgs);
           return svgs;

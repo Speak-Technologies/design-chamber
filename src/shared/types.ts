@@ -687,6 +687,7 @@ export type CheckCode =
   | 'board-media-case'
   | 'board-media-type'
   | 'board-media-cap'
+  | 'board-part-missing'
   | 'board-fonts-missing'
   | 'board-pictures-partial'
   // Phase 4 Data AD-D20, AD-D24: findings on a data page (sentences in src/shared/checks.ts, the CLI's lines in
