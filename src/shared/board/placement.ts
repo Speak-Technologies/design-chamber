@@ -448,7 +448,9 @@ export const placeMissing = (page: BoardPage, options: PlacementOptions = {}): P
   /** The box of an item with a position. */
   const storedBox = (item: BoardItem): Box => {
     const from = offsetOf(item.id);
-    return { x: (num(item.x) ?? 0) + from.x, y: (num(item.y) ?? 0) + from.y, ...footprint(item) };
+    // Its size only: a mind map's record holds an x and y too, which are not its place.
+    const { w, h } = footprint(item);
+    return { x: (num(item.x) ?? 0) + from.x, y: (num(item.y) ?? 0) + from.y, w, h };
   };
   /** The room a section at `origin` needs for `boxes`, never less than its own size. */
   const roomFor = (size: { w: number; h: number }, origin: { x: number; y: number }, boxes: readonly Box[]): { w: number; h: number } => ({
