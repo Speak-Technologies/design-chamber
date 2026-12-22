@@ -337,7 +337,7 @@ The service writes a data page out five ways, each through the export job engine
   Filters can't be changed in it; an interactive snapshot is KI-420.
 - **PNG and PDF.** Drawn in the offline browser from the same script-free HTML as `dc check`, with the title, the
   "as of" line and the design system's chart colours. The story is one picture (in a ZIP) or one PDF page per step.
-  With no filters chosen, each step still differs from the next by its own parts, text and filters.
+  Each step differs from the next by its own parts and text. A step's own filters are not used.
 - **ZIP** (`POST /designs/:slug/export`, `format: "zip"`, dispatched by the item's type). The page's own files under
   `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
   stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's

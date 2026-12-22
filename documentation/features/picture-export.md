@@ -121,8 +121,8 @@ is no plan for a data kind (`export-plan` answers "This kind of export has no pl
 
 Every data export says **"This file contains your data."** in its notes. Filters chosen in the window are not part of
 any export in this version: a body that names one is refused with "Exports with filters come in a later version of
-Design Chamber. Export without them." A filter's default and a story step's own filters apply, as they do on the page,
-and the header shows them as it does there. The CSV is the exception: it holds every row, before any filter.
+Design Chamber. Export without them." A filter's default applies, as it does on the page, and the header shows it as
+it does there. A story step's own filters are not used (they stay in `data.json`). The CSV is the exception: it holds every row, before any filter.
 Details: [Data pages](data-pages.md), "Ways out".
 
 ## Whiteboards (WP-W6)
