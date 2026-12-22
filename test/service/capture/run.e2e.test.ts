@@ -230,7 +230,8 @@ describe('URL capture with a browser', () => {
   test('a public page is captured full length into references with its source; private subresources are never fetched', async (t) => {
     const browser = chromeOrSkip(t);
     if (browser === null) return;
-    const h = await harness(t, browser);
+    // The file's first Chrome start is a cold one: on Windows CI it once took longer than the default 15 s.
+    const h = await harness(t, browser, 45_000);
     const job = await started(h, { url: 'http://site.test/with-private' });
     assert.equal(job.state, 'done', job.error ?? '');
     assert.equal(job.result?.path, 'site.test.png');
