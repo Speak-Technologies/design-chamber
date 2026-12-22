@@ -1009,10 +1009,10 @@ export const FINDING_TOKENS_MAX = 2;
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | null =>
   typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : null;
 
-/** A name the sentence quotes: one line, clipped, never empty. */
 /** Longest `wall-hidden` board list: three named screens with their sizes, and the count of the rest. */
 const BOARD_LIST_MAX = 300;
 
+/** A name the sentence quotes: one line, clipped, never empty. */
 const nameParam = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;
   const cleaned = cleanDetail(value, max);

@@ -23,7 +23,9 @@
 // - other x labels are thinned (every k-th) so none overlap; the end ones move inward at the edge instead of being
 //   cut, a middle one that would touch them is dropped; the first never reaches left of the plot, so it clears the
 //   lowest y label in the corner; labels cut under 4 characters mark the axis unreadable;
-// - a date is never cut: where the full ones don't fit under the bars, days and weeks of one year drop the year, and\n//   dates that still don't fit turn the bars or thin the axis;\n// - a value axis's labels never repeat (`tickLabels`: more decimals, or plain numbers, when 1K would); labels with a
+// - a date is never cut: where the full ones don't fit under the bars, days and weeks of one year drop the year, and
+//   dates that still don't fit turn the bars or thin the axis;
+// - a value axis's labels never repeat (`tickLabels`: more decimals, or plain numbers, when 1K would); labels with a
 //   power of ten (5×10¹⁹) stand further from the plot, so the exponent clears the grid line;
 // - areas that can overlap are filled lightly and every area's top edge is drawn over all the fills;
 // - every bar, point and dot has a trace ref and a mark; every coordinate stays inside the chart's box.
