@@ -1350,6 +1350,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   scope.listen(root.ownerDocument.defaultView ?? window, 'pagehide', () => {
     if (disposed) return;
     diagrams.settle();
+    widgets?.settle();
     if (tools.editor.isOpen()) tools.editor.close('commit');
   });
 
@@ -1420,6 +1421,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     beforeLeave: async () => {
       // A paste still waiting for its menu goes on the board now, so it is saved with the rest.
       diagrams.settle();
+      // A checklist being edited saves when its box closes: it closes now, ahead of the wait below.
+      widgets?.settle();
       // The open field's words go on the board first, so the wait for the last save below includes them (Back does not
       // take the focus from the field, so it never closed by itself).
       if (tools.editor.isOpen()) tools.editor.close('commit');
@@ -1451,8 +1454,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
     dispose: () => {
       if (disposed) return;
-      // First, while the board is still whole: a waiting menu keeps its words.
+      // First, while the board is still whole: a waiting menu and a checklist being edited keep their words.
       diagrams.dispose();
+      widgets?.settle();
       disposed = true;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();

@@ -61,6 +61,8 @@ export type Widgets = {
    * mouse presses the drawn control; the keyboard and screen readers get a button over each one.
    */
   present: (ports: PresentPorts) => PresentControls;
+  /** An open box closes now, so a checklist's typed words go on the board. Before the board goes away. */
+  settle: () => void;
   dispose: () => void;
 };
 
@@ -562,6 +564,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     },
     editList: (id) => editList(id),
     present,
+    settle: () => popover?.close(false),
     dispose: () => {
       if (disposed) return;
       disposed = true;
