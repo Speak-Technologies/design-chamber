@@ -255,7 +255,7 @@ export type HostCalls = {
    */
   setMark(target: SessionMarkTarget, mark: ServiceMark | null): Promise<SetMarkResult>;
   // The refresh chat (phase-5-data-plan.md §4.4, §5.3). This is the only way to the host's `sessions.*` calls: never
-  // throws, never logs the text, the session id or the token. All four answer `unavailable` until Phase 5 T16.
+  // throws, never logs the text, the session id or the token.
   /** Start a chat in `directory` with `prompt` as its first message; `agent` null leaves the host's default. */
   startSession(input: { prompt: string; directory: string; title: string; agent: string | null }): Promise<StartSessionResult>;
   /** Send to a chat. The caller has checked it is `idle`: sending to a waiting chat closes the question it asked. */

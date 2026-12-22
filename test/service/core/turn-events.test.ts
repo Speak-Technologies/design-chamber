@@ -129,6 +129,27 @@ test('turn-finished for a linked session: activity done, one activity change per
   assert.deepEqual(f.readyCalls, [DESIGN_INDEX_TURN_WAIT_MS], 'the worker waits for the index with the spec wait');
 });
 
+test('onSession hears every top-level chat, linked or not, each event as it comes; one that throws stops nothing', async () => {
+  const f = fakes({ links: { ses_linked_0001: ['pricing'] }, ready: () => new Promise(() => undefined), indexWaitMs: 5 });
+  const heard: string[] = [];
+  f.turnEvents.onSession(() => {
+    throw new Error('no');
+  });
+  const off = f.turnEvents.onSession((one) => void heard.push(`${one.session.id} ${one.type}`));
+  f.turnEvents.take(event('turn-finished', 'ses_refresh'));
+  f.turnEvents.take(event('turn-started', 'ses_refresh'));
+  f.turnEvents.take(event('turn-finished', 'ses_child', { session: { id: 'ses_child', parentId: 'ses_refresh' } }));
+  f.turnEvents.take(event('turn-finished'));
+  // Before the index has answered, and with nothing folded together.
+  assert.deepEqual(heard, ['ses_refresh turn-finished', 'ses_refresh turn-started', 'ses_linked_0001 turn-finished']);
+  await f.turnEvents.idle();
+  assert.ok(f.turnCalls.includes('ses_linked_0001'), 'the snapshot is still taken');
+  off();
+  f.turnEvents.take(event('turn-finished', 'ses_refresh'));
+  assert.equal(heard.length, 3);
+  await f.turnEvents.idle();
+});
+
 test('turn-failed snapshots too; turn-started only records and refreshes', async () => {
   const f = fakes({ links: { ses_linked_0001: ['pricing'] } });
   f.turnEvents.take(event('turn-started'));

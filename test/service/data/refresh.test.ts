@@ -6,7 +6,8 @@
 // `registerDataRoutes`; read `refreshOnOpen` from data.json; skip the check under the lock in `refreshOne`; skip the
 // sha256 in `readAcceptedBytes`; write live.json before the rows; leave the new rows when their record fails; no cap on fetches; no
 // signal to the fetch; no 5 second gap. For a version on show: read the page's own data.json, sources or saved rows; skip
-// the damaged copy check; leave out the note.
+// the damaged copy check; leave out the note. For an answer: let JSON through for CSV; skip the column check, or judge it
+// against the page read before the lock; keep `read` for another address, or not at all.
 
 import assert from 'node:assert/strict';
 import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -23,15 +24,18 @@ import { createDataCheckAdapter } from '../../../src/service/data/check-adapter.
 import { CHANGED_OUTSIDE, ROWS_UNREADABLE } from '../../../src/service/data/accept-rows.ts';
 import { DECISION_SENTENCE } from '../../../src/service/data/page.ts';
 import type { FetchSourceDeps } from '../../../src/service/data/fetch-source.ts';
-import { createRefresh, LOCAL_BY_NAME, RUN_GONE, SKIP_SENTENCE } from '../../../src/service/data/refresh.ts';
+import { AGENT_SENTENCES, noRowsSentence, type AgentRefresh } from '../../../src/service/data/agent-refresh.ts';
+import { createRefresh, LOCAL_BY_NAME, NO_VALUES, RUN_GONE, SKIP_SENTENCE } from '../../../src/service/data/refresh.ts';
 import { PREVIEW_AGAIN } from '../../../src/service/data/sources.ts';
-import { DATASET_REASON, FAKE_LIVE_SENTENCES, SKIP_MESSAGE } from '../../../src/guest/fakes/data-live.ts';
+import { DATASET_REASON, FAKE_LIVE_SENTENCES, RUN_MESSAGE, SKIP_MESSAGE } from '../../../src/guest/fakes/data-live.ts';
 import { ensureExportJobs } from '../../../src/service/export/engine.ts';
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
 import { registerExportRoutes } from '../../../src/service/routes/export.ts';
 import { ensureArtifactVersions } from '../../../src/service/versions.ts';
 import { serveData, sha256, SLUG, snapshot, type DataRig } from './data-fixtures.ts';
 
+/** No refresh through the agent in these tests (agent-refresh.test.ts has them). */
+const NO_AGENT: AgentRefresh = { start: () => assert.fail('no agent here'), running: () => false, list: () => [], failures: () => new Map(), stop: () => false, wait: () => false, openRuns: () => new Map(), stopped: () => new Set(), settle: () => undefined, onSession: () => undefined, stopAll: async () => undefined };
 const KINDS: SourceKind[] = ['file', 'saved', 'calc', 'web'];
 const HOST = 'reports.example.com';
 const PUBLIC = '93.184.216.34';
@@ -317,6 +321,100 @@ test('a refresh that fails keeps the old rows and their age, and says why', asyn
   assert.equal((await view(w.rig)).status, 'fresh');
 });
 
+const JSON_ROWS = '[{"region":"EU","revenue":100},{"region":"US","revenue":250}]';
+
+test('an error answered as if all were well keeps the good rows: another format, or a column the page lists is missing', async (t) => {
+  for (const [format, good, answers] of [
+    ['csv', CSV, [['{"error":"rate limited","retry":30}', /JSON instead of CSV or TSV/], ['[{"region":"EU","revenue":1}]', /JSON instead of CSV or TSV/], ['Rate limit exceeded, try later', /^The rows have no "region" column\.$/], ['a,b\n1,2\n', /^The rows have no "region" column\.$/], ['region\nEU\n', /^The rows have no "revenue" column\.$/]]],
+    ['tsv', CSV.replaceAll(',', '\t'), [['{"error":"rate limited"}', /JSON instead of CSV or TSV/]]],
+    ['json', JSON_ROWS, [['[{"error":"rate limited"}]', /^The rows have no "region" column\.$/], ['{"error":"rate limited","retry":30}', /./]]],
+  ] as const) {
+    const w = await webRig(t, [webSet('rates', { format })]);
+    w.body.text = good;
+    await approve(w.rig);
+    await loaded(w.rig);
+    const before = [await readFile(rowsFile(w.rig), 'utf8'), (await view(w.rig)).acceptedAt];
+    for (const [text, message] of answers) {
+      w.clock.now += 10_000;
+      w.body.text = text;
+      await refresh(w.rig);
+      const run = await finished(w.rig);
+      assert.equal(run.datasets[0]?.state, 'failed', `${format}: ${text}`);
+      assert.match(run.datasets[0]?.message ?? '', message);
+      const got = await view(w.rig);
+      assert.deepEqual([got.status, got.reason, got.acceptedAt, got.rows], ['failed', run.datasets[0]?.message, before[1], 2], text);
+      assert.equal(await readFile(rowsFile(w.rig), 'utf8'), before[0]);
+      assert.deepEqual(await cells(w.rig), [['EU', 100], ['US', 250]]);
+    }
+  }
+});
+
+test('an address read without a header row: a sentence that fits its columns keeps the good rows', async (t) => {
+  const w = await webRig(t, [webSet()]);
+  w.body.text = '1,2\n3,4\n';
+  const web = approvedWeb(urlOf('pairs'));
+  const read = { header: false };
+  const { uploadId, columns } = await preview(w.rig, { web, read });
+  const added = await w.rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'Pairs', read, columns: columns.map(({ name, type }) => ({ name, type })), baseSha: (await page(w.rig)).definitionSha, web });
+  assert.equal(added.status, 200, added.text);
+  const rows = async () => ((await rowsOf(w.rig, 'pairs')).json as DataRowsResponse).rows;
+  const before = await readFile(rowsFile(w.rig, 'pairs'), 'utf8');
+  assert.deepEqual(await rows(), [[1, 2], [3, 4]]);
+  w.clock.now += 10_000;
+  w.body.text = 'Rate limit exceeded, try later';
+  await refresh(w.rig, { datasets: ['pairs'] });
+  const run = await finished(w.rig);
+  assert.deepEqual(run.datasets, [{ id: 'pairs', state: 'failed', message: NO_VALUES }]);
+  assert.deepEqual([await rows(), await readFile(rowsFile(w.rig, 'pairs'), 'utf8')], [[[1, 2], [3, 4]], before]);
+  // One readable value among blanks is an answer.
+  w.clock.now += 10_000;
+  w.body.text = 'n/a,\n,7\n';
+  await loaded(w.rig, { datasets: ['pairs'] });
+  assert.deepEqual(await rows(), [[null, null], [null, 7]]);
+});
+
+test('CSV and TSV stand in for each other, and extra columns, another letter case or no rows at all are good answers', async (t) => {
+  const w = await webRig(t);
+  await approve(w.rig);
+  for (const [text, rows] of [
+    [CSV.replaceAll(',', '\t'), 2],
+    ['id,REGION,Revenue,note\n1,EU,5,x\n', 1],
+    ['region,revenue\n', 0],
+  ] as const) {
+    w.clock.now += 10_000;
+    w.body.text = text;
+    await loaded(w.rig);
+    const got = await view(w.rig);
+    assert.deepEqual([got.status, got.rows], ['fresh', rows], text);
+  }
+});
+
+test('the columns an answer must have are the ones the page lists when its rows are kept', async (t) => {
+  const w = await webRig(t);
+  await approve(w.rig);
+  const service = createRefresh({
+    agent: NO_AGENT,
+    keyFile: w.rig.keyFile,
+    log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    kinds: KINDS,
+    net: w.net,
+    locate: async () => ({ slug: SLUG, dir: w.rig.dir }),
+    // The page gains a column after the answer was read and before its rows are kept.
+    locked: async (_slug, run) => {
+      await write(w.rig, [{ ...webSet(), columns: [...COLUMNS, { name: 'cost', type: 'number' }] }]);
+      return run();
+    },
+    dateOrder: async () => undefined,
+    forget: () => undefined,
+    emit: () => undefined,
+    now: () => w.clock.now,
+  });
+  await service.start({ slug: SLUG, dir: w.rig.dir }, { datasets: 'all', reason: 'click' });
+  await until('the run ends', () => ended(service.list(SLUG)[0]));
+  assert.deepEqual(service.list(SLUG)[0]?.datasets, [{ id: 'rates', state: 'failed', message: 'The rows have no "cost" column.' }]);
+  assert.deepEqual((await liveOf(w.rig)).rows, {});
+});
+
 test('taking the approval back, or changing the address, while it is fetched: the rows are not used', async (t) => {
   const w = await webRig(t);
   await approve(w.rig);
@@ -352,6 +450,8 @@ test('an address approved as public that leads inside is refused before any conn
 
 test('the fake says what the service says', () => {
   assert.deepEqual(SKIP_MESSAGE, SKIP_SENTENCE);
+  assert.deepEqual([RUN_MESSAGE['waiting-user'], RUN_MESSAGE.long, RUN_MESSAGE.failed], [AGENT_SENTENCES.waiting, AGENT_SENTENCES.long, noRowsSentence('Orders')]);
+  assert.equal(FAKE_LIVE_SENTENCES.busy, AGENT_SENTENCES.busy);
   assert.deepEqual([FAKE_LIVE_SENTENCES.runGone, FAKE_LIVE_SENTENCES.previewAgain], [RUN_GONE, PREVIEW_AGAIN]);
   assert.deepEqual([DATASET_REASON['changed-outside'], DATASET_REASON.unreadable, DATASET_REASON['not-approved'], DATASET_REASON['query-changed'], DATASET_REASON.declined], [CHANGED_OUTSIDE, ROWS_UNREADABLE, DECISION_SENTENCE['not-approved'], DECISION_SENTENCE.changed, DECISION_SENTENCE.declined]);
 });
@@ -388,6 +488,7 @@ test('Stop while the rows are being saved: they finish, and a save that then fai
     t.after(() => chmod(folder, 0o755).catch(() => undefined));
     let stopped = false;
     const service = createRefresh({
+      agent: NO_AGENT,
       keyFile: w.rig.keyFile,
       log: { info: () => undefined, warn: () => undefined, error: () => undefined },
       kinds: KINDS,
@@ -656,6 +757,48 @@ test('an address added by hand: fetched once, read again without fetching, added
   assert.deepEqual(((await rowsOf(w.rig, 'prices')).json as DataRowsResponse).rows, [['EU', 3.25]]);
   // Once only.
   assert.equal((await w.rig.call('POST', `/data/${SLUG}/sources`, { ...body, baseSha: (await page(w.rig)).definitionSha })).status, 409);
+});
+
+test('how an added address is read outlives its rows file: changed by hand, deleted, or an old live.json put back', async (t) => {
+  const w = await webRig(t, [webSet()]);
+  w.body.text = 'region;revenue\nEU;1,500\n';
+  const web = approvedWeb(urlOf('prices'));
+  const read = { header: true, delimiter: ';', decimal: ',' };
+  const { uploadId } = await preview(w.rig, { web, read });
+  assert.equal((await w.rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'Prices', read, columns: [], baseSha: (await page(w.rig)).definitionSha, web })).status, 200);
+  const file = rowsFile(w.rig, 'prices');
+  const value = async () => ((await rowsOf(w.rig, 'prices')).json as DataRowsResponse).rows;
+  assert.deepEqual(await value(), [['EU', 1.5]]);
+  const first = await readFile(liveFile(w.rig));
+  const again = async (what: string): Promise<void> => {
+    assert.notEqual((await view(w.rig, 'prices')).status, 'fresh', what);
+    w.clock.now += 10_000;
+    await loaded(w.rig, { datasets: ['prices'] });
+    assert.deepEqual([(await view(w.rig, 'prices')).status, await value()], ['fresh', [['EU', 1.5]]], what);
+  };
+  await writeFile(file, (await readFile(file, 'utf8')).replace('1.5', '9.5'));
+  await again('changed by hand');
+  await rm(file);
+  await again('deleted');
+  // As when the service stops between the two writes: the rows are newer than their record.
+  await writeFile(liveFile(w.rig), first);
+  await again('an old live.json');
+
+  // Another address is another answer: it is worked out afresh.
+  const text = await readFile(path.join(w.rig.dir, 'data.json'), 'utf8');
+  await writeFile(path.join(w.rig.dir, 'data.json'), text.replace(urlOf('prices'), urlOf('others')));
+  await approve(w.rig, ['prices']);
+  w.clock.now += 10_000;
+  await loaded(w.rig, { datasets: ['prices'] });
+  assert.deepEqual(await value(), [['EU', 1500]]);
+});
+
+test('a preview of an address that answers JSON where CSV was approved is refused and nothing is kept', async (t) => {
+  const w = await webRig(t);
+  w.body.text = '{"error":"rate limited","retry":30}';
+  const got = await preview(w.rig, { web: approvedWeb(urlOf('prices')) });
+  assert.match(got.refused ?? '', /JSON instead of CSV or TSV/);
+  assert.deepEqual([got.uploadId, await stagedFiles(w.rig)], [undefined, []]);
 });
 
 test('an address other than the one approved or previewed is refused, and nothing is left in the page', async (t) => {

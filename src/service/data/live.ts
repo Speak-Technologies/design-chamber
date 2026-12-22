@@ -18,6 +18,7 @@ import path from 'node:path';
 
 import type { ApprovalView } from '../../shared/api.ts';
 import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
+import { parseReadOptions } from '../../shared/data/read-options.ts';
 import { DATA_LIVE_SCHEMA, type CacheAge, type DataId, type DataLive, type LiveSource } from '../../shared/data/types.ts';
 import { DATA_HISTORY_MAX, DATA_ID_PATTERN, DATA_ROWS_MAX, DATA_RUN_ID_PATTERN, SESSION_ID_MAX } from '../../shared/limits.ts';
 import type { JsonValue } from '../../shared/types.ts';
@@ -159,11 +160,13 @@ const approvalOf = (raw: Record<string, unknown>): LiveRecord['approvals'][strin
 };
 
 const rowsOf = (raw: Record<string, unknown>): LiveRecord['rows'][string] | null => {
-  const { sha256, acceptedAt, by, hash, run, startedBy, verified, count } = raw;
+  const { sha256, acceptedAt, by, hash, run, startedBy, verified, count, read } = raw;
   if (!isSha(sha256) || !isIso(acceptedAt) || (by !== 'web' && by !== 'agent') || (hash !== null && !isSha(hash)) || !isCount(count)) return null;
   if (run !== null && !(typeof run === 'string' && DATA_RUN_ID_PATTERN.test(run))) return null;
   if (!orNull(startedBy, 40) || !orNull(verified, 200)) return null;
-  return { sha256, acceptedAt, by, hash, run, startedBy, verified, count };
+  const options = read === undefined ? null : isRec(read) ? parseReadOptions(read) : { ok: false as const };
+  if (options?.ok === false) return null;
+  return { sha256, acceptedAt, by, hash, run, startedBy, verified, count, ...(options === null ? {} : { read: options.read }) };
 };
 
 /** `canonical` is empty when the rows named no query; `hash` is always its sha256 (`decideIngest`). */

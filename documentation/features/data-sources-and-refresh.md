@@ -1,9 +1,8 @@
 # Live data sources: approving and refreshing
 
 **What it does:** a data page can get rows from a web address, or from a query the user's own agent runs. Neither runs
-until the user has read it word for word and approved it. This page describes what is built so far: approvals, and
-refreshing web addresses. The refresh chat for agent queries and held rows come with their own packages (Phase 5). None of
-these sources is offered until web addresses are switched on in this build.
+until the user has read it word for word and approved it. This page describes what is built so far: approvals,
+refreshing web addresses, asking the agent through the refresh chat, reading the rows it writes, and held rows. None of these sources is offered until its kind is switched on in this build.
 
 ## Approving a source
 - **What is approved.** The exact query and its tool and language, or the exact address, format and JSON path, with every
@@ -15,7 +14,7 @@ these sources is offered until web addresses are switched on in this build.
 - **States.** Pending (never decided), approved, declined, changed (decided for another text; it asks again).
 - **Repeating is safe.** Approving or declining the same text twice changes nothing and adds no second history line.
 - **Remove approval** forgets the decision and keeps the rows already loaded.
-- **Refresh now** saves the decision, then loads the web addresses approved in it. Agent queries wait for their package.
+- **Refresh now** saves the decision, then loads the web addresses approved in it and asks the agent to run the queries.
 
 ## Addresses that can't be approved
 One that carries a key or a sign-in, a private network address, a public address on an unusual port, and Design Chamber's
@@ -57,6 +56,12 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
   second write fails, the old rows go back. No other place in the page or outside it is written.
 - **A failed refresh** keeps the old rows and their age, and the source says why. The history keeps only a short code, never
   an address.
+- **An error that answers as if all were well** (status 200) counts as a failed refresh too. JSON is refused where CSV or TSV
+  was approved, in the preview as well ("That address answered JSON instead of CSV or TSV. It may be an error message."), and
+  so is an answer without a column `data.json` lists for the source ("The rows have no "region" column."). CSV and TSV stand in
+  for each other; extra columns, another letter case and a header with no rows are fine. An address read without a header row
+  has no names to check, so an answer that leaves every number and date blank is refused instead ("That address answered no
+  numbers or dates where this source has them. It may be an error message.").
 - **Changed outside.** A rows file that isn't the one Design Chamber signed for is never drawn, checked as good or exported:
   "This data changed outside Design Chamber. Refresh to load it again."
 - **Stop** drops the connection. Once the rows are being saved, they finish saving. Changing the designs folder stops every
@@ -65,12 +70,73 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 - **Not agent writing.** Rows arriving make no version, no "Agent is working" line and no unread mark. Restoring a version
   keeps today's rows. The ZIP holds them as `rows/<source>.json`, and CSV has them too.
 
+## Refreshing through the agent: the refresh chat
+- **What can start it.** Refresh, Refresh all, and Approve with Refresh now. Never opening the page, whatever its settings
+  say, and there is no schedule: each one is a turn of the user's own agent.
+- **One chat per page.** The first refresh starts a chat called "Refresh: <title>" in the page's project, and later ones use
+  it again. Its id is kept in the signed `live.json`. A page with no project says to continue in chat first.
+- **A new chat only when the old one is gone,** meaning OpenChamber says there is no such chat. A timeout, a refusal or an
+  error never starts another.
+- **What is sent.** The approved text, read out of the approvals right before it is sent, with the chosen values beside it
+  and where to write the rows. Never a row. An approval taken back or a query changed after the click is not run.
+- **A busy chat is left alone.** If the agent is working there or waiting for an answer: "The refresh chat is busy. Try again
+  when it finishes." Sending would close the question it asked.
+- **No answer from OpenChamber** after the message went out: "Couldn't tell if the refresh started. Check the chat." It is not
+  sent again, and rows that come within the hour still count.
+- **More than one message holds** (60,000 characters): the next goes when the turn has ended and the chat is idle.
+- **When it ends.** The page's drop box is looked at once more, then each source without rows fails: "The agent finished
+  without writing rows for <source>. Open the chat to see why." The end comes from OpenChamber's turn event. Because events
+  can be lost, the chat is also looked at every 3 seconds while a refresh is open.
+- **Waiting.** "The agent is waiting for you in chat." when it asked something there. Design Chamber never answers for the
+  user. After 5 minutes: "The agent hasn't finished.", with Keep waiting (5 more) and Stop.
+- **Stop** ends the refresh at once and stops the turn. Rows that still come within the hour are thrown away.
+- **The limit.** OpenChamber takes 60 messages an hour from an extension: "Too many refreshes this hour. Try again later."
+- **A restart** forgets running refreshes. The chat is kept.
+
+**The permission.** Starting and using a chat needs OpenChamber's session control permission, and it covers every chat, not
+only this one. Design Chamber asks for the smallest form: it can't read what the agent answers and can't answer a permission
+or a form. The rule that it only writes to the page's own refresh chat is ours, kept in one file and tested.
+
+## The rows drop box
+The agent writes its rows to `incoming/<source>.json` in the page's folder, with a CSV or TSV beside it when there are many.
+- **When a file is read.** When it changes, when the service starts, when a refresh turn ends, and every 3 seconds while a
+  refresh waits for it. It has to stay the same for a moment first. A file that stops half way is waited for (10 seconds, or
+  until the turn ends).
+- **What is opened.** Only a plain file named exactly after a source of the page. A link, a folder, another letter case,
+  a second file of the same name, a Windows device name, over 20 MB, or a folder of more than 2,000 files is refused.
+- **Kept, held or refused** is decided while nothing else can change the page, from the approvals at that moment:
+
+| The rows | What happens |
+|---|---|
+| Name the approved query, which the page still uses, with the values that were asked for | They replace the old rows |
+| Come from a source you never decided about | Shown, marked "Not approved for refresh." Nothing is approved |
+| Name another query, no query, a declined one, or other values | Held for you. The old rows stay |
+| Are for a web address or an unknown source, lack a column, or can't be read | Refused. The source says why |
+| Answer a refresh you stopped in the last hour | Thrown away |
+
+- **Afterwards.** A file that was kept, held or thrown away is removed, unless newer rows were written meanwhile: those are
+  read next. A CSV goes too when it is named after its source. A refused file stays, and is read again when it, its CSV or
+  `data.json` changes.
+- **Not agent writing.** The drop box makes no version, no "Agent is working" line and no unread mark. A canvas may have a
+  folder called `incoming` of its own; there it is an ordinary folder.
+- **The honest limit.** Rows only say which query they came from. Design Chamber can't see whether the agent really ran it.
+
+## Held rows
+One set per source, in `.chamber/data/held/`; newer ones replace it. The signed `live.json` keeps the query they name.
+- **Use these rows** needs the query you read: if other rows were held meanwhile, "Review it again." The query is approved with
+  them only when it is the one the page has now.
+- **Discard** removes them. Nothing else changes.
+- **Changed outside.** A held file that isn't the one Design Chamber wrote for this very hold can only be discarded.
+- **Room.** The held queries of one page may take 512 KB together, so they can't crowd out the approvals. Rows past that are
+  refused.
+
 ## Adding an address by hand
 The address is fetched once for the preview, and its answer waits in the designs folder's upload area. Other read options
 read that answer again without a new fetch. Add writes the source, your approval and the first rows together: if the rows
 can't be saved, the source isn't added. An answer is only ever added as the address it came from ("That address changed
-since its preview. Preview it again."). How you had it read (decimal comma, header row) is kept with the rows and used by
-later refreshes. If the rows file is lost or changed outside, the next refresh works those out again by itself.
+since its preview. Preview it again."). How you had it read (decimal comma, header row) is kept in the signed `live.json`
+and used by every later refresh of that address, also when the rows file is lost or changed outside. A changed address is
+read afresh.
 
 ## Limits and edge cases
 - **A version on show** is read from what the version holds: its layout, source files and saved rows. Rows of live sources
@@ -131,8 +197,9 @@ A failed fetch says why and keeps what was typed.
 Routes 11 to 13 in `src/service/routes/data.ts`; `src/service/data/approvals.ts` (the sheet's answer and the decisions),
 `live.ts` (`readPageLive` reads with no service running; `updateLive` is the only writer and raises the counter by
 itself), `approval-counter.ts`, `key.ts`; routes 6, 7 and 15 to 18 with `refresh.ts` (the only caller of `fetch-source.ts`),
-`accept-rows.ts` (rows and their check value), `version-files.ts` (a version on show) and `sources.ts` (adding by hand); the rules in `src/shared/data/approval.ts`. Tests:
-`test/service/data/approvals.test.ts`, `key-and-names.test.ts`, `refresh.test.ts`.
+`ingest.ts` (the drop box, and route 14 for held rows), `agent-refresh.ts` (the refresh chat, the only caller of the session calls in `src/service/host-calls.ts`; the message is
+`src/shared/agent/data-refresh-request.ts`), `accept-rows.ts` (rows and their check value), `version-files.ts` (a version on show) and `sources.ts` (adding by hand); the rules in `src/shared/data/approval.ts`. Tests:
+`test/service/data/approvals.test.ts`, `key-and-names.test.ts`, `refresh.test.ts`, `agent-refresh.test.ts`, `ingest.test.ts`.
 
 The sheet: `src/ui/data/approval-sheet.ts`; adding an address: `src/ui/data/add-source.ts`; their rules and words:
 `src/ui/model/data-approval-model.ts`; styles: `src/ui/styles/data-live.css`. Checked by

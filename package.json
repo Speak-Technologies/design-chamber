@@ -107,6 +107,7 @@
           "turn-failed"
         ]
       },
+      "sessionControl": {},
       "instructions": true,
       "marks": true,
       "skills": "dist/skills",

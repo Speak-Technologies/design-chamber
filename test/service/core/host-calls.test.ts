@@ -3,12 +3,14 @@
 // logged and never its message; nothing logged ever carries the service token.
 
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { ServiceHostError, type ServiceHost, type ServiceMark } from '@openchamber/sdk';
 
-import type { Logger } from '../../../src/service/context.ts';
-import { createHostCalls } from '../../../src/service/host-calls.ts';
+import type { HostCalls, Logger } from '../../../src/service/context.ts';
+import { createHostCalls, type HostClient } from '../../../src/service/host-calls.ts';
 
 const TOKEN = 'secret-service-token-1234';
 
@@ -189,14 +191,86 @@ test('setMark through the real SDK client fails safe against a closed port', asy
   assert.equal(await calls.setMark({ sessionId: 'ses_a' }, MARK), 'unavailable');
 });
 
-// ---- the refresh chat (phase-5-data-plan.md §4.4): contract only until T16 ----
+// ---- the refresh chat (phase-5-data-plan.md §4.4, §5.3) ----
 
-test('the session calls answer unavailable and ask nothing of the host while the manifest has no sessionControl', async () => {
+const START = { prompt: 'secret query', directory: '/p', title: 'Refresh: Secret sales', agent: null };
+const sessionsOf = (over: Partial<NonNullable<HostClient['sessions']>>): HostClient => ({
+  ...client({}),
+  sessions: {
+    start: over.start ?? (async () => assert.fail('start was not expected')),
+    send: over.send ?? (async () => assert.fail('send was not expected')),
+    status: over.status ?? (async () => assert.fail('status was not expected')),
+    stop: over.stop ?? (async () => assert.fail('stop was not expected')),
+  },
+});
+
+test('session calls: what is passed on, and what each answer reads as', async () => {
   const { log, lines } = recorder();
-  const calls = createHostCalls({ env: HOST_ENV, log, connect: () => client({}) });
-  assert.deepEqual(await calls.startSession({ prompt: 'secret query', directory: '/p', title: 'Refresh: Sales', agent: null }), { code: 'unavailable' });
-  assert.equal(await calls.sendToSession('ses_a', 'secret query'), 'unavailable');
-  assert.equal(await calls.sessionStatus('ses_a'), 'unavailable');
-  assert.equal(await calls.stopSession('ses_a'), 'unavailable');
+  const sent: unknown[] = [];
+  let stopped = true;
+  const calls = createHostCalls({
+    env: HOST_ENV,
+    log,
+    connect: () =>
+      sessionsOf({
+        start: async (input) => (sent.push(input), { sessionId: 'ses_new', directory: '/p' }),
+        send: async (...input) => (sent.push(input), { sent: true }),
+        status: async () => ({ status: 'waiting' }),
+        stop: async () => ({ stopped }),
+      }),
+  });
+  assert.deepEqual(await calls.startSession(START), { code: 'started', sessionId: 'ses_new' });
+  await calls.startSession({ ...START, agent: 'build' });
+  assert.equal(await calls.sendToSession('ses_a', 'secret query'), 'sent');
+  assert.equal(await calls.sessionStatus('ses_a'), 'waiting');
+  assert.equal(await calls.stopSession('ses_a'), 'stopped');
+  stopped = false;
+  assert.equal(await calls.stopSession('ses_a'), 'not-running');
+  const { agent: _agent, ...input } = START;
+  assert.deepEqual(sent, [input, { ...input, agent: 'build' }, ['ses_a', 'secret query']]);
   assert.equal(lines.length, 0);
+});
+
+test('session calls: only OpenChamber saying so means gone, and a call that may have worked is never "refused"', async () => {
+  const cases: [unknown, string, string][] = [
+    [new ServiceHostError('Session not found', 'SESSION_FAILED', 404), 'gone', 'refused'],
+    [new ServiceHostError('nothing here', 'HOST_UNAVAILABLE', 404), 'refused', 'refused'],
+    [new ServiceHostError('too many', 'TOO_MANY_PROMPTS', 429), 'limited', 'limited'],
+    [new ServiceHostError(`not approved for ${TOKEN}`, 'NOT_GRANTED', 403), 'refused', 'refused'],
+    [new ServiceHostError('OpenChamber did not answer.', 'HOST_UNAVAILABLE', 0), 'no-answer', 'no-answer'],
+    [new ServiceHostError('could not reach the session', 'SESSION_FAILED', 500), 'no-answer', 'no-answer'],
+    [new TypeError('boom'), 'no-answer', 'no-answer'],
+  ];
+  for (const [thrown, expected, started] of cases) {
+    const { log, lines } = recorder();
+    const throws = async () => {
+      throw thrown;
+    };
+    const calls = createHostCalls({ env: HOST_ENV, log, connect: () => sessionsOf({ start: throws, send: throws, status: throws, stop: throws }) });
+    assert.deepEqual(await calls.startSession(START), { code: started });
+    assert.deepEqual([await calls.sendToSession('ses_a', 'secret query'), await calls.sessionStatus('ses_a'), await calls.stopSession('ses_a')], [expected, expected, expected]);
+    assert.equal(lines.length, 4);
+    const logged = JSON.stringify(lines);
+    for (const secret of [TOKEN, 'secret query', 'Secret sales', 'ses_a', '/p', (thrown as Error).message]) assert.ok(!logged.includes(secret), secret);
+  }
+});
+
+test('session calls answer unavailable, with nothing asked, when OpenChamber did not start this service', async () => {
+  const { log } = recorder();
+  for (const env of [{ OPENCHAMBER_SERVICE_TOKEN: TOKEN }, { OPENCHAMBER_HOST_CALLBACK_URL: 'http://127.0.0.1:9/cb' }]) {
+    const calls = createHostCalls({ env, log, connect: () => sessionsOf({}) });
+    assert.deepEqual([await calls.startSession(START), await calls.sendToSession('ses_a', 'x'), await calls.sessionStatus('ses_a'), await calls.stopSession('ses_a')], [{ code: 'unavailable' }, 'unavailable', 'unavailable', 'unavailable']);
+  }
+});
+
+test('host-calls.ts is the only file that makes a host client or calls its sessions, and the refresh chat its only caller', () => {
+  const root = path.resolve(import.meta.dirname, '..', '..', '..', 'src');
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts')).map((file) => ({ file: file.split(path.sep).join('/'), text: readFileSync(path.join(root, file), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '') }));
+  const using = (pattern: RegExp): string[] => files.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort();
+  assert.deepEqual(using(/createServiceHost|SERVICE_HOST_PATH|service\/call/), ['service/host-calls.ts']);
+  assert.deepEqual(using(/['"]sessions\.(start|send|retry|status|stop|lastReply|answer\w+)['"]/), ['service/host-calls.ts']);
+  assert.doesNotMatch(files.find(({ file }) => file === 'service/host-calls.ts')?.text ?? '', /lastReply|answerPermission|answerForm|\.retry/);
+  const callers: (keyof HostCalls)[] = ['sendToSession', 'sessionStatus', 'stopSession'];
+  // The UI has a function of its own called stopSession, and no way to a host client. context.ts holds the types; routes/data.ts hands the calls to agent-refresh.ts.
+  for (const call of callers) assert.deepEqual(using(new RegExp(`\\b${call}\\b`)).filter((file) => file.startsWith('service/')), ['service/context.ts', 'service/data/agent-refresh.ts', 'service/host-calls.ts', 'service/routes/data.ts'], call);
 });

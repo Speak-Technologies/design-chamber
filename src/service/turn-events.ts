@@ -18,6 +18,8 @@
 // so the open page's own turn snapshot (docs/SPEC.md §10.6) and this one make one version.
 // Nothing of an event is logged beyond its type and the first 8 characters of its session id.
 //
+// Phase 5 T16: `onSession` listeners hear every top-level chat in `take`, before any of the above decides.
+//
 // Phase 2.5 (§8.5): a finished or failed turn also takes a turn snapshot of every design system
 // linked to that chat (`systemVersions.turn`, which reads the systems' own state). Only while this
 // root has a system at all, so a user without systems pays nothing.
@@ -53,6 +55,11 @@ export type TurnEventsDeps = {
 export type TurnEvents = {
   /** Queue an accepted event; never throws, never waits. */
   take(event: TurnEvent): void;
+  /**
+   * Hear every top-level chat's events as they come, linked to a design or not (the refresh chat is linked to none).
+   * A listener only queues its own work. Answers the way to stop.
+   */
+  onSession(listener: (event: TurnEvent) => void): () => void;
   /** Settles once the queue is empty (tests and shutdown). */
   idle(): Promise<void>;
   /** Drop pending work and stop. */
@@ -72,6 +79,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export const createTurnEvents = ({ index, versions, activity, hub, log, indexWaitMs = DESIGN_INDEX_TURN_WAIT_MS, systemVersions }: TurnEventsDeps): TurnEvents => {
   // Insertion order is queue order; updating an existing key keeps its place.
   const queue = new Map<string, Pending>();
+  const listeners = new Set<(event: TurnEvent) => void>();
   let disposed = false;
   let pumping = false;
   let current: Promise<void> = Promise.resolve();
@@ -163,6 +171,14 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
     take(event) {
       if (disposed) return;
       if (event.session.parentId !== null) return; // a subagent: its parent's turn-finished follows
+      // Here, not in the worker: the queue folds a chat's events into its newest, and an end must not be lost in that.
+      for (const listener of listeners) {
+        try {
+          listener(event);
+        } catch (error) {
+          log.warn('turn-events.listener-failed', { ...logFieldsOf(event), error: messageOf(error) });
+        }
+      }
       const sessionId = event.session.id;
       const waiting = queue.get(sessionId);
       if (waiting) {
@@ -182,6 +198,11 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
       pump();
     },
 
+    onSession(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+
     async idle() {
       while (pumping) await current;
     },
@@ -189,6 +210,7 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
     dispose() {
       disposed = true;
       queue.clear();
+      listeners.clear();
       cancelWait?.();
     },
   };

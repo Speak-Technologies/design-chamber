@@ -224,7 +224,7 @@ test('live.json: approvals, rows, held rows and the refresh chat are parsed, and
       port: { ...local, loopback: { host: 'localhost', port: 9090 } },
       wider: { ...approval, loopback: { host: 'localhost', port: 8080 } },
     },
-    rows: { good: rows, sha: { ...rows, sha256: '../x' }, by: { ...rows, by: 'user' }, run: { ...rows, run: 'r_1' }, count: { ...rows, count: -1 }, startedBy: { ...rows, startedBy: 7 } },
+    rows: { good: rows, sha: { ...rows, sha256: '../x' }, by: { ...rows, by: 'user' }, run: { ...rows, run: 'r_1' }, count: { ...rows, count: -1 }, startedBy: { ...rows, startedBy: 7 }, read: { ...rows, read: { decimal: ';' } }, readkey: { ...rows, read: { other: 1 } }, readlist: { ...rows, read: [] }, readgood: { ...rows, read: { header: true, decimal: ',' } } },
     held: { good: held, nameless, hash: { ...held, hash: web.hash }, reason: { ...held, reason: 'approved' }, count: { ...held, count: 1.5 } },
     refreshChat: { sessionId: 'ses_1', startedAt: at },
   };
@@ -234,7 +234,8 @@ test('live.json: approvals, rows, held rows and the refresh chat are parsed, and
   // From the files alone, as \`dc check` reads it: no service, no context.
   const { live } = await readPageLive(dir, 'sales', keyFile);
   assert.deepEqual(Object.keys(live.approvals), ['good', 'constructor', 'local']);
-  assert.deepEqual(Object.keys(live.rows), ['good']);
+  assert.deepEqual(Object.keys(live.rows), ['good', 'readgood']);
+  assert.deepEqual([live.rows.good?.read, live.rows.readgood?.read], [undefined, { header: true, decimal: ',' }]);
   assert.deepEqual(Object.keys(live.held), ['good', 'nameless']);
   assert.deepEqual(live.refreshChat, fields.refreshChat);
   assert.equal(live.approvals['tostring'], undefined);
@@ -246,7 +247,7 @@ test('live.json: approvals, rows, held rows and the refresh chat are parsed, and
   await writeFile(path.join(settings, 'data-approvals.json'), '{"version":1,"pages":{"sales":5}}');
   await put();
   const behind = await readPageLive(dir, 'sales', keyFile);
-  assert.deepEqual([Object.keys(behind.live.approvals), Object.keys(behind.live.held), Object.keys(behind.live.rows), behind.approvalsDropped], [[], [], ['good'], true]);
+  assert.deepEqual([Object.keys(behind.live.approvals), Object.keys(behind.live.held), Object.keys(behind.live.rows), behind.approvalsDropped], [[], [], ['good', 'readgood'], true]);
 });
 
 test('approval counter: full, the pages longest unused make room; the page being written always stays', async (t) => {

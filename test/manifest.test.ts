@@ -57,6 +57,9 @@ test('the manifest carries every SDK 2.7 key, so users approve once', () => {
     requiresProject: false,
   });
   assert.deepEqual(contributes.sessionEvents, { events: ['turn-started', 'turn-finished', 'turn-failed'] });
+  // The refresh chat (phase-5-data-plan.md §5.3): start, send, status and stop. `content` would read the agent's answers and
+  // `answers` would answer its permissions; neither is ever asked for.
+  assert.deepEqual(contributes.sessionControl, {});
   assert.equal(contributes.instructions, true);
   assert.equal(contributes.skills, 'dist/skills');
   assert.equal(contributes.opencodePlugin, 'dist/plugin');

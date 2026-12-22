@@ -26,6 +26,7 @@ import { datasetIdFor, datasetTitleFor } from '../../shared/data/source-names.ts
 import { SNIFF_BYTES, refusedWorkbookName, sniffDataFile, type SniffedFormat } from '../../shared/data/sniff.ts';
 import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
 import { isSourcePath, parseDataJson } from '../../shared/data/data-json.ts';
+import { parseReadOptions } from '../../shared/data/read-options.ts';
 import type { ColumnType, DataId, ReadOptions, WebSource } from '../../shared/data/types.ts';
 import { DATA_COLUMNS_MAX, DATA_DATASETS_MAX, DATA_FILE_BYTES_MAX, DATA_JSON_MAX_BYTES, DATA_LABEL_MAX, DATA_PREVIEW_BYTES, DATA_PREVIEW_ROWS, DATA_UNDO_MS } from '../../shared/limits.ts';
 import type { JsonValue } from '../../shared/types.ts';
@@ -90,26 +91,14 @@ export { datasetIdFor, datasetTitleFor };
 // ---- bodies ----
 
 const COLUMN_TYPES: ReadonlySet<string> = new Set<ColumnType>(['number', 'money', 'percent', 'date', 'datetime', 'text', 'yesno']);
-const READ_KEYS: Readonly<Record<string, ReadonlySet<unknown>>> = {
-  header: new Set([true, false]),
-  delimiter: new Set([',', ';', '\t', '|']),
-  decimal: new Set(['.', ',']),
-  dateOrder: new Set(['dmy', 'mdy', 'ymd']),
-  encoding: new Set(['utf-8', 'utf-16le', 'utf-16be', 'windows-1252']),
-};
 
 /** Read options from a body: only known keys with allowed values. */
 export const readOptionsOf = (value: unknown): ReadOptions => {
   if (value === undefined) return {};
   if (!isRec(value)) throw new ApiError('bad-request', 'The read options are not an object.');
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) {
-    const allowed = Object.hasOwn(READ_KEYS, key) ? READ_KEYS[key] : undefined;
-    if (allowed === undefined || !allowed.has(value[key])) throw new ApiError('bad-request', `The read option "${key.slice(0, 40)}" isn't one Design Chamber knows.`);
-    out[key] = value[key];
-  }
-  // Safe: every key and value was checked against READ_KEYS just above.
-  return out as ReadOptions;
+  const parsed = parseReadOptions(value);
+  if (!parsed.ok) throw new ApiError('bad-request', `The read option "${parsed.key.slice(0, 40)}" isn't one Design Chamber knows.`);
+  return parsed.read;
 };
 
 /** The column types the user picked in the preview. */
@@ -827,7 +816,7 @@ export type WebDeps = { staged: StagedUploads; previews: WebPreviews; refresh: P
 export const previewWeb = async (deps: WebDeps, slug: string, web: ApprovedWeb, read: ReadOptions, localeDateOrder?: 'dmy' | 'mdy'): Promise<DataPreviewResponse> => {
   const answer = await deps.refresh.fetchAddress(web.source, web.loopback);
   if (!answer.ok) return refusedPreview(answer.message);
-  const refused = answerRefusal(answer.bytes);
+  const refused = answerRefusal(answer.bytes, web.source.format);
   if (refused !== null) return refusedPreview(refused);
   const preview = await webPreviewOf(answer.bytes, web.source, read, localeDateOrder);
   if (preview.refused !== null) return preview;
