@@ -1121,3 +1121,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by QA round 2 of the import fix; cosmetic
 **Fix prompt:**
 > In `src/shared/board/import/flow-layout.ts`, when `placeLabels` finds no spot clear of other lines, prefer a spot past the point where the links part, or give one link another side. Test in `test/shared/board/import-lines.test.ts`: for the example above, no other link's route crosses the box of the "yes" label. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-454: The New design dialog opens with focus on the page behind it at 320 px
+🟣 Minor · found 2026-12-22 · `src/ui/components/kit.ts` (`openSheet`, the first control that takes focus) · owner: ui-ux-developer
+**What:** on a 320 px rail the Canvas and Page tabs turn into a select and the tab strip is hidden. `openSheet` still picks the first tab as the control to focus, because it only looks at the button's own `hidden`, so the call does nothing and focus stays on the page body. Older than the motion pass.
+**Who:** someone using the keyboard or a screen reader on a narrow rail · **Seen:** no focus ring in the dialog, and the dialog is not announced
+**Happens:** New, then Canvas at 320 px · common there · **Effect:** one Tab press moves into the dialog; Escape still closes it
+**Why not fixed now:** not from the motion change; one key press gets past it
+**Fix prompt:**
+> In `openSheet` (`src/ui/components/kit.ts`), pick the first control that is drawn (`node.getClientRects().length > 0`) as well as not hidden and not disabled. In the harness scenario `qa-p7m-attack`, take the `width !== 320` guard off the focus check. Gates: `npm run check`, `npm run guest-check`.
