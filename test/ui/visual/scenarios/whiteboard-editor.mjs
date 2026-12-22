@@ -753,6 +753,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check((await removedCount()) === 0, `${tag}: topic: the notice goes once it is back`);
       await q.key('z', { code: 'KeyZ', ctrl: true, focus: '.dc-wb-surface' });
       await checkSoon(async () => !(await boardHas('TOPIC_WORDS')), `${tag}: topic: one Ctrl+Z takes it away again`);
+      // While the agent works, an unsaved change of the user's wins over the agent's (watch the agent build): save it first.
+      await savedAll(q, `${tag}: before the map goes`);
       // The topic, then its whole map, removed while the field stays open: Put it back lands the map with the words.
       await q.guest(`${ED}.tools.mindmap.editTopic('map_launch', 't_mkt'); return true`);
       await checkSoon(() => q.guest(`return ${ED}.tools.editor.isOpen()`), `${tag}: map: the topic opens for typing`);

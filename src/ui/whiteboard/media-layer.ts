@@ -743,7 +743,7 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
     const candidates: AnimatedCandidate[] = [];
     for (const item of page.items) {
       const frame = view.itemFrame(item.id);
-      const box = frame === undefined ? null : screenBox(frame);
+      const box = frame === undefined || view.isHeld?.(item.id) === true ? null : screenBox(frame);
       if (box === null) continue;
       const picture = item.type === 'image' && isMediaRel(item.src);
       candidates.push({ id: item.id, box, rotation: frame?.rotation ?? 0, animated: picture && store.animated(item.src as string) });

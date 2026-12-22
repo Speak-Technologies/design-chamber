@@ -58,6 +58,7 @@ import { openBoardExportSheet } from '../export-sheet.ts';
 import { mountExportNotices } from '../../export/export-notices.ts';
 import { mountBoardPresent, type BoardPresent } from '../present.ts';
 import { createTemplatesStrip, openTemplatePicker } from '../templates-strip.ts';
+import { mountBoardWatch, type BoardWatch } from '../watch.ts';
 import { fitBoardBox } from '../../model/board/camera.ts';
 import { leftUploadsSentence } from '../../model/board/media/insert-plan.ts';
 import { createCropController, type CropController } from '../media/crop.ts';
@@ -185,7 +186,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const main = h('div', { class: 'dc-wb-frame-main' }, stage, dock);
 
   // ---------------------------------------------------------------- doc and view
-  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null, typed: () => typedWords() });
+  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null, typed: () => typedWords(), onForeign: (change) => watch?.foreign(change), keepMine: () => watch?.inTurn() === true });
+  /** Watch the agent build: made once the view and the bars exist. */
+  let watch: BoardWatch | null = null;
   /** The words in the open field (one at a time holds the focus): the text field, a table's cell, a checklist, a page's name. */
   const typedWords = (): TypedWords | null => {
     const board = doc.state().board;
@@ -386,6 +389,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onContextMenu: (at) => {
       if (live() && presenting === null) boardMenu(at);
     },
+    onReach: (ids) => watch?.reach(ids),
     // Fit from the zoom control or the keys keeps what it shows clear of the floating bars.
     clearance: () => (presenting === null ? clearOfBars() : { top: 0, bottom: 0 }),
     onSelectionChange: () => {
@@ -900,7 +904,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       canUndo: state.canUndo && mode === 'edit',
       canRedo: state.canRedo && mode === 'edit',
       save: state.save,
-      notices: [...state.notices, ...said],
+      // What the agent changed is said once it has all been shown; a clash with the user's own edit does not wait.
+      notices: [...(watch?.busy() === true ? state.notices.filter((notice) => notice.kind !== 'agent-change' || notice.clashes.length > 0) : state.notices), ...said],
       // An upload tile on an empty board is its first item on the way: the hint steps aside.
       empty: state.phase === 'ready' && page !== null && page.items.length === 0 && media.tileCount() === 0,
       loading: state.phase === 'loading',
@@ -988,6 +993,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     organise?.update();
     tools.connect.refresh();
     presenting?.update();
+    watch?.synced();
     askBar.setAvailable(state.board !== null);
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
@@ -1217,6 +1223,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   };
   const startPresent = (): void => {
     if (presenting !== null || pageId === null || doc.state().board === null) return;
+    watch?.stop();
     diagrams.settle();
     if (tools.editor.isOpen()) tools.editor.close('commit');
     drawer?.sheet.close();
@@ -1550,6 +1557,25 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   );
   scope.add(guestHost.session.subscribe(syncLink));
   started = true;
+  watch = mountBoardWatch({
+    slug,
+    stage,
+    view,
+    compact,
+    pageId: () => pageId,
+    selectPage,
+    lastOps: () => doc.lastStep()?.ops ?? null,
+    editing: () => (tools.editor.isOpen() ? tools.editor.editingId() : null),
+    source: () => {
+      const summary = summaryOf(slug);
+      return summary === null ? null : { sessionId: summary.sessionId, projectDirectory: summary.projectDirectory, pending: false, created: summary.created, screensWritten: 0, screensTotal: 0, isCanvas: false };
+    },
+    onSource: (listener) => store.subscribe(listener),
+    coveredBelow: () => clearOfBars().bottom,
+    presenting: () => presenting !== null,
+    openChat: () => void continueChat(),
+    onBusy: paintChrome,
+  });
   paintTitle();
   syncLink();
   sync(doc.state());
@@ -1599,6 +1625,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
       clearTimeout(cameraRest);
+      watch?.dispose();
       drawer?.sheet.close();
       dialog?.close();
       presenting?.dispose();
