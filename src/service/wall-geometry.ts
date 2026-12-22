@@ -15,7 +15,7 @@ import { placeBoards, type PlaceBox, type Placement } from '../shared/wall-place
 import { NO_CHOICES, planWall, type ViewChoices, type WallPlan } from '../shared/wall-rows.ts';
 import { findWall, resolveWalls, type ResolvedWall, type WallsResolution } from '../shared/walls.ts';
 import { parseLayoutBytes } from './layout-file.ts';
-import { artboardBox, DIRECTION_HEAD_ROOM, DIRECTION_LINE_ROOM, headRoomFor, layoutWall, PAUSED_LINE_ROOM, spaceGroupRows, wallRows } from '../shared/wall-spacing.ts';
+import { artboardBox, DIRECTION_LINE_ROOM, headRoomFor, layoutWall, PAUSED_LINE_ROOM, spaceGroupRows, wallRows } from '../shared/wall-spacing.ts';
 
 /** A grouped row's header text: its name (agent text, shown as text only) and a short detail. */
 export type WallHead = { rowId: string; box: PlaceBox; name: string; detail: string };
@@ -66,7 +66,7 @@ export const placeWall = (design: DesignJson, layout: LayoutJson | null, wanted?
   // The Show at choices the page uses (a row's viewport), so board keys match what the user arranged.
   const plan = planWall(screens, design.viewports, choices);
   const placed = layoutWall(wallRows(screens, plan), design.viewports);
-  const headRoom = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
+  const headRoom = headRoomFor({ wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
   const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
   const known = new Set(resolution.walls.map((one) => one.id));
   const notes: AgentNote[] = (design.notes ?? []).filter((note) => (note.wall !== undefined && known.has(note.wall) ? note.wall : first) === wall.id);

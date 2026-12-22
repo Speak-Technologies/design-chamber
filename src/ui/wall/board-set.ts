@@ -45,15 +45,12 @@ import { icon } from '../components/icons.ts';
 import { btn, iconBtn, openMenu } from '../components/kit.ts';
 import {
   boardLabel,
-  DIRECTION_HEAD_ROOM,
-  DIRECTION_HEAD_ROOM_RAIL,
   DIRECTION_LINE_ROOM,
   directionColumns,
   headRoomFor,
   keepLabel,
   keepState,
   PAUSED_LINE_ROOM,
-  PAUSED_LINE_ROOM_RAIL,
   rowTitle,
   spaceGroupRows,
   wallRows,
@@ -468,7 +465,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     // The gap above the label strip, on screen: the header may only use that. Zoomed far out it gives up Show at first (zoom in to
     // use it), then the paused line, and below one line it goes altogether.
     const above = heads.get(rowId);
-    const room = above === undefined ? Infinity : (current.art.rect.y - (above.y - WALL_GAP)) * view.scale - LABEL_LIFT - labelReach() - HEAD_GAP;
+    let room = above === undefined ? Infinity : (current.art.rect.y - (above.y - WALL_GAP)) * view.scale - LABEL_LIFT - labelReach() - HEAD_GAP;
+    // The top row has no row over it, only the wall's edge: its header may use whatever space is free there, so a narrow rail
+    // zoomed far out still names it without the rows standing further apart.
+    if (layout.boards.every((art) => art.rect.y >= current.art.rect.y)) room = Math.max(room, view.y + current.art.rect.y * view.scale - LABEL_LIFT - labelReach() - HEAD_GAP);
     if (head.root.offsetHeight > room) head.root.dataset.tight = 'true';
     if (head.root.offsetHeight > room) head.root.dataset.tight = 'bare';
     if (head.root.offsetHeight > room) {
@@ -1260,9 +1260,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       paintGhost(full);
       const columns = directionColumns(options.compact);
       const placed = layoutWall(rows, visible, { ...(showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {}), ...(columns !== undefined ? { directionColumns: columns } : {}) });
-      // Room above each grouped row for its header (more when a long flow makes Fit zoom far out), and between the lines of the rail's grid.
-      const headRoom = headRoomFor({ base: options.compact ? DIRECTION_HEAD_ROOM_RAIL : DIRECTION_HEAD_ROOM, compact: options.compact, wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
-      const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, options.compact ? PAUSED_LINE_ROOM_RAIL : PAUSED_LINE_ROOM);
+      // Room above each grouped row for its header (more when a long flow makes Fit zoom far out), and between the lines of a grid.
+      // The rail takes the room from the page's layout, not from its own wrapped one, so its rows stand as far apart as the page's.
+      const pagePlaced = columns === undefined ? placed : layoutWall(rows, visible, showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {});
+      const headRoom = headRoomFor({ wallWidth: pagePlaced.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
+      const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
       let wall = spaced.layout;
       let headBoxes: ReadonlyMap<string, Box> = spaced.heads;
       arrangement = null;
@@ -1289,9 +1291,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
         let geometry = spaced;
         let placement = place(spaced);
         if (options.compact && placement.arrangedAny) {
-          const pagePlaced = layoutWall(rows, visible, showGhost ? { ghost: { width: first.width, height: GHOST_HEIGHT } } : {});
-          const pageRoom = headRoomFor({ base: DIRECTION_HEAD_ROOM, compact: false, wallWidth: pagePlaced.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
-          geometry = spaceGroupRows(pagePlaced, plan, pageRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
+          geometry = spaceGroupRows(pagePlaced, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
           placement = place(geometry);
         }
         arrangement = arrangementOf(wallId, placement, geometry.layout.artboards, geometry.heads, plan, stored);

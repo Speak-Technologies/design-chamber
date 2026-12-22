@@ -109,7 +109,7 @@ export const run = async (helpers) => {
     // 2. a step's menu: Duplicate, Move to trash, Try 3 directions… (a step does not move on its own)
     await p.click(stepMenu(2, 4, 'Pricing'));
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the step menu');
-    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the step menu (${await entries()})`);
+    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Sizes…|Export picture|Export PDF', `${tag}: the step menu (${await entries()})`);
     await p.shot(`${tag}-2-step-menu`);
     await closeMenu();
     await p.click(stepMenu(4, 4, 'Done'));
