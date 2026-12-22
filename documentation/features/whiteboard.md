@@ -163,6 +163,7 @@ never by writing a file itself.
   other end stays as it was. The toolbar sets straight, right angles or curved, the colour, the arrowheads, the
   thickness, dashed and the label, using fields older builds already read.
 - **Deleting a joined item** keeps the line, with that end free where it was. One Undo brings both back.
+- **By keyboard.** With one item selected, Ctrl/Cmd+arrow adds a connected shape; Alt+arrow moves between shapes.
 - **How it runs.** Between two items a right-angle line first tries a plain way with one or two corners, and only goes
   searching when something is in the way or there is no room. A turned item is met on its outline as drawn, during a
   drag or a turn too. An arrow
@@ -695,6 +696,7 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 ## What it does
 - **Arrange** (align left, centre, right, top, middle, bottom; distribute across and down; Tidy up) works on the
   selection and writes one list of `set` operations, so one choice is one Undo step.
+- **Stacking order.** The Order menu or `]`/`[` changes stacking; Ctrl/Cmd moves one step; sections keep their contents.
 - The **minimap** shows the page's items as small boxes and a frame for the view; a click or drag moves the camera.
 
 ## Rules it enforces
