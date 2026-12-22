@@ -129,7 +129,7 @@ export const ARTIFACT_TYPES: readonly Readonly<ArtifactTypeSpec>[] = Object.free
     shipped: true,
     capabilities: {
       create: { page: true, rail: true, phone: false },
-      surfaces: { page: 'edit', rail: 'view', phone: 'view' },
+      surfaces: { page: 'edit', rail: 'edit', phone: 'view' },
       versions: 'turn+manual',
       comments: 'board',
       checks: 'system',
