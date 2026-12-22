@@ -711,7 +711,7 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 - The **minimap** shows the page's items as small boxes and a frame for the view; a click or drag moves the camera.
   It stays where it is when you select something.
 - **Gaps.** With something selected, hold Alt and point at another item to see the distance between them in board
-  units, or the space on each side when one holds the other.
+  units, or the space on each side when one holds the other. Nothing shows while you are typing.
 
 ## Rules it enforces
 - A locked item, or a locked item inside a moved section, refuses every Arrange entry with one sentence; nothing moves.
