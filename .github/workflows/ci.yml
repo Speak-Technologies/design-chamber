@@ -51,14 +51,15 @@ jobs:
       image: fedora:latest
       # Chromium's sandbox needs user namespaces, which Docker's default seccomp profile blocks.
       options: --security-opt seccomp=unconfined
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       # git for actions/checkout; unzip for the system-unzip ZIP test; Fedora's own Chromium
       # (`chromium-browser`) so the browser, thumbnail and e2e tests run here too. Fedora's nodejs
       # carries English locale data only; nodejs-full-i18n adds the rest, which the data page tests
       # need to write numbers and dates as a German or British window does (official Node builds have it).
+      # A slow mirror can stall this step past the job's limit: under 200 kB/s for 15 s, dnf drops it and tries another.
       - name: Install Node.js, Chromium and tools
-        run: dnf install -y --setopt=install_weak_deps=False nodejs nodejs-full-i18n npm git unzip chromium
+        run: dnf install -y --setopt=install_weak_deps=False --setopt=minrate=200k --setopt=timeout=15 --setopt=max_parallel_downloads=10 nodejs nodejs-full-i18n npm git unzip chromium
       - uses: actions/checkout@v7
       # Tests run as a normal user, like a real desktop: no root-only --no-sandbox path, and the
       # posix permission test is not skipped.
