@@ -911,10 +911,10 @@ export const REVIEW_UPDATES_ROWS = 60;
 export const REVIEW_UPDATES_APPLY_MAX = 200;
 /**
  * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
- * main agent with the measured size in the PR text. Measured 2,436,819 bytes with PR 7, link cards and the canvas
- * layers, code and video work together; the cap is that plus 10%, rounded up to the next 10,000.
+ * main agent with the measured size in the PR text. Measured 2,466,082 bytes with PR 7, link cards, the canvas
+ * layers, code and video work, the board widgets and the whiteboard Present fixes together; the cap is that plus 10%, rounded up to the next 10,000.
  */
-export const PANEL_BUNDLE_MAX_BYTES = 2_690_000;
+export const PANEL_BUNDLE_MAX_BYTES = 2_720_000;
 
 // ---- end Phase 4: library and canvas ----
 
