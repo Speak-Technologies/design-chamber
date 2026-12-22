@@ -30,8 +30,8 @@ export type EditNoticeOptions = {
 };
 
 export type EditNotice = {
-  /** A hand edit went through: its title, and Undo when the service kept an undo record. */
-  saved: (edit: { id: string; label: string; undoable: boolean }) => void;
+  /** A hand edit went through: its title, and Undo when the service kept an undo record. `ttlMs`: how long the notice stays (a delete that sent screens to the trash keeps Undo longer). */
+  saved: (edit: { id: string; label: string; undoable: boolean }, ttlMs?: number) => void;
   /** Undo from the keyboard: the same notices as the button, without a button to spin. */
   undo: (editId: string) => Promise<void>;
   /** The keyboard Undo was refused (an old version is on show): `sentence` says so for a few seconds. The edit stays undoable. */
@@ -90,7 +90,7 @@ export const createEditNotice = (options: EditNoticeOptions): EditNotice => {
   };
 
   return {
-    saved: (edit) => {
+    saved: (edit, ttlMs = USER_EDIT_NOTICE_MS) => {
       const wrap = h('div', { class: 'dc-banner dc-edit-notice', 'data-actions': 'stack' });
       const buttons: HTMLElement[] = [];
       let sync = (): void => {};
@@ -124,7 +124,7 @@ export const createEditNotice = (options: EditNoticeOptions): EditNotice => {
       // The notice can be made while an old version is already on show (a save that was in flight): start in that state.
       // The banner body exists only after the append above.
       sync();
-      notices.setTransient('edit', wrap, USER_EDIT_NOTICE_MS);
+      notices.setTransient('edit', wrap, ttlMs);
       keepFocus();
     },
     undo: (editId) => run(editId, null),

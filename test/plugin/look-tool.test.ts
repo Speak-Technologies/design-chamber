@@ -33,6 +33,10 @@ describe('parseLookInput', () => {
     assert.deepEqual(parseLookInput({ system: 'acme', what: ['components/button', 'screen:home'], width: 'narrow' }), { ok: true, system: 'acme', what: ['components/button', 'screen:home'], width: 'narrow', scheme: null });
   });
 
+  test('one wall by its id is a target (WP-C3); the plugin passes it on as written', () => {
+    assert.deepEqual(parseLookInput({ design: 'shop', what: ['wall:main', 'wall'] }), { ok: true, design: 'shop', what: ['wall:main', 'wall'], size: null, width: null, from: null, element: null, frames: null, scheme: null });
+  });
+
   test('refusals, each with its sentence', () => {
     const refused = (input: unknown): string => {
       const parsed = parseLookInput(input);
@@ -42,7 +46,9 @@ describe('parseLookInput', () => {
     assert.match(refused({ design: '../etc' }), /^That is not a design folder name\./);
     assert.match(refused({ design: 'shop', system: 'acme' }), /not both/);
     assert.equal(refused({ design: 'shop', what: ['a', 'b', 'c', 'd', 'e'] }), 'Look at up to 4 targets at a time.');
-    assert.equal(refused({ design: 'shop', what: ['wall:main'] }), 'This build has one wall per canvas: look at wall.');
+    // A wall id must be a usable id; whether the canvas has that wall is the service's answer ("No wall ...").
+    assert.equal(refused({ design: 'shop', what: ['wall:../x'] }), 'wall: needs a wall id, such as wall:main.');
+    assert.equal(refused({ design: 'shop', what: ['wall:'] }), 'wall: needs a wall id, such as wall:main.');
     assert.match(refused({ design: 'shop', what: ['../x'] }), /isn't a look target/);
     assert.equal(refused({ design: 'shop', what: [1] }), 'what takes a list of targets, such as ["home", "row:Plans"].');
     assert.equal(refused({ design: 'shop', width: 100 }), 'width needs a width from 320 to 1920 (CSS px).');

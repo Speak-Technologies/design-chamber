@@ -202,6 +202,22 @@ test('the rendering line, state by state', () => {
   assert.equal(line({ state: 'fresh', artboards: 0 }), 'There was nothing to render yet.');
 });
 
+test('on a canvas with several walls the rendering line, the busy line and the spoken result name the wall the check ran on', () => {
+  const line = (over: Over, wall: string | null) => renderLineOf(response(over), NOW, 'en', 'artboard', wall).text;
+  assert.equal(line({ state: 'fresh', artboards: 6 }, 'Admin'), 'Checked the Admin wall: rendered 6 artboards 4 min. ago.');
+  assert.equal(line({ state: 'fresh', artboards: 1 }, 'Admin'), 'Checked the Admin wall: rendered 1 artboard 4 min. ago.');
+  assert.equal(line({ state: 'fresh', artboards: 0 }, 'Admin'), 'Checked the Admin wall: there was nothing to render yet.');
+  // A name that already ends in "wall" is not doubled.
+  assert.equal(line({ state: 'fresh', artboards: 6 }, 'Back wall'), 'Checked the Back wall: rendered 6 artboards 4 min. ago.');
+  // Every other state is about the files as they are, whichever wall: unchanged.
+  assert.equal(line({ state: 'stale' }, 'Admin'), 'Rendering was checked before your latest changes.');
+  assert.equal(line({ state: 'fresh', artboards: 6 }, null), 'Rendered 6 artboards 4 min. ago.');
+  assert.equal(panelOf(response({ state: 'fresh', artboards: 6 }), null, false, NOW, 'en', 'artboard', 'Admin').renderLine?.text, 'Checked the Admin wall: rendered 6 artboards 4 min. ago.');
+  assert.equal(panelOf(response({ state: 'stale' }), null, true, NOW, 'en', 'artboard', 'Admin').renderLine?.text, 'Checking the rendering of the Admin wall…');
+  assert.equal(runResultOf(response({ state: 'fresh', static: [ERR] }), 'Admin'), 'Rendering check of the Admin wall finished. 1 issue.');
+  assert.equal(runResultOf(response({ state: 'fresh' }), null), 'Rendering check finished. No issues.');
+});
+
 // ---- the panel ----
 
 test('the rendering line already says "checking" once the person asked, before the service reports running', () => {

@@ -49,8 +49,8 @@ const stale = (): ApiError => new ApiError('stale', TEXT_STALE_MESSAGE);
 const cantPlace = (): ApiError => new ApiError('invalid', CANT_PLACE_MESSAGE);
 const badEdit = (): ApiError => new ApiError('bad-request', TEXT_BAD_EDIT_MESSAGE);
 
-/** A file-level refusal (shared with the page's disabled reasons, §3.3) as its §2.8 answer. */
-const fileRefusal = (reason: SourceFileReason): ApiError => {
+/** A file-level refusal (shared with the page's disabled reasons, §3.3) as its §2.8 answer. Phase 4's style and element ops use it too. */
+export const fileRefusal = (reason: SourceFileReason): ApiError => {
   switch (reason) {
     case 'link':
       return new ApiError('invalid', LINK_SENTENCE);
@@ -61,12 +61,14 @@ const fileRefusal = (reason: SourceFileReason): ApiError => {
   }
 };
 
-type Target = { rel: string; where: string; screenTitle: string | null };
+export type ArtboardFile = { rel: string; where: string; screenTitle: string | null };
 
 /** The file this request may edit (§3.4 step 1): the page's entry, or a listed screen of a canvas. */
-const targetOf = (input: OpInput<RequestOf<'text'>>): Target => {
-  const { design } = input.record;
-  const { screen } = input.request;
+const targetOf = (input: OpInput<RequestOf<'text'>>): ArtboardFile => artboardFileOf(input.record, input.request.screen);
+
+/** The artboard's own file (§3.4 step 1, Phase 4 AD-H2): the page's entry, or a listed screen of a canvas; else the bad-edit refusal. */
+export const artboardFileOf = (record: OpInput['record'], screen: string | null): ArtboardFile => {
+  const { design } = record;
   if (design.kind === 'page') {
     if (screen !== null) throw badEdit();
     return { rel: ENTRY_FILE, where: design.title, screenTitle: null };
@@ -81,7 +83,7 @@ const targetOf = (input: OpInput<RequestOf<'text'>>): Target => {
  * The file's bytes, read through the one plain-target check (§2.3): a link anywhere on the way,
  * inside the design or out of it, is the link refusal; a file gone since the page read it is stale.
  */
-const readSource = async (dir: string, rel: string): Promise<Buffer> => {
+export const readSource = async (dir: string, rel: string): Promise<Buffer> => {
   let file: string;
   try {
     file = await resolvePlainTarget(dir, rel.split('/'));

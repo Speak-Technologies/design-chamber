@@ -17,7 +17,7 @@ import { pinNumbers } from '../model/comments-model.ts';
 import { inputWords } from '../model/input-words.ts';
 import { liveBudget, pageComments, type Point } from '../model/wall-model.ts';
 import { frameModeOf } from '../model/wall-input.ts';
-import type { Artboard, WallOptions } from './wall-types.ts';
+import type { Artboard, Board, WallOptions } from './wall-types.ts';
 
 export type WallContext = {
   readonly options: WallOptions;
@@ -52,8 +52,10 @@ export type WallContext = {
   surfaceSize: { w: number; h: number };
 
   readOnly: () => boolean;
-  /** The mode a frame runs in: a saved version is always Play. */
-  frameMode: () => BridgeMode;
+  /** The Present stage covers this wall (it is started over it), so none of its frames is in sight. */
+  covered: boolean;
+  /** The mode a frame runs in (`frameModeOf`). Without a board: what the wall as a whole runs in. */
+  frameMode: (board?: Pick<Board, 'away'> | null) => BridgeMode;
   comments: () => readonly Comment[];
   numbers: () => Map<string, number>;
   commentsOf: (art: Artboard) => Comment[];
@@ -115,8 +117,8 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
     surfaceSize: { w: 0, h: 0 },
 
     readOnly: () => ctx.version !== null,
-    // The stage stays in present mode on an old version too: present is Play plus its keys, and a version is read only either way.
-    frameMode: () => (present ? 'present' : frameModeOf(ctx.mode, ctx.readOnly())),
+    covered: false,
+    frameMode: (board) => frameModeOf(ctx.mode, ctx.readOnly(), ctx.covered || board?.away === true),
     comments: () => ctx.detail.design.comments,
     numbers: () => pinNumbers(ctx.comments()),
     // A page shows every comment in every view: the bridge re-finds each element in the current layout.
@@ -154,4 +156,11 @@ export const late = <T>(name: string): Late<T> => {
       bound = { value };
     },
   });
+};
+
+/** Tells a board's frame the mode it runs in now; the key set goes with present only. */
+export const postMode = (ctx: Pick<WallContext, 'frameMode' | 'options'>, board: Pick<Board, 'away' | 'main'>): void => {
+  const mode = ctx.frameMode(board);
+  const keys = ctx.options.present?.keys;
+  board.main.post(mode === 'present' && keys ? { type: 'set-mode', mode, keys } : { type: 'set-mode', mode });
 };

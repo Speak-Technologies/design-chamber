@@ -1,4 +1,4 @@
-// Performance gate for the free canvas (Phase 4 C-1, build plan C12): the page at 1400 px, a canvas at the cap (40 screens at
+// Performance gate for the free canvas (Phase 4 C-1, build plan C12): the page at 1400 px, a wall at its cap (40 screens at
 // laptop and phone, 80 boards) with 500 agent notes, in dark. Three timed runs, each sampling every animation frame and
 // every long task (PerformanceObserver "longtask") in the page frame:
 //  1. drag one board in 90 small moves, then drop it (the save and the rebuild that follows are inside the window);

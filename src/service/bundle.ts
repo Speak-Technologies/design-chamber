@@ -288,6 +288,9 @@ const serializeTag = (tag: Tag, drop: ReadonlySet<string> = new Set()): string =
   return out + (tag.selfClosing ? ' />' : '>');
 };
 
+/** The render-only mark on a `<style>` made from a `<link>` (AD-H3); dropped from any `<style>` the design wrote. */
+const SOURCE_MARK: ReadonlySet<string> = new Set(['data-dc-src']);
+
 /** `</script` inside inlined JS would end the element early in a browser; `<\/script` is the standard escape (case preserved). */
 export const escapeScriptBody = (js: string): string => js.replace(/<\/script/gi, (match) => `<\\${match.slice(1)}`);
 
@@ -306,6 +309,11 @@ type BundleState = {
   /** Documents currently being bundled (iframe recursion cycle + depth guard). */
   docStack: Set<string>;
   parts: PartState;
+  /**
+   * Render only (Phase 4 AD-H3): a `<style>` made from a `<link>` carries `data-dc-src` with the sheet's
+   * design-relative path, so the Properties panel can say which file a rule came from. Exports stay clean.
+   */
+  markSources: boolean;
 };
 
 type PartState = {
@@ -374,6 +382,33 @@ const inlineRef = async (rawRef: string, baseRelDir: string, state: BundleState)
 
 const IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]*?))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi;
 
+/**
+ * Where a CSS comment or string starts and ends, in order: an `@import` found inside one is not an import (the
+ * browser never fetches it, and the Code panel's reader does not see one). One linear pass: an unclosed comment runs
+ * to the end, an unclosed string to the end of its line, a backslash escapes the character after it.
+ */
+export const cssInertSpans = (css: string): [start: number, end: number][] => {
+  const spans: [number, number][] = [];
+  let i = 0;
+  while (i < css.length) {
+    const char = css[i];
+    if (char === '\\') i += 2;
+    else if (char === '/' && css[i + 1] === '*') {
+      const close = css.indexOf('*/', i + 2);
+      const end = close === -1 ? css.length : close + 2;
+      spans.push([i, end]);
+      i = end;
+    } else if (char === '"' || char === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== char && css[j] !== '\n' && css[j] !== '\r' && css[j] !== '\f') j += css[j] === '\\' ? 2 : 1;
+      const end = Math.min(css.length, j + 1);
+      spans.push([i, end]);
+      i = end;
+    } else i += 1;
+  }
+  return spans;
+};
+
 const dirOfRel = (rel: string): string => {
   const dir = path.posix.dirname(rel);
   return dir === '.' ? '' : dir;
@@ -387,10 +422,21 @@ const processCss = async (css: string, baseRelDir: string, state: BundleState, d
 
   // 1. @import → inline the imported sheet (wrapped in @media when one was given).
   const jobs: Promise<{ start: number; end: number; replacement: string }>[] = [];
-  for (const match of css.matchAll(IMPORT_RE)) {
+  const inert = cssInertSpans(css);
+  let span = 0;
+  const imports = new RegExp(IMPORT_RE.source, IMPORT_RE.flags);
+  for (let match = imports.exec(css); match !== null; match = imports.exec(css)) {
+    const start = match.index;
+    // Matches come in order, so the spans are walked once. One inside a comment or a string is no import: the
+    // search goes on from the end of that span, so an import right after the comment is still found.
+    while (span < inert.length && (inert[span]?.[1] ?? 0) <= start) span += 1;
+    const around = inert[span];
+    if (around !== undefined && around[0] <= start) {
+      imports.lastIndex = around[1];
+      continue;
+    }
     const rawUrl = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? '';
     const media = (match[6] ?? '').trim();
-    const start = match.index ?? 0;
     const end = start + match[0].length;
     jobs.push(
       (async () => {
@@ -697,7 +743,8 @@ const processHtml = async (text: string, baseRelDir: string, state: BundleState)
           out += serializeTag(tag) + content;
         }
       } else if (tag.lower === 'style') {
-        out += serializeTag(tag) + (await processCss(content, baseRelDir, state, 0, new Set()));
+        // Render (AD-H3): only the bundler names a rule's file, so a `data-dc-src` the design wrote itself is dropped.
+        out += serializeTag(tag, state.markSources ? SOURCE_MARK : undefined) + (await processCss(content, baseRelDir, state, 0, new Set()));
       } else {
         // title/textarea: text only, never rewritten.
         out += text.slice(lt, contentEnd);
@@ -725,7 +772,8 @@ const processHtml = async (text: string, baseRelDir: string, state: BundleState)
           out += serializeTag(tag);
         } else {
           const media = tag.attrs.find((attr) => attr.name === 'media');
-          out += `${media?.value ? `<style media="${escapeAttr(media.value)}">` : '<style>'}${css}</style>`;
+          const mark = state.markSources && classified.kind === 'local' ? ` data-dc-src="${escapeAttr(classified.rel)}"` : '';
+          out += `<style${mark}${media?.value ? ` media="${escapeAttr(media.value)}"` : ''}>${css}</style>`;
         }
         pos = tag.end;
         continue;
@@ -827,6 +875,7 @@ export const bundleDocument = async (source: FileSource, entryRel: string, optio
       svgBytes: 0,
       deadline: Date.now() + (options.partsTimeMs ?? PART_PICTURES_TIME_MS),
     },
+    markSources: options.mode === 'render',
   };
   let html = await processHtml(entry.bytes.toString('utf8'), dirOfRel(entryRel), state);
   if (options.mode === 'render') html = injectBridgePlaceholder(html);

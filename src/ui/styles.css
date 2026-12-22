@@ -1255,7 +1255,7 @@ body {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .dc-placeholder-inner > .oc-sdk-btn {
+  .dc-wall:not(.dc-sysscr-wall) .dc-placeholder-inner > .oc-sdk-btn {
     display: none;
   }
 }

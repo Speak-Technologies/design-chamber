@@ -178,7 +178,42 @@ export type InspectReport = {
   layout: { parentDisplay: string; position: string };
   /** A picture or video element's source kind and natural size; null for anything else. */
   media: { tag: 'img' | 'video'; source: 'file' | 'data' | 'remote' | 'none'; width: number; height: number } | null;
+  /**
+   * Phase 4 WP-C5a (additive; the frame always sends it, a report without it is still valid): the computed
+   * `background-color` of the element, then of each ancestor outward, ending at the first opaque one (alpha 1).
+   * At most `INSPECT_BACKDROP_MAX` entries of at most `INSPECT_VALUE_MAX` characters. No opaque entry at the end:
+   * the page's own canvas (white unless the browser says otherwise) is behind. The page keeps colour syntax only.
+   */
+  backdrop?: string[];
+  /**
+   * Phase 4 WP-C5a (additive): the element's box in document px like `hit` (`getBoundingClientRect` plus the
+   * scroll; for a transformed element, the axis-aligned box around it). Each number finite and within
+   * ±`INSPECT_RECT_MAX`, `w` and `h` ≥ 0. The frame leaves it out when the box is outside those bounds.
+   */
+  rect?: Rect;
+  /**
+   * Phase 4 WP-C5a (additive): the pixels behind or of the text are more than the plain colours of `backdrop`, so its
+   * contrast can't be measured from them (the classes are `notPlainOf` in `src/guest/bridge/inspect.ts`: a picture,
+   * gradient, pseudo-element layer, an element stacked under or over the part, an effect such as opacity, a filter, a
+   * mask or a blend, or text drawn other than in its colour). `cleanInspectReport` keeps it only when it is a boolean.
+   */
+  backdropImage?: boolean;
+  /**
+   * Phase 4 WP-C5a (additive): the element's untransformed border-box size (`offsetWidth`, `offsetHeight`), to hold
+   * `rect` against. Each finite, ≥ 0 and within `INSPECT_RECT_MAX`. Left out for an element that has none (SVG).
+   */
+  layoutSize?: { w: number; h: number };
+  /**
+   * Phase 4 WP-C5a (additive): the element or one around it is turned, scaled, flipped, zoomed or on a motion path
+   * (a translation alone is not), so handles drawn on `rect` would drag the wrong way. Kept only when a boolean.
+   */
+  transformed?: boolean;
 };
+
+/** Phase 4 WP-C5a: background colours one report carries, the element's own first. */
+export const INSPECT_BACKDROP_MAX = 16;
+/** Phase 4 WP-C5a: the largest magnitude of a reported box's numbers, in px. */
+export const INSPECT_RECT_MAX = 1_000_000;
 
 export type FrameToPageMessage =
   | (Envelope<'ready'> & { docWidth: number; docHeight: number; title: string })
@@ -328,9 +363,21 @@ const isEditProbe = (value: unknown): value is EditProbe =>
   (value.dir === 'ltr' || value.dir === 'rtl') &&
   isRect(value.rect);
 
+/** One step of an element path: nth of `of` same-tag children, of `children` element children in all (QA C5a #1). */
+const isElementStep = (step: unknown): step is ElementTarget['steps'][number] =>
+  isRec(step) &&
+  isId(step.tag, BRIDGE_TAG_MAX) &&
+  isInt(step.nth) &&
+  isInt(step.of) &&
+  isInt(step.children) &&
+  step.nth >= 0 &&
+  step.nth < step.of &&
+  step.of <= step.children &&
+  step.children <= EDIT_PROBE_SCAN_MAX;
+
 const isElementTarget = (value: unknown): value is ElementTarget =>
   isRec(value) &&
-  isList(value.steps, ELEMENT_DEPTH_MAX, (step: unknown): step is ElementTarget['steps'][number] => isRec(step) && isId(step.tag, BRIDGE_TAG_MAX) && isInt(step.nth) && step.nth >= 0 && step.nth <= EDIT_PROBE_SCAN_MAX) &&
+  isList(value.steps, ELEMENT_DEPTH_MAX, isElementStep) &&
   (value.id === null || isId(value.id, EDIT_PROBE_ID_MAX)) &&
   isStr(value.className, ELEMENT_CLASS_MAX) &&
   isStr(value.textHead, ELEMENT_TEXT_HEAD_MAX);
@@ -359,6 +406,19 @@ const isInspectMedia = (value: unknown): value is NonNullable<InspectReport['med
   isSize(value.width) &&
   isSize(value.height);
 
+const isRectNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= INSPECT_RECT_MAX;
+
+/** A reported box: finite numbers within ±`INSPECT_RECT_MAX`, width and height not negative. The frame checks its own box with it too. */
+export const isInspectRect = (value: unknown): value is Rect =>
+  isRec(value) && isRectNumber(value.x) && isRectNumber(value.y) && isRectNumber(value.w) && isRectNumber(value.h) && value.w >= 0 && value.h >= 0;
+
+/** An untransformed size: two finite numbers from 0 to `INSPECT_RECT_MAX`. */
+export const isInspectSize = (value: unknown): value is { w: number; h: number } =>
+  isRec(value) && isRectNumber(value.w) && isRectNumber(value.h) && value.w >= 0 && value.h >= 0;
+
+/** Shape only (≤ 16 strings of ≤ 200 characters); `cleanInspectReport` keeps the ones that read as a colour. */
+const isBackdrop = (value: unknown): value is string[] => isList(value, INSPECT_BACKDROP_MAX, (entry: unknown): entry is string => isStr(entry, INSPECT_VALUE_MAX));
+
 const isInspectReport = (value: unknown): value is InspectReport =>
   isRec(value) &&
   isElementTarget(value.target) &&
@@ -368,7 +428,10 @@ const isInspectReport = (value: unknown): value is InspectReport =>
   isRec(value.layout) &&
   isStr(value.layout.parentDisplay, 40) &&
   isStr(value.layout.position, 40) &&
-  (value.media === null || isInspectMedia(value.media));
+  (value.media === null || isInspectMedia(value.media)) &&
+  (value.backdrop === undefined || isBackdrop(value.backdrop)) &&
+  (value.rect === undefined || isInspectRect(value.rect)) &&
+  (value.layoutSize === undefined || isInspectSize(value.layoutSize));
 
 /** The whole message's size, so a frame can't post a large report that passes every field cap. */
 const withinBytes = (value: Rec, max: number): boolean => {

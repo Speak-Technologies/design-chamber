@@ -28,6 +28,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { guestFramePolicy } from '@openchamber/sdk';
 import { build } from 'esbuild';
 
 import { parseSystemQuestions } from '../../../src/shared/agent/system-questions.ts';
@@ -153,9 +154,10 @@ const server = createServer((request, response) => {
   // ?frames=no-blob: the frame's own page forbids `blob:` and `data:` child frames, as the Android app's WebView does in
   // effect (issue #54): such a frame fires `load` and never runs its script. A srcdoc frame is not a `frame-src` matter.
   const noBlob = url.pathname === '/panel/index.html' && url.searchParams.get('frames') === 'no-blob';
-  response
-    .writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', ...(noBlob ? { 'content-security-policy': "frame-src 'self'" } : {}) })
-    .end(body);
+  // DC_GUEST_CSP=1: the panel's document gets the policy OpenChamber gives a guest frame, which every design frame inside inherits (plus the live proxy, which stands for the host bridge).
+  const policy = process.env.DC_GUEST_CSP === '1' && url.pathname === '/panel/index.html' ? { 'content-security-policy': guestFramePolicy(`${base}/live/`) } : {};
+  const csp = noBlob ? { 'content-security-policy': "frame-src 'self'" } : policy;
+  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', ...csp }).end(body);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -293,10 +295,28 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
     async move(x, y) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     },
+    /** Press at one point, move there in `steps`, let go: a drag the page sees as pointer events (a resize handle). */
+    async drag(x0, y0, x1, y1, { steps = 6, shift = false } = {}) {
+      const modifiers = shift ? 8 : 0;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', buttons: 1, clickCount: 1, modifiers });
+      for (let step = 1; step <= steps; step += 1) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0 + ((x1 - x0) * step) / steps, y: y0 + ((y1 - y0) * step) / steps, button: 'left', buttons: 1, modifiers });
+        await sleep(30);
+      }
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', buttons: 0, clickCount: 1, modifiers });
+      await sleep(120);
+    },
     async clickAt(x, y) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       await mouse('mousePressed', x, y);
       await mouse('mouseReleased', x, y);
+    },
+    /** A finger: a real touch start and end at one point (touch emulation is on for a coarse `device`), as a phone sends it. */
+    async tap(x, y) {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
+      await sleep(40);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     },
     async click(selector, opts = {}) {
       let r = await until(() => rect(selector, opts.nth ?? 0, opts.text ?? null), `element ${selector}${opts.text ? ` "${opts.text}"` : ''}`);
@@ -349,6 +369,8 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
     clearRoutes: () => host('window.frames[0].__dcFake.clearRoutes()'),
     /** How many requests a route has had since the page opened. */
     routeHits: (key) => host(`window.frames[0].__dcFake.routeHits(${JSON.stringify(key)})`),
+    /** The parsed body of a route's latest request (or null). */
+    routeLastBody: (key) => host(`window.frames[0].__dcFake.routeLastBody(${JSON.stringify(key)})`),
     /** A block frame's new call (or `null`), as the host sends it. */
     setBlock: (call) => host(`window.__host.setBlock(${JSON.stringify(call)})`),
     async shot(name) {

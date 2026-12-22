@@ -134,9 +134,17 @@ export type DesignStore = {
    * The user's screen-list write (Phase 2 §5.1): under the per-slug lock, refuse a missing or
    * unparseable design.json and a stamp mismatch, apply `mutate` to the raw `screens` value and
    * merge it into design.json. Throws 409 `conflict` after the 5th lost attempt (never a false
-   * success); answers the new stamp and the bytes written.
+   * success); answers the new stamp and the bytes written. `viewports` (Phase 4 sizes, AD-C7), when
+   * given, is applied to the raw `viewports` value in the same write (a list replaces it, null removes
+   * the key) and may throw to refuse; it re-runs on every attempt, like `mutate`.
    */
-  writeScreens(slug: string, expectStamp: string, mutate: (raw: JsonValue | undefined) => JsonValue[], hooks?: WriteHooks): Promise<{ stamp: string; bytes: Uint8Array }>;
+  writeScreens(
+    slug: string,
+    expectStamp: string,
+    mutate: (raw: JsonValue | undefined) => JsonValue[],
+    hooks?: WriteHooks,
+    viewports?: (raw: JsonValue | undefined) => JsonValue[] | null,
+  ): Promise<{ stamp: string; bytes: Uint8Array }>;
   /** Move comments between screens under the store lock (Phase 2 §6.2); `bytes` is the design.json mirror written, or null when it was skipped. */
   moveComments(slug: string, moves: { from: string; to: string; ids?: string[] }[], hooks?: WriteHooks): Promise<{ moved: { id: string; from: string; to: string }[]; bytes: Uint8Array | null }>;
   /** WP3 registers one hook that writes `.chamber/RULES.md`. A failing hook is logged, never undoes the create. */

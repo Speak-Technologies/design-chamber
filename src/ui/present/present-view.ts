@@ -34,6 +34,7 @@ import {
   presentNeighbours,
   presentMenuEntries,
   presentSequenceFor,
+  type PresentWalls,
   reconcileIndex,
   removedNotice,
   shownStepIndex,
@@ -53,6 +54,8 @@ export type PresentOptions = {
   onDetail: (listener: () => void) => () => void;
   /** The saved version on show when Present started (read only, no Comment), or null. */
   viewing: { id: string } | null;
+  /** Walls: the open wall and Include other walls, read on every layout; null for a page and a canvas with one wall. */
+  walls?: () => PresentWalls | null;
   /** The remembered choice (or the surface's default), already checked against the design's sizes. */
   choice: PresentChoice;
   /** The screen to start at (the wall's selected screen), or null for the first. */
@@ -100,7 +103,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   const readOnly = options.viewing !== null;
   let choice: PresentChoice = { ...options.choice };
 
-  const sequenceOf = (detail: DesignDetailResponse): PresentSequence => presentSequenceFor(detail, choice);
+  const sequenceOf = (detail: DesignDetailResponse): PresentSequence => presentSequenceFor(detail, choice, options.walls?.() ?? null);
 
   let sequence = sequenceOf(options.detail());
   if (sequence.steps.length === 0 || sequence.viewport === null) {

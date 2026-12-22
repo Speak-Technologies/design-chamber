@@ -5,15 +5,18 @@
 //     canonical form, `serializeLayout`), so someone else changed it, or it cannot be read;
 //   - wall-overruled (note): the agent put a screen on one wall, the user moved it to another;
 //   - note-edited (note): the user edited or deleted one of the agent's notes;
-//   - placed-screen-gone (note): a stored position names a screen design.json no longer lists.
+//   - placed-screen-gone (note): a stored position names a screen design.json no longer lists;
+//   - wall-full (warning, AD-C4): a wall holds more than SCREENS_PER_WALL_MAX screens, so the rest are
+//     on no wall's view. Read with or without layout.json (the agent's own walls can overfill one).
 // Screen ids are design.json's (SCREEN_ID_PATTERN by construction) or layout keys (checked by the
 // tolerant read); names and text are cut here and cleaned again by the report parser.
 
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import { LAYOUT_FILE, parseLayoutText, serializeLayout, type LayoutJson } from '../../shared/layout-json.ts';
-import { SCREEN_ID_PATTERN, WALL_NAME_MAX } from '../../shared/limits.ts';
+import { DESIGN_JSON_FILE } from '../../shared/design-json.ts';
+import { SCREEN_ID_PATTERN, SCREENS_PER_WALL_MAX, WALL_NAME_MAX } from '../../shared/limits.ts';
 import type { CheckFindingData, DesignJson } from '../../shared/types.ts';
-import { resolveWalls } from '../../shared/walls.ts';
+import { resolveWalls, type WallsResolution } from '../../shared/walls.ts';
 
 /** `note-edited` carries the note's text cut to this many characters (types.ts `CheckFindingParams.text`). */
 const NOTE_FINDING_TEXT_MAX = 80;
@@ -34,13 +37,23 @@ const screenOfKey = (key: string): string | null => {
   return screen !== undefined && SCREEN_ID_PATTERN.test(screen) ? screen : null;
 };
 
+/** One `wall-full` per overfull wall: the first screen past the cap named, how many are past it. */
+const wallFullFindings = (design: DesignJson, walls: WallsResolution): CheckFindingData[] =>
+  walls.problems.flatMap((problem): CheckFindingData[] => {
+    if (problem.code !== 'wall-full' || problem.hidden[0] === undefined) return [];
+    const name = walls.walls.find((wall) => wall.id === problem.wall)?.name ?? problem.wall;
+    return [{ code: 'wall-full', file: DESIGN_JSON_FILE, viewport: null, screen: problem.hidden[0], params: { wallTo: clip(oneLine(name), WALL_NAME_MAX), count: problem.hidden.length, max: SCREENS_PER_WALL_MAX } }];
+  });
+
 export const layoutFindings = (input: { design: DesignJson; file: LayoutFileText }): CheckFindingData[] => {
   const { design, file } = input;
-  if (design.kind !== 'canvas' || file.kind === 'absent') return [];
+  if (design.kind !== 'canvas') return [];
+  // No arrangement, or one that can't be read: the agent's walls alone (what the wall shows then).
+  if (file.kind === 'absent') return wallFullFindings(design, resolveWalls(design, null));
   const where = { file: LAYOUT_FILE, viewport: null } as const;
-  if (file.kind === 'too-large') return [{ code: 'layout-file-edited', ...where, screen: null }];
+  if (file.kind === 'too-large') return [{ code: 'layout-file-edited', ...where, screen: null }, ...wallFullFindings(design, resolveWalls(design, null))];
   const parsed = parseLayoutText(file.text);
-  if (parsed.state !== 'ok') return [{ code: 'layout-file-edited', ...where, screen: null }];
+  if (parsed.state !== 'ok') return [{ code: 'layout-file-edited', ...where, screen: null }, ...wallFullFindings(design, resolveWalls(design, null))];
 
   const findings: CheckFindingData[] = [];
   if (serializeLayout(parsed.raw) !== file.text) findings.push({ code: 'layout-file-edited', ...where, screen: null });
@@ -67,5 +80,6 @@ export const layoutFindings = (input: { design: DesignJson; file: LayoutFileText
     gone.add(screen);
     findings.push({ code: 'placed-screen-gone', ...where, screen });
   }
+  findings.push(...wallFullFindings(design, walls));
   return findings;
 };

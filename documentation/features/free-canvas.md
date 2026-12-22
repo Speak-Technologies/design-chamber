@@ -99,12 +99,13 @@ New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 `free-canvas-perf.mjs` (80 boards and 500 notes; frame times printed).
 
 ## Notes, stickies, sections and arrows
-These are drawn on the wall as part of it (they are never design frames and never run anything). On the full-screen page,
+These are drawn on the wall as part of it (they are never design frames and never run anything; link cards, below,
+are the exception). On the full-screen page,
 in Edit mode, on a canvas, they can be added and changed. The rail and a phone show them exactly as placed and change
 nothing: no Add button, no keys, no editor (the same rule as arranging boards).
 
-**Adding.** The **Add** button next to Tidy up opens a menu: note, sticky, section, arrow. The same four are on a
-right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
+**Adding.** The **Add** button next to Tidy up opens a menu: note, sticky, section, arrow (and a link card, below).
+The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
 **S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
 note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
 
@@ -140,6 +141,12 @@ is left off when the wall is zoomed out so it doesn't cover the note). The user 
 remove it; the change is stored in `layout.json` under `noteEdits` and the agent's file is never touched. From then on
 the agent's own later text or place for that note is ignored, and `design_check` says the user edited it.
 
+**Find and replace** (WP-C6) also searches the text of notes and stickies on the chosen walls (never a section title or
+a note the user deleted). Replace all writes the user's notes in place and the agent's notes as the user's edit
+(`noteEdits`), in the same version and Undo as the screens it changes; a note it would leave empty or make too long
+refuses the whole Replace. A note the agent placed with no wall counts on every wall, as it shows there. Rules:
+`documentation/features/edit-on-canvas.md`, "Links between screens and Find and replace".
+
 **Fit and the minimap** take the notes into account, so a note placed far away is not lost. A wall with no notes fits
 exactly as before.
 
@@ -150,6 +157,55 @@ Flow, from an open canvas: add a note: N (1), type (2), Ctrl or ⌘+Enter (3). D
 **Arrow** (2), click the board (3). Undo any of it: **Undo** on the notice or Ctrl or ⌘+Z (1).
 
 Screens: `test/ui/visual/scenarios/free-canvas-notes.mjs`; the 500-note timing is `free-canvas-perf.mjs`.
+
+## Link cards
+A card on a canvas that shows another design from the same designs folder. It can only point at a page or a canvas
+there. There are no web address cards.
+
+**Adding** (full-screen page, Edit mode): **Add** (or a right-click on empty wall), **Add link card…**, then pick a
+design (the search matches titles and folder names). The card lands in the middle of the view, or at the pointer, and
+is selected. A canvas holds up to 50 cards.
+
+**What it shows.** A title bar with the design's name, Page or Canvas, and **Open**. A page runs inside the card in the
+same frame boards use (`sandbox="allow-scripts"`, never `allow-same-origin`, with the frame's CSP), laid out at the
+page's first size (a 1280 wide laptop if it lists none) and scaled to fit. A link inside it goes nowhere and nothing
+it saves is kept: the only things heard from it are Ctrl+wheel and the canvas keys (zoom, Fit, Esc), in Play or an old
+version, so the canvas zooms over a card as it does over a board. It runs only while the card is at least 160 px wide on screen and
+in view, and only a few at a time (a quarter of the board budget, at least one); otherwise the card shows the design's
+picture. A canvas always shows its picture, so a card never draws a wall inside a wall: two designs that link to each
+other stop after one level. In Edit mode a press selects the card; in Play mode the page inside can be used.
+
+**Opening.** **Open** on the title bar or the toolbar, a double-click, or Enter on the card. The rail and a phone show
+cards and open them, and change nothing. Back from the design goes to the designs list.
+
+**Changing.** A card is changed like a note: drag to move, drag a corner to resize, the arrow keys, Lock, Delete or
+**Remove card**, arrows to and from it, sections, **Undo**.
+
+**When there's nothing to show** the card says why: "Loading…", "Waiting for the agent." (nothing written yet), "This
+design isn’t there any more." (with **Remove card** where the wall can be changed), "A card can only show a page or a
+canvas.", "This design didn’t load." or "Couldn’t load your designs." (both with **Try again**).
+
+**By hand.** A card is an entry under `notes` in the design's `layout.json`:
+
+```json
+{
+  "schema": "design-chamber/layout@1",
+  "notes": [
+    { "id": "link-1", "kind": "link", "wall": "main", "x": 0, "y": -700, "w": 640, "h": 480, "target": "pricing-page" }
+  ]
+}
+```
+
+`target` is the other design's folder name. `wall` is the wall's id (`main` for the first wall), and `x`, `y`, `w`, `h`
+are canvas pixels. A card whose `target` isn't a folder name is ignored with a warning. `design.json` notes can't be
+link cards. `layout.json` is Design Chamber's own file, so `design_check` warns when it isn't in the form Design
+Chamber writes.
+
+**In pictures.** The whole wall export draws each card with the design's name and its thumbnail as it stands (the
+design is never rendered or run for it): the name alone when there's no thumbnail yet, and the card's own sentence when
+the design is gone or isn't a page or canvas. The check picture draws a box that names the target's folder.
+
+Screens: `test/ui/visual/scenarios/link-cards.mjs`; rules: `test/ui/link-card-model.test.ts`.
 
 ## Where the arrangement lives
 In `layout.json` in the design folder, next to `design.json`. Only Design Chamber writes it, and it always writes
@@ -204,6 +260,46 @@ Refusals, each with its own sentence and nothing written:
   in the wall's order.
 - **Set as thumbnail**: the library card shows that board. If the screen or size is gone, or the screen isn't
   written yet, the card falls back to the default thumbnail.
+
+## Sizes (the service side, WP-C4)
+Each size change is one hand edit (op `size`): one version first, one Undo, one line in the agent's ledger. It writes
+`design.json` (the sizes and which screens show them) in one write that is refused if the screen list or the sizes
+changed since the wall drew them ("The design's sizes changed while you were working. Nothing was changed.").
+- **Add size**: a size from the presets (Phone, Tablet, Laptop, Desktop, Social post, Story, Poster A3, Slide, Letter,
+  A4) or a custom one goes on this screen only. An identical size the design already has is reused. A design that
+  never listed its sizes gets Laptop and Phone written out first. Up to 8 sizes; names are 1 to 40 characters.
+- **Change size**: when only this screen (with its flow, row or directions) uses the size it changes in place, so its
+  comments and arranged positions stay; otherwise the screen moves to a new size named like "Laptop 1440×900" and
+  the other screens keep theirs.
+- **Save as a size**: a responsive board's width becomes a fixed size of that screen, at the responsive size's height.
+- **Responsive** widths are 320 to 1,920 px and snap to the design's widths within 12 px. **Print** sizes are Letter
+  or A4, portrait or landscape, and show up to 20 pages on the board with "and N more pages".
+- **Undo** puts the sizes back exactly, and is refused once the agent changed them since.
+- **Rename size**: only the name changes (1 to 40 characters on one line). A name another size has, in any case, is
+  refused: "Another size already has that name. Choose another name."
+- **Remove size**: the size leaves the design. A screen that showed it with others keeps the others. A screen that
+  showed only it keeps its file and falls back to a size its flow, row or directions still show, else the design's
+  first size, and the notice says so ("Home now shows Laptop."). A screen that showed every size shows the rest. The
+  last size can't be removed: "A design keeps at least one size, so this one can't be removed." Undo puts the size
+  and every screen's sizes back. Comments and arranged positions on the removed size stay in the files and come back
+  with Undo.
+- Set as thumbnail is the layout edit above; a thumbnail on a removed size falls back to the default.
+
+### Sizes (what the user sees, WP-C4)
+- A board's size in its header opens the **sizes menu** (the screen's ⋯ has **Sizes…** too, for its first board; the
+  selection toolbar has **Size** for one selected board). Entries: Add size…, Change size…, Save as a size… (responsive
+  only), Rename size…, Remove size, Set as thumbnail. A refusal is said where the user is looking: under the field of
+  the dialog (which keeps what was typed) or in a notice. The service's sentences are shown as written.
+- The rail and a phone use a full sheet for the pickers; the page uses a dialog. A phone and the rail have no width
+  handle: they can still add, change, rename and remove sizes.
+- **Width handle** on a responsive board: a slider (`role="slider"`, 320 to 1,920) with a live "1,148 wide" readout,
+  the same 12 px snap as the service. The width leaves as a `layout` edit (reason `resize`) so it is one Undo step
+  with the rest of the arrangement. Its grip straddles the board's edge, and a press anywhere on it (over the board too) drags the width,
+  never the board. While a mouse or pen button is held on the wall, no hover outline or tag shows over the boards.
+- **Print page strip**: the frame reports its document height; the strip counts pages from it (20 shown, then "and N
+  more pages") and **Show all pages** sets the board's height to all of them through the same `layout` edit.
+- The dialogs and the strip never touch the design's files from the page: every change is a `size` or `layout` edit
+  through the service client.
 
 ## What the agent is told
 - `design_read` (and `dc read`) lists the walls with their screen counts, how many boards the user placed, the

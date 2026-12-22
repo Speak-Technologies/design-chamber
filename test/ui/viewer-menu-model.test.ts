@@ -244,3 +244,9 @@ describe('the data page menu', () => {
     assert.deepEqual(ids(withoutComputerOnly(entries)), ['sources']);
   });
 });
+
+test('the Layers drawer is in the phone menu only when the view asks for it (its toolbar rows have no room for a button)', () => {
+  assert.deepEqual(shape({ compact: true, phone: true, layers: true }), ['chat', 'references', 'layers', '-', 'add-to-folder', 'rename', '-', 'delete']);
+  assert.equal(shape({ compact: true, phone: true }).includes('layers'), false);
+  assert.equal(shape({ compact: false, layers: true }).includes('layers'), false);
+});

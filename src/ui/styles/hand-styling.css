@@ -1,0 +1,526 @@
+/* ===== Phase 4 C-5a: the Properties panel (hand styling) =====
+   In the view's drawer: the dock on the page (beside the wall), the rail's sheet (a bottom sheet when the rail is tall
+   enough, the wall live above it). Host tokens only; the sizes copy the Tweaks panel's (its nearest sibling). */
+
+.dc-sheet[data-variant] .dc-sheet-body.dc-props-body {
+  gap: var(--dc-s3);
+  padding: var(--dc-s2) var(--dc-s4) var(--dc-s4);
+  scrollbar-width: thin;
+}
+.dc-props-body > * {
+  flex: none;
+}
+.dc-sheet-foot.dc-props-foot {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: var(--dc-s2);
+}
+.dc-sheet[data-variant='bottom'] .dc-sheet-foot.dc-props-foot {
+  padding: var(--dc-s2) var(--dc-s4) var(--dc-s3);
+}
+.dc-props-foot .dc-sheet-foot-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dc-s2);
+}
+.dc-props-foot .dc-sheet-foot-row > [hidden] {
+  display: none;
+}
+
+/* The part's name and where it is. */
+.dc-props-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dc-props-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-props-where {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-props-state:empty,
+.dc-props-state[hidden] {
+  display: none;
+}
+
+/* Loading: the shape of the fields to come. */
+.dc-props-skels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--dc-s2);
+  margin-top: var(--dc-s3);
+}
+.dc-props-skel {
+  height: 28px;
+  border-radius: var(--dc-r);
+  background: var(--oc-muted-surface, var(--oc-hover));
+}
+.dc-props-skel[data-wide='true'] {
+  grid-column: 1 / -1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dc-props-skel {
+    animation: dc-props-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes dc-props-pulse {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A group: a summary line that opens and closes, then its fields two to a row. */
+.dc-props-groups {
+  display: flex;
+  flex-direction: column;
+}
+.dc-prop-group {
+  border-top: 1px solid var(--dc-hair);
+}
+.dc-prop-group:first-child {
+  border-top: 0;
+}
+.dc-prop-group[hidden] {
+  display: none;
+}
+.dc-prop-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-height: 32px;
+  padding: var(--dc-s1) 0;
+  border-radius: var(--dc-r);
+  color: var(--oc-fg);
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  list-style: none;
+  user-select: none;
+}
+.dc-prop-summary::-webkit-details-marker {
+  display: none;
+}
+.dc-prop-summary svg {
+  flex: none;
+  color: var(--oc-muted);
+  transform: rotate(-90deg);
+}
+.dc-prop-group[open] > .dc-prop-summary svg {
+  transform: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dc-prop-summary svg {
+    transition: transform 0.15s ease;
+  }
+}
+.dc-prop-summary:hover {
+  color: var(--oc-fg);
+  background: var(--oc-hover);
+}
+.dc-prop-summary:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+
+.dc-prop-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--dc-s2) var(--dc-s3);
+  padding: var(--dc-s1) 0 var(--dc-s3);
+}
+.dc-prop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-prop[data-wide='true'] {
+  grid-column: 1 / -1;
+}
+.dc-prop[hidden] {
+  display: none;
+}
+.dc-prop-label {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-prop[data-changed='true'] .dc-prop-label {
+  color: var(--oc-fg);
+  font-weight: 500;
+}
+/* Set on this part (its own style): a small filled dot, with the words for a screen reader and as a tooltip. */
+.dc-prop-own {
+  display: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--oc-primary);
+}
+.dc-prop[data-origin='own'] .dc-prop-own {
+  display: inline-block;
+}
+.dc-prop-input.oc-sdk-input {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  font-family: var(--oc-mono);
+  font-size: 0.75rem;
+}
+.dc-prop-input.oc-sdk-input:disabled {
+  opacity: 0.6;
+}
+.dc-prop[data-invalid='true'] .dc-prop-input.oc-sdk-input,
+.dc-prop[data-invalid='true'] .dc-prop-select button {
+  border-color: var(--oc-error);
+}
+.dc-prop-select,
+.dc-prop-select > * {
+  min-width: 0;
+  width: 100%;
+}
+.dc-prop-select button {
+  font-family: var(--oc-mono);
+  font-size: 0.75rem;
+}
+.dc-prop-colour {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-prop-colour .dc-prop-input {
+  flex: 1;
+}
+.dc-prop-swatch {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  /* A checkerboard from the theme's own colours: it shows through a clear or see-through colour. */
+  background-color: var(--oc-bg);
+  background-image: conic-gradient(var(--oc-hover) 25%, transparent 0 50%, var(--oc-hover) 0 75%, transparent 0);
+  background-size: 8px 8px;
+}
+.dc-prop-swatch-fill {
+  position: absolute;
+  inset: 0;
+}
+/* A colour the panel can't draw (a var(), a typo): a diagonal line, the picker off. */
+.dc-prop-swatch-fill[data-unknown='true'] {
+  background: linear-gradient(to top right, transparent calc(50% - 1px), var(--oc-muted) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
+}
+.dc-prop-picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.dc-prop-picker:disabled {
+  cursor: default;
+}
+.dc-prop-swatch:has(.dc-prop-picker:focus-visible) {
+  box-shadow: var(--dc-ring);
+}
+.dc-prop-swatch:has(.dc-prop-picker:disabled) {
+  opacity: 0.6;
+}
+.dc-prop-error,
+.dc-prop-note {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.dc-prop-error {
+  color: var(--dc-error-text);
+}
+.dc-prop-note {
+  color: var(--oc-muted);
+}
+.dc-prop-error[hidden],
+.dc-prop-note[hidden] {
+  display: none;
+}
+
+/* Flip, and Arrange's moves with Delete set apart at the end. */
+.dc-prop-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s2);
+  padding: 0 0 var(--dc-s3);
+}
+.dc-prop-arrange .dc-prop-spacer {
+  flex: 1;
+}
+.dc-prop-buttons [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The styles that apply: read only, as code. */
+.dc-prop-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: 0 0 var(--dc-s3);
+}
+.dc-prop-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-prop-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dc-prop-selector {
+  overflow-wrap: anywhere;
+  color: var(--oc-fg);
+  font-family: var(--oc-mono);
+  font-size: 0.75rem;
+}
+.dc-prop-where {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+
+/* The foot's one note. */
+.dc-props-note {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-props-note[hidden] {
+  display: none;
+}
+.dc-props-note[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+.dc-props-note[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+
+/* A field with its token list: the field, then the token button. */
+.dc-prop-with-tokens {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-prop-with-tokens > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.dc-prop-tokens {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-surface);
+}
+.dc-prop-tokens[hidden] {
+  display: none;
+}
+.dc-prop-tokens-from {
+  margin: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-prop-token {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+}
+.dc-prop-token:hover {
+  background: var(--oc-hover);
+}
+.dc-prop-token:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-prop-swatch[data-size='small'] {
+  width: 16px;
+  height: 16px;
+}
+.dc-prop-token-name {
+  font-family: var(--oc-mono);
+}
+.dc-prop-token-value {
+  overflow: hidden;
+  margin-inline-start: auto;
+  color: var(--oc-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-prop-same {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-prop-same[hidden] {
+  display: none;
+}
+/* Contrast in words; the tone only repeats what the words say. */
+.dc-prop-contrast {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.dc-prop-contrast[hidden] {
+  display: none;
+}
+.dc-prop-contrast[data-tone='good'] {
+  color: var(--dc-success-text);
+}
+.dc-prop-contrast[data-tone='poor'] {
+  color: var(--dc-warning-text);
+}
+.dc-prop-look {
+  padding: var(--dc-s2) 0 0;
+}
+
+/* The resize handles around the part (host DOM, frame px like the selection ring; sized against the camera's zoom). */
+.dc-resize {
+  position: absolute;
+  pointer-events: none;
+  outline: calc(1px * var(--dc-inv, 1)) solid var(--oc-primary);
+}
+.dc-resize[hidden] {
+  display: none;
+}
+.dc-resize-handle {
+  position: absolute;
+  width: calc(9px * var(--dc-inv, 1));
+  height: calc(9px * var(--dc-inv, 1));
+  margin: calc(-4.5px * var(--dc-inv, 1)) 0 0 calc(-4.5px * var(--dc-inv, 1));
+  border: calc(1.5px * var(--dc-inv, 1)) solid var(--oc-primary);
+  border-radius: calc(2px * var(--dc-inv, 1));
+  background: var(--oc-bg);
+  pointer-events: auto;
+  touch-action: none;
+}
+.dc-resize-handle[hidden] {
+  display: none;
+}
+.dc-resize-handle[data-handle='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.dc-resize-handle[data-handle='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.dc-resize-handle[data-handle='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.dc-resize-handle[data-handle='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.dc-resize-handle[data-handle='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.dc-resize-handle[data-handle='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.dc-resize-handle[data-handle='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.dc-resize-handle[data-handle='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.dc-resize-handle:hover,
+.dc-resize[data-dragging] .dc-resize-handle {
+  background: var(--oc-primary);
+}
+/* A finger needs a bigger target: the drawn square stays small, the area it answers in grows. */
+[data-dc-pointer='coarse'] .dc-resize-handle {
+  width: calc(var(--dc-touch) * var(--dc-inv, 1));
+  height: calc(var(--dc-touch) * var(--dc-inv, 1));
+  margin: calc(var(--dc-touch) * -0.5 * var(--dc-inv, 1)) 0 0 calc(var(--dc-touch) * -0.5 * var(--dc-inv, 1));
+  border-color: transparent;
+  background: radial-gradient(circle, var(--oc-primary) 0 calc(5px * var(--dc-inv, 1)), transparent calc(5.5px * var(--dc-inv, 1)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dc-resize-handle {
+    transition: background-color 120ms ease;
+  }
+}
+
+/* Touch: every control 44 px high. */
+[data-dc-pointer='coarse'] .dc-prop-input.oc-sdk-input,
+[data-dc-pointer='coarse'] .dc-prop-select button,
+[data-dc-pointer='coarse'] .dc-prop-swatch,
+[data-dc-pointer='coarse'] .dc-prop-summary,
+[data-dc-pointer='coarse'] .dc-prop-token {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-prop-swatch {
+  width: var(--dc-touch);
+}
+/* ===== end hand styling ===== */
+
+/* ===== The selection toolbar under a finger (browser pass round 1) =====
+   One row always: a label never breaks inside its button, and when the labels don't fit the toolbar shows icons
+   (selection-toolbar.ts `fit`, measured), each a 44 px square under a finger. The labels stay as names and tooltips. */
+.dc-seltoolbar .oc-sdk-btn {
+  flex: none;
+  white-space: nowrap;
+}
+[data-dc-pointer='coarse'] .dc-seltoolbar[data-labels='false'] .oc-sdk-btn {
+  width: var(--dc-touch);
+}
+/* A refused Edit text stays a target (the kit lets presses through anything aria-disabled): a press or a tap lands on it
+   and does nothing, its tooltip says why, and it never lets the press reach the part under the toolbar. */
+.dc-seltoolbar .oc-sdk-btn[aria-disabled='true'] {
+  pointer-events: auto;
+}
+/* The comment card compact beside the toolbar on any narrow wall, not just the phone's (popover-layer.ts): the heading and
+   quote go, the text box is two lines, the buttons stay. The same values as the phone's in styles.css. */
+.dc-pop[data-tight] :is(.dc-pop-snippet, .dc-pop-note),
+.dc-composer[data-tight] .dc-pop-head {
+  display: none;
+}
+.dc-pop[data-tight] .dc-textarea {
+  height: calc(var(--dc-s4) * 2 + var(--dc-s3));
+  min-height: 0;
+}
+.dc-pop[data-tight] {
+  gap: var(--dc-s1);
+  padding: var(--dc-s2);
+}
+
+/* Forced colours drop the kit's inset-shadow edge on a text field, so Font, Size, Colour and Fill had none while the lists
+   and buttons beside them keep the system's button border: the fields get the same. */
+@media (forced-colors: active) {
+  .dc-prop-input.oc-sdk-input {
+    border: 1px solid ButtonBorder;
+  }
+}

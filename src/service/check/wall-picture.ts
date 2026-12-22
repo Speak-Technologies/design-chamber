@@ -38,6 +38,8 @@ export type { Box };
 
 /** The picture's file name in the run folder. It cannot collide with an artboard stem (those carry `@`). */
 export const WALL_PICTURE_FILE = 'wall.png';
+/** One wall's picture when the check was asked for that wall (`dc check --wall <id>`, AD-C4). The id is a wall id (SCREEN_ID_PATTERN). */
+export const wallPictureFileOf = (wallId: string): string => `wall-${wallId}.png`;
 /** A 1280px laptop is 384px wide at most; the picture never draws a board larger than this fraction. */
 export const WALL_PICTURE_SCALE_MAX = 0.3;
 export const WALL_PICTURE_SCALE_MIN = 0.01;
@@ -216,7 +218,8 @@ const firstLine = (text: string): string => (text.split(/\r?\n/).find((line) => 
  * The arranged wall (Phase 4 AD-C2): every board, header and note at its placed box, the whole wall
  * scaled as one (so the picture is what the user arranged), within the same caps and scale range as
  * `planWallPicture`. Each board's frame sits below its label strip; the label band is drawn at fixed
- * picture px above the frame, over the boards, so it reads at any scale. Arrows are not drawn.
+ * picture px above the frame, over the boards, so it reads at any scale. A link card is a box naming its
+ * target. Arrows are not drawn.
  */
 export const planArrangedWallPicture = (input: {
   placed: PlacedWall;
@@ -236,9 +239,14 @@ export const planArrangedWallPicture = (input: {
     });
     const underlay: PictureItem[] = [];
     const boards: PictureItem[] = [];
+    const cards: PictureItem[] = [];
     const overlay: PictureItem[] = [];
     for (const note of placed.placement.notes) {
-      if (note.kind === 'link') continue;
+      // A link card lies over the boards, as on the wall; the check reads no other design, so it names the target.
+      if (note.kind === 'link') {
+        cards.push({ kind: 'note', box: to(note.box), prefix: 'LINK · ', name: note.target, suffix: '', fallback: 'CARD' });
+        continue;
+      }
       underlay.push({ kind: 'note', box: to(note.box), prefix: '', name: firstLine(note.text), suffix: '', fallback: note.kind.toUpperCase() });
     }
     for (const head of placed.heads) overlay.push({ kind: 'head', box: { ...to(head.box), height: BAND }, prefix: '', name: head.name, suffix: ` · ${head.detail.toUpperCase()}`, fallback: head.rowId });
@@ -251,7 +259,7 @@ export const planArrangedWallPicture = (input: {
     return {
       width: 2 * MARGIN + Math.max(1, Math.round(bounds.width * scale)),
       height: 2 * MARGIN + BAND + Math.max(1, Math.round(bounds.height * scale)),
-      items: [...underlay, ...boards, ...overlay],
+      items: [...underlay, ...boards, ...cards, ...overlay],
     };
   };
   return fitPicture(at);

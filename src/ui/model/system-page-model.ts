@@ -3,6 +3,7 @@
 // Pure: no DOM, no host, no store.
 
 import { AREA_OF_SECTION, SYSTEM_AREAS, SYSTEM_SECTIONS } from '../../shared/system-json.ts';
+import { componentsCountText } from './component-groups-model.ts';
 import { BOARD_ENTRY_PATTERN, entryKeyOf, parseEntryKey, sectionOfEntry } from '../../shared/system-board.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import type { ColourGroup, ColourPairUse, ReviewState, SystemArea, SystemDepth, SystemDetail, SystemScreen, SystemScreenKind, SystemSection, SystemToken, SystemTopicId, Viewport } from '../../shared/types.ts';
@@ -77,7 +78,7 @@ export const sectionCount = (detail: SystemDetail, section: SystemSection): numb
     case 'brand':
       return detail.brand.length + detail.logos.length;
     case 'assets':
-      return (detail.icons?.length ?? 0) + detail.fonts.length + detail.sourceFiles.length;
+      return (detail.icons?.length ?? 0) + detail.fonts.length + detail.sourceFiles.length + (detail.assetGroups ?? []).reduce((sum, group) => sum + group.items.length, 0);
     default:
       return tokensOf(detail, section).length;
   }
@@ -89,6 +90,7 @@ export const countText = (detail: SystemDetail, section: SystemSection): string 
   if (section === 'overview') return plural(detail.notes.length + (detail.overview?.text ? 1 : 0), 'note');
   if (section === 'typography') return plural(count, 'style');
   if (section === 'assets') return assetsCountText(detail);
+  if (section === 'components') return componentsCountText(detail.components.length, detail.componentGroups);
   if (section === 'motion') return motionCountText(tokensOf(detail, 'motion'));
   const noun = COUNT_NOUN[section] ?? ['entry', 'entries'];
   return count === 1 ? `1 ${noun[0]}` : `${count} ${noun[1] ?? `${noun[0]}s`}`;
@@ -454,8 +456,8 @@ export const railHint = (detail: Pick<SystemDetail, 'home' | 'name'>, phone = fa
   detail.home.kind === 'repo'
     ? `${detail.name} lives in ${detail.home.label}. Change the values there, or ask the agent here.`
     : phone
-      ? 'To edit values, open Design Chamber on your computer.'
-      : 'To edit values, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.';
+      ? 'To edit values, groups and files, open Design Chamber on your computer.'
+      : 'To edit values, groups and files, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.';
 
 /**
  * The pointer over the board as the board's own variable (`BOARD_POINTER_VAR` in the board document): frame px, whole, "x y".

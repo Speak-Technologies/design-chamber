@@ -184,6 +184,10 @@ const folderRequestWarning = (unknown: readonly string[]): DesignWarning => {
 export const screensStampOf = (raw: JsonObject): string =>
   createHash('sha256').update(JSON.stringify(raw.screens ?? null), 'utf8').digest('hex');
 
+/** The hash of the RAW `viewports` value (Phase 4 sizes, AD-C7): what a size edit read and what its undo guards. */
+export const viewportsShaOf = (value: JsonValue | undefined): string =>
+  createHash('sha256').update(JSON.stringify(value ?? null), 'utf8').digest('hex');
+
 /**
  * design.json writes retried (with a growing pause) after an agent write or a Windows file lock.
  * Then the background mirror is left to reconcile; a user's screen write answers 409 (Phase 2 §5.1).
@@ -892,7 +896,7 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     // screen action, through the same merge as the mirror (comments, kind and every service
     // field re-merged from state.json, so a screen write never drops a comment). state.json is
     // written only when a provisional design.json is being adopted on this read (P2).
-    async writeScreens(slug, expectStamp, mutate, writeHooks) {
+    async writeScreens(slug, expectStamp, mutate, writeHooks, viewports) {
       const nowIso = now().toISOString();
       return withLock(slug, async () => {
         const disk = await readInternal(slug);
@@ -913,7 +917,7 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
             if (text === null) throw new ApiError('invalid', NO_DESIGN_JSON_MESSAGE);
             if (raw === null) throw new ApiError('invalid', DESIGN_JSON_UNREADABLE_MESSAGE);
             if (screensStampOf(raw) !== expectStamp) throw new ApiError('stale', SCREEN_LIST_STALE_MESSAGE);
-            const merged = mergeServiceFields(raw, state, { screens: mutate(raw.screens), updated: nowIso });
+            const merged = mergeServiceFields(raw, state, { screens: mutate(raw.screens), updated: nowIso, ...(viewports !== undefined ? { viewports: viewports(raw.viewports) } : {}) });
             last.stamp = screensStampOf(merged);
             return serializeJson(merged);
           },

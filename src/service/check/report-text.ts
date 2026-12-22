@@ -65,7 +65,8 @@ import { dataDetail } from '../data/check-adapter.ts';
 export type CliCommand =
   | { kind: 'help' }
   | { kind: 'version' }
-  | { kind: 'check'; root: string | null; target: string; screens: string[]; staticOnly: boolean; json: boolean; fromScreen: string | null }
+  /** `wall` (AD-C4): check only the screens that wall shows and save its picture as wall-<id>.png; null for every screen. */
+  | { kind: 'check'; root: string | null; target: string; screens: string[]; staticOnly: boolean; json: boolean; fromScreen: string | null; wall: string | null }
   /**
    * `dc check --system <id>`: a design system, drawn at two widths (and the dark pass) unless `--static`.
    * `area` and `scheme` are null when not given (system-builder-depth D8). `screens` (T12b) names system
@@ -87,7 +88,7 @@ const AREA_VALUES: readonly SystemArea[] = ['foundations', 'components', 'patter
 const SCHEME_VALUES: readonly CheckScheme[] = ['light', 'dark', 'both'];
 
 export const USAGE = [
-  'Usage: dc [--root <designs folder>] check <design folder name | path> [--screen <id>]... [--from-screen <id>] [--static] [--json]',
+  'Usage: dc [--root <designs folder>] check <design folder name | path> [--wall <id>] [--screen <id>]... [--from-screen <id>] [--static] [--json]',
   '       dc [--root <designs folder>] check --system <design system id> [--area <area> | --screen <id>...] [--scheme <scheme>] [--static] [--json]',
   '       dc [--root <designs folder>] look <design> [<what>]... [--size <viewport id>] [--width <px>] [--from <px>]',
   '                                         [--element <css selector>] [--frames <ms,ms,...>] [--scheme light|dark] [--json]',
@@ -112,12 +113,13 @@ export const USAGE = [
   '         page holds (the first page without --page). The one action that writes. Exit 0: added. Exit 2: nothing written.',
   'look     Picture one screen, row, flow, the wall, a system area or entry, or an element, at a size you can read.',
   '         Saves PNGs under <design>/.chamber/look/<run>/ and prints one line per picture. Never changes check.json.',
-  '         Targets: page, <screen id>, row:<name>, flow:<name>, wall, open (what the user has open now);',
+  '         Targets: page, <screen id>, row:<name>, flow:<name>, wall (the first wall), wall:<id>, open (what the user has open now);',
   '         with --system: foundations, components, patterns, brand, <area>/<entry id>, screen:<id>.',
   '         A whiteboard: page:<id>, section:<id>, item:<id>, items:<id>,<id>, region:<page id>:<x>,<y>,<w>,<h> (and --scheme).',
   '         A data page: dashboard (the default), story, step:<n>, part:<id>, at --width 1400, 400 or 390 (and --scheme).',
   '         Exit 0: at least one picture saved. Exit 2: none (the sentence says why).',
   '--screen   Check only this screen (canvas designs, or a design system\'s screens: then the board is skipped). Repeat for several.',
+  '--wall     Check only the screens on this wall of a canvas, and save its picture as wall-<id>.png.',
   '--from-screen  Check the next 24 artboards of a large canvas, starting at this screen in wall order.',
   '--static   Check the files only: no browser, nothing written. Applies to designs and systems.',
   '--system   Check a design system in <designs folder>/_systems/ instead of a design: draw its board at two widths,',
@@ -130,7 +132,7 @@ export const USAGE = [
 ].join('\n');
 
 /** Options followed by a value (`--root x`); the `--name=value` form is one word. */
-const VALUE_OPTIONS: readonly string[] = ['--root', '--system', '--screen', '--from-screen', '--area', '--scheme', '--size', '--width', '--from', '--element', '--frames', '--page', '--section', '--item'];
+const VALUE_OPTIONS: readonly string[] = ['--root', '--system', '--screen', '--wall', '--from-screen', '--area', '--scheme', '--size', '--width', '--from', '--element', '--frames', '--page', '--section', '--item'];
 
 /** The verb: the first word that is not an option or an option's value. */
 const verbOf = (argv: readonly string[]): string | null => {
@@ -158,6 +160,7 @@ export const parseArgs = (argv: readonly string[]): CliCommand => {
   if (verbOf(argv) === 'board' && !asksHelp) return parseBoardArgs(argv);
   let root: string | null = null;
   let fromScreen: string | null = null;
+  let wall: string | null = null;
   let target: string | null = null;
   let verb: string | null = null;
   const screens: string[] = [];
@@ -191,6 +194,11 @@ export const parseArgs = (argv: readonly string[]): CliCommand => {
       const value = takeValue('--from-screen');
       if (value === null || !SCREEN_ID_PATTERN.test(value)) return { kind: 'error', message: '--from-screen needs a screen id such as cart.' };
       fromScreen = value;
+    } else if (arg === '--wall' || arg.startsWith('--wall=')) {
+      if (wall !== null) return { kind: 'error', message: 'Give --wall only once.' };
+      const value = takeValue('--wall');
+      if (value === null || !SCREEN_ID_PATTERN.test(value)) return { kind: 'error', message: '--wall needs a wall id such as main.' };
+      wall = value;
     } else if (arg === '--system' || arg.startsWith('--system=')) {
       if (system !== null) return { kind: 'error', message: 'Give --system only once.' };
       const value = takeValue('--system');
@@ -218,6 +226,7 @@ export const parseArgs = (argv: readonly string[]): CliCommand => {
   if (system !== null) {
     if (target !== null) return { kind: 'error', message: 'Check a design or a design system, not both.' };
     if (fromScreen !== null) return { kind: 'error', message: '--from-screen is for a canvas. A design system checks its screens with --screen.' };
+    if (wall !== null) return { kind: 'error', message: '--wall is for a canvas. A design system has no walls.' };
     // System screens (system-builder-depth T12b): ids as system.json writes them; not with --area or --static.
     if (screens.length > 0) {
       if (!screens.every((screen) => SYSTEM_ENTRY_ID_PATTERN.test(screen))) return { kind: 'error', message: '--screen needs a screen id from system.json screens, such as home.' };
@@ -230,7 +239,8 @@ export const parseArgs = (argv: readonly string[]): CliCommand => {
   if (target === null) return { kind: 'error', message: 'Say which design to check: dc check <design folder name>.' };
   if (fromScreen !== null && staticOnly) return { kind: 'error', message: '--from-screen draws screens; leave out --static, or leave out --from-screen to check the files only.' };
   if (fromScreen !== null && screens.length > 0) return { kind: 'error', message: 'Use --screen or --from-screen, not both.' };
-  return { kind: 'check', root, target, screens, staticOnly, json, fromScreen };
+  if (wall !== null && staticOnly) return { kind: 'error', message: '--wall draws a wall; leave out --static, or leave out --wall to check the files only.' };
+  return { kind: 'check', root, target, screens, staticOnly, json, fromScreen, wall };
 };
 
 /** `dc look` (playbook C.3): every value checked by the look's own grammar (look/targets.ts) before anything runs. */
@@ -467,15 +477,18 @@ export type TextInput = {
   pngs: readonly string[];
   /** Absolute `check.json`, or `null` when nothing was written. */
   reportPath: string | null;
-  /** The wall picture (canvas render runs): its absolute path and whether its labels are small. */
-  wall?: { path: string; small: boolean } | null;
-  /** Artboards left for another run, and the screen the next batch starts at (`--from-screen`). */
-  batch?: { drawn: number; total: number; next: string } | null;
+  /**
+   * The wall picture (canvas render runs): its absolute path and whether its labels are small; on a canvas
+   * with several walls (AD-C4) the pictured wall's name and the other walls' ids.
+   */
+  wall?: { path: string; small: boolean; name?: string; others?: readonly string[] } | null;
+  /** Artboards left for another run, the screen the next batch starts at (`--from-screen`) and the wall checked (`--wall`). */
+  batch?: { drawn: number; total: number; next: string; wall?: string } | null;
 };
 
-/** "24 of 60 artboards drawn. Next: dc check shop --from-screen cart" */
-export const nextBatchLine = (slug: string, batch: { drawn: number; total: number; next: string }): string =>
-  `${batch.drawn} of ${batch.total} artboards drawn. Next: dc check ${slug} --from-screen ${batch.next}`;
+/** "24 of 60 artboards drawn. Next: dc check shop --from-screen cart" (with `--wall <id>` when one wall was checked) */
+export const nextBatchLine = (slug: string, batch: { drawn: number; total: number; next: string; wall?: string }): string =>
+  `${batch.drawn} of ${batch.total} artboards drawn. Next: dc check ${slug}${batch.wall === undefined ? '' : ` --wall ${batch.wall}`} --from-screen ${batch.next}`;
 
 /** The text the CLI prints. At most `CHECK_TEXT_SHOWN` findings; the rest are in `check.json`. */
 export const formatCheckText = (input: TextInput): string => {
@@ -499,8 +512,10 @@ export const formatCheckText = (input: TextInput): string => {
     const wall = input.wall ?? null;
     if (wall !== null) {
       lines.push(`Wall: ${wall.path}`);
-      lines.push('  The whole canvas as the user sees it. Check that options sit side by side in rows and flows read left to right.');
+      const what = wall.name === undefined ? 'The whole canvas' : `The wall "${cleanDetail(wall.name, 40)}"`;
+      lines.push(`  ${what} as the user sees it. Check that options sit side by side in rows and flows read left to right.`);
       if (wall.small) lines.push('  The wall is large, so labels are small in the wall picture.');
+      if (wall.others !== undefined && wall.others.length > 0) lines.push(`  Other walls: ${wall.others.join(', ')}. Check one with dc check ${report.slug} --wall <id>.`);
     }
     const rendered = render.artboards.filter((artboard) => artboard.pngs.length > 0);
     if (rendered.length === 0) {

@@ -22,6 +22,7 @@ import {
   VIEWPORT_ID_PATTERN,
 } from '../../shared/limits.ts';
 import { pickViewport } from '../../shared/wall-rows.ts';
+import { resolveWalls, type WallsResolution } from '../../shared/walls.ts';
 import type { DesignJson, Screen, SystemArea, Viewport } from '../../shared/types.ts';
 
 // ---- the words ----
@@ -30,7 +31,7 @@ export const LOOK_TOO_MANY_TARGETS = `Look at up to ${LOOK_TARGETS_MAX} targets 
 export const LOOK_TOO_MANY_PICTURES = `Showing ${LOOK_PICTURES_MAX} pictures; ask for fewer targets or use --from.`;
 export const LOOK_INVALID_SELECTOR = "That isn't a CSS selector the browser accepts.";
 export const LOOK_MID_WRITE = "design.json can't be read right now (it may be mid-write). Try again.";
-export const LOOK_ONE_WALL = 'This build has one wall per canvas: look at wall.';
+export const LOOK_WALL_ID_SENTENCE = 'wall: needs a wall id, such as wall:main.';
 export const LOOK_OPTIONS_FOR_VIEWS = '--size, --width, --from, --element and --frames work on a page or a screen. A row, a flow and the wall are drawn as the wall shows them.';
 export const LOOK_SYSTEM_OPTIONS = '--system takes only --width wide or narrow and --scheme light or dark.';
 export const LOOK_SYSTEM_NEEDS_TARGET = 'Say what to look at: foundations, components, patterns or brand, <area>/<entry id>, or screen:<id>.';
@@ -123,7 +124,7 @@ export type DesignWhat =
   | { kind: 'page' }
   | { kind: 'screen'; id: string }
   | { kind: 'mark'; mark: 'row' | 'flow'; name: string }
-  | { kind: 'wall' }
+  | { kind: 'wall'; id?: string }
   | { kind: 'open' }
   /** A whiteboard target (`page:<id>`, `section:<id>`, `item:<id>`, `items:<id>,<id>`, `region:<page id>:<x>,<y>,<w>,<h>`). */
   | { kind: 'board'; what: BoardWhat }
@@ -247,18 +248,22 @@ export const SYSTEM_LOOK_AREAS: readonly SystemArea[] = Object.freeze(['foundati
 
 export type SystemWhat = { kind: 'area'; area: SystemArea } | { kind: 'entry'; area: SystemArea; id: string } | { kind: 'screen'; id: string };
 
-const notATarget = (text: string): string => `${quoted(text)} isn't a look target. Use a screen id, row:<name>, flow:<name>, wall, page or open.`;
+const notATarget = (text: string): string => `${quoted(text)} isn't a look target. Use a screen id, row:<name>, flow:<name>, wall, wall:<id>, page or open.`;
 const notASystemTarget = (text: string): string => `${quoted(text)} isn't a look target for a design system. Use foundations, components, patterns or brand, <area>/<entry id>, or screen:<id>.`;
 
 /**
- * One design target. `wall` and `open` are words of the grammar; a screen with one of those ids is reached
- * with `screen:<id>`. `page` is a word on a page and a screen id on a canvas (the resolver decides).
+ * One design target. `wall` (the first wall), `wall:<id>` (AD-C4, one wall) and `open` are words of the
+ * grammar; a screen with one of those ids is reached with `screen:<id>`. `page` is a word on a page and a
+ * screen id on a canvas (the resolver decides).
  */
 export const parseDesignWhat = (text: string): DesignWhat | { error: string } => {
   if (text === 'wall') return { kind: 'wall' };
   if (text === 'open') return { kind: 'open' };
   if (text === 'page') return { kind: 'page' };
-  if (text.startsWith('wall:')) return { error: LOOK_ONE_WALL };
+  if (text.startsWith('wall:')) {
+    const id = text.slice('wall:'.length);
+    return SCREEN_ID_PATTERN.test(id) ? { kind: 'wall', id } : { error: LOOK_WALL_ID_SENTENCE };
+  }
   if (BOARD_WORD.test(text)) {
     const board = parseBoardWhat(text);
     return 'error' in board ? board : { kind: 'board', what: board };
@@ -357,7 +362,8 @@ export type RowJob = {
   members: { id: string; title: string; file: string }[];
 };
 
-export type WallJob = { kind: 'wall' };
+/** A wall as the user sees it: `id` absent is the first wall (`wall`), present is `wall:<id>`. */
+export type WallJob = { kind: 'wall'; id?: string };
 
 export type LookJob = ViewJob | RowJob | WallJob;
 
@@ -376,8 +382,9 @@ const usesViewOptions = (options: LookOptions): boolean =>
  * The views for one design: each target resolved against the parsed design.json, `--size` and `--width`
  * applied, repeats dropped. Any unknown target or size refuses the whole call with one sentence, before
  * anything is drawn. `targets` empty means the default: `page` for a page, `wall` for a canvas.
+ * `walls` is the canvas's walls with the user's arrangement (the agent's alone when not given).
  */
-export const planDesignLook = (input: { slug: string; design: DesignJson; targets: readonly DesignWhat[]; options: LookOptions; open: OpenHint | null }): DesignLookPlan => {
+export const planDesignLook = (input: { slug: string; design: DesignJson; targets: readonly DesignWhat[]; options: LookOptions; open: OpenHint | null; walls?: WallsResolution }): DesignLookPlan => {
   const { design, options } = input;
   const isPage = design.kind === 'page';
   const targets: DesignWhat[] = input.targets.length === 0 ? [isPage ? { kind: 'page' } : { kind: 'wall' }] : [...input.targets];
@@ -431,10 +438,21 @@ export const planDesignLook = (input: { slug: string; design: DesignJson; target
       case 'screen':
         refusal = isPage ? `${quoted(what.id)} isn't a look target for a page. Use page or open.` : addScreen(what.id, null);
         break;
-      case 'wall':
-        if (isPage) refusal = 'A page has no wall. Use page or open.';
-        else push('wall', { kind: 'wall' });
+      case 'wall': {
+        if (isPage) {
+          refusal = 'A page has no wall. Use page or open.';
+          break;
+        }
+        if (what.id === undefined) {
+          push('wall', { kind: 'wall' });
+          break;
+        }
+        const walls = (input.walls ?? resolveWalls(design, null)).walls;
+        const wall = walls.find((candidate) => candidate.id === what.id);
+        if (wall === undefined) refusal = `No wall ${quoted(what.id)}. Walls: ${nameList(walls.map((candidate) => candidate.id))}.`;
+        else push(`wall:${wall.id}`, { kind: 'wall', id: wall.id });
         break;
+      }
       case 'open': {
         const open = input.open;
         if (open === null || open.slug !== input.slug) {

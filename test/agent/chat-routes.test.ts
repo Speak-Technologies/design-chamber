@@ -94,7 +94,7 @@ describe('POST /chip', () => {
     assert.ok(chip.text.includes('DESIGN.md, tailwind.config.ts'), 'project sources are named');
     assert.ok(chip.text.includes('style preset (Minimal SaaS)'));
     // Screens at 640 and 1024 are both ≤ 1024 (tablet), and min-width screens imply a mobile-first phone.
-    assert.ok(chip.text.includes('breakpoints (640, 1024) suggest Phone 390×844, Tablet 768×1024'), 'project breakpoints suggest viewports');
+    assert.ok(chip.text.includes('breakpoints (640, 1024) suggest Phone 390×844, Tablet 834×1194'), 'project breakpoints suggest viewports');
 
     // The file the chip makes mandatory reading exists, and holds the preset and both rules files.
     const rules = await rulesOf(tmp, slug);

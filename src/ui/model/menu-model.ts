@@ -8,7 +8,7 @@
 //   It is `aria-disabled`, not natively disabled, and Enter, Space and click do nothing;
 // - disabled without a reason: the native disabled look, skipped by the arrow keys (as before). It
 //   may point at the menu's foot note instead, which says the one thing that explains several rows
-//   (the 40-screen cap).
+//   (the screen cap).
 
 /** The part of a menu entry the row's behaviour depends on. */
 export type MenuRowEntry = {

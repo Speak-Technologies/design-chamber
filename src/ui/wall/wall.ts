@@ -25,27 +25,31 @@ import type { StorageBatch } from '../../guest/bridge/storage-shim.ts';
 import { createSourceCache } from '../../guest/source-cache.ts';
 import type { DesignDetailResponse } from '../../shared/api.ts';
 import type { AnchorState } from '../../shared/types.ts';
-import type { BridgeMode, FrameToPageMessage, TokenVar } from '../../shared/bridge-protocol.ts';
+import type { BridgeMode, FrameToPageMessage, StyleDecl, TokenVar } from '../../shared/bridge-protocol.ts';
 import { createBoardSet } from './board-set.ts';
 import { createCameraController, type CameraController, type CameraHooks } from './camera-controller.ts';
 import { createFrameMessageHandler } from './frame-messages.ts';
 import { setSlotTokens, slotTokens } from '../model/slot-seed.ts';
 import { createHitController } from './hit-controller.ts';
+import { createInspectLayer, type InspectAnswer } from './inspect-layer.ts';
+import { mountFloorHint } from './floor-hint.ts';
 import { createInputController, type InputController } from './input-controller.ts';
 import { createPickLayer } from './pick-layer.ts';
 import { createPinLayer } from './pin-layer.ts';
 import { createPopoverLayer } from './popover-layer.ts';
 import { createReorderController } from './reorder-controller.ts';
 import { createListeners } from '../model/listeners.ts';
+import { playMoveTarget } from '../model/links-model.ts';
 import { viewStateOf, type ViewFocus } from '../model/view-report-model.ts';
 import { reportWall } from '../components/view-report.ts';
 import { panBy } from '../../guest/camera.ts';
 import { revealPan } from '../model/screens-model.ts';
 import { screenToFrame } from '../model/wall-model.ts';
 import { feed, store } from '../guest.ts';
-import { createWallContext, late } from './wall-context.ts';
+import { createWallContext, late, postMode } from './wall-context.ts';
 import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
 import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
+import { createLinkCards } from './link-card.ts';
 import { arrangeSurface } from '../model/arrange-model.ts';
 import { currentDevice } from '../components/device.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
@@ -61,6 +65,8 @@ export type WallHandle = {
   size: () => { width: number; height: number };
   setDetail: (detail: DesignDetailResponse) => void;
   setMode: (mode: BridgeMode) => void;
+  /** The Present stage went up over this wall, or came down: under it the frames run in Edit, so nothing the user started plays on unseen. */
+  setCovered: (covered: boolean) => void;
   setHiddenViewports: (ids: readonly string[]) => void;
   /** Page presentation: show Full width (`PAGE_FILL_VIEWPORT_ID`) or one viewport's width. */
   setPageView: (id: string) => void;
@@ -81,6 +87,8 @@ export type WallHandle = {
   /** Fit again unless the user moved the camera (the covered area changed). */
   refit: () => void;
   getCamera: () => Camera;
+  /** Walls: show a camera kept for this wall, or fit the wall when there is none (null). */
+  setCamera: (camera: Camera | null) => void;
   /** Bring a comment's pin into view and open its thread. */
   focusComment: (id: string) => void;
   focus: () => void;
@@ -107,6 +115,22 @@ export type WallHandle = {
   recheckPick: (pick: WallPick) => Promise<PickCheck>;
   /** Outline the picked element, or hide the outline with `null`. */
   ringPick: (pick: WallPick | null) => void;
+  /**
+   * Properties (Phase 4 AD-H3, AD-H4), read only like `onPick`: ask the pick's frame for its report on the element (it also
+   * names the element a preview goes on), show a live preview on it (`null` clears it; values already checked by the
+   * caller), and hear when a board's frame loads again (its preview and report are gone). Nothing here writes.
+   */
+  inspectPick: (pick: WallPick) => Promise<InspectAnswer>;
+  previewStyle: (pick: WallPick, decls: readonly StyleDecl[] | null) => void;
+  onFrameReady: (listener: (board: Board) => void) => () => void;
+  /**
+   * Layers (Phase 4 WP-C5b), read only like `onPick`: the live board that shows this screen (a page's one board is screen null), and
+   * a click at a frame point as if the user had pressed there (the composer and the pick start as they do for a press).
+   */
+  boardOf: (screen: string | null) => Board | null;
+  clickAt: (board: Board, frame: { x: number; y: number }) => void;
+  /** The live board under a client point and that point in its frame px; null when none is there or its frame isn't ready. */
+  frameAt: (client: { clientX: number; clientY: number }) => { board: Board; frame: { x: number; y: number } } | null;
   /** Open the comment composer for a pick, or focus it when it is already open. */
   openComment: (pick: WallPick) => void;
   /** The open comment card, if any (the toolbar sits next to it). */
@@ -119,6 +143,8 @@ export type WallHandle = {
   closeEmptyCard: () => void;
   /** Close the open card whatever it holds. */
   closeCard: () => void;
+  /** The part of an open comment composer moved (a swap, a relocate): its ring and card follow the pick's new box. */
+  moveCardAnchor: (pick: WallPick) => void;
   /** The inline editor opened or closed: while it is open the wall ignores presses and hover. */
   setEditing: (editing: boolean) => void;
   /**
@@ -131,6 +157,11 @@ export type WallHandle = {
    * batch; the saved-page-data controller keeps the one store. Nothing from an old version's frame arrives here.
    */
   onStorageBatch: (listener: (boardId: string, batch: StorageBatch) => void) => () => void;
+  /**
+   * Sizes (Phase 4 C-4), read only: a frame reported how tall its document is (`ready`, then `size` when it changes). The listener gets the
+   * board's id and the document height in px; the print page strip counts pages from it. Advisory (a design can forge it for its own board).
+   */
+  onDocHeight: (listener: (boardId: string, docHeight: number) => void) => () => void;
   /** Push accepted changes to the live design's other ready frames (`storage-sync`); the writer's own board is skipped. */
   syncStorage: (batch: StorageBatch, exceptBoardId: string | null) => void;
   /** Seam S5 (build strip): highlight the boards of these sources (screen ids; null = the page); null clears. */
@@ -156,6 +187,14 @@ export type WallHandle = {
   setScreensBusy: (busy: { id: string | null } | null) => void;
   /** Pan the least that shows a screen's whole row (a moved or copied one); no zoom change. */
   revealScreen: (id: string) => void;
+  /**
+   * Show links and Play from here (Phase 4 WP-C6), read only: the layer the connectors are drawn in (world px, under the camera's
+   * transform), every board with where it stands (`art.rect`, `scroll`, `live`), and a camera move to a screen's board (the one at
+   * `viewport` when it has one). `focusScreen` is false when no board shows that screen.
+   */
+  world: HTMLElement;
+  boardList: () => Board[];
+  focusScreen: (id: string, viewport?: string) => boolean;
   /** The screen the user last centred or picked an element on, or null: where Present starts (AD-10). */
   selectedScreen: () => string | null;
   /** Present stage: the target changed (another step or size); lay the one frame out again, back on the target's own screen. */
@@ -202,6 +241,8 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   };
 
   const cameraBase = createCameraController(ctx, hooks);
+  // A page never zooms and Present has no zoom; the wall says when it can go no further out.
+  const floorHint = pageMode ? null : mountFloorHint(ctx.overlay, ctx.scope);
   // A board centred by its label (or by a comment's pin) is the screen the user is looking at.
   const camera: CameraController = {
     ...cameraBase,
@@ -229,11 +270,13 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     warm: (screen) => void sources.get(options.slug, screen).catch(() => undefined),
     dropSources: sources.clear,
   });
+  const inspect = createInspectLayer();
   const undoEdit = createListeners();
   const screenMenu = createListeners<[ScreenMenuPress]>();
   const ghostPress = createListeners<[HTMLElement]>();
   const reorders = createListeners<[ScreenMove]>();
   const storageBatches = createListeners<[string, StorageBatch]>();
+  const docHeights = createListeners<[string, number]>();
   const pins = createPinLayer(ctx, camera, popovers, boardLookup);
   const hit = createHitController(ctx, { camera, popovers, picks, boards: boardLookup, isPanning: () => input().isPanning() });
   const boards = createBoardSet(ctx, {
@@ -260,6 +303,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       popovers.follow();
       arrange?.cameraMoved();
     },
+    atFloor: () => floorHint?.show(),
     scaleChanged: pins.scaleChanged,
     queueSync: boards.queueSync,
   });
@@ -267,12 +311,26 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const arrange = pageMode
     ? null
     : createArrangeController(ctx, { camera, boards, popovers, hit, reorder }, arrangeSurface({ compact: options.compact, phone: currentDevice().form === 'phone', kind: initialDetail.design.kind, present: ctx.present }) === 'edit');
-  const notes = arrange === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, onLink: options.onExternal });
+  // Its keys go to the input controller made just below; a card's page can only send one long after.
+  const links = arrange === null ? null : createLinkCards(ctx, camera, (key, shift) => void inputController.shortcut(key, shift));
+  const notes = arrange === null || links === null ? null : createNotesLayer(ctx, { camera, boards, arrange, hit, popovers, links, onLink: options.onExternal });
   const inputController = createInputController(ctx, { camera, boards, popovers, hit, onUndoEdit: undoEdit.emit, reorder });
   input.bind(inputController);
+  // Play from here (WP-C6): a link to a screen of the open wall moves the camera to its board (the full-screen wall only).
+  const playMove = (from: Board, href: string): boolean => {
+    if (ctx.present || options.presentation !== 'wall') return false;
+    const all = [...boards.values()];
+    const id = playMoveTarget({ href, screens: ctx.screens(), onWall: new Set(all.flatMap((board) => (board.art.screen === null ? [] : [board.art.screen.id]))), compact: options.compact });
+    if (id === null) return false;
+    const shown = all.filter((board) => board.art.screen?.id === id);
+    const to = shown.find((board) => board.art.viewport.id === from.art.viewport.id) ?? shown[0];
+    if (to === undefined) return false;
+    camera.focusBoard(to);
+    return true;
+  };
   // The handler reads sources through the view's cache and can reach nothing that writes (E1, see frame-messages.ts).
   frameMessage.bind(
-    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, storage: (board, batch) => storageBatches.emit(board.art.id, batch) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
+    createFrameMessageHandler(ctx, { camera, hit, popovers, picks, load: boards.load, shortcut: inputController.shortcut, inspect, playMove: (from, href) => playMove(from, href), storage: (board, batch) => storageBatches.emit(board.art.id, batch), docHeight: (board, height) => docHeights.emit(board.art.id, height) }, { loadSource: (slug, screen) => sources.get(slug, screen ?? null) }),
   );
 
   boards.rebuild();
@@ -280,13 +338,19 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   reportView();
 
   let previewFrame = 0;
+  let placedWall = options.openWall?.() ?? null;
 
   return {
     el: surface,
     overlay: ctx.overlay,
     size: ctx.size,
     setDetail: (next) => {
+      // Another wall was opened (AD-C4): the boards, the arrangement and the notes are the other wall's, whatever its screens are.
+      const wallNow = options.openWall?.() ?? null;
+      const wallChanged = wallNow !== placedWall;
+      placedWall = wallNow;
       const structureChanged =
+        wallChanged ||
         JSON.stringify(next.design.screens) !== JSON.stringify(ctx.detail.design.screens) ||
         JSON.stringify(next.design.viewports) !== JSON.stringify(ctx.detail.design.viewports) ||
         next.design.kind !== ctx.detail.design.kind;
@@ -303,6 +367,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
         camera.apply();
         reportView();
       }
+      if (!structureChanged && !placementChanged) boards.paintGhost();
       pins.paintAll();
       for (const board of boards.values()) boards.paintLabel(board);
       popovers.refresh();
@@ -316,11 +381,20 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       reportView();
       for (const board of boards.values()) {
         if (ctx.mode === 'edit' && board.screenId !== (board.art.screen?.id ?? null)) boards.reset(board);
-        board.main.post({ type: 'set-mode', mode: ctx.frameMode() });
+        postMode(ctx, board);
         pins.paint(board);
       }
       // The "+ Screen" board and the screens' ⋯ buttons are Edit mode's (the camera stays where it is).
       boards.rebuild();
+    },
+    setCovered: (covered) => {
+      if (covered === ctx.covered) return;
+      ctx.covered = covered;
+      for (const board of boards.values()) {
+        postMode(ctx, board);
+        board.compare?.post({ type: 'set-mode', mode: covered ? 'edit' : 'play' });
+      }
+      links?.sync();
     },
     setHiddenViewports: (ids) => {
       if (pageMode) return;
@@ -387,6 +461,11 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       else if (camera.quietFit()) camera.apply();
     },
     getCamera: () => camera.get(),
+    setCamera: (next) => {
+      if (pageMode) return;
+      if (next === null) camera.fit();
+      else camera.set(next, true);
+    },
     focusComment: (id) => {
       const comment = ctx.comments().find((candidate) => candidate.id === id);
       if (!comment) return;
@@ -417,6 +496,25 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     pickBox: picks.box,
     recheckPick: picks.recheck,
     ringPick: picks.ring,
+    inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
+    previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
+    onFrameReady: inspect.onReady,
+    world: ctx.world,
+    boardList: () => [...boards.values()],
+    focusScreen: (id, viewport) => {
+      const shown = [...boards.values()].filter((board) => board.art.screen?.id === id);
+      const board = shown.find((one) => one.art.viewport.id === viewport) ?? shown[0];
+      if (board === undefined) return false;
+      camera.focusBoard(board);
+      return true;
+    },
+    boardOf: (screen) => [...boards.values()].find((board) => board.live && board.main.state() === 'ready' && board.screenId === screen) ?? null,
+    clickAt: (board, frame) => hit.requestHit(board, frame, 'click'),
+    frameAt: (client) => {
+      const at = ctx.local(client);
+      const board = boards.at(at);
+      return board === null || board.main.state() !== 'ready' ? null : { board, frame: screenToFrame(camera.get(), board.art.rect, at) };
+    },
     openComment: (pick) => {
       const open = popovers.current();
       if (open?.commentId === null) open.card.focus();
@@ -430,6 +528,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     },
     closeEmptyCard: () => popovers.clearSelection(),
     closeCard: () => popovers.close(),
+    moveCardAnchor: (pick) => popovers.moveAnchor(pick.selection.key, pick.element.rect),
     setEditing: (editing) => {
       ctx.editing = editing;
       if (editing) hit.clearHover();
@@ -447,6 +546,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       });
     },
     onStorageBatch: storageBatches.add,
+    onDocHeight: docHeights.add,
     syncStorage: (batch, exceptBoardId) => {
       // A frame that is still loading was seeded when its document was made; one on an old version has storage of its own.
       if (ctx.version !== null && !ctx.compare) return;
@@ -506,10 +606,12 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       cancelAnimationFrame(previewFrame);
       setSlotTokens(options.slug, []);
       notes?.dispose();
+      links?.dispose();
       arrange?.dispose();
       reorder.dispose();
       popovers.close();
       picks.dispose();
+      inspect.dispose();
       camera.dispose();
       hit.dispose();
       ctx.scope.dispose();

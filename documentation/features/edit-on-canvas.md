@@ -4,7 +4,7 @@
 
 Why it exists: a typo should not need a chat round trip, but the agent writes the same files, and the design's own scripts must never be able to write to disk. The rules below keep the user's edit, the agent's work and the user's machine safe at the same time.
 
-Status: the pipeline, Undo, the hand-edit record and the four routes are built (T2b). The edits themselves are added one by one: text is built (T3, see "Editing text" below); screens and directions are built (T4, see [Screens and directions](screens-and-directions.md)); tweaks are built (T5, see [Tweaks](tweaks.md)). Until each lands, its request answers "This part of Design Chamber (edits) is not built yet." and nothing is written. The editor on the wall (U1) is not built yet, so text edits are reachable only through the service route for now.
+Status: the pipeline, Undo, the hand-edit record and the four routes are built (T2b). The edits themselves are added one by one: text is built (T3, see "Editing text" below); screens and directions are built (T4, see [Screens and directions](screens-and-directions.md)); tweaks are built (T5, see [Tweaks](tweaks.md)); an element's own style and moving, grouping, ungrouping and deleting elements are built in the service (Phase 4 WP-C5a, see [Hand styling](hand-styling.md)). Until each lands, its request answers "This part of Design Chamber (edits) is not built yet." and nothing is written. The editor on the wall (U1) is not built yet, so text edits are reachable only through the service route for now.
 
 ## The rules (E1 to E12)
 1. **Only the user starts a write.** A hand edit starts from a click or key press on Design Chamber's own controls. Nothing a design's page sends can start, change or aim a write: the design frame only says what was clicked.
@@ -13,7 +13,7 @@ Status: the pipeline, Undo, the hand-edit record and the four routes are built (
 4. **Refused when the file changed.** If the agent, another window or any program changed the file since the user's view of it, nothing is written: "This file changed while you were editing. Nothing was saved." The typed text stays. The check happens again at the very moment of the write, so an agent write that lands in between is never overwritten.
 5. **Smallest change.** Only the edited part of a file changes. Line endings, comments, indentation and everything else stay byte for byte.
 6. **Text stays text.** What the user types is written as text; it can never become markup or a script.
-7. **Contained.** Only these files can be written: a page's `index.html`, a canvas's `screens/<id>.html`, `tokens.css` and the screen list in `design.json`. Never `assets/`, `DESIGN.md`, `.chamber/`, `.versions/` or anything outside the design. A file that is a link (even one pointing inside the design) is refused: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead."
+7. **Contained.** Only these files can be written: a page's `index.html`, a canvas's `screens/<id>.html`, `tokens.css` and the screen list in `design.json`. Text, style and element edits write only the file of the screen they were made on. Never `system/`, `assets/`, `DESIGN.md`, `.chamber/`, `.versions/` or anything outside the design. A file that is a link (even one pointing inside the design) is refused: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead."
 8. **Shows at once.** The service announces the change itself, marked as the user's, so every view refreshes within two seconds.
 9. **Undo.** Each edit can be undone for 30 minutes (the last 10 per design). Undo puts back exactly the bytes from before. If the file changed again since, Undo refuses: "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions." Undo records are kept on disk, so they survive a restart of the service. An edit can be undone once; a second try says "This edit can't be undone any more."
 10. **Not the agent.** The build strip never shows a hand edit as the agent "Writing" a file, and it is not counted in "Done. Updated N files".
@@ -53,6 +53,107 @@ Keyboard: Tab or Shift+Tab from the comment box reaches the toolbar (named "Acti
 
 Pure rules (what's editable and why not, what Enter sends, the sentences, placement, the Ctrl+Z slot): `src/ui/model/edit-text-model.ts`, `src/ui/model/card-place-model.ts` and `src/ui/model/wall-input.ts`. DOM: `src/ui/wall/{selection-toolbar,text-editor,feature-edit-text,pick-layer}.ts`, `src/ui/components/edit-notice.ts`. No message from a design frame ever starts a write: the frame only answers "what is this element?" and the write starts from Save.
 
+## Links between screens and Find and replace (WP-C6, service side)
+The page half is described in the next section, "Find and replace, links, Play from here and layout guides: what the
+user sees"; the contract it builds on is `documentation/specs/phase-4-c6-ui-contract.md`.
+
+**Link to... and Remove link** (canvas only). The user picks a part on a screen and a screen of the same canvas. The
+service finds the part again in the screen's file (as every element edit does), checks the screen is still on the
+canvas and the part is not locked (the part itself, or a part around it), then writes `data-dc-goto="<screen id>"` on
+that part's start tag and nothing else; Remove link takes the attribute off. The wall already follows that attribute
+in Play mode. A link the agent wrote as `<a href="other.html">` is shown but only the agent changes it ("Ask the
+agent"). One version, one Undo, one line for the agent ("Linked "Order now" on Home to Checkout").
+
+**Find and replace.** The page searches the files of the scope it chose (this screen, this wall or all walls) and the
+notes and stickies on it, and shows every place. The rules, the same on the page and the service:
+
+1. **Visible text only.** Never inside a script, a style, a textarea, the title or anything in the head, an
+   attribute, a comment, a template or an SVG. A match stays inside one run of text: "Sign <b>in</b>" is not found
+   as "Sign in".
+2. **Read as the page reads.** `&amp;` is found as "&"; any run of spaces, tabs or line breaks counts as one space.
+3. **Plain text, not patterns.** Match case off uses a simple lower case with no language rules (`ß` never matches
+   `ss`); accented letters typed either way find each other. Whole word checks the characters on both sides.
+4. **Locked parts are left alone.** A place in a locked part is shown but not replaced, and the notice says how many
+   were left.
+5. **All or nothing.** Replace all sends, for every file, the bytes it searched and the number of places it showed.
+   The service searches again; if any file changed or the count differs, nothing is written: "A file changed since
+   you searched. Search again; nothing was replaced." Then it writes the files in order, each only if it is still as
+   read, and undoes the ones already written if a later one fails.
+6. **Typed text is text.** The replacement is written with `&`, `<` and `>` escaped, and the file is read again to
+   check every run of text now says exactly what it should and no tag moved. A replacement that would join a stray
+   `&` or `<` already in the text into markup is refused.
+7. **Notes.** The user's own notes get the new text; the agent's notes get it as the user's edit of that note, so
+   `design.json` is never written. A note left empty or too long refuses the whole Replace.
+8. **Bounds.** 5,000 characters for the find and replace text, 10,000 places and 121 files. The Undo record holds
+   only each place’s old text, under a 128 KB budget (half of the hand-edit record’s cap): about 1,000 places of
+   short text. A Replace all over the budget is refused up front with its sentence, and nothing is written. Past any
+   bound the Replace is refused with a sentence and a way forward ("Replace in fewer screens at a time, or replace
+   one place at a time."), never cut short.
+
+One version, one Undo that puts every file back byte for byte, one line for the agent ("Replaced "Sign in" with "Log
+in" in 6 places on 3 screens").
+
+**Replace one place.** The same request with `at`, naming one place in one screen by its position in the page's list.
+The same rules hold: the file must be the bytes the page searched, only that place changes, and it is written as text
+and read again. A place in a locked part is refused with "This part is locked. Unlock it to change it.", and a place
+that isn't there any more with "That place isn't there any more. Search again; nothing was replaced." One version and
+one Undo each.
+
+## Find and replace, links, Play from here and layout guides: what the user sees
+Everything here is on a canvas on the full-screen page; the rail and a phone get the reading parts and say where the
+rest is. Text from a design only ever reaches the screen as plain text.
+
+**Find and replace.** A Find button (the Layers button's neighbour; in the ⋯ menu on a phone) or Ctrl+F / Cmd+F opens a
+card over the top of the wall. Type what to find: the places are listed by screen with the match in context, and Next and
+Previous (also Enter and Shift+Enter) step through them, moving the wall to the place. This screen, This wall and (with
+several walls) All walls set how far to look; a page design has no scope. Replace with sits under Find; Replace puts the
+new text in the chosen place and Replace all (N) in every place, one Undo for each. Replace all has no confirm dialog:
+the button says how many, and Undo puts every file back. Every refusal shows the service's own sentence; a stale one
+offers Search again and keeps what was typed. A phone looks through the places and cannot replace. Searching reads each
+screen's source once, until its file changes (a wall of 120 screens is read six at a time), and a list of thousands of
+places draws only the rows in view. Screens the agent has not written yet are skipped in a search. After Replace one
+the step moves on past the text it just wrote. Replace is off, with no line of its own, while the list is read again (a
+line that came and went would move the results), and pressing Enter in the Replace field follows the same rules as the
+button: it does nothing while Replace is off (a search running, an old version on show, a phone, a locked part). What a
+Replace did ("Replaced "bag" with "bags" in 1 place", Undo, thirty seconds) shows in a strip over the foot of the wall, not in
+the notices region above it: that region takes room, and the first notice used to push the card down and the Replace
+button out from under the pointer. The strip is out of the layout and is a polite live region, so the card never moves
+or changes size and a second and third press at the same spot each replace one place. On a window under 480 px high and
+wider than tall (a phone on its side) the card is a sheet in two columns: the title, Close and the Find field stay at the
+top of the controls, the results scroll beside them, every field and button is a 44 px target, and the message box gives
+way until Find is closed (one tap), then opens with the next tap. Steps: find and replace everywhere is 4 (open, type, type, Replace all).
+Known gap: Ctrl+F is not caught while a design frame has the keyboard (KI-233); the button always works.
+
+**Link to...** Pick a part (1), press Link to... on its toolbar (2), choose a screen (3). The list is this canvas's
+screens (a closed list, the screen the part is on marked "this screen"), with the part's current link in words under it
+and Remove link when it has one. One `goto` edit, one Undo. A part the user locked, and a link the agent wrote as an
+`<a href>`, show their reason under the list and cannot be changed here. A phone and an old version say so.
+
+**Show links** (the ⋯ menu, Show links / Hide links) draws a line from each linked part to the board of its screen, in
+the wall's own space so it pans and zooms with the boards, with a dot at the part and an arrowhead at the screen. A link
+the agent wrote as `href` is drawn dotted. Lines never take a click and sit under the toolbar and cards; a screen reader
+gets the same links as a list (the first 60, then a count). At most 400 lines are drawn, and the wall says so. "No
+links on this wall yet", "Reading the links..." and a failed read are each said in a quiet line at the top of the wall.
+Three SVG paths hold all the lines, so a wall of 120 screens pans as fast with them as without (`canvas-links` prints
+both numbers).
+
+**Play from here.** A screen's ⋯ menu has Play from here (2 steps: ⋯, Play from here): the page goes to Play and the
+wall moves to that screen. In Play on the full-screen page, a link to another screen of the open wall moves the camera
+to that screen instead of swapping the frame. It is off for a screen with no file and on an old version.
+
+**Layout guides.** A board's ⋯ menu has Show layout guides (2 steps: ⋯, Show layout guides), which saves a starting
+guide for that board's width (a phone 4 columns, a tablet 8, a laptop 12) in `layout.json` under `guides` and draws it
+over that board only, as tinted columns with a hatched margin on each side; Layout guides... opens a card to change
+Columns, Gutter and Margin with steppers and a live preview, Reset (the starting numbers for that width), Cancel
+(also Escape) and Apply; Hide layout guides takes them off. Typed numbers are checked as they are typed: letters, empty
+and infinity are refused with what to type, a decimal is rounded, a negative or huge number is clamped to the range
+(Columns 1 to 24, Gutter and Margin 0 to 1,000) and the sentence says so, and columns that cannot fit the board are
+refused. Nothing is saved from a refused number and the preview keeps the last good one. Apply is one `layout` edit
+with reason `guides`, one Undo; a refusal shows the service's sentence and keeps what was typed. The guides are a view:
+nothing in the design changes, and the agent can read them. They show on the rail, on a phone and on an old version;
+they are changed only on the full-screen canvas page, and that is the only place a board's menu has guide entries (the
+rail's menu stays short).
+
 ## What the agent is told
 Each hand edit adds one short structured entry to the design's hand-edit record (`.chamber/edits.json`). The next message the user sends about the design starts with a summary of those entries, so the agent re-reads the files before changing them; after it is sent, the entries are cleared. An undone edit that was not sent yet is simply removed; one that was already sent adds "Undid: …". The record holds only short quotes (80 characters at most) and fixed fields, never free text, so nothing written into the design folder can slip extra instructions into the user's message.
 
@@ -72,7 +173,8 @@ Every refusal is one plain sentence: the design left the Designs folder, the fil
 ## Where it lives
 - `src/service/edits/pipeline.ts`: the pipeline, request checks, the writable set, Undo, rollback.
 - `src/service/edits/file.ts`: `.chamber/edits.json` (ledger, undo records, the per-design update queue).
-- `src/service/edits/op-module.ts`: the interface each edit implements; `ops-text.ts`, `ops-screens.ts`, `ops-tokens.ts` the edits.
+- `src/service/edits/op-module.ts`: the interface each edit implements; `ops-text.ts`, `ops-screens.ts`, `ops-tokens.ts`, `ops-style.ts`, `ops-element.ts`, `ops-goto.ts`, `ops-replace.ts` the edits.
+- `src/shared/find-text.ts`, `src/shared/find-notes.ts`, `src/shared/goto-edit.ts`: the find, replace and link rules the page, the service and the harness fake share (`src/guest/fakes/find.ts`).
 - `src/service/edits/trash.ts`: trash names for screen files.
 - `src/service/routes/edits.ts`: `POST /designs/:slug/edits`, `POST /designs/:slug/edits/:id/undo`, `GET /designs/:slug/tokens`, `POST /designs/:slug/hand-edits/clear`.
 - Spec: `documentation/specs/phase-2-technical.md` §2; requirements `documentation/specs/phase-2-edit-on-canvas.md` §2.

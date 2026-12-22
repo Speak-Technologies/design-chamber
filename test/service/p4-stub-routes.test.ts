@@ -4,6 +4,7 @@
 // BUILT below and keeps the refusals.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -12,6 +13,7 @@ import { test, type TestContext } from 'node:test';
 
 import { ROUTE_KEYS, ROUTE_OWNERS, splitRouteKey, type ApiErrorBody, type RouteKey } from '../../src/shared/api.ts';
 import type { Logger, ServiceContext } from '../../src/service/context.ts';
+import { CHECK_WALL_GONE_MESSAGE } from '../../src/service/check/service.ts';
 import { NOT_BUILT_MESSAGE } from '../../src/service/edits/op-module.ts';
 import { createRouter, createServiceServer, listenLoopback } from '../../src/service/http.ts';
 import { configureArtifactRegistry } from '../../src/service/artifacts/store.ts';
@@ -29,6 +31,7 @@ import { beforeBoardRegistry, beforeDataRegistry, fakeRegistry } from './artifac
 import { createFakeContext } from '../helpers/fake-context.ts';
 import { useServiceProcess } from '../helpers/service-process.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
+import { png } from '../helpers/media-bytes.ts';
 
 const TOKEN = 'p4-stub-routes-token-0123456789';
 const P4L = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4L');
@@ -100,6 +103,8 @@ const BUILT: ReadonlySet<RouteKey> = new Set<RouteKey>([
   'GET /designs/:slug/versions/:vid/layout',
   // WP-S-B A6 (test/service/systems/code-changed.test.ts).
   'GET /systems/:id/code-changed',
+  // WP-S-F S2 (test/service/systems/files-routes.test.ts).
+  'GET /systems/:id/files',
 ]);
 
 test('every Phase 4 route not built yet answers 500 "Not built yet." with the token', async (t) => {
@@ -113,10 +118,15 @@ test('every Phase 4 route not built yet answers 500 "Not built yet." with the to
 
 // The Phase 4 edit ops (library and canvas §F) not built yet, on the real service process: refused before any
 // file is read or written, so design.json and the screen stay byte for byte as they were. `layout` is built
-// (WP-C1a, test/service/core/edits-layout.test.ts).
-const NEW_OPS = ['wall', 'size', 'style', 'css', 'element', 'media', 'goto', 'replace-text'] as const;
+// (WP-C1a, test/service/core/edits-layout.test.ts), so are `wall` (WP-C3, edits-walls.test.ts) and `size`
+// (WP-C4, edits-sizes.test.ts; below it is only refused for a wrong token and a bad body).
+// `css` and `media` are built (WP-C5b, edits-css.test.ts and edits-media.test.ts; below each is refused for a wrong
+// token and a bad body, and a Replace runs once end to end through the real upload store). `goto` and `replace-text`
+// are built (WP-C6, edits-goto.test.ts and edits-replace.test.ts; below each is refused for a wrong token and a bad
+// body, and runs once end to end). Every edit op is built now.
+const BUILT_OPS = ['goto', 'replace-text'] as const;
 
-test('the Phase 4 edit ops not built yet and a per-wall check answer not built and change nothing', async (t) => {
+test('the Phase 4 edit ops are behind the token, a per-wall check of a wall that is not there is refused, and nothing changes', async (t) => {
   const dir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-p4-ops-')));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 3 }));
   const root = path.join(dir, 'designs');
@@ -128,21 +138,92 @@ test('the Phase 4 edit ops not built yet and a per-wall check answer not built a
   await writeFile(settings, JSON.stringify({ version: 1, root, downloadsDir: path.join(dir, 'downloads') }));
   const service = await useServiceProcess(t, { DC_SETTINGS_PATH: settings });
 
-  for (const op of NEW_OPS) {
+  for (const op of BUILT_OPS) {
     const answer = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' } });
-    assert.equal(answer.status, 500, op);
-    assert.deepEqual((await answer.json()) as ApiErrorBody, { error: 'internal', message: NOT_BUILT_MESSAGE }, op);
+    assert.equal(answer.status, 400, op);
+    assert.notEqual(((await answer.json()) as ApiErrorBody).message, NOT_BUILT_MESSAGE, op);
     const wrong = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: 'wrong' });
     assert.equal(wrong.status, 401, `${op} wrong token`);
+    const none = await service.request('/designs/demo/edits', { method: 'POST', body: { op, screen: 'home' }, token: null });
+    assert.equal(none.status, 401, `${op} no token`);
   }
-  // ChecksRunBody.wall (AD-C4) is in the contract; the per-wall run is not built yet, and anything else stays refused.
-  const wallRun = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'main' } });
-  assert.equal(wallRun.status, 500);
-  assert.deepEqual((await wallRun.json()) as ApiErrorBody, { error: 'internal', message: 'Not built yet.' });
-  for (const body of [{ wall: 3 }, { wall: 'main', extra: 1 }, { other: 'x' }]) {
+  // Op `replace-text` (WP-C6) once end to end, behind the token: the screen's text changes, nothing else, and the
+  // same request again (the base moved) is the stale sentence.
+  const replaceBody = { op: 'replace-text', files: [{ file: 'screens/home.html', base: createHash('sha256').update('<h1>Home</h1>').digest('hex') }], find: 'home', replace: 'Start', matchCase: false, wholeWord: true, expectCount: 1, notes: [] };
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: replaceBody, token: 'wrong' })).status, 401, 'replace wrong token');
+  const replacedText = await service.request('/designs/demo/edits', { method: 'POST', body: replaceBody });
+  assert.equal(replacedText.status, 200, await replacedText.clone().text());
+  assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Start</h1>');
+  const staleReplace = await service.request('/designs/demo/edits', { method: 'POST', body: replaceBody });
+  assert.equal(staleReplace.status, 409);
+  assert.equal(((await staleReplace.json()) as ApiErrorBody).message, 'A file changed since you searched. Search again; nothing was replaced.');
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { ...replaceBody, files: [{ file: '../other/screens/home.html', base: replaceBody.files[0]?.base }] } })).status, 400, 'replace traversal');
+  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
+  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
+  // Op `css` (WP-C5b) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' }, token: 'wrong' })).status, 401, 'css wrong token');
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'css', screen: 'home' } })).status, 400, 'css bad body');
+  // Op `size` (WP-C4) is built: a wrong token is 401 and a body it can't read is 400, before anything is read.
+  const sizeBody = { op: 'size', screens: 'a'.repeat(64), screen: 'home', action: { kind: 'add', viewport: { label: 'Tablet', width: 834, height: 1194 } } };
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: sizeBody, token: 'wrong' })).status, 401, 'size wrong token');
+  for (const body of [{ op: 'size', screen: 'home' }, { ...sizeBody, screen: '../home' }, { ...sizeBody, action: { kind: 'add', viewport: { label: 'T', width: 99_999, height: 1 } } }]) {
+    const refused = await service.request('/designs/demo/edits', { method: 'POST', body });
+    assert.equal(refused.status, 400, JSON.stringify(body));
+  }
+  // ChecksRunBody.wall (AD-C4): a wall the canvas does not have is refused before any job starts, anything else stays refused.
+  const wallRun = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'gone' } });
+  assert.equal(wallRun.status, 422);
+  assert.deepEqual((await wallRun.json()) as ApiErrorBody, { error: 'invalid', message: CHECK_WALL_GONE_MESSAGE });
+  const noToken = await service.request('/designs/demo/checks/run', { method: 'POST', body: { wall: 'main' }, token: 'wrong' });
+  assert.equal(noToken.status, 401);
+  for (const body of [{ wall: 3 }, { wall: 'main', extra: 1 }, { other: 'x' }, { wall: '../main' }, { wall: '' }]) {
     const refused = await service.request('/designs/demo/checks/run', { method: 'POST', body });
     assert.equal(refused.status, 400, JSON.stringify(body));
   }
+  // SourceQuery.file (WP-C5b, the Code panel): one of the design's own stylesheets, behind the token; nothing else.
+  await mkdir(path.join(root, 'demo', 'css'), { recursive: true });
+  await writeFile(path.join(root, 'demo', 'css', 'site.css'), '.a { color: red }');
+  const cssSource = await service.request('/designs/demo/source?file=css%2Fsite.css');
+  assert.equal(cssSource.status, 200);
+  const read = (await cssSource.json()) as { text: string; sha256: string; link: boolean };
+  assert.equal(read.text, '.a { color: red }');
+  assert.equal(read.link, false);
+  assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css', { token: 'wrong' })).status, 401);
+  assert.equal((await service.request('/designs/demo/source?file=css%2Fgone.css')).status, 404);
+  for (const file of ['..%2Fother%2Fx.css', 'system%2Fbase.css', 'tokens.css', 'design.json', '%2Fetc%2Fx.css', 'css%5Csite.css']) {
+    assert.equal((await service.request(`/designs/demo/source?file=${file}`)).status, 400, file);
+  }
+  assert.equal((await service.request('/designs/demo/source?file=css%2Fsite.css&screen=home')).status, 400);
+  await rm(path.join(root, 'demo', 'css'), { recursive: true });
+
+  // Op `media` (WP-C5b): behind the token, and a Replace through the real upload store (base64, taken once).
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'media', screen: 'home' }, token: 'wrong' })).status, 401, 'media wrong token');
+  assert.equal((await service.request('/designs/demo/edits', { method: 'POST', body: { op: 'media', screen: 'home' } })).status, 400, 'media bad body');
+  const pictureHtml = '<!doctype html><html><body><img src="old.png" alt="Beans"></body></html>';
+  await writeFile(path.join(root, 'demo', 'screens', 'home.html'), pictureHtml);
+  const picture = Buffer.from(png(3, 2));
+  const created = (await (await service.request('/uploads', { method: 'POST', body: { total: picture.toString('base64').length, encoding: 'base64' } })).json()) as { uploadId: string };
+  assert.equal((await service.request(`/uploads/${created.uploadId}/0`, { method: 'PUT', body: { data: picture.toString('base64') } })).status, 200);
+  const mediaBody = {
+    op: 'media',
+    screen: 'home',
+    base: createHash('sha256').update(pictureHtml).digest('hex'),
+    target: { steps: [{ tag: 'img', nth: 0, of: 1, children: 1 }], id: null, className: '', textHead: '' },
+    upload: { uploadId: created.uploadId, name: 'Beans.JPG' },
+  };
+  const replaced = await service.request('/designs/demo/edits', { method: 'POST', body: mediaBody });
+  assert.equal(replaced.status, 200, await replaced.clone().text());
+  assert.deepEqual(await readFile(path.join(root, 'demo', 'assets', 'Beans.png')), picture);
+  assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), pictureHtml.replace('src="old.png"', 'src="../assets/Beans.png"'));
+  // The upload was taken once: the same id again is the plain "didn't finish" sentence, and nothing more is written.
+  const again = await service.request('/designs/demo/edits', { method: 'POST', body: { ...mediaBody, base: createHash('sha256').update(await readFile(path.join(root, 'demo', 'screens', 'home.html'))).digest('hex') } });
+  assert.equal(again.status, 404);
+  assert.equal(((await again.json()) as { message: string }).message, "The file didn't finish uploading. Try again.");
+  await rm(path.join(root, 'demo', 'assets'), { recursive: true });
+  await rm(path.join(root, 'demo', '.versions'), { recursive: true, force: true });
+  await rm(path.join(root, 'demo', '.chamber'), { recursive: true, force: true });
+  await writeFile(path.join(root, 'demo', 'screens', 'home.html'), '<h1>Home</h1>');
   assert.equal(await readFile(path.join(root, 'demo', 'design.json'), 'utf8'), json);
   assert.equal(await readFile(path.join(root, 'demo', 'screens', 'home.html'), 'utf8'), '<h1>Home</h1>');
   assert.doesNotMatch(service.output(), new RegExp(service.token), 'the token never reaches the log');

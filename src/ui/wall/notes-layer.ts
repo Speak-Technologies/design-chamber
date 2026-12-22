@@ -10,17 +10,21 @@
 //
 // Input order: a press on a note never reaches the arrange controller or the input controller (the note takes it), so the
 // wall does not pan or comment under it. A press anywhere else clears the note selection and goes on as it always did.
+//
+// Link cards (documentation/features/free-canvas.md "Link cards") are notes here too: placed, selected, moved, resized,
+// locked, removed and joined by arrows the same way. What one shows is `link-card.ts`'s.
 
 import type { LayoutPatchOp } from '../../shared/api.ts';
 import type { LayoutJson } from '../../shared/layout-json.ts';
-import { BOARDS_MAX } from '../../shared/limits.ts';
+import { BOARDS_MAX, LINK_CARDS_MAX } from '../../shared/limits.ts';
 import type { PlacedArrow, PlacedNote, Placement } from '../../shared/wall-place.ts';
-import type { StickyColor, NoteSize } from '../../shared/types.ts';
+import type { DesignSummary, StickyColor, NoteSize } from '../../shared/types.ts';
 import { toast } from '../components/actions.ts';
 import { h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { openMenu, type MenuEntry } from '../components/kit.ts';
 import { lockPatch, lockWants, moveOffReason, type Rect } from '../model/arrange-model.ts';
+import { addLinkOp, LINK_COPY, newLinkBox } from '../model/link-card-model.ts';
 import { createListeners } from '../model/listeners.ts';
 import {
   ADD_HINT,
@@ -74,6 +78,7 @@ import type { ArrangeSeam } from './arrange-controller.ts';
 import type { BoardSet } from './board-set.ts';
 import type { CameraController } from './camera-controller.ts';
 import type { HitController } from './hit-controller.ts';
+import type { LinkCards } from './link-card.ts';
 import { inlineContent, noteContent } from './note-content.ts';
 import { mountNotesBar, type NotesBar } from './notes-bar.ts';
 import type { PopoverLayer } from './popover-layer.ts';
@@ -100,6 +105,12 @@ export type NotesSeam = {
   run: (id: string, at?: Point) => void;
   /** The selected note's or arrow's key, or null. */
   selected: () => string | null;
+  /** How a link card's design opens is the view's to say. */
+  links: Pick<LinkCards, 'setOpener'>;
+  /** The link cards feature gives the Add menu its entry (and takes it back with null). */
+  setLinkPicker: (pick: ((at?: Point) => void) | null) => void;
+  /** Put a card of `design` on the wall at a surface point (default: the middle of the view). */
+  addLink: (design: Pick<DesignSummary, 'slug' | 'viewports'>, at?: Point) => void;
   /** The selection toolbar of a note, a sticky, a section or an arrow changed (selection, geometry or the camera): for the rest of the chrome. */
   onChange: (listener: () => void) => () => void;
   /** Send a nudge burst still waiting for its pause now. The feature calls it first when it unmounts, while the arrange feature still listens. */
@@ -113,6 +124,7 @@ export type NotesDeps = {
   arrange: ArrangeSeam;
   hit: HitController;
   popovers: PopoverLayer;
+  links: LinkCards;
   /** A link in a note was pressed: the view asks the user before anything opens. */
   onLink: (url: string) => void;
 };
@@ -148,7 +160,7 @@ const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
 };
 
 export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam => {
-  const { camera, boards, arrange, hit, popovers } = deps;
+  const { camera, boards, arrange, hit, popovers, links } = deps;
   const { surface, scope } = ctx;
   const editable = arrange.editable;
   const changed = createListeners();
@@ -176,6 +188,9 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
   let drafts = new Map<string, Entry>();
 
   let selected: string | null = null;
+  /** A card just added: selected once the saved layout places it. */
+  let selectNext: string | null = null;
+  let linkPicker: ((at?: Point) => void) | null = null;
   let press: Press | null = null;
   let drag: Drag | null = null;
   let editor: Editor | null = null;
@@ -236,12 +251,15 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
 
   const fillNote = (entry: Entry): void => {
     const { note, el } = entry;
-    if (note.kind === 'link') return;
     const locked = isLocked(note.key);
-    const text = textOf(note);
     el.dataset.edited = note.edited ? 'true' : 'false';
     el.dataset.locked = locked ? 'true' : 'false';
     el.dataset.interactive = interactive() ? 'true' : 'false';
+    if (note.kind === 'link') {
+      el.setAttribute('aria-label', links.nameOf(note.key));
+      return;
+    }
+    const text = textOf(note);
     el.setAttribute('aria-label', noteName(note.kind, text, note.source === 'agent' && !note.edited));
     const chips = el.querySelector<HTMLElement>('.dc-note-chips');
     const body = el.querySelector<HTMLElement>('.dc-note-body');
@@ -267,9 +285,13 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
 
   const buildNote = (note: PlacedNote, draft: boolean): Entry => {
     const el = h('div', { class: 'dc-note', role: 'group', tabindex: '0', 'data-key': note.key, 'data-kind': note.kind, 'data-source': note.source, 'data-draft': draft ? 'true' : undefined });
-    el.append(h('div', { class: 'dc-note-chips' }), h('div', { class: 'dc-note-body' }));
     const entry: Entry = { key: note.key, note, el, sig: '', boxSig: '', draft };
     (note.kind === 'section' ? back : front).append(el);
+    if (note.kind === 'link') {
+      links.mount(note.key, el, note.target);
+      return entry;
+    }
+    el.append(h('div', { class: 'dc-note-chips' }), h('div', { class: 'dc-note-body' }));
     const body = el.querySelector('.dc-note-body');
     if (body !== null && (note.kind === 'note' || note.kind === 'sticky')) {
       clipOf.set(body, entry);
@@ -279,7 +301,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
   };
 
   const contentSig = (note: PlacedNote): string =>
-    note.kind === 'link' ? 'link' : [note.kind, note.source, note.edited, textOf(note), note.kind === 'sticky' ? (note.color ?? '') : note.kind === 'note' ? (note.size ?? '') : '', isLocked(note.key), interactive()].join('|');
+    note.kind === 'link' ? ['link', note.target, isLocked(note.key), interactive()].join('|') : [note.kind, note.source, note.edited, textOf(note), note.kind === 'sticky' ? (note.color ?? '') : note.kind === 'note' ? (note.size ?? '') : '', isLocked(note.key), interactive()].join('|');
 
   /**
    * A note whose text runs past its card is cut off at the edge: say so with a fade and an ellipsis (CSS, `data-clipped`), and
@@ -327,7 +349,8 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       if (entry.note.kind === 'sticky') entry.el.style.fontSize = `${stickyTextPx(box.w)}px`;
       measure = true;
     }
-    if (measure) markClipped(entry);
+    if (entry.note.kind === 'link') links.update(entry.key, { box, locked: isLocked(entry.key), remove: interactive() ? () => remove(entry.key) : null });
+    else if (measure) markClipped(entry);
   };
 
   /** The marks on a note are left off when the wall is zoomed out (one flag on each layer). */
@@ -342,11 +365,15 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
   const paintAll = (): void => {
     paintFar();
     const placed = placement();
-    const notes = placed === null ? [] : placed.notes.filter((note) => note.kind !== 'link').slice(0, DRAW_MAX);
-    const keep = new Set(notes.map((note) => note.key));
+    const notes = placed === null ? [] : placed.notes.slice(0, DRAW_MAX);
+    const keep = new Map(notes.map((note) => [note.key, note]));
     for (const [key, entry] of entries) {
-      if (keep.has(key)) continue;
+      const next = keep.get(key);
+      // A card pointed at another design is built again.
+      const retargeted = next?.kind === 'link' && entry.note.kind === 'link' && next.target !== entry.note.target;
+      if (next !== undefined && !retargeted) continue;
       if (editor?.key === key) closeEditor(false);
+      if (entry.note.kind === 'link') links.drop(key);
       entry.el.remove();
       entries.delete(key);
       if (selected === key) selected = null;
@@ -362,9 +389,17 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       } else entry.note = note;
       paintNote(entry);
       entry.el.dataset.selected = selected === note.key ? 'true' : 'false';
+      if (selected === note.key && interactive() && !isLocked(note.key)) addHandles(entry);
     }
     paintArrows();
     paintBar();
+    links.sync();
+    const added = selectNext === null ? undefined : entries.get(selectNext);
+    if (added !== undefined) {
+      selectNext = null;
+      select(added.key);
+      added.el.focus({ preventScroll: true });
+    }
   };
 
   // ---------------------------------------------------------------- arrows
@@ -506,11 +541,14 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     }
     const note = noteOf(key);
     const box = boxOfNote(key);
-    if (note === undefined || note.kind === 'link' || box === null) {
+    if (note === undefined || box === null) {
       bar.hide();
       return;
     }
-    bar.show({ type: 'note', note, locked: isLocked(key) }, surfaceOf(box));
+    // A link card's title bar sits above its box: the toolbar goes above that.
+    const head = note.kind === 'link' ? (entries.get(key)?.el.querySelector('.dc-linkcard-head')?.getBoundingClientRect().height ?? 0) : 0;
+    const shown = surfaceOf(box);
+    bar.show({ type: 'note', note, locked: isLocked(key), openable: note.kind === 'link' && links.canOpen(key) }, { ...shown, y: shown.y - head, h: shown.h + head });
   };
   const queue = (): void => {
     if (frame === 0)
@@ -520,6 +558,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
         paintFar();
         paintArrows();
         paintBar();
+        links.sync();
       });
   };
 
@@ -536,12 +575,17 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
 
   const remove = (key: string): void => {
     const note = noteOf(key);
-    if (note === undefined || note.kind === 'link') return;
-    if (isLocked(key)) {
-      toast('info', 'This note is locked. Unlock it to delete it.');
+    if (note === undefined) return;
+    const off = offNow();
+    if (off !== null) {
+      toast('info', off);
       return;
     }
-    submit(removeNoteOps(stored(), note, arrowsTouching(stored(), key)), 'note', `Removed the ${note.kind}`);
+    if (isLocked(key)) {
+      toast('info', note.kind === 'link' ? LINK_COPY.locked : 'This note is locked. Unlock it to delete it.');
+      return;
+    }
+    submit(removeNoteOps(stored(), note, arrowsTouching(stored(), key)), 'note', note.kind === 'link' ? LINK_COPY.removed : `Removed the ${note.kind}`);
     select(null);
     wallFocus();
   };
@@ -558,7 +602,8 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     const locked = lockedKeys();
     const lock = lockWants(locked, [key]);
     const patch = lockPatch(locked, [key], lock);
-    if (patch !== null) submit(patch, 'lock', lock ? 'Locked the note' : 'Unlocked the note');
+    const card = noteOf(key)?.kind === 'link';
+    if (patch !== null) submit(patch, 'lock', lock ? (card ? LINK_COPY.lockedDone : 'Locked the note') : card ? LINK_COPY.unlocked : 'Unlocked the note');
   };
 
   const setSize = (key: string, size: NoteSize): void => {
@@ -622,10 +667,29 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     openEditor(entry, draft);
   };
 
-  /** The notes (not sections, not arrows) as boxes, for sections to take in and for snapping. */
+  /** A new link card: at the point (or the middle of the view), clear of the other notes, in the section it lands in. */
+  const addLink = (design: Pick<DesignSummary, 'slug' | 'viewports'>, at?: Point): void => {
+    const off = offNow();
+    if (off !== null) {
+      toast('info', off === 'Not available here.' ? LINK_COPY.addOff : off);
+      return;
+    }
+    if ((stored()?.notes ?? []).filter((note) => note.kind === 'link').length >= LINK_CARDS_MAX) {
+      toast('info', LINK_COPY.full);
+      return;
+    }
+    if (editor !== null) closeEditor(true);
+    arrowStop();
+    const id = nextNoteId('link', takenIds(stored(), agentIds()));
+    const box = cascade(newLinkBox(design.viewports, worldOf(at ?? viewCentre()), view().scale), noteBoxes().map((one) => one.box), 40 / Math.max(view().scale, 0.02));
+    selectNext = `l:${id}`;
+    submit([addLinkOp(id, wallId(), box, design.slug), ...membershipOps(stored(), wallId(), new Map([[`l:${id}`, box]]))], 'note', LINK_COPY.added);
+  };
+
+  /** The notes and link cards (not sections, not arrows) as boxes, for sections to take in and for snapping. */
   const noteBoxes = (): { key: string; box: Rect }[] =>
     (placement()?.notes ?? []).flatMap((note) => {
-      if (note.kind === 'link' || note.kind === 'section') return [];
+      if (note.kind === 'section') return [];
       const box = boxOfNote(note.key);
       return box === null ? [] : [{ key: note.key, box }];
     });
@@ -822,9 +886,9 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
 
   const beginDrag = (current: Press): boolean => {
     const note = noteOf(current.key);
-    if (note === undefined || note.kind === 'link') return false;
+    if (note === undefined) return false;
     if (isLocked(current.key)) {
-      toast('info', NOTE_LOCKED);
+      toast('info', note.kind === 'link' ? LINK_COPY.lockedMove : NOTE_LOCKED);
       return false;
     }
     const resize = current.corner !== null;
@@ -863,7 +927,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     if (drag.mode === 'resize' && drag.corner !== null) {
       const note = noteOf(first);
       const start = drag.starts.get(first);
-      if (note === undefined || note.kind === 'link' || start === undefined) return;
+      if (note === undefined || start === undefined) return;
       const box = resizedBox(note.kind, start, drag.corner, Math.round(raw.x), Math.round(raw.y), note.kind === 'sticky');
       live.set(first, box);
       drag.delta = { x: box.w - start.w, y: box.h - start.h };
@@ -911,7 +975,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     const layout = stored();
     const first = current.noteKeys[0];
     const placed = first === undefined ? undefined : noteOf(first);
-    if (first === undefined || placed === undefined || placed.kind === 'link') {
+    if (first === undefined || placed === undefined) {
       clear();
       return;
     }
@@ -932,7 +996,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
         ops[0] = { set: ['notes', placed.id], value: { ...one, ...box, members } };
       }
       markPending(new Map([[first, box]]), new Map());
-      submit(ops, 'resize', `Resized the ${placed.kind}`);
+      submit(ops, 'resize', placed.kind === 'link' ? LINK_COPY.resized : `Resized the ${placed.kind}`);
       refresh(first);
       return;
     }
@@ -941,7 +1005,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     for (const key of current.noteKeys) {
       const note = noteOf(key);
       const start = current.starts.get(key);
-      if (note === undefined || note.kind === 'link' || start === undefined) continue;
+      if (note === undefined || start === undefined) continue;
       const box = movedBox(start, current.delta.x, current.delta.y);
       boxes.set(key, box);
       const op = noteChangeOp(layout, note, { box });
@@ -1004,7 +1068,9 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
         return;
       }
       const entry = targetEntry(event.target);
-      if (entry !== null && !entry.draft) openEditor(entry, null);
+      if (entry === null || entry.draft) return;
+      if (entry.note.kind === 'link') links.open(entry.key);
+      else openEditor(entry, null);
     });
     layer.addEventListener('contextmenu', (event) => {
       if (!interactive()) return;
@@ -1026,9 +1092,17 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     if (target === null || target.closest('.dc-note-edit') !== null) return;
     const holder = target.closest<HTMLElement | SVGElement>('.dc-note, .dc-arrow');
     const key = holder?.getAttribute('data-key') ?? null;
-    if (key === null || !interactive()) return;
-    const arrow = arrowOf(key);
+    if (key === null) return;
     const mod = event.ctrlKey || event.metaKey;
+    // A card opens from the keyboard everywhere, also where nothing can be changed.
+    if (key.startsWith('l:') && event.key === 'Enter' && !mod) {
+      if (!links.open(key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!interactive()) return;
+    const arrow = arrowOf(key);
     if (event.key === 'Enter' && !mod) {
       event.preventDefault();
       event.stopPropagation();
@@ -1078,8 +1152,8 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     clearTimeout(current.timer);
     nudging = null;
     const note = noteOf(current.key);
-    const start = (current.resize ? undefined : pending?.boxes.get(current.key)) ?? (note === undefined || note.kind === 'link' ? null : baseBox(note));
-    if (note === undefined || note.kind === 'link' || start === null || start === undefined) {
+    const start = (current.resize ? undefined : pending?.boxes.get(current.key)) ?? (note === undefined ? null : baseBox(note));
+    if (note === undefined || start === null || start === undefined) {
       live.delete(current.key);
       return;
     }
@@ -1091,14 +1165,14 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     if (!current.resize && note.kind !== 'section') ops.push(...membershipOps(stored(), wallId(), new Map([[current.key, box]])));
     live.delete(current.key);
     markPending(new Map([[current.key, box]]), new Map());
-    submit(ops, current.resize ? 'resize' : 'move', current.resize ? `Resized the ${note.kind}` : undefined);
+    submit(ops, current.resize ? 'resize' : 'move', current.resize ? (note.kind === 'link' ? LINK_COPY.resized : `Resized the ${note.kind}`) : undefined);
     refresh(current.key);
   };
   const nudgeOrResize = (key: string, dx: number, dy: number, resize: boolean): void => {
     const note = noteOf(key);
-    if (note === undefined || note.kind === 'link') return;
+    if (note === undefined) return;
     if (isLocked(key)) {
-      toast('info', NOTE_LOCKED);
+      toast('info', note.kind === 'link' ? LINK_COPY.lockedMove : NOTE_LOCKED);
       return;
     }
     if (nudging !== null && (nudging.key !== key || nudging.resize !== resize)) flushNudge();
@@ -1159,12 +1233,12 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
 
   const pickLayerFor = (): HTMLElement => h('div', { class: 'dc-arrow-pick', tabindex: '0', role: 'application', 'aria-label': 'Choose where the arrow goes' });
 
-  const candidates = (): { key: string; box: Rect }[] => [...arrange.tops().map((top) => ({ key: top.key, box: top.box })), ...(placement()?.notes ?? []).flatMap((note) => (note.kind === 'link' ? [] : [{ key: note.key, box: boxOfNote(note.key) ?? baseBox(note) }]))];
+  const candidates = (): { key: string; box: Rect }[] => [...arrange.tops().map((top) => ({ key: top.key, box: top.box })), ...(placement()?.notes ?? []).map((note) => ({ key: note.key, box: boxOfNote(note.key) ?? baseBox(note) }))];
 
   const keyAtPoint = (at: Point): string | null => {
     const world = worldOf(at);
     // Notes sit over the boards, and a section only counts where nothing else is.
-    const notes = candidates().filter((one) => one.key.startsWith('n:'));
+    const notes = candidates().filter((one) => one.key.startsWith('n:') || one.key.startsWith('l:'));
     const over = [...notes].reverse().find((one) => contains(one.box, world) && noteOf(one.key)?.kind !== 'section');
     if (over !== undefined) return over.key;
     const board = arrange.keyAt(at);
@@ -1295,12 +1369,13 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     const arrow = arrowOf(key);
     if (arrow !== undefined) return [{ id: 'edit', label: 'Edit label' }, { id: 'shape', label: arrow.shape === 'straight' ? 'Use right angles' : 'Use a straight line' }, { separator: true }, { id: 'remove', label: 'Remove arrow', destructive: true }];
     const locked = isLocked(key);
+    const card = noteOf(key)?.kind === 'link';
     return [
-      { id: 'edit', label: 'Edit text', hint: 'Enter' },
+      ...(!card ? [{ id: 'edit', label: 'Edit text', hint: 'Enter' }] : links.canOpen(key) ? [{ id: 'open', label: LINK_COPY.open, hint: 'Enter' }] : []),
       { id: 'arrow', label: 'Draw an arrow from here' },
       { id: 'lock', label: locked ? 'Unlock' : 'Lock' },
       { separator: true },
-      { id: 'remove', label: 'Remove', destructive: true },
+      { id: 'remove', label: card ? LINK_COPY.remove : 'Remove', destructive: true },
     ];
   };
   const runNoteMenu = (id: string, key: string): void => {
@@ -1308,7 +1383,8 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     if (id === 'edit') {
       if (arrow !== undefined) editArrowLabel(key);
       else edit(key);
-    } else if (id === 'shape' && arrow !== undefined) setShape(key, arrow.shape === 'straight' ? 'elbow' : 'straight');
+    } else if (id === 'open') links.open(key);
+    else if (id === 'shape' && arrow !== undefined) setShape(key, arrow.shape === 'straight' ? 'elbow' : 'straight');
     else if (id === 'arrow') startArrow();
     else if (id === 'lock') toggleLock(key);
     else if (id === 'remove') {
@@ -1320,8 +1396,8 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
   const menu = (): MenuEntry[] => {
     const off = offNow();
     const reason = off === null ? undefined : off === 'Not available here.' ? 'Notes can be added on the full-screen page.' : off;
-    const entry = (id: NoteKind | 'arrow', label: string, hint?: string): MenuEntry => ({ id, label, ...(hint !== undefined ? { hint } : {}), ...(reason !== undefined ? { disabled: true, reason } : {}) });
-    return [entry('note', ADD_LABEL.note, ADD_HINT.note), entry('sticky', ADD_LABEL.sticky, ADD_HINT.sticky), entry('section', ADD_LABEL.section, ADD_HINT.section), entry('arrow', 'Add arrow')];
+    const entry = (id: NoteKind | 'arrow' | 'link', label: string, hint?: string): MenuEntry => ({ id, label, ...(hint !== undefined ? { hint } : {}), ...(reason !== undefined ? { disabled: true, reason } : {}) });
+    return [entry('note', ADD_LABEL.note, ADD_HINT.note), entry('sticky', ADD_LABEL.sticky, ADD_HINT.sticky), entry('section', ADD_LABEL.section, ADD_HINT.section), entry('arrow', 'Add arrow'), ...(linkPicker === null ? [] : [entry('link', LINK_COPY.add)])];
   };
 
   // ---------------------------------------------------------------- the toolbar, built once
@@ -1330,7 +1406,8 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     ? mountNotesBar(ctx.overlay, () => ({ width: ctx.surfaceSize.w, height: ctx.surfaceSize.h }), {
         edit: () => {
           if (selected === null) return;
-          if (arrowOf(selected) !== undefined) editArrowLabel(selected);
+          if (selected.startsWith('l:')) links.open(selected);
+          else if (arrowOf(selected) !== undefined) editArrowLabel(selected);
           else edit(selected);
         },
         size: (size) => selected !== null && setSize(selected, size),
@@ -1369,11 +1446,19 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     paintAll();
   };
   scope.add(boards.onLayout(laid));
+  // A card's title arrives with the designs list, after the card is on the wall.
+  scope.add(
+    links.onChange(() => {
+      for (const entry of entries.values()) if (entry.note.kind === 'link') entry.el.setAttribute('aria-label', links.nameOf(entry.key));
+      paintBar();
+    }),
+  );
   laid();
 
   const run = (id: string, at?: Point): void => {
     if (id === 'note' || id === 'sticky' || id === 'section') add(id, at);
     else if (id === 'arrow') startArrow();
+    else if (id === 'link') linkPicker?.(at);
   };
 
   return {
@@ -1384,6 +1469,11 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     menu,
     run,
     selected: () => selected,
+    links,
+    setLinkPicker: (pick) => {
+      linkPicker = pick;
+    },
+    addLink,
     onChange: changed.add,
     flush: () => {
       if (nudging !== null) flushNudge();

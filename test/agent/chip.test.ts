@@ -38,7 +38,7 @@ const BEANS = scanned(
     ],
     viewports: [
       { id: 'phone', label: 'Phone', width: 390, height: 844 },
-      { id: 'tablet', label: 'Tablet', width: 768, height: 1024 },
+      { id: 'tablet', label: 'Tablet', width: 834, height: 1194 },
       { id: 'laptop', label: 'Laptop', width: 1280, height: 800 },
     ],
   },
@@ -74,7 +74,7 @@ describe('chip core text', () => {
     assert.ok(text.includes('3–6 short numbered questions'));
     assert.ok(text.includes('recommended default'));
     assert.ok(text.includes('screens/<id>.html'));
-    assert.ok(text.includes("breakpoints (640, 768, 1024) suggest Phone 390×844, Tablet 768×1024, Laptop 1280×800"));
+    assert.ok(text.includes("breakpoints (640, 768, 1024) suggest Phone 390×844, Tablet 834×1194, Laptop 1280×800"));
     assert.ok(text.includes('Never touch .versions/, .chamber/ or .thumb.png.'));
   });
 
@@ -180,7 +180,7 @@ describe('chip core text', () => {
         breakpoints: Array.from({ length: 10 }, (_, i) => ({ px: 400 + i * 100, directions: ['min' as const], origin: 'css' as const, count: 3 })),
         viewports: [
           { id: 'phone', label: 'Phone', width: 390, height: 844 },
-          { id: 'tablet', label: 'Tablet', width: 768, height: 1024 },
+          { id: 'tablet', label: 'Tablet', width: 834, height: 1194 },
           { id: 'laptop', label: 'Laptop', width: 1280, height: 800 },
         ],
       }),

@@ -33,9 +33,14 @@ const idList = (value: unknown, pattern: RegExp, max: number): string[] => {
 };
 
 const parseWhat = (value: unknown): ExportWhat => {
-  const what = closed(value, ['scope', 'screens'], ['scope']);
-  if (what.scope === 'all' && what.screens === undefined) return { scope: 'all' };
-  if (what.scope === 'screens') {
+  const what = closed(value, ['scope', 'screens', 'wall'], ['scope']);
+  if (what.scope === 'all' && what.screens === undefined && what.wall === undefined) return { scope: 'all' };
+  // Phase 4 AD-C4: the open wall, by id (the runner checks the canvas has it).
+  if (what.scope === 'wall' && what.screens === undefined) {
+    if (typeof what.wall !== 'string' || !SCREEN_ID_PATTERN.test(what.wall)) throw refuse();
+    return { scope: 'wall', wall: what.wall };
+  }
+  if (what.scope === 'screens' && what.wall === undefined) {
     const screens = idList(what.screens, SCREEN_ID_PATTERN, SCREENS_MAX);
     if (screens.length === 0) throw refuse('Choose at least one screen.');
     return { scope: 'screens', screens };

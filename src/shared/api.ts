@@ -16,6 +16,7 @@ import type {
   AgentGuideStatus,
   AgentSkillStatus,
   AnchorState,
+  AssetTile,
   CandidateMark,
   BrowserSource,
   CheckFinding,
@@ -281,9 +282,10 @@ export type MarkSentResponse = { comments: Comment[] };
 /** `total` = length (UTF-16 code units) of the whole text, ≤ `UPLOAD_TOTAL_MAX`. TTL `UPLOAD_TTL_MS`, ≤ `UPLOADS_OPEN_MAX` open. `encoding: "base64"` carries binary (Phase 2.5 §5.6): total ≤ `BINARY_UPLOAD_TOTAL_MAX`, ≤ `BINARY_UPLOADS_OPEN_MAX` open. */
 /**
  * `purpose` (Phase 4 Data AD-D22, T0-D): `data-file` is a data source file staged on disk and capped at
- * `DATA_UPLOAD_FILE_MAX`; absent is the in-memory upload. Refused until WP-D1d builds the disk staging.
+ * `DATA_UPLOAD_FILE_MAX`; `media` (Phase 4 S1, T0-5) is a design system's picture, video or PDF staged on disk and capped at
+ * `SYSTEM_VIDEO_MAX_BYTES`; absent is the in-memory upload.
  */
-export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64'; purpose?: 'data-file' };
+export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64'; purpose?: 'data-file' | 'media' };
 export type CreateUploadResponse = { uploadId: string };
 /** Chunk `:index` (0-based, in order); `data` ≤ `UPLOAD_CHUNK_MAX_CHARS` after `JSON.stringify`. */
 export type PutUploadChunkBody = { data: string };
@@ -319,7 +321,12 @@ export type RenderChunkQuery = { key: string; n: string };
 /** Raw text, ≤ `RENDER_CHUNK_MAX_BYTES` UTF-8 bytes. 409 `stale` when the key was evicted. */
 export type RenderChunkResponse = string;
 
-export type SourceQuery = { screen?: string };
+/**
+ * `file` (Phase 4 WP-C5b, AD-H3, AD-H4: the Code panel and shared rule edits): a design-relative `.css` file
+ * of the design's own (not under `system/`, not tokens.css), read instead of the entry or screen; `screen` and
+ * `file` never together. Its `sha256` is the `base` a rule edit carries in `StyleWhere`.
+ */
+export type SourceQuery = { screen?: string; file?: string };
 export type SourceResponse = {
   text: string;
   bytes: number;
@@ -579,7 +586,22 @@ export type EditRequest =
   | { op: 'element'; screen: string | null; base: string; targets: ElementTarget[]; action: 'before' | 'after' | 'group' | 'ungroup' | 'delete'; neighbour?: ElementTarget }
   | { op: 'media'; screen: string | null; base: string; target: ElementTarget; upload: { uploadId: string; name: string } | null; crop?: { x: number; y: number; aspect: number | null } }
   | { op: 'goto'; screen: string; base: string; target: ElementTarget; to: string | null }
-  | { op: 'replace-text'; files: { file: string; base: string }[]; find: string; replace: string; matchCase: boolean; wholeWord: boolean; expectCount: number; notes: string[] };
+  | {
+      op: 'replace-text';
+      files: { file: string; base: string }[];
+      find: string;
+      replace: string;
+      matchCase: boolean;
+      wholeWord: boolean;
+      expectCount: number;
+      notes: string[];
+      /**
+       * Replace one place only (WP-C6): the match at `index` in `findInSource(...).matches` of `file` (document order,
+       * locked matches counted). With it, `files` is that one file, `notes` is empty and `expectCount` is 1. Without
+       * it, Replace all.
+       */
+      at?: { file: string; index: number };
+    };
 
 /** Every `EditRequest` op name. */
 export type EditOp = EditRequest['op'];
@@ -621,7 +643,10 @@ export type WallAction =
 export type SizeAction =
   | { kind: 'add'; viewport: { label: string; width: number; height: number; kind?: 'fixed' | 'responsive' | 'print'; paper?: 'letter' | 'a4'; orientation?: 'portrait' | 'landscape' } }
   | { kind: 'change'; viewport: string; width: number; height: number }
-  | { kind: 'save-width'; width: number; label: string };
+  | { kind: 'save-width'; width: number; label: string }
+  // Rename and remove a size (WP-C4, appended): `viewport` is the size's id; remove refuses the design's last size.
+  | { kind: 'rename'; viewport: string; label: string }
+  | { kind: 'remove'; viewport: string };
 
 /** layout.json as a surface reads it (AD-C1, D.2): `sha` is the hash a layout patch sends as `base`. */
 export type LayoutView = { sha: string | null; state: 'ok' | 'unreadable'; layout: LayoutJson | null; warnings: DesignWarning[] };
@@ -692,8 +717,35 @@ export type SystemEditRequest =
       tokens?: TokenEdit[];
       meta?: MetaChange[];
       texts?: { file: SystemTextFile; text: string }[];
+      /**
+       * Phase 4 S1: the asset groups as the user left them, in order, replacing `system.json` `assetGroups` whole (needs
+       * `stamps.systemJson`). Every group the user kept, the virtual Logos group with it; never the virtual Other group.
+       */
+      assetGroups?: AssetGroupInput[];
+      /**
+       * Phase 4 S4: the component groups as the user left them, in order, replacing `system.json` `componentGroups` whole
+       * (needs `stamps.systemJson`); never the virtual Other group. An empty list removes every group.
+       */
+      componentGroups?: ComponentGroupInput[];
     }
-  | { op: 'resync'; scanId: string; stamp: string; changes: string[]; add: string[]; remove: string[]; useCode: string[]; assets: string[] };
+  | { op: 'resync'; scanId: string; stamp: string; changes: string[]; add: string[]; remove: string[]; useCode: string[]; assets: string[] }
+  /**
+   * Phase 4 S2: move files of the system's `assets/` and `sources/` to `<root>/.trash`, with Undo for 30 minutes. Each
+   * file as the Files view showed it (`stamp` from its row: a file changed since is refused as stale). A file a token,
+   * group, font, logo, icon or example still uses is refused with 409 conflict and the sentence to ask with, unless
+   * `confirmUsed` is true. At most `SYSTEM_FILES_TRASH_MAX` files (src/shared/system-files.ts).
+   */
+  | { op: 'files-trash'; files: { path: string; stamp: FileStamp }[]; confirmUsed: boolean };
+
+/** One component group as the user saves it (Phase 4 S4): `components` are component ids, each in one group only. */
+export type ComponentGroupInput = { id: string; name: string; components: string[] };
+
+/**
+ * One asset group as the user saves it (Phase 4 S1). `id` is kept for an existing group and made with `newAssetGroupId`
+ * (src/shared/asset-groups.ts) for a new one; `items` are system-relative files under `assets/logos/` or
+ * `assets/media/`, each in one group only.
+ */
+export type AssetGroupInput = { id: string; name: string; tile: AssetTile; items: string[] };
 
 /** The stamps a system edit left, for the next action without a refetch. */
 export type SystemEditStamps = { tokens?: string; systemJson?: string; texts?: Record<string, string> };
@@ -767,10 +819,17 @@ export type PatchSystemResponse = { system: SystemSummary; readyNote?: { unrevie
 /** `repoUntouched: true` on a repo-backed system: only `_systems/<id>` was trashed (§3.5). */
 export type DeleteSystemResponse = { trashedTo: string; clearedSettings: { default: boolean; pins: number }; repoUntouched?: true };
 
-export type AddSystemAssetBody = { uploadId: string; name: string; kind: 'font' | 'logo' | 'source' };
-export type AddSystemAssetResponse = { asset: { file: string; kind: 'font' | 'logo' | 'source'; bytes: number }; refused: null };
+/**
+ * `media` (Phase 4 S1): a picture, video or PDF for the asset groups, landing in `assets/media/`, sent through an upload
+ * made with `purpose: 'media'` (or, for a picture up to 21 MB, an in-memory base64 upload). `group` files the added
+ * picture, video or PDF (or logo) in that asset group at its end; absent puts a media file in Other and a logo where it
+ * always went.
+ */
+export type AddSystemAssetBody = { uploadId: string; name: string; kind: 'font' | 'logo' | 'source' | 'media'; group?: string };
+/** `group`: the group the file was filed in, null when none (Phase 4 S1). */
+export type AddSystemAssetResponse = { asset: { file: string; kind: 'font' | 'logo' | 'source' | 'media'; bytes: number; group?: string | null }; refused: null };
 export type AssetsFromFolderBody = { directory: string };
-export type AssetsFromFolderResponse = { added: { file: string; kind: 'font' | 'logo' | 'source' }[]; refused: { name: string; reason: string }[] };
+export type AssetsFromFolderResponse = { added: { file: string; kind: 'font' | 'logo' | 'source' | 'media' }[]; refused: { name: string; reason: string }[] };
 
 /** The board render: a version (default live) and a colour scheme (default light). */
 /** `proposal`: the preview board of the proposal waiting now (§5.14 step 4); not with `version`. */
@@ -908,7 +967,16 @@ export type DesignSystemView = {
   choiceProblem: SystemChoiceProblem | null;
   /** sha256(COPY.json bytes or "") + ":" + sha256(design tokens.css bytes or ""). */
   stamp: string;
+  /**
+   * Phase 4 WP-C5a (additive; absent from older services): the custom properties of the design's own
+   * `tokens.css` for the Properties panel's token pickers, linked or not (the panel uses it when no
+   * system is linked). Only `:root` and `html` scope, last value wins, checked by `designTokensOf`.
+   */
+  tokens?: DesignToken[];
 };
+
+/** One custom property of a design's own tokens.css (`designTokensOf`). */
+export type DesignToken = { name: string; value: string };
 
 /** `to`: a system id or `none`. */
 export type SystemPreviewQuery = { to: string };
@@ -1220,8 +1288,44 @@ export type ReviewUpdatesResponse = { batchId: string; results: ReviewUpdateResu
 export type ReviewUpdatesUndoBody = { batchId: string };
 export type ReviewUpdatesUndoResponse = { results: ReviewUpdateResult[] };
 
-/** `GET /systems/:id/files` (§L S2): every file in `assets/` and `sources/`. A T0 envelope: WP-S-F settles the rows. */
-export type SystemFilesView = { files: { path: string; kind: string; bytes: number; usedBy: string[] }[]; totals: { files: number; bytes: number } };
+/**
+ * `GET /systems/:id/files` (§L S2): every file in `assets/` and `sources/`, in path order, at most `SYSTEM_FILES_MAX`
+ * (`cut` when the folders hold more; the rest are not listed). `totals` count the files listed, against the system's
+ * limits. `readOnly`: a repo-backed system (listed, never trashed here).
+ */
+export type SystemFilesView = { files: SystemFileRow[]; totals: { files: number; bytes: number; maxFiles: number; maxBytes: number }; cut: boolean; readOnly: boolean };
+
+/**
+ * One file of the Files view (S2). `stamp` goes back in a `files-trash` request. `uses`: what in the system still uses it
+ * (empty: nothing does). `usedBy`: designs whose copy of the system carries it, at most `SYSTEM_FILE_USED_BY_SHOWN`, in
+ * title order; `usedByCount` counts them all (src/shared/system-files.ts holds the constants and sentences).
+ */
+export type SystemFileRow = {
+  path: string;
+  kind: SystemFileKind;
+  bytes: number;
+  stamp: FileStamp;
+  uses: SystemFileUse[];
+  usedBy: { slug: string; title: string }[];
+  usedByCount: number;
+  /** Whether Move to trash takes it: false for a name the trash refuses (`isSystemFileRel`) or a file over `SYSTEM_FILE_TRASH_BYTES_MAX`. */
+  movable: boolean;
+};
+
+/** What a system file is, by its folder (fonts, logos, icons, sources, references) and else its extension. */
+export type SystemFileKind = 'font' | 'logo' | 'icon' | 'picture' | 'video' | 'pdf' | 'source' | 'reference' | 'other';
+
+/**
+ * One thing in the system that uses a file (S2): a font, logo or icon entry of `system.json`, an asset group (the Logos
+ * group too while it is virtual; never Other; `position` from 0), a token whose value names the file, or a live example.
+ */
+export type SystemFileUse =
+  | { kind: 'font'; family: string }
+  | { kind: 'logo'; variant: string }
+  | { kind: 'icon'; name: string }
+  | { kind: 'group'; group: string; name: string; position: number }
+  | { kind: 'token'; name: string }
+  | { kind: 'example'; entry: 'component' | 'pattern' | 'brand'; id: string; name: string };
 
 /** `GET /systems/:id/code-changed` (§L A6): a bounded compare of the recorded source files. */
 export type CodeChangedResponse = { changed: boolean; project: string | null; files: number };

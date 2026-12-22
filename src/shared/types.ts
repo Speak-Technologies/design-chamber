@@ -83,8 +83,12 @@ export type AgentNote = {
  * children from `<body>` (≤ `ELEMENT_DEPTH_MAX` steps), the id (≤ `EDIT_PROBE_ID_MAX`), the raw class
  * attribute (≤ `ELEMENT_CLASS_MAX`) and the first `ELEMENT_TEXT_HEAD_MAX` normalised characters of its
  * text. Advisory: the service re-finds it in the file's source scan and refuses any mismatch.
+ * Each step also carries its parent's counts as the frame saw them (QA C5a #1): `of`, the parent's
+ * children with this tag, and `children`, all its element children. Where a browser re-parents the
+ * markup (a block in `<p>`, a nested `<a>`, foster parenting, `</br>`) the counts differ from the
+ * source's, so the service refuses instead of landing on an identical twin.
  */
-export type ElementTarget = { steps: { tag: string; nth: number }[]; id: string | null; className: string; textHead: string };
+export type ElementTarget = { steps: { tag: string; nth: number; of: number; children: number }[]; id: string | null; className: string; textHead: string };
 
 /** A step's flow: `key` groups steps (`flowKeyOf`), `name` is the flow's title (its first step's spelling). */
 export type FlowMark = { key: string; name: string };
@@ -326,7 +330,7 @@ export type HandEdit = HandEditBase & (
   | { kind: 'text'; file: string; screen: string | null; before: string; after: string }
   | { kind: 'tweaks'; changes: { label: string; before: string; after: string }[] }
   | { kind: 'reorder'; moved: string; above: string | null }      // exactly one screen moved
-  | { kind: 'reorder-many'; order: string[] }                     // several moved at once (≤ 40 titles)
+  | { kind: 'reorder-many'; order: string[] }                     // several moved at once (≤ `SCREENS_MAX` titles)
   | { kind: 'duplicate'; screen: string; copy: string; file: string }
   | { kind: 'trash'; screen: string; file: string }
   | { kind: 'keep'; screen: string; letter: DirectionLetter | null; name: string | null }
@@ -338,11 +342,13 @@ export type HandEdit = HandEditBase & (
   /** `what` names the changed thing, e.g. "the note of --brand-500", ≤ 80 chars. */
   | { kind: 'system-meta'; what: string }
   | { kind: 'system-text'; file: string }
+  /** Phase 4 S2: a file of the system's `assets/` or `sources/` the user moved to the trash (its own system.json entries went with it). */
+  | { kind: 'system-file-trash'; file: string }
   // Phase 4 library and canvas §F: the free canvas, hand styling, media, links and find. Never coordinates.
   | { kind: 'layout'; wall: string; moved: number; resized: number; tidied: boolean }
   | { kind: 'wall'; action: 'add' | 'rename' | 'duplicate' | 'delete' | 'move'; name: string; count: number }
   | { kind: 'note'; action: 'add' | 'edit' | 'delete'; noteKind: 'note' | 'sticky' | 'section' | 'arrow' | 'link'; text: string; wall: string }
-  | { kind: 'size'; screen: string; action: 'add' | 'change' | 'save-width'; label: string }
+  | { kind: 'size'; screen: string; action: 'add' | 'change' | 'save-width' | 'rename' | 'remove'; label: string; /** `rename` only: the old name. */ from?: string }
   | { kind: 'style'; screen: string | null; element: string; property: string; before: string; after: string; count: number }
   | { kind: 'element'; screen: string | null; element: string; action: 'move' | 'resize' | 'group' | 'ungroup' | 'delete' | 'lock' | 'unlock' }
   | { kind: 'media'; screen: string | null; element: string; file: string }
@@ -654,6 +660,11 @@ export type CheckCode =
   | 'wall-overruled'
   | 'note-edited'
   | 'placed-screen-gone'
+  // Phase 4 walls (AD-C4): a wall shows up to SCREENS_PER_WALL_MAX screens; the rest are on no wall's view
+  | 'wall-full'
+  // Phase 4 sizes (AD-C7, WP-C4): a print artboard's text cut by a page break, and pages past PRINT_WALL_PAGES_MAX
+  | 'print-page-cut'
+  | 'print-pages-over'
   // Phase 4 whiteboard AD-26: findings on a board (the rules are `boardFindings` in src/shared/board/check-rules.ts)
   | 'board-invalid'
   | 'board-problem'
@@ -800,7 +811,7 @@ export type CheckParams = {
   example?: string;
   /** `wall-overruled` only: the wall the agent put the screen on (≤ `WALL_NAME_MAX`). */
   wallFrom?: string;
-  /** `wall-overruled` only: the wall the user moved it to (≤ `WALL_NAME_MAX`). */
+  /** `wall-overruled`: the wall the user moved it to; `wall-full`: the full wall (≤ `WALL_NAME_MAX`). */
   wallTo?: string;
   /** `note-edited` only: the note's text (≤ 80). */
   text?: string;
@@ -1320,7 +1331,50 @@ export type SystemDetail = {
    */
   viewports: Viewport[];
   // ---- end system-builder-depth Phase 2 ----
+  // ---- Phase 4 S1, S5 (documentation/specs/phase-4-library-and-canvas-technical.md §L); optional so an older fake
+  // or a cached detail still reads; the service always sets both ----
+  /**
+   * The asset groups in order: `system.json` `assetGroups` as read, or, when the key is absent, a virtual "Logos" group
+   * holding the logos (nothing is written until the user changes a group). Files under `assets/logos/` and
+   * `assets/media/` that no group lists come last in a virtual "Other" group. Empty when there is nothing to show.
+   */
+  assetGroups?: SystemAssetGroup[];
+  /** The cover (S5): drawn from system data only, never from agent markup. */
+  cover?: SystemCover;
+  /**
+   * Phase 4 S4: the component groups in order, `system.json` `componentGroups` as read, then a virtual "Other" group of the
+   * components no group lists. Empty when the key is absent (the components show as one list, as before groups existed).
+   */
+  componentGroups?: SystemComponentGroup[];
 };
+
+/**
+ * One component group (Phase 4 S4). `components` are component ids in the group's order, each a component the system
+ * lists; `virtual` is the "Other" group (`_other`) of components no group lists, never written.
+ */
+export type SystemComponentGroup = { id: string; name: string; virtual: boolean; components: string[] };
+
+/** An asset group's tile size on the board and the living page (S1): small, medium, large. */
+export type AssetTile = 's' | 'm' | 'l';
+
+/**
+ * One asset group. `virtual` groups are not in `system.json`: `logos` (no `assetGroups` key yet) and `_other` (files
+ * no group lists). Saving the groups writes every group the user kept, the virtual Logos group with it.
+ */
+export type SystemAssetGroup = { id: string; name: string; tile: AssetTile; virtual: boolean; items: SystemAssetItem[] };
+
+/**
+ * One file in a group, relative to the system folder (`assets/logos/…` or `assets/media/…`). `pages` is a PDF's page
+ * count when it could be counted, else null (also for every other kind).
+ */
+export type SystemAssetItem = { file: string; kind: 'picture' | 'video' | 'pdf'; bytes: number; pages: number | null };
+
+/**
+ * The cover (S5): the system's name, one line of description (null when there is none), up to six plate colours (a
+ * colour token's name and its light value, already checked as a colour), the first picture of the Logos group (or the
+ * first logo), and when the system last changed.
+ */
+export type SystemCover = { name: string; description: string | null; plates: { name: string; value: string }[]; logo: string | null; updated: IsoDate };
 
 // ---- system-builder-depth Phase 2, Wave 0 (§13 T11, T12a) ----
 

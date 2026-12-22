@@ -203,10 +203,10 @@ describe('normalizeDesign — invalid fields are dropped with warnings, never fa
     ]);
   });
 
-  test('more than 40 screens keeps the first 40', () => {
-    const screens = Array.from({ length: 45 }, (_, i) => ({ id: `s${i}` }));
+  test('more than 120 screens keeps the first 120', () => {
+    const screens = Array.from({ length: 125 }, (_, i) => ({ id: `s${i}` }));
     const { design, warnings } = normalizeDesign({ kind: 'canvas', title: 'X', screens }, OPTS);
-    assert.equal(design.screens.length, 40);
+    assert.equal(design.screens.length, 120);
     assert.deepEqual(codes(warnings), ['too-many-screens']);
   });
 

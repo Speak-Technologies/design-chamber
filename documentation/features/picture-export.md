@@ -28,6 +28,9 @@ eases in over 160 ms (opacity and an 8 px rise; the bottom sheets slide up; none
 nothing selected says to select one on the wall or use a screen's ⋯ menu.
 - **What** (canvas only): **Whole wall** (pictures only: one picture laid out like the wall, with the Show at sizes the
   wall is showing), **Every screen**, **This screen** (off until a screen is selected; preselected when one is).
+- **Walls** (Phase 4, a canvas with walls): the export takes the open wall's screens (`what: { scope: "wall", wall }`).
+  All walls takes every screen, wall by wall in the walls' order. A wall that was deleted meanwhile is refused:
+  "That wall isn't on this canvas any more. Choose another wall or All walls.". See `canvas-walls.md`.
 - **Sizes:** one tick per size the design has. At least one must stay ticked, said next to it, and Export is off until
   then. Hidden for Whole wall, and for a page design with one size.
 - **Length:** Full length or Visible area. **Scale** (pictures): 1x or 2x. Hidden for Whole wall, which picks its own
@@ -39,6 +42,12 @@ nothing selected says to select one on the wall or use a screen's ⋯ menu.
   The size is an estimate from the picture sizes, before anything renders: 0.2 bytes a pixel at 1x, half that at 2x
   (the same for PDF pages and slides), with full length taken from the last check, or three screen heights when no
   check has measured it. On real designs it reads about 1 to 5 times the real file, rarely a little under.
+- **Print sizes** (Phase 4, Letter or A4): a PDF has one page per printed page, each the paper size, drawn with the
+  design's print styles (only for that size). Full length takes up to 40 pages of one screen; past that the result
+  says "Flyer has 52 pages. The PDF has the first 40; the last 12 are left out." Visible area is the first page.
+  The summary line counts the printed pages. A PDF holds up to 4,000 pages: "This PDF would have more than 4,000
+  pages. Export fewer screens or one wall at a time." The export is refused before anything is drawn when the
+  plan already counts more, and a job that finds more pages while drawing stops at the page that passes the cap.
 - Choices are remembered per design (`export:<slug>` in host storage), except This screen and Include comments (every PDF export starts with it off). New sizes start ticked.
 
 ## Slides (PPTX)

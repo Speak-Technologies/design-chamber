@@ -55,7 +55,7 @@ Opened from **New design system** (a description is pre-ticked) or from an empty
 1. **Name** (required). Filled in for you from the project when you read one and haven't typed anything.
 2. **Start from**: three ticks, any mix, or none (a blank draft with only a name).
    - **Project code.** Choose a project (OpenChamber's projects by name, the current chat's project first) or **Other folder…** with a full path. It reads the project (nothing in it is changed), shows what it is doing and a **Cancel scan** button, then says what it found: "Found 48 colours, 9 type styles, 12 spacing values, 3 font files, 2 logo files in 14 files." plus an expandable **Files read** list, "Scanned part of the project; it’s large." when it hit a bound, the files it skipped, and the config files the agent will read because Design Chamber doesn't run them. Every font and logo found has a tick (ticked) to copy into the system, with "Check you’re allowed to use these fonts in designs." If it found nothing: "Design Chamber didn’t find design tokens in this project. The agent can still read it and write the system." A folder it can't read says why ("Pick your app’s folder, not the Designs folder.") and keeps what you typed. Starting a scan again is **Read ember-oak**.
-   - **Brand files.** Drop files on the zone or **Choose files…**, or **Add from a folder…** (a full path; the service reads the files directly in it). Fonts (woff2, woff, ttf, otf, up to 5 MB), logos (svg, png, jpg, webp, up to 10 MB) and documents (pdf, md, txt, up to 20 MB), at most 400 files and 100 MB. Each file you pick shows its kind and size with a remove button; each one refused is named with its reason right away ("brand.key isn’t a file type design systems use.", "huge.woff2 is too large (the limit is 5 MB)."). [Rail 320 dark](img/systems-brand-rail-320-dark-1-files.png)
+   - **Brand files.** Drop files on the zone or **Choose files…**, or **Add from a folder…** (a full path; the service reads the files directly in it). Fonts (woff2, woff, ttf, otf, up to 5 MB), logos (svg, png, jpg, webp, up to 10 MB) and documents (pdf, md, txt, up to 32 MB), at most 1,000 files and 256 MB. Each file you pick shows its kind and size with a remove button; each one refused is named with its reason right away ("brand.key isn’t a file type design systems use.", "huge.woff2 is too large (the limit is 5 MB)."). [Rail 320 dark](img/systems-brand-rail-320-dark-1-files.png)
    - **A description.** Up to 2,000 characters and an optional **style preset**. A description or a preset is enough.
 3. **Agent works in**: **New chat** (in the project you read, or the current one) or **Current chat** (attaches the system and puts the request in the composer).
 4. **Make design system** (the one filled button). Nothing is written before it. Problems are shown **on press**, beside the thing to fix, and focus moves there: "Give the design system a name.", "Pick the project to read, or untick Project code.", "Add brand files, or untick Brand files.", "Describe the look you want, pick a style preset, or untick A description.". A failed make keeps the whole sheet and says "Couldn’t make the design system. <the service's sentence>".
@@ -94,7 +94,7 @@ The sections below describe an **internal** system (kept in the Designs folder).
   - **Components** list **Sizes** between **Variants** and **States**, only for a component that has some.
   - **Patterns & voice** and **Brand & marketing** rows name their kind in words: Layout, Do and don’t, Voice, Navigation, Overlays, Forms, Data display, Feedback, Empty, loading and error, Page template, Responsive, Motion, Accessibility, and for brand Marketing, Imagery, Logo use, Brand colour, Social, Email, Other. A kind this build doesn't know reads as plain words, never a raw id.
   - **Motion** lists its tokens like other token rows. Each says **Duration** or **Easing** beside its name, and its single value is labelled **Value** (a token with a dark value keeps **Light** and **Dark**). Values are edited in place like any other; a formula says neither and stays locked. The section row counts them ("2 durations, 2 easings", or "5 motion values" when one is a formula). With none: "No motion tokens yet. Ask the agent to add some."
-  - **Assets** has an **Icons** group, then **Fonts and source files**. An icon row shows the picture, the name, the file and the note; the section row counts icons apart from files ("5 icons, 1 file"). With none: "No icons yet. Ask the agent to add some." The pictures come out of the specimen board and are only ever shown as `<img>`, so nothing inside an icon file runs. They sit on a pale tile in both themes, so black and `currentColor` icons stay visible (a white icon is best judged on the board's dark ground). An icon the board doesn't draw (a file over 32 KB, or one that can't be read) says "No picture. The file may be too large or unreadable." If the board can't load, the names still list under "The icon pictures didn't load." with **Try again**. Screenshots from `design-system-depth.mjs`: [motion, light](img/sysdepth-motion-page-1400-light-1-motion.png), [icons, dark](img/sysdepth-motion-page-1400-dark-2-icons.png).
+  - **Assets** has an **Icons** group, then **Fonts and source files**. An icon row shows the picture, the name, the file and the note; the section row counts groups, icons and files apart ("1 group, 5 icons, 1 file"). With none: "No icons yet. Ask the agent to add some." The pictures come out of the specimen board and are only ever shown as `<img>`, so nothing inside an icon file runs. They sit on a pale tile in both themes, so black and `currentColor` icons stay visible (a white icon is best judged on the board's dark ground). An icon the board doesn't draw (a file over 32 KB, or one that can't be read) says "No picture. The file may be too large or unreadable." If the board can't load, the names still list under "The icon pictures didn't load." with **Try again**. Screenshots from `design-system-depth.mjs`: [motion, light](img/sysdepth-motion-page-1400-light-1-motion.png), [icons, dark](img/sysdepth-motion-page-1400-dark-2-icons.png).
   - **Overview** ends with a **Scope** block: the depth with one sentence on what it covers, and **Left out on purpose** with each topic by name (Motion, Marketing, Data display…). Neither part draws when empty. The rail has no section detail, so it carries only the header line's depth and count.
 - **Editing.** A change goes into a pending list and the board previews it. An **Unsaved** bar appears with the count, **Reset** and **Save**. Save writes one edit; the service keeps a version first. After it: "Saved · Changed 1 value" with **Undo**. If the agent changed the files meanwhile the save is refused: "Tidepool changed while you were editing. Nothing was saved." with **Reload and try again**, and your typed values stay. Leaving the page with unsaved values asks: Keep editing, Discard, or Save and leave. A multiline value (overview, notes) opens in a textarea that keeps the line breaks, and Save writes them back as typed.
 - **Review.** Under the panel: "Does Colours look right?" with **Looks good** and **Needs work**. A reviewed section shows its state once and only offers the other button. **Needs work** asks what to fix and sends it, with the section, to the agent. Sections the system doesn't cover say "Not covered by this system." and have no review controls. Review state lives only in this panel.
@@ -106,6 +106,93 @@ The sections below describe an **internal** system (kept in the Designs folder).
 - **Ask bar** under the board: it starts or continues the system's chat. With a board entry selected it sends the question about that entry. It says where the message goes ("Starts a new chat", or the linked chat's name).
 - **Build strip.** When the agent is writing the system, a strip over the board says what it is doing, with **Stop** and **Undo**. When the **Board / Screens** switch is on show, the strip sits beside it in the same row instead, and drops to a line of its own when the rail is too narrow for both, so it never covers the switch.
 - **Screens.** A system with screens (`system.json` `screens`, page templates, patterns, states and marketing pieces as full pages) gets a **Board / Screens (4)** switch over the stage. **Screens** shows every screen at each of its sizes on a small wall: the system's own sizes (Laptop 1280×800 and Phone 390×844 unless `system.json` `viewports` says otherwise), or a screen's own fixed sizes, such as a 1200×630 social card. Each size is the same sandboxed frame a design screen uses (scripts on, never the page's own origin) and takes the OpenChamber light or dark theme, so a screen's own `prefers-color-scheme: dark` values show in dark. Screens flow into lines that suit the stage's shape, each labelled with its name and size. Drag or scroll to pan, Ctrl or Cmd with the wheel to zoom, and the bar has zoom out, the zoom level (back to 100%), zoom in and **Fit**. Only the screens near the middle of the view are loaded (up to 12 on the page, 4 in the rail); the rest say "Paused" until you pan to them. A screen the system can't read (its file is missing or too long) keeps its place and says "This screen can’t be shown" with the reason and "Ask the agent to fix it." A screen that fails to draw says "This screen didn’t load" with the reason and **Try again**; one the system no longer lists says "That screen isn’t in this system any more." When the agent changes the files, restores a version or the theme changes, the loaded screens draw again; viewing an old version shows its screens. A system without screens shows no switch. While the agent is halfway through writing `system.json` and it can't be read, the switch and the wall keep the last screens that could be read, under the page's "can't be read" banner, and draw again once it reads (a system that has never been readable says "This system can’t be read right now, so its screens can’t be shown."). If the agent removes the last screen while Screens is open, it says "No screens yet. Ask the agent to add page templates." with **Back to the board**. Screenshots from `system-screens.mjs`: [page, light](img/sysscreens-page-1400-light-2-wall.png), [page, dark](img/sysscreens-page-1400-dark-2-wall.png).
+
+### Asset groups and the cover (Phase 4)
+- **The cover.** The top of the panel (page and rail) shows the system's cover: its logo, name, one line of description,
+  up to six colour plates and when it last changed. The logo is the first picture of the **Logos** group (or the first
+  logo); with none, the system's own mark shows in its place. The rail and a phone show a compact one.
+- **Asset groups.** Under **Assets**, on the full-screen page, **Asset groups** comes first: every group with a header
+  (name, "N files", a **+** to add files, a **⋯** menu) and a grid of tiles. A picture tile shows the picture, a video a
+  play mark, a PDF its page count ("PDF, 12 pages"), each with its name and size. **Logos** leads, your groups follow in
+  order and **Other** (files no group lists) is last. A video the board can't play (the board plays up to 32 MB of video)
+  says "Not played here".
+- **Change groups.** **New group** opens a name box (Enter creates, Escape cancels). The group's **⋯** menu renames it,
+  sets small, medium or large tiles, moves it up or down, adds files to it and deletes it. A tile opens its menu
+  (**Use as cover**, **Move earlier**, **Move later**, **Move to** each group, **Move to Other**); the arrow keys move
+  between tiles, so a group is one Tab stop. Every change is one save with a version and an Undo in the notice
+  ("Deleted the group Social. Its 1 file is now in Other."). A name that is empty, too long, taken or "Other" says so under
+  the box and the text stays. **Logos** and **Other** can't be renamed or deleted (the menu says why); a system holds up to
+  24 groups and the button reads the limit sentence when it is full. If the system changed meanwhile the notice says so
+  with **Reload and try again** and nothing typed is lost.
+- **Add files.** Drop pictures, MP4 or WebM videos and PDFs on a group (or on the empty state), or use **Add files**.
+  Each file shows a row with a progress bar and **Cancel** (a cancelled file leaves nothing behind). A file that is too
+  big (pictures 10 MB, videos and PDFs 32 MB), the wrong type or over the system's limits (1,000 files, 256 MB) stays
+  in its row with the service's sentence, **Try again** where trying again can help and **Dismiss**.
+- **When it can't be changed.** A repo-backed system, an old version on show, a system with no `system.json`, or
+  unsaved value edits show the reason in a line at the top and no controls; the tiles still show. With nothing in it the
+  section says "No assets yet. Drop logos, pictures, video or PDFs here, or ask the agent." (or, where it can't be
+  changed, to ask the agent).
+- **Where.** Groups are managed on the full-screen page only: the rail and a phone show the cover and the Assets count
+  (for example "1 group, 5 icons, 1 file") and say values are changed on a computer. The tiles load their pictures as they
+  scroll into view, so a thousand files stay smooth. Names are shown without invisible direction characters and read
+  left to right or right to left by their own first letter. Screenshots from `system-assets.mjs`: [page, dark](img/sysassets-page-1400-dark-1-groups.png).
+  The service side is in [design systems: asset groups](../features/design-systems.md#asset-groups-and-the-cover-phase-4).
+
+### Files (Phase 4)
+- **Where.** Under **Assets** on the full-screen page, below the asset groups: **Files**. The top line says "212 files, 48 MB
+  of 256 MB" with a bar for the share of the size limit, and the 1,000 file limit in a sentence once the list is cut
+  ("This design system has more than 1,000 files in assets and sources. Only the first 1,000 are listed.").
+- **The list.** Each row has a kind mark, the file's name, its kind, size and folder, and what uses it ("Not used", or
+  "Used in the Logos group, mark logo"). **Used by 3 designs** opens the designs that carry it. Search, a kind filter, a
+  sort (name, size, kind, most used) and a **Not used** toggle narrow it; **Clear filters** brings every file back.
+  A file Design Chamber can't move (a name the trash refuses, or one over 64 MB) shows a lock and "Can't be moved
+  here" and has no checkbox. A thousand rows paint only where they are on screen.
+- **Move to trash.** Tick one or many files (the box at the top ticks every movable file shown, up to 100, and says
+  "Move up to 100 files to the trash at a time." when it stops), then **Move 3 files to trash**. A file something in the
+  system uses asks first with the service's own question ("mark.svg is the Logos group's first item. Remove it
+  anyway?"), names the designs that use it, and offers **Remove anyway** or **Cancel** (Escape cancels); your ticks stay
+  either way. When a file changed while you were looking, the page says nothing was moved, keeps your ticks and offers
+  **Reload the files**. After a move the page shows what moved with **Undo** for 30 minutes; after that it says "Undo is
+  no longer available. The files are in the trash in your Designs folder." In a system too large to keep a version the
+  service's notice shows under the move. Steps: one unused file 3 (tick, Move to trash, done with Undo shown), a used
+  file 4 (tick, Move to trash, Remove anyway, done).
+- **Keyboard.** The list is one Tab stop: arrows, Home and End move between rows, Space ticks, Delete moves the ticked
+  files (or the row) to the trash, Shift+F10 opens the row's menu, Alt+Enter asks about the row.
+- **When it can't be changed.** A repo-backed system lists its files and says it lives in the project, with no
+  checkboxes and a disabled **Move to trash** in the menu. An old version on show or unsaved value edits say why too.
+  No files says "No files yet. Drop pictures, video or PDFs on an asset group above, or ask the agent to add some." A
+  failed read says what happened with **Try again**.
+- **Where.** The rail and a phone show the Assets count; the list is on the page ([KI-141](../known-issues.md)).
+
+### Ask about this (Phase 4)
+Every row of the panel (a colour, type style, component, note, pattern, brand entry, font, logo or icon) has a **⋯**
+with **Ask about this**, and Alt+Enter does the same from a focused row. It puts a chip in the ask bar that names the entry
+("<token> --brand"), the same chip a click on the board makes. Ask about more rows and each adds its own chip, up to 10
+(an eleventh says so and waits for the first message to go). Each chip has its own **×**; Escape in the box clears them
+all. Nothing is sent until you press Send; the agent gets the first entry's key with the message and the others' keys on
+a last line ("Also about these entries: ..."). With chips already attached, a plain click on another row or on a board item adds a
+chip instead of replacing the others; at 10 chips the click adds nothing and a toast says "One message can carry up to 10
+entries. Send this one first, then ask about the rest." When the agent removes an entry that has a chip while you are
+looking, its chip goes and a toast says "An entry you attached is no longer in this design system, so it was taken off
+your message." (for several, "2 entries you attached are no longer in this design system, so they were taken off your
+message."), and your typed text and the focus in the ask box stay. A file row, a tile, an asset group, a component group and the head of
+every section have **Ask about this** too, and those put one line in the box instead ("About mark.svg in Tidepool: "),
+because they have no entry on the board; what you had typed stays above it. With no chat linked yet the bar says
+"Starts a new chat". On a phone the page switches to the board so the bar is on screen. While an old version is on show it
+is off and says why. Names in a chip or a line have invisible and direction characters taken out and are cut when long.
+Asking about a row takes 2 steps (its ⋯, Ask about this).
+
+### Component groups (Phase 4)
+Under **Components** on the full-screen page, **New group** opens a name box (Enter creates, Escape cancels). With groups,
+the components sit under their group's heading in order, then **Other** (the ones no group lists). A group's **⋯** menu
+asks about it, renames it, moves it up or down and deletes it (its components go to Other, and the notice says so). A
+component's **⋯** menu moves it to another group or to Other, so nothing needs dragging. Every change is one save
+with a version and **Undo** in the notice. A name that is empty, taken or "Other" says so under the box and the text
+stays; if the system changed meanwhile the page says so once with **Reload and try again** and the text stays. A system
+holds up to 24 groups and the button's sentence says so when it is full. Steps: new group 2 (New group, name and
+Enter), move a component 2 (its menu, Move to). A repo-backed system, an old version or unsaved edits show the reason
+and no controls; the groups are still shown, and a component's ⋯ then offers only Ask about this, never a move. The rail and a phone show "12 components, 3 groups" in the Components row
+and say groups are managed on the full page.
 
 ### Rail panel
 

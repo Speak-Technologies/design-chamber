@@ -103,7 +103,9 @@ export const run = async (helpers) => {
     // 2. the menu of the middle screen: five entries, text only, Move to trash and Try 3 directions apart
     await openMenuFor('Pricing');
     const entries = await p.guest(`return [...doc.querySelectorAll('${MENU} [role=menuitem]')].map((n) => n.querySelector('.oc-sdk-option-label').textContent).join('|')`);
-    check(entries === 'Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions… (${entries})`);
+    // Play from here (WP-C6) is on every surface; Show layout guides only on the full-screen page, where guides can be changed.
+    const extras = tag.startsWith('page') ? 'Play from here|Show layout guides|' : 'Play from here|';
+    check(entries === `Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Sizes…|${extras}Export picture|Export PDF`, `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions…, Sizes…, Play from here (${entries})`);
     check(!(await p.guest(`return !!doc.querySelector('${MENU} svg')`)), `${tag}: the entries are text only`);
     check(await p.guest(`return doc.querySelectorAll('${MENU} [aria-disabled=true]').length === 0`), `${tag}: nothing is off for a middle screen`);
     check(!(await visible('.dc-menu-note')), `${tag}: no note lines while the agent is idle and the canvas is under the cap`);
@@ -111,6 +113,21 @@ export const run = async (helpers) => {
     await p.shot(`${tag}-2-menu`);
     await closeMenu();
     check(await p.guest(`return doc.activeElement === doc.querySelector(${q(menuButton('Pricing'))})`), `${tag}: focus goes back to the ⋯ button`);
+
+    // 2b. Export picture on the board's menu starts ONE export and shows no error (a stray `else` once ran it twice: "already running")
+    {
+      const started = () => p.guest('return win.__dcFake.exports.started().length');
+      const toasts = async () => JSON.parse(await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))'));
+      const [startedBefore, toastsBefore] = [await started(), (await toasts()).length];
+      await openMenuFor('Pricing');
+      await p.click(`${MENU} [role=menuitem]`, { text: 'Export picture' });
+      await p.settle(1800);
+      const errors = (await toasts()).slice(toastsBefore);
+      check(errors.length === 0, `${tag}: Export picture on a board's ⋯ shows no error toast (${errors.join(' | ')})`);
+      check((await started()) - startedBefore === 1, `${tag}: and starts one export (${(await started()) - startedBefore})`);
+      await p.guest(`doc.querySelectorAll('.dc-export-notice .oc-sdk-btn, .dc-notices [aria-label="Dismiss"]').forEach((b) => b.click()); return true`);
+      await p.settle(400);
+    }
 
     // 3. the last screen: Move down says why inside the option; the arrow keys reach it; Enter does nothing
     await openMenuFor('Checkout');
@@ -302,15 +319,29 @@ export const run = async (helpers) => {
       check((await p.guest(`return doc.querySelectorAll('.dc-label[data-draggable="true"]').length`)) === 0, `${tag}: no label is marked draggable on the rail`);
     }
 
-    // 10. the cap: no "+ Screen" board, and the foot note says why Duplicate and Try 3 directions are off
+    // 10. the caps: a wall holds 40 screens, a canvas 120. One wall of 39 still offers "+ Screen"; at 40 the wall is full and the
+    // new screen would land hidden, so the board stays, off, saying why; at 120 the canvas is full too, and the foot note says
+    // why Duplicate and Try 3 directions are off.
+    await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 39)`);
+    await p.settle(700);
+    check(await visible('.dc-ghost-add'), `${tag}: at 39 screens on the one wall the "+ Screen" board is still there`);
     await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 40)`);
     await p.settle(700);
-    check(!(await visible('.dc-ghost-add')), `${tag}: at 40 screens the "+ Screen" board is gone`);
-    // 40 screens do not fit the stage at the lowest zoom: take the one nearest the middle of what is shown.
+    const ghostSays = () => p.guest(`const b = doc.querySelector('.dc-ghost-add'); return b ? [b.getAttribute('aria-disabled'), b.textContent.trim()].join('|') : null`);
+    check((await ghostSays()) === 'true|This wall has 40 screens, the most it holds. Add a wall or move screens.', `${tag}: at 40 screens the "+ Screen" board is off and says why (${await ghostSays()})`);
+    // Pressed where it is: `click` scrolls an element into view, which would scroll the wall's clipped stage under its labels.
+    const ghostBox = await box('.dc-ghost-add');
+    if (ghostBox) await p.clickAt(ghostBox.x + ghostBox.w / 2, ghostBox.y + ghostBox.h / 2);
+    check(!(await visible('.dc-ask-pop-meta')), `${tag}: and a press on it opens nothing`);
+    if (tag.startsWith('page-1400-dark')) await p.shot(`${tag}-10a-wall-full`);
+    await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 120)`);
+    await p.settle(700);
+    await checkSoon(async () => (await ghostSays()) === 'true|This canvas has 120 screens, the most it holds. Move some to the trash to add more.', `${tag}: at 120 screens it says the canvas is full (${await ghostSays()})`, 6000);
+    // 120 screens do not fit the stage at the lowest zoom: take the one nearest the middle of what is shown.
     const middle = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const c = (w.top + w.bottom) / 2; const ids = [...doc.querySelectorAll('.dc-board[data-board$="@laptop"]')].map((n) => [Math.abs(n.getBoundingClientRect().top - c), n.dataset.board.split('@')[0]]).sort((a, b) => a[0] - b[0]); return ids[0][1]`);
     const middleTitle = middle.replace(/^extra-(\d+)$/, 'Extra $1').replace(/^./, (c) => c.toUpperCase());
     await openMenuFor(middleTitle);
-    check((await text('.dc-menu-note[data-kind="foot"]')) === 'A canvas holds up to 40 screens.', `${tag}: the foot note says "A canvas holds up to 40 screens."`);
+    check((await text('.dc-menu-note[data-kind="foot"]')) === 'A canvas holds up to 120 screens.', `${tag}: the foot note says "A canvas holds up to 120 screens."`);
     check(await p.guest(`const row = doc.querySelector('${MENU} [role=menuitem][id$="-duplicate"]'); const foot = doc.querySelector('.dc-menu-note[data-kind="foot"]'); return row.disabled && row.getAttribute('aria-describedby') === foot.id`), `${tag}: Duplicate is off and names the foot note`);
     check(await p.guest(`const row = doc.querySelector('${MENU} [role=menuitem][id$="-directions"]'); return row.disabled && !row.querySelector('.dc-menu-reason')`), `${tag}: so is Try 3 directions, with no reason of its own`);
     check((await p.guest(`return doc.querySelectorAll('${MENU} .dc-menu-reason').length`)) === 0, `${tag}: the cap is said once, in the foot note, not in each option`);

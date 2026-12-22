@@ -119,8 +119,8 @@ const NAMED_REFS: Readonly<Record<string, string>> = {
   yen: '\u00a5', cent: '\u00a2', sect: '\u00a7', para: '\u00b6', shy: '\u00ad',
 };
 
-/** End of a comment-like region starting at `at` (comment, CDATA, PI or bogus comment), bounded by `to`. */
-const commentLikeEnd = (raw: string, at: number, to: number): number => {
+/** End of a comment-like region starting at `at` (comment, CDATA, PI or bogus comment), bounded by `to`. Find and replace (find-text.ts) splits text at the same places. */
+export const commentLikeEnd = (raw: string, at: number, to: number): number => {
   if (raw.startsWith('<!--', at)) {
     const end = raw.indexOf('-->', at + 4);
     return end === -1 || end + 3 > to ? to : end + 3;
@@ -134,7 +134,7 @@ const commentLikeEnd = (raw: string, at: number, to: number): number => {
 };
 
 /** End of a tag-like region (`<name …>` or `</name …>`), honouring quoted attribute values, bounded by `to`. */
-const tagLikeEnd = (raw: string, at: number, to: number): number => {
+export const tagLikeEnd = (raw: string, at: number, to: number): number => {
   let i = at + 1;
   let quote = '';
   while (i < to) {
@@ -159,9 +159,11 @@ const tagLikeEnd = (raw: string, at: number, to: number): number => {
  * tags never reach the text — the DOM's textContent does not hold them, and the locator's
  * formatted reason depends on a child element's text reading as its textContent.
  */
-const decodeReferences = (raw: string, from: number, to: number, skipMarkup: boolean): DecodedText | null => {
+const decodeReferences = (raw: string, from: number, to: number, skipMarkup: boolean, partial = false): (DecodedText & { cut?: true }) | null => {
   let text = '';
   const map: Range[] = [];
+  // `partial` (the element-target text head): stop at the first undecodable reference and answer what came before it.
+  const undecodable = (): (DecodedText & { cut: true }) | null => (partial ? { text, map, cut: true } : null);
   let i = from;
   while (i < to) {
     if (skipMarkup && raw.charAt(i) === '<') {
@@ -194,9 +196,9 @@ const decodeReferences = (raw: string, from: number, to: number, skipMarkup: boo
       if (hex) j += 1;
       const digitsStart = j;
       while (j < to && (hex ? isHexDigit(raw.charCodeAt(j)) : isDigit(raw.charCodeAt(j)))) j += 1;
-      if (j === digitsStart || j >= to || raw.charAt(j) !== ';') return null;
+      if (j === digitsStart || j >= to || raw.charAt(j) !== ';') return undecodable();
       const value = parseInt(raw.slice(digitsStart, j), hex ? 16 : 10);
-      if (value >= 0x80 && value <= 0x9f) return null; // Windows-1252 range: refuse, don't guess the table
+      if (value >= 0x80 && value <= 0x9f) return undecodable(); // Windows-1252 range: refuse, don't guess the table
       const char = value === 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)
         ? '\ufffd'
         : String.fromCodePoint(value);
@@ -208,9 +210,9 @@ const decodeReferences = (raw: string, from: number, to: number, skipMarkup: boo
     }
     let j = i + 1;
     while (j < to && isAsciiLetterOrDigit(raw.charCodeAt(j))) j += 1;
-    if (j >= to || raw.charAt(j) !== ';') return null;
+    if (j >= to || raw.charAt(j) !== ';') return undecodable();
     const value = NAMED_REFS[raw.slice(i + 1, j)];
-    if (value === undefined) return null;
+    if (value === undefined) return undecodable();
     text += value;
     map.push([i, j + 1]);
     i = j + 1;
@@ -223,9 +225,20 @@ export const decodeText = (raw: string, from: number, to: number): DecodedText |
   decodeReferences(raw, from, to, true);
 
 /** Decode an attribute value: references only — a `<` inside a value is literal, not markup. */
-const decodeAttrValue = (raw: string): string | null => {
+export const decodeAttrValue = (raw: string): string | null => {
   const decoded = decodeReferences(raw, 0, raw.length, false);
   return decoded === null ? null : decoded.text;
+};
+
+/**
+ * Element text as `decodeText` reads it, but an undecodable reference ends the text instead of
+ * failing it (`cut: true`): the part before it is still the element's text, which is all the
+ * element-target's text head needs (Phase 4 AD-H1).
+ */
+export const decodeTextHead = (raw: string, from: number, to: number, markup = true): { text: string; cut: boolean } => {
+  // `markup: false` reads RCDATA (textarea, title): references decoded, `<` kept as text.
+  const decoded = decodeReferences(raw, from, to, markup, true);
+  return decoded === null ? { text: '', cut: true } : { text: decoded.text, cut: decoded.cut === true };
 };
 
 // ---- editorTextOf (§3.2) ----
@@ -271,25 +284,52 @@ export const normalizeText = (text: string): string => text.replace(/\s+/g, ' ')
 // ---- scanHtml (§3.2) ----
 
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
+/** A void element: no content and no end tag (Phase 4 AD-H1 accepts one as a path's leaf without an end tag). */
+export const isVoidTag = (tag: string): boolean => VOID_TAGS.has(tag);
 const RAW_TEXT_TAGS = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext', 'noscript']);
 const INERT_ANCESTORS = new Set(['template', 'noscript', 'head']);
 const FOREIGN_ROOTS = new Set(['svg', 'math']);
 
 type StartTag = { tag: string; end: number; selfClosing: boolean; idRaw: string | null };
 
+/**
+ * One attribute of a start tag as the scan reads it (Phase 4 AD-H2): the lower-cased name, the whole
+ * attribute's range (name through the closing quote), and the raw value's range inside any quotes
+ * (null for a bare attribute). `quote` is the quote character, or '' for an unquoted value.
+ */
+export type StartTagAttr = { name: string; range: Range; value: Range | null; quote: '"' | "'" | '' };
+
 /** Parse a start tag at `lt` (`<` + ASCII letter); null when it is not one. Attributes are scanned, only id is kept. */
 const parseStartTag = (text: string, lt: number): StartTag | null => {
+  let idRaw: string | null = null;
+  const read = readStartTag(text, lt, (attr) => {
+    if (attr.name === 'id' && idRaw === null) idRaw = attr.value === null ? '' : text.slice(attr.value[0], attr.value[1]);
+  });
+  return read === null ? null : { ...read, idRaw };
+};
+
+/**
+ * Every attribute of the start tag at `lt`, in source order (duplicates kept: a browser uses the
+ * first), read with exactly the scan's rules. Null when `lt` does not open a start tag.
+ */
+export const startTagAttributes = (text: string, lt: number): StartTagAttr[] | null => {
+  const attrs: StartTagAttr[] = [];
+  return readStartTag(text, lt, (attr) => attrs.push(attr)) === null ? null : attrs;
+};
+
+/** The one start-tag reader behind the scan and `startTagAttributes`: each attribute goes to `onAttr`. */
+const readStartTag = (text: string, lt: number, onAttr: (attr: StartTagAttr) => void): Omit<StartTag, 'idRaw'> | null => {
   const nameMatch = /^[A-Za-z][^\s/>]*/.exec(text.slice(lt + 1, lt + 128));
   if (!nameMatch) return null;
   const tag = nameMatch[0].toLowerCase();
   const len = text.length;
   let i = lt + 1 + nameMatch[0].length;
   let selfClosing = false;
-  let idRaw: string | null = null;
   for (;;) {
     while (i < len && isAsciiWs(text.charCodeAt(i))) i += 1;
     const c = text.charAt(i);
-    if (i >= len) return { tag, end: len, selfClosing: false, idRaw }; // unterminated tag at EOF
+    if (i >= len) return { tag, end: len, selfClosing: false }; // unterminated tag at EOF
     if (c === '>') {
       i += 1;
       break;
@@ -312,27 +352,29 @@ const parseStartTag = (text: string, lt: number): StartTag | null => {
     }
     let j = i;
     while (j < len && isAsciiWs(text.charCodeAt(j))) j += 1;
-    let value: string | null = null;
+    let value: Range | null = null;
+    let quoted: '"' | "'" | '' = '';
     if (text.charAt(j) === '=') {
       j += 1;
       while (j < len && isAsciiWs(text.charCodeAt(j))) j += 1;
       const quote = text.charAt(j);
       if (quote === '"' || quote === "'") {
         const close = text.indexOf(quote, j + 1);
-        value = text.slice(j + 1, close === -1 ? len : close);
+        value = [j + 1, close === -1 ? len : close];
+        quoted = quote;
         i = close === -1 ? len : close + 1;
       } else {
         const valueStart = j;
         while (j < len && !isAsciiWs(text.charCodeAt(j)) && text.charAt(j) !== '>') j += 1;
-        value = text.slice(valueStart, j);
+        value = [valueStart, j];
         i = j;
       }
     } else {
       i = attrStart + attrName.length;
     }
-    if (attrName.toLowerCase() === 'id' && idRaw === null) idRaw = value ?? '';
+    onAttr({ name: attrName.toLowerCase(), range: [attrStart, i], value, quote: quoted });
   }
-  return { tag, end: i, selfClosing, idRaw };
+  return { tag, end: i, selfClosing };
 };
 
 /** End of a raw-text element's content: the first `</name` a browser would honour (bundle.ts convention). */

@@ -51,7 +51,7 @@ export const NEW_NOTE_SIZE: NoteSize = 'h2';
 export const STICKY_TEXT_SHARE = 0.09;
 export const stickyTextPx = (width: number): number => Math.max(12, Math.round(width * STICKY_TEXT_SHARE));
 
-export const MIN_BOX: Record<NoteKind, { w: number; h: number }> = { note: { w: 160, h: 64 }, sticky: { w: 160, h: 160 }, section: { w: 320, h: 240 } };
+export const MIN_BOX: Record<NoteKind | 'link', { w: number; h: number }> = { note: { w: 160, h: 64 }, sticky: { w: 160, h: 160 }, section: { w: 320, h: 240 }, link: { w: 240, h: 160 } };
 const NEW_BOX: Record<NoteKind, { w: number; h: number; screen: number }> = {
   note: { w: 640, h: 160, screen: 260 },
   sticky: { w: 360, h: 360, screen: 200 },
@@ -165,7 +165,7 @@ export const STICKY_CONTRAST_MIN = 4.5;
 // ---- ids and boxes ----
 
 /** The next free id for a kind (`note-1`, `sticky-2`, …): not used by a user note, an agent note or an edit. */
-export const nextNoteId = (kind: NoteKind | 'arrow', taken: ReadonlySet<string>): string => {
+export const nextNoteId = (kind: NoteKind | 'arrow' | 'link', taken: ReadonlySet<string>): string => {
   for (let n = 1; n <= taken.size + 1; n += 1) {
     const id = `${kind}-${n}`;
     if (!taken.has(id) && LAYOUT_ID_PATTERN.test(id)) return id;
@@ -232,7 +232,7 @@ export const movedBox = (box: Rect, dx: number, dy: number): LayoutBox => ({ x: 
 
 /** A box resized by dragging a corner, never under the kind's minimum; the opposite corner stays put. */
 export type Corner = 'nw' | 'ne' | 'sw' | 'se';
-export const resizedBox = (kind: NoteKind, from: Rect, corner: Corner, dx: number, dy: number, keepSquare = false): LayoutBox => {
+export const resizedBox = (kind: NoteKind | 'link', from: Rect, corner: Corner, dx: number, dy: number, keepSquare = false): LayoutBox => {
   const min = MIN_BOX[kind];
   let { x, y, w, h } = from;
   if (corner === 'ne' || corner === 'se') w = Math.max(min.w, from.w + dx);

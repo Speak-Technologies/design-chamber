@@ -16,6 +16,9 @@ design: Present only reads, plus the comments you add or edit from it.
 - **A canvas:** its screens in order, at one size, one per stage. Directions are left out unless Include directions
   is on; then each sits after its screen, named with its letter ("Pricing (B)"). Screens not made at the size are
   skipped and the bar says so ("(2 screens aren't made at Phone)").
+- **A canvas with walls** (Phase 4): the open wall's screens only, in its order. Include other walls adds each other
+  wall's screens after them, in the walls' order. A flow or row is always on one wall, so it is never cut in two.
+  See `canvas-walls.md`.
 - **A page design:** one stage you scroll as usual. No counter, no Previous or Next.
 - The screen fits the stage both ways, centred, aspect kept, on a dark neutral ground made from the host's colours,
   and refits when the viewer is resized. No labels, no wall chrome. Present fades in and out (120 ms; none with reduced

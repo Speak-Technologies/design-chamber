@@ -37,7 +37,9 @@ import {
   COPY_FILES_MAX,
   COPY_JSON_FILE,
   copyDrift,
+  DESIGN_TOKENS_FILE_MAX,
   designSystemStatus,
+  designTokensOf,
   designSystemSummary,
   isCopyRel,
   overridesOf,
@@ -645,6 +647,9 @@ export const createLinkService = (deps: LinkServiceDeps): LinkService => {
       ownTokens: linked === null ? 0 : ownTokensOf(copyCss, designCss).length,
       choiceProblem: record.state.systemChoiceProblem ?? null,
       stamp: designSystemStamp(copy.kind === 'ok' ? copy.bytes : null, designTokens.kind === 'read' ? designTokens.bytes : null),
+      // WP-C5a: the design's own tokens for the Properties panel. Read through `resolvePlainTarget` (a link gives
+      // none, and nothing about where it points), only a UTF-8 file within `DESIGN_TOKENS_FILE_MAX` bytes.
+      tokens: designTokens.kind === 'read' && designTokens.utf8 && designTokens.bytes.length <= DESIGN_TOKENS_FILE_MAX ? designTokensOf(designTokens.text) : [],
     };
   };
 

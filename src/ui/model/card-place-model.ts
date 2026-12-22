@@ -28,6 +28,19 @@ const FLIP_WITHIN = 48;
 /** Whether a card this tall can be whole on a wall this tall. */
 export const fitsHeight = (card: number, stage: number): boolean => card <= stage - 2 * EDGE;
 
+/**
+ * Whether the card goes compact (`data-tight`: no heading or quote, a short text box). It does when it can't be whole on
+ * the wall, or when it can't be whole with the toolbar stacked on it but compact it can: a narrow wall under a finger
+ * (44 px buttons) or the toolbar's reason line must never cost the toolbar. With no room even then, the card stays whole
+ * and the toolbar goes (`placeCardAndToolbar`). Heights in surface px; `tight` is the card's height compact, measured.
+ */
+export const cardGoesTight = ({ card, tight, toolbar, stage }: { card: number; tight: number; toolbar: number | null; stage: number }): boolean => {
+  if (!fitsHeight(card, stage)) return true;
+  if (toolbar === null) return false;
+  const room = stage - 2 * EDGE;
+  return toolbar + TOOLBAR_GAP + card > room && toolbar + TOOLBAR_GAP + tight <= room;
+};
+
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(value, Math.max(low, high)));
 
 /**
