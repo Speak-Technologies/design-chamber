@@ -5,18 +5,18 @@
 // What is changed: the colour in a declaration's value, in the screen's own `<style>` blocks (read by css-edit.ts) and
 // `style` attributes. What never is: a selector, a comment, a string, `url()`, a custom property's definition, the inside of
 // `var()`, an at-rule's prelude or descriptors, a rule holding other rules, an attribute holding `&`, a script, a template,
-// a locked part. A declaration the browser drops today (an escape hack, a missing `;`, an old vendor value) is left too:
-// `var()` would make it count, and then the screen would look different. So is a property declared again in
-// one rule, also as its shorthand or longhand.
+// a locked part, and what shows only in dark (`asksForDark`), where `var()` would bring the token's dark value. A declaration
+// the browser drops today (an escape hack, a missing `;`, an old vendor value) is left too: `var()` would make it count, and
+// then the screen would look different. So is a property declared again in one rule, also as its shorthand or longhand.
 //
 // The result is read again before it is answered: the same elements and rules, and the same colours except the ones
 // replaced. Only `var(<token>)` is ever inserted. The text is the agent's, so every scan is linear.
 
-import { COLOUR_PARAM } from './checks.ts';
-import { cssRegionsOf, readRules } from './css-edit.ts';
+import { cleanDetail, COLOUR_PARAM, FINDING_NAME_MAX } from './checks.ts';
+import { cssRegionsOf, readRules, type CssRule } from './css-edit.ts';
 import { FIND_MATCHES_MAX, lockedBy, selectorsOf, type ReplaceSplice } from './find-text.ts';
 import { CSS_PROPERTY_PATTERN, SOURCE_TEXT_MAX, SYSTEM_TOKEN_NAME_PATTERN } from './limits.ts';
-import { scanHtml, startTagAttributes, type ScanTree } from './source-edit.ts';
+import { decodeAttrValue, scanHtml, startTagAttributes, type ScanTree } from './source-edit.ts';
 import { tokenValues } from './system-copy.ts';
 import { isDarkContext, isLightContext } from './token-edit.ts';
 import { scanTokens, type Declaration } from './tokens-css.ts';
@@ -179,8 +179,9 @@ const coloursIn = (text: string, from: number, to: number): Found[] | null => {
     } else if (isNameChar(code)) {
       const stop = nameEnd(text, i, to);
       if (stop < to && text.charAt(stop) === '(') {
-        const name = text.slice(i, Math.min(stop, i + 8)).toLowerCase();
-        if (name === 'var' || name === 'url' || name === 'element') {
+        const name = text.slice(i, Math.min(stop, i + 11)).toLowerCase();
+        // `light-dark()`: its second colour shows only in dark.
+        if (name === 'var' || name === 'url' || name === 'element' || name === 'light-dark') {
           const close = closingParen(text, stop, to);
           if (close === -1) return null;
           i = close + 1;
@@ -220,6 +221,53 @@ const hasOddUrl = (css: string): boolean => {
   return false;
 };
 
+// ---- what shows only in dark ----
+
+/** A class, an attribute or its value that names a theme: `dark`, `is-dark`, `theme-dark`, `dark-mode`, `data-dark`, `darkMode`. Not `btn-dark`. */
+const THEME_NAME = /^(?:(?:data|is|theme|mode|scheme)[-_])?(dark|light)(?:[-_]?(?:mode|theme|scheme))?$/i;
+/** Strings, `:not(`, brackets, commas, a media `not`, a feature's `: dark)`, classes (escapes included) and plain attribute selectors. */
+const THEME_PARTS =
+  /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|:not\(|[(),]|(?<=^|[\s(,])not(?=\s)|:\s*(dark|light)\s*(?=\))|\.((?:[\w-]|[^\x00-\x7f]|\\.)+)|\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*["']?([\w-]+)["']?\s*(?:[is]\s*)?)?\]/gis;
+
+/**
+ * Whether a selector or a media condition asks for dark, or for "not light". One such part is enough (`.a, .dark .b`, `dark or print`):
+ * leaving a colour as written never changes how a screen looks. `text` has its white space collapsed.
+ */
+const asksForDark = (text: string): boolean => {
+  const outer: boolean[] = [];
+  let negated = false;
+  for (const part of text.matchAll(THEME_PARTS)) {
+    const [whole, feature, className, attribute, value] = part;
+    const lower = whole.toLowerCase();
+    if (lower === '(' || lower === ':not(') {
+      outer.push(negated);
+      if (lower !== '(') negated = !negated;
+    } else if (lower === ')') negated = outer.pop() ?? false;
+    else if (lower === ',') negated = outer.length > 0 && negated;
+    else if (lower === 'not') negated = !negated;
+    else {
+      const theme = THEME_NAME.exec(feature ?? className ?? value ?? attribute ?? '')?.[1]?.toLowerCase();
+      if (theme === (negated ? 'light' : 'dark')) return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Answers whether a rule is for dark, by a condition around it or by its selector. `isDarkContext` answers for token definitions:
+ * only a `:root` right inside the plain dark media query. A screen's rules are any selector, under any mix of conditions.
+ */
+const createShowsInDark = (): ((rule: CssRule) => boolean) => {
+  // Each condition is read once, however many rules it holds.
+  const known = new Map<string, boolean>();
+  const isDark = (prelude: string): boolean => {
+    let dark = known.get(prelude);
+    if (dark === undefined) known.set(prelude, (dark = /^@(?:media|container|scope)\b/.test(prelude) && asksForDark(prelude)));
+    return dark;
+  };
+  return (rule) => rule.context.some(isDark) || asksForDark(rule.selector);
+};
+
 // ---- the colours in a screen ----
 
 type ColourPlace = Found & { /** The scan index of the element it is written on, or of its `<style>`. */ element: number };
@@ -233,11 +281,22 @@ const colourPlacesOf = (source: string): Read | null => {
   const rules = readRules(source, regions);
   if (rules === null) return null;
   const styleAt = new Map(tree.elements.flatMap((element, index) => (element.tag === 'style' ? [[element.inner[0], index] as const] : [])));
+  /** The `<style>`s whose `media` is for dark, or can't be read. */
+  const darkStyles = new Set(
+    [...styleAt.values()].filter((index) => {
+      const media = startTagAttributes(source, tree.elements[index]?.startTag[0] ?? 0)?.find((attr) => attr.name === 'media')?.value;
+      if (media === undefined || media === null) return false;
+      const text = decodeAttrValue(source.slice(media[0], media[1]));
+      return text === null || asksForDark(text.replace(/\s+/g, ' '));
+    }),
+  );
+  const showsInDark = createShowsInDark();
   const places: ColourPlace[] = [];
   let region = 0;
   for (const rule of rules) {
     while (rule.open >= (regions[region]?.[1] ?? Infinity)) region += 1;
     const element = styleAt.get(regions[region]?.[0] ?? -1) ?? -1;
+    if (darkStyles.has(element) || showsInDark(rule)) continue;
     // A rule holding other rules answers null here (its braces), so it is left alone.
     for (const found of coloursIn(source, rule.open + 1, rule.close) ?? []) places.push({ ...found, element });
   }
@@ -365,6 +424,9 @@ export const setsToken = (text: string, token: string): boolean => {
   return false;
 };
 
+/** The token to use in place of a colour, and what it is worth in dark (one line, a formula as written) when that is not its light value. */
+export type TokenFix = { fix: string; fixDark?: string };
+
 const FIXES_MAX = 2;
 /** Tokens with one value looked at before giving up. */
 const SAME_VALUE_MAX = 20;
@@ -375,12 +437,15 @@ const SAME_VALUE_MAX = 20;
  * else the screen loads gives it another value; and there is a place to use it. The first of two such tokens; null for more
  * than two (which one is meant is a guess) and for none.
  */
-export const tokenFixer = (source: string, loaded: LoadedTokens): ((colour: string) => string | null) => {
+export const tokenFixer = (source: string, loaded: LoadedTokens): ((colour: string) => TokenFix | null) => {
   let keys: ReadonlySet<string> | null = null;
   const usable = (): ReadonlySet<string> => (keys ??= new Set((colourPlacesOf(source)?.places ?? []).map((place) => place.key)));
-  const declared = new Map<string, Declaration[]>();
-  for (const css of [loaded.system, loaded.design]) {
-    for (const one of css === null ? [] : scanTokens(css)) {
+  /** Every definition of a name, in the order the screen applies them. */
+  const declared = new Map<string, (Declaration & { text: string })[]>();
+  for (const css of loaded.designLast ? [loaded.system, loaded.design] : [loaded.design, loaded.system]) {
+    if (css === null) continue;
+    for (const declaration of scanTokens(css)) {
+      const one = { ...declaration, text: css.slice(declaration.from, declaration.to) };
       const list = declared.get(one.name);
       if (list === undefined) declared.set(one.name, [one]);
       else list.push(one);
@@ -415,7 +480,12 @@ export const tokenFixer = (source: string, loaded: LoadedTokens): ((colour: stri
       safe.push(name);
       if (safe.length > FIXES_MAX) return null;
     }
-    return safe[0] ?? null;
+    const [fix] = safe;
+    if (fix === undefined) return null;
+    // In dark the light definitions apply too, with the same weight, so the last of all is the one showing.
+    const dark = declared.get(fix)?.at(-1)?.text ?? '';
+    const fixDark = colourKey(dark) === key ? '' : cleanDetail(dark, FINDING_NAME_MAX);
+    return { fix, ...(fixDark === '' ? {} : { fixDark }) };
   };
 };
 
