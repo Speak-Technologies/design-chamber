@@ -85,7 +85,8 @@ narrower than 400 px it starts as the **Map** button. A phone has it from 400 px
 - Past 3,000 boards, the service's sentence: "A canvas holds up to 3,000 boards."
 
 **The rail** of a computer or tablet arranges as the page does, with the page's own layout: drag, selection, the toolbar,
-Tidy up and Undo. **A phone** shows the arrangement as placed (two columns until anything is arranged). A drag there moves
+Tidy up and Undo, dragging a screen's label to reorder the list, and up to 12 live screens. Width and resize handles
+come off a board drawn narrower than 60 px on screen, in the rail and on the page. **A phone** shows the arrangement as placed (direction rows and rows wrap at two per line until anything is arranged). A drag there moves
 the wall, never a board: no selection, no toolbar, no Tidy up, nothing saved.
 
 **Keys at a glance** (Edit mode on the page; none of them clash with Present's): arrows and Shift+arrows nudge,
