@@ -56,7 +56,7 @@ test('fake Replace all refuses the shapes the service refuses: extra keys, repea
   await assert.rejects(edit({ ...replaceBody(), extra: true }), isBad);
   const [one] = replaceBody().files;
   await assert.rejects(edit(replaceBody({ files: [one, one] })), isBad);
-  await assert.rejects(edit(replaceBody({ files: Array.from({ length: 122 }, (_, at) => ({ file: `screens/s${at}.html`, base: one?.base })) })), isBad);
+  await assert.rejects(edit(replaceBody({ files: Array.from({ length: 123 }, (_, at) => ({ file: `screens/s${at}.html`, base: one?.base })) })), isBad);
   assert.equal(text(), HTML);
   assert.ok(rel);
 });

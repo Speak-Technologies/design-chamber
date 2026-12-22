@@ -2,9 +2,16 @@
 // covers, the search itself over the sources the page read (the shared `findInSource` and `findInText`, the same rules the service
 // counts with), the list the bar draws (a group per screen, then the notes), the match in context, the two requests (Replace one place,
 // Replace all) and the sentences. The feature reads the files and sends the requests; nothing here touches the DOM or the network.
+//
+// What the user drew over the screens (drawings.json; rail-parity-and-canvas-tools.md, Part T, T6) is searched with `searchDrawings` and
+// kept in `FindSearch.drawings`. Its places are ordinary `match` items of the file `drawings.json`, grouped as "Drawing on <wall>", with
+// `drawing` saying which wall and drawing to bring into view; the list, the steps, the totals and both requests take them as they are.
 
 import type { EditRequest } from '../../shared/api.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
+import type { BoardFile } from '../../shared/board/schema.ts';
+import { DRAWINGS_FILE } from '../../shared/drawings.ts';
+import { findInDrawings, type DrawingMatch } from '../../shared/find-drawings.ts';
 import { noteTextsOf, type NoteText } from '../../shared/find-notes.ts';
 import { findInSource, findInText, findTextProblem, FIND_MATCHES_MAX, type FindMatch, type FindOptions, type FindResult } from '../../shared/find-text.ts';
 import { LAYOUT_FILE, type LayoutJson } from '../../shared/layout-json.ts';
@@ -16,8 +23,8 @@ export type ReplaceTextRequest = Extract<EditRequest, { op: 'replace-text' }>;
 
 export type FindScope = 'screen' | 'wall' | 'all';
 
-/** Files one Replace may touch: every screen of a wall and layout.json (the service's cap). */
-export const FIND_FILES_MAX = 121;
+/** Files one Replace may touch: every screen, layout.json and drawings.json (the service's cap). */
+export const FIND_FILES_MAX = 122;
 /** Characters of the match's surroundings the list shows on each side, and of the match itself. */
 export const CONTEXT_SIDE = 26;
 export const CONTEXT_MATCH = 60;
@@ -57,6 +64,8 @@ export const FIND_COPY = {
   phone: 'Replacing text is on a computer. You can still look through the matches here.',
   agentWorking: 'The agent is working on this design. It may write over your change.',
   lockedNote: 'Parts you locked in Layers stay as they are.',
+  drawingsTitle: 'Drawings',
+  drawingOn: (wall: string): string => `Drawing on ${wall}`,
   noteHint: 'Notes: change the note itself to replace one place.',
   stale: 'A file changed since you searched. Search again; nothing was replaced.',
   results: 'Matches',
@@ -137,6 +146,10 @@ export type FileRead = { file: FindFile; sha: string; text: string } | { file: F
 
 export type FileHits = { file: FindFile; sha: string; text: string; result: FindResult; unlocked: number };
 export type NoteHit = { note: NoteText; count: number };
+/** The places in the canvas's drawings on the walls searched. `sha` is the file's hash as it was read; `walls` as the request sends them. */
+export type DrawingHits = { sha: string; walls: { id: string; name: string }[]; matches: DrawingMatch[]; unlocked: number; capped: boolean };
+/** drawings.json as `readDrawingsForFind` (src/guest/drawings/source.ts) answers it: the file, why it could not be read, or null for a service without drawings. */
+export type DrawingsRead = { sha: string; board: BoardFile } | { error: string } | null;
 
 export type FindSearch = {
   /** The words and options this search ran with: both requests are built from them, never from what the fields say now. */
@@ -147,6 +160,8 @@ export type FindSearch = {
   notes: NoteHit[];
   /** layout.json's hash, kept when any note matched; null when there is none yet. */
   layoutSha: string | null;
+  /** From `searchDrawings`; null or absent when nothing drawn matched, or drawings are not searched here. */
+  drawings?: DrawingHits | null;
 };
 
 /** The selectors of the locked parts of a screen (layout.json `locks.elements`). */
@@ -182,23 +197,68 @@ export const searchNotes = (input: { layout: LayoutJson | null; agentNotes: read
   return out;
 };
 
+/**
+ * The canvas's drawings that hold the text: on the open wall for "This wall", on every wall of the design for "All walls", none for "This
+ * screen" (a drawing is over the wall, not in a screen). `failed` goes with the search's other failed files, so a drawings file that can't
+ * be read is said, never skipped in silence.
+ */
+export const searchDrawings = (input: { read: DrawingsRead; query: FindQuery; scope: FindScope; wall: string | null; walls: readonly { id: string; name: string }[] }): { drawings: DrawingHits | null; failed: FindSearch['failed'] } => {
+  const { read, query, scope } = input;
+  if (scope === 'screen' || read === null) return { drawings: null, failed: [] };
+  if ('error' in read) return { drawings: null, failed: [{ file: { file: DRAWINGS_FILE, screen: null, title: FIND_COPY.drawingsTitle }, error: read.error }] };
+  const searched = scope === 'all' ? input.walls : input.walls.filter((wall) => wall.id === (input.wall ?? input.walls[0]?.id));
+  // Only walls with drawings are sent: a wall nobody drew on has nothing to replace.
+  const walls = searched.filter((wall) => read.board.pages.some((page) => page.id === wall.id)).map(({ id, name }) => ({ id, name }));
+  const { matches, capped } = findInDrawings(read.board, walls.map((wall) => wall.id), query.find, optionsOf(query));
+  if (matches.length === 0 && !capped) return { drawings: null, failed: [] };
+  return { drawings: { sha: read.sha, walls, matches, unlocked: matches.filter((match) => !match.locked).length, capped }, failed: [] };
+};
+
 // ---------------------------------------------------------------- the list
 
 export type Context = { before: string; match: string; after: string };
 
+/** A place in a drawing as a list match: its offsets are in the drawing's plain words, not in a source. */
+export type DrawingListMatch = FindMatch & { plain: true };
+
 export type FindItem =
-  | { kind: 'match'; key: string; file: FindFile; index: number; match: FindMatch; text: string }
+  /** `drawing`: the place is in drawings.json (`file.file`): the wall and drawing to show. Absent for a screen. */
+  | { kind: 'match'; key: string; file: FindFile; index: number; match: FindMatch | DrawingListMatch; text: string; drawing?: DrawingMatch }
   | { kind: 'note'; key: string; note: NoteText; count: number };
 
 export type ListRow = { kind: 'group'; key: string; title: string; count: number; locked: number; failed?: false } | { kind: 'item'; key: string; item: FindItem };
 
-/** The flat rows the bar draws: a header per screen with matches, then its matches; the notes under one header. */
+/** A drawing's place in the list: by drawing, cell and offset, so a quiet search keeps the step where it was. */
+const drawingKey = (match: DrawingMatch): string => `d:${match.item}:${match.place.kind === 'cell' ? `${match.place.row},${match.place.col}` : match.place.kind}:${match.from}`;
+
+/** Each wall's drawings under "Drawing on <wall>"; `index` counts through all of them, as the request's `at` does. */
+const drawingRows = (hits: DrawingHits): ListRow[] => {
+  const names = new Map(hits.walls.map((wall) => [wall.id, wall.name]));
+  const groups = new Map<string, { row: Extract<ListRow, { kind: 'group' }>; items: ListRow[]; file: FindFile }>();
+  hits.matches.forEach((drawing, index) => {
+    const { wall, from, to, text, locked, plain } = drawing;
+    let group = groups.get(wall);
+    if (group === undefined) {
+      const title = FIND_COPY.drawingOn(cleanTitle(names.get(wall) ?? wall));
+      group = { row: { kind: 'group', key: `g:d:${wall}`, title, count: 0, locked: 0 }, items: [], file: { file: DRAWINGS_FILE, screen: null, title } };
+      groups.set(wall, group);
+    }
+    group.row.count += 1;
+    if (locked) group.row.locked += 1;
+    const key = drawingKey(drawing);
+    group.items.push({ kind: 'item', key, item: { kind: 'match', key, file: group.file, index, match: { from, to, element: -1, selector: null, text, locked, plain: true }, text: plain, drawing } });
+  });
+  return [...groups.values()].flatMap((group) => [group.row, ...group.items]);
+};
+
+/** The flat rows the bar draws: a header per screen with matches, then its matches; the drawings by wall; the notes under one header. */
 export const listRows = (search: FindSearch): ListRow[] => {
   const rows: ListRow[] = [];
   for (const hit of search.files) {
     rows.push({ kind: 'group', key: `g:${hit.file.file}`, title: hit.file.title, count: hit.result.matches.length, locked: hit.result.matches.length - hit.unlocked });
     hit.result.matches.forEach((match, index) => rows.push({ kind: 'item', key: `m:${hit.file.file}:${index}`, item: { kind: 'match', key: `m:${hit.file.file}:${index}`, file: hit.file, index, match, text: hit.text } }));
   }
+  for (const row of search.drawings === undefined || search.drawings === null ? [] : drawingRows(search.drawings)) rows.push(row);
   if (search.notes.length > 0) {
     rows.push({ kind: 'group', key: 'g:notes', title: 'Notes', count: search.notes.reduce((sum, hit) => sum + hit.count, 0), locked: 0 });
     for (const hit of search.notes) rows.push({ kind: 'item', key: `n:${hit.note.id}`, item: { kind: 'note', key: `n:${hit.note.id}`, note: hit.note, count: hit.count } });
@@ -237,8 +297,22 @@ const tailOf = (text: string, max: number): string => {
 
 const plainOf = (raw: string): string => stripDisplayControls(decodeText(raw, 0, raw.length)?.text ?? raw).replace(/\s+/g, ' ');
 
-/** A match with the words around it, as one line of plain text: the nearest tags end the context, references are decoded, controls removed. */
-export const contextOf = (source: string, match: FindMatch): Context => {
+/** Plain words (never HTML) around a place, as one line. */
+const plainContext = (text: string, at: { from: number; to: number }): Context => {
+  const line = (part: string): string => stripDisplayControls(part).replace(/\s+/g, ' ');
+  return {
+    before: tailOf(line(text.slice(Math.max(0, at.from - CONTEXT_RAW), at.from)).replace(/^\s+/, ' '), CONTEXT_SIDE),
+    match: headOf(line(text.slice(at.from, at.to)), CONTEXT_MATCH),
+    after: headOf(line(text.slice(at.to, at.to + CONTEXT_RAW)).replace(/\s+$/, ' '), CONTEXT_SIDE),
+  };
+};
+
+/**
+ * A match with the words around it, as one line of plain text: the nearest tags end the context, references are decoded, controls removed.
+ * A drawing's words are not HTML, so they are shown as they are.
+ */
+export const contextOf = (source: string, match: FindMatch | DrawingListMatch): Context => {
+  if ('plain' in match) return plainContext(source, match);
   let left = source.slice(Math.max(0, match.from - CONTEXT_RAW), match.from);
   const open = left.lastIndexOf('>');
   if (open >= 0) left = left.slice(open + 1);
@@ -279,6 +353,8 @@ export type Totals = {
   /** Screens (files) with at least one place, locked or not. */
   screens: number;
   notePlaces: number;
+  /** Places in drawings, locked ones included. */
+  drawingPlaces?: number;
   capped: boolean;
   unreadable: number;
   failed: number;
@@ -297,16 +373,22 @@ export const totalsOf = (search: FindSearch): Totals => {
     capped = capped || hit.result.capped;
     unreadable += hit.result.unreadable;
   }
+  const drawingPlaces = search.drawings?.matches.length ?? 0;
+  places += drawingPlaces;
+  replaceable += search.drawings?.unlocked ?? 0;
+  capped = capped || search.drawings?.capped === true;
   const notePlaces = search.notes.reduce((sum, hit) => sum + hit.count, 0);
-  return { places: places + notePlaces, replaceable: replaceable + notePlaces, locked: places - replaceable, screens, notePlaces, capped, unreadable, failed: search.failed.length };
+  return { places: places + notePlaces, replaceable: replaceable + notePlaces, locked: places - replaceable, screens, notePlaces, drawingPlaces, capped, unreadable, failed: search.failed.length };
 };
 
-/** "6 places on 3 screens" (and in notes). The count line under the fields. */
+/** "6 places on 3 screens" (and in drawings, and in notes). The count line under the fields. */
 export const countLine = (totals: Totals): string => {
   if (totals.places === 0) return '';
-  const screenPlaces = totals.places - totals.notePlaces;
+  const drawingPlaces = totals.drawingPlaces ?? 0;
+  const screenPlaces = totals.places - totals.notePlaces - drawingPlaces;
   const parts: string[] = [];
   if (screenPlaces > 0) parts.push(`${plural(screenPlaces, 'place')} on ${plural(Math.max(1, totals.screens), 'screen')}`);
+  if (drawingPlaces > 0) parts.push(`${plural(drawingPlaces, 'place')} in drawings`);
   if (totals.notePlaces > 0) parts.push(`${plural(totals.notePlaces, 'place')} in notes`);
   return parts.join(', ');
 };
@@ -341,31 +423,53 @@ export const replaceAllRequest = (search: FindSearch, query: FindQuery): Replace
   const files = search.files.filter((hit) => hit.unlocked > 0).map((hit) => ({ file: hit.file.file, base: hit.sha }));
   const notes = search.notes.map((hit) => hit.note.id);
   if (notes.length > 0 && search.layoutSha !== null) files.push({ file: LAYOUT_FILE, base: search.layoutSha });
+  const drawings = search.drawings !== undefined && search.drawings !== null && search.drawings.unlocked > 0 ? search.drawings : null;
+  if (drawings !== null) files.push({ file: DRAWINGS_FILE, base: drawings.sha });
   if (files.length > FIND_FILES_MAX || (files.length === 0 && notes.length === 0)) return null;
   const { find, matchCase, wholeWord } = search.query;
-  return { op: 'replace-text', files, find, replace: query.replace, matchCase, wholeWord, expectCount: totals.replaceable, notes };
+  return { op: 'replace-text', files, find, replace: query.replace, matchCase, wholeWord, expectCount: totals.replaceable, notes, ...(drawings === null ? {} : { drawings: drawings.walls.map((wall) => wall.id) }) };
 };
 
 /** Replace one place: that file and its `base`, `at` the match's index in the list the page holds (locked ones counted). */
 export const replaceOneRequest = (search: FindSearch, query: FindQuery, item: FindItem): ReplaceTextRequest | null => {
   if (item.kind !== 'match' || item.match.locked) return null;
+  const { find, matchCase, wholeWord } = search.query;
+  if (item.drawing !== undefined) {
+    const { drawings } = search;
+    if (drawings === undefined || drawings === null || drawings.matches[item.index] !== item.drawing) return null;
+    const at = { file: DRAWINGS_FILE, index: item.index };
+    return { op: 'replace-text', files: [{ file: DRAWINGS_FILE, base: drawings.sha }], find, replace: query.replace, matchCase, wholeWord, expectCount: 1, notes: [], at, drawings: drawings.walls.map((wall) => wall.id) };
+  }
   const hit = search.files.find((one) => one.file.file === item.file.file);
   if (hit === undefined || hit.result.matches[item.index] !== item.match) return null;
-  const { find, matchCase, wholeWord } = search.query;
   return { op: 'replace-text', files: [{ file: hit.file.file, base: hit.sha }], find, replace: query.replace, matchCase, wholeWord, expectCount: 1, notes: [], at: { file: hit.file.file, index: item.index } };
 };
+
+/** What Replace one wrote, for `indexAfterReplace`: where it was, and for a drawing which one it was. */
+export type Replaced = { file: string; from: number; replace: string; drawing?: { index: number; match: DrawingMatch } };
+
+export const replacedAt = (item: FindItem, query: FindQuery): Replaced | null =>
+  item.kind !== 'match' ? null : { file: item.file.file, from: item.match.from, replace: query.replace, ...(item.drawing === undefined ? {} : { drawing: { index: item.index, match: item.drawing } }) };
 
 /**
  * After Replace one, the step to show on the re-searched list: the first match of that file that starts at or after the END of what was
  * written (the service writes the replacement as escaped text), so a replacement that holds the found text ("bag" to "bags") is not
- * found again and edited twice. The file has none left there: the first place of a later file in `order`; none at all: -1.
+ * found again and edited twice. The file has none left there: the first place of a later file in `order`, then of the drawings; none at
+ * all: -1. In drawings the places before the replaced one are the same as they were, so the next is at its number or later.
  */
-export const indexAfterReplace = (items: readonly FindItem[], done: { file: string; from: number; replace: string }, order: readonly string[]): number => {
+export const indexAfterReplace = (items: readonly FindItem[], done: Replaced, order: readonly string[]): number => {
+  if (done.drawing !== undefined) {
+    const { index, match } = done.drawing;
+    const written = drawingKey({ ...match, from: 0 });
+    return items.findIndex(
+      (item) => item.kind === 'match' && item.drawing !== undefined && item.index >= index && (drawingKey({ ...item.drawing, from: 0 }) !== written || item.drawing.from >= done.from + done.replace.length),
+    );
+  }
   const end = done.from + escapeText(done.replace).length;
   const same = items.findIndex((item) => item.kind === 'match' && item.file.file === done.file && item.match.from >= end);
   if (same >= 0) return same;
   const rank = order.indexOf(done.file);
-  return items.findIndex((item) => item.kind === 'match' && order.indexOf(item.file.file) > rank);
+  return items.findIndex((item) => item.kind === 'match' && (item.drawing !== undefined || order.indexOf(item.file.file) > rank));
 };
 
 /** Why Replace is off right now, or null: an old version, a phone, a query the service would refuse. */

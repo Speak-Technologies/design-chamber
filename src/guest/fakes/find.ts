@@ -4,8 +4,11 @@
 // nodes only, re-scanned), `planNotesReplace` and the one count check for Replace all. It does not re-implement
 // links, the file caps, the undo budget or the writes; its Undo puts back the whole snapshot, as every fake op's does.
 
+import { sha256Hex } from '../../shared/agent/ownership.ts';
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
 import { elementLabelOf, locateElement, SCRIPT_MADE_MESSAGE } from '../../shared/element-target.ts';
+import { DRAWINGS_FILE } from '../../shared/drawings.ts';
+import { planDrawingsReplace } from '../../shared/find-drawings.ts';
 import { planNotesReplace } from '../../shared/find-notes.ts';
 import { FIND_MATCHES_MAX, findTextProblem, lockedBy, planReplace, selectorsOf, type FindOptions } from '../../shared/find-text.ts';
 import {
@@ -47,6 +50,12 @@ const REPLACE_NOT_EXACT = "Design Chamber couldn't replace this text exactly. No
 const REPLACE_FILE_TOO_LARGE = 'Replacing would make a screen too large to edit here. Nothing was replaced.';
 const REPLACE_NOTE_TOO_LONG = 'Replacing would make a note longer than it can be. Nothing was replaced.';
 const REPLACE_NOTE_EMPTY = "Replacing would leave a note empty. Notes can't be empty, so nothing was replaced.";
+const REPLACE_DRAWINGS_UNREADABLE = "This canvas's drawings file can't be read. Nothing was replaced.";
+const REPLACE_DRAWINGS_NEWER = 'These drawings were saved by a newer Design Chamber, so they are read only here. Nothing was replaced.';
+const REPLACE_DRAWINGS_TOO_LARGE = 'Replacing would make the drawings file bigger than 5 MB, the most it can hold. Nothing was replaced.';
+const REPLACE_DRAWING_TOO_LONG = "Replacing would make a drawing's words longer than they can be. Nothing was replaced.";
+const REPLACE_DRAWING_EMPTY = 'Replacing would leave a drawn text with no words. Delete that text instead. Nothing was replaced.';
+const REPLACE_DRAWING_LOCKED = 'This drawing is locked. Unlock it to change it.';
 const BAD_CHARACTERS = "That text has characters that can't be saved.";
 
 const clip = (text: string): string => {
@@ -119,16 +128,18 @@ export const planFakeReplace = (entry: FakeDesign, body: Record<string, unknown>
     if (problem === 'characters') return fail('bad-request', BAD_CHARACTERS);
     if (problem === 'empty') return fail('bad-request', BAD_EDIT);
   }
-  // The service's request shape (ops-replace.ts `parseReplaceRequest`): exact keys, at most 121 unique files, no
-  // layout.json or notes on a page.
+  // The service's request shape (ops-replace.ts `parseReplaceRequest`): exact keys, at most 122 unique files, no
+  // layout.json, drawings or notes on a page, and `drawings` (walls) exactly when drawings.json is sent.
   const keys = ['op', 'files', 'find', 'replace', 'matchCase', 'wholeWord', 'expectCount', 'notes'];
-  if (Object.keys(body).length !== keys.length + (Object.hasOwn(body, 'at') ? 1 : 0) || !keys.every((key) => Object.hasOwn(body, key))) return fail('bad-request', BAD_EDIT);
-  const files = Array.isArray(body.files) && body.files.length <= SCREENS_MAX + 1 ? body.files : null;
+  if (Object.keys(body).length !== keys.length + (Object.hasOwn(body, 'at') ? 1 : 0) + (Object.hasOwn(body, 'drawings') ? 1 : 0) || !keys.every((key) => Object.hasOwn(body, key))) return fail('bad-request', BAD_EDIT);
+  const files = Array.isArray(body.files) && body.files.length <= SCREENS_MAX + 2 ? body.files : null;
   const ids = Array.isArray(body.notes) && body.notes.every((id): id is string => typeof id === 'string') ? body.notes : null;
   if (files === null || ids === null || (files.length === 0 && ids.length === 0)) return fail('bad-request', BAD_EDIT);
   const names = files.map((item) => (isRecord(item) && Object.keys(item).length === 2 ? item.file : null));
   if (new Set(names).size !== names.length) return fail('bad-request', BAD_EDIT);
-  if (entry.design.kind === 'page' && (names.includes(LAYOUT_FILE) || ids.length > 0)) return fail('bad-request', BAD_EDIT);
+  const walls = Array.isArray(body.drawings) && body.drawings.length > 0 && body.drawings.every((id): id is string => typeof id === 'string') ? body.drawings : null;
+  if ((walls !== null) !== names.includes(DRAWINGS_FILE) || (walls === null && Object.hasOwn(body, 'drawings'))) return fail('bad-request', BAD_EDIT);
+  if (entry.design.kind === 'page' && (names.includes(LAYOUT_FILE) || names.includes(DRAWINGS_FILE) || ids.length > 0)) return fail('bad-request', BAD_EDIT);
   // Replace one place: the same rules as the service's `parseAt` (ops-replace.ts).
   let only: number | undefined;
   if (Object.hasOwn(body, 'at')) {
@@ -145,10 +156,31 @@ export const planFakeReplace = (entry: FakeDesign, body: Record<string, unknown>
   let count = 0;
   let locked = 0;
   let screens = 0;
+  let drawings = 0;
   for (const item of files) {
     if (!isRecord(item) || typeof item.file !== 'string' || typeof item.base !== 'string') return fail('bad-request', BAD_EDIT);
     if (item.file === LAYOUT_FILE) {
       if (entry.files[LAYOUT_FILE] === undefined || hash(entry.files[LAYOUT_FILE]) !== item.base) return fail('stale', FAKE_REPLACE_STALE);
+      continue;
+    }
+    if (item.file === DRAWINGS_FILE) {
+      const text = entry.files[DRAWINGS_FILE];
+      // The drawings routes answer the real sha256 (the view checks it), not the fake's short hash.
+      if (text === undefined || sha256Hex(text) !== item.base) return fail('stale', FAKE_REPLACE_STALE);
+      const plan = planDrawingsReplace(text, walls ?? [], find, replace, options, only);
+      if (plan === 'missing') return fail('invalid', REPLACE_PLACE_GONE);
+      if (plan === 'locked') return fail('invalid', REPLACE_DRAWING_LOCKED);
+      if (plan === 'too-many') return fail('too-large', REPLACE_TOO_MANY);
+      if (plan === 'too-long') return fail('too-large', REPLACE_DRAWING_TOO_LONG);
+      if (plan === 'empty') return fail('invalid', REPLACE_DRAWING_EMPTY);
+      if (plan === 'too-large') return fail('too-large', REPLACE_DRAWINGS_TOO_LARGE);
+      if (plan === 'newer') return fail('invalid', REPLACE_DRAWINGS_NEWER);
+      if (plan === 'unreadable') return fail('invalid', REPLACE_DRAWINGS_UNREADABLE);
+      if (plan === 'not-exact') return fail('invalid', REPLACE_NOT_EXACT);
+      drawings = plan.count;
+      count += plan.count;
+      locked += plan.locked;
+      if (plan.count > 0) out[DRAWINGS_FILE] = plan.text;
       continue;
     }
     const listed = entry.design.kind === 'page' ? item.file === ENTRY_FILE : entry.design.screens.some((one) => screenFileOf(one.id) === item.file);
@@ -184,7 +216,7 @@ export const planFakeReplace = (entry: FakeDesign, body: Record<string, unknown>
   return {
     label: `Replaced "${clip(find)}" with "${clip(replace)}" in ${plural(count, 'place')}`,
     ...(locked > 0 ? { detail: `${plural(locked, 'place')} in locked parts ${locked === 1 ? 'was' : 'were'} left as ${locked === 1 ? 'it was' : 'they were'}.` } : {}),
-    ledger: { kind: 'replace-text', find: clip(find), replace: clip(replace), count, screens },
+    ledger: { kind: 'replace-text', find: clip(find), replace: clip(replace), count, screens, ...(drawings > 0 ? { drawings } : {}) },
     files: out,
     touched: Object.keys(out).sort(),
     stamps: {},

@@ -278,11 +278,11 @@ export const orderedItems = (page: unknown, options: Pick<FindOptions, 'boxes' |
 // ---- the words of an item ----
 
 /** `value` is the words as stored (a string or rich text); `cell` is the whole table cell when the words are in one. */
-type Source = { field: FindField; text: string; value: unknown; cell?: unknown };
+export type TextSource = { field: FindField; text: string; value: unknown; cell?: unknown };
 
 /** The searchable fields of one item in reading order. A value of the wrong shape reads as no text. */
-const sourcesOf = (item: Obj): Source[] => {
-  const out: Source[] = [];
+export const sourcesOf = (item: Obj): TextSource[] => {
+  const out: TextSource[] = [];
   const add = (field: FindField, value: unknown): void => {
     const text = runsToPlain(value);
     if (text !== '') out.push({ field, text, value });
@@ -343,7 +343,7 @@ const pagesToSearch = (board: unknown, only: BoardId | undefined): Obj[] => {
   return pageTree(board).order.map((id) => byId.get(id)).filter((page): page is Obj => page !== undefined);
 };
 
-type Hit = { match: Omit<FindMatch, 'index'>; locked: boolean; source: Source; itemObj: Obj };
+type Hit = { match: Omit<FindMatch, 'index'>; locked: boolean; source: TextSource; itemObj: Obj };
 
 const search = (board: unknown, query: unknown, options: FindOptions, limit: number): { hits: Hit[]; more: boolean } => {
   const needle = needleOf(query, options);
@@ -435,10 +435,11 @@ export type ReplaceResult =
 
 type Edit = { start: number; end: number };
 
-const capOf = (field: FindField): number => (field.kind === 'title' ? BOARD_TITLE_MAX : field.kind === 'cell' ? BOARD_TABLE_CELL_CHARS_MAX : BOARD_TEXT_MAX);
+/** The characters a field may hold. */
+export const capOf = (field: FindField): number => (field.kind === 'title' ? BOARD_TITLE_MAX : field.kind === 'cell' ? BOARD_TABLE_CELL_CHARS_MAX : BOARD_TEXT_MAX);
 
 /** Chip (mention) runs' ranges in a rich value's plain text. */
-const chipSpans = (value: unknown): [number, number][] => {
+export const chipSpans = (value: unknown): [number, number][] => {
   const out: [number, number][] = [];
   if (!isObject(value) || !Array.isArray(value.blocks)) return out;
   let at = 0;

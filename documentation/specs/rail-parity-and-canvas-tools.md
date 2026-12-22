@@ -259,8 +259,9 @@ send the change event. The first save of a missing file only creates: if a file 
 
 ## Find and replace, export and the agent
 
-- **Find** covers text, shape labels and table cells on every wall, listed as "Drawing on <wall>". **Replace** changes them through the
-  patch route, as one Undo step beside the screens' own. If one of the two saves fails, the message says which part changed.
+- **Find** covers text, shape labels and table cells on every wall, listed as "Drawing on <wall>". **Replace** changes them in
+  the same edit as the screens (op `replace-text`, with `drawings`: the wall ids), so there is one version and one Undo and both are
+  saved or neither is. Only the found words' bytes change in `drawings.json`.
 - **Pictures.** The Whole wall export, the check's `wall.png`, `dc look` and the thumbnail draw the wall's drawings, using the
   whiteboard's SVG drawing code (`src/shared/board/scene/svg-backend.ts`). The wall's size grows to hold them (`wall-geometry.ts`). Per-screen
   exports, Present and hand off show no drawings, because a drawing isn't part of a screen. The ZIP holds the file.
