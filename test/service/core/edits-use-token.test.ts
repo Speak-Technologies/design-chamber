@@ -1,5 +1,5 @@
-// Op `use-token`'s request at the boundary (documentation/specs/borrowed-features.md, item 5b). The op itself is a stub
-// until task D; test/service/p4-stub-routes.test.ts holds the route behind the token and shows that nothing is written.
+// Op `use-token`'s request at the boundary (documentation/specs/borrowed-features.md, item 5b). The op itself is in
+// test/service/edits/ops-use-token.test.ts; test/service/p4-stub-routes.test.ts holds the route behind the token.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

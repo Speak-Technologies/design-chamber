@@ -94,7 +94,7 @@ export const DEFAULT_OPS: OpModules = {
   media: mediaOp,
   goto: gotoOp,
   'replace-text': replaceTextOp,
-  // Borrowed features, item 5b: a stub until its task (D) replaces the module.
+  // Borrowed features, item 5b: Use this token.
   'use-token': useTokenOp,
 };
 

@@ -11,6 +11,7 @@ import {
   escapeScriptBody,
   injectBridgePlaceholder,
   BundleTooLarge,
+  IMPORT_RE,
   type FileSource,
 } from '../../../src/service/bundle.ts';
 import { BRIDGE_PLACEHOLDER } from '../../../src/shared/bridge-protocol.ts';
@@ -326,4 +327,19 @@ describe('bundleDocument', () => {
     const source: FileSource = createLiveFileSource(tmp.at('big'));
     await assert.rejects(bundleDocument(source, 'index.html', { mode: 'render' }), BundleTooLarge);
   });
+});
+
+test('IMPORT_RE: linear on imports that never end, and still reads every ordinary form', () => {
+  const HOSTILE = ['@import "x"', "@import 'x'", '@import url(x) ', '@import url(', '@import "x" a ', '@import url( ', `@import "x"${' '.repeat(5_000)}`, `@import url(${' '.repeat(5_000)}`, `@import url(x${' '.repeat(5_000)}`];
+  for (const part of [...HOSTILE, `@import "x"${' '.repeat(120_000)}`, `@import url(x${' '.repeat(120_000)}`]) {
+    const text = part.repeat(Math.ceil(120_000 / part.length));
+    const started = performance.now();
+    assert.equal([...text.matchAll(IMPORT_RE)].length, 0, part.slice(0, 20));
+    assert.ok(performance.now() - started < 250, `${part.slice(0, 20)} took ${Math.round(performance.now() - started)} ms`);
+  }
+  const read = (css: string): string[][] => [...css.matchAll(IMPORT_RE)].map((m) => [(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim(), (m[6] ?? '').trim()]);
+  assert.deepEqual(read(`@import "a.css";@import 'b.css' print;\n@import url(c.css)screen and (min-width: 1px);@IMPORT url( "d.css" )\n layer(x) ;@import url('e.css');@import url( my file.css\n);@import url();`), [
+    ['a.css', ''], ['b.css', 'print'], ['c.css', 'screen and (min-width: 1px)'], ['d.css', 'layer(x)'], ['e.css', ''], ['my file.css', ''], ['', ''],
+  ]);
+  assert.deepEqual(read('@import "a.css"\nbody { color: red; }'), [], 'an import that is never ended takes no rule with it');
 });

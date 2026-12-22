@@ -809,7 +809,7 @@ export type CheckParams = {
   name?: string;
   /** `system-font` only: the first family of the `font-family` (≤ 80). */
   font?: string;
-  /** `system-colour-token` only: the colour as written, a hex or an rgb()/hsl() literal. */
+  /** `system-colour-token`, and `token-hardcoded` beside a `fix`: the colour as written, a hex or an rgb()/hsl() literal. */
   colour?: string;
   /** `system-colour-token` only: the token names that hold it, system order, ≤ 2. */
   tokens?: string[];

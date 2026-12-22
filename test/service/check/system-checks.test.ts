@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, realpath, symlink } from 'node:fs/promises';
+import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -170,6 +170,18 @@ test('runStaticChecks: a linked design names its system in the token findings, a
   assert.equal(redefined?.detail, '--brand');
   assert.deepEqual(run.findings.find((finding) => finding.code === 'token-hardcoded')?.params, { count: 3, system: 'Acme' });
   assert.ok(!codesOf(run.findings).some((code) => code.startsWith('system-')), codesOf(run.findings).join(','));
+});
+
+test("runStaticChecks: Use this token is offered on a system's colour when the screen loads the system's file, and not when it doesn't", async (t) => {
+  const tmp = await useTmpRoot(t);
+  const html = (link: string): string => GOOD.replace('</head>', `${link}<style>p{color:#0a5}</style></head>`);
+  const paramsOf = async (dir: string) => (await runStaticChecks(dir, 10_000)).findings.find((finding) => finding.code === 'system-colour-token')?.params;
+  const dir = await linkedDesign(tmp, { 'index.html': html('<link rel="stylesheet" href="system/system.css">') });
+  const found = await paramsOf(dir);
+  assert.deepEqual([found?.colour, found?.tokens, found?.fix], ['#0a5', ['--brand'], '--brand']);
+  await writeFile(path.join(dir, 'index.html'), html(''));
+  const bare = await paramsOf(dir);
+  assert.deepEqual([bare?.colour, bare?.fix], ['#0a5', undefined]);
 });
 
 test('runStaticChecks: a token only the design defines is not blamed on the system; an unlinked design reads as before', async (t) => {
