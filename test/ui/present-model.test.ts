@@ -14,6 +14,7 @@ import {
   noScreenNotice,
   otherSizeAction,
   otherSizeComments,
+  paintKeepingKeys,
   pinsLabel,
   presentCamera,
   presentMenuEntries,
@@ -196,4 +197,30 @@ test('a swipe is a long, quick, mostly sideways press: left is next, right is pr
   assert.equal(swipeOf(-10, 0, 200), null);
   assert.equal(swipeOf(-90, 80, 200), null);
   assert.equal(swipeOf(-90, 5, 5_000), null);
+});
+
+describe('Present’s bar keeps the keys', () => {
+  /** A focused button, Present's box and the bar holding the button, as far as the rule reads them. */
+  const scene = (inBar: boolean) => {
+    const held = { disabled: false };
+    let focused = 0;
+    const home = { ownerDocument: { activeElement: held }, focus: () => void (focused += 1) } as unknown as HTMLElement;
+    const bar = { contains: (node: unknown) => inBar && node === held };
+    return { held, home, bar, focused: () => focused };
+  };
+
+  test('a button turned off while it holds the focus hands the focus to Present', () => {
+    const s = scene(true);
+    paintKeepingKeys(s.bar, s.home, () => void (s.held.disabled = true));
+    assert.equal(s.focused(), 1);
+  });
+
+  test('a button still on, or one outside the bar, keeps the focus', () => {
+    const on = scene(true);
+    paintKeepingKeys(on.bar, on.home, () => undefined);
+    assert.equal(on.focused(), 0);
+    const outside = scene(false);
+    paintKeepingKeys(outside.bar, outside.home, () => void (outside.held.disabled = true));
+    assert.equal(outside.focused(), 0);
+  });
 });

@@ -49,7 +49,12 @@ export const openBoardExportSheet = (options: BoardExportSheetOptions): SheetHan
   let startError: string | null = null;
   let touched = false;
 
-  const sheet = openSheet(options.host, { title: 'Export board', variant: 'dialog', onClose: () => scope.dispose() });
+  let closed = false;
+  const onClose = (): void => {
+    closed = true;
+    scope.dispose();
+  };
+  const sheet = openSheet(options.host, { title: 'Export board', variant: 'dialog', onClose });
   sheet.el.classList.add('dc-export-sheet', 'dc-wb-export-sheet');
   sheet.el.dataset.compact = options.compact ? 'true' : 'false';
 
@@ -205,7 +210,10 @@ export const openBoardExportSheet = (options: BoardExportSheetOptions): SheetHan
     startError = null;
     paintOutcome();
     try {
-      if (!(await options.beforeStart())) {
+      const saved = await options.beforeStart();
+      // Cancel or Escape while the board was being saved: nothing is started.
+      if (closed) return;
+      if (!saved) {
         startError = NOT_SAVED_SENTENCE;
       } else {
         const job = await startExport(boardExportBody(options.slug, context, choices));

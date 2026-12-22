@@ -26,13 +26,14 @@ import {
   missingSizeNote,
   moveAnnouncement,
   noScreenNotice,
+  NOTHING_TO_PRESENT,
   otherSizeComments,
+  paintKeepingKeys,
   pinsAnnouncement,
   pinsLabel,
-  NOTHING_TO_PRESENT,
   PRESENT_PRELOAD_MAX,
-  presentNeighbours,
   presentMenuEntries,
+  presentNeighbours,
   presentSequenceFor,
   reconcileIndex,
   removedNotice,
@@ -219,20 +220,22 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     const open = commentsNow().filter((entry) => entry.status === 'open').length;
     const versionNumber = options.viewing ? Number(options.viewing.id.slice(1)) : null;
     const pageSizes = surface === 'page' && options.detail().design.viewports.length > 1;
-    bar.paint({
-      counter: canvas ? counterText(shownAt, total) : null,
-      canPrevious: canvas && index > 0,
-      canNext: canvas && index < total - 1,
-      title: shownTitle(current, linked),
-      notes: [...(missing ? [missing] : []), ...(removed ? [removed] : [])],
-      version: versionNumber !== null && Number.isFinite(versionNumber) ? `Version ${versionNumber}` : null,
-      otherSize: otherSizeNow()?.text ?? null,
-      live: liveLine(),
-      pins: { label: pinsLabel(open), shown: choice.pins, folded: foldsPins(surface, width()), offered: !readOnly },
-      comment: { inBar: surface === 'page', offered: !readOnly, armed },
-      sizes: pageSizes ? { value: viewportId(), options: options.detail().design.viewports.map((entry) => ({ id: entry.id, label: entry.label })) } : null,
-      more: menuEntries().length > 0,
-    });
+    paintKeepingKeys(bar.el, root, () =>
+      bar.paint({
+        counter: canvas ? counterText(shownAt, total) : null,
+        canPrevious: canvas && index > 0,
+        canNext: canvas && index < total - 1,
+        title: shownTitle(current, linked),
+        notes: [...(missing ? [missing] : []), ...(removed ? [removed] : [])],
+        version: versionNumber !== null && Number.isFinite(versionNumber) ? `Version ${versionNumber}` : null,
+        otherSize: otherSizeNow()?.text ?? null,
+        live: liveLine(),
+        pins: { label: pinsLabel(open), shown: choice.pins, folded: foldsPins(surface, width()), offered: !readOnly },
+        comment: { inBar: surface === 'page', offered: !readOnly, armed },
+        sizes: pageSizes ? { value: viewportId(), options: options.detail().design.viewports.map((entry) => ({ id: entry.id, label: entry.label })) } : null,
+        more: menuEntries().length > 0,
+      }),
+    );
     root.dataset.armed = armed ? 'true' : 'false';
     scheduleHide();
   };

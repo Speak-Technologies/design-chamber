@@ -14,7 +14,7 @@ export const run = async ({ openPage, check, sleep }) => {
     await sleep(300);
     console.log('  design Present at the end:', await p.guest('return doc.querySelector(".dc-present-counter").textContent + " " + doc.activeElement.tagName'));
     await p.key('Escape'); await sleep(400);
-    console.log('  design Present still open after Escape:', await p.guest('return !!doc.querySelector(".dc-present")'));
+    check(!(await p.guest('return !!doc.querySelector(".dc-present")')), 'design Present: Escape still leaves after Next was pressed to the last screen');
     await p.close();
   }
   const open = async (label) => {

@@ -180,6 +180,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const first = (await items(p)).length;
       await p.shot(`qa-dbl-${id}`);
       console.log(`  double press on ${use}: ${first} items, sections ${(await items(p)).filter((t) => t === 'section').length}, focus ${await active(p)}, selection ${await sel(p)}`);
+      check(!(await active(p)).startsWith('TEXTAREA'), `a double press on ${use} opens no text field (${await active(p)})`);
       await p.close();
     }
   });
@@ -198,11 +199,15 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.click('[role=menu] [role=menuitem]', { text: 'Template…' });
     await sleep(300);
     await p.host(`${ITEM}.agentWrite('sprint-retro', '{"schema":"design-chamber/board@9","pages":[]}'); true`);
-    await sleep(900);
+    // A file that can't be read is given time to be finished before the board turns read only.
+    await p.waitFor(`return ${ED}.doc.state().readOnlyReason !== null`, 'the board to turn read only', 20000);
+    const held = (await items(p)).length;
     await p.shot('qa-newer-with-picker');
     await p.click('.dc-wb-template-sheet [data-template="swot"]').catch((e) => console.log('  ', e.message));
     await sleep(500);
     await p.shot('qa-newer-after-pick');
+    check(await p.guest('return doc.body.textContent.includes("so the template wasn’t added.")'), 'a pick on a board that can’t be changed says why');
+    check((await items(p)).length === held, 'and adds nothing');
     console.log('  text now:', await p.guest('return doc.querySelector(".dc-wb-screen")?.textContent'));
     await p.close();
   });
