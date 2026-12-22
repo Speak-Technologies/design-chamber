@@ -2177,3 +2177,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** narrow timing gap; the file holds the old rule, only the box text and note are stale
 **Fix prompt:**
 > In `src/ui/wall/feature-layers.ts` `saveCode`, after a successful Save compare the re-read text with the `text` that was sent: when they differ, reset the box (bump `current.resetKey`, clear `current.saved`) and paint; when they are equal, leave it alone so the caret stays where it was. Add a case to `test/ui/visual/scenarios/canvas-live.mjs`: after Save, press Undo before the panel's re-read finishes and expect the box to hold the old rule with no "Saved." note. Run `npm run check`.
+
+### KI-476: A pasted diagram can land on a two-sided or downward mind map
+🟣 Minor · found 2026-12-22 · `src/shared/board/import/index.ts` (`extentOf`) · owner: backend-developer
+**What:** `extentOf` measures every mind map with `layoutMap(root, {})`, the default right-hand layout, whatever the map's own `layout`, `free` and `topicShape` say. A map that opens to both sides or downwards is judged smaller than it is drawn.
+**Who:** end user importing or pasting a diagram onto a board · **Seen:** visible: the new items overlap the map
+**Happens:** the page has a two-sided or downward mind map that reaches lower or further left than the right-hand layout would · uncommon · **Effect:** the pasted diagram lands on top of part of the map and has to be moved
+**Why not fixed now:** nothing is lost and Undo or a drag puts it right; found in the PR 7 review
+**Fix prompt:**
+> In `src/shared/board/import/index.ts` `extentOf`, lay the map out with its own settings, as `mapFrame` in `src/shared/board/placement.ts` does (`layout`, `free`, `topicShape`); share that code instead of copying it. Test beside the import tests: a page with a downward map, import a diagram, and no new item's box overlaps the map as `placement.ts` measures it. Run the four gates.
+
+### KI-477: A checklist edit is lost if the board locks while Edit list is open
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/widgets/widgets.ts` (`editList`) · owner: ui-ux-developer
+**What:** the words are saved when the Edit list box closes. If the board has turned read-only, or the widget was locked, by then, `edit` refuses and what the user typed is dropped.
+**Who:** someone editing a checklist while the agent or another window changes the board · **Seen:** visible: a short note says why, and the typed words are gone
+**Happens:** the board turns read-only or the widget is locked while the box is open · rare · **Effect:** the user types the list again
+**Why not fixed now:** rare; found in the PR 7 review
+**Fix prompt:**
+> In `src/ui/whiteboard/widgets/widgets.ts` `editList`, when the save is refused keep the title and rows for that widget, and fill the box with them the next time Edit list is opened; forget them once they are saved. Test with the widget tests or a harness scenario: type a new line, lock the widget, close the box, unlock it, open Edit list, and the line is there. Run the four gates.
+
+### KI-478: "Run check" after a failed board export replaces a half written message
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/editor/board-editor.ts` (`onRunCheck`) · owner: ui-ux-developer
+**What:** the "Run check" button in the "Nothing was saved" notice puts its line in the ask bar with `askBar.setText`, which replaces whatever is in the box.
+**Who:** someone who was writing to the agent when an export failed · **Seen:** visible: their message is gone
+**Happens:** there is unsent text in the ask bar and Run check is pressed · rare · **Effect:** the message has to be typed again
+**Why not fixed now:** rare; found in the PR 7 review
+**Fix prompt:**
+> In `src/ui/whiteboard/editor/board-editor.ts` `onRunCheck`, call `askBar.setText(mergedAsk(askBar.text(), line))` with `mergedAsk` from `src/ui/model/ask-about-model.ts`. Test with a harness scenario: type in the ask bar, make a board export fail, press Run check, and both the typed text and the check line are in the box. Run the four gates.
+
+### KI-479: Read aloud can stay silent in Firefox after Pause, Stop, Read aloud
+🟣 Minor · found 2026-12-22 · `src/ui/model/read-aloud-reader.ts` · owner: ui-ux-developer
+**What:** `speechSynthesis.cancel()` does not leave the paused state in Firefox, and the reader calls `cancel()` in start, stop and fail without resuming. The next reading is queued on a paused voice.
+**Who:** someone using Read aloud on a data page in a Firefox based browser · **Seen:** visible: the window says it is reading and nothing is heard
+**Happens:** Pause, then Stop, then Read aloud · edge case · **Effect:** no sound until the page is reloaded
+**Why not fixed now:** OpenChamber's desktop app is not Firefox; found in the PR 7 review
+**Fix prompt:**
+> In `src/ui/model/read-aloud-reader.ts`, call `synth.resume()` after `synth.cancel()` in `start`, `stop` and `fail` (inside `quietly`). Test with the fake voice: make `cancel` keep the paused flag, then pause, stop and start, and the new piece is spoken. Run the four gates.
