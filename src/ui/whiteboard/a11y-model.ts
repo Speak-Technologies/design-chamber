@@ -5,6 +5,7 @@
 // attribute and `textContent`, never as markup.
 
 import { readStroke } from '../../shared/board/ink/stroke.ts';
+import { counterReading, formatClock, tasksOf, timerSecondsOf, widgetKind, widgetTitle } from '../../shared/board/widgets.ts';
 import { stickerOf } from '../../shared/board/stickers.ts';
 import { mediaLabel } from '../model/board/media/insert-plan.ts';
 import { tableLabel } from '../model/board/table/table-edit.ts';
@@ -114,6 +115,20 @@ export const itemLabel = (item: BoardItem, ctx: LabelContext): string => {
       const layers = Array.isArray(item.layers) ? (item.layers as unknown[]) : [];
       const names = layers.map((layer) => (typeof layer === 'object' && layer !== null && typeof (layer as { name?: unknown }).name === 'string' ? (layer as { name: string }).name : '')).filter((name) => name !== '');
       return `Illustration${names.length > 0 ? `: ${clean(names.slice(0, 6).join(', '), 80)}` : ''}${locked}`;
+    }
+    case 'widget': {
+      const title = clean(widgetTitle(item), 60);
+      const kind = widgetKind(item);
+      if (kind === 'counter') {
+        const reading = counterReading([...ctx.byId.values()], item);
+        return `Counter${title ? ` ${title}` : ''}: ${reading.count}, ${clean(reading.caption, 80)}${locked}`;
+      }
+      if (kind === 'checklist') {
+        const tasks = tasksOf(item);
+        return `Checklist${title ? ` ${title}` : ''}, ${tasks.filter((task) => task.done).length} of ${tasks.length} done${locked}`;
+      }
+      if (kind === 'timer') return `Timer${title ? ` ${title}` : ''}, ${formatClock(timerSecondsOf(item))}${locked}`;
+      return `Widget that isn’t available${locked}`;
     }
     case 'group':
       return `Group${locked}`;

@@ -21,6 +21,7 @@ import { runsToPlain } from './rich-text.ts';
 import type { BoardItem, BoardOp, BoardPage, BoardProps } from './schema.ts';
 import { createGridIndex, type GridIndex, type SpatialBox } from './spatial.ts';
 import { illustrationArt } from './vector.ts';
+import { checklistHeight, tasksOf, WIDGET_SIZES, widgetKind } from './widgets.ts';
 
 export type PlacedBox = { x: number; y: number; w: number; h: number };
 export type Placement = Map<string, PlacedBox>;
@@ -121,6 +122,12 @@ export const defaultSize = (item: BoardItem): { w: number; h: number } => {
       if (w !== undefined && h === undefined) return { w, h: (art.box.h * w) / art.box.w };
       if (h !== undefined && w === undefined) return { w: (art.box.w * h) / art.box.h, h };
       return { w: art.box.w, h: art.box.h };
+    }
+    case 'widget': {
+      const kind = widgetKind(item);
+      if (kind === null) break;
+      // A checklist is as tall as its rows.
+      return kind === 'checklist' ? { w: WIDGET_SIZES.checklist.w, h: checklistHeight(tasksOf(item).length) } : { ...WIDGET_SIZES[kind] };
     }
     case 'stroke': {
       const points = own(item, 'points');

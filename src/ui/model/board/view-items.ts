@@ -47,6 +47,8 @@ export const minSizeOf = (type: string): { w: number; h: number } => {
       return { w: 120, h: 80 };
     case 'text':
       return { w: 24, h: 12 };
+    case 'widget':
+      return { w: 200, h: 120 };
     default:
       return { w: 8, h: 8 };
   }

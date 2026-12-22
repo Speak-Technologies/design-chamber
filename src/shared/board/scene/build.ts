@@ -23,6 +23,8 @@ import { defaultSize } from '../placement.ts';
 import { stickerLayers } from '../stickers.ts';
 import { tablePrims } from './table.ts';
 import { illustrationPrims } from './illustration.ts';
+import { widgetPrims } from './widget.ts';
+import type { TimerShown } from '../widgets.ts';
 import { fitText, layoutText, LINE_HEIGHT, type LaidSpan, type LayoutStyle, type TextAlign, type TextLayout } from '../fonts/layout.ts';
 import {
   BOARD_FONTS,
@@ -162,7 +164,6 @@ const LATER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   mindmap: 'Mind map',
   sticker: 'Sticker',
   linkcard: 'Link',
-  widget: 'Widget',
   embed: 'Embed',
 });
 
@@ -181,6 +182,10 @@ export type ItemContext = {
   route?: (connector: BoardItem, from: Point, to: Point) => ConnectorRoute | null;
   /** Optional cache of text layouts (keyed here by the text and every input that changes it). */
   textCache?: Map<string, TextLayout>;
+  /** The page's items, which a counter widget counts. */
+  items?: () => readonly BoardItem[];
+  /** A timer widget's countdown on this computer; exports have none and show its full length. */
+  timer?: (id: BoardId) => TimerShown | undefined;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -797,6 +802,24 @@ export function buildItem(item: BoardItem, ctx: ItemContext): SceneItem | null {
       }
       break;
     }
+    case 'widget': {
+      const shown = ctx.timer?.(item.id);
+      const drawn = widgetPrims(item, frame, { look, layout: (text, style, width) => cachedLayout(ctx, text, style, width), items: ctx.items ?? (() => []), ...(shown === undefined ? {} : { timer: shown }) });
+      if (drawn === null) {
+        prims.push(placeholder(look, frame, 'This widget isn’t available in this version.', ctx));
+        break;
+      }
+      box = drawn.box;
+      prims.push(...drawn.prims);
+      const addFaces = (list: readonly ScenePrim[]): void => {
+        for (const prim of list) {
+          if (prim.kind === 'group-clip') addFaces(prim.prims);
+          else if (prim.kind === 'text') for (const face of prim.layout.faces) faces.add(face);
+        }
+      };
+      addFaces(drawn.prims);
+      break;
+    }
     case 'emoji': {
       const char = (str(item.char) ?? '').slice(0, 16);
       const layout = cachedLayout(ctx, char, { font: 'sans', size: Math.max(1, Math.min(frame.w, frame.h) * 0.8), align: 'center' }, null);
@@ -885,7 +908,7 @@ export function buildScene(board: BoardFile, page: BoardId, region: Box | null, 
   const items: BoardItem[] = found !== undefined && Array.isArray(found.items) ? found.items.filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string') : [];
   // Frames first: connectors need their ends' drawn boxes (a grown sticky), which are built without connectors.
   const frames = new Map<BoardId, Box>();
-  const ctxBase = { look, ...(options.route !== undefined ? { route: options.route } : {}), ...(options.textCache !== undefined ? { textCache: options.textCache } : {}) };
+  const ctxBase = { look, items: () => items, ...(options.route !== undefined ? { route: options.route } : {}), ...(options.textCache !== undefined ? { textCache: options.textCache } : {}) };
   const built = new Map<BoardId, SceneItem | null>();
   const unplaced: BoardId[] = [];
   const noFrames: ItemContext = { ...ctxBase, frameOf: () => undefined };

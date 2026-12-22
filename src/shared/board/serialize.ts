@@ -35,7 +35,7 @@ const TYPE_KEYS: Readonly<Record<string, readonly string[]>> = {
   dot: ['color', 'initials'],
   linkcard: ['design', 'url'],
   illustration: ['layers'],
-  widget: ['widget'],
+  widget: ['widget', 'title', 'section', 'countColor', 'tasks', 'seconds'],
   embed: ['src', 'snapshot'],
 };
 

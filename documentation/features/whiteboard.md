@@ -177,6 +177,35 @@ never by writing a file itself.
   neither side of its button has the room it needs. The More tools menu is cut to the room it has and scrolls, never past
   the window's edge. The rest of the short layout (docked tool strip, closed message box) is in `pages/whiteboard.md`.
 
+## Built-in widgets (WP-W8)
+- **Three widgets:** Counter, Checklist and Timer, added from Insert (3 clicks: Insert, the kind, done). Each is a
+  `widget` item drawn on the canvas like any other, so it shows in thumbnails, exports and check pictures. It moves,
+  resizes, locks and groups as usual. There is no Poll, and nothing an agent writes runs as code.
+- **Counter** counts sticky notes and stickers on its board page, and follows them as they are added, moved or removed.
+  From the selection's toolbar you can narrow it to one section (sections inside it count too) and to one note colour. A
+  colour counts sticky notes only, and a note with no colour counts as yellow. If the chosen section is removed it shows
+  0 and says so. Keys: `title`, `section` (a section's id), `countColor`.
+- **Checklist:** click or tap a row to tick it. A drag from a row moves the widget and ticks nothing. **Edit list** opens
+  the title and the items (Enter adds one, Backspace on an empty one removes it); empty rows are dropped. Up to 50 items
+  of 200 characters. The box is as tall as its rows. Keys: `title`, `tasks: [{ "text", "done" }]`.
+- **Timer:** Start, Pause, Resume and Reset are on the widget and in the selection's toolbar, which also sets the length
+  (a list of lengths, or one typed as `7` or `1:30`, up to 99:59). **The countdown is kept on this computer only**, never
+  in the board file, so other people and the agent see the length. When it ends it says "Time's up." once. Keys:
+  `title`, `seconds` (300 if left out).
+- **Keyboard:** select a widget and press Enter: a timer starts or pauses, a checklist opens its list, a counter opens
+  its section menu.
+- **Locked or read only:** nothing can be ticked or changed; a timer still runs.
+- **Editing at the same time as the agent:** if a checklist changed while its list was open, yours is saved and a message
+  says Undo brings the other back.
+- **A widget this version doesn't have** (for example `poll`) still opens. It is a grey box saying it isn't available,
+  and it is saved back exactly as it was.
+
+## The agent's drawings (WP-W7)
+- An `illustration` item is drawn from its own paths, in the board's colours, on screen, in thumbnails, exports and
+  check pictures. It stretches to its `w` and `h` and keeps its shape when resized from a corner.
+- A drawing with any problem shows the grey placeholder as a whole, never half a picture.
+- Not built yet: showing and hiding its layers, recolouring it from the board and "Pin this style".
+
 ## Board changes in the next message
 Each save is summed up per board page in the board's ledger (`.chamber/edits.json`): what was
 added, how many items were moved, resized or restyled, which text changed, what was deleted, and
