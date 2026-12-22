@@ -13,8 +13,8 @@
 //
 // Phase 2 directions (§6.3): screens the agent marked as directions of another screen draw as one row,
 // Current first, all at one viewport, under a header ("Pricing · 3 directions", Show at, ⋯). The page
-// keeps them on one line, the rail lays them out as a 2×2 grid (`directionColumns`). Each written board
-// carries "Keep this one" (a button on the page, a ⋯ menu item on the rail); the press is only reported.
+// and the rail of a computer or tablet keep them on one line, a phone lays them out as a 2×2 grid (`directionColumns`). Each written board
+// carries "Keep this one" (a button where the label has room, else a ⋯ menu item); the press is only reported.
 //
 // Flow rows (documentation/specs/flow-rows-technical.md §3.4): the steps of one flow draw as one numbered line, left to
 // right, at one size, under a header ("Checkout · 4 steps", Show at, ⋯) built like a direction row's. Chevrons in the
@@ -24,7 +24,7 @@
 //
 // Row groups (documentation/specs/row-marks-technical.md §3.4): screens the agent set side by side draw as one row at one size
 // under a header ("Home · 3 screens", Show at, ⋯) built like a flow's. Labels carry the screen title only: no number, no
-// chevron, no Keep. The page keeps one line (or wraps at the row's `rowColumns`), the rail wraps at 2 per line. Every member's
+// chevron, no Keep. The page and the rail of a computer or tablet keep one line (or wrap at the row's `rowColumns`), a phone wraps at 2 per line. Every member's
 // label carries ⋯; only the first member's label drags the row. A row whose member has directions is paused like a flow.
 
 import { mountSelect, mountSpinner, type SelectHandle } from '@openchamber/sdk/ui';
@@ -63,7 +63,7 @@ import { artboardLabel, viewportLabel } from '../model/format.ts';
 import { createStageData } from '../model/present-data-model.ts';
 import { PRESENT_HOLD_MS, PRESENT_READY_TIMEOUT_MS, PRESENT_SWAP_FADE_MS, PRESENT_TIMEOUT_ERROR, presentPreloadCount } from '../model/present-model.ts';
 import { memberMenuLabel, rowGroupTitle, rowMemberLabel, rowMenuLabel, rowPausedLine } from '../model/row-marks-model.ts';
-import { hasFullTools } from '../model/surface-model.ts';
+import { hasFullTools, keepAsButton } from '../model/surface-model.ts';
 import { boardAt, LABEL_TOUCH_REACH, labelWidth, liveBoards, WALL_READY_TIMEOUT_MS, type Point } from '../model/wall-model.ts';
 import { GHOST_HEIGHT, ghostFull, ghostVisible, type DragRow } from '../model/screens-model.ts';
 import type { CameraController } from './camera-controller.ts';
@@ -447,6 +447,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const room = rowId === null ? 0 : line > 0 ? DIRECTION_LINE_ROOM : (heads.get(rowId)?.h ?? 0);
     const crowded = (board.art.cell.row > 0 || line > 0) && (ARTBOARD_LABEL_HEIGHT + WALL_GAP + room) * current.scale < LABEL_GAP_MIN;
     board.label.hidden = width < 32 || crowded;
+    placeKeep(board);
   };
 
   /** The viewport a grouped row is shown at, or undefined when the row is gone from the plan. */
@@ -704,26 +705,33 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.label.dataset.draggable = shows && member.index === 0 && fullTools && !ctx.readOnly() && ctx.screensBusy === null ? 'true' : 'false';
   };
 
+  /** A direction board's "Keep this one": a button while its label is wide enough on screen, else the ⋯ menu's one entry. */
+  const placeKeep = (board: Board): void => {
+    if (board.label.dataset.direction !== 'true') return;
+    const shown = board.label.dataset.keep === 'true';
+    const button = shown && keepAsButton(currentDevice().form, Number.parseFloat(board.label.style.width) || 0);
+    board.keep.el.hidden = !button;
+    board.menu.hidden = !shown || button;
+  };
+
   /**
-   * A direction row's board: "Keep this one" as a button in the label on the full-screen page, as the ⋯ menu's one entry on the
-   * rail (its labels are too small for a button). Off with its reason when the board is not written yet; hidden while an old
+   * A direction row's board: "Keep this one" in the label (`placeKeep`). Off with its reason when the board is not written yet; hidden while an old
    * version is on show and in Play. Only the original's label can be dragged (the group moves with its row).
    */
   const paintDirectionLabel = (board: Board, screen: Screen, direction: { row: DirectionRowPlan; current: boolean }): void => {
     const state = keepStateOf(board);
     const busy = ctx.screensBusy;
-    const onPage = !options.compact;
     const name = keepLabel(screen, direction.row.root.title);
-    board.keep.el.hidden = !(state.shown && onPage);
     board.keep.set({ disabled: state.disabled, loading: busy !== null && busy.id === screen.id, title: state.reason ?? '' });
     board.keep.el.setAttribute('aria-label', state.reason !== null ? `${name}. ${state.reason}` : name);
-    board.menu.hidden = !(state.shown && !onPage);
     const menuName = `Actions for ${boardLabel(screen, board.art.viewport).full}`;
     board.menu.setAttribute('aria-label', menuName);
     board.menu.title = menuName;
     if (busy !== null) board.menu.setAttribute('aria-disabled', 'true');
     else board.menu.removeAttribute('aria-disabled');
     board.label.dataset.direction = 'true';
+    board.label.dataset.keep = String(state.shown);
+    placeKeep(board);
     delete board.label.dataset.flow;
     delete board.label.dataset.rowMember;
     board.label.dataset.draggable = direction.current && fullTools && state.shown && !ctx.readOnly() && busy === null ? 'true' : 'false';

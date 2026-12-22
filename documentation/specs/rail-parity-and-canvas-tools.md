@@ -81,6 +81,14 @@ R1 to R4 each start by listing the page's actions for their area in a test (`tes
 action exists on the page and not in the rail, so a gap can't come back unseen. Anything found that is not in the tables
 is fixed the same way and added here.
 
+## Found while building R2
+
+- The rail's Wall row held Manage, Layers, Find and Tidy up, which squeezed the wall select to nothing at 320 px. It wraps now.
+- The tools row is two lines in the rail: mode, zoom and Present, then Add, the design system and Sizes.
+- The first-run hint (row 17) has its own line under the wall, so it covers no board label.
+- Under 400 px the Present choices sit in ⋯ under Present. A docked drawer closes by itself after "go to" or "view" only
+  when it covers the whole wall (full height).
+
 ## What really can't match
 
 - **The rail is 320 to 480 px wide.** That is the host's. Twelve boards on a wide wall are small in it.

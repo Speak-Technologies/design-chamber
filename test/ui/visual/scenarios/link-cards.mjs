@@ -303,7 +303,7 @@ export const run = async (helpers) => {
       const p = await open(tag, size, 'panel', theme, [card('link-1', 'northwind-pricing', 0, -1100), card('link-2', 'habit-tracker', 1400, -1100), card('link-3', 'gone-design', 2800, -1100)]);
       const { count, text, box, visible, attr } = tools(p);
       await checkSoon(async () => (await count('.dc-note[data-kind="link"]')) === 3, `${tag}: the cards show`);
-      check((await count('.dc-notes-add')) === 0, `${tag}: there is no Add button`);
+      check((await count('.dc-notes-add')) === (name === 'phone' ? 0 : 1), `${tag}: ${name === 'phone' ? 'there is no Add button' : 'the rail has the Add button'}`);
       await p.shot(`${tag}-1-fit`);
       // Zoom in on the first card (Ctrl+wheel over it) until it is a readable size.
       for (let step = 0; step < 20; step += 1) {
@@ -321,7 +321,7 @@ export const run = async (helpers) => {
       await checkSoon(async () => (await attr(`${of('link-1')} .dc-linkcard-view`, 'data-live')) === 'true', `${tag}: zoomed in, the page runs`);
       check((await attr(`${of('link-1')} iframe.dc-frame`, 'sandbox')) === 'allow-scripts', `${tag}: sandboxed`);
       check(await visible(`${of('link-1')} .dc-linkcard-open`), `${tag}: with Open`);
-      check((await count('.dc-note-handle')) === 0 && (await count('.dc-linkcard-plate button')) === 0, `${tag}: nothing to change it with`);
+      if (name === 'phone') check((await count('.dc-note-handle')) === 0 && (await count('.dc-linkcard-plate button')) === 0, `${tag}: nothing to change it with`);
       await p.settle(600);
       await p.shot(`${tag}-2-card`);
       const openButton = await box(`${of('link-1')} .dc-linkcard-open`);

@@ -403,7 +403,7 @@ export const run = async (helpers) => {
     await p.settle(900);
     const { fake, count, visible } = tools(p);
     check((await count('.dc-note')) >= 4, `${tag}: the notes show (${await count('.dc-note')})`);
-    check(!(await visible('.dc-notes-add')), `${tag}: there is no Add button`);
+    check((await visible('.dc-notes-add')) === (kind !== 'phone'), `${tag}: ${kind === 'phone' ? 'there is no Add button' : 'the rail has the Add button'}`);
     if (kind === 'phone') {
       check((await count('.dc-note[data-interactive="true"]')) === 0, `${tag}: none of them can be changed here`);
       await p.key('n', { focus: '.dc-wall' });

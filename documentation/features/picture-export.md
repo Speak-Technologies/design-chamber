@@ -15,7 +15,7 @@ would land on the computer, not the phone.
   in one click (full length, 2x, no comments). Not on a flow's or row group's header menu, nor while an old version is
   on show.
 - **Versions:** each row's ⋯ has **Export pictures…** and **Export PDF…** for that saved version. The sheet's title says
-  which ("Export pictures of v12"). In the rail the Versions sheet closes once the export starts, so the progress shows.
+  which ("Export pictures of v12"). In the rail a Versions drawer at full height closes once the export starts, so the progress shows.
 
 A page design has no slides entry (slides are made from the screens of a canvas). Off, with the reason in the menu, when no browser is set in Settings ("Needs Chrome, Edge or Chromium. Choose one in
 Settings, Browser for thumbnails.") or the canvas has no screens yet. While an old version is on show the toolbar

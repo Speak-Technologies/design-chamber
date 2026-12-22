@@ -10,9 +10,12 @@ import { mountSwitch } from '@openchamber/sdk/ui';
 
 import { askAgent, client, feed, host, isServiceError } from '../guest.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
+import { hasFullTools } from '../model/surface-model.ts';
+import { RAIL_WORDS_QUERY } from '../model/viewer-menu.ts';
 import { badgeOf, panelOf, runResultOf, shouldRefetch, type CheckGroup, type PanelView, type RenderNoun } from '../model/checks-model.ts';
 import { theWall, wallWords } from '../model/format.ts';
 import { toast } from './actions.ts';
+import { currentDevice } from './device.ts';
 import { createScope, debounce, errorText, h, nextId } from './dom.ts';
 import { banner, btn, openPopover, openSheet } from './kit.ts';
 import { icon } from './icons.ts';
@@ -202,6 +205,9 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
 export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle => {
   const { slug } = options;
   const compact = options.surface === 'panel';
+  // The rail shows the count alone; from 400 px on a computer or tablet there is room for the words.
+  const roomy = window.matchMedia(RAIL_WORDS_QUERY);
+  const terse = (): boolean => compact && !(hasFullTools(currentDevice().form) && roomy.matches);
   const scope = createScope();
 
   let response: ChecksResponse | null = null;
@@ -243,8 +249,9 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   const paint = (): void => {
     const next = badgeOf(response, error, busy());
     // The rail has no room for words: the number alone, the sentence in the accessible name and the tooltip.
-    label.textContent = compact ? (next.count > 0 ? String(next.count) : '') : next.label;
-    label.hidden = compact && next.count === 0;
+    button.dataset.compact = String(terse());
+    label.textContent = terse() ? (next.count > 0 ? String(next.count) : '') : next.label;
+    label.hidden = terse() && next.count === 0;
     if (next.tone === 'neutral') button.removeAttribute('data-tone');
     else button.dataset.tone = next.tone;
     button.setAttribute('aria-label', next.ariaLabel);
@@ -256,7 +263,7 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
     if (!checking) {
       // Beside the words a shape only backs up colour; alone in the rail it is the whole message.
       const clean = next.label === 'No issues';
-      const mark = next.tone === 'success' || (compact && clean) ? icon('check', 12) : next.tone === 'error' || next.tone === 'warning' || (compact && next.label === 'Checks') ? icon('alert', 12) : null;
+      const mark = next.tone === 'success' || (terse() && clean) ? icon('check', 12) : next.tone === 'error' || next.tone === 'warning' || (terse() && next.label === 'Checks') ? icon('alert', 12) : null;
       if (mark) glyph.append(mark);
     }
     glyph.hidden = glyph.childElementCount === 0;
@@ -316,6 +323,10 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
     }),
   );
   scope.add(() => clearTimeout(pollTimer));
+  if (compact) {
+    roomy.addEventListener('change', paint);
+    scope.add(() => roomy.removeEventListener('change', paint));
+  }
 
   // ---- actions
   let asking = false;

@@ -69,6 +69,8 @@ export type ViewContext = {
     close: () => void;
     /** The open drawer is the rail's bottom sheet (wall visible above it). */
     isBottomSheet: () => boolean;
+    /** The open drawer covers the notices: a full-height sheet, or the rail's docked drawer at full height. */
+    hidesNotices: () => boolean;
   };
   /**
    * Leaving the design (back, another design): each guard may answer false to keep the user here (Tweaks asks "Save your tweaks?").

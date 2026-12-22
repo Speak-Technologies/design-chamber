@@ -71,13 +71,13 @@ export const run = async (helpers) => {
     await open(p);
 
     // Row 17: the first-run hint, inside the rail.
-    await checkSoon(() => p.guest('return doc.querySelector(".dc-arrange-hint")?.dataset.shown === "true"'), `${tag}: the drag hint shows the first time`);
+    await checkSoon(() => p.guest('return doc.querySelector(".dc-arrange-hint:not(.dc-floor-hint)")?.dataset.shown === "true"'), `${tag}: the drag hint shows the first time`);
     await p.settle(400);
-    const hint = await t.box('.dc-arrange-hint');
+    const hint = await t.box('.dc-arrange-hint:not(.dc-floor-hint)');
     check(hint !== null && hint.x >= 0 && hint.x + hint.w <= width, `${tag}: the hint is inside the rail (${Math.round(hint?.w ?? 0)} px wide)`);
     check(await p.guest('return win.__dcFake !== undefined'), `${tag}: fake service`);
     const corner = await t.box('.dc-minimap');
-    check(hint !== null && (corner === null || hint.y + hint.h <= corner.y), `${tag}: the hint is clear of the minimap`);
+    check(hint !== null && (corner === null || hint.y + hint.h <= corner.y || corner.y + corner.h <= hint.y + 0.5), `${tag}: the hint is clear of the minimap`);
     await p.shot(`${tag}-1-hint`);
     check(await p.guest('return !!doc.querySelector(".dc-rail-row-slot .dc-arrange-tidy")'), `${tag}: Tidy up sits beside Layers and Find`);
 

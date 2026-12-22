@@ -286,7 +286,8 @@ export const mount: FeatureMount = (ctx) => {
 
   const toolbar = mountArrangeToolbar(wall.overlay, arrange, () => wall.size());
   const minimap = mountMinimap(ctx.slots.overlay, arrange, ctx.surface, () => wall.size().width);
-  const hint = mountArrangeHint(ctx.slots.overlay, arrange, wall.el);
+  // In the rail the tip has its own line under the wall: floating, it covered the top row's labels.
+  const hint = mountArrangeHint(ctx.surface === 'panel' ? ctx.slots.bottomDock : ctx.slots.overlay, arrange, wall.el);
 
   return () => {
     hint.dispose();
