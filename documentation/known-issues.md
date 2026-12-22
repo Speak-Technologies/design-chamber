@@ -2502,11 +2502,3 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).
 
-### KI-587: A very long selector in a screen file stalls the check
-🟣 Minor · found 2026-12-22 (dark-mode token fix; it was there before) · `src/shared/css-edit.ts` (`normaliseSelector`) · owner: backend-developer
-**What:** `normaliseSelector` grows its result one character at a time and asks `out.endsWith(...)` as it goes, so its time rises with the square of the selector's length. A 1 MB selector in a screen file takes 288 s.
-**Who:** anyone whose design folder holds such a file · **Seen:** the check does not come back
-**Happens:** a selector hundreds of thousands of characters long, which no ordinary design has · edge case · **Effect:** the local service is busy until it finishes; nothing is changed or lost
-**Why not fixed now:** older than the work it was found in, and it takes a file written to do it
-**Fix prompt:**
-> In Design Chamber's `src/shared/css-edit.ts` `normaliseSelector`, make the time linear: collect the pieces in an array (or keep the last character in a variable) instead of calling `endsWith` on the growing string. Test in `test/shared/css-edit.test.ts`: a 1 MB selector is read in under 2 s and gives the same result as before on the existing cases. Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
