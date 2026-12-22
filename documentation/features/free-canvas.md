@@ -147,6 +147,10 @@ the agent's own later text or place for that note is ignored, and `design_check`
 table cells and connector labels, on this wall or on all walls ("This screen" leaves them out). They are listed as "Drawing on
 <wall>".
 
+- Stepping to one opens its wall, picks the drawing and pans to it without changing the zoom. After Replace, the pick moves
+  on with the list.
+- Words still being saved are saved before the search, and the list is found again when the drawings change.
+- A phone lists and steps through them; nothing there can be replaced. An old version lists no drawings, since none show.
 - Screens, notes and drawings are replaced in one edit: all of it is saved or none of it, with one version and one Undo.
 - Only the found words change in the file. Everything else in it stays as it was written, the agent's own keys included.
 - A locked drawing, or one in a locked group, is found and left as it is. Words in a mention are not searched.

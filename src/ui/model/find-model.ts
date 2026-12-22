@@ -65,6 +65,8 @@ export const FIND_COPY = {
   agentWorking: 'The agent is working on this design. It may write over your change.',
   lockedNote: 'Parts you locked in Layers stay as they are.',
   drawingsTitle: 'Drawings',
+  failedDrawings: 'Design Chamber couldn’t search the drawings.',
+  allLocked: 'Every match is locked. Unlock it to change it.',
   drawingOn: (wall: string): string => `Drawing on ${wall}`,
   noteHint: 'Notes: change the note itself to replace one place.',
   stale: 'A file changed since you searched. Search again; nothing was replaced.',
@@ -355,6 +357,8 @@ export type Totals = {
   notePlaces: number;
   /** Places in drawings, locked ones included. */
   drawingPlaces?: number;
+  /** drawings.json could not be read (it is in `failed` too). */
+  drawingsFailed?: boolean;
   capped: boolean;
   unreadable: number;
   failed: number;
@@ -378,7 +382,7 @@ export const totalsOf = (search: FindSearch): Totals => {
   replaceable += search.drawings?.unlocked ?? 0;
   capped = capped || search.drawings?.capped === true;
   const notePlaces = search.notes.reduce((sum, hit) => sum + hit.count, 0);
-  return { places: places + notePlaces, replaceable: replaceable + notePlaces, locked: places - replaceable, screens, notePlaces, drawingPlaces, capped, unreadable, failed: search.failed.length };
+  return { places: places + notePlaces, replaceable: replaceable + notePlaces, locked: places - replaceable, screens, notePlaces, drawingPlaces, drawingsFailed: search.failed.some((one) => one.file.file === DRAWINGS_FILE), capped, unreadable, failed: search.failed.length };
 };
 
 /** "6 places on 3 screens" (and in drawings, and in notes). The count line under the fields. */
@@ -399,6 +403,7 @@ export const noticeLines = (totals: Totals, failedTitles: readonly string[]): st
   if (totals.capped) lines.push(FIND_COPY.capped);
   if (totals.locked > 0) lines.push(`${plural(totals.locked, 'place')} in locked parts will stay as ${totals.locked === 1 ? 'it is' : 'they are'}.`);
   if (totals.unreadable > 0) lines.push(`${plural(totals.unreadable, 'place')} couldn’t be read.`);
+  if (totals.drawingsFailed === true) lines.push(FIND_COPY.failedDrawings);
   if (failedTitles.length > 0) lines.push(`${FIND_COPY.failedRead} ${failedTitles.slice(0, 4).join(', ')}${failedTitles.length > 4 ? ` and ${failedTitles.length - 4} more` : ''}.`);
   return lines;
 };
@@ -408,7 +413,7 @@ export type ReplaceAllView = { label: string; off: string | null };
 
 export const replaceAllView = (totals: Totals, off: string | null): ReplaceAllView => ({
   label: totals.replaceable > 0 ? `${FIND_COPY.replaceAll} (${totals.replaceable.toLocaleString('en-US')})` : FIND_COPY.replaceAll,
-  off: off ?? (totals.capped ? FIND_COPY.capped : totals.places === 0 ? 'Nothing to replace yet.' : totals.replaceable === 0 ? 'Every match is in a locked part. Unlock it in Layers to change it.' : null),
+  off: off ?? (totals.capped ? FIND_COPY.capped : totals.places === 0 ? 'Nothing to replace yet.' : totals.replaceable === 0 ? ((totals.drawingPlaces ?? 0) > 0 ? FIND_COPY.allLocked : 'Every match is in a locked part. Unlock it in Layers to change it.') : null),
 });
 
 // ---------------------------------------------------------------- the requests

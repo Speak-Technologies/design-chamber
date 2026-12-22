@@ -15,6 +15,8 @@ export type FakeDrawingsHooks = {
   text: (slug: string) => string | null;
   /** The agent writes drawings.json as it is (valid or not); a `files` event follows. */
   agentWrite: (slug: string, text: string) => void;
+  /** Design Chamber's own write (a Replace, or its Undo): the event carries `origin: 'user'`, as the service's does. */
+  userWrite: (slug: string, text: string) => void;
   /** design.json now: drawing must leave it as it was. */
   design: (slug: string) => string;
 };
@@ -54,6 +56,14 @@ export const createFakeDrawings = (deps: FakeDrawingsDeps): { handlers: Record<s
   const fakes = register(lane);
   return {
     handlers: Object.fromEntries(routes),
-    hooks: { text: (slug) => get(slug).files[DRAWINGS_FILE] ?? null, agentWrite: fakes.agentWrite, design: (slug) => JSON.stringify(deps.design(slug)) },
+    hooks: {
+      text: (slug) => get(slug).files[DRAWINGS_FILE] ?? null,
+      agentWrite: fakes.agentWrite,
+      userWrite: (slug, text) => {
+        get(slug).files[DRAWINGS_FILE] = text;
+        deps.emitEvent({ slug, kind: 'files', files: [DRAWINGS_FILE], origin: 'user' });
+      },
+      design: (slug) => JSON.stringify(deps.design(slug)),
+    },
   };
 };

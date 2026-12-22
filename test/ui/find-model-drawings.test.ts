@@ -20,6 +20,7 @@ import {
   listRows,
   noticeLines,
   replaceAllRequest,
+  replaceAllView,
   replacedAt,
   replaceOneRequest,
   searchDrawings,
@@ -132,4 +133,11 @@ describe('drawings in Find', () => {
     const client = createServiceClient({ serviceRequest: async () => ({ status: 404, headers: {}, body: JSON.stringify({ error: 'not-found', message: 'No such route.' }) }) as never });
     assert.equal(await readDrawingsForFind(client, 'shop'), null);
   });
+});
+
+test('a drawings file that could not be read is said in its own words, and locked drawings do not send anyone to Layers', () => {
+  const nothing = { places: 0, replaceable: 0, locked: 0, screens: 0, notePlaces: 0, capped: false, unreadable: 0, failed: 1 };
+  assert.deepEqual(noticeLines({ ...nothing, drawingsFailed: true }, []), ['Design Chamber couldn’t search the drawings.']);
+  assert.equal(replaceAllView({ ...nothing, failed: 0, places: 2, locked: 2, drawingPlaces: 2 }, null).off, 'Every match is locked. Unlock it to change it.');
+  assert.equal(replaceAllView({ ...nothing, failed: 0, places: 2, locked: 2, drawingPlaces: 0 }, null).off, 'Every match is in a locked part. Unlock it in Layers to change it.');
 });
