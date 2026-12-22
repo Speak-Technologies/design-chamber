@@ -251,6 +251,150 @@ export const run = async (helpers) => {
     p.close();
   }
 
+  // ------------------------------------------------------------------------------------------ the harder cases
+  for (const size of [sizes[1], sizes[2]]) {
+    const tag = `${size.name}-dark-hard`;
+    if (only && !only.test(tag)) continue;
+    console.log(tag);
+    const p = await open(tag, { width: size.width, height: size.height }, size.surface, 'dark');
+    const t = tools(p);
+    const wallFocus = () => p.guest('doc.querySelector(".dc-wall").focus(); return true');
+    const count = async () => (await t.items()).length;
+    const spot = await t.board(0);
+    const line = async (dy) => {
+      await p.key('P', { shift: true, code: 'KeyP' });
+      await t.drag({ x: spot.x + spot.w * 0.2, y: spot.y + spot.h * dy }, { x: spot.x + spot.w * 0.8, y: spot.y + spot.h * dy }, 12);
+      await p.key('Escape');
+    };
+    await wallFocus();
+
+    // ---- draw, move a screen, draw: three presses of Ctrl+Z take them back in that order
+    await line(0.6);
+    await checkSoon(async () => (await count()) === 1, `${tag}: Shift+P draws (and does not present)`);
+    const second = await t.board(1);
+    const layout = await t.layout();
+    await t.drag({ x: second.x + second.w * 0.5, y: second.y + second.h * 0.1 }, { x: second.x + second.w * 0.5 + 30, y: second.y + second.h * 0.1 + 12 }, 10);
+    await checkSoon(async () => (await t.layout()) !== layout, `${tag}: a drag on a screen moves the screen`);
+    await p.key('Escape');
+    await wallFocus();
+    await line(0.8);
+    await checkSoon(async () => (await count()) === 2, `${tag}: a second line`);
+    const moved = await t.layout();
+    await wallFocus();
+    await p.key('z', { ctrl: true, code: 'KeyZ' });
+    await checkSoon(async () => (await count()) === 1 && (await t.layout()) === moved, `${tag}: the first Ctrl+Z takes the second line`);
+    await p.key('z', { ctrl: true, code: 'KeyZ' });
+    await checkSoon(async () => (await t.layout()) !== moved && (await count()) === 1, `${tag}: the second one the screen's move`);
+    await p.key('z', { ctrl: true, code: 'KeyZ' });
+    await checkSoon(async () => (await count()) === 0, `${tag}: the third one the first line`);
+    await p.key('Z', { ctrl: true, shift: true, code: 'KeyZ' });
+    await checkSoon(async () => (await count()) === 1, `${tag}: Redo brings a line back`);
+
+    // ---- Hand: a drag that starts on a drawing pans the wall
+    await p.key('h');
+    check((await t.pressed()) === 'hand', `${tag}: H is Hand, and the row shows it`);
+    const c0 = await t.camera();
+    const kept = JSON.stringify(await t.items());
+    await t.drag({ x: spot.x + spot.w * 0.5, y: spot.y + spot.h * 0.6 }, { x: spot.x + spot.w * 0.5 + 40, y: spot.y + spot.h * 0.6 + 20 });
+    const c1 = await t.camera();
+    check(Math.abs(c1.x - c0.x - 40) < 2 && JSON.stringify(await t.items()) === kept, `${tag}: and a drag pans, over a drawing too (${(c1.x - c0.x).toFixed(1)})`);
+    await t.drag({ x: spot.x + spot.w * 0.5 + 40, y: spot.y + spot.h * 0.6 + 20 }, { x: spot.x + spot.w * 0.5, y: spot.y + spot.h * 0.6 });
+    await p.key('h');
+    check((await t.pressed()) === 'select', `${tag}: H again is Select`);
+
+    // ---- pick the line, send it with an ask, delete it
+    await p.clickAt(spot.x + spot.w * 0.5, spot.y + spot.h * 0.6);
+    await p.settle(200);
+    const id = (await t.items())[0].id;
+    await p.key('a');
+    await p.settle(350);
+    await t.type('Make this bigger');
+    await p.key('Enter');
+    await checkSoon(async () => JSON.stringify((await p.routeLastBody('POST /designs/:slug/prompt')) ?? '').includes(id), `${tag}: the ask names the picked drawing`);
+    console.log(JSON.stringify(await p.routeLastBody('POST /designs/:slug/prompt')));
+    await p.key('Escape');
+    await p.settle(300);
+    await wallFocus();
+    await p.clickAt(spot.x + spot.w * 0.5, spot.y + spot.h * 0.6);
+    await p.settle(150);
+    await p.key('Delete');
+    await checkSoon(async () => (await count()) === 0, `${tag}: Delete takes the picked drawing away`);
+
+    // ---- the eraser
+    await line(0.6);
+    await checkSoon(async () => (await count()) === 1, `${tag}: a line to rub out`);
+    await p.key('e');
+    await t.drag({ x: spot.x + spot.w * 0.5, y: spot.y + spot.h * 0.5 }, { x: spot.x + spot.w * 0.5, y: spot.y + spot.h * 0.7 });
+    await checkSoon(async () => (await count()) === 0, `${tag}: E and a drag rub it out`);
+    await p.key('Escape');
+
+    // ---- a save that fails says so and keeps the drawing; Try again saves it
+    await p.route('POST /designs/:slug/drawings/patch', { status: 500, body: { error: { code: 'internal', message: 'The disk is full.' } } });
+    await line(0.7);
+    await checkSoon(() => t.shown('.dc-tool-row .dc-wb-notice[data-kind="save-failed"]'), `${tag}: a save that fails says so`);
+    await p.settle(300);
+    await p.shot(`${tag}-1-save-failed`);
+    check((await count()) === 0, `${tag}: nothing was saved yet`);
+    await p.route('POST /designs/:slug/drawings/patch', null);
+    await p.click('.dc-tool-row .dc-wb-notice-btn-main');
+    await checkSoon(async () => (await count()) === 1, `${tag}: Try again saves it`);
+    await checkSoon(async () => !(await t.shown('.dc-tool-row .dc-wb-notice[data-kind="save-failed"]')), `${tag}: and the notice goes`);
+
+    // ---- the agent adds a drawing: it shows, and no screen loads again
+    await p.guest('win.__loads = 0; for (const f of doc.querySelectorAll(".dc-board iframe")) f.addEventListener("load", () => { win.__loads += 1; }); return true');
+    const wallId = JSON.parse(await p.guest(`return win.__dcFake.drawings.text(${q(SLUG)})`)).pages[0].id;
+    const many = Array.from({ length: 400 }, (_, i) => ({ id: `s_${i}`, type: 'shape', shape: i % 2 ? 'ellipse' : 'rect', x: (i % 20) * 90, y: Math.floor(i / 20) * 110, w: 70, h: 80, color: 'terracotta', fill: 'hollow' }));
+    await p.guest(`win.__dcFake.drawings.agentWrite(${q(SLUG)}, ${q(JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: wallId, title: 'Main', items: many }] }))}); return true`);
+    await p.settle(900);
+    await p.shot(`${tag}-2-agent`);
+    check((await p.guest('return win.__loads')) === 0, `${tag}: the agent's drawings show and no screen loaded again`);
+
+    // ---- panning with 400 drawings stays smooth
+    const frames = await p.guest(`return (async () => { const wall = doc.querySelector('.dc-wall'); const r = wall.getBoundingClientRect(); const times = []; let last = performance.now();
+      for (let i = 0; i < 60; i += 1) { wall.dispatchEvent(new WheelEvent('wheel', { deltaX: i < 30 ? 6 : -6, deltaY: i < 30 ? 4 : -4, clientX: r.left + 80, clientY: r.top + 80, bubbles: true, cancelable: true })); await new Promise((f) => requestAnimationFrame(f)); const n = performance.now(); times.push(n - last); last = n; }
+      times.sort((a, b) => a - b); return { median: times[30], p95: times[56], worst: times[59] }; })()`);
+    check(frames.p95 < 40, `${tag}: panning with 400 drawings (median ${frames.median.toFixed(1)} ms, p95 ${frames.p95.toFixed(1)}, worst ${frames.worst.toFixed(1)})`);
+
+    // ---- a broken file: said in words, and the drawings stay in view
+    await p.guest(`win.__dcFake.drawings.agentWrite(${q(SLUG)}, '{ "schema": '); return true`);
+    await checkSoon(() => t.shown('.dc-tool-row .dc-wb-notice[data-kind="broken-file"]'), `${tag}: a file that can't be read says so`);
+    await p.settle(300);
+    await p.shot(`${tag}-3-broken`);
+    console.log(await p.guest('return doc.querySelector(".dc-tool-row .dc-wb-notice")?.textContent'));
+    p.close();
+  }
+
+  // ------------------------------------------------------------------------------------------ fingers, in a rail on a touch screen
+  if (!only || only.test('touch')) {
+    const tag = 'rail-480-dark-touch';
+    console.log(tag);
+    const p = await open(tag, { width: 480, height: 780, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } }, 'panel', 'dark');
+    const t = tools(p);
+    const touch = async (type, points) => {
+      await p.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) });
+      await sleep(25);
+    };
+    const small = await p.guest('return [...doc.querySelectorAll(".dc-tool-row .dc-wb-toolbar button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0 && (r.width < 44 || r.height < 44)).length');
+    check(small === 0, `${tag}: every button of the row is 44 px for a finger`);
+    const spot = await t.board(0);
+    await p.click('.dc-tool-row .dc-wb-tool[data-tool="draw"]');
+    await p.settle(200);
+    const c0 = await t.camera();
+    await touch('touchStart', [[spot.x + 40, spot.y + 60, 1]]);
+    for (let i = 1; i <= 10; i += 1) await touch('touchMove', [[spot.x + 40 + i * 9, spot.y + 60 + Math.sin(i) * 6, 1]]);
+    await touch('touchEnd', []);
+    await checkSoon(async () => (await t.items()).length === 1, `${tag}: with Pencil on a finger draws`);
+    check(JSON.stringify(await t.camera()) === JSON.stringify(c0), `${tag}: and the wall stays`);
+    await touch('touchStart', [[spot.x + 40, spot.y + 60, 1]]);
+    await touch('touchStart', [[spot.x + 40, spot.y + 60, 1], [spot.x + 120, spot.y + 60, 2]]);
+    for (let i = 1; i <= 8; i += 1) await touch('touchMove', [[spot.x + 40 - i * 3, spot.y + 60 + i * 4, 1], [spot.x + 120 + i * 3, spot.y + 60 + i * 4, 2]]);
+    await touch('touchEnd', []);
+    await p.settle(300);
+    check((await t.camera()).s > c0.s && (await t.items()).length === 1, `${tag}: two fingers zoom and pan, and draw nothing`);
+    await p.shot(`${tag}-1`);
+    p.close();
+  }
+
   // ------------------------------------------------------------------------------------------ an older service
   if (!only || only.test('older')) {
     const p = await open('rail-480-dark-tools-older', { width: 480, height: 780 }, 'panel', 'dark', { before: (page) => page.route('GET /designs/:slug/drawings', { status: 404, body: { error: { code: 'not-found', message: 'No such route.' } } }) });
