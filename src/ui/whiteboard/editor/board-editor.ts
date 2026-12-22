@@ -16,6 +16,7 @@ import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
 import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
 import { openBoardDoc, type BoardDoc, type BoardDocState, type DocDraftStore } from '../../../guest/whiteboard/doc.ts';
+import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
 import { createBoardCommentsClient } from '../../../guest/whiteboard/board-comments-client.ts';
 import type { ItemLink } from '../../../guest/flows.ts';
 import { toast } from '../../components/actions.ts';
@@ -174,13 +175,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const main = h('div', { class: 'dc-wb-frame-main' }, stage, dock);
 
   // ---------------------------------------------------------------- doc and view
-  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null, typed: () => typedOps() });
-  /** The words in the fields open now, as closing them would save them: the text field, a table's cell, a page's name, a checklist. */
-  const typedOps = (): BoardOp[] => {
+  const doc: BoardDoc = openBoardDoc(client, slug, { changes: (listener) => feed.subscribe(listener), draft: mode === 'edit' ? hostDrafts() : null, typed: () => typedWords() });
+  /** The words in the open field (one at a time holds the focus): the text field, a table's cell, a checklist, a page's name. */
+  const typedWords = (): TypedWords | null => {
     const board = doc.state().board;
-    if (!live() || board === null) return [];
-    const name = chrome.typedName();
-    return [...tools.editor.typed(), ...tools.table.typed(), ...(name === null ? [] : renamePageOps(board, name.id, name.title)), ...(organise?.typed() ?? []), ...(widgets?.typed() ?? [])];
+    if (!live() || board === null) return null;
+    const words = tools.editor.typed() ?? tools.table.typed() ?? widgets?.typed() ?? null;
+    const name = words === null ? (chrome.typedName() ?? organise?.typedName() ?? null) : null;
+    if (name === null) return words;
+    // The board now is the board the field opened on, as far as names go: a page renamed by someone else closes the field.
+    const ops = renamePageOps(board, name.id, name.title);
+    return ops.length === 0 ? null : { ops, on: board };
   };
 
   let pageId: string | null = null;
@@ -376,6 +381,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   const tools = createBoardTools({
     view,
+    board: () => doc.state().board,
     commit,
     taken,
     gridOn: () => gridOf(doc.state().board) !== 'none',
@@ -440,6 +446,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   widgets = createWidgets({
     view,
+    board: () => doc.state().board,
     slug,
     find: (id) => doc.state().board?.pages.flatMap((entry) => entry.items).find((item) => item.id === id),
     commit,

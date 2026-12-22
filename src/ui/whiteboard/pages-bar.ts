@@ -34,11 +34,12 @@ import {
   type PagePlan,
 } from '../model/board/pages-model.ts';
 import type { ExtraControl } from './chrome/port.ts';
+import type { TypedName } from './chrome/page-model.ts';
 import { boardTaken, pageAfterDelete, renamePageOps } from './editor/editor-model.ts';
 import type { OrganiseHost, OrganisePart } from './organise-host.ts';
 import { mountPageTree, type TreeHandle } from './pages-tree.ts';
 
-export type PagesPart = OrganisePart & { el: HTMLElement; open: () => void };
+export type PagesPart = OrganisePart & { el: HTMLElement; open: () => void; /** The page name being typed in the panel, if any. */ typedName: () => TypedName | null };
 
 const SAY_KEY = 'organise-pages';
 
@@ -430,11 +431,7 @@ export const mountPages = (host: OrganiseHost): PagesPart => {
       paint();
       panel?.render();
     },
-    typed: () => {
-      const board = host.board();
-      const name = panelTree?.typedName() ?? null;
-      return board === null || name === null ? [] : renamePageOps(board, name.id, name.title);
-    },
+    typedName: () => panelTree?.typedName() ?? null,
     dispose: () => {
       window.removeEventListener('pointerdown', guardPointer, true);
       window.removeEventListener('keydown', guardKey, true);

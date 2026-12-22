@@ -9,6 +9,9 @@
 //   switch  the host opens another item with the focus still in the field (no press, no blur): the words are on the board
 //   cancel  Escape in a cell and in a page name in the strip: the words given up do not come back
 //   emptied the frame goes away while a field is empty (cleared to type it again): the words that were there stay
+//   rewritten   the agent changes the same thing while its field is open. Nothing typed: the agent's version stays,
+//           whether the frame goes away or the field just closes. Something typed, frame gone: the agent's version
+//           stays and the words are listed with Use mine
 // WB_LEAVING=<part> runs one part (development only).
 
 const ITEM = 'window.frames[0].__dcFake.whiteboards';
@@ -28,6 +31,7 @@ const BOARD = JSON.stringify({
         { id: 'tb', type: 'table', x: 0, y: 260, w: 360, h: 120, header: { row: true }, rows: [['Region', 'Q1', 'Q2'], ['North', 120, 140], ['South', 90, 95]] },
         { id: 'mm', type: 'mindmap', x: 0, y: 520, layout: 'right', root: { id: 't_root', text: 'Old topic', children: [{ id: 't_a', text: 'Price' }] } },
         { id: 'w_list', type: 'widget', widget: 'checklist', x: 420, y: 260, w: 300, title: 'Before Friday', tasks: [{ text: 'Book the room' }, { text: 'Send the invites' }] },
+        { id: 'sec', type: 'section', x: 780, y: 260, w: 300, h: 200, title: 'Old section' },
       ],
     },
     { id: 'p_two', title: 'Later', items: [] },
@@ -38,8 +42,8 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
   const only = process.env.WB_LEAVING ?? '';
   const part = (name) => only === '' || only === name;
 
-  const seed = async (p) => {
-    await p.host(`${ITEM}.seed(); ${ITEM}.agentWrite('blank-board', ${JSON.stringify(BOARD)}); true`);
+  const seed = async (p, text = BOARD) => {
+    await p.host(`${ITEM}.seed(); ${ITEM}.agentWrite('blank-board', ${JSON.stringify(text)}); true`);
     // A frame opened again goes back to the board by itself; the first one is opened from its tile.
     await p.waitFor('return !!doc.querySelector(".dc-wb-chrome") || !!doc.querySelector("[data-slug=\\"blank-board\\"]")', 'the board in the library');
     await sleep(300);
@@ -73,9 +77,10 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     await press(p, 'F2');
   };
 
-  /** `field`: what holds the focus once `open` ran. `at`: where the words are in the board. */
+  const item = (file, id) => file.pages[0].items.find((i) => i.id === id);
+  /** `agent`: the agent changes the same thing. `closes`: its change closes the field at once. `field`: what holds the focus once `open` ran. `at`: where the words are in the board. */
   const FIELDS = [
-    { name: 'sticky text', open: edit('st'), field: '.dc-wb-editor-input', at: "items.find((i) => i.id === 'st').text" },
+    { name: 'sticky text', open: edit('st'), field: '.dc-wb-editor-input', at: "items.find((i) => i.id === 'st').text", agent: (f) => (item(f, 'st').text = 'Agent words') },
     {
       name: 'new text',
       open: async (p) => {
@@ -87,8 +92,9 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
       field: '.dc-wb-editor-input',
       at: "items.find((i) => i.type === 'text')?.text",
     },
-    { name: 'shape text', open: edit('sh'), field: '.dc-wb-editor-input', at: "items.find((i) => i.id === 'sh').text" },
-    { name: 'connector label', open: edit('cn'), field: '.dc-wb-editor-input', at: "items.find((i) => i.id === 'cn').label" },
+    { name: 'shape text', open: edit('sh'), field: '.dc-wb-editor-input', at: "items.find((i) => i.id === 'sh').text", agent: (f) => (item(f, 'sh').text = 'Agent words') },
+    { name: 'connector label', open: edit('cn'), field: '.dc-wb-editor-input', at: "items.find((i) => i.id === 'cn').label", agent: (f) => (item(f, 'cn').label = 'Agent words') },
+    { name: 'section title', open: edit('sec'), field: '.dc-wb-editor-input', at: "items.find((i) => i.id === 'sec').title", agent: (f) => (item(f, 'sec').title = 'Agent words') },
     {
       name: 'mind map topic',
       open: async (p) => {
@@ -98,9 +104,10 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
       },
       field: '.dc-wb-editor-input',
       at: "items.find((i) => i.id === 'mm').root.children[0].text",
+      agent: (f) => (item(f, 'mm').root.children[0].text = 'Agent words'),
     },
-    { name: 'table cell', open: cell, field: '.dc-wb-cell-input', at: "items.find((i) => i.id === 'tb').rows.flat().find((c) => String(c).includes('leaving'))", drops: true },
-    { name: 'page name in the strip', open: strip, field: '.dc-wb-tab-input', at: null, drops: true },
+    { name: 'table cell', open: cell, field: '.dc-wb-cell-input', at: "items.find((i) => i.id === 'tb').rows[0][0]", drops: true, agent: (f) => (item(f, 'tb').rows[0][0] = 'Agent words') },
+    { name: 'page name in the strip', open: strip, field: '.dc-wb-tab-input', at: null, drops: true, closes: true, agent: (f) => (f.pages[0].title = 'Agent words') },
     {
       name: 'page name in the Pages panel',
       open: async (p) => {
@@ -111,6 +118,8 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
       },
       field: '.dc-pg-rename',
       at: null,
+      closes: true,
+      agent: (f) => (f.pages[0].title = 'Agent words'),
     },
     {
       name: 'checklist item',
@@ -121,6 +130,10 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
       },
       field: '.dc-pop input[aria-label="Item 2"]',
       at: "items.find((i) => i.id === 'w_list').tasks[1].text",
+      agent: (f) => {
+        const list = item(f, 'w_list');
+        list.tasks = [{ text: 'Book the room', done: true }, { text: 'Agent words' }, { text: 'Order lunch' }];
+      },
     },
   ];
   const flat = (value) => (typeof value === 'string' ? value : Array.isArray(value) ? value.map((run) => (typeof run === 'string' ? run : (run?.t ?? run?.text ?? ''))).join('') : JSON.stringify(value ?? null));
@@ -135,10 +148,10 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
     check(ready === true, `${field.name}: the field is open and has the focus`);
     await p.send('Input.insertText', { text: WORDS });
   };
-  const again = async (p) => {
+  const again = async (p, text = BOARD) => {
     await p.host('window.__host.mountFrame(); true');
     await p.waitFor('return !!doc.querySelector(".dc-app")', 'the app again');
-    await seed(p);
+    await seed(p, text);
   };
 
   if (part('gone')) {
@@ -193,6 +206,62 @@ export const run = async ({ openPage, check, checkSoon, sleep }) => {
       await again(p);
       check((await onBoard(p, field)) !== WORDS, `${field.name}: words given up with Escape do not come back`);
       check((await p.host('window.__host.storageKeys().filter((k) => k.startsWith("board-draft:")).length')) === 0, `${field.name}: and nothing is left in storage`);
+      await p.close();
+    }
+  }
+
+  if (part('rewritten')) {
+    for (const field of FIELDS.filter((one) => one.agent !== undefined)) {
+      const file = JSON.parse(BOARD);
+      field.agent(file);
+      const theirs = JSON.stringify(file);
+      const change = async (p) => {
+        await p.host(`${ITEM}.agentWrite('blank-board', ${JSON.stringify(theirs)}); true`);
+        await checkSoon(async () => (await onBoard(p, field)) === 'Agent words' || field.closes === true, `${field.name}: the agent's change is on the open board`);
+        await sleep(200);
+      };
+      const whole = async (p) => JSON.stringify(await p.guest(`return JSON.parse(JSON.stringify(${ED}.doc.state().board))`));
+      const drafts = (p) => p.host('window.__host.storageKeys().filter((k) => k.startsWith("board-draft:")).length');
+      // Nothing typed, one arrow key, frame gone.
+      let p = await open(`leaving rewritten ${field.name}`);
+      await field.open(p);
+      await change(p);
+      await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+      await sleep(700);
+      check((await drafts(p)) === 0, `${field.name}: nothing typed, nothing in the draft`);
+      await p.host('window.__host.removeFrame(); true');
+      await again(p, theirs);
+      check((await whole(p)) === theirs, `${field.name}: nothing typed when the frame went away, and the agent's version stays`);
+      await p.close();
+      // Nothing typed, and the field closes because the user leaves.
+      p = await open(`leaving rewritten close ${field.name}`);
+      await field.open(p);
+      await change(p);
+      await p.guest('doc.activeElement?.blur(); return true');
+      if (field.name === 'checklist item') await p.click('.dc-pop-foot button', { text: 'Done' });
+      await sleep(1500);
+      check(JSON.stringify(await p.host(`${ITEM}.board('blank-board')`)) === theirs, `${field.name}: nothing typed when the field closed, and the agent's version stays`);
+      await p.close();
+      if (field.closes === true) continue;
+      // Typed before and after the agent's change, frame gone.
+      p = await open(`leaving rewritten typed ${field.name}`);
+      await typeIn(p, field);
+      await sleep(700);
+      await change(p);
+      await p.send('Input.insertText', { text: ' now' });
+      await sleep(700);
+      await p.host('window.__host.removeFrame(); true');
+      await again(p, theirs);
+      const got = await p.guest(`return JSON.parse(JSON.stringify({ board: ${ED}.doc.state().board, notices: ${ED}.doc.state().notices }))`);
+      check(read(got.board, field) === 'Agent words', `${field.name}: typed into while the agent changed it, and the agent's version stays (${read(got.board, field)})`);
+      if (field.name === 'checklist item') check(JSON.stringify(item(got.board, 'w_list').tasks) === JSON.stringify(item(file, 'w_list').tasks), `${field.name}: with the agent's own item and tick`);
+      const notice = got.notices.find((one) => one.kind === 'agent-change' && one.clashes.length > 0);
+      check(notice !== undefined, `${field.name}: and the words are listed`);
+      if (notice !== undefined) {
+        await p.guest(`return ${ED}.doc.useMine(${JSON.stringify(notice.id)}, null).ok`);
+        check((await onBoard(p, field)) === `${WORDS} now`, `${field.name}: Use mine puts them on the board`);
+      }
       await p.close();
     }
   }

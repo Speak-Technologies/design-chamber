@@ -20,7 +20,7 @@ const EDGE_FADE_PX = 24;
 export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): PageStripHandle => {
   let state = initial;
   let renaming: string | null = null;
-  /** The name being typed: null when no field is open, or it is not a name a page can have. */
+  /** The name being typed: null when no field is open, nothing was typed, or it is not a name a page can have. */
   let typedName: () => TypedName | null = () => null;
   let closeMenu: (() => void) | null = null;
   const tablist = h('div', { class: 'dc-wb-tabs', role: 'tablist', 'aria-label': 'Board pages' });
@@ -59,10 +59,11 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
   const renameField = (page: PageEntry): HTMLElement => {
     const input = h('input', { type: 'text', class: 'oc-sdk dc-wb-tab-input', 'aria-label': 'Page name', maxlength: BOARD_TITLE_MAX, value: page.title, autocomplete: 'off', spellcheck: 'false' });
     input.value = page.title;
+    const opened = input.value;
     const error = h('span', { class: 'dc-wb-tab-error', role: 'alert', hidden: true });
     let done = false;
     typedName = () => {
-      const checked = done ? null : checkPageName(input.value);
+      const checked = done || input.value === opened ? null : checkPageName(input.value);
       return checked?.ok === true ? { id: page.id, title: checked.title } : null;
     };
     const finish = (commit: boolean): void => {
@@ -79,7 +80,7 @@ export const mountPageStrip = (actions: ChromeActions, initial: ChromeState): Pa
         }
         done = true;
         renaming = null;
-        if (checked.title !== page.title) actions.renamePage(page.id, checked.title);
+        if (input.value !== opened && checked.title !== page.title) actions.renamePage(page.id, checked.title);
       } else {
         done = true;
         renaming = null;

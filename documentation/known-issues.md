@@ -2204,3 +2204,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the same was true of unsaved changes, which land a second later anyway
 **Fix prompt:**
 > Put the time in a draft that holds typed words and let `readDrafts` leave a draft alone while it is younger than a few seconds and its view is still writing it (read it again after that time and take it in only if it has not changed). Keep `BOARD_DRAFT_VERSION` readable both ways. Tests beside `two-drafts.test.ts`. Run `npm run check`.
+
+### KI-530: Typed words are written to an item the agent locked while its field was open
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/widgets/widgets.ts` (`listTyped`), `src/ui/whiteboard/text-editor/text-editor.ts` (`typed`) · owner: ui-ux-developer
+**What:** a locked item can't be opened for typing, but the lock is only checked when the field opens. When the agent locks the item after that, the words still go into the draft, and they are on the item once the board opens again.
+**Who:** someone typing in an item at the moment the agent locks it · **Seen:** visible: a locked item has new words
+**Happens:** the agent locks the item while its field is open, and the board is then taken away before the field closes · rare · **Effect:** the text of a locked item changes; Undo is empty after a reopen, so it is typed back by hand
+**Why not fixed now:** rare, and no words are lost; found in the review of the words kept while typing
+**Fix prompt:**
+> Decide one rule for an item locked while its field is open, for closing the field and for the draft alike: keep the words but list them with Use mine instead of writing them. In `restoreDrafts` (`src/guest/whiteboard/doc.ts`) treat a typed change to an item that is locked in the file, and was not when the field opened (`typed.was`), as a clash. Tests in `test/guest/whiteboard/sync.test.ts` and the `rewritten` part of `test/ui/visual/scenarios/whiteboard-leaving.mjs`. Run `npm run check`.
+
+### KI-531: A saved comment edit can be stored again as an unsaved draft
+🟣 Minor · found 2026-12-22 · `src/ui/wall/comment-ui.ts:280` (`draft`) · owner: ui-ux-developer
+**What:** an open comment card says it has unsaved words when its text differs from the comment's text as the card opened. After Save the card stays open and the text still differs from that, so the saved words are kept again as a draft, on a whiteboard in storage too.
+**Who:** someone who edits a comment and saves it · **Seen:** visible only when the comment is changed elsewhere later: its card then shows the older words
+**Happens:** Save on an edited comment, then the card closes or the focus moves · common, but it shows rarely · **Effect:** the card offers old words as if they were unsaved; nothing is written until Save is pressed
+**Why not fixed now:** older than this change in memory; found in the review of the words kept while typing
+**Fix prompt:**
+> In `createThread` (`src/ui/wall/comment-ui.ts`) keep the last saved text in a variable that starts as `comment.body` and is set after `onSave` (and the save inside `onSend`) succeeds, and use it wherever `comment.body` is compared: `draft()`, the Save button's state and the Enter key. Extend the comment part of `test/ui/visual/scenarios/whiteboard-leaving.mjs`: edit, Save, and no `board-comment-drafts:` key is left in the host's storage. Run `npm run check`.

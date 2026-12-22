@@ -52,7 +52,7 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
   const line = h('div', { class: 'dc-pg-dropline', 'aria-hidden': 'true', hidden: true });
   let activeId: string | null = null;
   let renaming: string | null = null;
-  /** The name being typed: null when no field is open, or it is not a name a page can have. */
+  /** The name being typed: null when no field is open, nothing was typed, or it is not a name a page can have. */
   let typedName: () => TypedName | null = () => null;
   let dragging = false;
   let pending = false;
@@ -78,10 +78,11 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
   const renameField = (row: PageRow): HTMLElement => {
     const input = h('input', { type: 'text', class: 'oc-sdk dc-pg-rename', 'aria-label': 'Page name', maxlength: BOARD_TITLE_MAX, autocomplete: 'off', spellcheck: 'false' });
     input.value = row.title === 'Untitled page' ? '' : row.title;
+    const opened = input.value;
     const error = h('span', { class: 'dc-pg-rename-error', role: 'alert', hidden: true });
     let done = false;
     typedName = () => {
-      const checked = done ? null : checkPageName(input.value);
+      const checked = done || input.value === opened ? null : checkPageName(input.value);
       return checked?.ok === true ? { id: row.id, title: checked.title } : null;
     };
     const finish = (commit: boolean): void => {
@@ -98,7 +99,7 @@ export const mountPageTree = (io: TreeIo): TreeHandle => {
         }
         done = true;
         renaming = null;
-        if (checked.title !== row.title) io.rename(row.id, checked.title);
+        if (input.value !== opened && checked.title !== row.title) io.rename(row.id, checked.title);
       } else {
         done = true;
         renaming = null;

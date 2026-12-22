@@ -363,6 +363,11 @@ its own; the editor draws what it holds. Code: `src/guest/whiteboard/`.
   them out again. A field emptied to be typed again keeps the words the board has. A comment not
   added yet comes back when its card is opened again on the same item; an area's comment doesn't
   (KI-476). Collapsing the rail or changing its tab keeps the board as it is.
+- **The agent changes an item while its field is open.** A field nothing was typed in never writes: the
+  agent's version stays when it closes. Where something was typed and the board was taken away, the
+  board opens with the agent's version, and the typed words are listed with **Use mine**: they are
+  compared with the item as it was when the field opened. Closing a changed field writes the user's
+  words, one Undo step.
 - **Each view keeps its own draft.** The rail and the page store their unsaved changes separately,
   so one saving never clears the other's. A view that opens takes in every draft of the board it
   finds and clears each one only as it read it. The line it shows says "Changes that were not

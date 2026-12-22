@@ -6,7 +6,8 @@
 
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import { BLOCK_COLOURS } from '../../../shared/board/scene/look.ts';
-import type { BoardId, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
+import type { TypedWords } from '../../../guest/whiteboard/draft.ts';
+import type { BoardFile, BoardId, BoardItem, BoardOp } from '../../../shared/board/schema.ts';
 import {
   counterScope,
   formatClock,
@@ -33,6 +34,8 @@ import type { BoardView } from '../render/board-view-types.ts';
 export type WidgetsDeps = {
   view: BoardView;
   slug: string;
+  /** The board now, for `typed`. */
+  board: () => BoardFile | null;
   /** An item on any page of the board. */
   find: (id: BoardId) => BoardItem | undefined;
   /** One undo step; false when the board refused it (it says why itself). */
@@ -63,8 +66,8 @@ export type Widgets = {
   present: (ports: PresentPorts) => PresentControls;
   /** An open box closes now, so a checklist's typed words go on the board. Before the board goes away. */
   settle: () => void;
-  /** What closing a checklist being edited now would save; empty when that is nothing. */
-  typed: () => BoardOp[];
+  /** What closing a checklist being edited would save; null when that is nothing. */
+  typed: () => TypedWords | null;
   dispose: () => void;
 };
 
@@ -91,7 +94,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
   const drawn = new Map<string, string>();
   let popover: PopoverHandle | null = null;
   /** The open checklist's changes. */
-  let listTyped: (() => BoardOp[]) | null = null;
+  let listTyped: (() => TypedWords | null) | null = null;
   let closeMenu: (() => void) | null = null;
   /** Present, while it is on. */
   let stage: { ports: PresentPorts; box: Rect | null; buttons: Map<string, HTMLButtonElement> } | null = null;
@@ -229,6 +232,9 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     const opened = JSON.stringify([widgetTitle(item), tasksOf(item)]);
     if (rows.length === 0) rows = [{ text: '', done: false, from: null }];
     let dirty = false;
+    const on = deps.board();
+    /** What was changed here, against the list as it was opened. */
+    const typedOps = (): BoardOp[] => listOps(item, title.value, rows, BOARD_TITLE_MAX);
 
     const title = h('input', { class: 'oc-sdk oc-sdk-input dc-wb-widget-input', type: 'text', maxlength: String(BOARD_TITLE_MAX), 'aria-label': 'Checklist title', placeholder: 'Checklist' }) as HTMLInputElement;
     title.value = widgetTitle(item);
@@ -290,7 +296,8 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     const close = (): void => {
       popover = null;
       listTyped = null;
-      if (!dirty || disposed) return;
+      // Nothing changed, or changed back: the list stays as it is now, whoever changed it since.
+      if (!dirty || disposed || typedOps().length === 0) return;
       const now = widget(id);
       if (now === undefined) return deps.say('That checklist was removed, so your changes to it weren’t saved.', 'warning', 'widget-gone');
       const ops = listOps(now, title.value, rows, BOARD_TITLE_MAX);
@@ -300,8 +307,8 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     const box = openPopover(deps.popupHost(), from ?? anchorAt(id), { title: 'Edit checklist', onClose: close });
     popover = box;
     listTyped = () => {
-      const now = widget(id);
-      return !dirty || now === undefined ? [] : listOps(now, title.value, rows, BOARD_TITLE_MAX);
+      const ops = dirty ? typedOps() : [];
+      return on === null || ops.length === 0 ? null : { ops, on };
     };
     paint();
     box.body.append(h('div', { class: 'dc-wb-widget-form' }, title, list, full, add.el));
@@ -574,7 +581,7 @@ export const createWidgets = (deps: WidgetsDeps): Widgets => {
     editList: (id) => editList(id),
     present,
     settle: () => popover?.close(false),
-    typed: () => listTyped?.() ?? [],
+    typed: () => listTyped?.() ?? null,
     dispose: () => {
       if (disposed) return;
       disposed = true;

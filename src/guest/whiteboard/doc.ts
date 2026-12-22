@@ -43,7 +43,7 @@ import {
 import type { ChangeEvent } from '../../shared/types.ts';
 import { toServiceError, type ServiceClient, type ServiceError } from '../service-client.ts';
 import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
-import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft } from './draft.ts';
+import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft, type DraftTyped, type DraftWas, type TypedWords } from './draft.ts';
 import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
 import { createUndoStack, touchedBy } from './undo.ts';
 import { isWriterId, newWriterId } from './writer-id.ts';
@@ -69,11 +69,11 @@ export type BoardDocOptions = {
   changes?: DocChanges;
   draft?: DocDraftStore | null;
   /**
-   * What closing the fields open now would change (words still being typed). It goes into the draft only, never into a
-   * save: the frame can be taken away with no word to it, and nothing sent from then on arrives. Asked often: it must
-   * change and say nothing, and be empty once a field has closed.
+   * Words still being typed: what closing the open field would change, and the board as the field opened on it. They go
+   * into the draft only, never into a save: the frame can be taken away with no word to it, and nothing sent from then
+   * on arrives. Asked often: it must change and say nothing, and be null once the field has closed.
    */
-  typed?: () => BoardOp[];
+  typed?: () => TypedWords | null;
 };
 
 // ---- what the editor and the chrome see ----
@@ -289,7 +289,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   let draftText: string | null = null;
   /** Other views' drafts taken in at open, as they were read: removed once their changes are saved or in our own draft. */
   let adopted: { key: string; text: string }[] = [];
-  let baseIndex: { of: BoardFile; index: BoardIndex } | null = null;
+  const indexes = new WeakMap<BoardFile, BoardIndex>();
   /** A read failed while changes wait to be saved: the save shows as failed until a read answers. */
   let readFailed = false;
 
@@ -415,20 +415,27 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   // ---- the draft ----
 
-  /** The draft of `txs`, or null when they are too many or too big for the store. */
-  const draftOf = (from: BoardFile, sha: string, txs: readonly PendingTx[]): unknown => {
+  const wasIn = (board: BoardFile, txs: readonly PendingTx[]): DraftWas => {
+    let index = indexes.get(board);
+    if (index === undefined) indexes.set(board, (index = indexBoard(board)));
+    return draftWas(board, index, txs);
+  };
+
+  /** The draft of `txs` and the words being typed, or null when they are too many or too big for the store. */
+  const draftOf = (from: BoardFile, sha: string, txs: readonly PendingTx[], typed: DraftTyped | null): unknown => {
     if (txs.length > BOARD_DRAFT_TXS_MAX) return null;
-    if (baseIndex?.of !== from) baseIndex = { of: from, index: indexBoard(from) };
-    const value = encodeDraft(writer, sha, txs, draftWas(from, baseIndex.index, txs));
+    const value = encodeDraft(writer, sha, txs, wasIn(from, txs), typed);
     return utf8Length(JSON.stringify(value)) > BOARD_DRAFT_VALUE_BYTES_MAX ? null : value;
   };
 
-  /** The words still in an open field, as one more change for the draft; null when there are none. */
-  const typedTx = (): PendingTx | null => {
-    const ops = options.typed?.() ?? [];
+  /** The words still in an open field, for the draft; null when there are none. */
+  const typedNow = (): DraftTyped | null => {
+    const words = options.typed?.() ?? null;
     // Checked here: one op that does not read back would cost the whole draft.
-    const checked = ops.length === 0 ? null : parseOps(ops);
-    return checked === null || !checked.ok ? null : { id: 'typed', ops: checked.ops };
+    const checked = words === null || words.ops.length === 0 ? null : parseOps(words.ops);
+    if (words === null || checked === null || !checked.ok) return null;
+    const tx: PendingTx = { id: 'typed', ops: checked.ops };
+    return { tx, was: wasIn(words.on, [tx]) };
   };
 
   /** `changedOnly`: nothing is sent when the draft stored last says the same. */
@@ -437,10 +444,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let value: unknown = null;
     let whole = true;
     if (base !== null && baseSha !== null) {
-      const typed = typedTx();
-      if (typed !== null) value = draftOf(base, baseSha, [...pending, typed]);
+      const typed = typedNow();
+      if (typed !== null) value = draftOf(base, baseSha, pending, typed);
       if (value === null && pending.length > 0) {
-        value = draftOf(base, baseSha, pending);
+        value = draftOf(base, baseSha, pending, null);
         // Too big for the store: only the fact is kept, so a reload says so instead of bringing back half.
         if (value === null) {
           value = encodeLostDraft(writer, baseSha, timers.now());
@@ -639,12 +646,18 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let left = 0;
     let whole = true;
     let tooBig = false;
-    for (const one of drafts) {
+    // What was being typed goes last, as a change of its own: on top of that view's unsaved ones, and made on its item
+    // as it was when the field opened, whatever the file held by then.
+    const parts = drafts.flatMap((one) => {
       if (one.txs === null) {
         tooBig = true;
-        continue;
+        return [];
       }
-      const from = one.base === sha ? file : rebuildBase(file, one.was);
+      const kept = one.txs.length === 0 ? [] : [{ txs: one.txs, from: one.base === sha ? file : rebuildBase(file, one.was) }];
+      return one.typed === null ? kept : [...kept, { txs: [one.typed.tx], from: rebuildBase(file, one.typed.was) }];
+    });
+    for (const one of parts) {
+      const { from } = one;
       const merged = rebased(from, at, one.txs);
       at = merged.board;
       txs.push(...merged.txs);
