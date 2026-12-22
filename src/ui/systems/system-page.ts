@@ -1308,8 +1308,8 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         (choice) => {
           if (choice === 'rename') startRename();
           else if (choice === 'new-design') startNewDesign();
-          // In the rail this stands in for the Continue in chat button on a short window, so it opens the chat like the button does.
-          else if (choice === 'chat') void (compact ? openChat() : continueChat());
+          // Opens the linked chat and sends nothing, on the page and in the rail alike (hand edits stay saved for the next message).
+          else if (choice === 'chat') void openChat();
           else if (choice === 'ready') void toggleReady();
           else if (choice === 'resync') startResync();
           else if (choice === 'review-updates') startReviewUpdates();
