@@ -15,8 +15,11 @@ import { buildBundledSkill, buildSkillReferenceDocs, skillReferenceDocs, TYPE_DO
 import { importText } from '../../src/shared/board/import/index.ts';
 import { applyOps } from '../../src/shared/board/ops.ts';
 import { parseBoard } from '../../src/shared/board/parse.ts';
+import { shapeGeometry } from '../../src/shared/board/scene/shapes.ts';
+import { drawIllustration } from '../../src/shared/board/vector.ts';
+import { TIMER_SECONDS_MAX, WIDGET_TASKS_MAX, widgetKind } from '../../src/shared/board/widgets.ts';
 import { parseBoardWhat, parseDesignWhat } from '../../src/service/look/targets.ts';
-import { BOARD_ARRANGE_RULES, BOARD_CONNECTOR_ROUTES, BOARD_ITEM_TYPES, BOARD_MAP_LAYOUTS, BOARD_SECTION_PRESETS, BOARD_SHAPES_W1, type BoardFile } from '../../src/shared/board/schema.ts';
+import { BOARD_ARRANGE_RULES, BOARD_CONNECTOR_ROUTES, BOARD_ITEM_TYPES, BOARD_MAP_LAYOUTS, BOARD_SECTION_PRESETS, BOARD_SHAPES_W1, BOARD_WIDGETS, type BoardFile, type IllustrationItem } from '../../src/shared/board/schema.ts';
 import { BOARD_ITEMS_MAX, BOARD_PAGES_MAX, BOARD_PICTURE_BYTES_MAX, BOARD_VIDEO_BYTES_MAX, BOARD_VIDEO_SECONDS_MAX, BRIEF_MAX, GUIDE_TEXT_MAX } from '../../src/shared/limits.ts';
 import { buildDesignChamberSkill } from '../../scripts/build-skill.mjs';
 import { createTmpRoot } from '../helpers/tmp-root.ts';
@@ -105,6 +108,26 @@ describe('reference/whiteboard.md: the blocks it shows are real boards', () => {
     const named = [...bullet.matchAll(/`([a-z]+)`(?: \(| and |\n)/g)].map((match) => match[1] ?? '');
     assert.deepEqual(named, ['sticky', 'text', 'shape', 'section', 'connector', 'mindmap', 'image', 'video', 'table']);
     for (const name of named) assert.ok((BOARD_ITEM_TYPES as readonly string[]).includes(name), name);
+  });
+
+  test('the widgets block shows every widget there is and the numbers are the limits (add a poll to BOARD_WIDGETS and this goes red)', () => {
+    const shown = blocks.flatMap((block) => itemsOf(asBoard(block))).filter((item) => item.type === 'widget');
+    assert.deepEqual(shown.map((item) => widgetKind(item as never)).sort(), [...BOARD_WIDGETS].sort());
+    assert.ok(guide.includes('There is no poll.'));
+    assert.ok(guide.includes(`A checklist holds ${WIDGET_TASKS_MAX} tasks; a timer up to ${TIMER_SECONDS_MAX.toLocaleString('en-US')} seconds.`));
+  });
+
+  test('the drawing it shows draws, and the shape names it lists beyond the first four are drawn as themselves', () => {
+    const drawing = blocks.flatMap((block) => itemsOf(asBoard(block))).find((item) => item.type === 'illustration');
+    assert.ok(drawing !== undefined);
+    const drawn = drawIllustration(drawing as unknown as IllustrationItem);
+    assert.deepEqual(drawn.problems, []);
+    assert.equal(drawn.shapes.length, 1);
+    const box = { x: 0, y: 0, w: 160, h: 100 };
+    const plain = JSON.stringify(shapeGeometry('no-such-shape', box));
+    const names = /or (cylinder [a-z ]+); fill/.exec(guide)?.[1]?.split(' ') ?? [];
+    assert.ok(names.length >= 5);
+    for (const name of names) assert.notEqual(JSON.stringify(shapeGeometry(name, box)), plain, `${name} is drawn as a plain rectangle`);
   });
 
   test('the numbers it states are the limits: pages, items, picture size, video size and length', () => {

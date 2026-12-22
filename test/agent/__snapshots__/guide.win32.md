@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:af9a451ca85fefb7f576f1ca995533f88c9db2a3c0848ea21f1b64030d5c6826 -->
+<!-- design-chamber:guide v1 sha256:1a46ae8db883d115fdc9a7ab4ef99dda1193fc254e51c25d47a4df8a347cd78e -->
 # Designs folder (Design Chamber)
 
 This folder, `C:\Users\you\Documents\Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -23,7 +23,7 @@ Before you write a file, pick what to make, and say it in one line with the reas
 - Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare.
 - Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill.
 - Whiteboard: a free board of stickies, shapes, arrows, mind maps, pictures and sections that the user moves by hand. Mind maps, brainstorms, retros, journeys, architecture, roadmaps.
-- Data page: the user's real numbers from files or live sources, as headline numbers, charts and tables that trace back to their rows.
+- Data page: the user's real numbers from their files, as headline numbers, charts and tables that trace back to their rows.
 - PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types.
 
 The design-chamber skill's reference/choose.md has worked examples.

@@ -13,8 +13,8 @@ What each type saves from Export:
 | Page | ZIP, single-file HTML, picture (PNG), PDF | One picture or PDF page per size. No Slides: slides come from a canvas. |
 | Canvas | ZIP, one screen as HTML, pictures (every screen, one screen or the whole wall), PDF, Slides (PPTX) | Pictures at 1x or 2x, full length or visible area. A PDF has one page per screen per size, each the size of the screen. Slides are pictures, so the text isn't editable in PowerPoint. |
 | Design system | Export tokens, a ZIP of the tokens as files | No pictures, PDF or slides. |
-[whiteboard] | Whiteboard | The board's Export menu | reference/whiteboard.md lists what it saves. |
-[data] | Data page | The page's Export menu | reference/data-show.md lists what it saves. |
+[whiteboard] | Whiteboard | PNG, PDF, SVG, Board ZIP | Of a board page, every page, one section or the selection. A PDF has one page per section, as pictures. |
+[data] | Data page | CSV, snapshot (one HTML file), picture (PNG), PDF, ZIP; the story as pictures or PDF | Every file holds the user's data: say so before they share it. |
 
 By job:
 

@@ -41,7 +41,7 @@ Never ask more than **one round** before the first screen exists. Put questions,
 | App screen or flow | Phone or desktop, and which steps? |
 | Website | Who is it for, and what is the one thing they should do? |
 | Integration or process flow | What starts it, and what happens when a step fails? |
-| Plan, map or workshop | Do you have notes to start from? |
+| Plan, map or workshop | Do you have notes to start from? For a live session, how many minutes is each part? |
 | Numbers | Which question should they answer, and which file are they in? |
 | Anything that moves | Calm, lively or showy? Only when the project has no motion of its own. |
 
