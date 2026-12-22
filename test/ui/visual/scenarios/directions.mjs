@@ -133,7 +133,7 @@ export const run = async (helpers) => {
     // 4. Show at: another size, laid out again and fitted, then back
     const openShowAt = async () => {
       // Zoomed far out the header gives up Show at (the Fit of the 320 px rail does): zoom in on the row, as a person would.
-      for (let step = 0; step < 6 && !(await visible('.dc-direction-select .oc-sdk-trigger')); step += 1) {
+      for (let step = 0; rail && width === 320 && step < 6 && !(await visible('.dc-direction-select .oc-sdk-trigger')); step += 1) {
         const at = await box('.dc-board[data-board^="pricing@"]');
         await p.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x + 4, y: at.y + 4, deltaX: 0, deltaY: -40, modifiers: 2 });
         await p.settle(300);
