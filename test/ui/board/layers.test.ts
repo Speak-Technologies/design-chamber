@@ -143,6 +143,28 @@ describe('operations', () => {
     assert.deepEqual(hiddenMoveOps(p, [{ op: 'set', id: 'other', props: { x: 5, y: 5 } }]), []);
   });
 
+  test('a hidden loose line goes with its group', () => {
+    const p = page([{ id: 'g', type: 'group' }, s('a', { in: 'g' }), { id: 'loose', type: 'connector', from: { x: 0, y: 200 }, to: { x: 100, y: 200 }, in: 'g', hidden: true }]);
+    assert.deepEqual(hiddenMoveOps(p, [{ op: 'set', id: 'a', props: { x: 100 } }]), [{ op: 'set', id: 'loose', props: { from: { x: 100, y: 200 }, to: { x: 200, y: 200 } } }]);
+  });
+
+  test('a line on the board in the group does not leave what it hides behind, and dragging one end moves nothing else', () => {
+    const p = page([
+      { id: 'g', type: 'group' },
+      s('a', { in: 'g' }),
+      s('b', { in: 'g', x: 200 }),
+      { id: 'tie', type: 'connector', from: { item: 'a' }, to: { item: 'b' }, in: 'g' },
+      { id: 'free', type: 'connector', from: { x: 0, y: 300 }, to: { x: 50, y: 300 }, in: 'g' },
+      s('off', { in: 'g', hidden: true, x: 7, y: 8 }),
+    ]);
+    const shapes = [{ op: 'set', id: 'a', props: { x: 4 } }, { op: 'set', id: 'b', props: { x: 204 } }] as const;
+    const line = { op: 'set', id: 'free', props: { from: { x: 4, y: 300 }, to: { x: 54, y: 300 } } } as const;
+    assert.deepEqual(hiddenMoveOps(p, [...shapes, line]), [{ op: 'set', id: 'off', props: { x: 11, y: 8 } }]);
+    const only = page([{ id: 'g', type: 'group' }, { id: 'free', type: 'connector', from: { x: 0, y: 0 }, to: { x: 50, y: 0 }, in: 'g' }, s('off', { in: 'g', hidden: true })]);
+    assert.deepEqual(hiddenMoveOps(only, [{ op: 'set', id: 'free', props: { to: { x: 90, y: 0 } } }]), []);
+    assert.deepEqual(hiddenMoveOps(only, [{ op: 'set', id: 'free', props: { from: { x: 5, y: 0 }, to: { x: 55, y: 0 } } }]), [{ op: 'set', id: 'off', props: { x: 5, y: 0 } }]);
+  });
+
   test('resizing or turning a group takes what it hides with it', () => {
     const p = page([
       { id: 'g', type: 'group' },
