@@ -84,6 +84,8 @@ export type ChromeState = {
   canRedo: boolean;
   /** 1 = 100%. */
   zoom: number;
+  /** The ask bar is open, or holds an unsent message: the toolbar's button shows it. */
+  ask?: { open: boolean; draft: boolean };
   save: SaveState;
   notices: readonly ChromeNotice[];
   /** Comments of this board (all pages); the pin layer shows the current page's. */
@@ -157,6 +159,8 @@ export type ChromeActions = {
   applyOps: (ops: BoardOp[], label: string) => void;
   /** The ask bar opens with the board chip; the editor knows what the selection or view holds. */
   askAgent: () => void;
+  /** The toolbar's Ask the agent: open the ask bar, or close it. */
+  toggleAsk: () => void;
   /** A pin was pressed: the existing comment card or drawer opens. */
   openComment: (id: string) => void;
   retrySave: () => void;

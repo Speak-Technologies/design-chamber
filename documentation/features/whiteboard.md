@@ -191,7 +191,7 @@ never by writing a file itself.
   grid gives way and shows at least two whole rows (16 whole cells at 844 x 390 and 667 x 375, 24 at 932 x 430). Other
   popovers keep their place beside their button; the shared popover only fills the window when it is asked to (`tall`) and
   neither side of its button has the room it needs. The More tools menu is cut to the room it has and scrolls, never past
-  the window's edge. The rest of the short layout (docked tool strip, closed message box) is in `pages/whiteboard.md`.
+  the window's edge. The rest of the short layout (docked tool strip, the message box) is in `pages/whiteboard.md`.
 
 ## Built-in widgets (WP-W8)
 - **Three widgets:** Counter, Checklist and Timer, added from Insert (3 clicks: Insert, the kind, done). Each is a

@@ -88,7 +88,7 @@ Open **Comments** to see them all. **Send N comments to chat** posts them to the
 
 ![The wall in dark theme with an element picked: the ask bar shows an h1 chip and typed text, and a strip over the wall says The agent is working](docs/img/ask-bar-build-strip.png)
 
-The **ask bar** under the wall sends your own words to the linked chat, optionally about one picked element. The **build strip** over the wall shows what that agent is doing: working, writing a file (the matching artboard lights up), waiting on a question, done or failed. Every design remembers its chat. **Continue in chat** reopens it, or starts a new one if the old chat is gone.
+The **ask bar**, opened from the small button at the bottom right of the wall, sends your own words to the linked chat, optionally about one picked element. The **build strip** over the wall shows what that agent is doing: working, writing a file (the matching artboard lights up), waiting on a question, done or failed. Every design remembers its chat. **Continue in chat** reopens it, or starts a new one if the old chat is gone.
 
 ### Edit on the canvas
 

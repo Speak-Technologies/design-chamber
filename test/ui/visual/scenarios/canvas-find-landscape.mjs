@@ -45,6 +45,8 @@ export const run = async (helpers) => {
         await p.settle(700);
 
         const rects = (selector) => p.guest(`const n = doc.querySelector(${JSON.stringify(selector)}); if (!n || n.getClientRects().length === 0) return null; const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }`);
+        // The box is asked for first, so that it has something to give way with.
+        await p.openAsk();
         const stageBefore = await rects('.dc-stage');
         const askBefore = await rects('.dc-ask');
         check(stageBefore !== null && askBefore !== null && askBefore.h > 40, `${tag}: before Find the wall and the message box both have room (stage ${stageBefore?.h}, ask ${askBefore?.h})`);

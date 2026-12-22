@@ -629,6 +629,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       else commit(ops, label);
     },
     askAgent: () => askBar.focus(),
+    toggleAsk: () => askBar.toggle(),
     openComment: (id) => {
       if (presenting === null) comments?.open(id);
     },
@@ -969,7 +970,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     organise?.update();
     tools.connect.refresh();
     presenting?.update();
-    askBar.el.hidden = state.board === null;
+    askBar.setAvailable(state.board !== null);
     if (!focused && state.phase === 'ready' && layout === 'page') {
       focused = true;
       view.element.focus({ preventScroll: true });
@@ -988,6 +989,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       attachChip = false;
     },
     onLeave: () => view.element.focus(),
+    // The toolbar's own Ask the agent opens and closes it.
+    button: () => shell.querySelector<HTMLElement>('.dc-wb-ask'),
+    launcher: false,
+    onState: (ask) => chrome.update({ ask }),
   });
 
   /** The selection on this page, or the part of the page on show when nothing is selected. */

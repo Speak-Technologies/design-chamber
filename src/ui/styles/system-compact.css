@@ -181,6 +181,9 @@
   .dc-syspg-tools .dc-syspg-askbtn {
     display: inline-flex;
   }
+  .dc-syspg-stage > .dc-ask-corner {
+    display: none;
+  }
   [data-dc-pointer='coarse'] .dc-syspg-tools .oc-sdk-btn,
   [data-dc-pointer='coarse'] .dc-syspg-tools .dc-iconbtn {
     min-height: var(--dc-touch);
@@ -233,7 +236,7 @@
     overflow-y: auto;
   }
 
-  /* ---------------------------------------------------------------- the message box, shut until Ask is tapped */
+  /* ---------------------------------------------------------------- the message box, over the foot of the stage; Ask is in the header here */
   .dc-syspg-stage {
     overflow: hidden;
   }
@@ -244,17 +247,7 @@
     left: 0;
     z-index: 6;
     padding: var(--dc-s1) var(--dc-s2);
-    /* Below the stage (which cuts it off), still in the page for a keyboard and a screen reader; it waits a moment before it
-       goes, so a tap that moved the focus to Send (a phone browser that does not focus buttons) still lands. */
-    opacity: 0;
-    transform: translateY(calc(100% + var(--dc-s2)));
-    transition: transform 160ms ease-in 240ms, opacity 160ms ease-in 240ms;
     box-shadow: var(--oc-sdk-float);
-  }
-  .dc-syspg-stage > .dc-ask:is(:focus-within, :has(.dc-ask-status:not(:empty)), :has(.dc-ask-msg:not([hidden]))) {
-    opacity: 1;
-    transform: none;
-    transition: transform 160ms ease-out, opacity 160ms ease-out;
   }
   .dc-syspg-stage > .dc-ask .dc-ask-box {
     flex-direction: row;
@@ -291,6 +284,14 @@
   .dc-syspg-stage > .dc-ask .dc-ask-msg {
     flex: 1 1 100%;
   }
+  /* Close ends the row. */
+  .dc-syspg-stage > .dc-ask .dc-ask-box > .dc-ask-close {
+    position: static;
+    order: 9;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-input.oc-sdk-input) {
+    margin-right: 0;
+  }
 
   /* ---------------------------------------------------------------- the review is one row, the rail's buttons are in More */
   .dc-syspg-review:not(:has(.dc-syspg-note)) {
@@ -323,12 +324,6 @@
   }
 }
 
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (prefers-reduced-motion: reduce) {
-  .dc-syspg-stage > .dc-ask,
-  .dc-syspg-stage > .dc-ask:is(:focus-within, :has(.dc-ask-status:not(:empty)), :has(.dc-ask-msg:not([hidden]))) {
-    transition: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .dc-cover-chev {
     transition: none;

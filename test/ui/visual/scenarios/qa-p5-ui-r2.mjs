@@ -97,13 +97,22 @@ const chipsFlow = async (h, theme) => {
   await p.guest('const r = doc.querySelectorAll(".dc-sp-entry")[5]; r?.scrollIntoView({ block: "center" }); r?.querySelector(".dc-sp-entry-head")?.dispatchEvent(new win.MouseEvent("click", { bubbles: true })); return !!r');
   await p.settle(300);
   h.check((await chipCount(p)) >= 3, `${tag}: clicking another row keeps the chips (${await chipCount(p)})`);
-  // Escape in the box clears every chip
+  // Escape shuts the box and keeps every chip
   await askRow(p, 0);
   await askRow(p, 1);
   await askRow(p, 2);
+  const attached = await chipCount(p);
   await p.key('Escape', { focus: '.dc-ask textarea' });
   await p.settle(200);
-  h.check((await chipCount(p)) === 0, `${tag}: Escape clears all the chips (${await chipCount(p)})`);
+  h.check(await p.guest('return doc.querySelector(".dc-ask").hidden === true'), `${tag}: Escape shuts the box`);
+  h.check(attached >= 3 && (await chipCount(p)) === attached, `${tag}: and keeps every chip (${await chipCount(p)} of ${attached})`);
+  // Each goes by its own ×; the last one empties the box.
+  await p.openAsk();
+  for (let left = await chipCount(p); left > 0; left -= 1) {
+    await p.guest('doc.querySelector(".dc-ask-box > .dc-ask-chip .dc-iconbtn").click(); return true');
+    await p.settle(100);
+  }
+  h.check((await chipCount(p)) === 0, `${tag}: each chip goes by its × (${await chipCount(p)})`);
   // Alt+Enter on a focused row
   await p.key('Enter', { alt: true, focus: '.dc-sp-entry:nth-of-type(4) .dc-sp-more' });
   await p.settle(200);

@@ -467,6 +467,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await checkSoon(() => p.guest('return !!doc.querySelector(".dc-wb-notice .dc-wb-notice-text")'), `${tag}: the agent's notice`);
         await pressOn(await centreOf('.dc-wb-notice .dc-wb-notice-text'));
         check((await caps()) === capsBefore && same(await selection(), ['st_ship']), `${tag}: a press on the notices band takes no board pointer and keeps the selection`);
+        await p.openAsk();
+        await sleep(300);
         const ask = await centreOf('.dc-ask-input');
         if (ask !== null) {
           await pressOn(ask);
@@ -1185,8 +1187,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       for (const [width, height, askKept] of [[PHONE.width, PHONE.height, false], [320, 700, false], [PHONE.width, PHONE.height, true]]) {
         const tag = `phone-${width}-${theme}-wb-editor-keyboard${askKept ? '-ask-kept' : ''}`;
         console.log(tag);
-        const p = await open('panel', width, height, theme, tag, { device: { ...PHONE.device, keyboard: 300 } });
+        const p = await open('panel', width, height, theme, tag, { device: PHONE.device });
         await openBoard(p, 'sprint-retro');
+        // The box is asked for first (with the keyboard down, the tool bar is there to ask from), then the keyboard comes up.
+        await p.openAsk();
+        await p.host(`window.__host.setDevice(${JSON.stringify({ ...PHONE.device, keyboard: 300 })})`);
+        await sleep(400);
         if (askKept) await p.guest('const a = doc.querySelector(".dc-wb-frame > .dc-ask"); const st = doc.createElement("style"); st.textContent = `.dc-wb-frame > .dc-ask { display: ${getComputedStyle(a).display} !important; }`; doc.head.append(st); return true');
         await p.guest(`${ED}.view.setSelection(["st_docs"]); return true`);
         await sleep(150);
@@ -1414,8 +1420,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.guest(`${ED}.view.setSelection([]); return true`);
       await sleep(100);
       check(await p.guest('return !!doc.querySelector(".dc-ask-chip:not([hidden])")'), `${tag}: the ask chip shows`);
+      // Asked for from the board with A, so that is where Escape goes back to.
+      await p.guest('doc.querySelector(".dc-wb-surface").focus(); return true');
+      await p.key('a', { code: 'KeyA' });
+      await checkSoon(() => p.guest('return doc.activeElement?.classList.contains("dc-ask-input") === true'), `${tag}: A opens the ask box`);
       await p.key('Escape', { focus: '.dc-ask-input' });
-      check(await p.guest('return !!doc.querySelector(".dc-ask-chip:not([hidden])") && doc.activeElement?.classList.contains("dc-wb-surface")'), `${tag}: Escape in the ask box goes back to the board and keeps the chip`);
+      check(await p.guest('return doc.querySelector(".dc-ask").hidden === true && !!doc.querySelector(".dc-ask-chip:not([hidden])") && doc.activeElement?.classList.contains("dc-wb-surface")'), `${tag}: Escape shuts the ask box, goes back to the board and keeps the chip`);
 
       // Escape in a dock gives the keyboard back to the board.
       if (!(await p.guest('return !!doc.querySelector(".dc-wb-comments")'))) await p.click('.dc-wb-bar button', { text: 'Comments' });
@@ -1468,10 +1478,15 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await ph.click('.dc-wb-pin');
       await ph.waitFor('return !!doc.querySelector(".dc-wb-comments-card .dc-thread")', 'the phone thread');
       await ph.shot(`${ptag}-02-thread`);
-      // The message box takes a finger.
-      check((await ph.guest('return Math.round(doc.querySelector(".dc-ask-input")?.getBoundingClientRect().height ?? 0)')) >= 44, `${ptag}: the ask box is at least 44 px tall on a touch screen`);
       // An area on the phone: the Comment tool (More tools) and two taps on the empty board.
       await ph.guest('doc.querySelector(".dc-sheet-head button[aria-label^=\\"Close\\"]")?.click(); return true');
+      // The message box takes a finger.
+      await sleep(300);
+      await ph.openAsk();
+      await sleep(300);
+      check((await ph.guest('return Math.round(doc.querySelector(".dc-ask-input")?.getBoundingClientRect().height ?? 0)')) >= 44, `${ptag}: the ask box is at least 44 px tall on a touch screen`);
+      await ph.click('.dc-ask-close');
+      await sleep(300);
       await sleep(150);
       await ph.guest(`${ED}.tools.setTool('comment'); return true`);
       check(/two corners of an area/.test(await ph.guest('return doc.querySelector(".dc-wb-comment-hint")?.textContent ?? ""')), `${ptag}: the tool says to tap an item or two corners`);

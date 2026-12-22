@@ -355,6 +355,13 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await api.move(r.x + r.w / 2, r.y + r.h / 2);
       await sleep(120);
     },
+    /** The ask box is shut until asked for: press this view's Ask button (the toolbar's, the header's or the small one), unless it is open already. */
+    async openAsk() {
+      if (await guest('return [...doc.querySelectorAll(".dc-ask:not([data-dc-ghost])")].some((n) => !n.hidden)')) return;
+      const button = await until(() => guest('return [".dc-wb-ask", ".dc-syspg-askbtn", ".dc-ask-launch"].find((s) => [...doc.querySelectorAll(s)].some((n) => n.getClientRects().length > 0)) ?? null'), 'an Ask button');
+      await api.click(button);
+      await until(() => guest('return doc.activeElement?.classList.contains("dc-ask-input") || doc.querySelector(".dc-ask-input")?.disabled === true'), 'the ask box to open');
+    },
     async type(selector, text) {
       await guest(`const el = doc.querySelector(${JSON.stringify(selector)}); el.focus(); if (el.select) el.select();`);
       await send('Input.insertText', { text });

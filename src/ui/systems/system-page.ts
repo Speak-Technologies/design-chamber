@@ -297,7 +297,16 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       paintPanel();
     },
     onLeave: () => (board.el.querySelector<HTMLElement>('iframe') ?? board.el).focus(),
+    // A short window's header carries Ask (system-compact.css); elsewhere the small button at the bottom right does.
+    button: () => el.querySelector<HTMLElement>('.dc-syspg-askbtn'),
+    onState: () => paintAskButton(),
   });
+  function paintAskButton(button: HTMLElement | null = el.querySelector<HTMLElement>('.dc-syspg-askbtn')): void {
+    const { open, draft } = askBar.state();
+    button?.setAttribute('aria-expanded', String(open));
+    button?.toggleAttribute('data-draft', draft);
+    button?.setAttribute('aria-label', draft && !open ? 'Ask the agent (unsent message)' : 'Ask the agent');
+  }
 
   const screens: ScreensHandle = mountSystemScreens({ id, compact, onBoard: () => setStageView('board') });
   // Comments on the board (T21): pins on the board, the list at the top of the panel (in the rail, right under the board).
@@ -324,7 +333,9 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
   // the rail is too narrow for both), so it never covers the switch.
   const buildHost = h('div', { class: 'dc-syspg-build' });
   const stageHead = h('div', { class: 'dc-syspg-stagehead' }, views, buildHost);
-  stage.append(stageHead, board.el, screens.el, askBar.el);
+  stage.append(stageHead, board.el, screens.el);
+  if (askBar.launcher) stage.append(askBar.launcher);
+  stage.append(askBar.el);
   const build: SystemBuildHandle = mountSystemBuild({
     id,
     host: buildHost,
@@ -343,7 +354,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       paintPanel();
     },
   });
-  askBar.el.before(preview.el);
+  (askBar.launcher ?? askBar.el).before(preview.el);
   const buildingEl = h('div', { class: 'dc-syspg-built', hidden: true });
   stage.prepend(buildingEl);
 
@@ -1304,9 +1315,10 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       if (!compact) tools.append(ready.el);
       if (!compact && repoHome() !== null) tools.append(btn({ label: 'Reveal', variant: 'outline', size: 'default', icon: 'external', title: `Reveal ${repoHome()?.label ?? 'the repo'} in your file manager`, onClick: () => void revealTarget('repo') }).el);
       if (!compact) tools.append(btn({ label: 'Versions', variant: 'outline', size: 'default', icon: 'history', onClick: () => openVersions() }).el);
-      // On a window too short for the message box (a phone on its side) the box is shut until this is tapped (system-compact.css).
-      const askButton = btn({ label: 'Ask', variant: 'outline', size: 'sm', icon: 'chat', title: 'Ask the agent', onClick: () => askBar.focus() });
+      // A window too short to spare a corner of the board (a phone on its side) has Ask up here (system-compact.css).
+      const askButton = btn({ label: 'Ask', variant: 'outline', size: 'sm', icon: 'chat', title: 'Ask the agent', onClick: () => askBar.toggle() });
       askButton.el.classList.add('dc-syspg-askbtn');
+      paintAskButton(askButton.el);
       tools.append(askButton.el);
       const more = iconBtn({ icon: 'more', label: 'More', onClick: () => undefined });
       attachMenu(
