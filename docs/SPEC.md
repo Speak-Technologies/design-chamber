@@ -484,6 +484,7 @@ first; its state is provisional until design.json lands, §6.3); the service wri
 <root>/
   _systems/<id>/                  a design system (§6.7); id = SLUG_PATTERN, never renamed; never a design
   .chamber/folders.json           folder registry (§6.9)
+  .chamber/chat-claims/<hash>.json  which chat checked which design, until settled (§10.5)
   .chamber/system-builds/<ticket>.json|.md   build tickets + the builder rules for that chat (§6.7)
   .trash/system.<id>-<stamp>[-n]/          a deleted (or stopped) system
   .trash/system.<id>.undo-<stamp>[-n]/     files a system undo moved away
@@ -2256,7 +2257,8 @@ status in the store (the card may be older than a send from the list, and the se
 named comment whatever its status), saves an edited body, then sends. Open comments only.
 
 ### 10.5 Linking a design to its chat
-The evidence is always the chip the user sent, never timing. Two paths, both idempotent:
+The evidence is the chip the user sent (1, 2), or for a chat with no chip the check it ran on a design
+made in its current turn (3). All paths are idempotent:
 1. **Service, from session events (Phase 1.5, `src/service/session-links.ts`).** OpenChamber lists the
    chips a chat carries in every session event's `linked` as `guest:design-chamber:design:<slug>`.
    `chipSlugsOf` reads at most `LINKED_CHIPS_MAX` valid, unique slugs (`SLUG_PATTERN`); a subagent's
@@ -2274,8 +2276,16 @@ The evidence is always the chip the user sent, never timing. Two paths, both ide
    → project for the current directory → `onSessions(projectId)` (1 subscription). For each session
    record, items with `id` `design:<slug>`: if that design's `sessionId` is null, or its session is
    not in any loaded snapshot with `state:"ready"`, `PATCH sessionId` to the newest such session (by
-   `updatedAt`). Uses F16. It sees project chats only, and it is the path that repairs a link to a
-   chat that is gone.
+   `updatedAt`). A non-null link is replaced only by a session in the design's `projectDirectory`: the
+   snapshot holds one project, so a chat missing from it may be alive in another (issue #69). Uses F16.
+   It sees project chats only, and it is the path that repairs a link to a chat that is gone.
+3. **Service, from chat claims (issue #69, `src/service/chat-claims.ts`).** `dc check <design>` and
+   `design_check` leave `{ v:1, slug, sessionId, at }` in `<root>/.chamber/chat-claims/<hash>.json`. The
+   service settles claims on a design's `checks` and `added` change events and on every session event,
+   subagents' included (for the parent). It links through `store.linkIfUnlinked` the top chat of the
+   claiming session when the design folder's birth time is not before that chat's current run, and never a
+   handoff or system build chat. Rules, limits and what stays unlinked:
+   `documentation/features/design-checks.md` ("Which chat a design belongs to").
 
 ### 10.6 Turn snapshots
 Two sources, both → `POST /versions/turn {sessionId}` (deduped per sessionId per 2 s across rail+page

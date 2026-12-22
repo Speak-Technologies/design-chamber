@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -53,12 +53,15 @@ const cliPath = (): Promise<string> => {
   return built;
 };
 
+/** These tests may run inside an OpenCode chat themselves; its id must not become a claim. */
+const { OPENCODE_SESSION_ID: _ownChat, ...OWN_ENV } = process.env;
+
 const dc = async (t: TestContext, tmp: TmpRoot, args: string[], options: { root?: boolean; rootDir?: string; env?: NodeJS.ProcessEnv } = {}): Promise<{ code: number | null; out: string; err: string }> => {
   const result = spawnSync(process.execPath, [await cliPath(), ...(options.root === false ? [] : ['--root', options.rootDir ?? tmp.root]), ...args], {
     encoding: 'utf8',
     timeout: 120_000,
     cwd: tmp.root,
-    env: { ...process.env, DC_SETTINGS_PATH: tmp.at('settings.json'), ...options.env },
+    env: { ...OWN_ENV, DC_SETTINGS_PATH: tmp.at('settings.json'), ...options.env },
   });
   return { code: result.status, out: result.stdout, err: result.stderr };
 };
@@ -95,6 +98,32 @@ test('a design outside the root, a path out of it, a plain folder and a missing 
   const missing = await dc(t, tmp, ['--root', tmp.at('nope'), 'check', 'demo'], { root: false });
   assert.equal(missing.code, 2);
   assert.match(missing.err, /does not exist/);
+});
+
+test('a check leaves a claim naming the chat that ran it; no chat, a bad id, a refused design and a blocked folder leave none, and the check is the same', async (t) => {
+  const tmp = await useTmpRoot(t);
+  await tmp.writeDesign('good', { 'design.json': designJson(['home']), 'screens/home.html': GOOD });
+  const claims = path.join(tmp.root, '.chamber', 'chat-claims');
+  const chat = 'ses_1a78BcDeFgHiJkLmNoPqRs';
+  assert.equal((await dc(t, tmp, ['check', 'good', '--static'])).code, 0);
+  assert.equal((await dc(t, tmp, ['check', 'good', '--static'], { env: { OPENCODE_SESSION_ID: '../../evil' } })).code, 0);
+  assert.equal((await dc(t, tmp, ['check', 'ghost', '--static'], { env: { OPENCODE_SESSION_ID: chat } })).code, 2);
+  await assert.rejects(readdir(claims));
+
+  const plain = await dc(t, tmp, ['check', 'good', '--static']);
+  const claimed = await dc(t, tmp, ['check', 'good', '--static'], { env: { OPENCODE_SESSION_ID: chat } });
+  assert.deepEqual([claimed.code, claimed.err], [plain.code, plain.err]);
+  const [name = '', ...more] = await readdir(claims);
+  assert.deepEqual(more, []);
+  const claim = JSON.parse(await readFile(path.join(claims, name), 'utf8')) as Record<string, unknown>;
+  assert.deepEqual([claim['v'], claim['slug'], claim['sessionId']], [1, 'good', chat]);
+
+  // A file where the folder should be: no claim, and the check still runs.
+  await rm(claims, { recursive: true });
+  await writeFile(claims, 'in the way');
+  const blocked = await dc(t, tmp, ['check', 'good', '--static'], { env: { OPENCODE_SESSION_ID: chat } });
+  assert.deepEqual([blocked.code, blocked.err], [0, '']);
+  assert.equal(await readFile(claims, 'utf8'), 'in the way');
 });
 
 test('--static: errors in the files exit 1, a clean design exits 0, --json parses and carries sentences', async (t) => {

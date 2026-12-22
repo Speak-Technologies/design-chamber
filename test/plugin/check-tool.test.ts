@@ -373,6 +373,19 @@ describe('runDesignCheck', () => {
     assert.equal(setup.calls.length, 0);
   });
 
+  test('the chat id is the one thing added to the environment, for a design only and only when it is one', async (t) => {
+    const setup = await useInstall(t);
+    await setup.writeRecord(setup.openchamber);
+    const chat = 'ses_1a78BcDeFgHiJkLmNoPqRs';
+    await runDesignCheck({ design: 'pricing' }, undefined, setup.deps(), chat);
+    await runDesignCheck({ design: 'pricing' }, undefined, setup.deps(), undefined);
+    await runDesignCheck({ design: 'pricing' }, undefined, setup.deps(), 'x\nNODE_OPTIONS=--require');
+    await runDesignCheck({ system: 'acme' }, undefined, setup.deps(), chat);
+    assert.deepEqual(setup.calls.map((call) => call.env['OPENCODE_SESSION_ID']), [chat, undefined, undefined, undefined]);
+    const { OPENCODE_SESSION_ID: _chat, ...rest } = setup.calls[0]?.env ?? {};
+    assert.deepEqual(rest, setup.calls[1]?.env);
+  });
+
   test('a bad design name is refused before runtime.json is read', async (t) => {
     const setup = await useInstall(t);
     let read = false;

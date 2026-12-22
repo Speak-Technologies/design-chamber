@@ -111,6 +111,10 @@ const rulesDigest = (): string[] => [
   '- Before you say you are done, run the check below and fix every error.',
 ];
 
+/** Why the first check matters beyond its findings (issue #69, src/service/chat-claims.ts). */
+export const CHECK_LINKS_SENTENCE =
+  "Run it in the turn you make a design: the check links it to this chat, so the user's comments come back to you.";
+
 /** The tool first; the launcher for agents without it (any agent outside OpenChamber); a read-through when neither is there. */
 const checkSectionLines = (checkCommand: string | null): string[] => [
   '## Check your work',
@@ -120,6 +124,7 @@ const checkSectionLines = (checkCommand: string | null): string[] => [
   checkCommand === null
     ? "If you don't have that tool, read your HTML once more for overflow, contrast, alt text and labels."
     : `If you don't have that tool, run ${code(checkCommand)} with the design's folder name. Exit code 0 means no errors.`,
+  CHECK_LINKS_SENTENCE,
   '',
 ];
 

@@ -96,7 +96,7 @@ chip, RULES.md, the guide and the skill quote the exact command for this compute
 
 Windows: `"C:\Users\you\Documents\Designs\.chamber\bin\dc.cmd" check signup-flow` (PowerShell
 needs `&` in front; the chip says so). Options: `--screen <id>` (repeatable, canvas only),
-`--static` (files only: no browser, nothing written), `--json`. The command takes a design folder
+`--static` (files only: no browser, no report written), `--json`. The command takes a design folder
 name or a path to a design folder, and refuses anything that is not a design directly inside the
 designs folder. **Exit 0** no errors, **1** errors found, **2** the check could not run (one
 sentence on stderr). Ctrl-C or a shutdown during a render ends the browser at once and exits 2 with
@@ -108,6 +108,40 @@ agent needs no Node on its PATH. The service rewrites it when the extension star
 differ. A file at that spot that Design Chamber did not write (no marker on line 2) is left alone,
 and the instructions then ask for a read-through instead of a command. The launcher has no secret
 in it and Design Chamber never runs it.
+
+## Which chat a design belongs to
+A design made in an ordinary chat (no `/design`, no chip) is linked to that chat by its first check, so
+the user's comments and "Continue in chat" go back there instead of opening a new chat. The user does
+nothing and sees no question.
+
+1. `design_check` and `dc check` know which chat runs them (OpenCode says so in `OPENCODE_SESSION_ID`; the
+   tool passes its own chat's id on). They leave a small claim in `<designs folder>/.chamber/chat-claims/`:
+   the design, the chat and the time.
+2. The service looks at the claims when a check report lands, so the link is there while the chat is still
+   working, and whenever a chat's turn starts or ends. A settled claim is removed.
+
+It links only when every one of these holds:
+- **The design has no chat.** A link that is there is never replaced.
+- **The design's folder was made since the chat's current turn began.** Checking an old design claims
+  nothing. The folder's own birth time decides, not the `created` an agent wrote; on a disk that keeps no
+  birth time, `created` is used. When a background subagent's result wakes the chat up again, that is still
+  the same turn.
+- **The chat is the one the user talks to.** A subagent's check links the chat that started it.
+- **The chat is not a coding chat** a design was handed off to, nor a design system's build chat.
+- **The design was not made from a file** with "Open as page".
+
+Listing, reading or looking at a design, and checking a design system, never claim anything. A failed
+claim never changes the check's answer.
+
+**What stays without a chat:** a design its chat never checked, or first checked in a later turn than the
+one that made it; a design made while the service was restarted in the middle of the turn; and one made by
+an agent outside OpenChamber, which reports no turns. The user's first comment on it opens a new chat, as
+before, and that chat is then linked.
+
+**Safety.** A claim is untrusted: the chat id's shape, the design name, the size (1 KB) and the age (6
+hours) are checked, at most 50 wait at once, links are not followed, and only files with a claim's own name
+are removed. Older versions of Design Chamber ignore the folder. The service log names the design and the
+first 8 characters of the chat's id. Code: `src/shared/chat-claim.ts`, `src/service/chat-claims.ts`.
 
 ## What it finds
 Severity and wording come from the finding code only (one table, `src/shared/checks.ts`).
