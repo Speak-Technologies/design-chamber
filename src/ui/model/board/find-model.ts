@@ -138,3 +138,13 @@ export const matchCamera = (box: Box, camera: Camera, view: ViewSize, inset: Ins
   const fit = fitBoardBox(show, { width: safe.w, height: safe.h }, { padding: pad, maxScale: 1 });
   return clampBoardCamera({ x: fit.x + safe.x, y: fit.y + safe.y, scale: fit.scale });
 };
+
+/** For a row picked in the layers list: the box brought into view, zoomed out if it must be to fit, never in. Null when it is all in view. */
+export const revealCamera = (box: Box, camera: Camera, view: ViewSize, inset: Inset): Camera | null => {
+  const safe = { x: inset.left, y: inset.top, w: Math.max(1, view.width - inset.left - inset.right), h: Math.max(1, view.height - inset.top - inset.bottom) };
+  const s = boxToScreen(camera, box);
+  if (s.x >= safe.x && s.y >= safe.y && s.x + s.w <= safe.x + safe.w && s.y + s.h <= safe.y + safe.h) return null;
+  const pad = Math.min(MARGIN + 8, safe.w / 4, safe.h / 4);
+  const fit = fitBoardBox(box, { width: safe.w, height: safe.h }, { padding: pad, maxScale: Math.min(1, camera.scale) });
+  return clampBoardCamera({ x: fit.x + safe.x, y: fit.y + safe.y, scale: fit.scale });
+};

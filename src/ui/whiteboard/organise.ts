@@ -7,6 +7,7 @@ import type { BoardItem } from '../../shared/board/schema.ts';
 import { mountArrange } from './arrange.ts';
 import { mountLayers } from './layers.ts';
 import { mountMinimap } from './minimap.ts';
+import { mountGaps } from './gaps.ts';
 import { mountOrder } from './order.ts';
 import type { TypedName } from './chrome/page-model.ts';
 import type { ExtraControl } from './chrome/port.ts';
@@ -44,6 +45,7 @@ export const mountOrganise = (host: OrganiseHost): Organise => {
     mountArrange(host),
     mountOrder(host),
     mountMinimap(host),
+    mountGaps(host),
     mountFind(host),
   ];
   void host;

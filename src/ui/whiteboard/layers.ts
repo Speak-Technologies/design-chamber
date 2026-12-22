@@ -9,13 +9,14 @@ import { trackBottomSheet } from '../components/bottom-sheet.ts';
 import { h } from '../components/dom.ts';
 import { icon, type IconName } from '../components/icons.ts';
 import { openSheet, type SheetHandle } from '../components/kit.ts';
-import { matchCamera } from '../model/board/find-model.ts';
-import { frameAabb } from '../model/board/geometry.ts';
+import { revealCamera } from '../model/board/find-model.ts';
+import { frameAabb, frameCorners } from '../model/board/geometry.ts';
 import { dragPlan, GONE_SENTENCE, hideOps, layerRows, lockOps, renameOps, stepTarget, type LayerRow } from '../model/board/layers.ts';
 import { NOTHING_BEHIND_SENTENCE, NOTHING_IN_FRONT_SENTENCE } from '../model/board/order.ts';
 import { INDENT_MAX_LEVELS, INDENT_PX, ROW_PX, ROW_TOUCH_PX, scrollToReveal, windowOf } from '../model/layers-model.ts';
 import { typeName } from './chrome/format-model.ts';
 import type { OrganiseHost, OrganisePart } from './organise-host.ts';
+import { readChromeTheme } from './render/chrome-theme.ts';
 
 export type LayersPart = OrganisePart & { el: HTMLElement; close: () => void };
 
@@ -72,11 +73,15 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
   let drawing = false;
   /** A row is pressed while a name is typed: the blur saves it, and the rows stay as they are until the click lands. */
   let held = false;
+  /** Stops the outline drawing on the board, while the panel is open. */
+  let stopOutline: (() => void) | undefined;
   /** Takes the hold off again, with what was listening for its end. */
   let unhold = (): void => undefined;
   let drag: { pointer: number; id: BoardId; x: number; y: number; atY: number; on: boolean; over: { id: BoardId; where: 'before' | 'after' } | null } | null = null;
   /** The frame asked for while a held row scrolls the list. */
   let creeping = 0;
+  /** The row under a mouse or pen: its item is outlined on the board. */
+  let hovered: BoardId | null = null;
   /** The click that ends a drag is not a pick. */
   let dragged = false;
 
@@ -229,7 +234,7 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     const rect = view.element.getBoundingClientRect();
     const sheet = panel.sheet.el.querySelector<HTMLElement>('.dc-sheet-panel');
     const covered = docked || sheet === null ? 0 : Math.max(0, rect.bottom - (host.popupHost().getBoundingClientRect().bottom - sheet.offsetHeight));
-    const to = matchCamera(frameAabb(frame), view.camera(), { width: rect.width, height: rect.height }, { top: TOP_ROOM, right: 0, bottom: covered, left: 0 });
+    const to = revealCamera(frameAabb(frame), view.camera(), { width: rect.width, height: rect.height }, { top: TOP_ROOM, right: 0, bottom: covered, left: 0 });
     if (to !== null) view.setCamera(to, { animate: true });
   };
 
@@ -513,6 +518,33 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     doc.addEventListener('pointercancel', cancelled, true);
   };
 
+  const hover = (id: BoardId | null): void => {
+    if (id === hovered) return;
+    hovered = id;
+    if (id === null || view.itemFrame(id) === undefined) delete view.element.dataset.hover;
+    else view.element.dataset.hover = id;
+    view.requestOverlay();
+  };
+  const onHover = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch') hover(rowAt(event.target)?.id ?? null);
+  };
+  const outline = (ctx: CanvasRenderingContext2D): void => {
+    const frame = hovered === null ? undefined : view.itemFrame(hovered);
+    if (frame === undefined) return;
+    ctx.save();
+    ctx.strokeStyle = readChromeTheme(doc.documentElement, doc.defaultView ?? window).accent;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    frameCorners(frame).forEach((corner, i) => {
+      const at = view.toScreen(corner);
+      if (i === 0) ctx.moveTo(at.x, at.y);
+      else ctx.lineTo(at.x, at.y);
+    });
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  };
+
   // ---------------------------------------------------------------- the panel
 
   const open = (): void => {
@@ -526,6 +558,8 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
       // The sheet is already out of the page here, so focus that was in it has fallen to the body.
       const held = doc.activeElement === null || doc.activeElement === doc.body || panel?.sheet.el.contains(doc.activeElement) === true;
       unhold();
+      hover(null);
+      stopOutline?.();
       endRename(true, false);
       drag = null;
       stopCreep();
@@ -552,6 +586,9 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     });
     list.addEventListener('keydown', onKey);
     list.addEventListener('click', onClick);
+    list.addEventListener('pointerover', onHover);
+    list.addEventListener('pointerleave', () => hover(null));
+    stopOutline = view.addOverlay?.(outline);
     list.addEventListener('pointerdown', hold);
     list.addEventListener('pointerdown', onDown);
     list.addEventListener('pointermove', onMove);

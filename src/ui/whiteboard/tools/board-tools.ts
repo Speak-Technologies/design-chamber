@@ -398,9 +398,29 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     return true;
   };
 
+  /** A shape just made from the keyboard: the first letter typed is its text, not a tool. Esc or a press ends that. */
+  let fresh: string | null = null;
+  const forget = (): void => {
+    fresh = null;
+  };
+  view.element.ownerDocument.addEventListener('pointerdown', forget, true);
+
   // The tool letters and Enter, before the board's own keys (capture), only when nothing is being typed.
   const onKey = (e: KeyboardEvent): void => {
     if (e.defaultPrevented || editor.isOpen() || !onBoard(e, view.element) || e.isComposing) return;
+    if (fresh !== null) {
+      const only = view.selection();
+      if (only.length !== 1 || only[0] !== fresh || e.key === 'Escape' || e.key === 'Enter') forget();
+      // AltGr arrives as Ctrl+Alt on Windows and types characters such as @.
+      else if (e.key.length === 1 && e.key !== ' ' && ((!e.ctrlKey && !e.metaKey && !e.altKey) || e.getModifierState('AltGraph')) && !readOnly()) {
+        const id = fresh;
+        forget();
+        // Not prevented: the browser types the character into the field, which has the keyboard by then.
+        e.stopImmediatePropagation();
+        edit(id);
+        return;
+      }
+    }
     const action = toolKeyAction({ key: e.key, code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, typing: false, composing: false, repeat: e.repeat });
     if (action !== null) {
       e.preventDefault();
@@ -411,7 +431,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     // Connect to… is waiting for a pick: Enter and Space are its to choose with, not to edit the selected item.
     if (connect.active()) return;
     // Ctrl/Cmd+arrow adds a connected shape, Alt+arrow moves to the next one (flow-keys.ts).
-    if (current === 'select' && flowKeys(e, { host, style: () => ({ ...style.connector, route }), ...(deps.reveal ? { reveal: deps.reveal } : {}) })) return;
+    if (current === 'select' && flowKeys(e, { host, style: () => ({ ...style.connector, route }), onMade: (id) => void (fresh = id), ...(deps.reveal ? { reveal: deps.reveal } : {}) })) return;
     // Enter or Space with a tool that makes an item (S, then Enter): the item in the middle of the view, as a click there.
     if ((e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && placeAtMiddle()) {
       e.preventDefault();
@@ -576,6 +596,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       for (const handle of waits) win.cancelAnimationFrame(handle);
       waits.clear();
       view.element.removeEventListener('keydown', onKey, true);
+      view.element.ownerDocument.removeEventListener('pointerdown', forget, true);
       if (view.tool() !== 'select' && view.tool() !== 'hand') view.setTool('select');
     },
   };

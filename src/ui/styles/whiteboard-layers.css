@@ -56,6 +56,9 @@
   user-select: none;
   outline: none;
 }
+.dc-wl-row:hover {
+  background: var(--oc-hover);
+}
 .dc-wl-row[aria-selected='true'] {
   background: var(--oc-muted-surface);
   /* The bar says "selected" without relying on the tint. */
