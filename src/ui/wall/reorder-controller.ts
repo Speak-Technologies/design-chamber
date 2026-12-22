@@ -4,12 +4,14 @@
 // reports the new order through `onDrop`. The controller never writes: the screens feature decides what the
 // drop means and talks to the store. The keyboard alternative is the screen menu's Move up and Move down.
 //
-// Full-screen page only: labels in the rail's fit-all view are too small to hit. A press that does not move
+// The rail and the page on a computer or a tablet, not a phone. A press that does not move
 // past the threshold is a click, so the label's double-click (focus this artboard) still works.
 
+import { currentDevice } from '../components/device.ts';
 import { h } from '../components/dom.ts';
 import { moveRowToGap } from '../model/directions-model.ts';
 import { dropTarget, type DropTarget } from '../model/screens-model.ts';
+import { hasFullTools } from '../model/surface-model.ts';
 import { isDrag } from '../model/wall-input.ts';
 import { screenToWorld, type Point } from '../model/wall-model.ts';
 import type { BoardSet } from './board-set.ts';
@@ -47,8 +49,8 @@ type Press = {
 export const createReorderController = (ctx: WallContext, deps: ReorderDeps): ReorderController => {
   let press: Press | null = null;
 
-  /** Edit mode on a canvas, on the full-screen page, with nothing else going on. */
-  const allowed = (): boolean => !ctx.pageMode && !ctx.options.compact && ctx.mode === 'edit' && !ctx.readOnly() && ctx.screensBusy === null && !ctx.editing;
+  /** Edit mode on a canvas on a computer or a tablet, with nothing else going on. */
+  const allowed = (): boolean => !ctx.pageMode && hasFullTools(currentDevice().form) && ctx.mode === 'edit' && !ctx.readOnly() && ctx.screensBusy === null && !ctx.editing;
 
   const place = (current: Press, at: Point): void => {
     if (current.chip) current.chip.style.transform = `translate(${Math.round(at.x + 14)}px, ${Math.round(at.y + 10)}px)`;

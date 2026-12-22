@@ -6,18 +6,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { PAGE_LIVE_FRAMES_MAX, RAIL_LIVE_FRAMES_MAX } from '../../src/shared/limits.ts';
+import { PAGE_LIVE_FRAMES_MAX } from '../../src/shared/limits.ts';
 import { PHONE_LIVE_FRAMES_MAX, liveBudget } from '../../src/ui/model/wall-model.ts';
 
-test('a phone keeps four frames live, whichever layout it shows; the rail and the page keep theirs', () => {
+test('a phone keeps four frames live; a computer and a tablet keep twelve, in the rail and on the page', () => {
   assert.equal(PHONE_LIVE_FRAMES_MAX, 4);
-  assert.equal(liveBudget(true, 'phone'), 4);
-  assert.equal(liveBudget(false, 'phone'), 4);
-  assert.equal(liveBudget(true, 'desktop'), RAIL_LIVE_FRAMES_MAX);
-  assert.equal(liveBudget(false, 'desktop'), PAGE_LIVE_FRAMES_MAX);
-  // A tablet keeps the desktop's layouts and budgets.
-  assert.equal(liveBudget(true, 'tablet'), RAIL_LIVE_FRAMES_MAX);
-  assert.equal(liveBudget(false, 'tablet'), PAGE_LIVE_FRAMES_MAX);
+  assert.equal(liveBudget('phone'), 4);
+  assert.equal(liveBudget('desktop'), PAGE_LIVE_FRAMES_MAX);
+  assert.equal(liveBudget('tablet'), PAGE_LIVE_FRAMES_MAX);
 });
 
 test('the phone block in styles.css only matches a phone or a coarse pointer', () => {

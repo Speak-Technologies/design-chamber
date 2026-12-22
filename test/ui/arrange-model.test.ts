@@ -48,12 +48,11 @@ const applied = (base: LayoutJson | null, patch: unknown): LayoutJson | null => 
   return layoutOfJson(applyLayoutPatch(raw, checkPatch(patch)).raw);
 };
 
-test('arrangeSurface: only the full-screen page of a canvas arranges; the rail, a phone, a page design and Present only show', () => {
-  assert.equal(arrangeSurface({ compact: false, phone: false, kind: 'canvas', present: false }), 'edit');
-  assert.equal(arrangeSurface({ compact: true, phone: false, kind: 'canvas', present: false }), 'display');
-  assert.equal(arrangeSurface({ compact: false, phone: true, kind: 'canvas', present: false }), 'display');
-  assert.equal(arrangeSurface({ compact: false, phone: false, kind: 'page', present: false }), 'display');
-  assert.equal(arrangeSurface({ compact: false, phone: false, kind: 'canvas', present: true }), 'display');
+test('arrangeSurface: a canvas arranges on a computer or a tablet; a phone, a page design and Present only show', () => {
+  assert.equal(arrangeSurface({ phone: false, kind: 'canvas', present: false }), 'edit');
+  assert.equal(arrangeSurface({ phone: true, kind: 'canvas', present: false }), 'display');
+  assert.equal(arrangeSurface({ phone: false, kind: 'page', present: false }), 'display');
+  assert.equal(arrangeSurface({ phone: false, kind: 'canvas', present: true }), 'display');
 });
 
 test('moveOffReason: an old version first, then Play; Edit on the current design moves', () => {

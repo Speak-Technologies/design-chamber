@@ -1,19 +1,18 @@
 // The minimap of the free canvas (documentation/features/free-canvas.md "Minimap", AD-C5): a small overview at the bottom
 // right of the wall with every board as a block (agent notes lighter) and what the camera shows as a frame. Drag the frame
 // to pan, click anywhere on the map to jump there (same zoom); the keyboard moves the view with the arrows when the map has
-// focus. Hide is remembered per surface (`minimap:<surface>`). On the page always; on the rail only when it is 400 px wide or
-// more. The blocks are redrawn when the boards are laid out again, the frame on every camera move.
+// focus. Hide is remembered per surface (`minimap:<surface>`). There at every width on a computer or a tablet: under 400 px
+// it starts as the Map button and opens small (`minimapPlan`); a phone shows it only from 400 px. The blocks are redrawn when
+// the boards are laid out again, the frame on every camera move.
 
 import { host } from '../guest.ts';
+import { currentDevice } from '../components/device.ts';
 import { h } from '../components/dom.ts';
 import { btn, iconBtn } from '../components/kit.ts';
 import { fromMap, mapGeometry, toMap, unionRect, type MapGeometry, type Rect } from '../model/arrange-model.ts';
+import { minimapPlan, type MinimapPlan } from '../model/surface-model.ts';
 import type { ArrangeSeam } from './arrange-controller.ts';
 
-/** The rail shows the minimap from this width (px) up. */
-export const MINIMAP_RAIL_MIN = 400;
-
-const SIZE = { page: { w: 200, h: 128 }, panel: { w: 160, h: 100 } } as const;
 /** World px the arrow keys move the view by, in map px (so a step is the same on any wall). */
 const KEY_STEP = 12;
 
@@ -25,7 +24,8 @@ export type Minimap = { dispose: () => void };
  * a frame early (test/ui/visual/scenarios/wall-shift.mjs).
  */
 export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface: 'panel' | 'page', wallWidth: () => number): Minimap => {
-  const size = SIZE[surface];
+  const planNow = (): MinimapPlan => minimapPlan({ form: currentDevice().form, surface, width: wallWidth() });
+  let plan = planNow();
   const storageKey = `minimap:${surface}`;
   const blocks = h('div', { class: 'dc-minimap-blocks' });
   const frame = h('div', { class: 'dc-minimap-view' });
@@ -35,8 +35,11 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
     blocks,
     frame,
   );
-  map.style.width = `${size.w}px`;
-  map.style.height = `${size.h}px`;
+  const sizeMap = (): void => {
+    map.style.width = `${plan.w}px`;
+    map.style.height = `${plan.h}px`;
+  };
+  sizeMap();
   const hide = iconBtn({ icon: 'close', label: 'Hide the minimap', size: 'sm', onClick: () => setHidden(true) });
   hide.classList.add('dc-minimap-hide');
   const show = btn({ label: 'Map', variant: 'outline', size: 'xs', icon: 'layers', title: 'Show the minimap', onClick: () => setHidden(false) });
@@ -44,22 +47,26 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
   const root = h('div', { class: 'dc-minimap', 'data-surface': surface }, map, hide, show.el);
   hostEl.append(root);
 
+  /** The user's Hide, kept per surface. */
   let hidden = false;
-  let roomy = surface === 'page';
+  /** Map was pressed on a narrow rail: it stays open for this visit. */
+  let opened = false;
+  const closed = (): boolean => hidden || (plan.startsClosed && !opened);
   /** A wall with nothing on it yet has nothing to find: no map, no Map button (the wall says "+ Screen"). */
   let empty = false;
   let geometry: MapGeometry | null = null;
   let drawnBoards: string | null = null;
 
   const paintShown = (): void => {
-    root.hidden = !roomy || empty;
-    root.dataset.hidden = hidden ? 'true' : 'false';
-    map.hidden = hidden;
-    hide.hidden = hidden;
-    show.el.hidden = !hidden;
+    root.hidden = !plan.available || empty;
+    root.dataset.hidden = closed() ? 'true' : 'false';
+    map.hidden = closed();
+    hide.hidden = closed();
+    show.el.hidden = !closed();
   };
   const setHidden = (next: boolean): void => {
     hidden = next;
+    opened = !next;
     paintShown();
     void host.storage.set(storageKey, next);
     if (!next) {
@@ -71,13 +78,14 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
 
   /** The blocks only when the boards changed (their boxes as a string is cheap next to 580 elements); the view frame always. */
   const paint = (): void => {
-    const nextRoomy = surface === 'page' || wallWidth() >= MINIMAP_RAIL_MIN;
-    if (nextRoomy !== roomy) {
-      roomy = nextRoomy;
+    const next = planNow();
+    if (next.available !== plan.available || next.startsClosed !== plan.startsClosed || next.w !== plan.w) {
+      plan = next;
       drawnBoards = null;
+      sizeMap();
       paintShown();
     }
-    if (!roomy) return;
+    if (!plan.available) return;
     // Checked from the placement (cheap), so a hidden map costs nothing per camera frame.
     const placed = arrange.arrangement()?.placement;
     const nothing = placed === undefined || placed.boards.length + placed.notes.length === 0;
@@ -85,11 +93,11 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
       empty = nothing;
       paintShown();
     }
-    if (hidden || empty) return;
+    if (closed() || empty) return;
     const picture = arrange.map();
     const bounds = unionRect([...picture.boards, ...picture.notes]);
-    geometry = mapGeometry(bounds ?? picture.view, bounds ?? picture.view, size);
-    const key = JSON.stringify([picture.boards, picture.notes.length, picture.notes[0], size]);
+    geometry = mapGeometry(bounds ?? picture.view, bounds ?? picture.view, plan);
+    const key = JSON.stringify([picture.boards, picture.notes.length, picture.notes[0], plan.w]);
     if (key !== drawnBoards) {
       drawnBoards = key;
       const place = (rect: Rect, kind: 'board' | 'note'): HTMLElement => {
@@ -104,15 +112,15 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
     }
     const view = toMap(geometry, picture.view);
     // Kept inside the map so a view far from every board still shows which way it is.
-    const left = Math.min(Math.max(view.x, 0), size.w - 4);
-    const top = Math.min(Math.max(view.y, 0), size.h - 4);
-    const right = Math.max(Math.min(view.x + view.w, size.w), left + 4);
-    const bottom = Math.max(Math.min(view.y + view.h, size.h), top + 4);
+    const left = Math.min(Math.max(view.x, 0), plan.w - 4);
+    const top = Math.min(Math.max(view.y, 0), plan.h - 4);
+    const right = Math.max(Math.min(view.x + view.w, plan.w), left + 4);
+    const bottom = Math.max(Math.min(view.y + view.h, plan.h), top + 4);
     frame.style.transform = `translate(${left}px, ${top}px)`;
     frame.style.width = `${right - left}px`;
     frame.style.height = `${bottom - top}px`;
     // Where the view sits across the map, for a screen reader (the slider's value).
-    const across = Math.round((((left + right) / 2) / size.w) * 100);
+    const across = Math.round((((left + right) / 2) / plan.w) * 100);
     map.setAttribute('aria-valuenow', String(across));
     map.setAttribute('aria-valuetext', `View ${across} percent across`);
   };
@@ -176,9 +184,8 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
     centreAt({ x: view.left - mapBox.left + view.width / 2 + move[0], y: view.top - mapBox.top + view.height / 2 + move[1] });
   });
 
-  // The rail shows it only when it is wide enough: checked on every paint, and a resize of the rail paints.
+  // The rail's width decides its size, or (a phone) whether it shows at all: a resize of the rail paints.
   if (surface === 'panel') window.addEventListener('resize', queue);
-  roomy = surface === 'page' || wallWidth() >= MINIMAP_RAIL_MIN;
 
   paintShown();
   paint();

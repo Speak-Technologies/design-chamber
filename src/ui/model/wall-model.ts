@@ -1,8 +1,9 @@
 // Pure wall geometry the UI adds on top of the guest camera: mapping between screen, world
 // and frame pixels, pin placement and clustering, label room, and focus rules.
 
-import { CAMERA_SCALE_MIN, PAGE_FILL_VIEWPORT_ID, PAGE_LIVE_FRAMES_MAX, RAIL_LIVE_FRAMES_MAX } from '../../shared/limits.ts';
+import { CAMERA_SCALE_MIN, PAGE_FILL_VIEWPORT_ID, PAGE_LIVE_FRAMES_MAX } from '../../shared/limits.ts';
 import type { Comment, Rect, RelPoint, Viewport } from '../../shared/types.ts';
+import { hasFullTools, type FormFactor } from './surface-model.ts';
 
 export type CameraLike = { x: number; y: number; scale: number };
 export type BoardRect = { x: number; y: number; w: number; h: number };
@@ -70,12 +71,11 @@ export const readyTimerMs = (ms: number, recover: boolean, phase: 'request' | 'd
 /** Whether the stall timer of load `mine` gives up on the frame: only the current load, and only while it still loads. */
 export const shouldStall = (mine: number, token: number, state: string): boolean => mine === token && state === 'loading';
 
-/** Live design frames on a phone: as many as the rail (the owner's call, 2026-12-21; it was 2 for memory and battery, documentation/specs/native-extras.md §2.2). */
+/** Live design frames on a phone (the owner's call, 2026-12-21; it was 2 for memory and battery, documentation/specs/native-extras.md §2.2). */
 export const PHONE_LIVE_FRAMES_MAX = 4;
 
-/** How many artboards stay loaded: the page 12, the rail 4, a phone 4 whichever layout it shows. */
-export const liveBudget = (compact: boolean, form: 'phone' | 'tablet' | 'desktop'): number =>
-  form === 'phone' ? PHONE_LIVE_FRAMES_MAX : compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX;
+/** How many artboards stay loaded: 12 in the rail and on the page alike, 4 on a phone. */
+export const liveBudget = (form: FormFactor): number => (hasFullTools(form) ? PAGE_LIVE_FRAMES_MAX : PHONE_LIVE_FRAMES_MAX);
 
 /**
  * Artboards the live-frame budget keeps loaded: those nearest the wall's centre, among the visible ones. Distances count
