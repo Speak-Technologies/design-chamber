@@ -18,7 +18,7 @@ What it reads:
 - `-->|label|`, and `-.->|label|` for a dashed line. `<br>` for a new line in a label.
 - `subgraph id [Title]` to `end`.
 
-What it refuses: sequence, class, state, ER and Gantt diagrams, `style`, `classDef`, `:::`, `click`, and settings at the top. It says which line. R40 to R42 say what to draw instead.
+What it refuses: sequence, class, state, ER and Gantt diagrams, and settings at the top. It says which line. R40 to R42 say what to draw instead. `style`, `classDef`, `:::` and `click` are left out, with a note.
 
 Import a flow once. To change it later edit its items in `board.json`; a second import adds a second copy. Colours come after: give items `"color"`, green for a good end, pink for a failure, gray for "nothing happens".
 
@@ -171,7 +171,7 @@ Uses: whiteboard
 
 They say: a pasted Mermaid block, "put this in my board", "the login sequence as a diagram".
 Make: a whiteboard, by import. Say: "I'll import it, so every box and line can be moved."
-Layout: import it as it is. If a line is refused, take out only that line (`style`, `click`) and say what you left out. A sequence diagram becomes `flowchart TD` with a `subgraph` per party and numbered labels ("1. sends the password"). Mermaid mind maps and Markdown outlines (nested lists) import as mind maps.
+Layout: import it as it is. Styles and clicks are left out: pass the note on. If a line is refused, take out only that line and say what you left out. A sequence diagram becomes `flowchart TD` with a `subgraph` per party and numbered labels ("1. sends the password"). Mermaid mind maps and Markdown outlines (nested lists) import as mind maps.
 They can then: everything a board allows.
 Way out: the board.
 Ask first: a new board or one you have? **A new one.**

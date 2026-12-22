@@ -2,7 +2,7 @@
 
 Same fields as recipes-make.md. Plans, maps and real numbers are not screens, so they are not a canvas. The one exception is R27: a product screen that shows sample numbers is a screen, so it is a canvas.
 
-[whiteboard] Integration flows, architecture, automations, swimlanes, decision trees and database maps are in recipes-flows.md (R19, R36 to R42). A whiteboard has no Export yet: `dc check` saves a picture of each board page in its `.chamber/check/` folder, so offer that when they want one to share.
+[whiteboard] Integration flows, architecture, automations, swimlanes, decision trees and database maps are in recipes-flows.md (R19, R36 to R42). When they want one to share, point them to the board's Export menu: don't make the file yourself.
 
 A dashboard brief has two readings. A dashboard of the user's own numbers is R25 (a page). A design of their app's dashboard screen is R27 (a canvas). If the words don't say which, ask the one question in R27.
 

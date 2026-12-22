@@ -156,7 +156,10 @@ describe('reference/recipes-flows.md: the Mermaid it shows imports', () => {
     const board: BoardFile = { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'Page 1', items: [] }] };
     const ok = (text: string): boolean => importText(text, { board, page: 'pg_main' }).ok;
     for (const text of ['sequenceDiagram\n  A->>B: hi', 'classDiagram\n  A <|-- B', 'stateDiagram-v2\n  [*] --> A', 'erDiagram\n  A ||--o{ B : has', 'gantt\n  title A']) assert.ok(!ok(text), text);
-    for (const line of ['style a fill:#f00', 'classDef red fill:#f00', 'a:::red', 'click a "https://example.com"']) assert.ok(!ok(`flowchart TD\n  a[One] --> b[Two]\n  ${line}`), line);
+    for (const line of ['style a fill:#f00', 'classDef red fill:#f00', 'a:::red', 'click a "https://example.com"']) {
+      const result = importText(`flowchart TD\n  a[One] --> b[Two]\n  ${line}`, { board, page: 'pg_main' });
+      assert.ok(result.ok && result.notes.some((note) => note.startsWith('Left out ')), `${line} is left out, with a note`);
+    }
     assert.ok(!ok('%%{init: {}}%%\nflowchart TD\n  a[One] --> b[Two]'));
     assert.ok(ok('flowchart LR\n  subgraph s [Name]\n    a([Start]) -->|yes| b{Which<br>one?}\n  end\n  b -.->|no| c[(Data)]'));
   });
