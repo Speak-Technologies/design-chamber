@@ -4,9 +4,11 @@
 // new places. One arrange is one `host.commit`, so one Undo step; the slide is only a picture on top of it.
 
 import type { BoardItem, BoardPage } from '../../shared/board/schema.ts';
+import { hiddenIds } from '../../shared/board/visible.ts';
 import { openMenu, type MenuEntry } from '../components/kit.ts';
 import { ARRANGE_ENTRIES, arrangeForKey, arrangePlan, arrangeReason, arrangedSentence, type ArrangeKind } from '../model/board/align.ts';
 import { frameAabb } from '../model/board/geometry.ts';
+import { hiddenMoveOps } from '../model/board/layers.ts';
 import { easeOut } from '../model/board/mindmap/tween.ts';
 import { buildItemTable, type ItemTable, type ViewItem } from '../model/board/view-items.ts';
 import type { ExtraControl } from './chrome/port.ts';
@@ -33,10 +35,12 @@ export const mountArrange = (host: OrganiseHost): OrganisePart => {
     if (snapshot !== null && snapshot.page === page) return snapshot;
     const ids = new Set<string>();
     for (const item of page.items) if (typeof item.id === 'string') ids.add(item.id);
+    const off = hiddenIds(page);
     const items: ViewItem[] = [];
     const raw = new Map<string, BoardItem>();
     page.items.forEach((item, z) => {
-      if (typeof item.id !== 'string' || raw.has(item.id)) return;
+      // A hidden item has no box to arrange: it goes with what holds it (`hiddenMoveOps`).
+      if (typeof item.id !== 'string' || raw.has(item.id) || off.has(item.id)) return;
       raw.set(item.id, item);
       const frame = view.itemFrame(item.id) ?? { x: 0, y: 0, w: 0, h: 0, rotation: 0 };
       const line = item.type === 'connector' || item.type === 'stroke';
@@ -130,7 +134,7 @@ export const mountArrange = (host: OrganiseHost): OrganisePart => {
     }
     stopSlide();
     const before = seen.page;
-    if (!host.commit(plan.ops, plan.label)) return;
+    if (!host.commit([...plan.ops, ...hiddenMoveOps(before, plan.ops)], plan.label)) return;
     const after = view.page();
     if (after !== null && after !== before) startSlide(before, after, plan.moved);
     host.announce(sentence);

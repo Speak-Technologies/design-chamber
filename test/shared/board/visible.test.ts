@@ -15,7 +15,7 @@ import { createRouter } from '../../../src/shared/board/route.ts';
 import { buildScene, frameOf, type Scene, type ScenePrim } from '../../../src/shared/board/scene/build.ts';
 import type { BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
-import { heldCounts, hiddenIds, visibleItems } from '../../../src/shared/board/visible.ts';
+import { heldCounts, hiddenIds, revealIds, visibleItems } from '../../../src/shared/board/visible.ts';
 import { BOARD_TITLE_MAX } from '../../../src/shared/limits.ts';
 import { LOOKS } from './check-rules-fixtures.ts';
 import { board, int, page, parsed, rng } from './helpers.ts';
@@ -202,5 +202,29 @@ describe('the file', () => {
     assert.deepEqual([...hiddenIds(hidden.pages[0] as BoardPage)], ['a']);
     assert.equal(hidden.pages[0]?.items[0]?.layerName, 'Hero');
     assert.equal(serializeBoard(applyOps(hidden, [{ op: 'set', id: 'a', props: { hidden: null, layerName: null } }]).board), serializeBoard(start));
+  });
+});
+
+describe('what to show before a jump', () => {
+  const at = (items: unknown[]) => ({ id: 'p', title: 'P', items }) as never;
+
+  test('every hidden holder and the item itself, outermost first; a hidden section itself is already on view', () => {
+    const page = at([{ id: 's', type: 'section', hidden: true }, { id: 'g', type: 'group', in: 's', hidden: true }, { id: 'a', type: 'sticky', in: 'g', hidden: true }, { id: 'b', type: 'sticky' }]);
+    assert.deepEqual(revealIds(page, 'a'), ['s', 'g', 'a']);
+    assert.deepEqual(revealIds(page, 's'), []);
+    assert.deepEqual(revealIds(page, 'b'), []);
+    assert.deepEqual(revealIds(page, 'gone'), []);
+  });
+
+  test('a line needs what it is attached to, on a topic too; loops end', () => {
+    const page = at([
+      { id: 'a', type: 'sticky', hidden: true },
+      { id: 'm', type: 'mindmap', hidden: true, root: { id: 't1', text: 'r', children: [] } },
+      { id: 'l', type: 'connector', from: { item: 'a' }, to: { item: 't1' } },
+      { id: 'x', type: 'connector', from: { item: 'y' }, to: { item: 'y' } },
+      { id: 'y', type: 'connector', from: { item: 'x' }, to: { item: 'x' } },
+    ]);
+    assert.deepEqual(revealIds(page, 'l'), ['a', 'm']);
+    assert.deepEqual(revealIds(page, 'x'), []);
   });
 });

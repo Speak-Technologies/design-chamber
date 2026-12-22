@@ -176,7 +176,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     page.items.forEach((item, z) => {
       const frame = view.itemFrame(item.id);
       if (frame === undefined) return;
-      out.push({ id: item.id, type: item.type, frame, z, locked: item.lock === true, parent: typeof item.in === 'string' && ids.has(item.in) ? item.in : null, ...(item.type === 'shape' && typeof item.shape === 'string' ? { shape: item.shape } : {}) });
+      out.push({ id: item.id, type: item.type, frame, z, locked: item.lock === true, parent: typeof item.in === 'string' && ids.has(item.in) ? item.in : null, ...(item.type === 'shape' && typeof item.shape === 'string' ? { shape: item.shape } : {}), ...(item.type === 'section' && item.hidden === true ? { collapsed: true } : {}) });
     });
     return out;
   };
@@ -288,7 +288,15 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   };
 
   /** Where a connector's end is drawn now, so an end on a deleted item stays there. */
-  const drawnEnd = (connector: BoardItem, end: 'from' | 'to'): Point | null => view.lineEnds?.(connector.id)?.[end === 'from' ? 0 : 1] ?? null;
+  const drawnEnd = (connector: BoardItem, end: 'from' | 'to'): Point | null => {
+    const drawn = view.lineEnds?.(connector.id)?.[end === 'from' ? 0 : 1];
+    if (drawn !== undefined) return drawn;
+    // A hidden line is not drawn: its end stays in the middle of the item it was on.
+    const held = (connector as Record<string, unknown>)[end];
+    const id = typeof held === 'object' && held !== null && 'item' in held ? held.item : undefined;
+    const frame = typeof id === 'string' ? view.itemFrame(id) : undefined;
+    return frame === undefined ? null : { x: Math.round(frame.x + frame.w / 2), y: Math.round(frame.y + frame.h / 2) };
+  };
 
   const deleteItems = (ids: readonly string[]): void => {
     const page = view.page();

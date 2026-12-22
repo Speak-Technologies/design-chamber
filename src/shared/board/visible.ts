@@ -122,3 +122,50 @@ export const heldCounts = (items: readonly BoardItem[]): ReadonlyMap<BoardId, nu
   }
   return known;
 };
+
+/** What `revealIds` needs of a page, kept while the page is the same object. */
+type Lookup = { byId: ReadonlyMap<BoardId, BoardItem>; holders: ReadonlyMap<BoardId, BoardItem> };
+const lookupOf = new WeakMap<object, Lookup>();
+const lookup = (page: BoardPage): Lookup => {
+  let known = lookupOf.get(page);
+  if (known === undefined) {
+    const items = itemsOf(page.items);
+    const byId = new Map<BoardId, BoardItem>();
+    for (const item of items) if (!byId.has(item.id)) byId.set(item.id, item);
+    // A line may end on a mind map's topic, which is shown by showing its map.
+    for (const item of items) if (item.type === 'mindmap') for (const topic of flattenTopics(own(item, 'root')).list) if (!byId.has(topic.id)) byId.set(topic.id, item);
+    known = { byId, holders: holdersOf(items) };
+    lookupOf.set(page, known);
+  }
+  return known;
+};
+
+/**
+ * What has to stop being hidden before `id` is on the board, outermost first: the sections and groups above it, the item
+ * itself (a hidden section already shows its title) and, for a line, whatever it is attached to.
+ */
+export const revealIds = (page: BoardPage, id: BoardId): BoardId[] => {
+  const { byId, holders } = lookup(page);
+  const out = new Set<BoardId>();
+  const seen = new Set<BoardItem>();
+  const visit = (at: BoardId): void => {
+    const item = byId.get(at);
+    if (item === undefined || seen.has(item)) return;
+    seen.add(item);
+    const above: BoardItem[] = [];
+    const walked = new Set<BoardItem>([item]);
+    for (let holder = holders.get(item.id); holder !== undefined && !walked.has(holder); holder = holders.get(holder.id)) {
+      walked.add(holder);
+      above.push(holder);
+    }
+    for (let n = above.length - 1; n >= 0; n -= 1) if (isHidden(above[n] as BoardItem)) out.add((above[n] as BoardItem).id);
+    if (isHidden(item) && item.type !== 'section') out.add(item.id);
+    if (item.type !== 'connector') return;
+    for (const end of [item.from, item.to]) {
+      const to = isObject(end) ? own(end, 'item') : undefined;
+      if (typeof to === 'string') visit(to);
+    }
+  };
+  visit(id);
+  return [...out];
+};

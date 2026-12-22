@@ -130,8 +130,8 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
     const sel = deps.selection();
     const sf = selectionFrame(table, sel.ids);
     if (!sf) return null;
-    // A frame with a locked item in it shows no handles.
-    return sel.ids.some((id) => table.byId.get(id)?.locked) ? null : sf;
+    // A frame with a locked item in it shows no handles, nor one with a section that is only its title.
+    return sel.ids.some((id) => table.byId.get(id)?.locked === true || table.byId.get(id)?.collapsed === true) ? null : sf;
   };
 
   const startDrag = (press: Press, p: ToolPointer): SelectEffect[] => {

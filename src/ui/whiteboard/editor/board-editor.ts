@@ -12,6 +12,7 @@ import type { KnownArtifactSummary } from '../../../shared/api.ts';
 import { BOARD_ITEMS_MAX } from '../../../shared/limits.ts';
 import { BLANK_TEMPLATE_ID, countFragmentItems, type BoardTemplate } from '../../../shared/board/templates/index.ts';
 import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage, BoardWidgetKind } from '../../../shared/board/schema.ts';
+import { revealIds } from '../../../shared/board/visible.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
 import { freeEndOps } from '../../model/board/tools/item-ops.ts';
@@ -862,10 +863,12 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       }),
     goTo: (target) => {
       if (target.page !== pageId) selectPage(target.page);
-      // A target inside a hidden section: the section is shown first (one undo step), so the jump has something to land on.
-      if (target.reveal !== null) {
-        if (readOnlyIn(doc.state())) say('That item is inside a hidden section. Show the section to see it.', 'info', 'editor-link-hidden');
-        else if (commit([{ op: 'set', id: target.reveal, props: { hidden: false } }], 'Show section')) say('Showed the hidden section that holds it.', 'info', 'editor-link-hidden');
+      // A hidden target: what hides it is shown first (one undo step), so the jump has something to land on.
+      const onPage = pageById(doc.state().board, target.page);
+      if (target.reveal !== null && target.item !== null && onPage !== null) {
+        const ops: BoardOp[] = revealIds(onPage, target.item).map((id) => ({ op: 'set', id, props: { hidden: null } }));
+        if (readOnlyIn(doc.state())) say('That item is hidden, so it is not on the board.', 'info', 'editor-link-hidden');
+        else if (commit(ops, 'Show hidden item')) say('Showed it, so you can see it here.', 'info', 'editor-link-hidden');
       }
       if (target.item === null) view.fit('page');
       else {

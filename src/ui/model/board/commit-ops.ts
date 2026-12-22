@@ -17,8 +17,12 @@ const shiftEnd = (end: BoardConnectorEnd | undefined, dx: number, dy: number): J
   return { ...(end as Record<string, JsonValue>), x: roundUnit(end.x + dx), y: roundUnit(end.y + dy) };
 };
 
-/** The page's sections, the only drop targets (computed once per commit, not per item). */
-export const sectionsOf = (table: ItemTable): string[] => table.order.filter((id) => table.byId.get(id)?.type === 'section');
+/** The page's sections that show what they hold, the only drop targets (computed once per commit, not per item). */
+export const sectionsOf = (table: ItemTable): string[] =>
+  table.order.filter((id) => {
+    const item = table.byId.get(id);
+    return item?.type === 'section' && item.collapsed !== true;
+  });
 
 /** The innermost section (not moving itself) whose box holds `frame`'s centre, or null. */
 export const dropContainer = (table: ItemTable, frame: Frame, moving: ReadonlySet<string>, sections: readonly string[] = sectionsOf(table)): string | null => {
