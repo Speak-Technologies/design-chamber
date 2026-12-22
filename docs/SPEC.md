@@ -158,7 +158,7 @@ SDK 2.7 facts for Phase 1.5 (verified in `node_modules/@openchamber/sdk` 2.7.0; 
 | F30 | `skills` and `opencodePlugin` are listed in OpenChamber's managed OpenCode config while the extension is on; the plugin entry default-exports `{ id, setup }`, imports nothing, registers tools through `ctx.tool.transform`; it reaches only an OpenCode OpenChamber starts, never isolated spaces. | `DOCUMENTATION.md:44,49,263-280`; SDK example `opencode-plugin` README |
 | F31 | Blocks: ≤ 4, description ≤ 120, args from a model (untrusted), `answerBlock` only from a click (≤ 2 000), `setHeight` ≤ 960; frame mounts when the block is finished and on screen. | `dist/manifest.d.ts:778-805`; `dist/contract.d.ts:76-83`; `dist/host.d.ts:59-65`; `API.md:307-309` |
 | F32 | `openSurface('plugin:<panel id>')` shows our rail panel and keeps an open one open (the page still cannot be opened, F11). | `dist/host.d.ts:105-110`; `DOCUMENTATION.md:38` |
-| F33 | OpenCode bundled with OpenChamber is a Bun binary at `<install>/resources/opencode-cli/opencode` (Linux seen; macOS and Windows layouts NOT FOUND — verify); `process.getBuiltinModule` works in it; it can spawn the OpenChamber binary with `ELECTRON_RUN_AS_NODE=1` to run `dist/cli/dc.mjs`. | run 2026-11-10 (opencode 2.2.6, Bun 1.4.4) |
+| F33 | Until late 2026 OpenCode bundled with OpenChamber was a Bun binary at `<install>/resources/opencode-cli/opencode`; now OpenChamber runs `resources/opencode-server/serve.mjs` on its own Electron program, or on Node for `openchamber serve` (Linux seen 2026-12-22; macOS and Windows read in the source only); `process.getBuiltinModule` works in it; it can spawn the OpenChamber binary with `ELECTRON_RUN_AS_NODE=1` to run `dist/cli/dc.mjs`. | run 2026-11-10 (opencode 2.2.6, Bun 1.4.4) |
 | F34 | Sessions run through the Claude Code harness inside OpenChamber get the instructions note, the bundled skill, the chat blocks and the `design_check` tool, which they see as the MCP tool `mcp__openchamber__design_check`. | Live, OpenChamber 2.7.0 on Linux, 2026-11-10 (P15 §12.3 step 3.6); recorded in `documentation/features/agent-discovery.md` |
 | F35 | The host appends a scrollbar script to every served guest HTML; `theme.tokens` gains the `*Text` colours. No 2.5 → 2.7 change breaks the build (`npm run typecheck` passes on 2.7.0). | `DOCUMENTATION.md:40`; `API.md:106-110` |
 | F36 | The host draws a chat block only from a fenced `openui-lang` block whose first line is `root = Stack([...])`; a bare `root = DesignCard("slug")` shows "This block could not be drawn". The SDK docs give no syntax. | Live, 3 of 3 tries, 2026-11-10; `documentation/features/agent-instructions.md` |
@@ -316,7 +316,7 @@ the design's own colours.
   "Full screen: sidebar → Extension pages → Design Chamber".
 - F12/F13: `prompt` targets the selected session and `openSession` closes the page → "send
   comments" to a session that is not selected goes through a service **outbox** delivered by the
-  rail panel after `openSession` (§10.4).
+  rail panel or the Work Status frame after `openSession` (§10.4).
 
 ### 4.7 Settings — service-owned file (ported `settings.ts`), not `host.storage`
 The service must know the root without a frame (watcher, thumbnails). `host.storage` is only for
@@ -992,7 +992,7 @@ Types for every route live in `src/shared/api.ts` (WP0).
 | `POST /designs/:slug/comments/mark-sent` | `{ ids, version\|null }` | `{ comments }` | WP1 |
 | `POST /uploads` | `{ total: number(≤ 2 000 000) }` | `{ uploadId }` (TTL 10 min, ≤ 8 open) | WP1 |
 | `PUT /uploads/:id/:index` | `{ data: string }` (each ≤ 60 000 chars stringified) | `{ received }` | WP1 |
-| `GET /outbox` / `PUT /outbox` / `DELETE /outbox` | PUT `{ sessionId, slug, text, commentIds, version }` | `{ outbox \| null }` (one slot, TTL 10 min, in memory) | WP1 |
+| `GET /outbox` / `PUT /outbox` / `DELETE /outbox` | PUT `{ sessionId, slug, text, commentIds, version }` | `{ outbox \| null }` (one slot, in memory; older than 10 min → composer, not sent) | WP1 |
 | `POST /agent/skill` | — | **Removed in Phase 1.5** (route, `ROUTE_KEYS`, fakes, tests, Settings button); the skill ships in the manifest and `DELETE /agent/skill` below removes an older installed copy (§11.6) | — |
 | `POST /loose/import` | `{ name }`: a loose `.html`/`.htm` file directly in the root | `{ slug, title, originalMovedTo: string\|null }`; 400 `bad-request` for a name that breaks the name rule; 404 `not-found` when it is not a regular file in a fresh listing; 409 `conflict` while the same name is importing; 413 `too-large` over 20 MB (§9.8) | WP1 |
 | `GET /designs/:slug/render?screen=<id>&version=<vid>` | — | `{ key, chunks, bytes, title, missing:string[], blocked:string[], external:string[], warnings }` (builds + caches; 413 `too-large` > 60 MB) | WP2 |
@@ -1691,13 +1691,16 @@ agent finds it without searching; the instructions name it). Input `{ design, sc
 `execute`, built from exported pure functions:
 1. `parseToolInput`: `design` must match `SLUG_PATTERN` (paths refused), screens `SCREEN_ID_PATTERN`,
    ≤ `CHECK_TOOL_SCREENS_MAX`, an array or a comma-separated string.
-2. `installRootOf(process.execPath)`: the part before the last `resources/opencode-cli` segment pair
+2. An OpenCode whose own program is Electron or `node` (`runsOnNode`; how OpenChamber starts it since it
+   stopped shipping `opencode-cli`, and under `openchamber serve`) runs the CLI with that same program;
+   the record must exist but nothing it names is run. Otherwise
+   `installRootOf(process.execPath)`: the part before the last `resources/opencode-cli` segment pair
    (case-folded where the platform folds); `null` when OpenCode is not inside an OpenChamber install.
    `validateRuntime`: record `v === 1`, `execPath` absolute, ≤ `RUNTIME_PATH_MAX`, no control
    character; `realpath(execPath)` a regular file named `openchamber` (folded, `.exe` stripped) and
    strictly inside `realpath(installRoot)`. No record: "Design Chamber hasn't set up its check tool yet.
-   Open the Design Chamber panel once, then try again." Any other failure, including web or server
-   setups: "The design_check tool can't run in this setup. Run the check command from the AGENTS.md
+   Open the Design Chamber panel once, then try again." Any other failure, such as an OpenCode installed
+   on its own: "The design_check tool can't run in this setup. Run the check command from the AGENTS.md
    file in the Designs folder instead."
 3. Spawn `execPath` with `[<package>/dist/cli/dc.mjs, 'check', slug, ...--screen, --static?]`, no shell,
    `childEnv` (a fixed allowlist: PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, TMPDIR,
@@ -2237,17 +2240,22 @@ the project from `design.projectDirectory` (matched via `listProjects`) or the c
 1. If `ready.session?.id === design.sessionId`: `prompt({text, send:true})`; busy →
    `compose({ text, mode:"append" })` (never replaces the user's draft) + toast "The agent is
    busy, so your revision is waiting in the composer."
-2. Else if `design.sessionId`: `PUT /outbox {…}`; `openSurface('plugin:design-chamber')` (ignore
-   failure); `openSession(design.sessionId)` (closes the page, F12). The rail panel, on
-   `onSession` where `session.id === outbox.sessionId`, takes the outbox (`DELETE /outbox` first,
-   exactly-once), then step 1. A rail mounted later delivers an outbox < 10 min old. On
-   `NO_SESSION` the outbox is taken back and step 3 runs.
+2. Else if `design.sessionId` (`sendThroughOutbox`, shared with a system's chat): `PUT /outbox {…}`;
+   `openSurface('plugin:design-chamber')` (ignore failure); a toast that says the linked chat is opening
+   and to open Design Chamber there if the message does not show up; `openSession(design.sessionId)`
+   (closes the page, F12). The host keeps the rail open or closed per folder, so the rail may be closed in
+   the linked chat. The rail panel and the Work Status frame both watch: on `onSession` where
+   `session.id === outbox.sessionId` and the frame is still in that chat, one takes the outbox
+   (`DELETE /outbox` first, exactly-once), then step 1. Taken more than 10 min later it goes into the
+   composer with a toast. If the chat refuses it, or a newer message replaces it, a lasting toast offers a
+   copy of the text. On `NO_SESSION` the outbox is taken back and step 3 runs; any other refusal takes it
+   back too and rejects.
 3. No/gone session: `startSession({ ...chip, text, navigation:"open" })` → `PATCH sessionId`.
 On `sent === "sent"` (or composed): `POST comments/mark-sent {ids, version: latest n}`. Once the chat
 has the revision, mark-sent is retried once and a persistent failure is **never** thrown (a
 rejection would invite a duplicate send): the result is still `sent` with `markFailed:true`, and the
 drawer/rail says "Sent — but the comments could not be marked as sent. Resolve them by hand…".
-Through the outbox, the rail marks them when it delivers.
+Through the outbox, the frame that delivers marks them.
 
 **One pin** ("Send this" in the thread popover, a send icon on each open drawer row) goes through
 the same flow with one id. `src/ui/components/send-comments.ts` is the one door for every send

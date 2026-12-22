@@ -31,15 +31,17 @@ session). The chat shows each call as a card titled "Design check · <design>".
 - **The runtime record.** The service writes `runtime.json` next to `settings.json`
   (Linux `~/.config/design-chamber/`, macOS `~/Library/Application Support/Design Chamber/`,
   Windows `%APPDATA%\Design Chamber\`) when it starts, and rewrites it only when the runtime path or
-  the version changed: `{ v, execPath, electron, version, updated }`, no secret. The plugin trusts
-  it only as far as it can check it: the program must be named `openchamber` (any case, `.exe`
+  the version changed: `{ v, execPath, electron, version, updated }`, no secret. Current OpenChamber
+  starts OpenCode on its own program (the desktop app) or on Node (`openchamber serve`); the plugin then
+  runs the check with that same program and runs nothing the record names. With an older OpenChamber
+  that ships OpenCode as a separate program, the plugin trusts the record only as far as it can check it: the program must be named `openchamber` (any case, `.exe`
   allowed), be a real file once links are followed, and sit inside the OpenChamber install that runs
   this OpenCode (found from OpenCode's own path, `<install>/resources/opencode-cli/opencode`).
   Anything else, such as a record edited to point at `/tmp/x/node`, is refused and nothing runs.
 - **When it says no.** No `runtime.json` yet (the service has never run on this computer): "Design
   Chamber hasn't set up its check tool yet. Open the Design Chamber panel once, then try again." A
-  record that does not check out, or an OpenCode that is not inside an OpenChamber install (one
-  installed on its own, `openchamber serve` on a system Node): "The design_check tool can't run in
+  record that does not check out, or an OpenCode that OpenChamber did not start (one installed on its
+  own): "The design_check tool can't run in
   this setup. Run the check command from the AGENTS.md file in the Designs folder instead." Neither
   names a path.
 - **Where it does not reach.** Only the OpenCode that OpenChamber starts loads the plugin. An
@@ -48,8 +50,9 @@ session). The chat shows each call as a card titled "Design check · <design>".
   OpenChamber never get it. All of them use the command below, which keeps working unchanged.
   Sessions run through the Claude Code harness inside OpenChamber do get the tool, as
   `mcp__openchamber__design_check` (checked live on 2026-11-10).
-- **Verified.** On Linux with OpenChamber in `/opt/OpenChamber`, the built plugin, loaded by
-  OpenCode's own runtime, rendered a design through `/opt/OpenChamber/openchamber`. The macOS
+- **Verified.** On Linux with OpenChamber in `/opt/OpenChamber`, the built plugin, run by
+  `/opt/OpenChamber/openchamber` itself, listed the designs and rendered one (2026-12-22). A test
+  runs the built tool on Node for real (`test/plugin/built-plugin.test.ts`). Older installs: The macOS
   (`OpenChamber.app/Contents/Resources/opencode-cli/opencode`) and Windows
   (`OpenChamber\resources\opencode-cli\opencode.exe`) layouts are covered by tests but not yet seen on
   a real machine; if they differ, the tool refuses and the agent falls back to the command.

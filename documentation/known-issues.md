@@ -269,3 +269,11 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 
 ### KI-550: A design linked to the wrong chat before 0.10.3 stays linked to it
 🟣 Minor · `src/guest/flows.ts:142` · A design linked to the wrong chat before 0.10.3 stays linked to it: 0.10.3 stops a chip on another project's chat from taking over a design but does not repair wrong links. Comments keep going to that chat until it is deleted. The right chat can't be told from the files. Fix prompt: add a 'Use another chat' action to a design's menu that sets `sessionId` to null through `PATCH /designs/:slug`, so the next comment starts a new linked chat; add a flow test and run the gates.
+
+### KI-551: The design tools can't find their setup file when OpenCode's config folder was moved
+🔵 FYI · found 2026-12-22 (hands-on test of 0.10.3) · `src/plugin/run-cli.ts` (`runtimeRecordFile`), `src/shared/app-data.ts` · owner: backend-developer
+**What:** on Linux with `XDG_CONFIG_HOME` set for OpenChamber itself, the service can write `runtime.json` under that folder while the plugin always reads `~/.config/design-chamber/`, so `design_check`, `design_list` and `design_read` answer "Design Chamber hasn't set up its check tool yet", and opening the panel does not help.
+**Who:** the chat agent of a Linux user with a custom `XDG_CONFIG_HOME` · **Seen:** visible in the chat · **Happens:** every tool call in that setup · rare · **Effect:** the agent has to use the check command from the Designs folder's AGENTS.md
+**Why not fixed now:** the plugin leaves the variable out on purpose (OpenCode's own environment may differ from the service's), so this needs both sides to agree on one folder
+**Fix prompt:**
+> In Design Chamber, make the service and the OpenCode plugin agree on the app-data folder on Linux. In `src/plugin/run-cli.ts`, when `~/.config/design-chamber/runtime.json` is missing and `XDG_CONFIG_HOME` is an absolute path, read `<XDG_CONFIG_HOME>/design-chamber/runtime.json`, and pass `XDG_CONFIG_HOME` to the child only in that case so `dc` reads the same settings. Failing tests first in `test/plugin/check-tool.test.ts`, then run all four gates.
