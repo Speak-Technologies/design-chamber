@@ -1,6 +1,7 @@
 // AD-C8: "Whole wall export draws the target's thumbnail." The export's input must carry the card, or the picture has a blank hole.
 import assert from 'node:assert/strict';
-import { symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
@@ -137,6 +138,30 @@ test('no thumbnail, or a file that is not one, leaves the title alone', async (t
   });
   for (const [n, title] of [[1, 'No picture'], [2, 'Too big'], [3, 'Not a picture'], [4, 'A link']] as const) assert.match(cardHtml(got.html, n), new RegExp(`<b>${title}</b>$`));
   assert.equal([...got.resources.keys()].length, 1, 'only the board’s own picture');
+});
+
+test('a design folder that links out of the designs folder shows nothing of what is there', { skip: process.platform === 'win32' }, async (t) => {
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'dc-outside-'));
+  t.after(() => rm(outside, { recursive: true, force: true }));
+  await mkdir(path.join(outside, 'secret'));
+  await writeFile(path.join(outside, 'secret', 'design.json'), JSON.stringify(page('Outside title')['design.json']));
+  await writeFile(path.join(outside, 'secret', '.thumb.png'), THUMB);
+  const got = await exportWall(t, ['away'], (tmp) => symlink(path.join(outside, 'secret'), path.join(tmp.root, 'away')));
+  assert.ok(!got.html.includes('Outside title'), cardHtml(got.html, 1));
+  assert.equal(got.resources.size, 1, 'only the board’s own picture');
+});
+
+test('a thumbnail past the byte cap is left out, and 50 different targets keep their own pictures', async (t) => {
+  const targets = ['big', ...Array.from({ length: 49 }, (_, n) => `t${n}`)];
+  const got = await exportWall(t, targets, async (tmp) => {
+    await withThumb(tmp, 'big', 'Big', Buffer.concat([THUMB, Buffer.alloc(4 * 1024 * 1024)]));
+    for (let n = 0; n < 49; n += 1) await withThumb(tmp, `t${n}`, `Card ${n}`, solidPng(320, 200, [n, 0, 0]));
+  });
+  assert.match(cardHtml(got.html, 1), /<b>Big<\/b>$/);
+  for (let n = 0; n < 49; n += 1) {
+    const src = /<img src="([^"]+)"/.exec(cardHtml(got.html, n + 2))?.[1] ?? '';
+    assert.deepEqual(got.resources.get(src)?.body, solidPng(320, 200, [n, 0, 0]), `card ${n}`);
+  }
 });
 
 test('the check picture names each card’s target over the boards', () => {

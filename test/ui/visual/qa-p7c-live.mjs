@@ -52,7 +52,7 @@ const attempt = async (name, fn) => { try { const v = await fn(); out[name] = 'R
   }
   localStorage.setItem('k', 'v');
 })();
-addEventListener('message', (e) => { if (e.data === 'qa-focus') { window.focus(); document.getElementById('i').focus(); parent.postMessage({ qa: 'focused', has: document.hasFocus() }, '*'); } });
+addEventListener('message', (e) => { if (e.data === 'qa-field') { const i = document.getElementById('i'); parent.postMessage({ qa: 'field', active: document.activeElement?.id ?? '', value: i.value }, '*'); } if (e.data === 'qa-focus') { window.focus(); document.getElementById('i').focus(); parent.postMessage({ qa: 'focused', has: document.hasFocus() }, '*'); } });
 </script></body></html>`;
 
 const link = (id, target, x, y, extra = {}) => ({ id, kind: 'link', wall: 'main', x, y, w: 1280, h: 800, target, ...extra });

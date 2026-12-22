@@ -118,6 +118,26 @@ export const run = async (h) => {
     };
     check(await keyed('.dc-board', 'a board'), 'play: + zooms the wall after a press in a board');
     check(await keyed(`${of('link-1')} iframe.dc-frame`, 'a card'), 'play: + zooms the wall after a press in a card (KI-455)');
+    // Typing in a card's own field is the page's: neither the zoom keys nor Fit reach the wall.
+    await k.fit();
+    const frame = await p.rect(`${of('link-1')} iframe.dc-frame`);
+    const at = await k.zoom();
+    // Where the field sits in a page 1280 wide (beside the 150 px tall frame).
+    const scale = frame.w / 1280;
+    await p.clickAt(frame.x + 60 * scale, frame.y + 157 * scale);
+    await p.settle(200);
+    for (const key of ['+', '-', '0', '+']) {
+      await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key, unmodifiedText: key });
+      await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+    }
+    await p.settle(400);
+    await p.guest(`doc.querySelector(${q(`${of('link-1')} iframe.dc-frame`)}).contentWindow.postMessage('qa-field', '*'); return true`);
+    await p.settle(200);
+    const field = (await k.said('field')).at(-1);
+    const now = await k.zoom();
+    console.log(`  typed in a card: ${JSON.stringify(field)}; ${at} -> ${now}`);
+    check(field?.active === 'i' && field.value === '+-0+', 'play: what is typed in a card lands in its field');
+    check(now === at, 'play: and leaves the wall alone');
     await p.close();
   }
 
