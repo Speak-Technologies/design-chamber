@@ -32,10 +32,14 @@ settings folder make a written or copied decision worthless:
 | Change the query, address, a parameter or its default | The text no longer matches the approval |
 | Put an older, correctly signed `live.json` back | Its number is lower than the page's in `data-approvals.json`, so its approvals, held rows and "refresh on open" don't count. Its rows, history and cache ages do |
 
-**The counter.** `data-approvals.json` holds one number per page folder name. Declining, removing or replacing an approval,
-changing or discarding held rows, and turning off refresh on open raise it **before** `live.json` is written. If Design Chamber
-stops between the two writes, the page's sources ask again. A missing or damaged counter also asks again, for every page.
-The next number then starts from the clock, above any used before.
+**The counter.** `data-approvals.json` holds one number per page folder name. Every change to the page's approvals, its held
+rows or refresh on open raises it **before** `live.json` is written, so no two sets of approvals share a number. The file
+on disk is never taken as proof that there was nothing to take back: if it is missing, damaged or not the latest one when
+you click, the number is raised and a new file written even when the click itself changes nothing. Putting the hidden file
+back then restores nothing; approvals that were only in it ask again. If another window or service raised the number at the
+same moment, the click is refused with "try again". If Design Chamber stops between the two writes, the page's sources ask
+again. A missing or damaged counter also asks again, for every page. The next number then starts from the clock, above any
+used before.
 
 **The honest limit.** The agent runs as you, so one that sets out to can read and write both files in the settings folder.
 This stops a careless or misled agent. It is not a wall against a hostile program.

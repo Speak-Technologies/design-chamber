@@ -253,9 +253,14 @@ test('approval counter: full, the pages longest unused make room; the page being
   await writeFile(file, JSON.stringify({ version: 1, pages }));
   assert.ok((await stat(file)).size < 1024 * 1024);
   const names = ['a', 'b', 'c'].map((letter) => letter.repeat(63));
-  for (let n = 0; n < 120; n += 1) await raiseApprovalCounter(file, `${names[n % 3]}${n}`.slice(-63), 0, 100_000);
+  for (let n = 0; n < 120; n += 1) await raiseApprovalCounter(file, `${names[n % 3]}${n}`.slice(-63), 0, 100_000, null);
   assert.ok((await stat(file)).size <= 1024 * 1024);
   assert.equal(await readApprovalCounter(file, `page-${'0'.repeat(55)}`), null);
   assert.equal(await readApprovalCounter(file, `page-${String(15_299).padStart(55, '0')}`), 15_300);
   assert.equal(await readApprovalCounter(file, `${names[2]}119`.slice(-63)), 100_001);
+  // A number another service has moved since it was read is never raised.
+  const mine = `${names[2]}119`.slice(-63);
+  for (const seen of [null, 100_000]) await assert.rejects(raiseApprovalCounter(file, mine, 0, 200_000, seen), /try again/);
+  assert.equal(await readApprovalCounter(file, mine), 100_001);
+  assert.equal(await raiseApprovalCounter(file, mine, 0, 200_000, 100_001), 200_001);
 });

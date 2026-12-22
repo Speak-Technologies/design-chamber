@@ -1,6 +1,6 @@
 // The approval counter (documentation/specs/phase-5-data-plan.md §5.2): `data-approvals.json` beside the data key, one
-// number per page folder name. Taking an approval back raises the page's number here BEFORE live.json is written with
-// the same one, so an older, correctly signed live.json put back holds a lower number and its approvals don't count
+// number per page folder name. Every change to what live.json grants raises the page's number here BEFORE live.json is
+// written with the same one, so an older, correctly signed live.json put back holds a lower number and its approvals don't count
 // (`readLive`). `updateLive` in live.ts is the only writer.
 //
 // Losing a number is always safe, never quiet approval: a page with none asks again, and the next number starts from the
@@ -66,7 +66,7 @@ const pagesText = (pages: ReadonlyMap<string, number>, keep: string): string => 
 /** Raises run one after another here; another process is met by the compare in `replaceFileIfHashUnchanged`. */
 let last: Promise<unknown> = Promise.resolve();
 
-const raise = async (file: string, slug: string, above: number, now: number): Promise<number> => {
+const raise = async (file: string, slug: string, above: number, now: number, seen: number | null): Promise<number> => {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const { kind, pages, sha } = await readPages(file);
     if (kind === 'not-ours') throw new ApprovalCounterError("its approvals file isn't one Design Chamber made");
@@ -75,6 +75,7 @@ const raise = async (file: string, slug: string, above: number, now: number): Pr
       await rm(file, { force: true });
       continue;
     }
+    if ((pages.get(slug) ?? null) !== seen) throw new ApprovalCounterError('another window changed this page just now, so try again');
     const seq = Math.max(pages.get(slug) ?? 0, above, Math.floor(now)) + 1;
     pages.set(slug, seq);
     if ((await replaceFileIfHashUnchanged(file, sha, Buffer.from(pagesText(pages, slug)))) !== 'replaced') continue;
@@ -91,9 +92,13 @@ const raise = async (file: string, slug: string, above: number, now: number): Pr
   throw new ApprovalCounterError('its approvals file is in use');
 };
 
-/** Gives the page a number higher than its own, than `above` and than any handed out before the file was lost. */
-export const raiseApprovalCounter = (file: string, slug: string, above: number, now: number): Promise<number> => {
-  const run = last.then(() => raise(file, slug, above, now));
+/**
+ * Gives the page a number higher than its own, than `above` and than any handed out before the file was lost. Refused
+ * when the page's number is no longer `seen`, the one the caller read before live.json: it would sign what another
+ * service has taken back since.
+ */
+export const raiseApprovalCounter = (file: string, slug: string, above: number, now: number, seen: number | null): Promise<number> => {
+  const run = last.then(() => raise(file, slug, above, now, seen));
   last = run.catch(() => undefined);
   return run;
 };

@@ -61,6 +61,8 @@ const viewOf = (dataset: LiveDataset, live: LiveRecord): ApprovalView => {
     tool: source.kind === 'agent' ? source.tool : null,
     language: source.kind === 'agent' ? source.language : null,
     text: wordsOf(source),
+    format: source.kind === 'web' ? source.format : null,
+    jsonPath: source.kind === 'web' ? (source.jsonPath ?? null) : null,
     hash,
     params: source.params ?? [],
     expectedColumns: dataset.columns.map((column) => column.name),

@@ -294,6 +294,12 @@ test('the sheet shows what would run, read out of the approved text: the query, 
   assert.equal(rates?.text, 'https://reports.example.com/rates.csv?since={since}');
   // The address asks for a parameter the source doesn't list.
   assert.match(rates?.refused ?? '', /parameter/);
+  // A web address's format and place in the file are approved too, so the sheet gets both.
+  assert.deepEqual([orders?.format, orders?.jsonPath, rates?.format, rates?.jsonPath], [null, null, 'csv', null]);
+  const json = webSet('https://reports.example.com/rates.json');
+  await rig.tmp.write(`${SLUG}/data.json`, definition({ ...json, source: { ...json.source, format: 'json', jsonPath: 'data.rows' } }));
+  const [nested] = await list(rig);
+  assert.deepEqual([nested?.format, nested?.jsonPath], ['json', 'data.rows']);
 });
 
 test('an address that carries a key, a private one or our own can\'t be approved; one on this computer needs its confirm', async (t) => {

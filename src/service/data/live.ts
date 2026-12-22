@@ -10,8 +10,8 @@
 //
 // The MAC can't tell an older record from the latest one, so a verified record also carries the page's approval counter
 // (`approval-counter.ts`). One with a lower number, or a page with no number, keeps its rows, history and cache ages, and
-// its approvals, held rows and refresh on open don't count. `updateLive` is the one way to write the file: it finds by
-// itself what a change takes back, and then raises the counter before it writes, so no caller can forget to.
+// its approvals, held rows and refresh on open don't count. `updateLive` is the one way to write the file: it raises
+// the counter by itself, before it writes, whenever a change touches any of those, so no caller can forget to.
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
@@ -290,15 +290,9 @@ const liveText = (slug: string, key: Uint8Array, before: LiveRead, live: LiveRec
 /** About what `live` takes on disk, for a caller that can make room. */
 export const liveBytes = (live: LiveRecord): number => Buffer.byteLength(JSON.stringify(live, null, 2));
 
-/**
- * Whether a change takes back something an older copy of the file would still grant: an approval or held rows that are
- * gone or different, a new decline, refresh on open turned off.
- */
-const takesBack = (before: LiveRecord, next: LiveRecord): boolean =>
-  (before.settings.refreshOnOpen && !next.settings.refreshOnOpen) ||
-  Object.entries(before.approvals).some(([id, one]) => !sameJson(one, next.approvals[id])) ||
-  Object.entries(next.approvals).some(([id, one]) => one.decision === 'declined' && before.approvals[id] === undefined) ||
-  Object.entries(before.held).some(([id, one]) => !sameJson(one, next.held[id]));
+/** Whether a change touches what the file grants. Each such change gets its own number: no two sets ever share one. */
+const changesGrants = (before: LiveRecord, next: LiveRecord): boolean =>
+  before.settings.refreshOnOpen !== next.settings.refreshOnOpen || !sameJson(before.approvals, next.approvals) || !sameJson(before.held, next.held);
 
 export type LiveDeps = { keyFile: string; now: () => number; log: Logger };
 
@@ -307,6 +301,10 @@ const copyOf = <T>(entries: Readonly<Record<string, T>>): Record<string, T> => O
 /**
  * Changes live.json; the caller holds the page's lock. `change` edits the draft it is given, which holds only what counts,
  * and answers false when there is nothing to save. `what` names it in a refusal: "couldn't save your approval".
+ *
+ * The file on disk is never proof that there was nothing to take back: the agent can move it aside, damage it or swap in
+ * an older one, and put it back later. So when it isn't the latest one signed, the counter is raised and the file written
+ * whatever `change` answers.
  *
  * Every refusal that can be known comes before the counter is raised. Then the counter, then the file: a stop in
  * between leaves a file with a lower number, which asks again. Answers whether anything was written.
@@ -338,7 +336,9 @@ export const updateLive = async (deps: LiveDeps, slug: string, dir: string, what
     held: copyOf(live.held),
     history: [...live.history],
   };
-  if (!change(draft)) return false;
+  // Read before the file, so another service's write in between also lands here, and `raiseApprovalCounter` refuses it.
+  const stale = counter !== null && (before.state !== 'ok' || live.seq !== counter);
+  if (!change(draft) && !stale) return false;
   // Made only now, so a change that is refused or changes nothing leaves no file behind.
   const key = existing ?? (await attempt('data.key-unavailable', () => ensureDataKey(deps.keyFile)));
   draft.history = draft.history.slice(0, DATA_HISTORY_MAX);
@@ -347,11 +347,10 @@ export const updateLive = async (deps: LiveDeps, slug: string, dir: string, what
     throw new ApiError('invalid', `Design Chamber couldn't save your ${what}: this page's queries and choices are too long to keep together. Ask the agent to shorten them.`);
   }
   const target = await liveTarget(dir);
-  const counts = draft.settings.refreshOnOpen || Object.keys(draft.approvals).length > 0 || Object.keys(draft.held).length > 0;
   draft.seq =
-    takesBack(live, draft) || (counts && counter === null)
-      ? await attempt('data.counter-unavailable', () => raiseApprovalCounter(file, slug, live.seq, deps.now()))
-      : Math.max(counter ?? 0, live.seq);
+    stale || changesGrants(live, draft)
+      ? await attempt('data.counter-unavailable', () => raiseApprovalCounter(file, slug, live.seq, deps.now(), counter))
+      : live.seq;
   await writeFileAtomic(target, liveText(slug, key, before, draft), { createDirs: false });
   return true;
 };
