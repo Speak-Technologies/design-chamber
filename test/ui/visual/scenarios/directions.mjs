@@ -5,6 +5,9 @@
 // (a button on the page, the ⋯ menu's entry on the rail), C's Keep off with its reason, Try 3 directions off with
 // its reason, Show at (another size, kept), a Keep that is refused (the words, the wall refreshed), Keep B with its
 // notice and Undo, Keep the current one, an old version on show (no Keep, the layout stays), and two and four directions.
+// A phone (390 px, a finger) has one more: at the zooms where the header only just fits under the board above (17 and 19.5 %)
+// and from 20.5 to 22 %, no part of it lies over a board, the ⋯'s reach takes no taps meant for the board above, and a tap on
+// the ⋯ opens its menu, also where the reach is trimmed.
 // DC_DIRECTIONS_ONLY=<tag regex> limits the variants while iterating.
 
 const VARIANTS = [
@@ -19,9 +22,97 @@ const VARIANTS = [
 const SLUG = 'coffee-subscription';
 const MENU = '.dc-popup[role="menu"]';
 
+/** A finger on a narrow screen: the header of the row under a row with a phone board (the touch label rules once lifted it). */
+const touchHead = async ({ openPage, check, checkSoon, listReady, thumbsReady, wallReady }, surface, theme) => {
+  const tag = `touch-390-${surface}-${theme}-directions`;
+  const device = { formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 };
+  const p = await openPage({ width: 390, height: 844, surface, theme, device, label: tag });
+  console.log(tag);
+  await listReady(p);
+  await thumbsReady(p);
+  await p.click(`.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+  await wallReady(p, 1);
+  await p.settle(500);
+  await p.guest(`win.__dcFake.addDirections(${JSON.stringify(SLUG)}, 'pricing', 3, 2)`);
+  await checkSoon(() => p.guest(`return doc.querySelectorAll('.dc-direction-head').length === 1`), `${tag}: the directions row is on the wall`);
+  await p.waitFor('return (doc.querySelector(".dc-build")?.dataset.phase ?? "hidden") === "hidden"', 'the build strip to clear', 15000).catch(() => undefined);
+  await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="Fit"], .dc-toolbar .oc-sdk-btn[aria-label="Fit"]').catch(() => undefined);
+  await p.settle(500);
+
+  const scaleNow = () => p.guest(`return doc.querySelector('.dc-board[data-board="home@laptop"]').getBoundingClientRect().width / 1280`);
+  /** Zoom to `wanted` about the row's first board, then pan that board to a third of the way down the wall. */
+  const zoomTo = async (wanted) => {
+    const at = await p.guest(`
+      const w = doc.querySelector('.dc-wall').getBoundingClientRect();
+      const r = doc.querySelector('.dc-board[data-board="pricing@laptop"]').getBoundingClientRect();
+      return { x: Math.min(w.right - 40, Math.max(w.left + 40, r.left)), y: Math.min(w.bottom - 80, Math.max(w.top + 80, r.top)) }`);
+    await p.wheel(at.x, at.y, 0, -Math.log(wanted / (await scaleNow())) / 0.005, { ctrl: true });
+    await p.settle(400);
+    const off = await p.guest(`
+      const w = doc.querySelector('.dc-wall').getBoundingClientRect();
+      const r = doc.querySelector('.dc-board[data-board="pricing@laptop"]').getBoundingClientRect();
+      return { x: w.left + w.width / 2, y: w.top + w.height / 2, dx: r.left - (w.left + 16), dy: r.top - (w.top + w.height / 2) }`);
+    await p.wheel(off.x, off.y, off.dx, off.dy);
+    await p.settle(500);
+  };
+  /** What of the header lies over a board, and which points of the boards above it answer to the header. */
+  const look = () =>
+    p.guest(`
+      const head = doc.querySelector('.dc-direction-head');
+      if (!head || head.hidden) return null;
+      const boards = [...doc.querySelectorAll('.dc-board')].filter((n) => n.getClientRects().length).map((n) => [n.dataset.board, n.getBoundingClientRect()]);
+      // A box cut by clip-path (the ⋯'s trimmed reach) counts from where it is cut.
+      const boxOf = (n) => { const r = n.getBoundingClientRect(); const cut = parseFloat(/inset\\(([\\d.]+)px/.exec(n.style.clipPath)?.[1] ?? '0'); const hidden = cut > 0 && n.classList.contains('dc-label-menu'); return { left: r.left, right: r.right, top: r.top + (hidden ? cut : 0), bottom: r.bottom }; };
+      const trimmed = head.querySelector('.dc-label-menu');
+      const parts = [head, ...head.querySelectorAll('*')].filter((n) => n.getClientRects().length && !(n !== trimmed && trimmed.contains(n))).map((n) => [n.getAttribute('class') || n.tagName.toLowerCase(), boxOf(n)]);
+      const over = [];
+      for (const [part, a] of parts) for (const [id, b] of boards) {
+        const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (x > 0.5 && y > 0.5) over.push(part.split(' ')[0] + ' over ' + id + ' by ' + y.toFixed(1) + ' px');
+      }
+      const h = head.getBoundingClientRect();
+      const taken = new Set();
+      for (const [id, b] of boards) {
+        if (b.bottom > h.bottom) continue; // only the boards above the header
+        for (let x = Math.max(b.left + 1, 1); x < Math.min(b.right, win.innerWidth); x += 6) for (let y = b.bottom - 30; y < b.bottom; y += 3) {
+          if (doc.elementFromPoint(x, y)?.closest('.dc-direction-head')) taken.add(id);
+        }
+      }
+      const above = boards.filter(([, b]) => b.bottom <= h.bottom).map(([id, b]) => [id, h.top - b.bottom]);
+      return { over, taken: [...taken], clear: above.length ? Math.min(...above.map(([, gap]) => gap)) : null };`);
+
+  // The ⋯ by finger, on its line.
+  const tapDots = async (at) => {
+    const menu = await p.guest(`const n = doc.querySelector('.dc-direction-head .dc-label-menu'); const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 11 }`);
+    await p.tap(menu.x, menu.y);
+    await checkSoon(() => p.guest(`return !!doc.querySelector(${JSON.stringify(MENU)})`), `${at}: a tap on the header's ⋯ opens its menu`);
+    await p.shot(`${tag}-menu`);
+    await p.key('Escape');
+    await p.waitFor(`return !doc.querySelector(${JSON.stringify(MENU)})`, 'the menu to close');
+  };
+  for (const wanted of [0.17, 0.195, 0.205, 0.21, 0.215, 0.22]) {
+    await zoomTo(wanted);
+    const at = `${tag}: at ${((await scaleNow()) * 100).toFixed(1)} %`;
+    const seen = await look();
+    check(seen !== null, `${at}: the header is on the wall`);
+    if (seen === null) continue;
+    console.log(`  ${at} header ${seen.clear?.toFixed(1)} px under the board above`);
+    await p.shot(`${tag}-${Math.round(wanted * 1000)}`);
+    check(seen.over.length === 0, `${at}: no part of the header lies over a board (${seen.over.join('; ') || 'none'})`);
+    check(seen.taken.length === 0, `${at}: the boards above keep their own taps (${seen.taken.join(', ') || 'none taken'})`);
+    if (wanted === 0.17 || wanted === 0.22) await tapDots(at);
+  }
+  await p.close();
+};
+
 export const run = async (helpers) => {
   const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep } = helpers;
   const only = process.env.DC_DIRECTIONS_ONLY ? new RegExp(process.env.DC_DIRECTIONS_ONLY) : null;
+
+  for (const [surface, theme] of [['panel', 'dark'], ['panel', 'light'], ['page', 'dark']]) {
+    if (!only || only.test(`touch-390-${surface}-${theme}-directions`)) await touchHead(helpers, surface, theme);
+  }
 
   for (const [kind, width, theme] of VARIANTS) {
     const tag = `${kind}-${width}-${theme}-directions`;

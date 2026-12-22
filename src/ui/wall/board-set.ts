@@ -481,6 +481,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     // left/top, not a transform: the select's popup opens inside the header, and a transformed ancestor would become its fixed-position origin.
     head.root.style.left = `${x}px`;
     head.root.style.top = `${y}px`;
+    // On a finger the ⋯'s target reaches above its line (sizes.css). Only as far as the free room, so a tap on the board above
+    // stays the board's.
+    const cut = Math.ceil(-head.menu.offsetTop - (room - head.root.offsetHeight));
+    head.menu.style.clipPath = cut > 0 ? `inset(${cut}px 0 0)` : '';
   };
 
   /** The chevrons of every flow: centred in each gap between steps, on the frames' middle, hidden where the gap is too small on screen. */
