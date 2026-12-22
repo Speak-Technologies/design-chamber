@@ -2450,3 +2450,27 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the effect is not confirmed, and reading pictures inside an SVG needs its own rules (nested SVGs, encodings, which types to allow)
 **Fix prompt:**
 > In Design Chamber, first find out whether this is real: make an SVG with an `<image>` whose `data:` URL is the GIF from `test/ui/board/media-size.test.ts` (a 1x1 screen with a 65,535 px frame), show it on a scratch board in Chrome and measure the memory of the tab against the same SVG with a sound GIF. Try `href`, `xlink:href` and a CSS `url()`. If Chrome does not decode it at full size, delete this entry and say so. If it does, have the architect choose between refusing an SVG with such a picture and judging each embedded picture with the same limits as a file on its own (`sniffMedia` in `src/shared/board/media-sniff.ts`), for the upload, the board check and the guest's `isDecodablePicture` alike. Failing tests first in `test/shared/board/`, then run all four gates.
+
+### KI-570: A connector's end can only be moved by dragging
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/tools/connect-handles.ts` (`endDrag`) · owner: ui-ux-developer
+**What:** a selected connector's end handles move an end by drag only. There is no click or keyboard way to move one end to another item.
+**Who:** end user who can't drag, or works by keyboard · **Effect:** they delete the line and make a new one with Connect to…
+**Why not fixed now:** it needs a pick mode of its own, like Connect to…, which did not fit the time.
+**Fix prompt:**
+> In Design Chamber's whiteboard, add "Move start…" and "Move end…" to a selected connector's toolbar. Each starts the same pick mode as Connect to… (`src/ui/whiteboard/tools/connect-pick.ts`), with its banner, keys and outline, and sets only that end in one undo step. Failing model tests first, then check it in the visual harness in light and dark at 320 px and the page.
+
+### KI-571: A thick line with two arrowheads is crowded between items that are very close
+🟣 Minor · found 2026-12-22 · `src/shared/board/route.ts` (`simpleElbow`, `plainElbow`) · owner: backend-developer
+**What:** with less than about 60 board units between two items, a thick right-angle line with a head at both ends draws the heads over its own step.
+**Who:** end user joining items that nearly touch · **Seen:** visible · **Happens:** thick or two-headed lines only · edge case
+**Why not fixed now:** there is no room for both heads and a step; it needs a rule for dropping to a straight diagonal, which changes how saved boards draw.
+**Fix prompt:**
+> In `src/shared/board/route.ts`, when an elbow between two items has no plain way and the gap between the facing sides is shorter than both legs (`legsOf`), draw a straight line between the two side anchors. Failing test first in `test/shared/board/route-rules.test.ts`, then run all four gates.
+
+### KI-572: In dark themes a connector's label sits on a box slightly unlike the board
+🟣 Minor · found 2026-12-22 · `src/shared/board/scene/build.ts` (`buildConnector`, `look.background`) · owner: ui-ux-developer
+**What:** the box behind a label uses the board look's own background, while the editor's canvas uses the host's `--oc-bg`. In a dark theme the two differ enough to show a faint rectangle.
+**Who:** end user in a dark theme · **Seen:** visible, faint · **Happens:** every labelled connector
+**Why not fixed now:** the same look draws exports and pictures, where the look's background is right.
+**Fix prompt:**
+> Give the on-screen board look (the one `src/ui/whiteboard/render` builds from the host theme) the host background as `look.background`, leaving export and check looks as they are. Check a labelled connector in light and dark in the visual harness scenario `whiteboard-connectors`.

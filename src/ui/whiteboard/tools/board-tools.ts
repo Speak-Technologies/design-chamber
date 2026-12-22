@@ -10,6 +10,7 @@
 // table are the table controller's (table.ts, W2). Draw, Eraser and Stickers are here too (W3: draw.ts, eraser.ts,
 // stickers.ts); Comment and Ask the agent belong to the editor (`onOtherTool`, `onAsk`).
 
+import { pointAlong } from '../../../shared/board/scene/shapes.ts';
 import type { BoardConnectorRoute, BoardFile, BoardItem, BoardOp, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { DEFAULT_DRAW, withDraw, type DrawState } from '../../model/board/draw-model.ts';
 import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
@@ -34,6 +35,7 @@ import { createTextEditor, type CloseReason, type KeptWords, type TextEditor, ty
 import { createMindMap, type MindMapController, type MindMapDeps } from '../mindmap/controller.ts';
 import { createBoxTool } from './box-tool.ts';
 import { createConnectorTool } from './connector-tool.ts';
+import { createConnectHandles } from './connect-handles.ts';
 import { createConnectPick } from './connect-pick.ts';
 import { createDrawTool } from './draw.ts';
 import { createEraserTool } from './eraser.ts';
@@ -96,6 +98,8 @@ export type BoardTools = {
   edit: (id: string, caret?: 'end' | 'all') => void;
   /** The view's `onDelete`. */
   deleteItems: (ids: readonly string[]) => void;
+  /** Where a connector's end is drawn now. */
+  drawnEnd: (connector: BoardItem, end: 'from' | 'to') => Point | null;
   /** The view's `onDuplicate`. */
   duplicateItems: (ids: readonly string[], offset: { dx: number; dy: number }) => void;
   /** A style change on the selection (one undo step); the tools remember it for the next item. */
@@ -268,6 +272,9 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     done,
   };
 
+  /** A selected item's connect dots and a selected connector's end handles. */
+  const dropHandles = view.addGrab?.(createConnectHandles({ host, route: () => route, selecting: () => current === 'select', coarse: deps.coarse === true }));
+
   const connect = createConnectPick({ host, style: () => ({ ...style.connector, route }), coarse: deps.coarse === true });
 
   const connectFrom = (fromId: string): void => {
@@ -280,11 +287,14 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     view.element.focus({ preventScroll: true });
   };
 
+  /** Where a connector's end is drawn now, so an end on a deleted item stays there. */
+  const drawnEnd = (connector: BoardItem, end: 'from' | 'to'): Point | null => view.lineEnds?.(connector.id)?.[end === 'from' ? 0 : 1] ?? null;
+
   const deleteItems = (ids: readonly string[]): void => {
     const page = view.page();
     if (page === null || readOnly()) return;
     if (editor.isOpen() && ids.includes(editor.editingId() ?? '')) editor.close('cancel');
-    const ops = deleteOps(page, ids);
+    const ops = deleteOps(page, ids, drawnEnd);
     if (ops.length === 0) return;
     deps.commit(ops, ids.length === 1 ? 'Delete item' : `Delete ${ids.length} items`);
     view.setSelection([]);
@@ -353,7 +363,11 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     if (item.type === 'connector') {
       const frame = view.itemFrame(id);
       if (frame === undefined) return;
-      editor.open({ kind: 'label', id, at: centerOf(frame) }, { caret });
+      // Where the words are drawn, or will be: half way along the line, not the middle of the box round it.
+      const box = view.labelBox?.(id);
+      const path = view.linePath?.(id);
+      const at = box !== undefined ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : path !== undefined && path.length > 1 ? pointAlong(path, typeof item.labelAt === 'number' ? item.labelAt : 0.5).point : centerOf(frame);
+      editor.open({ kind: 'label', id, at }, { caret });
       return;
     }
     // The caret after the words for every item, a section's title too; only a section just made opens with its title
@@ -442,6 +456,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     },
     edit,
     deleteItems,
+    drawnEnd,
     duplicateItems: (ids, offset) => {
       const page = view.page();
       if (page === null || readOnly()) return;
@@ -541,6 +556,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     table,
     dispose: () => {
       if (disposed) return;
+      dropHandles?.();
       connect.dispose();
       table.dispose();
       mindmap.dispose();

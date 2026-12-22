@@ -1,6 +1,6 @@
 // Delete and duplicate as board operations (requirement spec "Selection model"; WB AD-7): one transaction each, so
-// one undo step. Deleting a section deletes what it holds; connectors to a deleted item stay and draw their end where
-// the item was (AD-17). Duplicating copies the items with fresh ids, keeps the copies of a section's contents inside
+// one undo step. Deleting a section deletes what it holds; connectors to a deleted item stay, that end freed where it
+// was drawn (AD-17). Duplicating copies the items with fresh ids, keeps the copies of a section's contents inside
 // the copy, and joins a copied connector to the copies of its ends when they were copied too. Pure.
 
 import { BOARD_COORD_MAX } from '../../../../shared/limits.ts';
@@ -33,8 +33,31 @@ export const withContents = (page: BoardPage, ids: Iterable<string>): string[] =
   return page.items.map((item) => item.id).filter((id) => out.has(id));
 };
 
+/** Where a connector's end is drawn now, or null when that is not known. */
+export type DrawnEnd = (connector: BoardItem, end: 'from' | 'to') => Point | null;
+
+/**
+ * For connectors that stay when `removed` items go: each end on a removed item becomes a free point where it was
+ * drawn, so the line stays put. Goes before the removes in the same transaction, so one undo brings both back.
+ */
+export const freeEndOps = (page: BoardPage, removed: ReadonlySet<string>, drawn: DrawnEnd): BoardOp[] => {
+  const ops: BoardOp[] = [];
+  for (const item of page.items) {
+    if (item.type !== 'connector' || removed.has(item.id)) continue;
+    const props: Record<string, JsonValue> = {};
+    for (const key of ['from', 'to'] as const) {
+      const end = item[key];
+      if (!isRecord(end) || typeof end.item !== 'string' || !removed.has(end.item)) continue;
+      const at = drawn(item, key);
+      if (at !== null) props[key] = { x: roundUnit(at.x), y: roundUnit(at.y) };
+    }
+    if (Object.keys(props).length > 0) ops.push({ op: 'set', id: item.id, props });
+  }
+  return ops;
+};
+
 /** Remove the unlocked items among `ids` and what they hold (a locked item inside a section goes with the section). */
-export const deleteOps = (page: BoardPage, ids: readonly string[]): BoardOp[] => {
+export const deleteOps = (page: BoardPage, ids: readonly string[], drawn?: DrawnEnd): BoardOp[] => {
   const byId = new Map(page.items.map((item) => [item.id, item]));
   const roots = ids.filter((id) => byId.has(id) && byId.get(id)?.lock !== true);
   // A locked item a deleted section holds is kept (with what it holds) and moves out to the nearest container that
@@ -65,7 +88,7 @@ export const deleteOps = (page: BoardPage, ids: readonly string[]): BoardOp[] =>
     .filter((id) => removed.has(id))
     .reverse()
     .map((id) => ({ op: 'remove', id }));
-  return [...released, ...removes];
+  return [...released, ...(drawn === undefined ? [] : freeEndOps(page, removed, drawn)), ...removes];
 };
 
 const shiftNumber = (value: unknown, by: number): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? roundUnit(Math.max(-BOARD_COORD_MAX, Math.min(BOARD_COORD_MAX, value + by))) : undefined);

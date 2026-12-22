@@ -5,7 +5,7 @@
 // offers something that would be ignored; a colour palette is the block palette (stickies, shapes, sections) or the
 // ink palette (text, connector lines), never a mix.
 
-import { BOARD_FONTS, type BoardFont, type BoardItem, type BoardOp, type BoardProps } from '../../../shared/board/schema.ts';
+import { BOARD_CONNECTOR_HEADS, BOARD_FONTS, type BoardConnectorHead, type BoardFont, type BoardItem, type BoardOp, type BoardProps } from '../../../shared/board/schema.ts';
 import { DEFAULT_COLOURS, DEFAULT_SIZE } from '../../../shared/board/scene/look.ts';
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import type { FormatChange } from './port.ts';
@@ -228,6 +228,53 @@ export const mediaTarget = (selected: readonly BoardItem[]): BoardItem | null =>
   if (selected.length !== 1) return null;
   const item = selected[0];
   return item !== undefined && item.lock !== true && (item.type === 'image' || item.type === 'video') ? item : null;
+};
+
+export type Arrows = 'none' | 'end' | 'start' | 'both';
+export const ARROW_LABELS: Readonly<Record<Arrows, string>> = Object.freeze({ none: 'No arrows', end: 'End arrow', start: 'Start arrow', both: 'Both ends' });
+export const WEIGHTS = [1, 2, 4] as const;
+export type Weight = (typeof WEIGHTS)[number];
+export const WEIGHT_LABELS: Readonly<Record<Weight, string>> = Object.freeze({ 1: 'Thin', 2: 'Medium', 4: 'Thick' });
+
+/** The connectors a line control changes: the selection, when it is nothing but connectors. */
+export const lineTargets = (selected: readonly BoardItem[]): BoardItem[] => {
+  const items = changeable(selected);
+  return items.every((item) => item.type === 'connector') ? items : [];
+};
+
+const headOf = (item: BoardItem, end: 'start' | 'end'): string => {
+  const value = record(item.heads)[end];
+  return typeof value === 'string' ? value : end === 'end' ? 'arrow' : 'none';
+};
+
+const arrowsOf = (item: BoardItem): Arrows => {
+  const start = headOf(item, 'start') !== 'none';
+  const end = headOf(item, 'end') !== 'none';
+  return start ? (end ? 'both' : 'start') : end ? 'end' : 'none';
+};
+
+export type LineValues = { arrows: Arrows | null; dashed: boolean | null; weight: Weight | null };
+
+/** What the selected connectors share, as they are drawn: null where they differ. */
+export const lineValues = (selected: readonly BoardItem[]): LineValues => {
+  const items = lineTargets(selected);
+  return {
+    arrows: shared(items, arrowsOf),
+    dashed: shared(items, (item) => record(item.line).style === 'dashed'),
+    weight: shared(items, (item) => {
+      const weight = record(item.line).weight;
+      return weight === 1 || weight === 4 ? weight : 2;
+    }),
+  };
+};
+
+/** The heads for a choice of ends. A single connector keeps the kind of head it already has (a filled one stays filled). */
+export const arrowPatch = (arrows: Arrows, selected: readonly BoardItem[]): { headStart: BoardConnectorHead; headEnd: BoardConnectorHead } => {
+  const items = lineTargets(selected);
+  const only = items.length === 1 ? items[0] : undefined;
+  const has = only === undefined ? undefined : [headOf(only, 'end'), headOf(only, 'start')].find((head) => head !== 'none');
+  const kind = (BOARD_CONNECTOR_HEADS as readonly string[]).includes(has ?? '') ? (has as BoardConnectorHead) : 'arrow';
+  return { headStart: arrows === 'start' || arrows === 'both' ? kind : 'none', headEnd: arrows === 'end' || arrows === 'both' ? kind : 'none' };
 };
 
 /** Alt text as stored: one line, trimmed, at most `BOARD_TITLE_MAX` characters; empty removes it. */

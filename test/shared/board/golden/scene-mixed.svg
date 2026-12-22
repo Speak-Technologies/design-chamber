@@ -14,15 +14,15 @@
 <text x="497.72" y="175.82" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">Finish</text>
 </g>
 <g data-id="c1">
-<path d="M210 162.25L408.75 167.22" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M205 157.12C207.76 157.12 210 159.36 210 162.12C210 164.89 207.76 167.12 205 167.12C202.24 167.12 200 164.89 200 162.12C200 159.36 202.24 157.12 205 157.12Z" fill="#1f1f1d" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M420 167.5L407.35 173.44L407.66 160.94Z" fill="#1f1f1d" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M214.75 162.37L404 167.1" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M209.75 157.24C212.51 157.24 214.75 159.48 214.75 162.24C214.75 165.01 212.51 167.24 209.75 167.24C206.99 167.24 204.75 165.01 204.75 162.24C204.75 159.48 206.99 157.24 209.75 157.24Z" fill="#1f1f1d" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M415.25 167.38L402.6 173.32L402.91 160.82Z" fill="#1f1f1d" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="289.35" y="152.65" width="41.29" height="24.2" rx="6" ry="6" fill="#fbfaf7"/>
 <text x="295.35" y="169.84" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="14" font-weight="400" font-style="normal" fill="#1f1f1d">then</text>
 </g>
 <g data-id="c2">
-<path d="M120 240L320 240L320 220L520 220" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4.5"/>
-<path d="M507.5 226.25L520 220L507.5 213.75" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M120 240L320 240L320 220L515.25 220" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4.5"/>
+<path d="M502.75 226.25L515.25 220L502.75 213.75" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
 <g data-id="c3">
 <path d="M40 380C72 380 88 380 120 380" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4.5"/>

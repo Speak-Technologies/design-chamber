@@ -16,7 +16,7 @@ export const HANDLE_DRAW_PX = 9;
 export const HANDLE_HIT_PX = 7;
 export const HANDLE_HIT_COARSE_PX = 22;
 /** How far above the frame the rotate handle sits, screen px. */
-export const ROTATE_OFFSET_PX = 22;
+export const ROTATE_OFFSET_PX = 36;
 export const ROTATE_OFFSET_COARSE_PX = 34;
 /** Shift snaps a rotation to this step (requirement spec). */
 export const ROTATE_SNAP_DEG = 15;

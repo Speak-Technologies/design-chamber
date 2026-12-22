@@ -82,6 +82,13 @@ describe('buildScene', () => {
     assert.deepEqual(node?.ends, ['gone']);
   });
 
+  test('a missing end stays outside the item at the other end, so no lone arrowhead is left on it', () => {
+    const board = boardOf([item({ id: 'st', type: 'sticky', x: 0, y: 0, w: 200, h: 200 }), item({ id: 'cn', type: 'connector', from: { item: 'st' }, to: { item: 'gone' } })]);
+    const line = buildScene(board, 'pg_1', null, TEST_LOOK).items[1]?.prims[0];
+    assert.ok(line?.kind === 'path');
+    assert.deepEqual(line.commands, [['M', 200, 100], ['L', 280, 100]]);
+  });
+
   test('connector routes: a caller route wins; elbow and curved fallbacks; heads and a label with its back', () => {
     const base = { id: 'cn', type: 'connector', from: { x: 0, y: 0 }, to: { x: 200, y: 100 } };
     const elbow = buildItem(item({ ...base, route: 'elbow' }), CTX);

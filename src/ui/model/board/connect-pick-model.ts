@@ -106,7 +106,7 @@ export const canStartFrom = (items: readonly BoardItem[]): items is [BoardItem] 
 // ---------------------------------------------------------------- the connector
 
 /** A connector end that follows the item (`{ "item": id }`, the end slides along the side facing the other one). */
-const autoEnd = (id: string, frame: Frame): ConnectTarget => ({ id, side: 'auto', point: centerOf(frame), anchors: [], frame });
+const autoEnd = (id: string, frame: Frame): ConnectTarget => ({ id, side: 'auto', at: 0.5, point: centerOf(frame), anchors: [], frame });
 
 /** The one `add` that joins `from` to `to` with the last connector style (`connectorOps` is what the Connector tool makes with). */
 export const connectPickOps = (page: BoardPage, from: { id: string; frame: Frame }, to: { id: string; frame: Frame }, style: ConnectorStyle, taken: (id: string) => boolean): { id: string; ops: BoardOp[]; item: JsonObject } =>

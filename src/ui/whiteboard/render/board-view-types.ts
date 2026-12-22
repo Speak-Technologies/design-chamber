@@ -4,7 +4,7 @@
 
 import type { BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
 import type { Camera } from '../../model/board/camera.ts';
-import type { Frame, Point } from '../../model/board/geometry.ts';
+import type { Box, Frame, Point } from '../../model/board/geometry.ts';
 import type { PointerKind } from '../../model/board/gesture.ts';
 import type { HitResult } from '../../model/board/hit.ts';
 import type { ScenePort } from './scene-port.ts';
@@ -47,6 +47,19 @@ export type BoardTool = {
   drawOverlay?: (ctx: CanvasRenderingContext2D, view: BoardView) => void;
   /** Keys before the board's own; true when used. */
   key?: (event: KeyboardEvent, view: BoardView) => boolean;
+};
+
+/**
+ * Handles the Select tool shows on the selection that start a gesture of their own (a connect dot, a connector's end
+ * handle). Asked before the Select tool while it is the view's tool.
+ */
+export type BoardGrab = {
+  /** The tool that takes this press, or null to leave it to Select. */
+  take: (p: BoardPointer, view: BoardView) => BoardTool | null;
+  /** The cursor over a handle, or null. */
+  hover: (p: BoardPointer | null, view: BoardView) => string | null;
+  /** Draw the handles on the active layer (surface px). Not called while a gesture moves things. */
+  draw: (ctx: CanvasRenderingContext2D, view: BoardView) => void;
 };
 
 export type BoardOpLabel = 'move' | 'resize' | 'rotate' | 'nudge';
@@ -131,11 +144,24 @@ export type BoardView = {
   scheme: () => 'light' | 'dark';
   item: (id: string) => BoardItem | undefined;
   itemFrame: (id: string) => Frame | undefined;
+  /** A connector's drawn end points, `from` then `to`. */
+  lineEnds?: (id: string) => readonly [Point, Point] | undefined;
+  /** The box behind a connector's label, where it is drawn. */
+  labelBox?: (id: string) => Box | undefined;
+  /** The path a connector is drawn along. */
+  linePath?: (id: string) => readonly Point[] | undefined;
   hitTest: (screen: Point) => HitResult | null;
   toWorld: (screen: Point) => Point;
   toScreen: (world: Point) => Point;
   /** Redraw the active layer (a tool's overlay changed). */
   requestOverlay: () => void;
+  /** Add handles to the selection (see `BoardGrab`). Returns the way to take them away. */
+  addGrab?: (grab: BoardGrab) => () => void;
+  /**
+   * Draw this version of an item instead of the saved one while a gesture shapes it (null: the saved one again).
+   * `keep`: it was just saved, so keep showing it until the changed page arrives.
+   */
+  previewItem?: (item: BoardItem | null, keep?: boolean) => void;
   /** Redraw everything (fonts loaded, the scene's palette changed). */
   redraw: () => void;
   /**

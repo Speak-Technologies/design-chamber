@@ -6,7 +6,7 @@
 import { h } from '../../components/dom.ts';
 import { icon } from '../../components/icons.ts';
 import { openMenu, openPopover, type MenuEntry, type PopoverHandle } from '../../components/kit.ts';
-import { ALIGN_LABELS, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, altOps, formatControls, mediaTarget, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
+import { ALIGN_LABELS, ARROW_LABELS, WEIGHTS, WEIGHT_LABELS, arrowPatch, lineTargets, lineValues, type Arrows, type Weight, FONT_CHOICES, FONT_LABELS, SIZE_MARKS, altOps, formatControls, mediaTarget, formatLabel, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel, type Align, type FormatControls } from './format-model.ts';
 import { focusSwatchGrid, mountSwatchGrid, SWATCH_MIXED } from './swatch-grid.ts';
 import { openShapesMenu } from '../tools/shapes-menu.ts';
 import { optionButtons, optionKinds, optionsSignature, type OptionHooks } from './tool-options.ts';
@@ -220,6 +220,26 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     // A tool's own options (brush, width and colour of the next line; how a connector runs; the shape) come first.
     nodes.push(...optionButtons(kinds, optionHooks()));
     if (controls.color !== null) nodes.push(colorButton(controls, values.color));
+    // A connector's own look: arrowheads, thickness, dashes and its label.
+    const lines = lineTargets(items);
+    const apply = actions.applyStyle;
+    if (lines.length > 0 && apply !== undefined) {
+      const line = lineValues(items);
+      const arrows = line.arrows === null ? null : ARROW_LABELS[line.arrows];
+      nodes.push(menuButton('Arrows', arrows ?? 'Arrows', arrows ?? 'mixed', (Object.keys(ARROW_LABELS) as Arrows[]).map((id) => ({ id, label: ARROW_LABELS[id] })), (id) => apply(arrowPatch(id as Arrows, state.selection.items))));
+      const weight = line.weight === null ? null : WEIGHT_LABELS[line.weight];
+      nodes.push(menuButton('Thickness', weight ?? 'Thickness', weight ?? 'mixed', WEIGHTS.map((id) => ({ id: String(id), label: WEIGHT_LABELS[id] })), (id) => apply({ weight: Number(id) as Weight })));
+      const dashed = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-key': 'dashed', 'aria-label': 'Dashed line', title: 'Dashed line', 'aria-pressed': String(line.dashed === true) }, h('span', { class: 'dc-wb-fmt-text' }, 'Dashed'));
+      dashed.addEventListener('click', () => apply({ lineStyle: line.dashed === true ? 'solid' : 'dashed' }));
+      nodes.push(dashed);
+      const only = lines.length === 1 ? lines[0] : undefined;
+      if (only !== undefined && actions.editLabel !== undefined) {
+        const named = typeof only.label === 'string' && only.label.trim() !== '';
+        const label = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt', 'data-key': 'label', 'aria-label': named ? 'Edit label' : 'Add label', title: 'Label (Enter or double-click)' }, h('span', { class: 'dc-wb-fmt-text' }, 'Label'));
+        label.addEventListener('click', () => actions.editLabel?.(only.id));
+        nodes.push(label);
+      }
+    }
     if (controls.size !== null) {
       const sizes = controls.size;
       const shown = values.size === null ? 'Size' : ((Object.hasOwn(SIZE_MARKS, values.size) ? SIZE_MARKS[values.size] : undefined) ?? values.size);
@@ -311,7 +331,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
 
 /** What the row draws from: the selected items' formatting, the palettes and whether editing is on. */
 const signature = (state: ChromeState): string =>
-  JSON.stringify([effectiveMode(state), state.layout, state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? item.line : null, item.alt, item.src, item.shape, item.route]), paletteKey(state), optionsSignature(state)]);
+  JSON.stringify([effectiveMode(state), state.layout, state.selection.items.map((item) => [item.id, item.type, item.lock, item.color, item.size, item.textSize, item.font, item.align, item.type === 'connector' ? [item.line, item.heads, item.label] : null, item.alt, item.src, item.shape, item.route]), paletteKey(state), optionsSignature(state)]);
 
 /** The swatches' names and colours: a light or dark switch changes the colours, so the row draws again. */
 const paletteKey = (state: ChromeState): string => [...state.palettes.block, ...state.palettes.ink].map((swatch) => `${swatch.name}:${swatch.css}`).join(',');
