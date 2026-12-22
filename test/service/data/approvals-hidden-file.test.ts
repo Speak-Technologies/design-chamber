@@ -62,6 +62,21 @@ for (const [label, hide] of [
   });
 }
 
+test('Remove approval while live.json is moved away and the source is off the page still takes it back when both return', async (t) => {
+  const rig = await rigWith(t, set('orders', 'select 1'), set('rates', 'select 2'));
+  const remove = () => rig.call('DELETE', `/data/${SLUG}/approvals/orders`);
+  await approve(rig, 'orders');
+  const copy = await readFile(liveFile(rig));
+  await rm(liveFile(rig));
+  await rig.tmp.write(`${SLUG}/data.json`, definition(set('rates', 'select 2')));
+  assert.equal((await remove()).status, 200);
+  // Nothing left to take back: the source really isn't there.
+  assert.equal((await remove()).status, 404);
+  await writeFile(liveFile(rig), copy);
+  await rig.tmp.write(`${SLUG}/data.json`, definition(set('orders', 'select 1'), set('rates', 'select 2')));
+  assert.deepEqual(await states(rig), ['pending', 'pending']);
+});
+
 test('Remove approval while an older live.json with the same number is in place still takes it back', async (t) => {
   const rig = await rigWith(t, set('orders', 'select 1'), set('rates', 'select 2'));
   await approve(rig, 'orders');

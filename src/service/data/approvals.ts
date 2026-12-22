@@ -139,14 +139,18 @@ export const decideApprovals = (deps: LiveDeps, page: PageFiles, decisions: Appr
     return true;
   });
 
-/** Route 13, under the page's lock: the loaded rows stay. Taking back what isn't there changes nothing. */
-export const removeApproval = (deps: LiveDeps, page: PageFiles, dataset: string): Promise<boolean> =>
-  updateLive(deps, page.slug, page.dir, 'approval', (draft) => {
-    if (draft.approvals[dataset] === undefined) {
-      if (!page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError('not-found', SOURCE_GONE);
-      return false;
-    }
+/**
+ * Route 13, under the page's lock: the loaded rows stay. Taking back what isn't there changes nothing. A source that isn't
+ * on the page is only refused afterwards, when nothing was written: `updateLive` first makes a live.json that was moved
+ * aside worthless, whatever the page lists now.
+ */
+export const removeApproval = async (deps: LiveDeps, page: PageFiles, dataset: string): Promise<boolean> => {
+  const wrote = await updateLive(deps, page.slug, page.dir, 'approval', (draft) => {
+    if (draft.approvals[dataset] === undefined) return false;
     delete draft.approvals[dataset];
     note(draft, deps, 'removed-approval', dataset);
     return true;
   });
+  if (!wrote && !page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError('not-found', SOURCE_GONE);
+  return wrote;
+};

@@ -48,7 +48,8 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 - `live.json` holds up to 4 MB, because a page's choice lists are part of what is approved. An approval that would not fit
   is refused with a sentence and nothing changes; decisions for sources the page no longer has are dropped first to make
   room. Versions up to 0.10.3 read 1 MB and leave a larger file alone.
-- The same page folder name under another designs folder shares its number: a decision taken back in one asks again in both.
+- The same page folder name under another designs folder shares its number: any change to approvals, held rows or refresh on
+  open in one makes the other ask again.
 - A `data.json` or `live.json` from a newer version is never approved or written: "Update Design Chamber to change this data
   page."
 - A key or counter file that is a link or a folder is never followed or replaced: the change is refused with the reason.
