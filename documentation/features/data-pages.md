@@ -325,6 +325,31 @@ is built in the service and its sheet picker is still to come.
   shows the dashboard, the story, one step or one part at 1,400, 400 or 390 px. Both write only under `.chamber/`.
   The whole story: `features/design-checks.md`, "A data page".
 
+### Filters, click to filter and formulas (WP-D2)
+
+The window side of what a page's `filters` declare (`documentation/pages/data-page.md`, "Filters" and "Formulas").
+
+- **What is sent.** The query body carries `filters` (only the ones the user set; the service applies the agent's
+  defaults itself, and "All" on a filter that has a default goes as an empty value) and `clicks` (temporary column and
+  value pairs, at most 10). The trace and rows requests carry the same filters; chart clicks are not counted there, and
+  the card says "Chart clicks aren't counted here" when one is on.
+- **What comes back.** `filterOptions` (the values a filter can take, how many more there are), `rejected` (the service's
+  sentence for each refused filter) and `formulas` (each formula's value or its reason).
+- **Where it is kept.** The filters go in the page's view state in host storage (`data-view:<surface>:<slug>`), beside
+  the Dashboard or Story choice, up to 64 KiB. `data-view.ts` is the one reader and writer of that key, so neither
+  overwrites the other. Clicks are never stored.
+- **Why a number says n/a.** The reason is the one in `formulas` when the number shows a named formula. For any other
+  number the window asks for its trace (at most 12 a page) and takes the reason from there.
+- **A bar, slice or cell filters only when a text column is behind it.** Numbers, dates in buckets and the Other slice
+  keep the trace. A filter aimed at that column takes the value (a single choice replaces it, a multiple choice toggles
+  it); otherwise it is a click.
+- **Safe by construction.** Every label, value and sentence comes from the agent or the service and is set as text. A
+  search is checked in the window against the same character set and length the service uses (a test holds them equal),
+  but the service is still the judge.
+
+Tests: `test/ui/data/data-filters-model.test.ts` (the pure rules) and the visual scenario
+`test/ui/visual/scenarios/data-filters.mjs`.
+
 ### Edge cases
 
 - **A file that is a link, a folder or a pipe** in `sources/` is never read; the dataset says why.

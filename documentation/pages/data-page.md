@@ -20,9 +20,9 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
 - **The Checks badge**, as on a page or canvas: what the last `dc check` found ("1 issue", "No issues"; on the rail just
   the count, its words in its name). It opens the findings in the check's words, with **Ask the agent to fix** and
   **Check again**; the rendering line counts the check's pictures ("Rendered 4 pictures 20 min ago").
-- **The filters as they are set**, as one quiet line of plain text under the bar ("Region: All regions · Period: …"),
-  so a screenshot says what it shows. They are words, not pills: nothing there can be pressed until changing filters
-  comes (WP-D2, Phase 5).
+- **The filter bar** (WP-D2), under the bar: one chip per filter the page declares ("Region: All", "Period: Any date").
+  Press a chip to change it. On the rail and the phone they fold into one **Filters** button, with a chip for each one
+  in use. The bar stays in Story, whose steps draw the same numbers. See "Filters" below.
 - **What the service says about data.json**, in a banner under the bar:
   - data.json can't be drawn (not valid JSON yet, too big, too deep, a link, can't be read): the service's own sentence,
     with **Ask the agent to fix it** and **Show in folder** (not on a phone). When the page was drawn before, that page
@@ -70,7 +70,9 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
 - **Pointer:** hovering shows a tooltip with what it is and its value; it follows the pointer and flips when it would
   leave the window. There is no tooltip on a touch screen.
 - **Keyboard:** each part is one Tab stop; the arrow keys move between its numbers (Home and End go to the first and
-  the last). Enter, Space or a click opens **Where this number comes from**.
+  the last). On a number with nothing to filter by, Enter, Space or a click opens **Where this number comes from**. On a
+  bar, slice or table cell a filter is aimed at, they filter (see "Filters"), and Shift+Enter, Shift+click, the menu key
+  or a right click open its menu: **Filter to X**, **Where this number comes from**, **Show rows**.
 - **Where this number comes from** hangs from the number on the full-screen page and is a card at the bottom of the
   rail and the phone. Its first line says which group it was opened on: the bar or slice's own label ("March, EU"),
   or for Other the groups it holds ("Other: 5 groups: Plan 2, Plan 12, ..."), wrapping, up to 300 characters; the
@@ -103,6 +105,62 @@ same rows at the end of ⋯, and a phone has one switched-off **Export** row tha
 contains your data." While a file is being made, a notice under the bar shows progress with **Cancel export**; then it
 shows where the file is with **Show in folder**, or what went wrong with **Export again**. The rows and rules are in
 [features/data-pages.md](../features/data-pages.md), "The Export menu".
+
+## Filters
+
+A page declares its filters in data.json (Region, Plan, Period, Customer). Each is a chip under the bar on the full-screen page.
+
+- **A chip says what it is set to** ("Plan: Pro", "Period: 2026-11-01 to 2026-11-30") and has a spoken name that adds
+  the count ("Plan filter, 2 of 4 selected"). A filter with nothing picked says "All", "Any date" or "Any text".
+- **Pressing a chip opens its editor**, a small popover on the page and a bottom sheet with 44 px rows on the rail and
+  the phone. There the bar is one **Filters** button that says how many are on ("Filters (2)"), a chip for each filter in
+  use, and Reset. The button opens a sheet with a field for every filter ("Region", "All"). A field folds its editor open
+  in place, one at a time; **Show results** closes the sheet. A phone's chips show the value alone ("EU"). The editors:
+  - **one value:** a list of radio rows; a pick applies and closes.
+  - **several values:** a list of check rows with **Clear** and **Done**, and "1 of 4 selected"; each tick applies.
+  - **a date range:** two dates and the quick ranges the page allows (Last 7, 30 or 90 days, This
+    month, quarter or year). A start after the end, a date outside the allowed range or a date that isn't a date is said next to the
+    box and nothing is sent until it is fixed.
+  - **text contains:** one box. Letters, numbers, spaces and . , - _ @ ' & only, up to the page's length. A character
+    that isn't allowed is said before anything is sent. Enter applies.
+- **A pick applies at once and asks again.** The numbers keep their old drawing while the answer comes (a light dim
+  after a quarter of a second, so a fast answer shows none), then change in place. Nothing blinks or moves. If the
+  service can't be reached, the old drawing stays, the chip keeps the choice and a message says the numbers on show are
+  from before.
+- **Click to filter.** Clicking a bar, a slice, a table cell or a legend entry filters the page by what it shows; clicking
+  it again undoes it. If the page declares a filter aimed at that column, the click sets that filter (it shows on its
+  chip). If not, the click is a temporary filter shown as a dashed chip with its own clear; it is not remembered. A
+  headline number, a line point, a bucketed date axis, the Other slice and a number cell have nothing to filter by, so
+  they still open **Where this number comes from**. On a touch screen a tap opens the menu first.
+- **Reset filters** shows as a chip whenever the user has narrowed the page beyond what the agent set. One click puts
+  everything back. A chip's own **x** clears just that one.
+- **The words for a screen reader.** The live region says "Filtered by Region: EU, Plan: Pro." after the parts are ready.
+- **What a press does is said first.** The tooltip on a bar, slice or cell, and its spoken name, end with "Filter to EU",
+  or "Clear the EU filter" when it is on.
+- **A quick range is called by its name** ("Last 90 days") on the day it is picked. Its dates stay as they were, so the
+  next day the chip shows the dates.
+- **Remembered.** The filters are kept for this page, for this user, and come back when the page is opened again.
+- **When something is gone.** A filter the page no longer declares, or a value the data no longer has, is a chip that says
+  **No longer available** with a clear button, never an error screen. A value the service refuses shows the service's
+  sentence on its chip ("That value isn't allowed here.") and the page is shown as if the filter were off.
+- **No rows.** Each part says "No rows match these filters." with **Reset filters**.
+
+- **Story, Present and Read aloud** use the same filtered numbers. Exports still hold the whole page, and Present doesn't
+  show which filters are on.
+
+Steps: filter by clicking a bar is 1 click (2 on a touch screen: the tap and "Filter to X"); filter from a chip is 2
+(the chip, the value), or 4 on the rail and the phone (Filters, the field, the value, Show results); Reset is 1. Undo is the same bar again, or Reset.
+
+## Formulas
+
+A part that draws from a named formula has **Formula** in its **...** menu. It shows each formula's name, its words, and
+the formula as written (it wraps; it never scrolls sideways). A formula that can't be worked out says why in the
+engine's words, including "These formulas use each other too many times: written out, this one holds more than 2,000
+parts". The trace card also shows the formula as written. It is a popover on the page and a bottom card on the rail and
+the phone; Escape closes it and focus goes back to the **...** button.
+
+A headline number that can't be worked out shows "n/a" with the reason under it in a sentence, never 0. The whole reason
+is on hover when the card is too small for it.
 
 ## States
 
@@ -191,7 +249,7 @@ Continue in chat and Ask the agent use the same flow as a design.
 hit boxes and tooltips) and the visual scenario `test/ui/visual/scenarios/data-view.mjs` (every state at page 1400,
 rail 320 and 480 and phone 390, light and dark; the keyboard and trace flow; tooltips; 50,000 rows; a theme switch
 while open; reduced motion; the agent’s write and a removed folder; focus and an open trace kept through the agent’s
-write, by a real keyboard walk; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, quiet filters and the rows sheet’s used columns first; the open’s speed).
+write, by a real keyboard walk; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, filter chips you can press and the rows sheet’s used columns first; the open’s speed).
 
 ## Adding data and the Sources panel
 

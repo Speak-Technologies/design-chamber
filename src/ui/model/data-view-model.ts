@@ -90,9 +90,6 @@ export const viewStatus = (plan: ViewPlan): string => {
 /** A part's own As of, only when its data is from another time than the page's (the header says the page's). */
 export const partAsOf = (part: Pick<PlannedPart, 'asOf'>, header: ViewPlan['header']): string | null => (part.asOf !== null && part.asOf !== header.asOf ? part.asOf : null);
 
-/** The filter chips under the header: what each filter is set to, so a screenshot says what it shows. */
-export const headerChips = (header: ViewPlan['header']): { id: string; text: string }[] => header.filters.map((f) => ({ id: f.id, text: `${f.label}: ${f.value}` }));
-
 export type PartAction = 'retry' | 'ask' | 'reset-filters' | 'show-rows';
 
 export const PART_ACTION_LABEL: Record<PartAction, string> = {
@@ -118,19 +115,22 @@ export const partStateAction = (part: Pick<PlannedPart, 'state'>): PartAction | 
   }
 };
 
-export type PartMenuId = 'trace' | 'show-rows' | 'copy-link';
+export type PartMenuId = 'trace' | 'formula' | 'show-rows' | 'copy-link';
 
 const HAS_ROWS = new Set<PlannedPart['kind']>(['number', 'line', 'area', 'bar', 'scatter', 'combo', 'donut', 'table']);
 
 /**
- * The part's ⋯ menu (AD-D14). Trace: a drawn headline number. Show rows: any part drawn from rows, also when it was too
- * much to draw. Copy part link (AD-D18): any part that has a picture to embed, whatever its state, unless it is gone.
+ * The part's ⋯ menu (AD-D14). Trace: a drawn headline number. Formula: a part that draws from a named formula.
+ * Show rows: any part drawn from rows, also when it was too much to draw. Copy part link (AD-D18): any part that has a
+ * picture to embed, whatever its state, unless it is gone.
  * Nothing while loading, on text and on a part this build can't draw (the menu button is then left out).
  */
-export const partMenuEntries = (part: Pick<PlannedPart, 'kind' | 'state'>, facts: { hasValueMark: boolean }): { id: PartMenuId; label: string }[] => {
+export const partMenuEntries = (part: Pick<PlannedPart, 'kind' | 'state'>, facts: { hasValueMark: boolean; hasFormula?: boolean }): { id: PartMenuId; label: string }[] => {
   if (!HAS_ROWS.has(part.kind) || part.state === 'loading') return [];
   const out: { id: PartMenuId; label: string }[] = [];
   if (part.state === 'ok' && part.kind === 'number' && facts.hasValueMark) out.push({ id: 'trace', label: 'Where this number comes from' });
+  // The formula in words and as written (the trace card shows it too, for the number it is about).
+  if (part.state === 'ok' && facts.hasFormula === true) out.push({ id: 'formula', label: 'Formula' });
   if (part.state === 'ok' || part.state === 'too-many') out.push({ id: 'show-rows', label: 'Show rows' });
   if (part.state !== 'gone') out.push({ id: 'copy-link', label: 'Copy part link' });
   return out;
