@@ -1118,7 +1118,8 @@ body {
   cursor: crosshair;
 }
 
-.dc-wall-world {
+.dc-wall-world,
+.dc-pin-world {
   position: absolute;
   left: 0;
   top: 0;
@@ -1255,6 +1256,13 @@ body {
   overflow: hidden;
   pointer-events: none;
 }
+.dc-board-pins {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 .dc-hover,
 .dc-selected {
   position: absolute;
@@ -1346,8 +1354,8 @@ body {
   transform: translate(-50%, -50%);
   border-radius: 50%;
 }
-.dc-board-overlay[data-pins='hidden'] .dc-pin:not(.dc-temp-pin),
-.dc-board:not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
+[data-pins='hidden'] > .dc-pin:not(.dc-temp-pin),
+:is(.dc-board, .dc-board-pins):not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
   display: none;
 }
 .dc-temp-pin {
@@ -2900,7 +2908,7 @@ summary.dc-checks-group-title:focus-visible {
 .dc-wall[data-reordering='true'] .dc-label-text {
   cursor: grabbing;
 }
-.dc-board[data-dragging='true'],
+:is(.dc-board, .dc-board-pins)[data-dragging='true'],
 .dc-label[data-dragging='true'] {
   opacity: 0.45;
 }

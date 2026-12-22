@@ -1,0 +1,27 @@
+/* The design canvas's bottom row and the drawings over its screens (documentation/features/canvas-drawing.md). The row's
+   looks are the whiteboard's (`whiteboard.css`); here is only where things sit on the wall. */
+
+/* The drawings: over the boards and the notes, under the pins, the labels and every bar. */
+.dc-draw-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* In Play the design works like the real thing; an old version is of the screens only. */
+.dc-draw-layer[data-off] {
+  visibility: hidden;
+}
+
+.dc-tool-row > .dc-wb-bottom {
+  grid-row: 3;
+}
+.dc-tool-row[data-quiet] :is(.dc-wb-format, .dc-wb-tool, .dc-wb-toolbar > :not(.dc-wb-ask)) {
+  display: none;
+}
+
+/* What else sits at the bottom of the wall keeps clear of the row (`--dc-tool-row` is its height, with the gap under it). */
+.dc-design:has(.dc-tool-row)[data-surface='panel'] .dc-minimap,
+.dc-design:has(.dc-tool-row)[data-surface='page'] .dc-stage-overlay > .dc-arrange-hint:not(.dc-floor-hint),
+.dc-design:has(.dc-tool-row) .dc-notices.dc-find-toast {
+  bottom: calc(var(--dc-tool-row, 0px) + var(--dc-s2));
+}

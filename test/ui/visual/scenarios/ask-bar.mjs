@@ -216,7 +216,7 @@ export const run = async (helpers) => {
     await p.settle(300);
 
     // 8. Send this on a thread card
-    const pin = '.dc-board[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)';
+    const pin = '.dc-board-pins[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)';
     await p.click(pin);
     await p.waitFor('return !!doc.querySelector(".dc-thread")', 'the thread card');
     check(await p.guest('return [...doc.querySelectorAll(".dc-thread .oc-sdk-btn")].some((b) => b.textContent.includes("Send this"))'), `${tag}: an open comment offers Send this`);

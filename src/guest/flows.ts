@@ -211,7 +211,7 @@ export type SendCommentsResult = { outcome: SendCommentsOutcome; sessionId: stri
  * `board`: what the ask is about on a whiteboard (its page and selected ids, or the area on show). `link`: the item's
  * chat link when the caller already has it (an item of a new type has no `GET /designs/:slug` to read it from).
  */
-export type AskInput = { text: string; element?: AskElement | null; board?: BoardAskTarget | null; link?: ItemLink };
+export type AskInput = { text: string; element?: AskElement | null; board?: BoardAskTarget | null; /** The ids of the picked drawings on a canvas. */ drawings?: readonly string[]; link?: ItemLink };
 /** An item's linked chat and project, as the library summary carries them. */
 export type ItemLink = { sessionId: string | null; projectDirectory: string | null };
 /** As `SendCommentsOutcome`, minus `nothing`: an ask always has something to send. */
@@ -857,6 +857,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       const body: PromptBody = { purpose: 'ask', text: input.text };
       if (input.element) body.element = input.element;
       if (input.board) body.board = input.board;
+      if (input.drawings !== undefined && input.drawings.length > 0) body.drawings = [...input.drawings];
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
       const design = input.link ?? (await linkOf(slug));
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);

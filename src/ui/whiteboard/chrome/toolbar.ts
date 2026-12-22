@@ -26,7 +26,7 @@ type Buttons = Map<string, HTMLButtonElement>;
 
 /** `coarse`: a touch screen, where More tools also lists Duplicate and Delete while something is selected. */
 /** The tools that make an item where the board is clicked (or in its middle, with Enter). */
-const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['sticky', 'text', 'shape', 'section', 'mindmap', 'table', 'stickers']);
+const PLACING: ReadonlySet<ToolId> = new Set<ToolId>(['note', 'sticky', 'text', 'shape', 'section', 'mindmap', 'table', 'stickers']);
 
 /** The tools whose button opens a picture picker (the shape menu, the stickers) when it is pressed. */
 const PICKERS: ReadonlySet<ToolId> = new Set<ToolId>(['shape', 'stickers']);

@@ -99,7 +99,13 @@ export type NotesSeam = {
   /** Start a note, sticky or section at a surface point (default: the middle of the view), open for typing. A section wraps the selected boards. */
   add: (kind: NoteKind, at?: Point) => void;
   /** Draw an arrow: from the selected note or board when one is, else pick both ends. */
-  startArrow: () => void;
+  startArrow: (from?: string) => void;
+  /** Draw the arrow between two boards or notes at once (a drag from one to the other). */
+  joinArrow: (from: string, to: string) => void;
+  /** The board or note under a surface point, as an arrow's end takes it. */
+  keyAt: (point: Point) => string | null;
+  /** Nothing selected (a drawing was picked instead). */
+  clear: () => void;
   /** The entries of the Add menu (and the right-click menu on empty wall), and what picking one does. */
   menu: () => MenuEntry[];
   run: (id: string, at?: Point) => void;
@@ -1299,7 +1305,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     finishArrow(current.from, key);
   };
 
-  const startArrow = (): void => {
+  const startArrow = (start?: string): void => {
     const off = offNow();
     if (off !== null) {
       toast('info', off === 'Not available here.' ? 'Arrows can be drawn on the full-screen page.' : off);
@@ -1307,7 +1313,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     }
     if (editor !== null) closeEditor(true);
     arrowStop();
-    const picked = selected !== null && noteOf(selected) !== undefined ? selected : arrange.selection().length === 1 ? (arrange.selection()[0] ?? null) : null;
+    const picked = start !== undefined ? start : selected !== null && noteOf(selected) !== undefined ? selected : arrange.selection().length === 1 ? (arrange.selection()[0] ?? null) : null;
     const layer = pickLayerFor();
     const target = h('div', { class: 'dc-arrow-target', hidden: true, 'aria-hidden': 'true' });
     const hint = h('p', { class: 'dc-notes-hint', role: 'status' }, picked === null ? ARROW_PICK_FROM : ARROW_PICK_TO);
@@ -1472,6 +1478,9 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     offReason: offNow,
     add,
     startArrow,
+    joinArrow: finishArrow,
+    keyAt: keyAtPoint,
+    clear: () => select(null),
     menu,
     run,
     selected: () => selected,

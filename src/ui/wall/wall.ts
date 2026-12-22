@@ -173,6 +173,12 @@ export type WallHandle = {
    */
   onScreenMenu: (listener: (press: ScreenMenuPress) => void) => () => void;
   onGhost: (listener: (anchor: HTMLElement) => void) => () => void;
+  /** The canvas's row: ask for a new screen from another button than the "+ Screen" board; the box opens at `anchor`. */
+  askForScreen: (anchor: HTMLElement) => void;
+  /** The canvas's row: the Hand tool on or off. */
+  setPanTool: (on: boolean) => void;
+  /** The canvas's drawings: called on every camera change, in the frame that moves the boards. */
+  onCamera: (listener: (camera: Camera) => void) => () => void;
   onReorder: (listener: (move: ScreenMove) => void) => () => void;
   /**
    * The free canvas (Phase 4 C-1): the boards as arranged, the selection, and the layout changes the user asks for (the
@@ -276,6 +282,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const screenMenu = createListeners<[ScreenMenuPress]>();
   const ghostPress = createListeners<[HTMLElement]>();
   const reorders = createListeners<[ScreenMove]>();
+  const cameraMoves = createListeners<[Camera]>();
   const storageBatches = createListeners<[string, StorageBatch]>();
   const docHeights = createListeners<[string, number]>();
   const pins = createPinLayer(ctx, camera, popovers, boardLookup);
@@ -303,6 +310,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       boards.placeLabels();
       popovers.follow();
       arrange?.cameraMoved();
+      cameraMoves.emit(camera.get());
     },
     atFloor: () => floorHint?.show(),
     scaleChanged: pins.scaleChanged,
@@ -561,6 +569,9 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     },
     onScreenMenu: screenMenu.add,
     onGhost: ghostPress.add,
+    askForScreen: ghostPress.emit,
+    setPanTool: inputController.setPanTool,
+    onCamera: cameraMoves.add,
     onReorder: reorders.add,
     arrange,
     notes,

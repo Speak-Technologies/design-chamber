@@ -32,6 +32,8 @@ export type WallContext = {
   readonly world: HTMLElement;
   readonly labels: HTMLElement;
   readonly overlay: HTMLElement;
+  /** Moves with `world`, over the drawings: the comment pins of a wall. Null on a page and the Present stage. */
+  readonly pinWorld: HTMLElement | null;
 
   // Mutable view state. Controllers read it freely; the wall handle and the owning controller write it.
   detail: DesignDetailResponse;
@@ -76,6 +78,8 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
   const pageMode = options.presentation !== 'wall';
   const mode: BridgeMode = present ? 'present' : 'edit';
   const world = h('div', { class: 'dc-wall-world' });
+  // The comment pins of a wall, over the drawings (feature-draw.ts puts its layer between the two). A page's pins stay in its board.
+  const pinWorld = pageMode ? null : h('div', { class: 'dc-pin-world' });
   const labels = h('div', { class: 'dc-wall-labels' });
   const overlay = h('div', { class: 'dc-wall-overlay' });
   const surface = h(
@@ -90,6 +94,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
       'data-presentation': options.presentation,
     },
     world,
+    pinWorld,
     labels,
     overlay,
   );
@@ -102,6 +107,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
     scope: createScope(),
     surface,
     world,
+    pinWorld,
     labels,
     overlay,
     detail: initialDetail,

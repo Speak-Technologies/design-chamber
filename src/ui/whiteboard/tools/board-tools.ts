@@ -67,6 +67,8 @@ export type BoardToolsDeps = {
   allowed?: ReadonlySet<ToolId>;
   /** The letters (`toolKeys` of another tool list). Default: the whiteboard's. A letter of a tool not offered is left alone. */
   keys?: ReadonlyMap<string, ToolKeyAction>;
+  /** What the first new item of each kind and the first stroke look like. Default: the whiteboard's. */
+  first?: { style: ToolStyle; draw: DrawState };
   /** The whole board now: words being typed are kept with the board their field opened on. */
   board?: () => BoardFile | null;
   /** Where a table's Cell colour box is mounted (the app root). */
@@ -166,10 +168,10 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   let current: ToolId = 'select';
   let shape: ShapeChoice = 'rect';
   let connector: ConnectorChoice = 'connector';
-  let style: ToolStyle = DEFAULT_TOOL_STYLE;
-  let draw: DrawState = DEFAULT_DRAW;
+  let style: ToolStyle = deps.first?.style ?? DEFAULT_TOOL_STYLE;
+  let draw: DrawState = deps.first?.draw ?? DEFAULT_DRAW;
   let sticker = stickerTiles()[0]?.name ?? 'heart';
-  let route: BoardConnectorRoute = DEFAULT_TOOL_STYLE.connector.route;
+  let route: BoardConnectorRoute = style.connector.route;
   let theme: { at: number; value: ChromeTheme } | null = null;
   let disposed = false;
   const waits = new Set<number>();

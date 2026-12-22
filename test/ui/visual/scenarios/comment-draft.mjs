@@ -90,7 +90,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
 
     // A pin's thread: an unsaved edit stays through a pan and comes back after closing.
     await fit();
-    const pinSelector = '.dc-board[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin):not(.dc-pin-cluster)';
+    const pinSelector = '.dc-board-pins[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin):not(.dc-pin-cluster)';
     await p.click(pinSelector);
     await p.waitFor('return !!doc.querySelector(".dc-thread")', 'the thread');
     const saved = await typed(p, '.dc-thread');
