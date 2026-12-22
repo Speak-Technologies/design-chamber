@@ -6,7 +6,7 @@
 // ink palette (text, connector lines), never a mix.
 
 import { BOARD_FONTS, type BoardFont, type BoardItem, type BoardOp, type BoardProps } from '../../../shared/board/schema.ts';
-import { DEFAULT_SIZE } from '../../../shared/board/scene/look.ts';
+import { DEFAULT_COLOURS, DEFAULT_SIZE } from '../../../shared/board/scene/look.ts';
 import { BOARD_TITLE_MAX } from '../../../shared/limits.ts';
 import type { FormatChange } from './port.ts';
 
@@ -79,13 +79,12 @@ export const hasFormatControls = (controls: FormatControls): boolean => controls
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 
+/** The colour an item is drawn in: its own, else the default for its type. */
 const colorOf = (item: BoardItem): string | null => {
-  if (item.type === 'connector') {
-    const color = record(item.line).color;
-    return typeof color === 'string' ? color : null;
-  }
-  const color = item.color;
-  return typeof color === 'string' ? color : null;
+  const color = item.type === 'connector' ? record(item.line).color : item.color;
+  if (typeof color === 'string') return color;
+  if (item.type === 'sticky' || item.type === 'shape' || item.type === 'section') return DEFAULT_COLOURS[item.type];
+  return item.type === 'text' || item.type === 'connector' ? DEFAULT_COLOURS.ink : null;
 };
 
 /** The size an item is drawn at: its own, else the default for its type; a size in board units as itself. */

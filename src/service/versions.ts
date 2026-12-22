@@ -953,9 +953,14 @@ export const designVersionTarget = (store: DesignStore, hub: ChangeHub): Version
   onContentChange: (listener) =>
     hub.subscribe((event) => {
       if (event.kind === 'root') return listener({ type: 'reset' });
-      if (event.slug === null) return;
-      if (event.kind === 'files' || event.kind === 'design' || event.kind === 'added') listener({ type: 'content', key: event.slug });
-      else if (event.kind === 'removed') listener({ type: 'removed', key: event.slug });
+      const slug = event.slug;
+      if (slug === null) return;
+      if (event.kind === 'removed') return listener({ type: 'removed', key: slug });
+      if (event.kind !== 'files' && event.kind !== 'design' && event.kind !== 'added') return;
+      listener({ type: 'content', key: slug });
+      // Items of other types share the hub: what is not a design's folder is dropped again before its quiet
+      // period ends (a design is scheduled at once, as before).
+      store.dir(slug).catch(() => listener({ type: 'removed', key: slug }));
     }),
 });
 

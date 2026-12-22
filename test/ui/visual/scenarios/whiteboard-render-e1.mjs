@@ -16,7 +16,7 @@ const p95 = (list) => {
 const round = (n) => Math.round(n * 10) / 10;
 
 export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
-  // WB_E1=pictures|input|hostile|perf|dispose runs one part (development only).
+  // WB_E1=pictures|hidden|input|hostile|perf|dispose runs one part (development only).
   const only = process.env.WB_E1 ?? '';
   const part = (name) => only === '' || only === name;
   const bundle = (await build({ entryPoints: [path.join(root, 'test', 'ui', 'board', 'harness-entry.ts')], bundle: true, format: 'iife', platform: 'browser', target: ['es2022'], write: false, logLevel: 'warning' })).outputFiles[0].text;
@@ -100,6 +100,22 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
       }
       await p.close();
     }
+  }
+
+  // ---------------------------------------------------------------- opened with no size (a background tab)
+  if (part('hidden')) {
+    const tag = 'page-1400-dark-wb-e1-hidden';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await mount(p, 'demo');
+    const shown = await p.guest('return win.__wb.view.camera()');
+    await p.guest(`win.__wb.mount('demo', { hidden: true }); return true`);
+    await sleep(200);
+    await p.guest('win.__wb.reveal(); return true');
+    await idle(p);
+    const after = await p.guest('return win.__wb.view.camera()');
+    check(Math.abs(after.scale - shown.scale) < 0.001 && Math.abs(after.x - shown.x) < 1 && Math.abs(after.y - shown.y) < 1, `${tag}: a board mounted hidden fits when it is shown (${round(after.scale * 100)}%, expected ${round(shown.scale * 100)}%)`);
+    await p.close();
   }
 
   // ---------------------------------------------------------------- gestures and keys (page, dark)

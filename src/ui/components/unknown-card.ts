@@ -97,12 +97,16 @@ export const mountUnknownItem = (artifact: UnknownArtifactSummary, variant: Item
   return h('li', { class: `dc-row dc-unknown-row${variant === 'titles' ? ' dc-row-titles' : ''}`, 'data-slug': artifact.slug, 'data-kind': 'unknown' }, main, more);
 };
 
+const asksForPicture = ({ type, thumb }: KnownArtifactSummary): boolean =>
+  thumb.state === 'ready' ? thumb.key !== null : thumb.state === 'pending' && artifactTypeOf(type)?.capabilities.thumbnail === 'render-trusted';
+
 /**
  * A known type's picture (a whiteboard's `.chamber/thumb.png`, through the thumbnail route) over its mark, once the
- * service has one. Until then, and when it fails, the mark stays: a library row never waits on a picture.
+ * service has one. Until then, and when it fails, the mark stays: a library row never waits on a picture. A picture
+ * still `pending` is asked for too, because asking is what has a board nothing has changed yet drawn.
  */
 const withPicture = (holder: HTMLElement, artifact: KnownArtifactSummary): HTMLElement => {
-  if (artifact.pending || artifact.thumb.state !== 'ready' || artifact.thumb.key === null) return holder;
+  if (artifact.pending || !asksForPicture(artifact)) return holder;
   holder.dataset.picture = 'loading';
   client.thumbnail(artifact.slug, artifact.thumb.key).then(
     (answer) => {

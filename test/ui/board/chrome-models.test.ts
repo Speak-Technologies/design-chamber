@@ -139,6 +139,10 @@ test('the row shows a value only when the items agree', () => {
 test('a size not set is the one the item is drawn at, so the Size button can say it', () => {
   // Mutation: read only the set value: an unset sticky shows no size and its button is just "Size".
   assert.equal(formatValues([sticky('a')]).size, 'm');
+  assert.equal(formatValues([sticky('a')]).color, 'yellow', 'a new sticky shows the colour it is drawn in');
+  assert.equal(formatValues([sticky('a'), sticky('b', { color: 'yellow' })]).color, 'yellow', 'unset and yellow agree');
+  assert.equal(formatValues([sticky('a'), sticky('b', { color: 'pink' })]).color, null, 'they differ');
+  assert.equal(formatValues([text('t')]).color, 'ink');
   assert.equal(formatValues([sticky('a'), sticky('b', { size: 'm' }), { id: 's', type: 'shape' } as BoardItem]).size, 'm', 'unset and Medium agree');
   assert.equal(formatValues([sticky('a'), sticky('b', { size: 'l' })]).size, null, 'they differ');
   assert.equal(formatValues([text('a', { size: 40 })]).size, '40', 'a size in board units, as itself');

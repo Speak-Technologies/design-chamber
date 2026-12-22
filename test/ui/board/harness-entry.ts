@@ -39,7 +39,9 @@ type Harness = {
   view: BoardView | null;
   page: BoardPage | null;
   log: Log;
-  mount: (name: string, options?: { inFrame?: boolean }) => void;
+  mount: (name: string, options?: { inFrame?: boolean; hidden?: boolean }) => void;
+  /** Show a view mounted `hidden` (a tab coming to the front). */
+  reveal: () => void;
   apply: (ops: BoardOp[]) => void;
   /** How long the last `setPage` after an operation took (ms). */
   setPageMs: number;
@@ -129,6 +131,7 @@ const harness: Harness = {
     }
     host = doc.createElement('div');
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483000;display:flex';
+    if (options.hidden) host.style.display = 'none';
     doc.body.append(host);
     harness.page = make();
     harness.view = createBoardView(host, {
@@ -147,6 +150,9 @@ const harness: Harness = {
     });
     harness.view.setPage(harness.page, { grid: 'dots' });
     harness.view.element.focus();
+  },
+  reveal: () => {
+    if (host) host.style.display = 'flex';
   },
   apply: (ops) => {
     if (!harness.page || !harness.view) return;

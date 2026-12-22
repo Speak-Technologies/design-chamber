@@ -122,6 +122,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let camera: Camera = { ...BOARD_DEFAULT_CAMERA };
   const cameras = new Map<string, Camera>();
   let size = { width: 0, height: 0 };
+  // A fit asked for before the view had a size (a hidden tab, a panel not laid out yet): done at the first real size.
+  let fitWaiting: 'page' | 'all' | 'selection' | null = null;
   let dpr = boardDpr(win.devicePixelRatio);
   let level: number | null = null;
   let gesturing = false;
@@ -384,6 +386,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     const clamped = clampBoardCamera(next);
     if (exact ? clamped.x === camera.x && clamped.y === camera.y && clamped.scale === camera.scale : sameCamera(clamped, camera)) return;
     camera = clamped;
+    fitWaiting = null;
     if (page) cameras.set(page.id, camera);
     if (fromGesture) {
       gesturing = true;
@@ -618,7 +621,18 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     baseDirty = true;
     overlayDirty = true;
     schedule();
+    if (fitWaiting !== null && sized()) {
+      const waiting = fitWaiting;
+      fitWaiting = null;
+      const box = fitBox(waiting);
+      if (box) setCameraNow(fitFor(waiting, box), false);
+    }
   };
+
+  /** A view that is not laid out measures 1 x 1: a fit against that lands on the smallest zoom. */
+  const sized = (): boolean => size.width > 1 && size.height > 1;
+  const fitBox = (what: 'page' | 'all' | 'selection'): Box | null => unionBox((what === 'selection' ? selectedItems() : [...table.byId.values()]).map((i) => i.aabb));
+  const fitFor = (what: 'page' | 'all' | 'selection', box: Box): Camera => fitBoardBox(box, size, { maxScale: what === 'selection' ? 2 : 1 });
 
   // ---- preview while dragging ----
   const applyPreview = (): void => {
@@ -935,13 +949,16 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   // ---- keys ----
   const doFit = (what: 'page' | 'all' | 'selection'): void => {
-    const boxes = what === 'selection' ? selectedItems().map((i) => i.aabb) : [...table.byId.values()].map((i) => i.aabb);
-    const box = unionBox(boxes);
+    if (!sized()) {
+      fitWaiting = what;
+      return;
+    }
+    const box = fitBox(what);
     if (!box) {
       if (what !== 'selection') animateTo({ ...BOARD_DEFAULT_CAMERA, x: size.width / 2, y: size.height / 2 });
       return;
     }
-    animateTo(fitBoardBox(box, size, { maxScale: what === 'selection' ? 2 : 1 }));
+    animateTo(fitFor(what, box));
   };
 
   const onAction = (action: BoardKeyAction): boolean => {
@@ -1062,10 +1079,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (switched) {
         level = null;
         const remembered = cameras.get(next.id);
+        fitWaiting = null;
         if (remembered) camera = remembered;
         else {
-          const box = unionBox([...table.byId.values()].map((i) => i.aabb));
-          camera = box ? fitBoardBox(box, size, { maxScale: 1 }) : { x: size.width / 2, y: size.height / 2, scale: 1 };
+          const box = fitBox('page');
+          if (!sized()) fitWaiting = 'page';
+          camera = box && sized() ? fitFor('page', box) : { x: size.width / 2, y: size.height / 2, scale: 1 };
         }
         options.onSelectionChange?.(selection.ids);
         options.onCameraChange?.(camera);
