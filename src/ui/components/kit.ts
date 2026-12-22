@@ -8,6 +8,7 @@ import { menuRowState, type MenuRowState } from '../model/menu-model.ts';
 import { append, createScope, errorText, h, nextId, replace, type Child } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 import { boxOf, enterMotion, leaveMotion, openingFrom, settleMotion, swipeToClose } from './motion.ts';
+import { takeTap } from './tap-away.ts';
 
 // ---------------------------------------------------------------- buttons
 
@@ -176,6 +177,7 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
   };
   const onOutside = (event: PointerEvent): void => {
     if (event.target instanceof Node && (popup.contains(event.target) || anchor.contains(event.target))) return;
+    takeTap(event);
     close(false);
   };
   const pick = (id: string): void => {
@@ -439,10 +441,19 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
       },
     });
   }
+  // An edited dialog stays. A mouse closes on the press; a finger or a pen on the tap itself (its click), so the dimmed
+  // area takes it and nothing under it is pressed too. The press has to start there as well: a finger that slides a few
+  // pixels from the panel onto the dimmed area still counts as a tap.
+  const kept = (): boolean => options.variant === 'dialog' && touched;
+  let pressedScrim = false;
+  el.addEventListener('pointerdown', (event) => void (pressedScrim = event.target === scrim), true);
   scrim?.addEventListener('pointerdown', (event) => {
-    // An edited dialog stays, and preventDefault keeps the focus (and a phone's keyboard) in the field.
-    if (options.variant === 'dialog' && touched) event.preventDefault();
-    else dismiss();
+    // preventDefault keeps the focus (and a phone's keyboard) in the field being written in.
+    if (kept()) event.preventDefault();
+    else if (event.pointerType === 'mouse') dismiss();
+  });
+  scrim?.addEventListener('click', () => {
+    if (pressedScrim && !kept()) dismiss();
   });
   // Non-modal docks close on Escape only while focus is inside them; modal sheets use the shared document handler below.
   if (!modal) {
@@ -552,7 +563,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   const closeButton = h('button', { type: 'button', class: 'oc-sdk dc-iconbtn', 'aria-label': `Close ${options.title.toLowerCase()}`, title: 'Close' }, icon('close', 16));
   const el = h(
     'section',
-    { class: 'dc-pop', role: 'dialog', 'aria-labelledby': titleId, tabindex: '-1' },
+    { class: 'dc-pop', role: 'dialog', 'aria-labelledby': titleId, tabindex: '-1', 'data-outside-closes': '' },
     h('header', { class: 'dc-pop-head' }, h('h2', { class: 'dc-pop-title', id: titleId }, options.title), closeButton),
     body,
     foot,
@@ -642,6 +653,7 @@ export const openPopover = (host: HTMLElement, first: HTMLElement, options: Popo
   const closeSelf = (): void => close(false);
   const onOutside = (event: PointerEvent): void => {
     if (event.target instanceof Node && (el.contains(event.target) || anchor.contains(event.target))) return;
+    takeTap(event);
     close(false);
   };
   const onKey = (event: KeyboardEvent): void => {

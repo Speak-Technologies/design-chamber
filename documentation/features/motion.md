@@ -19,6 +19,9 @@ controls. Designs, their frames, the canvas and whiteboard drawing are not touch
 - A small dialog can be dragged away, or closed by a tap or click on the dimmed area around it, only until something
   in it is typed or changed, so a stray flick or tap cannot throw away what was written. Close, Cancel and Escape
   still close it. Side sheets still close from the dimmed area and bottom sheets with a drag, edited or not.
+- On a touch screen, the tap that closes a menu, dropdown, popover, dialog or side sheet does nothing else: what was
+  under the finger is not pressed, inside a design too. With a mouse, a click beside a menu still clicks what it
+  landed on, as before.
 - With reduced motion turned on in the system, nothing moves.
 - Some things close at once on purpose: a comment card when the canvas is about to move, a menu when the window is
   resized, and docked comment cards.

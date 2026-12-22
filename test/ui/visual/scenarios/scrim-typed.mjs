@@ -16,15 +16,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
 
     const isOpen = () => p.guest(`return !!doc.querySelector('${DIALOG}')`);
     const closed = (message) => checkSoon(async () => !(await isOpen()), `${tag}: ${message}`);
-    /**
-     * A click, or a finger's tap, on a spot of the dimmed area with no control under it: on a phone, the click that
-     * follows a closing tap reaches whatever is underneath.
-     */
+    /** A click, or a finger's tap, on the dimmed area. */
     const pressDimmed = async () => {
       const at = await p.guest(`const scrim = doc.querySelector('${DIALOG} .dc-sheet-scrim');
-        for (let y = 4; y < 300; y += 4) for (let x = 4; x < win.innerWidth; x += 8) {
-          if (doc.elementFromPoint(x, y) === scrim && !doc.elementsFromPoint(x, y).some((n) => n.closest('button, a, input, select, textarea, [role="button"]'))) return { x, y };
-        }
+        for (let y = 4; y < 300; y += 4) for (let x = 4; x < win.innerWidth; x += 8) if (doc.elementFromPoint(x, y) === scrim) return { x, y };
         return null`);
       check(at !== null, `${tag}: there is dimmed area to press`);
       const { x, y } = at ?? { x: 4, y: 4 };
