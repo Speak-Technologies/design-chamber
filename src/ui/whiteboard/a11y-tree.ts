@@ -16,6 +16,7 @@ import { h } from '../components/dom.ts';
 import type { BoardView } from './render/board-view-types.ts';
 import { MAP_HINT, treeItems, treeLabel } from '../model/board/mindmap/a11y.ts';
 import { flattenTopics } from '../../shared/board/mindmap/tree.ts';
+import { visibleItems } from '../../shared/board/visible.ts';
 import { runsToPlain } from '../../shared/board/rich-text.ts';
 import type { RichText } from '../../shared/board/schema.ts';
 import { A11Y_NODES_MAX, itemLabel, labelContext, mirrorIds, pageAnnouncement, readingOrder, selectionAnnouncement, stepOrder, type ItemBox } from './a11y-model.ts';
@@ -144,7 +145,9 @@ export const mountA11yTree = (view: A11yHost, options: { mindmap?: MapFocusSourc
 
   const paint = (): void => {
     frame = 0;
-    const page = view.page();
+    const whole = view.page();
+    // A hidden item is not on the board, so it is not read out or tabbed to.
+    const page = whole === null ? null : { ...whole, items: [...visibleItems(whole)] };
     if (!page) {
       mirror.replaceChildren();
       nodes.clear();

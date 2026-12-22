@@ -30,7 +30,7 @@ export const CREATE_MIN: Readonly<Record<CreateKind, { w: number; h: number }>> 
 });
 
 /** An item as the tools see it: what the view drew, by id, in z-order. */
-export type ToolItem = { id: string; type: string; frame: ViewItem['frame']; z: number; locked: boolean; parent: string | null; /** A shape's kind (`rect`, `pill`, `cloud`...): connector ends meet its outline. */ shape?: string };
+export type ToolItem = { id: string; type: string; frame: ViewItem['frame']; z: number; locked: boolean; parent: string | null; /** A shape's kind (`rect`, `pill`, `cloud`...): connector ends meet its outline. */ shape?: string; collapsed?: boolean };
 
 /** A table the view models understand, from the tools' list (box hits; enough for containers and snapping). */
 export const toolTable = (items: readonly ToolItem[]): ItemTable =>

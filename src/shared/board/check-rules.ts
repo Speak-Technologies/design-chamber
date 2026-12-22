@@ -29,6 +29,7 @@ import { runsToPlain } from './rich-text.ts';
 import { BLOCK_COLOURS, INK_COLOURS } from './scene/look.ts';
 import { illustrationArt, parsePathData } from './vector.ts';
 import { createRouter } from './route.ts';
+import { visibleItems } from './visible.ts';
 import { boxesMeet, buildScene, rotatedBounds, type PathCommand, type Point, type Scene, type SceneItem, type SceneLook } from './scene/build.ts';
 import type { BoardProblem, ParseBoardResult } from './parse.ts';
 import type { BoardFile, BoardItem, BoardPage } from './schema.ts';
@@ -593,7 +594,7 @@ const sectionRules = (page: BoardPageModel, out: Findings, lineOf: (id: string) 
       }
     }
   }
-  for (const item of page.page.items) {
+  for (const item of visibleItems(page.page)) {
     if (item.type !== 'section') continue;
     const list = members.get(item.id) ?? [];
     if (list.length === 0) {
@@ -718,5 +719,5 @@ export const planPagesOf = (model: BoardModel): PlanPage[] =>
         loose.push({ id: item.id, box: node.bounds });
       }
     }
-    return { id: page.page.id, content: page.scene.bounds, itemCount: page.items.size, sections, loose };
+    return { id: page.page.id, content: page.scene.bounds, itemCount: visibleItems(page.page).length, sections, loose };
   });

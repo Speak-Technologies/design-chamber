@@ -337,3 +337,22 @@ test('a render that throws after .chamber was swapped for a link removes nothing
   assert.deepEqual(await readdir(path.join(victim, 'look', runId ?? '')), ['their.png']);
   assert.equal(await readFile(path.join(victim, 'look', runId ?? '', 'their.png'), 'utf8'), 'their picture');
 });
+
+test('a hidden item: in no picture, and asked for by name it is said to be hidden', async (t) => {
+  const items = [
+    { id: 'sec', type: 'section', title: 'Folded', x: 0, y: 0, w: 600, h: 400, hidden: true },
+    { id: 'in', type: 'sticky', x: 20, y: 80, in: 'sec', text: 'unseen' },
+    { id: 'gone', type: 'section', title: 'unseen', x: 700, y: 0, w: 600, h: 400, hidden: false, in: 'g' },
+    { id: 'g', type: 'group', hidden: true },
+    { id: 'map', type: 'mindmap', x: 0, y: 900, hidden: true, root: { id: 't', text: 'unseen' } },
+    { id: 'seen', type: 'sticky', x: 0, y: 600, text: 'shown' },
+  ];
+  const { look, seen } = await setup(t, { schema: 'design-chamber/board@1', pages: [{ id: 'pg', title: 'Page', items }] });
+  await look({ what: ['page:pg', 'section:sec', 'item:seen'] });
+  assert.equal(seen.docs.length, 3);
+  for (const doc of seen.docs) assert.doesNotMatch(doc.html, /unseen/);
+  for (const what of ['item:in', 'item:g', 'item:t', 'items:seen,in', 'section:gone']) {
+    const id = what === 'items:seen,in' ? 'in' : what.split(':')[1];
+    await assert.rejects(look({ what: [what] }), (error: unknown) => error instanceof LookRefused && error.message === `"${id}" is hidden on the board, so there is nothing to picture.`, what);
+  }
+});

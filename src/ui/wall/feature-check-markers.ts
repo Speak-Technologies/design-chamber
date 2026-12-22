@@ -128,7 +128,7 @@ export const mount: FeatureMount = (ctx) => {
       if (entry === undefined) {
         const el = h('button', { type: 'button', class: 'dc-checkmark', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
         const key = one.key;
-        el.addEventListener('click', () => press(key));
+        el.addEventListener('click', (event) => press(meant(event, key)));
         entry = { el, signature: '', placed: one };
         buttons.set(one.key, entry);
       }
@@ -305,6 +305,26 @@ export const mount: FeatureMount = (ctx) => {
   };
 
   // ---------------------------------------------------------------- pressing a marker
+
+  /** A press off the marker's own box landed in its wider touch target, which may lie over a nearer marker's: that one is meant. */
+  const meant = (event: MouseEvent, own: string): string => {
+    const at = (el: HTMLElement): { inside: boolean; away: number } => {
+      const box = el.getBoundingClientRect();
+      const dx = event.clientX - (box.x + box.width / 2);
+      const dy = event.clientY - (box.y + box.height / 2);
+      return { inside: Math.abs(dx) <= box.width / 2 && Math.abs(dy) <= box.height / 2, away: Math.hypot(dx, dy) };
+    };
+    const hit = buttons.get(own);
+    // `detail` is 0 for a key press.
+    if (event.detail === 0 || hit === undefined || at(hit.el).inside) return own;
+    let best = own;
+    let away = at(hit.el).away;
+    for (const [key, entry] of buttons) {
+      const next = at(entry.el).away;
+      if (next < away) [best, away] = [key, next];
+    }
+    return best;
+  };
 
   const press = (key: string): void => {
     const entry = buttons.get(key);

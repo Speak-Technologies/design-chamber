@@ -17,6 +17,17 @@ import type { Board } from './wall-types.ts';
 /** Controls over the wall: a pointer on one of them is not over the design. */
 const CHROME = '.dc-pop, .dc-label, .dc-pin, .dc-seltoolbar, .dc-editor, .dc-arrange-bar, .dc-minimap, .dc-note, button';
 
+/** Inputs that take no words. */
+const WORDLESS = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit']);
+
+/** A field with words in it keeps Alt for the typing (AltGr, word jumps). An empty one, as a pick's comment box is, does not. */
+const typing = (): boolean => {
+  const at = document.activeElement;
+  if (at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement) return at.value !== '';
+  if (at instanceof HTMLInputElement) return !WORDLESS.has(at.type) && at.value !== '';
+  return at instanceof HTMLElement && at.isContentEditable && (at.textContent ?? '') !== '';
+};
+
 /** Where the pointer is, in a board's frame px. */
 type Spot = { board: Board; x: number; y: number };
 
@@ -133,7 +144,7 @@ export const mount: FeatureMount = (ctx) => {
 
   /** Alt is down: take over from the gaps between boards (canvas-measure.css) and measure. */
   const engage = (): void => {
-    if (pick === null || wall.el.dataset.mode !== 'edit') return;
+    if (pick === null || wall.el.dataset.mode !== 'edit' || typing()) return;
     held = true;
     wall.overlay.dataset.measure = 'true';
   };
@@ -204,7 +215,7 @@ export const mount: FeatureMount = (ctx) => {
         }
         return;
       }
-      if (event.key !== 'Alt' || event.repeat || pick === null || pointer === null) return;
+      if (event.key !== 'Alt' || event.repeat || pick === null || pointer === null || typing()) return;
       // Windows and Linux would move focus to the menu bar.
       event.preventDefault();
       engage();

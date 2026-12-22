@@ -172,7 +172,9 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   let laserFrom: HTMLIFrameElement | null = null;
   const onLaserKeyUp = (event: KeyboardEvent): void => {
     if (laserFrom === null || (event.key !== 'l' && event.key !== 'L')) return;
-    if (laserFrom.isConnected) laserFrom.focus({ preventScroll: true });
+    // Only while the keyboard is still where we parked it. A key-up the frame kept to itself leaves `laserFrom` behind,
+    // and an L typed later in a comment must not send the keyboard back to the design.
+    if (laserFrom.isConnected && document.activeElement === root) laserFrom.focus({ preventScroll: true });
     laserFrom = null;
   };
   window.addEventListener('keyup', onLaserKeyUp, true);

@@ -3,6 +3,9 @@
 // finished tiles. A tile that is out of date (an item changed, the theme changed) keeps showing until its
 // replacement is drawn; a tile not drawn yet shows the previous level's tiles scaled, and only where neither exists
 // is the bare backdrop painted, so nothing flashes empty. Least recently used tiles go first past the cap.
+//
+// A clear layer (`clear`, a board view laid over other content) has see-through tiles: each place is wiped before its
+// tile is copied there, or the stand-in and the old picture under it would show through.
 
 import type { Camera } from '../../model/board/camera.ts';
 import { boxesTouch, type Box } from '../../model/board/geometry.ts';
@@ -42,7 +45,7 @@ const canTransfer = typeof OffscreenCanvas === 'function' && typeof OffscreenCan
 /** Boxes that share area (touching edges do not count). */
 const boxesOverlap = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-const ctxOf = (surface: HTMLCanvasElement | OffscreenCanvas): Ctx2D | null => surface.getContext('2d', { alpha: false }) as Ctx2D | null;
+const ctxOf = (surface: HTMLCanvasElement | OffscreenCanvas, alpha: boolean): Ctx2D | null => surface.getContext('2d', { alpha }) as Ctx2D | null;
 
 export type TileLayer = {
   /**
@@ -69,7 +72,12 @@ export type TileLayer = {
   stats: () => { tiles: number; drawn: number; lastTileMs: number; maxTileMs: number };
 };
 
-export const createTileLayer = (source: TileSource): TileLayer => {
+export const createTileLayer = (source: TileSource, clear = false): TileLayer => {
+  /** Copy a tile into its place (an opaque one simply covers what was there). */
+  const put = (ctx: CanvasRenderingContext2D, image: TileImage, rect: DeviceRect): void => {
+    if (clear) ctx.clearRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h);
+  };
   const tiles = new Map<string, Tile>();
   /** Canvases of evicted tiles, for reuse (the no-OffscreenCanvas path). */
   const pool: HTMLCanvasElement[] = [];
@@ -108,7 +116,7 @@ export const createTileLayer = (source: TileSource): TileLayer => {
     let surface: HTMLCanvasElement | OffscreenCanvas;
     if (canTransfer) surface = scratch ??= new OffscreenCanvas(TILE_PX, TILE_PX);
     else surface = tile && tile.image instanceof HTMLCanvasElement ? tile.image : (pool.pop() ?? makeCanvas());
-    const ctx = ctxOf(surface);
+    const ctx = ctxOf(surface, clear);
     if (!ctx) return null;
     const started = now();
     const scale = level * dpr;
@@ -140,8 +148,8 @@ export const createTileLayer = (source: TileSource): TileLayer => {
   };
 
   /**
-   * Under a frame where the current level misses tiles: the previous level's cached tiles, drawn once each (they are
-   * opaque, and the current level's tiles go on top), over the backdrop where the previous level has gaps too.
+   * Under a frame where the current level misses tiles: the previous level's cached tiles, drawn once each (the current
+   * level's tiles go on top), over the backdrop where the previous level has gaps too.
    */
   const standIn = (ctx: CanvasRenderingContext2D, camera: Camera, dpr: number, world: Box, width: number, height: number): void => {
     const covers: Tile[] = [];
@@ -202,13 +210,13 @@ export const createTileLayer = (source: TileSource): TileLayer => {
       }
       // Scaled tiles are smoothed at rest; during a gesture the cheaper nearest copy holds the frame rate.
       ctx.imageSmoothingEnabled = !budget.gesture && Math.abs(camera.scale - level) > 1e-6;
+      if (clear) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
       if (missing) standIn(ctx, camera, dpr, visible, ctx.canvas.width, ctx.canvas.height);
       else for (const coord of blank) source.backdrop(ctx, tileDeviceRect(camera, level, dpr, coord), camera, dpr);
       for (const { tile, coord } of ready) {
         tick += 1;
         tile.used = tick;
-        const rect = tileDeviceRect(camera, level, dpr, coord);
-        ctx.drawImage(tile.image, rect.x, rect.y, rect.w, rect.h);
+        put(ctx, tile.image, tileDeviceRect(camera, level, dpr, coord));
       }
       return waiting;
     },
@@ -231,9 +239,8 @@ export const createTileLayer = (source: TileSource): TileLayer => {
           }
         }
         if (drawn && fresh) {
-          // Opaque, so it simply covers the stand-in or the out of date picture under it.
-          const rect = tileDeviceRect(camera, holeLevel, holeDpr, coord);
-          ctx.drawImage(drawn.image, rect.x, rect.y, rect.w, rect.h);
+          // It covers the stand-in or the out of date picture under it.
+          put(ctx, drawn.image, tileDeviceRect(camera, holeLevel, holeDpr, coord));
         } else left.push(coord);
       }
       holes = left;

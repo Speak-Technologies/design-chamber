@@ -427,9 +427,20 @@ class Validator {
     for (const key of ['w', 'h']) this.number(item, key, at, BOARD_ITEM_SIDE_MIN, BOARD_ITEM_SIDE_MAX);
     this.number(item, 'rotation', at, -360, 360);
     if (Object.hasOwn(item, 'in')) this.ref(at.id, item.in, 'in', at, page);
+    this.layer(item, at);
     this.bool(item, 'lock', at);
     this.oneOf(item, 'by', at, ['agent', 'user']);
     if (Object.hasOwn(item, 'link')) this.link(item, 'link', at, page);
+  }
+
+  /** `hidden` and `layerName`: open keys in a board from before them, so a wrong value is kept and said, never fatal. */
+  layer(item: Record<string, unknown>, at: Where): void {
+    const hidden = own(item, 'hidden');
+    if (hidden !== undefined && typeof hidden !== 'boolean') this.warn('board-unknown-value', `${at.label}: "hidden" must be true or false, so the item is shown.`, at.id);
+    const name = own(item, 'layerName');
+    if (name === undefined) return;
+    if (typeof name !== 'string' || name.length > BOARD_TITLE_MAX) this.warn('board-unknown-value', `${at.label}: "layerName" must be text of at most ${fmt(BOARD_TITLE_MAX)} characters, so it is not used.`, at.id);
+    else if (hasTextControls(name)) this.warn('board-controls', `${at.label}: "layerName" has hidden control characters; they are not shown.`, at.id);
   }
 
   end(value: unknown, key: 'from' | 'to', at: Where, page: number): void {
@@ -633,7 +644,6 @@ class Validator {
         this.color(item, 'color', at);
         this.oneOf(item, 'preset', at, BOARD_SECTION_PRESETS);
         this.oneOf(item, 'arrange', at, BOARD_ARRANGE_RULES);
-        this.bool(item, 'hidden', at);
         return;
       }
       case 'group':

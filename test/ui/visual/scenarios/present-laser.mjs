@@ -140,6 +140,13 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
     await checkSoon(async () => !(await read(p)).on, `${tag}: and letting go is heard`);
     await checkSoon(inFrame, `${tag}: the design has the keyboard back`);
 
+    // L tapped before the page has the keyboard: the frame hears it come up and we never do. One press puts it away.
+    await Promise.all([down(p), up(p)]);
+    await sleep(300);
+    check((await read(p)).on, `${tag}: a tap of L inside the design can leave the laser on`);
+    await p.click(laserButton);
+    check(!(await read(p)).on && (await pressed(p)) === 'false', `${tag}: one press of Laser turns a stuck laser off`);
+
     // Comment armed: the laser disarms it; L in the comment's own words is a letter.
     await focusOn(p, wall);
     if (page) {
@@ -156,6 +163,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, listReady, thumbs
       await up(p);
       await sleep(120);
       check((await p.guest(`return doc.querySelector('.dc-present textarea').value`)) === 'l' && !(await read(p)).on, `${tag}: in a comment L is a letter`);
+      check(await p.guest(`return doc.activeElement?.tagName === 'TEXTAREA'`), `${tag}: and the typing stays in the comment`);
       await p.key('Escape', { focus: '.dc-present textarea' });
       await p.settle(300);
     }

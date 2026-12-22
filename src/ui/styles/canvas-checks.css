@@ -55,6 +55,17 @@
   outline-offset: 1px;
 }
 
+/* A finger gets 44 px, as the Checks badge does. Where two targets meet, the press goes to the nearer marker (feature-check-markers.ts). */
+[data-dc-pointer='coarse'] .dc-checkmarks .dc-checkmark::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  height: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  transform: translate(-50%, -50%);
+}
+
 .dc-checkmark-glyph {
   display: inline-flex;
 }

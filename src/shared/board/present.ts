@@ -5,7 +5,7 @@
 // The order is the page's own `present` list (section ids the user dragged into order), then the page's top-level
 // sections it does not name, in reading order: a section made after the list was saved is still shown. A nested
 // section is a step only when the list names it, since its parent already shows it. A page with no section to show is
-// one step, the whole page.
+// one step, the whole page. A hidden section is no step; one that hides what it holds is, as the strip it is drawn as.
 //
 // Everything is read from an agent-written file: an id that is not a section on this page, or that is listed twice,
 // is skipped, and a loop of sections ends.
@@ -13,8 +13,9 @@
 import type { Rect } from '../types.ts';
 import { readingOrder } from './picture-plan.ts';
 import { placeMissing } from './placement.ts';
-import { frameOf, rotatedBounds } from './scene/build.ts';
+import { drawnFrame, rotatedBounds } from './scene/build.ts';
 import type { BoardFile, BoardId, BoardItem, BoardPage } from './schema.ts';
+import { visibleItems } from './visible.ts';
 
 export type BoardPresentStep = {
   page: BoardId;
@@ -46,12 +47,12 @@ const isNested = (item: BoardItem, byId: ReadonlyMap<string, BoardItem>): boolea
 
 /** The steps of one page whose items already have their places (`placeMissing` applied). */
 export const presentStepsOf = (page: BoardPage): BoardPresentStep[] => {
-  const items = (Array.isArray(page.items) ? page.items : []).filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string');
+  const items = (Array.isArray(page.items) ? visibleItems(page) : []).filter((item): item is BoardItem => isRecord(item) && typeof item.id === 'string' && typeof item.type === 'string');
   const byId = new Map(items.map((item) => [item.id, item]));
   const sections = new Map<BoardId, { item: BoardItem; box: Rect }>();
   for (const item of items) {
     if (item.type !== 'section') continue;
-    const frame = frameOf(item);
+    const frame = drawnFrame(item);
     if (frame === null) continue;
     const turn = typeof item.rotation === 'number' && Number.isFinite(item.rotation) && Math.abs(item.rotation) <= 360 ? item.rotation : 0;
     sections.set(item.id, { item, box: rotatedBounds(frame, turn) });

@@ -4,21 +4,34 @@
 
 import type { BoardConnectorEnd, BoardItem, BoardOp, BoardProps } from '../../../shared/board/schema.ts';
 import type { JsonValue } from '../../../shared/types.ts';
-import { boxContains, centerOf, roundUnit, type Frame } from './geometry.ts';
+import { boxContains, centerOf, roundUnit, type Frame, type Point } from './geometry.ts';
 import type { SelectCommit } from './select-tool.ts';
+import { changePoint } from './transform.ts';
 import type { ItemTable } from './view-items.ts';
 import { frameOffset } from './mindmap/geometry.ts';
 
 const same = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
 
-const shiftEnd = (end: BoardConnectorEnd | undefined, dx: number, dy: number): JsonValue | null => {
-  if (!end || typeof end !== 'object' || !('x' in end) || typeof end.x !== 'number' || typeof end.y !== 'number') return null;
-  // Safe: a free end is JSON read from the file (open keys kept as read); only x and y change.
-  return { ...(end as Record<string, JsonValue>), x: roundUnit(end.x + dx), y: roundUnit(end.y + dy) };
+/** A connector's free ends taken through `to`: the props that change, none for an end on an item. */
+export const freeEndProps = (item: BoardItem, to: (p: Point) => Point): BoardProps => {
+  const props: BoardProps = {};
+  const conn = item as BoardItem & { from?: BoardConnectorEnd; to?: BoardConnectorEnd };
+  for (const key of ['from', 'to'] as const) {
+    const end = conn[key];
+    if (!end || typeof end !== 'object' || !('x' in end) || typeof end.x !== 'number' || typeof end.y !== 'number') continue;
+    const at = to({ x: end.x, y: end.y });
+    // Safe: a free end is JSON read from the file (open keys kept as read); only x and y change.
+    props[key] = { ...(end as Record<string, JsonValue>), x: roundUnit(at.x), y: roundUnit(at.y) };
+  }
+  return props;
 };
 
-/** The page's sections, the only drop targets (computed once per commit, not per item). */
-export const sectionsOf = (table: ItemTable): string[] => table.order.filter((id) => table.byId.get(id)?.type === 'section');
+/** The page's sections that show what they hold, the only drop targets (computed once per commit, not per item). */
+export const sectionsOf = (table: ItemTable): string[] =>
+  table.order.filter((id) => {
+    const item = table.byId.get(id);
+    return item?.type === 'section' && item.collapsed !== true;
+  });
 
 /** The innermost section (not moving itself) whose box holds `frame`'s centre, or null. */
 export const dropContainer = (table: ItemTable, frame: Frame, moving: ReadonlySet<string>, sections: readonly string[] = sectionsOf(table)): string | null => {
@@ -51,15 +64,13 @@ export const opsForCommit = ({ commit, table, raw }: CommitInput): BoardOp[] => 
   for (const [id, frame] of commit.frames) {
     const item = raw.get(id);
     const start = commit.starts.get(id);
-    if (!item || !start) continue;
-    const props: BoardProps = {};
+    // A group's box is its members': resizing or turning it writes theirs.
+    if (!item || !start || (item.type === 'group' && commit.kind !== 'move')) continue;
+    let props: BoardProps = {};
     if (item.type === 'connector') {
-      if (commit.delta === null) continue;
-      const conn = item as BoardItem & { from?: BoardConnectorEnd; to?: BoardConnectorEnd };
-      const from = shiftEnd(conn.from, commit.delta.dx, commit.delta.dy);
-      const to = shiftEnd(conn.to, commit.delta.dx, commit.delta.dy);
-      if (from !== null) props.from = from;
-      if (to !== null) props.to = to;
+      const { delta, change } = commit;
+      if (delta !== null) props = freeEndProps(item, (p) => ({ x: p.x + delta.dx, y: p.y + delta.dy }));
+      else if (change !== undefined) props = freeEndProps(item, (p) => changePoint(change, p));
     } else {
       // A mind map's `x`, `y` is its central topic's corner, not its frame's corner; it only moves, never resizes.
       const map = item.type === 'mindmap' ? frameOffset(item) : null;
