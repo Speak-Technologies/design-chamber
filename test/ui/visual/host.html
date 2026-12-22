@@ -89,6 +89,8 @@
         blockClick: false,
         /** 'NO_DIRECTORY' or 'UNSUPPORTED': the next open-surface calls fail with it. */
         openSurfaceFails: params.get('openSurfaceFails'),
+        /** An error code such as 'NO_SESSION' (the chat was deleted): the next open-session calls fail with it. */
+        openSessionFails: null,
         /** Replace the block call of a block frame, as the host does when a block's arguments change. */
         setBlock: (call) => { block = call ? { name: call.name, args: call.args || {}, answered: call.answered ?? null } : null; sendReady(); },
         /** Push a chat item to the frame, as the host does when a chip is clicked in the chat (null clears it). */
@@ -213,7 +215,7 @@
         }
         else if (m.type === 'attach') { window.__host.attached.push(m.payload); if (!chipUrlOk(m.payload && m.payload.url)) fail(CHIP_URL_REFUSED); else if (window.__host.failAttach) { fail(window.__host.failAttach, 'HOST_REJECTED'); } else ok({}); }
         else if (m.type === 'close') { window.__host.closed += 1; ok({}); }
-        else if (m.type === 'open-session') { window.__host.sessionsOpened.push(m.payload.sessionId); ok({}); }
+        else if (m.type === 'open-session') { window.__host.sessionsOpened.push(m.payload.sessionId); if (window.__host.openSessionFails) fail('That chat no longer exists.', window.__host.openSessionFails); else ok({}); }
         else if (m.id) ok({});
       });
       if (surface === 'status') g.style.height = '120px';
