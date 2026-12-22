@@ -24,15 +24,18 @@ import { createDataCheckAdapter } from '../../../src/service/data/check-adapter.
 import { CHANGED_OUTSIDE, ROWS_UNREADABLE } from '../../../src/service/data/accept-rows.ts';
 import { DECISION_SENTENCE } from '../../../src/service/data/page.ts';
 import type { FetchSourceDeps } from '../../../src/service/data/fetch-source.ts';
+import { AGENT_SENTENCES, noRowsSentence, type AgentRefresh } from '../../../src/service/data/agent-refresh.ts';
 import { createRefresh, LOCAL_BY_NAME, NO_VALUES, RUN_GONE, SKIP_SENTENCE } from '../../../src/service/data/refresh.ts';
 import { PREVIEW_AGAIN } from '../../../src/service/data/sources.ts';
-import { DATASET_REASON, FAKE_LIVE_SENTENCES, SKIP_MESSAGE } from '../../../src/guest/fakes/data-live.ts';
+import { DATASET_REASON, FAKE_LIVE_SENTENCES, RUN_MESSAGE, SKIP_MESSAGE } from '../../../src/guest/fakes/data-live.ts';
 import { ensureExportJobs } from '../../../src/service/export/engine.ts';
 import { registerExportJobRoutes } from '../../../src/service/routes/export-jobs.ts';
 import { registerExportRoutes } from '../../../src/service/routes/export.ts';
 import { ensureArtifactVersions } from '../../../src/service/versions.ts';
 import { serveData, sha256, SLUG, snapshot, type DataRig } from './data-fixtures.ts';
 
+/** No refresh through the agent in these tests (agent-refresh.test.ts has them). */
+const NO_AGENT: AgentRefresh = { start: () => assert.fail('no agent here'), running: () => false, list: () => [], failures: () => new Map(), stop: () => false, wait: () => false, openRuns: () => new Map(), stopped: () => new Set(), settle: () => undefined, onSession: () => undefined, stopAll: async () => undefined };
 const KINDS: SourceKind[] = ['file', 'saved', 'calc', 'web'];
 const HOST = 'reports.example.com';
 const PUBLIC = '93.184.216.34';
@@ -390,6 +393,7 @@ test('the columns an answer must have are the ones the page lists when its rows 
   const w = await webRig(t);
   await approve(w.rig);
   const service = createRefresh({
+    agent: NO_AGENT,
     keyFile: w.rig.keyFile,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
     kinds: KINDS,
@@ -446,6 +450,8 @@ test('an address approved as public that leads inside is refused before any conn
 
 test('the fake says what the service says', () => {
   assert.deepEqual(SKIP_MESSAGE, SKIP_SENTENCE);
+  assert.deepEqual([RUN_MESSAGE['waiting-user'], RUN_MESSAGE.long, RUN_MESSAGE.failed], [AGENT_SENTENCES.waiting, AGENT_SENTENCES.long, noRowsSentence('Orders')]);
+  assert.equal(FAKE_LIVE_SENTENCES.busy, AGENT_SENTENCES.busy);
   assert.deepEqual([FAKE_LIVE_SENTENCES.runGone, FAKE_LIVE_SENTENCES.previewAgain], [RUN_GONE, PREVIEW_AGAIN]);
   assert.deepEqual([DATASET_REASON['changed-outside'], DATASET_REASON.unreadable, DATASET_REASON['not-approved'], DATASET_REASON['query-changed'], DATASET_REASON.declined], [CHANGED_OUTSIDE, ROWS_UNREADABLE, DECISION_SENTENCE['not-approved'], DECISION_SENTENCE.changed, DECISION_SENTENCE.declined]);
 });
@@ -482,6 +488,7 @@ test('Stop while the rows are being saved: they finish, and a save that then fai
     t.after(() => chmod(folder, 0o755).catch(() => undefined));
     let stopped = false;
     const service = createRefresh({
+      agent: NO_AGENT,
       keyFile: w.rig.keyFile,
       log: { info: () => undefined, warn: () => undefined, error: () => undefined },
       kinds: KINDS,

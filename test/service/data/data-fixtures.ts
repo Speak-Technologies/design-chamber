@@ -14,6 +14,8 @@ import type { ChangeEvent } from '../../../src/shared/types.ts';
 import type { FetchSourceDeps } from '../../../src/service/data/fetch-source.ts';
 import { createArtifactRegistry } from '../../../src/service/artifacts/registry.ts';
 import { configureArtifactRegistry } from '../../../src/service/artifacts/store.ts';
+import type { HostCalls } from '../../../src/service/context.ts';
+import type { TurnEvents } from '../../../src/service/turn-events.ts';
 import { createChangeHub } from '../../../src/service/changes.ts';
 import { createDataAdapter } from '../../../src/service/data/adapter.ts';
 import { createRouter, createServiceServer, listenLoopback, type Router } from '../../../src/service/http.ts';
@@ -66,7 +68,7 @@ export type DataRig = {
   upload(bytes: Uint8Array): Promise<string>;
 };
 
-export const serveData = async (t: TestContext, options: { shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array>; now?: () => number; kinds?: readonly SourceKind[]; net?: Partial<FetchSourceDeps>; more?: (router: Router, ctx: FakeContext, root: string) => void } = {}): Promise<DataRig> => {
+export const serveData = async (t: TestContext, options: { shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array>; now?: () => number; kinds?: readonly SourceKind[]; net?: Partial<FetchSourceDeps>; hostCalls?: HostCalls; turns?: Pick<TurnEvents, 'onSession'>; ingestNow?: (slug: string) => Promise<void>; more?: (router: Router, ctx: FakeContext, root: string) => void } = {}): Promise<DataRig> => {
   const tmp = await useTmpRoot(t, 'dc-data-');
   const settingsDir = await mkdtemp(path.join(os.tmpdir(), 'dc-data-settings-'));
   t.after(() => rm(settingsDir, { recursive: true, force: true }));
@@ -74,7 +76,7 @@ export const serveData = async (t: TestContext, options: { shipped?: boolean; de
   const hub = createChangeHub('data-test-epoch');
   const events: ChangeEvent[] = [];
   hub.subscribe((event) => events.push(event));
-  const ctx = createFakeContext({ root: tmp.root, overrides: { hub } });
+  const ctx = createFakeContext({ root: tmp.root, overrides: { hub, ...(options.hostCalls === undefined ? {} : { hostCalls: options.hostCalls }) } });
   t.after(() => ctx.dispose());
   // This build's types with the real data adapter; `shipped: false` is a build from before data pages shipped.
   if (options.shipped !== false) {
@@ -87,7 +89,7 @@ export const serveData = async (t: TestContext, options: { shipped?: boolean; de
   // An unexpected failure (a 500) prints its stack, so a failing test says why.
   const router = createRouter({ token: TOKEN, log: { info: () => undefined, warn: () => undefined, error: (event, data) => console.error(event, data) } });
   registerUploadsRoutes(router, ctx);
-  registerDataRoutes(router, ctx, { keyFile, ...(options.now === undefined ? {} : { now: options.now }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }), ...(options.net === undefined ? {} : { net: options.net }) });
+  registerDataRoutes(router, ctx, { keyFile, ...(options.now === undefined ? {} : { now: options.now }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }), ...(options.net === undefined ? {} : { net: options.net }), ...(options.turns === undefined ? {} : { turns: options.turns }), ...(options.ingestNow === undefined ? {} : { ingestNow: options.ingestNow }) });
   options.more?.(router, ctx, tmp.root);
   const server = createServiceServer(router);
   await listenLoopback(server, 0);

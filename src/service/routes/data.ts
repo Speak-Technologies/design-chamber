@@ -8,10 +8,12 @@
 //
 // WP-D1d builds routes 1 to 10 and 19 (read, query, trace, rows, picture, preview, add, replace, remove, undo,
 // settings); WP-D3 builds routes 20 to 22 (hand edits, saved rows and their undo); Phase 5 T7 builds routes 11 to 13
-// (approvals) and T12 routes 15 to 18 (refresh). The rest answer "Not built yet." until theirs: held rows and duplicate.
+// (approvals), T12 routes 15 to 18 (refresh) and T16 the refresh chat behind them. The rest answer "Not built yet." until
+// theirs: held rows and duplicate.
 //
 // Three routes can make a request to the internet, each from a click or the user's own signed setting: 6 with `web`, 12
-// with `refreshNow` and 15. Everything they fetch goes through `refresh.ts`.
+// with `refreshNow` and 15. Everything they fetch goes through `refresh.ts`. The last two can also ask the user's agent to
+// run an approved query (`agent-refresh.ts`).
 
 import type {
   DataApprovalsResponse,
@@ -46,8 +48,10 @@ import {
   UPLOAD_ID_PATTERN,
   VERSION_ID_PATTERN,
 } from '../../shared/limits.ts';
+import type { DataChangeReason } from '../../shared/types.ts';
 import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
+import type { TurnEvents } from '../turn-events.ts';
 import { ApiError, type Router } from '../http.ts';
 import type { EngineQuery } from '../data/engine.ts';
 import { dataCheckLocale } from '../data/check-adapter.ts';
@@ -59,6 +63,7 @@ import type { FetchSourceDeps } from '../data/fetch-source.ts';
 import { kindLaterSentence, pageDatasets, pageKeyPrefix, pageResponse, readPage, shownSource, sourceFileName, versionOnShow, type LiveInput, type PageFiles } from '../data/page.ts';
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
+import { createAgentRefresh } from '../data/agent-refresh.ts';
 import { createRefresh, type RefreshStart } from '../data/refresh.ts';
 import { addSource, addWebSource, approvedWebOf, previewDataset, previewUpload, previewWeb, previewWebAgain, readOptionsOf, PREVIEW_AGAIN, removeSource, replaceSource, sheetNameOf, SHEETS_ONLY, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { editData } from '../data/edits.ts';
@@ -169,12 +174,17 @@ const optionsOf = (page: PageFiles, datasets: EngineQuery['datasets']): Omit<Eng
 const engineInput = async (page: PageFiles, localeDateOrder: 'dmy' | 'mdy' | undefined, live: LiveInput): Promise<Omit<EngineQuery, 'body'>> => optionsOf(page, await pageDatasets(page, localeDateOrder, live));
 
 /** Route 15's body, checked; each value is judged against its parameter's approved rule where it is used. */
+/** The linked chat's agent, a hint for a refresh chat that has to be started. */
+const agentOf = (agent: unknown): string | null => {
+  if (agent === undefined || agent === null) return null;
+  if (typeof agent !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(agent)) throw new ApiError('bad-request', "That isn't an agent's name.");
+  return agent;
+};
 const refreshOf = (body: Rec): RefreshStart => {
   const { datasets, reason, agent, params } = body;
   if (datasets !== 'all' && !(Array.isArray(datasets) && datasets.length > 0 && datasets.length <= DATA_DATASETS_MAX)) throw new ApiError('bad-request', 'Say which sources to refresh.');
   if (reason !== 'click' && reason !== 'approve' && reason !== 'open') throw new ApiError('bad-request', 'Say what started the refresh.');
-  if (agent !== undefined && agent !== null && !(typeof agent === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(agent))) throw new ApiError('bad-request', "That isn't an agent's name.");
-  const start: RefreshStart = { datasets: datasets === 'all' ? 'all' : datasets.map((one) => idOf(one, 'dataset')), reason };
+  const start: RefreshStart = { datasets: datasets === 'all' ? 'all' : datasets.map((one) => idOf(one, 'dataset')), reason, agent: agentOf(agent) };
   if (params === undefined) return start;
   // Opening a page, or approving, runs the values that were approved.
   if (reason !== 'click') throw new ApiError('bad-request', 'Values can only be chosen with a click on Refresh.');
@@ -216,7 +226,16 @@ export function registerDataRoutes(
   router: Router,
   ctx: ServiceContext,
   /** `kinds` and `net` are test seams: the source kinds on offer, and how an address is looked up and connected to. */
-  options: { keyFile: string; now?: () => number; kinds?: readonly SourceKind[]; net?: Partial<FetchSourceDeps> },
+  options: {
+    keyFile: string;
+    now?: () => number;
+    kinds?: readonly SourceKind[];
+    net?: Partial<FetchSourceDeps>;
+    /** Every chat's turn events, for the refresh chat; without them only its status is watched. */
+    turns?: Pick<TurnEvents, 'onSession'>;
+    /** The last look at `incoming/` when a refresh turn ends (T17). */
+    ingestNow?: (slug: string) => Promise<void>;
+  },
 ): void {
   /** Made on first use, so a build that never opens a data page makes no engine. */
   const service = (): DataService => ensureDataService(ctx, { keyFile: options.keyFile, ...(options.now === undefined ? {} : { now: options.now }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }) });
@@ -240,22 +259,40 @@ export function registerDataRoutes(
   };
   const liveDeps = () => ({ keyFile: service().keyFile, now: service().now, log: ctx.log });
 
-  const refresh = createRefresh({
+  const refreshDeps = {
     keyFile: options.keyFile,
     now: options.now ?? Date.now,
     log: ctx.log,
+    locate: async (slug: string) => assertDataPage(ctx, slug),
+    locked: <T>(slug: string, fn: () => Promise<T>) => service().locked(slug, fn),
+    // Never a `files` change: rows arriving are not the agent writing.
+    emit: (slug: string, dataChange: DataChangeReason) => void ctx.hub.emit({ slug, kind: 'data', dataChange }),
+  };
+  const agentRefresh = createAgentRefresh({
+    ...refreshDeps,
+    // Read when it is used: a test's context may have no host.
+    host: {
+      startSession: (input) => ctx.hostCalls.startSession(input),
+      sendToSession: (sessionId, prompt) => ctx.hostCalls.sendToSession(sessionId, prompt),
+      sessionStatus: (sessionId) => ctx.hostCalls.sessionStatus(sessionId),
+      stopSession: (sessionId) => ctx.hostCalls.stopSession(sessionId),
+    },
+    projectOf: async (slug) => (await ensureArtifactStore(ctx).detail(slug)).summary.projectDirectory,
+    ingestNow: options.ingestNow ?? (async () => undefined),
+  });
+  const offTurns = options.turns?.onSession(agentRefresh.onSession);
+  const refresh = createRefresh({
+    ...refreshDeps,
+    agent: agentRefresh,
     kinds: options.kinds ?? DATA_SOURCE_KINDS_SHIPPED,
-    locate: async (slug) => assertDataPage(ctx, slug),
-    locked: (slug, fn) => service().locked(slug, fn),
     dateOrder: () => service().dateOrder(),
     forget: (slug) => service().engine.store.drop(pageKeyPrefix(slug)),
-    // Never a `files` change: rows arriving are not the agent writing.
-    emit: (slug, dataChange) => void ctx.hub.emit({ slug, kind: 'data', dataChange }),
     ...(options.net === undefined ? {} : { net: options.net }),
   });
   const offRoot = ctx.settings.onRootChange(() => void refresh.stopAll());
   ctx.onDispose(() => {
     offRoot();
+    offTurns?.();
     return refresh.stopAll();
   });
   const webShipped = (): void => {
@@ -466,10 +503,11 @@ export function registerDataRoutes(
     const item = await assertDataPage(ctx, params.slug);
     const input = bodyOf(body, ['decisions', 'refreshNow', 'agent']);
     const decisions = decisionsOf(input);
+    const agent = agentOf(input.agent);
     const answer = await changeApprovals(item, async () => decideApprovals(liveDeps(), await readPage(item.slug, item.dir), decisions));
     const approved = decisions.filter((one) => one.decision === 'approve').map((one) => one.dataset);
     // The decision is saved: a source that can't start says why in its own status, and never undoes the answer.
-    if (input.refreshNow === true && approved.length > 0) await refresh.start(item, { datasets: approved, reason: 'approve' }).catch((error: unknown) => ctx.log.warn('data.refresh-not-started', { slug: item.slug, code: error instanceof ApiError ? error.code : 'error' }));
+    if (input.refreshNow === true && approved.length > 0) await refresh.start(item, { datasets: approved, reason: 'approve', agent }).catch((error: unknown) => ctx.log.warn('data.refresh-not-started', { slug: item.slug, code: error instanceof ApiError ? error.code : 'error' }));
     return answer;
   });
 

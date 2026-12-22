@@ -76,6 +76,16 @@ test('refresh: skips say why, a second click joins, Stop puts the status back an
   await assert.rejects(client.call('POST /data/:slug/refresh/:runId/wait', { params: { ...params, runId: 'r_zzzzzzzzzzzzzzzz' } }), failsWith('not-found'));
 });
 
+test('refresh: a second source is refused while the refresh chat is busy, with the chat to open', async () => {
+  const { client, live, statusOf } = rig();
+  live.seed('sales', { datasets: [liveDataset('stale'), liveDataset('stale', { id: 'costs' })] });
+  const refresh = (id: string) => client.call('POST /data/:slug/refresh', { params, body: { datasets: [id], reason: 'click', agent: null } });
+  await refresh('orders');
+  const [run] = (await refresh('costs')).runs;
+  assert.deepEqual([run?.datasets, run?.sessionId], [[{ id: 'costs', state: 'failed', message: FAKE_LIVE_SENTENCES.busy }], 'ses_refresh']);
+  assert.deepEqual([await statusOf('orders'), await statusOf('costs')], ['refreshing', 'failed']);
+});
+
 test('held rows: used or discarded by the hash the user saw; using them approves the query only when it is the page\'s own', async () => {
   const { client, live, page } = rig();
   const own = liveApproval('pending');

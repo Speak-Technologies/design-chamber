@@ -6,8 +6,8 @@
 //     (test/ui/visual/fake-data.ts) can call the same handlers.
 // A page answers "Not built yet." until a test calls `seed(slug)`. Nothing is fetched and no chat
 // is started: `answers` holds what an address answers, and `settle` plays the web answer or the agent.
-// The sentences are the service's where it has them (test/service/data/refresh.test.ts keeps those equal); the agent's
-// are this fake's until T16 and T17.
+// The sentences are the service's where it has them (test/service/data/refresh.test.ts keeps those equal); the
+// held rows' are this fake's until T17.
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import type { ApiErrorCode, ApprovalView, DataApprovalsResponse, DataPageResponse, DatasetStatus, DatasetView, RefreshResponse, RefreshRunState, RefreshRunView, RefreshSkipReason } from '../../shared/api.ts';
@@ -20,6 +20,7 @@ export const FAKE_LIVE_SENTENCES = {
   gone: "That source isn't on this page any more.",
   heldGone: 'There are no held rows for this source any more.',
   runGone: 'Design Chamber restarted while refreshing. Refresh again.',
+  busy: 'The refresh chat is busy. Try again when it finishes.',
   previewAgain: 'That address changed since its preview. Preview it again.',
 } as const;
 
@@ -36,14 +37,14 @@ export const DATASET_REASON: Readonly<Record<DatasetStatus, string | null>> = {
   'changed-outside': 'This data changed outside Design Chamber. Refresh to load it again.',
   unreadable: "The loaded rows can't be read. Refresh to load them again.",
 };
-const RUN_MESSAGE: Readonly<Record<RefreshRunState, string | null>> = {
+export const RUN_MESSAGE: Readonly<Record<RefreshRunState, string | null>> = {
   queued: null,
   asking: null,
   running: null,
-  'waiting-user': 'The agent is waiting for your OK in chat.',
+  'waiting-user': 'The agent is waiting for you in chat.',
   long: "The agent hasn't finished.",
   done: null,
-  failed: 'The agent finished without writing rows. Open the chat to see why.',
+  failed: 'The agent finished without writing rows for Orders. Open the chat to see why.',
   cancelled: null,
   held: 'The rows came from a different query, so they are held for you to review.',
 };
@@ -231,21 +232,25 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
     }
     for (const kind of ['web', 'agent'] as const) {
       if (start[kind].length === 0) continue;
+      // The page has one refresh chat, and it takes one message at a time.
+      const busy = kind === 'agent' && page.runs.some((run) => run.kind === 'agent' && run.datasets.some((one) => !settled(one.state)));
       runCounter += 1;
       for (const id of start[kind]) {
         // Safe: `start` holds only ids found in `page.datasets` above.
         before.set(`${slug} ${id}`, (page.datasets.get(id) as DatasetView).status);
         setStatus(page, id, 'refreshing');
       }
+      const id = `r_${String(runCounter).padStart(16, '0')}`;
       page.runs.unshift({
-        id: `r_${String(runCounter).padStart(16, '0')}`,
+        id,
         datasets: start[kind].map((id) => ({ id, state: kind === 'web' ? 'running' : 'asking', message: null })),
         kind,
         sessionId: kind === 'web' ? null : 'ses_refresh',
         started: iso(),
         // A web fetch ends by itself; only the agent is waited for.
-        deadline: kind === 'web' ? null : iso(now() + DATA_AGENT_WAIT_MS),
+        deadline: kind === 'web' || busy ? null : iso(now() + DATA_AGENT_WAIT_MS),
       });
+      if (busy) for (const one of start[kind]) settle(slug, id, one, 'failed', FAKE_LIVE_SENTENCES.busy);
     }
     return skipped;
   };

@@ -1,4 +1,5 @@
-// Refreshing live sources (documentation/specs/phase-4-data-technical.md AD-D9, AD-D11; phase-5-data-plan.md T12).
+// Refreshing live sources (documentation/specs/phase-4-data-technical.md AD-D9, AD-D11; phase-5-data-plan.md T12). Web
+// addresses are fetched here; queries through the user's agent are judged here and handed to `agent-refresh.ts` (T16).
 //
 // Nothing here starts by itself: `start` runs for route 15 and for Approve with Refresh now (route 12), `fetchAddress` for a
 // web address the user is adding (route 6). There is no timer.
@@ -14,11 +15,12 @@
 import { randomInt } from 'node:crypto';
 
 import type { RefreshBody, RefreshResponse, RefreshRunState, RefreshRunView, RefreshSkipReason } from '../../shared/api.ts';
-import { fillAddress, readApproval, type ParamValue } from '../../shared/data/approval.ts';
+import { checkParams, fillAddress, readApproval, type ParamValue } from '../../shared/data/approval.ts';
 import { missingColumn } from '../../shared/data/ingest-decision.ts';
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ColumnHint, ReadTable } from '../../shared/data/read/types.ts';
 import { sniffDataFile } from '../../shared/data/sniff.ts';
+import { FILTER_REFUSED } from '../../shared/data/query/filters.ts';
 import type { ColumnType, DataId, LiveSource, ReadOptions, SourceKind, WebSource } from '../../shared/data/types.ts';
 import { DATA_FETCH_CONCURRENCY, DATA_REFRESH_MIN_GAP_MS } from '../../shared/limits.ts';
 import type { DataChangeReason } from '../../shared/types.ts';
@@ -26,6 +28,7 @@ import type { AllowedLoopback } from '../capture/address-policy.ts';
 import { ApiError } from '../http.ts';
 import { samePath } from '../paths.ts';
 import { acceptRows, isStale } from './accept-rows.ts';
+import type { AgentAsk, AgentRefresh } from './agent-refresh.ts';
 import { fetchSource, ownPortsFromEnv, type FetchSourceDeps, type FetchSourceResult } from './fetch-source.ts';
 import { approvalState, DATA_NEWER_WRITE, loopbackOf, readPageLive, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
 import { DECISION_SENTENCE, kindLaterSentence, PAGE_GONE, readPage, type PageFiles } from './page.ts';
@@ -40,6 +43,7 @@ export const NOT_A_TABLE = 'That address answered something other than CSV, TSV 
 export const JSON_ANSWER = 'That address answered JSON instead of CSV or TSV. It may be an error message.';
 export const EXCEL_ANSWER = 'That address answered an Excel file. Design Chamber reads CSV, TSV or JSON from a web address.';
 export const NO_VALUES = 'That address answered no numbers or dates where this source has them. It may be an error message.';
+export const AGENT_ON_CLICK = 'A query through your agent only runs when you click Refresh.';
 export const LOCAL_BY_NAME = 'That name leads to this computer. Write the address with localhost instead.';
 const WENT_WRONG = 'Something went wrong while refreshing, so the old rows stay. Refresh again.';
 export const SKIP_SENTENCE: Readonly<Record<RefreshSkipReason, string>> = {
@@ -101,11 +105,14 @@ export type RefreshDeps = LiveDeps & {
   emit: (slug: string, reason: DataChangeReason) => void;
   /** The live kinds this build offers. */
   kinds: readonly SourceKind[];
+  /** Refreshes through the agent. */
+  agent: AgentRefresh;
   /** Test seam: the fetch's lookup, connection and clock. */
   net?: Partial<FetchSourceDeps>;
 };
 
-export type RefreshStart = Pick<RefreshBody, 'datasets' | 'reason' | 'params'>;
+/** `agent`: the linked chat's agent, for a refresh chat that has to be started. */
+export type RefreshStart = Pick<RefreshBody, 'datasets' | 'reason' | 'params'> & Partial<Pick<RefreshBody, 'agent'>>;
 
 export type RefreshService = {
   /** Starts what may run now and says why the rest doesn't. A source already refreshing is joined, not fetched again. */
@@ -115,7 +122,7 @@ export type RefreshService = {
   /** Why each source's last refresh failed, for as long as this service remembers. */
   failures: (slug: string) => ReadonlyMap<DataId, string>;
   stop: (slug: string, runId: string) => void;
-  /** Keep waiting: a web run ends by itself, so this only answers the runs. */
+  /** Keep waiting for the agent. A web run ends by itself, so for one this only answers the runs. */
   wait: (slug: string, runId: string) => RefreshRunView[];
   /** One fetch of an address the user has just approved, within the same four at a time. */
   fetchAddress: (source: WebSource, loopback: AllowedLoopback | null) => Promise<FetchSourceResult>;
@@ -128,10 +135,10 @@ type Run = { id: string; slug: string; dir: string; by: RefreshBody['reason']; s
 
 const settled = (state: RefreshRunState): boolean => state === 'done' || state === 'failed' || state === 'cancelled' || state === 'held';
 const ALPHANUMERIC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-const newRunId = (): string => `r_${Array.from({ length: 16 }, () => ALPHANUMERIC[randomInt(ALPHANUMERIC.length)]).join('')}`;
+export const newRunId = (): string => `r_${Array.from({ length: 16 }, () => ALPHANUMERIC[randomInt(ALPHANUMERIC.length)]).join('')}`;
 const viewOf = (run: Run): RefreshRunView => ({ id: run.id, datasets: run.entries.map(({ id, state, message }) => ({ id, state, message })), kind: 'web', sessionId: null, started: run.started, deadline: null });
 
-type Verdict = { ok: true; source: WebSource; approval: LiveRecord['approvals'][string] } | { ok: false; reason: RefreshSkipReason; message: string };
+type Verdict<S extends LiveSource = LiveSource> = { ok: true; source: S; approval: LiveRecord['approvals'][string] } | { ok: false; reason: RefreshSkipReason; message: string };
 
 export const createRefresh = (deps: RefreshDeps): RefreshService => {
   const pages = new Map<string, Run[]>();
@@ -180,18 +187,18 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
     return result.code === 'confirm-local' && loopbackOf(source) === null ? { ...result, message: LOCAL_BY_NAME } : result;
   };
 
-  const skip = (reason: RefreshSkipReason, message = SKIP_SENTENCE[reason]): Verdict => ({ ok: false, reason, message });
+  const skip = (reason: RefreshSkipReason, message = SKIP_SENTENCE[reason]): Extract<Verdict, { ok: false }> => ({ ok: false, reason, message });
 
-  /** What may be fetched for `id` now: the approved source itself, or why nothing may. */
+  /** What may run for `id` now: the approved source itself, or why nothing may. */
   const judge = (page: PageFiles, live: LiveRecord, id: DataId): Verdict => {
     const current: LiveSource | undefined = page.definition.datasets.flatMap(({ id: one, source }) => (one === id && (source.kind === 'web' || source.kind === 'agent') ? [source] : []))[0];
     if (current === undefined) return skip('not-live');
-    if (current.kind !== 'web' || !deps.kinds.includes('web')) return skip('not-live', kindLaterSentence(current.kind));
+    if (!deps.kinds.includes(current.kind)) return skip('not-live', kindLaterSentence(current.kind));
     const approval = live.approvals[id];
     const state = approvalState(current, approval);
     if (state === 'changed' || state === 'declined') return skip(state);
     const source = state === 'approved' && approval !== undefined ? readApproval(approval) : null;
-    return approval === undefined || source?.kind !== 'web' ? skip('not-approved') : { ok: true, source, approval };
+    return approval === undefined || source?.kind !== current.kind ? skip('not-approved') : { ok: true, source, approval };
   };
 
   const isKnown = (run: Run): boolean => pages.get(run.slug)?.includes(run) === true;
@@ -215,10 +222,11 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
   };
 
   /** The approval this entry was started under, or the sentence for why it no longer holds. */
-  const stillApproved = (now: { page: PageFiles; live: LiveRecord }, entry: Entry): { ok: true; source: WebSource; approval: LiveRecord['approvals'][string] } | { ok: false; message: string } => {
+  const stillApproved = (now: { page: PageFiles; live: LiveRecord }, entry: Entry): Extract<Verdict<WebSource>, { ok: true }> | { ok: false; message: string } => {
     const verdict = judge(now.page, now.live, entry.id);
     if (!verdict.ok) return { ok: false, message: verdict.reason === 'changed' ? ADDRESS_CHANGED : verdict.reason === 'not-live' ? verdict.message : APPROVAL_GONE };
-    return verdict.approval.hash === entry.hash ? verdict : { ok: false, message: ADDRESS_CHANGED };
+    const { source, approval } = verdict;
+    return source.kind === 'web' && approval.hash === entry.hash ? { ok: true, source, approval } : { ok: false, message: ADDRESS_CHANGED };
   };
 
   const fail = async (run: Run, entry: Entry, code: string, message: string): Promise<void> => {
@@ -294,7 +302,7 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
     void task.finally(() => tasks.delete(task));
   };
 
-  const views = (slug: string): RefreshRunView[] => (pages.get(slug) ?? []).map(viewOf);
+  const views = (slug: string): RefreshRunView[] => [...(pages.get(slug) ?? []).map(viewOf), ...deps.agent.list(slug)].sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
   const runOf = (slug: string, runId: string): Run => {
     const run = pages.get(slug)?.find((one) => one.id === runId);
     if (run === undefined) throw new ApiError('not-found', RUN_GONE);
@@ -317,6 +325,7 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
       const now = deps.now();
       const skipped: RefreshResponse['skipped'] = [];
       const entries: Entry[] = [];
+      const asks: AgentAsk[] = [];
       const marks: string[] = [];
       const known = new Set<string>();
       const refuse = (dataset: DataId, reason: RefreshSkipReason, message = SKIP_SENTENCE[reason]): void => void skipped.push({ dataset, reason, message });
@@ -329,6 +338,15 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
         const names = (verdict.source.params ?? []).map((param) => param.name);
         names.forEach((name) => known.add(name));
         const values = Object.fromEntries(names.flatMap((name) => (Object.hasOwn(params, name) ? [[name, params[name] as ParamValue]] : [])));
+        if (verdict.source.kind === 'agent') {
+          // A model turn is only ever the user's click, also when the page names the source itself.
+          if (body.reason === 'open') refuse(id, 'not-live', AGENT_ON_CLICK);
+          else if (deps.agent.running(slug, id)) refuse(id, 'running');
+          else if (checkParams(verdict.source.params ?? [], values) !== null) asks.push({ dataset: id, hash: verdict.approval.hash, values });
+          else if (Object.keys(values).length > 0) throw new ApiError('invalid', FILTER_REFUSED);
+          else refuse(id, 'not-approved', FILTER_REFUSED);
+          continue;
+        }
         const filled = fillAddress(verdict.source.url, verdict.source.params ?? [], values);
         const mark = `${slug}\u0000${id}\u0000${verdict.approval.hash}\u0000${filled.ok ? filled.url : ''}`;
         if (pages.get(slug)?.some((run) => run.entries.some((entry) => entry.id === id && !settled(entry.state)))) refuse(id, 'running');
@@ -342,7 +360,8 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
           entries.push({ id, hash: verdict.approval.hash, values, state: 'queued', message: null, keeping: false });
         }
       }
-      if (Object.keys(params).some((name) => !known.has(name)) && entries.length > 0) throw new ApiError('bad-request', 'Those values are not for a source being refreshed.');
+      if (Object.keys(params).some((name) => !known.has(name)) && entries.length + asks.length > 0) throw new ApiError('bad-request', 'Those values are not for a source being refreshed.');
+      if (asks.length > 0 && body.reason !== 'open') deps.agent.start(item, asks, body.reason, body.agent ?? null);
       if (entries.length === 0) return { runs: views(slug), skipped };
       for (const [mark, at] of asked) if (now - at >= DATA_REFRESH_MIN_GAP_MS) asked.delete(mark);
       for (const mark of marks) asked.set(mark, now);
@@ -355,16 +374,17 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
     },
 
     list: views,
-    failures: (slug) => failed.get(slug) ?? new Map(),
+    failures: (slug) => new Map([...deps.agent.failures(slug), ...(failed.get(slug) ?? [])]),
 
     stop: (slug, runId) => {
+      if (deps.agent.stop(slug, runId)) return;
       const run = runOf(slug, runId);
       run.abort.abort();
       for (const entry of run.entries) if (!entry.keeping) settle(run, entry, 'cancelled');
     },
 
     wait: (slug, runId) => {
-      runOf(slug, runId);
+      if (!deps.agent.wait(slug, runId)) runOf(slug, runId);
       return views(slug);
     },
 
@@ -389,7 +409,7 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
       asked.clear();
       for (const run of runs) run.abort.abort();
       for (const abort of lone) abort.abort();
-      await Promise.all(tasks);
+      await Promise.all([...tasks, deps.agent.stopAll()]);
     },
   };
 };

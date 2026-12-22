@@ -121,7 +121,7 @@ test('cold start: the answer goes out first, and the turn version follows once t
 
 test('a body that is not a session event is 400; an event of another type, or an id we would not keep, is { ok: true } and no work', async (t) => {
   const taken: string[] = [];
-  const spy: TurnEvents = { take: (event) => void taken.push(event.type), idle: async () => undefined, dispose: () => undefined };
+  const spy: TurnEvents = { take: (event) => void taken.push(event.type), onSession: () => () => undefined, idle: async () => undefined, dispose: () => undefined };
   const call = await serve(t, spy);
   for (const type of ['session-created', 'permission-asked', 'question-asked', 'session-deleted']) {
     const reply = await call(sessionEvent(type));
@@ -145,7 +145,7 @@ test('a body that is not a session event is 400; an event of another type, or an
 
 test('no bearer or a wrong one: 401 and nothing queued', async (t) => {
   const taken: string[] = [];
-  const spy: TurnEvents = { take: (event) => void taken.push(event.type), idle: async () => undefined, dispose: () => undefined };
+  const spy: TurnEvents = { take: (event) => void taken.push(event.type), onSession: () => () => undefined, idle: async () => undefined, dispose: () => undefined };
   const call = await serve(t, spy);
   assert.equal((await call(sessionEvent('turn-finished'), { token: null })).status, 401);
   assert.equal((await call(sessionEvent('turn-finished'), { token: 'not-the-token' })).status, 401);

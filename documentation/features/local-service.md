@@ -258,6 +258,11 @@ What it keeps to on disk:
 - **Web addresses of data pages.** Besides Capture, the one place the service asks the internet for something: an address the
   user approved, when they click, or when they open a page they set to refresh. Private addresses are refused as in Capture,
   and there is no timer ([Live data sources](data-sources-and-refresh.md#refreshing-a-web-address)). Off in this version.
+- **The refresh chat of data pages.** The one time the service starts a chat or writes to one: a click on Refresh for a source
+  the user's agent reads. It asks OpenChamber to start, send, look at the status and stop, never for the agent's answers, and
+  listens to the turn events OpenChamber already sends it
+  ([Live data sources](data-sources-and-refresh.md#refreshing-through-the-agent-the-refresh-chat)). OpenChamber asks the user
+  to approve this permission after the update. Off in this version.
 - **The chat prompt.** `POST /designs/:slug/prompt` answers a data page with its own messages (`continue`, `ask`,
   `checks`): the page by title and folder name and the `dc read` outline, never a row or a value (see
   [Data pages](data-pages.md#rules-it-keeps)). The link to its chat is kept in the page's service state, set with

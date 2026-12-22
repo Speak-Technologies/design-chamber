@@ -205,7 +205,7 @@ test('POST /session-events: junk in `linked` answers { ok: true } and the turn e
   t.after(() => core.stop());
   const served = await serveCore(t, core);
   const taken: string[] = [];
-  const turnEvents: TurnEvents = { take: (event) => void taken.push(event.session.id), idle: async () => undefined, dispose: () => undefined };
+  const turnEvents: TurnEvents = { take: (event) => void taken.push(event.session.id), onSession: () => () => undefined, idle: async () => undefined, dispose: () => undefined };
   registerSessionEventsRoutes(served.router, { ...core.ctx, designIndex: { ...coldIndex, all: () => [], bySession: () => [], ready: async () => true, dispose: async () => undefined } }, turnEvents);
 
   for (const linked of [[null], [{}], [{ id: 5, kind: 'guest', url: 'u' }], [{ id: 'guest:design-chamber:design:tea', kind: 'guest' }], [7, 'x', []]]) {
@@ -224,7 +224,7 @@ test('registerSessionEventsRoutes with an injected linker reads nothing from the
   const served = await serveCore(t, core);
   const linkedSeen: unknown[][] = [];
   const turnsSeen: string[] = [];
-  const turnEvents: TurnEvents = { take: (event) => void turnsSeen.push(event.type), idle: async () => undefined, dispose: () => undefined };
+  const turnEvents: TurnEvents = { take: (event) => void turnsSeen.push(event.type), onSession: () => () => undefined, idle: async () => undefined, dispose: () => undefined };
   registerSessionEventsRoutes(served.router, {} as ServiceContext, turnEvents, { take: (event) => void linkedSeen.push([...event.linked]) }); // Safe: the injected linker means the route reads no context.
 
   const chip = chipOf('tea', '2026-11-10T11:58:12.741Z');
