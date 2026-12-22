@@ -561,12 +561,14 @@ const P4D_BUILT: readonly string[] = [
   'POST /data/:slug/refresh/:runId/wait',
   // Phase 5 T17 (test/service/data/ingest.test.ts).
   'POST /data/:slug/held/:dataset',
+  // Phase 5 T19 (test/service/data/certified-duplicate.test.ts).
+  'POST /data/:slug/duplicate',
 ];
 
 test('data: with the token, every P4D stub answers 500 "Not built yet." on a data page, a built route answers its own way, and nothing is written', async (t) => {
   const { tmp, call } = await serveData(t, { shipped: true });
   const before = await snapshot(tmp.root);
-  assert.equal(P4D.filter((key) => P4D_BUILT.includes(key)).length, 22);
+  assert.equal(P4D.filter((key) => P4D_BUILT.includes(key)).length, 23);
   for (const key of P4D) {
     const answer = await call(key, dataSample);
     const body = (await answer.json()) as { error?: string; message?: string };

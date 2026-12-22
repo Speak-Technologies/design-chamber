@@ -68,7 +68,7 @@ test('every route the UI or the guest client can call is in the contract, regist
   }
 });
 
-test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 1 data one, each in the contract', () => {
+test('the stubs are the 7 whiteboard routes still to build (imports, embed) and no data one, each in the contract', () => {
   const { built, stubs } = registered();
   for (const key of stubs) assert.ok((ROUTE_KEYS as readonly string[]).includes(key), `${key} is a stub outside the contract`);
   const owner = (key: string): string => ROUTE_OWNERS[key as RouteKey];
@@ -81,13 +81,11 @@ test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 
     'POST /whiteboards/:slug/embed/snapshot',
     'PUT /whiteboard-imports/:uploadId/:index',
   ]);
-  // Data: Duplicate.
-  assert.deepEqual([...stubs].filter((key) => owner(key) === 'P4D').sort(), [
-    'POST /data/:slug/duplicate',
-  ]);
+  // Data: all built.
+  assert.deepEqual([...stubs].filter((key) => owner(key) === 'P4D').sort(), []);
   // WP-S-F built the last design-system stub (GET /systems/:id/files).
   assert.deepEqual([...stubs].filter((key) => owner(key) !== 'P4W' && owner(key) !== 'P4D'), []);
-  assert.equal(stubs.size, 8);
+  assert.equal(stubs.size, 7);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });

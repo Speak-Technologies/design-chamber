@@ -8,8 +8,8 @@
 //
 // WP-D1d builds routes 1 to 10 and 19 (read, query, trace, rows, picture, preview, add, replace, remove, undo,
 // settings); WP-D3 builds routes 20 to 22 (hand edits, saved rows and their undo); Phase 5 T7 builds routes 11 to 13
-// (approvals), T12 routes 15 to 18 (refresh), T16 the refresh chat behind them and T17 route 14 (held rows). Duplicate
-// answers "Not built yet." until its own.
+// (approvals), T12 routes 15 to 18 (refresh), T16 the refresh chat behind them, T17 route 14 (held rows) and T19 route 23
+// (duplicate).
 //
 // Three routes can make a request to the internet, each from a click or the user's own signed setting: 6 with `web`, 12
 // with `refreshNow` and 15. Everything they fetch goes through `refresh.ts`. The last two can also ask the user's agent to
@@ -45,11 +45,12 @@ import {
   DATA_RUN_ID_PATTERN,
   DATA_SHOW_ROWS_MAX,
   DATA_TABLE_PAGE_ROWS,
+  TITLE_MAX,
   UPLOAD_ID_PATTERN,
   VERSION_ID_PATTERN,
 } from '../../shared/limits.ts';
 import type { DataChangeReason } from '../../shared/types.ts';
-import { ensureArtifactStore, type KnownItem } from '../artifacts/store.ts';
+import { ensureArtifactStore, readArtifactState, type KnownItem } from '../artifacts/store.ts';
 import type { ServiceContext } from '../context.ts';
 import type { TurnEvents } from '../turn-events.ts';
 import { ApiError, type Router } from '../http.ts';
@@ -59,6 +60,8 @@ import { readWindowLocale, viewFileBeside } from '../data/date-order.ts';
 import { setDataExportSource } from '../data/export-kinds.ts';
 import { approvalViews, decideApprovals, decisionsOf, removeApproval } from '../data/approvals.ts';
 import { CACHE_AGES, readPageLive, updateLive } from '../data/live.ts';
+import { readCertified, type Certified } from '../data/certified.ts';
+import { duplicatePage } from '../data/duplicate.ts';
 import type { FetchSourceDeps } from '../data/fetch-source.ts';
 import { kindLaterSentence, pageDatasets, pageKeyPrefix, pageResponse, readPage, shownSource, sourceFileName, versionOnShow, type LiveInput, type PageFiles } from '../data/page.ts';
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
@@ -71,7 +74,6 @@ import { editData } from '../data/edits.ts';
 import { patchSaved, undoSaved } from '../data/saved.ts';
 import { versionFilesOf } from '../data/version-files.ts';
 import { ensureDataService, type DataService } from '../data/service.ts';
-import { notBuilt } from './whiteboards.ts';
 
 /** A data route asked for a page, a canvas or another type's item. */
 export const NOT_A_DATA_PAGE_MESSAGE = "That item isn't a data page.";
@@ -251,6 +253,9 @@ export function registerDataRoutes(
   /** The page as it is now, or as a version holds it (AD-D17): to read only, and with today's live rows. */
   const pageAt = async (item: KnownItem, version: string | undefined): Promise<PageFiles> =>
     readPage(item.slug, item.dir, version === undefined ? undefined : versionFilesOf(await service().versions.readTree(item.slug, version)));
+  /** What the page's project certifies, read only when there is a query to label. */
+  const certifiedOf = async (page: PageFiles): Promise<Certified | null> =>
+    service().kinds.includes('agent') && page.definition.datasets.some((one) => one.source.kind === 'agent') ? readCertified((await readArtifactState(page.dir))?.projectDirectory ?? null, ctx.settings.root()) : null;
   const pageNow = async (item: KnownItem, version?: string): Promise<DataPageResponse> => {
     const page = await pageAt(item, version);
     return pageResponse(page, await readPageLive(item.dir, item.slug, service().keyFile), service().engine.store, await service().dateOrder(), {
@@ -258,6 +263,7 @@ export function registerDataRoutes(
       // A refresh belongs to the page, not to a version of it.
       runs: version === undefined ? refresh.list(item.slug) : [],
       failures: refresh.failures(item.slug),
+      certified: await certifiedOf(page),
     });
   };
   const liveDeps = () => ({ keyFile: service().keyFile, now: service().now, log: ctx.log });
@@ -645,8 +651,15 @@ export function registerDataRoutes(
     return undoSaved(sourceDeps(), service().savedUndos, item.slug, item.dir, params.dataset, { undoId: input.undoId });
   });
 
-  router.on('POST /data/:slug/duplicate', async ({ params }): Promise<DuplicateDataResponse> => {
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /data/:slug/duplicate', async ({ params, body }): Promise<DuplicateDataResponse> => {
+    const item = await assertDataPage(ctx, params.slug);
+    const { title, keepApprovals } = bodyOf(body, ['title', 'keepApprovals']);
+    if (typeof title !== 'string' || title.trim() === '' || title.length > TITLE_MAX) throw new ApiError('bad-request', 'Give the copy a title.');
+    if (typeof keepApprovals !== 'boolean') throw new ApiError('bad-request', '"keepApprovals" is true or false.');
+    const deps = { ...liveDeps(), root: ctx.settings.root(), store: ensureArtifactStore(ctx) };
+    // Under the source's lock, so nothing this service writes there changes while it is copied.
+    const slug = await service().locked(item.slug, () => duplicatePage(deps, item, { title, keepApprovals }));
+    ctx.hub.emit({ slug, kind: 'added', origin: 'user' });
+    return { slug };
   });
 }

@@ -144,6 +144,21 @@ since its preview. Preview it again."). How you had it read (decimal comma, head
 and used by every later refresh of that address, also when the rows file is lost or changed outside. A changed address is
 read afresh.
 
+## Certified queries
+A project can keep queries it has checked in `.design-chamber/certified-queries/*.json`, each
+`{ "schema": "design-chamber/certified-query@1", "title", "tool", "language", "query", "params" }`. A source through the
+agent that matches one exactly (tool, language, query, parameters and their defaults) says "Certified in <project folder>".
+
+It is only a label. The agent can write to that folder, so a certified query still needs your approval. The folder is
+only read: at most 200 files of 64 KiB, no links, never inside the Designs folder or on a network share. If it isn't
+there, nothing is said.
+
+## Duplicate
+Copies the page's files, saved rows, loaded rows, cache ages and history under a new name. It leaves behind `incoming/`,
+versions, comments, both chats, held rows, links and files whose names start with a dot. The copy has no approvals unless
+"Keep approvals" is ticked. Kept ones are signed again for the new name, and only ones that counted on the original are
+kept. The menu item isn't built yet (T18).
+
 ## Limits and edge cases
 - **A version on show** is read from what the version holds: its layout, source files and saved rows. Rows of live sources
   are not kept in versions, so it shows today's, and its answer carries "Shows today's live data". Looking at one never
@@ -204,8 +219,8 @@ Routes 11 to 13 in `src/service/routes/data.ts`; `src/service/data/approvals.ts`
 `live.ts` (`readPageLive` reads with no service running; `updateLive` is the only writer and raises the counter by
 itself), `approval-counter.ts`, `key.ts`; routes 6, 7 and 15 to 18 with `refresh.ts` (the only caller of `fetch-source.ts`),
 `ingest.ts` (the drop box, and route 14 for held rows), `agent-refresh.ts` (the refresh chat, the only caller of the session calls in `src/service/host-calls.ts`; the message is
-`src/shared/agent/data-refresh-request.ts`), `accept-rows.ts` (rows and their check value), `version-files.ts` (a version on show) and `sources.ts` (adding by hand); the rules in `src/shared/data/approval.ts`. Tests:
-`test/service/data/approvals.test.ts`, `key-and-names.test.ts`, `refresh.test.ts`, `agent-refresh.test.ts`, `ingest.test.ts`.
+`src/shared/agent/data-refresh-request.ts`), `certified.ts` (the label), `duplicate.ts` (route 23), `accept-rows.ts` (rows and their check value), `version-files.ts` (a version on show) and `sources.ts` (adding by hand); the rules in `src/shared/data/approval.ts`. Tests:
+`test/service/data/approvals.test.ts`, `key-and-names.test.ts`, `refresh.test.ts`, `agent-refresh.test.ts`, `ingest.test.ts`, `certified-duplicate.test.ts`.
 
 The sheet: `src/ui/data/approval-sheet.ts`; adding an address: `src/ui/data/add-source.ts`; their rules and words:
 `src/ui/model/data-approval-model.ts`; styles: `src/ui/styles/data-live.css`. Checked by

@@ -8,7 +8,7 @@ the agent (live data) are Phase 5: built, and off until those source kinds are s
 import (Phase 5, owner, 2026-12-21) are built. The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
 built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Duplicate
-is not built yet. A build from before that release shows a data folder as a card from a newer Design Chamber,
+has no menu item yet. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
 state by state, is in [pages/data-page.md](../pages/data-page.md).
@@ -269,8 +269,8 @@ A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as th
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
 Hand edits, saved rows and their Undo (routes 20 to 22): `features/saved-rows.md`. Approvals, refresh runs and held rows
-(routes 11 to 18): `features/data-sources-and-refresh.md`. Duplicate answers "Not built yet." until its package.
-XLSX import is built, with its sheet picker.
+(routes 11 to 18): `features/data-sources-and-refresh.md`. Duplicate (route 23) is built in the service; its menu item isn't
+yet. XLSX import is built, with its sheet picker.
 
 ### Rules it keeps
 

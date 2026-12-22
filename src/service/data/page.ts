@@ -18,6 +18,7 @@ import { DATA_JSON_SCHEMA, DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type Da
 import { ARTIFACT_JSON_MAX_BYTES, DATA_FILE_BYTES_MAX, DATA_JSON_MAX_BYTES, DATA_SAVED_BYTES_MAX } from '../../shared/limits.ts';
 import type { DesignWarning, IsoDate } from '../../shared/types.ts';
 import { acceptedSource, isStale } from './accept-rows.ts';
+import type { Certified } from './certified.ts';
 import type { EngineDataset } from './engine.ts';
 import { plainFileBytes, readPlainBytes, statPlain, type PlainBytes } from './files.ts';
 import { approvalState, emptyLive, type LiveRead, type LiveRecord } from './live.ts';
@@ -263,7 +264,7 @@ const summaryOf = (dataset: Dataset, definition: DataJson): string => {
 };
 
 /** `failures`: why each source's last refresh failed, while the service remembers; live.json keeps only that it did. */
-export type PageInput = LiveInput & { runs?: readonly RefreshRunView[]; failures?: ReadonlyMap<DataId, string> };
+export type PageInput = LiveInput & { runs?: readonly RefreshRunView[]; failures?: ReadonlyMap<DataId, string>; certified?: Certified | null };
 const RUN_ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled', 'held']);
 
 /**
@@ -273,7 +274,7 @@ const RUN_ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled', '
  * its way, rows that aren't ours, a decision to make, held rows, a failed refresh, then its age.
  */
 export const datasetViews = async (page: PageFiles, datasets: readonly PageDataset[], store: DataStore, input: PageInput): Promise<DatasetView[]> => {
-  const { live, runs = [], failures = new Map<DataId, string>(), kinds = DATA_SOURCE_KINDS_SHIPPED } = input;
+  const { live, runs = [], failures = new Map<DataId, string>(), kinds = DATA_SOURCE_KINDS_SHIPPED, certified = null } = input;
   const refreshing = new Set(runs.flatMap((run) => run.datasets.filter((one) => !RUN_ENDED.has(one.state)).map((one) => one.id)));
   const views: DatasetView[] = [];
   for (const dataset of page.definition.datasets) {
@@ -344,7 +345,8 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       },
       // A query that changed since is not approved: its status says so.
       approval: approval === 'approved' || approval === 'declined' ? approval : 'none',
-      certifiedIn: null,
+      // A label only: it never changes `approval` or the status above.
+      certifiedIn: isLive && dataset.source.kind === 'agent' && certified?.hashes.has(canonicalSource(dataset.source).hash) === true ? certified.project : null,
       verified: isLive ? (record?.verified ?? null) : null,
       badValues: 0,
       usedBy: usedByOf(page.definition, dataset.id),
