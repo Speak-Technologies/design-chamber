@@ -169,8 +169,9 @@ export const mount: FeatureMount = (ctx) => {
   };
   setDrawingFind(wall, {
     flush: async () => {
-      // Never for long: a save that can't go out leaves the file as it is, and Replace is refused if it changes later.
+      // Never for long: a save that can't go out leaves the file as it is, and Find is told so.
       if (drawings.doc.state().pending > 0) await Promise.race([drawings.doc.flush(), new Promise((done) => setTimeout(done, FLUSH_WAIT_MS))]);
+      return drawings.doc.state().pending === 0;
     },
     show: (wallId, itemId, cover) => {
       if (ctx.walls.open() !== wallId) ctx.walls.switchTo(wallId);
@@ -201,11 +202,14 @@ export const mount: FeatureMount = (ctx) => {
     },
     hide: hideFound,
     onChange: (listener) => {
-      let board = drawings.doc.state().board;
-      return drawings.doc.subscribe(() => {
-        const next = drawings.doc.state().board;
-        if (next === board) return;
-        board = next;
+      let { board } = drawings.doc.state();
+      let failed = drawings.doc.state().save.kind === 'failed';
+      return drawings.doc.subscribe((state) => {
+        // The words on the wall are the same, but the file Find read did not hold them until now.
+        const landed = failed && state.save.kind === 'saved';
+        failed = state.save.kind === 'failed' || (failed && !landed);
+        if (state.board === board && !landed) return;
+        board = state.board;
         listener();
       });
     },
@@ -245,7 +249,7 @@ export const mount: FeatureMount = (ctx) => {
     askButton: () => bar.askButton(),
     rowHeight: () => bar.height(),
   });
-  const stopUndo = undoSlotFor(wall).drawings({ last: () => drawings.doc.lastStep()?.ops ?? null, undo: () => drawings.undo() });
+  const stopUndo = undoSlotFor(wall).drawings({ last: () => drawings.doc.lastStep()?.order ?? null, steps: () => drawings.doc.steps(), undo: () => drawings.undo() });
 
   // The row's letters, wherever the keyboard is on the canvas but in a field. First in line: Shift+P is the pencil, not Present.
   const onKey = (event: KeyboardEvent): void => {

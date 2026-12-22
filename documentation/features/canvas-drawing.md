@@ -34,6 +34,8 @@ arrows is the whiteboard's red; every other colour is there to pick. A sticky ke
 - **Arrows.** From a screen or note to another screen or note it is the canvas's own arrow and follows both. With an end on a drawing or on bare wall it is a drawing: an end on a drawing follows it, an end on a screen stays where it was put.
 - **Asking.** With drawings picked, the ask box shows "Drawing, 2 drawings" and the message names them. Picking a drawing takes the place of a picked screen part.
 - **Undo** takes back whatever came last, a drawing or a moved screen. **Redo** (Ctrl or ⌘+Shift+Z, Ctrl+Y) brings back drawings only. A step made on another wall opens that wall first, so the change is seen. While the drawings are out of sight neither touches them; in Play a sentence says to switch to Edit.
+  "Last" is when it was made: when Replace, the agent or another view changes a drawing, your own steps on it can't be undone any more, and an older step never goes before a newer edit because of that. When nothing else is left to undo, a sentence says why.
+- **Replace** (Find and replace) never runs over drawings that aren't saved. When a save has failed nothing is replaced, a sentence says so, and Find looks again once the save went through.
 - **Copies.** A copy or a paste of a drawn arrow is a drawing, whatever its ends lie on.
 - **A tool on** clears the outline that shows which part a comment would go to, and Alt measures nothing. A press on a pin or a check marker draws there. Escape puts the tool away, and pins and markers take their presses again.
 - **A picked pencil line** has a box round it, so it can be told from the line far out.

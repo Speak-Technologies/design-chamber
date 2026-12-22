@@ -210,7 +210,7 @@ describe('the newest undo step', () => {
     assert.equal(doc.lastStep(), null);
     doc.apply([setText('st_1', 'One')], 'Edit text');
     doc.apply([setText('st_2', 'Two')], 'Edit text 2');
-    assert.deepEqual(doc.lastStep(), { label: 'Edit text 2', ops: [setText('st_2', 'Two')] });
+    assert.deepEqual(doc.lastStep(), { label: 'Edit text 2', ops: [setText('st_2', 'Two')], order: 2 });
     assert.deepEqual(doc.lastStep()?.label, 'Edit text 2', 'reading it again takes nothing');
     doc.undo();
     assert.equal(doc.lastStep()?.label, 'Edit text');

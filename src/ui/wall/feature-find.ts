@@ -324,9 +324,15 @@ export const mount: FeatureMount = (ctx) => {
     refusal = null;
     result = null;
     paint();
+    // Drawn since the search: it goes out first, so the service sees a changed file and asks to search again.
+    // When it can't go out nothing is replaced: that would run on the older words in the file, and the user's own would lose to it.
+    if (request.drawings !== undefined && (await drawingFindFor(wall)?.flush()) === false) {
+      busy = null;
+      refusal = { text: FIND_COPY.unsavedDrawings, stale: false };
+      paint();
+      return;
+    }
     try {
-      // Drawn since the search: it goes out first, so the service sees a changed file and asks to search again.
-      if (request.drawings !== undefined) await drawingFindFor(wall)?.flush();
       const response = await store.applyEdit(slug, request);
       if (disposed) return;
       if (response.edit.undoable) undoSlot.edited(response.edit.id);

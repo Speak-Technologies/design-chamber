@@ -70,6 +70,7 @@ export const FIND_COPY = {
   drawingOn: (wall: string): string => `Drawing on ${wall}`,
   noteHint: 'Notes: change the note itself to replace one place.',
   stale: 'A file changed since you searched. Search again; nothing was replaced.',
+  unsavedDrawings: 'Nothing was replaced, because your last changes to the drawings aren’t saved yet. Once they are saved, replace again.',
   results: 'Matches',
   group: (title: string, count: number): string => `${title}, ${count} ${count === 1 ? 'place' : 'places'}`,
 } as const;

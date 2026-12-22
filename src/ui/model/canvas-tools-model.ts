@@ -84,13 +84,18 @@ export const CANVAS_STYLE: ToolStyle = Object.freeze({
 export const CANVAS_DRAW: DrawState = Object.freeze({ ...DEFAULT_DRAW, ink: RED, width: 'thick' });
 
 /**
- * What one Ctrl or ⌘+Z takes back. `edit`: the last board edit of this view, with the drawing step that was the newest when
- * it was made; `drawn`: the newest drawing step now. Drawing steps newer than the edit go first, then the edit, then the rest.
+ * What one Ctrl or ⌘+Z takes back. `edit`: the last board edit of this view, with the newest number a drawing step had when it was
+ * made (0 before the first); `drawn`: the number of the newest drawing step still there. Drawing steps made after the edit go
+ * first, then the edit, then the rest. The numbers only grow, so an older step that is now the newest (the edit changed the drawing
+ * of the one after it, which drops that step) is not taken for a new one.
  */
-export const undoTarget = (edit: { id: string; after: unknown } | null, drawn: unknown): 'edit' | 'draw' | 'none' => {
+export const undoTarget = (edit: { id: string; after: number } | null, drawn: number | null): 'edit' | 'draw' | 'none' => {
   if (edit === null) return drawn === null ? 'none' : 'draw';
-  return drawn === null || drawn === edit.after ? 'edit' : 'draw';
+  return drawn !== null && drawn > edit.after ? 'draw' : 'edit';
 };
+
+/** Ctrl or ⌘+Z found nothing to take back, and steps the user made were dropped. */
+export const STEPS_LOST_TEXT = 'Nothing left to undo. Steps on a drawing can’t be undone once Replace, the agent or another view has changed it.';
 
 /**
  * What a selection box takes, when it holds this many drawings and this many screens whole. A screen is caught by touching it,

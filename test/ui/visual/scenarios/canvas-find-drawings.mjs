@@ -2,6 +2,8 @@
 // words drawn by hand are listed as "Drawing on <wall>" (also the ones not saved yet), stepping brings the drawing into view and picks
 // it, Replace moves on past what it wrote, Replace all covers screens and drawings in one edit with one Undo, a locked drawing stays,
 // "This screen" leaves drawings out, and a phone looks without changing anything.
+// What Ctrl+Z takes back after Replace all or a moved screen, when the words that changed were the newest drawing; and Replace over
+// words that could not be saved.
 // DC_FINDD_ONLY=<tag regex> limits the variants while iterating.
 
 const SLUG = 'coffee-subscription';
@@ -191,4 +193,129 @@ export const run = async (helpers) => {
     await checkSoon(async () => !(await groups()).some((name) => name.startsWith('Drawing on')) && /^\d+ places? on 1 screen$/.test(await said('.dc-find-live')), `${tag}: This screen has no drawings (${await said('.dc-find-live')})`);
     await p.close();
   }
+
+  // ---------------------------------------------------------------- the order of Undo, and unsaved words
+
+  const variant = async (tag, fn) => {
+    if (only && !only.test(tag)) return;
+    console.log(tag);
+    const p = await openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: tag });
+    await listReady(p);
+    await thumbsReady(p);
+    await p.click(`.dc-card[data-slug="${SLUG}"] .dc-card-main`);
+    await wallReady(p, 6);
+    await p.settle(700);
+    const items = async () => JSON.parse((await p.guest(`return win.__dcFake.drawings.text(${q(SLUG)})`)) ?? '{"pages":[]}').pages.flatMap((page) => page.items);
+    const t = {
+      items,
+      words: async () => (await items()).map((item) => item.text ?? item.type).join(', '),
+      said: async (selector) => straight((await p.guest(`return [...doc.querySelectorAll(${q(selector)})].map((n) => n.textContent.trim()).join(' | ')`)) ?? ''),
+      layout: () => p.guest(`return win.__dcFake.layout.text(${q(SLUG)})`),
+      write: async (list) => {
+        await p.guest(`win.__dcFake.drawings.agentWrite(${q(SLUG)}, ${q(JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: 'main', title: 'Main', items: list }] }))}); return true`);
+        await p.settle(800);
+      },
+      board: (at) => p.guest(`const wall = doc.querySelector('.dc-wall').getBoundingClientRect(); const r = [...doc.querySelectorAll('.dc-board:not([data-ghost])')].map((n) => n.getBoundingClientRect()).filter((b) => b.right > wall.left + 60 && b.left < wall.right - 60 && b.top < wall.bottom - 160)[${at}];
+        const x = Math.max(r.left, wall.left), y = Math.max(r.top, wall.top); return { x, y, w: Math.min(r.right, wall.right) - x, h: Math.min(r.bottom, wall.bottom - 90) - y }`),
+      line: async (dy = 30) => {
+        const count = (await items()).length;
+        const b = await t.board(1);
+        await p.key('P', { shift: true, code: 'KeyP', focus: '.dc-wall' });
+        await p.drag(b.x + 10, b.y + dy, b.x + 60, b.y + dy + 4, { steps: 10 });
+        await p.key('Escape');
+        await checkSoon(async () => (await items()).length === count + 1, `${tag}: a line is drawn`);
+      },
+      text: async (words) => {
+        const b = await t.board(0);
+        await p.key('t', { focus: '.dc-wall' });
+        await p.clickAt(b.x + b.w * 0.3, b.y + b.h * 0.5);
+        await p.settle(300);
+        await p.send('Input.insertText', { text: words });
+        await p.settle(100);
+        await p.key('Escape');
+        await checkSoon(async () => (await t.words()).includes(words), `${tag}: "${words}" is written`);
+        await p.key('Escape');
+        await p.settle(600);
+      },
+      find: async (find, replace) => {
+        await p.key('f', { ctrl: true });
+        await p.waitFor(`return !!doc.querySelector('${BAR}') && !doc.querySelector('${BAR}').hidden`, 'the Find bar');
+        await p.type('.dc-find-input[data-find=find]', find);
+        await p.type('.dc-find-input[data-find=replace]', replace);
+        await p.settle(1200);
+        await checkSoon(async () => (await p.guest(`return doc.querySelector('.dc-find-all').disabled`)) === false, `${tag}: Replace all is ready`, 12000);
+      },
+      closeFind: () => p.key('Escape', { focus: '.dc-find-input[data-find=find]' }),
+      undo: async () => {
+        await p.key('z', { ctrl: true, code: 'KeyZ', focus: '.dc-wall' });
+        await p.settle(1000);
+      },
+    };
+    await fn(p, t, tag);
+    await p.close();
+  };
+
+  await variant('page-undo-after-replace', async (p, t, tag) => {
+    await t.line();
+    await t.text('bag of tea');
+    await t.find('bag', 'sack');
+    await p.click('.dc-find-all');
+    await checkSoon(async () => (await t.words()) === 'stroke, sack of tea', `${tag}: Replace all wrote it`, 12000);
+    await p.settle(900);
+    await t.closeFind();
+    await t.line(60);
+    await t.undo();
+    check((await t.words()) === 'stroke, sack of tea', `${tag}: a line drawn after the replace goes first (${await t.words()})`);
+    await t.undo();
+    check((await t.words()) === 'stroke, bag of tea', `${tag}: then the replace, and the older line stays (${await t.words()})`);
+    await t.undo();
+    check((await t.words()) === 'bag of tea', `${tag}: then the older line (${await t.words()})`);
+    await t.undo();
+    check((await t.words()) === 'bag of tea' && (await t.said('.dc-notices')).includes('Nothing left to undo.'), `${tag}: the text's own step was dropped by the replace, and the wall says so (${await t.said('.dc-notices')})`);
+    await p.shot(`${tag}-nothing-left`);
+  });
+
+  await variant('page-undo-after-move', async (p, t, tag) => {
+    await t.line();
+    await t.text('bag of tea');
+    const before = await t.layout();
+    const b = await t.board(1);
+    await p.drag(b.x + b.w * 0.5, b.y + b.h - 12, b.x + b.w * 0.5 + 90, b.y + b.h + 6, { steps: 10 });
+    await checkSoon(async () => (await t.layout()) !== before, `${tag}: a screen is moved`);
+    await p.settle(700);
+    const moved = await t.layout();
+    await t.write((await t.items()).map((item) => (item.text === 'bag of tea' ? { ...item, text: 'the agent wrote this' } : item)));
+    await checkSoon(async () => (await t.words()) === 'stroke, the agent wrote this', `${tag}: the agent changed the last drawing`);
+    await t.undo();
+    check((await t.layout()) !== moved && (await t.words()) === 'stroke, the agent wrote this', `${tag}: one Ctrl+Z puts the screen back and leaves the older line (${await t.words()})`);
+    await p.shot(`${tag}-back`);
+  });
+
+  await variant('page-replace-unsaved', async (p, t, tag) => {
+    const PATCH = 'POST /designs/:slug/drawings/patch';
+    await t.text('bag of tea');
+    await p.route(PATCH, { status: 500, body: { error: { code: 'internal', message: 'The disk is full.' } } });
+    // Unsaved: the text nudged while no save goes out.
+    const x = (await t.items())[0].x;
+    const b = await t.board(0);
+    await p.clickAt(b.x + b.w * 0.3 + 6, b.y + b.h * 0.5);
+    await p.key('ArrowRight');
+    await checkSoon(async () => (await t.said('.dc-wb-notice')).includes('Not saved'), `${tag}: the drawing's save failed (${await t.said('.dc-wb-notice')})`, 8000);
+    await t.find('bag', 'sack');
+    const hits = await p.routeHits(EDITS);
+    await p.click('.dc-find-all');
+    await checkSoon(async () => (await t.said('.dc-find')).includes('Nothing was replaced, because your last changes to the drawings aren'), `${tag}: Replace all says why nothing was replaced`, 9000);
+    check((await p.routeHits(EDITS)) === hits && (await t.words()) === 'bag of tea', `${tag}: and sent nothing (${await t.words()})`);
+    await p.shot(`${tag}-refused`);
+    await p.route(PATCH, null);
+    await p.click('.dc-wb-notice[data-kind=save-failed] .dc-wb-notice-btn-main');
+    await checkSoon(async () => (await t.items())[0].x !== x, `${tag}: Try again saves the change`, 8000);
+    // The list is found again on its own once the save went through, so one more press is enough.
+    await p.settle(1500);
+    await checkSoon(async () => (await p.guest(`return doc.querySelector('.dc-find-all').disabled`)) === false, `${tag}: Replace all is ready again`, 12000);
+    await p.click('.dc-find-all');
+    await checkSoon(async () => (await t.words()) === 'sack of tea', `${tag}: and now it replaces (${await t.words()})`, 12000);
+    check((await t.items())[0].x !== x && !(await t.said('.dc-wb-notice')).includes('other'), `${tag}: the change made meanwhile is kept, with nothing said about another view (${await t.said('.dc-wb-notice')})`);
+    await p.shot(`${tag}-replaced`);
+  });
 };

@@ -12,6 +12,11 @@ import type { BoardOp, EntityKey } from '../../shared/board/schema.ts';
 import { BOARD_UNDO_KEEP, BOARD_UNDO_STEPS } from '../../shared/limits.ts';
 
 export type UndoEntry = { label: string; forward: BoardOp[]; inverse: BoardOp[]; touched: Set<EntityKey> };
+/**
+ * An entry on the undo list. `order` tells when it was last done against anything else the view can undo: the numbers only
+ * grow, a dropped step's number is never used again, and more of a step (`join`) or a redone one counts as done now.
+ */
+export type UndoStep = UndoEntry & { readonly order: number };
 
 export type UndoStack = {
   /** A new user action: it goes on top and the redo list is emptied. */
@@ -19,9 +24,9 @@ export type UndoStack = {
   /** More of the newest step: one Undo takes both back. */
   join(entry: UndoEntry): void;
   /** The newest step to undo, taken off the stack, or null. */
-  takeUndo(): UndoEntry | null;
+  takeUndo(): UndoStep | null;
   /** The newest step to undo, left where it is, or null. */
-  peekUndo(): UndoEntry | null;
+  peekUndo(): UndoStep | null;
   /** The next step to redo, left where it is, or null. */
   peekRedo(): UndoEntry | null;
   /** The next step to redo, taken off the list, or null. */
@@ -35,6 +40,8 @@ export type UndoStack = {
   /** Rewrites every entry's ops (an id of the user's was given a new name by the merge). */
   rewrite(map: (op: BoardOp) => BoardOp): void;
   clear(): void;
+  /** The newest number given to a step so far, whether that step is still here or not; 0 before the first. */
+  made(): number;
   canUndo(): boolean;
   canRedo(): boolean;
   sizes(): { undo: number; redo: number };
@@ -53,9 +60,9 @@ const meets = (touched: ReadonlySet<EntityKey>, dead: ReadonlySet<EntityKey>): b
 };
 
 /** Walks `entries` from the one that would run first; keeps those that share nothing with the changed set or a dropped entry. */
-const keepSafe = (entries: readonly UndoEntry[], changed: ReadonlySet<EntityKey>): UndoEntry[] => {
+const keepSafe = <E extends UndoEntry>(entries: readonly E[], changed: ReadonlySet<EntityKey>): E[] => {
   const dead = new Set<EntityKey>(changed);
-  const kept: UndoEntry[] = [];
+  const kept: E[] = [];
   for (const entry of entries) {
     if (meets(entry.touched, dead)) for (const entity of entry.touched) dead.add(entity);
     else kept.push(entry);
@@ -65,9 +72,12 @@ const keepSafe = (entries: readonly UndoEntry[], changed: ReadonlySet<EntityKey>
 
 export const createUndoStack = (): UndoStack => {
   /** Oldest first. */
-  let undo: UndoEntry[] = [];
+  let undo: UndoStep[] = [];
   /** The next to redo is last. */
   let redo: UndoEntry[] = [];
+  let made = 0;
+
+  const numbered = (entry: UndoEntry): UndoStep => ({ ...entry, order: (made += 1) });
 
   const trim = (): void => {
     if (undo.length > BOARD_UNDO_KEEP) undo = undo.slice(undo.length - BOARD_UNDO_STEPS);
@@ -75,16 +85,18 @@ export const createUndoStack = (): UndoStack => {
 
   return {
     push: (entry) => {
-      undo.push(entry);
+      undo.push(numbered(entry));
       redo = [];
       trim();
     },
     join: (entry) => {
       const top = undo.pop();
       undo.push(
-        top === undefined
-          ? entry
-          : { label: top.label, forward: [...top.forward, ...entry.forward], inverse: [...entry.inverse, ...top.inverse], touched: new Set([...top.touched, ...entry.touched]) },
+        numbered(
+          top === undefined
+            ? entry
+            : { label: top.label, forward: [...top.forward, ...entry.forward], inverse: [...entry.inverse, ...top.inverse], touched: new Set([...top.touched, ...entry.touched]) },
+        ),
       );
       redo = [];
       trim();
@@ -97,7 +109,7 @@ export const createUndoStack = (): UndoStack => {
       redo.push(entry);
     },
     pushUndone: (entry) => {
-      undo.push(entry);
+      undo.push(numbered(entry));
       trim();
     },
     prune: (changed) => {
@@ -109,10 +121,10 @@ export const createUndoStack = (): UndoStack => {
       return undo.length + redo.length < before;
     },
     rewrite: (map) => {
-      const apply = (entry: UndoEntry): UndoEntry => {
+      const apply = <E extends UndoEntry>(entry: E): E => {
         const forward = entry.forward.map(map);
         const inverse = entry.inverse.map(map);
-        return { label: entry.label, forward, inverse, touched: touchedBy(forward, inverse) };
+        return { ...entry, forward, inverse, touched: touchedBy(forward, inverse) };
       };
       undo = undo.map(apply);
       redo = redo.map(apply);
@@ -121,6 +133,7 @@ export const createUndoStack = (): UndoStack => {
       undo = [];
       redo = [];
     },
+    made: () => made,
     canUndo: () => undo.length > 0,
     canRedo: () => redo.length > 0,
     sizes: () => ({ undo: undo.length, redo: redo.length }),

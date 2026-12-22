@@ -93,17 +93,24 @@ test('new drawings start in the whiteboard’s red, so they read on a light and 
 });
 
 test('Ctrl+Z takes back whichever came last: draw, move a board, draw', () => {
-  const first = {};
-  const second = {};
-  // Two drawings with a board edit between them: the edit remembers the drawing step it came after.
-  const edit = { id: 'move-1', after: first };
-  assert.equal(undoTarget(edit, second), 'draw');
-  assert.equal(undoTarget(edit, first), 'edit');
-  assert.equal(undoTarget(null, first), 'draw');
+  // Drawing steps are numbered as they are made. An edit remembers the newest number there was when it was made.
+  const edit = { id: 'move-1', after: 1 };
+  assert.equal(undoTarget(edit, 2), 'draw');
+  assert.equal(undoTarget(edit, 1), 'edit');
+  assert.equal(undoTarget(null, 1), 'draw');
   assert.equal(undoTarget(null, null), 'none');
   // An edit before anything was drawn.
-  assert.equal(undoTarget({ id: 'move-2', after: null }, first), 'draw');
-  assert.equal(undoTarget({ id: 'move-2', after: null }, null), 'edit');
+  assert.equal(undoTarget({ id: 'move-2', after: 0 }, 1), 'draw');
+  assert.equal(undoTarget({ id: 'move-2', after: 0 }, null), 'edit');
+});
+
+test('an older drawing step is not newer than an edit because the steps between them were dropped', () => {
+  // Line (1), text (2), Replace all. The replace changed the text, so step 2 is dropped and step 1 is the newest left.
+  // Mutation: compare with `!==` instead of `>`: the line goes and the replace stays.
+  assert.equal(undoTarget({ id: 'replace-1', after: 2 }, 1), 'edit');
+  assert.equal(undoTarget({ id: 'replace-1', after: 2 }, null), 'edit');
+  // Drawn after the replace: that goes first.
+  assert.equal(undoTarget({ id: 'replace-1', after: 2 }, 3), 'draw');
 });
 
 test('an arrow between two screens or notes is the canvas’s own; any end on a drawing or a bare spot makes it a drawing', () => {

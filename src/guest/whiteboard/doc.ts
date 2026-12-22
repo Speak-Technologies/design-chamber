@@ -50,7 +50,7 @@ import { toServiceError, type ServiceClient, type ServiceError } from '../servic
 import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardFileClient, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
 import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft, type DraftTyped, type DraftWas, type TypedWords } from './draft.ts';
 import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
-import { createUndoStack, touchedBy } from './undo.ts';
+import { createUndoStack, touchedBy, type UndoEntry } from './undo.ts';
 import { isWriterId, newWriterId } from './writer-id.ts';
 
 // ---- ports ----
@@ -164,8 +164,13 @@ export type BoardDoc = {
   apply(ops: BoardOp[], label: string, options?: { system?: boolean; join?: boolean }): ApplyOutcome;
   undo(): boolean;
   redo(): boolean;
-  /** The newest step Undo would take back (its words and ops), without taking it; null when there is none. */
-  lastStep(): { label: string; ops: readonly BoardOp[] } | null;
+  /** The newest step Undo would take back (its words, its ops and its number), without taking it; null when there is none. */
+  lastStep(): { label: string; ops: readonly BoardOp[]; order: number } | null;
+  /**
+   * `made`: the newest number a step has had, also when that step is gone (`UndoStep.order`). `lost`: a change from
+   * somewhere else took steps off the undo list, so Undo may stop before the user's first change.
+   */
+  steps(): { made: number; lost: boolean };
   /** The page the next Undo or Redo changes something on; null when there is no step, or its items are gone. */
   stepPage(which: 'undo' | 'redo'): string | null;
   /** Put the user's values back for one clash of a notice, or for all of them (`itemId` null). One undo step. */
@@ -324,6 +329,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const draftKey = boardDraftKey(slug, writer, source.draftKind);
   const draft = options.draft !== undefined && options.draft !== null && draftKey.length <= STORAGE_KEY_MAX ? options.draft : null;
   const undoStack = createUndoStack();
+  let stepsLost = false;
   const listeners = new Set<BoardDocListener>();
   const waiters: (() => void)[] = [];
 
@@ -725,7 +731,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     // What changed for undo: the same, less the user's own items under their new names (the steps were just renamed to them).
     const foreign = new Set(changed);
     for (const { to } of result.renamed) for (const entity of changed) if (entity === itemKey(to) || entity === pageKey(to) || (entity.startsWith('topic:') && entity.endsWith(`/${to}`))) foreign.delete(entity);
+    const had = undoStack.sizes().undo;
     const pruned = undoStack.prune(foreign);
+    if (undoStack.sizes().undo < had) stepsLost = true;
     const clashes = result.clashes;
     leftOutNotice(left, reason);
 
@@ -1201,7 +1209,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     return { ok: true, changed: true, inverse: result.inverse };
   };
 
-  const step = (take: () => ReturnType<typeof undoStack.takeUndo>, which: 'undo' | 'redo'): boolean => {
+  const step = (take: () => UndoEntry | null, which: 'undo' | 'redo'): boolean => {
     if (!editable()) return false;
     for (;;) {
       const entry = take();
@@ -1310,8 +1318,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     redo: () => step(() => undoStack.takeRedo(), 'redo'),
     lastStep: () => {
       const entry = editable() ? undoStack.peekUndo() : null;
-      return entry === null ? null : { label: entry.label, ops: entry.forward };
+      return entry === null ? null : { label: entry.label, ops: entry.forward, order: entry.order };
     },
+    steps: () => ({ made: undoStack.made(), lost: stepsLost }),
     stepPage: (which) => {
       const entry = !editable() ? null : which === 'undo' ? undoStack.peekUndo() : undoStack.peekRedo();
       return entry === null || current === null ? null : pageOfOps(current, [...entry.forward, ...entry.inverse]);

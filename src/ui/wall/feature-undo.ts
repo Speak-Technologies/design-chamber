@@ -3,14 +3,16 @@
 // one of either kind. Two slots would let one key press undo two edits (the last text edit and the last
 // reorder), which is exactly what the single slot exists to prevent. The reducer is `nextUndoSlot`.
 
-import { undoTarget } from '../model/canvas-tools-model.ts';
+import { STEPS_LOST_TEXT, undoTarget } from '../model/canvas-tools-model.ts';
 import { nextUndoSlot } from '../model/wall-input.ts';
 import type { WallHandle } from './wall.ts';
 
 /** The canvas's drawings, which keep a stack of steps of their own (feature-draw.ts). */
 export type DrawnSteps = {
-  /** The newest step Undo would take back, always the same object for the same step; null when there is none. */
-  last: () => unknown;
+  /** The number of the newest step Undo would take back; null when there is none. Numbers only grow. */
+  last: () => number | null;
+  /** The newest number a step has had, and whether steps were dropped because something else changed their drawing. */
+  steps: () => { made: number; lost: boolean };
   undo: () => void;
 };
 
@@ -23,7 +25,8 @@ export type UndoSlot = {
   noticeUndo: (id: string) => void;
   /**
    * Ctrl/⌘+Z: the edit to undo (or null when there is none), and the slot is empty afterwards whatever the answer.
-   * While an old version is on show (`viewing`, E12) nothing is undone and the slot is kept; `refusal` says why.
+   * While an old version is on show (`viewing`, E12) nothing is undone and the slot is kept; `refusal` says why. It also says why
+   * nothing is left when drawing steps were dropped.
    */
   key: (viewing: boolean) => { undo: string | null; refusal: string | null };
 };
@@ -35,26 +38,28 @@ export const undoSlotFor = (wall: WallHandle): UndoSlot => {
   if (found) return found;
   let slot: string | null = null;
   let drawn: DrawnSteps | null = null;
-  /** The newest drawing step when the slot's edit was made. */
-  let after: unknown = null;
+  /** The newest number a drawing step had when the slot's edit was made. */
+  let after = 0;
   const created: UndoSlot = {
     drawings: (steps) => {
       drawn = steps;
+      after = 0;
       return () => {
         if (drawn === steps) drawn = null;
       };
     },
     edited: (id) => {
-      after = drawn?.last() ?? null;
+      after = drawn?.steps().made ?? 0;
       slot = nextUndoSlot(slot, { type: 'edited', id }).slot;
     },
     noticeUndo: (id) => {
       slot = nextUndoSlot(slot, { type: 'notice-undo', id }).slot;
     },
     key: (viewing) => {
-      if (!viewing && drawn !== null && undoTarget(slot === null ? null : { id: slot, after }, drawn.last()) === 'draw') {
-        drawn.undo();
-        return { undo: null, refusal: null };
+      if (!viewing && drawn !== null) {
+        const target = undoTarget(slot === null ? null : { id: slot, after }, drawn.last());
+        if (target === 'draw') drawn.undo();
+        if (target !== 'edit') return { undo: null, refusal: target === 'none' && drawn.steps().lost ? STEPS_LOST_TEXT : null };
       }
       const next = nextUndoSlot(slot, { type: 'undo-key' }, viewing);
       slot = next.slot;

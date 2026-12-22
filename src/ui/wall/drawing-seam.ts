@@ -19,8 +19,8 @@ export type DrawingSeam = {
 
 /** What Find needs of the drawings (feature-find.ts). There on a phone too, where drawings show and nothing changes them. */
 export type DrawingFind = {
-  /** Save what is not saved yet, so the file Find reads holds it. A field being typed in stays open. */
-  flush: () => Promise<void>;
+  /** Save what is not saved yet, so the file Find reads holds it. False when it could not be saved, or not in time. A field being typed in stays open. */
+  flush: () => Promise<boolean>;
   /**
    * Show a drawing: its wall, the drawing picked, the wall panned so it is clear of what floats over it.
    * `cover`: the card that floats over the wall, as the browser measures it.
@@ -28,7 +28,7 @@ export type DrawingFind = {
   show: (wall: string, item: string, cover: DOMRect | null) => void;
   /** Let go of the drawing `show` picked, if it is still the one picked. */
   hide: () => void;
-  /** Called when the drawings change. Returns the way to stop. */
+  /** Called when the drawings change, and when a save that had failed went through. Returns the way to stop. */
   onChange: (listener: () => void) => () => void;
 };
 
