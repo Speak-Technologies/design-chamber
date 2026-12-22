@@ -275,6 +275,11 @@ Moves are counted, never listed, and no position is ever sent. A long entry drop
 then its ids, to stay on one line. The entries are cleared once the message is delivered; changes
 made after the message was built are kept for the next one.
 
+## Layers and hiding
+Layers lists the page front first: select, show, hide, lock, rename, reorder.
+
+Any item can be hidden. It is then in no picture, PDF, SVG, Present step, check or `dc look`, and neither are the lines attached to it. Hiding a group hides what it holds. Hiding a section hides its contents and leaves a strip with its title and item count, which stays a Present step. Comments on hidden items are left out of the PDF and counted in its notice. A page with everything hidden can't be exported as PNG, PDF or SVG. The Board ZIP keeps hidden items. Older builds keep the settings but show the items.
+
 ## Asking and commenting
 - **Ask the agent** sends the user's words with the board page and the selected items (up to 200)
   or an area. The request carries ids and numbers only. The text quoted for each item is read from
@@ -662,8 +667,8 @@ with no screen: the find bar, the page menu and the link picker call them. Code:
   another page is followed. A deleted page or item makes the link read "This page was deleted." or "This item was
   deleted." instead of failing, and Undo brings the link back. Following a link is one step: it never follows the
   target's own links, so two things that link to each other are fine.
-- **Go to** answers the board page, the item (or the mind map and topic), and the hidden section to open first, so the
-  jump shows what it points at.
+- **Go to** answers the board page, the item (or the mind map and topic), and what has to be shown first when it is
+  hidden, so the jump shows what it points at.
 - **Board pages** nest up to three levels and a board holds up to 50. The model gives the menu order, the trail of names
   above a page ("Plan › Q3 › Risks"), how many items sit on a page, and the changes: add (last in its parent), move
   inside another page or back to the top, move up, down, first or last among its siblings, delete (never the last page;
