@@ -13,7 +13,8 @@
 //   - the chat is the top one: a subagent's check links the chat that started it, and waits while
 //     that chat is not known;
 //   - the chat is not a handoff or a design system build (our chip on it, or the handoff record);
-//   - Design Chamber did not copy the design from a file itself (`importedFrom`).
+//   - Design Chamber did not copy the design from a file itself (`importedFrom`);
+//   - the agent's design.json is there, readable and adopted; until then the claim waits.
 //
 // A run starts at `turn-started`. OpenChamber sends no `turn-finished` while a subagent works, and
 // the subagent's result starts another turn, so a turn that starts with no end before it and with a
@@ -227,6 +228,9 @@ export const createChatClaims = ({ settings, store, index, hub, log, now = Date.
     try {
       const design = await store.get(slug);
       if (design.state.sessionId !== null || design.state.importedFrom !== undefined) return true;
+      // Until the agent's design.json is adopted the state is guessed from the files, and a link ends that
+      // phase (P4): its kind, screens, brief and project would be overwritten by the guess. Wait for it.
+      if (design.state.provisional === true || design.designJson !== 'ok') return false;
       // An unreadable time compares as false: not proven, so not linked.
       if (!((await bornAt(design)) >= top.run.start)) return true;
       const marker = chipMarkerOf(design.state.created);

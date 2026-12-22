@@ -266,3 +266,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > Ask the owner whether the first screens should win a tie or always be live. Then change the order in `liveBoards` (`src/ui/model/wall-model.ts`), test first in the wall model tests, and check `phone` and `android-zoom` in the harness. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
 
+
+### KI-550: A design linked to the wrong chat before 0.10.3 stays linked to it
+🟣 Minor · `src/guest/flows.ts:142` · A design linked to the wrong chat before 0.10.3 stays linked to it: 0.10.3 stops a chip on another project's chat from taking over a design but does not repair wrong links. Comments keep going to that chat until it is deleted. The right chat can't be told from the files. Fix prompt: add a 'Use another chat' action to a design's menu that sets `sessionId` to null through `PATCH /designs/:slug`, so the next comment starts a new linked chat; add a flow test and run the gates.

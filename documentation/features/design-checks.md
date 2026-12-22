@@ -129,6 +129,9 @@ It links only when every one of these holds:
 - **The chat is the one the user talks to.** A subagent's check links the chat that started it.
 - **The chat is not a coding chat** a design was handed off to, nor a design system's build chat.
 - **The design was not made from a file** with "Open as page".
+- **The agent's `design.json` is there and readable.** Until then the claim waits and is looked at again on
+  the next check or turn event: linking earlier would fix the kind, screens, brief and project that were
+  only guessed from the files.
 
 Listing, reading or looking at a design, and checking a design system, never claim anything. A failed
 claim never changes the check's answer.

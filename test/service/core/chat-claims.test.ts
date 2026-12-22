@@ -267,6 +267,69 @@ test('a claim file that is itself a link is not read and not followed', { skip: 
   assert.ok((await lstat(target)).isFile());
 });
 
+// A link ends the time in which a design is only guessed from its files, so it must not come first.
+for (const [label, early] of [['no design.json', null], ['a half-written design.json', '{ "version": 1, "kind": "canv']] as const) {
+  test(`${label}: the claim waits until the agent's file is adopted, and the link keeps what it says`, async (t) => {
+    const s = await setup(t);
+    await s.turn('turn-started', A, START);
+    const folder = path.join(s.root, 'shop');
+    await mkdir(path.join(folder, 'screens'), { recursive: true });
+    await writeFile(path.join(folder, 'index.html'), '<!doctype html><title>Shop</title>');
+    if (early !== null) await writeFile(path.join(folder, 'design.json'), early);
+    await s.core.store.reconcile('shop');
+    await s.claim('shop', A);
+    s.core.ctx.hub.emit({ slug: 'shop', kind: 'checks' });
+    await s.claims.idle();
+    assert.equal(await s.chatOf('shop'), null, label);
+    assert.equal(await s.left(), 1, `${label}: the claim waits`);
+
+    const now = new Date().toISOString();
+    await writeFile(path.join(folder, 'screens', 'home.html'), '<!doctype html><title>Home</title>');
+    await writeFile(path.join(folder, 'design.json'), JSON.stringify({
+      version: 1, kind: 'canvas', title: 'Shop', created: now, updated: now, brief: 'A small tea shop', sessionId: null, projectDirectory: '/home/you/projects/shop', preset: null,
+      viewports: [{ id: 'laptop', label: 'Laptop', width: 1280, height: 800 }], screens: [{ id: 'home', title: 'Home', file: 'screens/home.html' }],
+      designSystem: { confirmed: false }, comments: [],
+    }));
+    await s.core.store.reconcile('shop');
+    await s.turn('turn-finished', A, NOW);
+    const stored = (await s.core.store.get('shop')).design;
+    const onDisk = JSON.parse(await readFile(path.join(folder, 'design.json'), 'utf8')) as typeof stored;
+    for (const design of [stored, onDisk]) {
+      assert.deepEqual(
+        [design.sessionId, design.kind, design.screens?.map((screen) => screen.id), design.brief, design.projectDirectory],
+        [A, 'canvas', ['home'], 'A small tea shop', '/home/you/projects/shop'],
+        label,
+      );
+    }
+    assert.equal(await s.left(), 0, label);
+  });
+}
+
+test('a design Design Chamber copied from a file is not claimed', async (t) => {
+  const s = await setup(t);
+  await s.turn('turn-started', A, START);
+  const { slug, state } = await s.core.store.create({ kind: 'page', title: 'Copied', importedFrom: { path: '/home/you/projects/shop/launch.html', sha256: 'a'.repeat(64), at: '2026-12-01T11:59:00.000Z' } });
+  assert.ok(state.importedFrom !== undefined);
+  await s.claim(slug, A);
+  await s.turn('turn-finished', A, NOW);
+  assert.equal(await s.chatOf(slug), null);
+  assert.equal(await s.left(), 0);
+});
+
+test('a turn that ended is over, even one a subagent worked in: a design made after it is not the next turn\'s', async (t) => {
+  const s = await setup(t);
+  await s.turn('turn-started', A, START);
+  await s.turn('turn-started', CHILD, START + 1000, { parentId: A });
+  await s.turn('turn-finished', CHILD, START + 2000, { parentId: A });
+  await s.turn('turn-finished', A, START + 3000);
+  const slug = await s.make('Tea');
+  s.born.set(slug, START + 4000);
+  await s.turn('turn-started', A, START + 5000);
+  await s.claim(slug, A);
+  await s.turn('turn-finished', A, NOW);
+  assert.equal(await s.chatOf(slug), null);
+});
+
 test('folderBornAt: the folder\'s own birth time, whatever design.json says', async (t) => {
   const s = await setup(t);
   const slug = await s.make('Tea');
