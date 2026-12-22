@@ -898,6 +898,9 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   };
 
   // ---- drawing ----
+  /** The board itself is moving the map (a drag by its central topic): the rings and buttons wait until it lands. */
+  const carried = (map: string): boolean => view.moving?.(map) === true;
+
   const drawOverlay = (ctx: CanvasRenderingContext2D): void => {
     const theme = deps.theme();
     const camera = view.camera();
@@ -914,7 +917,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     const f = currentFocus();
     const scale = camera.scale;
     const toScreen = (p: Point): Point => view.toScreen(p);
-    if (hover !== null && (f === null || hover.map !== f.map || hover.topic !== f.topic) && press === null) {
+    if (hover !== null && (f === null || hover.map !== f.map || hover.topic !== f.topic) && press === null && !carried(hover.map)) {
       const geo = geometryOf(hover.map);
       const topic = geo?.byId.get(hover.topic);
       if (geo !== null && topic !== undefined && mapDraw.slide(hover.map) === null) {
@@ -924,7 +927,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       }
     }
     // The topic being typed in has the text field round it instead of a ring.
-    if (f !== null && press?.dragging !== true && mapDraw.slide(f.map) === null && mapDraw.editing(f.map) !== f.topic) {
+    if (f !== null && press?.dragging !== true && !carried(f.map) && mapDraw.slide(f.map) === null && mapDraw.editing(f.map) !== f.topic) {
       const geo = geometryOf(f.map);
       const topic = geo?.byId.get(f.topic);
       if (geo !== null && topic !== undefined) {
@@ -961,7 +964,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
     }
     syncBranch();
     const off = { map: null, topic: null, plus: null, phone: coarse, collapsed: null, central: false, readOnly: readOnly() };
-    if (item === undefined || press?.dragging === true) {
+    if (item === undefined || press?.dragging === true || carried(item.id)) {
       chrome.update(off);
       return;
     }

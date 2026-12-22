@@ -381,6 +381,13 @@ export const madeTopicOnly = (ops: readonly BoardOp[], map: BoardId, id: BoardId
   return ops.every((op) => op === add || (op.op === 'topic-set' && op.map === map && Object.keys(op.props).length === 1 && (op.props.collapsed === null || typeof op.props.color === 'string')));
 };
 
+/** `ops` only name the topic the newest step (`last`) made: typing its first words is part of adding it. */
+export const namesNewTopic = (last: readonly BoardOp[], ops: readonly BoardOp[]): boolean => {
+  const [first] = ops;
+  if (first?.op !== 'topic-set' || !madeTopicOnly(last, first.map, first.id)) return false;
+  return ops.every((op) => op.op === 'topic-set' && op.map === first.map && op.id === first.id && 'text' in op.props);
+};
+
 /** Put all back: how many went back, and how many still wait (their failure is said on its own). */
 export const putBackAllSentence = (back: number, left: number): string | null => {
   if (back === 0) return null;
