@@ -60,7 +60,7 @@ describe('bundled render in headless Chrome (network blocked)', () => {
     if (!chrome) return;
     const tmp = await useTmpRoot(t);
     const work = await mkdtemp(path.join(os.tmpdir(), 'dc-e2e-'));
-    t.after(() => rm(work, { recursive: true, force: true }));
+    t.after(() => rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined));
 
     await tmp.writeDesign('e2e', {
       'index.html': `<!doctype html>
