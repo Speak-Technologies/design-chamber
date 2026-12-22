@@ -227,3 +227,31 @@ for (const [name, body] of [
 ] as const) test(`QA: isInertSvg refuses ${name}`, () => {
   assert.equal(isInertSvg(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">${body}<rect width="9" height="9"/></svg>`)), false);
 });
+
+// ---- QA round 2: each of these made a request (or ran its script) in Chrome when the picture was opened on its own ----
+
+const LOADS = 'http://127.0.0.1:9/a';
+for (const [name, body] of [
+  ['@import split by CDATA', `<style>@im<![CDATA[port "${LOADS}";]]></style>`],
+  ['@import split at the end of CDATA', `<style><![CDATA[@im]]>port "${LOADS}";</style>`],
+  ['@import split by a comment', `<style>@im<!-- -->port "${LOADS}";</style>`],
+  ['@import split by a processing instruction', `<style>@im<?x y?>port "${LOADS}";</style>`],
+  ['@import split by an element', `<style>@im<g/>port "${LOADS}";</style>`],
+  ['url() split by a comment', `<style>rect{fill:u<!-- -->rl(${LOADS}#a)}</style>`],
+  ['a link with a prefix outside ASCII', `<image xmlns:é="http://www.w3.org/1999/xlink" width="9" height="9" é:href="${LOADS}"/>`],
+  ['a script with a prefix outside ASCII', `<é:script xmlns:é="http://www.w3.org/2000/svg">fetch("${LOADS}")</é:script>`],
+  ['an animated link with a prefix outside ASCII', `<image xmlns:é="http://www.w3.org/1999/xlink" width="9" height="9"><set attributeName="é:href" to="${LOADS}"/></image>`],
+  ['a link hidden behind a harmless one in another value', `<image width="9" height="9" class=" href='#" href="${LOADS}" id=''/>`],
+  ['a url() hidden behind a harmless one in a comment', `<style>/*url(#*/rect{fill:url(${LOADS}#a)}</style>`],
+] as const) test(`QA: isInertSvg refuses ${name}`, () => {
+  assert.equal(isInertSvg(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">${body}<rect width="9" height="9"/></svg>`)), false);
+});
+
+test('QA: isInertSvg takes ordinary pictures (Illustrator, CorelDRAW, Inkscape and Figma shapes)', () => {
+  for (const inner of [
+    '<style type="text/css">.st0{fill:#fff}.st1{fill:url(#g)}</style><path class="st0" d="M0 0h9"/>',
+    '<defs><style type="text/css"><![CDATA[ .fil0 {fill:#E31E24} ]]></style></defs><path class="fil0" d="M0 0h9"/>',
+    '<!-- Created with Inkscape --><metadata><r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></metadata><style id="s"></style><g/>',
+    '<g clip-path="url(#c)"><use xlink:href="#p"/></g><image xlink:href="data:image/png;base64,iVBORw0KGgo="/>',
+  ]) assert.equal(isInertSvg(Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${inner}</svg>`)), true, inner);
+});

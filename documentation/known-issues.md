@@ -977,3 +977,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the WP-D6 QA; it costs one fetch
 **Fix prompt:**
 > In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-454: The SVG export says a harmless SVG picture "holds a script or a link" when it has a doctype or a backslash
+🟣 Minor · found 2026-12-22 · `src/service/whiteboard/export/pictures.ts` (`leftOutNotes`), `src/service/whiteboard/export/inert-svg.ts` · owner: backend-developer
+**What:** `isInertSvg` also refuses a picture for a `<!DOCTYPE svg>` line (older Illustrator and Inkscape files) or any backslash (a Windows path in Inkscape's `inkscape:export-filename`). The picture then shows as a grey box and the notice says it holds a script or a link, which it does not.
+**Who:** someone exporting a board as SVG with such a picture on it · **Seen:** a grey box and a notice that gives the wrong reason
+**Happens:** only in the SVG export, only for those files (3 of 27,351 SVG files on the test machine had a doctype, none a backslash) · **Effect:** the picture is missing from the SVG file; a PNG export shows it
+**Why not fixed now:** the refusal is on the safe side and the notice names the way round it
+**Fix prompt:**
+> In `leftOutNotes` in `src/service/whiteboard/export/pictures.ts`, word the `unsafe` note so it is true for every refusal, for example "1 SVG picture holds something this file can't safely carry (a script, a link or code we can't check), so it shows as a grey box. Export a PNG to see it." Update the test that reads the note and `documentation/features/picture-export.md`. Do not loosen `isInertSvg`. Gates: `npm run typecheck`, `npm run build`, `npm test`.
