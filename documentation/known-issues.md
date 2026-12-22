@@ -1121,3 +1121,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by QA round 2 of the import fix; cosmetic
 **Fix prompt:**
 > In `src/shared/board/import/flow-layout.ts`, when `placeLabels` finds no spot clear of other lines, prefer a spot past the point where the links part, or give one link another side. Test in `test/shared/board/import-lines.test.ts`: for the example above, no other link's route crosses the box of the "yes" label. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-456: An SVG export of a board with many SVG pictures takes minutes
+🟣 Minor · found 2026-12-22 · `src/service/whiteboard/export/svg-pictures.ts` (`svgPictureDrawer`), `src/service/check/render.ts` (`SETTLE_EXPRESSION`) · owner: backend-developer
+**What:** each SVG picture is drawn as its own page, and every page waits a fixed 400 ms to settle, so each adds about 0.54 s: 10 pictures 6 s, 50 pictures 27 s, 150 pictures 82 s. The same board's PNG takes 1 s, and the SVG file was made in under a second before pictures were drawn.
+**Who:** someone exporting an SVG of a board full of SVG icons · **Seen:** the progress line counts "Drawing 12 of 150 pictures"
+**Happens:** a board with dozens of different SVG files · edge case · **Effect:** a long wait, and other exports wait behind it; a slow computer with several hundred pictures can reach the 10 minute limit, and the rest become grey boxes the notice counts
+**Why not fixed now:** the file comes out right, the progress shows and it can be cancelled
+**Fix prompt:**
+> In `src/service/whiteboard/export/svg-pictures.ts`, make drawing many small SVG pictures faster without changing what is drawn. The cheapest way is a shorter settle for these documents (our own page with one `<img>`, no fonts of its own: the load event already waits for the picture), as an option on `PlannedArtboard` read in `src/service/check/render.ts`; every other render keeps its 400 ms. Keep one picture per page, so one that hangs costs only itself. Test: the option is only sent by the SVG drawer. `test/service/export/board-export-svg.e2e.test.ts` still passes, and 50 icons take under 10 s. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-457: A very small SVG picture with a fractional size gets thin empty bands in an exported SVG
+🟣 Minor · found 2026-12-22 · `src/service/whiteboard/export/svg-pictures.ts` (`FIT_SOURCE`) · owner: backend-developer
+**What:** the picture is sized by `naturalWidth` and `naturalHeight`, which are whole numbers. An SVG of 9.6 x 4.3 px becomes 10 x 4, its shape no longer matches its `viewBox`, and the browser adds bands: that one is drawn about 11% too narrow. At 24.5 x 7.3 it is about 6%; at 120.5 x 30.4 about 1%.
+**Who:** someone exporting a board with a small logo or rule whose size isn't a whole number · **Seen:** the picture is slightly narrower or shorter than on the board
+**Happens:** an SVG file with a fractional `width` or `height` of a few px and a `viewBox` · rare · **Effect:** empty bands at two edges
+**Why not fixed now:** only very small sizes show it; PNG and PDF exports are right
+**Fix prompt:**
+> In `FIT_SOURCE` in `src/service/whiteboard/export/svg-pictures.ts`, take the size from `img.getBoundingClientRect()` before any style is set (it keeps the fraction: 9.578 x 4.3125), not from `naturalWidth` and `naturalHeight`; keep the `naturalWidth > 0` check as the test of a loaded picture. Test in `test/service/export/board-export-svg.e2e.test.ts`: `width="0.1in" height="0.045in" viewBox="0 0 100 45"` filled with one colour in a 200 x 90 box has that colour at its left and right edges. Gates: `npm run check`, `npm run guest-check`.
