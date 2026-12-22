@@ -341,3 +341,39 @@ describe('table cards fit their rows', () => {
     });
   }
 });
+
+describe('weekly bars keep whole date labels', () => {
+  // Mondays from 2026-09-28 (day 20724).
+  const weeks = (n: number, from = 20724): ChartInput => ({
+    kind: 'chart',
+    part: 'by-week',
+    title: 'Revenue by week',
+    chart: 'bar',
+    x: { format: { type: 'date', bucket: 'week' }, values: Array.from({ length: n }, (_, i) => from + 7 * i) },
+    series: [{ name: 'Revenue', values: Array.from({ length: n }, (_, i) => 1000 + i * 37) }],
+    y: { label: 'Revenue', format: { type: 'money', currency: 'USD' } },
+  });
+  const drawn = (data: ChartInput, width: number): string[] => {
+    const shape = chartShape(data, width, LOCALE);
+    const scene = layoutPart(data, { width, height: Math.max(260, shape.minHeight), ...LOCALE });
+    // The category axis is the y axis of horizontal bars and the x axis of upright ones.
+    return groups(scene, shape.horizontal ? 'axis-y' : 'axis-x').map((t) => t.text).filter((t) => /^[A-Z][a-z]{2} \d/.test(t));
+  };
+
+  for (const width of [240, 330, 360, 456, 700, 1330]) {
+    test(`at ${width} px no date is cut, for 12 weeks and for two years of them`, () => {
+      for (const data of [weeks(12), weeks(30), weeks(104)]) {
+        const labels = drawn(data, width);
+        assert.ok(labels.length > 0, `labels at ${width}`);
+        for (const label of labels) assert.ok(!label.includes('…'), `"${label}" at ${width}`);
+      }
+    });
+  }
+
+  test('dates of one year are written without it only where the full ones do not fit under the bars', () => {
+    assert.deepEqual(drawn(weeks(12), 1330).slice(0, 2), ['Sep 28, 2026', 'Oct 5, 2026']);
+    assert.deepEqual(drawn(weeks(12), 360).slice(0, 2), ['Sep 28', 'Oct 5']);
+    // Weeks of two years keep the year, so no two read the same.
+    assert.match(drawn(weeks(30), 360).at(-1) ?? '', /, 2027$/);
+  });
+});

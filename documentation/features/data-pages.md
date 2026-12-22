@@ -106,6 +106,8 @@ showing the same rows another way never needs new numbers.
   chart and donut legends, in the window and in the check document. A bar's full name is always in its tooltip, its
   focus text and its screen-reader name. The window and the check document draw from the same decision
   (`chartShape`, `src/shared/data/scene/charts.ts`).
+- **A date is never cut.** Where full dates don't fit under the bars, days and weeks that all fall in one year drop the
+  year ("Sep 28"); dates that still don't fit turn the bars or thin the axis. Tooltips keep the full date.
 - **Corners and exponents**: the first x label starts at the plot's edge, clear of the lowest y label, and a y label
   with a power of ten sits further from the plot so its superscript is clear of the grid line.
 - **Areas** that overlap keep a light fill (lighter for several series than for one) with each top edge drawn over every
