@@ -28,6 +28,9 @@ import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, l
 import { hasMarkers, mirrorBlocks } from '../../model/board/text/mirror.ts';
 import type { BoardView } from '../render/board-view-types.ts';
 
+/** Room kept beside a mind map topic's field when the view follows it (screen px). */
+const TOPIC_REVEAL_SIDE_PX = 40;
+
 export type EditTarget =
   /** A sticky, text, shape or section (its title). */
   | { kind: 'item'; id: string }
@@ -365,7 +368,9 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     // What is typed can make the field wider or taller than its box (auto width, a topic): the field as it is now.
     const box = { ...s.edit.box, w: Math.max(s.edit.box.w, s.measured.w), h: Math.max(s.edit.box.h, s.measured.h) };
     s.revealed = `${box.w},${box.h}`;
-    const next = revealCamera(view.camera(), box, area, ask.minScale, room);
+    // A topic's own edge and its + buttons reach past its field: they are kept off the board's sides too.
+    const side = s.edit.kind === 'topic' ? TOPIC_REVEAL_SIDE_PX / view.camera().scale : 0;
+    const next = revealCamera(view.camera(), { ...box, x: box.x - side, w: box.w + side * 2 }, area, ask.minScale, room);
     if (next === null) return false;
     view.setCamera(next, { animate: keyboard <= 0 });
     place(s, true);

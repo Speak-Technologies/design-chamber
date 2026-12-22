@@ -203,7 +203,7 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
       await sleep(600);
       await type('At the edge');
       const field = await p.guest('const f = doc.querySelector(".dc-wb-editor"); if (!f) return null; const r = f.getBoundingClientRect(); const v = doc.querySelector(".dc-wb-surface").getBoundingClientRect(); return { left: r.left - v.left, right: v.right - r.right, top: r.top - v.top, bottom: v.bottom - r.bottom }');
-      check(field !== null && field.left >= 0 && field.right >= 0 && field.top >= 0 && field.bottom >= 0, `${tag}: the new topic is in view (${JSON.stringify(field)})`);
+      check(field !== null && field.left >= 24 && field.right >= 24 && field.top >= 0 && field.bottom >= 0, `${tag}: the new topic is in view (${JSON.stringify(field)})`);
       check((await tree()).length === count + 1, `${tag}: Tab added one topic`);
       await p.shot(`${tag}-10-tab-edge`);
       await key('Escape', 'Escape', 27);
@@ -212,6 +212,15 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
       await sleep(1500);
       const saved = await p.host('JSON.stringify(window.frames[0].__dcFake.whiteboards.board("sprint-retro"))');
       check(typeof saved === 'string' && saved.includes('At the edge'), `${tag}: the map is saved`);
+      const drawn = Object.fromEntries((await tree()).map((t) => [t.id, t.colour]));
+      await p.guest('doc.querySelector(".dc-wb-bar button").click(); return true');
+      await p.waitFor('return !doc.querySelector(".dc-wb-frame")', 'the library again');
+      await p.click('[data-slug="sprint-retro"] button');
+      await p.waitFor('const c = doc.querySelector(".dc-wb-chrome"); return !!c && !c.hidden && c.getAttribute("aria-busy") === "false"', 'the board again');
+      await p.guest('const tab = [...doc.querySelectorAll("button, [role=tab]")].find((b) => b.textContent.trim() === "Risks"); tab?.click(); return true');
+      await checkSoon(() => p.guest(`return !!${ED}.view.item(${JSON.stringify(MAP)})`), `${tag}: the page is open again`);
+      const again = Object.fromEntries((await tree()).map((t) => [t.id, t.colour]));
+      check(JSON.stringify(again) === JSON.stringify(drawn), `${tag}: every topic has the same colour after reopening`);
       await p.close();
     }
   }
