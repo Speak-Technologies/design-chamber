@@ -163,9 +163,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let started = false;
   const live = (): boolean => started && !disposed;
 
-  const link = (): ItemLink => {
+  /** Undefined while the list doesn't hold the board: unknown, not "no chat", so a send reads the saved link. */
+  const link = (): ItemLink | undefined => {
     const summary = summaryOf(slug);
-    return { sessionId: summary?.sessionId ?? null, projectDirectory: summary?.projectDirectory ?? null };
+    return summary === null ? undefined : { sessionId: summary.sessionId, projectDirectory: summary.projectDirectory };
   };
   const titleNow = (): string => summaryOf(slug)?.title ?? slug;
 
@@ -1012,7 +1013,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
 
   const syncLink = (): void => {
     const session = guestHost.session.get();
-    askBar.setLink({ sessionId: link().sessionId, selectedId: session?.id ?? null, selectedTitle: session?.title ?? null });
+    askBar.setLink({ sessionId: link()?.sessionId, selectedId: session?.id ?? null, selectedTitle: session?.title ?? null });
   };
 
   const askToFix = async (problem: string | null, line: number | null): Promise<void> => {

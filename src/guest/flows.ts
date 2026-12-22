@@ -335,7 +335,7 @@ export type Flows = {
   /**
    * One revision request with the given (default: all open) comments. `anchorStates` comes from
    * the artboards' pin trackers (`anchorStatesOf`) so the prompt flags moved or missing elements.
-   * `link`: as `AskInput.link`, for an item with no `GET /designs/:slug` (a whiteboard).
+   * `link`: as `AskInput.link`, when the caller has it (a whiteboard); left out, the saved link is read.
    */
   sendComments(slug: string, commentIds?: string[], anchorStates?: Readonly<Record<string, AnchorState>>, link?: ItemLink): Promise<SendCommentsResult>;
   /**
@@ -764,7 +764,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       if (anchorStates && Object.keys(anchorStates).length > 0) body.anchorStates = { ...anchorStates };
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
       if (prompt.commentIds.length === 0) return { outcome: 'nothing', sessionId: null, commentIds: [], omitted: prompt.omitted };
-      const design = link ?? (await client.call('GET /designs/:slug', { params: { slug } })).design;
+      const design = link ?? (await linkOf(slug));
       const version = await latestVersion(slug);
       const delivery = await deliver(slug, prompt, design, version, MESSAGES.busy);
       // Through the outbox the rail delivers, and marks the comments sent when it does.

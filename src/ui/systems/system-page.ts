@@ -18,7 +18,7 @@ import { reveal, toast, type ActionContext } from '../components/actions.ts';
 import { currentDevice, menuOnThisDevice } from '../components/device.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { attachMenu, banner, bannerWithActions, btn, iconBtn, loadingRow, openSheet, type BtnHandle } from '../components/kit.ts';
-import { createAskBar, type AskBarHandle } from '../components/ask-bar.ts';
+import { createAskBar, type AskBarHandle, type AskLink } from '../components/ask-bar.ts';
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import { createNotices } from '../components/notices.ts';
 import { openNewDialog } from '../components/new-dialog.ts';
@@ -273,10 +273,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     board.reload();
     screens.reload();
   };
-  const askLink = (): { sessionId: string | null; selectedId: string | null; selectedTitle: string | null } => {
+  const askLink = (): AskLink => {
     const selected = guestHost.session.get();
-    return { sessionId: detail?.sessionId ?? null, selectedId: selected?.id ?? null, selectedTitle: selected?.title ?? null };
+    return { sessionId: detail?.sessionId, selectedId: selected?.id ?? null, selectedTitle: selected?.title ?? null };
   };
+
+  /** The system's saved chat. Before the page has its detail (loading, or the load failed) it is read from the service: unknown is not "no chat". */
+  const chatNow = async (): Promise<{ sessionId: string | null }> => detail ?? (await client.call('GET /systems/:id', { params: { id } }));
 
   const afterSend = async (outcome: AskOutcome): Promise<AskOutcome> => {
     void reload();
@@ -287,7 +290,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     surface: compact ? 'panel' : 'page',
     // The route carries one entry. The others ride in the message as their keys, so the agent gets every one.
     onSend: async (text, selection, more) =>
-      afterSend(await sendSystemMessage(id, { sessionId: detail?.sessionId ?? null }, { purpose: 'ask', text: more.length === 0 ? text : `${text}\n\n${moreEntriesLine(more.map((one) => one.key))}`, ...(selection ? { entry: selection.key } : {}) })),
+      afterSend(await sendSystemMessage(id, await chatNow(), { purpose: 'ask', text: more.length === 0 ? text : `${text}\n\n${moreEntriesLine(more.map((one) => one.key))}`, ...(selection ? { entry: selection.key } : {}) })),
     onChipRemoved: () => {
       selectedEntry = null;
       board.focusEntry(null);

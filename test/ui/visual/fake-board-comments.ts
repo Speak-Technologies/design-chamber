@@ -116,8 +116,8 @@ export const createFakeBoardComments = (deps: FakeBoardCommentsDeps): { client: 
     send: async (slug, ids, link): Promise<SendCommentsResult> => {
       trip('send');
       const chosen = book(slug).filter((comment) => comment.status === 'open' && (ids === null || ids.includes(comment.id)));
-      if (chosen.length === 0) return { outcome: 'nothing', sessionId: link.sessionId, commentIds: [], omitted: [] };
-      let sessionId = link.sessionId ?? deps.sessionOf(slug);
+      if (chosen.length === 0) return { outcome: 'nothing', sessionId: link?.sessionId ?? null, commentIds: [], omitted: [] };
+      let sessionId = link?.sessionId ?? deps.sessionOf(slug);
       const fresh = sessionId === null;
       if (sessionId === null) {
         sessionSerial += 1;

@@ -69,7 +69,7 @@ export type BoardCommentsDeps = {
   selectPage: (id: string) => void;
   /** Open the drawer's panel (the editor closes Versions first). `onClose` runs when it closes, whoever closes it. */
   openPanel: (onClose: () => void) => SheetHandle;
-  link: () => ItemLink;
+  link: () => ItemLink | undefined;
   /** Where unsaved words outlive the frame; null keeps them in memory only. */
   storage: { get: (key: string) => Promise<unknown>; set: (key: string, value: [string, string][]) => Promise<void>; delete: (key: string) => Promise<void> } | null;
   say: (text: string, tone: 'info' | 'warning') => void;
@@ -266,7 +266,7 @@ export const mountBoardCommentsUi = (deps: BoardCommentsDeps): BoardComments => 
       }
     }
 
-    const state = sendState(comments, deps.link().sessionId !== null);
+    const state = sendState(comments, deps.link()?.sessionId !== null);
     const submit = btn({
       label: state.label,
       variant: 'default',

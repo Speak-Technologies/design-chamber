@@ -36,6 +36,8 @@ export type FakeWhiteboardsDeps = {
 };
 
 export type FakeWhiteboardHooks = WhiteboardFakes & {
+  /** Link a board to a chat, as the service keeps it. */
+  link: (slug: string, sessionId: string) => void;
   /** List the sample boards: a retro board, an empty one, one not written yet, a broken one, a newer one, a huge one and the 3,000-item reference board. */
   seed: () => void;
   /** The board as the fake holds it now, parsed (null when not written or not JSON). */
@@ -340,6 +342,10 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       missingNext = null;
       return missing === null ? { restored, before } : { restored, before, missingMedia: missing };
     },
+    // As the real service: a board has no design detail; its chat link is on its library summary.
+    'GET /designs/:slug': () => {
+      throw new ServiceError('conflict', 'That item isn’t a design.');
+    },
     'GET /designs/:slug/thumbnail': (req) => {
       const summary = summaries.get(req.params.slug ?? '');
       const picture = summary?.thumb.key ? pictures.get(summary.thumb.key) : undefined;
@@ -382,6 +388,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       fakes.agentWrite(slug, text);
       touch(slug);
     },
+    link: setLink,
     seed: () => {
       if (summaries.size > 0) return;
       add('sprint-retro', 'Sprint 14 retro', retroBoard());

@@ -18,7 +18,7 @@ export type BoardCommentsClient = {
   update: (slug: string, id: string, patch: BoardCommentPatch) => Promise<TypedComment>;
   remove: (slug: string, id: string) => Promise<void>;
   /** Send the open comments (these ids, or all when null) to the board's chat as one revision, and mark them sent. */
-  send: (slug: string, ids: string[] | null, link: ItemLink) => Promise<SendCommentsResult>;
+  send: (slug: string, ids: string[] | null, link: ItemLink | undefined) => Promise<SendCommentsResult>;
 };
 
 let registered: BoardCommentsClient | null = null;

@@ -52,7 +52,8 @@ export const chipLabel = (selection: WallSelection): { tag: string; text: string
 export const askPlaceholder = (link: 'linked' | 'none'): string => (link === 'linked' ? 'Ask the agent to change something' : 'Ask the agent. This starts a new chat.');
 
 /** Where the message will go, in one short line. */
-export const askTarget = (link: { sessionId: string | null; selectedId: string | null; selectedTitle: string | null }): string => {
+export const askTarget = (link: { sessionId: string | null | undefined; selectedId: string | null; selectedTitle: string | null }): string => {
+  if (link.sessionId === undefined) return '';
   if (link.sessionId === null) return 'Starts a new chat';
   const title = oneLine(link.selectedTitle ?? '');
   if (link.selectedId === link.sessionId && title !== '') return `Goes to “${clip(title, CHAT_TITLE_MAX)}”`;

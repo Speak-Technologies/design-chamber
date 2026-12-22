@@ -56,6 +56,7 @@ import { changeAction, dataLayoutOf, dataPaletteOf, headerChips, pageProblemsOf,
 import { formatValue } from '../../shared/data/scene/format.ts';
 import type { ColumnType, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
+import type { ItemLink } from '../../guest/flows.ts';
 import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
@@ -120,16 +121,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const item = store.getState().designs.data?.artifacts?.find((entry) => entry.slug === slug);
     return item && item.type !== 'unknown' ? { title: item.title, sessionId: item.sessionId, projectDirectory: item.projectDirectory } : null;
   };
-  /** The chat a message goes to: the page's linked chat, or none (a new one). */
-  const linkOf = (link: { sessionId: string | null; projectDirectory: string | null }): { sessionId: string | null; projectDirectory: string | null } => ({ sessionId: link.sessionId, projectDirectory: link.projectDirectory });
-  const linkOrNone = (link: ReturnType<typeof listed>): { sessionId: string | null; projectDirectory: string | null } => (link ? linkOf(link) : { sessionId: null, projectDirectory: null });
+  /** The page's chat link. Undefined while the list doesn't hold the page: unknown, not "no chat", so a send reads the saved link. */
+  const linkNow = (): ItemLink | undefined => {
+    const item = listed();
+    return item === null ? undefined : { sessionId: item.sessionId, projectDirectory: item.projectDirectory };
+  };
   const title = h('h1', { class: 'dc-title-text dc-data-title' }, listed()?.title ?? 'Data page');
   const asOf = h('span', { class: 'dc-data-asof', hidden: true });
   const stale = h('span', { class: 'dc-data-chip', 'data-tone': 'warning', hidden: true }, 'Stale');
   const continueChat = async (): Promise<void> => {
     try {
-      const link = listed();
-      await flows.continueInChat(slug, link ? linkOf(link) : undefined);
+      await flows.continueInChat(slug, linkNow());
     } catch (error) {
       void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
     }
@@ -550,8 +552,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   // ---------------------------------------------------------------- what the service says about data.json
   const ask = async (text: string): Promise<void> => {
     try {
-      const link = listed();
-      await flows.ask(slug, { text, link: linkOrNone(link) });
+      await flows.ask(slug, { text, link: linkNow() });
     } catch (error) {
       void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
     }
@@ -827,8 +828,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
           undoLabel: 'Ask the agent',
           onUndo: async () => {
             try {
-              const link = listed();
-              await flows.ask(slug, { text: `I added ${shownName(name)} to this data page. Use it.`, link: linkOrNone(link) });
+              await flows.ask(slug, { text: `I added ${shownName(name)} to this data page. Use it.`, link: linkNow() });
             } catch (error) {
               void host.toast({ kind: 'error', message: `Couldn’t open the chat. ${errorText(error)}` });
             }
