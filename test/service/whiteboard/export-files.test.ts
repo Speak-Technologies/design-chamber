@@ -213,3 +213,15 @@ test('fitScale keeps every picture within the caps, for any shape', () => {
   }
   assert.deepEqual(fitScale({ w: 100, h: 50 }, 2, caps), { scale: 2, width: 200, height: 100 });
 });
+
+// ---- QA (qa-tester): each of these made a request in Chrome when the picture was opened on its own ----
+
+for (const [name, body] of [
+  ['a CSS escape in @import', '<style>@\\import "http://127.0.0.1:9/a";</style>'],
+  ['a CSS escape in url()', '<style>rect{fill:u\\rl(http://127.0.0.1:9/a)}</style>'],
+  ['an XHTML video poster', '<h:video xmlns:h="http://www.w3.org/1999/xhtml" poster="http://127.0.0.1:9/a"/>'],
+  ['an XHTML srcset', '<h:img xmlns:h="http://www.w3.org/1999/xhtml" srcset="http://127.0.0.1:9/a 1x"/>'],
+  ['an XHTML refresh', '<h:meta xmlns:h="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="0;url=http://127.0.0.1:9/a"/>'],
+] as const) test(`QA: isInertSvg refuses ${name}`, () => {
+  assert.equal(isInertSvg(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">${body}<rect width="9" height="9"/></svg>`)), false);
+});

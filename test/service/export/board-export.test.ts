@@ -344,3 +344,54 @@ test('a saved version exports as it was, with its number in the name', async (t)
   assert.ok((await readFile(path.join(r.out, name ?? ''), 'utf8')).includes(PNG.toString('base64')));
   assert.equal((await r.call('POST', '/export-jobs', { kind: 'board-svg', slug: SLUG, version: 'v_zzzzzzzzzz', options: opts(PAGE) })).status >= 400, true);
 });
+
+// ---- QA (qa-tester) ----
+
+test('QA: a board with nothing on it (as the service creates it) is never saved as a picture of nothing; its ZIP still is', async (t) => {
+  const r = await rig(t, { board: { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'Page 1', parent: null, items: [] }] } });
+  const saved: string[] = [];
+  for (const kind of ['board-png', 'board-pdf', 'board-svg']) for (const what of [PAGE, ALL]) {
+    const started = await r.call('POST', '/export-jobs', { kind, slug: SLUG, options: opts(what) });
+    if (started.status !== 200) {
+      assert.match(started.message, /nothing on it to export yet/);
+      continue;
+    }
+    const { job } = started.json as ExportJobResponse;
+    let view = job;
+    for (let i = 0; i < 500 && (view.state === 'queued' || view.state === 'running'); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      view = ((await r.call('GET', `/export-jobs/${job.id}`)).json as ExportJobResponse).job;
+    }
+    if (view.state === 'done') saved.push(`${kind} ${what === ALL ? 'pages' : 'page'}`);
+  }
+  assert.deepEqual(saved, []);
+  assert.equal((await r.run({ kind: 'board-zip', slug: SLUG })).state, 'done');
+});
+
+test('QA: a picture whose name is not one of the board\'s (a web address, a bare name) is counted in the notice like a missing one', async (t) => {
+  const item = (id: string, src: string) => ({ id, type: 'image', x: 0, y: 0, w: 100, h: 100, src });
+  const r = await rig(t, { board: { schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: [item('a', 'https://example.com/a.png'), item('b', 'photo.png')] }] } });
+  const job = await r.run({ kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
+  assert.match(JSON.stringify(job.result?.notes), /2 pictures or videos couldn't be read/);
+});
+
+test('QA: board.json written over and over while exports start: every saved file is whole, the rest are refused', async (t) => {
+  const whole = JSON.stringify({ schema: BOARD.schema, pages: [{ id: 'pg_1', title: 'One', items: Array.from({ length: 30 }, (_, n) => ({ id: `s${n}`, type: 'sticky', x: n * 250, y: 0, text: `n${n}` })) }] });
+  const r = await rig(t, { board: whole });
+  const file = path.join(r.dir, 'board.json');
+  let stop = false;
+  const writer = (async () => {
+    while (!stop) for (const text of ['', whole.slice(0, 400), whole]) {
+      await writeFile(file, text);
+      await new Promise((resolve) => setTimeout(resolve, text === whole ? 10 : 3));
+    }
+  })();
+  for (let n = 0; n < 25; n += 1) {
+    const started = await r.call('POST', '/export-jobs', { kind: 'board-svg', slug: SLUG, options: opts(PAGE) });
+    if (started.status !== 200) assert.equal(started.message, BOARD_UNREADABLE_SENTENCE);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+  stop = true;
+  await writer;
+  for (const name of (await r.made()).filter((one) => one.endsWith('.svg'))) assert.ok((await readFile(path.join(r.out, name), 'utf8')).includes('>n29<'), name);
+});
