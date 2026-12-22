@@ -12,6 +12,8 @@ import { describe, test } from 'node:test';
 import { buildAgentGuide } from '../../src/shared/agent/guide.ts';
 import { BOARD_COMMAND_DOC, buildBoardCommandText } from '../../src/shared/agent/rules-doc.ts';
 import { buildBundledSkill, buildSkillReferenceDocs, skillReferenceDocs, TYPE_DOC_HEADINGS, typeDocOutlineProblem, SKILL_REFERENCE_DOC_MAX, SKILL_SELF_BUDGET } from '../../src/shared/agent/skill-doc.ts';
+import { importText } from '../../src/shared/board/import/index.ts';
+import { applyOps } from '../../src/shared/board/ops.ts';
 import { parseBoard } from '../../src/shared/board/parse.ts';
 import { parseBoardWhat, parseDesignWhat } from '../../src/service/look/targets.ts';
 import { BOARD_ARRANGE_RULES, BOARD_CONNECTOR_ROUTES, BOARD_ITEM_TYPES, BOARD_MAP_LAYOUTS, BOARD_SECTION_PRESETS, BOARD_SHAPES_W1, type BoardFile } from '../../src/shared/board/schema.ts';
@@ -107,6 +109,23 @@ describe('reference/whiteboard.md: the blocks it shows are real boards', () => {
   test('the numbers it states are the limits: pages, items, picture size, video size and length', () => {
     assert.ok(guide.includes(`Up to ${BOARD_PAGES_MAX} board pages, ${BOARD_ITEMS_MAX.toLocaleString('en-US')} items in all.`));
     assert.ok(guide.includes(`within ${BOARD_PICTURE_BYTES_MAX / 1024 / 1024} MB a picture, ${BOARD_VIDEO_BYTES_MAX / 1024 / 1024} MB and ${BOARD_VIDEO_SECONDS_MAX / 60} minutes a video`));
+  });
+});
+
+describe('reference/whiteboard.md: the Mermaid flow it shows imports', () => {
+  test('one decision with three labelled outcomes, a retry loop and an error path, and the command that adds it', () => {
+    const block = /^```mermaid\n([\s\S]*?)\n```$/m.exec(guide)?.[1] ?? '';
+    const board: BoardFile = { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'Page 1', items: [] }] };
+    const result = importText(block, { board, page: 'pg_main' });
+    assert.ok(result.ok, result.ok ? '' : result.message);
+    if (!result.ok) return;
+    const items = applyOps(board, result.ops).board.pages[0]?.items as Loose[];
+    const text = new Map(items.map((item) => [item.id, String(item.text)]));
+    const links = items.filter((item) => item.type === 'connector').map((item) => `${text.get(String((item.from as Loose).item))} ${String(item.label ?? '')} ${text.get(String((item.to as Loose).item))}`);
+    for (const link of ['Payment result approved Create shipment', 'Payment result declined Email the customer', 'Payment result gateway error Wait, then retry', 'Tries left? yes Payment result', 'Tries left? no Page the on-call engineer']) {
+      assert.ok(links.includes(link), link);
+    }
+    assert.ok(guide.includes('`dc board <slug> import flow.mmd`'));
   });
 });
 

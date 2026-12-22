@@ -716,12 +716,26 @@ while the file holds the character itself, so when any line was escaped the head
 rather than by pasting the shown text.
 A build from before whiteboards shipped answers both commands with its "doesn't know the type" sentence.
 
+**Adding a diagram to a board** (the one `dc board` command that writes):
+
+- `dc board <board> import <file> [--page <id or title>]`: a Mermaid flowchart or mind map, or a Markdown outline,
+  added below what the page holds (the first page without `--page`). Flowcharts become shapes, labelled links and a
+  section per `subgraph`; `<br>` or `\n` in a label is a new line, `a<b` and `List<String>` stay as written, and any HTML
+  tag is refused. Styles, classes and clicks are left out, and the output says how many of each.
+- Links that share no end are kept apart, so an error path is never drawn along a retry loop: a long one is given other
+  sides or a lane of its own. A diagram with more than 250 links, or a very tangled one, may still have some together.
+- It only adds. Nothing on the board is moved or deleted; items with no position are saved where they already show.
+- It writes only while `board.json` still holds what it read, so a save made meanwhile is never lost. A refusal is one
+  sentence, exit 2, and nothing is written.
+- Unlike a save from the editor, it is not recorded as the user's hand edit.
+
 **Where it lives:** `src/shared/board/check-rules.ts` (the rules on the placed model), `src/shared/board/picture-plan.ts`
 (which pictures), `src/service/whiteboard/check.ts` (the check adapter, the trusted render, `lookParts`),
 `formatBoardCheckText`, `boardJsonOutput`, `formatBoardOutline` and `formatBoardShow` in
-`src/service/check/report-text.ts`, `dc board` in `src/cli/dc.ts`. Tests: `test/shared/board/check-rules.test.ts`,
+`src/service/check/report-text.ts`, `dc board` in `src/cli/dc.ts`, `import` in
+`src/service/whiteboard/board-import.ts` and `src/shared/board/import/`. Tests: `test/shared/board/check-rules.test.ts`,
 `test/shared/board/picture-plan.test.ts`, `test/service/whiteboard/check.test.ts`, `test/cli/dc-board.test.ts`,
-`test/cli/dc-board-check.test.ts`. The look: `parseBoardWhat` in `src/service/look/targets.ts` (the grammar),
+`test/cli/dc-board-check.test.ts`, `test/cli/dc-board-import.test.ts`. The look: `parseBoardWhat` in `src/service/look/targets.ts` (the grammar),
 `src/service/look/board-plan.ts` (the regions, scales and tiles), `src/service/look/board-run.ts` (the run),
 `lookIndex` in `src/service/whiteboard/check.ts`; tests `test/service/look/board-plan.test.ts`,
 `test/service/look/board-run.test.ts`, `test/cli/dc-look-whiteboard.test.ts`, `test/agent/whiteboard-guide.test.ts`.

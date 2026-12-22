@@ -19,6 +19,7 @@ import { stripDisplayControls } from '../display-text.ts';
 import {
   BOARD_CLIPBOARD_ITEMS_MAX,
   BOARD_COORD_MAX,
+  BOARD_LANE_MAX,
   BOARD_FILE_BYTES_MAX,
   BOARD_GROUP_DEPTH_MAX,
   BOARD_ID_PATTERN,
@@ -627,6 +628,7 @@ class Validator {
         const label = this.string(item, 'label', at, BOARD_TEXT_MAX);
         if (label !== undefined && hasTextControls(label)) this.warn('board-controls', `${at.label}: "label" has hidden control characters; they are not shown.`, id);
         this.number(item, 'labelAt', at, 0, 1);
+        this.number(item, 'lane', at, 0, BOARD_LANE_MAX, true);
         return;
       }
       case 'mindmap':

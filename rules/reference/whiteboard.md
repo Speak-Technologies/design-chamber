@@ -82,6 +82,21 @@ The user moves, edits and deletes items while you work. Their positions, sizes, 
   {"id": "t_product", "text": "Product", "children": [{"id": "t_beta", "text": "Close the beta"}, {"id": "t_docs", "text": "Docs"}]},
   {"id": "t_risks", "text": "Risks", "color": "pink", "children": [{"id": "t_date", "text": "Date slips"}]}]}}
 ```
+**A branching flow (R19), such as "make me an integration flow": write Mermaid and import it.** Do this for any
+process with decisions, retries or error paths. Make the folder with `artifact.json`, write the diagram to a file outside
+it, then run `dc board <slug> import flow.mmd` (`--page <id>` for another page). It lays out shapes and labelled links
+below what is there, a section per `subgraph`, and deletes nothing. Mind maps and Markdown outlines import too. Labels are
+plain text (`<br>` for a new line); styles, classes and clicks are left out. To change a flow already imported, edit its items.
+```mermaid
+flowchart TD
+  order([Order received]) --> pay{Payment result}
+  pay -->|approved| ship[Create shipment]
+  pay -->|declined| mail[Email the customer]
+  pay -->|gateway error| wait[Wait, then retry]
+  wait --> left{Tries left?}
+  left -->|yes| pay
+  left -->|no| alert[Page the on-call engineer]
+```
 **Flowchart, architecture or integration plan (R19).** Connect by item id. For systems use `flow-right`, one section
 per system, labels saying what flows.
 ```json
