@@ -244,6 +244,11 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   Whiteboard's drawing tools (owner, 2026-12-20).
 - Phase 5: shapes, tables and pencil on the design canvas, and live data for data pages (moved from Phase 4 on
   2026-12-21, see below).
+- Phase 5: quick create from an edge handle.
+- Phase 5: pen width.
+- Phase 5: joined pen strokes.
+- Phase 5: shape recognition.
+- Phase 5: watching the agent build a design live as it writes the files.
 - Live data moves to Phase 5 (owner, 2026-12-21: "Move the live data to phase 5 please."). The web and agent sources,
   the `sessionControl` permission, certified queries, the approval sheet, Refresh and held rows are not in Phase 4. Reason:
   Phase 4 then ships without the one-time re-approval every installed user would see for `sessionControl`, and without

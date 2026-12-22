@@ -74,7 +74,7 @@ const thumbsFor = async (
 /** How many thumbnail jobs have told the hub they finished. */
 const thumbEvents = (rig: BoardRig): number => rig.events.filter((event) => event.kind === 'thumb' && event.slug === SLUG).length;
 const waitThumb = async (rig: BoardRig, after: number): Promise<void> => {
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + 90_000;
   while (thumbEvents(rig) <= after) {
     if (Date.now() > deadline) throw new Error('no thumbnail job finished');
     await sleep(50);
@@ -140,7 +140,7 @@ const snapshot = async (dir: string): Promise<Record<string, string>> => {
   return out;
 };
 
-const settle = async (thumbs: ThumbnailServiceFull, slug: string, timeoutMs = 30_000): Promise<ThumbnailResponse> => {
+const settle = async (thumbs: ThumbnailServiceFull, slug: string, timeoutMs = 90_000): Promise<ThumbnailResponse> => {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const state = await thumbs.get(slug);

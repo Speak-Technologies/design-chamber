@@ -2168,3 +2168,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the note is too small to read at those zooms; found in the QA of the last PR 5 changes
 **Fix prompt:**
 > In `placeHead` (`src/ui/wall/board-set.ts`) take the notes' boxes (`arrangement.placement.notes`) into account for the top row: when a note lies above the row and within the title's width, keep the room under that note, not the whole space up to the wall's edge. `DC_QA_NOTES=1 DC_QA_ONLY=head node test/ui/visual/shoot.mjs qa-p5last --out <folder>` is red today and must be green; then drop the `NOTES` switch from the scenario. Run `npm run check` and `npm run guest-check`.
+
+### KI-475: A Code panel Undo right after Save leaves the undone text in the box under "Saved."
+🟣 Minor · found 2026-12-22 · `src/ui/wall/feature-layers.ts` (`saveCode`) · owner: ui-ux-developer
+**What:** after `applyEdit`, `saveCode` clears the typed drafts and marks the panel saved, then `readCode` reads the part and its files again. An Undo pressed in the gap before that first re-read finishes (about 0.4 s) reverts the file, but the read in flight still returns the saved text, which matches the box, so nothing resets it and the note stays "Saved."
+**Who:** someone editing a rule in the Code panel and undoing the save right away · **Seen:** visible: the box shows the text that was undone while the note says "Saved."
+**Happens:** Save is pressed and Undo is pressed within about 0.4 s, before the first re-read finishes · rare · **Effect:** the box and the file disagree until something reads the file again; typing and saving again would write the undone text back
+**Why not fixed now:** narrow timing gap; the file holds the old rule, only the box text and note are stale
+**Fix prompt:**
+> In `src/ui/wall/feature-layers.ts` `saveCode`, after a successful Save compare the re-read text with the `text` that was sent: when they differ, reset the box (bump `current.resetKey`, clear `current.saved`) and paint; when they are equal, leave it alone so the caret stays where it was. Add a case to `test/ui/visual/scenarios/canvas-live.mjs`: after Save, press Undo before the panel's re-read finishes and expect the box to hold the old rule with no "Saved." note. Run `npm run check`.
