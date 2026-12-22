@@ -30,6 +30,14 @@ export const mountViewControls = (actions: ChromeActions, initial: ChromeState):
     return button;
   };
 
+  /**
+   * A mouse or touch press hands the keys back to the board, so Shift+L and the tool letters still work. A keyboard
+   * press (`detail` 0) keeps the focus, so Enter can be pressed again.
+   */
+  const backToBoard = (event: Event): void => {
+    if ((event as MouseEvent).detail > 0) actions.focusBoard();
+  };
+
   const undo = mk('Undo', 'undo', () => actions.undo());
   const redo = mk('Redo', 'redo', () => actions.redo());
   undo.title = 'Undo (Ctrl+Z)';
@@ -47,6 +55,7 @@ export const mountViewControls = (actions: ChromeActions, initial: ChromeState):
   const zoomIn = mk('Zoom in', 'plus', () => actions.zoomBy(1.25));
   const percent = h('button', { type: 'button', class: 'oc-sdk dc-wb-zoom-value', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
   const fit = mk('Fit board to view', 'fit', () => actions.fit('page'));
+  for (const button of [undo, redo, zoomOut, zoomIn, fit]) button.addEventListener('click', backToBoard);
   const zoom = h('div', { class: 'dc-wb-zoom', role: 'group', 'aria-label': 'Zoom' }, zoomOut, percent, zoomIn, fit);
 
   percent.addEventListener('click', () => {
@@ -73,6 +82,8 @@ export const mountViewControls = (actions: ChromeActions, initial: ChromeState):
       else if (id === 'fit-page') actions.fit('page');
       else if (id === 'fit-all') actions.fit('all');
       else if (id === 'fit-selection') actions.fit('selection');
+      // The menu gives the focus back to its button: the board takes it, as that is where the keys act.
+      actions.focusBoard();
     });
   });
 
