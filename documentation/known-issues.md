@@ -287,15 +287,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber, make the outbox keep every waiting message. Add an optional `created` to `PutOutboxBody` (`src/shared/api.ts`, a WP0 file, through the main agent), validated in `src/service/routes/outbox.ts` as a time in the past; a PUT that carries it is stored only into an empty slot, so putting a message back in `takeAndDeliver` (`src/guest/flows.ts`) keeps its age and never overwrites a newer one. When putting back or replacing fails in `takeAndDeliver` or `sendThroughOutbox`, call `offerCopy` with the text. Keep the slot in the service data folder, written atomically, and read it at start (`src/service/outbox.ts`). Failing tests first in `test/guest/flows.test.ts` and `test/service/core/uploads-outbox.test.ts`, then run all four gates.
 
-### KI-553: The design tools refuse when Node's program is not named exactly `node`
-🟣 Minor · found 2026-12-22 (QA of 0.10.3) · `src/plugin/run-cli.ts` (`runsOnNode`) · owner: backend-developer
-**What:** outside Electron only a program named `node` (or `node.exe`) counts as Node. With a versioned name such as `node-22` (likely how Fedora names it, not checked), `design_check`, `design_list` and `design_read` all refuse.
-**Who:** the chat agent of someone running `openchamber serve` on such a Node · **Seen:** visible in the chat
-**Happens:** every design tool call in that setup · edge case · **Effect:** the agent falls back to the check command in the Designs folder's AGENTS.md
-**Why not fixed now:** the fallback works, and no such setup has been seen yet
-**Fix prompt:**
-> In `src/plugin/run-cli.ts` `runsOnNode`, match the program's name with `/^node(js)?(-?\d+(\.\d+)*)?(\.exe)?$/i`. Failing tests first in `test/plugin/check-tool.test.ts` (`runsOnNode`): `node-22`, `node22` and `nodejs` are accepted; `opencode` and anything running on Bun stay refused. Then run all four gates.
-
 ### KI-554: Comments still waiting for the linked chat can be shown as sent
 🟣 Minor · found 2026-12-22 (QA of 0.10.3) · `src/ui/model/comments-model.ts` (`sendResultCopy`) · owner: ui-ux-developer
 **What:** for the outcome `outbox` the notice says "Comment 2 sent to the chat." while the message is only waiting to be delivered in the linked chat.
@@ -304,3 +295,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the other notice already says what to do, and the comments stay open until the message is delivered
 **Fix prompt:**
 > In `src/ui/model/comments-model.ts` `sendResultCopy`, return null for the outcome `outbox`, as `askRequestToast` in `src/ui/model/ask-bar-model.ts` does, because the flow already told the user. Do the same for the `outbox` notice in `src/ui/model/board-comments-model.ts`. Update the model tests first (`test/ui/comments-versions-model.test.ts`, `test/ui/board-comments-model.test.ts`), then run all four gates.
+
+### KI-555: The notice about a waiting message fades while the message still waits
+🟣 Minor · found 2026-12-22 (0.10.3) · `src/guest/flows.ts` (`sendThroughOutbox`, `MESSAGES.openingChat`) · owner: backend-developer
+**What:** when the rail is closed in the linked chat and the Designs section of its Work Status is hidden or folded, nothing can deliver the message. The notice that says to open Design Chamber in that chat fades within about 13 seconds, and after that nothing shows that a message still waits.
+**Who:** end user sending from the full-screen page to a chat that is not selected · **Seen:** visible, then gone
+**Happens:** sending with the rail closed and that section hidden or folded · edge case · **Effect:** someone who misses the notice thinks the message was sent; it goes out once Design Chamber is opened in that chat
+**Why not fixed now:** the message is kept and the notice does say what to do; the SDK's toast has no way to take a lasting one down, so it needs its own design
+**Fix prompt:**
+> In Design Chamber, keep the notice about a waiting message on screen until the message is delivered or expires (more than 10 minutes old, when it goes into the composer instead of being sent), and clear it then. It is the `MESSAGES.openingChat` toast in `sendThroughOutbox` (`src/guest/flows.ts`). First check in `node_modules/@openchamber/sdk/API.md` whether a toast can be cleared by the extension: `persistent: true` alone would stay after a normal delivery. If it can't, show the waiting state somewhere we control and can clear, and bring the choice to the main agent. Failing tests first in `test/guest/flows.test.ts` (it stays while waiting, and is cleared on delivery and on expiry), then run all four gates.

@@ -1691,7 +1691,8 @@ agent finds it without searching; the instructions name it). Input `{ design, sc
 `execute`, built from exported pure functions:
 1. `parseToolInput`: `design` must match `SLUG_PATTERN` (paths refused), screens `SCREEN_ID_PATTERN`,
    ≤ `CHECK_TOOL_SCREENS_MAX`, an array or a comma-separated string.
-2. An OpenCode whose own program is Electron or `node` (`runsOnNode`; how OpenChamber starts it since it
+2. An OpenCode whose own program is Electron or Node (`runsOnNode`: the running process says so, it is not Bun or a
+   single-file build, and Node's file is `node`, `nodejs` or a versioned name such as Fedora's `node-22`; how OpenChamber starts it since it
    stopped shipping `opencode-cli`, and under `openchamber serve`) runs the CLI with that same program;
    the record must exist but nothing it names is run. Otherwise
    `installRootOf(process.execPath)`: the part before the last `resources/opencode-cli` segment pair

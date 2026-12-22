@@ -19,6 +19,13 @@ const builtin = <T>(id: string): T => {
   return module as T;
 };
 
+/** Whether this process is a program built from Node into one file; a runtime without `node:sea` can't be one. */
+const isSingleFile = (): boolean => {
+  const get = (process as { getBuiltinModule?: (name: string) => unknown }).getBuiltinModule;
+  const sea = (typeof get === 'function' ? get('node:sea') : undefined) as { isSea?: () => boolean } | undefined;
+  return sea?.isSea?.() === true;
+};
+
 const nodeDeps = (): ToolDeps => {
   const fs = builtin<typeof import('node:fs')>('node:fs');
   const path = builtin<typeof import('node:path')>('node:path');
@@ -31,7 +38,7 @@ const nodeDeps = (): ToolDeps => {
     env: process.env,
     homeDir: os.homedir(),
     opencodeExecPath: process.execPath,
-    opencodeRunsOnNode: runsOnNode(process.versions, process.execPath, path),
+    opencodeRunsOnNode: runsOnNode(process.versions, process.execPath, path, isSingleFile()),
     // Ships in the same package as this file, so the CLI and the plugin are always one version.
     cliPath: url.fileURLToPath(new URL('../cli/dc.mjs', import.meta.url)),
     async readText(file, maxBytes) {

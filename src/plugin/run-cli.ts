@@ -270,10 +270,19 @@ const parseRecord = (text: string): unknown => {
 
 /**
  * Whether the program running OpenCode can run a script: Electron (OpenChamber's desktop app since it stopped shipping
- * `opencode-cli`) or a plain `node` (`openchamber serve`). A compiled OpenCode is neither, whatever engine is inside it.
+ * `opencode-cli`) or a plain Node (`openchamber serve`). A compiled OpenCode is neither, whatever engine is inside it.
+ *
+ * Asked of the running process, never of the environment, the project or a record: the runtime must say it is Node, not Bun,
+ * and not a program built into one file (`singleFile`, `node:sea`), which would ignore the script. The name is checked too,
+ * since other packers don't say what they are: `node`, `nodejs`, or with a version, as Fedora has it (`node` links to
+ * `node-22`, and `process.execPath` is the file behind the link).
  */
-export const runsOnNode = (versions: Readonly<Record<string, string | undefined>>, execPath: string, p: PathModule): boolean =>
-  versions.bun === undefined && (versions.electron !== undefined || /^node(\.exe)?$/i.test(p.basename(execPath)));
+export const runsOnNode = (versions: Readonly<Record<string, string | undefined>>, execPath: string, p: PathModule, singleFile = false): boolean => {
+  if (versions.bun !== undefined || singleFile) return false;
+  if (versions.electron !== undefined) return true;
+  return versions.node !== undefined && NODE_NAME.test(p.basename(execPath));
+};
+const NODE_NAME = /^node(js)?(-?\d+(\.\d+)*)?(\.exe)?$/i;
 
 /** Why a tool can't run here: no runtime.json yet, a runtime that isn't this install's, or no CLI in the package. */
 export type RuntimeRefusal = 'setup' | 'launcher' | 'cli-missing';

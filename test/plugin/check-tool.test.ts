@@ -613,6 +613,17 @@ describe('runsOnNode', () => {
     assert.equal(runsOnNode({ node: '24.1.0', electron: '40.0.0' }, '/opt/OpenChamber/openchamber', posix), true);
     assert.equal(runsOnNode({ node: '24.1.0' }, '/usr/bin/node', posix), true);
     assert.equal(runsOnNode({ node: '24.1.0' }, 'C:\\nodejs\\node.exe', win32), true);
+    // Fedora keeps each Node apart and links `node` to it, and `process.execPath` is the real file.
+    for (const name of ['node-22', 'node22', 'node-22.18.0', 'nodejs', 'nodejs22', 'Node-22.EXE']) {
+      assert.equal(runsOnNode({ node: '22.18.0' }, `/usr/bin/${name}`, posix), true, name);
+    }
+    for (const name of ['opencode', 'node-gyp', 'node-22-evil', 'node.sh', 'nodemon', 'mynode', 'node-', 'node 22', 'node-22.exe.sh', 'node-22\n']) {
+      assert.equal(runsOnNode({ node: '22.18.0' }, `/usr/bin/${name}`, posix), false, JSON.stringify(name));
+    }
+    assert.equal(runsOnNode({ node: '22.18.0' }, '/usr/bin/node-22/opencode', posix), false, 'only the file name counts');
+    assert.equal(runsOnNode({ node: '22.18.0', bun: '1.4.4' }, '/usr/bin/node-22', posix), false);
+    assert.equal(runsOnNode({ node: '22.18.0' }, '/usr/bin/node-22', posix, true), false, 'one program built from Node ignores the script it is given');
+    assert.equal(runsOnNode({ bun: undefined }, '/usr/bin/node', posix), false, 'a runtime that does not say it is Node');
     assert.equal(runsOnNode({ node: '24.1.0' }, '/usr/local/bin/opencode', posix), false);
     assert.equal(runsOnNode({ node: '24.1.0', bun: '1.4.4' }, '/usr/local/bin/opencode', posix), false);
     assert.equal(runsOnNode({ node: '24.1.0', bun: '1.4.4' }, '/usr/local/bin/node', posix), false);
