@@ -70,14 +70,9 @@ export const mountMapChrome = (layer: HTMLElement, actions: MapChromeActions): M
   const bar = h('div', { class: 'dc-wb-map-bar', role: 'toolbar', 'aria-label': 'Topic actions', hidden: true }, child, sibling, fold, h('span', { class: 'dc-wb-map-sep', 'aria-hidden': 'true' }), remove, barMore);
   const note = h('div', { class: 'dc-wb-map-note', role: 'status', 'aria-live': 'polite', hidden: true });
   const hintEl = h('div', { class: 'dc-wb-map-hint', 'aria-hidden': 'true', hidden: true });
-  // The + buttons act on the press: a press also ends typing, which can move the button before a click would land.
+  // A pointer press on a + is the controller's (on the board, ahead of the text field's listener).
   const plusButton = (label: string, key: string, which: 'child' | 'sibling', run: () => void): HTMLButtonElement => {
     const el = h('button', { type: 'button', class: 'dc-wb-map-plus', 'data-add': which, 'aria-label': label, title: `${label} (${key})`, hidden: true }, icon('plus', 12));
-    el.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      if (e.button === 0) run();
-    });
     // The keyboard's click (no pointer press went before it).
     el.addEventListener('click', (e) => {
       if (e.detail === 0) run();

@@ -136,6 +136,50 @@ export const run = async ({ openPage, check, checkSoon, sleep, root }) => {
       check(!(await editing()), `${tag}: Enter on an empty topic finishes`);
       check((await tree()).length === count + 1, `${tag}: no blank bubble is left (${(await tree()).length} topics, ${count + 1} wanted)`);
 
+      // ---- + on an empty new topic adds nothing and never acts on its parent; a double-click on + adds one topic
+      await key('Escape', 'Escape', 27);
+      await centre(scale);
+      const madeSince = async (was) => (await tree()).filter((t) => !was.some((o) => o.id === t.id));
+      const focused = () => p.guest(`return ${ED}.tools.mindmap.focus()?.topic ?? null`);
+      const press = async (at, clickCount) => {
+        await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', buttons: 1, clickCount });
+        await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', buttons: 0, clickCount });
+      };
+      for (const which of ['sibling', 'child']) {
+        await click(await point('t_blog'));
+        const was = await tree();
+        await click(await plus('sibling'));
+        const [blank] = await madeSince(was);
+        await p.guest('doc.querySelector(".dc-wb-editor-input").dataset.kept = "1"; return true');
+        const again = await plus(which);
+        check(again !== null, `${tag}: the + ${which} shows on the empty new topic`);
+        if (again) await click(again);
+        const made = await madeSince(was);
+        check(made.length === 1 && made[0].id === blank?.id && made[0].parent === 't_mkt', `${tag}: + ${which} on an empty new topic adds nothing (${made.map((t) => `${t.id} under ${t.parent}`)})`);
+        const kept = await p.guest('return doc.querySelector(".dc-wb-editor-input")?.dataset.kept === "1"');
+        check(kept && (await focused()) === blank?.id, `${tag}: and it stays open, never taken back (+ ${which})`);
+        await key('Escape', 'Escape', 27);
+        check((await madeSince(was)).length === 0, `${tag}: Escape then takes it back (+ ${which})`);
+        await key('Escape', 'Escape', 27);
+      }
+      for (const which of ['child', 'sibling']) {
+        await click(await point('t_blog'));
+        const was = await tree();
+        const at = await plus(which);
+        await mouse('mouseMoved', at.x, at.y);
+        await press(at, 1);
+        await sleep(100);
+        await press(at, 2);
+        await sleep(600);
+        const made = await madeSince(was);
+        const wanted = which === 'child' ? 't_blog' : 't_mkt';
+        check(made.length === 1 && made[0].parent === wanted, `${tag}: a double-click on + ${which} adds one topic under ${wanted} (${made.map((t) => `${t.id} under ${t.parent}`)})`);
+        check((await editing()) && (await focused()) === made[0]?.id, `${tag}: and it is the one open for typing (+ ${which})`);
+        await key('Escape', 'Escape', 27);
+        check((await madeSince(was)).length === 0, `${tag}: Escape then leaves no blank one (double-click + ${which})`);
+        await key('Escape', 'Escape', 27);
+      }
+
       // ---- drag a branch with children onto another topic
       await key('Escape', 'Escape', 27);
       await centre(full ? 1 : 0.5);
