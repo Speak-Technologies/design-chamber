@@ -1,0 +1,207 @@
+// Connectors, driven by real mouse and key events on the built editor: keys after a zoom button, the wheel step, the
+// preview against the saved line, a click that makes nothing, connect dots on a selected item, dragging a connector's
+// ends, deleting a connected note, and the format row and label of a selected connector. Pictures are taken during
+// drags, not only after them.
+
+const ITEM = 'window.frames[0].__dcFake.whiteboards';
+const ED = 'win.__dcBoardEditor';
+
+const sticky = (id, x, y, text) => ({ id, type: 'sticky', x, y, w: 200, h: 200, text });
+
+export const run = async ({ openPage, check, checkSoon, sleep }) => {
+  const open = async (surface, width, height, theme, label) => {
+    const p = await openPage({ width, height, surface, theme, label, query: '&ship=whiteboard', storage: { 'library-view:page': 'tiles' } });
+    await p.host(`${ITEM}.seed(); true`);
+    await p.waitFor('return !!doc.querySelector("[data-slug=\\"sprint-retro\\"]")', 'the boards in the library');
+    await p.click('[data-slug="sprint-retro"] button');
+    await p.waitFor('return !!doc.querySelector(".dc-wb-chrome") && doc.querySelector(".dc-wb-chrome").getAttribute("aria-busy") === "false" && !doc.querySelector(".dc-wb-chrome").hidden', 'the board to load');
+    await sleep(300);
+    return p;
+  };
+
+  /** The page holds just these items, then looks at them at `scale`. */
+  const stage = async (p, scale, cx, cy) => {
+    const items = [
+      sticky('a', 100, 100, 'Sticky A'),
+      sticky('b', 100, 460, 'Sticky B'),
+      { id: 'box', type: 'shape', shape: 'rect', x: 420, y: 140, w: 140, h: 90, color: 'blue' },
+      { id: 'sec', type: 'section', title: 'Section 1', x: 800, y: 60, w: 320, h: 200 },
+      { id: 'tab', type: 'table', x: 780, y: 420, w: 360, h: 120, cols: [{ w: 120 }, { w: 120 }, { w: 120 }], rows: [['', '', ''], ['', '', ''], ['', '', '']] },
+    ];
+    await p.guest(`const e = ${ED}; const page = e.view.page(); e.tools.editor.close(); e.view.setSelection([]);
+      const out = e.doc.apply([...page.items.map((i) => ({ op: 'remove', id: i.id })).reverse(), ...${JSON.stringify(items)}.map((item) => ({ op: 'add', page: page.id, item }))], 'Set up');
+      return JSON.stringify(out)`).then((out) => console.log('  setup', out));
+    await sleep(300);
+    await look(p, scale, cx, cy);
+  };
+  const look = async (p, scale, cx, cy) => {
+    await p.guest(`const v = ${ED}.view; const r = v.element.getBoundingClientRect(); v.setCamera({ x: r.width / 2 - ${cx} * ${scale}, y: r.height / 2 - ${cy} * ${scale}, scale: ${scale} }); return true`);
+    await sleep(350);
+  };
+
+  const at = (p, x, y) => p.guest(`const v = ${ED}.view; const s = v.toScreen({ x: ${x}, y: ${y} }); const r = v.element.getBoundingClientRect(); return { x: r.left + s.x, y: r.top + s.y }`);
+  const mouse = (p, type, pt, extra = {}) => p.send('Input.dispatchMouseEvent', { type, x: pt.x, y: pt.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...extra });
+  const hover = async (p, pt) => {
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y, button: 'none', buttons: 0 });
+    await sleep(100);
+  };
+  /** A drag in steps, with a picture at the steps named in `frames` (1 to steps). */
+  const drag = async (p, from, to, { steps = 10, frames = [], name = '' } = {}) => {
+    await hover(p, from);
+    await mouse(p, 'mousePressed', from);
+    for (let i = 1; i <= steps; i += 1) {
+      await mouse(p, 'mouseMoved', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
+      if (frames.includes(i)) {
+        await sleep(120);
+        await p.shot(`${name}-f${String(i).padStart(2, '0')}`);
+      }
+    }
+    await mouse(p, 'mouseReleased', to);
+    await sleep(350);
+  };
+  const clickAt = async (p, pt) => {
+    await hover(p, pt);
+    await mouse(p, 'mousePressed', pt);
+    await mouse(p, 'mouseReleased', pt);
+    await sleep(200);
+  };
+  const connectors = (p) => p.guest(`return JSON.parse(JSON.stringify(${ED}.view.page().items.filter((i) => i.type === 'connector')))`);
+  const itemIds = (p) => p.guest(`return ${ED}.view.page().items.map((i) => i.id)`);
+  const toolNow = (p) => p.guest(`return ${ED}.view.tool()`);
+  const scaleNow = (p) => p.guest(`return ${ED}.view.camera().scale`);
+  const onSurface = (p) => p.guest('return doc.activeElement === doc.querySelector(".dc-wb-surface")');
+  const select = async (p, ids) => {
+    await p.guest(`${ED}.view.setSelection(${JSON.stringify(ids)}); doc.querySelector('.dc-wb-surface').focus(); return true`);
+    await sleep(250);
+  };
+  const tips = (p, id) => p.guest(`const v = ${ED}.view; const r = v.element.getBoundingClientRect(); return v.lineEnds(${JSON.stringify(id)}).map((q) => { const s = v.toScreen(q); return { x: r.left + s.x, y: r.top + s.y }; })`);
+  const route = async (p, name) => {
+    await p.guest(`${ED}.tools.setRoute(${JSON.stringify(name)}); return true`);
+    await sleep(100);
+  };
+  const shiftL = (p) => p.key('L', { code: 'KeyL', shift: true });
+
+  for (const [surface, width, height, theme] of [
+    ['page', 1400, 900, 'light'],
+    ['page', 1400, 900, 'dark'],
+    ['panel', 320, 780, 'light'],
+    ['panel', 320, 780, 'dark'],
+  ]) {
+    const tag = `${surface === 'panel' ? 'rail' : 'page'}-${width}-${theme}-conn`;
+    console.log(tag);
+    const p = await open(surface, width, height, theme, tag);
+    const narrow = width < 400;
+    const scale = narrow ? 0.34 : 0.9;
+    await stage(p, scale, narrow ? 450 : 620, narrow ? 380 : 360);
+    if (!(await p.guest('return doc.querySelector(".dc-wb-zoom") !== null && doc.querySelector(".dc-wb-zoom").offsetParent !== null'))) {
+      console.log(`  ${tag}: no zoom control here`);
+    }
+
+    // Connect dots on a selected item, and a drag from one.
+    await select(p, ['a']);
+    await p.shot(`${tag}-01-selected-dots`);
+    const rightDot = await p.guest(`const v = ${ED}.view; const f = v.itemFrame('a'); const s = v.toScreen({ x: f.x + f.w, y: f.y + f.h / 2 }); const r = v.element.getBoundingClientRect(); return { x: r.left + s.x + 18, y: r.top + s.y }`);
+    await route(p, 'elbow');
+    await hover(p, rightDot);
+    await p.shot(`${tag}-02-dot-hover`);
+    await drag(p, rightDot, await at(p, 440, 600), { steps: 12, frames: [1, 4, 12], name: `${tag}-03-dot-drag` });
+    let made = await connectors(p);
+    await check(made.length === 1 && made[0].from.item === 'a' && made[0].from.side === 'right', `${tag}: a drag from the right dot starts a connector on that side (${JSON.stringify(made)})`);
+    if (made.length !== 1) continue;
+    const id = made[0].id;
+
+    // Its end handles: onto another item, off onto the board, and back with one undo.
+    await select(p, [id]);
+    await p.shot(`${tag}-04-connector-selected`);
+    let [, end] = await tips(p, id);
+    await drag(p, end, await at(p, 200, 560), { steps: 10, frames: [5, 10], name: `${tag}-05-end-to-b` });
+    made = await connectors(p);
+    await check(made[0].to.item === 'b', `${tag}: the end dragged onto Sticky B attaches to it (${JSON.stringify(made[0].to)})`);
+    await select(p, [id]);
+    [, end] = await tips(p, id);
+    await drag(p, end, await at(p, 660, 330), { steps: 10, frames: [6], name: `${tag}-06-end-free` });
+    made = await connectors(p);
+    await check(made[0].to.item === undefined && typeof made[0].to.x === 'number', `${tag}: the end dragged to empty board is free there (${JSON.stringify(made[0].to)})`);
+    await p.guest(`${ED}.doc.undo(); return true`);
+    await sleep(300);
+    made = await connectors(p);
+    await check(made[0].to.item === 'b', `${tag}: one undo puts the end back on Sticky B`);
+
+    // Deleting a connected note keeps the line, its end freed where it was; one undo brings both back.
+    await select(p, ['b']);
+    await p.key('Delete', { code: 'Delete' });
+    await sleep(300);
+    made = await connectors(p);
+    await check(made.length === 1 && made[0].to.item === undefined && typeof made[0].to.x === 'number', `${tag}: deleting Sticky B frees the end where it was (${JSON.stringify(made[0]?.to)})`);
+    await p.shot(`${tag}-07-note-deleted`);
+    await p.guest(`${ED}.doc.undo(); return true`);
+    await sleep(300);
+    made = await connectors(p);
+    await check((await itemIds(p)).includes('b') && made[0].to.item === 'b', `${tag}: one undo brings back the note and the joined end`);
+
+    if (surface !== 'page') continue;
+
+    // The keys still work after a zoom button and after the zoom menu.
+    await p.guest(`${ED}.view.setSelection([]); return true`);
+    const before = await scaleNow(p);
+    const plus = await p.guest('const r = doc.querySelector(".dc-wb-zoom [aria-label=\\"Zoom in\\"]").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+    await clickAt(p, plus);
+    await sleep(300);
+    await check((await scaleNow(p)) > before && (await onSurface(p)), `${tag}: Zoom in zooms and the board has the keys`);
+    await shiftL(p);
+    await checkSoon(async () => (await toolNow(p)) === 'connector', `${tag}: Shift+L picks the connector after the Zoom in button`);
+    await p.key('Escape');
+    const percent = await p.guest('const r = doc.querySelector(".dc-wb-zoom-value").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+    await clickAt(p, percent);
+    const half = await p.guest('const b = [...doc.querySelectorAll(".dc-popup [role=menuitem]")].find((x) => x.textContent.includes("100%")); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+    await clickAt(p, half);
+    await sleep(300);
+    await check(await onSurface(p), `${tag}: after the zoom menu the board has the keys`);
+    await shiftL(p);
+    await checkSoon(async () => (await toolNow(p)) === 'connector', `${tag}: Shift+L picks the connector after the zoom menu`);
+    await p.key('Escape');
+
+    // One wheel notch is about 1.2x.
+    await look(p, scale, 620, 360);
+    const centre = await at(p, 620, 360);
+    const from = await scaleNow(p);
+    await p.wheel(centre.x, centre.y, 0, -120, { ctrl: true });
+    await sleep(300);
+    const ratio = (await scaleNow(p)) / from;
+    await check(Math.abs(ratio - 1.2) < 0.01, `${tag}: one Ctrl+wheel notch zooms 1.2x (got ${ratio})`);
+    await look(p, scale, 620, 360);
+
+    // A click with the connector tool makes nothing.
+    const count = (await connectors(p)).length;
+    await shiftL(p);
+    await clickAt(p, await at(p, 660, 340));
+    await clickAt(p, await at(p, 150, 150));
+    await check((await connectors(p)).length === count && (await toolNow(p)) === 'connector', `${tag}: a click makes no line and the tool stays`);
+
+    // The start of a drag: nothing while still on the start item.
+    await drag(p, await at(p, 200, 200), await at(p, 250, 230), { steps: 4, frames: [2, 4], name: `${tag}-08-still-on-a` });
+    await check((await connectors(p)).length === count, `${tag}: a drag that stays on its item makes no line`);
+
+    // Curved: the preview during the drag is the line that is saved.
+    for (const kind of ['curved', 'elbow']) {
+      await p.guest(`${ED}.view.setSelection([]); ${ED}.tools.setTool('connector'); return true`);
+      await route(p, kind);
+      await drag(p, await at(p, 200, 200), await at(p, 960, 420), { steps: 12, frames: [3, 6, 9, 12], name: `${tag}-09-${kind}-drag` });
+      await p.guest(`${ED}.view.setSelection([]); return true`);
+      await sleep(200);
+      await p.shot(`${tag}-10-${kind}-done`);
+      await p.guest(`${ED}.doc.undo(); return true`);
+      await sleep(200);
+    }
+
+    // A free end a few units off, and one dropped in the middle of a section: the head points along the line.
+    await p.guest(`${ED}.tools.setTool('connector'); return true`);
+    await route(p, 'elbow');
+    await drag(p, await at(p, 560, 185), await at(p, 960, 190), { steps: 6 });
+    await p.guest(`${ED}.tools.setTool('connector'); return true`);
+    await drag(p, await at(p, 960, 420), await at(p, 960, 262), { steps: 6 });
+    await p.guest(`${ED}.view.setSelection([]); return true`);
+    await sleep(200);
+    await p.shot(`${tag}-11-elbows`);
+  }
+};

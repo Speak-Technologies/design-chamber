@@ -176,8 +176,18 @@ export const createConnectHandles = ({ host, route, selecting, coarse }: Connect
         ctx.stroke();
       };
       for (const end of endsOf(view, item)) circle(end.at, END_PX, hot === end.key ? theme.accent : theme.surface);
-      // A dot under the pointer fills; it never moves or grows.
-      for (const dot of dotsOf(view, item)) circle(dot.at, DOT_PX, hot === dot.side ? theme.accent : theme.surface);
+      // Solid, so a dot never reads as the hollow turn handle above it. Under the pointer it gets a ring; it never moves.
+      const dots = dotsOf(view, item);
+      ctx.strokeStyle = theme.surface;
+      for (const dot of dots) circle(dot.at, DOT_PX, theme.accent);
+      const over = dots.find((dot) => dot.side === hot);
+      if (over !== undefined) {
+        const s = view.toScreen(over.at);
+        ctx.strokeStyle = theme.accent;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, DOT_PX + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     },
   };
