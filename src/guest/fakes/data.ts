@@ -7,6 +7,8 @@
 //   - route 19: the page's settings, with a `data` event.
 //   - routes 20 to 22 (WP-D3): hand edits to data.json and saved rows with their undo, through the same pure halves
 //     the service uses (src/shared/data/edit-ops.ts, saved-ops.ts); no version and no hand-edit ledger here.
+//   - routes 11 to 18, and a web address in routes 6 and 7, only on a page a test turned live with `live.seed(slug)`
+//     (data-live.ts); any other page answers as the service does today.
 // The other data routes still answer "Not built yet." as the service's stubs do. No disk, no key, no live.json: the
 // settings are kept in memory. A test or the harness seeds a page with `pages.set(slug, page)` or plays the agent with
 // `agentWrite`. The harness's own data fake (test/ui/visual/fake-data.ts) is separate.
@@ -28,9 +30,10 @@ import { formatValue, NA } from '../../shared/data/scene/format.ts';
 import { sniffDataFile, type SniffedFormat } from '../../shared/data/sniff.ts';
 import { datasetIdFor, datasetTitleFor } from '../../shared/data/source-names.ts';
 import { parseTraceRef } from '../../shared/data/trace-ref.ts';
-import { DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type DataId, type DataJson, type Dataset, type FilterValue, type ReadOptions, type SavedRowsFile, type SourceKind, type TraceRef } from '../../shared/data/types.ts';
+import { DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type ColumnType, type DataId, type DataJson, type Dataset, type FilterValue, type ReadOptions, type SavedRowsFile, type SourceKind, type TraceRef } from '../../shared/data/types.ts';
 import { DATA_DATASETS_MAX, DATA_ID_PATTERN, DATA_PREVIEW_ROWS, DATA_SAVED_BYTES_MAX, DATA_SAVED_ROWS_MAX, DATA_SHOW_ROWS_MAX, DATA_TABLE_PAGE_ROWS, DATA_UNDO_MS } from '../../shared/limits.ts';
 import { ROUTE_KEYS, ROUTE_OWNERS } from '../../shared/api.ts';
+import { createDataLive, liveApproval, liveDataset, type DataLiveFakes, type LiveRouteKey } from './data-live.ts';
 import type { FakeLane } from './lane.ts';
 
 /** One data page in memory: its title, data.json's text (null before the agent writes it), its files and settings. */
@@ -46,6 +49,8 @@ export type DataFakes = {
   readonly pages: Map<string, FakeDataPage>;
   /** The agent writes data.json: the text is replaced as it is (valid or not) and a plain `files` event follows. */
   agentWrite(slug: string, text: string): void;
+  /** Live sources: approvals, held rows and refresh runs. */
+  readonly live: DataLiveFakes;
 };
 
 // The service's sentences (src/service/routes/data.ts, src/service/data/{page,sources}.ts); a test keeps them equal.
@@ -135,6 +140,18 @@ export const register = (fake: FakeLane): DataFakes => {
     if (page !== undefined) return page;
     return fake.designs.has(slug) ? fake.fail('conflict', FAKE_DATA_SENTENCES.notDataPage) : fake.fail('not-found', FAKE_DATA_SENTENCES.gone);
   };
+  const live = createDataLive({
+    assertPage: (slug) => void pageOf(slug),
+    refreshOnOpen: (slug) => pageOf(slug).settings.refreshOnOpen,
+    changed: (slug, reason) => fake.emit(slug, 'data', undefined, undefined, undefined, reason),
+    fail: (code, message) => fake.fail(code, message),
+    notBuilt: () => fake.notBuilt(),
+  });
+  /** A body with `web`: false when it has none. A page that isn't live refuses the key, as the service does today. */
+  const asksWeb = (slug: string, body: Record<string, unknown>): boolean => {
+    if (body.web === undefined) return false;
+    return live.pages.has(slug) || fake.fail('bad-request', 'This request has no "web".');
+  };
   const definitionOf = (page: FakeDataPage): { definition: DataJson; warnings: DataPageResponse['warnings']; readOnly: boolean } => {
     if (page.text === null) return { definition: EMPTY, warnings: [], readOnly: false };
     const parsed = parseDataJson(page.text);
@@ -218,7 +235,7 @@ export const register = (fake: FakeLane): DataFakes => {
         usedBy,
       };
     });
-    return { slug, title: page.title, definition, definitionSha: shaOf(page), datasets, settings: page.settings, history: [], runs: [], warnings, notice: null, secretFiles: [] };
+    return live.overlay({ slug, title: page.title, definition, definitionSha: shaOf(page), datasets, settings: page.settings, history: [], runs: [], warnings, notice: null, secretFiles: [] });
   };
 
   /** data.json as an object whose unknown keys and entries are kept, or the refusal when it can't be changed. */
@@ -246,8 +263,8 @@ export const register = (fake: FakeLane): DataFakes => {
     return { format: sniffed.format, text: textOfBytes(bytes), table: result.table };
   };
 
+  const refused = (message: string): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
   const previewOf = async (bytes: Uint8Array | null, read: ReadOptions): Promise<DataPreviewResponse> => {
-    const refused = (message: string): DataPreviewResponse => ({ refused: message, encoding: 'utf-8', delimiter: null, header: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] });
     if (bytes === null) return fake.fail('not-found', FAKE_DATA_SENTENCES.uploadGone);
     const sniffed = sniffDataFile(bytes, true);
     if (!sniffed.ok) return refused(sniffed.message);
@@ -381,6 +398,13 @@ export const register = (fake: FakeLane): DataFakes => {
     const page = pageOf(params.slug ?? '');
     if (body.sheet !== undefined) return fake.fail('invalid', FAKE_DATA_SENTENCES.sheetsLater);
     const read = readOf(body.read);
+    if (asksWeb(params.slug ?? '', body)) {
+      if (body.uploadId !== undefined || body.dataset !== undefined) return fake.fail('bad-request', 'Preview an upload, a source or a web address, one of the three.');
+      const web = live.fetchWeb(body.web);
+      if (web.text === null) return refused(`Couldn't reach ${web.host}.`);
+      const preview = await previewOf(bytesOf(web.text), read);
+      return preview.refused === null ? { ...preview, uploadId: web.uploadId } : preview;
+    }
     if (typeof body.uploadId === 'string') {
       const base64 = fake.peekUpload?.(body.uploadId) ?? null;
       return previewOf(base64 === null ? null : bytesFromBase64(base64), read);
@@ -395,6 +419,24 @@ export const register = (fake: FakeLane): DataFakes => {
     const slug = params.slug ?? '';
     const page = pageOf(slug);
     const uploadId = typeof body.uploadId === 'string' ? body.uploadId : fake.fail('bad-request', 'Say which upload to add.');
+    if (asksWeb(slug, body)) {
+      if (body.baseSha !== shaOf(page)) return fake.fail('conflict', FAKE_DATA_SENTENCES.pageChangedAdd);
+      const raw = rawOf(page);
+      if (raw.datasets.length >= DATA_DATASETS_MAX) return fake.fail('invalid', FAKE_DATA_SENTENCES.datasetsFull);
+      const web = live.takeWeb(uploadId, body.web);
+      const { table } = await readUpload(btoa(String.fromCharCode(...bytesOf(web.text))), readOf(body.read));
+      const title = typeof body.name === 'string' ? body.name : web.host;
+      const id = datasetIdFor(title, idsOf(raw.datasets));
+      const picked = Array.isArray(body.columns) ? (body.columns as { name: string; type: ColumnType }[]) : [];
+      const columns = table.columns.map((column) => ({ name: column.name, type: picked.find((one) => one.name === column.name)?.type ?? column.type }));
+      raw.raw.datasets = [...raw.datasets, { id, title, columns, source: web.source }];
+      // Added by hand is approved, and what the preview fetched is its first load.
+      const seeded = live.pages.get(slug);
+      seeded?.approvals.set(id, liveApproval('approved', { dataset: id, title, kind: 'web', text: web.source.url, hash: web.hash, expectedColumns: columns.map((one) => one.name) }));
+      seeded?.datasets.set(id, liveDataset('fresh', { id, title, kind: 'web', rows: table.store.rowCount, columns: columns.length, bytes: bytesOf(web.text).byteLength, acceptedAt: new Date().toISOString(), source: { summary: web.host, full: web.source.url, tool: null, link: null, file: null } }));
+      write(slug, page, raw.raw, []);
+      return pageResponse(slug);
+    }
     const base64 = fake.takeUpload(uploadId);
     if (body.sheet !== undefined) return fake.fail('invalid', FAKE_DATA_SENTENCES.sheetsLater);
     if (body.baseSha !== shaOf(page)) return fake.fail('conflict', FAKE_DATA_SENTENCES.pageChangedAdd);
@@ -608,11 +650,16 @@ export const register = (fake: FakeLane): DataFakes => {
   });
 
   for (const key of ROUTE_KEYS) {
-    if (ROUTE_OWNERS[key] === 'P4D' && !BUILT.includes(key)) fake.on(key, () => fake.notBuilt());
+    if (ROUTE_OWNERS[key] === 'P4D' && !BUILT.includes(key) && !Object.hasOwn(live.handlers, key)) fake.on(key, () => fake.notBuilt());
+  }
+  // Safe: `handlers` is a record with exactly the live route keys.
+  for (const key of Object.keys(live.handlers) as LiveRouteKey[]) {
+    fake.on(key, ({ params, body }) => live.handlers[key]({ params, body }) ?? pageResponse(params.slug ?? ''));
   }
 
   return {
     pages,
+    live,
     agentWrite: (slug, text) => {
       const page = pages.get(slug);
       if (page === undefined) return;

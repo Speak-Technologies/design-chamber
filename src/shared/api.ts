@@ -10,7 +10,7 @@ import type { GuestSessionEventRequest, GuestSessionEventResult, MentionsResolve
 
 import type { ArtifactFacts, ArtifactJson, ArtifactTypeId, TypedComment } from './artifact-types.ts';
 import type { BoardOp } from './board/schema.ts';
-import type { CacheAge, ColumnType, DataId, DataJson, DataLive, FilterValue, Param, Part, PartResultData, ReadOptions, RowValue, SourceKind, TraceRef } from './data/types.ts';
+import type { CacheAge, ColumnType, DataId, DataJson, DataLive, FilterValue, Param, Part, PartResultData, ReadOptions, RowValue, SourceKind, TraceRef, WebSource } from './data/types.ts';
 import type { LayoutJson } from './layout-json.ts';
 import type {
   AgentGuideStatus,
@@ -1119,7 +1119,8 @@ export type ExportJobBody =
   // Phase 4 Data (C23, DATA AD-D19): refused with "Not built yet." until WP-D8 (PR 7).
   | { kind: 'data-png'; slug: string; options: DataPictureExportOptions }
   | { kind: 'data-pdf'; slug: string; options: DataPdfExportOptions }
-  | { kind: 'data-html'; slug: string }
+  // `filters`: the snapshot as the user sees it; absent is the whole page. The route refuses it until Phase 5 T14.
+  | { kind: 'data-html'; slug: string; filters?: Record<DataId, FilterValue> }
   | { kind: 'data-csv'; slug: string; options: DataCsvExportOptions };
 
 /** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff, capture and the board and data kinds. No rendering. */
@@ -1574,8 +1575,14 @@ export type DataRowsResponse = {
 /** Route 5: query values are strings (F7); `scheme` is `light` or `dark`, the sizes whole numbers ≤ `DATA_EMBED_SIDE_MAX`. */
 export type DataPictureQuery = { scheme: string; width: string; height: string };
 export type DataPictureResponse = { svg: string; asOf: IsoDate | null; title: string; state: PartResult['state'] };
-/** Route 6. */
-export type DataPreviewBody = { uploadId?: string; dataset?: DataId; read?: ReadOptions; sheet?: string };
+/**
+ * A web address the user typed and approved on the sheet (phase-5-data-plan.md §4.1). `hash` is `canonicalSource`'s for
+ * the same `{ url, format, jsonPath }`, so what the user saw is what is fetched; the service works it out again and
+ * answers 409 when it differs. `allowLoopback` is their confirm for an address on this computer.
+ */
+export type ApprovedWebAddress = Pick<WebSource, 'url' | 'format' | 'jsonPath'> & { hash: string; allowLoopback?: boolean };
+/** Route 6: exactly one of `uploadId`, `dataset` and `web`. With `web` the service fetches the address once. */
+export type DataPreviewBody = { uploadId?: string; dataset?: DataId; web?: ApprovedWebAddress; read?: ReadOptions; sheet?: string };
 export type DataPreviewResponse = {
   refused: string | null;
   encoding: string;
@@ -1588,9 +1595,15 @@ export type DataPreviewResponse = {
   /** ≤ `DATA_PREVIEW_ROWS`, as text. */
   rows: string[][];
   duplicateNames: string[];
+  /** A `web` preview's answer, staged like an uploaded file with the hash it was fetched for: route 7 adds it. */
+  uploadId?: string;
 };
-/** Route 7: the upload into `sources/`, its dataset into data.json (compare-and-swap on `baseSha`). */
-export type AddDataSourceBody = { uploadId: string; name: string; read: ReadOptions; sheet?: string; columns: { name: string; type: ColumnType }[]; baseSha: string };
+/**
+ * Route 7: the upload into `sources/`, its dataset into data.json (compare-and-swap on `baseSha`). With `web`, the
+ * `uploadId` is the one its preview answered and must carry the same hash (409 otherwise): the web source goes into
+ * data.json, its approval is recorded, and the staged rows are its first load.
+ */
+export type AddDataSourceBody = { uploadId: string; name: string; read: ReadOptions; sheet?: string; columns: { name: string; type: ColumnType }[]; baseSha: string; web?: ApprovedWebAddress };
 /** Route 8: the old file goes to `.trash`. */
 export type ReplaceDataSourceBody = { uploadId: string };
 /** Route 9: the file goes to `.trash` and the dataset leaves data.json. */

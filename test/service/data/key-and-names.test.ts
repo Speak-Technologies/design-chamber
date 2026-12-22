@@ -11,7 +11,7 @@ import { isSourcePath, parseDataJson } from '../../../src/shared/data/data-json.
 import { SNIFF_BINARY, SNIFF_EMPTY, SNIFF_MARKUP, SNIFF_WORKBOOK, sniffDataFile } from '../../../src/shared/data/sniff.ts';
 import { dataFileClass, scaffoldDataText, summarizeData } from '../../../src/service/data/adapter.ts';
 import { DATA_KEY_FILE, dataKeyFilePath, DataKeyError, ensureDataKey, readDataKey } from '../../../src/service/data/key.ts';
-import { canonicalJson, macOf, readLive } from '../../../src/service/data/live.ts';
+import { canonicalJson, macOf, readLive, writeLive } from '../../../src/service/data/live.ts';
 import { datasetIdFor, datasetTitleFor, sourceNameFor } from '../../../src/service/data/sources.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
@@ -162,4 +162,26 @@ test('data adapter: a new page parses with no warning, incoming/ is the drop box
   await rm(path.join(tmp.root, 'page', 'data.json'));
   await symlink(path.join(tmp.root, 'elsewhere.json'), path.join(tmp.root, 'page', 'data.json'));
   assert.equal((await summarizeData(path.join(tmp.root, 'page'))).warnings[0]?.code, 'data-link');
+});
+
+test('live.json: the approval counter reads as 0 when absent or not a count, and a write carries it on', async (t) => {
+  const tmp = await useTmpRoot(t, 'dc-live-seq-');
+  const dir = path.join(tmp.root, 'sales');
+  const key = Buffer.alloc(32, 1);
+  const put = (fields: Record<string, unknown>): Promise<unknown> => {
+    const record = { schema: 'design-chamber/data-live@1', settings: {}, ...fields };
+    return tmp.write('sales/.chamber/data/live.json', { ...record, mac: macOf(key, 'sales', record) });
+  };
+  await put({});
+  assert.equal((await readLive(dir, 'sales', key)).live.seq, 0);
+  for (const seq of [-1, 1.5, '3', null]) {
+    await put({ seq });
+    assert.equal((await readLive(dir, 'sales', key)).live.seq, 0, JSON.stringify(seq));
+  }
+  await put({ seq: 7 });
+  const read = await readLive(dir, 'sales', key);
+  assert.equal(read.live.seq, 7);
+  await writeLive(dir, 'sales', key, read, { ...read.live, noticeShown: true });
+  const after = await readLive(dir, 'sales', key);
+  assert.deepEqual([after.state, after.live.seq, after.live.noticeShown], ['ok', 7, true]);
 });

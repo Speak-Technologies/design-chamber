@@ -77,5 +77,11 @@ export const createHostCalls = ({ env, log, connect = (callEnv) => createService
         return 'refused';
       }
     },
+    // The refresh chat (phase-5-data-plan.md §4.4). The manifest has no `sessionControl` yet, so nothing is asked of
+    // the host: Phase 5 T16 builds these with the permission.
+    startSession: async () => ({ code: 'unavailable' }),
+    sendToSession: async () => 'unavailable',
+    sessionStatus: async () => 'unavailable',
+    stopSession: async () => 'unavailable',
   };
 };

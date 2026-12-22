@@ -1198,6 +1198,8 @@ export const DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
 /** Filters wait this long after typing; the approval key's length. */
 export const DATA_FILTER_DEBOUNCE_MS = 150;
 export const DATA_KEY_BYTES = 32;
+/** `data-approvals.json` beside the key (phase-5-data-plan.md §5.2): one counter per page folder name, about 13,000 pages. */
+export const DATA_APPROVAL_COUNTER_BYTES_MAX = 1024 * 1024;
 /**
  * The visual check (AD-D24): pictures per run, story steps pictured, the two widths and the beside-chat scale. One
  * beside-chat section is `LOOK_SIDE_MAX / DATA_CHECK_BESIDE_CHAT_SCALE` tall.

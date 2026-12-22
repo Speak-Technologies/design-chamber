@@ -254,7 +254,24 @@ export type HostCalls = {
    * `TOO_MANY_MARKS`; `unavailable` and `refused` as for `setInstructions`. Never throws.
    */
   setMark(target: SessionMarkTarget, mark: ServiceMark | null): Promise<SetMarkResult>;
+  // The refresh chat (phase-5-data-plan.md §4.4, §5.3). This is the only way to the host's `sessions.*` calls: never
+  // throws, never logs the text, the session id or the token. All four answer `unavailable` until Phase 5 T16.
+  /** Start a chat in `directory` with `prompt` as its first message; `agent` null leaves the host's default. */
+  startSession(input: { prompt: string; directory: string; title: string; agent: string | null }): Promise<StartSessionResult>;
+  /** Send to a chat. The caller has checked it is `idle`: sending to a waiting chat closes the question it asked. */
+  sendToSession(sessionId: string, prompt: string): Promise<'sent' | HostSessionProblem>;
+  sessionStatus(sessionId: string): Promise<'idle' | 'busy' | 'waiting' | HostSessionProblem>;
+  /** Stop the running turn. `not-running`: there was none. A stopped turn sends no `turn-finished`. */
+  stopSession(sessionId: string): Promise<'stopped' | 'not-running' | HostSessionProblem>;
 };
+
+/**
+ * Why a session call didn't work. `gone`: OpenChamber says there is no such chat (the only answer that allows a new
+ * one). `limited`: past the host's 60 messages an hour. `refused`: the host said no. `no-answer`: the call went out and
+ * nothing came back in time, so it may have worked: never repeat it. `unavailable`: no call was made.
+ */
+export type HostSessionProblem = 'gone' | 'limited' | 'refused' | 'no-answer' | 'unavailable';
+export type StartSessionResult = { code: 'started'; sessionId: string } | { code: Exclude<HostSessionProblem, 'gone'> };
 
 /** The one `ServiceMarkTarget` shape Design Chamber uses: a chat's row. */
 export type SessionMarkTarget = Extract<ServiceMarkTarget, { sessionId: string }>;

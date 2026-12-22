@@ -188,3 +188,15 @@ test('setMark through the real SDK client fails safe against a closed port', asy
   const calls = createHostCalls({ env: { OPENCHAMBER_HOST_CALLBACK_URL: 'http://127.0.0.1:9', OPENCHAMBER_SERVICE_TOKEN: TOKEN }, log });
   assert.equal(await calls.setMark({ sessionId: 'ses_a' }, MARK), 'unavailable');
 });
+
+// ---- the refresh chat (phase-5-data-plan.md §4.4): contract only until T16 ----
+
+test('the session calls answer unavailable and ask nothing of the host while the manifest has no sessionControl', async () => {
+  const { log, lines } = recorder();
+  const calls = createHostCalls({ env: HOST_ENV, log, connect: () => client({}) });
+  assert.deepEqual(await calls.startSession({ prompt: 'secret query', directory: '/p', title: 'Refresh: Sales', agent: null }), { code: 'unavailable' });
+  assert.equal(await calls.sendToSession('ses_a', 'secret query'), 'unavailable');
+  assert.equal(await calls.sessionStatus('ses_a'), 'unavailable');
+  assert.equal(await calls.stopSession('ses_a'), 'unavailable');
+  assert.equal(lines.length, 0);
+});

@@ -44,6 +44,7 @@ const dict = <T>(): Record<string, T> => Object.create(null) as Record<string, T
 
 export const emptyLive = (): LiveRecord => ({
   schema: DATA_LIVE_SCHEMA,
+  seq: 0,
   settings: { cacheAge: null, cacheAgeBySource: dict<CacheAge>(), refreshOnOpen: false },
   approvals: dict(),
   rows: dict(),
@@ -155,6 +156,9 @@ export const readLive = async (dir: string, slug: string, key: Uint8Array | null
     return empty('unverified', isRec(approvals) && Object.keys(approvals).length > 0);
   }
   const live = emptyLive();
+  // Read (and so carried through every write) though nothing raises it yet: the approval counter is Phase 5 T7's.
+  const seq = own(raw, 'seq');
+  if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0) live.seq = seq;
   live.settings = settingsOf(own(raw, 'settings'));
   live.history = historyOf(own(raw, 'history'));
   live.noticeShown = own(raw, 'noticeShown') === true;
