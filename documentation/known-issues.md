@@ -1489,6 +1489,15 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In `video-controls.ts`, while the frame is in Present: after a pointer took focus into a player, hand it back when the pointer next moves off that video (the ⋮ menu is closed or out of use by then). Leave focus that came by Tab, and say in `documentation/features/hand-styling.md` that Tab leaves the player. Extend `test/e2e/video-controls.test.ts` ("which presses on the player keep the keys"): after ⋮ and a move off the video, ArrowRight and Escape reach the stage, and the menu still opens and works. Run the four gates.
 
+### KI-263: The Code panel cannot save a rule that already holds `!important`, `env()` or a web address
+🟣 Minor · found 2026-12-22 (review of 6a) · `src/ui/model/code-model.ts` (`checkText`), `src/shared/css-safe.ts` (`parseDeclarations`) · owner: backend-developer
+**What:** both check the whole text strictly, so a declaration the rule already had on disk is refused like a new one.
+**Who:** someone editing a rule the agent wrote with one of these · **Seen:** Save is off and a sentence names the line
+**Happens:** change any other line of such a rule · edge case · **Effect:** they remove the old declaration or ask the agent
+**Why not fixed now:** telling old declarations from new ones has to be done by the service, against what it reads itself
+**Fix prompt:**
+> Accept declarations identical to ones already in the rule on disk (the service compares with the file it read itself, never with what the page says), and keep the strict checks for new or changed ones. `checkText` in `src/ui/model/code-model.ts` must let the same ones through, or Save stays off. Write the failing service test first. Run `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
 ### KI-450: A slow but healthy load shows "This didn't load" after 12 s, then recovers (issue #54)
 🔵 FYI, a documented change · found 2026-12-21 · `src/ui/wall/frame-slot.ts`, `src/ui/model/wall-model.ts` · owner: ui-ux-developer
 **What:** the wall and page stall timer now counts from the design file request (12 s), not from the document. A design that is only slow, a large one on a slow desktop or a held service request, can show "This didn't load" with its stuck step before it finishes. If the document then says ready, the screen shows by itself (the wall and page recover; the Present stage does not and still counts from its document). Nothing is lost; the sentence just appears earlier than before.
