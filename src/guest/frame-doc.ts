@@ -1,10 +1,24 @@
 // Builds the document an artboard frame loads (docs/SPEC.md §4.1, §8.2): the service-bundled
 // HTML with the bridge injected as the first child of `<head>`, wrapped in a `blob:` URL.
 //
-// Why blob and not srcdoc: a srcdoc document's base URL is our guest package path, so any
+// Why blob first and not srcdoc: a srcdoc document's base URL is our guest package path, so any
 // relative URL the bundler did not inline would hit our own package (`'self'` is allowed for
 // scripts); a blob document's relative URLs fail closed. The frame that loads it must be
 // `sandbox="allow-scripts"` only — never with `allow-same-origin` (see `ARTBOARD_SANDBOX`).
+//
+// The srcdoc feed is for a device that does not start a blob frame (issue #54: the Android app's
+// WebView fires `load` for a `blob:` or `data:` frame and never runs its script). `frame-feed.ts`
+// decides when; here the srcdoc document gets `<base href="about:srcdoc">` as the very first thing
+// in `<head>`, which makes it behave like the blob one: a relative URL fails to resolve (fails
+// closed) and a `#fragment` link stays in the document (without the base it would resolve against
+// our package path and navigate the frame away). The base goes right before the bridge, so it is
+// ahead of everything the service put after the bridge's place; a design that writes its own
+// `<base>` before its `<head>` tag keeps its own, as it does in a blob document.
+//
+// Blob stays first for what still differs: a document with no doctype is in standards mode as a
+// srcdoc (quirks as a blob), and a design script can remove the base and get our package path as
+// its base URL. That address is no secret from a design (a blob one can read it from a
+// `securitypolicyviolation` event's `originalPolicy`), and neither can send it anywhere.
 
 import { BRIDGE_PLACEHOLDER, type BridgeInit, type BridgeMode, type PresentKeys, type StorageInit, type TokenVar } from '../shared/bridge-protocol.ts';
 
@@ -65,10 +79,11 @@ const DOCTYPE = /^\s*<!doctype[^>]*>/i;
  * Inserts the bridge before any design script, so the bridge is installed first: in place of
  * the service's `BRIDGE_PLACEHOLDER` (which render mode puts at the start of `<head>`), else
  * right after the opening `<head>` tag. Without a `<head>` (agent HTML is often loose) one is
- * created after `<html>`, or after the doctype, or at the very start.
+ * created after `<html>`, or after the doctype, or at the very start. `lead` goes right before
+ * the bridge (the srcdoc feed's `<base>`).
  */
-export const injectBridge = (html: string, init: BridgeInit, bridge: string): string => {
-  const tag = bridgeScriptTag(init, bridge);
+export const injectBridge = (html: string, init: BridgeInit, bridge: string, lead: string = ''): string => {
+  const tag = `${lead}${bridgeScriptTag(init, bridge)}`;
   const placeholder = html.indexOf(BRIDGE_PLACEHOLDER);
   if (placeholder !== -1) return `${html.slice(0, placeholder)}${tag}${html.slice(placeholder + BRIDGE_PLACEHOLDER.length)}`;
   const head = HEAD_OPEN.exec(html);
@@ -88,15 +103,31 @@ export const injectBridge = (html: string, init: BridgeInit, bridge: string): st
   return `${html.slice(0, at)}<head>${tag}</head>${html.slice(at)}`;
 };
 
-export type FrameDocument = { url: string; init: BridgeInit; revoke: () => void };
+/** How a frame gets its document: a `blob:` URL in `src`, or the text in `srcdoc` (a device that starts no blob frame). */
+export type FrameFeed = 'blob' | 'srcdoc';
 
-/** The blob URL for an artboard `<iframe src>`. Call `revoke()` when the frame unloads or is replaced. */
-export const createFrameDocument = (html: string, init: FrameInit, bridge: string = bundledBridge()): FrameDocument => {
+/** First in a srcdoc document's `<head>`: relative URLs fail closed and `#fragment` links stay in the document, as in a blob one. */
+export const SRCDOC_BASE = '<base href="about:srcdoc">';
+
+export type BlobFrameDocument = { feed: 'blob'; url: string; init: BridgeInit; revoke: () => void };
+export type SrcdocFrameDocument = { feed: 'srcdoc'; html: string; init: BridgeInit; revoke: () => void };
+export type FrameDocument = BlobFrameDocument | SrcdocFrameDocument;
+
+/**
+ * The document for an artboard `<iframe>`: a blob URL for `src`, or with `feed` srcdoc the text for `srcdoc`.
+ * Call `revoke()` when the frame unloads or is replaced (a srcdoc document holds no object URL, so it does nothing there).
+ */
+export function createFrameDocument(html: string, init: FrameInit, bridge?: string, feed?: 'blob'): BlobFrameDocument;
+export function createFrameDocument(html: string, init: FrameInit, bridge: string | undefined, feed: 'srcdoc'): SrcdocFrameDocument;
+export function createFrameDocument(html: string, init: FrameInit, bridge: string | undefined, feed: FrameFeed): FrameDocument;
+export function createFrameDocument(html: string, init: FrameInit, bridge: string = bundledBridge(), feed: FrameFeed = 'blob'): FrameDocument {
   const bridgeInit = bridgeInitOf(init);
+  if (feed === 'srcdoc') return { feed, html: injectBridge(html, bridgeInit, bridge, SRCDOC_BASE), init: bridgeInit, revoke: () => undefined };
   const blob = new Blob([injectBridge(html, bridgeInit, bridge)], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   let revoked = false;
   return {
+    feed,
     url,
     init: bridgeInit,
     revoke: () => {
@@ -105,4 +136,18 @@ export const createFrameDocument = (html: string, init: FrameInit, bridge: strin
       URL.revokeObjectURL(url);
     },
   };
+}
+
+/** What `applyFrameDocument` needs of an `<iframe>`. */
+export type FrameElementLike = { src: string; srcdoc: string; removeAttribute(name: string): void };
+
+/** Gives the frame its document: `src` for a blob one, `srcdoc` for the other, never both (a leftover `srcdoc` would win over `src`). */
+export const applyFrameDocument = (frame: FrameElementLike, doc: FrameDocument): void => {
+  if (doc.feed === 'blob') {
+    frame.removeAttribute('srcdoc');
+    frame.src = doc.url;
+  } else {
+    frame.removeAttribute('src');
+    frame.srcdoc = doc.html;
+  }
 };
