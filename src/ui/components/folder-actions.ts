@@ -4,7 +4,6 @@
 // onto a folder. Folders and project members are labels only; none of this touches a design's own
 // folder on disk. Every failure keeps what the user typed and says what to do next.
 
-import { mountTextField } from '@openchamber/sdk/ui';
 
 import type { FolderView, MembershipTarget } from '../../shared/api.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
@@ -15,6 +14,7 @@ import { keyOfTarget } from '../model/folder-picker-model.ts';
 import { folderNameProblem, type FolderLite } from '../model/list-model.ts';
 import { designMenu, runDesignAction, toast, type ActionContext, type DesignRef } from './actions.ts';
 import { errorText, h } from './dom.ts';
+import { textField } from './fields.ts';
 import { mountFolderPicker, type PickerDesignRef } from './folder-picker.ts';
 import { banner, btn, confirmDialog, openSheet, type MenuEntry } from './kit.ts';
 import { folders } from './folders-store.ts';
@@ -199,7 +199,7 @@ export const openNewFolder = (hostEl: HTMLElement): void => {
   const folderStore = folders();
   const sheet = openSheet(hostEl, { title: 'New folder', variant: 'dialog' });
   let value = '';
-  const field = mountTextField(sheet.body, { label: 'Folder name', value, placeholder: 'Q4 launch', onChange: (next) => void (value = next) });
+  const field = textField(sheet.body, { label: 'Folder name', value, placeholder: 'Q4 launch', onChange: (next) => void (value = next) });
   const submit = btn({ label: 'Create folder', variant: 'default', emphasis: 'primary', onClick: () => void create() });
   const cancel = btn({ label: 'Cancel', variant: 'ghost', onClick: () => sheet.close() });
   const create = async (): Promise<void> => {
@@ -235,7 +235,7 @@ export const openRenameFolder = (hostEl: HTMLElement, folder: FolderRef): void =
   const folderStore = folders();
   const sheet = openSheet(hostEl, { title: 'Rename folder', variant: 'dialog' });
   let value = folder.name;
-  const field = mountTextField(sheet.body, { label: 'Name', value, onChange: (next) => void (value = next) });
+  const field = textField(sheet.body, { label: 'Name', value, onChange: (next) => void (value = next) });
   const submit = btn({ label: 'Save name', variant: 'default', emphasis: 'primary', onClick: () => void save() });
   const cancel = btn({ label: 'Cancel', variant: 'ghost', onClick: () => sheet.close() });
   const save = async (): Promise<void> => {

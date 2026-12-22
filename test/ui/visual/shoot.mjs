@@ -278,8 +278,16 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await sleep(ms);
     },
     async waitFor(code, what, timeout) {
-      return until(() => guest(code).catch(() => null), what ?? code, timeout);
+      const value = await until(() => guest(code).catch(() => null), what ?? code, timeout);
+      await api.landed();
+      return value;
     },
+    /**
+     * Wait (a second at most) for the interface's opening and closing motion to end (components/motion.ts): what a
+     * scenario measures or looks for next is then what is there to stay, without the inert copy of what just closed.
+     */
+    landed: () =>
+      until(() => guest('return !doc.querySelector("[data-dc-ghost], [data-dc-motion]")').catch(() => null), 'the motion to end', 1000).catch(() => undefined),
     /**
      * Do `action`, then wait up to `wait` ms for `condition` (an async boolean) to hold; do it again, up to `attempts` times.
      * For synthesized input a loaded browser drops or lands on a node that was just replaced (headless Chrome loses a key or a
@@ -335,6 +343,7 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await api.dismissToastsAt(x, y);
       await api.clickAt(x, y);
       await sleep(opts.wait ?? 120);
+      await api.landed();
     },
     /** The mock host's toasts sit over the frame's bottom right for 4 s; one left over from the last step must not swallow a click or sit in a picture. Harness only: the product keeps its toasts. */
     dismissToasts: () => host(`document.getElementById('toasts')?.replaceChildren()`),
@@ -359,6 +368,7 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, text, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Escape: 27, Enter: 13, ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, ArrowUp: 38, Tab: 9, PageUp: 33, PageDown: 34, End: 35, Home: 36 }[key] });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
       await sleep(80);
+      await api.landed();
     },
     async wheel(x, y, deltaX, deltaY, { ctrl = false } = {}) {
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX, deltaY, modifiers: ctrl ? 2 : 0 });

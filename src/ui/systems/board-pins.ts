@@ -15,6 +15,7 @@ import type { SystemComment, SystemDetail, SystemSection } from '../../shared/ty
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import { toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
+import { boxOf, enterMotion, leaveMotion } from '../components/motion.ts';
 import { banner, btn, iconBtn, loadingRow, type BtnHandle } from '../components/kit.ts';
 import { client } from '../guest.ts';
 import {
@@ -263,7 +264,8 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
     card = null;
     if (closing.kind === 'new') drafts.keep(boardComposerKey(id, closing.entry), unsavedText(closing.area.value));
     else drafts.keep(boardThreadKey(id, closing.id), unsavedText(closing.area.value, comments.find((comment) => comment.id === closing.id)?.body ?? ''));
-    closing.el.remove();
+    if (options.compact) closing.el.remove();
+    else leaveMotion(closing.el, 'card');
     tempPin.hidden = true;
     paintPins();
     if (returnTo === null) return;
@@ -373,6 +375,8 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
     if (options.compact) cardEl.scrollIntoView({ block: 'nearest' });
     trackEntries();
     placeCard();
+    // A docked card is part of the column; a floating one grows out of its pin.
+    if (!options.compact) enterMotion(cardEl, 'card', boxOf(tempPin));
     area.focus();
     area.setSelectionRange(area.value.length, area.value.length);
   }
@@ -542,6 +546,7 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
     cardHost().append(cardEl);
     if (options.compact) cardEl.scrollIntoView({ block: 'nearest' });
     placeCard();
+    if (!options.compact) enterMotion(cardEl, 'card', boxOf(spot));
     area.focus();
   }
 

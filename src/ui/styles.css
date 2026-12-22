@@ -387,52 +387,10 @@ body {
   gap: 0;
 }
 
-/* Sheet entry motion: the scrim fades and the panel rises one step (--dc-s2) while it fades in (160 ms, transform and opacity only,
-   so it never reflows). The bottom dialogs on the rail and the phone slide up from the edge, a side sheet from its
-   side. The dock sits in the layout and does not animate. Entry only: closing is instant, which keeps Escape snappy. */
+/* Sheet motion, both ways, is in styles/motion.css. This fade is its scrim's and the file drop layer's. */
 @keyframes dc-sheet-fade {
   from {
     opacity: 0;
-  }
-}
-@keyframes dc-sheet-rise {
-  from {
-    opacity: 0;
-    transform: translateY(var(--dc-s2));
-  }
-}
-@keyframes dc-sheet-up {
-  from {
-    opacity: 0;
-    transform: translateY(min(100%, 48px));
-  }
-}
-@keyframes dc-sheet-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--dc-s4));
-  }
-}
-.dc-sheet:not([data-variant='dock']) .dc-sheet-scrim {
-  animation: dc-sheet-fade 160ms ease-out backwards;
-}
-.dc-sheet:not([data-variant='dock']) .dc-sheet-panel {
-  animation: dc-sheet-rise 160ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
-}
-.dc-sheet[data-variant='side'] .dc-sheet-panel {
-  animation-name: dc-sheet-in;
-}
-.dc-sheet[data-variant='dialog'][data-compact='true'] .dc-sheet-panel,
-.dc-sheet[data-variant='bottom'] .dc-sheet-panel {
-  animation-name: dc-sheet-up;
-}
-.dc-sheet[data-variant='full'] .dc-sheet-panel {
-  animation-name: dc-sheet-fade;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dc-sheet .dc-sheet-scrim,
-  .dc-sheet .dc-sheet-panel {
-    animation: none !important;
   }
 }
 
