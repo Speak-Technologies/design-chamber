@@ -23,7 +23,7 @@
 // - other x labels are thinned (every k-th) so none overlap; the end ones move inward at the edge instead of being
 //   cut, a middle one that would touch them is dropped; the first never reaches left of the plot, so it clears the
 //   lowest y label in the corner; labels cut under 4 characters mark the axis unreadable;
-// - a date is never cut: where the full ones don't fit under the bars, days and weeks of one year drop the year, and
+// - a day or a longer period is not cut: where the full ones don't fit under the bars, days and weeks of one year drop the year, and
 //   dates that still don't fit turn the bars or thin the axis;
 // - a value axis's labels never repeat (`tickLabels`: more decimals, or plain numbers, when 1K would); labels with a
 //   power of ten (5×10¹⁹) stand further from the plot, so the exponent clears the grid line;
@@ -410,7 +410,7 @@ const rowsKept = (labels: readonly string[], room: number, from: number): { ever
 const rowLabelW = (labels: readonly string[], boxW: number): number => Math.min(boxW * 0.4, rowLabelNeed(labels));
 /** The label column that holds every label whole, with the room a label set keeps free (`FIT_SLACK`). */
 const rowLabelNeed = (labels: readonly string[]): number => Math.max(0, ...labels.map((l) => textWidth(l, FONT.tick))) / (1 - FIT_SLACK) + 8;
-/** A date or time axis: its labels are written whole or not at all. */
+/** A date or time axis: kept labels are whole under upright bars (a row's label column is capped, KI-480). */
 const isDated = (format: ValueFormat): boolean => format.type === 'date' || format.type === 'datetime';
 
 /** The kept band labels drawn, cut as `fitted`: each centred on its bar, moved inside its span when it would leave it. */
