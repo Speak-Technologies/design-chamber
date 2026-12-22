@@ -70,6 +70,7 @@ import { registerViewRoutes, viewFilePath } from './routes/view.ts';
 import { registerWhiteboardImportsRoutes } from './routes/whiteboard-imports.ts';
 import { registerWhiteboardMediaRoutes } from './routes/whiteboard-media.ts';
 import { registerWhiteboardsRoutes } from './routes/whiteboards.ts';
+import { keepRunningTurns, runningTurnsPath } from './running-turns.ts';
 import { writeRuntimeRecord } from './runtime-record.ts';
 import { createSelfWrites } from './self-writes.ts';
 import { createSessionMarks } from './session-marks.ts';
@@ -142,6 +143,9 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   const turnItems = async (): Promise<{ slug: string; sessionId: string | null }[]> => (await artifactVersionTarget(ensureArtifactStore(ctx), hub).list()).map(({ key, sessionId }) => ({ slug: key, sessionId }));
   const designIndex = createDesignIndex({ store, hub, log, handoffSessions: ensureHandoffSessions(store), turnItems });
 
+  // The turns a stopped service left running, read before any event, save or folder change is looked at.
+  const turns = await keepRunningTurns(createActivityTracker(), { file: runningTurnsPath(options.env, options.homeDir), log });
+
   const ctx: ServiceContext = {
     packageRoot,
     version: options.version,
@@ -156,7 +160,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
     thumbnails: unavailable('thumbnails'),
     designIndex,
     hostCalls: createHostCalls({ env: options.env ?? process.env, log }),
-    activity: createActivityTracker(),
+    activity: turns.activity,
     selfWrites,
     // Replaced as soon as the watcher it slows has started.
     pace: unavailable('quiet mode'),
@@ -165,6 +169,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
     },
   };
   ctx.onDispose(() => designIndex.dispose());
+  ctx.onDispose(() => turns.idle());
   // Eager, so the versions service (created with the render service) takes quiet-period
   // snapshots from the first content event on, and the routes share these same instances.
   ctx.renders = ensureRenderService(ctx);

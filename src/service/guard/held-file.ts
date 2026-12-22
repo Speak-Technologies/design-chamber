@@ -42,6 +42,8 @@ export type GuardState = {
   putBacks: number;
   versioned: boolean;
   off: boolean;
+  /** The turn is over and what is held is only still owed: its last put-back failed. */
+  ended: boolean;
   /** The two flags of the answer: what the list says, which "Dismiss all" clears and `off` does not follow. */
   stopped: boolean;
   dropped: boolean;
@@ -51,7 +53,7 @@ export type GuardState = {
   more: number;
 };
 
-export const emptyState = (): GuardState => ({ session: null, agentAt: 0, putBacks: 0, versioned: false, off: false, stopped: false, dropped: false, held: new Map(), entries: [], more: 0 });
+export const emptyState = (): GuardState => ({ session: null, agentAt: 0, putBacks: 0, versioned: false, off: false, ended: false, stopped: false, dropped: false, held: new Map(), entries: [], more: 0 });
 
 export const isBlank = (state: GuardState): boolean =>
   state.held.size === 0 && state.entries.length === 0 && state.more === 0 && state.putBacks === 0 && !state.off && !state.stopped && !state.dropped && !state.versioned;
@@ -101,6 +103,7 @@ export const readHeld = async (dir: string, adapterOf: (rel: string) => { name: 
   state.putBacks = isCount(raw.putBacks) ? Math.min(raw.putBacks, GUARD_PUT_BACKS_MAX) : 0;
   state.versioned = raw.versioned === true;
   state.off = raw.off === true || state.putBacks >= GUARD_PUT_BACKS_MAX;
+  state.ended = raw.ended === true;
   state.stopped = raw.stopped === true;
   state.dropped = raw.dropped === true;
   state.more = isCount(raw.more) ? raw.more : 0;
@@ -185,8 +188,8 @@ export const writeHeld = async (dir: string, state: GuardState, adapterOf: (rel:
     return entry;
   });
   state.entries = entries.reverse();
-  const { session, agentAt, putBacks, versioned, off, stopped, dropped, more } = state;
-  const text = `${JSON.stringify({ v: 1, session, agentAt, putBacks, versioned, off, stopped, dropped, more, entries: state.entries, held })}\n`;
+  const { session, agentAt, putBacks, versioned, off, ended, stopped, dropped, more } = state;
+  const text = `${JSON.stringify({ v: 1, session, agentAt, putBacks, versioned, off, ended, stopped, dropped, more, entries: state.entries, held })}\n`;
   await writeFileAtomic(await resolvePlainTarget(dir, ['.chamber', HELD_FILE], { allowAbsent: true }), text, { createDirs: false });
   await sweepBlobs(dir, keep);
 };

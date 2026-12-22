@@ -9,6 +9,7 @@ import { applyOps } from '../../../src/shared/board/ops.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardFile, BoardOp } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
+import { BOARD_ITEMS_MAX } from '../../../src/shared/limits.ts';
 
 type Obj = Record<string, unknown>;
 const board = (...items: Obj[]): BoardFile => {
@@ -94,4 +95,40 @@ test('one thing typed in ten times is one held edit, and comes back whole from h
 test('only the two files are ever named', () => {
   for (const rel of ['board.json', 'drawings.json']) assert.equal(boardAdapter.names(rel), rel);
   for (const rel of ['../board.json', 'x/board.json', 'design.json', '/etc/passwd', '']) assert.equal(boardAdapter.names(rel), null);
+});
+
+const pages = (...list: [string, Obj[]][]): BoardFile => {
+  const result = parseBoard(JSON.stringify({ schema: 'design-chamber/board@1', pages: list.map(([id, items]) => ({ id, title: `Page ${id}`, items })) }));
+  assert.ok(result.ok);
+  return result.board;
+};
+const placeOf = (text: string | null, id: string): string | undefined => {
+  const after = parseBoard(text ?? '');
+  return after.ok ? after.board.pages.find((page) => page.items.some((item) => item.id === id))?.id : undefined;
+};
+
+test('a note the user moved to another page and the agent deleted is back there; when that page is gone too the line names it', () => {
+  const start = pages(['pg_1', [note('st_1', 'Moved')]], ['pg_2', []]);
+  const { held } = hold(start, [{ op: 'move-to-page', id: 'st_1', page: 'pg_2' }]);
+  const back = boardAdapter.apply(serializeBoard(pages(['pg_1', []], ['pg_2', []])), held);
+  assert.equal(placeOf(back.text, 'st_1'), 'pg_2');
+  assert.deepEqual(back.lost, []);
+  assert.deepEqual(back.kept.map((one) => one.what.words), ['Moved']);
+  const gone = boardAdapter.apply(serializeBoard(pages(['pg_1', []])), held);
+  assert.deepEqual(gone.lost.map((one) => [one.key, one.what.where, one.what.words]), [['item:st_1', 'Page pg_2', 'Moved']]);
+});
+
+test('on a full board the line about a note that found no room says which one', () => {
+  const many = (from: number, count: number): Obj[] => Array.from({ length: count }, (_, k) => note(`st_${from + k}`, 'Agent'));
+  const { held } = hold(pages(['pg_1', many(0, 10)]), [{ op: 'add', page: 'pg_1', item: note('st_u', 'No room for me') as never }]);
+  const { text, lost } = boardAdapter.apply(serializeBoard(pages(['pg_1', many(0, BOARD_ITEMS_MAX)])), held);
+  assert.equal(text, null);
+  assert.deepEqual(lost.map((one) => one.what), [{ kind: 'item', where: 'Page pg_1', words: 'No room for me' }]);
+});
+
+test('what went with a page is named, and everything held can be named with no file at all', () => {
+  const before = serializeBoard(pages(['pg_1', []], ['pg_2', [note('st_u', 'Mine')]]));
+  assert.deepEqual(boardAdapter.gone(before, serializeBoard(pages(['pg_1', []]))), ['page:pg_2', 'item:st_u']);
+  const { held } = hold(board(note('st_1', 'Was')), [{ op: 'remove', id: 'st_1' }, { op: 'add', page: 'pg_1', item: note('st_u', 'Mine') as never }]);
+  assert.deepEqual(boardAdapter.lose(held).map((one) => one.what.words), ['Was', 'Mine']);
 });

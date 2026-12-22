@@ -332,8 +332,8 @@ export type BoardStoreDeps = {
   uploads: Pick<UploadStore, 'take'>;
   log: Logger;
   ledger?: BoardLedgerStore;
-  /** Told of each save that happened, with the board before it (the guard holds it while a turn runs). Never throws. */
-  note?: (slug: string, file: string, before: BoardFile, ops: readonly BoardOp[]) => Promise<void>;
+  /** Told of each save that happened, with the board before it (the guard holds it while a turn runs). `save`: the file's sha256 before and after. Never throws. */
+  note?: (slug: string, file: string, before: BoardFile, ops: readonly BoardOp[], save: { base: string; sha: string }) => Promise<void>;
   /** Test seams. */
   now?: () => number;
   memoMs?: number;
@@ -564,7 +564,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
 
     // The file is saved; what follows only describes it, so a failure here is logged and never fails the save.
     // First, held for the rest of the agent's turn, if one runs: its next save may be a moment away. Never throws.
-    await note?.(board.slug, rules.file, plan.before, ops);
+    await note?.(board.slug, rules.file, plan.before, ops, { base: input.base, sha: plan.sha });
     const at: IsoDate = new Date(now()).toISOString();
     try {
       const edits = boardHandEdits(withSavedPlacement(plan.before, ops), plan.after);
@@ -629,7 +629,7 @@ export const ensureBoardStore = (ctx: ServiceContext): BoardStore => {
     hub: ctx.hub,
     uploads: ctx.uploads,
     log: ctx.log,
-    note: (slug, file, before, ops) => ctx.guard?.noteBoard(slug, file, before, ops) ?? Promise.resolve(),
+    note: (...saved) => ctx.guard?.noteBoard(...saved) ?? Promise.resolve(),
   });
   instances.set(ctx, created);
   return created;

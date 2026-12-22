@@ -47,6 +47,8 @@ const BUSY_RETRY_MS: readonly number[] = [40, 80, 120];
 const RETRY_MS = 1_000;
 /** A turn that ended this long ago and was never finished here is over: its worker is gone. */
 const FINISH_MS_MAX = 10_000;
+/** A turn's last put-back that failed is tried this many times more, each after twice the wait: 1, 2 and 4 s. */
+const LAST_TRIES_MAX = 3;
 /** Items whose agent's last save is remembered; the oldest goes first. */
 const AGENT_SAVES_MAX = 1_000;
 
@@ -73,14 +75,21 @@ export type GuardDeps = {
   replaceFile?: typeof replaceFileIfHashUnchanged;
 };
 
+/** The file's sha256 before and after a save. */
+export type SavedBytes = { base: string; sha: string };
+
 export type Guard = {
   /**
    * Holds a change the user just saved, if a turn runs. `edit` is asked for only then, and answers null when nothing in
-   * the save was the user's. Call it after the save, outside the versions chain. Never throws.
+   * the save was the user's. Call it after every save, right after it and outside the versions chain. Never throws.
+   *
+   * `save`: the file's sha256 before and after. A save made on an agent's save nobody has looked at yet hides it: the
+   * watcher finds our bytes and says nothing. So when the file before was not one known to hold the user's earlier
+   * edits, they are put back here, with a `files` event of the user's.
    */
-  note(slug: string, file: string, edit: () => HeldEdit | null): Promise<void>;
+  note(slug: string, file: string, edit: () => HeldEdit | null, save: SavedBytes): Promise<void>;
   /** `note` for a board file's save: the board before it and the changes made. */
-  noteBoard(slug: string, file: string, before: BoardFile, ops: readonly BoardOp[]): Promise<void>;
+  noteBoard(slug: string, file: string, before: BoardFile, ops: readonly BoardOp[], save: SavedBytes): Promise<void>;
   /**
    * The agent saved these files (design-relative). Undefined at once when nothing is held; else settles when the user's
    * changes are back, or after `GUARD_SETTLE_MS` (then the put-back sends its own event when it lands). Never rejects.
@@ -142,6 +151,11 @@ export const createGuard = (deps: GuardDeps): Guard => {
   /** Put-backs in a row that found the file changed or refused, per item and file. */
   const tries = new Map<string, number>();
   const retries = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The bytes of each file that are known to hold every held edit, so an ordinary save costs no merge. */
+  const known = new Map<string, string>();
+  /** Files whose last put-back of a turn failed: still held, tried a few times more, then said to be lost. */
+  type Owed = { names: Set<string>; tries: number; timer: ReturnType<typeof setTimeout> | null };
+  const owing = new Map<string, Owed>();
   const warned = new Set<string>();
   /** Goes up when the designs folder changes: work begun before never writes after. */
   let generation = 0;
@@ -185,6 +199,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
     const { state, bad } = await readHeld(item.dir, adapterOf);
     if (bad) warnOnce(slug, 'guard.held-file-unreadable', 'bad-file');
     states.set(slug, state);
+    // The service stopped between a turn's end and its last try: too late to put anything back, so it is said.
+    if (state?.ended === true) await lose(item, state, generation);
     return state ?? emptyState();
   };
 
@@ -201,8 +217,11 @@ export const createGuard = (deps: GuardDeps): Guard => {
 
   const newestHeld = (state: GuardState): number => Math.max(0, ...[...state.held.values()].flatMap((edits) => edits.map((edit) => edit.at)));
 
+  const fileKey = (slug: string, name: string): string => `${slug}\0${name}`;
+
   const endTurn = (state: GuardState): void => {
     state.held = new Map();
+    state.ended = false;
     state.putBacks = 0;
     state.versioned = false;
     state.off = false;
@@ -289,6 +308,23 @@ export const createGuard = (deps: GuardDeps): Guard => {
     }
   };
 
+  /** What is still owed after a turn is over for good: whatever of it the file does not hold is said to be lost. */
+  const lose = async (item: GuardItem, state: GuardState, from: number, told = false): Promise<void> => {
+    stopOwing(item.slug);
+    const held = [...state.held];
+    endTurn(state);
+    let changed = told;
+    for (const [name, edits] of held) {
+      const adapter = adapterOf(name)?.adapter;
+      if (adapter === undefined) continue;
+      const read = await readNow(item, name, adapter).catch(() => null);
+      const merged = read === null ? null : adapter.apply(read.text, edits);
+      if (addEntries(state, name, [], merged === null ? adapter.lose(edits) : [...merged.kept, ...merged.lost])) changed = true;
+    }
+    await save(item, state, from);
+    if (changed) hub.emit({ slug: item.slug, kind: 'kept' });
+  };
+
   /**
    * The user's changes back into one file. 'changed': someone wrote in between, so nothing was written; their save comes
    * through the watcher and is the next try. Throws only what the disk or the versions refused.
@@ -296,6 +332,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
   const putBack = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter, from: number, landed: (sha: string) => void): Promise<'nothing' | 'written' | 'changed'> => {
     let merged: ReturnType<AnyAdapter['apply']> = { text: null, kept: [], lost: [] };
     let sha = '';
+    let was: string | null = null;
     let outcome: 'nothing' | 'written' | 'changed';
     const first = !state.versioned;
     try {
@@ -306,6 +343,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
           const read = held === undefined || from !== generation || disposed ? null : await readNow(item, name, adapter);
           if (held === undefined || read === null) throw new Settled('nothing');
           merged = adapter.apply(read.text, held);
+          was = read.was;
           if (merged.text === null) throw new Settled('nothing');
           const bytes = Buffer.from(merged.text, 'utf8');
           sha = sha256Of(bytes);
@@ -324,6 +362,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
       outcome = error.outcome;
     }
     if (outcome === 'changed') return outcome;
+    if (outcome === 'written') known.set(fileKey(item.slug, name), sha);
+    else if (was !== null) known.set(fileKey(item.slug, name), was);
     let told = false;
     if (outcome === 'written') {
       landed(sha);
@@ -344,11 +384,11 @@ export const createGuard = (deps: GuardDeps): Guard => {
     return outcome;
   };
 
-  /** One try for a file, with what follows a failed one. Never throws. */
-  const tryPutBack = async (item: GuardItem, state: GuardState, name: string, from: number, landed: (sha: string) => void): Promise<'nothing' | 'written' | 'changed' | 'failed'> => {
+  /** One try for a file, with what follows a failed one (after the turn, `owing` does that). Never throws. */
+  const tryPutBack = async (item: GuardItem, state: GuardState, name: string, from: number, landed: (sha: string) => void, last = state.ended): Promise<'nothing' | 'written' | 'changed' | 'failed'> => {
     const found = adapterOf(name);
     if (found === null || state.off || !state.held.has(name)) return 'nothing';
-    const key = `${item.slug}\0${name}`;
+    const key = fileKey(item.slug, name);
     let outcome: 'nothing' | 'written' | 'changed' | 'failed';
     try {
       outcome = await putBack(item, state, found.name, found.adapter, from, landed);
@@ -360,6 +400,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
       tries.delete(key);
       return outcome;
     }
+    if (last) return outcome;
     const count = (tries.get(key) ?? 0) + 1;
     tries.set(key, count);
     if (count >= GUARD_WRITE_TRIES_MAX) {
@@ -388,12 +429,60 @@ export const createGuard = (deps: GuardDeps): Guard => {
     retries.set(slug, timer);
   };
 
+  const stopOwing = (slug: string): void => {
+    const timer = owing.get(slug)?.timer ?? null;
+    if (timer !== null) clearTimeout(timer);
+    owing.delete(slug);
+  };
+
+  const letGo = (state: GuardState, owed: Owed, name: string): void => {
+    owed.names.delete(name);
+    state.held.delete(name);
+  };
+
+  /** The next of the last tries, or the end of them. */
+  const tryLastLater = (slug: string, owed: Owed): void => {
+    if (disposed) return;
+    const from = generation;
+    owed.timer = setTimeout(() => {
+      owed.timer = null;
+      void quietly(
+        slug,
+        chained(slug, async () => {
+          if (from !== generation || disposed || owing.get(slug) !== owed) return;
+          const item = await deps.item(slug);
+          const state = await load(slug, item);
+          for (const name of [...owed.names]) {
+            const outcome = await tryPutBack(item, state, name, from, (sha) => hub.emit({ slug, kind: 'files', files: [name], origin: 'user', sha }));
+            if (outcome === 'nothing' || outcome === 'written') letGo(state, owed, name);
+          }
+          owed.tries += 1;
+          if (owed.names.size > 0 && owed.tries < LAST_TRIES_MAX) {
+            await save(item, state, from);
+            tryLastLater(slug, owed);
+          } else await lose(item, state, from);
+        }),
+      );
+    }, retryMs * 2 ** owed.tries);
+    owed.timer.unref?.();
+  };
+
   /** One check of the files named, on the item's chain. */
   const check = async (slug: string, names: readonly string[], agentAt: number, from: number, landed: (sha: string, name: string) => void): Promise<void> => {
     if (from !== generation || disposed) return;
     const item = await deps.item(slug);
     const state = await load(slug, item);
     if (state.held.size === 0 && !state.off && !hasList(state)) return;
+    if (state.ended) {
+      const owed = owing.get(slug);
+      for (const name of names) {
+        if (owed === undefined || !owed.names.has(name)) continue;
+        const outcome = await tryPutBack(item, state, name, from, (sha) => landed(sha, name));
+        if (outcome === 'nothing' || outcome === 'written') letGo(state, owed, name);
+      }
+      await save(item, state, from);
+      return;
+    }
     if (!stillRuns(state, Math.max(agentAt, state.agentAt))) {
       const over = state.held.size > 0 || state.off || state.putBacks > 0;
       endTurn(state);
@@ -428,6 +517,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
     const { undo } = entry;
     if (entry.state !== 'kept' || undo === null || found === null) throw new ApiError('conflict', KEPT_CHANGED_MESSAGE);
     let before = '';
+    let hides = false;
     const result = await deps.versions(item).userEdit<{ read: Read; bytes: Buffer }, Buffer>(item.slug, 'user-edit', {
       staleMessage: KEPT_CHANGED_MESSAGE,
       precheck: async () => {
@@ -435,6 +525,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
         const next = read === null ? null : found.adapter.useAgents(read.text, undo);
         if (read === null || next === null) throw new ApiError('conflict', KEPT_CHANGED_MESSAGE);
         before = read.text;
+        hides = read.was !== known.get(fileKey(item.slug, found.name));
         return { read, bytes: Buffer.from(next, 'utf8') };
       },
       apply: async ({ read, bytes }) => {
@@ -444,48 +535,73 @@ export const createGuard = (deps: GuardDeps): Guard => {
     });
     const bytes = result.response;
     // It is no longer held, so the agent's next save keeps its own version of it.
-    const left = found.adapter.release(state.held.get(found.name) ?? [], entry.key);
+    // What went with it (the notes of a page) is no longer held or listed either.
+    const after = bytes.toString('utf8');
+    const keys = new Set([entry.key, ...found.adapter.gone(before, after)]);
+    state.entries = state.entries.filter((one) => one !== entry && (one.file !== found.name || one.state !== 'kept' || !keys.has(one.key)));
+    const left = [...keys].reduce((held, key) => found.adapter.release(held, key), state.held.get(found.name) ?? []);
     if (left.length === 0) state.held.delete(found.name);
     else state.held.set(found.name, left);
-    await deps.ledger(item, found.name, before, bytes.toString('utf8'), now()).catch((error: unknown) => log.warn('guard.ledger-not-saved', { slug: item.slug, code: codeOf(error) }));
-    hub.emit({ slug: item.slug, kind: 'files', files: [found.name], origin: 'user', sha: sha256Of(bytes) });
+    await deps.ledger(item, found.name, before, after, now()).catch((error: unknown) => log.warn('guard.ledger-not-saved', { slug: item.slug, code: codeOf(error) }));
+    const landed = (sha: string): void => void hub.emit({ slug: item.slug, kind: 'files', files: [found.name], origin: 'user', sha });
+    landed(sha256Of(bytes));
+    // This write can hide an agent's save as any other of the user's can (see `note`).
+    if (hides) await tryPutBack(item, state, found.name, from, landed);
+    else known.set(fileKey(item.slug, found.name), sha256Of(bytes));
   };
 
   const guard: Guard = {
-    noteBoard(slug, file, before, ops) {
+    noteBoard(slug, file, before, ops, save) {
       const at = now();
-      return guard.note(slug, file, () => boardEditOf(mintEditId(), at, before, ops));
+      return guard.note(slug, file, () => boardEditOf(mintEditId(), at, before, ops), save);
     },
 
-    note(slug, file, editOf) {
+    note(slug, file, editOf, saved) {
       const found = adapterOf(file);
       if (disposed || found === null) return Promise.resolve();
-      // Nobody works and nothing is held: an ordinary save, and the disk is not touched for it.
-      const saved = agentSaves.get(slug);
-      if (states.get(slug) == null && deps.activity.working().length === 0 && (saved === undefined || quiet(saved))) return Promise.resolve();
+      // Nobody works and nothing is held: an ordinary save. The first one of an item looks once for a `held.json`.
+      if (states.get(slug) === null && deps.activity.working().length === 0 && quiet(agentSaves.get(slug) ?? 0)) return Promise.resolve();
       const from = generation;
       return quietly(
         slug,
         chained(slug, async () => {
           if (from !== generation) return;
+          if (!states.has(slug) && !(await deps.peek(slug))) states.set(slug, null);
+          if (states.get(slug) === null && deps.activity.working().length === 0 && quiet(agentSaves.get(slug) ?? 0)) return;
           const item = await deps.item(slug);
           const session = await deps.session(item);
-          const activity = session === null ? null : deps.activity.of(session);
-          const agentAt = agentSaves.get(slug) ?? 0;
-          if (activity === null ? quiet(agentAt) : activity.state !== 'working') return;
-          const edit = editOf();
-          if (edit === null) return;
           const state = await load(slug, item);
+          let agentAt = Math.max(agentSaves.get(slug) ?? 0, state.agentAt);
+          // With a chat, only its own turn counts; without one, the time since the agent's last save.
+          const running = session === null ? !quiet(agentAt) : deps.activity.of(session)?.state === 'working';
           const listed = hasList(state);
-          if (state.held.size > 0 && !stillRuns(state, Math.max(agentAt, state.agentAt))) {
-            // Held in a turn that is over, and this one runs: the list was that turn's too.
-            endTurn(state);
+          if (state.ended && running) {
+            // The next turn began before its event was read.
             clearList(state);
+            await lose(item, state, from, listed);
+          } else if (state.held.size > 0 && !state.ended && !stillRuns(state, agentAt)) {
+            // Held in a turn that is over. When another one runs, the list was the old one's too.
+            endTurn(state);
+            if (running) clearList(state);
+            else await save(item, state, from);
           }
-          if (state.off) return;
-          state.session = session;
-          state.agentAt = agentAt;
-          let edits = found.adapter.fold(state.held.get(found.name) ?? [], edit);
+          const before = state.held.get(found.name) ?? [];
+          if (state.off || (!running && before.length === 0)) return;
+          const key = fileKey(slug, found.name);
+          const hides = before.length > 0 && saved.base !== known.get(key);
+          if (hides && known.has(key)) {
+            // An agent's save the watcher never saw is a save all the same.
+            agentAt = now();
+            agentSaves.set(slug, agentAt);
+          }
+          if (running) {
+            state.session = session;
+            state.agentAt = agentAt;
+          }
+          const edit = editOf();
+          // After the turn an edit still joins what is held, or the older one would be put over it. It never makes the
+          // protection last longer.
+          let edits = edit === null ? before : found.adapter.fold(before, running ? edit : { ...edit, at: Math.min(edit.at, newestHeld(state)) });
           const others = [...state.held].filter(([name]) => name !== found.name).reduce((sum, [, list]) => sum + list.length, 0);
           let over = Math.max(0, edits.length + others - GUARD_HELD_EDITS_MAX);
           let size = heldBytes(edits, found.adapter);
@@ -504,6 +620,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
           else state.held.set(found.name, edits);
           await save(item, state, from);
           if (told || (listed && !hasList(state))) hub.emit({ slug, kind: 'kept' });
+          if (hides) await tryPutBack(item, state, found.name, from, (sha) => hub.emit({ slug, kind: 'files', files: [found.name], origin: 'user', sha }));
+          else known.set(key, saved.sha);
         }),
       );
     },
@@ -557,13 +675,21 @@ export const createGuard = (deps: GuardDeps): Guard => {
           const activity = state.session === null ? null : deps.activity.of(state.session);
           // A stopped turn sent no event: what is left of it is not this turn's.
           if (activity === null && now() - newestHeld(state) > GUARD_HELD_MS_MAX) return;
+          const failed = new Set<string>();
           for (const name of [...state.held.keys()]) {
             for (let n = 0; n < GUARD_WRITE_TRIES_MAX; n += 1) {
               // The agent's last save may be hidden behind this write, so the event is the agent's, not the user's.
-              const outcome = await tryPutBack(item, state, name, from, () => hub.emit({ slug, kind: 'files', files: [name] }));
+              const outcome = await tryPutBack(item, state, name, from, () => hub.emit({ slug, kind: 'files', files: [name] }), true);
+              if (outcome === 'changed' || outcome === 'failed') failed.add(name);
+              else failed.delete(name);
               if (outcome !== 'changed') break;
             }
           }
+          stopOwing(slug);
+          if (failed.size === 0) return;
+          owing.set(slug, { names: failed, tries: 0, timer: null });
+          state.ended = true;
+          await save(item, state, from);
         }),
       );
     },
@@ -576,7 +702,14 @@ export const createGuard = (deps: GuardDeps): Guard => {
           if (from !== generation || states.get(slug) === null || (!states.has(slug) && !(await deps.peek(slug)))) return;
           const item = await deps.item(slug);
           const state = await load(slug, item);
+          const owed = owing.get(slug);
+          const kept = [...state.held].filter(([name]) => owed?.names.has(name) === true);
           endTurn(state);
+          if (owed !== undefined && kept.length > 0) {
+            state.held = new Map(kept);
+            state.ended = true;
+            tryLastLater(slug, owed);
+          } else owing.delete(slug);
           await save(item, state, from);
         }),
       );
@@ -590,9 +723,14 @@ export const createGuard = (deps: GuardDeps): Guard => {
           if (from !== generation || states.get(slug) === null || (!states.has(slug) && !(await deps.peek(slug)))) return;
           const item = await deps.item(slug);
           const state = await load(slug, item);
+          const listed = hasList(state);
+          if (state.ended) {
+            clearList(state);
+            await lose(item, state, from, listed);
+            return;
+          }
           // A change made after the turn began is this turn's: the event may be read a moment late.
           if (state.held.size > 0 && newestHeld(state) >= at) return;
-          const listed = hasList(state);
           endTurn(state);
           clearList(state);
           await save(item, state, from);
@@ -622,7 +760,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
           const entry = state.entries.find((one) => one.id === asked.id);
           if (entry === undefined) throw new ApiError('not-found', KEPT_UNKNOWN_MESSAGE);
           if (asked.action === 'use-agents') await useAgents(item, state, entry, from);
-          state.entries = state.entries.filter((one) => one !== entry);
+          else state.entries = state.entries.filter((one) => one !== entry);
         }
         await save(item, state, from);
         hub.emit({ slug, kind: 'kept' });
@@ -653,6 +791,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
       if (state != null) state.held = new Map();
       states.delete(slug);
       agentSaves.delete(slug);
+      for (const key of [...known.keys()]) if (key.startsWith(`${slug}\0`)) known.delete(key);
+      stopOwing(slug);
     },
 
     reset() {
@@ -660,12 +800,15 @@ export const createGuard = (deps: GuardDeps): Guard => {
       states.clear();
       agentSaves.clear();
       tries.clear();
+      known.clear();
+      for (const slug of [...owing.keys()]) stopOwing(slug);
       for (const timer of retries.values()) clearTimeout(timer);
       retries.clear();
     },
 
     dispose() {
       disposed = true;
+      for (const slug of [...owing.keys()]) stopOwing(slug);
       for (const timer of retries.values()) clearTimeout(timer);
       retries.clear();
     },

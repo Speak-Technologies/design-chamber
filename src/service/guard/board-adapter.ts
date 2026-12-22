@@ -67,6 +67,10 @@ export type GuardAdapter<Edit extends HeldEdit> = {
   useAgents: (now: string, undo: JsonValue) => string | null;
   /** The held edits without what was done to one thing. */
   release: (held: readonly Edit[], key: string) => Edit[];
+  /** Everything held, as lines of the list: what is said when the file can't even be read any more. */
+  lose: (held: readonly Edit[]) => KeptDraft[];
+  /** The keys of what is in `before` and no longer in `after`: a page takes its notes with it. */
+  gone: (before: string, after: string) => string[];
   /** `blob`: a large part kept in a file of its own. */
   toJson: (edit: Edit) => { json: JsonObject; blob: string | null };
   /** Everything is judged again: anything in the folder can have written it. */
@@ -348,17 +352,26 @@ const wordsOf = (value: Obj | undefined): string => {
   return '';
 };
 
-/** Our sentence's slots for one thing: the board page it is on and its words, else its type. */
-const whatOf = (key: string, first: BoardIndex, second: BoardIndex): KeptEntry['what'] => {
+/** The first board that has it. */
+const firstIn = <T>(boards: readonly BoardIndex[], find: (at: BoardIndex) => T | undefined): T | undefined => {
+  for (const at of boards) {
+    const found = find(at);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
+
+/** Our sentence's slots for one thing: the board page it is on and its words, else its type. The first board that has it says. */
+const whatOf = (key: string, ...boards: BoardIndex[]): KeptEntry['what'] => {
   const id = idOfKey(key);
-  const pageTitle = (page: string | undefined): string => (page === undefined ? '' : clean((first.pages.get(page) ?? second.pages.get(page))?.page.title));
+  const pageTitle = (page: string | undefined): string => (page === undefined ? '' : clean(firstIn(boards, (at) => at.pages.get(page))?.page.title));
   if (key.startsWith('page:')) return { kind: 'item', where: pageTitle(id), words: pageTitle(id) };
   if (key.startsWith('topic:')) {
-    const topic = (first.topics.get(id) ?? second.topics.get(id));
+    const topic = firstIn(boards, (at) => at.topics.get(id));
     const map = topic?.map ?? '';
-    return { kind: 'item', where: pageTitle((first.items.get(map) ?? second.items.get(map))?.page), words: wordsOf(topic?.topic as Obj | undefined) };
+    return { kind: 'item', where: pageTitle(firstIn(boards, (at) => at.items.get(map))?.page), words: wordsOf(topic?.topic as Obj | undefined) };
   }
-  const item = first.items.get(id) ?? second.items.get(id);
+  const item = firstIn(boards, (at) => at.items.get(id));
   return { kind: 'item', where: pageTitle(item?.page), words: wordsOf(item?.item as Obj | undefined) || typeWord(item?.item.type) };
 };
 
@@ -383,6 +396,20 @@ const printOf = (key: string, at: BoardIndex, board: BoardFile): string | null =
 /** Larger than this and the agent's version of one thing is not kept beside the list: Versions has it. */
 const UNDO_CHARS_MAX = 64 * 1024;
 
+/**
+ * What the user changed and the agent removed is back, whatever the change was: a merge lets a move to another page go
+ * silently. The order of the notes (`z`) alone brings nothing back. `missing`: what still isn't there.
+ */
+const withMissing = (board: BoardFile, wanted: BoardFile, u: BoardIndex, renames: ReadonlyMap<string, string>, ops: readonly BoardOp[]): { board: BoardFile; missing: string[] } => {
+  const has = (at: BoardIndex, id: string): boolean => at.items.has(id) || at.pages.has(id) || at.topics.has(id);
+  const keys = [...new Set(ops.filter((op) => op.op !== 'z').flatMap(opEntities))].filter((key) => key !== 'board' && has(u, idOfKey(key)));
+  const absent = (at: BoardIndex): string[] => keys.filter((key) => !has(at, renames.get(idOfKey(key)) ?? idOfKey(key)));
+  const gone = absent(indexBoard(board));
+  if (gone.length === 0) return { board, missing: [] };
+  const result = applyOps(board, invertDiff(wanted, board, new Set(gone.map(idOfKey)))).board;
+  return { board: result, missing: absent(indexBoard(result)) };
+};
+
 const NOTHING: GuardApply<BoardEdit> = Object.freeze({ text: null, kept: [], lost: [] });
 
 const apply = (text: string, held: readonly BoardEdit[]): GuardApply<BoardEdit> => {
@@ -396,22 +423,26 @@ const apply = (text: string, held: readonly BoardEdit[]): GuardApply<BoardEdit> 
   const merged = rebase(tables.base, theirs, [{ id: 'held', ops: tables.ops }]);
   const mine = useMineOps(merged.clashes);
   const applied = applyOps(merged.board, mine);
-  const result = applied.board;
+  const renames = new Map(merged.renamed.map(({ from, to }) => [from, to]));
+  const wanted = applyOps(base0, opsOf(held)).board;
+  const u = indexBoard(wanted);
+  const { board: result, missing } = withMissing(applied.board, wanted, u, renames, opsOf(held));
   const lostKeys = new Set(tables.lost.map((id) => itemKey(id) as string));
   for (const skipped of applied.skipped) {
     const op = mine[skipped.index];
     if (op !== undefined && skipped.reason !== 'exists') for (const key of opEntities(op)) lostKeys.add(key);
   }
+  for (const key of missing) lostKeys.add(key);
   const at = indexBoard(result);
-  const lost = [...lostKeys].map((key): KeptDraft => ({ key, what: whatOf(key, t, at), undo: null }));
-  const renames = new Map(merged.renamed.map(({ from, to }) => [from, to]));
+  // What found no room is only on the user's own board, so that one is asked for its name too.
+  const lost = [...lostKeys].map((key): KeptDraft => ({ key, what: whatOf(key, t, at, u), undo: null }));
   const renamed = renames.size === 0 ? {} : { held: held.map((edit) => ({ ...edit, ops: edit.ops.map((op) => renameOp(renames, op)) })) };
   if (jsonEqual(result, theirs)) return { text: null, kept: [], lost };
   const next = serializeBoard(result);
   // Never a file the board can't open: what doesn't fit is said, and the agent's file stays as it is.
   if (Buffer.byteLength(next) > BOARD_FILE_BYTES_MAX || !parseBoard(next).ok) {
     const all = new Set(opsOf(held).flatMap(opEntities));
-    return { text: null, kept: [], lost: [...all].map((key) => ({ key, what: whatOf(key, at, t), undo: null })) };
+    return { text: null, kept: [], lost: [...all].map((key) => ({ key, what: whatOf(key, at, t, u), undo: null })) };
   }
   const back = new Map<string, BoardOp[]>();
   for (const op of invertDiff(theirs, result)) {
@@ -469,6 +500,22 @@ export const boardAdapter: GuardAdapter<BoardEdit> = {
   release: (held, key) => {
     const map = key.startsWith('item:') ? `topic:${idOfKey(key)}/` : null;
     return withOps(held, (edit) => edit.ops.filter((op) => !opEntities(op).some((one) => one === key || (map !== null && one.startsWith(map)))));
+  },
+  lose: (held) => {
+    const base = held[0]?.base;
+    if (base === undefined) return [];
+    const [now, was] = [indexBoard(applyOps(base, opsOf(held)).board), indexBoard(base)];
+    return [...new Set(opsOf(held).flatMap(opEntities))].map((key) => ({ key, what: whatOf(key, now, was), undo: null }));
+  },
+  gone: (before, after) => {
+    const [was, is] = [parseBoard(before), parseBoard(after)];
+    if (!was.ok || !is.ok) return [];
+    const [b, a] = [indexBoard(was.board), indexBoard(is.board)];
+    return [
+      ...[...b.pages.keys()].filter((id) => !a.pages.has(id)).map((id) => `page:${id}`),
+      ...[...b.items.keys()].filter((id) => !a.items.has(id)).map((id) => `item:${id}`),
+      ...[...b.topics].filter(([id]) => !a.topics.has(id)).map(([id, { map }]) => `topic:${map}/${id}`),
+    ];
   },
   toJson: (edit) => ({ json: { id: edit.id, at: edit.at, ops: edit.ops as unknown as JsonValue }, blob: edit.base === undefined ? null : serializeBoard(edit.base) }), // Safe: parsed ops are JSON.
   fromJson: (json, blob) => {

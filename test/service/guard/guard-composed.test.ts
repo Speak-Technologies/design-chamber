@@ -310,3 +310,40 @@ test('a canvas’s drawings are kept the same way, the first one too', { timeout
   const items = byId((JSON.parse(await readFile(file, 'utf8')) as { pages: { items: Item[] }[] }).pages[0]?.items ?? []);
   assert.deepEqual([items.get('st_u')?.text, items.get('st_a')?.text], ['Mine', 'Agent']);
 });
+
+test('Use the agent’s on a page the user added takes the page’s notes off the list, and they stay away', { timeout: 30_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  await rig.user([
+    { op: 'page-add', page: { id: 'pg_u', title: 'Mine', parent: null }, index: 1 },
+    { op: 'add', page: 'pg_u', item: note('st_u', 'On my page') as never },
+    { op: 'set', id: 'st_1', props: { text: 'Mine' } },
+  ]);
+  await rig.agent(FIRST);
+  await until('the list', async () => (await rig.kept()).entries.length === 3);
+  const page = (await rig.kept()).entries.find((entry) => entry.what.where === 'Mine' && entry.what.words === 'Mine');
+  assert.ok(page !== undefined);
+  const answer = await rig.act({ id: page.id, action: 'use-agents' });
+  assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  assert.deepEqual((answer.json as KeptResponse).entries.map((entry) => entry.what.where), ['Ideas']);
+  const seen = agentEvents(rig).length;
+  await rig.agent([...FIRST, note('st_a', 'New', 1500)]);
+  await until('the event', () => agentEvents(rig).length > seen);
+  assert.ok(!(await rig.text()).includes('On my page'));
+  assert.ok((await rig.kept()).entries.every((entry) => entry.state === 'kept'));
+});
+
+test('a turn that ended before the service stopped protects nothing after it', { timeout: 30_000 }, async (t) => {
+  const tmp = await scratch(t);
+  const first = await start(t, tmp);
+  await first.turn('turn-started');
+  await first.turn('turn-finished');
+  await first.stop();
+  assert.deepEqual(JSON.parse(await readFile(tmp.at('running-turns.json'), 'utf8')), { v: 1, turns: [] });
+  const rig = await start(t, tmp);
+  await rig.user([{ op: 'set', id: 'st_1', props: { text: 'Mine' } }]);
+  await rig.agent([note('st_1', 'Agent')]);
+  await until('the event', () => agentEvents(rig).length > 0);
+  assert.equal(await rig.text(), boardOf([note('st_1', 'Agent')]));
+  assert.ok(!(await readdir(path.join(rig.dir, '.chamber'))).some((name) => name.startsWith('held')));
+});
