@@ -167,7 +167,8 @@ const versionsFlow = async (h, theme) => {
   await p.close();
 };
 
-// The full page's ⋯ → Continue in chat opens the linked chat, as the rail's button does: nothing is sent and no chat is started.
+// The full page's ⋯ → Continue in chat, as the rail's button does: it opens the linked chat and sends nothing, and with no
+// chat linked it starts one new chat.
 const chatMenuFlow = async (h, linked) => {
   const tag = `syspage-chatmenu-${linked ? 'linked' : 'none'}-page-1400`;
   const p = await h.openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: tag });
@@ -178,11 +179,11 @@ const chatMenuFlow = async (h, linked) => {
   await p.click('.dc-syspg-tools .dc-iconbtn[aria-label="More"]');
   await p.click('.dc-popup [role="menuitem"]', { text: 'Continue in chat' });
   if (linked) await h.checkSoon(() => p.host('window.__host.sessionsOpened.includes("ses_linked")'), `${tag}: it opens the linked chat`);
-  else await h.checkSoon(() => p.host('window.__host.toasts.some((t) => JSON.stringify(t).includes("no chat yet"))'), `${tag}: it says there is no chat yet`);
+  else await h.checkSoon(() => p.host('window.__host.toasts.some((t) => JSON.stringify(t).includes("Started a new chat"))'), `${tag}: it says a new chat started`);
   await p.settle(400);
   const sent = await p.host('[window.__host.prompts.length, window.__host.composes.length, window.__host.sessionsStarted.length].join()');
   const asked = await p.routeHits('POST /systems/:id/prompt');
-  h.check(sent === '0,0,0' && asked === 0, `${tag}: nothing is sent and no chat is started (prompts, composes, new chats ${sent}; messages asked for ${asked})`);
+  h.check(sent === (linked ? '0,0,0' : '0,0,1') && asked === (linked ? 0 : 1), `${tag}: ${linked ? 'nothing is sent and no chat is started' : 'one new chat is started'} (prompts, composes, new chats ${sent}; messages asked for ${asked})`);
   await p.close();
 };
 

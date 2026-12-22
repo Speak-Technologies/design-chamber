@@ -11,7 +11,7 @@ import { mountBadge } from '@openchamber/sdk/ui';
 import type { AssetGroupInput, CodeChangedResponse, ComponentGroupInput, SystemEditResponse, SystemExportResponse, SystemFilesView } from '../../shared/api.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import { toServiceError } from '../../guest/service-client.ts';
-import type { AskOutcome } from '../../guest/flows.ts';
+import { isHostError, type AskOutcome } from '../../guest/flows.ts';
 import type { SystemArea, SystemDetail, SystemSection } from '../../shared/types.ts';
 import { SYSTEM_SECTIONS, AREA_OF_SECTION } from '../../shared/system-json.ts';
 import { reveal, toast, type ActionContext } from '../components/actions.ts';
@@ -360,21 +360,33 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     askBar.setQuiet(dirty());
   };
 
+  // The linked chat opens and nothing is sent. With no chat, or a deleted one, a new linked chat starts.
+  let openingChat = false;
   const openChat = async (): Promise<void> => {
-    if (!detail?.sessionId) {
-      toast('info', 'This system has no chat yet. Send a message below to start one.');
-      return;
-    }
+    if (openingChat) return; // a second press must not start a second chat
+    openingChat = true;
     try {
-      await guestHost.client.openSession(detail.sessionId);
-    } catch (error) {
-      toast('error', `Couldn’t open the chat. ${errorText(error)}`);
+      const sessionId = detail?.sessionId;
+      if (sessionId) {
+        try {
+          await guestHost.client.openSession(sessionId);
+          return;
+        } catch (error) {
+          if (!isHostError(error, 'NO_SESSION')) {
+            toast('error', `Couldn’t open the chat. ${errorText(error)}`);
+            return;
+          }
+        }
+      }
+      await continueChat(null);
+    } finally {
+      openingChat = false;
     }
   };
 
-  const continueChat = async (): Promise<void> => {
+  const continueChat = async (sessionId: string | null = detail?.sessionId ?? null): Promise<void> => {
     try {
-      const outcome = await sendSystemMessage(id, { sessionId: detail?.sessionId ?? null }, { purpose: 'continue' });
+      const outcome = await sendSystemMessage(id, { sessionId }, { purpose: 'continue' });
       toast('success', askResultText(outcome));
       void reload();
     } catch (error) {
@@ -1308,7 +1320,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         (choice) => {
           if (choice === 'rename') startRename();
           else if (choice === 'new-design') startNewDesign();
-          // Opens the linked chat and sends nothing, on the page and in the rail alike (hand edits stay saved for the next message).
+          // Same as the rail's button, on the page and in the rail alike.
           else if (choice === 'chat') void openChat();
           else if (choice === 'ready') void toggleReady();
           else if (choice === 'resync') startResync();
