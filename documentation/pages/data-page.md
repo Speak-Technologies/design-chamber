@@ -89,10 +89,15 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
 
 ## The ⋯ menu
 
-Only what the part can do: **Where this number comes from** on a drawn headline number, **Show rows** on a part that
+First the hand edits (dashboard only): **Rename** (**Edit text** on a text part), **Show as**, **Hide part**, **Move
+up**, **Move down**, **Comment**, **Download data (CSV)** and **Ask the agent** (see
+[features/saved-rows.md](../features/saved-rows.md), "Hand edits and pins on the page"). Then only what the part can do:
+**Where this number comes from** on a drawn headline number, **Show rows** on a part that
 has rows (a chart, a donut, a table, or a part that has too many rows to draw), and **Copy part link** on a number, chart
-or table in any state but loading or gone. Text parts have no picture, so no link. A part with nothing to offer has no
-⋯ button. Copy as picture comes with the pictures work. The menu is the same in Story, and hidden in Present.
+or table in any state but loading or gone. Text parts have no picture, so no link; their ⋯ sits in the corner and
+shows on hover or focus. A part with nothing to offer has no ⋯ button. Copy as picture comes with the pictures work.
+Story has the same menu without the hand edits; Present hides it. The page's own ⋯ lists **Show "..."** for each hidden
+part and, on the rail and phone, **Comments**.
 
 **Copy part link** copies `dc-part:<page folder>#<part id>` and says "Part link copied. Paste it into a chat to show this
 part in a design." If the clipboard can't be reached, the notification holds the link to copy by hand. A page whose
@@ -229,8 +234,9 @@ after about 200 ms in total. The 50,000-row table scrolls at a 16.7 ms p95 frame
 Reads `GET /data/:slug` (the page), `POST /data/:slug/query` (the parts' numbers, all of them or one part on Try
 again), `POST /data/:slug/trace` (where a number comes from), `POST /data/:slug/rows` (Show rows, a page of 100 at a
 time) and `GET /designs/:slug/checks` (the Checks badge). It changes the page only when the person asks, and only
-through the service: a source added, replaced, removed or put back (see "Data read and written (adding)" below) and
-Check again (`POST /designs/:slug/checks/run`). It never writes data.json's parts or layout: that is the agent's.
+through the service: a source added, replaced, removed or put back (see "Data read and written (adding)" below),
+Check again (`POST /designs/:slug/checks/run`), a hand edit to a part (`POST /data/:slug/edits`, against the data.json
+it read) and comments (`/designs/:slug/comments`, which `GET /data/:slug` sends with the page).
 Continue in chat and Ask the agent use the same flow as a design.
 
 ## Wired and fake

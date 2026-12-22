@@ -366,7 +366,11 @@ export function registerDataRoutes(
   router.on('GET /data/:slug', async ({ params, query }): Promise<DataPageResponse> => {
     if (query.getAll('version').length > 1) throw new ApiError('bad-request', 'Give "version" once.');
     const version = versionOf(query.get('version') ?? undefined);
-    return pageNow(await assertDataPage(ctx, params.slug), version);
+    const item = await assertDataPage(ctx, params.slug);
+    const page = await pageNow(item, version);
+    // Comments that can't be read never stop the page: it just draws without pins.
+    const comments = await ensureArtifactStore(ctx).detail(item.slug).then((detail) => detail.comments, () => undefined);
+    return comments === undefined ? page : { ...page, comments };
   });
 
   router.on('POST /data/:slug/query', async ({ params, body }): Promise<DataResultsResponse> => {

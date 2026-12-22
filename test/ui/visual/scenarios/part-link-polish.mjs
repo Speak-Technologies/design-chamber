@@ -115,7 +115,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.guest('const all = [...doc.querySelectorAll(".dc-data-part-more")]; all.at(-1).focus(); return true');
         await enter(p);
         await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the menu by keyboard');
-        for (let n = 0; n < 4; n += 1) {
+        // Copy part link is the last row, after the hand edits.
+        for (let n = 0; n < 12; n += 1) {
           if ((await p.guest('return doc.activeElement?.textContent ?? ""')) === 'Copy part link') break;
           await p.key('ArrowDown', { code: 'ArrowDown' });
         }

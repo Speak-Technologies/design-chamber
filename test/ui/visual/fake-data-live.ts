@@ -56,9 +56,9 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
   const read = async (text: string, format: string, options: ReadOptions): Promise<DataPreviewResponse> => {
     const parsed = await parseSourceFile([new TextEncoder().encode(text)], { name: `answer.${format}`, read: options, localeDateOrder: 'mdy' });
     const result = typeSourceTable(parsed);
-    if (!result.ok) return { refused: result.refusal.message, encoding: 'utf-8', delimiter: null, header: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] };
+    if (!result.ok) return { refused: result.refusal.message, encoding: 'utf-8', delimiter: null, header: true, headerSure: true, decimal: '.', dateOrder: null, sheets: null, columns: [], rows: [], duplicateNames: [] };
     const { table } = result;
-    return { refused: null, encoding: table.encoding, delimiter: table.delimiter, header: table.header, decimal: table.decimal, dateOrder: table.dateOrder, sheets: null, columns: table.columns.map(({ name, type, bad }) => ({ name, type, bad })), rows: table.preview.slice(0, 20), duplicateNames: table.duplicateNames };
+    return { refused: null, encoding: table.encoding, delimiter: table.delimiter, header: table.header, headerSure: table.headerSure, decimal: table.decimal, dateOrder: table.dateOrder, sheets: null, columns: table.columns.map(({ name, type, bad }) => ({ name, type, bad })), rows: table.preview.slice(0, 20), duplicateNames: table.duplicateNames };
   };
 
   const getPage = handlers['GET /data/:slug'];

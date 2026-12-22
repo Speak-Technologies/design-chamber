@@ -185,7 +185,7 @@ test('the format and the first name come from the address', () => {
 });
 
 test('Add reads the answer as the preview did', () => {
-  const preview: DataPreviewResponse = { refused: null, encoding: 'windows-1252', delimiter: ';', header: true, decimal: ',', dateOrder: 'dmy', sheets: null, columns: [], rows: [], duplicateNames: [] };
+  const preview: DataPreviewResponse = { refused: null, encoding: 'windows-1252', delimiter: ';', header: true, headerSure: true, decimal: ',', dateOrder: 'dmy', sheets: null, columns: [], rows: [], duplicateNames: [] };
   assert.deepEqual(readOfPreview(preview), { header: true, decimal: ',', delimiter: ';', encoding: 'windows-1252', dateOrder: 'dmy' });
   assert.deepEqual(readOfPreview({ ...preview, encoding: 'x', delimiter: null, dateOrder: null }), { header: true, decimal: ',' });
 });

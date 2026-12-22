@@ -63,6 +63,8 @@ import type { ItemLink } from '../../guest/flows.ts';
 import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
+import { createSavedTable, type SavedTableView } from './saved-table.ts';
+import { editableTableOf } from '../model/data-saved-model.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
 import { omittedNote } from '../../shared/data/view-html.ts';
@@ -71,6 +73,8 @@ import { presentReason, presentSlidesOf } from '../model/data-present-model.ts';
 import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName } from '../model/data-story-model.ts';
 import { isReading, type ScriptItem } from '../model/read-aloud-model.ts';
 import { mountDataPresent, type DataPresent } from './data-present.ts';
+import { createPartEditor } from './part-menu.ts';
+import { createPinLayer } from './pin-layer.ts';
 import { createReadAloud, type ReadAloud } from './read-aloud.ts';
 import { createStoryView, type StoryView } from './story-view.ts';
 import { markOf } from './render/scene-dom.ts';
@@ -208,6 +212,42 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
   for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
 
+  // ---------------------------------------------------------------- comment pins and hand edits (pin-layer.ts, part-menu.ts)
+  const pins = createPinLayer({
+    root,
+    scroll,
+    grid,
+    slug,
+    layout,
+    link: () => linkNow(),
+    partEl: (id) => cards.get(id)?.el ?? savedTables.get(id)?.table.el ?? null,
+    marks: (id) => cards.get(id)?.marks() ?? [],
+    parts: () => plan?.parts ?? [],
+    narrowed: () => filters.clicked() || Object.keys(filters.body()).length > 0,
+    blocked: () => phase.kind !== 'ready' || page === null || broken !== null,
+    away: () => showingStory || present !== null,
+    say: (text) => sayAgain(text),
+  });
+  scroll.append(pins.layer);
+  if (!compact) sourcesButton.before(pins.button);
+  const editor = createPartEditor({
+    slug,
+    host: root,
+    layout,
+    page: () => page,
+    result: (id) => results?.get(id)?.data,
+    locked: () => (readOnly() ? 'Update Design Chamber to change this data page.' : broken !== null ? 'This page can’t be changed until data.json can be drawn.' : null),
+    onPage: (next) => pageChanged(next),
+    reload: () => load(),
+    comment: (part) => pins.compose(part, null),
+    exportCsv: (dataset) => void startDataExport(`data-csv:${dataset}`),
+    ask: async (text) => {
+      await flows.ask(slug, { text, link: linkNow() });
+    },
+    notice,
+    say: (text) => sayAgain(text),
+  });
+
   // ---------------------------------------------------------------- the filters
   // The chips under the header, what they open and what they are set to (filters-bar.ts). A change asks for the numbers
   // again after a short wait (a run of picks is one question); the old drawing stays until the new one is in.
@@ -264,6 +304,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let disposed = false;
   let loadSeq = 0;
   const cards = new Map<string, PartCard>();
+  const savedTables = new Map<string, { table: SavedTableView; dataset: string }>();
   let story: StoryView | null = null;
   /** The Story view is what is on show now (it is chosen, and the page can be drawn). */
   let showingStory = false;
@@ -460,11 +501,13 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
    */
   const onMark = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart, how: 'press' | 'menu'): void => {
     const targets = filters.targetsOf(mark.ref, mark.value);
-    if (targets.length === 0) {
+    // Comments are pinned on the dashboard only; the Story view's numbers trace and filter as before.
+    const canComment = !showingStory;
+    if (targets.length === 0 && !(how === 'menu' && canComment)) {
       openTrace(button, mark, part);
       return;
     }
-    if (how === 'press' && !coarse) {
+    if (how === 'press' && !coarse && targets.length > 0) {
       const first = targets[0];
       if (first !== undefined) filters.toggle(first);
       return;
@@ -473,15 +516,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       button,
       [
         ...targets.map((target, i) => ({ id: `filter-${i}`, label: filters.menuLabel(target) })),
-        { separator: true as const },
+        ...(targets.length > 0 ? [{ separator: true as const }] : []),
         { id: 'trace', label: 'Where this number comes from' },
         { id: 'rows', label: 'Show rows' },
+        ...(canComment ? [{ id: 'comment', label: 'Comment' }] : []),
       ],
       (id) => {
         if (id.startsWith('filter-')) {
           const target = targets[Number(id.slice(7))];
           if (target !== undefined) filters.toggle(target);
         } else if (id === 'trace') openTrace(button, mark, part);
+        else if (id === 'comment') pins.compose(part, mark);
         else showPointRows(mark, part);
       },
     );
@@ -556,12 +601,15 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       card.dispose();
     }
     cards.clear();
+    for (const entry of savedTables.values()) entry.table.dispose();
+    savedTables.clear();
   };
 
   const draw = (): void => {
     drawView();
     syncView();
     followTrace();
+    pins.place();
     paintActionsLater();
   };
   const drawView = (): void => {
@@ -650,9 +698,56 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const seen = new Set<string>();
     for (const part of plan.parts) {
       seen.add(part.id);
+      const result = results?.get(part.id) ?? null;
+      const tableData = editableTableOf(result);
+      const datasetId = tableData !== null && typeof tableData.dataset === 'string' && DATA_ID_PATTERN.test(tableData.dataset) ? tableData.dataset : null;
+      if (tableData !== null && datasetId !== null) {
+        const existing = savedTables.get(part.id);
+        if (existing !== undefined && existing.dataset !== datasetId) {
+          existing.table.dispose();
+          savedTables.delete(part.id);
+        }
+        let entry = savedTables.get(part.id);
+        if (entry === undefined) {
+          const card = cards.get(part.id);
+          if (card !== undefined) {
+            nearby.unobserve(card.el);
+            card.dispose();
+            cards.delete(part.id);
+          }
+          const table = createSavedTable(part, tableData, {
+            host: root,
+            slug,
+            dataset: datasetId,
+            layout,
+            coarse,
+            locale: () => locale(),
+            timeZone,
+            definition: () => page?.definition,
+            canEdit: () => (readOnly() ? 'Update Design Chamber to change this data page.' : null),
+            hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0,
+            onMenu,
+            editing: editor,
+            onChanged: () => {
+              if (phase.kind === 'ready' && broken === null) void query(null);
+            },
+            say: sayAgain,
+          });
+          entry = { table, dataset: datasetId };
+          savedTables.set(part.id, entry);
+          grid.append(table.el);
+        }
+        entry.table.update(part, tableData);
+        continue;
+      }
+      const existingTable = savedTables.get(part.id);
+      if (existingTable !== undefined) {
+        existingTable.table.dispose();
+        savedTables.delete(part.id);
+      }
       let card = cards.get(part.id);
       if (card === undefined) {
-        card = createPartCard(part, cardDeps());
+        card = createPartCard(part, { ...cardDeps(), editing: editor });
         cards.set(part.id, card);
         grid.append(card.el);
         nearby.observe(card.el);
@@ -664,6 +759,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       nearby.unobserve(card.el);
       card.dispose();
       cards.delete(id);
+    }
+    for (const [id, entry] of savedTables) {
+      if (seen.has(id)) continue;
+      entry.table.dispose();
+      savedTables.delete(id);
     }
     if ([...cards.values()].some((card) => card.waiting())) drainLater();
     const left = plan.omitted.parts;
@@ -875,6 +975,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) page = answer;
       repaintPaletteIfChanged();
       filters.setDefinition(page.definition);
+      pins.setComments(answer.comments);
       phase = { kind: 'ready' };
       paintProblems();
       paintSourcesButton();
@@ -1260,12 +1361,14 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         syncView();
         if (showingStory) story?.goTo(index, 'instant');
         paintActions();
+        pins.place();
         (compact ? moreButton : presentButton.el).focus({ preventScroll: true });
       },
     });
     if (present !== null) {
       root.append(present.el);
       paintActions();
+      pins.place();
     }
   };
 
@@ -1372,17 +1475,23 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   // ⋯: the page-level actions, plus Continue in chat and (on a narrow rail) Sources.
   attachMenu(
     moreButton,
-    () =>
-      dataViewerMenuEntries({
+    () => {
+      const base = dataViewerMenuEntries({
         compact,
         phone: layout === 'phone',
         sourcesInMenu: compact && window.matchMedia(NARROW_RAIL_QUERY).matches,
         present: compact ? { reason: presentOff() } : null,
         readAloud: { support: readAloud?.support() ?? 'checking', reading: readAloud !== null && isReading(readAloud.state()) },
         exports: compact ? dataExportEntries(exportInput()) : null,
-      }),
+      });
+      // The comments list (a button on the full page) and the hidden parts to bring back.
+      const own = showingStory ? [] : [...(compact && pins.count() > 0 ? [{ id: 'comments', label: `Comments (${pins.count()})` }] : []), ...editor.hiddenEntries()];
+      return own.length === 0 ? base : [...own, { separator: true as const }, ...base];
+    },
     (id) => {
-      if (id === 'chat') void continueChat();
+      if (id === 'comments') pins.openList();
+      else if (editor.selectPage(id)) return;
+      else if (id === 'chat') void continueChat();
       else if (id === 'present') startPresentNow();
       else if (id === 'read-aloud') readAloud?.toggle();
       else if (id === 'sources') openSources();
@@ -1407,6 +1516,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       story?.dispose();
       trace?.close();
       sources?.close();
+      editor.dispose();
+      pins.dispose();
       addSheet?.close();
       rowsSheet?.close();
       formulaCard?.close();
@@ -1415,6 +1526,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       scope.dispose();
       for (const card of cards.values()) card.dispose();
       cards.clear();
+      for (const entry of savedTables.values()) entry.table.dispose();
+      savedTables.clear();
       root.remove();
     },
   };

@@ -1108,7 +1108,7 @@ export const createFakeBackend = (): FakeBackend => {
     seq += 1;
     for (const listener of listeners) listener({ slug, kind: 'data', dataChange: reason, seq });
   });
-  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts', 'PATCH /designs/:slug'] as const) {
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts', 'PATCH /designs/:slug', 'POST /designs/:slug/comments', 'PATCH /designs/:slug/comments/:id', 'DELETE /designs/:slug/comments/:id', 'POST /designs/:slug/comments/mark-sent'] as const) {
     anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
   }
 

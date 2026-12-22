@@ -798,6 +798,7 @@ const webPreviewOf = async (bytes: Uint8Array, source: WebSource, read: ReadOpti
     encoding: table.encoding,
     delimiter: table.delimiter,
     header: table.header,
+    headerSure: table.headerSure,
     decimal: table.decimal,
     dateOrder: table.dateOrder,
     sheets: null,

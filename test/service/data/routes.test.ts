@@ -63,6 +63,19 @@ test('data routes: read the page, then query, trace, rows and a picture of its p
   assert.equal(await lstat(path.join(rig.dir, '.chamber', 'data')).catch(() => null), null);
 });
 
+test('data routes: the page read carries its comments for the pins, and still opens when they can\'t be read', async (t) => {
+  const rig = await serveData(t);
+  const comment = { id: 'c_aaaa1111', anchor: { part: 'revenue', point: null, label: 'Revenue' }, body: 'Is this right?', status: 'open', created: '2026-12-20T10:00:00.000Z', sentAt: null, sentVersion: null };
+  await mkdir(path.join(rig.dir, '.chamber'), { recursive: true });
+  const stateFile = path.join(rig.dir, '.chamber', 'artifact-state.json');
+  await writeFile(stateFile, JSON.stringify({ version: 1, type: 'data', created: '2026-12-20T09:00:00.000Z', brief: '', sessionId: null, projectDirectory: null, comments: [comment] }));
+  const read = await rig.call('GET', `/data/${SLUG}`);
+  assert.equal(read.status, 200, read.text);
+  assert.deepEqual(page(read.json).comments?.map((one) => [one.id, one.body]), [['c_aaaa1111', 'Is this right?']]);
+  await writeFile(stateFile, 'not json');
+  assert.equal((await rig.call('GET', `/data/${SLUG}`)).status, 200);
+});
+
 test('data routes: bad bodies are refused with a sentence, and an unknown dataset is 404', async (t) => {
   const rig = await serveData(t);
   const cases: [string, string, unknown, number][] = [
