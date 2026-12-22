@@ -25,7 +25,7 @@ import { sourceTitleOf } from '../model/data-sources-model.ts';
 import { changeAction, type DataLayout } from '../model/data-view-model.ts';
 
 /** How long no answer counts after a new text appears. */
-const ARM_MS = 600;
+export const ARM_MS = 600;
 
 // ---------------------------------------------------------------- the text, as pieces
 

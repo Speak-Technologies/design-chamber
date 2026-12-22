@@ -18,7 +18,7 @@ import { checkAddress, formatOfAddress, inlinePieces, nameOfAddress, previewCapt
 import { DATE_ORDER_OPTIONS, DECIMAL_OPTIONS, PREVIEW_COLUMNS_SHOWN, TYPE_OPTIONS } from '../model/data-import-model.ts';
 import { curlyApostrophes } from '../model/format.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
-import { approvedText, approveNote, createReadGate, ignoreHeldEnter, pieceText } from './approval-sheet.ts';
+import { approvedText, approveNote, ARM_MS, createReadGate, ignoreHeldEnter, pieceText } from './approval-sheet.ts';
 import { freeUpload } from './data-upload.ts';
 
 /** Which live kinds the sheet offers. They follow what this build ships; the visual harness turns them on early. */
@@ -327,7 +327,18 @@ export const openAddSource = (options: AddSourceOptions): { close: () => void } 
         addressStep(null);
       },
     });
-    const addIt = btn({ label: 'Add', variant: 'default', emphasis: 'primary', size, onClick: () => void add() });
+    // Add comes up where Approve and preview was, so a press too soon was meant for that one. It keeps its look meanwhile.
+    const shownAt = performance.now();
+    const addIt = btn({
+      label: 'Add',
+      variant: 'default',
+      emphasis: 'primary',
+      size,
+      onClick: () => {
+        if (performance.now() - shownAt >= ARM_MS) void add();
+      },
+    });
+    ignoreHeldEnter(addIt);
     let types: Scope = createScope();
     scope.add(() => types.dispose());
 

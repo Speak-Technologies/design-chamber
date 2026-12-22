@@ -253,6 +253,30 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.close();
     }
 
+    // Add comes up where the right side of Approve and preview was: a second press there is not a yes to the preview.
+    for (const s of part('press-add') ? [SIZES[1], SIZES[3]] : []) {
+      const tag = `${s.name}-dark-data-press-add`;
+      console.log(tag);
+      const p = await addressStep(s, tag);
+      await p.host(`${LIVE}.answer(${JSON.stringify(ADDRESS)}, ${JSON.stringify(CSV)}); true`);
+      await p.type('.dc-source-address input', ADDRESS);
+      await sleep(900);
+      const at = await p.guest(`const r = ${foot('Approve and preview')}.getBoundingClientRect(); return { x: r.left + r.width * 0.85, y: r.top + r.height / 2 }`);
+      const press = async () => {
+        for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+      };
+      await press();
+      await sleep(200);
+      check(await p.guest(`const b = ${foot('Add')}; const r = b?.getBoundingClientRect(); return !!r && ${at.x} >= r.left && ${at.x} <= r.right && ${at.y} >= r.top && ${at.y} <= r.bottom && !b.disabled`), `${tag}: Add is under the second press, and on`);
+      await press();
+      await sleep(300);
+      check((await count(p, 'added')) === 0 && (await p.guest('return !!doc.querySelector(".dc-source-sheet .dc-data-import-table")')), `${tag}: two presses 200 ms apart add nothing`);
+      await sleep(500);
+      await press();
+      await checkSoon(async () => (await count(p, 'added')) === 1, `${tag}: a later press adds it`);
+      await p.close();
+    }
+
     if (part('press-sheet')) {
       const tag = 'page-1400-dark-data-press-sheet';
       console.log(tag);
@@ -333,6 +357,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-source-sheet tbody tr").length')) === 4, `${tag}: read again without the header`);
         await p.guest('doc.querySelector(".dc-source-sheet [role=switch]").click(); return true');
         await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-source-sheet tbody tr").length')) === 3 && isOn(p, 'Add'), `${tag}: and with it`);
+        await sleep(600); // Add takes no press for its first moment
         await p.guest(`${foot('Add')}.click(); return true`);
         await checkSoon(() => p.guest('return !!doc.querySelector("[data-source=daily-orders]") && !doc.querySelector(".dc-source-sheet:not([data-dc-ghost])")'), `${tag}: it joins the sources`);
         const log = await p.host(`${LIVE}.log()`);

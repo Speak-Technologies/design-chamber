@@ -89,7 +89,8 @@ file…**. It asks which kind: a file, or a public web address. **Through your a
    out of view, else to the button, and approving takes a new press. Two quick Enters or a held one fetch nothing.
 3. **Approve and preview** fetches it once. The first rows show, with the name, header, decimal mark, dates and column
    types to check. Reading it another way fetches nothing again.
-4. **Add** puts it on the page. Back or closing throws the answer away and adds nothing.
+4. **Add** puts it on the page. It takes no press for its first 0.6 seconds, because it comes up where Approve and preview
+   was. Back or closing throws the answer away and adds nothing.
 
 A failed fetch says why and keeps what was typed.
 
