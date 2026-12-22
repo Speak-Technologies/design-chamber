@@ -169,7 +169,7 @@ export const run = async (helpers) => {
     const half = async () => ({ dock: await t.box('.dc-dock'), stage: await t.box('.dc-stage'), main: await t.box('.dc-design-main') });
     let at = await half();
     check(at.dock !== null && at.stage !== null && at.dock.y >= at.stage.b - 0.5 && at.stage.h >= 100 && at.dock.r <= width, `${tag}: Versions is under the wall (${Math.round(at.stage?.h ?? 0)} px of wall, ${Math.round(at.dock?.h ?? 0)} px of drawer)`);
-    check(at.dock !== null && at.main !== null && Math.abs(at.dock.h - at.main.h / 2) <= 2, `${tag}: at half height`);
+    check(at.dock !== null && at.main !== null && Math.abs(at.dock.h - Math.max(at.main.h / 2, 340)) <= 2, `${tag}: at half height, or what a list needs`);
     check(await t.noOverflow(), `${tag}: no sideways scroll with a drawer open`);
     await p.shot(`${tag}-6-versions-docked`);
     const grip = await t.box('.dc-drawer-grip');
@@ -334,5 +334,27 @@ export const run = async (helpers) => {
     await p.settle(800);
     check((await drawer()) === 'full', `${tag}: with no field in use, a short rail opens it full height`);
     await p.close();
+
+    // A form field inside the design (Play) brings the keyboard up too: the frame has the focus, and is not covered.
+    const playTag = `tablet-${width}-${theme}-header-keyboard-play`;
+    const play = await openPage({ width, height: 780, surface: 'panel', theme, label: playTag, device: { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 } });
+    await listReady(play);
+    await thumbsReady(play);
+    await play.click(`.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+    await wallReady(play, 2);
+    await play.click('.dc-mode button', { text: 'Play' });
+    await play.settle(400);
+    await play.click('.dc-comments-chip');
+    await play.settle(800);
+    const onBoard = await play.guest('const r = doc.querySelector(\'.dc-board[data-board="home@laptop"] iframe\').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }');
+    await play.clickAt(onBoard.x, onBoard.y);
+    await play.settle(400);
+    check((await play.guest('return doc.activeElement?.tagName')) === 'IFRAME', `${playTag}: the design has the focus`);
+    await play.host("document.getElementById('g').style.height = '380px'");
+    await play.settle(900);
+    const shrunk = await play.guest('return { drawer: doc.querySelector(".dc-design-main").dataset.drawer, inert: doc.querySelector(".dc-wall-col").inert, focus: doc.activeElement?.tagName }');
+    check(shrunk.drawer === 'part' && !shrunk.inert && shrunk.focus === 'IFRAME', `${playTag}: the keyboard up, the drawer stays below the design (${JSON.stringify(shrunk)})`);
+    await play.shot(`${playTag}-1`);
+    await play.close();
   }
 };

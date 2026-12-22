@@ -10,6 +10,7 @@ import { btn, openMenu, type MenuEntry } from '../components/kit.ts';
 import { scrollRow } from '../components/scroll-row.ts';
 import { toolbarSpot, type Rect } from '../model/arrange-model.ts';
 import { COLOR_LABEL, NOTE_SIZES, NOTE_LABEL, SIZE_LABEL, STICKY_COLORS } from '../model/note-model.ts';
+import { yieldCorner } from './corner-yield.ts';
 
 export type NotesBarActions = {
   edit: () => void;
@@ -108,6 +109,7 @@ export const mountNotesBar = (host: HTMLElement, surfaceSize: () => { width: num
     bar.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
     bar.dataset.side = spot.side;
     row.mark();
+    yieldCorner(bar);
   };
 
   return {
@@ -115,6 +117,7 @@ export const mountNotesBar = (host: HTMLElement, surfaceSize: () => { width: num
     hide: () => {
       current = null;
       bar.hidden = true;
+      yieldCorner(bar);
     },
     dispose: () => bar.remove(),
   };

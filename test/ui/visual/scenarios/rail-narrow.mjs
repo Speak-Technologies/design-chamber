@@ -95,16 +95,16 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     if ((await box(p, '.dc-arrange-bar:not(.dc-notes-bar)')) === null) await p.drag(board.x + board.w / 2, board.y + board.h / 2, board.x + board.w / 2 + 16, board.y + board.h / 2 + 16);
     await p.settle(600);
     const at = () =>
-      p.guest('const bar = doc.querySelector(".dc-arrange-bar:not(.dc-notes-bar)"); if (!bar || bar.hidden) return null; const row = bar.querySelector(".dc-scroll-row") ?? bar; const all = [...bar.querySelectorAll("button")].filter((b) => !b.hidden); const last = all.at(-1); const b = bar.getBoundingClientRect(); const stage = doc.querySelector(".dc-stage").getBoundingClientRect(); const l = last.getBoundingClientRect(); const hit = doc.elementFromPoint(l.left + l.width / 2, l.top + l.height / 2); return { over: row.scrollWidth - row.clientWidth, inside: b.left >= stage.left && b.right <= stage.right, spill: getComputedStyle(row).overflowX === "visible" && l.right > b.right, start: row.dataset.moreStart, end: row.dataset.moreEnd, mask: getComputedStyle(row).maskImage, last: !!hit && last.contains(hit) }');
+      p.guest('const bar = doc.querySelector(".dc-arrange-bar:not(.dc-notes-bar)"); if (!bar || bar.hidden) return null; const row = bar.querySelector(".dc-scroll-row") ?? bar; const all = [...row.querySelectorAll("button")].filter((b) => !b.hidden); const last = all.at(-1); const b = bar.getBoundingClientRect(); const stage = doc.querySelector(".dc-stage").getBoundingClientRect(); const l = last.getBoundingClientRect(); const hit = doc.elementFromPoint(l.left + l.width / 2, l.top + l.height / 2); return { over: row.scrollWidth - row.clientWidth, inside: b.left >= stage.left && b.right <= stage.right, spill: getComputedStyle(row).overflowX === "visible" && l.right > b.right, start: row.dataset.moreStart, end: row.dataset.moreEnd, mask: getComputedStyle(row).maskImage, last: !!hit && last.contains(hit), arrow: [...bar.querySelectorAll(".dc-scroll-more[data-end=end]")].some((n) => n.getClientRects().length > 0) }');
     const first = await at();
     check(first !== null && first.inside && !first.spill, `${tag}: the bar stays on the wall with nothing spilling out (${q(first)})`);
-    check(!!first && first.over > 0 && first.end === 'true' && first.mask !== 'none', `${tag}: more past its edge fades`);
+    check(!!first && first.over > 0 && first.end === 'true' && first.mask !== 'none' && first.arrow, `${tag}: more past its edge fades, with an arrow at the cut`);
     await p.shot(`rail-narrow-${tag}-1`);
     const bar = await box(p, '.dc-arrange-bar:not(.dc-notes-bar)');
     if (bar) await p.wheel(bar.x + bar.w / 2, bar.y + bar.h / 2, 0, 600);
     await p.settle(400);
     const after = await at();
-    check(!!after && after.last && after.start === 'true' && after.end === 'false', `${tag}: a wheel reaches the last button (${q(after)})`);
+    check(!!after && after.last && after.start === 'true' && after.end === 'false' && !after.arrow, `${tag}: a wheel reaches the last button (${q(after)})`);
     await p.shot(`rail-narrow-${tag}-2`);
   });
 
@@ -113,6 +113,8 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     await variant(`narrow-fit-${height}`, { width: 316, height }, async (p) => {
       const tag = `narrow-fit-${height}`;
       await openDesign(p, 16);
+      // The one-time tip takes its own line a moment after opening: Fit is judged with it in place.
+      await p.settle(1600);
       await p.click('.dc-design .oc-sdk-btn', { text: 'Fit' });
       await p.settle(900);
       const seen = await p.guest('const s = doc.querySelector(".dc-stage").getBoundingClientRect(); const all = [...doc.querySelectorAll(".dc-board[data-board]")]; return { boards: all.length, inside: all.filter((n) => { const r = n.getBoundingClientRect(); return r.top >= s.top - 1 && r.bottom <= s.bottom + 1 && r.left >= s.left - 1 && r.right <= s.right + 1; }).length }');
@@ -140,7 +142,7 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     await p.settle(500);
     const most = await height();
     const left = Math.round((await box(p, column)).h);
-    check(Math.abs(most - (room - 96)) <= 3 && left >= 93, `${tag}: dragged to the top it leaves a strip above (${most} of ${room}, ${left} left)`);
+    check(Math.abs(room - most - left) <= 3 && left >= 93 && left <= 200, `${tag}: dragged to the top it leaves only what is above its rows and buttons (${most} of ${room}, ${left} left)`);
     await p.shot(`rail-narrow-${tag}`);
   };
   await variant('drag-canvas', { width: 480, height: 780 }, async (p) => {
@@ -159,4 +161,42 @@ export const run = async ({ openPage, check, checkSoon, listReady, thumbsReady, 
     await openColours(p);
     await drag(p, 'drag-system', '.dc-syspg-body', '.dc-syspg-stage');
   });
+
+  // A drawer lowered in a short window keeps its share of the room, so it grows back with the window.
+  await variant('grow-back', { width: 480, height: 620 }, async (p) => {
+    const tag = 'grow-back';
+    await openDesign(p);
+    await p.click('.dc-comments-chip');
+    await p.settle(900);
+    const share = () => p.guest('const main = doc.querySelector(".dc-design-main"); return { drawer: main.dataset.drawer, share: main.querySelector(".dc-dock").getBoundingClientRect().height / main.clientHeight }');
+    if ((await share()).drawer === 'full') await p.click('.dc-design-main .dc-drawer-toggle');
+    await p.settle(500);
+    await p.key('ArrowDown', { focus: '.dc-design-main .dc-drawer-grip' });
+    await p.settle(500);
+    const low = await share();
+    await p.host("document.getElementById('g').style.height = '912px'");
+    await p.settle(900);
+    const tall = await share();
+    check(low.drawer === 'part' && tall.drawer === 'part' && Math.abs(tall.share - low.share) <= 0.02, `${tag}: it grows with the window (${q(low)} then ${q(tall)})`);
+  });
+
+  // 40 screens: the rail leaves as many boards blank as the full page does (one budget of loaded boards).
+  const blank = {};
+  for (const [surface, width, height] of [['panel', 316, 912], ['page', 1400, 912]]) {
+    await variant(`boards-${surface}`, { surface, width, height }, async (p) => {
+      if (surface === 'panel') await openDesign(p, 40);
+      else {
+        await p.waitFor(`return !!doc.querySelector('.dc-card[data-slug="${SLUG}"]')`, 'the card');
+        await p.click(`.dc-card[data-slug="${SLUG}"] .dc-card-main`);
+        await wallReady(p, 2);
+        await p.guest(`win.__dcFake.padScreens(${q(SLUG)}, 40); return true`);
+        await p.settle(900);
+      }
+      await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+      await p.settle(2500);
+      blank[surface] = await p.guest('const all = [...doc.querySelectorAll(".dc-board[data-board]")]; const off = all.filter((n) => n.querySelector(".dc-placeholder")?.dataset.state === "idle").length; return { boards: all.length, loaded: all.length - off }');
+      await p.shot(`rail-narrow-boards-${surface}`);
+    });
+  }
+  if (blank.panel && blank.page) check(blank.panel.loaded === blank.page.loaded, `the rail loads as many boards as the page (${q(blank)})`);
 };

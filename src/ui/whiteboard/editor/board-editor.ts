@@ -1099,7 +1099,9 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       },
     });
     dock.hidden = compact && !fullRail;
-    if (fullRail) undock = mountDrawerDock({ sheet, main, wallCol: stage, dock, size: drawerSize, onResize: () => undefined });
+    // The board's tools float over it: what they need is their rows, not anything the stage lays out.
+    const middle = chrome.el.querySelector('.dc-wb-middle');
+    if (fullRail && middle) undock = mountDrawerDock({ sheet, main, wallCol: stage, dock, size: drawerSize, rows: { column: chrome.el, stretch: middle } });
     return sheet;
   };
 

@@ -30,10 +30,12 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
   // A rail under 400 px: the button first, and a small map when it is opened (`minimapPlan`, as the canvas's).
   const narrowNow = (): boolean =>
     host.layout === 'rail' && minimapPlan({ form: currentDevice().form, surface: 'panel', width: doc.documentElement.clientWidth }).startsClosed;
+  // With a drawer docked under the board the map starts as its button, whatever the width: the board is short.
+  const docked = (): boolean => host.stage.closest('[data-drawer]') !== null;
   let narrow = narrowNow();
   let wanted = defaults.on;
   let visit: boolean | null = null;
-  let on = mapShown({ startsClosed: narrow, wanted, visit });
+  let on = mapShown({ startsClosed: narrow || docked(), wanted, visit });
   let content: Box | null = null;
   let drawnPage: unknown = null;
   let drawnSelection = '';
@@ -297,7 +299,7 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
 
   // ---- on and off ----
   const apply = (): void => {
-    const next = mapShown({ startsClosed: narrow, wanted, visit });
+    const next = mapShown({ startsClosed: narrow || docked(), wanted, visit });
     if (next === on) return;
     on = next;
     paintToggle();

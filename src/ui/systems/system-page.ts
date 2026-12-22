@@ -581,11 +581,6 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     (drawer?.sheet.body ?? panelScroll).querySelector<HTMLElement>('[aria-current="true"][data-entry]')?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** A short rail's drawer has a CSS minimum (rail.css): the grip reports, and steps from, the height on screen. */
-  const matchGrip = (): void => {
-    if (dock.style.height !== '') dock.querySelector('.dc-drawer-grip')?.setAttribute('aria-valuenow', String(dock.offsetHeight));
-  };
-
   /** The rail's section, in the drawer docked under the board. It is opened empty; `paintPanel` fills it. */
   function openDrawer(): void {
     if (drawer !== null || load !== 'ready') return;
@@ -607,7 +602,7 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
         if (at === null || at === document.body || sheet.el.contains(at)) panelScroll.querySelector<HTMLElement>(`[data-focus-key="row:${section}"]`)?.focus();
       },
     });
-    drawer = { sheet, stop: mountDrawerDock({ sheet, main: body, wallCol: stage, dock, size: drawerSize, onResize: matchGrip }) };
+    drawer = { sheet, stop: mountDrawerDock({ sheet, main: body, wallCol: stage, dock, size: drawerSize }) };
   }
 
   // ------------------------------------------------------------ editing

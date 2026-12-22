@@ -34,7 +34,7 @@ on show move nothing either.
 
 **The selection toolbar** floats just above the selection (below it when there's no room, beside it when the selection fills the view), never over it, and
 steps out of the way while boards move. On a narrow rail it scrolls sideways (a mouse wheel over it works too), and the
-edge with more past it fades. It says how many boards are picked and offers:
+edge with more past it fades and gets an arrow button. It says how many boards are picked and offers:
 - **Align**: left, centre or right edges, top, middle or bottom edges, and Spread out across or down (three or more);
 - **Group** / **Ungroup** (Ctrl+G or ⌘+G): grouped boards move together and their labels carry the group's tag;
 - **Lock** / **Unlock** (Ctrl+Shift+L or ⌘+Shift+L): a locked board shows a lock on its label and can't be dragged,

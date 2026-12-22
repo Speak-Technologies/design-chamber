@@ -149,8 +149,28 @@
 .dc-arrange-bar[hidden] {
   display: none;
 }
-/* A row of controls wider than its room scrolls, and the edge with more past it fades (components/scroll-row.ts). */
+/* A row of controls wider than its room scrolls; the edge with more past it fades and has an arrow (components/scroll-row.ts). */
+.dc-scroll {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.dc-scroll > .dc-scroll-more {
+  display: none;
+  flex: none;
+}
+.dc-scroll-more[data-end='start'] svg {
+  transform: rotate(90deg);
+}
+.dc-scroll-more[data-end='end'] svg {
+  transform: rotate(-90deg);
+}
+.dc-scroll:has(> .dc-scroll-row[data-more-start='true']) > [data-end='start'],
+.dc-scroll:has(> .dc-scroll-row[data-more-end='true']) > [data-end='end'] {
+  display: inline-flex;
+}
 .dc-scroll-row {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: calc(var(--dc-s1) / 2);

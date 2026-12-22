@@ -123,6 +123,39 @@
   min-height: 0;
   pointer-events: auto;
 }
+/* What floats over the view above a docked drawer keeps a strip of its own: the stretching row's minimum is that strip, and
+   the drawer never takes it (drawer-dock.ts reads it). One button high, the Map beside Ask rather than over it. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-s6) + var(--dc-s4));
+}
+[data-dc-pointer='coarse'] .dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-touch) + var(--dc-s4));
+}
+.dc-design[data-docks] .dc-design-main[data-drawer] .dc-minimap[data-hidden='true'] {
+  right: calc(var(--dc-s6) * 3);
+  bottom: var(--dc-s3);
+}
+/* A map the user opened sits above Ask; a card, a composer or Find needs room to be read. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-minimap[data-hidden='false']:not([hidden])) {
+  min-height: calc(var(--dc-s6) * 5 + var(--dc-s4));
+}
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
+  min-height: calc(var(--dc-s6) * 7);
+}
+/* A design system's board has Comment at its top and Ask at its bottom. */
+.dc-syspg[data-docks] .dc-syspg-body[data-drawer]:not([data-tight]) .dc-syspg-stage > :is(.dc-sys-board, .dc-sysscr) {
+  min-height: calc(var(--dc-s6) * 3);
+}
+[data-dc-pointer='coarse'] .dc-syspg[data-docks] .dc-syspg-body[data-drawer]:not([data-tight]) .dc-syspg-stage > :is(.dc-sys-board, .dc-sysscr) {
+  min-height: calc(var(--dc-touch) * 2 + var(--dc-s5));
+}
+.dc-app [data-tight] :is(.dc-ask-corner, .dc-minimap, .dc-bc-tools) {
+  display: none;
+}
+/* The whiteboard's open map hangs above its zoom: the space between the rows holds it. */
+.dc-wb-frame[data-docks] .dc-wb-frame-main[data-drawer] .dc-wb-chrome:has(.dc-wb-minimap:not([hidden])) .dc-wb-middle {
+  min-height: calc(6rem + var(--dc-s2));
+}
 /* Squeezed under a field in use, the drawer is clipped rather than painting its bar over the field. */
 .dc-app [data-typing] > .dc-dock {
   overflow: hidden;
@@ -278,15 +311,7 @@
   padding: 0;
 }
 
-/* ---- short rails: the fields and the section list keep their room ---- */
-/* The drawer never gets so short that its title, Save bar or review leave no field to edit; the board gives way. */
-.dc-syspg[data-docks][data-drawer-open] .dc-dock {
-  min-height: min(100%, 19rem);
-}
-/* But not over a field being typed in above it (the message box, with a tablet's keyboard up). */
-.dc-syspg[data-docks][data-drawer-open] .dc-syspg-body[data-typing] .dc-dock {
-  min-height: 0;
-}
+/* ---- short rails: the section list keeps its room ---- */
 .dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
   overflow: hidden;
 }

@@ -92,31 +92,48 @@ test('row 16: drawers dock under the wall in the rail of a computer or tablet on
   assert.equal(railDocksDrawers('desktop', 'page'), false);
 });
 
-test('row 16: a docked drawer is half height, full on a short rail, and dragging stays in bounds', () => {
-  assert.equal(drawerHeight({ wanted: null, room: 800 }), 400);
-  // Half too small for a list: what a list needs, or all of it when that leaves no strip of wall.
-  assert.equal(drawerHeight({ wanted: null, room: 600 }), 340);
-  assert.equal(drawerHeight({ wanted: null, room: 420 }), 420);
-  assert.equal(drawerHeight({ wanted: null, room: 306 }), 306);
-  assert.equal(drawerHeight({ wanted: 'full', room: 600 }), 600);
-  assert.equal(drawerHeight({ wanted: null, room: 300 }), 300);
-  assert.equal(drawerHeight({ wanted: 420, room: 600 }), 420);
-  assert.equal(drawerHeight({ wanted: 40, room: 600 }), 160);
-  assert.equal(drawerHeight({ wanted: 590, room: 600 }), 504);
+test('row 16: a docked drawer is half height, full where a usable one does not fit, and dragging stays in bounds', () => {
+  assert.equal(drawerHeight({ share: null, room: 800 }), 400);
+  // Half too small for a list: what a list needs, or what is left, or all of it when too little is left.
+  assert.equal(drawerHeight({ share: null, room: 600 }), 340);
+  assert.equal(drawerHeight({ share: null, room: 420 }), 324);
+  assert.equal(drawerHeight({ share: null, room: 390 }), 390);
+  assert.equal(drawerHeight({ share: null, room: 300 }), 300);
+  assert.equal(drawerHeight({ share: 'full', room: 600 }), 600);
+  // A height the user chose is a share of the room.
+  assert.equal(drawerHeight({ share: 0.7, room: 600 }), 420);
+  assert.equal(drawerHeight({ share: 0.05, room: 600 }), 160);
+  assert.equal(drawerHeight({ share: 0.99, room: 600 }), 504);
+});
+
+test('row 16: the drawer leaves what is above it its rows and floating buttons', () => {
+  assert.equal(drawerHeight({ share: null, room: 500, need: 170 }), 330);
+  assert.equal(drawerHeight({ share: null, room: 500, need: 230 }), 500);
+  assert.equal(drawerHeight({ share: 0.9, room: 600, need: 250 }), 350);
+  // Nothing as low as a drawer fits under them: it takes the whole height.
+  assert.equal(drawerHeight({ share: 0.5, room: 300, need: 200 }), 300);
+});
+
+test('row 16: a drawer lowered in a short room grows back with it', () => {
+  const share = drawerHeight({ share: 0.3, room: 600 }) / 600;
+  assert.equal(drawerHeight({ share, room: 900 }), 270);
 });
 
 test('row 16: a resize never takes a docked drawer over a field being typed in', () => {
   // A tablet's keyboard leaves the rail short: with no field in use the drawer is full, with one it stays part.
-  assert.equal(drawerHeight({ wanted: null, room: 270 }), 270);
-  assert.equal(drawerHeight({ wanted: null, room: 270, typing: true }), 135);
-  // A very small room, where the 160 px minimum reaches all of it, and a drawer that had been at full height.
-  assert.equal(drawerHeight({ wanted: 300, room: 150 }), 160);
-  assert.equal(drawerHeight({ wanted: 300, room: 150, typing: true }), 54);
-  assert.equal(drawerHeight({ wanted: 'full', room: 270, typing: true }), 135);
-  assert.equal(drawerHeight({ wanted: null, room: 60, typing: true }), 0);
+  assert.equal(drawerHeight({ share: null, room: 270 }), 270);
+  assert.equal(drawerHeight({ share: null, room: 270, held: true }), 174);
+  assert.equal(drawerHeight({ share: null, room: 600, need: 320, held: true }), 280);
+  // Beside an open message box a smaller drawer beats covering it, down to the lowest there is.
+  assert.equal(drawerHeight({ share: null, room: 500, need: 320, beside: true }), 180);
+  assert.equal(drawerHeight({ share: null, room: 500, need: 360, beside: true }), 500);
+  // A very small room, and a drawer that had been at full height.
+  assert.equal(drawerHeight({ share: 0.5, room: 150, held: true }), 54);
+  assert.equal(drawerHeight({ share: 'full', room: 270, held: true }), 174);
+  assert.equal(drawerHeight({ share: null, room: 60, held: true }), 0);
   // The dock asks for it on a resize only: the user's own press or drag still goes all the way.
   const dock = source('components/drawer-dock.ts');
-  assert.match(dock, /typing: field !== null/);
+  assert.match(dock, /const inUse = field !== null \|\|/);
   assert.match(dock, /const field = asked \? null : fieldInUse\(\);/);
 });
 
