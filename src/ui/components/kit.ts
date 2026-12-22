@@ -414,9 +414,15 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   close.addEventListener('click', dismiss);
   const head = panel.querySelector<HTMLElement>('.dc-sheet-head');
   if (head) {
+    // A quick flick is easy to make by accident, and what a dialog holds is lost when it closes.
+    let touched = false;
+    const touch = (): void => void (touched = true);
+    body.addEventListener('input', touch);
+    body.addEventListener('change', touch);
     swipeToClose(head, panel, {
       // Only the sheets that sit on the bottom edge: a caller marks its phone dialog `data-compact` after opening.
-      enabled: () => options.variant === 'bottom' || (options.variant === 'dialog' && el.dataset.compact === 'true'),
+      // A dialog stops being one of them once something in it has been edited.
+      enabled: () => options.variant === 'bottom' || (options.variant === 'dialog' && el.dataset.compact === 'true' && !touched),
       close: () => {
         swiped = true;
         dismiss();

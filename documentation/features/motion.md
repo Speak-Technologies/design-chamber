@@ -16,6 +16,8 @@ controls. Designs, their frames, the canvas and whiteboard drawing are not touch
 - While a menu or box is open, its button has a soft ring in the accent colour.
 - On a touch screen, a bottom sheet can also be closed by dragging its heading down. A short drag springs back. The
   Close button and Escape work as before.
+- A small dialog can be dragged away only until something in it is typed or changed, so a stray flick cannot throw
+  away what was written. Close, Cancel and Escape still close it.
 - With reduced motion turned on in the system, nothing moves.
 - Some things close at once on purpose: a comment card when the canvas is about to move, a menu when the window is
   resized, and docked comment cards.
