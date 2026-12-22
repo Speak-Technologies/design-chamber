@@ -398,7 +398,10 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
   };
   openPages.add(api);
   const mounted = mount ?? (surface === 'status' || surface === 'block' ? '#root' : '.dc-app');
-  await api.waitFor(`return !!doc.querySelector(${JSON.stringify(mounted)})`, 'the app to mount');
+  // A status or block frame's `#root` is in its HTML before its script has run: wait for the fake the script installs
+  // too, or a scenario's first `host` call can fail without a word.
+  const scripted = mount === null && (surface === 'status' || surface === 'block') ? '!!win.__dcFake && ' : '';
+  await api.waitFor(`return ${scripted}!!doc.querySelector(${JSON.stringify(mounted)})`, 'the app to mount');
   return api;
 };
 
