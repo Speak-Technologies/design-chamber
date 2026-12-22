@@ -379,6 +379,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onContextMenu: (at) => {
       if (live() && presenting === null) boardMenu(at);
     },
+    // Fit from the zoom control or the keys keeps what it shows clear of the floating bars.
+    clearance: () => (presenting === null ? clearOfBars() : { top: 0, bottom: 0 }),
     onSelectionChange: () => {
       if (!live()) return;
       // Nothing is selected on a board being presented: a long press picks the item under the finger before it is asked.

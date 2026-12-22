@@ -535,15 +535,18 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       }
     }
     activeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const selected = selectedItems();
-    const hover = hoverId !== null && !selectTool.busy() ? (table.byId.get(hoverId) ?? null) : null;
+    // A mind map with one of its branch topics picked shows that topic's ring, not a box round the whole map.
+    const picked = selectedItems();
+    const branchMap = picked.length === 1 && element.dataset.mapBranch === picked[0]?.id;
+    const selected = branchMap ? [] : picked;
+    const hover = hoverId !== null && !selectTool.busy() && !(branchMap && hoverId === element.dataset.mapBranch) ? (table.byId.get(hoverId) ?? null) : null;
     drawOverlay(
       activeCtx,
       camera,
       {
         hover,
         selected,
-        frame: overlayFrame(preview),
+        frame: branchMap ? null : overlayFrame(preview),
         showHandles: !readOnly && preview.handles && tool === 'select' && !selected.some((i) => i.locked),
         hoverHandle,
         activeHandle: preview.activeHandle,
@@ -962,7 +965,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   // ---- keys ----
-  const doFit = (what: 'page' | 'all' | 'selection', clear = { top: 0, bottom: 0 }): void => {
+  const doFit = (what: 'page' | 'all' | 'selection', clear = options.clearance?.() ?? { top: 0, bottom: 0 }): void => {
     if (!sized()) {
       fitWaiting = what;
       return;

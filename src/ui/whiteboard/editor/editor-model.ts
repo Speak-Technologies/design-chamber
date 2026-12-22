@@ -372,13 +372,13 @@ export const madeOnly = (ops: readonly BoardOp[], id: BoardId): boolean => {
 
 /**
  * The same for a topic made with Tab or Enter: the newest step added topic `id` to `map` and nothing else, bar opening
- * the folded topic it went under (`addChild` does that in the same step).
+ * the folded topic it went under (`addChild` does that in the same step) and writing down branch colours.
  */
 export const madeTopicOnly = (ops: readonly BoardOp[], map: BoardId, id: BoardId): boolean => {
   const adds = ops.filter((op) => op.op === 'topic-add');
   const [add] = adds;
   if (adds.length !== 1 || add === undefined || add.op !== 'topic-add' || add.map !== map || add.topic.id !== id) return false;
-  return ops.every((op) => op === add || (op.op === 'topic-set' && op.map === map && Object.keys(op.props).length === 1 && op.props.collapsed === null));
+  return ops.every((op) => op === add || (op.op === 'topic-set' && op.map === map && Object.keys(op.props).length === 1 && (op.props.collapsed === null || typeof op.props.color === 'string')));
 };
 
 /** Put all back: how many went back, and how many still wait (their failure is said on its own). */

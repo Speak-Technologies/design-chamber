@@ -425,6 +425,7 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     renderMirror(s);
     refreshBox(s);
     fit(s);
+    updateBar(s);
     place(s);
     // The field grew with what was typed (a topic grows to the right): keep all of it in the clear.
     if (s.revealed !== `${Math.max(s.edit.box.w, s.measured.w)},${Math.max(s.edit.box.h, s.measured.h)}`) revealField(s);
@@ -549,6 +550,13 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
   const updateBar = (s: Session): void => {
     if (s.bar === null) return;
     for (const b of barButtons) b.el.setAttribute('aria-pressed', String(b.pressed(s)));
+    // On a mind map topic the bar would sit over the topics around it: with a mouse it shows only while words are
+    // selected or the link field is open. On a touch screen it is docked on the keyboard and covers none.
+    if (s.edit.kind !== 'topic' || win.matchMedia('(pointer: coarse)').matches) return;
+    const idle = s.input.selectionStart === s.input.selectionEnd && s.linkField === null;
+    if (s.bar.hidden === idle) return;
+    s.bar.hidden = idle;
+    if (!idle) place(s, true);
   };
 
   /** The link field: a web address for the selected text (or the link under the caret), Apply or Remove. */
