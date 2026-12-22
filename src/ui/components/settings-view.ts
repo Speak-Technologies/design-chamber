@@ -1,8 +1,8 @@
 // Settings (rail R3 and page P5): the designs folder, folders you used before, your agent (what is built in,
 // the note in every chat, an older skill copy, and the guide and AGENTS.md lines for agents outside OpenChamber), the browser that makes thumbnails, and the
-// opencode.json tip. Same content in the rail sheet and the page sheet.
+// opencode.json tip, and whether to watch the agent build. Same content in the rail sheet and the page sheet.
 
-import { mountBadge, mountSelect } from '@openchamber/sdk/ui';
+import { mountBadge, mountSelect, mountSwitch } from '@openchamber/sdk/ui';
 
 import { buildAgentsSnippet } from '../../shared/agent/guide.ts';
 import type { SettingsResponse } from '../../shared/api.ts';
@@ -44,6 +44,7 @@ import { textField } from './fields.ts';
 import { banner, btn, loadingRow } from './kit.ts';
 import { systems as systemsStore, type SystemsState } from './systems-store.ts';
 import { foldDetails } from './motion.ts';
+import { watchPrefs } from './watch-bar.ts';
 
 /** `typing`: a path has been typed and not yet applied, so closing the sheet would drop it. */
 export type SettingsHandle = { typing: () => boolean; dispose: () => void };
@@ -120,6 +121,19 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
   let systemBusy = false;
   /** The select that had focus when a change was saved (its row is rebuilt by the repaint). */
   let systemFocus: string | null = null;
+
+  // Watching the agent build: kept on this computer, not by the service, so it is drawn once and only its switch changes.
+  const watch = watchPrefs();
+  const watchHost = h('div', { class: 'dc-field', 'data-watch-setting': '' });
+  const watchSwitch = mountSwitch(watchHost, {
+    label: 'Watch the agent build',
+    description: 'A pointer marked Agent goes to each new thing as it appears. When this is off, new work just appears.',
+    checked: watch.get().on,
+    onChange: (on) => watch.set({ on }),
+  });
+  scope.add(watch.subscribe((prefs) => watchSwitch.update({ checked: prefs.on })));
+  void watch.load();
+  const watching = section('While the agent works', 'New work can play step by step after each save.', watchHost);
 
   // Field state survives repaints (a settings refresh must not wipe what is being typed).
   let rootDraft: string | null = null;
@@ -463,7 +477,7 @@ export const mountSettings = (container: HTMLElement): SettingsHandle => {
       h('div', { class: 'dc-row-actions' }, copy.el),
     );
 
-    append(body, folder, systemsSection, previous, agents, browser, permissions, h('p', { class: 'dc-settings-foot' }, footText()));
+    append(body, folder, systemsSection, previous, watching, agents, browser, permissions, h('p', { class: 'dc-settings-foot' }, footText()));
 
     if (systemFocus !== null) {
       body.querySelector<HTMLElement>(`[data-system-select="${CSS.escape(systemFocus)}"] button`)?.focus();
