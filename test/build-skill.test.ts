@@ -204,7 +204,11 @@ const syntheticRules = async (t: TestContext, change: Record<string, string | nu
     'CHOOSER.md': SYNTHETIC_CHOOSER,
     'reference/choose.md': PLAIN_DOC('choose'),
     'reference/recipes-make.md': PLAIN_DOC('recipes-make'),
+    'reference/recipes-app.md': PLAIN_DOC('recipes-app'),
+    'reference/recipes-social.md': PLAIN_DOC('recipes-social'),
     'reference/recipes-plan.md': PLAIN_DOC('recipes-plan'),
+    'reference/recipes-flows.md': PLAIN_DOC('recipes-flows'),
+    'reference/motion.md': PLAIN_DOC('motion'),
     'reference/page.md': typeDoc('Page'),
     'reference/canvas.md': typeDoc('Canvas'),
     'reference/system.md': typeDoc('Design system'),
@@ -314,21 +318,21 @@ describe('the build refuses, with one sentence and nothing written (playbook B.5
     ['a missing chooser', { 'CHOOSER.md': null }, /^build: rules\/CHOOSER\.md is missing\.$/],
     ['a missing reference doc', { 'reference/see.md': null }, /^build: rules\/reference\/see\.md is missing; the skill points at it\.$/],
     ['a reference doc name off the pattern', { 'reference/Extra.md': 'x' }, /^build: rules\/reference\/Extra\.md is not a reference doc name \(lower-case letters, digits and dashes, ending \.md\)\.$/],
-    ['a doc that names a doc that does not exist', { 'reference/choose.md': '# choose\n\nRead reference/motion.md.\n' }, /^build: the design-chamber skill's reference\/choose\.md names reference\/motion\.md, which was not built\.$/],
-    ['a chooser that names a doc of a type that does not ship', { 'CHOOSER.md': `${SYNTHETIC_CHOOSER}- Motion. Read reference/motion.md.\n` }, /^build: the design-chamber skill's SKILL\.md names reference\/motion\.md, which was not built\.$/],
+    ['a doc that names a doc that does not exist', { 'reference/choose.md': '# choose\n\nRead reference/video.md.\n' }, /^build: the design-chamber skill's reference\/choose\.md names reference\/video\.md, which was not built\.$/],
+    ['a chooser that names a doc of a type that does not ship', { 'CHOOSER.md': `${SYNTHETIC_CHOOSER}- Video. Read reference/video.md.\n` }, /^build: the design-chamber skill's SKILL\.md names reference\/video\.md, which was not built\.$/],
     [
-      'the reference docs together over 90 000',
+      'the reference docs together over 130 000',
       Object.fromEntries([
-        ...['choose', 'recipes-make', 'recipes-plan', 'see'].map((name) => [`reference/${name}.md`, `# ${name}\n\n${'a'.repeat(SKILL_REFERENCE_DOC_MAX - 100)}\n`]),
+        ...['choose', 'recipes-make', 'recipes-app', 'recipes-social', 'recipes-plan', 'recipes-flows', 'motion', 'see'].map((name) => [`reference/${name}.md`, `# ${name}\n\n${'a'.repeat(SKILL_REFERENCE_DOC_MAX - 100)}\n`]),
         ...['page', 'canvas', 'system', 'whiteboard', 'data'].map((name) => [`reference/${name}.md`, typeDoc(name, `${'a'.repeat(10_500)}\n`)]),
       ]),
-      /^build: the design-chamber skill's reference docs are \d+ characters together; the cap is 90000\.$/,
+      /^build: the design-chamber skill's reference docs are \d+ characters together; the cap is 130000\.$/,
     ],
   ];
 
   for (const [label, change, sentence] of cases) {
     test(label, async (t) => {
-      assert.equal(SKILL_REFERENCE_TOTAL_MAX, 90_000);
+      assert.equal(SKILL_REFERENCE_TOTAL_MAX, 130_000);
       const packageRoot = await syntheticRules(t, change);
       const distDir = await distWith(t, []);
       // Everything shipped is the largest build, so a size or total cap that bites bites here.

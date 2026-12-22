@@ -72,15 +72,18 @@ const projectStep = (project: ProjectRules, followsProject: boolean): string => 
 
 const DEFAULT_VIEWPORTS = `${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}`;
 
+/** A piece with a fixed place takes that place's size, not a browser's. */
+const PLACED_SIZE = 'A post, story, ad, deck or print piece takes its size from where it will be used, so ask that and leave these screen sizes out.';
+
 const viewportStep = (context: AgentContext, mode: ChipMode): string => {
   if (mode === 'continue') {
     return `Viewports: this design shows ${context.viewports.map(formatViewport).join(', ')}. Change them only if the user asks, and keep design.json "viewports" in step with what you build.`;
   }
   const suggested = context.project.viewports;
   if (suggested.length > 0) {
-    return `Viewports: settle them before designing. The project's breakpoints (${breakpointList(context.project)}) suggest ${suggested.map(formatViewport).join(', ')}; use them unless the brief says otherwise, and ask if unsure. With no clear answer, use ${DEFAULT_VIEWPORTS}.`;
+    return `Viewports: settle them before designing. The project's breakpoints (${breakpointList(context.project)}) suggest ${suggested.map(formatViewport).join(', ')}; use them unless the brief says otherwise, and ask if unsure. With no clear answer, use ${DEFAULT_VIEWPORTS}. ${PLACED_SIZE}`;
   }
-  return `Viewports: settle them before designing. The project gave no breakpoints, so ask which to show unless the brief makes it obvious, and recommend ${DEFAULT_VIEWPORTS}.`;
+  return `Viewports: settle them before designing. The project gave no breakpoints, so ask which to show unless the brief makes it obvious, and recommend ${DEFAULT_VIEWPORTS}. ${PLACED_SIZE}`;
 };
 
 /** Where designs live: the agent that made one long file in the wrong place never saw this. */

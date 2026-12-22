@@ -53,7 +53,9 @@ Design Chamber writes `.chamber/`, `.versions/`, `.thumb.png`, `handoff/` and `.
 - One responsive file. Use breakpoints inside it; never make a copy per device.
 - The user sees the page at each size in the list and also at Full width, which fills their window. Make it hold from 320 up to about 1,600 px wide.
 - A very tall page of board-like sections is a canvas with one screen per board.
-- Print and email use their own viewport: A4 794×1123, A3 1123×1587, Letter 816×1056, Email 600×900. A fixed-size page is one screen tall, with no scroll, and text kept 38px in from the edge.
+- Print and email use their own viewport: A4 794×1123, A3 1123×1587, Letter 816×1056, Email 600×900. A fixed-size page is one screen tall, with no scroll, and text kept 38px in from the edge. A document of several pages is a canvas with one screen per page.
+- The PDF of a page is a picture of it: its text can't be selected. Say so for a CV or a contract.
+- When something moves, read `reference/motion.md`. The page is pictured about 0.4 s after it loads, so it must look right by then.
 
 ## What the user owns
 

@@ -29,6 +29,7 @@ const GUIDE_PATH = path.join(REPO_RULES, 'reference', 'whiteboard.md');
 const EXAMPLE = path.join(REPO_RULES, 'examples', 'whiteboard-mindmap');
 
 const guide = (await readFile(GUIDE_PATH, 'utf8')).replace(/\r\n?/g, '\n');
+const flows = (await readFile(path.join(REPO_RULES, 'reference', 'recipes-flows.md'), 'utf8')).replace(/\r\n?/g, '\n');
 const input = await realSkillInput();
 
 /** The text of every ```json fence in `text`, in order. */
@@ -102,7 +103,7 @@ describe('reference/whiteboard.md: the blocks it shows are real boards', () => {
   test('the Types bullet names exactly the item types the guide teaches, each one in schema.ts', () => {
     const bullet = /^- Types: (.+(?:\n {2}.+)*)/m.exec(guide)?.[1] ?? '';
     const named = [...bullet.matchAll(/`([a-z]+)`(?: \(| and |\n)/g)].map((match) => match[1] ?? '');
-    assert.deepEqual(named, ['sticky', 'text', 'shape', 'section', 'connector', 'mindmap', 'image', 'video', 'table', 'linkcard', 'illustration']);
+    assert.deepEqual(named, ['sticky', 'text', 'shape', 'section', 'connector', 'mindmap', 'image', 'video', 'table']);
     for (const name of named) assert.ok((BOARD_ITEM_TYPES as readonly string[]).includes(name), name);
   });
 
@@ -112,20 +113,58 @@ describe('reference/whiteboard.md: the blocks it shows are real boards', () => {
   });
 });
 
-describe('reference/whiteboard.md: the Mermaid flow it shows imports', () => {
-  test('one decision with three labelled outcomes, a retry loop and an error path, and the command that adds it', () => {
-    const block = /^```mermaid\n([\s\S]*?)\n```$/m.exec(guide)?.[1] ?? '';
-    const board: BoardFile = { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'Page 1', items: [] }] };
-    const result = importText(block, { board, page: 'pg_main' });
-    assert.ok(result.ok, result.ok ? '' : result.message);
-    if (!result.ok) return;
-    const items = applyOps(board, result.ops).board.pages[0]?.items as Loose[];
-    const text = new Map(items.map((item) => [item.id, String(item.text)]));
-    const links = items.filter((item) => item.type === 'connector').map((item) => `${text.get(String((item.from as Loose).item))} ${String(item.label ?? '')} ${text.get(String((item.to as Loose).item))}`);
-    for (const link of ['Payment result approved Create shipment', 'Payment result declined Email the customer', 'Payment result gateway error Wait, then retry', 'Tries left? yes Payment result', 'Tries left? no Page the on-call engineer']) {
-      assert.ok(links.includes(link), link);
+describe('reference/recipes-flows.md: the Mermaid it shows imports', () => {
+  /** The links of the board the blocks make when they are imported one after the other, as "from label to", and the shapes nothing leaves. */
+  const imported = (blocks: readonly string[]): { links: string[]; ends: string[]; sections: number } => {
+    let board: BoardFile = { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'Page 1', items: [] }] };
+    for (const block of blocks) {
+      const result = importText(block, { board, page: 'pg_main' });
+      assert.ok(result.ok, result.ok ? '' : result.message);
+      if (result.ok) board = applyOps(board, result.ops).board;
     }
-    assert.ok(guide.includes('`dc board <slug> import flow.mmd`'));
+    const items = itemsOf(board);
+    const text = new Map(items.map((item) => [item.id, String(item.text)]));
+    const connectors = items.filter((item) => item.type === 'connector').map((item) => ({ from: String((item.from as Loose).item), to: String((item.to as Loose).item), label: String(item.label ?? '') }));
+    const left = new Set(connectors.map((link) => link.from));
+    return {
+      links: connectors.map((link) => `${text.get(link.from)} ${link.label} ${text.get(link.to)}`),
+      ends: items.filter((item) => item.type === 'shape' && !left.has(String(item.id))).map((item) => String(item.text)),
+      sections: items.filter((item) => item.type === 'section').length,
+    };
+  };
+  const blocks = [...flows.matchAll(/^```mermaid\n([\s\S]*?)\n```$/gm)].map((match) => match[1] ?? '');
+
+  test('R36: one question with four labelled outcomes, a retry loop with a way out, and every path ends (drop the "anything else" line and this goes red)', () => {
+    assert.equal(blocks.length, 2);
+    const { links, ends, sections } = imported(blocks);
+    for (const link of [
+      'Which event? succeeded Mark the order paid',
+      'Which event? declined Mark the payment failed',
+      'Which event? refunded Mark the order refunded',
+      'Which event? anything else Log it and stop',
+      'Signature valid? no Answer 400 and log it',
+      'Seen this event before? yes Answer 200, change nothing',
+      'Fewer than 3 tries? yes Wait 1, 5, then 30 minutes',
+      'Wait 1, 5, then 30 minutes  Try the step',
+      'Fewer than 3 tries? no Alert the on-call engineer',
+    ]) assert.ok(links.includes(link), link);
+    assert.deepEqual(ends.sort(), ['Alert the on-call engineer', 'Answer 200, change nothing', 'Answer 400 and log it', 'Carry on', 'Gets a new payment link', 'Gets the receipt', 'Gets the refund note', 'Log it and stop']);
+    assert.equal(sections, 5);
+  });
+
+  test('what it says the import refuses is refused, and what it says it reads is read', () => {
+    const board: BoardFile = { schema: 'design-chamber/board@1', pages: [{ id: 'pg_main', title: 'Page 1', items: [] }] };
+    const ok = (text: string): boolean => importText(text, { board, page: 'pg_main' }).ok;
+    for (const text of ['sequenceDiagram\n  A->>B: hi', 'classDiagram\n  A <|-- B', 'stateDiagram-v2\n  [*] --> A', 'erDiagram\n  A ||--o{ B : has', 'gantt\n  title A']) assert.ok(!ok(text), text);
+    for (const line of ['style a fill:#f00', 'classDef red fill:#f00', 'a:::red', 'click a "https://example.com"']) assert.ok(!ok(`flowchart TD\n  a[One] --> b[Two]\n  ${line}`), line);
+    assert.ok(!ok('%%{init: {}}%%\nflowchart TD\n  a[One] --> b[Two]'));
+    assert.ok(ok('flowchart LR\n  subgraph s [Name]\n    a([Start]) -->|yes| b{Which<br>one?}\n  end\n  b -.->|no| c[(Data)]'));
+  });
+
+  test('the command is the one that runs, and the whiteboard guide and /board send the agent to it', () => {
+    assert.ok(flows.includes('`dc board <slug> import flow.mmd`') && guide.includes('`dc board <slug> import flow.mmd`'));
+    assert.ok(guide.includes('`reference/recipes-flows.md`'));
+    assert.ok(buildBoardCommandText({ folder: '/d/x', slug: 'x', brief: 'a flow' }).includes('For a process with decisions, write Mermaid and run dc board x import <file>.'));
   });
 });
 
@@ -139,10 +178,10 @@ describe('reference/whiteboard.md: the section presets, the template names and t
     }
   });
 
-  test('every recipe number it cites (R16 to R24) is a recipe of rules/reference/recipes-plan.md', () => {
-    const plan = input.reference['recipes-plan.md'] ?? '';
+  test('every recipe number it cites is a recipe of recipes-plan.md or recipes-flows.md', () => {
+    const plan = `${input.reference['recipes-plan.md'] ?? ''}\n${flows}`;
     const cited = new Set([...guide.matchAll(/\bR(\d+)\b/g)].map((match) => match[1] ?? ''));
-    assert.deepEqual([...cited].sort(), ['16', '17', '18', '19', '20', '21', '22', '23', '24']);
+    assert.deepEqual([...cited].sort(), ['16', '17', '18', '19', '20', '21', '22', '23', '24', '36', '42']);
     for (const id of cited) assert.ok(new RegExp(`^(?:\\[whiteboard\\] )?\\*\\*R${id} `, 'm').test(plan), `R${id} is a recipe`);
   });
 

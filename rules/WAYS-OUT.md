@@ -4,7 +4,7 @@ How a design leaves Design Chamber, and what the user can put in. Read the part 
 
 ## 1. Exports
 
-When the user asks for a PNG, a PDF or slides, tell them to use Export in the Design Chamber viewer (Pictures, PDF, Slides). Don't make pictures or decks by hand: no screenshots saved into the folder, no hand-written PDF or PPTX files.
+When the user asks for a PNG, a PDF or slides, tell them to use Export in the Design Chamber viewer (Pictures, PDF, Slides). Don't make pictures or decks by hand: no screenshots saved into the folder, no hand-written PDF or PPTX files. Video is the exception: Design Chamber has no video export, so you make the MP4 yourself, outside the folder, with the steps in `reference/motion.md` section 11.
 
 What each type saves from Export:
 
@@ -18,10 +18,12 @@ What each type saves from Export:
 
 By job:
 
-- Carousel: pictures at 1x give exactly the viewport size. For LinkedIn, the PDF is the file.
+- Carousel: pictures at 1x give exactly the viewport size. Export starts at 2x, so tell the user to pick 1x. For LinkedIn, the PDF is the file.
 - Ads and stories: pictures at 1x, one per screen per size.
+- YouTube thumbnail designed at 1920×1080: pictures at 2x.
+- Animated post: an MP4 you make (`reference/motion.md`), and a picture at 1x as its cover.
 - Deck: Present full screen, or Slides, or PDF.
-- Poster or print: PDF; the page is the screen's size.
+- Poster or print: PDF; the page is the screen's size. PDF pages are pictures: the text can't be selected, and there is no bleed or crop marks. Say so before a CV or a job for a print shop.
 - Email: pictures to review, then Hand off.
 
 ## 2. Decks
@@ -56,14 +58,16 @@ If a click does something a link can't show (validation, hover, loading, errors)
 
 ## 5. Examples
 
-Three examples ship beside this skill, in the `examples/` folder next to SKILL.md:
+These examples ship beside this skill, in the `examples/` folder next to SKILL.md:
 
 | Folder | What it is |
 |---|---|
 | `examples/page-landing` | A page: one `index.html`, Laptop and Phone, light and dark |
 | `examples/canvas-flow` | A canvas with a flow of three screens, one screen with two directions, shared stylesheet |
 | `examples/deck` | A deck: five slides on the Slide viewport |
+[whiteboard] | `examples/whiteboard-mindmap` | A whiteboard: a mind map and a section of stickies |
+[data] | `examples/data-kpi` | A data page made from a CSV file |
 
-Each has a `README.md` that says what to copy and what not to. Copy their structure: `design.json`, `tokens.css`, the folder layout, how screens link their styles. Never copy their content or look: the words, the colours and the layout are theirs, and your design needs its own from the brief.
+Each has a `README.md` that says what to copy and what not to. Copy their structure: the files, the folder layout, how screens link their styles. Never copy their content or look: the words, the colours and the layout are theirs, and your design needs its own from the brief.
 
 The examples are read-only and not part of the user's Designs folder. Don't edit them and don't copy them into the Designs folder as a starting point.
