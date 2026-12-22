@@ -570,6 +570,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const put = await p.guest('const b = [...doc.querySelectorAll(".dc-wb-notice button")].find((n) => n.textContent.trim() === "Put back"); if (b) b.click(); return !!b');
       check(put, `${tag}: the notice offers Put it back`);
       await checkSoon(() => p.guest(`return JSON.stringify(${ED}.view.item('st_docs')?.text ?? null).includes('Typed while the agent worked')`), `${tag}: Put it back returns the sticky with the typed words`);
+      await p.landed(); // a notice that goes closes first
       check(await p.guest('return ![...doc.querySelectorAll(".dc-wb-notice")].some((n) => n.textContent.includes("you were editing"))'), `${tag}: the notice goes once it is back`);
       check(same(await p.guest(`return [...${ED}.view.selection()]`), ['st_docs']), `${tag}: the sticky is selected`);
       await savedAll(p, `${tag}: put back`);
@@ -620,6 +621,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await checkSoon(async () => (await itemWith('Shipped and typed')).includes('st_ship'), `${tag}: page gone: the sticky lands on the page on show with the typed words`);
       check(await p.guest(`return ${ED}.view.page()?.id`) === 'p_risks', `${tag}: page gone: it is on Risks`);
       check(await noticeSays('Its page is gone, so the sticky note is back on Risks.'), `${tag}: page gone: the notices say where it went`);
+      await p.landed(); // a notice that goes closes first
       check(!(await noticeSays('you were editing')), `${tag}: page gone: the removed notice goes once it is back`);
       await savedAll(p, `${tag}: page gone put back`);
       check(JSON.stringify((await fileItem(p, slug, 'p_risks', 'st_ship'))?.text ?? null).includes('Shipped and typed'), `${tag}: page gone: it is saved on Risks with the words`);
