@@ -26,6 +26,8 @@ export type Organise = {
   pagesEl: HTMLElement | null;
   update: () => void;
   follow: () => void;
+  /** The editor needs the room a part's panel takes. */
+  closePanels: () => void;
   dispose: () => void;
 };
 
@@ -56,6 +58,7 @@ export const mountOrganise = (host: OrganiseHost): Organise => {
     follow: () => {
       for (const part of parts) part.follow?.();
     },
+    closePanels: () => layers.close(),
     dispose: () => {
       for (const part of parts) part.dispose();
     },

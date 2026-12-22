@@ -43,7 +43,7 @@ import type { BoardKeyAction } from '../../model/board/keys.ts';
 import type { HandleId } from '../../model/board/transform.ts';
 import { createSelectTool, IDLE_PREVIEW, type SelectEffect, type SelectPreview, type ToolPointer } from '../../model/board/select-tool.ts';
 import { EMPTY_SELECTION, enterGroup, escapeSelection, movableIds, normalizeIds, reconcileSelection, sameIds, selectAll, type Selection } from '../../model/board/select.ts';
-import { baseCanvasSize, baseComposition, baseTransform, boardDpr, nextLevel, TILE_PREFETCH_RING, type BaseComposition } from '../../model/board/tiles.ts';
+import { baseCanvasSize, baseComposition, baseTransform, boardDpr, nextLevel, TILE_PREFETCH_RING, type BaseComposition, restacked } from '../../model/board/tiles.ts';
 import { buildItemTable, isFramed, withDescendants, type ItemTable, type ViewItem } from '../../model/board/view-items.ts';
 import { createBoardKeys } from '../input/key-input.ts';
 import { createBoardInput, type InputPointer } from '../input/pointer-input.ts';
@@ -309,9 +309,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       index.remove(id);
     }
     // Order: if the relative order of items that stayed changed (a z operation), everything redraws.
-    const oldOrder = page ? page.items.map((i) => i.id).filter((id) => nextRaw.has(id)) : [];
-    const newOrder = next.items.map((i) => i.id).filter((id) => scenes.has(id));
-    const reordered = !sameIds(oldOrder, newOrder);
+    const reordered = restacked(page?.items.map((i) => i.id) ?? [], next.items.map((i) => i.id), scenes, nextScenes);
     scenes = nextScenes;
     sourceOf = nextSource;
     placedOf = new Map(placed);

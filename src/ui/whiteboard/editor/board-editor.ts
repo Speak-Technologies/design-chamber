@@ -150,6 +150,9 @@ const summaryOf = (slug: string): KnownArtifactSummary | null => {
   return found === undefined || found.type === 'unknown' ? null : found;
 };
 
+/** The narrowest editor that takes the Comments panel (360 px), the Layers list (280 px) and a board between them. */
+const BOTH_PANELS_MIN_PX = 1200;
+
 export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEditorHandle => {
   const { slug } = ctx;
   const layout = boardLayoutOf(ctx.surface, ctx.device);
@@ -852,6 +855,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     announce: (text) => a11y.announce(text),
     popupHost: () => ctx.actions.host,
     focusBoard: () => view.element.focus({ preventScroll: true }),
+    historyKey: (event) => historyKey(event),
+    makeRoom: () => {
+      if (!roomForBoth()) commentsSheet?.close();
+    },
     openExternal: (url) =>
       confirmDialog(ctx.actions.host, {
         title: 'Open this link in your browser?',
@@ -1127,17 +1134,24 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     if (!compact && (active === null || active === root.ownerDocument.body)) view.element.focus({ preventScroll: true });
   };
 
+  /** Whether the Comments panel and the Layers list can both stand beside a board that is still worth looking at. */
+  const roomForBoth = (): boolean => !compact && root.getBoundingClientRect().width >= BOTH_PANELS_MIN_PX;
+  let commentsSheet: SheetHandle | null = null;
+
   const openCommentsPanel = (onClose: () => void): SheetHandle => {
     drawer?.sheet.close();
+    if (!roomForBoth()) organise?.closePanels();
     const sheet = openSheet(compact ? ctx.actions.host : dock, {
       title: 'Comments',
       variant: compact ? 'full' : 'dock',
       onClose: () => {
+        commentsSheet = null;
         dock.hidden = true;
         onClose();
         focusBackFromDock();
       },
     });
+    commentsSheet = sheet;
     dock.hidden = compact;
     return sheet;
   };
@@ -1304,6 +1318,14 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let perLine = false;
   scope.listen(stage, 'compositionstart', () => void (composing = true));
   scope.listen(stage, 'compositionend', () => void (composing = false));
+  /** Undo or Redo from a panel that is outside the board (the layers list). */
+  const historyKey = (event: KeyboardEvent): boolean => {
+    const action = editorKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, mac, typing: false, composing: event.isComposing });
+    if ((action !== 'undo' && action !== 'redo') || mode !== 'edit') return false;
+    if (action === 'undo') undoOnce();
+    else doc.redo();
+    return true;
+  };
   // Keys the organising parts own (find, minimap): anywhere in the editor, so Ctrl/Cmd+F is never the browser's find.
   scope.listen(shell, 'keydown', (event: KeyboardEvent) => {
     if (!event.defaultPrevented && organise?.key(event) === true) event.preventDefault();

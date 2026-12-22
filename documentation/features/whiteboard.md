@@ -277,6 +277,7 @@ made after the message was built are kept for the next one.
 
 ## Layers and hiding
 Layers lists the page front first: select, show, hide, lock, rename, reorder.
+Undo and Redo work from the list too. Where Comments and Layers can't both fit beside the board (a page narrower than 1200 px, the rail and the phone), opening one closes the other.
 
 Any item can be hidden. It is then in no picture, PDF, SVG, Present step, check or `dc look`, and neither are the lines attached to it. Hiding a group hides what it holds. Hiding a section hides its contents and leaves a strip with its title and item count, which stays a Present step. Comments on hidden items are left out of the PDF and counted in its notice. A page with everything hidden can't be exported as PNG, PDF or SVG. The Board ZIP keeps hidden items. Older builds keep the settings but show the items.
 

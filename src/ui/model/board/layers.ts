@@ -146,6 +146,9 @@ export const stepTarget = (rows: readonly LayerRow[], id: BoardId, way: 'up' | '
   return siblings[siblings.indexOf(row) + (way === 'up' ? -1 : 1)]?.id ?? null;
 };
 
+/** The row, or the one it was dropped on, is not on the page any more. */
+export const GONE_SENTENCE = 'That item was deleted.';
+
 /**
  * A row dropped where a sibling is: it goes in front of that one when it came from behind, else behind it. The stacking
  * order planner does the work (sections take what they hold, locked items stay, nothing goes under its own section):
@@ -154,7 +157,8 @@ export const stepTarget = (rows: readonly LayerRow[], id: BoardId, way: 'up' | '
 export const dragPlan = (page: BoardPage, id: BoardId, targetId: BoardId): OrderPlan => {
   const item = page.items.find((entry) => entry.id === id);
   const target = page.items.find((entry) => entry.id === targetId);
-  if (item === undefined || target === undefined || item === target) return { ok: false, message: NOTHING_SELECTED_SENTENCE };
+  if (item === undefined || target === undefined) return { ok: false, message: GONE_SENTENCE };
+  if (item === target) return { ok: false, message: NOTHING_SELECTED_SENTENCE };
   const { holder, rank } = treeOf(page);
   if (holder.get(id) !== holder.get(targetId)) return { ok: false, message: NOT_A_SIBLING_SENTENCE };
   const box = { x: 0, y: 0, w: 1, h: 1 };

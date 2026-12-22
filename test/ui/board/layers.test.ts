@@ -166,6 +166,12 @@ describe('operations', () => {
     assert.deepEqual(hiddenChangeOps(p, bigger, ['shown']), []);
   });
 
+  test('a drop with a row that is gone says so', () => {
+    const p = page([s('a'), s('b')]);
+    assert.deepEqual(dragPlan(p, 'a', 'gone'), { ok: false, message: 'That item was deleted.' });
+    assert.deepEqual(dragPlan(p, 'gone', 'a'), { ok: false, message: 'That item was deleted.' });
+  });
+
   test('3,000 items are listed quickly', () => {
     const p = page([{ id: 'sec', type: 'section', title: 'S' }, ...Array.from({ length: 3000 }, (_, n) => s(`i${n}`, n % 3 === 0 ? { in: 'sec' } : {}))]);
     const began = performance.now();
