@@ -2209,7 +2209,7 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 🟣 Minor · found 2026-12-22 · `src/ui/model/read-aloud-reader.ts` · owner: ui-ux-developer
 **What:** `speechSynthesis.cancel()` does not leave the paused state in Firefox, and the reader calls `cancel()` in start, stop and fail without resuming. The next reading is queued on a paused voice.
 **Who:** someone using Read aloud on a data page in a Firefox based browser · **Seen:** visible: the window says it is reading and nothing is heard
-**Happens:** Pause, then Stop, then Read aloud · edge case · **Effect:** no sound until the page is reloaded
+**Happens:** Pause, then Stop, then Read aloud · edge case · **Effect:** no sound until Pause then Resume is pressed, or the page is reloaded
 **Why not fixed now:** OpenChamber's desktop app is not Firefox; found in the PR 7 review
 **Fix prompt:**
 > In `src/ui/model/read-aloud-reader.ts`, call `synth.resume()` after `synth.cancel()` in `start`, `stop` and `fail` (inside `quietly`). Test with the fake voice: make `cancel` keep the paused flag, then pause, stop and start, and the new piece is spoken. Run the four gates.
