@@ -108,6 +108,21 @@ test('sort and view change the order and the look, so they never switch the dot 
   assert.equal(railFilterState({ system: { kind: 'none' }, sort: 'created', view: 'titles', systems }).changed, 3);
 });
 
+test('a narrowed Show lights the dot, has its own chip with a way back, and counts as a change', () => {
+  const folder = railFilterState({ ...RAIL_FILTER_DEFAULTS, systems, scope: { kind: 'folder', label: 'Folder · Q4 launch' } });
+  assert.equal(folder.filtering, true);
+  assert.equal(folder.changed, 1);
+  assert.equal(folder.buttonLabel, 'Filters, on. Showing designs in the Q4 launch folder');
+  assert.deepEqual(folder.scopeChip, { label: 'Folder · Q4 launch', removeLabel: 'Show all designs, not only Q4 launch' });
+  // The type and system chip stays its own: a scope alone never puts it up.
+  assert.equal(folder.chip, null);
+  const project = railFilterState({ ...RAIL_FILTER_DEFAULTS, system: { kind: 'system', id: 'tidepool' }, systems, scope: { kind: 'project', label: 'shop' } });
+  assert.equal(project.summary, 'Showing designs that use Tidepool in shop');
+  assert.equal(project.changed, 2);
+  assert.equal(railFilterState({ ...RAIL_FILTER_DEFAULTS, systems, scope: { kind: 'no-project', label: 'No project' } }).summary, 'Showing designs with no project');
+  assert.equal(railFilterState({ ...RAIL_FILTER_DEFAULTS, systems, scope: null }).scopeChip, null);
+});
+
 test('the reset target is the rail as it looked before Filters existed', () => {
   assert.deepEqual(RAIL_FILTER_DEFAULTS, { type: 'all', system: { kind: 'all' }, sort: 'updated', view: 'list' });
 });

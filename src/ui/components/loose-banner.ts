@@ -13,7 +13,8 @@ import { fileSize, relativeTime } from '../model/format.ts';
 import { LOOSE_DISMISSED_KEY, importOutcome, looseBanner, looseKey, parseDismissed, unlistedNote, type LooseList } from '../model/loose-model.ts';
 import { toast } from './actions.ts';
 import { append, errorText, h } from './dom.ts';
-import { bannerWithActions, btn, openSheet } from './kit.ts';
+import { bannerWithActions, btn, iconBtn, openSheet } from './kit.ts';
+import { noticeLine } from './notice-line.ts';
 
 export type LooseBannerOptions = {
   /** Element the Review sheet mounts into. */
@@ -21,6 +22,8 @@ export type LooseBannerOptions = {
   onOpen: (slug: string) => void;
   /** After every repaint, so the host can hide its notices strip when nothing in it shows. */
   onPaint?: () => void;
+  /** One line with the rest of the text behind a toggle: the rail's narrow column. */
+  compact?: boolean;
 };
 
 export type LooseBannerHandle = { el: HTMLElement; update: (loose: LooseList | null) => void; dispose: () => void };
@@ -28,8 +31,11 @@ export type LooseBannerHandle = { el: HTMLElement; update: (loose: LooseList | n
 const importLoose = (name: string): Promise<ImportLooseResponse> => client.call('POST /loose/import', { body: { name } });
 
 export const mountLooseBanner = (options: LooseBannerOptions): LooseBannerHandle => {
+  const compact = options.compact === true;
   // data-actions="stack": two buttons need their own row under the text in a narrow rail (styles.css rule).
-  const el = h('div', { class: 'dc-banner', 'data-actions': 'stack', hidden: true });
+  const el = h('div', { class: 'dc-banner', 'data-actions': compact ? undefined : 'stack', hidden: true });
+  /** The compact line stays opened across repaints (an import in flight repaints it). */
+  let open = false;
   let loose: LooseList | null = null;
   /** `undefined` until storage answers, so a dismissed banner never flashes in. */
   let dismissed: string[] | null | undefined;
@@ -49,18 +55,26 @@ export const mountLooseBanner = (options: LooseBannerOptions): LooseBannerHandle
     const hadFocus = document.activeElement instanceof Node && el.contains(document.activeElement);
     render();
     options.onPaint?.();
-    if (hadFocus && !el.hidden) el.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+    if (hadFocus && !el.hidden) (el.querySelector<HTMLElement>('.oc-sdk-banner-action button:not([disabled])') ?? el.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
   };
+
+  /** The banner in the shape this list uses: the kit's, or the rail's one line. */
+  const show = (tone: BannerTone, title: string, detail: (Node | string)[], actions: HTMLElement[]): void => {
+    if (compact) el.replaceChildren(noticeLine({ tone, title, detail, actions, open, onToggle: (next) => (open = next) }));
+    else el.replaceChildren(...bannerWithActions(tone, title, detail, actions));
+  };
+  /** A dismiss: a × on the compact line (its name says what it does), a button otherwise. */
+  const dismissControl = (label: string, onClick: () => void): HTMLElement => (compact ? iconBtn({ icon: 'close', label, size: 'sm', onClick }) : btn({ label, variant: 'ghost', size: 'xs', onClick }).el);
 
   const render = (): void => {
     if (imported) {
       const done = imported;
-      const open = btn({ label: 'Open', variant: 'outline', size: 'xs', onClick: () => openImported(done.slug) });
-      const close = btn({ label: 'Dismiss', variant: 'ghost', size: 'xs', onClick: () => {
+      const openButton = btn({ label: 'Open', variant: 'outline', size: 'xs', onClick: () => openImported(done.slug) });
+      const close = dismissControl('Dismiss', () => {
         imported = null;
         paint();
-      } });
-      el.replaceChildren(...bannerWithActions(done.tone, done.message, [], [open.el, close.el]));
+      });
+      show(done.tone, done.message, [], [openButton.el, close]);
       el.hidden = false;
       return;
     }
@@ -70,14 +84,16 @@ export const mountLooseBanner = (options: LooseBannerOptions): LooseBannerHandle
       el.hidden = true;
       return;
     }
-    const notNow = btn({ label: 'Not now', variant: 'ghost', size: 'xs', onClick: () => dismiss() });
+    const notNow = dismissControl('Not now', () => dismiss());
     if (model.mode === 'single') {
       const name = model.name;
-      const action = btn({ label: 'Import as page', variant: 'outline', size: 'xs', loading: busy, onClick: () => void importOne(name) });
-      el.replaceChildren(...bannerWithActions('info', model.title, [h('code', { class: 'dc-chip-code' }, name), ` ${model.body}`], [action.el, notNow.el]));
+      // The line has no room for "as page": the button's name and tooltip say it, and what happens to the original.
+      const action = btn({ label: compact ? 'Import' : 'Import as page', variant: 'outline', size: 'xs', loading: busy, title: compact ? `Import ${name} as a page. The original moves to .trash in your designs folder.` : undefined, onClick: () => void importOne(name) });
+      if (compact) action.el.setAttribute('aria-label', `Import ${name} as a page`);
+      show('info', model.title, [h('code', { class: 'dc-chip-code' }, name), ` ${model.body}`], [action.el, notNow]);
     } else {
       const review = btn({ label: 'Review', variant: 'outline', size: 'xs', onClick: () => openReview() });
-      el.replaceChildren(...bannerWithActions('info', model.title, [model.body], [review.el, notNow.el]));
+      show('info', model.title, [model.body], [review.el, notNow]);
     }
     el.hidden = false;
   };

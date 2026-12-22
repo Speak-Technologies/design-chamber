@@ -1,11 +1,13 @@
-// R1, the rail's designs list: header (Filters, Design systems, Settings, New ▾ with every type), search, the
-// Show select, rows (thumbnails with badges and the type mark before the title, a system chip and a row menu, or
+// R1, the rail's designs list: header (Design systems, Settings, New ▾ with every type), search with the
+// Filters button on the same line, rows (thumbnails with badges and the type mark before the title, a system chip and a row menu, or
 // one line per item in the Titles view; no system rows), a pinned "Design systems" entry under the list (and the
 // header icon) that opens the systems list, an empty state that names every active filter, a notice when an
 // earlier folder still holds designs, and the offer to import loose HTML files saved straight into the designs
-// folder. The Filters button opens a compact area (hidden until asked for) with Type (Phase 4 V1: it replaces
-// the kind tabs), the System filter, Sort (with Opened) and the View (Titles or List); a dot on the button says
-// the list is narrowed while it is closed. Those are remembered (host.storage `list-type:panel`,
+// folder; both of those notices take one line. The Filters button opens a compact area under the search (hidden
+// until asked for, two controls to a row where there is room) with Show (the scope), Type (Phase 4 V1: it
+// replaces the kind tabs), the System filter, Sort (with Opened) and the View (Titles or List); a dot on the
+// button says the list is narrowed while it is closed, and a chip under the search names what narrows it, with a
+// × that clears it. Those are remembered (host.storage `list-scope:panel`, `list-type:panel`,
 // `list-system:panel`, `list-sort:panel`, `rail-view:panel`); search lives for the session.
 // At 320 px the title keeps its 120 px budget and the selects truncate their values, never the title.
 // A **This chat** group leads the list when the chat the rail is open in has linked designs (native-extras §4.2):
@@ -30,11 +32,11 @@ import { icon } from '../components/icons.ts';
 import { attachMenu, btn, iconBtn, nameSelect } from '../components/kit.ts';
 import { mountLibraryEmpty } from '../components/library-empty.ts';
 import { mountLooseBanner } from '../components/loose-banner.ts';
+import { noticeLine } from '../components/notice-line.ts';
 import { systems as systemsStore } from '../components/systems-store.ts';
 import { type ThumbHandle } from '../components/thumb.ts';
 import { guestHost, host, store } from '../guest.ts';
 import { dismissedTip, shouldShowTip, TIP_KEY } from '../model/findability-model.ts';
-import { middlePath } from '../model/format.ts';
 import {
   ALL_SCOPE,
   ALL_SYSTEMS,
@@ -77,6 +79,7 @@ import {
   type ManualProjects,
   type ProjectGroup,
   type ProjectInfo,
+  type RailScope,
   type RailView,
   type SystemFilter,
   chatChip,
@@ -130,8 +133,11 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   /** Titles (one line) or List (thumbnails), remembered with the sort and the System filter (`host.storage`). */
   let railView: RailView = DEFAULT_RAIL_VIEW;
   let filtersOpen = false;
-  /** A system filter is on, so the chip under the header has something to say (shown only while Filters is closed). */
+  /** A type or system filter is on, or the scope is narrowed, so a chip has something to say (shown only while Filters is closed). */
   let chipShown = false;
+  let scopeChipShown = false;
+  /** The Show scope that narrows the list, worded as its select words it; null on All designs. */
+  let railScope: RailScope = null;
   /** The remembered view; the one shown is `resolveScope` of it (a project or folder that is gone reads as All designs). */
   let chosen: ListScope = ALL_SCOPE;
   let projects: ProjectInfo[] = [];
@@ -177,14 +183,22 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     systemsOpener = 'icon';
     options.onSystems();
   } });
-  // Filters: opens the compact area (System, Sort, View). The dot says the list is narrowed while it is closed.
+  // Filters: opens the compact area (Show, Type, System, Sort, View). The dot says the list is narrowed while it is closed.
   const filtersButton = iconBtn({ icon: 'tune', label: 'Filters', onClick: () => setFiltersOpen(!filtersOpen) });
   filtersButton.classList.add('dc-filters-btn');
   filtersButton.setAttribute('aria-expanded', 'false');
   filtersButton.setAttribute('aria-controls', 'dc-rail-filter-area');
   const filtersDot = h('span', { class: 'dc-filters-dot', 'aria-hidden': 'true', hidden: true });
   filtersButton.append(filtersDot);
-  // The chip under the header: while Filters is closed and a system filter is on, it names the system and clears the filter.
+  // The chips under the search: while Filters is closed, what narrows the list is named there, each with its × .
+  // The scope's chip is the Show select's answer: × goes back to All designs.
+  const scopeChipLabel = h('span', { class: 'dc-filter-chip-name' });
+  const scopeChipRemove = h('button', { type: 'button', class: 'dc-filter-chip-x' }, icon('close', 12));
+  scopeChipRemove.addEventListener('click', () => {
+    setScope(ALL_SCOPE);
+    filtersButton.focus();
+  });
+  const scopeChip = h('span', { class: 'dc-filter-chip dc-scope-chip', hidden: true }, icon('folder', 12), scopeChipLabel, scopeChipRemove);
   const chipLabel = h('span', { class: 'dc-filter-chip-name' });
   const chipRemove = h('button', { type: 'button', class: 'dc-filter-chip-x' }, icon('close', 12));
   // The chip's × clears what it names: the type, the system, or both.
@@ -205,10 +219,11 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   });
   const chatChipEl = h('span', { class: 'dc-filter-chip' }, icon('chat', 12), chatChipLabel, chatChipRemove);
   const chatChipRow = h('div', { class: 'dc-rail-chiprow dc-chat-chiprow', hidden: true }, chatChipEl);
-  const chipRow = h('div', { class: 'dc-rail-chiprow', hidden: true }, chip);
-  const head = h('header', { class: 'dc-rail-head' }, h('h1', { class: 'dc-rail-title' }, 'Designs'), h('span', { class: 'dc-spacer' }), filtersButton, systemsButton, settingsButton, newButton.el);
+  const chipRow = h('div', { class: 'dc-rail-chiprow', hidden: true }, scopeChip, chip);
+  const chips = h('div', { class: 'dc-rail-chips', hidden: true }, chipRow, chatChipRow);
+  const head = h('header', { class: 'dc-rail-head' }, h('h1', { class: 'dc-rail-title' }, 'Designs'), h('span', { class: 'dc-spacer' }), systemsButton, settingsButton, newButton.el);
 
-  // filters
+  // search, the Filters button beside it
   const searchHost = h('div', { class: 'dc-search' });
   const search = mountSearchField(searchHost, { value: '', placeholder: 'Search designs', label: 'Search designs', onChange: (value) => {
     query = value;
@@ -278,17 +293,10 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const viewToggle = h('div', { class: 'dc-view-toggle dc-rail-view-toggle', role: 'group', 'aria-label': 'View' }, ...viewButtons);
   const resetFilters = btn({ label: 'Reset filters', variant: 'ghost', size: 'xs', onClick: () => resetRailFilters() });
   const resetRow = h('div', { class: 'dc-rail-filter-reset', hidden: true }, resetFilters.el);
-  const filterArea = h(
-    'section',
-    { class: 'dc-rail-filter-area', id: 'dc-rail-filter-area', 'aria-label': 'Filters', hidden: true },
-    typeHost,
-    systemHost,
-    h('div', { class: 'dc-rail-pair' }, sortHost, viewToggle),
-    resetRow,
-  );
+  const filterArea = h('section', { class: 'dc-rail-filter-area', id: 'dc-rail-filter-area', 'aria-label': 'Filters', hidden: true }, showRow, typeHost, systemHost, sortHost, viewToggle, resetRow);
   // Folders that can't be read: projects still work, and the way out sits next to the select.
   const foldersNote = h('div', { class: 'dc-rail-folders-note', hidden: true }, h('p', { class: 'dc-form-error' }, 'Folders couldn’t load. Try again.'), btn({ label: 'Try again', variant: 'outline', size: 'xs', onClick: () => void folderStore.load() }).el);
-  const filters = h('div', { class: 'dc-rail-filters' }, filterArea, searchHost, showRow, foldersNote);
+  const filters = h('div', { class: 'dc-rail-filters' }, h('div', { class: 'dc-rail-searchrow' }, searchHost, filtersButton), filterArea, chips, foldersNote);
 
   // First-run tip (feat/findability): where the full-screen page is. The rail cannot open it
   // from code (an extension has no such API), so it points at the sidebar menu that does.
@@ -330,8 +338,11 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const syncNotices = (): void => {
     notices.hidden = ![...notices.children].some((child) => child instanceof HTMLElement && !child.hidden);
   };
-  const looseBanner = mountLooseBanner({ sheetHost: options.actions.host, onOpen: options.onOpen, onPaint: syncNotices });
+  const looseBanner = mountLooseBanner({ sheetHost: options.actions.host, onOpen: options.onOpen, onPaint: syncNotices, compact: true });
   notices.append(looseBanner.el);
+  /** The earlier folder's line, kept across repaints (opened stays opened, focus stays) until its words change. */
+  let earlier: { key: string; el: HTMLElement } | null = null;
+  let earlierOpen = false;
   const undo = mountUndoNotice();
   const list = h('ul', { class: 'dc-rows', role: 'list', 'aria-label': 'Designs' });
   // This chat: a heading, its rows and Show all, first in the scroller (a mark click came for these); the notices
@@ -355,7 +366,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     footCount,
     icon('chevron-right', 16),
   );
-  el.append(head, chipRow, chatChipRow, tipHost, filters, scroller, foot);
+  el.append(head, filters, tipHost, scroller, foot);
 
   const switchBack = async (path: string): Promise<void> => {
     try {
@@ -394,10 +405,13 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     syncChips();
   };
 
-  /** The system chip shows while Filters is closed; the chat chip whenever the list is narrowed to the chat. */
+  /** The scope and filter chips show while Filters is closed; the chat chip whenever the list is narrowed to the chat. */
   const syncChips = (): void => {
-    chipRow.hidden = filtersOpen || !chipShown;
+    chip.hidden = !chipShown;
+    scopeChip.hidden = !scopeChipShown;
+    chipRow.hidden = filtersOpen || (!chipShown && !scopeChipShown);
     chatChipRow.hidden = chatOnly === null;
+    chips.hidden = chipRow.hidden && chatChipRow.hidden;
   };
 
   /** Narrow the list to one chat's designs ("Show all"), from the top: scope, tab, search and system as they come. */
@@ -438,6 +452,8 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     paintList();
   };
   const resetRailFilters = (): void => {
+    chosen = ALL_SCOPE;
+    void host.storage.set(scopeStorageKey('panel'), scopeToId(chosen));
     tab = RAIL_FILTER_DEFAULTS.type;
     typeTouched = true;
     void host.storage.set(typeStorageKey('panel'), tab);
@@ -449,12 +465,12 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     void host.storage.set(railViewStorageKey, railView);
     paintList();
     // The Reset row hides itself now that nothing differs, so focus moves to the first control in the area rather than to the page.
-    typeHost.querySelector('button')?.focus();
+    showHost.querySelector('button')?.focus();
   };
 
   /** The dot on the Filters button, the View toggle's pressed state and the Reset offer. */
   const paintFilterControls = (systemList: Parameters<typeof railFilterState>[0]['systems']): void => {
-    const state = railFilterState({ system: systemFilter, sort, view: railView, systems: systemList, type: tab });
+    const state = railFilterState({ system: systemFilter, sort, view: railView, systems: systemList, type: tab, scope: railScope });
     filtersDot.hidden = !state.filtering;
     filtersButton.setAttribute('aria-label', state.buttonLabel);
     filtersButton.title = state.filtering ? state.summary : 'Filters';
@@ -462,12 +478,19 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === railView));
     resetRow.hidden = state.changed === 0;
     chipShown = state.chip !== null;
+    scopeChipShown = state.scopeChip !== null;
     syncChips();
+    chipLabel.textContent = state.chip?.label ?? '';
+    scopeChipLabel.textContent = state.scopeChip?.label ?? '';
     if (state.chip) {
-      chipLabel.textContent = state.chip.label;
       chip.title = state.summary;
       chipRemove.setAttribute('aria-label', state.chip.removeLabel);
       chipRemove.title = state.chip.removeLabel;
+    }
+    if (state.scopeChip) {
+      scopeChip.title = state.scopeChip.label;
+      scopeChipRemove.setAttribute('aria-label', state.scopeChip.removeLabel);
+      scopeChipRemove.title = state.scopeChip.removeLabel;
     }
   };
 
@@ -499,20 +522,32 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   };
 
   const paintNotices = (): void => {
-    for (const child of [...notices.children]) if (child !== looseBanner.el) child.remove();
     const state = store.getState();
+    const first = state.settings.data?.previousRoots.find((root) => root.exists && root.designCount > 0);
+    const key = first ? `${first.designCount}\n${first.path}` : '';
+    if (earlier && earlier.key !== key) {
+      earlier.el.remove();
+      earlier = null;
+    }
+    for (const child of [...notices.children]) if (child !== looseBanner.el && child !== earlier?.el) child.remove();
+    if (first && !earlier) {
+      const wrap = h('div', { class: 'dc-banner' });
+      wrap.append(noticeLine({
+        tone: 'info',
+        title: `${designCountLabel(first.designCount)} remain in your earlier folder`,
+        detail: [h('code', { class: 'dc-path' }, first.path)],
+        actions: [btn({ label: 'Switch back', variant: 'outline', size: 'xs', onClick: () => void switchBack(first.path) }).el],
+        open: earlierOpen,
+        onToggle: (open) => (earlierOpen = open),
+      }));
+      earlier = { key, el: wrap };
+      looseBanner.el.before(wrap);
+    }
     if (state.designs.status === 'error' && state.designs.data) {
       const wrap = h('div', { class: 'dc-banner' });
       mountBanner(wrap, { tone: 'warning', title: 'Couldn’t refresh the list', body: REFRESH_FAILED_BODY, action: { label: 'Try again', onClick: () => void store.refreshDesigns() } });
-      looseBanner.el.before(wrap);
-    }
-    const holders = state.settings.data?.previousRoots.filter((root) => root.exists && root.designCount > 0) ?? [];
-    const first = holders[0];
-    if (first) {
-      const wrap = h('div', { class: 'dc-banner' });
-      mountBanner(wrap, { tone: 'info', title: `${designCountLabel(first.designCount)} remain in your earlier folder`, body: middlePath(first.path), action: { label: 'Switch back', onClick: () => void switchBack(first.path) } });
-      wrap.title = first.path;
-      looseBanner.el.before(wrap);
+      // The failed refresh leads: it is about the whole list, and the earlier line under it keeps its place.
+      (earlier?.el ?? looseBanner.el).before(wrap);
     }
     looseBanner.update(state.designs.data?.loose ?? null);
     syncNotices();
@@ -524,6 +559,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     const systemEntries = showSystemOptions(systemList);
     showSelect.update({ value: scopeToId(scope), options: [...entries, ...systemEntries, { id: NEW_FOLDER_ID, label: 'New folder…', hint: '' }].map(({ id, label, hint }) => ({ id, label, ...(hint ? { hint } : {}) })) });
     const current = entries.find((entry) => entry.id === scopeToId(scope));
+    railScope = scope.kind === 'all' || !current ? null : { kind: scope.kind, label: current.label };
     nameSelect(showHost, 'Show', current?.label ?? 'All designs');
     folderMore.hidden = view.folder === null;
     showRow.dataset.folders = foldersState.status === 'error' ? 'error' : 'ok';

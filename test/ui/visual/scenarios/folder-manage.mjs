@@ -138,6 +138,14 @@ const pageManage = async (h, theme) => {
 
 // ---------------------------------------------------------------- the rail
 
+/** The rail's Show select and folder actions sit in Filters: open the area first. */
+const openFilters = async (p) => {
+  if ((await p.guest('return doc.querySelector(".dc-filters-btn")?.getAttribute("aria-expanded")')) !== 'true') {
+    await p.click('.dc-filters-btn');
+    await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
+  }
+};
+
 const railManage = async (h, width, theme) => {
   const tag = `folder-manage-rail-${width}-${theme}`;
   const p = await h.openPage({ width, height: 780, surface: 'panel', theme, label: tag });
@@ -146,6 +154,7 @@ const railManage = async (h, width, theme) => {
   await h.thumbsReady(p);
   const ids = await seedWorld(p);
 
+  await openFilters(p);
   await p.click('.dc-rail-show-select button');
   await p.click('.oc-sdk-popup .oc-sdk-option', { text: 'Folder · Q4 launch' });
   await h.checkSoon(() => p.guest('return doc.querySelectorAll(".dc-row[data-slug]").length === 2'), `${tag}: the folder view lists its designs`);

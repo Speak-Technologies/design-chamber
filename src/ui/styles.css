@@ -523,6 +523,16 @@ body {
   gap: var(--dc-s2);
   padding: 0 var(--dc-s3) var(--dc-s2) var(--dc-s4);
 }
+/* The search leads, with the Filters button on its line. */
+.dc-rail-searchrow {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-rail-searchrow > .dc-search {
+  flex: 1;
+  min-width: 0;
+}
 .dc-rail-filters .oc-sdk-tabs {
   display: flex;
 }
@@ -3557,7 +3567,7 @@ summary.dc-checks-group-title:focus-visible {
   padding-bottom: var(--dc-s2);
 }
 
-/* Rail: one Show select above the tabs. */
+/* Rail: the Show select, with the folder actions beside it while a folder is shown. */
 .dc-rail-show {
   display: flex;
   align-items: center;
@@ -6642,12 +6652,7 @@ button.dc-sp-value:focus-visible {
   box-shadow: none;
 }
 
-/* Rail: System and Sort side by side under the Show select; values truncate, the title never does. */
-.dc-rail-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: var(--dc-s2);
-}
+/* Rail: the selects fill their cell of the Filters grid; values truncate, the title never does. */
 .dc-rail-pair-select .oc-sdk-select {
   width: 100%;
 }
@@ -7323,8 +7328,12 @@ button.dc-sp-value:focus-visible {
 
 /* ===== Rail filters: the Filters button, its compact area, and the one-line Titles view ===== */
 /* The button keeps the icon-button size of its neighbours; a dot in the corner says the list is narrowed. */
+/* It sits on the search's line, so it wears the same edge as the field beside it. */
 .dc-filters-btn {
   position: relative;
+  border: 1px solid var(--oc-sdk-edge);
+  background: var(--oc-sdk-raised-bg);
+  box-shadow: var(--oc-sdk-raised-lift);
 }
 .dc-filters-btn[aria-expanded='true'] {
   background: var(--oc-hover);
@@ -7347,10 +7356,11 @@ button.dc-sp-value:focus-visible {
   display: none;
 }
 
-/* The area: System on its own line, then Sort beside the View toggle. Hidden until the button opens it. */
+/* The area under the search: two controls to a row where there is room (a 480 px rail), one below. Hidden until the button opens it. */
 .dc-rail-filter-area {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc(50% - var(--dc-s2)))), 1fr));
+  align-items: center;
   gap: var(--dc-s2);
   padding: var(--dc-s2);
   border-radius: calc(var(--dc-r) + 2px);
@@ -7359,11 +7369,8 @@ button.dc-sp-value:focus-visible {
 .dc-rail-filter-area[hidden] {
   display: none;
 }
-.dc-rail-filter-area .dc-rail-pair {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
 .dc-rail-view-toggle {
+  justify-self: start;
   margin-left: 0;
 }
 .dc-rail-filter-reset {
@@ -7400,12 +7407,17 @@ button.dc-sp-value:focus-visible {
   }
 }
 
-/* The chip under the header while Filters is closed and a system filter is on: the empty state's chip, with a 24 px remove target. */
+/* The chips under the search while Filters is closed and something narrows the list: the empty state's chip, with a 24 px remove target. */
+.dc-rail-chips,
 .dc-rail-chiprow {
   display: flex;
-  padding: 0 var(--dc-s3) var(--dc-s2) var(--dc-s4);
+  flex-wrap: wrap;
+  gap: var(--dc-s1);
+  min-width: 0;
 }
-.dc-rail-chiprow[hidden] {
+.dc-rail-chips[hidden],
+.dc-rail-chiprow[hidden],
+.dc-filter-chip[hidden] {
   display: none;
 }
 .dc-filter-chip {
@@ -7449,13 +7461,6 @@ button.dc-sp-value:focus-visible {
 .dc-filter-chip-x:focus-visible {
   outline: none;
   box-shadow: var(--dc-ring);
-}
-
-/* At the narrowest rail the header and the filters start 12 px in, so the chip does too. */
-@media (max-width: 380px) {
-  .dc-rail-chiprow {
-    padding-left: var(--dc-s3);
-  }
 }
 
 /* ------------------------------------------------------------------ comments on a system's board (system-builder-depth T21) */

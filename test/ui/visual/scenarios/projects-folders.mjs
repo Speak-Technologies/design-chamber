@@ -21,6 +21,13 @@ const typeHints = async (p) => {
   await p.settle(150);
   return JSON.parse(hints);
 };
+/** The rail's Show select and folder actions sit in Filters: open the area first. */
+const openFilters = async (p) => {
+  if ((await p.guest('return doc.querySelector(".dc-filters-btn")?.getAttribute("aria-expanded")')) !== 'true') {
+    await p.click('.dc-filters-btn');
+    await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
+  }
+};
 const FAKE = 'window.frames[0].__dcFake';
 const SHOP = 'C:\\Users\\you\\work\\shop';
 const APP_WORK = 'C:\\Users\\you\\work\\app';
@@ -291,6 +298,7 @@ const railFlow = async (h, width, theme, full) => {
   h.check(await noOverflow(p), `${tag}: no horizontal overflow`);
   await p.shot(`${tag}-1-list`);
 
+  await openFilters(p);
   await p.click('.dc-rail-show-select button');
   await p.waitFor('return !!doc.querySelector(".oc-sdk-popup")', 'the Show options');
   const options = await p.guest('return [...doc.querySelectorAll(".oc-sdk-popup .oc-sdk-option-label")].map((n) => n.textContent)');
@@ -417,6 +425,7 @@ const manualFlow = async (h, surface, width, theme) => {
     h.check(await p.guest('const c = doc.querySelector(".dc-card[data-slug=launch-announcement] .dc-card-project"); return c?.querySelector(".dc-card-project-name")?.textContent === "app · personal" && c.dataset.filed !== "true" && !/Filed here/.test(c.title)'), `${tag}: a design made for a project keeps that project on its card`);
     await p.click('.dc-side-main', { text: 'mychamba' });
   } else {
+    await openFilters(p);
     await p.click('.dc-rail-show-select button');
     await p.waitFor('return !!doc.querySelector(".oc-sdk-popup .oc-sdk-option")', 'the Show options');
     const options = await p.guest('return [...doc.querySelectorAll(".oc-sdk-popup .oc-sdk-option")].map((n) => n.textContent.replace(/\\s+/g, " ").trim())');
