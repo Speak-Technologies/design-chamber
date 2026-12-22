@@ -1032,6 +1032,24 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > On a short wide window show one warning with its "+N more" toggle (fold the second too) so the list keeps at least two rows at 667 x 375. Extend the repo case in `test/ui/visual/scenarios/qa-p5fix.mjs`. Run `npm run check` and `npm run guest-check`.
 
+### KI-196: Escape during a mouse drag of a board's width handle does not cancel
+🟣 Minor · found 2026-12-22 · `src/ui/wall/feature-sizes.ts` (`makeHandle`) · owner: ui-ux-developer
+**What:** the handle hears Escape only while it has focus, and pressing it with the mouse does not give it focus.
+**Who:** people resizing a responsive board with the mouse · **Seen:** visible
+**Happens:** pressing Escape while the button is still held · rare · **Effect:** the drag goes on and the new width is saved on release
+**Why not fixed now:** found in the last browser check of PR 5; the old width is one more drag or an Undo away
+**Fix prompt:**
+> In `makeHandle` (`src/ui/wall/feature-sizes.ts`) listen for Escape on the document from `pointerdown` until the drag ends, call `finish(false)`, release the pointer capture and stop the key there so nothing else closes. Remove the listener in `finish`. Add a check to `test/ui/visual/scenarios/canvas-sizes.mjs`: drag, press Escape, release, and the width is unchanged. Run `npm run check` and `npm run guest-check`.
+
+### KI-197: Enter that accepts a composed word also saves a wall, size or group name
+🟣 Minor · found 2026-12-22 · `src/ui/systems/asset-groups-view.ts:225`, `src/ui/systems/component-groups-view.ts:185`, `src/ui/wall/feature-walls.ts:334`, `src/ui/wall/wall-strip.ts:155`, `src/ui/wall/size-dialogs.ts:226` and `:302` · owner: ui-ux-developer
+**What:** these name fields save on Enter without looking at `isComposing`.
+**Who:** people typing names with an input method (Japanese, Chinese, Korean) · **Seen:** visible
+**Happens:** pressing Enter to accept a word · every time with such a keyboard · **Effect:** the name is saved and the field closes before the person has finished
+**Why not fixed now:** found in the last browser check of PR 5; renaming again puts it right
+**Fix prompt:**
+> In each keydown handler listed, return early when `event.isComposing || event.keyCode === 229`, as `src/ui/whiteboard/text-editor/text-editor.ts` does. Add one harness check per surface: an Enter with `isComposing: true` saves nothing. Run `npm run check` and `npm run guest-check`.
+
 ### KI-472: In a narrow panel the top row's title can cover a note placed above it
 🟣 Minor · found 2026-12-22 · `src/ui/wall/board-set.ts:471` (`placeHead`) · owner: ui-ux-developer
 **What:** the top row's title may use all the free space above the row, and that space is judged from the boards only. A note sitting there is not counted, so zoomed far out the title is drawn over it.
