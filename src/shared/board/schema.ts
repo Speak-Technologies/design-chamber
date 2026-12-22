@@ -73,7 +73,7 @@ export type BoardRichBlockType = (typeof BOARD_RICH_BLOCK_TYPES)[number];
 export const BOARD_MAP_LAYOUTS = Object.freeze(['right', 'both', 'down'] as const);
 export type BoardMapLayout = (typeof BOARD_MAP_LAYOUTS)[number];
 
-export const BOARD_WIDGETS = Object.freeze(['counter', 'poll', 'checklist', 'timer'] as const);
+export const BOARD_WIDGETS = Object.freeze(['counter', 'checklist', 'timer'] as const);
 export type BoardWidgetKind = (typeof BOARD_WIDGETS)[number];
 
 export const BOARD_GRIDS = Object.freeze(['none', 'dots', 'lines'] as const);
@@ -279,8 +279,23 @@ export type VectorPath = { d: string; fill?: BoardColor; stroke?: BoardColor; wi
 export type IllustrationLayer = { name: string; visible: boolean; recolor?: BoardColor; paths: VectorPath[] } & Open;
 export type IllustrationItem = BoardItemBase & { type: 'illustration'; layers: IllustrationLayer[] };
 
-/** W8: a built-in widget; its own keys follow `widget`. */
-export type WidgetItem = BoardItemBase & { type: 'widget'; widget: BoardWidgetKind };
+/**
+ * W8: a built-in widget; its own keys follow `widget`. A `widget` this version doesn't have is kept as it is and drawn
+ * as a placeholder.
+ */
+export type WidgetItem = BoardItemBase & {
+  type: 'widget';
+  widget: BoardWidgetKind;
+  title?: string;
+  /** Counter: count only in this section (by id). */
+  section?: BoardId;
+  /** Counter: count only sticky notes of this block colour. */
+  countColor?: BoardColor;
+  /** Checklist. */
+  tasks?: ({ text: string; done?: boolean } & Open)[];
+  /** Timer: its length. The countdown itself is never in the file. */
+  seconds?: number;
+};
 
 /** W8: an agent embed, `embeds/<id>/index.html`, with an optional snapshot asset. */
 export type EmbedItem = BoardItemBase & { type: 'embed'; src: string; snapshot?: string };

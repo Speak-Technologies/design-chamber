@@ -5,6 +5,7 @@
 
 import { BOARD_COORD_MAX } from '../../../../shared/limits.ts';
 import type { BoardItem, BoardOp, BoardPage } from '../../../../shared/board/schema.ts';
+import { widgetKind } from '../../../../shared/board/widgets.ts';
 import type { JsonObject, JsonValue } from '../../../../shared/types.ts';
 import { roundUnit } from '../geometry.ts';
 import { newId } from './create.ts';
@@ -104,6 +105,8 @@ export const duplicateOps = (page: BoardPage, ids: readonly string[], offset: { 
       const parent = idOf.get(item.in);
       if (parent !== undefined) copy.in = parent;
     }
+    // A counter follows the section it counts when that was copied too.
+    if (widgetKind(item) === 'counter' && typeof copy.section === 'string') copy.section = idOf.get(copy.section) ?? copy.section;
     if (item.type === 'connector') {
       for (const key of ['from', 'to'] as const) {
         const end = (item as Record<string, unknown>)[key];

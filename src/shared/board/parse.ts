@@ -49,6 +49,7 @@ import {
 } from '../limits.ts';
 import { BOARD_LINK_MAX, hasTextControls, localLinkTarget, RICH_INDENT_MAX, safeLink } from './rich-text.ts';
 import { BLOCK_COLOURS } from './scene/look.ts';
+import { TIMER_SECONDS_MAX, WIDGET_TASK_TEXT_MAX, WIDGET_TASKS_MAX } from './widgets.ts';
 import {
   BOARD_ARRANGE_RULES,
   BOARD_CONNECTOR_HEADS,
@@ -560,6 +561,28 @@ class Validator {
     }
   }
 
+  widget(item: Record<string, unknown>, at: Where): void {
+    const kind = this.string(item, 'widget', at, SHORT_MAX, true);
+    if (kind === undefined) return;
+    // A kind this version doesn't have is kept untouched, its keys unread.
+    if (!(BOARD_WIDGETS as readonly string[]).includes(kind))
+      return this.warn('board-unknown-value', `${at.label}: "widget" is "${quote(kind)}", which this version doesn't have; it is kept and shown as a placeholder.`, at.id);
+    const title = this.string(item, 'title', at, BOARD_TITLE_MAX);
+    if (title !== undefined && hasTextControls(title)) this.warn('board-controls', `${at.label}: "title" has hidden control characters; they are not shown.`, at.id);
+    this.string(item, 'section', at, SHORT_MAX);
+    this.color(item, 'countColor', at);
+    this.number(item, 'seconds', at, 1, TIMER_SECONDS_MAX);
+    if (!Object.hasOwn(item, 'tasks')) return;
+    const tasks = item.tasks;
+    if (!Array.isArray(tasks)) return this.fatal('board-shape', `${at.label}: "tasks" must be a list of { "text", "done" }.`, at.id);
+    if (tasks.length > WIDGET_TASKS_MAX) return this.fatal('board-cap', `${at.label} has ${fmt(tasks.length)} tasks; a checklist holds up to ${WIDGET_TASKS_MAX}.`, at.id);
+    for (const task of tasks) {
+      if (!isObject(task)) return this.fatal('board-shape', `${at.label}: every task must be an object.`, at.id);
+      this.string(task, 'text', at, WIDGET_TASK_TEXT_MAX, true);
+      this.bool(task, 'done', at);
+    }
+  }
+
   item(item: unknown, page: number, pageLabel: string): void {
     if (!isObject(item)) return this.fatal('board-shape', `Every item on ${pageLabel} must be an object.`);
     const id = own(item, 'id');
@@ -701,9 +724,7 @@ class Validator {
       case 'illustration':
         return this.illustration(item, at);
       case 'widget':
-        this.oneOf(item, 'widget', at, BOARD_WIDGETS);
-        if (!Object.hasOwn(item, 'widget')) this.fatal('board-shape', `${at.label} needs "widget".`, id);
-        return;
+        return this.widget(item, at);
       case 'embed':
         this.string(item, 'src', at, NAME_MAX, true);
         this.string(item, 'snapshot', at, NAME_MAX);

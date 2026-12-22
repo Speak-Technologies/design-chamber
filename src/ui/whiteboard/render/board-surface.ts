@@ -7,6 +7,7 @@
 // as operations through `onOps`, and the doc's next page comes back through `setPage`.
 
 import { lookFor } from '../../../shared/board/scene/look.ts';
+import { widgetKind } from '../../../shared/board/widgets.ts';
 import type { FaceId } from '../../../shared/board/fonts/faces.ts';
 import type { BoardConnectorEnd, BoardGrid, BoardItem, BoardPage } from '../../../shared/board/schema.ts';
 import { ROUTE_OBSTACLE_GROWTH, ROUTE_STUB } from '../../../shared/board/route.ts';
@@ -234,7 +235,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const endsChanged = connector && endIds(item).some((end) => changed.has(end) || scenes.has(end) !== nextScenes.has(end));
       const near = connector && before !== undefined && moved.length > 0 && (item as BoardItem & { route?: unknown }).route === 'elbow' ? growBox(before.aabb, ROUTE_NEAR) : null;
       const crowded = near !== null && moved.some((b) => boxesTouch(near, b));
-      if (!all && before && sourceOf.get(item.id) === item && sameBox && !endsChanged && !crowded && !unrouted.has(item.id)) {
+      // A counter widget counts other items, so it is built again with every page.
+      const counting = widgetKind(item) === 'counter';
+      if (!all && before && sourceOf.get(item.id) === item && sameBox && !endsChanged && !crowded && !counting && !unrouted.has(item.id)) {
         nextScenes.set(item.id, before);
       } else {
         // Finding an elbow's way is the one costly part of a scene: past the budget the rest wait (AD-17).

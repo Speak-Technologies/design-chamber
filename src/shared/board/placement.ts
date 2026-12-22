@@ -20,6 +20,8 @@ import { isObject, own } from './parse.ts';
 import { runsToPlain } from './rich-text.ts';
 import type { BoardItem, BoardOp, BoardPage, BoardProps } from './schema.ts';
 import { createGridIndex, type GridIndex, type SpatialBox } from './spatial.ts';
+import { illustrationArt } from './vector.ts';
+import { checklistHeight, tasksOf, WIDGET_SIZES, widgetKind } from './widgets.ts';
 
 export type PlacedBox = { x: number; y: number; w: number; h: number };
 export type Placement = Map<string, PlacedBox>;
@@ -111,6 +113,22 @@ export const defaultSize = (item: BoardItem): { w: number; h: number } => {
       for (let c = 0; c < count; c += 1) w += positive(Array.isArray(cols) && isObject(cols[c]) ? own(cols[c] as Record<string, unknown>, 'w') : undefined) ?? TABLE_COL_WIDTH;
       return { w: Math.max(TABLE_COL_WIDTH, w), h: Math.max(TABLE_ROW_HEIGHT, (Array.isArray(rows) ? rows.length : 0) * TABLE_ROW_HEIGHT) };
     }
+    case 'illustration': {
+      // The drawing's own size; one side given keeps the other in proportion.
+      const art = illustrationArt(item);
+      if (art.box === null || art.problems.length > 0) break;
+      const w = positive(own(item, 'w'));
+      const h = positive(own(item, 'h'));
+      if (w !== undefined && h === undefined) return { w, h: (art.box.h * w) / art.box.w };
+      if (h !== undefined && w === undefined) return { w: (art.box.w * h) / art.box.h, h };
+      return { w: art.box.w, h: art.box.h };
+    }
+    case 'widget': {
+      const kind = widgetKind(item);
+      if (kind === null) break;
+      // A checklist is as tall as its rows.
+      return kind === 'checklist' ? { w: WIDGET_SIZES.checklist.w, h: checklistHeight(tasksOf(item).length) } : { ...WIDGET_SIZES[kind] };
+    }
     case 'stroke': {
       const points = own(item, 'points');
       let w = 1;
@@ -124,9 +142,10 @@ export const defaultSize = (item: BoardItem): { w: number; h: number } => {
       return { w, h };
     }
     default:
-      // Own keys only: a type named `constructor` or `toString` must not read a function off Object.prototype.
-      return (Object.hasOwn(TYPE_SIZES, item.type) ? TYPE_SIZES[item.type] : TYPE_SIZES.other) ?? { w: 240, h: 160 };
+      break;
   }
+  // Own keys only: a type named `constructor` or `toString` must not read a function off Object.prototype.
+  return (Object.hasOwn(TYPE_SIZES, item.type) ? TYPE_SIZES[item.type] : TYPE_SIZES.other) ?? { w: 240, h: 160 };
 };
 
 const sizeOf = (item: BoardItem, options: PlacementOptions): { w: number; h: number } => {

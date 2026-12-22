@@ -11,7 +11,7 @@
 import type { KnownArtifactSummary } from '../../../shared/api.ts';
 import { BOARD_ITEMS_MAX } from '../../../shared/limits.ts';
 import { BLANK_TEMPLATE_ID, countFragmentItems, type BoardTemplate } from '../../../shared/board/templates/index.ts';
-import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage } from '../../../shared/board/schema.ts';
+import type { BoardFile, BoardGrid, BoardItem, BoardOp, BoardPage, BoardWidgetKind } from '../../../shared/board/schema.ts';
 import { runsToPlain } from '../../../shared/board/rich-text.ts';
 import type { JsonValue } from '../../../shared/types.ts';
 import { BOARD_DUPLICATE_OFFSET, boardRoomSentence, copyItems, createClipboardMemory, pasteItems, pasteText, readPaste, removeOps, writeCopy, type ClipboardPort, type PastePlace } from '../../../guest/whiteboard/clipboard.ts';
@@ -40,6 +40,8 @@ import type { ChromeActions, ChromeNotice, ChromeState } from '../chrome/port.ts
 import { viewActions, viewPinHost } from '../chrome/view-adapter.ts';
 import { isTyping } from '../input/pointer-input.ts';
 import { createBoardView } from '../render/board-surface.ts';
+import { createBoardScene } from '../render/board-scene.ts';
+import { createWidgets, type Widgets } from '../widgets/widgets.ts';
 import type { BoardOpLabel, BoardView } from '../render/board-view-types.ts';
 import { createBoardTools, type BoardTools } from '../tools/board-tools.ts';
 import { createInsertTool, type InsertTool } from '../tools/insert.ts';
@@ -313,13 +315,17 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   // Pictures, video and uploads (W2): made before the view, which draws pictures from it.
   const media = createMediaLayer({ slug, client, doc: root.ownerDocument, coarse: ctx.device.coarse, phone: layout === 'phone', onTiles: () => paintChrome() });
 
+  /** Counter, Checklist and Timer: made once the view exists, asked by its scene. */
+  let widgets: Widgets | null = null;
+
   const view = createBoardView(stage, {
     media: media.pictures,
+    scene: createBoardScene({ timer: (id) => widgets?.timer(id) }),
     onOps: (ops, label) => commit(ops, OP_WORDS[label]),
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
     onActivate: (id, world) => {
-      if (presenting === null) tools.activate(id, world);
+      if (presenting === null && widgets?.activate(id, world) !== true) tools.activate(id, world);
     },
     onContextMenu: (at) => {
       if (live() && presenting === null) boardMenu(at);
@@ -413,6 +419,23 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     },
   });
 
+  widgets = createWidgets({
+    view,
+    slug,
+    find: (id) => doc.state().board?.pages.flatMap((entry) => entry.items).find((item) => item.id === id),
+    commit,
+    readOnly: () => readOnlyIn(doc.state()),
+    say,
+    announce: (text) => {
+      if (live()) a11y.announce(text);
+    },
+    popupHost: () => ctx.actions.host,
+    // Safe: the timers are plain JSON numbers.
+    storage: { get: (key) => hostCalls.storage.get(key), set: (key, value) => hostCalls.storage.set(key, value as unknown as JsonValue) },
+    changed: () => {
+      if (live()) paintSelection();
+    },
+  });
   media.bind({ view, commit, taken, readOnly: () => readOnlyIn(doc.state()), say });
   const crop = createCropController({ view, commit, readOnly: () => readOnlyIn(doc.state()), say, hold: (rel) => media.hold(rel), coarse: ctx.device.coarse });
   const insert = createInsertTool({ view, media, table: tools.table, readOnly: () => readOnlyIn(doc.state()), say, dropZone: stage });
@@ -475,7 +498,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   let organise: Organise | null = null;
   const actions: ChromeActions = {
     ...parts,
-    extraControls: (items) => [...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
+    extraControls: (items) => [...(widgets?.controls(items) ?? []), ...(organise?.controls(items) ?? []), ...tools.connect.controls(items)],
     say: (text) => say(text, 'info', 'editor-organise'),
     setTool: (tool, option) => tools.setTool(tool, option),
     setDraw: (patch) => {
@@ -634,7 +657,11 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       } else doc.dismissNotice(id);
     },
     ...(mode === 'view' ? { openInPage: () => toast('info', OPEN_IN_PAGE_SENTENCE) } : {}),
-    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id), insertTemplate: () => pickTemplate() } : {}),
+    ...(mode === 'edit' ? { placeEmoji: (char: string) => void tools.placeEmoji(char), insertMedia: () => insert.pick(), insertWidget: (kind: BoardWidgetKind) => {
+      const id = tools.placeWidget(kind);
+      // A new checklist opens for its words.
+      if (id !== null && kind === 'checklist') window.requestAnimationFrame(() => widgets?.editList(id));
+    }, replaceMedia: (id: string) => insert.pickReplacement(id), cropMedia: (id: string) => crop.open(id), insertTemplate: () => pickTemplate() } : {}),
   };
 
   // ---------------------------------------------------------------- templates (WP-W6)
@@ -1377,6 +1404,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       comments?.dispose();
       restoreFlow.dispose();
       insert.dispose();
+      widgets?.dispose();
       crop.dispose();
       // Uploads still going stop with the board, and the user is told which way to finish them.
       const stopped = media.dispose();

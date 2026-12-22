@@ -141,7 +141,12 @@ export type BoardScene = ScenePort & {
   cacheSize: () => number;
 };
 
-export const createBoardScene = (): BoardScene => {
+export type BoardSceneOptions = {
+  /** A timer widget's countdown on this computer (view state, never the file). */
+  timer?: ItemContext['timer'];
+};
+
+export const createBoardScene = (options: BoardSceneOptions = {}): BoardScene => {
   const textCache = new Map<string, TextLayout>();
   /** The page `place` last answered for, with placement applied, and the router made for it. */
   let placed: BoardPage | null = null;
@@ -175,6 +180,8 @@ export const createBoardScene = (): BoardScene => {
         look: ctx.look,
         frameOf: (id) => ctx.frameOf(id),
         textCache,
+        items: () => placed?.items ?? [],
+        ...(options.timer !== undefined ? { timer: options.timer } : {}),
         // A drag draws connectors the cheap way; the route is found again when the item lands.
         ...(ctx.live === true ? {} : { route: route() }),
       };

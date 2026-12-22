@@ -192,7 +192,11 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     },
   });
 
+  /** What the row last drew from. Kept, not worked out again: a widget's timer changes its buttons without changing any item. */
+  let drawn = '';
+
   const render = (): void => {
+    drawn = signature(state) + extraKey(state);
     const items = state.selection.items;
     const controls = formatControls(items);
     const kinds = effectiveMode(state) === 'edit' ? optionKinds(state.tool, items, state.connector) : [];
@@ -288,7 +292,6 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     controls: () => (el.hidden ? [] : [...el.querySelectorAll<HTMLButtonElement>('button')].filter((button) => !button.disabled)),
     update: (next) => {
       // Rebuild only when something the row shows changed: a camera or zoom update must not close an open menu.
-      const before = signature(state) + extraKey(state);
       const paletteBefore = paletteKey(state);
       state = next;
       // An open colour list would keep the other rendering's swatches.
@@ -296,7 +299,7 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
         popover?.close(false);
         popover = null;
       }
-      if (signature(next) + extraKey(next) !== before) render();
+      if (signature(next) + extraKey(next) !== drawn) render();
     },
     dispose: () => {
       popover?.close(false);
