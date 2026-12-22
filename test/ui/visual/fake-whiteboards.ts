@@ -7,7 +7,7 @@
 // Nothing is listed until a scenario calls `whiteboards.seed()`, so no other scenario's library changes. The
 // scenario also opens the page with `?ship=whiteboard` (fake-main.ts), since the real registry keeps the type hidden.
 
-import type { ArtifactSummary, KnownArtifactSummary, PatchDesignResponse, RouteKey } from '../../../src/shared/api.ts';
+import type { ArtifactSummary, CreateArtifactBody, KnownArtifactSummary, PatchDesignResponse, RouteKey } from '../../../src/shared/api.ts';
 import type { BoardFile, BoardItem, BoardPage } from '../../../src/shared/board/schema.ts';
 import { serializeBoard } from '../../../src/shared/board/serialize.ts';
 import { BOARD_FILE, BOARD_FILE_BYTES_MAX } from '../../../src/shared/limits.ts';
@@ -33,6 +33,8 @@ export type FakeWhiteboardsDeps = {
   addArtifact: (summary: ArtifactSummary) => void;
   /** Replace a listed item's summary (title, link, picture). */
   updateArtifact: (summary: ArtifactSummary) => void;
+  /** Take an item off the list (moved to the trash). */
+  removeArtifact: (slug: string) => void;
 };
 
 export type FakeWhiteboardHooks = WhiteboardFakes & {
@@ -44,6 +46,10 @@ export type FakeWhiteboardHooks = WhiteboardFakes & {
   board: (slug: string) => BoardFile | null;
   /** The board's name in the library (its folder name when it has none). */
   title: (slug: string) => string;
+  /** Every blank board asked for (`POST /artifacts`), in order, as sent. */
+  creates: () => readonly unknown[];
+  /** Every `POST /artifacts` for a board fails with this sentence until set back to null. */
+  failCreates: (message: string | null) => void;
   /** How many board patches were answered (a scenario that waits for a save). */
   patches: () => number;
   /** The last ask the board's chat got (purpose, text and board target). */
@@ -213,6 +219,9 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
   };
   const fakes = registerBoardRoutes(lane);
 
+  const creates: CreateArtifactBody[] = [];
+  let createFailure: string | null = null;
+
   const setLink = (slug: string, sessionId: string): void => {
     const summary = summaries.get(slug);
     if (summary === undefined) return;
@@ -290,6 +299,20 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       return answer;
     };
   }
+  // New ▾ → Blank whiteboard, as the real route: the first free slug, one empty page, no chat.
+  ownHandlers['POST /artifacts'] = (req) => {
+    const body = req.body as CreateArtifactBody;
+    creates.push(body);
+    if (createFailure !== null) throw new ServiceError('bad-path', createFailure);
+    const base = body.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    let slug = base;
+    for (let n = 2; summaries.has(slug); n += 1) slug = `${base}-${n}`;
+    const now = new Date().toISOString();
+    add(slug, body.title, board([{ id: 'pg_1', title: 'Page 1', items: [] }]), { created: now, updated: now, projectDirectory: body.projectDirectory, sessionId: body.sessionId ?? null });
+    versions.set(slug, { list: [], texts: new Map() });
+    return { slug, summary: summaries.get(slug) };
+  };
+
   // The real service names the newest version that reads when the file does not.
   const part = ownHandlers['PUT /whiteboards/:slug/media-uploads/:uploadId/:index'];
   ownHandlers['PUT /whiteboards/:slug/media-uploads/:uploadId/:index'] = (req) => {
@@ -366,13 +389,20 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       const slug = req.params.slug ?? '';
       const summary = summaries.get(slug);
       if (summary === undefined) throw new ServiceError('not-found', 'That board is no longer in the library.');
-      const body = (req.body ?? {}) as { sessionId?: string | null };
-      if (body.sessionId === undefined) return { design: null, artifact: summary };
-      const next = { ...summary, sessionId: body.sessionId };
+      const body = (req.body ?? {}) as { title?: string; sessionId?: string | null };
+      const next = { ...summary, ...(body.title === undefined ? {} : { title: body.title }), ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }) };
       summaries.set(slug, next);
       deps.updateArtifact(next);
       return { design: null, artifact: next };
     },
+  };
+
+  shared['DELETE /designs/:slug'] = (req) => {
+    const slug = req.params.slug ?? '';
+    summaries.delete(slug);
+    fakes.boards.delete(slug);
+    deps.removeArtifact(slug);
+    return { trashedTo: `.trash/${slug}` };
   };
 
   const wrap = (key: RouteKey, fallback: Handler | undefined): Handler => {
@@ -399,6 +429,8 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       add('huge-board', 'Huge board', `{"schema":"design-chamber/board@1","pages":[{"id":"p_1","title":"Big","items":[]}],"pad":"${'x'.repeat(BOARD_FILE_BYTES_MAX + 10)}"}`);
       add('reference-board', 'Reference board', board([referencePage(3000, 7)]));
     },
+    creates: () => creates,
+    failCreates: (message) => void (createFailure = message),
     title: (slug) => summaries.get(slug)?.title ?? slug,
     board: (slug) => {
       try {

@@ -101,9 +101,9 @@ test('a known item: create, list, rename, versions, checks and trash through the
   assert.deepEqual(list.artifacts.map((card) => [card.slug, card.type]), [['launch-plan', 'whiteboard']]);
   assert.deepEqual(((await call('GET', '/designs?kind=page')).json as { artifacts: ArtifactSummary[] }).artifacts, []);
 
-  // Detail and rename answer types that api.ts doesn't carry for new types yet: 409 with the type's sentence.
+  // The detail is a type api.ts doesn't carry for new types yet: 409 with the type's sentence. A rename is offered.
   assert.equal((await call('GET', `/designs/${slug}`)).status, 409);
-  assert.equal((await call('PATCH', `/designs/${slug}`, { title: 'Renamed' })).status, 409);
+  assert.equal((await call('PATCH', `/designs/${slug}`, { title: 'Renamed' })).status, 200);
 
   // Versions: a manual version of the item, listed, then restored after an edit.
   await writeFile(tmp.at(`${slug}/board.json`), '{"items":[1]}');

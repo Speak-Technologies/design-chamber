@@ -92,16 +92,19 @@ const validateCreate = (ctx: ServiceContext, body: unknown): CreateDesignBody =>
   };
 };
 
+/** A new name: 1 to `TITLE_MAX` characters of text, trimmed. */
+const titleOf = (value: unknown): string => {
+  const title = optionalText(value, TITLE_MAX, 'title');
+  if (title === null || title === undefined || title.trim().length === 0) throw new ApiError('bad-request', 'The title must be 1–120 characters of text.');
+  return title.trim();
+};
+
 const validatePatch = (body: unknown): PatchDesignBody => {
   if (!isBodyRecord(body)) throw new ApiError('bad-request', 'The update must be a JSON object.');
   const patch: PatchDesignBody = {};
   let fields = 0;
   if (body.title !== undefined) {
-    const title = optionalText(body.title, TITLE_MAX, 'title');
-    if (title === null || title === undefined || title.trim().length === 0) {
-      throw new ApiError('bad-request', 'The title must be 1–120 characters of text.');
-    }
-    patch.title = title.trim();
+    patch.title = titleOf(body.title);
     fields += 1;
   }
   if (body.sessionId !== undefined) {
@@ -119,20 +122,23 @@ const validatePatch = (body: unknown): PatchDesignBody => {
 const ARTIFACT_PATCH_KEYS: readonly string[] = ['title', 'sessionId', 'projectDirectory'];
 
 /**
- * The body of a new-type item's `PATCH /designs/:slug`: only the chat link is offered (a rename or a project change
- * answers the type's "can't do that" sentence). Strict: a JSON object of known keys, and a session id that is one
- * printable word of 1 to `SESSION_ID_MAX` characters (or `null` to unlink). Nothing but the id reaches the store.
+ * The body of a new-type item's `PATCH /designs/:slug`: its name and its chat link (a project change answers the
+ * type's "can't do that" sentence; the store refuses a name or a link the type does not offer). Strict: a JSON object
+ * of known keys, a title as a design's, and a session id that is one printable word of 1 to `SESSION_ID_MAX`
+ * characters (or `null` to unlink). Nothing else reaches the store.
  */
-const validateArtifactLink = (body: unknown, spec: Readonly<ArtifactTypeSpec>): { sessionId: string | null } => {
+const validateArtifactPatch = (body: unknown, spec: Readonly<ArtifactTypeSpec>): PatchDesignBody => {
   if (!isBodyRecord(body)) throw new ApiError('bad-request', 'The update must be a JSON object.');
-  if (Object.keys(body).some((key) => !ARTIFACT_PATCH_KEYS.includes(key))) throw new ApiError('bad-request', 'Say what to change: "sessionId".');
-  if (body.title !== undefined || body.projectDirectory !== undefined) throw new ApiError('conflict', unsupportedMessage(spec));
+  if (Object.keys(body).some((key) => !ARTIFACT_PATCH_KEYS.includes(key))) throw new ApiError('bad-request', 'Say what to change: "title" and/or "sessionId".');
+  if (body.projectDirectory !== undefined) throw new ApiError('conflict', unsupportedMessage(spec));
+  const patch: PatchDesignBody = body.title === undefined ? {} : { title: titleOf(body.title) };
   const { sessionId } = body;
-  if (sessionId === null) return { sessionId: null };
+  if (sessionId === undefined && patch.title !== undefined) return patch;
+  if (sessionId === null) return { ...patch, sessionId: null };
   if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > SESSION_ID_MAX || /\s/.test(sessionId) || stripDisplayControls(sessionId) !== sessionId) {
     throw new ApiError('bad-request', `The chat id must be one word of at most ${SESSION_ID_MAX} characters, or null.`);
   }
-  return { sessionId };
+  return { ...patch, sessionId };
 };
 
 /**
@@ -212,11 +218,11 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
   router.on('PATCH /designs/:slug', async ({ params, body }): Promise<PatchDesignResponse> => {
     const artifacts = ensureArtifactStore(ctx);
     const item = await artifacts.assertKnownType(params.slug);
-    // A new type's item keeps its chat link in its own state (`.chamber/artifact-state.json`). The store refuses a
-    // type that offers no linked chat with its sentence. Nothing is written for a refusal.
+    // A new type's item keeps its name in artifact.json and its chat link in its own state
+    // (`.chamber/artifact-state.json`). The store refuses what the type does not offer with its sentence. Nothing is
+    // written for a refusal.
     if (item.as === 'artifact') {
-      const link = validateArtifactLink(body, item.spec);
-      return { design: null, artifact: await artifacts.patch(params.slug, link) };
+      return { design: null, artifact: await artifacts.patch(params.slug, validateArtifactPatch(body, item.spec)) };
     }
     const patch = validatePatch(body);
     const record = await ctx.store.patch(params.slug, patch);

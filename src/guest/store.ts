@@ -10,6 +10,7 @@ import type {
   CreateCommentBody,
   DesignDetailResponse,
   DesignListResponse,
+  KnownArtifactSummary,
   DesignsQuery,
   EditRequest,
   EditResponse,
@@ -109,6 +110,8 @@ export type Store = {
   closeDesign(): void;
   refreshOpenDesign(): Promise<void>;
   renameDesign(slug: string, title: string): Promise<DesignJson>;
+  /** Rename an item of a newer type (a whiteboard, a data page); its library entry follows at once. */
+  renameArtifact(slug: string, title: string): Promise<KnownArtifactSummary>;
   patchDesign(slug: string, body: PatchDesignBody): Promise<DesignJson>;
   deleteDesign(slug: string): Promise<string>;
 
@@ -301,11 +304,21 @@ export const createStore = ({ client }: StoreDeps): Store => {
         return design;
       }),
 
+    renameArtifact: (slug, title) =>
+      mutate(async () => {
+        const answer = await client.call('PATCH /designs/:slug', { params: { slug }, body: { title } });
+        if (answer.design !== null) throw new Error('That item is a page or a canvas.');
+        const { artifact } = answer;
+        const list = state.designs.data;
+        if (list) set({ designs: { ...state.designs, data: { ...list, artifacts: (list.artifacts ?? []).map((entry) => (entry.slug === slug ? artifact : entry)) } } });
+        return artifact;
+      }),
+
     deleteDesign: (slug) =>
       mutate(async () => {
         const { trashedTo } = await client.call('DELETE /designs/:slug', { params: { slug } });
         const list = state.designs.data;
-        if (list) set({ designs: { ...state.designs, data: { ...list, designs: list.designs.filter((entry) => entry.slug !== slug) } } });
+        if (list) set({ designs: { ...state.designs, data: { ...list, designs: list.designs.filter((entry) => entry.slug !== slug), ...(list.artifacts ? { artifacts: list.artifacts.filter((entry) => entry.slug !== slug) } : {}) } } });
         if (state.open?.slug === slug) set({ open: null, versions: null });
         return trashedTo;
       }),

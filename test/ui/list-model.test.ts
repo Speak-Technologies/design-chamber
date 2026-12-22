@@ -55,7 +55,7 @@ import {
   type ListScope,
   type SystemFilter,
 } from '../../src/ui/model/list-model.ts';
-import { briefHelper, briefPlaceholder, kindHint, newDialogTitle, newEntries, newKinds, newMenuEntries, sendsDesignFields, startLabel, validateBriefFor } from '../../src/ui/model/new-model.ts';
+import { briefHelper, briefPlaceholder, kindHint, newDialogTitle, blankBoardTitle, newEntries, newKinds, newMenuEntries, sendsDesignFields, startLabel, validateBriefFor } from '../../src/ui/model/new-model.ts';
 import { ARTIFACT_TYPES } from '../../src/shared/artifact-types.ts';
 import { OPENED_MAX } from '../../src/shared/limits.ts';
 import type { KnownArtifactSummary, UnknownArtifactSummary } from '../../src/shared/api.ts';
@@ -872,7 +872,8 @@ test('emptyStateOf per type: none anywhere, none in this folder, and a type that
   const one = design({ slug: 'coffee' });
   const base = { all: [one], scoped: [] as DesignSummary[], shown: [] as DesignSummary[], scope: { kind: 'folder' as const, id: 'f_aaaaaaaaaa' }, scopeLabel: 'Q4 launch', folderName: 'Q4 launch', systems: [] as SystemSummary[], draggable: true, types: WITH_WHITEBOARD };
   const none = emptyStateOf({ ...base, filters: { query: '', tab: 'whiteboard', system: ALL_SYSTEMS } });
-  assert.deepEqual([none?.kind, none?.title, none?.action, none?.actionLabel, none?.type], ['type-none', 'No whiteboards yet.', 'new-type', 'New whiteboard', 'whiteboard']);
+  assert.deepEqual([none?.kind, none?.title, none?.action, none?.actionLabel, none?.type], ['type-none', 'No whiteboards yet.', 'new-type', 'New whiteboard', 'blank-whiteboard'], 'the empty Whiteboards list starts a blank one');
+  assert.equal(none?.body, 'Start one and draw on it yourself, or ask your agent to fill it in.');
   const elsewhere = emptyStateOf({ ...base, scoped: [one], artifacts: [board({ slug: 'plan' })], scopedArtifacts: [], filters: { query: '', tab: 'whiteboard', system: ALL_SYSTEMS } });
   assert.deepEqual([elsewhere?.kind, elsewhere?.title, elsewhere?.action, elsewhere?.actionLabel], ['type-none-here', 'No whiteboards in Q4 launch.', 'show-all', 'Show all whiteboards']);
   const noSystems = emptyStateOf({ ...base, scoped: [one], artifacts: [board({ slug: 'plan' })], scopedArtifacts: [board({ slug: 'plan' })], filters: { query: '', tab: 'whiteboard', system: { kind: 'none' } } });
@@ -903,11 +904,28 @@ test('New ▾ and the tile row: every shipped type in library order, then Someth
   const phone = newEntries({ phone: true, types: noPhone }).find((e) => e.id === 'system');
   assert.deepEqual([phone?.disabled, phone?.reason], [true, 'Make it on a computer.']);
   assert.equal(newEntries({ phone: false, types: noPhone }).find((e) => e.id === 'system')?.disabled, undefined, 'on a computer it is on');
-  assert.deepEqual(newEntries({ phone: false }).map((e) => e.id), ['canvas', 'page', 'system', 'data', 'whiteboard', 'any'], 'this build');
+  assert.deepEqual(newEntries({ phone: false }).map((e) => e.id), ['canvas', 'page', 'system', 'data', 'whiteboard', 'blank-whiteboard', 'any'], 'this build');
   const board = newEntries({ phone: true }).find((e) => e.id === 'whiteboard');
   assert.equal(board?.disabled, undefined, 'a phone can start a whiteboard');
   const data = newEntries({ phone: true }).find((e) => e.id === 'data');
   assert.equal(data?.disabled, undefined, 'a phone can start a data page (Choose a file opens its file picker)');
+});
+
+test('Blank whiteboard sits after Whiteboard, acts at once (no …), and only where a whiteboard can be made', () => {
+  const blank = newEntries({ phone: false }).find((e) => e.id === 'blank-whiteboard');
+  assert.deepEqual([blank?.name, blank?.hint, blank?.mark, blank?.aria], ['Blank whiteboard', 'opens ready to draw, no chat', 'whiteboard', 'New blank whiteboard, opens ready to draw, no chat']);
+  assert.deepEqual(newMenuEntries(newEntries({ phone: false })).filter((e) => /whiteboard/i.test(e.label)).map((e) => e.label), ['Whiteboard…', 'Blank whiteboard']);
+  assert.equal(newEntries({ phone: false, types: BEFORE_BOARD }).some((e) => e.id === 'blank-whiteboard'), false);
+  const noPhone = ARTIFACT_TYPES.map((spec) => (spec.id === 'whiteboard' ? { ...spec, capabilities: { ...spec.capabilities, create: { ...spec.capabilities.create, phone: 'Make it on a computer.' } } } : spec));
+  const off = newEntries({ phone: true, types: noPhone }).find((e) => e.id === 'blank-whiteboard');
+  assert.deepEqual([off?.disabled, off?.reason], [true, 'Make it on a computer.']);
+});
+
+test('a blank whiteboard takes the first free name, whatever the letter case, and skips items with no title', () => {
+  assert.equal(blankBoardTitle([]), 'New whiteboard');
+  assert.equal(blankBoardTitle(['Sprint retro', null]), 'New whiteboard');
+  assert.equal(blankBoardTitle(['new whiteboard ']), 'New whiteboard 2');
+  assert.equal(blankBoardTitle(['New whiteboard', 'New whiteboard 2', 'New whiteboard 4']), 'New whiteboard 3');
 });
 
 test('Something else needs words; the design kinds keep their optional brief', () => {
