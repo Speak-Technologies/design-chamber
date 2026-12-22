@@ -14,6 +14,7 @@ import { toast } from './actions.ts';
 import { createScope, debounce, errorText, h, nextId } from './dom.ts';
 import { banner, btn, openPopover, openSheet } from './kit.ts';
 import { icon } from './icons.ts';
+import { foldDetails } from './motion.ts';
 
 export type ChecksBadgeOptions = {
   slug: string;
@@ -108,6 +109,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
     const details = h('details', { class: 'dc-checks-group' }, title, list);
     details.open = opened.has(entry.id);
     details.addEventListener('toggle', () => void (details.open ? opened.add(entry.id) : opened.delete(entry.id)));
+    foldDetails(details, list);
     return { el: details, title, list, collapsed: true, signature: '' };
   };
 

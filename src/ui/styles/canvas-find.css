@@ -289,8 +289,8 @@
 .dc-notices.dc-find-toast:empty {
   display: none;
 }
-.dc-notices.dc-find-toast:not(:empty) {
-  padding: 0;
+.dc-notices.dc-find-toast > :first-child {
+  margin-top: 0;
 }
 [data-dc-form='phone'] .dc-notices.dc-find-toast,
 .dc-design[data-compact='true'] .dc-notices.dc-find-toast {

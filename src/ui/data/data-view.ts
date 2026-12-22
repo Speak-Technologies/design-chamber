@@ -71,6 +71,7 @@ import { createReadAloud, type ReadAloud } from './read-aloud.ts';
 import { createStoryView, type StoryView } from './story-view.ts';
 import { markOf } from './render/scene-dom.ts';
 import { markRefKey } from '../model/data-marks-model.ts';
+import { foldBlock } from '../components/motion.ts';
 
 export const DATA_GONE_MESSAGE = 'This data page isn’t there any more.';
 /** The speech check waits this long after the page opens, so it never sits between the numbers and their drawing. */
@@ -599,7 +600,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     toggle.addEventListener('click', () => {
       noticesOpen = !noticesOpen;
       toggle.setAttribute('aria-expanded', String(noticesOpen));
-      list.hidden = !noticesOpen;
+      foldBlock(list, noticesOpen);
     });
     const close = read.newer
       ? null

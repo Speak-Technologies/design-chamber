@@ -99,6 +99,7 @@ import { mountSystemScreens, type ScreensHandle } from './system-screens.ts';
 import { mountSystemBuild, type SystemBuildHandle } from './system-build.ts';
 import { renderSection, type SectionContext } from './section-panel.ts';
 import { createSystemRestore, mountSystemVersions, type SystemRestore, type SystemVersionsHandle } from './system-versions.ts';
+import { foldBlock } from '../components/motion.ts';
 
 export type SystemPageOptions = {
   id: string;
@@ -1336,8 +1337,13 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
     header.append(back, main, tools);
   }
 
+  /** `data-notice` says which notice it is across repaints (components/notices.ts). */
+  const named = (name: string, node: HTMLElement): HTMLElement => {
+    node.dataset.notice = name;
+    return node;
+  };
   const bannerOf = (spec: BannerSpec): HTMLElement =>
-    banner({ tone: spec.tone, title: spec.title, body: spec.body, ...(spec.action ? { action: { label: spec.action.label, onClick: () => bannerAction((spec.action as { id: BannerActionId }).id) } } : {}) });
+    named(spec.id, banner({ tone: spec.tone, title: spec.title, body: spec.body, ...(spec.action ? { action: { label: spec.action.label, onClick: () => bannerAction((spec.action as { id: BannerActionId }).id) } } : {}) }));
 
   function paintStatic(): void {
     const nodes: HTMLElement[] = [];
@@ -1348,19 +1354,29 @@ export const mountSystemPage = (options: SystemPageOptions): SystemPageHandle =>
       const more = stack.more;
       nodes.push(...shown.map(bannerOf));
       if (more.length > 0) {
+        const rest = h('div', { class: 'dc-banner-more-body', id: 'dc-banner-more-body', hidden: !moreBanners }, ...more.map(bannerOf));
         const toggle = h(
           'button',
-          { type: 'button', class: 'dc-banner-more-toggle', 'aria-expanded': String(moreBanners), 'aria-controls': 'dc-banner-more-body', onClick: () => { moreBanners = !moreBanners; paintStatic(); } },
+          {
+            type: 'button',
+            class: 'dc-banner-more-toggle',
+            'aria-expanded': String(moreBanners),
+            'aria-controls': 'dc-banner-more-body',
+            onClick: () => {
+              moreBanners = !moreBanners;
+              toggle.setAttribute('aria-expanded', String(moreBanners));
+              foldBlock(rest, moreBanners);
+            },
+          },
           h('span', { class: 'dc-banner-more-chev', 'aria-hidden': 'true' }),
           `+${more.length} more`,
         );
-        const rest = h('div', { class: 'dc-banner-more-body', id: 'dc-banner-more-body', hidden: !moreBanners }, ...more.map(bannerOf));
-        nodes.push(h('div', { class: 'dc-banner-more' }, toggle, rest));
+        nodes.push(named('more', h('div', { class: 'dc-banner-more' }, toggle, rest)));
       }
-      if (!detail.unreadable && detail.problems.length > 0) nodes.push(banner({ tone: 'warning', title: `${plural(detail.problems.length, 'entry', 'entries')} couldn’t be read`, body: detail.problems.slice(0, 3).map((problem) => problem.message).join(' ') }));
+      if (!detail.unreadable && detail.problems.length > 0) nodes.push(named('problems', banner({ tone: 'warning', title: `${plural(detail.problems.length, 'entry', 'entries')} couldn’t be read`, body: detail.problems.slice(0, 3).map((problem) => problem.message).join(' ') })));
     }
     if (viewing) {
-      nodes.push(banner({ tone: 'info', title: viewingBanner(viewing.n, viewing.compare), body: OLD_VERSION_SENTENCE, action: { label: 'Back to current', onClick: () => setViewing(null) } }));
+      nodes.push(named('viewing', banner({ tone: 'info', title: viewingBanner(viewing.n, viewing.compare), body: OLD_VERSION_SENTENCE, action: { label: 'Back to current', onClick: () => setViewing(null) } })));
     }
     notices.setStatic(nodes);
   }

@@ -710,7 +710,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     }
 
     // ---------------------------------------------------------------- notices
-    const notices = createNotices();
+    const notices = createNotices({ still: true });
     // Problems the service found in what the agent wrote (a folder or design system it could not apply); fed by `apply`.
     const warningsBand = mountDesignWarnings();
     bscope.add(() => warningsBand.dispose());
@@ -790,7 +790,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         notice.more > 0 ? h('li', { class: 'dc-remote-more' }, `+ ${notice.more} more`) : null,
       );
       // data-actions="stack": in the rail both buttons get their own row under the list (styles.css).
-      const wrap = h('div', { class: 'dc-banner dc-remote', 'data-actions': 'stack' });
+      const wrap = h('div', { class: 'dc-banner dc-remote', 'data-actions': 'stack', 'data-notice': 'remote' });
       wrap.append(...bannerWithActions('warning', notice.title, ['They’re blocked here because designs run offline:', list], [askButton.el, hide.el]));
       return wrap;
     };
@@ -833,7 +833,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       restoreBtn.el.dataset.restore = current.id;
       const backBtn = btn({ label: 'Back to current', variant: 'default', size: 'xs', onClick: () => leaveVersion() });
       const listBtn = compact ? btn({ label: 'Versions', variant: 'ghost', size: 'xs', onClick: () => toggleDrawer('versions') }) : null;
-      return h('div', { class: 'dc-viewing', role: 'status' }, icon_(), h('span', { class: 'dc-viewing-text' }, viewingBanner(number, current.compare)), h('span', { class: 'dc-viewing-actions' }, compareBtn.el, restoreBtn.el, listBtn?.el ?? null, backBtn.el));
+      return h('div', { class: 'dc-viewing', role: 'status', 'data-notice': 'viewing' }, icon_(), h('span', { class: 'dc-viewing-text' }, viewingBanner(number, current.compare)), h('span', { class: 'dc-viewing-actions' }, compareBtn.el, restoreBtn.el, listBtn?.el ?? null, backBtn.el));
     };
 
     const icon_ = (): HTMLElement => h('span', { class: 'dc-viewing-dot', 'aria-hidden': 'true' });

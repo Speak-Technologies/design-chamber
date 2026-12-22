@@ -103,12 +103,44 @@
 .dc-sheet[data-variant='dialog'][data-compact='true'][data-dc-ghost] .dc-sheet-panel {
   animation-name: dc-slide-down;
 }
-/* The dock's left edge is the dock's own border, which the lifted copy has left behind. */
 .dc-sheet[data-variant='dock'][data-dc-ghost] {
   z-index: var(--dc-z-sheet);
 }
-.dc-sheet[data-variant='dock'][data-dc-ghost] .dc-sheet-panel {
-  border-left: 1px solid var(--oc-border);
+
+/* Panels that belong to the right edge slide in from it and back out. The sheet clips them on the way, so nothing
+   behind can scroll sideways. */
+@keyframes dc-slide-in-side {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes dc-slide-out-side {
+  from {
+    transform: var(--dc-from-transform, none);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.dc-sheet:is([data-variant='side'], [data-variant='dock'])[data-dc-motion] .dc-sheet-panel {
+  animation-name: dc-slide-in-side;
+}
+.dc-sheet:is([data-variant='side'], [data-variant='dock'])[data-dc-ghost] .dc-sheet-panel {
+  animation-name: dc-slide-out-side;
+}
+.dc-sheet:is([data-variant='side'], [data-variant='dock']):is([data-dc-motion], [data-dc-ghost]) {
+  overflow: clip;
+}
+/* The dock's column (its background, edge and shadow) comes with the panel instead of appearing ahead of it: the
+   panel draws the edge while it moves. */
+.dc-dock:has(> .dc-sheet[data-dc-motion]) {
+  overflow: clip;
+  border-left-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.dc-sheet[data-variant='dock']:is([data-dc-motion], [data-dc-ghost]) .dc-sheet-panel {
+  box-shadow: -1px 0 0 var(--oc-border);
 }
 
 /* Swiping a bottom sheet away (components/motion.ts): the heading is what a finger drags, so it must not scroll. */
@@ -121,6 +153,40 @@
 }
 .dc-sheet[data-dc-ghost][data-dc-swiped] .dc-sheet-panel {
   --dc-slide-to: 100%;
+}
+
+/* ------------------------------------------------------------------ disclosures, waiting and busy */
+
+/* A group that is closing already points shut (components/motion.ts). */
+.dc-more[data-dc-closing] > .dc-more-summary::before,
+details[data-dc-closing] > summary.dc-checks-group-title::before {
+  transform: rotate(-45deg);
+}
+
+/* A quick local call is over before its spinner would flash: it waits a moment, then fades in. */
+@keyframes dc-late {
+  from {
+    opacity: 0;
+  }
+}
+.dc-loading .oc-sdk-spinner {
+  animation: dc-late 120ms ease-out 200ms backwards;
+}
+
+/* A busy button (components/kit.ts): the ring takes the icon's place, or sits over a label that keeps its room. */
+.dc-app .oc-sdk-btn [data-dc-busy-hidden] {
+  display: none;
+}
+:where(.dc-app .oc-sdk-btn[data-ring-over]) {
+  position: relative;
+}
+.dc-app .oc-sdk-btn[data-ring-over] > .oc-sdk-spinner-ring {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+.dc-app .oc-sdk-btn[data-ring-over] > :not(.oc-sdk-spinner-ring) {
+  opacity: 0;
 }
 
 /* ------------------------------------------------------------------ a ghost is only a picture */
@@ -151,5 +217,8 @@
   }
   .dc-sheet-panel[data-dc-settling] {
     transition: none;
+  }
+  .dc-loading .oc-sdk-spinner {
+    animation-duration: 1ms;
   }
 }

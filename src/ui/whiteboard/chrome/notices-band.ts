@@ -4,6 +4,7 @@
 // agent-written names reach the DOM through `textContent` only. A notice never takes focus.
 
 import { plural } from '../../model/format.ts';
+import { foldOut } from '../../components/motion.ts';
 import { h } from '../../components/dom.ts';
 import { icon, type IconName } from '../../components/icons.ts';
 import { noticesMax, noticeView, runNoticeAction, visibleNotices, type BandNotice, type NoticeAction, type NoticeView } from './notice-model.ts';
@@ -134,7 +135,7 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState, c
     for (const [id, entry] of [...nodes]) {
       if (keep.has(id)) continue;
       forget(entry.node);
-      entry.node.remove();
+      foldOut(entry.node);
       nodes.delete(id);
       openLists.delete(id);
     }
@@ -145,9 +146,10 @@ export const mountNoticesBand = (actions: ChromeActions, initial: ChromeState, c
       else el.prepend(h('p', { class: 'dc-wb-notice-more' }, text));
     } else more?.remove();
     for (const node of ordered) if (node.parentElement !== el) el.append(node);
-    // Keep the order of `shown` (oldest first).
+    // Keep the order of `shown` (oldest first). A notice still closing is not in that order.
     ordered.forEach((node, index) => {
-      if (el.children[index + (waiting > 0 ? 1 : 0)] !== node) el.insertBefore(node, el.children[index + (waiting > 0 ? 1 : 0)] ?? null);
+      const at = [...el.children].filter((child) => !child.matches('[data-dc-ghost], .dc-wb-notice-more'))[index];
+      if (at !== node) el.insertBefore(node, at ?? null);
     });
   };
   update(initial);
