@@ -22,7 +22,7 @@ import { drawIllustration } from '../../src/shared/board/vector.ts';
 import { TIMER_SECONDS_MAX, WIDGET_TASKS_MAX, widgetKind } from '../../src/shared/board/widgets.ts';
 import { parseBoardWhat, parseDesignWhat } from '../../src/service/look/targets.ts';
 import { BOARD_ARRANGE_RULES, BOARD_CONNECTOR_ROUTES, BOARD_ITEM_TYPES, BOARD_MAP_LAYOUTS, BOARD_SECTION_PRESETS, BOARD_SHAPES_W1, BOARD_WIDGETS, type BoardFile, type IllustrationItem } from '../../src/shared/board/schema.ts';
-import { BOARD_ITEMS_MAX, BOARD_PAGES_MAX, BOARD_PICTURE_BYTES_MAX, BOARD_VIDEO_BYTES_MAX, BOARD_VIDEO_SECONDS_MAX, BRIEF_MAX, GUIDE_TEXT_MAX } from '../../src/shared/limits.ts';
+import { BOARD_ITEMS_MAX, BOARD_PAGES_MAX, BOARD_PICTURE_BYTES_MAX, BOARD_TITLE_MAX, BOARD_VIDEO_BYTES_MAX, BOARD_VIDEO_SECONDS_MAX, BRIEF_MAX, GUIDE_TEXT_MAX } from '../../src/shared/limits.ts';
 import { buildDesignChamberSkill } from '../../scripts/build-skill.mjs';
 import { createTmpRoot } from '../helpers/tmp-root.ts';
 import { REPO_RULES } from './helpers.ts';
@@ -294,6 +294,18 @@ describe('reference/whiteboard.md: the outline, the size and the words', () => {
       'Add new items without positions or inside a section, so they never land on the user\'s.',
       'A message starting "Board changes since my last message" lists what the user changed: keep it.',
     ]) assert.ok(guide.includes(line), line);
+  });
+
+  test('it teaches hidden and layerName, and what hiding does to pictures, exports, checks and Present', () => {
+    const flat = guide.replace(/\s+/g, ' ');
+    assert.ok(flat.includes('`"hidden": true`') && flat.includes('`"layerName"`'), 'the keys are named');
+    assert.ok(flat.includes(`up to ${BOARD_TITLE_MAX} characters`) && flat.includes('keep both keys'), 'the layerName limit and the ownership rule');
+    for (const line of [
+      'A hidden item and its attached lines leave pictures, PDF, SVG, Present, checks and `dc look`',
+      'a hidden group hides what it holds; a hidden section keeps its title and item count as a Present step',
+      'Hidden comments are counted, not in the PDF; everything hidden means no PNG, PDF or SVG export',
+      'Board ZIP keeps them; older builds keep both keys but show the items',
+    ]) assert.ok(flat.includes(line), line);
   });
 
   test('the write order is artifact.json, media, board.json in one write, then the check', () => {
