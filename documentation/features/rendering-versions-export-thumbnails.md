@@ -136,32 +136,12 @@ Files land in `~/Downloads` (or a configured downloads folder, falling back to
 OS file manager — but only for paths the service itself issued this run, or a design folder;
 every other path is refused.
 
-## Still pictures and motion
-Exports (PNG, PDF, slides, board and data pictures), checks, `design_look`, thumbnails and web page captures are
-still pictures, so entrance animations are taken to their end first. Otherwise a headline that fades in is
-pictured half faded, or not at all.
-
-- Finite CSS animations, transitions and Web Animations are finished, also inside open shadow roots.
-- Endless ones are cancelled, so the element shows its own resting style (a spinner unturned, a marquee at its
-  start).
-- Paused ones are left alone, since holding one frame is on purpose (a gauge drawn with a negative delay), and so
-  are ones driven by scrolling.
-- It happens again before each picture, so what scrolling starts is finished too. A page that keeps starting new
-  animations gets three passes and is then pictured as it is.
-- Motion a script draws itself, frame by frame, isn't touched.
-- `design_look` with `frames`, the motion check's frames, Present and Play are unchanged.
-
-The step runs apart from the page's own script (`src/service/check/still.ts`), so a page that redefines the
-animation functions can't change or hold it.
-
 ## Thumbnails
-Headless Chrome/Edge screenshots: 320 px wide, the design's
+One-shot headless Chrome/Edge screenshots (no debugging protocol): 320 px wide, the design's
 first viewport, network blocked and in the light colour scheme (like the wall's artboards, whatever the OS
 setting) so the thumbnail matches the in-app render. The PNG is
 cached at `<design>/.thumb.png` with its render key in `.chamber/thumb.json`, regenerated
-2 s after content changes, killed after 20 s, one at a time. A design is pictured by driving the browser, so
-its motion can be ended; a browser that can't be driven falls back to the one-shot `--screenshot` command, which
-takes the page as its animations start. A picture already on disk is redrawn when the design next changes. Without any installed browser the
+2 s after content changes, killed after 20 s, one at a time. Without any installed browser the
 state is `unavailable` and the UI falls back to live mini-frames.
 A canvas whose `layout.json` names a board with **Set as thumbnail** (Phase 4) is pictured from that
 screen at that viewport instead; the choice is part of the thumbnail's key, so changing it redraws the

@@ -28,8 +28,6 @@ const fakeBrowser = async (t: TestContext, before = ''): Promise<{ path: string;
     file,
     `#!${process.execPath}
 const fs = require('node:fs');
-// A browser that cannot be driven: it leaves at once, and the one-shot command is what runs and is counted.
-if (process.argv.includes('--remote-debugging-pipe')) process.exit(1);
 const arg = (name) => (process.argv.find((each) => each.startsWith(name)) ?? '').slice(name.length);
 fs.appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');
 ${before}

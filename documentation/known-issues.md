@@ -1943,3 +1943,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** only very small sizes show it; PNG and PDF exports are right
 **Fix prompt:**
 > In `FIT_SOURCE` in `src/service/whiteboard/export/svg-pictures.ts`, take the size from `img.getBoundingClientRect()` before any style is set (it keeps the fraction: 9.578 x 4.3125), not from `naturalWidth` and `naturalHeight`; keep the `naturalWidth > 0` check as the test of a loaded picture. Test in `test/service/export/board-export-svg.e2e.test.ts`: `width="0.1in" height="0.045in" viewBox="0 0 100 45"` filled with one colour in a 200 x 90 box has that colour at its left and right edges. Gates: `npm run check`, `npm run guest-check`.
+
+### KI-470 — An empty "No project" scope on the rail has no chip, and Show reads All designs
+🟣 Minor · found 2026-12-22 · `src/ui/rail/list-view.ts` `paintShow` · owner: ui-ux-developer
+**What:** `scopeOptions` leaves "No project" out once nothing is unfiled, but the remembered scope stays. `paintShow` then finds no matching entry, so the Show select says "All designs", and there is no chip, no dot and no Reset. The select's wrong name is older; the missing chip and dot came with the tidied list head.
+**Who:** end user · **Seen:** visible: an empty list whose text names No project, while the filters say All designs
+**Happens:** Show is on No project and the last design without a project is filed under one or deleted · rare · **Effect:** the only way back is to open Filters and pick All designs, which already looks picked
+**Why not fixed now:** rare, and the empty state does name the scope
+**Fix prompt:**
+> In `src/ui/rail/list-view.ts` `paintShow`, when the scope is not `all` and no entry matches it, use the scope's own label (`scopeLabel`, as `paintList` does) for `railScope` and for the select's name, and add that entry to the select's options. Test: in `test/ui/visual/scenarios/qa-p7tidy-probe.mjs`, `remembered` expects the "No project" chip. Run the four gates.
+
+### KI-474 — Exports and thumbnails can catch a long entrance animation half done
+🟣 Minor · found 2026-12-22 · `src/service/export/runners.ts`, `src/service/thumbnails.ts` · owner: backend-developer
+**What:** a picture is taken a moment after the page loads (about 0.4 s for an export, 1.5 s of virtual time for a thumbnail). An entrance that runs longer is pictured on its way, so a headline can be faded or missing.
+**Who:** end user exporting such a design · **Seen:** visible: a faded or missing element in the picture
+**Happens:** the design has an entrance longer than that · uncommon, `rules/reference/motion.md` asks for entrances that finish by then · **Effect:** that picture is wrong; a shorter entrance fixes it
+**Why not fixed now:** two ways were built, failed QA over four rounds and were taken out (2026-12-22)
+**Fix prompt:**
+> Read what was tried first. (1) Forcing the animations to their end with `finish()` before the picture: it plays exits too and fires end events, so toasts, scenes and rotators vanish, and pages that move on when an entrance ends leave. Cancelling endless loops blanks slideshows, and holding the page in place with a 204 breaks pages that redirect as they load. Don't touch the page's animations. (2) Rendering with `prefers-reduced-motion: reduce`: with the common `* { transition-duration: .01ms !important }` reset, full-length PNG exports tore between strips and thumbnails were cut at 82% of their height. To try it again: pass reduced motion to `renderMediaFeatures` for the export renders only, wait about 100 ms plus two frames before each export strip (`src/service/export/capture.ts`), and put no `--force-prefers-reduced-motion` flag on the thumbnail command, so thumbnails stay as they are. Checks, `design_look`, Present and web page captures keep the motion as designed. Tests, in a real browser: a 3 s fade switched off under reduced motion exports finished; a full-length export of a page with the reset above and a sticky header has no torn strip. Run the four gates.
