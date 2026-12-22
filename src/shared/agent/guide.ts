@@ -159,7 +159,7 @@ const rulesDigest = (): string[] => [
 
 /** Why the first check matters beyond its findings (issue #69, src/service/chat-claims.ts). */
 export const CHECK_LINKS_SENTENCE =
-  "Run it in the turn you make a design: the check links it to this chat, so the user's comments come back to you.";
+  "Check any type in the turn you make it: the check links it to this chat, so the user's comments come back to you.";
 
 /**
  * The tool first; the launcher for agents without it (any agent outside OpenChamber); a read-through when neither is

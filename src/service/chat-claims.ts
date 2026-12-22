@@ -6,8 +6,9 @@
 // service settles claims when a check report lands (the hub's `checks` or `added` event, so the link
 // is there while the chat is still working) and on every turn event. It links only when all of this holds:
 //
-//   - it is a page or a canvas: the store refuses every other type of item, and nothing is written there;
-//   - the design has no chat (`store.linkIfUnlinked`, under its lock): a link is never replaced;
+//   - it is a page, a canvas or an item of a type this build ships (a whiteboard, a data page), and the link
+//     is written by the store of its type; for any other item the claim is dropped, nothing written there;
+//   - the design has no chat (`linkIfUnlinked`, under its lock): a link is never replaced;
 //   - the design folder was made during the chat's current run, so checking an old design claims
 //     nothing. The folder's birth time decides, because the agent writes `created` in design.json
 //     and may write any time there; `created` is used only where the disk keeps no birth time;
@@ -15,7 +16,7 @@
 //     that chat is not known;
 //   - the chat is not a handoff or a design system build (our chip on it, or the handoff record);
 //   - Design Chamber did not copy the design from a file itself (`importedFrom`);
-//   - the agent's design.json is there, readable and adopted; until then the claim waits.
+//   - the agent's design.json (or artifact.json) is there, readable and adopted; until then the claim waits.
 //
 // A run starts at `turn-started`. OpenChamber sends no `turn-finished` while a subagent works, and
 // the subagent's result starts another turn, so a turn that starts with no end before it and with a
@@ -35,6 +36,7 @@ import { CHAT_CLAIM_BYTES_MAX, CHAT_CLAIMS_MAX, CHAT_CLAIMS_SEGMENTS, isChatSess
 import { ACTIVITY_SESSIONS_MAX, SLUG_PATTERN } from '../shared/limits.ts';
 import { CHIP_PROVIDER_ID } from '../shared/types.ts';
 import { isGoneOrNotADesign } from './artifacts/registry.ts';
+import type { ArtifactStore } from './artifacts/store.ts';
 import type { ChangeHub, DesignIndex, DesignRecord, DesignStore, Logger, SettingsStore } from './context.ts';
 import { ApiError } from './http.ts';
 import { resolveInside, samePath, writeFileAtomic } from './paths.ts';
@@ -157,14 +159,19 @@ const carriesBarredChip = (linked: readonly unknown[]): boolean =>
 export type ChatClaimsDeps = {
   settings: Pick<SettingsStore, 'root'>;
   store: Pick<DesignStore, 'get' | 'linkIfUnlinked'>;
+  /** Whiteboards and data pages: what a folder is, and their own link write. */
+  items: Pick<ArtifactStore, 'locate' | 'summary' | 'linkIfUnlinked'>;
   /** Each design's handoff chat. */
   index: Pick<DesignIndex, 'all'>;
   hub: Pick<ChangeHub, 'subscribe'>;
   log: Logger;
   now?: () => number;
   /** When a design's folder was made (test seam). */
-  bornAt?: (record: DesignRecord) => Promise<number>;
+  bornAt?: (record: Made) => Promise<number>;
 };
+
+/** A design or an item, as far as when it was made. */
+type Made = Pick<DesignRecord, 'slug' | 'path'> & { state: { created: string } };
 
 export type ChatClaims = {
   /** Queue an accepted turn event; never throws, never waits. */
@@ -178,12 +185,12 @@ export type ChatClaims = {
  * When the design's folder was made. Some disks keep no birth time: Node then answers 0 or repeats
  * the change time, which moves with every new file, so `created` is all there is.
  */
-export const folderBornAt = async (record: Pick<DesignRecord, 'path'> & { state: { created: string } }): Promise<number> => {
+export const folderBornAt = async (record: Omit<Made, 'slug'>): Promise<number> => {
   const info = await stat(record.path);
   return info.birthtimeMs > 0 && info.birthtimeMs !== info.ctimeMs ? info.birthtimeMs : Date.parse(record.state.created);
 };
 
-export const createChatClaims = ({ settings, store, index, hub, log, now = Date.now, bornAt = folderBornAt }: ChatClaimsDeps): ChatClaims => {
+export const createChatClaims = ({ settings, store, items, index, hub, log, now = Date.now, bornAt = folderBornAt }: ChatClaimsDeps): ChatClaims => {
   const runs = new Map<string, Run>();
   let queue: Promise<void> = Promise.resolve();
   let disposed = false;
@@ -228,24 +235,42 @@ export const createChatClaims = ({ settings, store, index, hub, log, now = Date.
     if (top === null) return false;
     if (top.run.barred || index.all().some((design) => design.handoffSessionId === top.id)) return true;
     if (top.run.start === null) return false;
+    let isItem = false;
     try {
-      const design = await store.get(slug);
-      if (design.state.sessionId !== null || design.state.importedFrom !== undefined) return true;
-      // Until the agent's design.json is adopted the state is guessed from the files, and a link ends that
-      // phase (P4): its kind, screens, brief and project would be overwritten by the guess. Wait for it.
-      if (design.state.provisional === true || design.designJson !== 'ok') return false;
+      const { folder, dir } = await items.locate(slug);
+      isItem = folder.as === 'artifact';
+      if (folder.as === 'none') return true;
+      // A half-written artifact.json may be readable at the next look; a newer type never is.
+      if (folder.as === 'unknown') return folder.reason !== 'unreadable';
+      let made: Made;
+      if (folder.as === 'design') {
+        const design = await store.get(slug);
+        if (design.state.sessionId !== null || design.state.importedFrom !== undefined) return true;
+        // Until the agent's design.json is adopted the state is guessed from the files, and a link ends that
+        // phase (P4): its kind, screens, brief and project would be overwritten by the guess. Wait for it.
+        if (design.state.provisional === true || design.designJson !== 'ok') return false;
+        made = design;
+      } else {
+        // Its readable artifact.json is all an item's state takes from the files, and it is there.
+        const item = await items.summary(slug);
+        if (item.type === 'unknown' || item.sessionId !== null) return true;
+        made = { slug, path: dir, state: { created: item.created } };
+      }
       // An unreadable time compares as false: not proven, so not linked.
-      if (!((await bornAt(design)) >= top.run.start)) return true;
-      const marker = chipMarkerOf(design.state.created);
+      if (!((await bornAt(made)) >= top.run.start)) return true;
+      const marker = chipMarkerOf(made.state.created);
       if (marker === null) return true;
-      const outcome = await store.linkIfUnlinked(slug, top.id, marker);
+      const outcome = await (folder.as === 'design' ? store : items).linkIfUnlinked(slug, top.id, marker);
       if (outcome === 'linked') log.info('chat-claims.linked', { slug, sessionPrefix: top.id.slice(0, 8), subagent: top.id !== sessionId });
-      // `other-design`: the agent's design.json was taken in between, with another created time. Look again.
+      // `other-design`: the agent's file was taken in between, with another created time. Look again.
       return outcome !== 'other-design';
     } catch (error) {
-      // Gone, or a board, a data page or an item of a newer type: the store wrote nothing, and it never will be a design's claim.
+      // Gone, or of another type by now: nothing was written.
       if (isGoneOrNotADesign(error)) return true;
       if (error instanceof ApiError && (error.code === 'bad-slug' || error.code === 'bad-path')) return true;
+      // An item's store refuses only for good: a newer type by now, or a saved state this build can't read. A
+      // design's may be busy for a moment, so that is looked at again.
+      if (isItem && error instanceof ApiError && error.code === 'conflict') return true;
       throw error;
     }
   };

@@ -7,6 +7,8 @@ import { lstat, mkdir, readdir, readFile, rm, symlink, utimes, writeFile } from 
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
+import { chipMarkerOf } from '../../../src/shared/agent/chip.ts';
+import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import { createChatClaims, folderBornAt, leaveChatClaim } from '../../../src/service/chat-claims.ts';
 import { CHAT_CLAIM_BYTES_MAX, CHAT_CLAIM_TTL_MS, CHAT_CLAIMS_MAX, isChatSessionId, parseChatClaim } from '../../../src/shared/chat-claim.ts';
 import { createCore, type Core } from './harness.ts';
@@ -24,9 +26,11 @@ const setup = async (t: TestContext, options: { handoffs?: Handoff[]; now?: () =
   const core = await createCore(t);
   t.after(() => core.stop());
   const born = new Map<string, number>();
+  const items = ensureArtifactStore(core.ctx);
   const claims = createChatClaims({
     settings: core.ctx.settings,
     store: core.store,
+    items,
     index: { all: () => (options.handoffs ?? []) as never }, // Safe: only `handoffSessionId` is read.
     hub: core.ctx.hub,
     log: core.ctx.log,
@@ -37,7 +41,14 @@ const setup = async (t: TestContext, options: { handoffs?: Handoff[]; now?: () =
   const root = core.ctx.settings.root();
   const dir = path.join(root, '.chamber', 'chat-claims');
   return {
-    core, claims, born, root, dir,
+    core, claims, born, root, dir, items,
+    /** An item folder as an agent writes it; answers artifact.json's text. */
+    item: async (slug: string, type: string, text = JSON.stringify({ schema: 'design-chamber/artifact@1', type, title: 'Ideas' })): Promise<string> => {
+      await mkdir(path.join(root, slug), { recursive: true });
+      await writeFile(path.join(root, slug, 'artifact.json'), text);
+      return text;
+    },
+    itemChat: async (slug: string): Promise<string | null> => (await items.detail(slug)).summary.sessionId,
     make: async (title: string, sessionId?: string): Promise<string> =>
       (await core.store.create({ kind: 'page', title, brief: '', preset: null, projectDirectory: null, ...(sessionId === undefined ? {} : { sessionId }) })).slug,
     claim: (slug: string, sessionId: string, at = NOW) => leaveChatClaim(root, { slug, sessionId }, at),
@@ -327,21 +338,116 @@ for (const [label, early] of [['no design.json', null], ['a half-written design.
   });
 }
 
-test('a claim on a board, a data page or an item of a newer type links nothing, writes nothing there and is dropped at once', async (t) => {
+for (const type of ['whiteboard', 'data'] as const) {
+  test(`${type}: made and checked in a chat is linked to it, in the item's own state, its other files untouched`, async (t) => {
+    const s = await setup(t);
+    await s.turn('turn-started', A, START);
+    const text = await s.item('ideas', type);
+    await s.claim('ideas', A);
+    s.core.ctx.hub.emit({ slug: 'ideas', kind: 'checks' });
+    await s.claims.idle();
+    assert.equal(await s.itemChat('ideas'), A);
+    assert.equal(await s.left(), 0);
+    assert.deepEqual((await readdir(path.join(s.root, 'ideas'))).sort(), ['.chamber', 'artifact.json'], 'no design.json');
+    assert.deepEqual(await readdir(path.join(s.root, 'ideas', '.chamber')), ['artifact-state.json'], 'no design state');
+    assert.equal(await readFile(path.join(s.root, 'ideas', 'artifact.json'), 'utf8'), text);
+    assert.deepEqual(errors(s.core), []);
+  });
+
+  test(`${type}: the designs' rules hold: no old item, no replaced link, the parent for a subagent, never a coding chat`, async (t) => {
+    const s = await setup(t);
+    await s.turn('turn-started', A, START);
+    await s.turn('turn-started', CHILD, START + 1, { parentId: A });
+    await s.turn('turn-started', B, START, { linked: [{ id: 'guest:design-chamber:handoff:tea', kind: 'guest', url: 'https://design-chamber.invalid/design/tea' }] });
+    for (const slug of ['old', 'linked', 'by-child', 'by-coder', 'twice']) await s.item(slug, type);
+    s.born.set('old', START - 1);
+    await s.items.patch('linked', { sessionId: 'ses_first' });
+    await s.claim('old', A);
+    await s.claim('linked', A);
+    await s.claim('by-child', CHILD);
+    await s.claim('by-coder', B);
+    await s.claim('twice', CHILD, NOW - 5);
+    await s.turn('turn-started', GRANDCHILD, START + 2); // a second chat of the user's
+    await s.claim('twice', GRANDCHILD, NOW);
+    await s.turn('turn-finished', A, NOW);
+    const chats = await Promise.all(['old', 'linked', 'by-child', 'by-coder', 'twice'].map(s.itemChat));
+    assert.deepEqual(chats, [null, 'ses_first', A, null, A]);
+    assert.equal(await s.left(), 0);
+    assert.deepEqual(errors(s.core), []);
+  });
+
+  test(`${type}: a half-written artifact.json: the claim waits, nothing is written, and the link comes with the readable file`, async (t) => {
+    const s = await setup(t);
+    await s.turn('turn-started', A, START);
+    await s.item('ideas', type, '{ "schema": "design-chamber/art');
+    await s.claim('ideas', A);
+    s.core.ctx.hub.emit({ slug: 'ideas', kind: 'checks' });
+    await s.claims.idle();
+    assert.equal(await s.left(), 1);
+    assert.deepEqual(await readdir(path.join(s.root, 'ideas')), ['artifact.json']);
+    await s.item('ideas', type);
+    await s.turn('turn-finished', A, NOW);
+    assert.equal(await s.itemChat('ideas'), A);
+    assert.equal(await s.left(), 0);
+  });
+
+  test(`${type}: a state file this build can't read is left as it is, and the claim is dropped`, async (t) => {
+    const s = await setup(t);
+    await s.turn('turn-started', A, START);
+    await s.item('ideas', type);
+    const state = path.join(s.root, 'ideas', '.chamber', 'artifact-state.json');
+    const newer = JSON.stringify({ version: 99, type, sessionId: 'ses_newer' });
+    await mkdir(path.dirname(state), { recursive: true });
+    await writeFile(state, newer);
+    await s.claim('ideas', A);
+    await s.turn('turn-finished', A, NOW);
+    assert.equal(await readFile(state, 'utf8'), newer);
+    assert.equal(await s.left(), 0);
+    assert.deepEqual(errors(s.core), []);
+  });
+}
+
+test('items.linkIfUnlinked: one of two at once links, another item\'s marker never, a missing or unknown item throws, comments and foreign keys stay', async (t) => {
+  const s = await setup(t);
+  await s.item('ideas', 'whiteboard');
+  await s.items.reconcile('ideas');
+  const state = path.join(s.root, 'ideas', '.chamber', 'artifact-state.json');
+  const before = { ...(JSON.parse(await readFile(state, 'utf8')) as Record<string, unknown>), later: { kept: true } };
+  await writeFile(state, JSON.stringify(before));
+  const { created } = await s.items.summary('ideas') as { created: string }; // Safe: a known item has a created time.
+  const [marker, other] = [chipMarkerOf(created), chipMarkerOf(new Date(Date.parse(created) - 1).toISOString())];
+  assert.ok(marker !== null && other !== null && marker !== other);
+  assert.equal(await s.items.linkIfUnlinked('ideas', A, other), 'other-design');
+  assert.equal(await s.itemChat('ideas'), null);
+  assert.deepEqual(await Promise.all([s.items.linkIfUnlinked('ideas', A, marker), s.items.linkIfUnlinked('ideas', B, marker)]), ['linked', 'has-chat']);
+  const { provisional: _claimed, ...rest } = before as Record<string, unknown>;
+  assert.deepEqual(JSON.parse(await readFile(state, 'utf8')), { ...rest, sessionId: A });
+  await s.item('later', 'from-the-future');
+  await assert.rejects(s.items.linkIfUnlinked('later', A, marker), { code: 'conflict' });
+  await assert.rejects(s.items.linkIfUnlinked('gone', A, marker), { code: 'not-found' });
+  const page = await s.make('Tea');
+  await assert.rejects(s.items.linkIfUnlinked(page, A, marker), { code: 'not-found' }, 'a design is never written here');
+});
+
+test('a claim on an item of a newer type writes nothing there and is dropped at once', async (t) => {
   const s = await setup(t);
   await s.turn('turn-started', A, START);
-  for (const type of ['whiteboard', 'data', 'from-the-future']) {
-    const folder = path.join(s.root, `an-${type}`);
-    await mkdir(folder, { recursive: true });
-    const text = JSON.stringify({ schema: 'design-chamber/artifact@1', type, title: 'Ideas' });
-    await writeFile(path.join(folder, 'artifact.json'), text);
-    assert.equal(await s.claim(`an-${type}`, A), true);
-    s.core.ctx.hub.emit({ slug: `an-${type}`, kind: 'checks' });
+  const text = await s.item('later', 'from-the-future');
+  // A known file whose saved state says a type this build doesn't know: unknown as well.
+  await s.item('switched', 'whiteboard');
+  const state = path.join(s.root, 'switched', '.chamber', 'artifact-state.json');
+  const saved = JSON.stringify({ version: 1, type: 'from-the-future', created: new Date(NOW).toISOString(), brief: '', sessionId: null, projectDirectory: null, comments: [] });
+  await mkdir(path.dirname(state), { recursive: true });
+  await writeFile(state, saved);
+  for (const slug of ['later', 'switched']) {
+    assert.equal(await s.claim(slug, A), true);
+    s.core.ctx.hub.emit({ slug, kind: 'checks' });
     await s.claims.idle();
-    assert.equal(await s.left(), 0, `${type}: settled, not tried again on every event`);
-    assert.deepEqual(await readdir(folder), ['artifact.json'], type);
-    assert.equal(await readFile(path.join(folder, 'artifact.json'), 'utf8'), text, type);
+    assert.equal(await s.left(), 0, `${slug}: settled, not tried again on every event`);
   }
+  assert.deepEqual(await readdir(path.join(s.root, 'later')), ['artifact.json']);
+  assert.equal(await readFile(path.join(s.root, 'later', 'artifact.json'), 'utf8'), text);
+  assert.equal(await readFile(state, 'utf8'), saved);
   assert.deepEqual(errors(s.core), []);
 });
 

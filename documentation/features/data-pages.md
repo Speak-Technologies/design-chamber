@@ -297,7 +297,7 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **`dc read` and `@` mentions.** Both give each dataset's id, title, kind, columns and file (and whether the file is
   there), the number of parts and the page's problems, in quotes as data, then the last check's counts and its first
   errors and warnings (code, part id and sentence). Never a row or a value.
-- **The chat.** Continue in chat opens the page's linked chat, or starts a new one and links it (also when the linked
+- **The chat.** A page an agent made links to its chat by itself ([Which chat a design belongs to](design-checks.md#which-chat-a-design-belongs-to)). Continue in chat opens the page's linked chat, or starts a new one and links it (also when the linked
   chat is gone). Its first message names the page by title and folder name, gives the same outline as `dc read` and
   asks the agent where the page stands without changing anything. Ask the agent (and the first ask after Start) sends
   the user's words whole with that outline; the Checks badge's ask sends the outline with the last check's findings,

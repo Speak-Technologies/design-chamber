@@ -15,6 +15,7 @@ import { createFakeHost } from '../../../src/guest/fake-services.ts';
 import { createFlows } from '../../../src/guest/flows.ts';
 import { createGuestHost } from '../../../src/guest/host.ts';
 import { createServiceClient } from '../../../src/guest/service-client.ts';
+import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import { composeService, type ComposedService } from '../../../src/service/compose.ts';
 import type { Logger } from '../../../src/service/context.ts';
 import { createServiceServer, listenLoopback } from '../../../src/service/http.ts';
@@ -146,3 +147,44 @@ test('a check of an old design, a check with no chat and a check by a handoff ch
   assert.deepEqual(await claimsLeft(run), [], 'settled, not waiting');
   for (const slug of ['old', 'nobody', 'built']) assert.equal(await chatOf(run, slug), null, slug);
 });
+
+/** The chat the library shows for an item, as every screen reads it. */
+const itemChat = async (run: Running, slug: string): Promise<string | null> => (await ensureArtifactStore(run.service.ctx).detail(slug)).summary.sessionId;
+
+for (const [type, writes] of [
+  ['whiteboard', { 'board.json': { schema: 'design-chamber/board@1', pages: [{ id: 'main', name: 'Main', items: [{ id: 'one', type: 'sticky', x: 0, y: 0, text: 'Tea' }] }] } }],
+  ['data', { 'data.json': { schema: 'design-chamber/data@1' } }],
+] as const) {
+  test(`a ${type} a plain chat makes and checks is linked while the chat works, and an ask goes to that chat`, { timeout: 60_000 }, async (t) => {
+    const run = await start(t);
+    await turn(run, 'turn-started', CHAT);
+    await run.tmp.write('designs/ideas/artifact.json', { schema: 'design-chamber/artifact@1', type, title: 'Ideas' });
+    for (const [file, content] of Object.entries(writes)) await run.tmp.write(`designs/ideas/${file}`, content);
+    dcCheck(run, 'ideas', CHAT);
+    for (let waited = 0; waited < 8000 && (await itemChat(run, 'ideas')) === null; waited += 50) await sleep(50);
+    assert.equal(await itemChat(run, 'ideas'), CHAT);
+    const { host, flows } = pageFlows(run);
+    const sent = await flows.ask('ideas', { text: 'Group these' });
+    assert.deepEqual([sent.outcome, sent.sessionId], ['outbox', CHAT]);
+    assert.equal(host.callsOf('startSession').length, 0, 'no new chat');
+    for (let waited = 0; waited < 3000 && (await claimsLeft(run)).length > 0; waited += 50) await sleep(50);
+    assert.deepEqual(await claimsLeft(run), []);
+  });
+
+  test(`a ${type} made with its command is linked to the chat its chip is on, once`, { timeout: 60_000 }, async (t) => {
+    const run = await start(t);
+    const response = await fetch(`${run.url}/chip`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ kind: type, brief: 'Tea ideas', projectDirectory: null }) });
+    const { slug, chip } = (await response.json()) as { slug: string; chip: { id: string; url: string } };
+    assert.equal(response.status, 200, `${type}: made`);
+    // Safe: the service reads `id`, `kind` and `url` of a linked item only.
+    const linked = [{ id: `guest:design-chamber:${chip.id}`, kind: 'guest', url: chip.url } as unknown as GuestSessionLinkedItem];
+    await turn(run, 'turn-started', CHAT, linked);
+    for (let waited = 0; waited < 5000 && (await itemChat(run, slug)) === null; waited += 50) await sleep(50);
+    assert.equal(await itemChat(run, slug), CHAT);
+    await turn(run, 'turn-started', 'ses_otherChat0001AbCdEf', linked);
+    await turn(run, 'turn-finished', 'ses_otherChat0001AbCdEf', linked);
+    await sleep(200);
+    assert.equal(await itemChat(run, slug), CHAT, 'never moved');
+    assert.ok(!run.logs.some((entry) => entry.includes('session-links.failed')));
+  });
+}

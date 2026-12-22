@@ -150,12 +150,22 @@ const checkSystem = async (input: {
 };
 
 /**
+ * Which chat checked it, for the service to link a design or item that has no chat (issue #69). Before the
+ * check, because the report it writes last is what makes the service look. Never the check's problem.
+ */
+const claimForChat = async (root: string, slug: string): Promise<void> => {
+  await leaveChatClaim(root, { slug, sessionId: process.env[CHAT_SESSION_ENV] }, Date.now()).catch(() => false);
+};
+
+/**
  * `dc check <slug>` for an item that is not a page or canvas (Phase 4 §A.8): a type with `checks: 'type'` runs its
  * adapter's check through the generic engine; `checks: 'none'` says so and exits 0; a type this build doesn't know
  * exits 2 with its sentence. Nothing is written for an unknown item.
  */
 const checkItem = async (input: {
   registry: ArtifactRegistry;
+  /** The designs folder, for the claim. */
+  root: string;
   folder: Exclude<FolderClass, { as: 'none' | 'design' }>;
   dir: string;
   slug: string;
@@ -176,6 +186,7 @@ const checkItem = async (input: {
     out(`This ${spec.name.one.toLowerCase()} has no checks yet.\n`);
     return 0;
   }
+  await claimForChat(input.root, input.slug);
   const controller = new AbortController();
   const stop = (): void => controller.abort();
   process.once('SIGINT', stop);
@@ -481,12 +492,10 @@ const main = async (): Promise<number> => {
   const screensRefused = checkScreensRefusal(command.screens, target.folder);
   if (screensRefused !== null) return fail(screensRefused);
   if (target.folder !== undefined && target.folder.as !== 'design') {
-    return checkItem({ registry, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
+    return checkItem({ registry, root: target.root, folder: target.folder, dir: target.dir, slug: target.slug, json: command.json, staticOnly: command.staticOnly, screens: command.screens, chromePath });
   }
 
-  // Which chat checked it, for the service to link a design that has no chat (issue #69). Before the
-  // check, because the report it writes last is what makes the service look. Never the check's problem.
-  await leaveChatClaim(target.root, { slug: target.slug, sessionId: process.env[CHAT_SESSION_ENV] }, Date.now()).catch(() => false);
+  await claimForChat(target.root, target.slug);
 
   const controller = new AbortController();
   const stop = (): void => controller.abort();

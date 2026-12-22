@@ -285,7 +285,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
 
   // A design an ordinary chat made and checked is linked to that chat (issue #69), from the claim its
   // check left: when the check lands and on turn events. Shutdown waits for a link write in flight.
-  const chatClaims = createChatClaims({ settings, store, index: designIndex, hub, log });
+  const chatClaims = createChatClaims({ settings, store, items: ensureArtifactStore(ctx), index: designIndex, hub, log });
   ctx.onDispose(async () => {
     chatClaims.dispose();
     await chatClaims.idle();

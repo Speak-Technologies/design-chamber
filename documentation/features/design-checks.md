@@ -198,8 +198,10 @@ It links only when every one of these holds:
 Listing, reading or looking at a design, and checking a design system, never claim anything. A failed
 claim never changes the check's answer.
 
-**Pages and canvases only.** A check of a whiteboard or a data page leaves no claim, so one made in an ordinary
-chat has no chat until the user sends its first message (KI-556).
+**Whiteboards and data pages** follow the same rules, with `artifact.json` in the place of `design.json`. Their link
+is written in their own `.chamber/artifact-state.json`, never as a design's. One made with `/board`, `/data` or the
+New dialog is linked to the chat its chip is on. An item of a type this version doesn't know, or with a saved
+state it can't read, is left as it is and its claim is dropped.
 
 **What stays without a chat:** a design its chat never checked, or first checked in a later turn than the
 one that made it; a design made while the service was restarted in the middle of the turn; and one made by

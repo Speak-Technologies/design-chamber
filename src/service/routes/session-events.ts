@@ -12,6 +12,7 @@ import { readSessionEventRequest } from '@openchamber/sdk';
 
 import type { SessionEventsResponse } from '../../shared/api.ts';
 import { SESSION_ID_MAX } from '../../shared/limits.ts';
+import { ensureArtifactStore, linkEither } from '../artifacts/store.ts';
 import type { ChatClaims } from '../chat-claims.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
@@ -26,7 +27,8 @@ const isSessionId = (value: string): boolean => value.length >= 1 && value.lengt
 /** The context's linker, stopped with the service (shutdown waits for a link write in flight). */
 export const sessionLinksOf = (ctx: ServiceContext): SessionLinks => {
   const links = createSessionLinks({
-    store: ctx.store,
+    // A `/board` or `/data` chip names an item, whose link is in the artifact store.
+    store: linkEither(ctx.store, ensureArtifactStore(ctx)),
     index: ctx.designIndex,
     log: ctx.log,
     systems: { store: ensureSystemStore(ctx), hub: ctx.hub },

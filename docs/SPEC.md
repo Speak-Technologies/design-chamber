@@ -2310,7 +2310,8 @@ made in its current turn (3). All paths are idempotent:
    event (`parentId` set) is ignored. One worker drains a per-chat queue (latest event wins for its
    chat, at most `TURN_EVENT_QUEUE_MAX` chats, oldest dropped with a warning). Per slug: a design the
    index already shows linked costs no disk read; otherwise `store.get` (a chip that outlived its design
-   is skipped) and, only while the design's `sessionId` is still null, `store.patch({ sessionId })`.
+   is skipped) and, only while the design's `sessionId` is still null, `store.patch({ sessionId })`. A
+   whiteboard or data page chip goes to the artifact store's `linkIfUnlinked` (`linkEither`).
    It never moves a design from one chat to another. This is the path that links a `/design` or
    `/page` stub started in a chat with no project (F37), and it works with no Design Chamber window
    open. One failing design does not stop the others; the chat's next event tries again. **Being
@@ -2329,8 +2330,9 @@ made in its current turn (3). All paths are idempotent:
    service settles claims on a design's `checks` and `added` change events and on every session event,
    subagents' included (for the parent). It links through `store.linkIfUnlinked` the top chat of the
    claiming session when the design folder's birth time is not before that chat's current run, and never a
-   handoff or system build chat. Pages and canvases only: a check of a board, a data page or an unknown item
-   leaves no claim, and a claim that names one is dropped with nothing written there. Rules, limits and what stays unlinked:
+   handoff or system build chat. A whiteboard or data page links by the same rules through the artifact store's
+   own `linkIfUnlinked` (`.chamber/artifact-state.json`), for a claim and for a chip (path 1); a claim that names
+   an unknown item is dropped with nothing written there. Rules, limits and what stays unlinked:
    `documentation/features/design-checks.md` ("Which chat a design belongs to").
 
 ### 10.6 Turn snapshots

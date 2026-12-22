@@ -1,4 +1,4 @@
-<!-- design-chamber:guide v1 sha256:deb36a832dc791911a10620312e84412ac5bf73995ee1fae694d80d084f85819 -->
+<!-- design-chamber:guide v1 sha256:d74344d4de5b0df8308c4e1d9f27a5ffb7733a2f0106d3491b87de452d5cfaed -->
 # Designs folder (Design Chamber)
 
 This folder, `/home/you/Documents/Designs`, is the user's designs folder for Design Chamber, the design viewer inside OpenChamber. The user sets it in Design Chamber settings (the default is `~/Documents/Designs`). Designs saved anywhere else do not show up.
@@ -83,7 +83,7 @@ Set `updated` to the current time whenever you change the design. When design.js
 
 Before you say a design is done, check it with the `design_check` tool and fix every error it lists.
 If you don't have that tool, read your HTML once more for overflow, contrast, alt text and labels.
-Run it in the turn you make a design: the check links it to this chat, so the user's comments come back to you.
+Check any type in the turn you make it: the check links it to this chat, so the user's comments come back to you.
 
 ## Leave these alone
 

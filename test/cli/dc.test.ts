@@ -126,16 +126,28 @@ test('a check leaves a claim naming the chat that ran it; no chat, a bad id, a r
   assert.equal(await readFile(claims, 'utf8'), 'in the way');
 });
 
-test('a check of a board, a data page or an item of a newer type, and a look, leave no claim', async (t) => {
+test('a check of a board or a data page leaves a claim; one of a newer type, an unreadable one, and a look leave none', async (t) => {
   const tmp = await useTmpRoot(t);
   await tmp.writeDesign('good', { 'design.json': designJson(['home']), 'screens/home.html': GOOD });
   const env = { OPENCODE_SESSION_ID: 'ses_1a78BcDeFgHiJkLmNoPqRs' };
-  for (const type of ['whiteboard', 'data', 'from-the-future']) {
-    await tmp.write(`an-${type}/artifact.json`, { schema: 'design-chamber/artifact@1', type, title: 'Ideas' });
-    await dc(t, tmp, ['check', `an-${type}`, '--static'], { env });
-  }
+  const claims = path.join(tmp.root, '.chamber', 'chat-claims');
+  await tmp.write('half/artifact.json', '{ "schema"');
+  for (const type of ['from-the-future', 'whiteboard', 'data']) await tmp.write(`an-${type}/artifact.json`, { schema: 'design-chamber/artifact@1', type, title: 'Ideas' });
+  await dc(t, tmp, ['check', 'an-from-the-future', '--static'], { env });
+  await dc(t, tmp, ['check', 'half', '--static'], { env });
   await dc(t, tmp, ['look', 'good', 'no-such-screen'], { env });
-  await assert.rejects(readdir(path.join(tmp.root, '.chamber', 'chat-claims')));
+  await assert.rejects(readdir(claims));
+
+  for (const type of ['whiteboard', 'data']) {
+    const plain = await dc(t, tmp, ['check', `an-${type}`, '--static'], {});
+    await assert.rejects(readdir(claims), `${type}: no chat, no claim`);
+    const claimed = await dc(t, tmp, ['check', `an-${type}`, '--static'], { env });
+    assert.deepEqual([claimed.code, claimed.err], [plain.code, plain.err]);
+    const [name = ''] = await readdir(claims);
+    const claim = JSON.parse(await readFile(path.join(claims, name), 'utf8')) as Record<string, unknown>;
+    assert.deepEqual([claim['slug'], claim['sessionId']], [`an-${type}`, env.OPENCODE_SESSION_ID]);
+    await rm(claims, { recursive: true });
+  }
 });
 
 test('--static: errors in the files exit 1, a clean design exits 0, --json parses and carries sentences', async (t) => {

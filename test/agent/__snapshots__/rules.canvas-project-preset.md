@@ -164,6 +164,6 @@ Design Chamber shows your files offline, inside a sandboxed frame. So:
 
 Check the design with the design_check tool after each change, before you say you are done. If you don't have that tool, look for the check command in the Designs folder's AGENTS.md and run it with the design's folder name. If there is none, read your HTML once more for overflow, contrast, alt text and labels.
 
-Run it in the turn you make a design: the check links it to this chat, so the user's comments come back to you.
+Check any type in the turn you make it: the check links it to this chat, so the user's comments come back to you.
 
 The check renders every screen at every viewport in design.json, saves PNGs in its .chamber/check/ folder and lists files that don't load, content wider than the viewport, cut-off or overlapping text, low contrast, images without alt text, fields without labels, script errors. Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the wall as the user sees it: check it shows the layout you chose (options in rows, flows numbered left to right). If not, fix the marks or the order of `screens`. Say in your reply, in one line, how the wall is laid out. If the check says no browser was found, it still checks the files; say in your reply that the design was not rendered.
