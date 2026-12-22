@@ -336,14 +336,79 @@ test('outbox delivery: the rail delivers exactly once, only to the right session
   stopB();
 });
 
-test('outbox delivery: an outbox older than 10 minutes is ignored; busy delivery composes', async () => {
+test('the Work Status frame delivers with the rail closed, once even with the rail there too, and only to the linked chat', async () => {
+  const service = createFakeService();
+  const page = setup({ service, surface: 'page', session: { id: 'ses_other', title: 'Other', busy: false } });
+  await page.flows.ask(COFFEE, { text: ASK });
+  assert.deepEqual(toasts(page), [MESSAGES.openingChat], 'said before the page closes, for when no frame of ours is on screen there');
+
+  const status = setup({ service, surface: 'status', session: { id: 'ses_other', title: 'Other', busy: false } });
+  const rail = setup({ service, surface: 'panel', session: null });
+  status.flows.watchOutbox();
+  rail.flows.watchOutbox();
+  await tick();
+  assert.ok(service.outbox, 'another chat: it stays');
+  status.host.setSession({ id: LINKED, title: 'Coffee', busy: false });
+  rail.host.setSession({ id: LINKED, title: 'Coffee', busy: false });
+  await until(() => service.outbox === null, 'delivered');
+  await tick();
+  assert.equal(status.host.callsOf('prompt').length + rail.host.callsOf('prompt').length, 1);
+});
+
+test('outbox delivery: a chat selected while the last look is still running is not skipped', async () => {
+  const service = createFakeService();
+  service.outbox = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: [], version: null, created: new Date().toISOString() };
+  const frame = setup({ service, surface: 'status', session: { id: 'ses_other', title: 'Other', busy: false } });
+  frame.flows.watchOutbox();
+  frame.host.setSession({ id: LINKED, title: 'Coffee', busy: false }); // the first GET has not answered yet
+  await until(() => frame.host.callsOf('prompt').length === 1, 'delivered');
+});
+
+test('outbox delivery: the user moved on between the look and the send → nothing goes into the other chat, the message waits', async () => {
+  const service = createFakeService();
+  service.outbox = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: [], version: null, created: new Date().toISOString() };
+  const frame = setup({ service, surface: 'status', session: { id: 'ses_other', title: 'Other', busy: false } });
+  assert.equal(await frame.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'none');
+  assert.equal(frame.host.callsOf('prompt').length + composed(frame).length, 0);
+  assert.equal(service.outbox?.text, 'Revise');
+});
+
+test('outbox: nothing is dropped without a word (refused by the chat, replaced by a newer message, the switch refused)', async () => {
+  const waiting = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: [], version: null, created: new Date().toISOString() };
+  const refused = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  refused.service.outbox = { ...waiting };
+  refused.host.behavior.prompt = async () => ({ sent: 'no-model' });
+  assert.equal(await refused.flows.deliverOutbox(), 'none');
+  assert.deepEqual(refused.host.callsOf('toast'), [[{ kind: 'error', message: MESSAGES.notDelivered, persistent: true, copy: { text: 'Revise' } }]]);
+
+  const replaced = setup({ session: { id: 'ses_other', title: 'Other', busy: false } });
+  replaced.service.outbox = { ...waiting };
+  await replaced.flows.ask(COFFEE, { text: ASK });
+  assert.ok(replaced.service.outbox?.text.includes(ASK));
+  assert.deepEqual(replaced.host.callsOf('toast')[0], [{ kind: 'error', message: MESSAGES.replacedWaiting, persistent: true, copy: { text: 'Revise' } }]);
+
+  // The ask bar keeps the words and says it was not sent, so nothing may stay queued to go out later.
+  const stayed = setup({ session: { id: 'ses_other', title: 'Other', busy: false } });
+  stayed.host.behavior.openSession = async () => {
+    throw new HostRequestError('HOST_REJECTED', 'The user chose to stay.');
+  };
+  await assert.rejects(stayed.flows.ask(COFFEE, { text: ASK }), /chose to stay/);
+  assert.equal(stayed.service.outbox, null);
+});
+
+test('outbox delivery: a message older than 10 minutes goes into the message box, never sent by itself; busy delivery composes', async () => {
   const service = createFakeService();
   const created = '2026-10-26T18:00:00.000Z';
   service.outbox = { sessionId: LINKED, slug: COFFEE, text: 'Revise', commentIds: ['c_hero01'], version: 1, created };
-  const late = setup({ service, surface: 'panel' }, () => Date.parse(created) + 11 * 60_000);
-  assert.equal(await late.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'none');
-  assert.ok(service.outbox);
+  const old = { ...service.outbox };
+  const late = setup({ service, surface: 'panel', session: { id: LINKED, title: 'Coffee', busy: false } }, () => Date.parse(created) + 11 * 60_000);
+  assert.equal(await late.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: false }), 'composed');
+  assert.deepEqual(composed(late), [{ text: 'Revise', mode: 'append' }]);
+  assert.deepEqual(toasts(late), [MESSAGES.waitedLong]);
+  assert.equal(late.host.callsOf('prompt').length, 0);
+  assert.equal(service.outbox, null);
 
+  service.outbox = old;
   const busy = setup({ service, surface: 'panel', session: { id: LINKED, title: 'Coffee', busy: true } }, () => Date.parse(created) + 60_000);
   assert.equal(await busy.flows.deliverOutbox({ id: LINKED, title: 'Coffee', busy: true }), 'composed');
   assert.deepEqual(toasts(busy), [MESSAGES.busy]);

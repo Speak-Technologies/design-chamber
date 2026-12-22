@@ -74,10 +74,11 @@ export const askResultText = (outcome: AskOutcome): string => {
 
 /**
  * The toast after "Ask the agent to fix it" (Checks badge, remote-files banner), by what `deliver` did.
- * Null when the flow already told the user: a busy agent leaves the request in the composer with its own toast.
+ * Null when the flow already told the user: a busy agent leaves the request in the composer with its own toast,
+ * and opening the linked chat has one that says what to do if the message does not show up there.
  */
 export const askRequestToast = (outcome: AskOutcome): string | null => {
-  if (outcome === 'composed') return null;
+  if (outcome === 'composed' || outcome === 'outbox') return null;
   // The service wrote this request, not the user: the ask bar's "your message" would be wrong.
   if (outcome === 'new-session') return 'Started a new chat with the request.';
   return askResultText(outcome);
