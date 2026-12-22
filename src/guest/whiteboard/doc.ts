@@ -47,7 +47,7 @@ import {
 } from '../../shared/limits.ts';
 import type { ChangeEvent } from '../../shared/types.ts';
 import { toServiceError, type ServiceClient, type ServiceError } from '../service-client.ts';
-import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
+import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardFileClient, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
 import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft, type DraftTyped, type DraftWas, type TypedWords } from './draft.ts';
 import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
 import { createUndoStack, touchedBy } from './undo.ts';
@@ -67,7 +67,37 @@ export type DocDraftStore = { get(key: string): Promise<unknown>; set(key: strin
 /** Use mine on a change that still cannot be applied (the nesting limit, a loop): nothing changes and it stays listed. */
 export const USE_MINE_STILL_BLOCKED = "That change still doesn't fit the board as it is now, so it stays listed.";
 
+/** Which file a doc keeps open: how it is read and saved, and what is said about it. A whiteboard's board.json by default. */
+export type BoardSource = BoardFileClient & {
+  /** The file a change event names (exactly as the service writes it). */
+  file: string;
+  /** What the draft keys of one item start with, before the slug: no two sources share it. */
+  draftKind: string;
+  /**
+   * Why these changes can't be made here, or null. Asked before anything changes, so a change the service would refuse
+   * is never queued: one that is would keep every later change from being saved.
+   */
+  refuses?: (ops: readonly BoardOp[], now: BoardFile) => string | null;
+  words: {
+    notOpen: string;
+    /** Read only: a newer build's file; a file that can't be read right now. */
+    newer: string;
+    broken: string;
+    /** Before the reason, with no board to show. */
+    cantRead: string;
+    /** The reason a file that grew past the cap is broken. */
+    grewTooLarge: string;
+    draftPartly: string;
+    draftTooBig: string;
+    useMineBlocked: string;
+    /** What your changes "no longer fit". */
+    afterChange: string;
+  };
+};
+
 export type BoardDocOptions = {
+  /** The file this doc keeps; a whiteboard's board.json by default. */
+  source?: BoardSource;
   /** This view's writer id; a new one by default. */
   writer?: string;
   timers?: DocTimers;
@@ -179,8 +209,8 @@ const NOTICES_MAX = 20;
  * One key per view, so two views of a board (the rail and the page) never write over each other's unsaved changes.
  * A view that opens takes in every draft of the board it finds: a frame that died left one under its own writer id.
  */
-export const boardDraftPrefix = (slug: string): string => `board-draft:${slug}:`;
-export const boardDraftKey = (slug: string, writer: string): string => `${boardDraftPrefix(slug)}${writer}`;
+export const boardDraftPrefix = (slug: string, kind = 'board-draft'): string => `${kind}:${slug}:`;
+export const boardDraftKey = (slug: string, writer: string, kind?: string): string => `${boardDraftPrefix(slug, kind)}${writer}`;
 
 const READ_ONLY_BROKEN = 'The board is read only until its file is fixed. Your unsaved changes are kept.';
 const NOT_OPEN = "This board isn't open yet.";
@@ -189,6 +219,25 @@ const DRAFT_RESTORED = 'Changes that were not saved yet were put back and are be
 const DRAFT_PARTLY = "Some changes that were not saved yet couldn't be put back, because the board changed since.";
 // Whether that view is closed is not known here, so the line does not say it is.
 const DRAFT_TOO_BIG = 'Another view of this board had more unsaved changes than could be kept. If it is still open they are saved from there. If it was closed, they were not saved.';
+
+/** A whiteboard's board.json. */
+const WHITEBOARD_SOURCE: BoardSource = {
+  read: readBoard,
+  send: sendPatch,
+  file: BOARD_FILE,
+  draftKind: 'board-draft',
+  words: {
+    notOpen: NOT_OPEN,
+    newer: BOARD_NEWER_SENTENCE,
+    broken: READ_ONLY_BROKEN,
+    cantRead: "This board's file can't be read",
+    grewTooLarge: 'the file is now bigger than 5 MB, the most a board can hold',
+    draftPartly: DRAFT_PARTLY,
+    draftTooBig: DRAFT_TOO_BIG,
+    useMineBlocked: USE_MINE_STILL_BLOCKED,
+    afterChange: 'the board after it changed',
+  },
+};
 
 const defaultTimers: DocTimers = { now: () => Date.now(), set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
@@ -248,7 +297,9 @@ type Flight = { request: BoardPatchRequest; txs: Set<string> };
 export const openBoardDoc = (service: ServiceClient, slug: string, options: BoardDocOptions = {}): BoardDoc => {
   const writer = isWriterId(options.writer) ? options.writer : newWriterId();
   const timers = options.timers ?? defaultTimers;
-  const draftKey = boardDraftKey(slug, writer);
+  const source = options.source ?? WHITEBOARD_SOURCE;
+  const { words } = source;
+  const draftKey = boardDraftKey(slug, writer, source.draftKind);
   const draft = options.draft !== undefined && options.draft !== null && draftKey.length <= STORAGE_KEY_MAX ? options.draft : null;
   const undoStack = createUndoStack();
   const listeners = new Set<BoardDocListener>();
@@ -327,8 +378,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   const readOnlyReason = (): string | null => {
     if (phase !== 'ready') return null;
-    if (fileState === 'newer') return BOARD_NEWER_SENTENCE;
-    if (fileState === 'broken') return READ_ONLY_BROKEN;
+    if (fileState === 'newer') return words.newer;
+    if (fileState === 'broken') return words.broken;
     return null;
   };
 
@@ -511,7 +562,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const found: BoardDraft[] = [];
     let late = false;
     const read = async (): Promise<void> => {
-      const prefix = boardDraftPrefix(slug);
+      const prefix = boardDraftPrefix(slug, source.draftKind);
       // In a fixed order, so which of two drafts is merged first never depends on the store.
       const keys = (await draft.keys()).filter((key) => typeof key === 'string' && key.startsWith(prefix)).sort().slice(0, DRAFT_KEYS_LOOKED_AT);
       let taken = 0;
@@ -581,7 +632,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const leftOutNotice = (left: number, reason: string | null): void => {
     if (left === 0) return;
     const why = reason === null ? '' : `: ${stripEnd(reason)}`;
-    info(left === 1 ? `One of your changes no longer fits the board after it changed, so it was left out${why}.` : `${left} of your changes no longer fit the board after it changed, so they were left out${why}.`, 'warning');
+    info(left === 1 ? `One of your changes no longer fits ${words.afterChange}, so it was left out${why}.` : `${left} of your changes no longer fit ${words.afterChange}, so they were left out${why}.`, 'warning');
   };
 
   const afterQueueChange = (): void => {
@@ -708,8 +759,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // Whose change it was is not known after a reload; what is taken back here is taken back with Use mine.
       addNotice({ kind: 'agent', id: nextNoticeId(), pages, titles: new Map(), pageChanges: 0, inverse: [], clashes, mine: mine ?? file, prunedUndo: false, undoGone: true, redo: [] });
     }
-    if (tooBig) info(DRAFT_TOO_BIG, 'warning');
-    if (left > 0 || !whole || clashes.length > 0) info(DRAFT_PARTLY, 'warning');
+    if (tooBig) info(words.draftTooBig, 'warning');
+    if (left > 0 || !whole || clashes.length > 0) info(words.draftPartly, 'warning');
     else if (pending.length > 0) info(DRAFT_RESTORED, 'info');
   };
 
@@ -729,7 +780,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const showBroken = (reason: string, line: number | null): void => {
     if (base === null) {
       phase = 'invalid';
-      message = `This board's file can't be read: ${stripEnd(reason)}.`;
+      message = `${words.cantRead}: ${stripEnd(reason)}.`;
       current = null;
     } else {
       fileState = 'broken';
@@ -746,7 +797,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         dropNotices(isKind('broken-file'));
       } else {
         // The file was a board a moment ago: the last good one stays on show, read only, with the reason.
-        showBroken(read.state === 'missing' ? 'the file is gone' : read.state === 'link' ? 'the file is now a link' : 'the file is now bigger than 5 MB, the most a board can hold', null);
+        showBroken(read.state === 'missing' ? 'the file is gone' : read.state === 'link' ? 'the file is now a link' : words.grewTooLarge, null);
       }
       return null;
     }
@@ -802,7 +853,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     needRead = false;
     let read: BoardRead;
     try {
-      read = await readBoard(service, slug);
+      read = await source.read(service, slug);
     } catch (error) {
       if (disposed) return;
       const failure = toServiceError(error);
@@ -1004,7 +1055,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     let sha: string;
     try {
-      sha = await sendPatch(service, slug, sent.request);
+      sha = await source.send(service, slug, sent.request);
     } catch (error) {
       if (disposed) return;
       failSave(toServiceError(error), sent, resend);
@@ -1022,7 +1073,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
    */
   const closingSave = async (): Promise<void> => {
     const sent = flight ?? (await nextSave());
-    await sendPatch(service, slug, sent.request);
+    await source.send(service, slug, sent.request);
     if (pending.every((tx) => sent.txs.has(tx.id))) clearOwnDraft();
   };
 
@@ -1048,11 +1099,13 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   // ---- changes from the user ----
 
   const commit = (ops: BoardOp[], record: { label: string } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[] }) => {
-    if (current === null || phase !== 'ready') return { ok: false, message: message ?? NOT_OPEN };
+    if (current === null || phase !== 'ready') return { ok: false, message: message ?? words.notOpen };
     const reason = readOnlyReason();
     if (reason !== null) return { ok: false, message: reason };
     const checked = parseOps(ops);
     if (!checked.ok) return { ok: false, message: checked.message };
+    const refusal = source.refuses?.(checked.ops, current) ?? null;
+    if (refusal !== null) return { ok: false, message: refusal };
     // Worked out on the page as it is before the edit, which is what the user sees.
     const placing = system ? [] : placementFor(current, checked.ops);
     const placed = applyOps(current, placing);
@@ -1121,7 +1174,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       else trial = tried.board;
     }
     const taken = chosen.filter((clash) => !stuck.includes(clash));
-    if (taken.length === 0) return { ok: false, message: USE_MINE_STILL_BLOCKED };
+    if (taken.length === 0) return { ok: false, message: words.useMineBlocked };
     const outcome = commit(useMineOps(taken), { label }, false);
     if (!outcome.ok) return outcome;
     record.clashes = record.clashes.filter((clash) => !taken.includes(clash));
@@ -1137,7 +1190,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     let foreign = batch.reset;
     for (const event of batch.events) {
       if (event.slug !== slug || event.kind !== 'files') continue;
-      if (event.files !== undefined && !event.files.includes(BOARD_FILE)) continue;
+      if (event.files !== undefined && !event.files.includes(source.file)) continue;
       // Our own save coming back: the answer to the save already told us everything.
       if (event.writer === writer) continue;
       if (typeof event.sha === 'string' && event.sha === baseSha) continue;

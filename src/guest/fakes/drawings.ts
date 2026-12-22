@@ -1,0 +1,56 @@
+// Fake routes for a canvas's drawings (documentation/specs/rail-parity-and-canvas-tools.md, Part T, Routes), answering
+// as the real service does (src/service/drawings/store.ts). The three answers are the whiteboard fake's own
+// (`registerBoardFile`) over `drawings.json` in the design's `files`, so a version, Restore and the ZIP of the fake
+// hold it like any other file. A test or the harness seeds a canvas by writing `designs.get(slug).files['drawings.json']`
+// before it opens, or plays the agent with `agentWrite`.
+
+import { serializeBoard } from '../../shared/board/serialize.ts';
+import { checkDrawingOps, DRAWINGS_FILE, emptyDrawings } from '../../shared/drawings.ts';
+import { LAYOUT_FILE, parseLayoutText } from '../../shared/layout-json.ts';
+import { resolveWalls } from '../../shared/walls.ts';
+import type { FakeLane } from './lane.ts';
+import { registerBoardFile } from './whiteboard.ts';
+
+export type DrawingsFakes = {
+  /** The agent writes drawings.json: the text is replaced as it is (valid or not) and a plain `files` event follows. */
+  agentWrite(slug: string, text: string): void;
+};
+
+export const register = (fake: FakeLane): DrawingsFakes => {
+  registerBoardFile(fake, {
+    file: DRAWINGS_FILE,
+    routes: { read: 'GET /designs/:slug/drawings', chunk: 'GET /designs/:slug/drawings/chunk', patch: 'POST /designs/:slug/drawings/patch' },
+    textOf: (slug) => {
+      const entry = fake.get(slug);
+      return entry.design.kind === 'canvas' ? (entry.files[DRAWINGS_FILE] ?? null) : fake.fail('conflict', 'Only a canvas can be drawn on.');
+    },
+    setText: (slug, text) => {
+      fake.get(slug).files[DRAWINGS_FILE] = text;
+    },
+    empty: serializeBoard(emptyDrawings()),
+    refuses: (slug, ops, now) => {
+      const { design, files } = fake.get(slug);
+      const text = files[LAYOUT_FILE];
+      const layout = text === undefined ? null : parseLayoutText(text);
+      const walls = resolveWalls(design, layout?.state === 'ok' ? layout.layout : null).walls;
+      const checked = checkDrawingOps(ops, [...walls.map((wall) => wall.id), ...now.pages.map((page) => page.id)]);
+      return checked.ok ? null : checked.message;
+    },
+    full: 'This canvas holds as many drawings as it can. Nothing was saved.',
+    words: {
+      tooLarge: "This canvas's drawings file is bigger than 5 MB, the most it can hold.",
+      stale: 'The drawings changed since your last save. Your changes are kept and saved on top of them.',
+      seqReused: 'That save was already made with other changes. Reload the canvas and try again.',
+      newer: 'These drawings were saved by a newer Design Chamber, so they are read only here.',
+      saveTooLarge: 'That change would make the drawings file bigger than 5 MB, the most it can hold. Nothing was saved.',
+      chunkStale: 'The drawings changed while they were being read. Read them again.',
+    },
+  });
+
+  return {
+    agentWrite: (slug, text) => {
+      fake.get(slug).files[DRAWINGS_FILE] = text;
+      fake.emit(slug, 'files', [DRAWINGS_FILE]);
+    },
+  };
+};

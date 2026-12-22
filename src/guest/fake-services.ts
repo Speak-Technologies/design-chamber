@@ -78,6 +78,7 @@ import { planFakeWall } from './fakes/walls.ts';
 import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
 import { register as registerSystemsFilesFakes } from './fakes/systems-files.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
+import { register as registerDrawingsFakes, type DrawingsFakes } from './fakes/drawings.ts';
 import { register as registerWhiteboardFakes, type WhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
@@ -337,6 +338,8 @@ export type FakeService = {
   readonly artifacts: Map<string, ArtifactSummary>;
   /** Phase 4 whiteboard: each fake board's board.json by slug, and the agent's write; a test or the harness seeds them. */
   readonly whiteboards: WhiteboardFakes;
+  /** The agent's write to a canvas's drawings.json; the text itself is in the design's `files`. */
+  readonly drawings: DrawingsFakes;
   /** Phase 4 data pages held in memory (src/guest/fakes/data.ts). */
   readonly data: DataFakes;
 };
@@ -1322,6 +1325,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   registerSystemsCodeChangedFakes(lane);
   registerSystemsFilesFakes(lane);
   const whiteboardFakes = registerWhiteboardFakes(lane);
+  const drawingsFakes = registerDrawingsFakes(lane);
   const dataFakes = registerDataFakes(lane);
 
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
@@ -2000,6 +2004,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     references,
     artifacts: artifactFakes.items,
     whiteboards: whiteboardFakes,
+    drawings: drawingsFakes,
     data: dataFakes,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
