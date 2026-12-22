@@ -63,6 +63,8 @@ import type { ItemLink } from '../../guest/flows.ts';
 import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
+import { createSavedTable, type SavedTableView } from './saved-table.ts';
+import { editableTableOf } from '../model/data-saved-model.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
 import { omittedNote } from '../../shared/data/view-html.ts';
@@ -264,6 +266,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let disposed = false;
   let loadSeq = 0;
   const cards = new Map<string, PartCard>();
+  const savedTables = new Map<string, { table: SavedTableView; dataset: string }>();
   let story: StoryView | null = null;
   /** The Story view is what is on show now (it is chosen, and the page can be drawn). */
   let showingStory = false;
@@ -556,6 +559,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       card.dispose();
     }
     cards.clear();
+    for (const entry of savedTables.values()) entry.table.dispose();
+    savedTables.clear();
   };
 
   const draw = (): void => {
@@ -646,6 +651,52 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const seen = new Set<string>();
     for (const part of plan.parts) {
       seen.add(part.id);
+      const result = results?.get(part.id) ?? null;
+      const tableData = editableTableOf(result);
+      const datasetId = tableData !== null && typeof tableData.dataset === 'string' && DATA_ID_PATTERN.test(tableData.dataset) ? tableData.dataset : null;
+      if (tableData !== null && datasetId !== null) {
+        const existing = savedTables.get(part.id);
+        if (existing !== undefined && existing.dataset !== datasetId) {
+          existing.table.dispose();
+          savedTables.delete(part.id);
+        }
+        let entry = savedTables.get(part.id);
+        if (entry === undefined) {
+          const card = cards.get(part.id);
+          if (card !== undefined) {
+            nearby.unobserve(card.el);
+            card.dispose();
+            cards.delete(part.id);
+          }
+          const table = createSavedTable(part, tableData, {
+            host: root,
+            slug,
+            dataset: datasetId,
+            layout,
+            coarse,
+            locale: () => locale(),
+            timeZone,
+            definition: () => page?.definition,
+            canEdit: () => (readOnly() ? 'Update Design Chamber to change this data page.' : null),
+            hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0,
+            onMenu,
+            onChanged: () => {
+              if (phase.kind === 'ready' && broken === null) void query(null);
+            },
+            say: sayAgain,
+          });
+          entry = { table, dataset: datasetId };
+          savedTables.set(part.id, entry);
+          grid.append(table.el);
+        }
+        entry.table.update(part, tableData);
+        continue;
+      }
+      const existingTable = savedTables.get(part.id);
+      if (existingTable !== undefined) {
+        existingTable.table.dispose();
+        savedTables.delete(part.id);
+      }
       let card = cards.get(part.id);
       if (card === undefined) {
         card = createPartCard(part, cardDeps());
@@ -660,6 +711,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       nearby.unobserve(card.el);
       card.dispose();
       cards.delete(id);
+    }
+    for (const [id, entry] of savedTables) {
+      if (seen.has(id)) continue;
+      entry.table.dispose();
+      savedTables.delete(id);
     }
     if ([...cards.values()].some((card) => card.waiting())) drainLater();
     const left = plan.omitted.parts;
@@ -1406,6 +1462,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       scope.dispose();
       for (const card of cards.values()) card.dispose();
       cards.clear();
+      for (const entry of savedTables.values()) entry.table.dispose();
+      savedTables.clear();
       root.remove();
     },
   };

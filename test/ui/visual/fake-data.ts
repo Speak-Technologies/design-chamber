@@ -20,9 +20,13 @@
 // the page's definition, so the page's empty state moves on the way the real one does. Other uploads (a system's
 // brand files) fall through to the fake they belong to.
 
-import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
-import type { ColumnType, DataJson, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
+import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey, SavedRowsResponse } from '../../../src/shared/api.ts';
+import type { ColumnType, DataJson, Dataset, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
+import { typeCell, type Cell } from '../../../src/shared/data/read/table-builder.ts';
+import { DEFAULT_VALUE_CONTEXT } from '../../../src/shared/data/read/values.ts';
+import { applySavedOps, parseSavedOps, SAVED_SENTENCES } from '../../../src/shared/data/saved-ops.ts';
+import { DATA_SAVED_ROWS_MAX, DATA_TABLE_PAGE_ROWS } from '../../../src/shared/limits.ts';
 import { drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
@@ -51,6 +55,14 @@ export type FakeDataHooks = {
   seedFilters: () => void;
   /** The last query's filters and clicks (the body the view sent), or null. */
   lastQuery: () => { filters: Record<string, unknown>; clicks: { column: string; value: string }[] } | null;
+  /** The saved-rows page for T11 (quarter-targets): five rows, a chart, a total and an editable table. */
+  seedSaved: () => void;
+  /** The same page at the 5,000-row limit (saved-full), so Add row says why it is off. */
+  seedSavedFull: () => void;
+  /** The agent changes one saved cell behind the window's back, so the window's next write gets a 409. */
+  agentEditSaved: (slug: string, dataset: string, rowId: string, column: string, value: RowValue) => void;
+  /** Every saved-rows patch and undo this fake answered. */
+  savedLog: () => { patches: { baseSha: string; ops: unknown[] }[]; undos: string[] };
   /** The next `n` queries fail (the service is down). */
   failQueries: (n: number) => void;
   /** Hold every query answer this long (ms) from now on: the parts' skeletons stay up. 0 lets them through. */
@@ -517,6 +529,57 @@ const salesAnswer = (body: QueryBody): DataResultsResponse => {
   };
 };
 
+// ---------------------------------------------------------------- saved rows (T11)
+
+const SAVED_DATASET = (): Dataset => ({
+  id: 'targets',
+  title: 'Quarter targets',
+  columns: [
+    { name: 'region', type: 'text' },
+    { name: 'target', type: 'money', currency: 'EUR' },
+    { name: 'owner', type: 'text' },
+    { name: 'status', type: 'text', allowed: ['On track', 'At risk', 'Behind'] },
+    { name: 'done', type: 'yesno' },
+    { name: 'review', type: 'date' },
+  ],
+  source: { kind: 'saved' },
+});
+const SAVED_TABLE_COLUMNS: { name: string; label: string; format: ValueFormat }[] = [
+  { name: 'region', label: 'Region', format: { type: 'text' } },
+  { name: 'target', label: 'Target', format: { type: 'money', currency: 'EUR' } },
+  { name: 'owner', label: 'Owner', format: { type: 'text' } },
+  { name: 'status', label: 'Status', format: { type: 'text' } },
+  { name: 'done', label: 'Done', format: { type: 'yesno' } },
+  { name: 'review', label: 'Review', format: { type: 'date' } },
+];
+const savedDefinition = (): DataJson =>
+  ({
+    schema: 'design-chamber/data@1',
+    datasets: [SAVED_DATASET()],
+    formulas: [{ id: 'total-target', label: 'Total target', explain: 'Every region target added up.', expr: 'SUM(targets.target)' }],
+    parts: [
+      { id: 'total-target', kind: 'number', title: 'Total target', value: { formula: 'total-target' } },
+      { id: 'regions', kind: 'number', title: 'Regions', value: { expr: 'COUNT(targets)' } },
+      { id: 'target-by-region', kind: 'bar', title: 'Target by region', dataset: 'targets', x: { column: 'region' }, y: [{ measure: { expr: 'SUM(target)' }, label: 'Target' }], summary: 'Targets for each region.' },
+      { id: 'targets-table', kind: 'table', title: 'Quarter targets', dataset: 'targets', editable: true, columns: SAVED_TABLE_COLUMNS.map((c) => ({ column: c.name, label: c.label })) },
+    ],
+    layout: {
+      rows: [
+        { parts: [{ part: 'total-target', span: 1 }, { part: 'regions', span: 1 }] },
+        { parts: [{ part: 'target-by-region', span: 4 }] },
+        { parts: [{ part: 'targets-table', span: 4 }] },
+      ],
+    },
+  }) as unknown as DataJson;
+
+const SAVED_SEED_ROWS = (): { id: string; values: Record<string, RowValue> }[] => [
+  { id: 's_aaaaaaaaaa', values: { region: 'EU', target: 450000, owner: 'Sam', status: 'On track', done: true, review: '2026-12-01' } },
+  { id: 's_bbbbbbbbbb', values: { region: 'UK', target: 210000, owner: 'Priya', status: 'At risk', done: false, review: '2026-12-05' } },
+  { id: 's_cccccccccc', values: { region: 'US', target: 320000, owner: 'Jon', status: 'On track', done: false, review: '2026-12-10' } },
+  { id: 's_dddddddddd', values: { region: 'APAC', target: 110000, owner: 'Mei', status: 'Behind', done: false, review: '2026-12-12' } },
+  { id: 's_eeeeeeeeee', values: { region: 'LATAM', target: 90000, owner: 'Ana', status: 'At risk', done: false, review: '2026-12-15' } },
+];
+
 // ---------------------------------------------------------------- the small pages
 
 const emptyDefinition = (): DataJson => ({ schema: 'design-chamber/data@1', datasets: [], parts: [] }) as unknown as DataJson;
@@ -569,6 +632,8 @@ const SEED_SOURCES: Readonly<Record<string, () => DatasetView[]>> = {
   ],
   'churn-analysis': () => [datasetView('accounts', 'Accounts', { rows: 2_480, columns: 9, bytes: 210_000 })],
   'marketing-spend': () => [datasetView('spend', 'Spend', { rows: 365, columns: 4, bytes: 18_900 })],
+  'quarter-targets': () => [datasetView('targets', 'Quarter targets', { kind: 'saved', rows: 5, columns: 6, bytes: 950, source: { summary: 'Rows saved in this page', full: null, tool: null, link: null, file: null }, usedBy: ['target-by-region', 'targets-table'] })],
+  'saved-full': () => [datasetView('targets', 'Quarter targets', { kind: 'saved', rows: DATA_SAVED_ROWS_MAX, columns: 6, bytes: 140_000, source: { summary: 'Rows saved in this page', full: null, tool: null, link: null, file: null }, usedBy: ['targets-table'] })],
 };
 
 /** A dataset id from a file name, as the service makes one (lower case, a letter first, unique on the page). */
@@ -589,6 +654,54 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   let firstReplyTries = 0;
   let queryFailures = 0;
   let lastQueryBody: { filters: Record<string, unknown>; clicks: { column: string; value: string }[] } | null = null;
+  const savedFiles = new Map<string, { sha: string; rows: { id: string; values: Record<string, RowValue> }[] }>();
+  const savedUndos = new Map<string, { slug: string; dataset: string; removed: { index: number; row: { id: string; values: Record<string, RowValue> } }[]; until: number }>();
+  const savedLog: { patches: { baseSha: string; ops: unknown[] }[]; undos: string[] } = { patches: [], undos: [] };
+  let savedShaTick = 0;
+  let savedRowCounter = 0;
+  let savedUndoCounter = 0;
+  const savedKey = (slug: string, dataset: string): string => `${slug}/${dataset}`;
+  const nextSavedSha = (slug: string): string => {
+    savedShaTick += 1;
+    return `saved-${slug}-${savedShaTick}`;
+  };
+  const newSavedId = (): string => {
+    savedRowCounter += 1;
+    return `s_${savedRowCounter.toString(36).padStart(10, '0')}`;
+  };
+  const savedTyped = (value: RowValue | undefined, column: Dataset['columns'][number]): RowValue => {
+    if (value === null || value === undefined) return null;
+    if (column.type === 'text') return typeof value === 'string' ? value : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
+    const typed = typeCell(value as Cell, column.type, DEFAULT_VALUE_CONTEXT, column.currency);
+    return typeof typed === 'symbol' ? null : (typed as RowValue);
+  };
+  const savedAnswer = (slug: string, body: QueryBody): DataResultsResponse => {
+    const dataset = SAVED_DATASET();
+    const doc = savedFiles.get(savedKey(slug, dataset.id)) ?? { sha: '', rows: [] };
+    const cells = doc.rows.map((row) => dataset.columns.map((column) => savedTyped(Object.hasOwn(row.values, column.name) ? row.values[column.name] : undefined, column)));
+    let total = 0;
+    const byRegion = new Map<string, number>();
+    for (const row of cells) {
+      const target = typeof row[1] === 'number' ? row[1] : 0;
+      total += target;
+      const region = typeof row[0] === 'string' && row[0] !== '' ? row[0] : 'Other';
+      byRegion.set(region, (byRegion.get(region) ?? 0) + target);
+    }
+    const results: PartResult[] = [
+      ok('total-target', { kind: 'number', value: Math.round(total * 100) / 100, format: money }),
+      ok('regions', { kind: 'number', value: cells.length, format: { type: 'number' } }),
+      ok('target-by-region', { kind: 'chart', chart: 'bar', x: { label: 'Region', format: { type: 'text' }, values: [...byRegion.keys()] }, series: [{ name: 'Target', values: [...byRegion.values()] }], y: { label: 'Target', format: money } }),
+      ok('targets-table', { kind: 'table', dataset: 'targets', editable: true, columns: SAVED_TABLE_COLUMNS, rows: doc.rows.slice(0, DATA_TABLE_PAGE_ROWS).map((row, index) => ({ id: row.id, cells: cells[index] ?? [] })), total: cells.length } as never),
+    ];
+    const wanted = body.parts;
+    return {
+      results: Array.isArray(wanted) ? results.filter((r) => wanted.includes(r.part)) : results,
+      formulas: [{ id: 'total-target', value: Math.round(total * 100) / 100, reason: null }],
+      filterOptions: {},
+      readAloud: [],
+      rejected: [],
+    };
+  };
 
   const pageOf = (slug: string | undefined): Page => {
     const page = slug === undefined ? undefined : pages.get(slug);
@@ -843,6 +956,62 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       page.datasets.splice(Math.min(kept.at, page.datasets.length), 0, kept.dataset);
       return changed(slug, page);
     },
+    'PATCH /data/:slug/saved/:dataset': (req) => {
+      const slug = req.params.slug ?? '';
+      const datasetId = req.params.dataset ?? '';
+      pageOf(slug);
+      const body = (req.body ?? {}) as { baseSha?: unknown; ops?: unknown };
+      savedLog.patches.push({ baseSha: String(body.baseSha ?? ''), ops: Array.isArray(body.ops) ? body.ops : [] });
+      const ops = parseSavedOps(body.ops);
+      if (!ops.ok) throw new ServiceError(ops.refusal.code, ops.refusal.message);
+      const key = savedKey(slug, datasetId);
+      let doc = savedFiles.get(key);
+      if (doc === undefined) {
+        doc = { sha: nextSavedSha(slug), rows: [] };
+        savedFiles.set(key, doc);
+      }
+      if (ops.ops.length === 0) return { sha: doc.sha, rows: doc.rows, undoId: null } satisfies SavedRowsResponse;
+      if (typeof body.baseSha !== 'string') throw new ServiceError('bad-request', 'Say which saved rows you saw with "baseSha".');
+      if (body.baseSha !== doc.sha) throw new ServiceError('stale', SAVED_SENTENCES.stale);
+      const dataset = SAVED_DATASET();
+      const live = doc.rows.map((row) => row.id);
+      const applied = applySavedOps({ dataset, rows: doc.rows, live, ops: ops.ops, now: new Date().toISOString(), newId: newSavedId });
+      if (!applied.ok) throw new ServiceError(applied.refusal.code, applied.refusal.message);
+      const nextRows = (applied.rows as { id: string; values: Record<string, RowValue> }[]).map((row) => ({ id: row.id, values: row.values }));
+      let undoId: string | null = null;
+      if (applied.removed.length > 0) {
+        savedUndoCounter += 1;
+        undoId = `su_${savedUndoCounter.toString(16).padStart(20, '0')}`;
+        savedUndos.set(undoId, { slug, dataset: datasetId, removed: applied.removed as { index: number; row: { id: string; values: Record<string, RowValue> } }[], until: Date.now() + 30_000 });
+      }
+      doc = { sha: nextSavedSha(slug), rows: nextRows };
+      savedFiles.set(key, doc);
+      return { sha: doc.sha, rows: doc.rows, undoId } satisfies SavedRowsResponse;
+    },
+    'POST /data/:slug/saved/:dataset/undo': (req) => {
+      const slug = req.params.slug ?? '';
+      const datasetId = req.params.dataset ?? '';
+      pageOf(slug);
+      const body = (req.body ?? {}) as { undoId?: unknown };
+      const undoId = typeof body.undoId === 'string' ? body.undoId : '';
+      savedLog.undos.push(undoId);
+      const undo = savedUndos.get(undoId);
+      if (undo === undefined || undo.slug !== slug || undo.dataset !== datasetId || undo.until < Date.now()) throw new ServiceError('not-found', SAVED_SENTENCES.undoGone);
+      savedUndos.delete(undoId);
+      const key = savedKey(slug, datasetId);
+      const doc = savedFiles.get(key) ?? { sha: nextSavedSha(slug), rows: [] };
+      const ids = new Set(doc.rows.map((row) => row.id));
+      const rows = [...doc.rows];
+      for (const one of [...undo.removed].reverse()) {
+        const id = one.row.id;
+        if (typeof id !== 'string' || ids.has(id)) continue;
+        rows.splice(Math.min(one.index, rows.length), 0, one.row);
+        ids.add(id);
+      }
+      const next = { sha: nextSavedSha(slug), rows };
+      savedFiles.set(key, next);
+      return { sha: next.sha, rows: next.rows, undoId: null } satisfies SavedRowsResponse;
+    },
   };
 
   // ---------------------------------------------------------------- staged uploads and new pages
@@ -1032,6 +1201,37 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       if (pages.has('regional-sales')) return;
       add('regional-sales', 'Regional sales', { definition: salesDefinition, results: () => salesAnswer({}).results, compute: salesAnswer });
     },
+    seedSaved: () => {
+      if (pages.has('quarter-targets')) return;
+      savedFiles.set(savedKey('quarter-targets', 'targets'), { sha: `saved-quarter-targets-0`, rows: SAVED_SEED_ROWS() });
+      savedShaTick += 1;
+      add('quarter-targets', 'Quarter targets', {
+        definition: savedDefinition,
+        results: () => savedAnswer('quarter-targets', {}).results,
+        compute: (body) => savedAnswer('quarter-targets', body),
+      });
+    },
+    seedSavedFull: () => {
+      if (pages.has('saved-full')) return;
+      const rows: { id: string; values: Record<string, RowValue> }[] = Array.from({ length: DATA_SAVED_ROWS_MAX }, (_, i) => ({ id: `s_f${i.toString(36).padStart(9, '0')}`, values: (i === 0 ? { region: 'EU', target: 1 } : {}) as Record<string, RowValue> }));
+      savedFiles.set(savedKey('saved-full', 'targets'), { sha: 'saved-saved-full-0', rows });
+      savedShaTick += 1;
+      add('saved-full', 'All targets', {
+        definition: savedDefinition,
+        results: () => savedAnswer('saved-full', {}).results,
+        compute: (body) => savedAnswer('saved-full', body),
+      });
+    },
+    agentEditSaved: (slug, dataset, rowId, column, value) => {
+      const key = savedKey(slug, dataset);
+      const doc = savedFiles.get(key);
+      if (doc === undefined) return;
+      const row = doc.rows.find((one) => one.id === rowId);
+      if (row === undefined) return;
+      row.values[column] = value;
+      doc.sha = nextSavedSha(slug);
+    },
+    savedLog: () => ({ patches: savedLog.patches.map((one) => ({ ...one })), undos: [...savedLog.undos] }),
     lastQuery: () => lastQueryBody,
     failQueries: (n) => {
       queryFailures = Math.max(0, n);
