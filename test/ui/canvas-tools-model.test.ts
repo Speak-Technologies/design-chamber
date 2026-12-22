@@ -86,6 +86,8 @@ test('new drawings start in the whiteboard’s red, so they read on a light and 
   assert.deepEqual([CANVAS_STYLE.text.color, CANVAS_STYLE.shape.color, CANVAS_STYLE.connector.color, CANVAS_STYLE.line.color], [red, red, red, red]);
   assert.equal(CANVAS_STYLE.shape.fill, 'hollow');
   assert.equal(CANVAS_STYLE.sticky.color, null);
+  // Big enough to read on a wall seen far out.
+  assert.deepEqual([CANVAS_STYLE.text.size, CANVAS_STYLE.connector.weight, CANVAS_DRAW.width], ['xl', 4, 'thick']);
   assert.equal(strokeStyleOf(CANVAS_DRAW).color, red);
   assert.equal(strokeStyleOf({ ...CANVAS_DRAW, brush: 'highlighter' }).color, 'yellow');
 });

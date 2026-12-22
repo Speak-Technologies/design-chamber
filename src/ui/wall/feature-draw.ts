@@ -132,6 +132,8 @@ export const mount: FeatureMount = (ctx) => {
     const words = items.length === 0 ? '' : plural(items.length, 'drawing');
     if (words !== chip) {
       chip = words;
+      // The ask is about what was picked last: a drawing takes the place of a screen part.
+      if (words !== '' && askBarFor(wall)?.selection() != null) askBarFor(wall)?.setSelection(null);
       askBarFor(wall)?.setChipLabel(words === '' ? null : { tag: 'Drawing', text: words, where: '' });
     }
   };

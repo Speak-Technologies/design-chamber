@@ -62,6 +62,8 @@ import { createTileLayer } from './tile-layer.ts';
 
 /** Time a frame may spend drawing tiles: less while a gesture runs, so the gesture stays smooth. */
 const TILE_BUDGET_GESTURE_MS = 4;
+/** The thinnest line of a clear layer on screen, px: it lies over a wall that is mostly seen far out. */
+const MIN_LINE_PX = 1.5;
 const TILE_BUDGET_IDLE_MS = 10;
 const PREFETCH_BUDGET_MS = 4;
 /** Camera moves from keys, Fit and the zoom menu ease over this long (cut under reduced motion). */
@@ -191,7 +193,14 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     // A preview (an item being dragged) draws its connectors the cheap way.
     ...(frameOverride !== undefined ? { live: true, drag: { resized } } : {}),
   });
-  const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, picture: look.placeholder, ...(options.media !== undefined ? { media: options.media } : {}) });
+  /** On a clear layer an outline with nothing in it is hit by its line: a press inside is for the screen under it, until it is picked. */
+  const edgeOnly = clear
+    ? (id: string): boolean => {
+        const item = raw.get(id);
+        return item?.type === 'shape' && item.fill === 'hollow' && (typeof item.text !== 'string' || item.text.trim() === '') && !selection.ids.includes(id);
+      }
+    : undefined;
+  const drawOptions = (scale: number, shadows: boolean, skipText: boolean) => ({ scale, shadows, skipText, ...(clear ? { minLine: MIN_LINE_PX * dpr } : {}), picture: look.placeholder, ...(options.media !== undefined ? { media: options.media } : {}) });
 
   const viewItemOf = (s: ItemScene, z: number, type: string): ViewItem => ({ ...(type === 'section' && raw.get(s.id)?.hidden === true ? { collapsed: true } : {}), id: s.id, type, frame: s.frame, aabb: s.aabb, z, locked: s.locked, parent: s.parent, hit: s.hit, ends: s.ends, ...(s.labelBox !== undefined ? { labelBox: s.labelBox } : {}) });
 
@@ -824,6 +833,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const selectTool = createSelectTool({
     table: () => table,
     index: () => index,
+    edgeOnly,
     selection: () => selection,
     scale: () => camera.scale,
     readOnly: () => readOnly,
@@ -985,7 +995,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     },
     contextMenu: (p) => {
       const world = toWorld(camera, p.screen);
-      const hit = hitAt(table, index, world, { scale: camera.scale });
+      const hit = hitAt(table, index, world, { scale: camera.scale, edgeOnly });
       const id = hit && hit.part !== 'interior' ? hit.id : null;
       if (id !== null && !selection.ids.includes(id)) setSel({ ids: [id], scope: selection.scope });
       options.onContextMenu?.({ screen: p.screen, world, id });
@@ -1240,12 +1250,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const hit = scenes.get(id)?.hit;
       return hit?.kind === 'line' ? hit.points : undefined;
     },
-    hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale }),
+    hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale, edgeOnly }),
     catches: (screen, event) => {
       if (tool === 'hand') return false;
       if (typeof tool === 'object' || toolOwner !== null) return true;
       const world = toWorld(camera, screen);
-      const hit = hitAt(table, index, world, { scale: camera.scale });
+      const hit = hitAt(table, index, world, { scale: camera.scale, edgeOnly });
       if (hit !== null && hit.part !== 'interior') return true;
       const kind = event !== undefined && 'pointerType' in event ? pointerKindOf(event.pointerType) : 'mouse';
       const at: BoardPointer = { id: 0, kind, button: 0, buttons: 1, screen, world, shift: false, alt: false, mod: false, pressure: 0.5, time: 0, coalesced: [] };

@@ -23,7 +23,7 @@ const TOOLS: readonly ToolDef[] = [
   { id: 'draw', label: 'Pencil', key: 'Shift+P', icon: 'draw', edits: true },
   { id: 'eraser', label: 'Eraser', key: 'E', icon: 'eraser', edits: true },
   { id: 'shape', label: 'Shapes', key: 'R', icon: 'shape-rect', edits: true },
-  { id: 'connector', label: 'Arrow', key: 'Shift+L', icon: 'connector', edits: true, options: false },
+  { id: 'connector', label: 'Arrow', key: 'Shift+L', icon: 'route-straight', edits: true, options: false },
   { id: 'table', label: 'Table', key: 'Shift+T', icon: 'table', edits: true },
 ];
 
@@ -73,14 +73,15 @@ const RED = 'terracotta';
 
 export const CANVAS_STYLE: ToolStyle = Object.freeze({
   ...DEFAULT_TOOL_STYLE,
-  text: { ...DEFAULT_TOOL_STYLE.text, color: RED },
+  // A wall is mostly seen far out: words, arrows and lines start big enough to read there.
+  text: { ...DEFAULT_TOOL_STYLE.text, color: RED, size: 'xl' },
   // Only the outline: a shape is mostly drawn round something on a screen.
   shape: { ...DEFAULT_TOOL_STYLE.shape, color: RED, fill: 'hollow' },
-  connector: { ...DEFAULT_TOOL_STYLE.connector, color: RED, route: 'straight' },
-  line: { ...DEFAULT_TOOL_STYLE.line, color: RED },
+  connector: { ...DEFAULT_TOOL_STYLE.connector, color: RED, route: 'straight', weight: 4 },
+  line: { ...DEFAULT_TOOL_STYLE.line, color: RED, weight: 4 },
 }) as ToolStyle;
 
-export const CANVAS_DRAW: DrawState = Object.freeze({ ...DEFAULT_DRAW, ink: RED });
+export const CANVAS_DRAW: DrawState = Object.freeze({ ...DEFAULT_DRAW, ink: RED, width: 'thick' });
 
 /**
  * What one Ctrl or ⌘+Z takes back. `edit`: the last board edit of this view, with the drawing step that was the newest when

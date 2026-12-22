@@ -27,6 +27,8 @@ export type ToolPointer = {
 export type SelectToolDeps = {
   table: () => ItemTable;
   index: () => SpatialIndex;
+  /** Items a press takes by their outline only (`HitOptions.edgeOnly`). */
+  edgeOnly?: ((id: string) => boolean) | undefined;
   selection: () => Selection;
   scale: () => number;
   readOnly: () => boolean;
@@ -308,7 +310,7 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
         preview = { ...IDLE_PREVIEW, activeHandle: handle };
         return [];
       }
-      const hit = hitTest(table, deps.index(), p.world, { scale, tolerancePx: coarseOf(p.kind) ? 12 : undefined });
+      const hit = hitTest(table, deps.index(), p.world, { scale, tolerancePx: coarseOf(p.kind) ? 12 : undefined, edgeOnly: deps.edgeOnly });
       if (hit !== null && hit.part !== 'interior') {
         const target = clickTarget(table, hit.id, sel.scope);
         const wasSelected = sel.ids.includes(target);
@@ -341,7 +343,7 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
     },
     doubleClick: (p) => {
       const table = deps.table();
-      const hit = hitTest(table, deps.index(), p.world, { scale: deps.scale() });
+      const hit = hitTest(table, deps.index(), p.world, { scale: deps.scale(), edgeOnly: deps.edgeOnly });
       if (hit === null) return [];
       return [{ type: 'activate', id: hit.id, world: p.world }];
     },
@@ -353,7 +355,7 @@ export const createSelectTool = (deps: SelectToolDeps): SelectTool => {
       const sf = handlesShown() ? frameNow() : null;
       const handle = sf ? handleAt(sf.frame, p.world, scale, coarseOf(p.kind)) : null;
       if (handle !== null && sf) return { id: null, handle, cursor: handleCursor(handle, sf.frame.rotation) };
-      const hit = hitTest(table, deps.index(), p.world, { scale });
+      const hit = hitTest(table, deps.index(), p.world, { scale, edgeOnly: deps.edgeOnly });
       if (hit === null || hit.part === 'interior') return { id: null, handle: null, cursor: 'default' };
       const sel = deps.selection();
       const target = clickTarget(table, hit.id, sel.scope);

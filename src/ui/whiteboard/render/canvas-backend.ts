@@ -24,6 +24,11 @@ export const TEXT_HIDE_PX = 1.5;
 export type DrawOptions = {
   /** Board-to-device scale (zoom × device pixel ratio), for the level of detail. */
   scale: number;
+  /**
+   * The items are marks over something else (the design canvas, mostly seen far out): a line is never thinner than this on
+   * screen (device px), and words keep their letters down to `TEXT_MIN_PX`. Absent: the whiteboard's own rules.
+   */
+  minLine?: number;
   /** Drop shadows (off below 30% and while dragging, AD-13). */
   shadows: boolean;
   /** Skip text (the item's text editor is open over it). */
@@ -64,9 +69,9 @@ const pathOf = (commands: readonly PathCommand[]): Path2D => {
   return p;
 };
 
-const applyStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke): void => {
+const applyStroke = (ctx: CanvasRenderingContext2D, stroke: Stroke, options: DrawOptions): void => {
   ctx.strokeStyle = stroke.paint;
-  ctx.lineWidth = stroke.width;
+  ctx.lineWidth = options.minLine === undefined ? stroke.width : Math.max(stroke.width, options.minLine / options.scale);
   ctx.setLineDash(stroke.dash ? [...stroke.dash] : []);
   // A marker and a highlighter have flat ends; everything else is round.
   ctx.lineCap = stroke.cap === 'butt' ? 'butt' : 'round';
@@ -175,11 +180,11 @@ const drawLine = (ctx: CanvasRenderingContext2D, prim: SceneText, line: LaidLine
   }
 };
 
-const drawText = (ctx: CanvasRenderingContext2D, prim: SceneText, scale: number): void => {
+const drawText = (ctx: CanvasRenderingContext2D, prim: SceneText, { scale, minLine }: DrawOptions): void => {
   const onScreen = prim.layout.size * scale;
   // Too small to show even as bars.
   if (onScreen < TEXT_HIDE_PX) return;
-  const bars = onScreen < TEXT_MIN_PX || (scale < TEXT_BAR_SCALE && !(prim.title === true && onScreen >= TITLE_MIN_PX));
+  const bars = onScreen < TEXT_MIN_PX || (minLine === undefined && scale < TEXT_BAR_SCALE && !(prim.title === true && onScreen >= TITLE_MIN_PX));
   if (bars) {
     drawBars(ctx, prim, scale);
     return;
@@ -276,7 +281,7 @@ export const drawPrimitive = (ctx: CanvasRenderingContext2D, prim: ScenePrim, op
       });
       if (prim.stroke) {
         roundRect(ctx, prim.x, prim.y, prim.w, prim.h, prim.radius ?? 0, options.scale);
-        applyStroke(ctx, prim.stroke);
+        applyStroke(ctx, prim.stroke, options);
         ctx.stroke();
       }
       return;
@@ -289,7 +294,7 @@ export const drawPrimitive = (ctx: CanvasRenderingContext2D, prim: ScenePrim, op
         ctx.fill();
       }
       if (prim.stroke) {
-        applyStroke(ctx, prim.stroke);
+        applyStroke(ctx, prim.stroke, options);
         ctx.stroke();
       }
       return;
@@ -309,14 +314,14 @@ export const drawPrimitive = (ctx: CanvasRenderingContext2D, prim: ScenePrim, op
         });
       }
       if (prim.stroke) {
-        applyStroke(ctx, prim.stroke);
+        applyStroke(ctx, prim.stroke, options);
         ctx.stroke(p);
       }
       if (prim.blend === 'multiply') ctx.restore();
       return;
     }
     case 'text':
-      if (!options.skipText) drawText(ctx, prim, options.scale);
+      if (!options.skipText) drawText(ctx, prim, options);
       return;
     case 'image':
     case 'video-poster':
@@ -329,7 +334,7 @@ export const drawPrimitive = (ctx: CanvasRenderingContext2D, prim: ScenePrim, op
       ctx.beginPath();
       ctx.rect(prim.x, prim.y, prim.w, prim.h);
       ctx.clip();
-      drawText(ctx, prim.text, options.scale);
+      drawText(ctx, prim.text, options);
       ctx.restore();
       return;
     }
