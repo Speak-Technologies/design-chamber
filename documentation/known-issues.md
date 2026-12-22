@@ -977,3 +977,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** found by the WP-D6 QA; it costs one fetch
 **Fix prompt:**
 > In `scriptFor` in `src/ui/data/data-view.ts`, delete the key only when the cache still holds this fetch (`scripts.get(key) === run`). Test: with a fake service that fails the first fetch late and answers the second, the second entry stays cached. Gates: `npm run typecheck`, `npm run build`, `npm test`.
+
+### KI-426: A timer started in one open copy of a board is forgotten when another copy starts one
+🟣 Minor · found 2026-12-22 · `src/ui/whiteboard/widgets/widgets.ts` (`save`, the one read of storage in `createWidgets`) · owner: ui-ux-developer
+**What:** each open board reads its stored countdowns once, when it opens, and every start, pause or reset writes its whole list back. With the same board open twice (the rail and the full page), the second one writes a list without the first one's timer.
+**Who:** someone with one board open in the rail and the page, running two timers · **Seen:** silent until the board is opened again
+**Happens:** start a timer in one, then another timer in the other, then close and reopen the board · rare · **Effect:** the first timer is back at its full length; it runs right while its own view stays open
+**Why not fixed now:** found by the WP-W8 QA; it needs two copies of one board and two timers
+**Fix prompt:**
+> In `src/ui/whiteboard/widgets/widgets.ts`, make a start, pause or reset read the stored list again (`readTimers(await deps.storage.get(key))`), change only its own widget's entry and write that. Chain the saves on one promise so two quick presses keep their order; a failed read or write still leaves the timer running here. Test with a fake storage shared by two stores: a timer started in each leaves both entries. Gates: `npm run typecheck`, `npm run build`, `npm test`.
