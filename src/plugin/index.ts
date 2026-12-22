@@ -6,7 +6,7 @@
 
 import { createDesignCheckTool } from './check-tool.ts';
 import { createDesignListTool, createDesignReadTool } from './read-tools.ts';
-import type { SpawnedChild, ToolDeps } from './run-cli.ts';
+import { runsOnNode, type SpawnedChild, type ToolDeps } from './run-cli.ts';
 
 type ToolRegistry = { add(tool: unknown): unknown };
 type PluginContext = { tool: { transform(edit: (tools: ToolRegistry) => void): unknown } };
@@ -31,6 +31,7 @@ const nodeDeps = (): ToolDeps => {
     env: process.env,
     homeDir: os.homedir(),
     opencodeExecPath: process.execPath,
+    opencodeRunsOnNode: runsOnNode(process.versions, process.execPath, path),
     // Ships in the same package as this file, so the CLI and the plugin are always one version.
     cliPath: url.fileURLToPath(new URL('../cli/dc.mjs', import.meta.url)),
     async readText(file, maxBytes) {

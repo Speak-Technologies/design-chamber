@@ -141,6 +141,8 @@ export type ToolDeps = {
   homeDir: string;
   /** OpenCode's own `process.execPath`. */
   opencodeExecPath: string;
+  /** Whether that program is Electron or Node, so it can run the CLI itself (`runsOnNode`). */
+  opencodeRunsOnNode: boolean;
   /** `dist/cli/dc.mjs` beside this plugin in the same package. */
   cliPath: string;
   /** The file's text, `null` when it does not exist, `''` when it is larger than `maxBytes`. */
@@ -266,13 +268,21 @@ const parseRecord = (text: string): unknown => {
   }
 };
 
+/**
+ * Whether the program running OpenCode can run a script: Electron (OpenChamber's desktop app since it stopped shipping
+ * `opencode-cli`) or a plain `node` (`openchamber serve`). A compiled OpenCode is neither, whatever engine is inside it.
+ */
+export const runsOnNode = (versions: Readonly<Record<string, string | undefined>>, execPath: string, p: PathModule): boolean =>
+  versions.bun === undefined && (versions.electron !== undefined || /^node(\.exe)?$/i.test(p.basename(execPath)));
+
 /** Why a tool can't run here: no runtime.json yet, a runtime that isn't this install's, or no CLI in the package. */
 export type RuntimeRefusal = 'setup' | 'launcher' | 'cli-missing';
 
 /**
  * The program to spawn and the CLI it runs, in the order of §U3.3: runtime.json read (bounded),
  * its program checked against the install that runs this OpenCode, then the CLI file beside the
- * plugin. Each refusal is named so every tool can say it in its own words.
+ * plugin. An OpenCode that itself runs on Electron or Node runs the CLI with that same program, and
+ * nothing the record names is run. Each refusal is named so every tool can say it in its own words.
  */
 export const resolveRuntime = async (deps: ToolDeps): Promise<{ ok: true; execPath: string } | { ok: false; reason: RuntimeRefusal }> => {
   const p = deps.path;
@@ -286,6 +296,11 @@ export const resolveRuntime = async (deps: ToolDeps): Promise<{ ok: true; execPa
 
   const record = parseRecord(text);
   const opencode = (await deps.realpath(deps.opencodeExecPath)) ?? deps.opencodeExecPath;
+  if (deps.opencodeRunsOnNode) {
+    if (!p.isAbsolute(opencode) || !(await deps.isFile(opencode))) return { ok: false, reason: 'launcher' };
+    if (!(await deps.isFile(deps.cliPath))) return { ok: false, reason: 'cli-missing' };
+    return { ok: true, execPath: opencode };
+  }
   const installRoot = installRootOf(opencode, p, deps.platform);
   const candidate = recordExecPath(record, p);
   if (installRoot === null || candidate === null) return { ok: false, reason: 'launcher' };
