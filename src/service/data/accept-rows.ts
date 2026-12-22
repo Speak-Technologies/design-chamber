@@ -1,6 +1,6 @@
 // A live source's accepted rows (documentation/specs/phase-4-data-technical.md AD-D3, AD-D11; phase-5-data-plan.md §4.4,
 // T12): `.chamber/data/rows/<dataset>.json`, one file per dataset, and its record in the signed live.json. Web refreshes
-// write here, and so will the agent's rows (T17).
+// (`refresh.ts`) and the agent's rows (`ingest.ts`) write here.
 //
 // The rows are written first, then live.json with their sha256. A file whose bytes are not the recorded ones was changed
 // by something else (or its record never landed) and is never drawn. When the record can't be written the old rows go
@@ -12,7 +12,7 @@ import { rm } from 'node:fs/promises';
 
 import { ColumnStore, type StoreValue } from '../../shared/data/columns.ts';
 import type { ScopeColumn } from '../../shared/data/formula/bind.ts';
-import type { ReadTable } from '../../shared/data/read/types.ts';
+import type { ReadColumn, ReadTable } from '../../shared/data/read/types.ts';
 import { typeCell, type CellNote } from '../../shared/data/read/table-builder.ts';
 import { DEFAULT_VALUE_CONTEXT, isoOfDay } from '../../shared/data/read/values.ts';
 import { DATA_ROWS_SCHEMA, type CacheAge, type ColumnType, type DataId, type DataJson, type Dataset, type ReadOptions, type RowValue, type StoredRows } from '../../shared/data/types.ts';
@@ -39,7 +39,10 @@ export const rowsSegments = (dataset: DataId): string[] => ['.chamber', 'data', 
 
 /** `currency` and `wall` (a date and time with no offset) are this build's own. */
 type FileColumn = { name: string; type: ColumnType; currency?: string; wall?: true };
-type RowsFile = Omit<StoredRows, 'columns' | 'rows'> & { rows: RowValue[][]; columns: FileColumn[] };
+export type RowsFile = Omit<StoredRows, 'columns' | 'rows'> & { rows: RowValue[][]; columns: FileColumn[] };
+
+/** What of a table is kept. */
+export type RowsTable = Pick<ReadTable, 'store'> & { columns: readonly Pick<ReadColumn, 'name' | 'type' | 'currency' | 'noTimeZone'>[] };
 
 const cellOf = (value: StoreValue, column: FileColumn): RowValue => {
   if (typeof value !== 'number') return value;
@@ -64,7 +67,7 @@ export type AcceptMeta = {
 };
 
 /** The file's text, built a few thousand rows at a time so other requests keep moving. */
-const fileText = async (dataset: DataId, table: ReadTable, meta: AcceptMeta, acceptedAt: string): Promise<string> => {
+export const rowsText = async (dataset: DataId, table: RowsTable, meta: AcceptMeta, acceptedAt: string): Promise<string> => {
   const columns = table.columns.map((column): FileColumn => ({
     name: column.name,
     type: column.type,
@@ -94,18 +97,18 @@ const fileText = async (dataset: DataId, table: ReadTable, meta: AcceptMeta, acc
   return `${JSON.stringify(head).slice(0, -1)},"rows":${rows}}\n`;
 };
 
-/** The dataset's rows file in real folders of this page: nothing is written through a link. */
-const rowsTarget = async (dir: string, dataset: DataId): Promise<string> => {
+/** The dataset's file in real folders of this page: nothing is written through a link. `held`: rows waiting for the user. */
+export const rowsTarget = async (dir: string, dataset: DataId, folder: 'rows' | 'held' = 'rows'): Promise<string> => {
   if (!DATA_ID_PATTERN.test(dataset)) throw new ApiError('bad-request', "That isn't a dataset name.");
   try {
     await ensureChamberFolder(dir);
-    await ensurePlainFolder(await ensurePlainFolder(path.join(dir, '.chamber'), 'data'), 'rows');
+    await ensurePlainFolder(await ensurePlainFolder(path.join(dir, '.chamber'), 'data'), folder);
   } catch (error) {
     if ((error instanceof Error && error.message === CHAMBER_REFUSED) || error instanceof FolderRefusedError) throw new ApiError('invalid', ROWS_LINKED);
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new ApiError('not-found', "This data page isn't there any more.");
     throw error;
   }
-  return resolvePlainTarget(dir, rowsSegments(dataset), { allowAbsent: true });
+  return resolvePlainTarget(dir, ['.chamber', 'data', folder, `${dataset}.json`], { allowAbsent: true });
 };
 
 /**
@@ -113,10 +116,10 @@ const rowsTarget = async (dir: string, dataset: DataId): Promise<string> => {
  * `change` adds to the same live.json write (an approval recorded with its first rows). Refused with a sentence, and
  * then the old rows and their record are as they were.
  */
-export const acceptRows = async (deps: LiveDeps, page: { slug: string; dir: string }, dataset: DataId, table: ReadTable, meta: AcceptMeta, change: (draft: LiveRecord) => void = () => undefined): Promise<void> => {
+export const acceptRows = async (deps: LiveDeps, page: { slug: string; dir: string }, dataset: DataId, table: RowsTable, meta: AcceptMeta, change: (draft: LiveRecord) => void = () => undefined): Promise<void> => {
   const acceptedAt = new Date(deps.now()).toISOString();
   try {
-    const bytes = Buffer.from(await fileText(dataset, table, meta, acceptedAt), 'utf8');
+    const bytes = Buffer.from(await rowsText(dataset, table, meta, acceptedAt), 'utf8');
     if (bytes.byteLength > ROWS_FILE_BYTES_MAX) throw new ApiError('invalid', ROWS_TOO_LARGE);
     const target = await rowsTarget(page.dir, dataset);
     const old = await readPlainBytes(page.dir, rowsSegments(dataset), ROWS_FILE_BYTES_MAX);
@@ -150,9 +153,7 @@ export const readAcceptedBytes = async (dir: string, dataset: DataId, record: Li
 };
 
 /** The rows as a table. A column whose type data.json changed since is typed again; the rest are taken as stored. */
-const tableOf = async (dataset: Dataset, bytes: Buffer, hash: string): Promise<StoreLoad> => {
-  // Safe: checked against the signed record, so this is what `fileText` wrote.
-  const file = JSON.parse(bytes.toString('utf8')) as RowsFile;
+export const rowsTable = async (dataset: Dataset, file: RowsFile, hash: string): Promise<Extract<StoreLoad, { ok: true }>> => {
   const columns = file.columns.map((stored): ScopeColumn & { stored: ColumnType } => {
     const declared = dataset.columns.find((one) => one.name.toLowerCase() === stored.name.toLowerCase());
     const type = declared?.type ?? stored.type;
@@ -204,7 +205,8 @@ export const acceptedSource = async (keyPrefix: string, dir: string, dataset: Da
         read = await readAcceptedBytes(dir, dataset.id, now);
       }
     }
-    return read.ok ? tableOf(dataset, read.bytes, `sha256:${sha}:${shape}`) : { ok: false, message: read.message, ...(read.outside ? { outside: true as const } : {}) };
+    // Safe: checked against the signed record, so this is what `rowsText` wrote.
+    return read.ok ? rowsTable(dataset, JSON.parse(read.bytes.toString('utf8')) as RowsFile, `sha256:${sha}:${shape}`) : { ok: false, message: read.message, ...(read.outside ? { outside: true as const } : {}) };
   };
   return { source: { kind: 'table', key: `${keyPrefix}${dataset.id}\u0000${file}\u0000${record.sha256}\u0000${shape}`, dataset, load }, bytes: found.kind === 'ok' ? found.size : null };
 };

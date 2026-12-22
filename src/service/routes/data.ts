@@ -8,8 +8,8 @@
 //
 // WP-D1d builds routes 1 to 10 and 19 (read, query, trace, rows, picture, preview, add, replace, remove, undo,
 // settings); WP-D3 builds routes 20 to 22 (hand edits, saved rows and their undo); Phase 5 T7 builds routes 11 to 13
-// (approvals), T12 routes 15 to 18 (refresh) and T16 the refresh chat behind them. The rest answer "Not built yet." until
-// theirs: held rows and duplicate.
+// (approvals), T12 routes 15 to 18 (refresh), T16 the refresh chat behind them and T17 route 14 (held rows). Duplicate
+// answers "Not built yet." until its own.
 //
 // Three routes can make a request to the internet, each from a click or the user's own signed setting: 6 with `web`, 12
 // with `refreshNow` and 15. Everything they fetch goes through `refresh.ts`. The last two can also ask the user's agent to
@@ -64,6 +64,7 @@ import { kindLaterSentence, pageDatasets, pageKeyPrefix, pageResponse, readPage,
 import { createPartPictures, partPicture, pictureSizeOf } from '../data/part-picture.ts';
 import { registerPartPictures } from '../bundle.ts';
 import { createAgentRefresh } from '../data/agent-refresh.ts';
+import { createIngest } from '../data/ingest.ts';
 import { createRefresh, type RefreshStart } from '../data/refresh.ts';
 import { addSource, addWebSource, approvedWebOf, previewDataset, previewUpload, previewWeb, previewWebAgain, readOptionsOf, PREVIEW_AGAIN, removeSource, replaceSource, sheetNameOf, SHEETS_ONLY, undoRemove, type SourceDeps } from '../data/sources.ts';
 import { editData } from '../data/edits.ts';
@@ -233,8 +234,10 @@ export function registerDataRoutes(
     net?: Partial<FetchSourceDeps>;
     /** Every chat's turn events, for the refresh chat; without them only its status is watched. */
     turns?: Pick<TurnEvents, 'onSession'>;
-    /** The last look at `incoming/` when a refresh turn ends (T17). */
+    /** Test seam: the last look at `incoming/` when a refresh turn ends, instead of `ingest.ts`. */
     ingestNow?: (slug: string) => Promise<void>;
+    /** Where agents leave rows: who says that a page's `incoming/` changed, and when the designs folder can be read. */
+    drops?: { onIncoming: (listener: (slug: string) => void) => () => void; ready: () => Promise<void> };
   },
 ): void {
   /** Made on first use, so a build that never opens a data page makes no engine. */
@@ -278,7 +281,28 @@ export function registerDataRoutes(
       stopSession: (sessionId) => ctx.hostCalls.stopSession(sessionId),
     },
     projectOf: async (slug) => (await ensureArtifactStore(ctx).detail(slug)).summary.projectDirectory,
-    ingestNow: options.ingestNow ?? (async () => undefined),
+    ingestNow: options.ingestNow ?? ((slug) => ingest.ingestNow(slug)),
+  });
+  const ingest = createIngest({
+    ...refreshDeps,
+    kinds: options.kinds ?? DATA_SOURCE_KINDS_SHIPPED,
+    runs: agentRefresh,
+    pages: async () => (await ensureArtifactStore(ctx).list()).flatMap((one) => (one.type === 'data' ? [one.slug] : [])),
+    dateOrder: () => service().dateOrder(),
+    forget: (slug) => service().engine.store.drop(pageKeyPrefix(slug)),
+  });
+  const { drops } = options;
+  /** Rows left while the service was off, or in a designs folder just chosen. */
+  const readLeftovers = (): void => {
+    if (drops !== undefined) void drops.ready().then(ingest.lookAll).catch((error: unknown) => ctx.log.warn('data.leftovers-not-read', { code: error instanceof ApiError ? error.code : 'error' }));
+  };
+  readLeftovers();
+  const offDrops = drops?.onIncoming(ingest.look);
+  const offChanges = ctx.hub.subscribe(({ slug, kind, files, dataChange }) => {
+    if (slug === null) return;
+    // Rows can be there before the page is, and a changed data.json may fit rows it didn't fit before.
+    if (kind === 'added' || (kind === 'files' && files?.includes('data.json') === true)) ingest.look(slug);
+    else if (kind === 'data' && dataChange === 'runs') ingest.followRuns(slug);
   });
   const offTurns = options.turns?.onSession(agentRefresh.onSession);
   const refresh = createRefresh({
@@ -289,11 +313,17 @@ export function registerDataRoutes(
     forget: (slug) => service().engine.store.drop(pageKeyPrefix(slug)),
     ...(options.net === undefined ? {} : { net: options.net }),
   });
-  const offRoot = ctx.settings.onRootChange(() => void refresh.stopAll());
+  const offRoot = ctx.settings.onRootChange(() => {
+    void refresh.stopAll();
+    void ingest.stop();
+    readLeftovers();
+  });
   ctx.onDispose(() => {
     offRoot();
     offTurns?.();
-    return refresh.stopAll();
+    offDrops?.();
+    offChanges();
+    return Promise.all([refresh.stopAll(), ingest.stop()]).then(() => undefined);
   });
   const webShipped = (): void => {
     if (!service().kinds.includes('web')) throw new ApiError('invalid', kindLaterSentence('web'));
@@ -517,10 +547,14 @@ export function registerDataRoutes(
     return changeApprovals(item, async () => removeApproval(liveDeps(), await readPage(item.slug, item.dir), dataset));
   });
 
-  router.on('POST /data/:slug/held/:dataset', async ({ params }): Promise<DataPageResponse> => {
-    assertDataId(params.dataset);
-    await assertDataPage(ctx, params.slug);
-    return notBuilt();
+  router.on('POST /data/:slug/held/:dataset', async ({ params, body }): Promise<DataPageResponse> => {
+    const dataset = assertDataId(params.dataset);
+    const item = await assertDataPage(ctx, params.slug);
+    const { hash, decision } = bodyOf(body, ['hash', 'decision']);
+    if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) throw new ApiError('bad-request', 'Name the text you read with "hash".');
+    if (decision !== 'approve' && decision !== 'discard') throw new ApiError('bad-request', 'Use the held rows or discard them.');
+    await ingest.decideHeld(item, dataset, { hash, decision });
+    return pageNow(item);
   });
 
   router.on('POST /data/:slug/refresh', async ({ params, body }): Promise<RefreshResponse> => {

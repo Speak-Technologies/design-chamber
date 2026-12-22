@@ -117,6 +117,8 @@ export const NEVER_LOADED = "This data hasn't been loaded yet.";
 /** Why a source isn't refreshed, by what the user decided. */
 export const DECISION_SENTENCE = { 'not-approved': 'Not approved for refresh.', changed: 'Query changed: approve to refresh.', declined: 'You declined this query.' } as const;
 const LAST_FAILED = 'The last refresh failed.';
+const HELD_QUERY = 'New rows came from a different query. Review them.';
+const HELD_VALUES = 'New rows came from other values than the ones asked for. Review them.';
 
 /** What the page's live sources are read with. Without it (a test of file sources) no live rows are found. */
 export type LiveInput = {
@@ -299,7 +301,8 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
     const record = live.rows[dataset.id];
     const isLive = (source.kind === 'web' || source.kind === 'agent') && kinds.includes(source.kind);
     if (isLive) {
-      const last = live.history.find((one) => one.dataset === dataset.id && (one.what === 'refreshed' || one.what === 'failed'));
+      // Rows an agent dropped for a web address were refused: that says nothing about the address.
+      const last = live.history.find((one) => one.dataset === dataset.id && (one.what === 'refreshed' || (one.what === 'failed' && (source.kind === 'agent' || one.by !== 'agent'))));
       const set = (next: DatasetStatus, why: string | null = null): void => {
         status = next;
         reason = why;
@@ -309,8 +312,9 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       else if (approval === 'declined') set('declined', DECISION_SENTENCE.declined);
       else if (approval === 'changed') set('query-changed', DECISION_SENTENCE.changed);
       else if (approval === 'pending') set('not-approved', DECISION_SENTENCE['not-approved']);
-      else if (live.held[dataset.id] !== undefined) set('held', 'New rows came from a different query. Review them.');
-      else if (last?.what === 'failed') set('failed', failures.get(dataset.id) ?? LAST_FAILED);
+      else if (live.held[dataset.id] !== undefined) set('held', live.held[dataset.id]?.reason === 'params' ? HELD_VALUES : HELD_QUERY);
+      // The line of a refused rows file holds the sentence itself (`ingest.ts`); any other holds a code.
+      else if (last?.what === 'failed') set('failed', (last.by === 'agent' ? last.result : failures.get(dataset.id)) ?? LAST_FAILED);
       else if (record === undefined) set('never-loaded');
       else if (status === 'fresh' && found?.stale === true) set('stale');
     }

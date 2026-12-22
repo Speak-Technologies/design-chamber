@@ -1,6 +1,6 @@
 // Every route the panel, the page or the guest client can call is built: registered by the service and not one of the
 // stubs that answer "Not built yet." (`notBuilt()` in src/service/routes/whiteboards.ts). The stubs stay in the
-// contract (7 whiteboard routes for imports and embeds, 6 data routes for held rows, refresh runs and Duplicate) until their
+// contract (7 whiteboard routes for imports and embeds, 1 data route for Duplicate) until their
 // slices build them; this test says none of them can be reached from the UI meanwhile.
 //
 // "Can call" is read from the source: every quoted route key ("METHOD /path") in src/ui and src/guest, the fakes left
@@ -68,7 +68,7 @@ test('every route the UI or the guest client can call is in the contract, regist
   }
 });
 
-test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 6 data ones, each in the contract', () => {
+test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 1 data one, each in the contract', () => {
   const { built, stubs } = registered();
   for (const key of stubs) assert.ok((ROUTE_KEYS as readonly string[]).includes(key), `${key} is a stub outside the contract`);
   const owner = (key: string): string => ROUTE_OWNERS[key as RouteKey];
@@ -81,14 +81,13 @@ test('the stubs are the 7 whiteboard routes still to build (imports, embed) and 
     'POST /whiteboards/:slug/embed/snapshot',
     'PUT /whiteboard-imports/:uploadId/:index',
   ]);
-  // Data: held rows (Phase 5) and Duplicate.
+  // Data: Duplicate.
   assert.deepEqual([...stubs].filter((key) => owner(key) === 'P4D').sort(), [
     'POST /data/:slug/duplicate',
-    'POST /data/:slug/held/:dataset',
   ]);
   // WP-S-F built the last design-system stub (GET /systems/:id/files).
   assert.deepEqual([...stubs].filter((key) => owner(key) !== 'P4W' && owner(key) !== 'P4D'), []);
-  assert.equal(stubs.size, 9);
+  assert.equal(stubs.size, 8);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });

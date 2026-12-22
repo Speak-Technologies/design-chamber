@@ -6,8 +6,8 @@
 //     (test/ui/visual/fake-data.ts) can call the same handlers.
 // A page answers "Not built yet." until a test calls `seed(slug)`. Nothing is fetched and no chat
 // is started: `answers` holds what an address answers, and `settle` plays the web answer or the agent.
-// The sentences are the service's where it has them (test/service/data/refresh.test.ts keeps those equal); the
-// held rows' are this fake's until T17.
+// The sentences are the service's where it has them (test/service/data/refresh.test.ts and
+// ingest.test.ts keep those equal).
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import type { ApiErrorCode, ApprovalView, DataApprovalsResponse, DataPageResponse, DatasetStatus, DatasetView, RefreshResponse, RefreshRunState, RefreshRunView, RefreshSkipReason } from '../../shared/api.ts';
