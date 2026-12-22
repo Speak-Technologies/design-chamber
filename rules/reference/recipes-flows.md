@@ -18,7 +18,7 @@ What it reads:
 - `-->|label|`, and `-.->|label|` for a dashed line. `<br>` for a new line in a label.
 - `subgraph id [Title]` to `end`.
 
-What it refuses: sequence, class, state, ER and Gantt diagrams, and settings at the top. It says which line. R40 to R42 say what to draw instead. `style`, `classDef`, `:::` and `click` are left out, with a note.
+What it refuses, writing nothing: sequence, class, state, ER and Gantt diagrams (R40 to R42 say what to draw instead); and, naming the line, settings at the top (`%%{ }%%`, `---`), other shapes such as `[[ ]]` or `{{ }}`, `<-->` (draw two lines), `--o` and `--x`, and HTML in a label. `style`, `classDef`, `:::` and `click` are left out, with a note. A Markdown outline loses its code blocks.
 
 Import a flow once. To change it later edit its items in `board.json`; a second import adds a second copy. Colours come after: give items `"color"`, green for a good end, pink for a failure, gray for "nothing happens".
 

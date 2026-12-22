@@ -28,6 +28,7 @@ They say: "brainstorm names", "ideas for the campaign".
 [whiteboard] Make: a whiteboard with the question in a section at the top, three sections for ideas and one for parked ones. Your ideas go in as stickies, a few per section. Say: "I'll set up a board with some ideas to start, and you add and move your own."
 [!whiteboard] Make: a page with the question and your ideas in groups. Say: "I'll lay the ideas out on a page. You can't move them by hand yet."
 Layout: one short idea each. Group by theme, not by who said it.
+[whiteboard] For a live session add a timer and a counter of the ideas (Tools for a session in the guide).
 They can then: comment and ask you for changes.
 [whiteboard] They can also: add stickies, move them, cluster them.
 Way out: Export.
@@ -42,6 +43,7 @@ They say: "a retro board", "sprint retro".
 [whiteboard] Make: a whiteboard with sections for what went well, what didn't and actions. Seed it only with notes the user gave you; otherwise leave it empty under clear headings. Say: "I'll set up the retro board for you and the team to fill in."
 [!whiteboard] Make: a page with three columns and the notes the user gave you. Say: "I'll lay the retro out on a page. You can't add notes by hand yet."
 Layout: the three headings in plain words, a short line under each saying what goes there.
+[whiteboard] Add a timer for the writing and a checklist for the actions.
 They can then: comment and ask you for changes.
 [whiteboard] They can also: add and move stickies, group them, turn the biggest into actions.
 Way out: Export.
@@ -123,12 +125,12 @@ Not: invented items.
 **R25 Live KPI dashboard**
 
 They say: "a dashboard of our signups", "weekly KPIs from the database".
-[data] Make: a data page. Say: "I'll make a data page, so every number traces back to its rows and refreshes on your click."
+[data] Make: a data page. Say: "I'll make a data page, so every number traces back to its rows. Give me a newer file and it updates."
 [!data] Make: a page built from the file you gave me, each number with its source and date. Say: "I'll build this from your file. The numbers don't refresh by themselves."
-[data] Layout: datasets from the files or the approved query; headline numbers, two to four charts, a table; a one-line summary per chart written with placeholders, never typed numbers.
+[data] Layout: datasets from the files (from a database, export a CSV first); headline numbers, two to four charts, a table; a one-line summary per chart written with placeholders, never typed numbers.
 [!data] Layout: headline numbers, a table, simple charts drawn in SVG from the file's values. Name the file and its date on the page. Never invent a figure.
-They can then: comment and ask you for changes.
-[data] They can also: trace any number, filter, switch between dashboard and story.
+[data] They can then: trace any number, present it, have it read aloud, and ask you for changes.
+[!data] They can then: comment and ask you for changes.
 Way out: Export.
 Ask first: the question it answers, the source, the range? **Your question; the file you gave me; the last six months.**
 Not: numbers typed into HTML. Never ask for a password. A design of the app's own dashboard screen with sample numbers is R27, a canvas.
@@ -141,8 +143,8 @@ They say: "the monthly report", "walk the board through the numbers".
 [data] Make: a data page with a story, one or two parts per step. Say: "I'll make a data page with a story, so each step shows the numbers it talks about."
 [!data] Make: a page with one section per point, each with its numbers, source and date. Say: "I'll write this as a page from your file."
 Layout: one point per step, a headline first, the number or chart that proves it.
-They can then: comment and ask you for changes.
-[data] They can also: switch between dashboard and story, trace any number.
+[data] They can then: step through the story, present it, have it read aloud, trace any number, and ask you for changes.
+[!data] They can then: comment and ask you for changes.
 Way out: Export.
 Ask first: the point of each step? **The three biggest changes since last month.**
 Not: charts with no sentence saying what to see.

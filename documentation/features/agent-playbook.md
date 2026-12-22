@@ -36,7 +36,7 @@ A line that starts `[whiteboard] ` or `[data] ` is kept by the build only when t
 
 ## What this build ships
 
-This build ships every type: page, canvas, design system, whiteboard and data page. The guides describe only what exists: rows and flows of up to 20 screens, directions, options, tweaks, decks, Present, the exports, Hand off, references, `dc look`. Features that arrive with later releases (free arranging and notes, several walls, new size kinds, hand styling, picture slots, link cards) are added to `reference/canvas.md` by the release that ships them, so the guide never describes something the build cannot do.
+This build ships every type: page, canvas, design system, whiteboard and data page. The guides describe only what exists: rows and flows of up to 20 screens, directions, options, tweaks, decks, Present, the exports, Hand off, references, `dc look`. The second pass (2026-12-22) added the whiteboard's widgets, drawings, templates, exports and Present, link cards, the data page's story and read aloud, and what the import refuses. It also took out what a data page cannot do yet: filtering by the user, filters on a story step, and hand edits. When one of those ships, `reference/data.md` and `examples/data-kpi` change with it (a test in `test/agent/data-guide.test.ts` says so).
 
 ## Sizes
 
@@ -44,25 +44,26 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 
 | File | With nothing shipped | With every type shipped |
 |---|---|---|
-| Chooser (cap 1,750) | 1,492 | 1,736 |
+| Chooser (cap 1,750) | 1,492 | 1,726 |
 | `design-practice.md` | 3,612 | 3,612 |
-| `questions.md` | 5,526 | 5,526 |
-| `ways-out.md` | 4,264 | 4,667 |
+| `questions.md` | 5,577 | 5,577 |
+| `ways-out.md` | 4,264 | 4,724 |
 | `choose.md` | 6,036 | 7,057 |
-| `recipes-make.md` | 8,355 | 8,364 |
+| `recipes-make.md` | 8,355 | 8,369 |
 | `recipes-app.md` | 8,210 | 8,210 |
 | `recipes-social.md` | 11,576 | 11,893 |
-| `recipes-plan.md` | 8,979 | 10,795 |
+| `recipes-plan.md` | 8,979 | 10,881 |
 | `motion.md` | 8,836 | 8,836 |
 | `page.md` | 4,537 | 4,537 |
-| `canvas.md` (with section 7) | 8,682 | 8,682 |
+| `canvas.md` (with section 7) | 11,982 | 11,982 |
 | `system.md` | 3,388 | 3,388 |
-| `see.md` | 3,664 | 3,933 |
-| `whiteboard.md` | not shipped | 10,819 |
-| `recipes-flows.md` | not shipped | 10,101 |
-| `data.md` | not shipped | 9,836 |
-| **All reference docs** (cap 130,000) | 85,665 | 120,256 |
-| SKILL.md (cap 19,000) | 18,467 | 18,765 |
+| `see.md` | 4,176 | 4,445 |
+| `whiteboard.md` | not shipped | 11,485 |
+| `recipes-flows.md` | not shipped | 10,342 |
+| `data.md` | not shipped | 7,741 |
+| `data-show.md` | not shipped | 2,367 |
+| **All reference docs** (cap 130,000) | 89,528 | 125,446 |
+| SKILL.md (cap 19,000) | 18,614 | 18,902 |
 
 ## Making a video
 

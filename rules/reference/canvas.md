@@ -66,7 +66,7 @@ A wall is a named group of screens, such as "Site" and "Admin". Most canvases ne
 
 - Name them in design.json: `"walls": [{ "id": "site", "name": "Site" }, { "id": "admin", "name": "Admin" }]`. Ids follow screen ids; a name is 1 to 40 characters.
 - Put a screen on one with `"wall": "admin"`. With no `wall`, or an unlisted one, it is on the first wall you list. With no `walls` key there is one wall, `main`, called Main.
-- Never split a flow, a row or a set of directions across walls. The group goes to the wall of its first screen, so put `wall` there.
+- A flow, row or set of directions stays on one wall: that of its first screen, so put `wall` there.
 - A wall shows 40 screens: the 41st is on no wall (`wall-full`). Move it, with its group, to another.
 - The user edits walls and moves screens between them. layout.json holds that and wins, so never move their screens back (`wall-overruled`).
 - Present, Export and Checks use the wall the user has open. Your commands don't: `dc check <slug>` checks every screen and pictures the first wall (`wall.png`); `--wall <id or name>` checks one (`wall-<id>.png`) and lists the others. `design_check` has no wall option yet.
@@ -81,7 +81,7 @@ Each viewport has a `kind`: `fixed` (the default, an exact size), `responsive` o
 
 ## What the user owns
 
-The user can change text, tweak values and the screen list by hand: reorder, duplicate or trash a screen, keep one direction (the others go to the trash). They can also restyle, move, resize, group, ungroup or delete a part, swap a picture or video, link parts and replace text. Their next message lists those edits. Re-read design.json and each screen right before you change it, and keep their order and words unless they ask otherwise. Never write over their edits from memory, their styles and CSS rules included; if you must, say what and why.
+The user can change text, tweaks and the screen list by hand: reorder, duplicate or trash a screen, keep one direction (the others go to the trash). They can also restyle, move, resize, group or delete a part, swap a picture or video, link parts and replace text. Their next message lists those edits. Re-read design.json and each screen right before you change it, and keep their order and words unless they ask otherwise. Never write over their edits from memory, their styles and CSS rules included; if you must, say what and why.
 
 ## Writing so hand edits work
 
@@ -98,10 +98,11 @@ A hand edit finds a part by where it sits in your file. So:
 - Link screens with `data-dc-goto="delivery"` on a button or card. Play follows it, Show links draws it and the user can change it (Link to…). `<a href="delivery.html">` works too, but only you can change that. Keep both out of `<svg>`.
 - Play from here, in a screen's ⋯ menu, starts Play there.
 - For a picture the user should supply, write `<img data-dc-slot="hero" src="../assets/slot.svg" alt="Shop front">` or a `<video>`, sized in CSS with `object-fit: cover`. Filling it keeps your size, class and `alt`.
-- The user can replace an `<img>` or `<video>`, never an inline `<svg>`, a CSS background or a `<picture>`. Pictures (png, jpg, webp, gif, svg): 10 MB and 64 megapixels. Videos (mp4, webm): about 21 MB, into a `<video>` only. Replace adds `muted playsinline`, so write `autoplay` yourself if it should play.
+- The user can replace an `<img>` or `<video>`, never an inline `<svg>`, a CSS background or a `<picture>`. Pictures (png, jpg, webp, gif, svg): 10 MB and 64 megapixels. Videos (mp4, webm): about 21 MB, into a `<video>` only. Replace adds `muted playsinline`, so write `autoplay` yourself if it should play. In Play and Present a video without `controls` gets the browser's; a muted autoplay one doesn't.
 - Keep the design under 100 MB and 1,000 files, or every hand edit and Undo is refused.
 - Find and replace reads one run of HTML text at a time. Keep a phrase in one element (`Sign <b>in</b>` is not found as "Sign in") and close every tag. Script text, CSS `content`, attributes (`value`, `alt`) and SVG are not searched. Type → as itself: an entity beyond the common ones (`&amp;`, `&rsquo;`) hides its whole run.
-- After a Replace all, re-read every screen.
+- It also reads notes and stickies. After a Replace all, re-read every screen.
+- Layers lists your HTML by tag, id and first words: give the main blocks an id.
 
 ## Arranging and notes
 
@@ -111,19 +112,17 @@ Where the user drags a board is final.
 - Add a screen to design.json as usual. It lands in a free spot with a New chip.
 - Reordering `screens` changes the order Present and the exports use, not boards the user has placed.
 - The user may add notes, stickies, sections and arrows on the wall. Yours go in design.json `"notes"`: `{ "id": "legal", "kind": "note", "text": "Needs legal review", "at": { "above": "pricing" } }`, of kind `note`, `sticky` or `section`. A note the user edited is theirs; your change to it is ignored.
-- `dc read` (or `design_read`) lists the walls, the arrangement, locked boards and parts, and the notes. Read it before you touch a canvas, and leave anything locked alone unless asked.
-- Tidy up is the user's button, not yours.
+- `dc read` (or `design_read`) lists the walls, the arrangement, locked boards and parts, and the notes. Read it first, and leave anything locked alone unless asked.
+- Only the user can add a link card (another page or canvas, shown on the wall): full-screen page, Edit, press Add, then Add link card…
 
 ## Worked example
 
-`examples/canvas-flow`: a three-step flow, one screen with two directions, a shared stylesheet. `examples/deck`: five slides. Copy their structure, not their words or look.
+`examples/canvas-flow` (a flow, directions) and `examples/deck`. Copy their structure, not their words or look.
 
 ## Common mistakes
 
 - Wrong: `home-phone.html` and `home-laptop.html`. Do: one file, two viewports.
-- Wrong: a flow with 21 screens. Do: split it into two flows.
-- Wrong: variants stacked in one file behind toggles. Do: one file per screen.
-- Wrong: a deck screen taller than a slide. Do: a second slide.
+- Wrong: a flow with 21 screens. Do: two flows.
 
 ## See it
 

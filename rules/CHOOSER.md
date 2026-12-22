@@ -9,7 +9,7 @@ Before you write a file, pick what to make. Say it in one line with the reason, 
 - Canvas: screens side by side, each at one or more sizes. App flows, a site with several pages, carousels, ad sets, decks, storyboards, options to compare. Read reference/canvas.md.
 - Design system: the look a team reuses: tokens, type, components, brand. Use /design-system or the design-system-builder skill. Read reference/system.md.
 [whiteboard] - Whiteboard: a free board of stickies, shapes, arrows, mind maps, pictures and sections that the user moves by hand. Mind maps, brainstorms, retros, journeys, architecture, roadmaps. Read reference/whiteboard.md.
-[data] - Data page: the user's real numbers from files or live sources, as headline numbers, charts and tables that trace back to their rows. Read reference/data.md.
+[data] - Data page: the user's real numbers from their files, as headline numbers, charts and tables that trace back to their rows. Read reference/data.md.
 - PDF, pictures, slides, Present, Hand off and references are ways out of a type, not types. Read reference/ways-out.md.
 
 - Anything that ships as screens or has an exact pixel size is a page or a canvas.

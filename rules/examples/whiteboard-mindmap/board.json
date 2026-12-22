@@ -5,7 +5,7 @@
       "id": "pg_main",
       "title": "Launch v2",
       "items": [
-        {"id":"tx_title","type":"text","text":"Launch v2: plan and first ideas","size":"xl"},
+        {"id":"tx_title","type":"text","text":"Launch v2: plan and first ideas","size":"l"},
         {"id":"mm_launch","type":"mindmap","layout":"both","root":{"id":"t_root","text":"Launch v2","children":[{"id":"t_people","text":"People","children":[{"id":"t_hire","text":"Hire 2 support staff"},{"id":"t_train","text":"Train sales"}]},{"id":"t_product","text":"Product","children":[{"id":"t_beta","text":"Close the beta"},{"id":"t_docs","text":"Docs"}]},{"id":"t_risks","text":"Risks","color":"pink","children":[{"id":"t_date","text":"Date slips"}]}]}},
         {"id":"sec_ideas","type":"section","title":"First ideas","color":"yellow","arrange":"grid"},
         {"id":"st_demo","type":"sticky","in":"sec_ideas","text":"Weekly demo for the whole team","color":"yellow"},

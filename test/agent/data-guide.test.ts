@@ -188,6 +188,16 @@ describe('reference/data.md: every name it uses is one the code has, and the cod
     }
   });
 
+  test('it promises nothing the page cannot do yet: no filtering by the user, no step filters, no hand edits', async () => {
+    // Mutation: use a step's filters in story-view.ts, or put "A table they will filter." back in the guide.
+    const storyView = await readFile(path.join(ROOT, 'src', 'ui', 'data', 'story-view.ts'), 'utf8');
+    assert.ok(storyView.includes("A step's own filters are not used"), 'the Story view uses step filters now: teach them in data.md (Layout, story) and in examples/data-kpi, then change this test');
+    for (const text of [d1, full]) {
+      assert.ok(text.includes("The user can't change one yet") && text.includes('No "filters" in a step: the app ignores them') && text.includes("They can't edit the page by hand yet"));
+      assert.ok(!text.includes('they will filter') && !text.includes('filter choices'));
+    }
+  });
+
   test('the reads it names: dc check, dc look with part, dashboard, story and step targets the look parses, design_check', () => {
     const seeIt = section(raw, '## See it');
     for (const word of ['dc check <slug>', 'design_check', 'dc look <slug> part:<id> --width 400']) assert.ok(seeIt.includes(word), word);
@@ -294,9 +304,10 @@ describe('examples/data-kpi: the example the guide points at', () => {
     if (definition === null) return;
     assert.deepEqual(definition.datasets.map((dataset) => dataset.source.kind).sort(), ['calc', 'file']);
     assert.ok(definition.formulas?.length === 6 && definition.formulas.every((formula) => formula.explain.length > 10), 'every formula says what it works out');
-    assert.ok(definition.filters?.some((filter) => filter.kind === 'select'));
+    // Nobody can change a filter on the page and the Story view ignores a step's own (Phase 5), so the example teaches neither.
+    assert.ok(definition.filters === undefined && definition.story?.every((step) => step.filters === undefined));
     const kinds = new Set(definition.parts.map((part) => part.kind));
-    for (const kind of ['number', 'bar', 'donut', 'table', 'text', 'filter']) assert.ok(kinds.has(kind as never), kind);
+    for (const kind of ['number', 'bar', 'line', 'donut', 'table', 'text']) assert.ok(kinds.has(kind as never), kind);
     assert.equal(definition.story?.length, 3);
     for (const part of definition.parts) if (part.kind === 'bar' || part.kind === 'donut') assert.ok(part.summary !== undefined && part.summary.length > 0, `${part.id} has a summary`);
     const table = definition.parts.find((part) => part.kind === 'table');

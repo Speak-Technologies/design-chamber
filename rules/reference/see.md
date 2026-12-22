@@ -4,7 +4,7 @@ Two tools show you a design: the check, which draws everything and lists what to
 
 ## The check
 
-`design_check` (or `dc check <slug>`) draws every screen at every viewport, up to four screens tall, and saves PNGs in the design's `.chamber/check/` folder with the findings. A canvas also gets `wall.png`, the whole wall as the user sees it. It is small, so it shows layout, not readable text. A canvas with several walls pictures the first wall, and the output names the others. `dc check <slug> --wall <id>` checks one wall's screens and saves `wall-<id>.png`; the `design_check` tool has no wall option yet. `--wall` does not work with `--static`.
+`design_check` (or `dc check <slug>`) draws every screen at every viewport, up to four screens tall, and saves PNGs in the design's `.chamber/check/` folder with the findings. A canvas also gets `wall.png`, the whole wall as the user sees it. It is small, so it shows layout, not readable text, and a link card is only a box with the folder's name. A canvas with several walls pictures the first wall, and the output names the others. `dc check <slug> --wall <id>` checks one wall's screens and saves `wall-<id>.png`; the `design_check` tool has no wall option yet. `--wall` does not work with `--static`.
 
 A run draws 24 artboards at most. For more, the output names the next command: `dc check <slug> --from-screen <screen id>` draws the next 24 (it keeps `--wall` when you used it).
 
