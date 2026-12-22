@@ -662,6 +662,8 @@ export type CheckCode =
   | 'placed-screen-gone'
   // Phase 4 walls (AD-C4): a wall shows up to SCREENS_PER_WALL_MAX screens; the rest are on no wall's view
   | 'wall-full'
+  // A grouped row is drawn at one size, so a screen's other boards are off the wall
+  | 'wall-hidden'
   // Phase 4 sizes (AD-C7, WP-C4): a print artboard's text cut by a page break, and pages past PRINT_WALL_PAGES_MAX
   | 'print-page-cut'
   | 'print-pages-over'
@@ -713,6 +715,10 @@ export type CheckSeverity = 'error' | 'warning' | 'info';
 
 /** Numbers, or ids matching their patterns: the only values a message sentence is filled from. */
 export type CheckParams = {
+  /** `wall-hidden`: the kind of grouped row. */
+  grouped?: 'row' | 'flow' | 'directions';
+  /** `wall-hidden`: the boards left off the wall, cleaned and clipped. */
+  list?: string;
   px?: number;
   width?: number;
   ratio?: number;

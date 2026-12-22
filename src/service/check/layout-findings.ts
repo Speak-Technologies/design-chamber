@@ -8,6 +8,7 @@
 //   - placed-screen-gone (note): a stored position names a screen design.json no longer lists;
 //   - wall-full (warning, AD-C4): a wall holds more than SCREENS_PER_WALL_MAX screens, so the rest are
 //     on no wall's view. Read with or without layout.json (the agent's own walls can overfill one).
+//   - wall-hidden (warning): a grouped row is drawn at one size, so some of its screens' boards are off the wall.
 // Screen ids are design.json's (SCREEN_ID_PATTERN by construction) or layout keys (checked by the
 // tolerant read); names and text are cut here and cleaned again by the report parser.
 
@@ -15,8 +16,9 @@ import { clip, oneLine } from '../../shared/agent/context.ts';
 import { LAYOUT_FILE, parseLayoutText, serializeLayout, type LayoutJson } from '../../shared/layout-json.ts';
 import { DESIGN_JSON_FILE } from '../../shared/design-json.ts';
 import { SCREEN_ID_PATTERN, SCREENS_PER_WALL_MAX, WALL_NAME_MAX } from '../../shared/limits.ts';
-import type { CheckFindingData, DesignJson } from '../../shared/types.ts';
-import { resolveWalls, type WallsResolution } from '../../shared/walls.ts';
+import type { CheckFindingData, DesignJson, Screen, Viewport } from '../../shared/types.ts';
+import { NO_CHOICES, planWall, wallRowPlans, type WallRowPlan } from '../../shared/wall-rows.ts';
+import { resolveWalls, screensOfWall, type WallsResolution } from '../../shared/walls.ts';
 
 /** `note-edited` carries the note's text cut to this many characters (types.ts `CheckFindingParams.text`). */
 const NOTE_FINDING_TEXT_MAX = 80;
@@ -45,15 +47,51 @@ const wallFullFindings = (design: DesignJson, walls: WallsResolution): CheckFind
     return [{ code: 'wall-full', file: DESIGN_JSON_FILE, viewport: null, screen: problem.hidden[0], params: { wallTo: clip(oneLine(name), WALL_NAME_MAX), count: problem.hidden.length, max: SCREENS_PER_WALL_MAX } }];
   });
 
+/** Screens a `wall-hidden` sentence names before it counts the rest. */
+const HIDDEN_SCREENS_NAMED = 3;
+
+/** One grouped row: its members, the size it is drawn at, and the sizes a member's board can be seen at. */
+const groupOf = (row: WallRowPlan): { grouped: 'row' | 'flow' | 'directions'; name: string; members: Screen[]; shown: Viewport; reachable: Viewport[] } | null => {
+  if (row.kind === 'screen') return null;
+  if (row.kind === 'row') return { grouped: 'row', name: row.row.name, members: row.row.members, shown: row.row.viewport, reachable: [row.row.viewport] };
+  if (row.kind === 'flow') return { grouped: 'flow', name: row.row.name, members: row.row.steps, shown: row.row.viewport, reachable: row.row.options };
+  return { grouped: 'directions', name: row.row.root.id, members: [row.row.root, ...row.row.members], shown: row.row.viewport, reachable: row.row.options };
+};
+
+/**
+ * One `wall-hidden` per grouped row that leaves boards off its wall. A plain screen row draws every size, and a `row`
+ * mark only one; a flow or directions are named only for a size "Show at" never offers.
+ */
+const wallHiddenFindings = (design: DesignJson, walls: WallsResolution): CheckFindingData[] =>
+  walls.walls.flatMap((wall) => {
+    const screens = screensOfWall(design.screens, walls, wall.id);
+    return wallRowPlans(screens, planWall(screens, design.viewports, NO_CHOICES)).flatMap((row): CheckFindingData[] => {
+      const group = groupOf(row);
+      if (group === null) return [];
+      const hidden = group.members.flatMap((screen) => {
+        const sizes = design.viewports.filter((viewport) => (screen.viewports?.includes(viewport.id) ?? true) && !group.reachable.some((one) => one.id === viewport.id));
+        return sizes.length === 0 ? [] : [{ screen: screen.id, sizes: sizes.map((viewport) => clip(oneLine(viewport.label), WALL_NAME_MAX)).join(' and ') }];
+      });
+      const first = hidden[0];
+      if (first === undefined) return [];
+      const named = hidden.slice(0, HIDDEN_SCREENS_NAMED).map((one) => `"${one.screen}" at ${one.sizes}`);
+      if (hidden.length > HIDDEN_SCREENS_NAMED) named.push(`and ${hidden.length - HIDDEN_SCREENS_NAMED} more`);
+      return [{ code: 'wall-hidden', file: DESIGN_JSON_FILE, viewport: null, screen: first.screen, params: { grouped: group.grouped, rowName: group.name, value: clip(oneLine(group.shown.label), WALL_NAME_MAX), list: named.join('; ') } }];
+    });
+  });
+
+/** What the walls themselves leave out, whatever layout.json says. */
+const wallFindings = (design: DesignJson, walls: WallsResolution): CheckFindingData[] => [...wallFullFindings(design, walls), ...wallHiddenFindings(design, walls)];
+
 export const layoutFindings = (input: { design: DesignJson; file: LayoutFileText }): CheckFindingData[] => {
   const { design, file } = input;
   if (design.kind !== 'canvas') return [];
   // No arrangement, or one that can't be read: the agent's walls alone (what the wall shows then).
-  if (file.kind === 'absent') return wallFullFindings(design, resolveWalls(design, null));
+  if (file.kind === 'absent') return wallFindings(design, resolveWalls(design, null));
   const where = { file: LAYOUT_FILE, viewport: null } as const;
-  if (file.kind === 'too-large') return [{ code: 'layout-file-edited', ...where, screen: null }, ...wallFullFindings(design, resolveWalls(design, null))];
+  if (file.kind === 'too-large') return [{ code: 'layout-file-edited', ...where, screen: null }, ...wallFindings(design, resolveWalls(design, null))];
   const parsed = parseLayoutText(file.text);
-  if (parsed.state !== 'ok') return [{ code: 'layout-file-edited', ...where, screen: null }, ...wallFullFindings(design, resolveWalls(design, null))];
+  if (parsed.state !== 'ok') return [{ code: 'layout-file-edited', ...where, screen: null }, ...wallFindings(design, resolveWalls(design, null))];
 
   const findings: CheckFindingData[] = [];
   if (serializeLayout(parsed.raw) !== file.text) findings.push({ code: 'layout-file-edited', ...where, screen: null });
@@ -80,6 +118,6 @@ export const layoutFindings = (input: { design: DesignJson; file: LayoutFileText
     gone.add(screen);
     findings.push({ code: 'placed-screen-gone', ...where, screen });
   }
-  findings.push(...wallFullFindings(design, walls));
+  findings.push(...wallFindings(design, walls));
   return findings;
 };

@@ -217,6 +217,17 @@ export const wallFullSentence = (wall: string, count: number, max: number, first
     ? `${clean(wall)} shows up to ${num(max)} screens, so "${clean(first)}" isn't on it. Put it on another wall.`
     : `${clean(wall)} shows up to ${num(max)} screens, so ${num(count)} screens from "${clean(first)}" on aren't on it. Put them on another wall.`;
 
+/**
+ * Boards a grouped row leaves off the wall: `list` names them ('"one" at Story'), `shown` is the size the row is drawn at.
+ * A row (`row` mark) shows one size at a time; a flow or directions are named only for a size "Show at" can't reach.
+ */
+export const wallHiddenSentence = (grouped: 'row' | 'flow' | 'directions', name: string, shown: string, list: string): string => {
+  if (grouped === 'row')
+    return `Row "${clean(name)}" shows one size at a time (${clean(shown)}), so these boards are not on the wall: ${list}. Take the "row" mark off to see every size, or give its screens one size.`;
+  if (grouped === 'flow') return `Flow "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give its steps the same sizes.`;
+  return `The directions of "${clean(name)}" are shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give the directions the original's sizes.`;
+};
+
 /** A board the user placed whose screen is no longer in design.json. */
 export const placedScreenGoneSentence = (screen: string): string => `${clean(screen)} had a position the user set; the screen is gone.`;
 
@@ -644,6 +655,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
         ? wallFullSentence(f.params.wallTo, Math.max(1, Math.round(f.params.count)), Math.round(f.params.max), f.screen)
         : 'A wall has more screens than it shows. Put some on another wall.',
   },
+  'wall-hidden': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.grouped !== undefined && f.params.rowName !== undefined && f.params.value !== undefined && f.params.list !== undefined
+        ? wallHiddenSentence(f.params.grouped, f.params.rowName, f.params.value, f.params.list)
+        : 'A row is drawn at one size, so some boards are not on the wall.',
+  },
   'placed-screen-gone': {
     severity: 'info',
     sentence: (f) => (f.screen !== null ? placedScreenGoneSentence(f.screen) : 'A screen had a position the user set; the screen is gone.'),
@@ -992,6 +1010,9 @@ const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | nul
   typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : null;
 
 /** A name the sentence quotes: one line, clipped, never empty. */
+/** Longest `wall-hidden` board list: three named screens with their sizes, and the count of the rest. */
+const BOARD_LIST_MAX = 300;
+
 const nameParam = (value: unknown, max: number): string | null => {
   if (typeof value !== 'string') return null;
   const cleaned = cleanDetail(value, max);
@@ -1021,6 +1042,9 @@ const parseParams = (value: unknown): CheckParams | undefined => {
   const kind = oneOf(value.kind, SECRET_KINDS);
   if (kind !== null) out.kind = kind;
   if (value.access === 'dev' || value.access === 'public') out.access = value.access;
+  if (value.grouped === 'row' || value.grouped === 'flow' || value.grouped === 'directions') out.grouped = value.grouped;
+  const list = nameParam(value.list, BOARD_LIST_MAX);
+  if (list !== null) out.list = list;
   const part = oneOf(value.part, PART_NAMES);
   if (part !== null) out.part = part;
   if (value.choice === 'unknown' || value.choice === 'draft') out.choice = value.choice;
