@@ -25,6 +25,43 @@
   display: none;
 }
 
+/* Add a child or a sibling with a mouse: a small round + where the new topic will go. No lift on hover. */
+.dc-wb-map-plus {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid var(--oc-primary, var(--oc-fg));
+  border-radius: 50%;
+  background: var(--oc-elevated);
+  color: var(--oc-primary, var(--oc-fg));
+  cursor: pointer;
+}
+.dc-wb-map-plus:hover,
+.dc-wb-map-plus:active {
+  background: var(--oc-primary, var(--oc-fg));
+  color: var(--oc-primary-fg, var(--oc-bg));
+}
+.dc-wb-map-plus:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-map-plus[hidden] {
+  display: none;
+}
+
+/* A branch topic is picked: the bar for the whole map steps aside, so it covers no topic. */
+.dc-wb-stage:has(.dc-wb-surface[data-map-branch]) .dc-wb-format {
+  display: none;
+}
+
+/* On a topic the formatting bar shows only while words are selected. */
+.dc-wb-editor-bar[hidden] {
+  display: none;
+}
+
 /* The phone's bar under the selected topic: 44 px targets in one row. */
 .dc-wb-map-bar {
   position: absolute;
@@ -104,7 +141,8 @@
   position: absolute;
   top: 0;
   left: 0;
-  max-width: 15rem;
+  width: max-content;
+  max-width: 18rem;
   padding: var(--dc-s1) var(--dc-s2);
   border-radius: var(--dc-r);
   background: var(--oc-elevated);
@@ -113,7 +151,7 @@
   box-shadow: var(--oc-sdk-float);
   font-size: 0.75rem;
   line-height: 1.35;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 .dc-wb-map-hint[hidden] {
@@ -146,7 +184,8 @@
   .dc-wb-map-more,
   .dc-wb-map-bar,
   .dc-wb-map-note,
-  .dc-wb-map-hint {
+  .dc-wb-map-hint,
+  .dc-wb-map-plus {
     border-color: CanvasText;
   }
 }

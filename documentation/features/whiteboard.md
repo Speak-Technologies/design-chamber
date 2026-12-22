@@ -234,6 +234,23 @@ never by writing a file itself.
 - **A widget this version doesn't have** (for example `poll`) still opens. It is a grey box saying it isn't available,
   and it is saved back exactly as it was.
 
+## Mind maps with a mouse
+
+- **Adding.** The picked topic has a small + where the new topic will appear: one for a child, one for a sibling (none
+  for a sibling on the central topic). They act on the press, stay while a topic is typed in, and go when the board is
+  read only, the map is locked, or the zoom is under 45%. Phones keep the bar under the topic.
+- **Nothing over the topics.** While a topic other than the central one is picked, the board draws no box round the
+  whole map and hides the bar for the whole map (Move to page, Link, Connect to). Picking the central topic, or Escape,
+  brings them back. On a topic, the text formatting bar shows only while words are selected (touch screens keep it).
+- **Empty topics.** Enter or Tab in an empty topic with nothing under it finishes instead of adding another, and takes
+  back one just made.
+- **Dragging.** The whole branch rides below the pointer. The new parent is ringed, with a dashed empty slot or a line
+  between two siblings, and a sentence says the place ("Add under ...", "Under ..., before ...", "New main branch,
+  before ..."). The gap between two siblings counts as before or after the nearer one.
+- **Colours stay.** An edit that would repaint a main branch also writes the colour it had into the file, in the same
+  undo step. A new main branch takes a colour no other has; a main branch moved under another takes that one's.
+- **Fit** (the button, the menu and the keys) keeps what it shows clear of the bars over the board.
+
 ## The agent's drawings (WP-W7)
 - An `illustration` item is drawn from its own paths, in the board's colours, on screen, in thumbnails, exports and
   check pictures. It stretches to its `w` and `h` and keeps its shape when resized from a corner.

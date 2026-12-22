@@ -380,6 +380,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onContextMenu: (at) => {
       if (live() && presenting === null) boardMenu(at);
     },
+    // Fit from the zoom control or the keys keeps what it shows clear of the floating bars.
+    clearance: () => (presenting === null ? clearOfBars() : { top: 0, bottom: 0 }),
     onSelectionChange: () => {
       if (!live()) return;
       // Nothing is selected on a board being presented: a long press picks the item under the finger before it is asked.
@@ -824,7 +826,8 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
   const itemControls = mountItemControls({
     element: view.element,
     selected: selectedItems,
-    controls: () => [...tools.table.controls(), ...chrome.formatControls()],
+    // Not those of a bar that stepped aside (a mind map branch topic is picked): they cannot take focus.
+    controls: () => [...tools.table.controls(), ...chrome.formatControls()].filter((button) => button.getClientRects().length > 0),
     tableMenu: () => tools.table.openMenu(),
     crop: () => (readOnlyIn(doc.state()) ? null : (id: string) => crop.open(id)),
     announce: (text) => a11y.announce(text),

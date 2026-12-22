@@ -2474,3 +2474,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the same look draws exports and pictures, where the look's background is right.
 **Fix prompt:**
 > Give the on-screen board look (the one `src/ui/whiteboard/render` builds from the host theme) the host background as `look.background`, leaving export and check looks as they are. Check a labelled connector in light and dark in the visual harness scenario `whiteboard-connectors`.
+
+### KI-580: A dragged mind map topic cannot be taken past the edge of the screen
+🟣 Minor · found 2026-12-22 (mind map fixes) · `src/ui/whiteboard/mindmap/controller.ts` (`onPointerMove`) · owner: ui-ux-developer
+**What:** dragging a topic near the edge of the board does not scroll the board, and the carried branch can go under the toolbar.
+**Who:** end user moving a topic across a map larger than the screen · **Seen:** visible
+**Happens:** the target is off screen · uncommon · **Effect:** the drag has to be cancelled, the board zoomed out, and tried again
+**Why not fixed now:** out of the time for this piece of work
+**Fix prompt:**
+> In Design Chamber's mind map drag (`src/ui/whiteboard/mindmap/controller.ts`), pan the camera while the pointer is held within 32 px of the board's edge or over the bottom bars, at a steady speed, and recompute the drop target on each frame. Respect reduced motion (pan without easing). Cover it in `test/ui/visual/scenarios/whiteboard-mindmap-mouse.mjs`.
+
+### KI-581: A branch dragged out into its own mind map changes colours
+🟣 Minor · found 2026-12-22 (mind map fixes) · `src/ui/model/board/mindmap/colours.ts` · owner: backend-developer
+**What:** the dragged topic becomes a central topic and its children take new palette colours, not the colour the branch had.
+**Who:** end user splitting a map · **Seen:** visible
+**Happens:** every detach of a topic with children · uncommon · **Effect:** cosmetic; one undo restores the old map
+**Why not fixed now:** whether a new map should inherit the branch's colour is a product choice
+**Fix prompt:**
+> In Design Chamber, when `detachTopic` makes a new mind map, ask the owner whether its branches keep the old branch colour. If yes, set `color` on each first child of the new map in the same transaction (see `keepBranchColours`) with a test in `test/ui/board/mindmap/drag.test.ts`.
+
+### KI-582: The text formatting bar can cover topics on a tablet with a keyboard attached
+🟣 Minor · found 2026-12-22 (mind map fixes) · `src/ui/whiteboard/text-editor/text-editor.ts` (`updateBar`) · owner: ui-ux-developer
+**What:** on a touch screen the bar always shows while a topic is typed in; with no on-screen keyboard it floats above the topic, over its neighbours.
+**Who:** tablet user with a hardware keyboard · **Seen:** visible
+**Happens:** typing in a mind map topic · rare · **Effect:** a neighbouring topic is hidden until typing ends
+**Why not fixed now:** the docked phone bar must stay as it is, and the host's keyboard height changes without an event the editor hears
+**Fix prompt:**
+> In Design Chamber's board text editor, on a coarse pointer with no keyboard up (`keyboardNow() <= 0`), show the topic formatting bar only while words are selected, as with a mouse; show it again as soon as the keyboard docks. Call `updateBar` from the frame follow so host keyboard changes are picked up.
+
+### KI-583: The mind map's options button can sit over a topic
+🟣 Minor · found 2026-12-22 (mind map fixes) · `src/ui/whiteboard/mindmap/map-chrome.ts` (`update`) · owner: ui-ux-developer
+**What:** when the map is larger than the screen, the ⋯ button is held inside the board and can cover a topic near the top right.
+**Who:** end user zoomed into a large map · **Seen:** visible
+**Happens:** the map's top right corner is off screen · edge case · **Effect:** that topic is partly hidden until the board is panned
+**Why not fixed now:** moving the button changes where people look for the map's menu
+**Fix prompt:**
+> In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).

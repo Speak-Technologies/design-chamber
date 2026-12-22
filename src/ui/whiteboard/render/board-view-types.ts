@@ -104,6 +104,8 @@ export type BoardViewOptions = BoardViewCallbacks & {
   scene?: ScenePort;
   /** Pictures and posters (absent: every picture is its placeholder box). */
   media?: PictureSource;
+  /** The height the bars floating over the board take at its top and foot (px), so Fit shows nothing under them. */
+  clearance?: () => { top: number; bottom: number };
 };
 
 export type BoardViewStats = {

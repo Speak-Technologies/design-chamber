@@ -207,6 +207,27 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, root }) =>
       await p.close();
     }
 
+  // ---------------------------------------------------------------- the + buttons in the three layouts
+  if (part('plus')) {
+    const tag = 'page-1400-light-wb-mindmap-plus';
+    console.log(tag);
+    const p = await open('page', 1400, 900, 'light', tag);
+    await mount(p, 'layouts');
+    for (const [map, topic] of [['map_right', 'r_a'], ['map_both', 'b_b'], ['map_both', 'b_root'], ['map_down', 'd_a']]) {
+      await fitMap(p, map, 1);
+      await p.guest('win.__wbm.view.setSelection([]); return true');
+      await click(p, await topicAt(p, map, topic));
+      const found = await p.guest(`
+        const v = win.__wbm.view; const geo = win.__wbm.geometry(${JSON.stringify(map)}); const r = v.element.getBoundingClientRect();
+        const boxes = geo.topics.filter((t) => t.id !== ${JSON.stringify(topic)}).map((t) => { const a = v.toScreen({ x: t.box.x, y: t.box.y }); const b = v.toScreen({ x: t.box.x + t.box.w, y: t.box.y + t.box.h }); return { id: t.id, left: r.left + a.x, top: r.top + a.y, right: r.left + b.x, bottom: r.top + b.y }; });
+        return [...doc.querySelectorAll('.dc-wb-map-plus')].filter((n) => !n.hidden).map((n) => { const b = n.getBoundingClientRect(); return { which: n.dataset.add, covers: boxes.filter((o) => Math.min(b.right, o.right) - Math.max(b.left, o.left) > 2 && Math.min(b.bottom, o.bottom) - Math.max(b.top, o.top) > 2).map((o) => o.id) }; });`);
+      const want = topic.endsWith('_root') ? 1 : 2;
+      check(found.length === want && found.every((f) => f.covers.length === 0), `${tag}: ${map} ${topic} shows ${want} + that cover no other topic (${JSON.stringify(found)})`);
+      await p.shot(`${tag}-${map}-${topic}`);
+    }
+    await p.close();
+  }
+
   // ---------------------------------------------------------------- the checks (page, dark)
   if (part('input')) {
     const tag = 'page-1400-dark-wb-mindmap-input';
