@@ -69,6 +69,8 @@ export type DrawingLayer = {
   doc: BoardDoc;
   /** The tool on show: the drawing tools', or the note, sticky or section waiting for its click. */
   tool: () => ToolId;
+  /** The next letter is the text of a shape just made with Ctrl or ⌘+arrow. */
+  typesNext: () => boolean;
   setTool: (id: ToolId, option?: ShapeChoice | ConnectorChoice) => void;
   /** The shape Shapes draws next. */
   shape: () => ShapeChoice;
@@ -229,7 +231,7 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
   const dropOthers = (): void => {
     if (arrange !== null && arrange.selection().length > 0) arrange.act({ type: 'clear' });
     if (notes !== null && notes.selected() !== null) notes.clear();
-    if (wall.cardEl() !== null && !wall.cardHasDraft()) wall.closeEmptyCard();
+    wall.dropPick();
   };
 
   // ---------------------------------------------------------------- the tools
@@ -387,10 +389,14 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     coarse: currentDevice().coarse,
   });
 
-  /** With a tool on, or words being typed, the comment outline doesn't follow the mouse (hit-controller.ts, canvas-tools.css). */
+  /**
+   * With a tool on, or words being typed, the comment outline doesn't follow the mouse (hit-controller.ts, canvas-tools.css) and
+   * Alt measures nothing (feature-measure.ts). `tool`: a press draws, also on a pin or a check marker.
+   */
   const markBusy = (): void => {
-    const busy = placing !== null || (tools.tool() !== 'select' && tools.tool() !== 'hand') || tools.editor.isOpen();
-    wall.el.toggleAttribute('data-drawing', busy);
+    const armed = placing !== null || (tools.tool() !== 'select' && tools.tool() !== 'hand');
+    if (armed || tools.editor.isOpen()) wall.el.dataset.drawing = armed ? 'tool' : 'typing';
+    else delete wall.el.dataset.drawing;
   };
 
   const setTool = (id: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
@@ -538,6 +544,8 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
       if (event.target instanceof Element && event.target.closest(CONTROLS) !== null) return;
       if (view.selection().length > 0) view.setSelection([]);
     });
+    // A part picked another way than by a press beside the drawing: a Layers row, a check marker's part.
+    cleanups.push(wall.onPick(() => view.selection().length > 0 && view.setSelection([])));
     if (arrange !== null) cleanups.push(arrange.onChange(() => arrange.selection().length > 0 && view.selection().length > 0 && view.setSelection([])));
     // A selection box round drawings picks them, on top of the ones picked before it, as on the whiteboard.
     let boxed: readonly string[] = [];
@@ -672,6 +680,7 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     tools,
     doc,
     tool: () => placing ?? tools.tool(),
+    typesNext: () => tools.typesNext(),
     setTool,
     shape: () => shape,
     available,

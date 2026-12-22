@@ -130,7 +130,7 @@ export const mount: FeatureMount = (ctx) => {
   /** Measure at the pointer's place, or clear when there is nothing to measure there. */
   const measureHere = (): void => {
     if (!held || muted) return;
-    if (pick === null || pointer === null || wall.el.dataset.mode !== 'edit' || ctx.viewing() !== null) return clear();
+    if (pick === null || pointer === null || drawing() || wall.el.dataset.mode !== 'edit' || ctx.viewing() !== null) return clear();
     // Asked now, not on the pointer's event: the card has stepped back by this point (canvas-measure.css).
     if (document.elementFromPoint(pointer.clientX, pointer.clientY)?.closest(CHROME)) return clear();
     const under = wall.frameAt(pointer);
@@ -142,9 +142,12 @@ export const mount: FeatureMount = (ctx) => {
     ask();
   };
 
+  /** A drawing tool is on or a drawing's text is being typed: Alt is theirs. */
+  const drawing = (): boolean => wall.el.dataset.drawing !== undefined;
+
   /** Alt is down: take over from the gaps between boards (canvas-measure.css) and measure. */
   const engage = (): void => {
-    if (pick === null || wall.el.dataset.mode !== 'edit' || typing()) return;
+    if (pick === null || drawing() || wall.el.dataset.mode !== 'edit' || typing()) return;
     held = true;
     wall.overlay.dataset.measure = 'true';
   };
@@ -215,7 +218,7 @@ export const mount: FeatureMount = (ctx) => {
         }
         return;
       }
-      if (event.key !== 'Alt' || event.repeat || pick === null || pointer === null || typing()) return;
+      if (event.key !== 'Alt' || event.repeat || pick === null || pointer === null || drawing() || typing()) return;
       // Windows and Linux would move focus to the menu bar.
       event.preventDefault();
       engage();

@@ -265,6 +265,8 @@ export const mount: FeatureMount = (ctx) => {
       drawings.setTool('select');
       return;
     }
+    // After Ctrl or ⌘+arrow made a shape, a letter is its text: the drawing layer hears it next.
+    if (drawings.typesNext()) return;
     const action = canvasKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, repeat: event.repeat });
     if (action === null) return;
     const playing = wall.el.dataset.mode === 'play';

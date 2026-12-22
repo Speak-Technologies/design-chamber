@@ -581,6 +581,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         hover,
         selected,
         frame: branchMap ? null : overlayFrame(preview),
+        boxLines: clear,
         showHandles: !readOnly && preview.handles && tool === 'select' && !selected.some((i) => i.locked || i.collapsed === true),
         hoverHandle,
         activeHandle: preview.activeHandle,

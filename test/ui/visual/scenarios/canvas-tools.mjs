@@ -515,7 +515,7 @@ export const run = async (helpers) => {
 
   // ------------------------------------------------------------------------------------------ what QA found
   const qa = async (name, size, fn, theme = 'dark') => {
-    const tag = `${size.name}-${theme}-qa-${name}`;
+    const tag = `${size.name}-${theme}-${/^\d/.test(name) ? 'qa-' : ''}${name}`;
     if (only && !only.test(tag)) return;
     console.log(tag);
     const p = await open(tag, { width: size.width, height: size.height }, size.surface, theme);
@@ -810,6 +810,211 @@ export const run = async (helpers) => {
       await p.settle(600);
       check((await drawn()).includes('Words now') && !(await drawn()).includes('Old words'), `${tag}: back on the current design`);
     }, theme);
+
+  // ------------------------------------------------------------------------------------------ beside the wall's other parts
+  // What drawing shares keys, presses and room with: Alt to measure, the check markers, Present, the Layers list, hidden items.
+  const alt = (p, type) => p.send('Input.dispatchKeyEvent', { type, key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, modifiers: type === 'keyUp' ? 0 : 1 });
+  const altMove = async (p, at) => {
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, modifiers: 1 });
+    await p.settle(250);
+  };
+  const lines = (p) => p.guest('return doc.querySelectorAll(".dc-measure:not([hidden]) .dc-measure-value").length');
+  const box = (id, at, extra = {}) => ({ id, type: 'shape', shape: 'rect', x: at.x, y: at.y, w: 200, h: 140, color: 'terracotta', fill: 'solid', text: id, ...extra });
+
+  await qa('mix-measure', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const at = (x, y) => ({ x: b.x + b.w * x, y: b.y + b.h * y });
+    await p.clickAt(at(0.2, 0.3).x, at(0.2, 0.3).y);
+    await p.settle(700);
+    await t.type('A note in progress');
+    await m.focus();
+    await altMove(p, at(0.5, 0.6));
+    await alt(p, 'rawKeyDown');
+    await altMove(p, at(0.6, 0.7));
+    check((await lines(p)) > 0, `${tag}: Alt measures from the picked part with Select on`);
+    await alt(p, 'keyUp');
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await alt(p, 'rawKeyDown');
+    await altMove(p, at(0.62, 0.72));
+    await altMove(p, at(0.55, 0.65));
+    check((await lines(p)) === 0, `${tag}: with the pencil on, Alt measures nothing`);
+    await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at(0.55, 0.65).x, y: at(0.55, 0.65).y, button: 'left', buttons: 1, clickCount: 1, modifiers: 1 });
+    for (let i = 1; i < 8; i += 1) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at(0.55, 0.65).x + i * 12, y: at(0.55, 0.65).y + i * 4, button: 'left', buttons: 1, modifiers: 1 });
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at(0.55, 0.65).x + 84, y: at(0.55, 0.65).y + 28, button: 'left', buttons: 0, clickCount: 1, modifiers: 1 });
+    await altMove(p, at(0.7, 0.75));
+    check((await lines(p)) === 0, `${tag}: nor after a line drawn with Alt held`);
+    await alt(p, 'keyUp');
+    await checkSoon(async () => (await t.items()).filter((item) => item.type === 'stroke' || item.type === 'draw').length === 1, `${tag}: a line drawn with Alt held is a line`);
+    await p.key('Escape');
+    await altMove(p, at(0.5, 0.6));
+    await alt(p, 'rawKeyDown');
+    await altMove(p, at(0.6, 0.7));
+    check((await lines(p)) > 0, `${tag}: with Select again it measures`);
+    await alt(p, 'keyUp');
+  });
+
+  await qa('mix-keys', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const at = await m.world(b.x + b.w * 0.32, b.y + b.h * 0.6);
+    await m.write([box('low', at), box('high', { x: at.x + 120, y: at.y + 60 })]);
+    await p.settle(700);
+    const layout = await t.layout();
+    const design = await t.others();
+    const spot = await m.screen(at.x + 40, at.y + 30);
+    await p.clickAt(spot.x, spot.y);
+    await p.settle(300);
+    const order = async () => (await t.items()).map((item) => `${item.id}@${item.x - at.x},${item.y - at.y}`).join(' ');
+    const was = await order();
+    for (const [key, code, mods] of [[']', 'BracketRight', {}], ['[', 'BracketLeft', {}], [']', 'BracketRight', { ctrl: true }], ['[', 'BracketLeft', { ctrl: true }], ['ArrowRight', 'ArrowRight', { ctrl: true }], ['ArrowDown', 'ArrowDown', { ctrl: true }], ['ArrowRight', 'ArrowRight', { alt: true }], ['ArrowRight', 'ArrowRight', {}]]) {
+      await p.key(key, { code, ...mods });
+      await p.settle(700);
+    }
+    check((await order()).startsWith(was), `${tag}: ] and [ and the arrows leave what is there alone (${was} -> ${await order()})`);
+    check((await t.items()).length === 6, `${tag}: Ctrl+arrow twice adds two shapes, each with its arrow (${(await t.items()).length})`);
+    // The letter after a shape made that way is its text, also one that is a tool or Present here.
+    await p.key('ArrowDown', { code: 'ArrowDown', ctrl: true });
+    await p.settle(200);
+    await p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 't', code: 'KeyT', windowsVirtualKeyCode: 84, text: 't' });
+    await p.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 't', code: 'KeyT', windowsVirtualKeyCode: 84 });
+    await t.type('ext');
+    check((await t.pressed()) === 'select', `${tag}: the letter after it turns no tool on (${await t.pressed()})`);
+    await p.key('Escape');
+    await checkSoon(async () => (await t.items()).some((item) => item.text === 'text'), `${tag}: it is the new shape's text`);
+    await p.key('Escape');
+    await m.focus();
+    check((await t.layout()) === layout && (await t.others()) === design, `${tag}: and no screen moved`);
+    // P is Present and Shift+P the pencil, with a drawing picked too.
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await p.settle(200);
+    check((await t.pressed()) === 'draw', `${tag}: Shift+P is the pencil`);
+    await p.key('p', { code: 'KeyP' });
+    await p.settle(900);
+    check(await p.guest('return [...doc.querySelectorAll("[class*=present]:not(.dc-present-entry)")].some((n) => n.getClientRects().length > 0)'), `${tag}: P is Present`);
+    await p.shot(`${tag}-present`);
+  });
+
+  for (const [size, theme] of [[PAGE, 'dark'], [RAIL, 'light']])
+    await qa('mix-marker', size, async (p, t, m, tag) => {
+      await p.host(`window.frames[0].__dcFake.checks.setExtra(${q(SLUG)}, ['home', 'pricing', 'checkout'].map((screen) => ({ code: 'doc-title', file: 'screens/' + screen + '.html', screen, viewport: null })))`);
+      const marks = () => p.guest('const w = doc.querySelector(".dc-wall").getBoundingClientRect(); const row = doc.querySelector(".dc-tool-row .dc-wb-bottom").getBoundingClientRect().top; return [...doc.querySelectorAll(".dc-checkmark:not([data-edge=true])")].map((n) => n.getBoundingClientRect()).filter((r) => r.left > w.left + 60 && r.right < w.right - 60 && r.top > w.top + 60 && r.bottom < row - 60).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))');
+      await checkSoon(async () => (await marks()).length > 0, `${tag}: a marker shows`);
+      const [mark] = await marks();
+      const at = await m.world(mark.x - 20, mark.y - 20);
+      const s = (await t.camera()).s;
+      await m.write([{ ...box('over', at), w: Math.round(60 / s), h: Math.round(50 / s) }]);
+      await p.settle(700);
+      check(await p.guest(`return doc.elementFromPoint(${mark.x}, ${mark.y})?.closest('.dc-checkmark') !== null`), `${tag}: the marker is over a drawing on the same spot`);
+      await p.shot(tag);
+      await p.clickAt(mark.x, mark.y);
+      await p.settle(400);
+      check(await t.shown('.dc-checkcard'), `${tag}: a press on it opens its card`);
+      await p.key('Escape');
+      await p.settle(300);
+      await m.focus();
+      await p.key('P', { shift: true, code: 'KeyP' });
+      await t.drag(mark, { x: mark.x + 50, y: mark.y + 20 }, 10);
+      check(!(await t.shown('.dc-checkcard')), `${tag}: with the pencil on it opens nothing`);
+      await checkSoon(async () => (await t.items()).length === 2, `${tag}: and a line can start on it`);
+      await p.key('Escape');
+      await p.settle(300);
+      await p.clickAt(mark.x, mark.y);
+      await p.settle(400);
+      check(await t.shown('.dc-checkcard'), `${tag}: with Select again it opens`);
+    }, theme);
+
+  // A thin line far out: picked, it has to look picked.
+  await qa('mix-line', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const from = { x: b.x + b.w * 0.2, y: b.y + b.h * 0.6 };
+    await m.focus();
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await t.drag(from, { x: from.x + 90, y: from.y }, 8);
+    await p.key('Escape');
+    await checkSoon(async () => (await t.items()).length === 1, `${tag}: a line`);
+    const inked = () => p.guest(`return [...doc.querySelectorAll('.dc-draw-layer canvas')].some((c) => { const r = c.getBoundingClientRect(); const k = c.width / r.width; const d = c.getContext('2d').getImageData(Math.round((${from.x} + 60 - r.x) * k), Math.round((${from.y} - 12 - r.y) * k), 1, Math.round(8 * k)).data; return d.some((v, i) => i % 4 === 3 && v > 100); })`);
+    check(!(await inked()), `${tag}: nothing beside it`);
+    await p.clickAt(from.x + 60, from.y);
+    await p.settle(400);
+    check(await inked(), `${tag}: picked, a box round it says so`);
+    await p.shot(tag);
+  });
+
+  await qa('mix-layers', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const at = await m.world(b.x + b.w * 0.3, b.y + b.h * 0.6);
+    await m.write([box('mine', at)]);
+    await p.settle(700);
+    const design = await t.others();
+    const spot = await m.screen(at.x + 60, at.y + 60);
+    await p.clickAt(b.x + b.w * 0.2, b.y + b.h * 0.3);
+    await p.settle(600);
+    await p.key('Escape');
+    await p.click('.dc-toolbar .oc-sdk-btn, .dc-app .oc-sdk-btn', { text: 'Layers' });
+    await p.settle(900);
+    const row = (n) => p.guest(`const r = doc.querySelectorAll('.dc-layers .dc-layer')[${n}]?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null`);
+    const chosen = () => p.guest('return doc.querySelector(".dc-layers .dc-layer[aria-selected=true]")?.getAttribute("aria-label") ?? null');
+    const rung = () => p.guest('return [...doc.querySelectorAll(".dc-selected")].some((n) => !n.hidden && n.getClientRects().length > 0)');
+    const second = await row(await p.guest('return [...doc.querySelectorAll(".dc-layers .dc-layer")].findIndex((n) => (n.getAttribute("aria-label") ?? "").startsWith("h1"))'));
+    await p.clickAt(second.x, second.y);
+    await p.settle(900);
+    check((await chosen()) !== null, `${tag}: a row picks its part`);
+    const now = await m.screen(at.x + 60, at.y + 60);
+    await p.clickAt(now.x, now.y);
+    await p.settle(500);
+    await p.shot(tag);
+    check(await t.shown('.dc-tool-row .dc-wb-format'), `${tag}: a press on a drawing picks it`);
+    check(!(await rung()), `${tag}: and lets the part go`);
+    // The part's own keys leave a picked drawing alone.
+    await p.key('ArrowRight', { alt: true });
+    await p.key('H', { shift: true, code: 'KeyH' });
+    await p.settle(900);
+    check((await p.guest('return doc.querySelector(".dc-notices")?.textContent ?? ""')).trim() === '', `${tag}: no part moved or flipped (${await p.guest('return doc.querySelector(".dc-notices")?.textContent')})`);
+    await p.clickAt(second.x, second.y);
+    await p.settle(900);
+    check((await chosen()) !== null && !(await t.shown('.dc-tool-row .dc-wb-format')), `${tag}: a row lets the drawing go`);
+    // H on a row hides the part, and is not the Hand.
+    await p.guest('doc.querySelector(".dc-layers .dc-layer[aria-selected=true]").focus(); return true');
+    await p.key('h', { code: 'KeyH' });
+    await p.settle(500);
+    check((await t.pressed()) === 'select', `${tag}: H on a row is not the Hand (${await t.pressed()})`);
+    await p.key('h', { code: 'KeyH' });
+    // A row with a tool on.
+    await m.focus();
+    await p.key('P', { shift: true, code: 'KeyP' });
+    await p.settle(300);
+    const other = await row(3);
+    const before = await chosen();
+    await p.clickAt(other.x, other.y);
+    await p.settle(1200);
+    check((await t.items()).length === 1, `${tag}: a row pressed with the pencil on draws nothing`);
+    check((await chosen()) !== before, `${tag}: and picks its part`);
+    check((await t.others()) === design, `${tag}: the design is as it was`);
+  });
+
+  await qa('mix-hidden', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const at = await m.world(b.x + b.w * 0.3, b.y + b.h * 0.4);
+    const far = { x: at.x + 260, y: at.y };
+    await m.write([box('gone', at, { hidden: true, text: 'zebra' }), box('seen', far, { text: 'zebra' })]);
+    await p.settle(700);
+    const names = await p.guest('return [...doc.querySelectorAll(".dc-draw-layer .dc-wb-a11y [aria-label]")].map((n) => n.getAttribute("aria-label")).join(" / ")');
+    check((names.match(/zebra/g) ?? []).length === 1, `${tag}: a hidden drawing is not on the wall (${names})`);
+    const spot = await m.screen(at.x + 60, at.y + 60);
+    await p.shot(tag);
+    await m.focus();
+    await p.key('E', { code: 'KeyE' });
+    await t.drag(spot, { x: spot.x + 10, y: spot.y + 4 }, 4);
+    await p.key('Escape');
+    await p.settle(500);
+    check((await t.items()).length === 2, `${tag}: and the eraser leaves it`);
+    await p.key('f', { ctrl: true, code: 'KeyF' });
+    await p.settle(400);
+    await t.type('zebra');
+    await p.settle(1200);
+    const found = await p.guest('return [...doc.querySelectorAll(".dc-find-match")].length');
+    check(found === 1, `${tag}: Find lists the drawing that shows and not the hidden one (${found})`);
+    await p.shot(`${tag}-find`);
+  });
 
   // ------------------------------------------------------------------------------------------ an older service
   if (!only || only.test('older')) {

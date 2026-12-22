@@ -116,6 +116,8 @@ export type WallHandle = {
   recheckPick: (pick: WallPick) => Promise<PickCheck>;
   /** Outline the picked element, or hide the outline with `null`. */
   ringPick: (pick: WallPick | null) => void;
+  /** Let the picked part go, however it was picked (a press, a Layers row): its card when it is empty, its outline. A card with words in it keeps its part. */
+  dropPick: () => void;
   /**
    * Properties (Phase 4 AD-H3, AD-H4), read only like `onPick`: ask the pick's frame for its report on the element (it also
    * names the element a preview goes on), show a live preview on it (`null` clears it; values already checked by the
@@ -505,6 +507,13 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     pickBox: picks.box,
     recheckPick: picks.recheck,
     ringPick: picks.ring,
+    dropPick: () => {
+      const open = popovers.current();
+      if (open !== null && open.card.draft() !== null) return;
+      popovers.clearSelection();
+      picks.ring(null);
+      if (selected !== null) selection.emit({ type: 'cleared' });
+    },
     inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
     previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
     onFrameReady: inspect.onReady,

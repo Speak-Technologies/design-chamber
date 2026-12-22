@@ -19,6 +19,10 @@
 .dc-wall[data-drawing] .dc-hover:not([data-drop='true']) {
   visibility: hidden;
 }
+/* It draws on a pin or a check marker too: with Select on they take their presses again. */
+.dc-wall[data-drawing='tool'] :is(.dc-pin, .dc-checkmarks .dc-checkmark) {
+  pointer-events: none;
+}
 
 .dc-tool-row > .dc-wb-bottom {
   grid-row: 3;

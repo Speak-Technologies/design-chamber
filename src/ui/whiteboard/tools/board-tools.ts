@@ -103,6 +103,8 @@ export type BoardToolsDeps = {
 export type BoardTools = {
   setTool: (tool: ToolId, option?: ShapeChoice | ConnectorChoice) => void;
   tool: () => ToolId;
+  /** The next letter typed is the text of a shape just made from the keyboard, not a tool: whoever hears keys first leaves it alone. */
+  typesNext: () => boolean;
   shape: () => ShapeChoice;
   connector: () => ConnectorChoice;
   /** The view's `onActivate`: a double-click (or a tap on the selected item) edits its text, title, label or topic. */
@@ -490,6 +492,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   return {
     setTool,
     tool: () => current,
+    typesNext: () => fresh !== null && current === 'select' && view.selection().length === 1 && view.selection()[0] === fresh,
     shape: () => shape,
     connector: () => connector,
     activate: (id, world) => {

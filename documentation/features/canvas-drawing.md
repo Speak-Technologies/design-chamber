@@ -35,7 +35,11 @@ arrows is the whiteboard's red; every other colour is there to pick. A sticky ke
 - **Asking.** With drawings picked, the ask box shows "Drawing, 2 drawings" and the message names them. Picking a drawing takes the place of a picked screen part.
 - **Undo** takes back whatever came last, a drawing or a moved screen. **Redo** (Ctrl or ⌘+Shift+Z, Ctrl+Y) brings back drawings only. A step made on another wall opens that wall first, so the change is seen. While the drawings are out of sight neither touches them; in Play a sentence says to switch to Edit.
 - **Copies.** A copy or a paste of a drawn arrow is a drawing, whatever its ends lie on.
-- **A tool on** clears the outline that shows which part a comment would go to. Escape puts the tool away.
+- **A tool on** clears the outline that shows which part a comment would go to, and Alt measures nothing. A press on a pin or a check marker draws there. Escape puts the tool away, and pins and markers take their presses again.
+- **A picked pencil line** has a box round it, so it can be told from the line far out.
+- **A drawing or a part, never both.** Picking a drawing lets the picked part of a screen go, also one picked in Layers, and picking a part lets the drawing go. The part keys (Alt+arrows, Shift+H and Shift+V) do nothing to a part while a drawing is picked or a tool is on.
+- **Ctrl or ⌘+arrow** with a shape picked adds a connected shape on that side, as on a whiteboard. The first letter typed then is its text, not a tool. `]` and `[` (front and back) are the whiteboard's only.
+- **A hidden drawing** (`"hidden": true` in the file) is not on the wall, can't be picked or rubbed out, and Find leaves it out.
 - **While something is typed or a table is picked,** it and its bar and handles lie over the pins and the check markers.
 - **A new table in the rail** is brought up close, about as wide as the wall, so its cells and handles can be used.
 - **Fingers.** With a tool on, one finger draws. Two fingers always pan and zoom.
