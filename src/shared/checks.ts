@@ -218,12 +218,12 @@ export const wallFullSentence = (wall: string, count: number, max: number, first
     : `${clean(wall)} shows up to ${num(max)} screens, so ${num(count)} screens from "${clean(first)}" on aren't on it. Put them on another wall.`;
 
 /**
- * Boards a grouped row leaves off the wall: `list` names them ('"one" at Story'), `shown` is the size the row is drawn at.
- * A row (`row` mark) shows one size at a time; a flow or directions are named only for a size "Show at" can't reach.
+ * Boards a grouped row leaves off the wall, for "Show at" offers only the sizes all its screens have: `list` names them
+ * ('"one" at Story'), `shown` is the size the row is drawn at.
  */
 export const wallHiddenSentence = (grouped: 'row' | 'flow' | 'directions', name: string, shown: string, list: string): string => {
   if (grouped === 'row')
-    return `Row "${clean(name)}" shows one size at a time (${clean(shown)}), so these boards are not on the wall: ${list}. Take the "row" mark off to see every size, or give its screens one size.`;
+    return `Row "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give its screens the same sizes, or take the "row" mark off to see every size.`;
   if (grouped === 'flow') return `Flow "${clean(name)}" is shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give its steps the same sizes.`;
   return `The directions of "${clean(name)}" are shown at ${clean(shown)}, and these boards can't be shown on the wall: ${list}. Give the directions the original's sizes.`;
 };
@@ -660,7 +660,7 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) =>
       f.params?.grouped !== undefined && f.params.rowName !== undefined && f.params.value !== undefined && f.params.list !== undefined
         ? wallHiddenSentence(f.params.grouped, f.params.rowName, f.params.value, f.params.list)
-        : 'A row is drawn at one size, so some boards are not on the wall.',
+        : "Some boards in a row can't be shown on the wall. Give its screens the same sizes.",
   },
   'placed-screen-gone': {
     severity: 'info',

@@ -2213,3 +2213,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** OpenChamber's desktop app is not Firefox; found in the PR 7 review
 **Fix prompt:**
 > In `src/ui/model/read-aloud-reader.ts`, call `synth.resume()` after `synth.cancel()` in `start`, `stop` and `fail` (inside `quietly`). Test with the fake voice: make `cancel` keep the paused flag, then pause, stop and start, and the new piece is spoken. Run the four gates.
+
+### KI-480 — Bars by exact time cut their labels on a small card
+🟣 Minor · found 2026-12-22 · `src/shared/data/scene/charts.ts` `rowLabelW` · owner: backend-developer
+**What:** a bar chart whose x column is a date and time with no bucket turns into horizontal bars on a small card, and the label column stops at 40% of the chart. "Dec 1, 2026, 09:30 AM" doesn't fit, so every row reads "Dec 1,…".
+**Who:** end user on the rail or a phone · **Seen:** visible: rows that all look alike
+**Happens:** bars by exact time in a chart about 340 px wide or narrower · rare, time series are usually bucketed or drawn as lines · **Effect:** the rows can't be told apart without the tooltip, which has the full time
+**Why not fixed now:** days and weeks were the reported fault; a time needs its own short form
+**Fix prompt:**
+> In `src/shared/data/scene/format.ts`, give `datesWithoutYear` a form for a `datetime` with no bucket ("Dec 1, 09:30" when all fall in one year, the time alone when all fall on one day), and let `shapeOf` in `charts.ts` use it for rows that would be cut. No two labels may read the same. Test in `test/shared/data/scene/bar-rows.test.ts`: 12 times at 240, 330 and 700 px, no "…". Run the four gates.

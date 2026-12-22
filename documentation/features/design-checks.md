@@ -302,9 +302,10 @@ sit side by side in rows and flows read left to right." `check.json` names it as
   dc check shop --wall <id>.". A wall past 24 artboards is checked in batches; the next command keeps `--wall`.
   `--wall` with `--static` or `--system` is refused, and so is a screen that is not on that wall. A wall holding more
   than 40 screens is a `wall-full` warning naming the first screen past the cap. See `canvas-walls.md`.
-- **Boards a row leaves off.** A screen row draws every size. A marked row, a flow and a set of directions are drawn
-  at one size, so a `wall-hidden` warning names up to three screens whose other boards are off the wall, and counts
-  the rest. A flow or directions are named only for a size Show at does not offer.
+- **Boards a row leaves off.** A screen row draws every size. A marked row, a flow and a set of directions show one
+  size at a time, picked with Show at, which offers the sizes every screen in the group has. A size only some of them
+  have can't be shown, so a `wall-hidden` warning names up to three of those screens and counts the rest. A group
+  whose screens all have the same sizes gets no warning.
 - **When there is none.** `--static`, a page design, no browser found, or a canvas with nothing to
   render write no picture. A source PNG that is a link (even inside the design) is refused and drawn
   "NOT CHECKED", never read.
