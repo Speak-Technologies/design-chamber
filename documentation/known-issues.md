@@ -2502,3 +2502,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).
 
+
+### KI-588: In the rail, Fit pressed just after a canvas opens can leave the last row below the edge
+🟣 Minor · found 2026-12-22 (rail parity) · `src/ui/wall/arrange-hint.ts` · owner: ui-ux-developer
+**What:** the first-run tip takes its own line under the rail's wall about a second after the canvas opens. A Fit pressed before that fitted a taller wall, so the bottom row ends up under the fold.
+**Who:** a new user on their first canvas · **Seen:** visible
+**Happens:** only once per person, and only if Fit is pressed within that second · rare · **Effect:** pressing Fit again shows everything
+**Why not fixed now:** the wall deliberately holds its view when only its height changes, so changing that would move boards under people's hands
+**Fix prompt:**
+> In Design Chamber, when the first-run tip takes or gives back its line in the rail (`src/ui/wall/arrange-hint.ts`), fit the wall again if the camera is still the fitted one (`quietFit` in `camera-controller.ts`). Keep `test/ui/visual/scenarios/wall-shift.mjs` passing.

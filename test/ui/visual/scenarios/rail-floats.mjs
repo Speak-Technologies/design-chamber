@@ -140,11 +140,12 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
       if (await p.guest('return doc.querySelector(".dc-find-button")?.getClientRects().length > 0')) {
         await p.click('.dc-find-button');
         await p.settle(900);
-        const found = await p.guest('const main = doc.querySelector(".dc-design-main"); const dock = main.querySelector(":scope > .dc-dock").getBoundingClientRect(); const find = doc.querySelector(".dc-find"); if (!find || find.hidden) return null; const f = find.getBoundingClientRect(); const input = find.querySelector(".dc-find-input").getBoundingClientRect(); const at = doc.elementFromPoint(input.left + input.width / 2, input.top + input.height / 2); return { drawer: main.dataset.drawer, under: main.dataset.drawer === "part" && f.bottom > dock.top + 1, typed: !!at && at.classList.contains("dc-find-input") }');
+        const found = await p.guest('const main = doc.querySelector(".dc-design-main"); const dock = main.querySelector(":scope > .dc-dock").getBoundingClientRect(); const find = doc.querySelector(".dc-find"); if (!find || find.hidden) return null; const f = find.getBoundingClientRect(); const input = find.querySelector(".dc-find-input").getBoundingClientRect(); const at = doc.elementFromPoint(input.left + input.width / 2, input.top + input.height / 2); return { drawer: main.dataset.drawer, under: main.dataset.drawer === "part" && getComputedStyle(main.querySelector(":scope > .dc-dock")).visibility !== "hidden" && f.bottom > dock.top + 1, typed: !!at && at.classList.contains("dc-find-input") }');
         check(found !== null && !found.under && found.typed, `${tag}: Find is clear of the drawer and its field in sight (${q(found)})`);
-        await p.shot(`rail-floats-${tag}-find`);
+        await p.shot(`rail-floats-${tag.replace(': ', '-')}-find`);
         await p.key('Escape');
         await p.settle(500);
+        check(await p.guest('return getComputedStyle(doc.querySelector(".dc-design-main > .dc-dock")).visibility === "visible"'), `${tag}: the drawer is back after Find`);
       }
     }
     await close();
@@ -214,6 +215,7 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
           const close = closeSheet(p, BOARD);
           await round(p, BOARD, `${tag}-comments`, { height, open: press(p, '.dc-toolbar-compact [aria-label^="Comments"]'), close });
           await round(p, BOARD, `${tag}-versions`, { height, open: press(p, '.dc-toolbar-compact [aria-label^="Versions"]'), close });
+          await round(p, BOARD, `${tag}-layers`, { height, open: press(p, '.dc-wl-trigger'), close });
         });
 
         await variant(`system-${size}`, options, async (p, tag) => {
