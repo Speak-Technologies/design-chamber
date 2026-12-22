@@ -108,6 +108,8 @@ export type BoardEditorHandle = { dispose: () => void; beforeLeave: () => Promis
 const LEAVE_WAIT_MS = 4000;
 /** A sentence of the editor's own (a refused paste, a cap) stays this long. */
 const SAY_MS = 8000;
+/** A double click on a template card: its second press must not open what the first one added. */
+const DOUBLE_PRESS_MS = 500;
 
 /** On the rail and the phone, typing starts at this zoom or closer (50%), so the words can be read. */
 const TYPING_SCALE_MIN = 0.5;
@@ -325,13 +327,19 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
     onActivate: (id, world) => {
-      if (presenting === null && widgets?.activate(id, world) !== true) tools.activate(id, world);
+      // Not the second press of a double click on a template card, which lands on what that card has just added.
+      if (presenting === null && performance.now() >= activateFrom && widgets?.activate(id, world) !== true) tools.activate(id, world);
     },
     onContextMenu: (at) => {
       if (live() && presenting === null) boardMenu(at);
     },
     onSelectionChange: () => {
       if (!live()) return;
+      // Nothing is selected on a board being presented: a long press picks the item under the finger before it is asked.
+      if (presenting !== null && view.selection().length > 0) {
+        view.setSelection([]);
+        return;
+      }
       attachChip = true;
       tools.table.sync();
       paintSelection();
@@ -673,7 +681,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
       return;
     }
     const board = doc.state().board;
-    if (board === null || pageId === null || readOnlyIn(doc.state())) return;
+    if (board === null || pageId === null || readOnlyIn(doc.state())) {
+      say('This board can’t be changed right now, so the template wasn’t added.', 'warning');
+      return;
+    }
     const room = BOARD_ITEMS_MAX - boardCount(board);
     if (countFragmentItems(template.fragment.items) > room) {
       say(boardRoomSentence(room, 'added'), 'warning', 'editor-board-full');
@@ -692,9 +703,13 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     }
     const outer = result.ops.find((op) => op.op === 'add' && op.item.type === 'section' && op.item.in === undefined);
     if (outer?.op === 'add') showInserted(outer.item);
+    activateFrom = performance.now() + DOUBLE_PRESS_MS;
     a11y.announce(`Added the ${template.title} template.`);
     view.element.focus({ preventScroll: true });
   };
+
+  /** Items are not opened before this time (see `onActivate`). */
+  let activateFrom = 0;
 
   /** Select the new section and bring the whole of it between the bars, when it does not fit there already. */
   const showInserted = (item: Readonly<Record<string, unknown>>): void => {

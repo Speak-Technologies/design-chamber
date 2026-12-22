@@ -73,6 +73,21 @@ describe('the whiteboard export sheet’s rules', () => {
     assert.equal(boardExportSummary(c, choices(c, { format: 'pdf' })).note, 'Text in the PDF can’t be selected.');
   });
 
+  test('a PDF says which board pages go in whole because they have no sections', () => {
+    const line = (c: BoardExportContext, what: BoardExportChoices['what'] = 'page'): string => boardExportSummary(c, choices(c, { format: 'pdf', what })).line;
+    const board = (...pages: BoardItem[][]): BoardExportContext => ({
+      ...context(),
+      board: { schema: 'design-chamber/board@1', pages: pages.map((items, n) => ({ id: `pg_${n + 1}`, title: `Page ${n + 1}`, items })) } as unknown as BoardFile,
+    });
+    const sections = ITEMS.filter((item) => item.type === 'section');
+    const loose = ITEMS.filter((item) => item.id === 'st_out');
+    assert.equal(line(board(sections, loose), 'pages'), '3 PDF pages: one for each section, and one for each board page without sections.');
+    assert.equal(line(board(sections, sections), 'pages'), '4 PDF pages: one for each section, in Present order.');
+    assert.equal(line(board(loose, loose), 'pages'), '2 PDF pages, one for each board page.');
+    assert.equal(line(board(sections.slice(0, 1))), 'One PDF page with the section.');
+    assert.equal(line(board(loose)), 'One PDF page with the whole board page.');
+  });
+
   test('board pages with nothing on them make no PNG, PDF or SVG, but they still make a Board ZIP', () => {
     assert.equal(NOTHING_TO_EXPORT_SENTENCE, BOARD_NOT_WRITTEN_SENTENCE, 'the sheet says what the service says');
     // pg_1 holds the items; pg_2 and pg_3 are empty.

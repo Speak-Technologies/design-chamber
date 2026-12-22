@@ -7,6 +7,7 @@
 import { boardPresentSequence, type BoardPresentStep } from '../../shared/board/present.ts';
 import { PAGE_MARGIN, EMPTY_PAGE_REGION } from '../../shared/board/picture-plan.ts';
 import { rotatedBounds } from '../../shared/board/scene/build.ts';
+import { lightLook } from '../../shared/board/scene/look.ts';
 import type { BoardFile } from '../../shared/board/schema.ts';
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { BOARD_CAMERA_SCALE_MAX, PRESENT_BAR_IDLE_MS } from '../../shared/limits.ts';
@@ -14,7 +15,7 @@ import type { Rect } from '../../shared/types.ts';
 import { h } from '../components/dom.ts';
 import { fitBoardBox } from '../model/board/camera.ts';
 import { commitDigits, missedNumber, movedIndex, presentKeyAction, pushDigit, type DigitBuffer, type PresentKeyAction } from '../model/present-keys.ts';
-import { barHides, counterText, pinsAnnouncement, swipeOf } from '../model/present-model.ts';
+import { barHides, counterText, paintKeepingKeys, pinsAnnouncement, swipeOf } from '../model/present-model.ts';
 import { createPresentBar } from '../present/present-bar.ts';
 import type { BoardPointer, BoardTool, BoardView } from './render/board-view-types.ts';
 
@@ -107,20 +108,22 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
   const paint = (): void => {
     if (disposed) return;
     const current = step();
-    bar.paint({
-      counter: counterText(index, steps.length),
-      canPrevious: index > 0,
-      canNext: index < steps.length - 1,
-      title: current === undefined ? '' : nameOf(current),
-      notes: notice === null ? [] : [notice],
-      version: null,
-      otherSize: null,
-      live: null,
-      pins: { label: 'Pins', shown: pins, folded: frame.clientWidth < 320, offered: options.openComments() > 0 },
-      comment: { inBar: false, offered: false, armed: false },
-      sizes: null,
-      more: fullscreenOffered(),
-    });
+    paintKeepingKeys(bar.el, root, () =>
+      bar.paint({
+        counter: counterText(index, steps.length),
+        canPrevious: index > 0,
+        canNext: index < steps.length - 1,
+        title: current === undefined ? '' : nameOf(current),
+        notes: notice === null ? [] : [notice],
+        version: null,
+        otherSize: null,
+        live: null,
+        pins: { label: 'Pins', shown: pins, folded: frame.clientWidth < 320, offered: options.openComments() > 0 },
+        comment: { inBar: false, offered: false, armed: false },
+        sizes: null,
+        more: fullscreenOffered(),
+      }),
+    );
     scheduleHide();
   };
 
@@ -160,6 +163,7 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     cover.style.top = `${from.y}px`;
     cover.style.width = `${Math.max(0, to.x - from.x)}px`;
     cover.style.height = `${Math.max(0, to.y - from.y)}px`;
+    cover.style.borderRadius = box.w > 0 ? `${(lightLook.radius.section * Math.max(0, to.x - from.x)) / box.w}px` : '0';
   };
 
   /** Move to the step on show. `animate` glides there (a cut under reduced motion, the view's own rule). */
@@ -297,7 +301,11 @@ export const mountBoardPresent = (options: BoardPresentOptions): BoardPresent | 
     // The ⋯ menu and a focused button keep their keys.
     if (target?.closest('[role="menu"]')) return;
     if ((event.key === ' ' || event.key === 'Enter') && target?.closest('button, [role="button"]')) return;
-    if (event.key === 'Tab') return;
+    if (event.key === 'Tab') {
+      // The board would walk its items with Tab: from the board the key goes on to the bar instead.
+      if (target !== null && view.element.contains(target)) event.stopPropagation();
+      return;
+    }
     const action = presentKeyAction({ key: event.key, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, keys: 'sequence' });
     // Nothing else reaches the board while presenting (its tool and editing keys would change it).
     event.stopPropagation();

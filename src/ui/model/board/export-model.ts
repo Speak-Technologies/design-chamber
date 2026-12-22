@@ -193,8 +193,11 @@ const pdfLine = (context: BoardExportContext, choices: BoardExportChoices): stri
   if (choices.what === 'selection') return 'One PDF page with the selection.';
   const pages = choices.what === 'pages' ? context.board.pages : context.board.pages.filter((page) => page.id === context.pageId);
   const count = pages.reduce((sum, page) => sum + stepsOf(page), 0);
-  if (count === 1) return 'One PDF page with the whole board page.';
-  return pages.some(hasSections) ? `${count} PDF pages: one for each section, in Present order.` : `${count} PDF pages, one for each board page.`;
+  const sectioned = pages.some(hasSections);
+  if (count === 1) return sectioned ? 'One PDF page with the section.' : 'One PDF page with the whole board page.';
+  if (!sectioned) return `${count} PDF pages, one for each board page.`;
+  // A board page with no sections goes in whole.
+  return pages.every(hasSections) ? `${count} PDF pages: one for each section, in Present order.` : `${count} PDF pages: one for each section, and one for each board page without sections.`;
 };
 
 export type BoardExportSummary = {
