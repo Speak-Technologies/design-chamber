@@ -140,7 +140,7 @@ test('a rename keeps what the agent writes into artifact.json while it is being 
   });
   await tmp.writeDesign('plans', { 'artifact.json': contract('whiteboard', 'Old name'), 'board.json': '{"items":[1]}' });
   await store.reconcile('plans');
-  rewrite = () => tmp.write('plans/artifact.json', contract('whiteboard', 'Old name', { agentNote: 'written during the rename' }));
+  rewrite = async () => void (await tmp.write('plans/artifact.json', contract('whiteboard', 'Old name', { agentNote: 'written during the rename' })));
   const summary = await store.patch('plans', { title: 'New name' });
   assert.equal(rewrite, null, 'the agent wrote during the rename');
   assert.equal(summary.title, 'New name');
