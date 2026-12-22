@@ -99,7 +99,7 @@ Weekly sales from a CSV (copy examples/data-kpi next to this file); its README e
 
 ## See it
 
-dc check <slug> (or design_check) saves pictures of the dashboard at full width (1,400 px) and beside the chat (400 px), its top in the other colour scheme, and each story step. It lists what to fix: parts left out, a missing dataset or column, no rows, a part that can't be worked out, an empty chart, a text part with more words than its box shows, and axis labels too small or crowded to read. To look closer: `dc look <slug> part:<id> --width 400`, `dashboard`, `story` or `step:<n>`.
+dc check <slug> (or design_check) saves pictures of the dashboard at full width (1,400 px) and beside the chat (400 px), its top in the other colour scheme, and each story step. It lists what to fix: parts left out, a missing dataset or column, no rows, a part that can't be worked out, an empty chart, cut-off text parts and unreadable axes. To look closer: `dc look <slug> part:<id> --width 400`, `dashboard`, `story` or `step:<n>`.
 
 ## Before you say done
 
