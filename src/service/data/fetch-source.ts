@@ -30,7 +30,8 @@ import { servicePortFromEnv } from '../capture/run.ts';
 
 /**
  * `confirm-local`: the address is on this computer and nobody confirmed that yet (never for a redirect, nor for
- * OpenChamber's own ports). `blocked`: an address class that is refused whatever the user says.
+ * OpenChamber's own ports). `blocked`: an address class that is refused whatever the user says. `offline`: this
+ * computer has no network, so the caller may say "You're offline" and how old its rows are (AD-D9).
  */
 export type FetchSourceCode =
   | 'bad-address'
@@ -39,6 +40,7 @@ export type FetchSourceCode =
   | 'own-address'
   | 'redirect'
   | 'not-found'
+  | 'offline'
   | 'unreachable'
   | 'insecure'
   | 'timeout'
@@ -114,7 +116,9 @@ class Refusal extends Error {
   }
 }
 
-const unreachable = (host: string): Refusal => new Refusal('unreachable', `Couldn't reach ${host}.`);
+const OFFLINE_ERRORS: ReadonlySet<string> = new Set(['EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN']);
+/** `cause`: the system's error code, when there is one. */
+const unreachable = (host: string, cause = ''): Refusal => new Refusal(OFFLINE_ERRORS.has(cause) ? 'offline' : 'unreachable', `Couldn't reach ${host}.`);
 const tooSlow = (host: string): Refusal => new Refusal('timeout', `${host} took too long to answer.`);
 const tooLarge = (): Refusal => new Refusal('too-large', 'The answer was too large. Design Chamber reads up to 20 MB from a web address.');
 const unreadable = (host: string): Refusal => new Refusal('unreadable', `${host} sent an answer Design Chamber can't read.`);
@@ -182,19 +186,25 @@ const opened = (socket: Socket, event: 'connect' | 'secureConnect', ms: number):
 /** The body, counted as it arrives. */
 const readBody = async (answer: IncomingMessage, host: string): Promise<Buffer> => {
   if (Number(answer.headers['content-length'] ?? 0) > DATA_REFRESH_BYTES_MAX) throw tooLarge();
-  const chunks: Buffer[] = [];
+  let kept = Buffer.allocUnsafe(64 * 1024);
   let total = 0;
   try {
     for await (const chunk of answer as AsyncIterable<Buffer>) {
-      total += chunk.length;
-      if (total > DATA_REFRESH_BYTES_MAX) throw tooLarge();
-      chunks.push(chunk);
+      const end = total + chunk.length;
+      if (end > DATA_REFRESH_BYTES_MAX) throw tooLarge();
+      if (end > kept.length) {
+        const larger = Buffer.allocUnsafe(Math.min(Math.max(kept.length * 2, end), DATA_REFRESH_BYTES_MAX));
+        kept.copy(larger, 0, 0, total);
+        kept = larger;
+      }
+      chunk.copy(kept, total);
+      total = end;
     }
   } catch (error) {
     if (error instanceof Refusal) throw error;
     throw new Refusal('unreachable', `${host} stopped before the whole answer arrived.`);
   }
-  return Buffer.concat(chunks, total);
+  return kept.subarray(0, total);
 };
 
 /** The body unpacked. `maxOutputLength` stops the work at the cap, block by block, so a bomb never fills memory. */
@@ -261,7 +271,7 @@ export const fetchSource = async (input: FetchSourceInput, deps: FetchSourceDeps
       if (answers.length > 0) return answers.map((answer) => answer.address);
     } catch (error) {
       if (error instanceof Refusal) throw error;
-      if (!['ENOTFOUND', 'ENODATA'].includes(errorCode(error))) throw unreachable(host);
+      if (!['ENOTFOUND', 'ENODATA'].includes(errorCode(error))) throw unreachable(host, errorCode(error));
     } finally {
       clearTimeout(timer);
     }
@@ -271,7 +281,7 @@ export const fetchSource = async (input: FetchSourceInput, deps: FetchSourceDeps
   /** Steps 4 and 5: the first judged address that answers. Each gets an even share of the time left. */
   const dial = async (addresses: readonly string[], port: number, deadline: number): Promise<Socket> => {
     const tried = addresses.slice(0, ADDRESSES_TRIED_MAX);
-    let last = '';
+    let last: string | null = null;
     for (const [index, address] of tried.entries()) {
       const socket = track(connect(address, port));
       try {
@@ -279,7 +289,9 @@ export const fetchSource = async (input: FetchSourceInput, deps: FetchSourceDeps
       } catch (error) {
         if (error instanceof Refusal) throw error;
         socket.destroy();
-        last = errorCode(error);
+        // An address with no route from here says nothing about the others, so any other failure is the one told.
+        const code = errorCode(error);
+        if (last === null || !OFFLINE_ERRORS.has(code)) last = code;
         continue;
       }
       const far = socket.remoteAddress;
@@ -288,7 +300,7 @@ export const fetchSource = async (input: FetchSourceInput, deps: FetchSourceDeps
       if (far !== undefined) throw new Refusal('blocked', `The connection to ${host} went somewhere else, so Design Chamber closed it.`);
     }
     if (last === 'ETIMEDOUT') throw tooSlow(host);
-    throw last === 'ECONNREFUSED' ? new Refusal('unreachable', `${host} refused the connection.`) : unreachable(host);
+    throw last === 'ECONNREFUSED' ? new Refusal('unreachable', `${host} refused the connection.`) : unreachable(host, last ?? '');
   };
 
   const secure = async (raw: Socket, target: CaptureUrl, deadline: number): Promise<Socket> => {

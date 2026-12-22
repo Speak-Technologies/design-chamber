@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer as createHttpServer, type IncomingHttpHeaders, type RequestListener } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { connect as netConnect, createServer as createNetServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import { connect as netConnect, createServer as createNetServer, Socket, type AddressInfo, type Server } from 'node:net';
 import { describe, test, type TestContext } from 'node:test';
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
 
@@ -290,9 +290,31 @@ describe('what a name resolves to', () => {
     refused(await get('http://none.example/', net.deps), 'not-found', "Couldn't find none.example.");
     refused(await get('http://closed.example/', net.deps), 'unreachable', 'closed.example refused the connection.');
     const lookup: Lookup = async () => {
-      throw Object.assign(new Error('getaddrinfo EAI_AGAIN'), { code: 'EAI_AGAIN' });
+      throw Object.assign(new Error('getaddrinfo EAI_FAIL'), { code: 'EAI_FAIL' });
     };
     refused(await get('http://data.example/', { ...net.deps, lookup }), 'unreachable', "Couldn't reach data.example.");
+  });
+
+  test('no network has its own code, from the lookup or from every connection', async () => {
+    const failing = (codes: Record<string, string>): Connect => (address) => {
+      const socket = new Socket();
+      setImmediate(() => socket.destroy(Object.assign(new Error('failed'), { code: codes[address] })));
+      return socket;
+    };
+    for (const code of ['EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN']) {
+      const lookup: Lookup = async () => {
+        throw Object.assign(new Error(code), { code });
+      };
+      refused(await get('http://data.example/', { ownPorts: [], lookup }), 'offline', "Couldn't reach data.example.");
+    }
+    const { deps } = fakeNet({ 'data.example': [PUBLIC, PUBLIC_2] }, {});
+    const ask = async (first: string, second: string): Promise<FetchSourceResult> => get('http://data.example/', { ...deps, connect: failing({ [PUBLIC]: first, [PUBLIC_2]: second }) });
+    refused(await ask('ENETUNREACH', 'ENETDOWN'), 'offline', "Couldn't reach data.example.");
+    // One address without a route (no IPv6 here, say) is not being offline when another one answered something.
+    refused(await ask('ECONNREFUSED', 'ENETUNREACH'), 'unreachable', 'data.example refused the connection.');
+    refused(await ask('ENETUNREACH', 'ECONNREFUSED'), 'unreachable', 'data.example refused the connection.');
+    refused(await ask('ETIMEDOUT', 'ENETUNREACH'), 'timeout');
+    refused(await ask('', 'ENETUNREACH'), 'unreachable', "Couldn't reach data.example.");
   });
 });
 
@@ -523,6 +545,30 @@ describe('size and time', () => {
     });
     refused(await get('http://data.example/', from(port)), 'too-large');
     assert.ok(sent < DATA_REFRESH_BYTES_MAX + 16 * 1024 * 1024, `${sent} bytes were taken`);
+  });
+
+  test('an answer in one-byte pieces costs memory for its bytes, not for its pieces', async (t) => {
+    const pieces = 2_000_000;
+    const block = Buffer.from('1\r\na\r\n'.repeat(10_000));
+    const port = await rawSite(t, (socket) => {
+      socket.write('HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n');
+      let left = pieces / 10_000;
+      const more = (): void => {
+        while (left > 0 && !socket.destroyed) {
+          left -= 1;
+          if (!socket.write(block)) return void socket.once('drain', more);
+        }
+        socket.end('0\r\n\r\n');
+      };
+      more();
+    });
+    const before = process.memoryUsage().heapUsed;
+    let peak = 0;
+    const timer = setInterval(() => (peak = Math.max(peak, process.memoryUsage().heapUsed - before)), 10);
+    t.after(() => clearInterval(timer));
+    const result = await get('http://data.example/', from(port));
+    assert.equal(result.ok && result.bytes.length, pieces);
+    assert.ok(peak < 150 * 1024 * 1024, `${Math.round(peak / 1024 / 1024)} MB of heap for a 2 MB answer`);
   });
 
   test('an answer that says it is over the cap is not read', async (t) => {
