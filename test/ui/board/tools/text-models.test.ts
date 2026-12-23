@@ -5,7 +5,7 @@ import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../../src/shared/limits.t
 import { runsToPlain, toBlocks } from '../../../../src/shared/board/rich-text.ts';
 import type { BoardItem, RichText } from '../../../../src/shared/board/schema.ts';
 import { lightLook, darkLook } from '../../../../src/shared/board/scene/look.ts';
-import { barPlace, editBoxFor, editorTransform, EDIT_LAYOUT_CACHE_MAX, type LayoutCache, keyboardHeight, keyboardLift, labelBox, newTextBox, revealCamera } from '../../../../src/ui/model/board/text/edit-box.ts';
+import { barPlace, editBoxFor, editorTransform, EDIT_LAYOUT_CACHE_MAX, type LayoutCache, keyboardHeight, keyboardLift, labelBox, newTextBox, readableScale, revealCamera } from '../../../../src/ui/model/board/text/edit-box.ts';
 import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksAt, marksOver, replaceRange, safeAt } from '../../../../src/ui/model/board/text/edit-text.ts';
 import { hasMarkers, mirrorBlocks } from '../../../../src/ui/model/board/text/mirror.ts';
 
@@ -263,4 +263,11 @@ describe('the mirror', () => {
     assert.equal(hasMarkers(blocks), true);
     assert.equal(hasMarkers(mirrorBlocks('plain', null)), false);
   });
+});
+
+test('typing comes closer only when the words are too small to read, and never past 100%', () => {
+  assert.equal(readableScale({ minScale: 0 }, 16), 0, 'no least size: the zoom stays');
+  assert.equal(readableScale({ minScale: 0, minTextPx: 12 }, 16), 0.75);
+  assert.equal(readableScale({ minScale: 0, minTextPx: 12 }, 8), 1, 'small text is not blown up');
+  assert.equal(readableScale({ minScale: 0.5, minTextPx: 12 }, 64), 0.5);
 });

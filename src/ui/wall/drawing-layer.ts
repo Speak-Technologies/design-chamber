@@ -16,6 +16,8 @@ import { h } from '../components/dom.ts';
 import { currentDevice } from '../components/device.ts';
 import { client, feed } from '../guest.ts';
 import { arrowEnds, boxPicks, CANVAS_DRAW, CANVAS_STYLE, DRAWING_TOOLS, isNoteTool, type ArrowEndSpec, type NoteTool } from '../model/canvas-tools-model.ts';
+import type { Rect } from '../model/arrange-model.ts';
+import { frameAabb } from '../model/board/geometry.ts';
 import { toolGate } from '../model/board/tools/allowed.ts';
 import { revealCamera, type RevealArea } from '../model/board/text/edit-box.ts';
 import { mountA11yTree } from '../whiteboard/a11y-tree.ts';
@@ -38,6 +40,8 @@ const WALL_PARTS = `${CONTROLS}, .dc-label, .dc-pin, .dc-direction-head, .dc-res
 const CLICK_PX = 4;
 /** On the rail typing starts at this zoom or closer, so the words can be read. */
 const TYPING_SCALE_MIN = 0.5;
+/** On the full page the wall comes closer only when the words would be smaller than this on screen, px. */
+const TYPING_TEXT_MIN_PX = 12;
 const KEEP_TYPED_MS = 500;
 /** A new table on the rail is brought up to the wall's width, less this on each side for its handles. */
 const TABLE_SIDE_PX = 32;
@@ -332,6 +336,8 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     return width === 0 ? null : { w: width, h: height, top: 0, right: 0, bottom: options.covered(), left: 0 };
   };
 
+  const typingZoom = ctx.surface === 'panel' ? { minScale: TYPING_SCALE_MIN } : { minScale: 0, minTextPx: TYPING_TEXT_MIN_PX };
+
   const tools = createBoardTools({
     view: { ...view, setTool: (tool) => view.setTool(typeof tool === 'object' && tool.id === 'connector' ? clickArrow(tool) : tool) },
     board: () => doc.state().board,
@@ -358,8 +364,9 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     onAsk: () => options.onAsk(),
     reveal: () => {
       const area = clearArea();
-      return area === null ? null : { area, minScale: ctx.surface === 'panel' ? TYPING_SCALE_MIN : 0 };
+      return area === null ? null : { area, ...typingZoom };
     },
+    revealCells: ctx.surface === 'page',
     // On the rail a whole canvas is small: a new table is brought up close, or its cells and handles are too small to use.
     onTablePlaced: (frame) => {
       const area = clearArea();
@@ -452,6 +459,23 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
 
   let shown: { page: BoardPage; readOnly: boolean } | null = null;
 
+  /** Where each drawing on show is, for Fit and the map: worked out again only when the page changed. */
+  let boxes: { page: BoardPage; list: readonly Rect[] } | null = null;
+  const NONE: readonly Rect[] = [];
+  const drawnBoxes = (): readonly Rect[] => {
+    if (shown === null || (hidden() && ctx.viewing() === null)) return NONE;
+    if (boxes?.page !== shown.page) {
+      const list = shown.page.items.flatMap((item) => {
+        const frame = view.itemFrame(item.id);
+        return frame === undefined || item.hidden === true ? [] : [frameAabb(frame)];
+      });
+      boxes = { page: shown.page, list };
+    }
+    return boxes.list;
+  };
+  /** The wall whose drawings the first fit took in: they arrive after its screens. */
+  let fitted: string | null = null;
+
   /** Keep the item being typed in: from the new page while it is there, else as it was last on the wall, before the agent took it away. */
   const rememberEditing = (page: BoardPage): void => {
     const id = tools.editor.isOpen() ? tools.editor.editingId() : null;
@@ -478,6 +502,7 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
   };
 
   let wasHidden = false;
+  let boxesOff = false;
   const sync = (): void => {
     if (disposed) return;
     const off = hidden();
@@ -506,10 +531,20 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
       tools.connect.refresh();
       a11y.update();
     }
+    if (boxes?.page !== shown?.page || off !== boxesOff) {
+      boxesOff = off;
+      if (page !== null && fitted !== page.id && doc.state().phase === 'ready') {
+        fitted = page.id;
+        // Only while nobody has moved the wall, and it is not a kept view.
+        if (drawnBoxes().length > 0) wall.refit();
+      }
+      wall.drawnChanged();
+    }
     options.onChange();
   };
 
   started = true;
+  wall.setDrawn(drawnBoxes);
   view.setCamera(wall.getCamera(), { now: true });
   let cameraRest: ReturnType<typeof setTimeout> | undefined;
   cleanups.push(
@@ -715,6 +750,7 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
       closeFields();
       putAllBack();
       disposed = true;
+      wall.setDrawn(() => NONE);
       for (const cleanup of cleanups) cleanup();
       a11y.dispose();
       tools.dispose();

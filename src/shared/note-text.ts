@@ -17,6 +17,7 @@
 import { FLOW_NAME_FORBIDDEN } from './design-json.ts';
 import { NOTE_TEXT_MAX } from './limits.ts';
 import { noteLinkUrl } from './markdown-link.ts';
+import type { NoteSize } from './types.ts';
 
 export const NOTE_PARSE_MAX = NOTE_TEXT_MAX;
 export const NOTE_BLOCKS_MAX = 40;
@@ -218,3 +219,13 @@ export const parseNoteText = (text: string): NoteTree => {
   if (budget.truncated) tree.truncated = true;
   return tree;
 };
+
+/** A note's text on the wall, world px: a sticky's is a share of its width, a note's follows its size. */
+export const NOTE_SIZE_PX: Readonly<Record<NoteSize, number>> = { h1: 64, h2: 48, h3: 36, body: 28 };
+export const STICKY_TEXT_SHARE = 0.09;
+export const stickyTextPx = (width: number): number => Math.max(12, Math.round(width * STICKY_TEXT_SHARE));
+
+const runWords = (runs: readonly NoteRun[]): string => runs.map((run) => (run.kind === 'break' ? '\n' : run.text)).join('');
+/** The words of a note as they read, without the marks that format them: a line per paragraph, list item and line break. */
+export const notePlainText = (text: string): string =>
+  parseNoteText(text).blocks.map((block) => (block.kind === 'paragraph' ? runWords(block.runs) : block.items.map((item, index) => `${block.ordered ? `${index + 1}.` : '\u2022'} ${runWords(item)}`).join('\n'))).join('\n');

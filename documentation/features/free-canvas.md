@@ -71,7 +71,7 @@ mode, takes no clicks outside its ×, and never moves the boards.
 **A long note.** Text that runs past the end of a note or sticky is cut at the card's edge with a fade and an
 ellipsis (…) at the bottom right. Hover the card to read all of it in the tooltip, or open it to edit.
 
-**The minimap** sits at the bottom right of the wall: a block for every board and note, and a frame for what is on
+**The minimap** sits at the bottom right of the wall: a block for every board, note and drawing, and a frame for what is on
 screen. Press anywhere on it to centre the wall there, or drag the frame to pan. **Hide** (the ×) leaves a small
 **Map** button; the choice is kept per surface (`minimap:page`, `minimap:panel`). It is there at every width; on a wall
 narrower than 400 px it starts as the **Map** button. A phone has it from 400 px only. An empty wall has none; it shows
@@ -113,10 +113,12 @@ exactly as placed and changes nothing: no bottom row, no keys, no editor (the sa
 **Adding.** The row at the bottom of the wall has Note, Sticky note, Section and Arrow (and **Link card** under **+**); press one, then click the wall.
 The row's other tools are in [Drawing on a canvas](canvas-drawing.md). The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
 **S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
-note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
+note never lands exactly on top of another one, and the wall moves a little when a new note or sticky would open partly
+off screen. The text size of a new note follows the zoom so it can be read.
 
 **Writing.** Double-click a note (or select it and press Enter) to edit its text where it stands. Ctrl or ⌘+Enter, or
-clicking away, saves it. **Escape** cancels what was typed. A note left empty is removed. Nothing is sent until the note
+clicking away, saves it. **Escape** while a new note, sticky or section is written keeps its words too, as on the whiteboard; while
+an old one is edited it cancels the change. A note left empty is removed. Nothing is sent until the note
 has text, and a note that fails to save opens again with what was typed. The text is plain with a little formatting
 (`**bold**`, `*italic*`, `` `code` ``, `- ` and `1. ` lists, `[a link](https://...)`). It is shown as text, never as
 HTML. A link opens only after "Open this link in your browser?".
@@ -168,8 +170,11 @@ a note the user deleted). Replace all writes the user's notes in place and the a
 refuses the whole Replace. A note the agent placed with no wall counts on every wall, as it shows there. Rules:
 `documentation/features/edit-on-canvas.md`, "Links between screens and Find and replace".
 
-**Fit and the minimap** take the notes into account, so a note placed far away is not lost. A wall with no notes fits
-exactly as before.
+**Fit and the minimap** take the notes and the drawings into account, so one placed far away is not lost. A wall with
+neither fits exactly as before.
+
+**In the saved picture of the wall** (Export, Whole wall) a sticky has its colour, and a note's text has the size it has on
+the wall, smaller with the picture but never under 13 px.
 
 **After Reorder.** Reordering screens on a wall where some boards are arranged moves only the boards that are not
 arranged; the notice says "Order changed. Your arranged boards stayed put."

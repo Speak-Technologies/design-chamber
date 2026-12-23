@@ -43,6 +43,17 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
   const backTo = (key: string): void => {
     const active = el.ownerDocument.activeElement;
     if (active === null || active === el.ownerDocument.body || !active.isConnected) focusKey(key);
+    toBoard();
+  };
+
+  /** Picked with the mouse or a finger: the board has the keyboard again, so Delete and Ctrl+Z are the item's. By keys, focus stays in the row. */
+  let byPointer = false;
+  const onPointer = (): void => void (byPointer = true);
+  const onKeys = (): void => void (byPointer = false);
+  el.ownerDocument.addEventListener('pointerdown', onPointer, true);
+  el.ownerDocument.addEventListener('keydown', onKeys, true);
+  const toBoard = (): void => {
+    if (byPointer) actions.focusBoard();
   };
 
   const change = (next: FormatChange): void => {
@@ -88,7 +99,10 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     const button = h('button', { type: 'button', class: `oc-sdk dc-wb-fmt ${className}`.trim(), 'data-key': name.toLowerCase(), 'aria-label': spoken === null ? name : `${name}: ${spoken}`, title: name, 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, h('span', { class: 'dc-wb-fmt-text' }, shown), icon('chevron', 10));
     button.addEventListener('click', () => {
       closeMenu?.();
-      closeMenu = openMenu(button, entries, onSelect);
+      closeMenu = openMenu(button, entries, (id) => {
+        onSelect(id);
+        toBoard();
+      });
     });
     return button;
   };
@@ -170,7 +184,10 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
     },
     menu: (anchor, entries, onSelect) => {
       closeMenu?.();
-      closeMenu = openMenu(anchor, entries, onSelect);
+      closeMenu = openMenu(anchor, entries, (id) => {
+        onSelect(id);
+        toBoard();
+      });
     },
     shapes: (anchor, current, onPick) => {
       if (popover) {
@@ -257,7 +274,10 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
       const group = h('span', { class: 'dc-wb-fmt-group', role: 'group', 'aria-label': 'Alignment' });
       for (const align of ALIGNS) {
         const button = h('button', { type: 'button', class: 'oc-sdk dc-wb-fmt dc-wb-fmt-icon', 'data-key': `align-${align}`, 'aria-label': ALIGN_LABELS[align], title: ALIGN_LABELS[align], 'aria-pressed': String(values.align === align) }, icon(align === 'left' ? 'align-left' : align === 'center' ? 'align-center' : 'align-right', 16));
-        button.addEventListener('click', () => change({ control: 'align', value: align }));
+        button.addEventListener('click', () => {
+          change({ control: 'align', value: align });
+          toBoard();
+        });
         group.append(button);
       }
       nodes.push(group);
@@ -327,6 +347,8 @@ export const mountFormatRow = (actions: ChromeActions, popupHost: () => HTMLElem
       popover?.close(false);
       closeMenu?.();
       el.removeEventListener('keydown', onKeydown);
+      el.ownerDocument.removeEventListener('pointerdown', onPointer, true);
+      el.ownerDocument.removeEventListener('keydown', onKeys, true);
     },
   };
 };

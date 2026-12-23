@@ -99,7 +99,7 @@ export type ArrangeSeam = {
   /** The New chips (board keys); the feature works them out from what the user has seen. */
   setFresh: (keys: ReadonlySet<string>) => void;
   /** The minimap's picture: every board and header block, agent notes, and the view, world px. */
-  map: () => { boards: ModelRect[]; notes: ModelRect[]; view: ModelRect };
+  map: () => { boards: ModelRect[]; notes: ModelRect[]; drawings: readonly ModelRect[]; view: ModelRect };
   /** Centre the view on a world point at the same zoom (the minimap's click and drag). */
   centreOn: (point: Point) => void;
   // What the notes layer needs of the arranging (documentation/features/free-canvas.md, notes): it saves through the same request
@@ -920,9 +920,9 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     map: () => {
       const arrangement = boards.arrangement();
       const view = viewRect(camera.get(), ctx.surfaceSize);
-      if (arrangement === null) return { boards: [], notes: [], view };
+      if (arrangement === null) return { boards: [], notes: [], drawings: [], view };
       const shown = [...boards.values()].map((board) => ({ x: board.art.cell.label.x, y: board.art.cell.label.y, w: board.art.rect.w, h: board.art.rect.h + board.art.cell.label.height }));
-      return { boards: shown, notes: arrangement.placement.notes.map((note) => toModel(note.box)), view };
+      return { boards: shown, notes: arrangement.placement.notes.map((note) => toModel(note.box)), drawings: ctx.drawn(), view };
     },
     centreOn: (point) => {
       const view = camera.get();

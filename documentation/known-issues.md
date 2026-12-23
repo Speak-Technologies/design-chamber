@@ -2512,3 +2512,13 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the wall deliberately holds its view when only its height changes, so changing that would move boards under people's hands
 **Fix prompt:**
 > In Design Chamber, when the first-run tip takes or gives back its line in the rail (`src/ui/wall/arrange-hint.ts`), fit the wall again if the camera is still the fitted one (`quietFit` in `camera-controller.ts`). Keep `test/ui/visual/scenarios/wall-shift.mjs` passing.
+
+
+### KI-589: A sticky added while the wall is zoomed far out is bigger than a whole screen
+🟣 Minor · found 2026-12-23 (user test of the drawing tools) · `src/ui/model/note-model.ts` (`newBox`) · owner: ui-ux-developer
+**What:** a new sticky or note is made about 200 px wide on screen whatever the zoom, so it can be read and typed in. At 10% that is 2,000 px on the wall, wider than a Laptop screen, and it stays that big when you zoom in.
+**Who:** anyone who adds a sticky to a large canvas at Fit · **Seen:** visible
+**Happens:** below about 15% zoom · sometimes · **Effect:** the sticky has to be made smaller by hand
+**Why not fixed now:** a smaller sticky could not be read while it is typed at that zoom. It needs the wall to come closer when typing starts, as shapes and tables do, and that changes how every new note opens
+**Fix prompt:**
+> In Design Chamber, cap a new sticky's and note's size in `newBox` (`src/ui/model/note-model.ts`) at about twice `NEW_BOX`, and bring the wall closer when its editor opens with `readableScale` and `revealCamera` (`src/ui/model/board/text/edit-box.ts`), as `drawing-layer.ts` does for shapes. Check `walk-edge` in `canvas-tools.mjs` and `free-canvas-notes.mjs`.

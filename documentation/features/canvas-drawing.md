@@ -31,6 +31,9 @@ arrows is the whiteboard's red; every other colour is there to pick. A sticky ke
 - **Over the screens.** Drawings lie over the screens and under the comment pins and the screen labels, which keep their presses.
 - **An empty outline lets presses through.** A shape with no fill is picked by its line. A press inside it goes to the screen under it, until the shape is picked.
 - **Readable far out.** No line is drawn thinner than 1.5 px on screen, and words stay words at every zoom.
+- **Fit and the map** show the drawings too, also one far beside the screens.
+- **Typing** in a shape, words or a table whose text would be smaller than 12 px on the full page brings the wall closer, just enough to read it. In the rail it always comes to 50% or more.
+- **After a colour or a style is picked** with the mouse or a finger the wall has the keyboard again, so Delete and Ctrl or ⌘+Z work at once. Picked with the keys, focus stays on the button.
 - **Arrows.** From a screen or note to another screen or note it is the canvas's own arrow and follows both. With an end on a drawing or on bare wall it is a drawing: an end on a drawing follows it, an end on a screen stays where it was put.
 - **Asking.** With drawings picked, the ask box shows "Drawing, 2 drawings" and the message names them. Picking a drawing takes the place of a picked screen part.
 - **Undo** takes back whatever came last, a drawing or a moved screen. **Redo** (Ctrl or ⌘+Shift+Z, Ctrl+Y) brings back drawings only. A step made on another wall opens that wall first, so the change is seen. While the drawings are out of sight neither touches them; in Play a sentence says to switch to Edit.

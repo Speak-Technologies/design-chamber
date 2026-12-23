@@ -15,6 +15,8 @@ import type { ArrangeSeam } from './arrange-controller.ts';
 
 /** World px the arrow keys move the view by, in map px (so a step is the same on any wall). */
 const KEY_STEP = 12;
+/** Blocks drawn for drawings; the map's edges take in every one. */
+const DRAWINGS_SHOWN_MAX = 200;
 
 export type Minimap = { dispose: () => void };
 
@@ -60,6 +62,7 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
   let empty = false;
   let geometry: MapGeometry | null = null;
   let drawnBoards: string | null = null;
+  let drawnDrawings: unknown = null;
 
   const paintShown = (): void => {
     root.hidden = !plan.available || empty;
@@ -99,12 +102,14 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
     }
     if (closed() || empty) return;
     const picture = arrange.map();
-    const bounds = unionRect([...picture.boards, ...picture.notes]);
+    const bounds = unionRect([...picture.boards, ...picture.notes, ...picture.drawings]);
     geometry = mapGeometry(bounds ?? picture.view, bounds ?? picture.view, plan);
     const key = JSON.stringify([picture.boards, picture.notes.length, picture.notes[0], plan.w]);
-    if (key !== drawnBoards) {
+    // The same list until a drawing changes (drawing-layer.ts keeps it).
+    if (key !== drawnBoards || picture.drawings !== drawnDrawings) {
       drawnBoards = key;
-      const place = (rect: Rect, kind: 'board' | 'note'): HTMLElement => {
+      drawnDrawings = picture.drawings;
+      const place = (rect: Rect, kind: 'board' | 'note' | 'drawing'): HTMLElement => {
         const shown = toMap(geometry as MapGeometry, rect);
         const el = h('div', { class: 'dc-minimap-block', 'data-kind': kind });
         el.style.transform = `translate(${shown.x}px, ${shown.y}px)`;
@@ -112,7 +117,7 @@ export const mountMinimap = (hostEl: HTMLElement, arrange: ArrangeSeam, surface:
         el.style.height = `${Math.max(1, shown.h)}px`;
         return el;
       };
-      blocks.replaceChildren(...picture.notes.map((note) => place(note, 'note')), ...picture.boards.map((board) => place(board, 'board')));
+      blocks.replaceChildren(...picture.notes.map((note) => place(note, 'note')), ...picture.boards.map((board) => place(board, 'board')), ...picture.drawings.slice(0, DRAWINGS_SHOWN_MAX).map((drawing) => place(drawing, 'drawing')));
     }
     const view = toMap(geometry, picture.view);
     // Kept inside the map so a view far from every board still shows which way it is.

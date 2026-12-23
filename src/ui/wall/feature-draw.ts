@@ -7,7 +7,7 @@ import { plural } from '../model/format.ts';
 import { frameAabb } from '../model/board/geometry.ts';
 import { revealPan } from '../model/screens-model.ts';
 import { panBy } from '../../guest/camera.ts';
-import { canvasKeyAction, canvasToolSet } from '../model/canvas-tools-model.ts';
+import { canvasKeyAction, canvasPalettes, canvasToolSet } from '../model/canvas-tools-model.ts';
 import { BOARD_DUPLICATE_OFFSET } from '../../guest/whiteboard/clipboard.ts';
 import type { ChromeActions, ChromeState } from '../whiteboard/chrome/port.ts';
 import { palettesFor } from '../whiteboard/chrome/palettes.ts';
@@ -132,7 +132,7 @@ export const mount: FeatureMount = (ctx) => {
         draw: tools.draw(),
         route: tools.route(),
         selection: { items },
-        palettes: palettesFor(layer.view.scheme()),
+        palettes: canvasPalettes(palettesFor(layer.view.scheme())),
         canUndo: state.canUndo,
         canRedo: state.canRedo,
         // An older service has nothing to save and nothing to say about it.

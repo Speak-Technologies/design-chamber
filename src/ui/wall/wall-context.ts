@@ -17,7 +17,7 @@ import { pinNumbers } from '../model/comments-model.ts';
 import { inputWords } from '../model/input-words.ts';
 import { liveBudget, pageComments, type Point } from '../model/wall-model.ts';
 import { frameModeOf } from '../model/wall-input.ts';
-import type { Artboard, Board, WallOptions } from './wall-types.ts';
+import type { Artboard, Board, Rect, WallOptions } from './wall-types.ts';
 
 export type WallContext = {
   readonly options: WallOptions;
@@ -52,6 +52,9 @@ export type WallContext = {
   disposed: boolean;
   /** The surface's size in CSS px; the camera controller keeps it current. */
   surfaceSize: { w: number; h: number };
+
+  /** The drawings on show, as boxes in world px: Fit and the map take them in (feature-draw.ts sets it). */
+  drawn: () => readonly Rect[];
 
   readOnly: () => boolean;
   /** The Present stage covers this wall (it is started over it), so none of its frames is in sight. */
@@ -121,6 +124,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
     screensBusy: null,
     disposed: false,
     surfaceSize: { w: 0, h: 0 },
+    drawn: () => [],
 
     readOnly: () => ctx.version !== null,
     covered: false,

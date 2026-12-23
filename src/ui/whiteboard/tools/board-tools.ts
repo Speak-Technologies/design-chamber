@@ -97,6 +97,8 @@ export type BoardToolsDeps = {
   coarse?: boolean;
   /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
   reveal?: TextEditorDeps['reveal'];
+  /** A table's cell comes into view the same way. */
+  revealCells?: boolean;
   onTyping?: TextEditorDeps['onTyping'];
 };
 
@@ -352,6 +354,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     ...(deps.announce ? { announce: deps.announce } : {}),
     ...(deps.onTableGone ? { onGone: deps.onTableGone } : {}),
     ...(deps.onTablePlaced ? { onPlaced: deps.onTablePlaced } : {}),
+    ...(deps.revealCells === true && deps.reveal ? { reveal: deps.reveal } : {}),
     ...(deps.popupHost ? { popupHost: deps.popupHost } : {}),
     look: () => sceneLook(),
     coarse: deps.coarse === true,

@@ -66,11 +66,17 @@ import {
   type Edit,
 } from '../../model/board/table/table-edit.ts';
 import { cellName, heatFacts, type HeatScaleId } from '../../model/board/table/table-heat.ts';
+import { readableScale, revealCamera, type RevealArea } from '../../model/board/text/edit-box.ts';
 import { palettesFor } from '../chrome/palettes.ts';
 import { focusSwatchGrid, mountSwatchGrid, SWATCH_MIXED } from '../chrome/swatch-grid.ts';
 import type { BoardTool, BoardView } from '../render/board-view-types.ts';
 import type { KeptWords } from '../text-editor/text-editor.ts';
 import type { ToolHost } from './tool-host.ts';
+
+/** A cell's text, world px: what the scene draws it at. */
+const cellTextPx = (box: Box): number => Math.min(16, box.h * 0.6);
+/** Room over a cell for the table's own buttons, px. */
+const CELL_ROOM_PX = 44;
 
 export type TableWas = { page: string; item: BoardItem; index: number };
 
@@ -86,6 +92,8 @@ export type TableDeps = {
   onGone?: (was: TableWas, kept: KeptWords, words: string) => void;
   /** A new table is on the board and its first cell is about to open: bring it into view. */
   onPlaced?: (frame: Box) => void;
+  /** Where a cell that starts typing must show, and how close (the text editor's `reveal`). */
+  reveal?: () => { area: RevealArea; minScale: number; minTextPx?: number } | null;
   /** A touch screen: bigger grips and the options button. */
   coarse?: boolean;
   /** Where the Cell colour box is mounted (the app root); the page’s body when omitted. */
@@ -315,7 +323,7 @@ export const createTableController = (deps: TableDeps): TableController => {
       input.style.top = `${Math.round(a.y)}px`;
       input.style.width = `${Math.max(24, Math.round(box.w * scale))}px`;
       input.style.height = `${Math.max(16, Math.round(box.h * scale))}px`;
-      input.style.fontSize = `${Math.max(8, Math.min(16, box.h * 0.6) * scale)}px`;
+      input.style.fontSize = `${Math.max(8, cellTextPx(box) * scale)}px`;
       input.style.padding = `0 ${Math.max(2, 10 * scale)}px`;
       input.hidden = false;
     } else input.hidden = true;
@@ -464,6 +472,16 @@ export const createTableController = (deps: TableDeps): TableController => {
     if (item !== null) deps.announce?.(cellLabel(item, cell));
   };
 
+  /** Words too small to read, or a cell out of sight: the board comes closer, just enough. */
+  const revealCell = (item: BoardItem, cell: Cell): void => {
+    const ask = deps.reveal?.() ?? null;
+    const frame = frameOf(item.id);
+    if (ask === null || frame === null) return;
+    const box = cellBox(tableGeometry(item, frame), cell.r, cell.c);
+    const next = revealCamera(view.camera(), box, ask.area, readableScale(ask, cellTextPx(box)), CELL_ROOM_PX);
+    if (next !== null) view.setCamera(next, { animate: true });
+  };
+
   const openField = (start: string | null): void => {
     if (mode === null) return;
     const item = tableOf(mode.id);
@@ -480,6 +498,7 @@ export const createTableController = (deps: TableDeps): TableController => {
     input.style.color = paint === null || look === undefined ? '' : look.inkOn(paint);
     input.value = start ?? now;
     input.setAttribute('aria-label', cellLabel(item, cell));
+    revealCell(item, cell);
     placeDom();
     input.focus({ preventScroll: true });
     const end = input.value.length;

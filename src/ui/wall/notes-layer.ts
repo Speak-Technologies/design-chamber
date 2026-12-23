@@ -71,6 +71,8 @@ import {
   type NoteKind,
   type Point as MPoint,
 } from '../model/note-model.ts';
+import { revealPan } from '../model/screens-model.ts';
+import { panBy } from '../../guest/camera.ts';
 import { snapMove, SNAP_SCREEN_PX } from '../model/snap-model.ts';
 import { dragThreshold, isDrag } from '../model/wall-input.ts';
 import type { Point } from '../model/wall-model.ts';
@@ -87,6 +89,8 @@ import type { WallContext } from './wall-context.ts';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** A drag of an arrow's head is this many screen px long (the arrowhead keeps one size at every zoom). */
 const HEAD_PX = 11;
+/** A new note stays this far from the edges of the wall, px. */
+const REVEAL_MARGIN = 12;
 /** Notes the layer draws are capped by the layout's own cap; this only guards the loop. */
 const DRAW_MAX = BOARDS_MAX;
 
@@ -677,7 +681,13 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     arrange.act({ type: 'clear' });
     select(null);
     openEditor(entry, draft);
+    // Added near an edge, or in the rail: the wall moves just enough to show it whole.
+    const covered = camera.coveredInsets();
+    const pan = revealPan(surfaceOf(box), { w: ctx.surfaceSize.w - covered.right, h: ctx.surfaceSize.h - Math.max(covered.bottom, toolRowPx()) }, REVEAL_MARGIN);
+    if (kind !== 'section' && (pan.dx !== 0 || pan.dy !== 0)) camera.set(panBy(view(), pan.dx, pan.dy), true);
   };
+  /** What the row of tools covers at the wall's foot (feature-draw.ts keeps it on the design). */
+  const toolRowPx = (): number => Number.parseFloat(getComputedStyle(surface).getPropertyValue('--dc-tool-row')) || 0;
 
   /** A new link card: at the point (or the middle of the view), clear of the other notes, in the section it lands in. */
   const addLink = (design: Pick<DesignSummary, 'slug' | 'viewports'>, at?: Point): void => {
@@ -745,7 +755,9 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       event.stopPropagation();
       if (event.key === 'Escape') {
         event.preventDefault();
-        closeEditor(false);
+        // The first words of a new one are kept, as on the whiteboard; a change to an old one is cancelled.
+        closeEditor(draft !== null);
+        if (draft !== null) wallFocus();
       } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || kind === 'section')) {
         event.preventDefault();
         closeEditor(true);
@@ -763,7 +775,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
     if (entry !== undefined && entry.note.kind !== 'link') openEditor(entry, null);
   };
 
-  /** Close the editor: `save` writes what was typed (blur, Ctrl+Enter); otherwise it is dropped (Escape). */
+  /** Close the editor: `save` writes what was typed (blur, Ctrl+Enter); otherwise it is dropped (Escape on one that was there). */
   const closeEditor = (save: boolean): void => {
     const current = editor;
     if (current === null || current.done) return;

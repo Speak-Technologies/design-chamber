@@ -157,6 +157,10 @@ export const keyboardLift = (bottom: number, viewport: number, keyboard: number,
 /** The board as the user can see it: its size and what the bars floating over it cover on each side, px. */
 export type RevealArea = { w: number; h: number; top: number; right: number; bottom: number; left: number };
 
+/** The zoom typing starts at or above: the surface's own least, and close enough that text of `size` (world px) shows at `minTextPx`, never past 100%. */
+export const readableScale = (ask: { minScale: number; minTextPx?: number }, size: number): number =>
+  Math.max(ask.minScale, ask.minTextPx === undefined || size <= 0 ? 0 : Math.min(1, ask.minTextPx / size));
+
 /** How far a revealed field stays from the edge of the clear area, px. */
 const REVEAL_MARGIN = 8;
 
