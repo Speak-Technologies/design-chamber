@@ -1229,10 +1229,13 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   /** What the service refused of each step's filters, from its last answer. Kept while the next answer is on its way. */
   const refusals = new Map<string, { rejected: Record<string, string>; options: FilterOptions }>();
   const refusalKey = (stepId: string, own: Record<string, FilterValue>): string => `${stepId}|${JSON.stringify(own)}`;
-  /** Chips worded as the bar words them, for a step's own values: a refused one warns, and is never shown as on. */
-  const ownChips = (step: StoryStepRef | null, own: Record<string, FilterValue>): FilterChip[] => {
+  /**
+   * Chips worded as the bar words them, for a step's own values: a refused one warns, and is never shown as on. Until the
+   * service has answered, a chip holds its place unseen.
+   */
+  const ownChips = (step: StoryStepRef | null, own: Record<string, FilterValue>): (FilterChip & { pending: boolean })[] => {
     const refusal = step?.id == null ? undefined : refusals.get(refusalKey(step.id, own));
-    return chipsOf({ defs: filterDefsOf(page?.definition).filter((def) => Object.hasOwn(own, def.id)), state: { values: own, clicks: [] }, columns: columnIndexOf(page?.definition), options: refusal?.options ?? {}, rejected: refusal?.rejected ?? {} }).filter((chip) => chip.kind === 'filter' || chip.tone === 'warning');
+    return chipsOf({ defs: filterDefsOf(page?.definition).filter((def) => Object.hasOwn(own, def.id)), state: { values: own, clicks: [] }, columns: columnIndexOf(page?.definition), options: refusal?.options ?? {}, rejected: refusal?.rejected ?? {} }).filter((chip) => chip.kind === 'filter' || chip.tone === 'warning').map((chip) => ({ ...chip, pending: refusal === undefined }));
   };
   const stepFilters = (step: StoryStepRef) => {
     const own = stepOwn(step);

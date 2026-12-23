@@ -13,7 +13,8 @@ export const run = async (kit) => {
 
 /** A step value the data doesn't have warns and is never said as on; a good one keeps its chip. */
 const refused = async ({ openPage, check, checkSoon, sleep }) => {
-  const chips = (p, scope) => p.guest(`return [...doc.querySelectorAll(${JSON.stringify(`${scope} .dc-data-filter`)})].map((n) => n.textContent + (n.dataset.tone === 'warning' ? ' (warning)' : ''))`);
+  // Only the chips that can be seen: one waits, unseen, until the service has said it takes the value.
+  const chips = (p, scope) => p.guest(`return [...doc.querySelectorAll(${JSON.stringify(`${scope} .dc-data-filter:not([data-pending])`)})].map((n) => n.textContent + (n.dataset.tone === 'warning' ? ' (warning)' : ''))`);
   const revenueOrders = (p, scope) => p.guest(`return doc.querySelector(${JSON.stringify(`${scope} .dc-data-part[data-part="orders-count"]`)})?.textContent ?? ''`);
   for (const [surface, width, theme] of [
     ['page', 1400, 'light'],
@@ -25,17 +26,23 @@ const refused = async ({ openPage, check, checkSoon, sleep }) => {
     const p = await openPage({ width, height: 900, surface, theme, label: tag, query: '&ship=data', storage: { 'library-view:page': 'tiles', [`data-view:${surface}:regional-sales`]: { view: 'story' } } });
     await p.host(`${DATA}.seedFilters(['Europe', 'EU']); true`);
     await p.waitFor('return !!doc.querySelector("[data-slug=\\"regional-sales\\"]")', 'the sales page');
+    // Held answers: nothing says Europe while the service hasn't answered.
+    await p.host(`${DATA}.holdQueries(600); true`);
     await p.click('[data-slug="regional-sales"] button');
     await p.waitFor('return doc.querySelectorAll(".dc-story-step").length === 2', 'the two steps', 20000);
     const first = '.dc-story-step[data-step="0"]';
-    await checkSoon(async () => (await chips(p, first)).join('|') === 'Region: No longer available (warning)', `${tag}: the story warns of Europe (${await chips(p, first)})`, 5000);
-    check((await chips(p, '.dc-story-step[data-step="1"]')).join('|') === 'Region: EU', `${tag}: a good value keeps its chip (${await chips(p, '.dc-story-step[data-step="1"]')})`);
+    check((await chips(p, first)).length === 0, `${tag}: no chip claims Europe while the step loads (${await chips(p, first)})`);
+    await p.host(`${DATA}.holdQueries(0); true`);
+    await checkSoon(async () => (await chips(p, first)).join('|') === 'Region: No longer available (warning)', `${tag}: the story warns of Europe`, 5000);
+    await checkSoon(async () => (await chips(p, '.dc-story-step[data-step="1"]')).join('|') === 'Region: EU', `${tag}: a good value keeps its chip`, 5000);
     await p.shot(`${tag}-1-story`);
+    await sleep(600);
     if (rail) {
       await p.click('.dc-data-bar button[aria-label="More actions"]', { wait: 250 });
+      await p.waitFor('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].some((n) => /Present/.test(n.textContent) && n.getAttribute("aria-disabled") !== "true" && !n.disabled)', 'Present in the menu', 8000);
       await p.click('.dc-popup [role=menuitem]', { text: 'Present', wait: 500 });
     } else await p.click('.dc-data-bar button', { text: 'Present', wait: 500 });
-    await p.waitFor('return !!doc.querySelector(".dc-dpresent-slide")', 'Present', 8000);
+    await p.waitFor('return !!doc.querySelector(".dc-dpresent-slide")', 'Present', 15000);
     await sleep(900);
     const slide = '.dc-dpresent-slide';
     check((await chips(p, slide)).join('|') === 'Region: No longer available (warning)', `${tag}: and so does the slide (${await chips(p, slide)})`);

@@ -50,7 +50,7 @@ export type SlideInput = {
   filtered?: boolean;
 };
 
-export type SlideChip = { label: string; text: string; name: string; tone?: 'normal' | 'warning'; note?: string | null };
+export type SlideChip = { label: string; text: string; name: string; tone?: 'normal' | 'warning'; note?: string | null; pending?: boolean };
 
 export type StepSlide = {
   el: HTMLElement;
@@ -108,7 +108,7 @@ export const createStepSlide = (cardDeps: PartCardDeps, label: { index: number; 
     if (key === chipsKey) return;
     chipsKey = key;
     chips.hidden = list.length === 0;
-    chips.replaceChildren(...list.map((chip) => h('li', { class: 'dc-data-filter', 'data-tone': chip.tone ?? 'normal', title: chip.note == null ? chip.name : `${chip.name}. ${chip.note}` }, `${chip.label}: ${chip.text}`)));
+    chips.replaceChildren(...list.map((chip) => h('li', { class: 'dc-data-filter', 'data-tone': chip.tone ?? 'normal', 'data-pending': chip.pending === true ? 'true' : null, title: chip.note == null ? chip.name : `${chip.name}. ${chip.note}` }, `${chip.label}: ${chip.text}`)));
   };
 
   const update = (input: SlideInput): void => {
