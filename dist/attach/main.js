@@ -2287,6 +2287,10 @@ ${GUEST_UI_LOOK_CSS}`;
         lifecycle.add(listener);
         return () => lifecycle.delete(listener);
       },
+      snapshot: () => {
+        const context = ready.get();
+        return context === null ? null : { ...context, directory: directory.get() };
+      },
       whenReady: () => {
         const current3 = ready.get();
         return current3 ? Promise.resolve(current3) : new Promise((resolve) => readyWaiters.push(resolve));
@@ -2382,6 +2386,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var DATA_CACHE_BYTES_MAX = 256 * 1024 * 1024;
   var DATA_XLSX_ENTRY_INFLATED_MAX = 200 * 1024 * 1024;
   var DATA_XLSX_INFLATED_MAX = 300 * 1024 * 1024;
+  var DATA_XLSX_SHARED_CHARS_MAX = 64 * 1024 * 1024;
   var DATA_PREVIEW_BYTES = 256 * 1024;
   var DATA_FORMULA_NODES_MAX = 200;
   var DATA_FORMULA_EXPANDED_MAX = DATA_FORMULA_NODES_MAX * 10;
@@ -2390,6 +2395,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var DATA_UPLOAD_FILE_MAX = 50 * 1024 * 1024;
   var DATA_SNAPSHOT_BYTES_MAX = 30 * 1024 * 1024;
   var DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
+  var DATA_APPROVAL_COUNTER_BYTES_MAX = 1024 * 1024;
 
   // src/shared/agent/context.ts
   var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });

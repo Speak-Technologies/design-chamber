@@ -1,12 +1,12 @@
-# Dev build 9 (version 0.11.0-dev.9)
+# Dev build 10 (version 0.11.0-dev.10)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/dev at e3720380bedbbfdd4b88b64974d515bfe9e81b4f
+- Source: origin/dev at 33dbe8104db99bb2244febcceac0df26dafca577
 - Merged on top: nothing
-- Built: 2026-12-23T03:58:59.857Z
+- Built: 2026-12-23T07:37:34.377Z
 - Node: v26.13.0
-- CI when it was built: typecheck, build and SDK package check passed; npm test reached 4126 passing before the 15 minute timeout
+- CI when it was built: typecheck, build and SDK package check passed; full test suite passed in CI on all three systems
 
 ## Go back to the release
 
@@ -18,34 +18,34 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+33dbe810 Merge pull request #80 from Speak-Technologies/feat/data-steps
+ecb7d9a3 fix(data): approvals, the library list and Undo work when the designs or settings folder is reached through a link or a Windows short name; links inside those folders are still refused
+a3754aec docs(data): Duplicate is in the page menu, and what a part's CSV download holds
+690d73eb build(skill): raise the reference docs' total cap by 1,000; data pages and canvas tools both added guidance
+27d9402a Merge remote-tracking branch 'origin/dev' into feat/data-steps
+37655807 Merge branch 'docs/readme-pictures' into feat/data-steps
+dd1828c7 Merge commit '944a574b' into feat/data-steps
+f4f74f79 docs(data): Review for sources waiting on approval, and a phone's Add row
+48166506 fix(data): no step finding when the rows aren't there; a refused step value names the default shown; Review first for sources waiting on approval; a phone's Add row opens the row; the status drops below a source name at 320
+85cf3107 docs(readme): dismiss the arrange hint before the wall and tweaks pictures
+ad50f641 docs(readme): refresh the five out-of-date pictures without the ask bar
 e3720380 Merge pull request #79 from Speak-Technologies/feat/canvas-tools
+944a574b fix(p4d): Show in folder works again when the designs folder is reached through a link
+70a92ecb Merge commit 'e5603e59' into feat/data-steps
+e5603e59 fix(p4d): a query is approved for one project, and Show in folder and Copy path work on data pages
+80bba629 Merge commit '20e9d840' into feat/data-steps
+5a2a0180 Merge commit '90ef15be' into feat/data-steps
+2708eca6 fix(data): a step chip waits until the service has taken its value; scenario covers a held answer
+90ef15be fix(data): polish duplicate, add source, phone saved table and source states
+d900d1eb fix(data): a step value the data refuses warns instead of showing as on; dc check draws step filters; The whole page turns defaults off (T14 review)
+20e9d840 fix(p4d): comments work on data pages; the first file or folder makes the designs folder; a data page can be linked to a project; As of is the oldest time
+f0932941 Merge branch 'feat/data-final' into feat/data-steps
 db33032a fix(tools): drawings follow the wall's camera under 5% zoom, so they sit and save where they are; the zoom to readable words eases (at once with reduced motion) and shows the whole shape or table with its handles; the wall pictures have notes over the screens and sections under them
+f37d9d3e docs(data): the guide teaches filters, source parameters, editable tables and hand edits as shipped
+4c40667d docs(data): the filter bar in Story (T14)
+1f6ee343 fix(data): step filter chips keep their own spacing; story filter scenario and docs (T14)
+d06ab57b feat(data): step filters apply in Story and Present, and exports can carry the filters on screen (T14)
+d16d9fbc Merge remote-tracking branch 'origin/dev' into feat/data-present
+bd1aded4 feat(data): switch web addresses and agent queries on, with the guide and dc check findings (T20)
 5c61f9f5 Merge feat/rail-flow-fix into feat/canvas-tools
-eec89389 Merge remote-tracking branch 'origin/dev' into feat/canvas-tools
-8a5476f7 fix(tools): the user walk's finds: Fit and the map take in the drawings, words in a new shape or cell are readable on the full page, Escape keeps a new note's words, the wall has the keyboard after a colour, a note at the edge opens whole, the starting red is a swatch, stickies keep colour and size in the wall picture; KI-589
-d3a8d4c6 Merge pull request #78 from Speak-Technologies/feat/rail-full
-5004ae16 test(rail): flow checks follow the rail's docked drawer and its far Fit
-4ef40a6c fix(canvas-tools): the agent hears about drawings as drawings, not a board page; dc read counts drawing changes that wait
-76e8057f Merge branch 'feat/rail-full' into feat/canvas-tools
-5ed89d9e test(rail): the highlight resize test closes Chrome before it removes the folder
-e7c9f394 Merge branch 'feat/rail-full' into feat/canvas-tools
-26dd8be8 Merge feat/rail-full (05d8117d): a tablet's keyboard folds the drawer; the drawing tools give typed words their room, and whiteboard-media counts the Order button
-e5f2e964 test(rail): the highlight resize test navigates after attaching and waits for the load
-88277550 fix(canvas-tools): on a tablet's rail Ask stays in the tool row, the tools' options take one line in a low wall, and Map sits clear of the row above
-05d8117d fix(rail): a tablet keyboard folds the drawer, not the wall; Ask on a full drawer
-f1fb3cd7 fix(canvas-tools): hand changes to drawings go with the next message and only what was sent is cleared; Ctrl+Z takes a Replace's notice away; in the rail the drawing tools, their options, Map, Find, the message box and a drawer never cover each other, and Find leaves room for the drawing it steps to
-88553ef7 fix(rail): the docked drawer gives way to the Find sheet in a short, wide rail
-87924d68 Merge branch 'feat/rail-full' into feat/canvas-tools
-275de57f fix(canvas-tools): Ctrl+Z takes back what was made last also when Replace, the agent or another view dropped the step in between: steps are numbered; it says why when nothing is left; Replace never runs over drawings that are not saved
-afc31d28 Merge origin/dev into feat/rail-full
-db396ed4 fix(rail): an open drawer and what floats over the view never cover each other
-9abb7213 Merge remote-tracking branch 'origin/dev' into feat/canvas-tools
-f203eb74 Merge pull request #77 from Speak-Technologies/feat/whiteboard-extras
-7820e0ef test(canvas-tools): the text bar check stands where the bar is now that the rotate handle is higher
-1d4d0609 test(extras): give the long selector list test room on slow runners (15 s; a read for each token takes about 60 s)
-e20adb7c fix(canvas-tools): drawings beside the check markers, Alt to measure, Layers and the whiteboard's new keys: a tool draws over a pin or a marker and Alt measures nothing meanwhile, a drawing and a screen part are never both picked, a letter after Ctrl+arrow is the new shape's text, a picked pencil line has a box
-63c89607 Merge branch 'docs/rules-drawings' into feat/canvas-tools
-2da4f249 Merge branch 'feat/canvas-find-ui' into feat/canvas-tools
-8b9f0d56 Merge branch 'feat/whiteboard-extras' into feat/canvas-tools
-a464f518 fix(canvas-tools): QA's nine points: typed words survive the agent's delete and leaving, Undo and Redo only change drawings in sight, the text bar is over pins, no comment outline with a tool on, the tip clears the options, a rail table is usable, a copied arrow stays a drawing, old versions show their drawings
 ```
