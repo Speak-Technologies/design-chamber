@@ -2631,6 +2631,33 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber, make every writer that calls `recordOwnWrite` or `selfWrites.record` before a write record the same bytes again right after the write lands, as `write` in `src/service/guard/guard.ts` does. Test it as "a watcher that judges the agent’s bytes while a put-back is being written" in `test/service/guard/guard.test.ts` does. Run all four gates.
 
+### KI-602: Opening the rail's lower drawer on a tablet-sized screen leaves a thin strip of canvas
+🟣 Minor · found 2026-12-23 (by the user; files confirmed by reading, not reproduced) · `src/ui/components/drawer-dock.ts` (`columnNeed`), `src/ui/model/surface-model.ts` (`drawerHeight`), `src/ui/styles/rail.css` (`.dc-stage` min-height) · owner: ui-ux-developer
+**What:** the only room the docked drawer must leave the canvas is the stage's CSS minimum, one button and a gap. The column's other rows take the rest, so little more than that minimum can be left.
+**Who:** end user working on a canvas in the side panel · **Seen:** visible
+**Happens:** open the lower drawer on a 1180 x 820 screen · common at that size · **Effect:** only about 70 px of canvas shows above the drawer
+**Why not fixed now:** the user chose to log it
+**Fix prompt:**
+> In Design Chamber's side panel at 1180 x 820, opening the lower drawer leaves about 70 px of canvas. Give the canvas a usable least height above a part-height drawer (`.dc-design[data-docks] .dc-stage` in `src/ui/styles/rail.css`, read by `columnNeed` in `src/ui/components/drawer-dock.ts`), without breaking the short-screen case where the drawer goes full height (`drawerHeight` in `src/ui/model/surface-model.ts`). Reproduce it in the visual harness first, add the case to a scenario, and run all four gates.
+
+### KI-603: In the rail, typing never zooms out below 50%, so a very big new box does not fit
+🟣 Minor · found 2026-12-23 (by the user; file confirmed by reading) · `src/ui/wall/drawing-layer.ts` (`TYPING_SCALE_MIN`, `typingZoom`) · owner: ui-ux-developer
+**What:** on the rail, the camera that brings a field being typed in into view is held at 50% or closer, so the words can be read. A box bigger than the view at 50% can't be shown whole.
+**Who:** end user typing in a box in the side panel · **Seen:** visible
+**Happens:** draw a very large box and type in it · edge case · **Effect:** part of the box is out of view while typing
+**Why not fixed now:** the user chose to log it
+**Fix prompt:**
+> In Design Chamber's `src/ui/wall/drawing-layer.ts`, `typingZoom` holds the side panel at `TYPING_SCALE_MIN` (0.5) or closer. When the box being typed in does not fit at that zoom, keep the line with the caret in view, or allow a lower zoom while the words stay readable (`readableScale` and `revealCamera` in `src/ui/model/board/text/edit-box.ts`). Write the failing test first in the edit-box model tests and run all four gates.
+
+### KI-604: Right after a shape is added and picked, a letter runs a tool shortcut
+🟣 Minor · found 2026-12-23 (by the user; files confirmed by reading) · `src/ui/whiteboard/tools/box-tool.ts` (`host.made(made.id, 'select')`), `src/ui/whiteboard/tools/board-tools.ts` (`fresh`), `src/ui/wall/feature-draw.ts` (`onKey`) · owner: ui-ux-developer
+**What:** a letter is taken as the new item's text only after Ctrl or ⌘+arrow made it (`fresh`). A shape placed with its tool is picked but not `fresh`, so the next letter is read as a tool shortcut.
+**Who:** end user adding a shape and typing its label at once · **Seen:** visible
+**Happens:** place a shape, then type without pressing Enter · common · **Effect:** a tool is switched on, or a note or sticky is added, and the words are not in the shape
+**Why not fixed now:** the user chose to log it
+**Fix prompt:**
+> In Design Chamber, make a letter typed right after a shape is placed go into the shape, as it already does after Ctrl+arrow (`fresh` and `typesNext` in `src/ui/whiteboard/tools/board-tools.ts`; shapes are placed in `src/ui/whiteboard/tools/box-tool.ts`). It must hold on the design canvas too, where `onKey` in `src/ui/wall/feature-draw.ts` hears the letters first. Escape, Enter or a press elsewhere ends it. Write the failing test first, cover both surfaces in the visual harness, and run all four gates.
+
 ### KI-605: Many broken saves of a protected file in a row are told late, one after another
 🟣 Minor · found 2026-12-23 (review of the half-written fix) · `src/service/watch.ts` (`inTurn`), `src/service/guard/guard.ts` (`settle`) · owner: backend-developer
 **What:** a protected file that does not open is looked at again for up to 1.5 seconds before its save is told, and the batches of one item go out one at a time. When the agent leaves the file broken and saves it again sooner than that, each save waits its own 1.5 seconds, and saves of other files in the same item wait behind them.

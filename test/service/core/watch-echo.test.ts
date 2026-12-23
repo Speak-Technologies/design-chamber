@@ -265,3 +265,17 @@ test('macOS: a save after the watch began is told, also one that leaves the size
   rig.fire('art/index.html');
   assert.deepEqual((await rig.settle(mark)).map((event) => event.files), [['index.html']], 'the first words again');
 });
+
+test('a new folder is the user’s only while it holds the service’s own bytes: an agent’s write before the first look shows', async (t) => {
+  const rig = await setup(t);
+  const made = async (slug: string, board: string): Promise<(string | undefined)[]> => {
+    await mkdir(rig.tmp.at(slug), { recursive: true });
+    rig.selfWrites.record(slug, 'board.json', sha256('blank'), Buffer.byteLength('blank'));
+    await writeFile(rig.tmp.at(`${slug}/board.json`), board);
+    rig.fire(`${slug}/board.json`);
+    await sleep(DEBOUNCE_MS * 4);
+    return rig.events.filter((event) => event.slug === slug && event.kind === 'added').map((event) => event.origin);
+  };
+  assert.deepEqual(await made('mine', 'blank'), ['user']);
+  assert.deepEqual(await made('theirs', 'the agent’s board'), [undefined]);
+});
