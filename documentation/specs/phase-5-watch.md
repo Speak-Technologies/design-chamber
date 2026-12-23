@@ -251,12 +251,18 @@ GuardAdapter<Edit> = {
    that: the event goes out, and the put-back sends its own `files` event (`origin: 'user'`) when it lands, so no view stays on the old copy.
 4. **Put back.** On the item's versions chain: read, `apply`, compare the hash, write to a temp file, rename. The write is recorded as our own
    (`recordOwnWrite`), so it never comes back as the agent's. The first put-back of a turn takes a version first, through `versions.userEdit`.
+   Before it writes, Versions also gets the file as the user last saved it, once per content (`keepLastSave`): the way back if a merge is ever wrong.
+   That content is in memory, so after a restart it is there again from the user's next save on.
 5. **Tell.** A `kept` change event; the views read the list.
 6. **Finish.** On `turn-finished` or `turn-failed`: a last check, then the turn version, then `held.json` is emptied. The list stays until dismissed or
    the next turn starts. A stopped turn sends no event: held edits end at the next `turn-started` or after 30 minutes.
 
-**Board adapter** (`board.json`, and a canvas's `drawings.json`): `rebase(base, theirs, held)` then `useMineOps(clashes)`, both existing. `base` is the board
-before the first held edit. "Use the agent's" is `invertDiff(theirs, result, ids)`, also existing.
+**Board adapter** (`board.json`, and a canvas's `drawings.json`): what is held is what the user wants of each thing, not their operations: the last value of
+each key they set, where they put it, the cells they wrote, what they removed. `fold` reads that off the board after each save, with the earlier wants
+met on it first, so a save on top of an agent's save nobody looked at settles with the user's last values. `apply` makes each want true in the agent's file, whichever copy it was
+saved from, and touches nothing else: what the agent moved out of a page or topic before the user removed it, or put there since, stays. Then each want is checked
+against the result, and one that isn't met is lost. With the wants goes one board, cut to the things in them (`Kit`), for what the agent's file lacks.
+"Use the agent's" is `invertDiff(theirs, result)`.
 The open board's own unsaved edits need the same answer, so `openBoardDoc` gains `keepMine?: () => boolean`: true during a turn, and a merge then applies `useMineOps` at once.
 
 **Text adapter** (`screens/*.html`, `index.html`, stylesheets, `tokens.css`): each hand edit is one or more splices. We keep the words before and

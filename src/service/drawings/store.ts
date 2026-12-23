@@ -108,6 +108,7 @@ export const createDrawingsStore = (ctx: ServiceContext, extra: Partial<BoardSto
     log: ctx.log,
     ledger: createBoardLedger({ log: ctx.log, segments: DRAWINGS_LEDGER_SEGMENTS, goneMessage: GONE_MESSAGE }),
     rules: rulesFor(ctx),
+    note: (...saved) => ctx.guard?.noteBoard(...saved) ?? Promise.resolve(),
     ...extra,
   });
 

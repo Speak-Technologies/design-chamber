@@ -35,6 +35,7 @@ import type {
   SystemChangeKind,
   ThumbState,
 } from '../shared/types.ts';
+import type { Guard } from './guard/guard.ts';
 import { ApiError } from './http.ts';
 
 // ---- Logging ----
@@ -341,6 +342,8 @@ export type ServiceContext = {
   activity: ActivityTracker;
   /** Shared by the watcher (echo filter) and the edit service (records its writes); one registry per process. */
   selfWrites: SelfWrites;
+  /** Keeps the user's edits while the agent's turn runs (guard/guard.ts). Set by `composeService`; without one nothing is held. */
+  guard?: Guard;
   /** Quiet mode for the resident service; `routes/changes.ts` touches it. */
   pace: Pace;
   /** Register teardown (watchers, timers, child processes); run on shutdown in reverse order. */
