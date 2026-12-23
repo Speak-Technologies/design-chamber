@@ -1,14 +1,17 @@
 // New dialog: type, brief, style preset, where the design is filed, and which chat the agent works
 // in. One primary action. Filing is optional and never blocks the design: a target that refuses
 // gets a notice with Try again after Start (Phase 2.6 F2). Something else (Phase 4 AD-L4) is the same
-// dialog with no type: a brief and a chat only, and the agent picks the type and says which.
+// dialog with no type: a brief and a chat only, and the agent picks the type and says which. A whiteboard also has
+// Create blank: an empty board that opens with no chat, whatever the chat fields say.
 
 import { mountSelect, mountTabs, mountTextField } from '@openchamber/sdk/ui';
 
 import type { MembershipResult, MembershipTarget } from '../../shared/api.ts';
 import { flows, host, store } from '../guest.ts';
 import { systems as systemsStore } from './systems-store.ts';
-import { DESTINATIONS, FOLDER_FIELD_HELPER, FOLDER_FIELD_LABEL, NO_SYSTEMS_LINE, briefHelper, newDialogTitle, newKinds, sendsDesignFields, briefLabel, briefPlaceholder, foldsCaseFor, kindHint, presetOptions, startLabel, systemFieldOf, validateBriefFor, type Destination, type NewKind } from '../model/new-model.ts';
+import { currentDevice } from './device.ts';
+import { makeBlankBoard } from '../whiteboard/blank-board.ts';
+import { DESTINATIONS, FOLDER_FIELD_HELPER, FOLDER_FIELD_LABEL, NO_SYSTEMS_LINE, briefHelper, newDialogTitle, newEntries, newKinds, sendsDesignFields, briefLabel, briefPlaceholder, foldsCaseFor, kindHint, presetOptions, startLabel, systemFieldOf, validateBriefFor, type Destination, type NewKind } from '../model/new-model.ts';
 import { filingOf, filingProblem, goesLine, keyOfTarget, type TargetKey } from '../model/folder-picker-model.ts';
 import { folderName } from '../model/format.ts';
 import { errorText, h } from './dom.ts';
@@ -105,6 +108,7 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
     kindTabs.update({ activeId: kind });
     kindSelect.update({ value: kind });
     kindNote.textContent = kindHint(kind);
+    failure.hidden = true;
     // The brief is kept across a switch; only its words around it change.
     // The kit's update writes `value` back into the field, so the brief always goes with it.
     briefField.update({ value: brief, label: briefLabel(kind), placeholder: briefPlaceholder(kind), helper: briefHelper(kind), error: undefined });
@@ -309,6 +313,7 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
       failure.hidden = true;
       submit.set({ loading: true });
       cancel.set({ disabled: true });
+      blank?.set({ disabled: true });
       // A whiteboard takes the brief and the chat only: the preset, the system and the folder are a design's.
       const fields = designFields ? { preset: preset === '' || presetHost.hidden ? null : preset, ...(systemSend === undefined ? {} : { system: systemSend }), ...(filing === undefined ? {} : { filing }) } : {};
       flows.newDesign({ kind: designKind, brief, destination, ...fields }).then(
@@ -324,10 +329,36 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
           failure.hidden = false;
           submit.set({ loading: false });
           cancel.set({ disabled: false });
+          blank?.set({ disabled: false });
         },
       );
     },
   });
+
+  // Create blank: no brief and no chat, so neither is checked. The button's loading state stops a second press.
+  const createBlank = (): void => {
+    failure.hidden = true;
+    blank?.set({ loading: true });
+    submit.set({ disabled: true });
+    cancel.set({ disabled: true });
+    makeBlankBoard().then(
+      (slug) => {
+        sheet.close();
+        options.onCreated(slug);
+      },
+      (error: unknown) => {
+        failure.textContent = `Couldn’t make the whiteboard. ${errorText(error)}`;
+        failure.hidden = false;
+        blank?.set({ loading: false });
+        submit.set({ disabled: false });
+        cancel.set({ disabled: false });
+        failure.scrollIntoView({ block: 'nearest' });
+      },
+    );
+  };
+  // Only where a whiteboard can be made on this device.
+  const canMakeBoard = newEntries({ phone: currentDevice().form === 'phone' }).some((entry) => entry.id === 'whiteboard' && entry.disabled !== true);
+  const blank = canMakeBoard ? btn({ label: 'Create blank', variant: 'outline', onClick: createBlank }) : null;
 
   /**
    * Something else and Whiteboard ask for a brief and a chat only: the system, style and folder belong to a design
@@ -337,6 +368,7 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
   const paintMode = (): void => {
     const off = !sendsDesignFields(kind);
     for (const node of typeOnly) node.classList.toggle('dc-new-off', off);
+    blank?.el.classList.toggle('dc-new-off', kind !== 'whiteboard');
   };
   const sendAnyType = (): void => {
     failure.hidden = true;
@@ -359,5 +391,6 @@ export const openNewDialog = (hostEl: HTMLElement, options: NewDialogOptions): v
   paintMode();
 
   sheet.body.append(kindHost, briefHost, systemHost, systemEmpty, presetHost, folderHost, destHost, failure);
-  sheet.foot.append(cancel.el, submit.el);
+  sheet.foot.classList.add('dc-new-foot');
+  sheet.foot.append(cancel.el, ...(blank ? [blank.el] : []), submit.el);
 };

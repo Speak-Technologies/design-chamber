@@ -38,10 +38,10 @@ const pageWalk = async (h, theme) => {
   const p = await h.openPage({ width: 1400, height: 900, surface: 'page', theme, label: tag, storage: { 'library-view:page': 'tiles' } });
   await h.listReady(p);
 
-  // The tile row: seven tiles in library order, one tab stop, arrows and Home/End move along it.
+  // The tile row: six tiles in library order, one tab stop, arrows and Home/End move along it.
   h.check(
-    await p.guest('return JSON.stringify([...doc.querySelectorAll(".dc-make-tile .dc-make-name")].map((n) => n.textContent)) === JSON.stringify(["Canvas", "Page", "Design system", "Data", "Whiteboard", "Blank whiteboard", "Something else"])'),
-    `${tag}: the tile row lists Canvas, Page, Design system, Data, Whiteboard, Blank whiteboard, then Something else`,
+    await p.guest('return JSON.stringify([...doc.querySelectorAll(".dc-make-tile .dc-make-name")].map((n) => n.textContent)) === JSON.stringify(["Canvas", "Page", "Design system", "Data", "Whiteboard", "Something else"])'),
+    `${tag}: the tile row lists Canvas, Page, Design system, Data, Whiteboard, then Something else`,
   );
   h.check(await p.guest('return [...doc.querySelectorAll(".dc-make-tile")].filter((t) => t.tabIndex === 0).length === 1 && doc.querySelector(".dc-make-tiles")?.getAttribute("role") === "toolbar"'), `${tag}: the tiles are one roving-tabindex toolbar`);
   h.check(await p.guest('return [...doc.querySelectorAll(".dc-make-tile")].every((t) => (t.getAttribute("aria-label") || "").length > 10)'), `${tag}: every tile has a full accessible name`);

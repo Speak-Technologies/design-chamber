@@ -65,13 +65,10 @@ export const briefHelper = (kind: NewKind): string => (kind === 'any' ? 'Your ag
 
 // ---------------------------------------------------------------- the type entries (Phase 4 V1)
 
-/** An empty board opened at once, with no dialog and no chat (the `whiteboard` entry opens the New dialog instead). */
-export const BLANK_WHITEBOARD = 'blank-whiteboard';
-
 /** What New ▾, a tile or an empty state can start. */
-export type NewId = ArtifactTypeId | typeof BLANK_WHITEBOARD | 'any';
+export type NewId = ArtifactTypeId | 'any';
 
-/** A New ▾ entry or a tile: a type from the registry, a blank whiteboard, or Something else. */
+/** A New ▾ entry or a tile: a type from the registry, or Something else. */
 export type NewEntry = {
   id: NewId;
   /** "Canvas", "Something else". */
@@ -88,8 +85,6 @@ export type NewEntry = {
 };
 
 export const SOMETHING_ELSE_HINT = 'describe it, the agent picks the type';
-const BLANK_WHITEBOARD_NAME = 'Blank whiteboard';
-const BLANK_WHITEBOARD_HINT = 'opens ready to draw, no chat';
 
 const BLANK_BOARD_TITLE = 'New whiteboard';
 
@@ -102,7 +97,7 @@ export const blankBoardTitle = (taken: ReadonlyArray<string | null>): string => 
 };
 
 /**
- * Every type this build can make, in library order (Blank whiteboard right after Whiteboard), then Something else (AD-L1).
+ * Every type this build can make, in library order, then Something else (AD-L1).
  * `phone` lists a type that can't be made on a phone as off, with its reason (V1 phone).
  */
 export const newEntries = (input: { phone: boolean; types?: readonly Readonly<ArtifactTypeSpec>[] }): NewEntry[] => {
@@ -111,19 +106,17 @@ export const newEntries = (input: { phone: boolean; types?: readonly Readonly<Ar
     .filter((spec) => spec.shipped)
     .slice()
     .sort((a, b) => a.order - b.order)
-    .flatMap((spec): NewEntry[] => {
+    .map((spec): NewEntry => {
       const why = input.phone ? spec.capabilities.create.phone : false;
       const off = why === false ? {} : { disabled: true, reason: why };
-      const entry: NewEntry = { id: spec.id, name: spec.name.one, hint: spec.hint, mark: spec.mark, aria: `New ${spec.name.one.toLowerCase()}, ${spec.hint}`, ...off };
-      if (spec.id !== 'whiteboard') return [entry];
-      return [entry, { id: BLANK_WHITEBOARD, name: BLANK_WHITEBOARD_NAME, hint: BLANK_WHITEBOARD_HINT, mark: spec.mark, aria: `New ${BLANK_WHITEBOARD_NAME.toLowerCase()}, ${BLANK_WHITEBOARD_HINT}`, ...off }];
+      return { id: spec.id, name: spec.name.one, hint: spec.hint, mark: spec.mark, aria: `New ${spec.name.one.toLowerCase()}, ${spec.hint}`, ...off };
     });
   return [...listed, { id: 'any', name: 'Something else', hint: SOMETHING_ELSE_HINT, mark: 'something', aria: 'Something else, describe it and the agent picks the type' }];
 };
 
-/** The New ▾ menu's rows: "Canvas…" with its hint, an off row with its reason. Blank whiteboard asks nothing, so it has no "…". */
+/** The New ▾ menu's rows: "Canvas…" with its hint, an off row with its reason. */
 export const newMenuEntries = (entries: readonly NewEntry[]): Array<{ id: string; label: string; hint?: string; disabled?: boolean; reason?: string }> =>
-  entries.map((entry) => ({ id: entry.id, label: entry.id === BLANK_WHITEBOARD ? entry.name : `${entry.name}…`, ...(entry.disabled ? { disabled: true, reason: entry.reason ?? '' } : { hint: entry.hint }) }));
+  entries.map((entry) => ({ id: entry.id, label: `${entry.name}…`, ...(entry.disabled ? { disabled: true, reason: entry.reason ?? '' } : { hint: entry.hint }) }));
 
 /** Presets list with the "no preset" choice first. */
 export const presetOptions = (presets: ReadonlyArray<{ id: string; name: string; bestFor: string }>): Array<{ id: string; label: string; hint?: string }> => [

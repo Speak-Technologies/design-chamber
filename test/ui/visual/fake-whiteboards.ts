@@ -299,7 +299,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       return answer;
     };
   }
-  // New ▾ → Blank whiteboard, as the real route: the first free slug, one empty page, no chat.
+  // New dialog → Create blank, as the real route: the first free slug, one empty page, no chat.
   ownHandlers['POST /artifacts'] = (req) => {
     const body = req.body as CreateArtifactBody;
     creates.push(body);
