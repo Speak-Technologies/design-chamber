@@ -113,6 +113,8 @@ export type MenuEntry =
       hint?: string;
       destructive?: boolean;
       disabled?: boolean;
+      /** A choice that is on or off: drawn with a tick while on. */
+      checked?: boolean;
       /**
        * With `disabled`: why, as a second muted line inside the option. The row stays reachable by the arrow keys
        * and does nothing on Enter, Space or click (`model/menu-model.ts`). Without a reason a disabled row is native and skipped.
@@ -216,7 +218,8 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
       'button',
       {
         type: 'button',
-        role: 'menuitem',
+        role: item.checked === undefined ? 'menuitem' : 'menuitemcheckbox',
+        'aria-checked': item.checked === undefined ? null : String(item.checked),
         tabindex: '-1',
         id: `${uid}-${item.id}`,
         class: 'oc-sdk-option',
@@ -227,6 +230,7 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
         disabled: state.nativeDisabled,
       },
       h('span', { class: 'oc-sdk-option-label' }, item.label),
+      item.checked ? h('span', { class: 'dc-menu-tick', 'aria-hidden': 'true' }, icon('check', 14)) : null,
       item.hint ? h('span', { class: 'oc-sdk-option-hint' }, item.hint) : null,
       state.showsReason ? h('span', { class: 'dc-menu-reason', id: `${uid}-${item.id}-reason` }, item.reason) : null,
     );
@@ -256,7 +260,9 @@ export const openMenu = (anchor: HTMLElement, items: readonly MenuEntry[], onSel
     }
   });
 
-  document.body.append(popup);
+  // Full screen paints only the full-screen element: a menu opened from inside it goes in it.
+  const full = anchor.ownerDocument.fullscreenElement;
+  (full?.contains(anchor) ? full : document.body).append(popup);
   const rect = anchor.getBoundingClientRect();
   popup.style.minWidth = `${Math.max(176, Math.round(rect.width))}px`;
   popup.style.left = `${Math.round(rect.left)}px`;
@@ -356,6 +362,8 @@ export type SheetOptions = {
   subtitle?: string;
   /** A press beside the sheet leaves it open while this is true (words typed in it and not yet applied). */
   keep?: () => boolean;
+  /** A sheet that sits in the layout (the rail's drawer under the wall): its place goes when it closes, as the page's dock's does. */
+  docked?: boolean;
 };
 
 export type SheetHandle = {
@@ -437,24 +445,27 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
     foot,
   );
   const scrim = modal && options.variant !== 'full' ? h('div', { class: 'dc-sheet-scrim' }) : null;
-  const el = h('div', { class: 'dc-sheet', 'data-variant': options.variant }, scrim, panel);
+  const el = h('div', { class: 'dc-sheet', 'data-variant': options.variant, 'data-docked': options.docked === true ? 'true' : null }, scrim, panel);
 
   const scope = createScope();
   // A dock emptied in this same task is being refilled: the next drawer takes the old one's place without sliding in.
-  const refills = options.variant === 'dock' && emptied.has(host);
+  const inLayout = options.variant === 'dock' || options.docked === true;
+  const refills = inLayout && emptied.has(host);
   let closed = false;
   let swiped = false;
   const dismiss = (): void => {
     if (closed) return;
     closed = true;
     scope.dispose();
-    if (options.variant === 'dock') {
+    if (inLayout) {
       emptied.add(host);
       queueMicrotask(() => emptied.delete(host));
     }
-    leaveMotion(el, 'sheet', { target: panel, trigger: boxOf(from.element), lift: options.variant === 'dock', swiped });
+    // A docked drawer is not modal, but the focus that was in it still goes back to what opened it.
+    const held = options.docked === true && el.contains(document.activeElement);
+    leaveMotion(el, 'sheet', { target: panel, trigger: boxOf(from.element), lift: inLayout, swiped });
     options.onClose?.();
-    if (modal) returnFocus?.focus();
+    if (modal || held) returnFocus?.focus();
   };
   close.addEventListener('click', dismiss);
   // What a dialog holds is lost when it closes, and a quick flick or a tap beside it is easy to make by accident.
@@ -490,12 +501,27 @@ export const openSheet = (host: HTMLElement, options: SheetOptions): SheetHandle
   });
   // Non-modal docks close on Escape only while focus is inside them; modal sheets use the shared document handler below.
   if (!modal) {
-    panel.addEventListener('keydown', (event) => {
+    const onEscape = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
         dismiss();
       }
+    };
+    panel.addEventListener('keydown', onEscape);
+    // A docked drawer of the rail closes on Escape from the button that opened it too, as the sheet it replaced did.
+    if (options.docked === true && returnFocus?.matches('button, [role="button"]')) {
+      returnFocus.addEventListener('keydown', onEscape);
+      scope.add(() => returnFocus.removeEventListener('keydown', onEscape));
+    }
+    // A drawer that draws itself again (its list loading) takes the focused control with it, and focus falls to the body,
+    // out of Escape's reach: the panel takes it.
+    let focused: Element | null = null;
+    panel.addEventListener('focusin', (event) => void (focused = event.target instanceof Element ? event.target : null));
+    const redrawn = new MutationObserver(() => {
+      if (focused !== null && !focused.isConnected && document.activeElement === document.body) panel.focus({ preventScroll: true });
     });
+    redrawn.observe(panel, { childList: true, subtree: true });
+    scope.add(() => redrawn.disconnect());
   } else {
     const entry: ModalEntry = { panel, dismiss };
     modalStack.push(entry);

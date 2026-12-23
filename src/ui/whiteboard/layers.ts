@@ -1,5 +1,5 @@
 // The layers list (documentation/specs/borrowed-features.md section 2): the Layers button, its panel (beside the board
-// on the page, a bottom sheet on the rail and phone) and the tree of rows, of which only those in view are drawn. The
+// on the page, in the drawer under it on the rail, a bottom sheet on a phone) and the tree of rows, of which only those in view are drawn. The
 // rules are in `model/board/layers.ts`. Each lock, hide, rename or move is one `host.commit`, so one Undo step. Names
 // come from the board's file and reach the DOM as text only.
 
@@ -233,7 +233,8 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
     if (frame === undefined || panel === null) return;
     const rect = view.element.getBoundingClientRect();
     const sheet = panel.sheet.el.querySelector<HTMLElement>('.dc-sheet-panel');
-    const covered = docked || sheet === null ? 0 : Math.max(0, rect.bottom - (host.popupHost().getBoundingClientRect().bottom - sheet.offsetHeight));
+    // A docked drawer is under the board, not over it.
+    const covered = docked || host.dockPanel !== undefined || sheet === null ? 0 : Math.max(0, rect.bottom - (host.popupHost().getBoundingClientRect().bottom - sheet.offsetHeight));
     const to = revealCamera(frameAabb(frame), view.camera(), { width: rect.width, height: rect.height }, { top: TOP_ROOM, right: 0, bottom: covered, left: 0 });
     if (to !== null) view.setCamera(to, { animate: true });
   };
@@ -574,10 +575,10 @@ export const mountLayers = (host: OrganiseHost): LayersPart => {
       if (!dock.isConnected) host.stage.parentElement?.append(dock);
       dock.hidden = false;
     }
-    const sheet = openSheet(docked ? dock : host.popupHost(), { title: 'Layers', variant: docked ? 'dock' : 'bottom', onClose });
+    const sheet = host.dockPanel?.('Layers', onClose) ?? openSheet(docked ? dock : host.popupHost(), { title: 'Layers', variant: docked ? 'dock' : 'bottom', onClose });
     sheet.body.classList.add('dc-wl-body');
     sheet.body.append(empty, list);
-    if (!docked) stopSheet = trackBottomSheet(host.popupHost(), sheet, () => undefined);
+    if (!docked && host.dockPanel === undefined) stopSheet = trackBottomSheet(host.popupHost(), sheet, () => undefined);
     list.addEventListener('scroll', () => {
       // A wheel during a drag too: the rows are drawn where the list is now, and the line goes to the one under the pointer.
       if (drag !== null && !drag.on) return;

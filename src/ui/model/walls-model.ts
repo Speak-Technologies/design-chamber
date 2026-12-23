@@ -5,7 +5,8 @@
 
 import type { Camera } from '../../guest/camera.ts';
 import type { DesignDetailResponse, EditRequest, WallAction } from '../../shared/api.ts';
-import { CAMERA_SCALE_MAX, CAMERA_SCALE_MIN, SCREEN_ID_PATTERN, SCREENS_MAX, SCREENS_PER_WALL_MAX, WALL_NAME_MAX, WALLS_MAX } from '../../shared/limits.ts';
+import { CAMERA_FIT_SCALE_MIN } from '../../guest/camera.ts';
+import { CAMERA_SCALE_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, SCREENS_PER_WALL_MAX, WALL_NAME_MAX, WALLS_MAX } from '../../shared/limits.ts';
 import { NO_DESIGN_JSON_MESSAGE, SCREENS_CAP_MESSAGE } from '../../shared/screen-ops.ts';
 import { unitsOf } from '../../shared/wall-place.ts';
 import { NO_CHOICES, planWall, rowScreenIdsOf } from '../../shared/wall-rows.ts';
@@ -69,7 +70,7 @@ export const readWallPrefs = (raw: unknown): WallPrefs => {
     for (const id of Object.keys(raw.cameras).slice(0, WALLS_MAX)) {
       const camera = raw.cameras[id];
       if (!SCREEN_ID_PATTERN.test(id) || !isRecord(camera) || !finite(camera.x) || !finite(camera.y) || !finite(camera.scale)) continue;
-      if (camera.scale < CAMERA_SCALE_MIN || camera.scale > CAMERA_SCALE_MAX) continue;
+      if (camera.scale < CAMERA_FIT_SCALE_MIN || camera.scale > CAMERA_SCALE_MAX) continue;
       Object.defineProperty(cameras, id, { value: { x: camera.x, y: camera.y, scale: camera.scale }, enumerable: true, writable: true, configurable: true });
     }
   }

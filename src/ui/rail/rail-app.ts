@@ -136,7 +136,18 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
       });
       return;
     }
-    showViewer(slug, options);
+    leaveSystem(() => showViewer(slug, options));
+  };
+
+  /** A system page with unsaved values (on its own, or in a build chip) asks before anything takes its place. Only the latest request goes on. */
+  let wanted: (() => void) | null = null;
+  const leaveSystem = (go: () => void): void => {
+    const current = systemPage ?? buildView;
+    if (!current) return go();
+    wanted = go;
+    void current.handle.beforeLeave().then((leave) => {
+      if (leave && wanted === go && (systemPage ?? buildView) === current) go();
+    });
   };
 
   // The frame reloads when the extension updates; reopen the design that was open (an open request or the user's own choice wins).
@@ -150,7 +161,14 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     },
     onOpenSystem: (id, target) => {
       const current = viewer;
-      if (!current) return openSystem(id, target);
+      if (!current) {
+        // The system already on show only moves to what was asked for, and a Back still waiting for its answer is dropped.
+        if (systemPage?.id === id) {
+          wanted = null;
+          return openSystem(id, target);
+        }
+        return leaveSystem(() => openSystem(id, target));
+      }
       void current.handle.beforeLeave().then((leave) => {
         if (!leave || viewer !== current) return;
         closeViewer();
@@ -179,7 +197,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     systemsView?.dispose();
     systemsView = null;
     buildView?.handle.dispose();
-    const handle = mountBuildChipView({ ticket, surface: 'panel', actions, onBack: closeBuild });
+    const handle = mountBuildChipView({ ticket, surface: 'panel', actions, onBack: closeBuild, leaveThrough: leaveSystem });
     buildView = { ticket, handle };
     list.el.hidden = true;
     app.append(handle.el);
@@ -190,7 +208,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
   const openBuild = (ticket: string): void => {
     if (buildView?.ticket === ticket) return;
     const current = viewer;
-    if (!current) return showBuild(ticket);
+    if (!current) return leaveSystem(() => showBuild(ticket));
     void current.handle.beforeLeave().then((leave) => {
       if (!leave || viewer !== current) return;
       closeViewer();
@@ -252,7 +270,7 @@ export const mountRail = (root: HTMLElement, rail: RailOptions): void => {
     if (!systemsView) showSystems();
     if (!systemsView) return;
     systemsView.el.hidden = true;
-    const handle = mountSystemPage({ id, surface: 'panel', actions, onBack: closeSystemPage, backTo: fromLibrary ? 'library' : undefined });
+    const handle = mountSystemPage({ id, surface: 'panel', actions, onBack: closeSystemPage, leaveThrough: leaveSystem, backTo: fromLibrary ? 'library' : undefined });
     noteSystemOpened(id);
     systemPage = { id, handle, fromLibrary };
     app.append(handle.el);

@@ -1,4 +1,4 @@
-/* The whiteboard's layers list: the panel beside the board (page) or the bottom sheet (rail, phone) and its rows.
+/* The whiteboard's layers list: the panel beside the board (page), in the drawer under it (rail) or in a bottom sheet (phone), and its rows.
    Host tokens (--oc-*) and the spacing scale (--dc-s1 to --dc-s6) only; no raw colour. */
 
 .dc-wl-dock {
@@ -24,6 +24,12 @@
 }
 .dc-sheet[data-variant='dock'] .dc-wl-body {
   flex: 1;
+}
+/* In the rail's drawer the drawer's height is the list's: a share of it would leave the rest empty. */
+.dc-sheet[data-docked] .dc-wl-body {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
 
 .dc-wl-list {

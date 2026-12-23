@@ -67,7 +67,8 @@ under the board is hidden until you press **Ask the agent** in the tool bar ([th
   the area's top right corner and is never dashed (only a page that is gone detaches it). An area with a corner past
   the board's edge is refused ("That area is off the edge of the board. Mark one nearer the items."), as is one too
   big ("That area is too big to comment on. Mark a smaller one."); an area is never moved to fit.
-- **Comments on the rail and the phone:** the drawer covers the board there. When a new comment's card opened it
+- **Comments and Versions on the rail** (computer or tablet) dock under the board at half height, with the board live above; drag the bar or press **Full height** for more. The minimap starts open from 400 px and as its button below that, 120 px wide when opened.
+- **Comments on the rail and the phone:** on a phone (and a drawer dragged to full height) the drawer covers the board. When a new comment's card opened it
   (the Comment tool, or Comment on an area), adding, **Cancel** or Esc closes it too, so the board and the new pin are
   back in one step; opened with **Comments**, it stays open. On a touch screen the empty list says "Pick Comment in
   the toolbar or under More tools, then tap an item, or tap two corners for an area."
@@ -119,7 +120,8 @@ row in full when the window has room for it, above or below the button; with les
 ### A short screen
 
 A window under 480 px tall that is wider than it is tall (a phone on its side, 844 x 390, 667 x 375, 932 x 430) gives
-the board the height instead of the chrome:
+the board the height instead of the chrome. This needs 560 px of width: a short rail on a computer keeps the usual
+floating tools, with the zoom above the tool bar.
 
 - The tool bar is a **docked strip** under the board, not a bar floating over it, with the zoom at its right end. Every
   tool is still there, in the strip or under **More tools** (which takes the room the window has and scrolls).

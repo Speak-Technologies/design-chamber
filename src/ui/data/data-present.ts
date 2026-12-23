@@ -16,6 +16,7 @@ import { PRESENT_WORDS, presentSlidesOf, reconcileSlide, type PresentSlide } fro
 import { stepCounter } from '../model/data-story-model.ts';
 import type { ScriptItem } from '../model/read-aloud-model.ts';
 import { createLaser } from '../present/laser.ts';
+import { currentDevice } from '../components/device.ts';
 import { createPresentBar } from '../present/present-bar.ts';
 import type { PartCardDeps } from './part-card.ts';
 import { createStepSlide, type StepSlide, type StepText } from './story-view.ts';
@@ -157,6 +158,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
   };
 
   // ---------------------------------------------------------------- the bar
+  const phone = currentDevice().form === 'phone';
   const bar = createPresentBar({
     surface: options.surface,
     words: PRESENT_WORDS,
@@ -172,7 +174,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
     onExit: () => exit(),
   });
 
-  const root = h('section', { class: 'dc-present dc-dpresent', 'data-surface': options.surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, stage, bar.el, live);
+  const root = h('section', { class: 'dc-present dc-dpresent', 'data-surface': options.surface, 'data-bar': 'shown', 'data-hides': phone ? null : 'true', 'aria-label': `Present: ${options.title()}`, tabindex: '-1' }, stage, bar.el, live);
 
   const paint = (): void => {
     if (disposed) return;
@@ -200,10 +202,10 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
   let hovered = false;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   const setHidden = (): void => {
-    root.dataset.bar = barHides({ surface: options.surface, idle, focusInside: bar.el.contains(document.activeElement), menuOpen: false, cardOpen: false, armed: false, hovered }) ? 'hidden' : 'shown';
+    root.dataset.bar = barHides({ phone, idle, focusInside: bar.el.contains(document.activeElement), menuOpen: false, cardOpen: false, armed: false, hovered }) ? 'hidden' : 'shown';
   };
   const scheduleHide = (): void => {
-    if (options.surface !== 'page') return;
+    if (phone) return;
     if (idleTimer !== null) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       idle = true;

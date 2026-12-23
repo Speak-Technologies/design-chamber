@@ -9,14 +9,16 @@ section below.
 Spec: `documentation/specs/phase-4-library-and-canvas-technical.md` AD-C1 to AD-C6, D.2 and §K.
 
 ## On the wall
-Arranging happens on the full-screen page, in Edit mode, on a canvas. The rail and a phone show the arrangement
-exactly as placed but never move anything (see the end of this section). Present, Play and an old version on show
-move nothing either.
+Arranging happens in Edit mode on a canvas, on the full-screen page and in the rail of a computer or tablet. A phone shows
+the arrangement exactly as placed and never moves anything (see the end of this section). Present, Play and an old version
+on show move nothing either.
 
 **Moving boards**
 - Drag a board by its picture or its label. It follows the pointer with no lag, across other boards' frames (they
   take no pointer input in Edit mode), and eases into place over 120 ms when dropped. The drop is saved as one
   change; the board stays selected.
+- If the rail is made wider or narrower while a board is held, the board stays under the pointer. A wall that was
+  fitted fits again when you let go.
 - A click that doesn't drag is still a comment, as before, and clears the selection.
 - A grouped row moves by its header.
 - Boards snap to an 8 px grid and to other boards' edges and centres (6 screen pixels from them); a guide line
@@ -31,7 +33,8 @@ move nothing either.
 - A finger moves only a board that is already selected, so a swipe on a touch screen still moves the wall.
 
 **The selection toolbar** floats just above the selection (below it when there's no room, beside it when the selection fills the view), never over it, and
-steps out of the way while boards move. It says how many boards are picked and offers:
+steps out of the way while boards move. On a narrow rail it scrolls sideways (a mouse wheel over it works too), and the
+edge with more past it fades and gets an arrow button. It says how many boards are picked and offers:
 - **Align**: left, centre or right edges, top, middle or bottom edges, and Spread out across or down (three or more);
 - **Group** / **Ungroup** (Ctrl+G or ⌘+G): grouped boards move together and their labels carry the group's tag;
 - **Lock** / **Unlock** (Ctrl+Shift+L or ⌘+Shift+L): a locked board shows a lock on its label and can't be dragged,
@@ -58,19 +61,21 @@ still places a pin. A board that is selected shows the open hand (it is the one 
 being moved shows the closed hand. A grouped row's header always shows the open hand. While a board is held it is drawn
 above the boards it passes over (and so is the whole selection), and goes back to its place in the stack when dropped.
 
-**First-run hint.** The first time a wall can be arranged, a small line floats near the bottom of the page: "Drag a board
+**First-run hint.** The first time a wall can be arranged, a small line floats near the bottom of the page (in the rail it
+has its own line under the wall, so it covers nothing): "Drag a board
 to move it. Tidy up puts them back." with a **×** to dismiss it. It waits about a second for the wall to be calm, shows
 once per person (`arrange-hint` in OpenChamber's storage, written when it first shows), goes by itself after 14 seconds,
-and goes the moment you pick up or select a board, open a comment or edit a note. It never shows in the rail, on a phone
-or in Play mode, takes no clicks outside its ×, and never moves the wall.
+and goes the moment you pick up or select a board, open a comment or edit a note. It never shows on a phone or in Play
+mode, takes no clicks outside its ×, and never moves the boards.
 
 **A long note.** Text that runs past the end of a note or sticky is cut at the card's edge with a fade and an
 ellipsis (…) at the bottom right. Hover the card to read all of it in the tooltip, or open it to edit.
 
 **The minimap** sits at the bottom right of the wall: a block for every board and note, and a frame for what is on
 screen. Press anywhere on it to centre the wall there, or drag the frame to pan. **Hide** (the ×) leaves a small
-**Map** button; the choice is kept per surface (`minimap:page`, `minimap:panel`). It shows on the page always, and
-in the rail only when it is 400 px or wider. An empty wall has none; it shows **+ Screen** as before.
+**Map** button; the choice is kept per surface (`minimap:page`, `minimap:panel`). It is there at every width; on a wall
+narrower than 400 px it starts as the **Map** button. A phone has it from 400 px only. An empty wall has none; it shows
+**+ Screen** as before.
 
 **When saving goes wrong**
 - A save that fails puts the boards back where they were and says "Couldn't save the arrangement" with the reason.
@@ -82,9 +87,10 @@ in the rail only when it is 400 px or wider. An empty wall has none; it shows **
   that button replaces the file; until then the wall shows the agent's layout and nothing is written.
 - Past 3,000 boards, the service's sentence: "A canvas holds up to 3,000 boards."
 
-**The rail and a phone** show the arrangement as placed (the rail drops its compact two-column layout once anything is
-arranged; with nothing arranged it is exactly as before). A drag there moves the wall, never a board: no selection,
-no toolbar, no Tidy up, nothing saved.
+**The rail** of a computer or tablet arranges as the page does, with the page's own layout: drag, selection, the toolbar,
+Tidy up and Undo, dragging a screen's label to reorder the list, and up to 12 live screens. Width and resize handles
+come off a board drawn narrower than 60 px on screen, in the rail and on the page. **A phone** shows the arrangement as placed (direction rows and rows wrap at two per line until anything is arranged). A drag there moves
+the wall, never a board: no selection, no toolbar, no Tidy up, nothing saved.
 
 **Keys at a glance** (Edit mode on the page; none of them clash with Present's): arrows and Shift+arrows nudge,
 Ctrl/⌘+A selects all, Ctrl/⌘+G groups or ungroups, Ctrl/⌘+Shift+L locks or unlocks, Escape clears the selection,
@@ -100,11 +106,11 @@ New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 
 ## Notes, stickies, sections and arrows
 These are drawn on the wall as part of it (they are never design frames and never run anything; link cards, below,
-are the exception). On the full-screen page,
-in Edit mode, on a canvas, they can be added and changed. The rail and a phone show them exactly as placed and change
-nothing: no Add button, no keys, no editor (the same rule as arranging boards).
+are the exception). In Edit mode on a
+canvas, on the full-screen page and in the rail of a computer or tablet, they can be added and changed. A phone shows them
+exactly as placed and changes nothing: no Add button, no keys, no editor (the same rule as arranging boards).
 
-**Adding.** The **Add** button next to Tidy up opens a menu: note, sticky, section, arrow (and a link card, below).
+**Adding.** The **Add** button (next to Tidy up on the page, an icon in the rail's tools row) opens a menu: note, sticky, section, arrow (and a link card, below).
 The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
 **S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
 note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
@@ -175,8 +181,8 @@ in view, and only a few at a time (a quarter of the board budget, at least one);
 picture. A canvas always shows its picture, so a card never draws a wall inside a wall: two designs that link to each
 other stop after one level. In Edit mode a press selects the card; in Play mode the page inside can be used.
 
-**Opening.** **Open** on the title bar or the toolbar, a double-click, or Enter on the card. The rail and a phone show
-cards and open them, and change nothing. Back from the design goes to the designs list.
+**Opening.** **Open** on the title bar or the toolbar, a double-click, or Enter on the card. A phone shows cards and
+opens them, and changes nothing. Back from the design goes to the designs list.
 
 **Changing.** A card is changed like a note: drag to move, drag a corner to resize, the arrow keys, Lock, Delete or
 **Remove card**, arrows to and from it, sections, **Undo**.
@@ -291,7 +297,7 @@ changed since the wall drew them ("The design's sizes changed while you were wor
   selection toolbar has **Size** for one selected board). Entries: Add size…, Change size…, Save as a size… (responsive
   only), Rename size…, Remove size, Set as thumbnail. A refusal is said where the user is looking: under the field of
   the dialog (which keeps what was typed) or in a notice. The service's sentences are shown as written.
-- The rail and a phone use a full sheet for the pickers; the page uses a dialog. A phone and the rail have no width
+- The rail and a phone use a full sheet for the pickers; the page uses a dialog. A phone has no width
   handle: they can still add, change, rename and remove sizes.
 - **Width handle** on a responsive board: a slider (`role="slider"`, 320 to 1,920) with a live "1,148 wide" readout,
   the same 12 px snap as the service. The width leaves as a `layout` edit (reason `resize`) so it is one Undo step

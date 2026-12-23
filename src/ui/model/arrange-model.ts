@@ -59,12 +59,12 @@ export const boardCount = (count: number): string => `${count} ${count === 1 ? '
 // ---- where arranging is on ----
 
 /**
- * What the wall offers on this surface (AD-C5): `edit` on the full-screen page of a canvas, on a
- * computer or a tablet; `display` (the arrangement shown, nothing moves) on the rail (D-C4), on a phone
+ * What the wall offers (AD-C5, rail parity row 4): `edit` on a canvas on a computer or a tablet, in the
+ * rail and on the full-screen page alike; `display` (the arrangement shown, nothing moves) on a phone
  * (D-C5), on a page design and on the Present stage.
  */
-export const arrangeSurface = (input: { compact: boolean; phone: boolean; kind: 'page' | 'canvas'; present: boolean }): 'edit' | 'display' =>
-  !input.compact && !input.phone && input.kind === 'canvas' && !input.present ? 'edit' : 'display';
+export const arrangeSurface = (input: { phone: boolean; kind: 'page' | 'canvas'; present: boolean }): 'edit' | 'display' =>
+  !input.phone && input.kind === 'canvas' && !input.present ? 'edit' : 'display';
 
 /** Why moving is off right now on an editing surface, or null when it is on. An old version first. */
 export const moveOffReason = (input: { viewing: boolean; mode: 'edit' | 'play' | 'present' }): string | null => {

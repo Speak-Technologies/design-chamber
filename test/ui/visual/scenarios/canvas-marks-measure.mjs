@@ -3,9 +3,9 @@
 const EXTRA = [{ code: 'ref-missing', file: 'screens/home.html', screen: 'home', viewport: null, detail: 'assets/steam.png', selector: 'h1' }];
 
 export const run = async ({ openPage, check, checkSoon, listReady, wallReady, thumbsReady }) => {
-  for (const [surface, width, theme] of [['page', 1400, 'dark'], ['page', 1400, 'light'], ['panel', 480, 'light']].filter((one) => !process.env.DC_MARKS_ONLY || new RegExp(process.env.DC_MARKS_ONLY).test(one.join('-')))) {
+  for (const [surface, width, theme, drawer] of [['page', 1400, 'dark'], ['page', 1400, 'light'], ['panel', 480, 'light'], ['panel', 480, 'light', 'layers']].filter((one) => !process.env.DC_MARKS_ONLY || new RegExp(process.env.DC_MARKS_ONLY).test(one.join('-')))) {
     const rail = surface === 'panel';
-    const tag = `marks-measure-${surface}-${width}-${theme}`;
+    const tag = `marks-measure-${surface}-${width}-${theme}${drawer ? `-${drawer}` : ''}`;
     const p = await openPage({ width, height: rail ? 780 : 900, surface, theme, label: tag });
     console.log(tag);
     await listReady(p);
@@ -16,6 +16,16 @@ export const run = async ({ openPage, check, checkSoon, listReady, wallReady, th
     await p.host(`window.frames[0].__dcFake.checks.setExtra('coffee-subscription', ${JSON.stringify(EXTRA)})`);
     await p.waitFor(`return !!doc.querySelector('.dc-checkmark')`, 'markers');
     await p.settle(800);
+    // In the rail the same things work with a drawer docked under the wall.
+    if (drawer) {
+      await p.click('.dc-layers-button');
+      await p.settle(900);
+      check(await p.guest(`return doc.querySelector('.dc-design-main').dataset.drawer === 'part'`), `${tag}: the Layers drawer opens under the wall`);
+    }
+    /** Markers that show over the drawer: none, they belong to the wall above it. */
+    const overDrawer = () =>
+      p.guest(`const dock = doc.querySelector('.dc-design-main > .dc-dock'); if (!dock) return 0; const d = dock.getBoundingClientRect();
+        return [...doc.querySelectorAll('.dc-checkmark')].filter((el) => { const r = el.getBoundingClientRect(); if (!r.width || r.bottom <= d.top + 1) return false; const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && el.contains(hit); }).length;`);
     const overlaps = () =>
       p.guest(`const a = doc.querySelector('.dc-ask-launch')?.getBoundingClientRect(); if (!a) return 'no launcher';
         return [...doc.querySelectorAll('.dc-checkmark')].filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.left < a.right && a.left < r.right && r.top < a.bottom && a.top < r.bottom; }).length;`);
@@ -28,6 +38,7 @@ export const run = async ({ openPage, check, checkSoon, listReady, wallReady, th
       await p.settle(300);
     }
     check((await overlaps()) === 0, `${tag}: no marker under the Ask button zoomed in (${await overlaps()})`);
+    if (drawer) check((await overDrawer()) === 0, `${tag}: no marker shows over the drawer (${await overDrawer()})`);
     await p.click(`.dc-checkmark[aria-label*="links to a file"]`);
     await p.waitFor(`return !!doc.querySelector('.dc-checkcard')`, 'the card');
     await p.settle(1500);

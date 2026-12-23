@@ -403,14 +403,24 @@ export const run = async (helpers) => {
     await p.settle(900);
     const { fake, count, visible } = tools(p);
     check((await count('.dc-note')) >= 4, `${tag}: the notes show (${await count('.dc-note')})`);
-    check((await count('.dc-note[data-interactive="true"]')) === 0, `${tag}: none of them can be changed here`);
-    check(!(await visible('.dc-notes-add')), `${tag}: there is no Add button`);
-    await p.key('n', { focus: '.dc-wall' });
-    await p.settle(200);
-    check((await count('.dc-note[data-draft]')) === 0 && (await fake('sent()')) === 0, `${tag}: N does nothing`);
-    await p.guest(`const n = doc.querySelector('.dc-note[data-source="user"]'); n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true`);
-    await p.settle(200);
-    check((await count('.dc-note-edit')) === 0, `${tag}: a double-click does not open an editor`);
+    check((await visible('.dc-notes-add')) === (kind !== 'phone'), `${tag}: ${kind === 'phone' ? 'there is no Add button' : 'the rail has the Add button'}`);
+    if (kind === 'phone') {
+      check((await count('.dc-note[data-interactive="true"]')) === 0, `${tag}: none of them can be changed here`);
+      await p.key('n', { focus: '.dc-wall' });
+      await p.settle(200);
+      check((await count('.dc-note[data-draft]')) === 0 && (await fake('sent()')) === 0, `${tag}: N does nothing`);
+      await p.guest(`const n = doc.querySelector('.dc-note[data-source="user"]'); n.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true`);
+      await p.settle(200);
+      check((await count('.dc-note-edit')) === 0, `${tag}: a double-click does not open an editor`);
+    } else {
+      // The rail writes notes as the page does.
+      check((await count('.dc-note[data-interactive="true"]')) > 0, `${tag}: they can be changed here`);
+      await p.key('n', { focus: '.dc-wall' });
+      await checkSoon(() => visible('.dc-note[data-draft="true"] textarea'), `${tag}: N opens a note to write in`);
+      await p.shot(`${tag}-writing`);
+      await p.key('Escape', { code: 'Escape' });
+      await checkSoon(async () => (await count('.dc-note-edit')) === 0, `${tag}: Escape puts it away`);
+    }
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' }).catch(() => undefined);
     await p.settle(500);
     // A note whose text runs past its card says so: the ellipsis mark, and the whole text as its tooltip

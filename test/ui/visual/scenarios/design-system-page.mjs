@@ -10,6 +10,13 @@ const text = (p, selector) => p.guest(`return (doc.querySelector(${JSON.stringif
 const noOverflow = (p) => p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth');
 const pageLog = async (p) => JSON.parse(await p.host(`JSON.stringify(${FAKE}.systems.pageLog())`));
 const surfaceName = (surface) => (surface === 'panel' ? 'rail' : 'page');
+/** The rail of a computer docks a section under the board, over the list: close it to get the list back. */
+const shut = async (p) => {
+  if (!(await p.guest('return !!doc.querySelector(".dc-syspg .dc-dock:not([hidden])")'))) return;
+  await p.click('.dc-syspg .dc-dock .dc-sheet-head .dc-iconbtn');
+  await p.settle(500);
+};
+
 const ROW = (section) => `.dc-syspg-row[data-focus-key="row:${section}"]`;
 
 const openList = async (p, surface) => {
@@ -108,6 +115,7 @@ const pageFlow = async (h, surface, width, theme) => {
 
   // ---- a section the system doesn't cover
   await p.host(`${FAKE}.systems.setCoverage('tidepool', ['foundations', 'components'])`);
+  await shut(p);
   await p.click(ROW('overview'));
   await p.settle(200);
   await p.host('window.frames[0].dispatchEvent(new Event("focus"))');

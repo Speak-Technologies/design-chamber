@@ -112,9 +112,9 @@ strip and the rail's select), `src/ui/wall/feature-walls.ts` (turns what the use
   under the tabs, so a finger (no tooltip) sees it. The "+ Screen" board stays where it was but is off, and says why on
   itself: "This wall has 40 screens, the most it holds. Add a wall or move screens." or, at 120 on the canvas, "This canvas
   has 120 screens, the most it holds. Move some to the trash to add more." (`ghostFull` in `screens-model.ts`). It is
-  repainted when screens are added on another wall too, which places no board anew. Fit on a very large wall stops at
-  5 %: that is the lowest zoom there is (`CAMERA_SCALE_MIN`), so the middle of the wall shows rather than all of it. When Fit
-  stops there, or a zoom out reaches it, a quiet line over the top of the wall says "This is as far out as the wall goes"
+  repainted when screens are added on another wall too, which places no board anew. Zooming out stops at
+  5 % (`CAMERA_SCALE_MIN`). Fit, and the framing when a canvas opens, go below that (down to 1 %) so a very large wall, or a
+  narrow rail, still shows all of it. When a zoom out reaches 5 %, or Fit cannot show everything even at 1 %, a quiet line over the top of the wall says "This is as far out as the wall goes"
   for about two seconds (a polite status for screen readers; no easing under reduced motion). Panning or zooming on at the
   floor doesn't show it again; the next Fit does (`floorHintFor` in `wall-model.ts`, `floor-hint.ts`).
 - **Move to wall from a board.** A board's ⋯ menu has **Move to wall…** (before Move to trash) once the canvas has two

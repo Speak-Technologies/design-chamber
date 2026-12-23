@@ -127,7 +127,7 @@ test('the reset target is the rail as it looked before Filters existed', () => {
   assert.deepEqual(RAIL_FILTER_DEFAULTS, { type: 'all', system: { kind: 'all' }, sort: 'updated', view: 'list' });
 });
 
-test('the system filter works on the rail: designs only, no system rows, counts of designs', () => {
+test('the system filter works on a phone: designs only, no system rows, counts of designs', () => {
   const designs = [
     design({ slug: 'a', ...withSystem('tidepool') }),
     design({ slug: 'b', ...withSystem('harbor') }),
@@ -136,7 +136,7 @@ test('the system filter works on the rail: designs only, no system rows, counts 
   ];
   const summaries = [{ id: 'tidepool', name: 'Tidepool', created: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z' }] as unknown as SystemSummary[];
   const run = (system: SystemFilter) =>
-    libraryItems({ designs, systems: summaries, scope: ALL_SCOPE, folders: [], designsRoot: '', filters: { query: '', tab: 'all', system }, sort: 'title', surface: 'rail' });
+    libraryItems({ designs, systems: summaries, scope: ALL_SCOPE, folders: [], designsRoot: '', filters: { query: '', tab: 'all', system }, sort: 'title', surface: 'phone' });
   const slugs = (system: SystemFilter): string[] => run(system).items.flatMap((item) => (item.kind === 'design' ? [item.design.slug] : []));
 
   assert.deepEqual(slugs(ALL_SYSTEMS), ['a', 'b', 'c', 'd']);
@@ -242,7 +242,7 @@ test('KI-31: only a ready list can say a remembered system is gone; a failed ref
   assert.equal(systemsForFilter({ status: 'loading', systems: list }).canResolve, false);
 });
 
-test('the rail has no Systems tab: its stored tab reads All, Canvases or Pages, anything else All', () => {
-  for (const tab of ['all', 'canvas', 'page'] as const) assert.equal(railTabFromStored(tab), tab);
-  for (const junk of ['system', 'bogus', undefined, null, 3]) assert.equal(railTabFromStored(junk), 'all');
+test('the rail’s stored tab reads All, Canvases, Pages or Design systems, anything else All', () => {
+  for (const tab of ['all', 'canvas', 'page', 'system'] as const) assert.equal(railTabFromStored(tab), tab);
+  for (const junk of ['bogus', undefined, null, 3]) assert.equal(railTabFromStored(junk), 'all');
 });

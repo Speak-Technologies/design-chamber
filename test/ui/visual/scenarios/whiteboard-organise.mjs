@@ -4,7 +4,7 @@
 //   arrange   five notes selected: Arrange in the toolbar, Align left, one undo step puts them all back; Alt+A, Alt+W,
 //             Alt+H keys; Distribute needs three; Tidy up makes a grid in one step; a locked note disables the menu with
 //             a sentence; one item has no Arrange
-//   minimap   on by default on the page and off on the rail; the button turns it on; a click moves the view, a drag
+//   minimap   on by default on the page and from 400 px on the rail (a button below); a click moves the view, a drag
 //             follows the pointer, arrows move it, Ctrl+Shift+M toggles; none on the phone
 //   forced    forced colours keep the map's border and the view frame
 //   perf      the 3,000-item board with the minimap on at CPU x4: p95 frame interval while panning
@@ -219,7 +219,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       console.log(tag);
       const p = await open('panel', w, 760, 'dark', tag);
       await openBoard(p, 'align-board');
-      check((await minimap(p)) === null, `${tag}: the minimap is off on the rail`);
+      if (w >= 400) await p.click('.dc-wb-minimap-toggle');
+      await checkSoon(async () => (await minimap(p)) === null, `${tag}: ${w >= 400 ? 'the button turns it off' : 'it starts as the button'}`);
       await p.shot(`${tag}-01-off`);
       await p.click('.dc-wb-minimap-toggle');
       await checkSoon(async () => (await minimap(p)) !== null, `${tag}: the button turns it on`);

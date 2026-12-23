@@ -43,8 +43,11 @@ export const FIT_MIN_WIDTH = 240;
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
+/** Fit may go below the zoom floor (`CAMERA_SCALE_MIN`), so a tall canvas in a narrow rail is still shown whole. */
+export const CAMERA_FIT_SCALE_MIN = 0.01;
+
 export const clampScale = (scale: number): number =>
-  Number.isFinite(scale) ? clamp(scale, CAMERA_SCALE_MIN, CAMERA_SCALE_MAX) : DEFAULT_CAMERA.scale;
+  Number.isFinite(scale) ? clamp(scale, CAMERA_FIT_SCALE_MIN, CAMERA_SCALE_MAX) : DEFAULT_CAMERA.scale;
 
 export const clampCamera = (camera: Camera): Camera => ({
   x: Number.isFinite(camera.x) ? clamp(camera.x, -CAMERA_PAN_MAX, CAMERA_PAN_MAX) : 0,
@@ -62,9 +65,9 @@ export const screenToWorld = (camera: Camera, point: Point): Point => ({
   y: (point.y - camera.y) / camera.scale,
 });
 
-/** Zoom to `scale` (clamped) keeping the world point under the screen `point` fixed. */
+/** Zoom to `scale` (clamped) keeping the world point under the screen `point` fixed. Zooming stops at the floor, or where a Fit below it left the wall. */
 export const zoomAt = (camera: Camera, scale: number, point: Point): Camera => {
-  const next = clampScale(scale);
+  const next = Math.max(Math.min(CAMERA_SCALE_MIN, camera.scale), clampScale(scale));
   const world = screenToWorld(camera, point);
   return clampCamera({ x: point.x - world.x * next, y: point.y - world.y * next, scale: next });
 };
