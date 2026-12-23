@@ -137,6 +137,9 @@ While a turn runs, a hand edit the user makes wins over the agent's saves. After
 back: the agent's later write wins, with **Use mine** as in Phase 4. Only this turn's edits are held, because the
 agent cannot have known about them.
 
+Two plain limits. Only edits made while the agent is working are protected. And an edit to a card or a row is often not
+put back: it is listed in Kept, with a copy in Versions.
+
 - **Boards and a canvas's `drawings.json`.** What is held is what the user wants of each thing: the last value of
   each key they set, where they put it, the cells they wrote, what they removed. The agent's new items stay. A save
   made from an older copy still gets the user's values wherever they have a place. A change that no longer has a

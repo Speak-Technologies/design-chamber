@@ -2611,3 +2611,13 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** nothing is lost, and the version itself is right
 **Fix prompt:**
 > In Design Chamber's `src/service/guard/guard.ts` `keepLastSave`, when there is nothing to write and the file on disk is the user's last save (`read.was === last.sha`), return without a version and leave `state.saves` as it is, so a later save of the agent's still finds it. Failing test first in `test/service/guard/guard-words.test.ts`: the user changes a table cell, the agent saves the table with a column of its own, the user edits a note, the turn ends, and the newest version's reason is `turn`. The other tests in that file must stay green. Run all four gates.
+
+### KI-600: A replaced product can get the old one's edit
+🟣 Minor · found 2026-12-23 (canvas and data page guard review) · `src/shared/watch/place-splice.ts` (`isOwnRow`) · owner: backend-developer
+**What:** `isOwnRow` accepts a section recognised only by its class (a class or id none beside it has) without checking its heading or first text.
+**Who:** end user who changed something while the agent worked · **Seen:** visible
+**Happens:** they change a price in a section such as `<section class="featured">`, and the agent then puts another product in that same section · edge case · **Effect:** the new product gets the old one's price
+**Why not fixed now:** passed review as minor
+**Fix prompt:**
+> In Design Chamber's `src/shared/watch/place-splice.ts`, in `isOwnRow`, where a level is taken by its class or id name alone (`was.slot`), also check the section's heading or first text (`was.label`) is still there, allowing for one the user changed. Write the failing test first in `test/service/guard/text-cards.test.ts`: the user changes a price in a section with its own class, the agent replaces the product in it and keeps the class, the edit is listed as lost and the agent's file is left as it is. Run the guard history tests and the four gates.
+
