@@ -123,16 +123,17 @@ test('example strips claim the 24-strip cap before the Motion section demo chips
   const browserPath = chromeOrSkip(t);
   if (browserPath === null) return;
   const tmp = await useTmpRoot(t);
-  // This is about the cap, not the clock: a slow machine (the macOS runner) ran out of the default board time at 22 strips.
   // Thirty time tokens draw thirty demo chips, above the components on the board.
   const tokens = `:root {\n  --brand: #1a73e8;\n${Array.from({ length: 30 }, (_, i) => `  --duration-${i + 1}: ${100 + i * 10}ms;`).join('\n')}\n}\n`;
   for (const [rel, body] of Object.entries({ ...files, 'tokens.css': tokens })) await tmp.write(`_systems/acme/${rel}`, body);
+  // This is about the cap, not the clock: the macOS CI runner ran out of the default board time at 22 strips.
+  const budgets = process.platform === 'darwin' ? { budgets: { boardMs: 120_000, runMs: 150_000 } } : {};
   const store = cliSystemStore(tmp.root, { version: 1 });
   try {
     const result = await runSystemCheck(store, 'acme', {
       now: new Date(),
       tool: 'cli',
-      render: { browserPath, probeSource: await probeSource(), platform: process.platform, isRoot: process.getuid?.() === 0, scheme: 'light', budgets: { boardMs: 120_000, runMs: 150_000 } },
+      render: { browserPath, probeSource: await probeSource(), platform: process.platform, isRoot: process.getuid?.() === 0, scheme: 'light', ...budgets },
     });
     const render = result.report.render;
     assert.ok(render !== null);

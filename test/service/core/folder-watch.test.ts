@@ -84,8 +84,9 @@ describe('watchFolders', () => {
     watcher.on('error', (error: NodeJS.ErrnoException) => void errors.push(error.code ?? ''));
     t.after(() => watcher.close());
     await sleep(150);
-    // macOS can still report the creation of art/ after the watch starts, so its watch is tried (and fails) once more.
-    assert.ok(errors.length > 0 && errors.every((code) => code === 'ENOSPC'), JSON.stringify(errors));
+    // macOS can still report the creation of art/ after the watch starts, so there its watch may be tried (and fail) once more.
+    if (process.platform === 'darwin') assert.ok(errors.length > 0 && errors.every((code) => code === 'ENOSPC'), JSON.stringify(errors));
+    else assert.deepEqual(errors, ['ENOSPC']);
 
     assert.throws(() => watchFolders(tmp.at('missing'), { persistent: false }, () => undefined), (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
   });

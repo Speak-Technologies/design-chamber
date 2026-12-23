@@ -254,9 +254,14 @@ test('macOS: a save after the watch began is told, also one that leaves the size
   const rig = await setup(t, undefined, true);
   const file = rig.tmp.at('art/index.html');
   const was = await stat(file);
+  /** At or after the end of the millisecond the watch began in. */
+  const live = Date.now() + 1;
   let mark = seqOf(rig);
   await writeFile(file, '<h1>two</h1>');
-  await utimes(file, was.atime, was.mtime);
+  // Linux stamps change times from a clock that runs a few ms behind Date.now(), so a write right after the start can
+  // read as one from before it. Setting the time back moves the change time: again until it is past the start.
+  do await utimes(file, was.atime, was.mtime);
+  while ((await stat(file)).ctimeMs < live);
   assert.equal((await stat(file)).mtimeMs, was.mtimeMs, 'size and time are as the baseline has them');
   rig.fire('art/index.html');
   assert.deepEqual((await rig.settle(mark)).map((event) => event.files), [['index.html']]);
