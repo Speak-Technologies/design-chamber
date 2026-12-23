@@ -217,6 +217,10 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
         await write(p, ['thanks']);
         await sleep(600);
         check((await heldIds(p)).length === 0, `${tag}: a save during ${name} holds nothing`);
+        // It wasn't played, and it is still in what this turn added: two screens, each at two sizes, as Edit counts them.
+        await activity(p, 'idle');
+        await p.waitFor('return !!doc.querySelector(".dc-watch [data-watch-control=again]:not([hidden])")', 'the finished bar', 8000);
+        check(/\b4 items added/.test(await barText(p)), `${tag}: the total has both screens (${await barText(p)})`);
         check(await press('Edit'), `${tag}: back to Edit`);
         await sleep(300);
       }

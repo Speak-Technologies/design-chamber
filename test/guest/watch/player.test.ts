@@ -60,6 +60,18 @@ const rig = (options: Partial<WatchPlayerOptions> = {}) => {
 };
 
 describe('playing a save', () => {
+  test('a save that is not played, as in Play mode, is still in the turn’s total and holds nothing', () => {
+    const r = rig();
+    r.player.turn('started');
+    // Nothing of this turn has been watched: there is no bar to keep a total for.
+    r.player.count(save(2));
+    assert.equal(r.player.state().added, 0);
+    r.player.add(save(1));
+    r.player.skip();
+    r.player.count(save(2));
+    assert.deepEqual([r.player.state().added, r.held(), r.player.state().phase], [3, [], 'idle']);
+  });
+
   test('everything is held at once, then each step shows after the pointer has travelled, in order, and nothing is left', () => {
     const r = rig();
     const steps = save(3);

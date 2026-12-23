@@ -316,3 +316,11 @@ test('a data page’s rendering line counts pictures, not artboards (round 4 P3)
   assert.equal(renderLineOf(response({ state: 'fresh', artboards: 4 }), NOW, 'en').text, 'Rendered 4 artboards 4 min. ago.', 'designs keep artboards');
   assert.equal(panelOf(response({ state: 'fresh', artboards: 2 }), null, false, NOW, 'en', 'picture').renderLine?.text, 'Rendered 2 pictures 4 min. ago.');
 });
+
+test('while a data refresh runs the panel offers no ask: the rows it is about are on their way', () => {
+  const answer = response({ state: 'none', static: [NOTE], counted: [NOTE] });
+  assert.equal(panelOf(answer, null, false, NOW, 'en').ask.hidden, false);
+  const held = panelOf(answer, null, false, NOW, 'en', 'artboard', null, true);
+  assert.equal(held.ask.hidden, true);
+  assert.notEqual(held.primary, 'ask');
+});

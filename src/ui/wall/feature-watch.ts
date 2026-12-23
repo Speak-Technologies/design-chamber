@@ -216,6 +216,8 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
   };
 
   /** Whether a save made now is the agent at work, and may be played. */
+  /** A save that comes well after the chat went idle isn't the agent's work. */
+  const late = (track: BuildTrack): boolean => linked(track) && track.activity === 'idle' && (track.idleAt === null || Date.now() - track.idleAt > LAST_SAVE_MS);
   const plays = (): boolean => {
     const track = watcher.get();
     if (!linked(track)) {
@@ -223,7 +225,7 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
       setTurn('started');
       clearTimeout(quiet);
       quiet = setTimeout(() => setTurn('ended'), GUARD_QUIET_TURN_MS);
-    } else if (track.activity === 'idle' && (track.idleAt === null || Date.now() - track.idleAt > LAST_SAVE_MS)) return false;
+    } else if (late(track)) return false;
     return watchPrefs().get().on && !doc.hidden && Date.now() >= hiddenUntil && playable() && !inRestoreQuiet(track, Date.now());
   };
 
@@ -261,7 +263,12 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
       .filter((step) => agentMade(step, after))
       .map((step) => ({ ...step, hold: step.hold.filter((key) => !mine.has(key)) }));
     writing();
-    if (steps.length === 0 || !plays()) return;
+    if (steps.length === 0) return;
+    if (!plays()) {
+      // In Play or Present nothing is held or played, but what arrives is still part of the turn's total.
+      if (!playable() && !late(watcher.get())) player.count(steps);
+      return;
+    }
     if (firstSave) follow = !moved && before.design.screens.every((screen) => before.files.screens[screen.id]?.exists !== true);
     firstSave = false;
     measure();

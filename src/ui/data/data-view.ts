@@ -636,6 +636,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   };
 
   const draw = (): void => {
+    checks.holdAsk(page?.datasets.some((one) => one.status === 'refreshing') === true);
     drawView();
     syncView();
     watch?.paint();

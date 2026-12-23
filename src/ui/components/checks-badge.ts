@@ -42,6 +42,8 @@ export type ChecksBadgeHandle = {
   el: HTMLElement;
   /** Hidden while an old version is on show: the checks describe the current files only. */
   setHidden: (hidden: boolean) => void;
+  /** A data page's refresh is running: no "Ask the agent to fix" until it ends. */
+  holdAsk: (held: boolean) => void;
   dispose: () => void;
 };
 
@@ -188,6 +190,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
 
       foot.hidden = view.phase !== 'ready';
       ask.set({ disabled: view.ask.disabled, title: view.ask.disabled ? 'Nothing to fix' : undefined });
+      ask.el.hidden = view.ask.hidden;
       run.el.hidden = !view.run.visible;
       run.set({ label: view.run.label, loading: view.run.busy });
       const wallName = actions.wallName();
@@ -195,7 +198,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
       setPrimary(ask.el, view.primary === 'ask');
       setPrimary(run.el, view.primary === 'run');
       // A button that switched itself off (the check is running) must not take the person's place with it.
-      if ((hadFocus === ask.el && ask.el.disabled) || (hadFocus === run.el && (run.el.disabled || run.el.hidden))) body.focus({ preventScroll: true });
+      if ((hadFocus === ask.el && (ask.el.disabled || ask.el.hidden)) || (hadFocus === run.el && (run.el.disabled || run.el.hidden))) body.focus({ preventScroll: true });
     },
     focusFirst: () => {
       const target = !ask.el.disabled ? ask.el : !run.el.hidden && !run.el.disabled ? run.el : null;
@@ -247,7 +250,8 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   let panel: PanelHandle | null = null;
   let closeSurface: ((restoreFocus?: boolean) => void) | null = null;
 
-  const view = (): PanelView => panelOf(response, error, busy(), Date.now(), host.snapshot()?.locale ?? 'en', options.renders, ranWall());
+  let held = false;
+  const view = (): PanelView => panelOf(response, error, busy(), Date.now(), host.snapshot()?.locale ?? 'en', options.renders, ranWall(), held);
 
   const paint = (): void => {
     const next = badgeOf(response, error, busy());
@@ -423,6 +427,11 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
     setHidden: (next) => {
       el.hidden = next;
       if (next) closeSurface?.(false);
+    },
+    holdAsk: (next) => {
+      if (held === next) return;
+      held = next;
+      paint();
     },
     dispose: () => {
       disposed = true;

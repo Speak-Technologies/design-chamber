@@ -60,6 +60,8 @@ export type WatchPlayerOptions = {
 export type WatchPlayer = {
   /** One save's steps, from a builder. An empty list is not a pass. */
   add(steps: readonly WatchStep[]): void;
+  /** A save that isn't played (the view is in Play or Present): what it adds is still in this turn's total. */
+  count(steps: readonly WatchStep[]): void;
   pause(): void;
   play(): void;
   speed(speed: 1 | 2): void;
@@ -317,13 +319,22 @@ export const createWatchPlayer = (options: WatchPlayerOptions): WatchPlayer => {
     held = new Set([...held, ...steps.flatMap((step) => step.hold)]);
   };
 
+  const additionsIn = (all: readonly WatchStep[]): number => all.reduce((sum, step) => sum + (step.kind === 'add' ? step.words.count : 0), 0);
+
   return {
+    count: (all) =>
+      guarded(() => {
+        const more = pass === 0 ? 0 : additionsIn(all);
+        if (more === 0) return;
+        added += more;
+        changed();
+      }, undefined),
     add: (all) =>
       guarded(() => {
         if (all.length === 0) return;
         const steps = shareSteps(all, SAVE_STEPS_MAX, [(step) => step.kind]);
         pass += 1;
-        added += all.reduce((sum, step) => sum + (step.kind === 'add' ? step.words.count : 0), 0);
+        added += additionsIn(all);
         const additions = steps.filter((step) => step.kind === 'add' && step.hold.length > 0);
         if (additions.length > 0) history.push(additions);
         while (history.reduce((sum, one) => sum + one.length, 0) > WATCH_HISTORY_MAX) history.shift();
