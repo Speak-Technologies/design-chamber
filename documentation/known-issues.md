@@ -2575,3 +2575,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** no words are lost, and it needs a timer for the end of such a turn
 **Fix prompt:**
 > In Design Chamber's `src/service/guard/guard.ts`, when `check` finds that a turn with no session is over, list what is held for a file that does not open (`adapter.lose`) before `endTurn`, and make that check run once `GUARD_QUIET_TURN_MS` has passed with no save. Test it with the clock in `test/service/guard/guard.test.ts`. Run all four gates.
+
+### KI-599: After a change was lost on a board, the turn's version can be named "Before your edits"
+🟣 Minor · found 2026-12-23 (watch guard review) · `src/service/guard/guard.ts` (`keepLastSave`) · owner: backend-developer
+**What:** when a held change has no place in the agent's board, and the user then saves once more before the turn ends, the last check of the turn takes a `user-edit` version of the user's last save. That is the file as it is on disk, so the turn's own version has nothing new in it and is not made.
+**Who:** end user · **Seen:** in Versions the newest version says "Before your edits", and that turn has no "After agent turn"
+**Happens:** a turn with a lost table change where the user, not the agent, saved last · edge case · **Effect:** a wrong name only; the version holds the right board and can be restored
+**Why not fixed now:** nothing is lost, and the version itself is right
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts` `keepLastSave`, when there is nothing to write and the file on disk is the user's last save (`read.was === last.sha`), return without a version and leave `state.saves` as it is, so a later save of the agent's still finds it. Failing test first in `test/service/guard/guard-words.test.ts`: the user changes a table cell, the agent saves the table with a column of its own, the user edits a note, the turn ends, and the newest version's reason is `turn`. The other tests in that file must stay green. Run all four gates.
