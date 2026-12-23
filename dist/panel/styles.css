@@ -1078,6 +1078,9 @@ body {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* Never scrolls, not even to reveal a focused field: the camera alone moves the content, and a scrolled wall would put
+     every press a little off what is under the pointer. It matters now that the stage gets shorter as the ask box opens. */
+  overflow: clip;
   outline: none;
   touch-action: none;
   user-select: none;
@@ -1115,7 +1118,8 @@ body {
   cursor: crosshair;
 }
 
-.dc-wall-world {
+.dc-wall-world,
+.dc-pin-world {
   position: absolute;
   left: 0;
   top: 0;
@@ -1252,6 +1256,13 @@ body {
   overflow: hidden;
   pointer-events: none;
 }
+.dc-board-pins {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 .dc-hover,
 .dc-selected {
   position: absolute;
@@ -1343,8 +1354,8 @@ body {
   transform: translate(-50%, -50%);
   border-radius: 50%;
 }
-.dc-board-overlay[data-pins='hidden'] .dc-pin:not(.dc-temp-pin),
-.dc-board:not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
+[data-pins='hidden'] > .dc-pin:not(.dc-temp-pin),
+:is(.dc-board, .dc-board-pins):not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
   display: none;
 }
 .dc-temp-pin {
@@ -2117,7 +2128,7 @@ body {
 /* ===== end build strip ===== */
 
 /* ===== Phase 1: ask bar (feat/ask-bar-send-pin) ===== */
-/* The prompt docked under the design (seam S3). One box holds the chip, the text and Send. */
+/* The prompt docked under the design (seam S3), hidden until asked for. One box holds the chip, the text, Send and Close. */
 .dc-ask {
   padding: var(--dc-s3) var(--dc-s4);
   border-top: 1px solid var(--dc-hair);
@@ -2281,6 +2292,123 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+/* Close sits in the box's top corner; the chips and the text keep clear of it. */
+.dc-ask-box {
+  position: relative;
+}
+.dc-ask-box > .dc-ask-close {
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+}
+.dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra) {
+  margin-right: var(--dc-s6);
+}
+.dc-ask .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  width: auto;
+  margin-right: var(--dc-s6);
+}
+[data-dc-pointer='coarse'] .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra) {
+  margin-right: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-ask .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  min-height: var(--dc-touch);
+  margin-right: var(--dc-touch);
+}
+/* The small button that opens it, over the bottom right of the canvas: a line of no height holds it just above the box. */
+.dc-ask-corner {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  height: 0;
+}
+.dc-ask-corner[hidden] {
+  display: none;
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch {
+  position: absolute;
+  right: var(--dc-s3);
+  bottom: var(--dc-s3);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch[aria-expanded='true'] {
+  border-color: var(--oc-primary);
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch:focus-visible {
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-ask-corner > .oc-sdk-btn.dc-ask-launch {
+  min-height: var(--dc-touch);
+}
+/* The canvas's minimap shares that corner: it sits above the button. */
+.dc-design:has(.dc-ask-launch) .dc-minimap {
+  bottom: calc(var(--dc-s3) + var(--dc-s6) + var(--dc-s2));
+}
+[data-dc-pointer='coarse'] .dc-design:has(.dc-ask-launch) .dc-minimap {
+  bottom: calc(var(--dc-s3) + var(--dc-touch) + var(--dc-s2));
+}
+/* A short window (a phone on its side, a small tablet): with the box open the canvas is too low to hold the minimap,
+   which would cover the zoom controls above it. It steps aside until the box is shut. */
+@media (max-height: 620px) {
+  .dc-design:has(.dc-bottom-dock > .dc-ask:not([hidden])) .dc-minimap {
+    display: none;
+  }
+}
+/* An unsent message: a dot in the button's corner (its name says so too). */
+:is(.dc-wb-ask, .dc-syspg-askbtn)[data-draft] {
+  position: relative;
+}
+:is(.dc-ask-launch, .dc-wb-ask, .dc-syspg-askbtn)[data-draft]::after {
+  content: '';
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+  width: var(--dc-s2);
+  height: var(--dc-s2);
+  border-radius: 50%;
+  background: currentColor;
+}
+/* The small buttons' own padding would put the label under the dot. The tool bar's button has the room already. */
+.oc-sdk-btn:is(.dc-ask-launch, .dc-syspg-askbtn)[data-draft] {
+  padding-right: var(--dc-s4);
+}
+/* Short and touch screens (`data-compact`): one row. The chip and a refusal keep their own rows above it, and the
+   target line shows only when it has a reason to give, as in the rail. */
+.dc-ask[data-compact] {
+  padding: var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-msg) {
+  flex-basis: 100%;
+  margin-right: 0;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-right: 0;
+  order: 1;
+}
+.dc-ask[data-compact] .dc-ask-foot {
+  order: 2;
+}
+.dc-ask[data-compact] .dc-ask-target[data-reason='none'] {
+  display: none;
+}
+.dc-ask[data-compact] .dc-ask-foot:has(.dc-ask-target:not([data-reason='none'], [hidden])) {
+  flex-basis: 100%;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-close {
+  position: static;
+  order: 3;
 }
 /* ===== end ask bar ===== */
 
@@ -2826,7 +2954,7 @@ summary.dc-checks-group-title:focus-visible {
 .dc-wall[data-reordering='true'] .dc-label-text {
   cursor: grabbing;
 }
-.dc-board[data-dragging='true'],
+:is(.dc-board, .dc-board-pins)[data-dragging='true'],
 .dc-label[data-dragging='true'] {
   opacity: 0.45;
 }
@@ -8117,7 +8245,7 @@ button.dc-sp-value:focus-visible {
   cursor: none;
 }
 
-/* The rail and the phone: under the stage, never hiding; the name on its own muted line above the buttons. */
+/* The rail and the phone: the name on its own muted line above the buttons. A phone's bar never hides (rail.css fades the rest). */
 .dc-present[data-surface='rail'] .dc-present-foot {
   border-top: 1px solid var(--oc-border);
   background: var(--oc-elevated);
@@ -9181,6 +9309,201 @@ button.dc-sp-value:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--oc-primary) 60%, transparent);
   outline-offset: 1px;
 }
+/* ---- styles/canvas-checks.css ---- */
+/*
+ * Check findings as markers on the wall (documentation/specs/borrowed-features.md, item 5a). Host tokens only: an error is
+ * --oc-error and round, a warning --oc-warning and square cornered, each with its own mark, so colour is never the only sign.
+ * Markers take two classes to outrank `.dc-app button`. Positions are set with `transform`; nothing eases it (a marker stays with its element) and nothing lifts on hover.
+ */
+
+.dc-checkmarks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.dc-checkmarks[hidden] {
+  display: none;
+}
+
+.dc-checkmarks .dc-checkmark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--dc-s1);
+  border: 2px solid var(--oc-bg);
+  border-radius: var(--dc-s1);
+  background: var(--oc-error);
+  color: var(--oc-bg);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--oc-sdk-float);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dc-checkmarks .dc-checkmark[data-severity='warning'] {
+  background: var(--oc-warning);
+}
+
+.dc-checkmarks .dc-checkmark:hover {
+  outline: 2px solid var(--oc-fg);
+  outline-offset: 0;
+}
+
+.dc-checkmarks .dc-checkmark:focus-visible,
+.dc-checkmarks .dc-checkmark[aria-expanded='true'] {
+  outline: 2px solid var(--oc-fg);
+  outline-offset: 1px;
+}
+
+/* A finger gets 44 px, as the Checks badge does. Where two targets meet, the press goes to the nearer marker (feature-check-markers.ts). */
+[data-dc-pointer='coarse'] .dc-checkmarks .dc-checkmark::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  height: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  transform: translate(-50%, -50%);
+}
+
+.dc-checkmark-glyph {
+  display: inline-flex;
+}
+
+.dc-checkmark-arrow {
+  display: none;
+}
+
+/* An edge pin points at what it marks. */
+.dc-checkmarks .dc-checkmark[data-edge='true'] .dc-checkmark-arrow {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin: -4px 0 0 -3px;
+  border-block: 4px solid transparent;
+  border-inline-start: 6px solid var(--oc-fg);
+  transform: rotate(var(--dc-angle, 0rad)) translateX(13px);
+  pointer-events: none;
+}
+
+.dc-checkcard {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  width: min(280px, calc(100% - var(--dc-s4)));
+  max-height: calc(100% - var(--dc-s4));
+  padding: var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  pointer-events: auto;
+  cursor: auto;
+  text-align: start;
+}
+
+/* On the rail it docks in the half of the wall its marker is not in. */
+.dc-checkcard[data-docked='true'] {
+  width: calc(100% - var(--dc-s4));
+  max-height: calc(75% - var(--dc-s2));
+}
+
+/* The dialog takes focus so Escape and Tab work from it; the ring belongs to its buttons. */
+.dc-checkcard:focus {
+  outline: none;
+}
+
+.dc-checkcard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+
+.dc-checkcard-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.dc-checkcard-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.dc-checkcard-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s1);
+}
+
+.dc-checkcard-severity {
+  padding-inline-start: var(--dc-s2);
+  border-inline-start: 3px solid var(--oc-error);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+
+.dc-checkcard-item[data-severity='warning'] .dc-checkcard-severity {
+  border-inline-start-color: var(--oc-warning);
+}
+
+.dc-checkcard-message {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.dc-checkcard-dark {
+  display: -webkit-box;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A note's Use --token in the Checks list: as wide as its words. */
+.dc-checks-item > .oc-sdk-btn {
+  align-self: flex-start;
+}
+
+.dc-checkcard-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dc-checks-wall {
+  margin-block-end: var(--dc-s2);
+}
 /* ---- styles/canvas-find.css ---- */
 /* ===== Phase 4 C-6: Find and replace =====
    A card over the top of the wall (in the stage's overlay layer, the card look of the selection toolbar and the comment box). Host tokens
@@ -9481,6 +9804,13 @@ button.dc-sp-value:focus-visible {
   right: var(--dc-s2);
   bottom: var(--dc-s2);
   width: calc(100% - var(--dc-s2) * 2);
+}
+/* The ask box's button has that corner: the strip sits above it, so its Undo stays in reach. */
+.dc-design:has(.dc-ask-launch) .dc-notices.dc-find-toast {
+  bottom: calc(var(--dc-s3) + var(--dc-s6) + var(--dc-s2));
+}
+:where([data-dc-pointer='coarse']) .dc-design:has(.dc-ask-launch) .dc-notices.dc-find-toast {
+  bottom: calc(var(--dc-s3) + var(--dc-touch) + var(--dc-s2));
 }
 
 /* ---- A short window: a phone on its side (667 x 375 up to 932 x 430) or any window under 480 px high and wider than tall ----
@@ -10551,6 +10881,231 @@ button.dc-sp-value:focus-visible {
   .dc-link-arrow {
     fill: Highlight;
   }
+}
+/* ---- styles/canvas-measure.css ---- */
+/* Gaps inside a screen while Alt is held (wall/feature-measure.ts). Drawn in surface px, so lines and numbers keep one size
+   on screen at any zoom. Decorative and out of the pointer's way. */
+.dc-measure {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+.dc-measure[hidden] {
+  display: none;
+}
+/* The board's own screen: lines and outlines stop at its edge. */
+.dc-measure-clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+}
+.dc-measure-outline {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px dashed var(--oc-primary);
+}
+.dc-measure-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--oc-primary);
+}
+.dc-measure-line[data-axis='x'] {
+  height: 1px;
+}
+.dc-measure-line[data-axis='y'] {
+  width: 1px;
+}
+/* Beside its line, so a gap of a few pixels still shows. */
+.dc-measure-value {
+  position: absolute;
+  padding: 0 var(--dc-s1);
+  border-radius: 9999px;
+  background: var(--oc-primary);
+  color: var(--oc-primary-fg);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 2px));
+}
+.dc-measure-value[data-axis='y'] {
+  transform: translate(3px, -50%);
+}
+/* With a part selected these win: the gaps between boards stay out of the way while Alt is held. */
+[data-measure] .dc-arrange-layer .dc-guide[data-kind='distance'],
+[data-measure] .dc-arrange-layer .dc-distance {
+  display: none;
+}
+/* Cards, the toolbar and check markers step back while measuring: the part under the picked one is often right beneath them. */
+[data-measure] :is(.dc-pop, .dc-seltoolbar, .dc-checkcard, .dc-checkmarks) {
+  opacity: 0.12;
+}
+[data-measure] :is(.dc-pop, .dc-seltoolbar, .dc-checkcard, .dc-checkmarks),
+[data-measure] :is(.dc-pop, .dc-seltoolbar, .dc-checkcard, .dc-checkmarks) * {
+  /* The kit's own buttons set pointer-events, so this has to win outright. */
+  pointer-events: none !important;
+}
+/* ---- styles/canvas-tools.css ---- */
+/* The design canvas's bottom row and the drawings over its screens (documentation/features/canvas-drawing.md). The row's
+   looks are the whiteboard's (`whiteboard.css`); here is only where things sit on the wall. */
+
+/* The drawings: over the boards and the notes, under the pins, the labels and every bar. */
+.dc-draw-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* What is being typed or edited, with its bar and its handles, is over the pins and the check markers. */
+.dc-draw-layer:has(:is(.dc-wb-editor, .dc-wb-cell-input, .dc-wb-table-grips, .dc-wb-table-options):not([hidden])) {
+  z-index: 1;
+}
+/* In Play the design works like the real thing. An old version shows its own drawings. */
+.dc-draw-layer[data-off] {
+  visibility: hidden;
+}
+/* With a tool on, a press draws: nothing says it would comment on a part. */
+.dc-wall[data-drawing] .dc-hover:not([data-drop='true']) {
+  visibility: hidden;
+}
+/* It draws on a pin or a check marker too: with Select on they take their presses again. */
+.dc-wall[data-drawing='tool'] :is(.dc-pin, .dc-checkmarks .dc-checkmark) {
+  pointer-events: none;
+}
+
+.dc-tool-row > .dc-wb-bottom {
+  grid-row: 3;
+}
+/* While the drawings now are out of sight, nothing here changes them: a notice waits with its Undo until they are back. */
+.dc-tool-row[data-quiet] :is(.dc-wb-notices, .dc-wb-format, .dc-wb-tool, .dc-wb-toolbar > :not(.dc-wb-ask)) {
+  display: none;
+}
+
+/* What else sits at the bottom of the wall keeps clear of the row (`--dc-tool-row` is its height, with the gap under it). */
+.dc-design:has(.dc-tool-row)[data-surface='panel'] .dc-minimap,
+.dc-design:has(.dc-tool-row) .dc-notices.dc-find-toast {
+  bottom: calc(var(--dc-tool-row, 0px) + var(--dc-s2));
+}
+
+/* The tip in the middle keeps clear of the tools' options as well. */
+.dc-design:has(.dc-tool-row)[data-surface='page'] .dc-stage-overlay > .dc-arrange-hint:not(.dc-floor-hint) {
+  bottom: calc(var(--dc-tool-row-all, 0px) + var(--dc-s2));
+}
+
+/* In the rail the formatting row and the notices take the whole width: the minimap steps aside while one is up,
+   and while Find is. */
+.dc-design[data-surface='panel'] .dc-minimap {
+  transition: opacity 140ms ease, visibility 140ms;
+}
+.dc-design[data-surface='panel']:has(.dc-tool-row :is(.dc-wb-format:not([hidden]), .dc-wb-notice), .dc-find:not([hidden])) .dc-minimap {
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-design[data-surface='panel'] .dc-minimap {
+    transition: none;
+  }
+}
+
+/* The rail's Find card ends above the tools, over a docked drawer's wall as well (so it is not the short window's sheet, which
+   would lie over the drawer). It scrolls in what is left. */
+.dc-app .dc-design[data-docks] .dc-find {
+  position: absolute;
+  top: var(--dc-s2);
+  right: var(--dc-s2);
+  bottom: auto;
+  left: var(--dc-s2);
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  max-height: calc(100% - var(--dc-tool-row-all, 0px) - var(--dc-s2) * 2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dc-app .dc-design[data-docks] .dc-find > * {
+  flex: none;
+}
+/* A step to a drawing: the card leaves a band of the wall under it, where the drawing is shown. */
+.dc-app .dc-design[data-docks] .dc-find[data-yields] {
+  max-height: max(calc(var(--dc-s6) * 3), calc(100% - var(--dc-tool-row-all, 0px) - var(--dc-s6) * 4));
+}
+
+/* The tools take the whole width of the rail, so beside a docked drawer the Map button sits above them, not next to Ask. */
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer] .dc-minimap[data-hidden='true'] {
+  right: var(--dc-s3);
+  bottom: calc(var(--dc-tool-row, 0px) + var(--dc-s2));
+}
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: max(calc(var(--dc-tool-row, 0px) + var(--dc-s6) + var(--dc-s3)), calc(var(--dc-tool-row-all, 0px) + var(--dc-s2)));
+}
+/* "Show links" says what it found at the wall's top, above Map. */
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-links-status:not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-touch) + var(--dc-s6) * 2);
+}
+[data-dc-pointer='coarse'] .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: max(calc(var(--dc-tool-row, 0px) + var(--dc-touch) + var(--dc-s4)), calc(var(--dc-tool-row-all, 0px) + var(--dc-s2)));
+}
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-minimap[data-hidden='false']:not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 4 + var(--dc-s4));
+}
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 6);
+}
+[data-dc-pointer='coarse'] .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-minimap[data-hidden='false'], .dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 6);
+}
+/* A low wall (a short panel, or a drawer beside it) has room for one line of options over the tools: it scrolls sideways. */
+.dc-design[data-docks] .dc-tool-row {
+  container: dc-tool-row / size;
+}
+@container dc-tool-row (max-height: 13rem) {
+  .dc-tool-row .dc-wb-format {
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dc-tool-row .dc-wb-format > * {
+    flex: none;
+  }
+}
+/* Lower still, the options and the tools don't both fit: the tools stay. */
+@container dc-tool-row (max-height: 7.9rem) {
+  .dc-tool-row .dc-wb-format {
+    display: none;
+  }
+}
+/* While words are typed the field has a bar of its own. The Map button steps aside, and in a low rail (a tablet with its keyboard
+   up) so do the tools, the Wall row and the tips: the words get their room. */
+.dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) .dc-minimap {
+  opacity: 0;
+  visibility: hidden;
+}
+/* Beside a drawer the words and the bar over them have to fit. */
+.dc-app .dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-touch) * 3 + var(--dc-s3));
+}
+@container dc-tool-row (max-height: 16rem) {
+  .dc-tool-row[data-typing='true'] > .dc-wb-bottom {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .dc-app .dc-design[data-docks]:has(.dc-tool-row) .dc-bottom-dock > .dc-arrange-hint,
+  .dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) .dc-wall-bar,
+  .dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) > .dc-hint {
+    display: none;
+  }
+}
+/* Hidden, not taken out: its height is part of what the drawer's room is worked out from. */
+.dc-app .dc-design [data-tight] .dc-tool-row,
+.dc-app .dc-design [data-tight] .dc-tool-row * {
+  visibility: hidden;
 }
 /* ---- styles/code-changed.css ---- */
 /*
@@ -12475,13 +13030,13 @@ button.dc-sp-value:focus-visible {
 }
 
 /* A drop, an align or a snap back eases the boards into place. */
-.dc-wall[data-settling='true'] .dc-board,
+.dc-wall[data-settling='true'] :is(.dc-board, .dc-board-pins),
 .dc-wall[data-settling='true'] .dc-label {
   transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* Tidy up eases every board home together. */
-.dc-wall[data-settling='tidy'] .dc-board,
+.dc-wall[data-settling='tidy'] :is(.dc-board, .dc-board-pins),
 .dc-wall[data-settling='tidy'] .dc-label,
 .dc-wall[data-settling='tidy'] .dc-direction-head {
   transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
@@ -12552,11 +13107,8 @@ button.dc-sp-value:focus-visible {
   top: 0;
   z-index: 6;
   display: flex;
-  align-items: center;
-  gap: calc(var(--dc-s1) / 2);
   width: max-content;
   max-width: calc(100% - var(--dc-s4));
-  padding: var(--dc-s1);
   border: 1px solid var(--oc-sdk-float-edge);
   border-radius: var(--dc-r-lg);
   background: var(--oc-elevated);
@@ -12568,6 +13120,52 @@ button.dc-sp-value:focus-visible {
 }
 .dc-arrange-bar[hidden] {
   display: none;
+}
+/* A row of controls wider than its room scrolls; the edge with more past it fades and has an arrow (components/scroll-row.ts). */
+.dc-scroll {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.dc-scroll > .dc-scroll-more {
+  display: none;
+  flex: none;
+}
+.dc-scroll-more[data-end='start'] svg {
+  transform: rotate(90deg);
+}
+.dc-scroll-more[data-end='end'] svg {
+  transform: rotate(-90deg);
+}
+.dc-scroll:has(> .dc-scroll-row[data-more-start='true']) > [data-end='start'],
+.dc-scroll:has(> .dc-scroll-row[data-more-end='true']) > [data-end='end'] {
+  display: inline-flex;
+}
+.dc-scroll-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dc-s1) / 2);
+  min-width: 0;
+  padding: var(--dc-s1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.dc-scroll-row::-webkit-scrollbar {
+  display: none;
+}
+.dc-scroll-row > * {
+  flex: none;
+}
+.dc-scroll-row[data-more-start='true'] {
+  mask-image: linear-gradient(to right, transparent, black var(--dc-s5));
+}
+.dc-scroll-row[data-more-end='true'] {
+  mask-image: linear-gradient(to left, transparent, black var(--dc-s5));
+}
+.dc-scroll-row[data-more-start='true'][data-more-end='true'] {
+  mask-image: linear-gradient(to right, transparent, black var(--dc-s5), black calc(100% - var(--dc-s5)), transparent);
 }
 .dc-arrange-bar .oc-sdk-btn {
   height: 26px;
@@ -12634,6 +13232,15 @@ button.dc-sp-value:focus-visible {
   transform: translate(-50%, 4px);
   transition: opacity 160ms ease-out, transform 160ms ease-out, visibility 0s linear 160ms;
 }
+/* As wide as its words, up to the wall: centred from its left half it would wrap to three lines on a narrow rail. */
+.dc-arrange-hint {
+  width: max-content;
+}
+/* In the rail the minimap has the bottom right corner: the hint sits at the top, clear of it. */
+.dc-design[data-surface='panel'] .dc-arrange-hint {
+  top: var(--dc-s3);
+  bottom: auto;
+}
 .dc-arrange-hint[data-shown='true'] {
   opacity: 1;
   visibility: visible;
@@ -12679,7 +13286,7 @@ button.dc-sp-value:focus-visible {
   border-radius: 1px;
   background: color-mix(in srgb, var(--oc-fg) 26%, transparent);
 }
-.dc-minimap-block[data-kind='note'] {
+.dc-minimap-block:is([data-kind='note'], [data-kind='drawing']) {
   background: color-mix(in srgb, var(--oc-fg) 12%, transparent);
 }
 .dc-minimap-view {
@@ -12726,9 +13333,9 @@ button.dc-sp-value:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dc-wall[data-settling='true'] .dc-board,
+  .dc-wall[data-settling='true'] :is(.dc-board, .dc-board-pins),
   .dc-wall[data-settling='true'] .dc-label,
-  .dc-wall[data-settling='tidy'] .dc-board,
+  .dc-wall[data-settling='tidy'] :is(.dc-board, .dc-board-pins),
   .dc-wall[data-settling='tidy'] .dc-label,
   .dc-wall[data-settling='tidy'] .dc-direction-head,
   .dc-guide,
@@ -13526,6 +14133,10 @@ button.dc-sp-value:focus-visible {
   cursor: pointer;
   transition: border-color 120ms ease-out, background 120ms ease-out, transform 120ms ease-out;
 }
+/* The one name longer than a tile: shown whole, on a tile a little wider. */
+.dc-make-tile[data-type='blank-whiteboard'] {
+  width: 140px;
+}
 .dc-make-tile:hover {
   border-color: color-mix(in srgb, var(--oc-fg) 26%, transparent);
   background: color-mix(in oklab, var(--oc-sdk-raised-bg, var(--oc-bg)) 94%, var(--oc-fg));
@@ -13950,6 +14561,22 @@ button.dc-sp-value:focus-visible {
   animation: dc-shrink var(--dc-motion-out) var(--dc-ease-exit) forwards;
 }
 
+/* ------------------------------------------------------------------ the ask bar: its box grows from the Ask button */
+
+.dc-ask-box {
+  --dc-grow-from: 0.6;
+}
+.dc-ask[data-dc-motion] .dc-ask-box {
+  animation: dc-grow var(--dc-motion-in-panel) var(--dc-ease-enter) backwards;
+}
+.dc-ask[data-dc-ghost] {
+  animation: dc-fade-out var(--dc-motion-out-panel) var(--dc-ease-exit) forwards;
+}
+.dc-ask[data-dc-ghost] .dc-ask-box {
+  flex: 1;
+  animation: dc-shrink var(--dc-motion-out-panel) var(--dc-ease-exit) forwards;
+}
+
 /* ------------------------------------------------------------------ sheets, dialogs and drawers */
 
 .dc-sheet-panel {
@@ -14072,7 +14699,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   pointer-events: none !important;
 }
 /* Nothing inside it starts over (a fade-in, a spinner): the copy shrinks as one piece. */
-[data-dc-ghost] *:not(.dc-sheet-panel, .dc-sheet-scrim) {
+[data-dc-ghost] *:not(.dc-sheet-panel, .dc-sheet-scrim, .dc-ask-box) {
   animation: none !important;
   transition: none !important;
 }
@@ -14550,13 +15177,8 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   outline: none;
 }
 
-.dc-notes-add {
-  flex: none;
-}
-
 /* Fingers get 44 px targets. */
-[data-dc-pointer='coarse'] .dc-notes-bar .oc-sdk-btn,
-[data-dc-pointer='coarse'] .dc-notes-add {
+[data-dc-pointer='coarse'] .dc-notes-bar .oc-sdk-btn {
   min-height: var(--dc-touch);
   min-width: var(--dc-touch);
 }
@@ -14650,6 +15272,65 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
     transition: none;
   }
 }
+/* ---- styles/present-laser.css ---- */
+/* The laser pointer while presenting (present/laser.ts). Our layer over the stage; the bar stays above it. */
+.dc-laser {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow: hidden;
+  cursor: none;
+  touch-action: none;
+  pointer-events: auto;
+}
+.dc-laser[hidden] {
+  display: none;
+}
+/* Let go: the trail is still fading, and the stage takes the pointer again. */
+.dc-laser[data-on='false'] {
+  pointer-events: none;
+}
+.dc-laser-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--oc-error);
+  opacity: 0.7;
+  pointer-events: none;
+}
+/* Two rings, one the ground's colour and one the text's: the dot shows on black, on white and on its own colour. */
+.dc-laser-dot {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--oc-error);
+  box-shadow:
+    0 0 0 2px var(--oc-bg),
+    0 0 0 3px var(--oc-fg);
+  pointer-events: none;
+}
+.dc-laser-dot[hidden] {
+  display: none;
+}
+/* The button's glyph where the page bar's other buttons have theirs: the dot and its ring. */
+.dc-present[data-surface='page'] .dc-present-laser::before {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: radial-gradient(circle, currentColor 0 2.5px, transparent 3px 4.5px, currentColor 5px 6px, transparent 6.5px);
+}
+/* The bar is above our layer on every surface; the attribute outweighs the page's own lower rule. */
+.dc-present[data-surface] .dc-present-foot {
+  z-index: 8;
+}
+.dc-present[data-surface='rail'] .dc-present-foot {
+  position: relative;
+}
 /* ---- styles/rail.css ---- */
 /* ---- the designs list's header under a finger ----
  * Filters, Design systems and Settings are 44 px each there, and with the title's 120 px reserve (styles.css) New ran off the
@@ -14665,6 +15346,371 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   [data-dc-pointer='coarse'] .dc-rail-head > .dc-iconbtn + .oc-sdk-btn {
     margin-left: 0;
   }
+}
+
+/* ---- the rail on a computer or tablet gets everything the page has (Part R). Layout depends on width, so these are widths. ---- */
+
+/* The title row: Export comes out of ⋯ from 440 px, right after Versions. */
+@media (max-width: 439.98px) {
+  .dc-compact-actions .dc-rail-export {
+    display: none;
+  }
+}
+/* Present is a split button from 400 px. Narrower, its choices sit under it in ⋯. */
+.dc-rail-present {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.dc-rail-present > [aria-haspopup] {
+  width: 18px;
+}
+@media (max-width: 399.98px) {
+  .dc-rail-present > [aria-haspopup] {
+    display: none;
+  }
+}
+.dc-rail-sizes {
+  flex: none;
+}
+.dc-rail-tools {
+  gap: var(--dc-s1);
+}
+.dc-rail-tools .dc-system {
+  min-width: 0;
+}
+.dc-rail-tools .dc-system-btn:not([data-compact='true']) .dc-system-label {
+  display: block;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tick on a menu choice that is on. */
+.dc-menu-tick {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--dc-s3);
+  color: var(--oc-primary);
+}
+
+/* The title is the way to rename: the same field as the page's, across the whole header row while open. */
+.dc-title-btn {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.dc-title-btn:hover {
+  background: var(--oc-hover);
+}
+.dc-title-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-title-btn {
+  min-height: 44px;
+}
+.dc-toolbar-row[data-renaming] > :not(.dc-title-input) {
+  display: none;
+}
+.dc-toolbar-row[data-renaming] > .dc-title-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border-color: var(--oc-border);
+  background: var(--oc-sdk-field-bg);
+}
+
+/* ---- the drawer docked under the wall ---- */
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main, .dc-syspg[data-docks] .dc-syspg-body) {
+  flex-direction: column;
+}
+:is(.dc-design, .dc-wb-frame, .dc-syspg)[data-docks] .dc-dock {
+  position: static;
+  width: auto;
+  border-top: 1px solid var(--oc-border);
+  border-left: 0;
+  box-shadow: none;
+}
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main, .dc-syspg[data-docks] .dc-syspg-body)[data-drawer='full'] .dc-dock {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border-top: 0;
+}
+:is(.dc-design, .dc-wb-frame, .dc-syspg)[data-docks] .dc-dock > .dc-sheet:not([data-dc-ghost]) {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  pointer-events: auto;
+}
+/* What floats over the view above a docked drawer keeps a strip of its own: the stretching row's minimum is that strip, and
+   the drawer never takes it (drawer-dock.ts reads it). One button high, the Map beside Ask rather than over it. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-s6) + var(--dc-s4));
+}
+[data-dc-pointer='coarse'] .dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-touch) + var(--dc-s4));
+}
+.dc-design[data-docks] .dc-design-main[data-drawer] .dc-minimap[data-hidden='true'] {
+  right: calc(var(--dc-s6) * 3);
+  bottom: var(--dc-s3);
+}
+/* "Show links" says what it found at the wall's top: the note has its own line above Ask and Map. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-links-status:not([hidden])) {
+  min-height: calc(var(--dc-s6) * 4);
+}
+/* A map the user opened sits above Ask; a card, a composer or Find needs room to be read. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-minimap[data-hidden='false']:not([hidden])) {
+  min-height: calc(var(--dc-s6) * 5 + var(--dc-s4));
+}
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
+  min-height: calc(var(--dc-s6) * 7);
+}
+/* A design system's board has Comment at its top and Ask at its bottom. */
+.dc-syspg[data-docks] .dc-syspg-body[data-drawer]:not([data-tight]) .dc-syspg-stage > :is(.dc-sys-board, .dc-sysscr) {
+  min-height: calc(var(--dc-s6) * 3);
+}
+[data-dc-pointer='coarse'] .dc-syspg[data-docks] .dc-syspg-body[data-drawer]:not([data-tight]) .dc-syspg-stage > :is(.dc-sys-board, .dc-sysscr) {
+  min-height: calc(var(--dc-touch) * 2 + var(--dc-s5));
+}
+.dc-app [data-tight] :is(.dc-ask-corner, .dc-minimap, .dc-bc-tools) {
+  display: none;
+}
+/* The whiteboard's open map hangs above its zoom: the space between the rows holds it. */
+.dc-wb-frame[data-docks] .dc-wb-frame-main[data-drawer] .dc-wb-chrome:has(.dc-wb-minimap:not([hidden])) .dc-wb-middle {
+  min-height: calc(6rem + var(--dc-s2));
+}
+/* Squeezed under a field in use, the drawer is clipped rather than painting its bar over the field. */
+.dc-app [data-typing] > .dc-dock {
+  overflow: hidden;
+}
+.dc-app .dc-sheet[data-docked] .dc-sheet-panel {
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.dc-drawer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: 0 var(--dc-s2);
+}
+.dc-drawer-grip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  /* Level with the button at the other end, so the line sits in the middle of the drawer. */
+  margin-left: 26px;
+  border-radius: var(--dc-r);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.dc-drawer-bar > [hidden] {
+  display: none;
+}
+.dc-drawer-grip-line {
+  width: 36px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--oc-border);
+}
+.dc-drawer-grip:hover .dc-drawer-grip-line {
+  background: var(--oc-muted);
+}
+.dc-drawer-grip:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-drawer-grip {
+  height: 44px;
+  margin-left: 44px;
+}
+.dc-drawer-toggle[data-full='false'] svg {
+  transform: rotate(180deg);
+}
+
+/* ---- the Walls sheet's rows drag to reorder, as the page's tabs do ---- */
+.dc-wall-row[data-dragging='true'] {
+  position: relative;
+  z-index: 1;
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+}
+
+/* ---- the first-run tip has its own line under the rail's wall, so it covers nothing ---- */
+.dc-design[data-surface='panel'] .dc-bottom-dock > .dc-arrange-hint {
+  position: static;
+  display: none;
+  width: auto;
+  max-width: none;
+  margin: var(--dc-s1) var(--dc-s2);
+  border-radius: var(--dc-r-lg);
+  box-shadow: none;
+  transform: none;
+}
+.dc-design[data-surface='panel'] .dc-bottom-dock > .dc-arrange-hint[data-shown='true'] {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* A canvas's tools: mode, zoom and Present on the first line; the system, Add and Sizes on the second. */
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes) > :is(.dc-rail-tools, .dc-rail-sizes) {
+  order: 1;
+}
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes) {
+  row-gap: 0;
+}
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes)::after {
+  content: '';
+  flex-basis: 100%;
+}
+.dc-design[data-docks] .dc-toolbar-tools > .dc-rail-tools {
+  justify-content: flex-start;
+}
+.dc-design[data-docks] .dc-toolbar-tools > .dc-rail-sizes {
+  margin-left: auto;
+}
+
+/* The Wall row holds Manage, Layers, Find and Tidy up too: the select keeps a readable width and the rest wraps under it. */
+.dc-design[data-docks] .dc-wall-bar-row {
+  flex-wrap: wrap;
+}
+.dc-design[data-docks] .dc-wall-select:not([hidden]) {
+  min-width: 160px;
+}
+
+/* A design system among the designs: its plate and name line up with a design row's thumbnail and title. */
+.dc-app .dc-rows > .dc-libsys {
+  padding-left: var(--dc-s2);
+  --dc-sys-indent: calc(64px + 10px);
+}
+.dc-row-titles .dc-row-main[data-static='true'] {
+  cursor: default;
+}
+
+/* ---- Present in the rail of a computer or tablet: the bar goes quiet when idle, as on the page. It keeps its own strip
+   under the stage: across the whole rail it would cover the foot of the screen, which is often fitted to the full height. ---- */
+.dc-present[data-surface='rail'][data-hides] .dc-present-foot {
+  transition: opacity 180ms ease-out;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] .dc-present-foot {
+  opacity: 0;
+  pointer-events: none;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] .dc-present-foot:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'],
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] * {
+  cursor: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-present[data-surface='rail'][data-hides] .dc-present-foot {
+    transition: none;
+  }
+}
+
+/* ---- a design system's section docks under its board the same way; the section list steps aside while it is open ---- */
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-body {
+  position: relative;
+  flex-direction: column;
+}
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-panel {
+  display: none;
+}
+/* A comment being written on the board needs its card, which lives in the list: the drawer waits behind it. */
+.dc-syspg[data-docks][data-drawer-open]:has(.dc-bc-dock:not(:empty)) .dc-syspg-panel {
+  display: flex;
+}
+.dc-syspg[data-docks][data-drawer-open]:has(.dc-bc-dock:not(:empty)) .dc-dock {
+  display: none;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-body {
+  padding: 0;
+}
+
+/* ---- short rails: the section list keeps its room ---- */
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
+  overflow: hidden;
+}
+@media (max-height: 640px) {
+  .dc-syspg[data-docks][data-drawer-open] .dc-syspg-home {
+    display: none;
+  }
+  /* The previewed page takes the section list's room too, until the preview is closed. */
+  .dc-syspg[data-docks][data-previewing='true'] .dc-syspg-stage {
+    flex: 1 1 0;
+  }
+  .dc-syspg[data-docks][data-previewing='true'] .dc-syspg-panel {
+    display: none;
+  }
+}
+/* The list keeps a few rows; when it and Comments don't fit, the whole panel scrolls. */
+.dc-syspg[data-docks] .dc-syspg-panel {
+  overflow-y: auto;
+}
+.dc-syspg[data-docks] .dc-syspg-scroll {
+  min-height: 7rem;
+}
+/* Open, Comments keeps room for its head, one comment and Send, however short the rail: the panel scrolls instead. */
+.dc-syspg[data-docks] .dc-bc {
+  flex: none;
+  max-height: max(50%, 17.5rem);
+  overflow: hidden;
+}
+.dc-syspg[data-docks] .dc-bc-scroll:has(.dc-bc-list) {
+  min-height: 6.5rem;
+}
+/* Folded, or holding the card of a comment being written: its own height. */
+.dc-syspg[data-docks] .dc-bc:has(> .dc-bc-body[hidden]) {
+  flex: none;
+  min-height: 0;
+}
+.dc-syspg[data-docks] .dc-bc:has(.dc-bc-dock:not(:empty)) {
+  flex: none;
+  max-height: none;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-foot {
+  display: block;
+  padding: 0;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-foot:empty {
+  display: none;
+}
+
+/* The screens wall's list, over the wall and under its bar. */
+.dc-sysscr[data-list-open] .dc-sysscr-listwrap {
+  display: block;
+  position: absolute;
+  inset: var(--dc-sysscr-bar, 36px) 0 0;
+  z-index: 8;
+  background: var(--oc-bg);
+}
+.dc-sysscr-listbtn[aria-expanded='true'] {
+  background: var(--oc-hover);
 }
 /* ---- styles/review-updates.css ---- */
 /*
@@ -15915,6 +16961,9 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   .dc-syspg-tools .dc-syspg-askbtn {
     display: inline-flex;
   }
+  .dc-syspg-stage > .dc-ask-corner {
+    display: none;
+  }
   [data-dc-pointer='coarse'] .dc-syspg-tools .oc-sdk-btn,
   [data-dc-pointer='coarse'] .dc-syspg-tools .dc-iconbtn {
     min-height: var(--dc-touch);
@@ -15967,7 +17016,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
     overflow-y: auto;
   }
 
-  /* ---------------------------------------------------------------- the message box, shut until Ask is tapped */
+  /* ---------------------------------------------------------------- the message box, over the foot of the stage; Ask is in the header here */
   .dc-syspg-stage {
     overflow: hidden;
   }
@@ -15978,17 +17027,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
     left: 0;
     z-index: 6;
     padding: var(--dc-s1) var(--dc-s2);
-    /* Below the stage (which cuts it off), still in the page for a keyboard and a screen reader; it waits a moment before it
-       goes, so a tap that moved the focus to Send (a phone browser that does not focus buttons) still lands. */
-    opacity: 0;
-    transform: translateY(calc(100% + var(--dc-s2)));
-    transition: transform 160ms ease-in 240ms, opacity 160ms ease-in 240ms;
     box-shadow: var(--oc-sdk-float);
-  }
-  .dc-syspg-stage > .dc-ask:is(:focus-within, :has(.dc-ask-status:not(:empty)), :has(.dc-ask-msg:not([hidden]))) {
-    opacity: 1;
-    transform: none;
-    transition: transform 160ms ease-out, opacity 160ms ease-out;
   }
   .dc-syspg-stage > .dc-ask .dc-ask-box {
     flex-direction: row;
@@ -16025,6 +17064,14 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   .dc-syspg-stage > .dc-ask .dc-ask-msg {
     flex: 1 1 100%;
   }
+  /* Close ends the row. */
+  .dc-syspg-stage > .dc-ask .dc-ask-box > .dc-ask-close {
+    position: static;
+    order: 9;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-input.oc-sdk-input) {
+    margin-right: 0;
+  }
 
   /* ---------------------------------------------------------------- the review is one row, the rail's buttons are in More */
   .dc-syspg-review:not(:has(.dc-syspg-note)) {
@@ -16057,12 +17104,6 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   }
 }
 
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (prefers-reduced-motion: reduce) {
-  .dc-syspg-stage > .dc-ask,
-  .dc-syspg-stage > .dc-ask:is(:focus-within, :has(.dc-ask-status:not(:empty)), :has(.dc-ask-msg:not([hidden]))) {
-    transition: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .dc-cover-chev {
     transition: none;
@@ -18091,6 +19132,207 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   font-style: italic;
   font-display: block;
 }
+/* ---- styles/whiteboard-layers.css ---- */
+/* The whiteboard's layers list: the panel beside the board (page), in the drawer under it (rail) or in a bottom sheet (phone), and its rows.
+   Host tokens (--oc-*) and the spacing scale (--dc-s1 to --dc-s6) only; no raw colour. */
+
+.dc-wl-dock {
+  width: 17.5rem;
+}
+@media (max-width: 899px) {
+  .dc-wl-dock {
+    width: min(17.5rem, 70%);
+  }
+}
+
+/* The list scrolls, not the sheet's body. */
+.dc-sheet[data-variant] .dc-sheet-body.dc-wl-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--dc-s1) 0 0;
+  gap: 0;
+}
+.dc-sheet[data-variant='bottom'] .dc-wl-body {
+  /* A fixed share of the sheet, so hiding or closing rows does not move the panel under a finger. */
+  height: var(--dc-sheet-max, 50%);
+}
+.dc-sheet[data-variant='dock'] .dc-wl-body {
+  flex: 1;
+}
+/* In the rail's drawer the drawer's height is the list's: a share of it would leave the rest empty. */
+.dc-sheet[data-docked] .dc-wl-body {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.dc-wl-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.dc-wl-list[data-dragging='true'],
+.dc-wl-list[data-dragging='true'] * {
+  cursor: grabbing;
+}
+.dc-wl-empty {
+  margin: 0;
+  padding: var(--dc-s3) var(--dc-s4);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+
+.dc-wl-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  height: var(--dc-wl-row);
+  padding: 0 var(--dc-s2) 0 var(--dc-s1);
+  font-size: 0.8125rem;
+  cursor: default;
+  user-select: none;
+  outline: none;
+}
+.dc-wl-row:hover {
+  background: var(--oc-hover);
+}
+.dc-wl-row[aria-selected='true'] {
+  background: var(--oc-muted-surface);
+  /* The bar says "selected" without relying on the tint. */
+  box-shadow: inset 2px 0 0 var(--oc-primary);
+}
+.dc-wl-row:focus-visible {
+  box-shadow: inset var(--dc-ring);
+}
+/* Where a dragged row will land: a line on that edge. */
+.dc-wl-row[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--oc-primary);
+}
+.dc-wl-row[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--oc-primary);
+}
+/* Not on the board: its icon and name are quiet, and the eye beside them is crossed out. */
+.dc-wl-row[data-off='true'] :is(.dc-wl-icon, .dc-wl-name) {
+  color: var(--oc-muted);
+  opacity: 0.7;
+}
+
+.dc-wl-twisty,
+.dc-wl-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r-lg);
+  background: none;
+  color: var(--oc-muted);
+}
+.dc-wl-twisty {
+  width: 1rem;
+  height: 100%;
+  /* One level further in: the grip before it stays in its own column. */
+  margin-left: var(--dc-wl-indent, 0px);
+}
+.dc-wl-twisty svg {
+  transform: rotate(-90deg);
+  transition: transform 120ms ease-out;
+}
+.dc-wl-twisty[data-open='true'] svg {
+  transform: none;
+}
+.dc-wl-toggle {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+button.dc-wl-twisty:not(:disabled),
+.dc-wl-toggle:not(:disabled) {
+  cursor: pointer;
+}
+.dc-wl-toggle:not(:disabled):hover {
+  color: var(--oc-fg);
+}
+.dc-wl-toggle[aria-pressed='true'] {
+  color: var(--oc-fg);
+}
+.dc-wl-toggle:disabled {
+  opacity: 0.45;
+}
+.dc-wl-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+
+.dc-wl-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  width: 1.5rem;
+  justify-content: center;
+  color: var(--oc-muted);
+  touch-action: none;
+}
+.dc-wl-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--oc-muted);
+}
+.dc-wl-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wl-field {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--dc-wl-row) - var(--dc-s1));
+  font-size: 0.8125rem;
+}
+.dc-wl-count {
+  flex: none;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A finger gets 44 px targets (px, not rem: the host may set a smaller root size). */
+@media (pointer: coarse) {
+  .dc-wl-twisty {
+    width: 24px;
+  }
+  .dc-wl-toggle {
+    width: 44px;
+    height: 44px;
+  }
+  .dc-wb-chrome .dc-wl-trigger {
+    min-width: 44px;
+  }
+}
+
+/* The button beside Pages: its word goes where Pages' does, and always on the phone, where the page's name needs the room. */
+.dc-wb-chrome[data-layout='phone'] .dc-wl-trigger .dc-pg-label {
+  display: none;
+}
+
+/* At 320 px the Layers button leaves no room for the passing "Saving…": it squeezed the page strip until the page on show
+   was cut off, on every save. A save that waits or fails still says so. */
+.dc-wb-chrome[data-layout='rail'][data-width='narrow'] .dc-wb-save[data-state='saving'] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wl-twisty svg {
+    transition: none;
+  }
+}
 /* ---- styles/whiteboard-media.css ---- */
 /* Pictures, video, uploads and tables on a whiteboard (WP-W2). Everything here sits in the board view's DOM layer,
    placed from the camera at runtime (left, top, width, height), clipped to the board, under the toolbar and the bars.
@@ -18727,6 +19969,43 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   display: none;
 }
 
+/* Add a child or a sibling with a mouse: a small round + where the new topic will go. No lift on hover. */
+.dc-wb-map-plus {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 1.5px solid var(--oc-primary, var(--oc-fg));
+  border-radius: 50%;
+  background: var(--oc-elevated);
+  color: var(--oc-primary, var(--oc-fg));
+  cursor: pointer;
+}
+.dc-wb-map-plus:hover,
+.dc-wb-map-plus:active {
+  background: var(--oc-primary, var(--oc-fg));
+  color: var(--oc-primary-fg, var(--oc-bg));
+}
+.dc-wb-map-plus:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-map-plus[hidden] {
+  display: none;
+}
+
+/* A branch topic is picked: the bar for the whole map steps aside, so it covers no topic. */
+.dc-wb-stage:has(.dc-wb-surface[data-map-branch]) .dc-wb-format {
+  display: none;
+}
+
+/* On a topic the formatting bar shows only while words are selected. */
+.dc-wb-editor-bar[hidden] {
+  display: none;
+}
+
 /* The phone's bar under the selected topic: 44 px targets in one row. */
 .dc-wb-map-bar {
   position: absolute;
@@ -18806,7 +20085,8 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   position: absolute;
   top: 0;
   left: 0;
-  max-width: 15rem;
+  width: max-content;
+  max-width: 18rem;
   padding: var(--dc-s1) var(--dc-s2);
   border-radius: var(--dc-r);
   background: var(--oc-elevated);
@@ -18815,7 +20095,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   box-shadow: var(--oc-sdk-float);
   font-size: 0.75rem;
   line-height: 1.35;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 .dc-wb-map-hint[hidden] {
@@ -18848,7 +20128,8 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   .dc-wb-map-more,
   .dc-wb-map-bar,
   .dc-wb-map-note,
-  .dc-wb-map-hint {
+  .dc-wb-map-hint,
+  .dc-wb-map-plus {
     border-color: CanvasText;
   }
 }
@@ -19963,6 +21244,12 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   height: 8rem;
 }
 
+/* A rail under 400 px opens a small map, so the board keeps its room. */
+.dc-wb-chrome[data-layout='rail'] .dc-wb-minimap[data-narrow='true'] {
+  width: 120px;
+  height: 76px;
+}
+
 /* The map goes when the board is being typed in on a rail or a phone (the zoom group goes with it). */
 .dc-wb-chrome[data-typing='true']:not([data-layout='page']) .dc-wb-minimap {
   display: none;
@@ -20281,6 +21568,16 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   box-shadow: inset 0 0 0 2px var(--oc-focus);
 }
 
+/* A clear layer over other content (the drawings on a design canvas): what is under it shows through. */
+.dc-wb-surface[data-clear] {
+  background: transparent;
+}
+
+/* A layer that shares another surface's input: presses are heard there, only the layer's own controls take them here. */
+.dc-wb-surface[data-shared] {
+  pointer-events: none;
+}
+
 .dc-wb-canvas {
   position: absolute;
   inset: 0;
@@ -20318,7 +21615,8 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
 }
 /* ---- styles/whiteboard-short.css ---- */
 /* Whiteboard on a short window (a phone turned on its side, 667 x 375 up to 932 x 430; any window under 480 px tall that
-   is wider than it is tall). Height is the scarce thing: the bar above, the board and the tool bar take it in turns
+   is wider than it is tall, from 560 px: a short rail is too narrow for the strip and its zoom side by side and keeps
+   the usual floating tools). Height is the scarce thing: the bar above, the board and the tool bar take it in turns
    instead of floating over each other, and the message box goes away until it is asked for.
      - the tool bar is a docked strip under the board (the board stops where the strip starts), with the zoom control
        at its right end;
@@ -20328,7 +21626,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
    Host tokens only (--oc-*, --oc-sdk-*) and the spacing scale (--dc-s1 to --dc-s6); no raw colour. The selectors are one
    class longer than whiteboard.css's because that file is read after this one. */
 
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (min-width: 560px) {
   .dc-wb-frame {
     position: relative;
     overflow: hidden;
@@ -20384,7 +21682,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
     box-shadow: none;
   }
 
-  /* ---------------------------------------------------------------- the message box, closed until asked for */
+  /* ---------------------------------------------------------------- the message box, over the foot of the board */
   /* It sits on the strip, over the foot of the board, so the tools stay in reach while it is open. */
   .dc-wb-frame > .dc-ask {
     position: absolute;
@@ -20393,17 +21691,7 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
     left: 0;
     z-index: 6;
     padding: var(--dc-s1) var(--dc-s2);
-    /* Below the frame (which cuts it off), still in the page for a keyboard and a screen reader. It waits a moment before
-       it goes: a tap that moved the focus to Send (a phone browser that does not focus buttons) still lands. */
-    opacity: 0;
-    transform: translateY(calc(100% + var(--dc-wb-dock) + var(--dc-s2)));
-    transition: transform 160ms ease-in 240ms, opacity 160ms ease-in 240ms;
     box-shadow: var(--oc-sdk-float);
-  }
-  .dc-wb-frame > .dc-ask:is(:focus-within, :has(.dc-ask-status:not([hidden])), :has(.dc-ask-msg:not([hidden]))) {
-    opacity: 1;
-    transform: none;
-    transition: transform 160ms ease-out, opacity 160ms ease-out;
   }
   /* With the keyboard up on a phone the strip is gone (whiteboard.css) and the board has the room above the keyboard. */
   [data-dc-form='phone'][data-dc-keyboard='up'] .dc-wb-frame {
@@ -20445,14 +21733,16 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   .dc-wb-frame > .dc-ask .dc-ask-msg {
     flex: 1 1 100%;
   }
-}
-
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (prefers-reduced-motion: reduce) {
-  .dc-wb-frame > .dc-ask,
-  .dc-wb-frame > .dc-ask:is(:focus-within, :has(.dc-ask-status:not([hidden])), :has(.dc-ask-msg:not([hidden]))) {
-    transition: none;
+  /* Close ends the row. */
+  .dc-wb-frame > .dc-ask .dc-ask-box > .dc-ask-close {
+    position: static;
+    order: 9;
+  }
+  .dc-wb-frame > .dc-ask .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-input.oc-sdk-input) {
+    margin-right: 0;
   }
 }
+
 /* ---- styles/whiteboard-tools.css ---- */
 /* The board's text editor and its formatting bar (WP-W1-E2). The editor sits in the board view's DOM layer and is
    placed, turned and scaled with the camera by a transform set at runtime; the font, size, line height and alignment
@@ -20504,6 +21794,18 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   left: 0;
   right: 0;
   pointer-events: none;
+}
+
+/* A connector's label sits on its line, so the words being typed need the backing they will have when drawn. */
+.dc-wb-editor[data-kind='label'] .dc-wb-editor-mirror {
+  width: fit-content;
+  margin-inline: auto;
+  background: var(--oc-bg);
+  box-shadow: 0 0 0 4px var(--oc-bg);
+}
+
+.dc-wb-editor-mirror:empty {
+  box-shadow: none;
 }
 
 .dc-wb-editor-input {
@@ -21275,6 +22577,10 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
 .dc-wb-chrome[data-width='regular'] .dc-wb-ask-short {
   display: inline;
 }
+/* A longer tool list than the whiteboard's, in a narrow rail: Ask is its icon (its name stays, `aria-label` and the tooltip). */
+.dc-wb-chrome .dc-wb-toolbar[data-ask-icon] .dc-wb-ask-label {
+  display: none;
+}
 .dc-wb-chrome[data-layout='page'] .dc-wb-ask-full {
   display: inline;
 }
@@ -21456,6 +22762,10 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
 .dc-wb-chrome[data-layout='page'][data-zoom='above'] .dc-wb-zoom {
   position: relative;
   align-self: flex-end;
+}
+/* The selection's formatting goes between the two there: its room is kept, so picking something does not lift the minimap. */
+.dc-wb-chrome[data-layout='page'][data-zoom='above'][data-mode='edit'] .dc-wb-zoom:has(+ .dc-wb-format[hidden]) {
+  margin-bottom: calc(32px + 2 * var(--dc-s1) + 2px + var(--dc-s2));
 }
 .dc-wb-chrome:not([data-layout='page']) .dc-wb-zoom {
   align-self: flex-end;

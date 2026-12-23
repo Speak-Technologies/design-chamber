@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 // src/cli/dc.ts
 import { readFileSync as readFileSync3 } from "node:fs";
 import { lstat as lstat21, realpath as realpath5 } from "node:fs/promises";
-import path33 from "node:path";
+import path34 from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/service/chat-claims.ts
@@ -95,6 +95,9 @@ var SELF_WRITES_MAX = 1024;
 var EDITS_FILE_MAX_BYTES = 262144;
 var HAND_EDITS_LEDGER_MAX = 30;
 var HAND_EDIT_QUOTE_MAX = 80;
+var HAND_EDIT_ADDED_MAX = 20;
+var HAND_EDIT_TEXT_MAX = 5;
+var HAND_EDIT_DELETED_MAX = 10;
 var TWEAKS_MAX = 12;
 var TWEAK_LABEL_MAX = 40;
 var TWEAK_VAR_PATTERN = /^--[A-Za-z0-9_-]{1,64}$/;
@@ -214,6 +217,7 @@ var REFERENCES_FILES_MAX = 50;
 var REFERENCES_BYTES_MAX = 100 * 1024 * 1024;
 var REFERENCE_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
 var REFERENCE_DOCUMENT_BYTES_MAX = 20 * 1024 * 1024;
+var REFERENCE_NAME_MAX = 120;
 var REFERENCE_NOTE_MAX = 500;
 var REFERENCES_SCAN_MAX = 2e3;
 var REFERENCE_PREVIEW_BYTES_MAX = 2 * 1024 * 1024;
@@ -245,6 +249,7 @@ var NOTE_ABOVE_GAP = 24;
 var RESPONSIVE_WIDTH_MIN = 320;
 var RESPONSIVE_WIDTH_MAX = 1920;
 var PRINT_WALL_PAGES_MAX = 20;
+var CSS_PROPERTY_PATTERN = /^(?:--[A-Za-z0-9_-]{1,62}|-?[a-z][a-z0-9-]{0,62})$/;
 var DESIGN_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
 var DESIGN_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
 var DESIGN_MEDIA_BYTES_MAX = 200 * 1024 * 1024;
@@ -259,6 +264,7 @@ var LOOK_SELECTOR_MAX = CHECK_SELECTOR_MAX;
 var LOOK_RUN_BUDGET_MS = 6e4;
 var LOOK_RUNS_KEPT = 3;
 var BOARD_FILE = "board.json";
+var DRAWINGS_FILE = "drawings.json";
 var BOARD_SCHEMA = "design-chamber/board@1";
 var BOARD_FILE_BYTES_MAX = 5 * 1024 * 1024;
 var BOARD_ITEMS_MAX = 3e3;
@@ -404,10 +410,10 @@ var commentEnd = (css, at) => {
   return close === -1 ? css.length : close + 2;
 };
 var stringEnd = (css, at) => {
-  const quote3 = css.charCodeAt(at);
+  const quote4 = css.charCodeAt(at);
   for (let i = at + 1; i < css.length; i += 1) {
     const code = css.charCodeAt(i);
-    if (code === quote3) return { end: i + 1, ok: true };
+    if (code === quote4) return { end: i + 1, ok: true };
     if (code === 92) i += 1;
     else if (code === 10 || code === 13 || code === 12) return { end: i, ok: false };
   }
@@ -446,7 +452,7 @@ var contextOf = (stack) => {
   const [only] = stack;
   if (stack.length === 1 && only !== void 0 && !only.atRule && only.prelude.toLowerCase() === ":root") return { kind: "root" };
   const atRules = stack.filter((block) => block.atRule).map((block) => block.prelude);
-  const label = atRules.length > 0 ? atRules.join(" ") : stack.map((block) => block.prelude).join(" ");
+  const label = (atRules.length > 0 ? atRules : stack.map((block) => block.prelude)).map((prelude) => prelude.slice(0, TOKEN_CONTEXT_MAX + 1)).join(" ");
   const context = { kind: "other", label: clipLabel(label) };
   Object.defineProperty(context, "atRules", { value: Object.freeze(atRules), enumerable: false });
   Object.defineProperty(context, "selectors", { value: Object.freeze(stack.filter((block) => !block.atRule).map((block) => block.prelude)), enumerable: false });
@@ -1628,7 +1634,7 @@ var ARTIFACT_TYPES = Object.freeze([
     shipped: true,
     capabilities: {
       create: { page: true, rail: true, phone: false },
-      surfaces: { page: "edit", rail: "view", phone: "view" },
+      surfaces: { page: "edit", rail: "edit", phone: "view" },
       versions: "turn+manual",
       comments: "board",
       checks: "system",
@@ -1785,6 +1791,7 @@ var parseArtifactState = (raw) => {
     comments: comments.slice(0, COMMENTS_MAX)
   };
   if (raw.provisional === true) state.provisional = true;
+  if (raw.byHand === true) state.byHand = true;
   const decision = raw.systemDecision;
   if (decision === "ask" || decision === "none" || decision === "system" || decision === "project") state.systemDecision = decision;
   if (typeof raw.systemChoiceSeen === "string" && (raw.systemChoiceSeen === "none" || SYSTEM_ID_PATTERN.test(raw.systemChoiceSeen))) state.systemChoiceSeen = raw.systemChoiceSeen;
@@ -2241,6 +2248,8 @@ function lookFor(scheme, options = {}) {
 }
 var lightLook = lookFor("light");
 var darkLook = lookFor("dark");
+var HALO_SHARE = 0.12;
+var overScreens = (look) => ({ ...look, halo: (ink) => look.edge !== void 0 ? look.background : look.inkOn(ink) });
 
 // src/shared/api.ts
 var API_ERROR_STATUS = {
@@ -2436,7 +2445,10 @@ var ROUTE_OWNERS = {
   "POST /data/:slug/edits": "P4D",
   "PATCH /data/:slug/saved/:dataset": "P4D",
   "POST /data/:slug/saved/:dataset/undo": "P4D",
-  "POST /data/:slug/duplicate": "P4D"
+  "POST /data/:slug/duplicate": "P4D",
+  "GET /designs/:slug/drawings": "DRAW",
+  "GET /designs/:slug/drawings/chunk": "DRAW",
+  "POST /designs/:slug/drawings/patch": "DRAW"
 };
 var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
 
@@ -3626,7 +3638,7 @@ var TableBuilder = class {
 // src/shared/data/read/json-table.ts
 var JSON_PATH_PATTERN = /^[^.\s][^.]{0,119}(?:\.[^.\s][^.]{0,119}){0,7}$/;
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isJsonPath = (path34) => typeof path34 === "string" && path34.length <= 1e3 && JSON_PATH_PATTERN.test(path34);
+var isJsonPath = (path35) => typeof path35 === "string" && path35.length <= 1e3 && JSON_PATH_PATTERN.test(path35);
 var findRowsArray = (root, jsonPath) => {
   if (Array.isArray(root)) return jsonPath === void 0 ? root : null;
   if (!isRecord(root)) return null;
@@ -3944,10 +3956,10 @@ var ordinal = (n3) => {
   return `${n3}${suffix}`;
 };
 var STEP = /([A-Za-z_][A-Za-z0-9_]*)((?:\[\d+\])?)/g;
-var stepsOf = (path34, list2) => {
+var stepsOf = (path35, list2) => {
   const steps = [];
   let under = list2;
-  for (const match of path34.matchAll(STEP)) {
+  for (const match of path35.matchAll(STEP)) {
     const key = match[1] ?? "";
     const index = match[2] ? Number(match[2].slice(1, -1)) : null;
     steps.push({ key, index, under });
@@ -3963,8 +3975,8 @@ var ownerWords = (steps) => {
   const words = steps.map(stepWords).reverse();
   return words.length === 1 ? `its ${words[0] ?? ""}` : `the ${words.slice(0, -1).join(" of the ")} of its ${words.at(-1) ?? ""}`;
 };
-var dataProblemWords = (path34, problem, list2) => {
-  const steps = stepsOf(path34, list2);
+var dataProblemWords = (path35, problem, list2) => {
+  const steps = stepsOf(path35, list2);
   const leaf = steps.at(-1);
   const plural6 = (owner) => {
     const head = owner.at(-1);
@@ -4035,9 +4047,9 @@ var httpAddress = (value, field2) => {
 };
 var DEVICE_STEM = /^(con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$/i;
 var NAME_FORBIDDEN = /[\u0000-\u001f\u007f<>:"/\\|?*]/;
-var isSourcePath = (path34) => {
-  if (typeof path34 !== "string" || !path34.startsWith("sources/")) return false;
-  const name = path34.slice("sources/".length);
+var isSourcePath = (path35) => {
+  if (typeof path35 !== "string" || !path35.startsWith("sources/")) return false;
+  const name = path35.slice("sources/".length);
   if (name.length === 0 || name.length > 120 || NAME_FORBIDDEN.test(name) || stripInvisible(name) !== name) return false;
   if (/^[. ]/.test(name) || /[. ]$/.test(name)) return false;
   const dot = name.lastIndexOf(".");
@@ -5101,14 +5113,14 @@ var isColour = (text6) => {
 var splitTop = (text6, separator) => {
   const parts = [];
   let depth = 0;
-  let quote3 = null;
+  let quote4 = null;
   let current = "";
   for (const char of text6) {
-    if (quote3 !== null) {
-      if (char === quote3) quote3 = null;
+    if (quote4 !== null) {
+      if (char === quote4) quote4 = null;
       current += char;
     } else if (char === '"' || char === "'") {
-      quote3 = char;
+      quote4 = char;
       current += char;
     } else if (char === "(") {
       depth += 1;
@@ -5258,7 +5270,11 @@ var classifyToken = (name, value) => {
   return "other";
 };
 var resolveTokenSection = (recorded, classified) => recorded === null || recorded === void 0 || recorded === "other" && classified === "motion" ? classified : recorded;
-var DARK_MEDIA = "@media(prefers-color-scheme:dark)";
+var DARK_MEDIA = /^\s*@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i;
+var isRoot = (selector) => {
+  const text6 = selector.trim();
+  return text6.length === ":root".length && text6.toLowerCase() === ":root";
+};
 var normaliseAtRule = (prelude) => prelude.toLowerCase().replace(/\s*([():,])\s*/g, "$1").replace(/\s+/g, " ").trim();
 var normaliseSelector = (selector) => selector.toLowerCase().replace(/\s+/g, " ").replace(/\[\s*([a-z0-9_-]+)\s*=\s*(["']?)([a-z0-9_-]+)\2\s*\]/g, "[$1=$3]").trim();
 var selectorList = (prelude) => prelude.split(",").map(normaliseSelector);
@@ -5268,8 +5284,7 @@ var partsOf = (ctx) => ctx.kind === "root" ? { atRules: [], selectors: [":root"]
 var isLightParts = (atRules, selectors, rules) => {
   const [selector] = selectors;
   if (atRules.length === 0 && selectors.length === 1 && selector !== void 0) {
-    const list2 = selectorList(selector);
-    return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => LIGHT_EXTRACTION.has(one));
+    return rules === "system" ? isRoot(selector) : selectorList(selector).every((one) => LIGHT_EXTRACTION.has(one));
   }
   const [atRule] = atRules;
   return rules === "extraction" && atRules.length === 1 && selectors.length === 0 && atRule !== void 0 && normaliseAtRule(atRule) === "@theme";
@@ -5278,11 +5293,10 @@ var isDarkParts = (atRules, selectors, rules) => {
   const [selector] = selectors;
   const [atRule] = atRules;
   if (selectors.length !== 1 || selector === void 0) return false;
-  const list2 = selectorList(selector);
-  if (atRules.length === 1 && atRule !== void 0 && normaliseAtRule(atRule) === DARK_MEDIA) {
-    return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => one === ":root" || one === "html");
+  if (atRules.length === 1 && atRule !== void 0 && DARK_MEDIA.test(atRule)) {
+    return rules === "system" ? isRoot(selector) : selectorList(selector).every((one) => one === ":root" || one === "html");
   }
-  return rules === "extraction" && atRules.length === 0 && list2.every((one) => DARK_TOP_EXTRACTION.has(one));
+  return rules === "extraction" && atRules.length === 0 && selectorList(selector).every((one) => DARK_TOP_EXTRACTION.has(one));
 };
 var isLightContext = (ctx, rules) => {
   if (ctx.kind === "root") return true;
@@ -7459,6 +7473,13 @@ var RULES = {
   },
   // ---- Phase 4 layout (library and canvas spec §K): the user's arrangement wins over the agent's ----
   "layout-file-edited": { severity: "warning", sentence: () => LAYOUT_FILE_SENTENCE },
+  "drawings-invalid": { severity: "error", sentence: () => "drawings.json can't be read, so the user's drawings don't show. Fix it, or leave it to them." },
+  "drawings-type": {
+    severity: "warning",
+    sentence: (f) => `drawings.json has ${f.params?.count === void 0 ? "items" : `${num(f.params.count)} item(s)`} of a kind a canvas doesn't draw. It takes text, shape, table, stroke, connector and group.`
+  },
+  "drawings-case": { severity: "warning", sentence: () => "The drawings file has the wrong letter case. Rename it to drawings.json." },
+  "drawings-not-drawn": { severity: "info", sentence: () => "The drawings couldn't be drawn into the wall picture." },
   "wall-overruled": {
     severity: "info",
     sentence: (f) => f.screen !== null && f.params?.wallFrom !== void 0 && f.params.wallTo !== void 0 ? wallOverruledSentence(f.screen, f.params.wallFrom, f.params.wallTo) : "The user moved a screen you placed to another wall. Yours is ignored."
@@ -10344,6 +10365,17 @@ function shapeTextBox(kind, b) {
       return { ...b };
   }
 }
+var arrowGap = (lineWidth) => 4 + lineWidth / 2;
+var gapTips = (points, gapped, gap) => {
+  [0, points.length - 1].forEach((i, end) => {
+    const tip = points[i];
+    const next = points[end === 0 ? 1 : points.length - 2];
+    if (!gapped[end] || tip === void 0 || next === void 0) return;
+    const length = Math.hypot(next.x - tip.x, next.y - tip.y);
+    if (length <= gap * 3) return;
+    points[i] = { x: tip.x + (next.x - tip.x) / length * gap, y: tip.y + (next.y - tip.y) / length * gap };
+  });
+};
 var headSize = (lineWidth) => 8 + 3 * Math.max(0, Number.isFinite(lineWidth) ? lineWidth : 0);
 function headPath(kind, tip, from, size2) {
   const dx = tip.x - from.x;
@@ -12151,9 +12183,19 @@ var Validator = class {
     for (const key of ["w", "h"]) this.number(item, key, at, BOARD_ITEM_SIDE_MIN, BOARD_ITEM_SIDE_MAX);
     this.number(item, "rotation", at, -360, 360);
     if (Object.hasOwn(item, "in")) this.ref(at.id, item.in, "in", at, page);
+    this.layer(item, at);
     this.bool(item, "lock", at);
     this.oneOf(item, "by", at, ["agent", "user"]);
     if (Object.hasOwn(item, "link")) this.link(item, "link", at, page);
+  }
+  /** `hidden` and `layerName`: open keys in a board from before them, so a wrong value is kept and said, never fatal. */
+  layer(item, at) {
+    const hidden = own6(item, "hidden");
+    if (hidden !== void 0 && typeof hidden !== "boolean") this.warn("board-unknown-value", `${at.label}: "hidden" must be true or false, so the item is shown.`, at.id);
+    const name = own6(item, "layerName");
+    if (name === void 0) return;
+    if (typeof name !== "string" || name.length > BOARD_TITLE_MAX) this.warn("board-unknown-value", `${at.label}: "layerName" must be text of at most ${fmt(BOARD_TITLE_MAX)} characters, so it is not used.`, at.id);
+    else if (hasTextControls(name)) this.warn("board-controls", `${at.label}: "layerName" has hidden control characters; they are not shown.`, at.id);
   }
   end(value, key, at, page) {
     if (!isObject5(value)) return this.fatal("board-shape", `${at.label} needs "${key}": { "item": "<id>" } or { "x": 0, "y": 0 }.`, at.id);
@@ -12268,14 +12310,14 @@ var Validator = class {
       paths += list2.length;
       if (paths > BOARD_ILLUSTRATION_PATHS_MAX) return this.fatal("board-cap", `${at.label} has more than ${fmt(BOARD_ILLUSTRATION_PATHS_MAX)} paths.`, at.id);
       let bytes = 0;
-      for (const path34 of list2) {
-        if (!isObject5(path34)) return this.fatal("board-shape", `${at.label}: every path must be an object.`, at.id);
-        const d = this.string(path34, "d", at, BOARD_ILLUSTRATION_LAYER_BYTES_MAX, true);
+      for (const path35 of list2) {
+        if (!isObject5(path35)) return this.fatal("board-shape", `${at.label}: every path must be an object.`, at.id);
+        const d = this.string(path35, "d", at, BOARD_ILLUSTRATION_LAYER_BYTES_MAX, true);
         bytes += d?.length ?? 0;
         if (bytes > BOARD_ILLUSTRATION_LAYER_BYTES_MAX) return this.fatal("board-cap", `${at.label} has a layer over ${fmt(BOARD_ILLUSTRATION_LAYER_BYTES_MAX)} bytes of paths.`, at.id);
-        this.color(path34, "fill", at);
-        this.color(path34, "stroke", at);
-        this.number(path34, "width", at, 0, STROKE_WIDTH_MAX2);
+        this.color(path35, "fill", at);
+        this.color(path35, "stroke", at);
+        this.number(path35, "width", at, 0, STROKE_WIDTH_MAX2);
       }
     }
   }
@@ -12348,7 +12390,6 @@ var Validator = class {
         this.color(item, "color", at);
         this.oneOf(item, "preset", at, BOARD_SECTION_PRESETS);
         this.oneOf(item, "arrange", at, BOARD_ARRANGE_RULES);
-        this.bool(item, "hidden", at);
         return;
       }
       case "group":
@@ -12846,17 +12887,17 @@ var findTopic = (root, id2) => {
   while (stack.length > 0) {
     const entry = stack.pop();
     if (entry === void 0) break;
-    const path34 = [...entry.path, entry.topic];
+    const path35 = [...entry.path, entry.topic];
     if (own6(entry.topic, "id") === id2) {
       const parent = entry.path[entry.path.length - 1] ?? null;
-      return { topic: entry.topic, parent, index: entry.index, depth: path34.length, path: path34 };
+      return { topic: entry.topic, parent, index: entry.index, depth: path35.length, path: path35 };
     }
-    if (path34.length > BOARD_MAP_DEPTH_MAX + 1) continue;
+    if (path35.length > BOARD_MAP_DEPTH_MAX + 1) continue;
     const children = own6(entry.topic, "children");
     if (!Array.isArray(children)) continue;
     for (let n3 = children.length - 1; n3 >= 0; n3 -= 1) {
       const child = children[n3];
-      if (isObject5(child)) stack.push({ topic: child, path: path34, index: n3 });
+      if (isObject5(child)) stack.push({ topic: child, path: path35, index: n3 });
     }
   }
   return null;
@@ -12874,11 +12915,11 @@ var treeHeight = (topic) => {
   }
   return height;
 };
-var replaceOnPath = (path34, next) => {
+var replaceOnPath = (path35, next) => {
   let replacement = next;
-  for (let level = path34.length - 1; level >= 1; level -= 1) {
-    const parent = path34[level - 1];
-    const child = path34[level];
+  for (let level = path35.length - 1; level >= 1; level -= 1) {
+    const parent = path35[level - 1];
+    const child = path35[level];
     const children = Array.isArray(parent.children) ? parent.children.slice() : [];
     const index = children.indexOf(child);
     if (index === -1) return null;
@@ -13444,17 +13485,17 @@ var opId = (op) => {
   }
 };
 var applyOps = (board, ops) => {
-  const work = new Work(board);
+  const work2 = new Work(board);
   const effects = [];
   const skipped = [];
   let changed = false;
   ops.forEach((op, index) => {
-    const result = work.step(op);
+    const result = work2.step(op);
     if (result.skip !== void 0) skipped.push({ index, op: isObject5(op) ? op.op : "", id: isObject5(op) ? opId(op) : "", reason: result.skip });
     if (result.changed) changed = true;
     effects.push(...result.effects);
   });
-  return { board: changed ? work.result() : board, effects, skipped };
+  return { board: changed ? work2.result() : board, effects, skipped };
 };
 
 // src/shared/board/mindmap/tree.ts
@@ -13629,13 +13670,13 @@ var layoutMap = (root, options = {}) => {
     const measured2 = measure(flat.topic, flat.depth, typeof shapeValue === "string" ? shapeValue : mapShape);
     size2.set(flat.id, { w: finite3(measured2.w, TOPIC_MIN_W), h: finite3(measured2.h, TOPIC_MIN_H) });
   }
-  const hiddenOf = new Map(shown3.map((entry) => [entry.flat.id, entry.hidden]));
+  const hiddenOf2 = new Map(shown3.map((entry) => [entry.flat.id, entry.hidden]));
   const sa = (id2) => down ? size2.get(id2)?.h ?? TOPIC_MIN_H : size2.get(id2)?.w ?? TOPIC_MIN_W;
   const sc = (id2) => down ? size2.get(id2)?.w ?? TOPIC_MIN_W : size2.get(id2)?.h ?? TOPIC_MIN_H;
   const badgeA = down ? BADGE_H : BADGE_W;
-  const footprint = (id2) => sa(id2) + ((hiddenOf.get(id2) ?? 0) > 0 ? BADGE_GAP + badgeA : 0);
+  const footprint = (id2) => sa(id2) + ((hiddenOf2.get(id2) ?? 0) > 0 ? BADGE_GAP + badgeA : 0);
   const subs = /* @__PURE__ */ new Map();
-  const visibleKids = (flat) => (hiddenOf.get(flat.id) ?? 0) > 0 ? [] : flat.childIds.map((id2) => tree.byId.get(id2)).filter((kid) => kid !== void 0);
+  const visibleKids = (flat) => (hiddenOf2.get(flat.id) ?? 0) > 0 ? [] : flat.childIds.map((id2) => tree.byId.get(id2)).filter((kid) => kid !== void 0);
   const headBox = (id2) => ({ id: id2, a: 0, c: -sc(id2) / 2, sa: sa(id2), sc: sc(id2), fa: footprint(id2) });
   for (let n3 = shown3.length - 1; n3 >= 1; n3 -= 1) {
     const flat = shown3[n3].flat;
@@ -13691,7 +13732,7 @@ var layoutMap = (root, options = {}) => {
     const along2 = down ? dims.h : dims.w;
     const x = down ? c : side3 === "left" ? -(a - rootBox.sa) - along2 : a;
     const y = down ? a : c;
-    placed.set(flat.id, { flat, hidden: hiddenOf.get(flat.id) ?? 0, w: dims.w, h: dims.h, x, y, side: side3, branch: -1 });
+    placed.set(flat.id, { flat, hidden: hiddenOf2.get(flat.id) ?? 0, w: dims.w, h: dims.h, x, y, side: side3, branch: -1 });
   };
   addPlaced(rootFlat, 0, rootBox.c, "center");
   for (const { kids, side: side3 } of sides) {
@@ -14131,14 +14172,14 @@ var drawIllustration = (item) => {
     if (!Array.isArray(list2)) continue;
     const recolor = color(own6(layer, "recolor"));
     let bytes = 0;
-    for (const path34 of list2) {
+    for (const path35 of list2) {
       paths += 1;
       if (paths > BOARD_ILLUSTRATION_PATHS_MAX) {
         say(`Only the first ${BOARD_ILLUSTRATION_PATHS_MAX.toLocaleString("en-US")} paths are drawn.`);
         break;
       }
-      if (!isObject5(path34)) continue;
-      const d = own6(path34, "d");
+      if (!isObject5(path35)) continue;
+      const d = own6(path35, "d");
       if (typeof d !== "string") continue;
       bytes += d.length;
       if (bytes > BOARD_ILLUSTRATION_LAYER_BYTES_MAX) {
@@ -14155,10 +14196,10 @@ var drawIllustration = (item) => {
         say("This drawing is too detailed; part of it is not drawn.");
         continue;
       }
-      const given2 = own6(path34, "width");
+      const given2 = own6(path35, "width");
       const width = typeof given2 === "number" && Number.isFinite(given2) ? Math.min(VECTOR_WIDTH_MAX, Math.max(0, given2)) : VECTOR_WIDTH_DEFAULT;
-      let fill2 = color(own6(path34, "fill"));
-      const stroke2 = color(own6(path34, "stroke"));
+      let fill2 = color(own6(path35, "fill"));
+      const stroke2 = color(own6(path35, "stroke"));
       if (fill2 === void 0 && stroke2 === void 0) fill2 = VECTOR_FILL_DEFAULT;
       const paintedFill = fill2 === void 0 ? void 0 : recolor ?? fill2;
       const paintedStroke = stroke2 === void 0 || width === 0 ? void 0 : recolor ?? stroke2;
@@ -14693,6 +14734,101 @@ var placementOps = (page, placement) => {
   return ops;
 };
 
+// src/shared/board/visible.ts
+var NONE = /* @__PURE__ */ new Set();
+var itemsOf = (value) => Array.isArray(value) ? value.filter((item) => isObject5(item) && typeof item.id === "string" && typeof item.type === "string") : [];
+var isHidden = (item) => own6(item, "hidden") === true;
+var holdersOf = (items) => {
+  const containers2 = /* @__PURE__ */ new Map();
+  for (const item of items) if (CONTAINER_TYPES.has(item.type) && !containers2.has(item.id)) containers2.set(item.id, item);
+  const out2 = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const holder = typeof item.in === "string" ? containers2.get(item.in) : void 0;
+    if (holder !== void 0 && !out2.has(item.id)) out2.set(item.id, holder);
+  }
+  return out2;
+};
+var underHidden = (items) => {
+  const holders = holdersOf(items);
+  const known = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const path35 = [];
+    const at = /* @__PURE__ */ new Map();
+    let current = item;
+    while (current !== void 0 && !known.has(current.id) && !at.has(current.id)) {
+      at.set(current.id, path35.length);
+      path35.push(current);
+      current = holders.get(current.id);
+    }
+    let above = current !== void 0 && (known.get(current.id) === true || isHidden(current));
+    const loop = current === void 0 ? void 0 : at.get(current.id);
+    if (loop !== void 0) {
+      const round4 = path35.splice(loop);
+      const hiders = round4.filter(isHidden);
+      for (const one of round4) known.set(one.id, hiders.length > 1 || hiders.length === 1 && hiders[0] !== one);
+      above = hiders.length > 0;
+    }
+    for (let one = path35.pop(); one !== void 0; one = path35.pop()) {
+      known.set(one.id, above);
+      above ||= isHidden(one);
+    }
+  }
+  return new Set([...known].filter(([, hidden]) => hidden).map(([id2]) => id2));
+};
+var work = (items) => {
+  if (!items.some(isHidden)) return NONE;
+  const out2 = underHidden(items);
+  for (const item of items) if (isHidden(item) && item.type !== "section") out2.add(item.id);
+  if (out2.size === 0) return NONE;
+  for (const item of items) if (item.type === "mindmap" && out2.has(item.id)) for (const topic of flattenTopics(own6(item, "root")).list) out2.add(topic.id);
+  const attached = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    if (item.type !== "connector" || out2.has(item.id)) continue;
+    for (const end of [item.from, item.to]) {
+      const to = isObject5(end) ? own6(end, "item") : void 0;
+      if (typeof to !== "string") continue;
+      const lines = attached.get(to);
+      if (lines === void 0) attached.set(to, [item.id]);
+      else lines.push(item.id);
+    }
+  }
+  if (attached.size > 0) for (const id2 of out2) for (const line2 of attached.get(id2) ?? []) out2.add(line2);
+  return out2;
+};
+var hiddenOf = /* @__PURE__ */ new WeakMap();
+var hiddenIds = (page) => {
+  let known = hiddenOf.get(page);
+  if (known === void 0) {
+    known = work(itemsOf(page.items));
+    hiddenOf.set(page, known);
+  }
+  return known;
+};
+var visibleItems = (page) => {
+  const hidden = hiddenIds(page);
+  return hidden.size === 0 ? page.items : itemsOf(page.items).filter((item) => !hidden.has(item.id));
+};
+var heldOf = /* @__PURE__ */ new WeakMap();
+var heldCounts = (items) => {
+  let known = heldOf.get(items);
+  if (known === void 0) {
+    const all = itemsOf(items);
+    const holders = holdersOf(all);
+    const counts = /* @__PURE__ */ new Map();
+    for (const item of all) {
+      if (item.type === "group") continue;
+      const seen = /* @__PURE__ */ new Set([item.id]);
+      for (let at = holders.get(item.id); at !== void 0 && !seen.has(at.id); at = holders.get(at.id)) {
+        seen.add(at.id);
+        counts.set(at.id, (counts.get(at.id) ?? 0) + 1);
+      }
+    }
+    known = counts;
+    heldOf.set(items, known);
+  }
+  return known;
+};
+
 // src/shared/board/stickers.ts
 var STICKER_VIEW = 100;
 var C = Object.freeze({ red: "#e5484d", yellow: "#f5c542", orange: "#f2994a", green: "#3fa35a", blue: "#3e82f7", ink: "#1f2328", white: "#ffffff" });
@@ -15206,6 +15342,13 @@ function frameOf(item) {
   const fallback = w !== void 0 && w > 0 && h !== void 0 && h > 0 ? null : defaultSize(item);
   return { x: clampCoord2(x), y: clampCoord2(y), w: clampSide(w !== void 0 && w > 0 ? w : fallback?.w ?? 1), h: clampSide(h !== void 0 && h > 0 ? h : fallback?.h ?? 1) };
 }
+function drawnFrame(item) {
+  const frame = frameOf(item);
+  if (frame === null || item.type !== "section" || item.hidden !== true || frame.h <= SECTION_TITLE_BAND) return frame;
+  const up = (frame.h - SECTION_TITLE_BAND) / 2;
+  const turn = rotationOf(item) * Math.PI / 180;
+  return { x: frame.x + up * Math.sin(turn), y: frame.y + up - up * Math.cos(turn), w: frame.w, h: SECTION_TITLE_BAND };
+}
 var rotationOf = (item) => {
   const r = num3(item.rotation);
   return r !== void 0 && Math.abs(r) <= 360 ? r : 0;
@@ -15258,14 +15401,15 @@ var cachedFit = (ctx, text6, style, box3, min) => {
   ctx.textCache.set(key, made.layout);
   return made;
 };
-var textPrim = (look, x, y, layout, paint2, title = false) => ({
+var textPrim = (look, x, y, layout, paint2, title = false, bare2 = false) => ({
   kind: "text",
   x,
   y,
   layout,
   paint: paint2,
   linkPaint: look.link,
-  ...title ? { title: true } : {}
+  ...title ? { title: true } : {},
+  ...bare2 && look.halo !== void 0 ? { halo: look.halo(paint2) } : {}
 });
 var SHAPE_TEXT_LINES_MAX = 24;
 var SHAPE_TEXT_SEARCH_STEPS = 18;
@@ -15369,6 +15513,7 @@ var fitInConvexShape = (kind, box3, pad, text6, style) => {
   return null;
 };
 var valignOffset = (valign, room2) => valign === "top" ? 0 : valign === "bottom" ? room2 : room2 / 2;
+var heldLabel = (count2) => count2 === 1 ? "1 item" : `${count2.toLocaleString("en-US")} items`;
 function itemTextBox(item, box3, ctx) {
   const { look } = ctx;
   switch (item.type) {
@@ -15506,20 +15651,21 @@ var endTarget = (end, ctx) => {
 var resolveEnds = (item, ctx) => {
   const from = endTarget(item.from, ctx);
   const to = endTarget(item.to, ctx);
-  const rough = (t) => t.free ?? (t.box !== null ? centre(t.box) : null);
-  const roughFrom = rough(from);
-  const roughTo = rough(to);
-  const place = (t, other) => {
+  const beside = (box3) => ({ x: box3.x + box3.w + LOST_END_OFFSET, y: box3.y + box3.h / 2 });
+  const rough = (t, other) => t.free ?? (t.box !== null ? centre(t.box) : other.box !== null ? beside(other.box) : null);
+  const roughFrom = rough(from, to);
+  const roughTo = rough(to, from);
+  const place = (t, other, otherBox) => {
     if (t.free !== null) return { point: t.free, item: null, lost: false };
     if (t.box !== null) {
       const fixed = sidePoint(t.box, t.side, t.at);
       return { point: fixed ?? boxExit(t.box, other ?? centre(t.box)), item: t.item, lost: false };
     }
     const base2 = other ?? { x: 0, y: 0 };
-    return { point: { x: base2.x + LOST_END_OFFSET, y: base2.y }, item: t.item, lost: true };
+    return { point: otherBox !== null ? beside(otherBox) : { x: base2.x + LOST_END_OFFSET, y: base2.y }, item: t.item, lost: true };
   };
-  const a = place(from, roughTo);
-  const b = place(to, roughFrom ?? a.point);
+  const a = place(from, roughTo, to.box);
+  const b = place(to, roughFrom ?? a.point, from.box);
   return [a, b];
 };
 var defaultRoute = (route, a, b) => {
@@ -15560,6 +15706,7 @@ var buildConnector = (item, ctx) => {
   const startKind = str(heads.start) ?? "none";
   const endKind = str(heads.end) ?? "arrow";
   const size2 = headSize(width);
+  gapTips(points, [a.item !== null && !a.lost && startKind !== "none", b.item !== null && !b.lost && endKind !== "none"], arrowGap(width));
   const first = points[0] ?? a.point;
   const last = points[points.length - 1] ?? b.point;
   const startHead = headPath(startKind, first, points[1] ?? last, size2);
@@ -15579,6 +15726,7 @@ var buildConnector = (item, ctx) => {
   bounds = grow2(bounds, width);
   const faces = /* @__PURE__ */ new Set();
   let textSize2 = null;
+  let labelBox2 = null;
   const label = str(item.label);
   if (label !== void 0 && label.trim() !== "") {
     const along2 = curved2 ? sampleCubic(points[0] ?? first, points[1] ?? first, points[2] ?? last, points[3] ?? last) : points;
@@ -15591,8 +15739,11 @@ var buildConnector = (item, ctx) => {
     for (const face of layout.faces) faces.add(face);
     textSize2 = layout.size;
     bounds = union2(bounds, back) ?? bounds;
+    labelBox2 = back;
   }
   return {
+    tips: [first, last],
+    ...labelBox2 !== null ? { labelBox: labelBox2 } : {},
     box: bounds,
     rotation: 0,
     bounds,
@@ -15608,7 +15759,7 @@ function buildItem(item, ctx) {
   const base2 = { id: item.id, type: item.type, parent: str(item.in) ?? null, locked: item.lock === true };
   if (item.type === "group") return null;
   if (item.type === "connector") return { ...base2, ...buildConnector(item, ctx) };
-  const frame = frameOf(item);
+  const frame = drawnFrame(item);
   if (frame === null) return null;
   const rotation = rotationOf(item);
   const prims = [];
@@ -15617,12 +15768,12 @@ function buildItem(item, ctx) {
   let textSize2 = null;
   let overhang = 0;
   const faces = /* @__PURE__ */ new Set();
-  const addText = (text6, paint2, title = false) => {
+  const addText = (text6, paint2, title = false, bare2 = false) => {
     if (text6 === null) return;
     for (const face of text6.layout.faces) faces.add(face);
     textSize2 = text6.layout.size;
     textOverflow ||= text6.overflow;
-    if (text6.layout.lines.length > 0) prims.push(clipped(text6, textPrim(look, text6.x, text6.y, text6.layout, paint2, title)));
+    if (text6.layout.lines.length > 0) prims.push(clipped(text6, textPrim(look, text6.x, text6.y, text6.layout, paint2, title, bare2)));
   };
   switch (item.type) {
     case "sticky": {
@@ -15636,7 +15787,7 @@ function buildItem(item, ctx) {
     case "text": {
       const text6 = itemTextBox(item, frame, ctx);
       if (text6 !== null) box3 = { x: frame.x, y: frame.y, w: Math.max(BOARD_ITEM_SIDE_MIN, text6.clip.w), h: Math.max(BOARD_ITEM_SIDE_MIN, text6.layout.height) };
-      addText(text6, look.paint(str(item.color), "text"));
+      addText(text6, look.paint(str(item.color), "text"), false, true);
       break;
     }
     case "shape": {
@@ -15650,13 +15801,26 @@ function buildItem(item, ctx) {
       const stroke2 = mode !== "fill" || line2 !== null ? dash === void 0 ? { paint: linePaint, width } : { paint: linePaint, width, dash } : look.edge !== void 0 ? { paint: look.edge, width: look.lineWidth(1) } : void 0;
       const fill2 = mode === "fill" ? blockFill : mode === "outline" ? look.background : void 0;
       prims.push({ kind: "path", commands: shapePath(kind, frame), ...fill2 !== void 0 ? { fill: fill2 } : {}, ...stroke2 !== void 0 ? { stroke: stroke2 } : {} });
-      addText(itemTextBox(item, frame, ctx), fill2 !== void 0 && mode === "fill" ? look.inkOn(fill2) : look.paint(void 0, "text"));
+      addText(itemTextBox(item, frame, ctx), fill2 !== void 0 && mode === "fill" ? look.inkOn(fill2) : look.paint(void 0, "text"), false, fill2 === void 0);
       break;
     }
     case "section": {
       const fill2 = look.paint(str(item.color), "section");
       prims.push({ kind: "rect", ...frame, radius: look.radius.section, fill: fill2, stroke: { paint: look.paint(str(item.color), "section-line"), width: look.lineWidth(1) } });
-      addText(itemTextBox(item, frame, ctx), look.paint(str(item.color), "section-title"), true);
+      const ink = look.paint(str(item.color), "section-title");
+      const count2 = item.hidden === true ? cachedLayout(ctx, heldLabel(heldCounts(ctx.items?.() ?? []).get(item.id) ?? 0), { font: "sans", size: look.textSize(void 0, "label") }, null) : null;
+      const pad = look.padding.section;
+      if (count2 === null || count2.width > frame.w - pad * 2) {
+        addText(itemTextBox(item, frame, ctx), ink, true);
+        break;
+      }
+      const taken = count2.width + pad;
+      const roomy = { ...frame, w: Math.max(0, frame.w - taken) };
+      const first = itemTextBox(item, roomy, ctx);
+      const rtl = first?.layout.lines[0]?.dir === "rtl";
+      if (roomy.w > pad * 2) addText(rtl ? itemTextBox(item, { ...roomy, x: roomy.x + taken }, ctx) : first, ink, true);
+      for (const face of count2.faces) faces.add(face);
+      prims.push(textPrim(look, rtl ? frame.x + pad : frame.x + frame.w - pad - count2.width, frame.y + Math.max(0, (frame.h - count2.height) / 2), count2, ink));
       break;
     }
     case "image": {
@@ -15762,9 +15926,9 @@ function buildItem(item, ctx) {
       const plan = strokeRenderPlan(item, look.theme);
       if (plan === null) break;
       const paint2 = withOpacity(look.paint(plan.color ?? (plan.under ? "yellow" : void 0), "stroke"), plan.opacity);
-      const blend = plan.blend === "multiply" ? { blend: "multiply" } : {};
+      const blend2 = plan.blend === "multiply" ? { blend: "multiply" } : {};
       if (plan.commands.length > 0) {
-        prims.push(plan.kind === "outline" ? { kind: "path", commands: plan.commands, fill: paint2, ...blend } : { kind: "path", commands: plan.commands, stroke: { paint: paint2, width: plan.width, cap: plan.cap }, ...blend });
+        prims.push(plan.kind === "outline" ? { kind: "path", commands: plan.commands, fill: paint2, ...blend2 } : { kind: "path", commands: plan.commands, stroke: { paint: paint2, width: plan.width, cap: plan.cap }, ...blend2 });
       }
       box3 = plan.bounds ?? frame;
       break;
@@ -15803,15 +15967,17 @@ function highlightersUnder(out2, items) {
 var CULL_MARGIN = 400;
 function buildScene(board, page, region, look, options = {}) {
   const found = Array.isArray(board.pages) ? board.pages.find((p) => isRecord5(p) && p.id === page) : void 0;
-  const items = found !== void 0 && Array.isArray(found.items) ? found.items.filter((item) => isRecord5(item) && typeof item.id === "string" && typeof item.type === "string") : [];
+  const every = found !== void 0 && Array.isArray(found.items) ? found.items.filter((item) => isRecord5(item) && typeof item.id === "string" && typeof item.type === "string") : [];
+  const hidden = found === void 0 ? null : hiddenIds(found);
+  const items = hidden === null || hidden.size === 0 ? every : every.filter((item) => !hidden.has(item.id));
   const frames = /* @__PURE__ */ new Map();
-  const ctxBase = { look, items: () => items, ...options.route !== void 0 ? { route: options.route } : {}, ...options.textCache !== void 0 ? { textCache: options.textCache } : {}, ...options.part !== void 0 ? { part: options.part } : {} };
+  const ctxBase = { look, items: () => every, ...options.route !== void 0 ? { route: options.route } : {}, ...options.textCache !== void 0 ? { textCache: options.textCache } : {}, ...options.part !== void 0 ? { part: options.part } : {} };
   const built = /* @__PURE__ */ new Map();
   const unplaced = [];
   const noFrames = { ...ctxBase, frameOf: () => void 0 };
   for (const item of items) {
     if (item.type === "connector" || item.type === "group") continue;
-    const frame = frameOf(item);
+    const frame = drawnFrame(item);
     if (frame === null) {
       unplaced.push(item.id);
       continue;
@@ -15980,6 +16146,7 @@ var fontAttrs = (face, size2) => {
     ["font-style", info?.italic === true ? "italic" : "normal"]
   ];
 };
+var haloSvg = (prim2, attrs, size2, words) => prim2.halo === void 0 ? "" : el("text", [...attrs, ...fillAttrs(prim2.halo), ...strokeAttrs({ paint: prim2.halo, width: size2 * HALO_SHARE })], xmlText(words));
 var lineSvg = (line2, prim2, layout) => {
   let out2 = "";
   const ox = prim2.x;
@@ -15993,16 +16160,17 @@ var lineSvg = (line2, prim2, layout) => {
       out2 += el("rect", [...box(b), ["rx", b.w * 0.2], ["ry", b.w * 0.2], ["fill", "none"], ...strokeAttrs({ paint: prim2.paint, width })]);
       if (marker.checked) out2 += el("path", [["d", pathData(checkTick(b))], ["fill", "none"], ...strokeAttrs({ paint: prim2.paint, width: width * 1.5 })]);
     } else {
-      out2 += el("text", [["x", ox + marker.x], ["y", baseline], ...fontAttrs(marker.face, layout.size), ...fillAttrs(prim2.paint)], xmlText(marker.text));
+      const place = [["x", ox + marker.x], ["y", baseline], ...fontAttrs(marker.face, layout.size)];
+      out2 += haloSvg(prim2, place, layout.size, marker.text) + el("text", [...place, ...fillAttrs(prim2.paint)], xmlText(marker.text));
     }
   }
   for (const span of line2.spans) {
     if (span.text === "") continue;
     const paint2 = span.link !== null || span.mention ? prim2.linkPaint : prim2.paint;
     const rtl = span.dir === "rtl";
-    const attrs = [["x", ox + (rtl ? span.x + span.width : span.x)], ["y", baseline], ...fontAttrs(span.face, span.size), ...fillAttrs(paint2)];
-    if (rtl) attrs.push(["direction", "rtl"], ["text-anchor", "start"]);
-    out2 += el("text", attrs, xmlText(span.text));
+    const attrs = [["x", ox + (rtl ? span.x + span.width : span.x)], ["y", baseline], ...fontAttrs(span.face, span.size)];
+    const way = rtl ? [["direction", "rtl"], ["text-anchor", "start"]] : [];
+    out2 += haloSvg(prim2, [...attrs, ...way], span.size, span.text) + el("text", [...attrs, ...fillAttrs(paint2), ...way], xmlText(span.text));
     for (const bar of spanDecorations(span, line2.baseline)) out2 += el("rect", [...box({ x: ox + bar.x, y: oy + bar.y, w: bar.w, h: bar.h }), ...fillAttrs(paint2)]);
   }
   return out2;
@@ -21888,11 +22056,11 @@ var aggregate = async (fn, arg, where, frame, groups, budget) => {
   }
   const distinct = pairGroup !== null && pairValue !== null ? await countDistinctPairs(pairGroup, pairValue, pairs, groups, budget) : null;
   const out2 = { v: new Float64Array(groups), na: null };
-  let work = 0;
+  let work2 = 0;
   for (let g = 0; g < groups; g += 1) {
-    work += 1 + (lists?.[g]?.length ?? 0);
-    if (work >= CHUNK) {
-      work = 0;
+    work2 += 1 + (lists?.[g]?.length ?? 0);
+    if (work2 >= CHUNK) {
+      work2 = 0;
       await budget.tick();
     }
     const bad = div0Groups?.[g] ?? 0;
@@ -23252,7 +23420,7 @@ var PageRun = class {
     return deferred;
   }
   /** Builds one calc dataset (and the ones it reads), once per run. */
-  async calc(id2, path34) {
+  async calc(id2, path35) {
     const known = this.tables.get(id2);
     if (known !== void 0) return known;
     const dataset = this.defs.get(id2);
@@ -23263,9 +23431,9 @@ var PageRun = class {
       this.tables.set(id2, out3);
       return out3;
     };
-    if (path34.includes(id2) || path34.length > DATA_DATASETS_MAX) return fail4(`the calculation reads itself: ${[...path34, id2].map(shownName2).join(" \u2192 ")}`);
+    if (path35.includes(id2) || path35.length > DATA_DATASETS_MAX) return fail4(`the calculation reads itself: ${[...path35, id2].map(shownName2).join(" \u2192 ")}`);
     const fromId = dataset.source.from;
-    const from = this.defs.get(fromId)?.source.kind === "calc" ? await this.calc(fromId, [...path34, id2]) : this.tables.get(fromId) ?? { ok: false, message: `there's no dataset called "${shownName2(fromId)}"` };
+    const from = this.defs.get(fromId)?.source.kind === "calc" ? await this.calc(fromId, [...path35, id2]) : this.tables.get(fromId) ?? { ok: false, message: `there's no dataset called "${shownName2(fromId)}"` };
     if (!from.ok) return fail4(this.defs.has(fromId) ? `${shownName2(this.defs.get(fromId)?.title ?? fromId)} couldn't be loaded` : from.message);
     const filtersKey = JSON.stringify(this.activeFor(fromId).map((one) => [one.filter.id, one.value]));
     const key = `${from.table.hash}\0${JSON.stringify(dataset.source)}\0${filtersKey}\0${this.input.timeZone}\0${JSON.stringify(this.formulasJson())}`;
@@ -24793,14 +24961,14 @@ var dataLookPart = (input) => {
 var UNTRUSTED_DATA_DOCUMENT = "The picture of the data page held something Design Chamber doesn't draw, so it was not made.";
 var PAGE_ATTRIBUTES = /* @__PURE__ */ new Set(["class", "role", "aria-label", "data-scheme", "data-view", "data-dc-part", "data-dc-row", "data-dc-k", "data-kind", "data-state", "data-tone", "data-style", "data-tight", "style"]);
 var SVG_ATTRIBUTES2 = new Set(DATA_SVG_ATTRIBUTES);
-var NONE = /* @__PURE__ */ new Set();
+var NONE2 = /* @__PURE__ */ new Set();
 var DOCUMENT_TAGS = new Map([
   ["html", /* @__PURE__ */ new Set(["lang", "data-scheme"])],
-  ["head", NONE],
+  ["head", NONE2],
   ["meta", /* @__PURE__ */ new Set(["name", "content"])],
-  ["title", NONE],
-  ["style", NONE],
-  ["body", NONE],
+  ["title", NONE2],
+  ["style", NONE2],
+  ["body", NONE2],
   ...["div", "header", "main", "section", "h1", "h2", "h3", "p", "span", "ul", "li", "strong", "em", "br"].map((tag) => [tag, PAGE_ATTRIBUTES]),
   ...DATA_SVG_ELEMENTS.filter((tag) => tag !== "title").map((tag) => [tag, SVG_ATTRIBUTES2])
 ]);
@@ -25356,12 +25524,12 @@ import path17 from "node:path";
 var BOARD_KEY_ORDER = Object.freeze(["schema", "pages", "style", "settings", "dots"]);
 var PAGE_KEY_ORDER = Object.freeze(["id", "title", "parent", "present"]);
 var BASE_HEAD = ["id", "type", "in", "x", "y", "w", "h", "rotation"];
-var BASE_TAIL = ["lock", "by", "link"];
+var BASE_TAIL = ["hidden", "layerName", "lock", "by", "link"];
 var TYPE_KEYS = {
   sticky: ["text", "color", "size", "fit"],
   text: ["text", "size", "font", "color", "align", "width"],
   shape: ["shape", "fill", "color", "line", "text", "align", "valign", "textSize"],
-  section: ["title", "color", "preset", "arrange", "hidden"],
+  section: ["title", "color", "preset", "arrange"],
   group: [],
   connector: ["from", "to", "route", "heads", "line", "label", "labelAt", "lane"],
   mindmap: ["layout", "free", "branchStyle", "topicShape", "root"],
@@ -25486,9 +25654,9 @@ var parseTagAt = (text6, lt) => {
     if (text6[j] === "=") {
       j += 1;
       while (j < text6.length && WS.has(text6[j] ?? "")) j += 1;
-      const quote3 = text6[j];
-      if (quote3 === '"' || quote3 === "'") {
-        const close = text6.indexOf(quote3, j + 1);
+      const quote4 = text6[j];
+      if (quote4 === '"' || quote4 === "'") {
+        const close = text6.indexOf(quote4, j + 1);
         value = text6.slice(j + 1, close === -1 ? text6.length : close);
         i = close === -1 ? text6.length : close + 1;
       } else {
@@ -25671,7 +25839,7 @@ var inlineRef = async (rawRef, baseRelDir, state) => {
   if (resolved.kind !== "file") return null;
   return dataUrlOf(classified.rel, resolved.file.bytes);
 };
-var IMPORT_RE = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")]*?))\s*\)|"([^"]*)"|'([^']*)')\s*([^;]*);/gi;
+var IMPORT_RE = /@import\s+(?:url\(\s*(?!\s)(?:"([^"]*)"|'([^']*)'|([^\s'"()]+(?:\s+[^\s'"()]+)*)?)\s*\)|"([^"]*)"|'([^']*)')\s*([^\s;"'{}@][^;"'{}@\r\n]*)?;/gi;
 var cssInertSpans = (css) => {
   const spans = [];
   let i = 0;
@@ -25767,11 +25935,11 @@ ${inner}
     out2 += css.slice(i, idx);
     let j = idx + 4;
     while (j < css.length && WS.has(css[j] ?? "")) j += 1;
-    const quote3 = css[j];
+    const quote4 = css[j];
     let urlText;
     let after;
-    if (quote3 === '"' || quote3 === "'") {
-      const close = css.indexOf(quote3, j + 1);
+    if (quote4 === '"' || quote4 === "'") {
+      const close = css.indexOf(quote4, j + 1);
       if (close === -1) {
         out2 += css.slice(idx);
         break;
@@ -25861,7 +26029,7 @@ var handleIframeSrc = async (rawRef, baseRelDir, state) => {
   return bundleSubDocument(classified.rel, rawRef, state);
 };
 var PART_OWN_ATTRS = /* @__PURE__ */ new Set(["data-dc-part", "src", "srcset", "sizes", "width", "height", "alt"]);
-var withinTime = async (work, deadline) => {
+var withinTime = async (work2, deadline) => {
   const left = deadline - Date.now();
   if (left <= 0) return "late";
   let timer;
@@ -25869,7 +26037,7 @@ var withinTime = async (work, deadline) => {
     timer = setTimeout(() => resolve("late"), left);
   });
   try {
-    return await Promise.race([work, late]);
+    return await Promise.race([work2, late]);
   } finally {
     clearTimeout(timer);
   }
@@ -26743,6 +26911,1611 @@ var bytesSource = (bytes) => ({
   read: async (offset, length) => bytes.subarray(Math.max(0, offset), Math.max(0, Math.min(bytes.length, offset + length)))
 });
 
+// src/shared/board/route.ts
+var ROUTE_AREA_MARGIN = 200;
+var ROUTE_OBSTACLES_MAX = 40;
+var ROUTE_OBSTACLE_GROWTH = 16;
+var ROUTE_LANE_STEP = 24;
+var ROUTE_EXPANSIONS_MAX = 2e3;
+var ROUTE_BEND_PENALTY = 60;
+var ROUTE_STUB = 24;
+var ROUTE_FACING_BIAS = 40;
+var ROUTE_BARE_LEG = 8;
+var ROUTE_CURVE_SHARE = 0.4;
+var LOST_END_OFFSET2 = 80;
+var SIDES = Object.freeze(["top", "right", "bottom", "left"]);
+var NORMALS = Object.freeze({ top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } });
+var num6 = (value) => typeof value === "number" && Number.isFinite(value) ? value : void 0;
+var clampCoord3 = (n3) => Math.min(BOARD_COORD_MAX, Math.max(-BOARD_COORD_MAX, n3));
+var centre2 = (box3) => ({ x: box3.x + box3.w / 2, y: box3.y + box3.h / 2 });
+var grow3 = (box3, by) => ({ x: box3.x - by, y: box3.y - by, w: box3.w + by * 2, h: box3.h + by * 2 });
+var routeItems = (page) => {
+  const out2 = /* @__PURE__ */ new Map();
+  for (const item of page.items) {
+    if (!isObject5(item) || typeof item.id !== "string" || out2.has(item.id) || item.type === "connector" || item.type === "group") continue;
+    const frame = drawnFrame(item);
+    if (frame === null) continue;
+    const rotation = num6(item.rotation);
+    const turn = rotation !== void 0 && Math.abs(rotation) <= 360 ? rotation : 0;
+    out2.set(item.id, {
+      ...frame,
+      id: item.id,
+      shape: item.type === "shape" ? typeof own6(item, "shape") === "string" ? own6(item, "shape") : "rect" : null,
+      in: typeof item.in === "string" ? item.in : null,
+      bounds: rotatedBounds(frame, turn),
+      obstacle: item.type !== "stroke",
+      ...turn !== 0 ? { turn } : {}
+    });
+  }
+  return out2;
+};
+var spin = (p, c, degrees) => {
+  if (degrees === 0) return p;
+  const r = degrees * Math.PI / 180;
+  const cos = Math.cos(r);
+  const sin = Math.sin(r);
+  return { x: c.x + (p.x - c.x) * cos - (p.y - c.y) * sin, y: c.y + (p.x - c.x) * sin + (p.y - c.y) * cos };
+};
+var unturned = (item, toward) => spin(toward, centre2(item), -(item.turn ?? 0));
+var roundedRadius = (box3) => Math.min(ROUNDED_RADIUS_MAX, Math.min(box3.w, box3.h) * ROUNDED_RADIUS_SHARE, box3.w / 2, box3.h / 2);
+var outlineExit = (item, toward) => spin(flatExit(item, unturned(item, toward)), centre2(item), item.turn ?? 0);
+var flatExit = (item, toward) => {
+  const c = centre2(item);
+  const dx = toward.x - c.x;
+  const dy = toward.y - c.y;
+  if (dx === 0 && dy === 0) return c;
+  if (hasCustomOutline(item.shape)) {
+    const hit = shapeOutlineExit(item.shape, item, toward);
+    if (hit !== null) return hit;
+  }
+  const hw = item.w / 2;
+  const hh = item.h / 2;
+  let s;
+  if (item.shape === "ellipse") s = 1 / Math.hypot(dx / hw, dy / hh);
+  else if (item.shape === "diamond") s = 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh);
+  else s = Math.min(dx === 0 ? Infinity : hw / Math.abs(dx), dy === 0 ? Infinity : hh / Math.abs(dy));
+  let p = { x: c.x + dx * s, y: c.y + dy * s };
+  if (item.shape === "rounded") {
+    const r = roundedRadius(item);
+    const ix = hw - r;
+    const iy = hh - r;
+    if (r > 0 && Math.abs(p.x - c.x) > ix && Math.abs(p.y - c.y) > iy) {
+      const ox = Math.sign(dx) * ix;
+      const oy = Math.sign(dy) * iy;
+      const a = dx * dx + dy * dy;
+      const b = -2 * (dx * ox + dy * oy);
+      const k = ox * ox + oy * oy - r * r;
+      const t = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * k))) / (2 * a);
+      p = { x: c.x + dx * t, y: c.y + dy * t };
+    }
+  }
+  return p;
+};
+var sideAnchor = (item, side3, at) => spin(flatAnchor(item, side3, at), centre2(item), item.turn ?? 0);
+var flatAnchor = (item, side3, at) => {
+  const t = Math.min(1, Math.max(0, Number.isFinite(at) ? at : 0.5));
+  if (hasCustomOutline(item.shape)) {
+    const hit = shapeSidePoint(item.shape, item, side3, t);
+    if (hit !== null) return hit;
+  }
+  const c = centre2(item);
+  const horizontal = side3 === "top" || side3 === "bottom";
+  const u = t * 2 - 1;
+  const reach = item.shape === "ellipse" ? Math.sqrt(Math.max(0, 1 - u * u)) : item.shape === "diamond" ? 1 - Math.abs(u) : 1;
+  const sign = side3 === "top" || side3 === "left" ? -1 : 1;
+  return horizontal ? { x: item.x + item.w * t, y: c.y + sign * (item.h / 2) * reach } : { x: c.x + sign * (item.w / 2) * reach, y: item.y + item.h * t };
+};
+var facingSide = (item, target) => {
+  const c = centre2(item);
+  const toward = unturned(item, target);
+  const dx = (toward.x - c.x) / Math.max(1, item.w);
+  const dy = (toward.y - c.y) / Math.max(1, item.h);
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "right" : "left";
+  return dy >= 0 ? "bottom" : "top";
+};
+var boardSide = (item, side3) => SIDES[((SIDES.indexOf(side3) + Math.round((item.turn ?? 0) / 90)) % 4 + 4) % 4];
+var endAt = (item, side3, point2) => ({ point: point2, side: boardSide(item, side3), out: spin(NORMALS[side3], { x: 0, y: 0 }, item.turn ?? 0), item });
+var readEnd = (value, items, hint) => {
+  if (!isObject5(value)) return { item: null, side: "auto", at: 0.5, point: hint ?? null };
+  const id2 = own6(value, "item");
+  if (typeof id2 === "string") {
+    const item = items.get(id2) ?? null;
+    const side3 = own6(value, "side");
+    return {
+      item,
+      side: typeof side3 === "string" && SIDES.includes(side3) ? side3 : "auto",
+      at: num6(own6(value, "at")) ?? 0.5,
+      point: item === null ? hint ?? null : null
+    };
+  }
+  const x = num6(own6(value, "x"));
+  const y = num6(own6(value, "y"));
+  return { item: null, side: "auto", at: 0.5, point: x !== void 0 && y !== void 0 ? { x: clampCoord3(x), y: clampCoord3(y) } : hint ?? null };
+};
+var roughPoint = (end) => {
+  if (end.item === null) return end.point;
+  return end.side === "auto" ? centre2(end.item) : sideAnchor(end.item, end.side, end.at);
+};
+var settle = (a, b) => {
+  const pa = roughPoint(a);
+  const pb = roughPoint(b);
+  const fix = (end, other) => end.item !== null || end.point !== null ? end : { ...end, point: other === null ? { x: 0, y: 0 } : { x: other.x + LOST_END_OFFSET2, y: other.y } };
+  const first = fix(a, pb);
+  return [first, fix(b, pb ?? roughPoint(first))];
+};
+var fixedEnd = (end, toward, shapeAware) => {
+  if (end.item === null) return { point: end.point ?? toward, side: null, out: null, item: null };
+  if (end.side !== "auto") return endAt(end.item, end.side, sideAnchor(end.item, end.side, end.at));
+  const side3 = facingSide(end.item, toward);
+  return endAt(end.item, side3, shapeAware ? outlineExit(end.item, toward) : sideAnchor(end.item, side3, 0.5));
+};
+var straight = (a, b) => {
+  const aim = (end) => roughPoint(end) ?? { x: 0, y: 0 };
+  const from = fixedEnd(a, aim(b), true);
+  const to = fixedEnd(b, a.item !== null && a.side === "auto" ? aim(a) : from.point, true);
+  return { points: [from.point, to.point], curved: false };
+};
+var curved = (a, b) => {
+  const aim = (end) => roughPoint(end) ?? { x: 0, y: 0 };
+  const from = fixedEnd(a, aim(b), false);
+  const to = fixedEnd(b, from.point, false);
+  const distance = Math.hypot(to.point.x - from.point.x, to.point.y - from.point.y);
+  const reach = distance * ROUTE_CURVE_SHARE;
+  const out2 = (end, other) => {
+    if (end.out !== null) return { x: end.point.x + end.out.x * reach, y: end.point.y + end.out.y * reach };
+    return distance === 0 ? end.point : { x: end.point.x + (other.x - end.point.x) / distance * reach, y: end.point.y + (other.y - end.point.y) / distance * reach };
+  };
+  return { points: [from.point, out2(from, to.point), out2(to, from.point), to.point], curved: true };
+};
+var plainElbow = (a, b) => {
+  const aim = (end) => roughPoint(end) ?? { x: 0, y: 0 };
+  const from = fixedEnd(a, aim(b), false);
+  const to = fixedEnd(b, from.point, false);
+  const vertical = from.side === "top" || from.side === "bottom" || from.side === null && (to.side === "top" || to.side === "bottom");
+  const p = from.point;
+  const q4 = to.point;
+  const points = vertical ? [p, { x: p.x, y: (p.y + q4.y) / 2 }, { x: q4.x, y: (p.y + q4.y) / 2 }, q4] : [p, { x: (p.x + q4.x) / 2, y: p.y }, { x: (p.x + q4.x) / 2, y: q4.y }, q4];
+  return { points: simplify(points), curved: false };
+};
+var candidates = (end) => {
+  if (end.item === null) return [{ point: end.point ?? { x: 0, y: 0 }, side: null, out: null, item: null }];
+  const item = end.item;
+  if (end.side !== "auto") return [endAt(item, end.side, sideAnchor(item, end.side, end.at))];
+  return SIDES.map((side3) => endAt(item, side3, sideAnchor(item, side3, 0.5)));
+};
+var stubOf = (end) => {
+  if (end.side === null || end.item === null) return end.point;
+  const { x, y, w, h } = end.item.bounds;
+  const p = end.point;
+  if (end.side === "left") return { x: Math.min(p.x, x) - ROUTE_STUB, y: p.y };
+  if (end.side === "right") return { x: Math.max(p.x, x + w) + ROUTE_STUB, y: p.y };
+  if (end.side === "top") return { x: p.x, y: Math.min(p.y, y) - ROUTE_STUB };
+  return { x: p.x, y: Math.max(p.y, y + h) + ROUTE_STUB };
+};
+var strictlyInside = (p, box3) => p.x > box3.x && p.x < box3.x + box3.w && p.y > box3.y && p.y < box3.y + box3.h;
+var segmentHits = (p, q4, box3) => {
+  if (p.y === q4.y) return p.y > box3.y && p.y < box3.y + box3.h && Math.max(p.x, q4.x) > box3.x && Math.min(p.x, q4.x) < box3.x + box3.w;
+  return p.x > box3.x && p.x < box3.x + box3.w && Math.max(p.y, q4.y) > box3.y && Math.min(p.y, q4.y) < box3.y + box3.h;
+};
+var segmentDistance = (p, a, b) => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+};
+var containers = (item, items) => {
+  const out2 = /* @__PURE__ */ new Set();
+  for (let at = item?.in ?? null; at !== null && !out2.has(at) && out2.size <= BOARD_SECTION_DEPTH_MAX; at = items.get(at)?.in ?? null) out2.add(at);
+  return out2;
+};
+var routeObstacles = (a, b, items, obstacles, lane = 0) => {
+  const pa = roughPoint(a) ?? { x: 0, y: 0 };
+  const pb = roughPoint(b) ?? { x: 0, y: 0 };
+  const boxes = [a.item ?? { x: pa.x, y: pa.y, w: 0, h: 0 }, b.item ?? { x: pb.x, y: pb.y, w: 0, h: 0 }];
+  const left = Math.min(...boxes.map((box3) => box3.x)) - ROUTE_AREA_MARGIN;
+  const top = Math.min(...boxes.map((box3) => box3.y)) - ROUTE_AREA_MARGIN;
+  const right = Math.max(...boxes.map((box3) => box3.x + box3.w)) + ROUTE_AREA_MARGIN;
+  const bottom = Math.max(...boxes.map((box3) => box3.y + box3.h)) + ROUTE_AREA_MARGIN;
+  const skip3 = /* @__PURE__ */ new Set([...containers(a.item, items), ...containers(b.item, items)]);
+  if (a.item !== null) skip3.add(a.item.id);
+  if (b.item !== null) skip3.add(b.item.id);
+  const points = [...candidates(a), ...candidates(b)].flatMap((end) => [end.point, stubOf(end)]);
+  const near = [];
+  let order = 0;
+  for (const item of obstacles) {
+    order += 1;
+    if (!item.obstacle || skip3.has(item.id)) continue;
+    const box3 = item.bounds;
+    if (box3.x > right || box3.x + box3.w < left || box3.y > bottom || box3.y + box3.h < top) continue;
+    let grown2 = grow3(box3, ROUTE_OBSTACLE_GROWTH + lane * ROUTE_LANE_STEP);
+    if (lane > 0 && points.some((p) => strictlyInside(p, grown2))) grown2 = grow3(box3, ROUTE_OBSTACLE_GROWTH);
+    if (points.some((p) => strictlyInside(p, grown2))) continue;
+    near.push({ box: grown2, distance: segmentDistance(centre2(box3), pa, pb), order });
+  }
+  near.sort((x, y) => x.distance - y.distance || x.order - y.order);
+  return near.slice(0, ROUTE_OBSTACLES_MAX).map((entry) => entry.box);
+};
+var simplify = (points) => {
+  const out2 = [];
+  for (const p of points) {
+    const last = out2[out2.length - 1];
+    if (last !== void 0 && last.x === p.x && last.y === p.y) continue;
+    const before = out2[out2.length - 2];
+    if (last !== void 0 && before !== void 0 && (before.x === last.x && last.x === p.x || before.y === last.y && last.y === p.y)) out2.pop();
+    out2.push(p);
+  }
+  return out2;
+};
+var Heap = class {
+  items = [];
+  seq = 0;
+  get size() {
+    return this.items.length;
+  }
+  push(f, state, g) {
+    const entry = { f, seq: this.seq += 1, state, g };
+    const list2 = this.items;
+    list2.push(entry);
+    let i = list2.length - 1;
+    while (i > 0) {
+      const parent = i - 1 >> 1;
+      if (!this.less(list2[i], list2[parent])) break;
+      [list2[i], list2[parent]] = [list2[parent], list2[i]];
+      i = parent;
+    }
+  }
+  pop() {
+    const list2 = this.items;
+    const top = list2[0];
+    const last = list2.pop();
+    if (top === void 0 || last === void 0 || list2.length === 0) return top;
+    list2[0] = last;
+    let i = 0;
+    for (; ; ) {
+      const l = i * 2 + 1;
+      const r = l + 1;
+      let best = i;
+      if (l < list2.length && this.less(list2[l], list2[best])) best = l;
+      if (r < list2.length && this.less(list2[r], list2[best])) best = r;
+      if (best === i) break;
+      [list2[i], list2[best]] = [list2[best], list2[i]];
+      i = best;
+    }
+    return top;
+  }
+  less(a, b) {
+    return a.f < b.f || a.f === b.f && a.seq < b.seq;
+  }
+};
+var DIRS = Object.freeze([
+  { x: 1, y: 0 },
+  { x: -1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 }
+]);
+var dirOf = (side3) => side3 === null ? 4 : side3 === "right" ? 0 : side3 === "left" ? 1 : side3 === "bottom" ? 2 : 3;
+var opposite = (dir) => dir === 4 ? 4 : dir ^ 1;
+var axisOf = (p, q4) => p.y === q4.y ? "x" : "y";
+var pathHits = (points, boxes) => points.some((q4, i) => i > 0 && boxes.some((box3) => segmentHits(points[i - 1], q4, box3)));
+var liftShortEnd = (points, boxes) => {
+  const n3 = points.length;
+  const [a, b, end] = [points[n3 - 3], points[n3 - 2], points[n3 - 1]];
+  if (a === void 0 || b === void 0 || end === void 0) return points;
+  const along2 = axisOf(a, b);
+  const across = along2 === "x" ? "y" : "x";
+  if (axisOf(b, end) !== across || Math.abs(end[across] - b[across]) >= ROUTE_STUB || Math.abs(end[along2] - a[along2]) < ROUTE_STUB * 2) return points;
+  const middle = (a[along2] + end[along2]) / 2;
+  const first = { ...a, [along2]: middle };
+  const second = { ...end, [along2]: middle };
+  return pathHits([a, first, second, end], boxes) ? points : [...points.slice(0, n3 - 2), first, second, end];
+};
+var centreJogs = (points, boxes) => {
+  const out2 = points.map((p) => ({ ...p }));
+  for (let i = 1; i + 2 < out2.length; i += 1) {
+    const [a, b, c, d] = [out2[i - 1], out2[i], out2[i + 1], out2[i + 2]];
+    const along2 = axisOf(a, b);
+    if (axisOf(b, c) === along2 || axisOf(c, d) !== along2 || Math.sign(b[along2] - a[along2]) !== Math.sign(d[along2] - c[along2])) continue;
+    if (Math.abs(d[along2] - a[along2]) < ROUTE_STUB * 2) continue;
+    const middle = (a[along2] + d[along2]) / 2;
+    const first = { ...b, [along2]: middle };
+    const second = { ...c, [along2]: middle };
+    if (pathHits([a, first, second, d], boxes)) continue;
+    out2[i] = first;
+    out2[i + 1] = second;
+  }
+  return out2;
+};
+var simpleElbow = (starts, goals, obstacles, cost, legs) => {
+  let best = null;
+  let bestCost = Infinity;
+  for (const s of starts) {
+    for (const g of goals) {
+      if (s.side === null || g.side === null || s.item === null || g.item === null || s.item.id === g.item.id) continue;
+      const u = NORMALS[s.side];
+      const v = NORMALS[g.side];
+      const across = u.x !== 0;
+      const oneCorner = across !== (v.x !== 0);
+      if (!oneCorner && (u.x !== -v.x || u.y !== -v.y)) continue;
+      const ahead = (g.point.x - s.point.x) * u.x + (g.point.y - s.point.y) * u.y;
+      let turn;
+      let back;
+      if (oneCorner) {
+        turn = across ? { x: g.point.x, y: s.point.y } : { x: s.point.x, y: g.point.y };
+        back = turn;
+        if (ahead < legs[0] || (turn.x - g.point.x) * v.x + (turn.y - g.point.y) * v.y < legs[1]) continue;
+      } else {
+        if (ahead < legs[0] + legs[1]) continue;
+        const first = Math.min(ahead - legs[1], Math.max(legs[0], ahead / 2));
+        turn = across ? { x: s.point.x + u.x * first, y: s.point.y } : { x: s.point.x, y: s.point.y + u.y * first };
+        back = across ? { x: turn.x, y: g.point.y } : { x: g.point.x, y: turn.y };
+      }
+      const from = s.item.bounds;
+      const to = g.item.bounds;
+      if (segmentHits(s.point, turn, to) || segmentHits(turn, back, from) || segmentHits(turn, back, to) || segmentHits(back, g.point, from)) continue;
+      const points = simplify([s.point, turn, back, g.point]);
+      if (pathHits(points, obstacles)) continue;
+      const length = points.reduce((sum, p, i) => i === 0 ? 0 : sum + Math.abs(p.x - points[i - 1].x) + Math.abs(p.y - points[i - 1].y), 0);
+      const total = length + Math.max(0, points.length - 2) * ROUTE_BEND_PENALTY + cost(s, g);
+      if (total >= bestCost) continue;
+      best = points;
+      bestCost = total;
+    }
+  }
+  return best;
+};
+var lineWidthOf = (weight) => weight === 1 ? 1.5 : weight === 4 ? 5 : 2.5;
+var legsOf = (connector) => {
+  const line2 = own6(connector, "line");
+  const heads = own6(connector, "heads");
+  const width = lineWidthOf(isObject5(line2) ? own6(line2, "weight") : void 0);
+  const head = headSize(width) + arrowGap(width);
+  const start = isObject5(heads) ? own6(heads, "start") : void 0;
+  const end = isObject5(heads) ? own6(heads, "end") : void 0;
+  return [typeof start === "string" && start !== "none" ? head : ROUTE_BARE_LEG, end === "none" ? ROUTE_BARE_LEG : head];
+};
+var elbow = (a, b, items, obstacles, limits, lane, legs) => {
+  const starts = candidates(a);
+  const goals = candidates(b);
+  const blocks2 = routeObstacles(a, b, items, obstacles, lane);
+  const clear = [...blocks2];
+  for (const end of [a, b]) if (end.item !== null) clear.push(end.item.bounds);
+  const lean = (end, other) => {
+    if (end.item === null || end.side !== "auto") return () => 0;
+    const facing = boardSide(end.item, facingSide(end.item, roughPoint(other) ?? centre2(end.item)));
+    return (candidate) => candidate.side === facing ? 0 : ROUTE_FACING_BIAS;
+  };
+  const startCost = lean(a, b);
+  const goalCost = lean(b, a);
+  const plain2 = lane > 0 ? null : simpleElbow(starts, goals, blocks2, (s, g) => startCost(s) + goalCost(g), legs);
+  if (plain2 !== null) return { points: plain2, curved: false };
+  for (const end of [a, b]) if (end.item !== null) blocks2.push(grow3(end.item.bounds, ROUTE_STUB));
+  const stubs = [...starts, ...goals].map(stubOf);
+  const xsSet = /* @__PURE__ */ new Set();
+  const ysSet = /* @__PURE__ */ new Set();
+  for (const box3 of blocks2) {
+    xsSet.add(box3.x).add(box3.x + box3.w);
+    ysSet.add(box3.y).add(box3.y + box3.h);
+  }
+  for (const p of stubs) {
+    xsSet.add(p.x);
+    ysSet.add(p.y);
+  }
+  const ca = roughPoint(a) ?? { x: 0, y: 0 };
+  const cb = roughPoint(b) ?? { x: 0, y: 0 };
+  xsSet.add((ca.x + cb.x) / 2);
+  ysSet.add((ca.y + cb.y) / 2);
+  const all = [...blocks2, ...stubs.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }))];
+  xsSet.add(Math.min(...all.map((box3) => box3.x)) - ROUTE_OBSTACLE_GROWTH).add(Math.max(...all.map((box3) => box3.x + box3.w)) + ROUTE_OBSTACLE_GROWTH);
+  ysSet.add(Math.min(...all.map((box3) => box3.y)) - ROUTE_OBSTACLE_GROWTH).add(Math.max(...all.map((box3) => box3.y + box3.h)) + ROUTE_OBSTACLE_GROWTH);
+  const xs = [...xsSet].filter(Number.isFinite).sort((p, q4) => p - q4);
+  const ys = [...ysSet].filter(Number.isFinite).sort((p, q4) => p - q4);
+  const nx = xs.length;
+  const ny = ys.length;
+  const at = (node) => ({ x: xs[Math.floor(node / ny)], y: ys[node % ny] });
+  const nodeOf = (p) => xs.indexOf(p.x) * ny + ys.indexOf(p.y);
+  const blocked = (p) => blocks2.some((box3) => strictlyInside(p, box3));
+  const goalAt = /* @__PURE__ */ new Map();
+  for (const end of goals) {
+    const node = nodeOf(stubOf(end));
+    const list2 = goalAt.get(node) ?? [];
+    list2.push({ end, enter: opposite(dirOf(end.side)) });
+    goalAt.set(node, list2);
+  }
+  const goalPoints = goals.map(stubOf);
+  const heuristic = (p) => Math.min(...goalPoints.map((g) => Math.abs(g.x - p.x) + Math.abs(g.y - p.y)));
+  const stateCount = nx * ny * 5;
+  const best = /* @__PURE__ */ new Map();
+  const parent = /* @__PURE__ */ new Map();
+  const startOf = /* @__PURE__ */ new Map();
+  const finishes = [];
+  const heap = new Heap();
+  for (const end of starts) {
+    const stub = stubOf(end);
+    const node = nodeOf(stub);
+    if (node < 0 || blocked(stub)) continue;
+    const state2 = node * 5 + dirOf(end.side);
+    const g = Math.abs(stub.x - end.point.x) + Math.abs(stub.y - end.point.y) + startCost(end);
+    if ((best.get(state2) ?? Infinity) <= g) continue;
+    best.set(state2, g);
+    startOf.set(state2, end);
+    heap.push(g + heuristic(stub), state2, g);
+  }
+  const cap = limits.expansions ?? ROUTE_EXPANSIONS_MAX;
+  let expansions = 0;
+  let found = null;
+  while (heap.size > 0) {
+    const top = heap.pop();
+    if (top === void 0) break;
+    if (top.state >= stateCount) {
+      const finish = finishes[top.state - stateCount];
+      if (finish !== void 0) found = { state: finish.from, finish };
+      break;
+    }
+    if (top.g > (best.get(top.state) ?? Infinity)) continue;
+    expansions += 1;
+    if (expansions > cap) break;
+    const node = Math.floor(top.state / 5);
+    const dir = top.state % 5;
+    const p = at(node);
+    for (const goal of goalAt.get(node) ?? []) {
+      const bend = goal.enter === 4 || dir === 4 || dir === goal.enter ? 0 : ROUTE_BEND_PENALTY;
+      const g = top.g + bend + goalCost(goal.end) + Math.abs(goal.end.point.x - p.x) + Math.abs(goal.end.point.y - p.y);
+      finishes.push({ end: goal.end, from: top.state });
+      heap.push(g, stateCount + finishes.length - 1, g);
+    }
+    const xi = Math.floor(node / ny);
+    const yi = node % ny;
+    for (let d = 0; d < 4; d += 1) {
+      if (dir !== 4 && d === opposite(dir)) continue;
+      const step = DIRS[d];
+      const qx = xi + step.x;
+      const qy = yi + step.y;
+      if (qx < 0 || qx >= nx || qy < 0 || qy >= ny) continue;
+      const q4 = { x: xs[qx], y: ys[qy] };
+      if (blocked(q4) || blocks2.some((box3) => segmentHits(p, q4, box3))) continue;
+      const g = top.g + Math.abs(q4.x - p.x) + Math.abs(q4.y - p.y) + (dir === 4 || dir === d ? 0 : ROUTE_BEND_PENALTY);
+      const state2 = (qx * ny + qy) * 5 + d;
+      if (g >= (best.get(state2) ?? Infinity)) continue;
+      best.set(state2, g);
+      parent.set(state2, top.state);
+      heap.push(g + heuristic(q4), state2, g);
+    }
+  }
+  if (found === null) return plainElbow(a, b);
+  const nodes = [];
+  let state = found.state;
+  let first;
+  for (let guard = 0; state !== void 0 && guard <= stateCount; guard += 1) {
+    nodes.push(at(Math.floor(state / 5)));
+    first = startOf.get(state) ?? first;
+    state = parent.get(state);
+  }
+  nodes.reverse();
+  const start = first ?? starts[0];
+  if (start === void 0) return plainElbow(a, b);
+  let points = simplify([start.point, ...nodes, found.finish.end.point]);
+  if (found.finish.end.side === null) points = liftShortEnd(points, clear);
+  if (start.side === null) points = liftShortEnd([...points].reverse(), clear).reverse();
+  return { points: lane > 0 ? points : simplify(centreJogs(points, clear)), curved: false };
+};
+var laneOf = (connector) => Math.min(BOARD_LANE_MAX, Math.max(0, Math.trunc(num6(own6(connector, "lane")) ?? 0)));
+var routeConnector = (connector, items, obstacles = items.values(), hint = {}, limits = {}) => {
+  const [a, b] = settle(readEnd(own6(connector, "from"), items, hint.from), readEnd(own6(connector, "to"), items, hint.to));
+  const kind = own6(connector, "route");
+  const route = kind === "elbow" ? elbow(a, b, items, obstacles, limits, laneOf(connector), legsOf(connector)) : kind === "curved" ? curved(a, b) : straight(a, b);
+  const points = route.points.map((p) => ({ x: clampCoord3(p.x), y: clampCoord3(p.y) }));
+  if (points.length === 1) points.push({ ...points[0] });
+  return { points, curved: route.curved };
+};
+var createRouter = (page) => {
+  const items = routeItems({ ...page, items: [...visibleItems(page)] });
+  const index = createGridIndex();
+  for (const item of items.values()) if (item.obstacle) index.set(item.id, item.bounds);
+  return (connector, from, to) => {
+    const [a, b] = settle(readEnd(own6(connector, "from"), items, from), readEnd(own6(connector, "to"), items, to));
+    const pa = roughPoint(a) ?? from;
+    const pb = roughPoint(b) ?? to;
+    const area3 = [a.item ?? { ...pa, w: 0, h: 0 }, b.item ?? { ...pb, w: 0, h: 0 }];
+    const x = Math.min(...area3.map((box3) => box3.x)) - ROUTE_AREA_MARGIN;
+    const y = Math.min(...area3.map((box3) => box3.y)) - ROUTE_AREA_MARGIN;
+    const near = index.query({ x, y, w: Math.max(...area3.map((box3) => box3.x + box3.w)) + ROUTE_AREA_MARGIN - x, h: Math.max(...area3.map((box3) => box3.y + box3.h)) + ROUTE_AREA_MARGIN - y });
+    const obstacles = near.flatMap((id2) => {
+      const item = items.get(id2);
+      return item === void 0 ? [] : [item];
+    });
+    return routeConnector(connector, items, obstacles, { from, to });
+  };
+};
+
+// src/shared/board/check-rules.ts
+var BOARD_FILE_REL = "board.json";
+var EXCERPT_MAX = 24;
+var FINDING_IDS_MAX = 20;
+var OUTSIDE_SECTION_SHARE = 0.25;
+var CHAIN_STEPS_MAX = BOARD_SECTION_DEPTH_MAX + BOARD_GROUP_DEPTH_MAX + 2;
+var BOARD_RULE_CODES = Object.freeze([
+  "board-text-clipped",
+  "board-overlap",
+  "board-text-tiny",
+  "board-contrast",
+  "board-drawing",
+  "board-connector-loose",
+  "board-far",
+  "board-outside-section",
+  "board-section-small",
+  "board-connector-crosses",
+  "board-section-empty"
+]);
+var pageLabel = (index) => `Page ${index + 1}`;
+var isRecord7 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var num7 = (value) => typeof value === "number" && Number.isFinite(value) ? value : void 0;
+var str2 = (value) => typeof value === "string" ? value : void 0;
+var hasPosition2 = (item) => num7(item.x) !== void 0 && num7(item.y) !== void 0;
+var plainScene = (page, look, textCache) => buildScene({ schema: "design-chamber/board@1", pages: [page] }, page.id, null, look, { textCache, route: createRouter(page) });
+var boardModel = (board, look, place = placeMissing, draw = plainScene) => {
+  const pages = [];
+  let count2 = 0;
+  const textCache = /* @__PURE__ */ new Map();
+  (Array.isArray(board.pages) ? board.pages : []).forEach((raw, index) => {
+    if (!isRecord7(raw) || typeof raw.id !== "string") return;
+    const boxes = place(raw);
+    const placed = /* @__PURE__ */ new Set();
+    const items = (Array.isArray(raw.items) ? raw.items : []).filter((item) => isRecord7(item) && typeof item.id === "string" && typeof item.type === "string").map((item) => {
+      const box3 = boxes.get(item.id);
+      if (box3 === void 0) return item;
+      if (hasPosition2(item)) return { ...item, w: (num7(item.w) ?? 0) > 0 ? item.w : box3.w, h: (num7(item.h) ?? 0) > 0 ? item.h : box3.h };
+      placed.add(item.id);
+      return { ...item, x: box3.x, y: box3.y, w: box3.w, h: box3.h };
+    });
+    count2 += items.length;
+    const page = { ...raw, items };
+    const scene = draw(page, look, textCache);
+    pages.push({
+      index,
+      page,
+      scene,
+      items: new Map(items.map((item) => [item.id, item])),
+      nodes: new Map(scene.items.map((node) => [node.id, node])),
+      placed
+    });
+  });
+  return { pages, items: count2 };
+};
+var area = (r) => Math.max(0, r.w) * Math.max(0, r.h);
+var intersection = (a, b) => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+};
+var pointToBox = (p, b) => {
+  const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w));
+  const dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.h));
+  return Math.hypot(dx, dy);
+};
+var centreOf = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+var drawnBox = (node) => rotatedBounds(node.box, node.rotation);
+var segmentCrosses = (a, b, box3, inset = 1) => {
+  const x0 = box3.x + inset;
+  const y0 = box3.y + inset;
+  const x1 = box3.x + box3.w - inset;
+  const y1 = box3.y + box3.h - inset;
+  if (x1 <= x0 || y1 <= y0) return false;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const edges = [
+    [-dx, a.x - x0],
+    [dx, x1 - a.x],
+    [-dy, a.y - y0],
+    [dy, y1 - a.y]
+  ];
+  for (const [p, q4] of edges) {
+    if (p === 0) {
+      if (q4 < 0) return false;
+      continue;
+    }
+    const t = q4 / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return t1 - t0 > 1e-9;
+};
+var polylineOf = (node) => {
+  const prim2 = node.prims.find((one) => one.kind === "path");
+  if (prim2 === void 0 || prim2.kind !== "path") return [];
+  const out2 = [];
+  for (const command of prim2.commands) {
+    if (command[0] === "M" || command[0] === "L") out2.push({ x: command[1], y: command[2] });
+    else if (command[0] === "C" || command[0] === "Q") {
+      const start = out2[out2.length - 1];
+      if (start === void 0) continue;
+      const end = command[0] === "C" ? { x: command[5], y: command[6] } : { x: command[3], y: command[4] };
+      const c1 = { x: command[1], y: command[2] };
+      const c2 = command[0] === "C" ? { x: command[3], y: command[4] } : c1;
+      for (let step = 1; step <= 8; step += 1) {
+        const t = step / 8;
+        const u = 1 - t;
+        out2.push({
+          x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
+          y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y
+        });
+      }
+    }
+  }
+  return out2;
+};
+var median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor((sorted.length - 1) / 2)] ?? 0;
+};
+var ancestorsOf = (item, items) => {
+  const out2 = [];
+  let current = str2(item.in);
+  for (let step = 0; current !== void 0 && step < CHAIN_STEPS_MAX; step += 1) {
+    if (out2.includes(current)) break;
+    out2.push(current);
+    current = str2(items.get(current)?.in);
+  }
+  return out2;
+};
+var sectionOf = (item, items) => {
+  for (const id2 of ancestorsOf(item, items)) {
+    const holder = items.get(id2);
+    if (holder?.type === "section") return holder;
+  }
+  return null;
+};
+var plainText = (item) => {
+  switch (item.type) {
+    case "sticky":
+    case "text":
+    case "shape":
+      return runsToPlain(item.text);
+    case "section":
+      return str2(item.title) ?? "";
+    case "connector":
+      return str2(item.label) ?? "";
+    case "mindmap":
+      return isRecord7(item.root) ? runsToPlain(item.root.text) : "";
+    case "image":
+    case "video":
+      return str2(item.alt) ?? "";
+    default:
+      return "";
+  }
+};
+var boardPlain = (text6) => stripInvisible(text6.replace(/[\r\n\t]+/g, " "));
+var excerptOf = (text6) => {
+  const flat = cleanDetail(boardPlain(text6), 1e4);
+  return flat.length <= EXCERPT_MAX ? flat : `${flat.slice(0, EXCERPT_MAX).trimEnd()}\u2026`;
+};
+var textColours = (item, items, look) => {
+  const holder = sectionOf(item, items);
+  const behind = holder === null ? [look.background] : [look.paint(str2(holder.color), "section"), look.background];
+  switch (item.type) {
+    case "sticky": {
+      const fill2 = look.paint(str2(item.color), "sticky");
+      return { fg: look.inkOn(fill2), bg: [fill2, ...behind], weight: 400 };
+    }
+    case "text":
+      return { fg: look.paint(str2(item.color), "text"), bg: behind, weight: 400 };
+    case "shape": {
+      const mode = item.fill === "outline" || item.fill === "hollow" ? item.fill : "fill";
+      if (mode === "fill") {
+        const fill2 = look.paint(str2(item.color), "shape");
+        return { fg: look.inkOn(fill2), bg: [fill2, ...behind], weight: 400 };
+      }
+      return { fg: look.paint(void 0, "text"), bg: mode === "outline" ? [look.background] : behind, weight: 400 };
+    }
+    case "section":
+      return { fg: look.paint(str2(item.color), "section-title"), bg: [look.paint(str2(item.color), "section"), ...behind], weight: 700 };
+    case "connector":
+      return { fg: look.paint(str2(isRecord7(item.line) ? item.line.color : void 0), "text"), bg: [look.background], weight: 400 };
+    default:
+      return null;
+  }
+};
+var textContrast = (item, items, look, size2) => {
+  const colours2 = textColours(item, items, look);
+  if (colours2 === null) return null;
+  const fg = parseCssColor(colours2.fg);
+  const chain = colours2.bg.map((one) => parseCssColor(one));
+  if (fg === null || chain.some((one) => one === null)) return null;
+  return { ratio: contrastRatio(fg, chain), min: minContrastFor(size2, colours2.weight) };
+};
+var Findings = class {
+  kept = /* @__PURE__ */ new Map();
+  extra = /* @__PURE__ */ new Map();
+  /** Keep the finding when its code still has room; `make` runs only then. */
+  add(code, make) {
+    const list2 = this.kept.get(code) ?? [];
+    if (list2.length < CHECK_FINDINGS_PER_CODE) {
+      list2.push(make());
+      this.kept.set(code, list2);
+    } else this.extra.set(code, (this.extra.get(code) ?? 0) + 1);
+  }
+  /** Findings of a code that were counted but never made (past the cap already). */
+  count(code, n3) {
+    if (n3 > 0) this.extra.set(code, (this.extra.get(code) ?? 0) + n3);
+  }
+  /** In `BOARD_RULE_CODES` order; a code past the cap ends with its "and N more" entry (no `board`, `params.count`). */
+  list(order) {
+    const out2 = [];
+    for (const code of order) {
+      out2.push(...this.kept.get(code) ?? []);
+      const more = this.extra.get(code) ?? 0;
+      if (more > 0) out2.push(moreFinding(code, more));
+    }
+    return out2;
+  }
+};
+var moreFinding = (code, count2) => ({ code, file: BOARD_FILE_REL, screen: null, viewport: null, params: { count: count2 } });
+var boardFinding = (code, page, ids, lineOf2, extra = {}) => {
+  const safe2 = ids.filter((id2) => BOARD_ID_PATTERN.test(id2)).slice(0, FINDING_IDS_MAX);
+  const line2 = safe2[0] === void 0 ? void 0 : lineOf2(safe2[0]);
+  const board = { page: page.page.id, ids: safe2 };
+  if (extra.section !== void 0 && BOARD_ID_PATTERN.test(extra.section)) board.section = extra.section;
+  if (line2 !== void 0) board.line = line2;
+  return {
+    code,
+    file: BOARD_FILE_REL,
+    screen: page.page.id,
+    viewport: null,
+    board,
+    ...extra.params !== void 0 ? { params: extra.params } : {},
+    ...extra.detail !== void 0 && extra.detail !== "" ? { detail: extra.detail } : {}
+  };
+};
+var OVERLAP_EXEMPT = /* @__PURE__ */ new Set(["sticker", "emoji", "dot", "stroke", "connector"]);
+var CLIPPABLE = /* @__PURE__ */ new Set(["sticky", "shape"]);
+var TEXT_TYPES = /* @__PURE__ */ new Set(["sticky", "text", "shape", "section", "connector"]);
+var CROSS_EXEMPT = /* @__PURE__ */ new Set(["section", "group", "connector", "stroke"]);
+var DRAWING_COLOURS_SHOWN = 3;
+var KNOWN_COLOURS = /* @__PURE__ */ new Set([...BLOCK_COLOURS, ...INK_COLOURS]);
+var badPathOf = (layers) => {
+  for (const [l, layer] of (Array.isArray(layers) ? layers : []).entries()) {
+    if (!isRecord7(layer) || layer.visible === false || !Array.isArray(layer.paths)) continue;
+    for (const [p, path35] of layer.paths.entries()) {
+      const d = isRecord7(path35) ? str2(path35.d) : void 0;
+      if (d === void 0) continue;
+      const read2 = parsePathData(d);
+      if (!read2.ok) return `Layer ${l + 1}, path ${p + 1}: ${read2.error}`;
+    }
+  }
+  return null;
+};
+var drawingRules = (page, out2, lineOf2) => {
+  for (const node of page.scene.items) {
+    const item = page.items.get(node.id);
+    if (item === void 0 || item.type !== "illustration") continue;
+    const art = illustrationArt(item);
+    const problem = art.problems[0];
+    if (problem !== void 0) {
+      out2.add("board-drawing", () => boardFinding("board-drawing", page, [item.id], lineOf2, { params: { field: "path" }, detail: badPathOf(item.layers) ?? problem }));
+      continue;
+    }
+    const unknown = /* @__PURE__ */ new Set();
+    for (const shape of art.shapes) {
+      for (const colour2 of [shape.fill, shape.stroke]) {
+        if (colour2 !== void 0 && !KNOWN_COLOURS.has(colour2) && !colour2.startsWith("#") && !colour2.startsWith("token:")) unknown.add(colour2);
+      }
+    }
+    if (unknown.size === 0) continue;
+    const more = unknown.size - DRAWING_COLOURS_SHOWN;
+    const names = [...unknown].slice(0, DRAWING_COLOURS_SHOWN).map((name) => `"${name}"`).join(", ");
+    out2.add("board-drawing", () => boardFinding("board-drawing", page, [item.id], lineOf2, { params: { field: "colour" }, detail: more > 0 ? `${names} and ${more} more` : names }));
+  }
+};
+var roundTo2 = (n3, digits) => {
+  const f = 10 ** digits;
+  return Math.round(n3 * f) / f;
+};
+var textRules = (page, out2, looks, lineOf2) => {
+  for (const node of page.scene.items) {
+    const item = page.items.get(node.id);
+    if (item === void 0 || !TEXT_TYPES.has(item.type)) continue;
+    const text6 = plainText(item);
+    if (text6.trim() === "") continue;
+    if (CLIPPABLE.has(item.type) && node.textOverflow) {
+      const how = item.type === "shape" ? "shape" : item.fit === "fixed" ? "fixed" : "auto";
+      out2.add("board-text-clipped", () => boardFinding("board-text-clipped", page, [item.id], lineOf2, { params: { field: how }, detail: excerptOf(text6) }));
+    }
+    const size2 = node.textSize;
+    if (size2 !== null && size2 < BOARD_TINY_TEXT_UNITS) {
+      out2.add("board-text-tiny", () => boardFinding("board-text-tiny", page, [item.id], lineOf2, { params: { px: roundTo2(size2, 1) } }));
+    }
+    if (size2 !== null) {
+      for (const scheme of ["light", "dark"]) {
+        const measured2 = textContrast(item, page.items, looks[scheme], size2);
+        if (measured2 !== null && measured2.ratio < measured2.min) {
+          out2.add("board-contrast", () => boardFinding("board-contrast", page, [item.id], lineOf2, { params: { ratio: roundTo2(measured2.ratio, 2), min: measured2.min, scheme } }));
+          break;
+        }
+      }
+    }
+  }
+};
+var overlapRule = (page, out2, lineOf2) => {
+  const entries = [];
+  for (const node of page.scene.items) {
+    const item = page.items.get(node.id);
+    if (item === void 0 || OVERLAP_EXEMPT.has(item.type)) continue;
+    const box3 = drawnBox(node);
+    if (area(box3) <= 0) continue;
+    entries.push({ item, box: box3, ancestors: ancestorsOf(item, page.items) });
+  }
+  const order = entries.map((_, index) => index).sort((a, b) => (entries[a]?.box.x ?? 0) - (entries[b]?.box.x ?? 0) || a - b);
+  const found = [];
+  let more = 0;
+  const keep = (pair) => {
+    found.push(pair);
+    found.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (found.length > CHECK_FINDINGS_PER_CODE) {
+      found.pop();
+      more += 1;
+    }
+  };
+  const active = [];
+  for (const index of order) {
+    const one = entries[index];
+    if (one === void 0) continue;
+    for (let n3 = active.length - 1; n3 >= 0; n3 -= 1) {
+      const other = entries[active[n3] ?? -1];
+      if (other === void 0 || other.box.x + other.box.w <= one.box.x) active.splice(n3, 1);
+    }
+    for (const otherIndex of active) {
+      const other = entries[otherIndex];
+      if (other === void 0) continue;
+      if (one.ancestors.includes(other.item.id) || other.ancestors.includes(one.item.id)) continue;
+      if (one.item.by === "user" && other.item.by === "user") continue;
+      const shared = intersection(one.box, other.box);
+      if (shared > BOARD_OVERLAP_SHARE * Math.min(area(one.box), area(other.box))) keep(otherIndex < index ? [otherIndex, index] : [index, otherIndex]);
+    }
+    active.push(index);
+  }
+  for (const [a, b] of found) {
+    const first = entries[a]?.item.id ?? "";
+    const second = entries[b]?.item.id ?? "";
+    out2.add("board-overlap", () => boardFinding("board-overlap", page, [first, second], lineOf2));
+  }
+  out2.count("board-overlap", more);
+};
+var connectorRules = (page, out2, lineOf2) => {
+  const solid = page.scene.items.filter((node) => node.type !== "connector");
+  for (const node of page.scene.items) {
+    if (node.type !== "connector") continue;
+    const item = page.items.get(node.id);
+    if (item === void 0) continue;
+    const endState = (end) => {
+      if (!isRecord7(end)) return { free: null, missing: "" };
+      const target = str2(end.item);
+      if (target !== void 0) return { free: null, missing: page.nodes.has(target) ? null : target };
+      const x = num7(end.x);
+      const y = num7(end.y);
+      return x === void 0 || y === void 0 ? { free: null, missing: "" } : { free: { x, y }, missing: null };
+    };
+    const ends = { from: endState(item.from), to: endState(item.to) };
+    const farFree = (p) => p !== null && solid.every((other) => pointToBox(p, drawnBox(other)) > BOARD_LOOSE_END_UNITS);
+    let loose = null;
+    if (ends.from.free !== null && ends.to.free !== null) loose = { field: "both", missing: null };
+    else {
+      for (const field2 of ["to", "from"]) {
+        const end = ends[field2];
+        if (end.missing !== null || farFree(end.free)) {
+          loose = { field: field2, missing: end.missing };
+          break;
+        }
+      }
+    }
+    if (loose !== null) {
+      const missing = loose.missing !== null && BOARD_ID_PATTERN.test(loose.missing) ? [loose.missing] : [];
+      const field2 = loose.field;
+      out2.add("board-connector-loose", () => boardFinding("board-connector-loose", page, [item.id, ...missing], lineOf2, { params: { field: field2 } }));
+    }
+    const joined = new Set(node.ends);
+    const line2 = polylineOf(node);
+    for (const other of solid) {
+      if (joined.has(other.id) || CROSS_EXEMPT.has(other.type)) continue;
+      const box3 = drawnBox(other);
+      if (!boxesMeet(box3, node.bounds)) continue;
+      let crosses2 = false;
+      for (let n3 = 0; n3 + 1 < line2.length && !crosses2; n3 += 1) {
+        const a = line2[n3];
+        const b = line2[n3 + 1];
+        if (a !== void 0 && b !== void 0) crosses2 = segmentCrosses(a, b, box3);
+      }
+      if (crosses2) {
+        out2.add("board-connector-crosses", () => boardFinding("board-connector-crosses", page, [item.id, other.id], lineOf2));
+        break;
+      }
+    }
+  }
+};
+var farRule = (page, out2, lineOf2) => {
+  const nodes = page.scene.items.filter((node) => node.type !== "connector");
+  if (nodes.length < 2) return;
+  const boxes = nodes.map((node) => node.box);
+  const left = median(boxes.map((b) => b.x));
+  const top = median(boxes.map((b) => b.y));
+  const right = median(boxes.map((b) => b.x + b.w));
+  const bottom = median(boxes.map((b) => b.y + b.h));
+  const middle = { x: Math.min(left, right), y: Math.min(top, bottom), w: Math.abs(right - left), h: Math.abs(bottom - top) };
+  for (const node of nodes) {
+    if (pointToBox(centreOf(node.box), middle) > BOARD_FAR_UNITS) {
+      out2.add("board-far", () => boardFinding("board-far", page, [node.id], lineOf2, { params: { px: Math.round(node.box.x) } }));
+    }
+  }
+};
+var sectionRules = (page, out2, lineOf2) => {
+  const members = /* @__PURE__ */ new Map();
+  for (const item of page.items.values()) {
+    const holder = str2(item.in);
+    if (holder === void 0) continue;
+    const list2 = members.get(holder);
+    if (list2 === void 0) members.set(holder, [item]);
+    else list2.push(item);
+  }
+  for (const item of page.page.items) {
+    const holderId = str2(item.in);
+    const holder = holderId === void 0 ? void 0 : page.items.get(holderId);
+    const node = page.nodes.get(item.id);
+    const holderNode = holderId === void 0 ? void 0 : page.nodes.get(holderId);
+    if (holder?.type === "section" && node !== void 0 && holderNode !== void 0 && item.type !== "connector") {
+      const box3 = drawnBox(node);
+      const outside = area(box3) - intersection(box3, holderNode.box);
+      if (area(box3) > 0 && outside > OUTSIDE_SECTION_SHARE * area(box3)) {
+        out2.add("board-outside-section", () => boardFinding("board-outside-section", page, [item.id, holder.id], lineOf2, { section: holder.id }));
+      }
+    }
+  }
+  for (const item of visibleItems(page.page)) {
+    if (item.type !== "section") continue;
+    const list2 = members.get(item.id) ?? [];
+    if (list2.length === 0) {
+      out2.add("board-section-empty", () => boardFinding("board-section-empty", page, [item.id], lineOf2, { section: item.id }));
+      continue;
+    }
+    const node = page.nodes.get(item.id);
+    if (node === void 0 || num7(item.w) === void 0 || num7(item.h) === void 0) continue;
+    const spills = list2.some((member) => {
+      if (!page.placed.has(member.id)) return false;
+      const memberNode = page.nodes.get(member.id);
+      if (memberNode === void 0) return false;
+      const b = memberNode.box;
+      return b.x < node.box.x - 0.5 || b.y < node.box.y - 0.5 || b.x + b.w > node.box.x + node.box.w + 0.5 || b.y + b.h > node.box.y + node.box.h + 0.5;
+    });
+    if (spills) out2.add("board-section-small", () => boardFinding("board-section-small", page, [item.id], lineOf2, { section: item.id, params: { count: list2.length } }));
+  }
+};
+var boardFindings = (model, looks, lineOf2) => {
+  const out2 = new Findings();
+  for (const page of model.pages) {
+    textRules(page, out2, looks, lineOf2);
+    drawingRules(page, out2, lineOf2);
+    overlapRule(page, out2, lineOf2);
+    connectorRules(page, out2, lineOf2);
+    farRule(page, out2, lineOf2);
+    sectionRules(page, out2, lineOf2);
+  }
+  return out2.list(BOARD_RULE_CODES);
+};
+var PROBLEM_DETAIL_MAX = 160;
+var problemDetail = (problem, withLine) => cleanDetail(`${boardPlain(problem.message).replace(/\.$/, "")}${withLine && problem.line !== void 0 ? ` (line ${problem.line})` : ""}`, PROBLEM_DETAIL_MAX);
+var parseFindings = (result) => {
+  if (!result.ok) {
+    const code = result.fatal.code === "board-cap" || result.fatal.code === "board-too-big" ? "board-cap" : "board-invalid";
+    return [{ code, file: BOARD_FILE_REL, screen: null, viewport: null, detail: problemDetail(result.fatal, true) }];
+  }
+  const pageOf = /* @__PURE__ */ new Map();
+  for (const page of Array.isArray(result.board.pages) ? result.board.pages : []) {
+    if (!isRecord7(page) || typeof page.id !== "string") continue;
+    pageOf.set(page.id, page.id);
+    for (const item of Array.isArray(page.items) ? page.items : []) if (isRecord7(item) && typeof item.id === "string") pageOf.set(item.id, page.id);
+  }
+  const out2 = [];
+  let more = 0;
+  for (const problem of result.problems) {
+    if (out2.length >= CHECK_FINDINGS_PER_CODE) {
+      more += 1;
+      continue;
+    }
+    const page = problem.id === void 0 ? void 0 : pageOf.get(problem.id);
+    const finding = { code: "board-problem", file: BOARD_FILE_REL, screen: page ?? null, viewport: null };
+    if (page !== void 0 && problem.id !== void 0 && BOARD_ID_PATTERN.test(problem.id) && BOARD_ID_PATTERN.test(page)) {
+      finding.board = { page, ids: [problem.id], ...problem.line !== void 0 ? { line: problem.line } : {} };
+      finding.detail = problemDetail(problem, false);
+    } else {
+      finding.screen = null;
+      finding.detail = problemDetail(problem, true);
+    }
+    out2.push(finding);
+  }
+  if (more > 0) out2.push({ code: "board-problem", file: BOARD_FILE_REL, screen: null, viewport: null, params: { count: more } });
+  return out2;
+};
+var lineIndexOf = (text6) => {
+  let lines = null;
+  return (id2) => {
+    if (lines === null) {
+      lines = /* @__PURE__ */ new Map();
+      const pattern = /"id"\s*:\s*"([A-Za-z0-9_-]{1,64})"/g;
+      let line2 = 1;
+      let at = 0;
+      for (let match = pattern.exec(text6); match !== null; match = pattern.exec(text6)) {
+        for (let n3 = at; n3 < match.index; n3 += 1) if (text6.charCodeAt(n3) === 10) line2 += 1;
+        at = match.index;
+        const found = match[1] ?? "";
+        if (!lines.has(found)) lines.set(found, line2);
+      }
+    }
+    return lines.get(id2);
+  };
+};
+var planPagesOf = (model) => model.pages.map((page) => {
+  const sections = [];
+  const loose = [];
+  for (const node of page.scene.items) {
+    const item = page.items.get(node.id);
+    if (item === void 0) continue;
+    if (item.type === "section") {
+      const parent = sectionOf(item, page.items);
+      sections.push({ id: item.id, box: node.box, parent: parent?.id ?? null });
+    } else if (item.type !== "connector" && sectionOf(item, page.items) === null) {
+      loose.push({ id: item.id, box: node.bounds });
+    }
+  }
+  return { id: page.page.id, content: page.scene.bounds, itemCount: visibleItems(page.page).length, sections, loose };
+});
+
+// src/shared/board/pages.ts
+var PAGE_DEPTH_SENTENCE = `Board pages can nest ${BOARD_PAGE_DEPTH_MAX} levels deep, no further.`;
+var PAGES_MAX_SENTENCE = `A board can hold ${BOARD_PAGES_MAX} pages, the most it can have.`;
+var PAGE_TITLE_SENTENCE = `A page name can have ${BOARD_TITLE_MAX} characters at most.`;
+
+// src/shared/board/picture-plan.ts
+var PAGE_MARGIN = 80;
+var DETAIL_MARGIN = 40;
+var EMPTY_PAGE_REGION = Object.freeze({ x: -PAGE_MARGIN, y: -PAGE_MARGIN, w: 800, h: 600 });
+var NAME_ID_MAX = 40;
+var finite6 = (n3) => Number.isFinite(n3);
+var isRect = (r) => finite6(r.x) && finite6(r.y) && finite6(r.w) && finite6(r.h) && r.w >= 0 && r.h >= 0;
+var grow4 = (r, by) => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 });
+var union3 = (a, b) => {
+  if (a === null) return { ...b };
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+var atLeastOne = (r) => ({ x: r.x, y: r.y, w: Math.max(1, r.w), h: Math.max(1, r.h) });
+var px2 = (units, scale) => Math.max(1, Math.round(units * scale));
+var overviewScale = (region) => {
+  const longest = Math.max(region.w, region.h, 1);
+  return Math.min(1, BOARD_CHECK_PICTURE_SIDE_MAX / longest, Math.sqrt(BOARD_CHECK_PICTURE_PIXELS_MAX / Math.max(1, region.w * region.h)));
+};
+var detailScale = (region) => Math.min(1, LOOK_SIDE_MAX / Math.max(region.w, region.h, 1));
+var floorScale = (scale) => Math.floor(scale * 1e4) / 1e4;
+var tilingOf = (region) => {
+  const single = detailScale(region);
+  if (single >= LOOK_SCALE_MIN) return { scale: floorScale(single), cols: 1, rows: 1, needed: 1 };
+  const side3 = LOOK_SIDE_MAX / LOOK_SCALE_MIN;
+  const cols = Math.ceil(region.w / side3);
+  const rows = Math.ceil(region.h / side3);
+  const needed = cols * rows;
+  if (needed <= BOARD_CHECK_TILES_MAX) return { scale: LOOK_SCALE_MIN, cols, rows, needed };
+  let best = { scale: 0, cols: 1, rows: 1, needed };
+  for (let c = 1; c <= BOARD_CHECK_TILES_MAX; c += 1) {
+    for (let r = 1; c * r <= BOARD_CHECK_TILES_MAX; r += 1) {
+      const scale = Math.min(1, LOOK_SIDE_MAX / Math.max(1, region.w / c), LOOK_SIDE_MAX / Math.max(1, region.h / r));
+      if (scale > best.scale + 1e-12) best = { scale: floorScale(scale), cols: c, rows: r, needed };
+    }
+  }
+  return best;
+};
+var readingOrder = (entries) => {
+  const byTop = entries.map((entry, index) => ({ entry, index })).sort((a, b) => a.entry.box.y - b.entry.box.y || a.entry.box.x - b.entry.box.x || a.index - b.index);
+  const rows = [];
+  for (const one of byTop) {
+    const row = rows[rows.length - 1];
+    if (row !== void 0 && one.entry.box.y < row.limit) row.members.push(one);
+    else rows.push({ limit: one.entry.box.y + one.entry.box.h / 2, members: [one] });
+  }
+  return rows.flatMap((row) => row.members.sort((a, b) => a.entry.box.x - b.entry.box.x || a.index - b.index).map((one) => one.entry));
+};
+var looseAreas = (items) => {
+  const cell = LOOK_SIDE_MAX;
+  const cells = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    if (!isRect(item.box)) continue;
+    const cx = Math.floor((item.box.x + item.box.w / 2) / cell);
+    const cy = Math.floor((item.box.y + item.box.h / 2) / cell);
+    const key = `${cx},${cy}`;
+    const found = cells.get(key);
+    if (found === void 0) cells.set(key, { cx, cy, items: [item] });
+    else found.items.push(item);
+  }
+  const seen = /* @__PURE__ */ new Set();
+  const clusters = [];
+  let order = 0;
+  for (const [key, start] of cells) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const stack = [start];
+    let box3 = null;
+    let count2 = 0;
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === void 0) break;
+      for (const item of current.items) box3 = union3(box3, item.box);
+      count2 += current.items.length;
+      for (let dx = -1; dx <= 1; dx += 1) {
+        for (let dy = -1; dy <= 1; dy += 1) {
+          const next = `${current.cx + dx},${current.cy + dy}`;
+          const neighbour = cells.get(next);
+          if (neighbour !== void 0 && !seen.has(next)) {
+            seen.add(next);
+            stack.push(neighbour);
+          }
+        }
+      }
+    }
+    if (box3 !== null) clusters.push({ box: box3, count: count2, first: order });
+    order += 1;
+  }
+  return clusters.sort((a, b) => b.count - a.count || a.first - b.first).map(({ box: box3, count: count2 }) => ({ box: box3, count: count2 }));
+};
+var idPart = (id2) => BOARD_ID_PATTERN.test(id2) ? id2.slice(0, NAME_ID_MAX) : "x";
+var detailPictures = (base2, name, box3) => {
+  const region = atLeastOne(grow4(box3, DETAIL_MARGIN));
+  const tiling = tilingOf(region);
+  const readable = tiling.scale >= LOOK_SCALE_MIN;
+  const cut2 = tiling.needed > BOARD_CHECK_TILES_MAX ? tiling.needed : null;
+  if (tiling.cols * tiling.rows === 1) {
+    return [{ ...base2, name, region, scale: tiling.scale, width: px2(region.w, tiling.scale), height: px2(region.h, tiling.scale), readable, tile: null, cut: cut2 }];
+  }
+  const out2 = [];
+  const atFloor = cut2 === null;
+  const sideW = atFloor ? LOOK_SIDE_MAX / LOOK_SCALE_MIN : region.w / tiling.cols;
+  const sideH = atFloor ? LOOK_SIDE_MAX / LOOK_SCALE_MIN : region.h / tiling.rows;
+  for (let r = 0; r < tiling.rows; r += 1) {
+    for (let c = 0; c < tiling.cols; c += 1) {
+      const tileRegion = atLeastOne({ x: region.x + c * sideW, y: region.y + r * sideH, w: Math.min(sideW, region.w - c * sideW), h: Math.min(sideH, region.h - r * sideH) });
+      const tile = out2.length + 1;
+      out2.push({ ...base2, name: `${name}-t${tile}`, region: tileRegion, scale: tiling.scale, width: px2(tileRegion.w, tiling.scale), height: px2(tileRegion.h, tiling.scale), readable, tile, cut: cut2 });
+    }
+  }
+  return out2;
+};
+var pageDetails = (page) => {
+  const pageName = idPart(page.id);
+  const out2 = [];
+  const sections = page.sections.filter((section) => isRect(section.box) && BOARD_ID_PATTERN.test(section.id));
+  const known = new Set(sections.map((section) => section.id));
+  const childrenOf2 = /* @__PURE__ */ new Map();
+  for (const section of sections) {
+    const parent = section.parent !== null && known.has(section.parent) ? section.parent : null;
+    const list2 = childrenOf2.get(parent);
+    if (list2 === void 0) childrenOf2.set(parent, [section]);
+    else list2.push(section);
+  }
+  const queue = readingOrder(childrenOf2.get(null) ?? []);
+  const visited = /* @__PURE__ */ new Set();
+  for (let n3 = 0; n3 < queue.length; n3 += 1) {
+    const section = queue[n3];
+    if (section === void 0 || visited.has(section.id)) continue;
+    visited.add(section.id);
+    const pictures = detailPictures({ kind: "section", page: page.id, section: section.id, area: null }, `section-${pageName}-${idPart(section.id)}`, section.box);
+    out2.push(...pictures);
+    if ((pictures[0]?.scale ?? 1) < LOOK_SCALE_MIN || pictures.length > 1) queue.push(...readingOrder(childrenOf2.get(section.id) ?? []));
+  }
+  const areas = looseAreas(page.loose).slice(0, BOARD_CHECK_AREAS_PER_PAGE);
+  areas.forEach((area3, index) => {
+    out2.push(...detailPictures({ kind: "area", page: page.id, section: null, area: index + 1 }, `area-${pageName}-${index + 1}`, area3.box));
+  });
+  return out2;
+};
+var overviewOf = (page) => {
+  const region = page.content !== null && isRect(page.content) ? atLeastOne(grow4(page.content, PAGE_MARGIN)) : { ...EMPTY_PAGE_REGION };
+  const scale = floorScale(overviewScale(region));
+  return {
+    kind: "page",
+    name: `page-${idPart(page.id)}`,
+    page: page.id,
+    section: null,
+    area: null,
+    region,
+    scale,
+    width: Math.min(BOARD_CHECK_PICTURE_SIDE_MAX, px2(region.w, scale)),
+    height: Math.min(BOARD_CHECK_PICTURE_SIDE_MAX, px2(region.h, scale)),
+    readable: scale >= LOOK_SCALE_MIN,
+    tile: null,
+    cut: null
+  };
+};
+var isLargePage = (page, overview) => overview.scale < LOOK_SCALE_MIN || page.itemCount > BOARD_CHECK_DETAIL_ITEMS;
+var planBoardPictures = (pages) => {
+  const overviews = [];
+  const details = [];
+  pages.forEach((page, pageIndex) => {
+    const overview = overviewOf(page);
+    overviews.push({ picture: overview, pageIndex, order: 0, section: null, area: null });
+    const list2 = isLargePage(page, overview) ? pageDetails(page) : [];
+    details.push(list2.map((picture, index) => ({ picture, pageIndex, order: index + 1, section: picture.section, area: picture.area })));
+  });
+  const admitted = [];
+  const left = [];
+  let pixels = 0;
+  const fits2 = (candidate) => {
+    const cost = candidate.picture.width * candidate.picture.height;
+    if (admitted.length >= BOARD_CHECK_PNGS_MAX || pixels + cost > BOARD_CHECK_RUN_PIXELS_MAX) return false;
+    admitted.push(candidate);
+    pixels += cost;
+    return true;
+  };
+  for (const candidate of overviews) {
+    if (candidate.pageIndex >= BOARD_CHECK_PAGES_MAX || !fits2(candidate)) left.push(candidate);
+  }
+  details.forEach((list2, pageIndex) => {
+    let taken = 0;
+    for (const candidate of list2) {
+      if (pageIndex >= BOARD_CHECK_PAGES_MAX || taken >= BOARD_CHECK_SECTION_PICTURES_MAX || !fits2(candidate)) left.push(candidate);
+      else taken += 1;
+    }
+  });
+  admitted.sort((a, b) => a.pageIndex - b.pageIndex || a.order - b.order);
+  const gaps = [];
+  const pictured = new Set(admitted.map((candidate) => `${candidate.pageIndex}|${candidate.section ?? ""}|${candidate.area ?? ""}`));
+  const byPage = /* @__PURE__ */ new Map();
+  for (const candidate of left) {
+    const page = pages[candidate.pageIndex];
+    if (page === void 0) continue;
+    let gap = byPage.get(candidate.pageIndex);
+    if (gap === void 0) {
+      gap = { page: page.id, pictures: 0, sections: [], areas: 0, overview: false };
+      byPage.set(candidate.pageIndex, gap);
+    }
+    gap.pictures += 1;
+    if (candidate.picture.kind === "page") gap.overview = true;
+    const key = `${candidate.pageIndex}|${candidate.section ?? ""}|${candidate.area ?? ""}`;
+    if (pictured.has(key)) continue;
+    pictured.add(key);
+    if (candidate.section !== null) gap.sections.push(candidate.section);
+    else if (candidate.area !== null) gap.areas += 1;
+  }
+  for (const index of [...byPage.keys()].sort((a, b) => a - b)) {
+    const gap = byPage.get(index);
+    if (gap !== void 0) gaps.push(gap);
+  }
+  return { pictures: admitted.map((candidate) => candidate.picture), skipped: left.length, gaps };
+};
+
+// src/shared/board/find.ts
+var MARKS = new RegExp("\\p{M}", "gu");
+var MARK = new RegExp("^\\p{M}$", "u");
+var boxOf2 = (item, boxes) => {
+  const placed = typeof item.id === "string" ? boxes?.get(item.id) : void 0;
+  if (placed !== void 0 && [placed.x, placed.y, placed.w, placed.h].every((n3) => Number.isFinite(n3))) return placed;
+  const x = item.x;
+  const y = item.y;
+  if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const w = typeof item.w === "number" && Number.isFinite(item.w) && item.w > 0 ? item.w : void 0;
+  const h = typeof item.h === "number" && Number.isFinite(item.h) && item.h > 0 ? item.h : void 0;
+  const size2 = w === void 0 || h === void 0 ? defaultSize(item) : { w: 0, h: 0 };
+  return { x, y, w: w ?? size2.w, h: h ?? size2.h };
+};
+var orderedItems = (page, options = {}) => {
+  const list2 = isObject5(page) && Array.isArray(page.items) ? page.items : [];
+  const items = [];
+  const byId = /* @__PURE__ */ new Map();
+  for (const item of list2) {
+    if (!isObject5(item) || typeof item.id !== "string" || byId.has(item.id)) continue;
+    byId.set(item.id, item);
+    items.push(item);
+  }
+  const holderOf = (item) => {
+    const parent = typeof item.in === "string" ? byId.get(item.in) : void 0;
+    return parent !== void 0 && parent !== item && typeof parent.type === "string" && CONTAINER_TYPES.has(parent.type) ? parent : null;
+  };
+  const children = /* @__PURE__ */ new Map();
+  const tops = [];
+  for (const item of items) {
+    const holder = holderOf(item);
+    if (holder === null) tops.push(item);
+    else {
+      const siblings = children.get(holder);
+      if (siblings === void 0) children.set(holder, [item]);
+      else siblings.push(item);
+    }
+  }
+  const sorted = (group) => {
+    const placed = [];
+    const loose = [];
+    for (const item of group) {
+      const box3 = boxOf2(item, options.boxes);
+      if (box3 === null) loose.push(item);
+      else placed.push({ item, box: box3 });
+    }
+    return [...readingOrder(placed).map((entry) => entry.item), ...loose];
+  };
+  const off = options.includeHidden === true || !isObject5(page) ? null : hiddenIds(page);
+  const out2 = [];
+  const seen = /* @__PURE__ */ new Set();
+  const walk2 = (roots) => {
+    const stack = [];
+    const push = (group, locked, hidden) => {
+      const order = sorted(group);
+      for (let n3 = order.length - 1; n3 >= 0; n3 -= 1) {
+        const item = order[n3];
+        stack.push({ item, locked: locked || item.lock === true, hidden });
+      }
+    };
+    push(roots, false, null);
+    while (stack.length > 0) {
+      const entry = stack.pop();
+      if (entry === void 0 || seen.has(entry.item)) continue;
+      seen.add(entry.item);
+      if (off === null || !off.has(entry.item.id)) out2.push({ item: entry.item, locked: entry.locked, hidden: entry.hidden });
+      const kids = children.get(entry.item);
+      if (kids === void 0) continue;
+      const hides = entry.item.hidden === true && typeof entry.item.type === "string" && CONTAINER_TYPES.has(entry.item.type);
+      push(kids, entry.locked, entry.hidden ?? (hides && typeof entry.item.id === "string" ? entry.item.id : null));
+    }
+  };
+  walk2(tops);
+  for (const item of items) if (!seen.has(item)) walk2([item]);
+  return out2;
+};
+var sourcesOf = (item) => {
+  const out2 = [];
+  const add = (field2, value) => {
+    const text6 = runsToPlain(value);
+    if (text6 !== "") out2.push({ field: field2, text: text6, value });
+  };
+  switch (item.type) {
+    case "sticky":
+    case "text":
+    case "shape":
+      add({ kind: "text" }, own6(item, "text"));
+      break;
+    case "section":
+      add({ kind: "title" }, own6(item, "title"));
+      break;
+    case "connector":
+      add({ kind: "label" }, own6(item, "label"));
+      break;
+    case "image":
+    case "video":
+      add({ kind: "alt" }, own6(item, "alt"));
+      break;
+    case "table": {
+      const rows = own6(item, "rows");
+      if (!Array.isArray(rows)) break;
+      rows.forEach((row, r) => {
+        if (!Array.isArray(row)) return;
+        row.forEach((cell, c) => {
+          const value = typeof cell === "string" ? cell : typeof cell === "number" && Number.isFinite(cell) ? String(cell) : isObject5(cell) ? cell.text : "";
+          const text6 = runsToPlain(value);
+          if (text6 !== "") out2.push({ field: { kind: "cell", row: r, col: c }, text: text6, value, cell });
+        });
+      });
+      break;
+    }
+    case "mindmap": {
+      const tree = flattenTopics(own6(item, "root"));
+      for (const flat of tree.list) add({ kind: "topic", topic: flat.id }, own6(flat.topic, "text"));
+      break;
+    }
+    default:
+      break;
+  }
+  return out2;
+};
+var itemTexts = (item) => sourcesOf(item).map((source) => source.text);
+
+// src/shared/wall-rows.ts
+var rowViewports = (root, viewports) => {
+  const own9 = root.viewports === void 0 ? viewports : viewports.filter((viewport) => root.viewports?.includes(viewport.id));
+  return own9.length > 0 ? [...own9] : [...viewports];
+};
+var pickViewport = (options, chosen) => options.find((viewport) => viewport.id === chosen) ?? options[0] ?? null;
+var planDirections = (screens, viewports, chosen) => {
+  const plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
+  const byId = new Map(screens.map((screen) => [screen.id, screen]));
+  for (const group of directionGroups(screens)) {
+    const root = byId.get(group.of);
+    if (root === void 0) continue;
+    const options = rowViewports(root, viewports);
+    const viewport = pickViewport(options, chosen(group.of));
+    if (viewport === null) continue;
+    plan.rows.set(root.id, { root, members: group.members, viewport, options });
+    for (const member of group.members) plan.memberOf.set(member.id, root.id);
+  }
+  return plan;
+};
+var NO_CHOICES = { direction: () => void 0, flow: () => void 0, row: () => void 0 };
+var emptyRowGroups = () => ({ rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() });
+var planRowGroups = (screens, viewports, directions, chosen) => {
+  const plan = emptyRowGroups();
+  for (const group of rowMarkGroups(screens)) {
+    const first = group.members[0];
+    if (first === void 0) continue;
+    const pausedMembers = group.members.filter((member) => directions.rows.has(member.id));
+    if (pausedMembers.length > 0) {
+      for (const member of pausedMembers) plan.paused.set(member.id, { name: group.name });
+      continue;
+    }
+    if (group.members.length < ROW_SCREENS_MIN) continue;
+    const options = sharedViewports(group.members, viewports);
+    const viewport = pickViewport(options, chosen(group.key));
+    if (viewport === null) continue;
+    const columns = first.row?.columns;
+    plan.rows.set(first.id, { key: group.key, name: group.name, members: group.members, viewport, options, ...columns === void 0 ? {} : { columns } });
+    for (const member of group.members) plan.memberOf.set(member.id, first.id);
+  }
+  return plan;
+};
+var planWall = (screens, viewports, chosen) => {
+  const directions = planDirections(screens, viewports, chosen.direction);
+  const flows = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
+  for (const group of flowGroups(screens)) {
+    const first = group.steps[0];
+    if (first === void 0) continue;
+    const pausedSteps = group.steps.filter((step) => directions.rows.has(step.id));
+    if (pausedSteps.length > 0) {
+      for (const step of pausedSteps) flows.paused.set(step.id, { name: group.name });
+      continue;
+    }
+    if (group.steps.length < FLOW_STEPS_MIN) continue;
+    const options = sharedViewports(group.steps, viewports);
+    const viewport = pickViewport(options, chosen.flow(group.key));
+    if (viewport === null) continue;
+    flows.rows.set(first.id, { key: group.key, name: group.name, steps: group.steps, viewport, options });
+    for (const step of group.steps) flows.stepOf.set(step.id, first.id);
+  }
+  const rowGroups = planRowGroups(screens, viewports, directions, chosen.row);
+  return { directions, flows, rowGroups };
+};
+var wallRowPlans = (screens, plan) => {
+  const rows = [];
+  for (const screen of screens) {
+    if (plan.directions.memberOf.has(screen.id)) continue;
+    const flow = plan.flows.rows.get(screen.id);
+    if (flow !== void 0) {
+      rows.push({ kind: "flow", row: flow });
+      continue;
+    }
+    if (plan.flows.stepOf.has(screen.id)) continue;
+    const group = plan.rowGroups.rows.get(screen.id);
+    if (group !== void 0) {
+      rows.push({ kind: "row", row: group });
+      continue;
+    }
+    if (plan.rowGroups.memberOf.has(screen.id)) continue;
+    const direction = plan.directions.rows.get(screen.id);
+    rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
+  }
+  return rows;
+};
+var rowScreenIdsOf = (plan, rowId) => {
+  const flow = plan.flows.rows.get(rowId);
+  if (flow !== void 0) return flow.steps.map((step) => step.id);
+  const group = plan.rowGroups.rows.get(rowId);
+  if (group !== void 0) return group.members.map((member) => member.id);
+  const direction = plan.directions.rows.get(rowId);
+  if (direction !== void 0) return [direction.root.id, ...direction.members.map((member) => member.id)];
+  return [rowId];
+};
+
+// src/shared/walls.ts
+var DEFAULT_WALL = Object.freeze({ id: "main", name: "Main" });
+var resolveWalls = (design, layout) => {
+  const problems = [];
+  const removed = new Set(layout?.walls?.removed ?? []);
+  const names = layout?.walls?.names ?? {};
+  const listed = [];
+  const seen = /* @__PURE__ */ new Set();
+  const add = (id2, name, source) => {
+    if (seen.has(id2)) return;
+    seen.add(id2);
+    const userName = Object.hasOwn(names, id2) ? names[id2] : void 0;
+    listed.push({ id: id2, name: userName ?? name, source });
+    if (source === "agent" && userName !== void 0 && userName !== name) problems.push({ code: "renamed-wall", wall: id2, agentName: name, userName });
+  };
+  for (const wall of design.walls ?? []) if (!removed.has(wall.id)) add(wall.id, wall.name, "agent");
+  for (const wall of layout?.walls?.added ?? []) add(wall.id, wall.name, "user");
+  if (listed.length === 0) add(DEFAULT_WALL.id, DEFAULT_WALL.name, "default");
+  const order = layout?.walls?.order ?? [];
+  const rank = (id2) => {
+    const at = order.indexOf(id2);
+    return at < 0 ? order.length : at;
+  };
+  const walls = listed.map((wall, index) => ({ wall, index })).sort((a, b) => rank(a.wall.id) - rank(b.wall.id) || a.index - b.index).map(({ wall }) => wall);
+  if (walls.length > WALLS_MAX) {
+    problems.push({ code: "too-many-walls", count: walls.length });
+    walls.length = WALLS_MAX;
+  }
+  const shown3 = new Set(walls.map((wall) => wall.id));
+  const first = listed.find((wall) => shown3.has(wall.id)) ?? walls[0] ?? { ...DEFAULT_WALL, source: "default" };
+  const known = new Set(walls.map((wall) => wall.id));
+  const agentKnown = new Set((design.walls ?? []).map((wall) => wall.id));
+  const own9 = /* @__PURE__ */ new Map();
+  const screenWall = layout?.screenWall ?? {};
+  for (const screen of design.screens) {
+    const userWall = Object.hasOwn(screenWall, screen.id) ? screenWall[screen.id] : void 0;
+    const agentWall = screen.wall;
+    if (userWall !== void 0 && known.has(userWall)) {
+      own9.set(screen.id, userWall);
+      if (agentWall !== void 0 && agentWall !== userWall && known.has(agentWall)) problems.push({ code: "moved-screen", screen: screen.id, agentWall, userWall });
+      continue;
+    }
+    if (agentWall !== void 0 && known.has(agentWall)) {
+      own9.set(screen.id, agentWall);
+      continue;
+    }
+    own9.set(screen.id, first.id);
+    if (agentWall === void 0) continue;
+    if (removed.has(agentWall) && agentKnown.has(agentWall)) problems.push({ code: "removed-wall", screen: screen.id, wall: agentWall });
+    else problems.push({ code: "unknown-wall", screen: screen.id, wall: agentWall });
+  }
+  const wallOf = new Map(own9);
+  const plan = planWall(design.screens, design.viewports, NO_CHOICES);
+  for (const row of wallRowPlans(design.screens, plan)) {
+    if (row.kind === "screen") continue;
+    const rowId = row.kind === "directions" ? row.row.root.id : row.kind === "flow" ? row.row.steps[0]?.id : row.row.members[0]?.id;
+    if (rowId === void 0) continue;
+    const ids = rowScreenIdsOf(plan, rowId);
+    const lead = own9.get(ids[0] ?? rowId) ?? first.id;
+    for (const id2 of ids) wallOf.set(id2, lead);
+  }
+  const hidden = /* @__PURE__ */ new Set();
+  const counts = /* @__PURE__ */ new Map();
+  for (const screen of design.screens) {
+    const wall = wallOf.get(screen.id) ?? first.id;
+    const onWall = counts.get(wall) ?? [];
+    if (onWall.length >= SCREENS_PER_WALL_MAX) hidden.add(screen.id);
+    else onWall.push(screen.id);
+    counts.set(wall, onWall);
+  }
+  for (const wall of walls) {
+    const over = design.screens.filter((screen) => hidden.has(screen.id) && wallOf.get(screen.id) === wall.id).map((screen) => screen.id);
+    if (over.length > 0) problems.push({ code: "wall-full", wall: wall.id, hidden: over });
+  }
+  return { walls, home: first.id, wallOf, hidden, problems };
+};
+var screensOfWall = (screens, resolution, wallId) => screens.filter((screen) => resolution.wallOf.get(screen.id) === wallId && !resolution.hidden.has(screen.id));
+var findWall = (resolution, wanted) => {
+  const first = resolution.walls[0] ?? { ...DEFAULT_WALL, source: "default" };
+  if (wanted === null || wanted === void 0) return first;
+  return resolution.walls.find((wall) => wall.id === wanted) ?? resolution.walls.find((wall) => wall.name.toLowerCase() === wanted.toLowerCase()) ?? first;
+};
+
+// src/shared/drawings.ts
+var DRAWING_TYPES = Object.freeze(["text", "shape", "table", "stroke", "connector", "group"]);
+var isDrawingType = (type) => DRAWING_TYPES.includes(type);
+var drawingsForWall = (file, wallId) => file.pages.find((page) => page.id === wallId) ?? null;
+var DRAWING_WORDS_PER_WALL = 50;
+var DRAWING_WORD_MAX = 80;
+var drawingWord = (text6, max = DRAWING_WORD_MAX) => {
+  const points = [...stripInvisible(text6.replace(/\ufeff/g, "").replace(/\s+/g, " ")).trim()];
+  return points.length <= max ? points.join("") : `${points.slice(0, max - 1).join("")}\u2026`;
+};
+var drawingsSummary = (file) => file.pages.flatMap((page) => {
+  if (page.items.length === 0) return [];
+  const counts = /* @__PURE__ */ new Map();
+  const words = [];
+  for (const { item } of orderedItems(page, { includeHidden: true })) {
+    const type = isDrawingType(item.type) ? item.type : "other";
+    counts.set(type, (counts.get(type) ?? 0) + 1);
+    for (const text6 of itemTexts(item)) {
+      const word = drawingWord(text6);
+      if (word !== "") words.push(word);
+    }
+  }
+  return [{ wall: page.id, counts: [...counts], words: words.slice(0, DRAWING_WORDS_PER_WALL), moreWords: Math.max(0, words.length - DRAWING_WORDS_PER_WALL) }];
+});
+
 // src/service/artifacts/store.ts
 import { lstat as lstat4, mkdir as mkdir5, readdir as readdir3 } from "node:fs/promises";
 import path9 from "node:path";
@@ -26801,11 +28574,17 @@ var mintCommentId = (existing) => {
 };
 var moveToTrash = async (root, slug, dir, at) => {
   const trashRoot = await resolveInside(root, [".trash"]);
-  await mkdir4(trashRoot, { recursive: true });
   const stamp2 = timestampOf(at);
   let target = path8.join(trashRoot, `${slug}-${stamp2}`);
-  for (let suffix = 2; await exists(target); suffix += 1) target = path8.join(trashRoot, `${slug}-${stamp2}-${suffix}`);
-  await rename2(dir, target);
+  try {
+    await mkdir4(trashRoot, { recursive: true });
+    for (let suffix = 2; await exists(target); suffix += 1) target = path8.join(trashRoot, `${slug}-${stamp2}-${suffix}`);
+    await rename2(dir, target);
+  } catch (error) {
+    const code = error.code;
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") throw new ApiError("bad-path", folderErrorSentence(error, root));
+    throw error;
+  }
   return target;
 };
 var exists = async (target) => {
@@ -27301,6 +29080,10 @@ var nameIn = (listing, name) => {
   const wanted = name.toLowerCase();
   return shown3.find((entry) => entry.toLowerCase() === wanted) ?? null;
 };
+var caseVerdictOf = (listing, name) => {
+  const found = nameIn(listing, name);
+  return found === null ? "unknown" : found === name ? "exact" : "case";
+};
 var createDiskNames = (dir, readNames = readdir4) => {
   const listings = /* @__PURE__ */ new Map();
   const listingOf = (folder) => {
@@ -27407,6 +29190,11 @@ var createSelfWrites = () => {
 };
 
 // src/shared/source-edit.ts
+var isAsciiWs = (code) => code === 32 || code === 9 || code === 10 || code === 12 || code === 13;
+var isAsciiLetter = (code) => code >= 65 && code <= 90 || code >= 97 && code <= 122;
+var isAsciiLetterOrDigit = (code) => isAsciiLetter(code) || code >= 48 && code <= 57;
+var isDigit3 = (code) => code >= 48 && code <= 57;
+var isHexDigit = (code) => isDigit3(code) || code >= 65 && code <= 70 || code >= 97 && code <= 102;
 var NAMED_REFS = {
   amp: "&",
   lt: "<",
@@ -27441,6 +29229,285 @@ var NAMED_REFS = {
   sect: "\xA7",
   para: "\xB6",
   shy: "\xAD"
+};
+var commentLikeEnd = (raw, at, to) => {
+  if (raw.startsWith("<!--", at)) {
+    const end = raw.indexOf("-->", at + 4);
+    return end === -1 || end + 3 > to ? to : end + 3;
+  }
+  if (raw.startsWith("<![CDATA[", at)) {
+    const end = raw.indexOf("]]>", at + 9);
+    return end === -1 || end + 3 > to ? to : end + 3;
+  }
+  const gt = raw.indexOf(">", at);
+  return gt === -1 || gt + 1 > to ? to : gt + 1;
+};
+var tagLikeEnd = (raw, at, to) => {
+  let i = at + 1;
+  let quote4 = "";
+  while (i < to) {
+    const c = raw.charAt(i);
+    if (quote4 !== "") {
+      if (c === quote4) quote4 = "";
+    } else if (c === '"' || c === "'") {
+      quote4 = c;
+    } else if (c === ">") {
+      return i + 1;
+    }
+    i += 1;
+  }
+  return to;
+};
+var decodeReferences = (raw, from, to, skipMarkup, partial = false) => {
+  let text6 = "";
+  const map2 = [];
+  const undecodable = () => partial ? { text: text6, map: map2, cut: true } : null;
+  let i = from;
+  while (i < to) {
+    if (skipMarkup && raw.charAt(i) === "<") {
+      if (raw.startsWith("<!--", i) || raw.startsWith("<![CDATA[", i) || raw.startsWith("<?", i) || raw.startsWith("<!", i)) {
+        i = commentLikeEnd(raw, i, to);
+        continue;
+      }
+      if (raw.startsWith("</", i) || isAsciiLetter(raw.charCodeAt(i + 1))) {
+        i = tagLikeEnd(raw, i, to);
+        continue;
+      }
+    }
+    if (raw.charAt(i) !== "&") {
+      text6 += raw.charAt(i);
+      map2.push([i, i + 1]);
+      i += 1;
+      continue;
+    }
+    const next = i + 1 < to ? raw.charCodeAt(i + 1) : NaN;
+    if (!isAsciiLetter(next) && next !== 35) {
+      text6 += "&";
+      map2.push([i, i + 1]);
+      i += 1;
+      continue;
+    }
+    if (next === 35) {
+      let j2 = i + 2;
+      const hex = raw.charAt(j2) === "x" || raw.charAt(j2) === "X";
+      if (hex) j2 += 1;
+      const digitsStart = j2;
+      while (j2 < to && (hex ? isHexDigit(raw.charCodeAt(j2)) : isDigit3(raw.charCodeAt(j2)))) j2 += 1;
+      if (j2 === digitsStart || j2 >= to || raw.charAt(j2) !== ";") return undecodable();
+      const value2 = parseInt(raw.slice(digitsStart, j2), hex ? 16 : 10);
+      if (value2 >= 128 && value2 <= 159) return undecodable();
+      const char = value2 === 0 || value2 > 1114111 || value2 >= 55296 && value2 <= 57343 ? "\uFFFD" : String.fromCodePoint(value2);
+      const ref = [i, j2 + 1];
+      for (let k = 0; k < char.length; k += 1) map2.push(ref);
+      text6 += char;
+      i = j2 + 1;
+      continue;
+    }
+    let j = i + 1;
+    while (j < to && isAsciiLetterOrDigit(raw.charCodeAt(j))) j += 1;
+    if (j >= to || raw.charAt(j) !== ";") return undecodable();
+    const value = NAMED_REFS[raw.slice(i + 1, j)];
+    if (value === void 0) return undecodable();
+    text6 += value;
+    map2.push([i, j + 1]);
+    i = j + 1;
+  }
+  return { text: text6, map: map2 };
+};
+var decodeAttrValue = (raw) => {
+  const decoded2 = decodeReferences(raw, 0, raw.length, false);
+  return decoded2 === null ? null : decoded2.text;
+};
+var VOID_TAGS = /* @__PURE__ */ new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+var RAW_TEXT_TAGS2 = /* @__PURE__ */ new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "plaintext", "noscript"]);
+var INERT_ANCESTORS = /* @__PURE__ */ new Set(["template", "noscript", "head"]);
+var FOREIGN_ROOTS = /* @__PURE__ */ new Set(["svg", "math"]);
+var parseStartTag = (text6, lt) => {
+  let idRaw = null;
+  const read2 = readStartTag(text6, lt, (attr) => {
+    if (attr.name === "id" && idRaw === null) idRaw = attr.value === null ? "" : text6.slice(attr.value[0], attr.value[1]);
+  });
+  return read2 === null ? null : { ...read2, idRaw };
+};
+var startTagAttributes = (text6, lt) => {
+  const attrs = [];
+  return readStartTag(text6, lt, (attr) => attrs.push(attr)) === null ? null : attrs;
+};
+var readStartTag = (text6, lt, onAttr) => {
+  const nameMatch = /^[A-Za-z][^\s/>]*/.exec(text6.slice(lt + 1, lt + 128));
+  if (!nameMatch) return null;
+  const tag = nameMatch[0].toLowerCase();
+  const len = text6.length;
+  let i = lt + 1 + nameMatch[0].length;
+  let selfClosing = false;
+  for (; ; ) {
+    while (i < len && isAsciiWs(text6.charCodeAt(i))) i += 1;
+    const c = text6.charAt(i);
+    if (i >= len) return { tag, end: len, selfClosing: false };
+    if (c === ">") {
+      i += 1;
+      break;
+    }
+    if (c === "/" && text6.charAt(i + 1) === ">") {
+      selfClosing = true;
+      i += 2;
+      break;
+    }
+    if (c === "/") {
+      i += 1;
+      continue;
+    }
+    const attrStart = i;
+    while (i < len && !isAsciiWs(text6.charCodeAt(i)) && text6.charAt(i) !== "=" && text6.charAt(i) !== ">" && !(text6.charAt(i) === "/" && text6.charAt(i + 1) === ">")) i += 1;
+    const attrName = text6.slice(attrStart, i);
+    if (attrName === "") {
+      i += 1;
+      continue;
+    }
+    let j = i;
+    while (j < len && isAsciiWs(text6.charCodeAt(j))) j += 1;
+    let value = null;
+    let quoted5 = "";
+    if (text6.charAt(j) === "=") {
+      j += 1;
+      while (j < len && isAsciiWs(text6.charCodeAt(j))) j += 1;
+      const quote4 = text6.charAt(j);
+      if (quote4 === '"' || quote4 === "'") {
+        const close = text6.indexOf(quote4, j + 1);
+        value = [j + 1, close === -1 ? len : close];
+        quoted5 = quote4;
+        i = close === -1 ? len : close + 1;
+      } else {
+        const valueStart = j;
+        while (j < len && !isAsciiWs(text6.charCodeAt(j)) && text6.charAt(j) !== ">") j += 1;
+        value = [valueStart, j];
+        i = j;
+      }
+    } else {
+      i = attrStart + attrName.length;
+    }
+    onAttr({ name: attrName.toLowerCase(), range: [attrStart, i], value, quote: quoted5 });
+  }
+  return { tag, end: i, selfClosing };
+};
+var findRawTextEnd2 = (text6, from, tag) => {
+  const re = new RegExp(`</${tag}(?=[\\s>/]|$)`, "gi");
+  re.lastIndex = from;
+  const match = re.exec(text6);
+  return match ? match.index : text6.length;
+};
+var scanHtml = (text6) => {
+  const elements = [];
+  const stack = [];
+  const len = text6.length;
+  let pos = 0;
+  const markComment = () => {
+    for (const idx of stack) {
+      const open12 = elements[idx];
+      if (open12) open12.hasComment = true;
+    }
+  };
+  while (pos < len) {
+    const lt = text6.indexOf("<", pos);
+    if (lt === -1) break;
+    pos = lt;
+    if (text6.startsWith("<!--", lt)) {
+      const end2 = text6.indexOf("-->", lt + 4);
+      pos = end2 === -1 ? len : end2 + 3;
+      markComment();
+      continue;
+    }
+    if (text6.startsWith("<![CDATA[", lt)) {
+      const end2 = text6.indexOf("]]>", lt + 9);
+      pos = end2 === -1 ? len : end2 + 3;
+      markComment();
+      continue;
+    }
+    if (text6.startsWith("<!", lt) || text6.startsWith("<?", lt)) {
+      const gt = text6.indexOf(">", lt);
+      pos = gt === -1 ? len : gt + 1;
+      if (!/^<!doctype/i.test(text6.slice(lt, lt + 10))) markComment();
+      continue;
+    }
+    if (text6.startsWith("</", lt)) {
+      const nameMatch = /^<\/([A-Za-z][^\s/>]*)/.exec(text6.slice(lt, lt + 128));
+      const gt = text6.indexOf(">", lt);
+      const stop = gt === -1 ? len : gt + 1;
+      pos = stop;
+      if (!nameMatch) continue;
+      const name = (nameMatch[1] ?? "").toLowerCase();
+      if (VOID_TAGS.has(name)) continue;
+      let at = -1;
+      for (let k = stack.length - 1; k >= 0; k -= 1) {
+        const open12 = elements[stack[k] ?? -1];
+        if (open12 && open12.tag === name) {
+          at = k;
+          break;
+        }
+      }
+      if (at === -1) continue;
+      while (stack.length > at + 1) {
+        const idx3 = stack.pop();
+        const closed = idx3 === void 0 ? void 0 : elements[idx3];
+        if (closed) closed.inner = [closed.startTag[1], lt];
+      }
+      const idx2 = stack.pop();
+      const el4 = idx2 === void 0 ? void 0 : elements[idx2];
+      if (el4) {
+        el4.endTag = [lt, stop];
+        el4.inner = [el4.startTag[1], lt];
+      }
+      continue;
+    }
+    const parsed = parseStartTag(text6, lt);
+    if (parsed === null) {
+      pos = lt + 1;
+      continue;
+    }
+    const { tag, end, selfClosing, idRaw } = parsed;
+    pos = end;
+    const parent = stack.length > 0 ? stack[stack.length - 1] ?? -1 : -1;
+    const parentEl = parent === -1 ? void 0 : elements[parent];
+    const foreign = parentEl !== void 0 && parentEl.foreign || FOREIGN_ROOTS.has(tag);
+    const inert = parentEl !== void 0 && (parentEl.inert || INERT_ANCESTORS.has(parentEl.tag)) || RAW_TEXT_TAGS2.has(tag) || tag === "template";
+    const idDecoded = idRaw === null ? null : decodeAttrValue(idRaw);
+    const el3 = {
+      tag,
+      startTag: [lt, end],
+      inner: [end, end],
+      endTag: null,
+      id: idRaw === null ? null : { raw: idRaw, decoded: idDecoded },
+      parent,
+      childElements: [],
+      hasComment: false,
+      foreign,
+      inert
+    };
+    const idx = elements.length;
+    elements.push(el3);
+    if (parentEl) parentEl.childElements.push(idx);
+    if (VOID_TAGS.has(tag)) continue;
+    if (RAW_TEXT_TAGS2.has(tag)) {
+      const contentEnd = tag === "plaintext" ? len : findRawTextEnd2(text6, end, tag);
+      el3.inner = [end, contentEnd];
+      if (contentEnd < len) {
+        const gt = text6.indexOf(">", contentEnd);
+        const stop = gt === -1 ? len : gt + 1;
+        el3.endTag = [contentEnd, stop];
+        pos = stop;
+      } else {
+        pos = len;
+      }
+      continue;
+    }
+    if (selfClosing && foreign) continue;
+    stack.push(idx);
+  }
+  for (const idx of stack) {
+    const el3 = elements[idx];
+    if (el3) el3.inner = [el3.startTag[1], len];
+  }
+  return { text: text6, elements };
 };
 
 // src/shared/style-edit.ts
@@ -27502,6 +29569,247 @@ var GROUP_ATTRIBUTE = "data-dc-group";
 var GROUP_OPEN = `<div ${GROUP_ATTRIBUTE}="">`;
 
 // src/shared/css-edit.ts
+var GROUPING_AT_RULES = /* @__PURE__ */ new Set(["media", "supports", "layer", "container", "scope", "starting-style", "document", "-moz-document"]);
+var CSS_NESTING_MAX = 16;
+var CSS_RULES_MAX = 5e4;
+var isWs = (char) => char === " " || char === "	" || char === "\n" || char === "\r" || char === "\f";
+var stringEnd2 = (text6, at, to) => {
+  const quote4 = text6.charAt(at);
+  for (let i = at + 1; i < to; i += 1) {
+    const char = text6.charAt(i);
+    if (char === "\\") {
+      i += 1;
+      continue;
+    }
+    if (char === "\n" || char === "\r" || char === "\f") return -1;
+    if (char === quote4) return i + 1;
+  }
+  return -1;
+};
+var commentEnd2 = (text6, at, to) => {
+  const end = text6.indexOf("*/", at + 2);
+  return end === -1 || end + 2 > to ? -1 : end + 2;
+};
+var skipTrivia = (text6, from, to) => {
+  let i = from;
+  while (i < to) {
+    const char = text6.charAt(i);
+    if (isWs(char)) i += 1;
+    else if (char === "/" && text6.charAt(i + 1) === "*") {
+      i = commentEnd2(text6, i, to);
+      if (i === -1) return -1;
+    } else if (text6.startsWith("<!--", i) && i + 4 <= to) i += 4;
+    else if (text6.startsWith("-->", i) && i + 3 <= to) i += 3;
+    else break;
+  }
+  return i;
+};
+var preludeEnd = (text6, from, to) => {
+  const open12 = [];
+  let i = from;
+  while (i < to) {
+    const char = text6.charAt(i);
+    if (char === "\\") {
+      i += 2;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      i = stringEnd2(text6, i, to);
+      if (i === -1) return null;
+      continue;
+    }
+    if (char === "/" && text6.charAt(i + 1) === "*") {
+      i = commentEnd2(text6, i, to);
+      if (i === -1) return null;
+      continue;
+    }
+    if (char === "(" || char === "[") open12.push(char);
+    else if (char === ")" || char === "]") {
+      if (open12.pop() !== (char === ")" ? "(" : "[")) return null;
+    } else if (open12.length === 0 && (char === "{" || char === ";")) return { at: i, char };
+    else if (char === "}") return null;
+    i += 1;
+  }
+  return null;
+};
+var blockEnd = (text6, open12, to) => {
+  let depth = 1;
+  let nested = false;
+  let brackets = 0;
+  let i = open12 + 1;
+  while (i < to) {
+    const char = text6.charAt(i);
+    if (char === "\\") {
+      i += 2;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      i = stringEnd2(text6, i, to);
+      if (i === -1) return null;
+      continue;
+    }
+    if (char === "/" && text6.charAt(i + 1) === "*") {
+      i = commentEnd2(text6, i, to);
+      if (i === -1) return null;
+      continue;
+    }
+    if (char === "(" || char === "[") brackets += 1;
+    else if (char === ")" || char === "]") {
+      brackets -= 1;
+      if (brackets < 0) return null;
+    } else if (char === "{" || char === "}") {
+      if (brackets !== 0) return null;
+      if (char === "{") {
+        depth += 1;
+        nested = true;
+      } else {
+        depth -= 1;
+        if (depth === 0) return { close: i, nested };
+      }
+    }
+    i += 1;
+  }
+  return null;
+};
+var collapse = (text6) => text6.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\s+/g, " ").trim();
+var normaliseSelector2 = (raw) => {
+  const out2 = [];
+  let depth = 0;
+  let space = false;
+  let i = 0;
+  const flushSpace = () => {
+    const last = out2.at(-1)?.slice(-1) ?? "";
+    if (space && last !== "" && last !== " " && last !== "(" && last !== "[") out2.push(" ");
+    space = false;
+  };
+  const trimEnd2 = () => {
+    for (let last = out2.pop(); last !== void 0; last = out2.pop()) {
+      const kept = last.trimEnd();
+      if (kept === "") continue;
+      out2.push(kept);
+      return;
+    }
+  };
+  while (i < raw.length) {
+    const char = raw.charAt(i);
+    if (char === "/" && raw.charAt(i + 1) === "*") {
+      const end = raw.indexOf("*/", i + 2);
+      i = end === -1 ? raw.length : end + 2;
+      space = true;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      const end = stringEnd2(raw, i, raw.length);
+      const stop = end === -1 ? raw.length : end;
+      flushSpace();
+      out2.push(raw.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (char === "\\") {
+      flushSpace();
+      out2.push(raw.slice(i, i + 2));
+      i += 2;
+      continue;
+    }
+    if (isWs(char)) {
+      space = true;
+      i += 1;
+      continue;
+    }
+    if (depth === 0 && (char === ">" || char === "+" || char === "~" || char === ",")) {
+      trimEnd2();
+      out2.push(char === "," ? ", " : ` ${char} `);
+      space = false;
+      i += 1;
+      continue;
+    }
+    if (char === ")" || char === "]") {
+      space = false;
+      trimEnd2();
+      out2.push(char);
+      depth = Math.max(0, depth - 1);
+      i += 1;
+      continue;
+    }
+    flushSpace();
+    out2.push(char);
+    if (char === "(" || char === "[") depth += 1;
+    i += 1;
+  }
+  return out2.join("").trim();
+};
+var isLocalImport = (prelude) => {
+  const url = /^\s*(?:url\(\s*)?["']?([^"')\s]*)/i.exec(collapse(prelude))?.[1] ?? "";
+  return !(/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("//"));
+};
+var readList = (text6, from, to, context, out2, notes = { localImport: false }) => {
+  let i = from;
+  for (; ; ) {
+    i = skipTrivia(text6, i, to);
+    if (i === -1) return false;
+    if (i >= to) return true;
+    if (out2.length > CSS_RULES_MAX) return false;
+    const char = text6.charAt(i);
+    if (char === "}" || char === "{" || char === ";") return false;
+    if (char === "@") {
+      const name = /^@(-?[A-Za-z][A-Za-z0-9-]*)/.exec(text6.slice(i, i + 80))?.[1]?.toLowerCase();
+      if (name === void 0) return false;
+      const end2 = preludeEnd(text6, i + 1 + name.length, to);
+      if (end2 === null) return false;
+      if (end2.char === ";") {
+        if (name === "import" && isLocalImport(text6.slice(i + 1 + name.length, end2.at))) notes.localImport = true;
+        i = end2.at + 1;
+        continue;
+      }
+      const block2 = blockEnd(text6, end2.at, to);
+      if (block2 === null) return false;
+      if (GROUPING_AT_RULES.has(name)) {
+        if (context.length + 1 > CSS_NESTING_MAX) return false;
+        const label = `@${name} ${collapse(text6.slice(i + 1 + name.length, end2.at))}`.trim();
+        if (!readList(text6, end2.at + 1, block2.close, [...context, label], out2, notes)) return false;
+      }
+      i = block2.close + 1;
+      continue;
+    }
+    const end = preludeEnd(text6, i, to);
+    if (end === null || end.char === ";") return false;
+    const block = blockEnd(text6, end.at, to);
+    if (block === null) return false;
+    out2.push({ selector: normaliseSelector2(text6.slice(i, end.at)), prelude: [i, end.at], open: end.at, close: block.close, index: 0, context: [...context], nested: block.nested });
+    i = block.close + 1;
+  }
+};
+var cssRegionsOf = (text6, kind, tree = scanHtml(text6)) => {
+  if (kind === "css") return [[0, text6.length]];
+  const regions = [];
+  tree.elements.forEach((element) => {
+    if (element.tag !== "style" || element.endTag === null || element.foreign) return;
+    for (let parent = element.parent; parent !== -1; ) {
+      const ancestor = tree.elements[parent];
+      if (ancestor === void 0 || ancestor.tag === "template" || ancestor.tag === "noscript") return;
+      parent = ancestor.parent;
+    }
+    const type = startTagAttributes(text6, element.startTag[0])?.find((attr) => attr.name === "type");
+    if (type !== void 0) {
+      const value = type.value === null ? "" : decodeAttrValue(text6.slice(type.value[0], type.value[1]));
+      if (value === null || !["", "text/css"].includes(value.trim().toLowerCase())) return;
+    }
+    regions.push([element.inner[0], element.inner[1]]);
+  });
+  return regions;
+};
+var readRules = (text6, regions, notes) => {
+  const out2 = [];
+  for (const [from, to] of regions) if (!readList(text6, from, to, [], out2, notes)) return null;
+  const seen = /* @__PURE__ */ new Map();
+  for (const rule of out2) {
+    const index = seen.get(rule.selector) ?? 0;
+    rule.index = index;
+    seen.set(rule.selector, index + 1);
+  }
+  return out2;
+};
 var SEGMENT2 = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 var WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)$/i;
 var isDesignStylesheetRel = (rel) => {
@@ -27688,7 +29996,7 @@ var readRecord = (raw, field2, max, keyOk, read2, warn2) => {
   }
   return out2;
 };
-var readList = (raw, field2, max, read2, warn2) => {
+var readList2 = (raw, field2, max, read2, warn2) => {
   if (raw === void 0) return void 0;
   if (!Array.isArray(raw)) {
     warn2(field2, `The ${field2} part of layout.json is not a list, so it is ignored.`);
@@ -27718,7 +30026,7 @@ var readWalls = (raw, warn2) => {
     return void 0;
   }
   const walls = {};
-  const added2 = readList(raw.added, "walls.added", WALLS_MAX, readAddedWall, warn2);
+  const added2 = readList2(raw.added, "walls.added", WALLS_MAX, readAddedWall, warn2);
   if (added2 !== void 0) walls.added = added2;
   const names = readRecord(raw.names, "walls.names", WALLS_MAX * 2, (key) => LAYOUT_ID_PATTERN.test(key), wallName, warn2);
   if (names !== void 0) walls.names = names;
@@ -27776,9 +30084,9 @@ var parseLayoutValue = (value) => {
   if (screenWall !== void 0) layout.screenWall = screenWall;
   const boards = readRecord(value.boards, "boards", BOARDS_MAX, (key) => POSITION_KEY.test(key), readBoard, warn2);
   if (boards !== void 0) layout.boards = boards;
-  const groups = readList(value.groups, "groups", BOARD_GROUPS_MAX, readGroup, warn2);
+  const groups = readList2(value.groups, "groups", BOARD_GROUPS_MAX, readGroup, warn2);
   if (groups !== void 0) layout.groups = groups;
-  const notes = readList(value.notes, "notes", BOARDS_MAX, readNote, warn2);
+  const notes = readList2(value.notes, "notes", BOARDS_MAX, readNote, warn2);
   if (notes !== void 0) layout.notes = capLinks(notes, warn2);
   const noteEdits = readRecord(value.noteEdits, "noteEdits", BOARDS_MAX, (key) => LAYOUT_ID_PATTERN.test(key), readNoteEdit, warn2);
   if (noteEdits !== void 0) layout.noteEdits = noteEdits;
@@ -27955,6 +30263,7 @@ var screenIdOfFile = (rel) => {
   return id2 !== void 0 && SCREEN_ID_PATTERN.test(id2) ? id2 : null;
 };
 var isEditableRel = (rel) => rel === "index.html" || rel === "tokens.css" || screenIdOfFile(rel) !== null;
+var isDrawingsRel = (rel) => rel === DRAWINGS_FILE;
 var isLedgerFile = (value) => typeof value === "string" && (value === "design.json" || isEditableRel(value));
 var isLetter = (value) => value === "A" || value === "B" || value === "C" || value === "D";
 var parseHandEdit = (value) => {
@@ -28075,7 +30384,9 @@ var parseHandEdit = (value) => {
       const find = quote2(value.find);
       const replace = quote2(value.replace);
       if (find === null || find === "" || replace === null || !isCount2(value.count) || value.count < 1 || !isCount2(value.screens, SCREENS_MAX)) return null;
-      return { ...base2, kind: "replace-text", find, replace, count: value.count, screens: value.screens };
+      const { drawings } = value;
+      if (drawings !== void 0 && (!isCount2(drawings, value.count) || drawings < 1)) return null;
+      return { ...base2, kind: "replace-text", find, replace, count: value.count, screens: value.screens, ...drawings === void 0 ? {} : { drawings } };
     }
     // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
     // which tells the agent nothing, reports itself) adds no entry.
@@ -28121,14 +30432,15 @@ var parseUndoStep = (value, slug) => {
     }
     case "splices": {
       const { file, runs, afterSha, beforeSha } = value;
-      if (typeof file !== "string" || !(file === "index.html" || screenIdOfFile(file) !== null) || !isSha(afterSha) || !isSha(beforeSha)) return null;
+      if (typeof file !== "string" || !(file === "index.html" || screenIdOfFile(file) !== null || isDrawingsRel(file)) || !isSha(afterSha) || !isSha(beforeSha)) return null;
+      const longest = isDrawingsRel(file) ? BOARD_FILE_BYTES_MAX : SOURCE_TEXT_MAX;
       if (!Array.isArray(runs) || runs.length === 0 || runs.length > UNDO_RUNS_MAX) return null;
       const parsed = [];
       let end = 0;
       for (const run2 of runs) {
         if (!isObj(run2)) return null;
         const { start, inserted, removed } = run2;
-        if (!isCount2(start, SOURCE_TEXT_MAX) || !isCount2(inserted, SOURCE_TEXT_MAX) || typeof removed !== "string" || removed.length > UNDO_REMOVED_MAX) return null;
+        if (!isCount2(start, longest) || !isCount2(inserted, longest) || typeof removed !== "string" || removed.length > UNDO_REMOVED_MAX) return null;
         if (start < end) return null;
         end = start + inserted;
         parsed.push({ start, inserted, removed });
@@ -28219,6 +30531,84 @@ var parseEditsFile = (value, slug) => {
   return { file: { v: 1, seq, ledger: ledger.slice(-HAND_EDITS_LEDGER_MAX), dropped, undo }, damaged };
 };
 
+// src/service/whiteboard/ledger.ts
+var emptyBoardLedger = () => ({ v: 1, seq: 0, ledger: [], dropped: 0, undo: [] });
+var TYPE_PATTERN2 = /^[a-z][a-z0-9-]{0,31}$/;
+var COUNT_MAX = 1e6;
+var isObj2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isCount3 = (value, max = COUNT_MAX) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max;
+var isId2 = (value) => typeof value === "string" && BOARD_ID_PATTERN.test(value);
+var isIso3 = (value) => typeof value === "string" && value.length <= 40 && Number.isFinite(Date.parse(value));
+var quote3 = (value) => typeof value === "string" ? clip(oneLine(value), HAND_EDIT_QUOTE_MAX) : null;
+var listOf4 = (value, max, one) => {
+  if (!Array.isArray(value) || value.length > max) return null;
+  const out2 = [];
+  for (const entry of value) {
+    const parsed = one(entry);
+    if (parsed === null) return null;
+    out2.push(parsed);
+  }
+  return out2;
+};
+var parseBoardEdit = (value) => {
+  if (!isObj2(value) || value.kind !== "board") return null;
+  const pageTitle = quote3(value.pageTitle);
+  if (!isId2(value.page) || pageTitle === null) return null;
+  const added2 = listOf4(value.added, HAND_EDIT_ADDED_MAX, (entry) => {
+    if (!isObj2(entry)) return null;
+    const text7 = quote3(entry.text);
+    return isId2(entry.id) && typeof entry.type === "string" && TYPE_PATTERN2.test(entry.type) && text7 !== null ? { id: entry.id, type: entry.type, text: text7 } : null;
+  });
+  const text6 = listOf4(value.text, HAND_EDIT_TEXT_MAX, (entry) => {
+    if (!isObj2(entry)) return null;
+    const before = quote3(entry.before);
+    const after = quote3(entry.after);
+    return isId2(entry.id) && before !== null && after !== null ? { id: entry.id, before, after } : null;
+  });
+  const deleted = listOf4(value.deleted, HAND_EDIT_DELETED_MAX, (entry) => {
+    if (!isObj2(entry)) return null;
+    const words = quote3(entry.text);
+    return isId2(entry.id) && words !== null ? { id: entry.id, text: words } : null;
+  });
+  if (added2 === null || text6 === null || deleted === null) return null;
+  const { addedMore, moved, resized, restyled, textMore, deletedMore, pages } = value;
+  if (!isCount3(addedMore) || !isCount3(moved) || !isCount3(resized) || !isCount3(restyled) || !isCount3(textMore) || !isCount3(deletedMore) || !isObj2(pages)) return null;
+  const pagesAdded = listOf4(pages.added, BOARD_PAGES_MAX, quote3);
+  const pagesDeleted = listOf4(pages.deleted, BOARD_PAGES_MAX, quote3);
+  const renamed = listOf4(pages.renamed, BOARD_PAGES_MAX, (entry) => {
+    if (!Array.isArray(entry) || entry.length !== 2) return null;
+    const from = quote3(entry[0]);
+    const to = quote3(entry[1]);
+    return from === null || to === null ? null : [from, to];
+  });
+  if (pagesAdded === null || pagesDeleted === null || renamed === null) return null;
+  const imported = value.imported === null ? null : typeof value.imported === "string" ? clip(oneLine(value.imported), REFERENCE_NAME_MAX) : void 0;
+  if (imported === void 0) return null;
+  return { kind: "board", page: value.page, pageTitle, added: added2, addedMore, moved, resized, restyled, text: text6, textMore, deleted, deletedMore, pages: { added: pagesAdded, renamed, deleted: pagesDeleted }, imported };
+};
+var parseBoardHandEdit = (value) => {
+  if (!isObj2(value)) return null;
+  const { seq, at, editId } = value;
+  if (!isCount3(seq, Number.MAX_SAFE_INTEGER) || seq < 1 || !isIso3(at) || typeof editId !== "string" || !EDIT_ID_PATTERN.test(editId)) return null;
+  const edit = parseBoardEdit(value);
+  return edit === null ? null : { seq, at, editId, ...edit };
+};
+var parseBoardLedger = (value) => {
+  if (!isObj2(value) || value.v !== 1) return { file: emptyBoardLedger(), damaged: 1 };
+  let damaged = 0;
+  const ledger = [];
+  for (const entry of Array.isArray(value.ledger) ? value.ledger : []) {
+    const one = parseBoardHandEdit(entry);
+    if (one === null || one.seq <= (ledger.at(-1)?.seq ?? 0)) damaged += 1;
+    else ledger.push(one);
+  }
+  const lastSeq = ledger.at(-1)?.seq ?? 0;
+  const seq = isCount3(value.seq, Number.MAX_SAFE_INTEGER) ? Math.max(value.seq, lastSeq) : lastSeq;
+  const dropped = isCount3(value.dropped) ? value.dropped : 0;
+  if (!Array.isArray(value.ledger) || !isCount3(value.seq, Number.MAX_SAFE_INTEGER) || !isCount3(value.dropped)) damaged += 1;
+  return { file: { v: 1, seq, ledger: ledger.slice(-HAND_EDITS_LEDGER_MAX), dropped, undo: [] }, damaged };
+};
+
 // src/service/whiteboard/board-store.ts
 var BOARD_LINK_MESSAGE = "This board's file is a link, so Design Chamber can't open it here.";
 var BOARD_TOO_LARGE_MESSAGE = "This board's file is bigger than 5 MB, the most a board can hold.";
@@ -28231,10 +30621,10 @@ var BOARD_FACTS_MAX_BYTES = 4096;
 var MEDIA_SCAN_ENTRIES_MAX = BOARD_MEDIA_FILES_MAX * 3;
 var sha256Of3 = (bytes) => createHash9("sha256").update(bytes).digest("hex");
 var codeOf2 = (error) => error?.code;
-var readBoardFile = async (dir, maxBytes = BOARD_FILE_BYTES_MAX) => {
+var readBoardFile = async (dir, maxBytes = BOARD_FILE_BYTES_MAX, name = BOARD_FILE) => {
   let file;
   try {
-    file = await resolvePlainTarget(dir, [BOARD_FILE]);
+    file = await resolvePlainTarget(dir, [name]);
   } catch (error) {
     const code = codeOf2(error);
     if (code === "ENOENT" || code === "ENOTDIR") return { kind: "missing" };
@@ -28281,7 +30671,7 @@ var boardTextOf = (bytes) => {
   const text6 = bytes.toString("utf8");
   return Buffer.from(text6, "utf8").equals(bytes) ? text6 : null;
 };
-var isCount3 = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+var isCount4 = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 var readBoardFacts = async (dir) => {
   try {
     const file = await resolvePlainTarget(dir, BOARD_FACTS_SEGMENTS);
@@ -28292,9 +30682,9 @@ var readBoardFacts = async (dir) => {
       const raw = JSON.parse((await handle.readFile()).toString("utf8"));
       if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
       const { sha: sha2, size: size2, mtimeMs, pages, items, media } = raw;
-      if (typeof sha2 !== "string" || !SHA256_PATTERN.test(sha2) || !isCount3(size2) || !isCount3(mtimeMs) || !isCount3(pages) || !isCount3(items)) return null;
+      if (typeof sha2 !== "string" || !SHA256_PATTERN.test(sha2) || !isCount4(size2) || !isCount4(mtimeMs) || !isCount4(pages) || !isCount4(items)) return null;
       const m = typeof media === "object" && media !== null ? media : {};
-      return { sha: sha2, size: size2, mtimeMs, pages, items, media: { bytes: isCount3(m.bytes) ? m.bytes : 0, files: isCount3(m.files) ? m.files : 0 } };
+      return { sha: sha2, size: size2, mtimeMs, pages, items, media: { bytes: isCount4(m.bytes) ? m.bytes : 0, files: isCount4(m.files) ? m.files : 0 } };
     } finally {
       await handle.close();
     }
@@ -28307,1164 +30697,6 @@ var readBoardFacts = async (dir) => {
 import { lstat as lstat9, open as open9 } from "node:fs/promises";
 import path16 from "node:path";
 import { fileURLToPath } from "node:url";
-
-// src/shared/board/route.ts
-var ROUTE_AREA_MARGIN = 200;
-var ROUTE_OBSTACLES_MAX = 40;
-var ROUTE_OBSTACLE_GROWTH = 16;
-var ROUTE_LANE_STEP = 24;
-var ROUTE_EXPANSIONS_MAX = 2e3;
-var ROUTE_BEND_PENALTY = 60;
-var ROUTE_STUB = 24;
-var ROUTE_CURVE_SHARE = 0.4;
-var LOST_END_OFFSET2 = 80;
-var SIDES = Object.freeze(["top", "right", "bottom", "left"]);
-var NORMALS = Object.freeze({ top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } });
-var num6 = (value) => typeof value === "number" && Number.isFinite(value) ? value : void 0;
-var clampCoord3 = (n3) => Math.min(BOARD_COORD_MAX, Math.max(-BOARD_COORD_MAX, n3));
-var centre2 = (box3) => ({ x: box3.x + box3.w / 2, y: box3.y + box3.h / 2 });
-var grow3 = (box3, by) => ({ x: box3.x - by, y: box3.y - by, w: box3.w + by * 2, h: box3.h + by * 2 });
-var routeItems = (page) => {
-  const out2 = /* @__PURE__ */ new Map();
-  for (const item of page.items) {
-    if (!isObject5(item) || typeof item.id !== "string" || out2.has(item.id) || item.type === "connector" || item.type === "group") continue;
-    const frame = frameOf(item);
-    if (frame === null) continue;
-    const rotation = num6(item.rotation);
-    out2.set(item.id, {
-      ...frame,
-      id: item.id,
-      shape: item.type === "shape" ? typeof own6(item, "shape") === "string" ? own6(item, "shape") : "rect" : null,
-      in: typeof item.in === "string" ? item.in : null,
-      bounds: rotatedBounds(frame, rotation !== void 0 && Math.abs(rotation) <= 360 ? rotation : 0),
-      obstacle: item.type !== "stroke"
-    });
-  }
-  return out2;
-};
-var roundedRadius = (box3) => Math.min(ROUNDED_RADIUS_MAX, Math.min(box3.w, box3.h) * ROUNDED_RADIUS_SHARE, box3.w / 2, box3.h / 2);
-var outlineExit = (item, toward) => {
-  const c = centre2(item);
-  const dx = toward.x - c.x;
-  const dy = toward.y - c.y;
-  if (dx === 0 && dy === 0) return c;
-  if (hasCustomOutline(item.shape)) {
-    const hit = shapeOutlineExit(item.shape, item, toward);
-    if (hit !== null) return hit;
-  }
-  const hw = item.w / 2;
-  const hh = item.h / 2;
-  let s;
-  if (item.shape === "ellipse") s = 1 / Math.hypot(dx / hw, dy / hh);
-  else if (item.shape === "diamond") s = 1 / (Math.abs(dx) / hw + Math.abs(dy) / hh);
-  else s = Math.min(dx === 0 ? Infinity : hw / Math.abs(dx), dy === 0 ? Infinity : hh / Math.abs(dy));
-  let p = { x: c.x + dx * s, y: c.y + dy * s };
-  if (item.shape === "rounded") {
-    const r = roundedRadius(item);
-    const ix = hw - r;
-    const iy = hh - r;
-    if (r > 0 && Math.abs(p.x - c.x) > ix && Math.abs(p.y - c.y) > iy) {
-      const ox = Math.sign(dx) * ix;
-      const oy = Math.sign(dy) * iy;
-      const a = dx * dx + dy * dy;
-      const b = -2 * (dx * ox + dy * oy);
-      const k = ox * ox + oy * oy - r * r;
-      const t = (-b + Math.sqrt(Math.max(0, b * b - 4 * a * k))) / (2 * a);
-      p = { x: c.x + dx * t, y: c.y + dy * t };
-    }
-  }
-  return p;
-};
-var sideAnchor = (item, side3, at) => {
-  const t = Math.min(1, Math.max(0, Number.isFinite(at) ? at : 0.5));
-  if (hasCustomOutline(item.shape)) {
-    const hit = shapeSidePoint(item.shape, item, side3, t);
-    if (hit !== null) return hit;
-  }
-  const c = centre2(item);
-  const horizontal = side3 === "top" || side3 === "bottom";
-  const u = t * 2 - 1;
-  const reach = item.shape === "ellipse" ? Math.sqrt(Math.max(0, 1 - u * u)) : item.shape === "diamond" ? 1 - Math.abs(u) : 1;
-  const sign = side3 === "top" || side3 === "left" ? -1 : 1;
-  return horizontal ? { x: item.x + item.w * t, y: c.y + sign * (item.h / 2) * reach } : { x: c.x + sign * (item.w / 2) * reach, y: item.y + item.h * t };
-};
-var facingSide = (item, toward) => {
-  const c = centre2(item);
-  const dx = (toward.x - c.x) / Math.max(1, item.w);
-  const dy = (toward.y - c.y) / Math.max(1, item.h);
-  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? "right" : "left";
-  return dy >= 0 ? "bottom" : "top";
-};
-var readEnd = (value, items, hint) => {
-  if (!isObject5(value)) return { item: null, side: "auto", at: 0.5, point: hint ?? null };
-  const id2 = own6(value, "item");
-  if (typeof id2 === "string") {
-    const item = items.get(id2) ?? null;
-    const side3 = own6(value, "side");
-    return {
-      item,
-      side: typeof side3 === "string" && SIDES.includes(side3) ? side3 : "auto",
-      at: num6(own6(value, "at")) ?? 0.5,
-      point: item === null ? hint ?? null : null
-    };
-  }
-  const x = num6(own6(value, "x"));
-  const y = num6(own6(value, "y"));
-  return { item: null, side: "auto", at: 0.5, point: x !== void 0 && y !== void 0 ? { x: clampCoord3(x), y: clampCoord3(y) } : hint ?? null };
-};
-var roughPoint = (end) => {
-  if (end.item === null) return end.point;
-  return end.side === "auto" ? centre2(end.item) : sideAnchor(end.item, end.side, end.at);
-};
-var settle = (a, b) => {
-  const pa = roughPoint(a);
-  const pb = roughPoint(b);
-  const fix = (end, other) => end.item !== null || end.point !== null ? end : { ...end, point: other === null ? { x: 0, y: 0 } : { x: other.x + LOST_END_OFFSET2, y: other.y } };
-  const first = fix(a, pb);
-  return [first, fix(b, pb ?? roughPoint(first))];
-};
-var fixedEnd = (end, toward, shapeAware) => {
-  if (end.item === null) return { point: end.point ?? toward, side: null, item: null };
-  if (end.side !== "auto") return { point: sideAnchor(end.item, end.side, end.at), side: end.side, item: end.item };
-  const side3 = facingSide(end.item, toward);
-  return { point: shapeAware ? outlineExit(end.item, toward) : sideAnchor(end.item, side3, 0.5), side: side3, item: end.item };
-};
-var straight = (a, b) => {
-  const aim = (end) => roughPoint(end) ?? { x: 0, y: 0 };
-  const from = fixedEnd(a, aim(b), true);
-  const to = fixedEnd(b, a.item !== null && a.side === "auto" ? aim(a) : from.point, true);
-  return { points: [from.point, to.point], curved: false };
-};
-var curved = (a, b) => {
-  const aim = (end) => roughPoint(end) ?? { x: 0, y: 0 };
-  const from = fixedEnd(a, aim(b), false);
-  const to = fixedEnd(b, from.point, false);
-  const distance = Math.hypot(to.point.x - from.point.x, to.point.y - from.point.y);
-  const reach = distance * ROUTE_CURVE_SHARE;
-  const out2 = (end, other) => {
-    if (end.side !== null) return { x: end.point.x + NORMALS[end.side].x * reach, y: end.point.y + NORMALS[end.side].y * reach };
-    return distance === 0 ? end.point : { x: end.point.x + (other.x - end.point.x) / distance * reach, y: end.point.y + (other.y - end.point.y) / distance * reach };
-  };
-  return { points: [from.point, out2(from, to.point), out2(to, from.point), to.point], curved: true };
-};
-var plainElbow = (a, b) => {
-  const aim = (end) => roughPoint(end) ?? { x: 0, y: 0 };
-  const from = fixedEnd(a, aim(b), false);
-  const to = fixedEnd(b, from.point, false);
-  const vertical = from.side === "top" || from.side === "bottom" || from.side === null && (to.side === "top" || to.side === "bottom");
-  const p = from.point;
-  const q4 = to.point;
-  const points = vertical ? [p, { x: p.x, y: (p.y + q4.y) / 2 }, { x: q4.x, y: (p.y + q4.y) / 2 }, q4] : [p, { x: (p.x + q4.x) / 2, y: p.y }, { x: (p.x + q4.x) / 2, y: q4.y }, q4];
-  return { points: simplify(points), curved: false };
-};
-var candidates = (end) => {
-  if (end.item === null) return [{ point: end.point ?? { x: 0, y: 0 }, side: null, item: null }];
-  const item = end.item;
-  if (end.side !== "auto") return [{ point: sideAnchor(item, end.side, end.at), side: end.side, item }];
-  return SIDES.map((side3) => ({ point: sideAnchor(item, side3, 0.5), side: side3, item }));
-};
-var stubOf = (end) => end.side === null ? end.point : { x: end.point.x + NORMALS[end.side].x * ROUTE_STUB, y: end.point.y + NORMALS[end.side].y * ROUTE_STUB };
-var strictlyInside = (p, box3) => p.x > box3.x && p.x < box3.x + box3.w && p.y > box3.y && p.y < box3.y + box3.h;
-var segmentHits = (p, q4, box3) => {
-  if (p.y === q4.y) return p.y > box3.y && p.y < box3.y + box3.h && Math.max(p.x, q4.x) > box3.x && Math.min(p.x, q4.x) < box3.x + box3.w;
-  return p.x > box3.x && p.x < box3.x + box3.w && Math.max(p.y, q4.y) > box3.y && Math.min(p.y, q4.y) < box3.y + box3.h;
-};
-var segmentDistance = (p, a, b) => {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const length = dx * dx + dy * dy;
-  const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
-  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
-};
-var containers = (item, items) => {
-  const out2 = /* @__PURE__ */ new Set();
-  for (let at = item?.in ?? null; at !== null && !out2.has(at) && out2.size <= BOARD_SECTION_DEPTH_MAX; at = items.get(at)?.in ?? null) out2.add(at);
-  return out2;
-};
-var routeObstacles = (a, b, items, obstacles, lane = 0) => {
-  const pa = roughPoint(a) ?? { x: 0, y: 0 };
-  const pb = roughPoint(b) ?? { x: 0, y: 0 };
-  const boxes = [a.item ?? { x: pa.x, y: pa.y, w: 0, h: 0 }, b.item ?? { x: pb.x, y: pb.y, w: 0, h: 0 }];
-  const left = Math.min(...boxes.map((box3) => box3.x)) - ROUTE_AREA_MARGIN;
-  const top = Math.min(...boxes.map((box3) => box3.y)) - ROUTE_AREA_MARGIN;
-  const right = Math.max(...boxes.map((box3) => box3.x + box3.w)) + ROUTE_AREA_MARGIN;
-  const bottom = Math.max(...boxes.map((box3) => box3.y + box3.h)) + ROUTE_AREA_MARGIN;
-  const skip3 = /* @__PURE__ */ new Set([...containers(a.item, items), ...containers(b.item, items)]);
-  if (a.item !== null) skip3.add(a.item.id);
-  if (b.item !== null) skip3.add(b.item.id);
-  const points = [...candidates(a), ...candidates(b)].flatMap((end) => [end.point, stubOf(end)]);
-  const near = [];
-  let order = 0;
-  for (const item of obstacles) {
-    order += 1;
-    if (!item.obstacle || skip3.has(item.id)) continue;
-    const box3 = item.bounds;
-    if (box3.x > right || box3.x + box3.w < left || box3.y > bottom || box3.y + box3.h < top) continue;
-    let grown2 = grow3(box3, ROUTE_OBSTACLE_GROWTH + lane * ROUTE_LANE_STEP);
-    if (lane > 0 && points.some((p) => strictlyInside(p, grown2))) grown2 = grow3(box3, ROUTE_OBSTACLE_GROWTH);
-    if (points.some((p) => strictlyInside(p, grown2))) continue;
-    near.push({ box: grown2, distance: segmentDistance(centre2(box3), pa, pb), order });
-  }
-  near.sort((x, y) => x.distance - y.distance || x.order - y.order);
-  return near.slice(0, ROUTE_OBSTACLES_MAX).map((entry) => entry.box);
-};
-var simplify = (points) => {
-  const out2 = [];
-  for (const p of points) {
-    const last = out2[out2.length - 1];
-    if (last !== void 0 && last.x === p.x && last.y === p.y) continue;
-    const before = out2[out2.length - 2];
-    if (last !== void 0 && before !== void 0 && (before.x === last.x && last.x === p.x || before.y === last.y && last.y === p.y)) out2.pop();
-    out2.push(p);
-  }
-  return out2;
-};
-var Heap = class {
-  items = [];
-  seq = 0;
-  get size() {
-    return this.items.length;
-  }
-  push(f, state, g) {
-    const entry = { f, seq: this.seq += 1, state, g };
-    const list2 = this.items;
-    list2.push(entry);
-    let i = list2.length - 1;
-    while (i > 0) {
-      const parent = i - 1 >> 1;
-      if (!this.less(list2[i], list2[parent])) break;
-      [list2[i], list2[parent]] = [list2[parent], list2[i]];
-      i = parent;
-    }
-  }
-  pop() {
-    const list2 = this.items;
-    const top = list2[0];
-    const last = list2.pop();
-    if (top === void 0 || last === void 0 || list2.length === 0) return top;
-    list2[0] = last;
-    let i = 0;
-    for (; ; ) {
-      const l = i * 2 + 1;
-      const r = l + 1;
-      let best = i;
-      if (l < list2.length && this.less(list2[l], list2[best])) best = l;
-      if (r < list2.length && this.less(list2[r], list2[best])) best = r;
-      if (best === i) break;
-      [list2[i], list2[best]] = [list2[best], list2[i]];
-      i = best;
-    }
-    return top;
-  }
-  less(a, b) {
-    return a.f < b.f || a.f === b.f && a.seq < b.seq;
-  }
-};
-var DIRS = Object.freeze([
-  { x: 1, y: 0 },
-  { x: -1, y: 0 },
-  { x: 0, y: 1 },
-  { x: 0, y: -1 }
-]);
-var dirOf = (side3) => side3 === null ? 4 : side3 === "right" ? 0 : side3 === "left" ? 1 : side3 === "bottom" ? 2 : 3;
-var opposite = (dir) => dir === 4 ? 4 : dir ^ 1;
-var elbow = (a, b, items, obstacles, limits, lane) => {
-  const starts = candidates(a);
-  const goals = candidates(b);
-  const blocks2 = routeObstacles(a, b, items, obstacles, lane);
-  for (const end of [a, b]) if (end.item !== null) blocks2.push(grow3(end.item, ROUTE_STUB));
-  const stubs = [...starts, ...goals].map(stubOf);
-  const xsSet = /* @__PURE__ */ new Set();
-  const ysSet = /* @__PURE__ */ new Set();
-  for (const box3 of blocks2) {
-    xsSet.add(box3.x).add(box3.x + box3.w);
-    ysSet.add(box3.y).add(box3.y + box3.h);
-  }
-  for (const p of stubs) {
-    xsSet.add(p.x);
-    ysSet.add(p.y);
-  }
-  const ca = roughPoint(a) ?? { x: 0, y: 0 };
-  const cb = roughPoint(b) ?? { x: 0, y: 0 };
-  xsSet.add((ca.x + cb.x) / 2);
-  ysSet.add((ca.y + cb.y) / 2);
-  const all = [...blocks2, ...stubs.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 }))];
-  xsSet.add(Math.min(...all.map((box3) => box3.x)) - ROUTE_OBSTACLE_GROWTH).add(Math.max(...all.map((box3) => box3.x + box3.w)) + ROUTE_OBSTACLE_GROWTH);
-  ysSet.add(Math.min(...all.map((box3) => box3.y)) - ROUTE_OBSTACLE_GROWTH).add(Math.max(...all.map((box3) => box3.y + box3.h)) + ROUTE_OBSTACLE_GROWTH);
-  const xs = [...xsSet].filter(Number.isFinite).sort((p, q4) => p - q4);
-  const ys = [...ysSet].filter(Number.isFinite).sort((p, q4) => p - q4);
-  const nx = xs.length;
-  const ny = ys.length;
-  const at = (node) => ({ x: xs[Math.floor(node / ny)], y: ys[node % ny] });
-  const nodeOf = (p) => xs.indexOf(p.x) * ny + ys.indexOf(p.y);
-  const blocked = (p) => blocks2.some((box3) => strictlyInside(p, box3));
-  const goalAt = /* @__PURE__ */ new Map();
-  for (const end of goals) {
-    const node = nodeOf(stubOf(end));
-    const list2 = goalAt.get(node) ?? [];
-    list2.push({ end, enter: opposite(dirOf(end.side)) });
-    goalAt.set(node, list2);
-  }
-  const goalPoints = goals.map(stubOf);
-  const heuristic = (p) => Math.min(...goalPoints.map((g) => Math.abs(g.x - p.x) + Math.abs(g.y - p.y)));
-  const stateCount = nx * ny * 5;
-  const best = /* @__PURE__ */ new Map();
-  const parent = /* @__PURE__ */ new Map();
-  const startOf = /* @__PURE__ */ new Map();
-  const finishes = [];
-  const heap = new Heap();
-  for (const end of starts) {
-    const stub = stubOf(end);
-    const node = nodeOf(stub);
-    if (node < 0 || blocked(stub)) continue;
-    const state2 = node * 5 + dirOf(end.side);
-    const g = Math.abs(stub.x - end.point.x) + Math.abs(stub.y - end.point.y);
-    if ((best.get(state2) ?? Infinity) <= g) continue;
-    best.set(state2, g);
-    startOf.set(state2, end);
-    heap.push(g + heuristic(stub), state2, g);
-  }
-  const cap = limits.expansions ?? ROUTE_EXPANSIONS_MAX;
-  let expansions = 0;
-  let found = null;
-  while (heap.size > 0) {
-    const top = heap.pop();
-    if (top === void 0) break;
-    if (top.state >= stateCount) {
-      const finish = finishes[top.state - stateCount];
-      if (finish !== void 0) found = { state: finish.from, finish };
-      break;
-    }
-    if (top.g > (best.get(top.state) ?? Infinity)) continue;
-    expansions += 1;
-    if (expansions > cap) break;
-    const node = Math.floor(top.state / 5);
-    const dir = top.state % 5;
-    const p = at(node);
-    for (const goal of goalAt.get(node) ?? []) {
-      const bend = goal.enter === 4 || dir === 4 || dir === goal.enter ? 0 : ROUTE_BEND_PENALTY;
-      const g = top.g + bend + Math.abs(goal.end.point.x - p.x) + Math.abs(goal.end.point.y - p.y);
-      finishes.push({ end: goal.end, from: top.state });
-      heap.push(g, stateCount + finishes.length - 1, g);
-    }
-    const xi = Math.floor(node / ny);
-    const yi = node % ny;
-    for (let d = 0; d < 4; d += 1) {
-      if (dir !== 4 && d === opposite(dir)) continue;
-      const step = DIRS[d];
-      const qx = xi + step.x;
-      const qy = yi + step.y;
-      if (qx < 0 || qx >= nx || qy < 0 || qy >= ny) continue;
-      const q4 = { x: xs[qx], y: ys[qy] };
-      if (blocked(q4) || blocks2.some((box3) => segmentHits(p, q4, box3))) continue;
-      const g = top.g + Math.abs(q4.x - p.x) + Math.abs(q4.y - p.y) + (dir === 4 || dir === d ? 0 : ROUTE_BEND_PENALTY);
-      const state2 = (qx * ny + qy) * 5 + d;
-      if (g >= (best.get(state2) ?? Infinity)) continue;
-      best.set(state2, g);
-      parent.set(state2, top.state);
-      heap.push(g + heuristic(q4), state2, g);
-    }
-  }
-  if (found === null) return plainElbow(a, b);
-  const nodes = [];
-  let state = found.state;
-  let first;
-  for (let guard = 0; state !== void 0 && guard <= stateCount; guard += 1) {
-    nodes.push(at(Math.floor(state / 5)));
-    first = startOf.get(state) ?? first;
-    state = parent.get(state);
-  }
-  nodes.reverse();
-  const start = first ?? starts[0];
-  if (start === void 0) return plainElbow(a, b);
-  return { points: simplify([start.point, ...nodes, found.finish.end.point]), curved: false };
-};
-var laneOf = (connector) => Math.min(BOARD_LANE_MAX, Math.max(0, Math.trunc(num6(own6(connector, "lane")) ?? 0)));
-var routeConnector = (connector, items, obstacles = items.values(), hint = {}, limits = {}) => {
-  const [a, b] = settle(readEnd(own6(connector, "from"), items, hint.from), readEnd(own6(connector, "to"), items, hint.to));
-  const kind = own6(connector, "route");
-  const route = kind === "elbow" ? elbow(a, b, items, obstacles, limits, laneOf(connector)) : kind === "curved" ? curved(a, b) : straight(a, b);
-  const points = route.points.map((p) => ({ x: clampCoord3(p.x), y: clampCoord3(p.y) }));
-  if (points.length === 1) points.push({ ...points[0] });
-  return { points, curved: route.curved };
-};
-var createRouter = (page) => {
-  const items = routeItems(page);
-  const index = createGridIndex();
-  for (const item of items.values()) if (item.obstacle) index.set(item.id, item.bounds);
-  return (connector, from, to) => {
-    const [a, b] = settle(readEnd(own6(connector, "from"), items, from), readEnd(own6(connector, "to"), items, to));
-    const pa = roughPoint(a) ?? from;
-    const pb = roughPoint(b) ?? to;
-    const area3 = [a.item ?? { ...pa, w: 0, h: 0 }, b.item ?? { ...pb, w: 0, h: 0 }];
-    const x = Math.min(...area3.map((box3) => box3.x)) - ROUTE_AREA_MARGIN;
-    const y = Math.min(...area3.map((box3) => box3.y)) - ROUTE_AREA_MARGIN;
-    const near = index.query({ x, y, w: Math.max(...area3.map((box3) => box3.x + box3.w)) + ROUTE_AREA_MARGIN - x, h: Math.max(...area3.map((box3) => box3.y + box3.h)) + ROUTE_AREA_MARGIN - y });
-    const obstacles = near.flatMap((id2) => {
-      const item = items.get(id2);
-      return item === void 0 ? [] : [item];
-    });
-    return routeConnector(connector, items, obstacles, { from, to });
-  };
-};
-
-// src/shared/board/check-rules.ts
-var BOARD_FILE_REL = "board.json";
-var EXCERPT_MAX = 24;
-var FINDING_IDS_MAX = 20;
-var OUTSIDE_SECTION_SHARE = 0.25;
-var CHAIN_STEPS_MAX = BOARD_SECTION_DEPTH_MAX + BOARD_GROUP_DEPTH_MAX + 2;
-var BOARD_RULE_CODES = Object.freeze([
-  "board-text-clipped",
-  "board-overlap",
-  "board-text-tiny",
-  "board-contrast",
-  "board-drawing",
-  "board-connector-loose",
-  "board-far",
-  "board-outside-section",
-  "board-section-small",
-  "board-connector-crosses",
-  "board-section-empty"
-]);
-var pageLabel = (index) => `Page ${index + 1}`;
-var isRecord7 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var num7 = (value) => typeof value === "number" && Number.isFinite(value) ? value : void 0;
-var str2 = (value) => typeof value === "string" ? value : void 0;
-var hasPosition2 = (item) => num7(item.x) !== void 0 && num7(item.y) !== void 0;
-var plainScene = (page, look, textCache) => buildScene({ schema: "design-chamber/board@1", pages: [page] }, page.id, null, look, { textCache, route: createRouter(page) });
-var boardModel = (board, look, place = placeMissing, draw = plainScene) => {
-  const pages = [];
-  let count2 = 0;
-  const textCache = /* @__PURE__ */ new Map();
-  (Array.isArray(board.pages) ? board.pages : []).forEach((raw, index) => {
-    if (!isRecord7(raw) || typeof raw.id !== "string") return;
-    const boxes = place(raw);
-    const placed = /* @__PURE__ */ new Set();
-    const items = (Array.isArray(raw.items) ? raw.items : []).filter((item) => isRecord7(item) && typeof item.id === "string" && typeof item.type === "string").map((item) => {
-      const box3 = boxes.get(item.id);
-      if (box3 === void 0) return item;
-      if (hasPosition2(item)) return { ...item, w: (num7(item.w) ?? 0) > 0 ? item.w : box3.w, h: (num7(item.h) ?? 0) > 0 ? item.h : box3.h };
-      placed.add(item.id);
-      return { ...item, x: box3.x, y: box3.y, w: box3.w, h: box3.h };
-    });
-    count2 += items.length;
-    const page = { ...raw, items };
-    const scene = draw(page, look, textCache);
-    pages.push({
-      index,
-      page,
-      scene,
-      items: new Map(items.map((item) => [item.id, item])),
-      nodes: new Map(scene.items.map((node) => [node.id, node])),
-      placed
-    });
-  });
-  return { pages, items: count2 };
-};
-var area = (r) => Math.max(0, r.w) * Math.max(0, r.h);
-var intersection = (a, b) => {
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-  return w > 0 && h > 0 ? w * h : 0;
-};
-var pointToBox = (p, b) => {
-  const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.w));
-  const dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.h));
-  return Math.hypot(dx, dy);
-};
-var centreOf = (b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
-var drawnBox = (node) => rotatedBounds(node.box, node.rotation);
-var segmentCrosses = (a, b, box3, inset = 1) => {
-  const x0 = box3.x + inset;
-  const y0 = box3.y + inset;
-  const x1 = box3.x + box3.w - inset;
-  const y1 = box3.y + box3.h - inset;
-  if (x1 <= x0 || y1 <= y0) return false;
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  let t0 = 0;
-  let t1 = 1;
-  const edges = [
-    [-dx, a.x - x0],
-    [dx, x1 - a.x],
-    [-dy, a.y - y0],
-    [dy, y1 - a.y]
-  ];
-  for (const [p, q4] of edges) {
-    if (p === 0) {
-      if (q4 < 0) return false;
-      continue;
-    }
-    const t = q4 / p;
-    if (p < 0) t0 = Math.max(t0, t);
-    else t1 = Math.min(t1, t);
-    if (t0 > t1) return false;
-  }
-  return t1 - t0 > 1e-9;
-};
-var polylineOf = (node) => {
-  const prim2 = node.prims.find((one) => one.kind === "path");
-  if (prim2 === void 0 || prim2.kind !== "path") return [];
-  const out2 = [];
-  for (const command of prim2.commands) {
-    if (command[0] === "M" || command[0] === "L") out2.push({ x: command[1], y: command[2] });
-    else if (command[0] === "C" || command[0] === "Q") {
-      const start = out2[out2.length - 1];
-      if (start === void 0) continue;
-      const end = command[0] === "C" ? { x: command[5], y: command[6] } : { x: command[3], y: command[4] };
-      const c1 = { x: command[1], y: command[2] };
-      const c2 = command[0] === "C" ? { x: command[3], y: command[4] } : c1;
-      for (let step = 1; step <= 8; step += 1) {
-        const t = step / 8;
-        const u = 1 - t;
-        out2.push({
-          x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
-          y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y
-        });
-      }
-    }
-  }
-  return out2;
-};
-var median = (values) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor((sorted.length - 1) / 2)] ?? 0;
-};
-var ancestorsOf = (item, items) => {
-  const out2 = [];
-  let current = str2(item.in);
-  for (let step = 0; current !== void 0 && step < CHAIN_STEPS_MAX; step += 1) {
-    if (out2.includes(current)) break;
-    out2.push(current);
-    current = str2(items.get(current)?.in);
-  }
-  return out2;
-};
-var sectionOf = (item, items) => {
-  for (const id2 of ancestorsOf(item, items)) {
-    const holder = items.get(id2);
-    if (holder?.type === "section") return holder;
-  }
-  return null;
-};
-var plainText = (item) => {
-  switch (item.type) {
-    case "sticky":
-    case "text":
-    case "shape":
-      return runsToPlain(item.text);
-    case "section":
-      return str2(item.title) ?? "";
-    case "connector":
-      return str2(item.label) ?? "";
-    case "mindmap":
-      return isRecord7(item.root) ? runsToPlain(item.root.text) : "";
-    case "image":
-    case "video":
-      return str2(item.alt) ?? "";
-    default:
-      return "";
-  }
-};
-var boardPlain = (text6) => stripInvisible(text6.replace(/[\r\n\t]+/g, " "));
-var excerptOf = (text6) => {
-  const flat = cleanDetail(boardPlain(text6), 1e4);
-  return flat.length <= EXCERPT_MAX ? flat : `${flat.slice(0, EXCERPT_MAX).trimEnd()}\u2026`;
-};
-var textColours = (item, items, look) => {
-  const holder = sectionOf(item, items);
-  const behind = holder === null ? [look.background] : [look.paint(str2(holder.color), "section"), look.background];
-  switch (item.type) {
-    case "sticky": {
-      const fill2 = look.paint(str2(item.color), "sticky");
-      return { fg: look.inkOn(fill2), bg: [fill2, ...behind], weight: 400 };
-    }
-    case "text":
-      return { fg: look.paint(str2(item.color), "text"), bg: behind, weight: 400 };
-    case "shape": {
-      const mode = item.fill === "outline" || item.fill === "hollow" ? item.fill : "fill";
-      if (mode === "fill") {
-        const fill2 = look.paint(str2(item.color), "shape");
-        return { fg: look.inkOn(fill2), bg: [fill2, ...behind], weight: 400 };
-      }
-      return { fg: look.paint(void 0, "text"), bg: mode === "outline" ? [look.background] : behind, weight: 400 };
-    }
-    case "section":
-      return { fg: look.paint(str2(item.color), "section-title"), bg: [look.paint(str2(item.color), "section"), ...behind], weight: 700 };
-    case "connector":
-      return { fg: look.paint(str2(isRecord7(item.line) ? item.line.color : void 0), "text"), bg: [look.background], weight: 400 };
-    default:
-      return null;
-  }
-};
-var textContrast = (item, items, look, size2) => {
-  const colours2 = textColours(item, items, look);
-  if (colours2 === null) return null;
-  const fg = parseCssColor(colours2.fg);
-  const chain = colours2.bg.map((one) => parseCssColor(one));
-  if (fg === null || chain.some((one) => one === null)) return null;
-  return { ratio: contrastRatio(fg, chain), min: minContrastFor(size2, colours2.weight) };
-};
-var Findings = class {
-  kept = /* @__PURE__ */ new Map();
-  extra = /* @__PURE__ */ new Map();
-  /** Keep the finding when its code still has room; `make` runs only then. */
-  add(code, make) {
-    const list2 = this.kept.get(code) ?? [];
-    if (list2.length < CHECK_FINDINGS_PER_CODE) {
-      list2.push(make());
-      this.kept.set(code, list2);
-    } else this.extra.set(code, (this.extra.get(code) ?? 0) + 1);
-  }
-  /** Findings of a code that were counted but never made (past the cap already). */
-  count(code, n3) {
-    if (n3 > 0) this.extra.set(code, (this.extra.get(code) ?? 0) + n3);
-  }
-  /** In `BOARD_RULE_CODES` order; a code past the cap ends with its "and N more" entry (no `board`, `params.count`). */
-  list(order) {
-    const out2 = [];
-    for (const code of order) {
-      out2.push(...this.kept.get(code) ?? []);
-      const more = this.extra.get(code) ?? 0;
-      if (more > 0) out2.push(moreFinding(code, more));
-    }
-    return out2;
-  }
-};
-var moreFinding = (code, count2) => ({ code, file: BOARD_FILE_REL, screen: null, viewport: null, params: { count: count2 } });
-var boardFinding = (code, page, ids, lineOf2, extra = {}) => {
-  const safe2 = ids.filter((id2) => BOARD_ID_PATTERN.test(id2)).slice(0, FINDING_IDS_MAX);
-  const line2 = safe2[0] === void 0 ? void 0 : lineOf2(safe2[0]);
-  const board = { page: page.page.id, ids: safe2 };
-  if (extra.section !== void 0 && BOARD_ID_PATTERN.test(extra.section)) board.section = extra.section;
-  if (line2 !== void 0) board.line = line2;
-  return {
-    code,
-    file: BOARD_FILE_REL,
-    screen: page.page.id,
-    viewport: null,
-    board,
-    ...extra.params !== void 0 ? { params: extra.params } : {},
-    ...extra.detail !== void 0 && extra.detail !== "" ? { detail: extra.detail } : {}
-  };
-};
-var OVERLAP_EXEMPT = /* @__PURE__ */ new Set(["sticker", "emoji", "dot", "stroke", "connector"]);
-var CLIPPABLE = /* @__PURE__ */ new Set(["sticky", "shape"]);
-var TEXT_TYPES = /* @__PURE__ */ new Set(["sticky", "text", "shape", "section", "connector"]);
-var CROSS_EXEMPT = /* @__PURE__ */ new Set(["section", "group", "connector", "stroke"]);
-var DRAWING_COLOURS_SHOWN = 3;
-var KNOWN_COLOURS = /* @__PURE__ */ new Set([...BLOCK_COLOURS, ...INK_COLOURS]);
-var badPathOf = (layers) => {
-  for (const [l, layer] of (Array.isArray(layers) ? layers : []).entries()) {
-    if (!isRecord7(layer) || layer.visible === false || !Array.isArray(layer.paths)) continue;
-    for (const [p, path34] of layer.paths.entries()) {
-      const d = isRecord7(path34) ? str2(path34.d) : void 0;
-      if (d === void 0) continue;
-      const read2 = parsePathData(d);
-      if (!read2.ok) return `Layer ${l + 1}, path ${p + 1}: ${read2.error}`;
-    }
-  }
-  return null;
-};
-var drawingRules = (page, out2, lineOf2) => {
-  for (const node of page.scene.items) {
-    const item = page.items.get(node.id);
-    if (item === void 0 || item.type !== "illustration") continue;
-    const art = illustrationArt(item);
-    const problem = art.problems[0];
-    if (problem !== void 0) {
-      out2.add("board-drawing", () => boardFinding("board-drawing", page, [item.id], lineOf2, { params: { field: "path" }, detail: badPathOf(item.layers) ?? problem }));
-      continue;
-    }
-    const unknown = /* @__PURE__ */ new Set();
-    for (const shape of art.shapes) {
-      for (const colour2 of [shape.fill, shape.stroke]) {
-        if (colour2 !== void 0 && !KNOWN_COLOURS.has(colour2) && !colour2.startsWith("#") && !colour2.startsWith("token:")) unknown.add(colour2);
-      }
-    }
-    if (unknown.size === 0) continue;
-    const more = unknown.size - DRAWING_COLOURS_SHOWN;
-    const names = [...unknown].slice(0, DRAWING_COLOURS_SHOWN).map((name) => `"${name}"`).join(", ");
-    out2.add("board-drawing", () => boardFinding("board-drawing", page, [item.id], lineOf2, { params: { field: "colour" }, detail: more > 0 ? `${names} and ${more} more` : names }));
-  }
-};
-var roundTo2 = (n3, digits) => {
-  const f = 10 ** digits;
-  return Math.round(n3 * f) / f;
-};
-var textRules = (page, out2, looks, lineOf2) => {
-  for (const node of page.scene.items) {
-    const item = page.items.get(node.id);
-    if (item === void 0 || !TEXT_TYPES.has(item.type)) continue;
-    const text6 = plainText(item);
-    if (text6.trim() === "") continue;
-    if (CLIPPABLE.has(item.type) && node.textOverflow) {
-      const how = item.type === "shape" ? "shape" : item.fit === "fixed" ? "fixed" : "auto";
-      out2.add("board-text-clipped", () => boardFinding("board-text-clipped", page, [item.id], lineOf2, { params: { field: how }, detail: excerptOf(text6) }));
-    }
-    const size2 = node.textSize;
-    if (size2 !== null && size2 < BOARD_TINY_TEXT_UNITS) {
-      out2.add("board-text-tiny", () => boardFinding("board-text-tiny", page, [item.id], lineOf2, { params: { px: roundTo2(size2, 1) } }));
-    }
-    if (size2 !== null) {
-      for (const scheme of ["light", "dark"]) {
-        const measured2 = textContrast(item, page.items, looks[scheme], size2);
-        if (measured2 !== null && measured2.ratio < measured2.min) {
-          out2.add("board-contrast", () => boardFinding("board-contrast", page, [item.id], lineOf2, { params: { ratio: roundTo2(measured2.ratio, 2), min: measured2.min, scheme } }));
-          break;
-        }
-      }
-    }
-  }
-};
-var overlapRule = (page, out2, lineOf2) => {
-  const entries = [];
-  for (const node of page.scene.items) {
-    const item = page.items.get(node.id);
-    if (item === void 0 || OVERLAP_EXEMPT.has(item.type)) continue;
-    const box3 = drawnBox(node);
-    if (area(box3) <= 0) continue;
-    entries.push({ item, box: box3, ancestors: ancestorsOf(item, page.items) });
-  }
-  const order = entries.map((_, index) => index).sort((a, b) => (entries[a]?.box.x ?? 0) - (entries[b]?.box.x ?? 0) || a - b);
-  const found = [];
-  let more = 0;
-  const keep = (pair) => {
-    found.push(pair);
-    found.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    if (found.length > CHECK_FINDINGS_PER_CODE) {
-      found.pop();
-      more += 1;
-    }
-  };
-  const active = [];
-  for (const index of order) {
-    const one = entries[index];
-    if (one === void 0) continue;
-    for (let n3 = active.length - 1; n3 >= 0; n3 -= 1) {
-      const other = entries[active[n3] ?? -1];
-      if (other === void 0 || other.box.x + other.box.w <= one.box.x) active.splice(n3, 1);
-    }
-    for (const otherIndex of active) {
-      const other = entries[otherIndex];
-      if (other === void 0) continue;
-      if (one.ancestors.includes(other.item.id) || other.ancestors.includes(one.item.id)) continue;
-      if (one.item.by === "user" && other.item.by === "user") continue;
-      const shared = intersection(one.box, other.box);
-      if (shared > BOARD_OVERLAP_SHARE * Math.min(area(one.box), area(other.box))) keep(otherIndex < index ? [otherIndex, index] : [index, otherIndex]);
-    }
-    active.push(index);
-  }
-  for (const [a, b] of found) {
-    const first = entries[a]?.item.id ?? "";
-    const second = entries[b]?.item.id ?? "";
-    out2.add("board-overlap", () => boardFinding("board-overlap", page, [first, second], lineOf2));
-  }
-  out2.count("board-overlap", more);
-};
-var connectorRules = (page, out2, lineOf2) => {
-  const solid = page.scene.items.filter((node) => node.type !== "connector");
-  for (const node of page.scene.items) {
-    if (node.type !== "connector") continue;
-    const item = page.items.get(node.id);
-    if (item === void 0) continue;
-    const endState = (end) => {
-      if (!isRecord7(end)) return { free: null, missing: "" };
-      const target = str2(end.item);
-      if (target !== void 0) return { free: null, missing: page.nodes.has(target) ? null : target };
-      const x = num7(end.x);
-      const y = num7(end.y);
-      return x === void 0 || y === void 0 ? { free: null, missing: "" } : { free: { x, y }, missing: null };
-    };
-    const ends = { from: endState(item.from), to: endState(item.to) };
-    const farFree = (p) => p !== null && solid.every((other) => pointToBox(p, drawnBox(other)) > BOARD_LOOSE_END_UNITS);
-    let loose = null;
-    if (ends.from.free !== null && ends.to.free !== null) loose = { field: "both", missing: null };
-    else {
-      for (const field2 of ["to", "from"]) {
-        const end = ends[field2];
-        if (end.missing !== null || farFree(end.free)) {
-          loose = { field: field2, missing: end.missing };
-          break;
-        }
-      }
-    }
-    if (loose !== null) {
-      const missing = loose.missing !== null && BOARD_ID_PATTERN.test(loose.missing) ? [loose.missing] : [];
-      const field2 = loose.field;
-      out2.add("board-connector-loose", () => boardFinding("board-connector-loose", page, [item.id, ...missing], lineOf2, { params: { field: field2 } }));
-    }
-    const joined = new Set(node.ends);
-    const line2 = polylineOf(node);
-    for (const other of solid) {
-      if (joined.has(other.id) || CROSS_EXEMPT.has(other.type)) continue;
-      const box3 = drawnBox(other);
-      if (!boxesMeet(box3, node.bounds)) continue;
-      let crosses2 = false;
-      for (let n3 = 0; n3 + 1 < line2.length && !crosses2; n3 += 1) {
-        const a = line2[n3];
-        const b = line2[n3 + 1];
-        if (a !== void 0 && b !== void 0) crosses2 = segmentCrosses(a, b, box3);
-      }
-      if (crosses2) {
-        out2.add("board-connector-crosses", () => boardFinding("board-connector-crosses", page, [item.id, other.id], lineOf2));
-        break;
-      }
-    }
-  }
-};
-var farRule = (page, out2, lineOf2) => {
-  const nodes = page.scene.items.filter((node) => node.type !== "connector");
-  if (nodes.length < 2) return;
-  const boxes = nodes.map((node) => node.box);
-  const left = median(boxes.map((b) => b.x));
-  const top = median(boxes.map((b) => b.y));
-  const right = median(boxes.map((b) => b.x + b.w));
-  const bottom = median(boxes.map((b) => b.y + b.h));
-  const middle = { x: Math.min(left, right), y: Math.min(top, bottom), w: Math.abs(right - left), h: Math.abs(bottom - top) };
-  for (const node of nodes) {
-    if (pointToBox(centreOf(node.box), middle) > BOARD_FAR_UNITS) {
-      out2.add("board-far", () => boardFinding("board-far", page, [node.id], lineOf2, { params: { px: Math.round(node.box.x) } }));
-    }
-  }
-};
-var sectionRules = (page, out2, lineOf2) => {
-  const members = /* @__PURE__ */ new Map();
-  for (const item of page.items.values()) {
-    const holder = str2(item.in);
-    if (holder === void 0) continue;
-    const list2 = members.get(holder);
-    if (list2 === void 0) members.set(holder, [item]);
-    else list2.push(item);
-  }
-  for (const item of page.page.items) {
-    const holderId = str2(item.in);
-    const holder = holderId === void 0 ? void 0 : page.items.get(holderId);
-    const node = page.nodes.get(item.id);
-    const holderNode = holderId === void 0 ? void 0 : page.nodes.get(holderId);
-    if (holder?.type === "section" && node !== void 0 && holderNode !== void 0 && item.type !== "connector") {
-      const box3 = drawnBox(node);
-      const outside = area(box3) - intersection(box3, holderNode.box);
-      if (area(box3) > 0 && outside > OUTSIDE_SECTION_SHARE * area(box3)) {
-        out2.add("board-outside-section", () => boardFinding("board-outside-section", page, [item.id, holder.id], lineOf2, { section: holder.id }));
-      }
-    }
-  }
-  for (const item of page.page.items) {
-    if (item.type !== "section") continue;
-    const list2 = members.get(item.id) ?? [];
-    if (list2.length === 0) {
-      out2.add("board-section-empty", () => boardFinding("board-section-empty", page, [item.id], lineOf2, { section: item.id }));
-      continue;
-    }
-    const node = page.nodes.get(item.id);
-    if (node === void 0 || num7(item.w) === void 0 || num7(item.h) === void 0) continue;
-    const spills = list2.some((member) => {
-      if (!page.placed.has(member.id)) return false;
-      const memberNode = page.nodes.get(member.id);
-      if (memberNode === void 0) return false;
-      const b = memberNode.box;
-      return b.x < node.box.x - 0.5 || b.y < node.box.y - 0.5 || b.x + b.w > node.box.x + node.box.w + 0.5 || b.y + b.h > node.box.y + node.box.h + 0.5;
-    });
-    if (spills) out2.add("board-section-small", () => boardFinding("board-section-small", page, [item.id], lineOf2, { section: item.id, params: { count: list2.length } }));
-  }
-};
-var boardFindings = (model, looks, lineOf2) => {
-  const out2 = new Findings();
-  for (const page of model.pages) {
-    textRules(page, out2, looks, lineOf2);
-    drawingRules(page, out2, lineOf2);
-    overlapRule(page, out2, lineOf2);
-    connectorRules(page, out2, lineOf2);
-    farRule(page, out2, lineOf2);
-    sectionRules(page, out2, lineOf2);
-  }
-  return out2.list(BOARD_RULE_CODES);
-};
-var PROBLEM_DETAIL_MAX = 160;
-var problemDetail = (problem, withLine) => cleanDetail(`${boardPlain(problem.message).replace(/\.$/, "")}${withLine && problem.line !== void 0 ? ` (line ${problem.line})` : ""}`, PROBLEM_DETAIL_MAX);
-var parseFindings = (result) => {
-  if (!result.ok) {
-    const code = result.fatal.code === "board-cap" || result.fatal.code === "board-too-big" ? "board-cap" : "board-invalid";
-    return [{ code, file: BOARD_FILE_REL, screen: null, viewport: null, detail: problemDetail(result.fatal, true) }];
-  }
-  const pageOf = /* @__PURE__ */ new Map();
-  for (const page of Array.isArray(result.board.pages) ? result.board.pages : []) {
-    if (!isRecord7(page) || typeof page.id !== "string") continue;
-    pageOf.set(page.id, page.id);
-    for (const item of Array.isArray(page.items) ? page.items : []) if (isRecord7(item) && typeof item.id === "string") pageOf.set(item.id, page.id);
-  }
-  const out2 = [];
-  let more = 0;
-  for (const problem of result.problems) {
-    if (out2.length >= CHECK_FINDINGS_PER_CODE) {
-      more += 1;
-      continue;
-    }
-    const page = problem.id === void 0 ? void 0 : pageOf.get(problem.id);
-    const finding = { code: "board-problem", file: BOARD_FILE_REL, screen: page ?? null, viewport: null };
-    if (page !== void 0 && problem.id !== void 0 && BOARD_ID_PATTERN.test(problem.id) && BOARD_ID_PATTERN.test(page)) {
-      finding.board = { page, ids: [problem.id], ...problem.line !== void 0 ? { line: problem.line } : {} };
-      finding.detail = problemDetail(problem, false);
-    } else {
-      finding.screen = null;
-      finding.detail = problemDetail(problem, true);
-    }
-    out2.push(finding);
-  }
-  if (more > 0) out2.push({ code: "board-problem", file: BOARD_FILE_REL, screen: null, viewport: null, params: { count: more } });
-  return out2;
-};
-var lineIndexOf = (text6) => {
-  let lines = null;
-  return (id2) => {
-    if (lines === null) {
-      lines = /* @__PURE__ */ new Map();
-      const pattern = /"id"\s*:\s*"([A-Za-z0-9_-]{1,64})"/g;
-      let line2 = 1;
-      let at = 0;
-      for (let match = pattern.exec(text6); match !== null; match = pattern.exec(text6)) {
-        for (let n3 = at; n3 < match.index; n3 += 1) if (text6.charCodeAt(n3) === 10) line2 += 1;
-        at = match.index;
-        const found = match[1] ?? "";
-        if (!lines.has(found)) lines.set(found, line2);
-      }
-    }
-    return lines.get(id2);
-  };
-};
-var planPagesOf = (model) => model.pages.map((page) => {
-  const sections = [];
-  const loose = [];
-  for (const node of page.scene.items) {
-    const item = page.items.get(node.id);
-    if (item === void 0) continue;
-    if (item.type === "section") {
-      const parent = sectionOf(item, page.items);
-      sections.push({ id: item.id, box: node.box, parent: parent?.id ?? null });
-    } else if (item.type !== "connector" && sectionOf(item, page.items) === null) {
-      loose.push({ id: item.id, box: node.bounds });
-    }
-  }
-  return { id: page.page.id, content: page.scene.bounds, itemCount: page.items.size, sections, loose };
-});
-
-// src/shared/board/picture-plan.ts
-var PAGE_MARGIN = 80;
-var DETAIL_MARGIN = 40;
-var EMPTY_PAGE_REGION = Object.freeze({ x: -PAGE_MARGIN, y: -PAGE_MARGIN, w: 800, h: 600 });
-var NAME_ID_MAX = 40;
-var finite6 = (n3) => Number.isFinite(n3);
-var isRect = (r) => finite6(r.x) && finite6(r.y) && finite6(r.w) && finite6(r.h) && r.w >= 0 && r.h >= 0;
-var grow4 = (r, by) => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, h: r.h + by * 2 });
-var union3 = (a, b) => {
-  if (a === null) return { ...b };
-  const x = Math.min(a.x, b.x);
-  const y = Math.min(a.y, b.y);
-  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
-};
-var atLeastOne = (r) => ({ x: r.x, y: r.y, w: Math.max(1, r.w), h: Math.max(1, r.h) });
-var px2 = (units, scale) => Math.max(1, Math.round(units * scale));
-var overviewScale = (region) => {
-  const longest = Math.max(region.w, region.h, 1);
-  return Math.min(1, BOARD_CHECK_PICTURE_SIDE_MAX / longest, Math.sqrt(BOARD_CHECK_PICTURE_PIXELS_MAX / Math.max(1, region.w * region.h)));
-};
-var detailScale = (region) => Math.min(1, LOOK_SIDE_MAX / Math.max(region.w, region.h, 1));
-var floorScale = (scale) => Math.floor(scale * 1e4) / 1e4;
-var tilingOf = (region) => {
-  const single = detailScale(region);
-  if (single >= LOOK_SCALE_MIN) return { scale: floorScale(single), cols: 1, rows: 1, needed: 1 };
-  const side3 = LOOK_SIDE_MAX / LOOK_SCALE_MIN;
-  const cols = Math.ceil(region.w / side3);
-  const rows = Math.ceil(region.h / side3);
-  const needed = cols * rows;
-  if (needed <= BOARD_CHECK_TILES_MAX) return { scale: LOOK_SCALE_MIN, cols, rows, needed };
-  let best = { scale: 0, cols: 1, rows: 1, needed };
-  for (let c = 1; c <= BOARD_CHECK_TILES_MAX; c += 1) {
-    for (let r = 1; c * r <= BOARD_CHECK_TILES_MAX; r += 1) {
-      const scale = Math.min(1, LOOK_SIDE_MAX / Math.max(1, region.w / c), LOOK_SIDE_MAX / Math.max(1, region.h / r));
-      if (scale > best.scale + 1e-12) best = { scale: floorScale(scale), cols: c, rows: r, needed };
-    }
-  }
-  return best;
-};
-var readingOrder = (entries) => {
-  const byTop = entries.map((entry, index) => ({ entry, index })).sort((a, b) => a.entry.box.y - b.entry.box.y || a.entry.box.x - b.entry.box.x || a.index - b.index);
-  const rows = [];
-  for (const one of byTop) {
-    const row = rows[rows.length - 1];
-    if (row !== void 0 && one.entry.box.y < row.limit) row.members.push(one);
-    else rows.push({ limit: one.entry.box.y + one.entry.box.h / 2, members: [one] });
-  }
-  return rows.flatMap((row) => row.members.sort((a, b) => a.entry.box.x - b.entry.box.x || a.index - b.index).map((one) => one.entry));
-};
-var looseAreas = (items) => {
-  const cell = LOOK_SIDE_MAX;
-  const cells = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    if (!isRect(item.box)) continue;
-    const cx = Math.floor((item.box.x + item.box.w / 2) / cell);
-    const cy = Math.floor((item.box.y + item.box.h / 2) / cell);
-    const key = `${cx},${cy}`;
-    const found = cells.get(key);
-    if (found === void 0) cells.set(key, { cx, cy, items: [item] });
-    else found.items.push(item);
-  }
-  const seen = /* @__PURE__ */ new Set();
-  const clusters = [];
-  let order = 0;
-  for (const [key, start] of cells) {
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const stack = [start];
-    let box3 = null;
-    let count2 = 0;
-    while (stack.length > 0) {
-      const current = stack.pop();
-      if (current === void 0) break;
-      for (const item of current.items) box3 = union3(box3, item.box);
-      count2 += current.items.length;
-      for (let dx = -1; dx <= 1; dx += 1) {
-        for (let dy = -1; dy <= 1; dy += 1) {
-          const next = `${current.cx + dx},${current.cy + dy}`;
-          const neighbour = cells.get(next);
-          if (neighbour !== void 0 && !seen.has(next)) {
-            seen.add(next);
-            stack.push(neighbour);
-          }
-        }
-      }
-    }
-    if (box3 !== null) clusters.push({ box: box3, count: count2, first: order });
-    order += 1;
-  }
-  return clusters.sort((a, b) => b.count - a.count || a.first - b.first).map(({ box: box3, count: count2 }) => ({ box: box3, count: count2 }));
-};
-var idPart = (id2) => BOARD_ID_PATTERN.test(id2) ? id2.slice(0, NAME_ID_MAX) : "x";
-var detailPictures = (base2, name, box3) => {
-  const region = atLeastOne(grow4(box3, DETAIL_MARGIN));
-  const tiling = tilingOf(region);
-  const readable = tiling.scale >= LOOK_SCALE_MIN;
-  const cut2 = tiling.needed > BOARD_CHECK_TILES_MAX ? tiling.needed : null;
-  if (tiling.cols * tiling.rows === 1) {
-    return [{ ...base2, name, region, scale: tiling.scale, width: px2(region.w, tiling.scale), height: px2(region.h, tiling.scale), readable, tile: null, cut: cut2 }];
-  }
-  const out2 = [];
-  const atFloor = cut2 === null;
-  const sideW = atFloor ? LOOK_SIDE_MAX / LOOK_SCALE_MIN : region.w / tiling.cols;
-  const sideH = atFloor ? LOOK_SIDE_MAX / LOOK_SCALE_MIN : region.h / tiling.rows;
-  for (let r = 0; r < tiling.rows; r += 1) {
-    for (let c = 0; c < tiling.cols; c += 1) {
-      const tileRegion = atLeastOne({ x: region.x + c * sideW, y: region.y + r * sideH, w: Math.min(sideW, region.w - c * sideW), h: Math.min(sideH, region.h - r * sideH) });
-      const tile = out2.length + 1;
-      out2.push({ ...base2, name: `${name}-t${tile}`, region: tileRegion, scale: tiling.scale, width: px2(tileRegion.w, tiling.scale), height: px2(tileRegion.h, tiling.scale), readable, tile, cut: cut2 });
-    }
-  }
-  return out2;
-};
-var pageDetails = (page) => {
-  const pageName = idPart(page.id);
-  const out2 = [];
-  const sections = page.sections.filter((section) => isRect(section.box) && BOARD_ID_PATTERN.test(section.id));
-  const known = new Set(sections.map((section) => section.id));
-  const childrenOf2 = /* @__PURE__ */ new Map();
-  for (const section of sections) {
-    const parent = section.parent !== null && known.has(section.parent) ? section.parent : null;
-    const list2 = childrenOf2.get(parent);
-    if (list2 === void 0) childrenOf2.set(parent, [section]);
-    else list2.push(section);
-  }
-  const queue = readingOrder(childrenOf2.get(null) ?? []);
-  const visited = /* @__PURE__ */ new Set();
-  for (let n3 = 0; n3 < queue.length; n3 += 1) {
-    const section = queue[n3];
-    if (section === void 0 || visited.has(section.id)) continue;
-    visited.add(section.id);
-    const pictures = detailPictures({ kind: "section", page: page.id, section: section.id, area: null }, `section-${pageName}-${idPart(section.id)}`, section.box);
-    out2.push(...pictures);
-    if ((pictures[0]?.scale ?? 1) < LOOK_SCALE_MIN || pictures.length > 1) queue.push(...readingOrder(childrenOf2.get(section.id) ?? []));
-  }
-  const areas = looseAreas(page.loose).slice(0, BOARD_CHECK_AREAS_PER_PAGE);
-  areas.forEach((area3, index) => {
-    out2.push(...detailPictures({ kind: "area", page: page.id, section: null, area: index + 1 }, `area-${pageName}-${index + 1}`, area3.box));
-  });
-  return out2;
-};
-var overviewOf = (page) => {
-  const region = page.content !== null && isRect(page.content) ? atLeastOne(grow4(page.content, PAGE_MARGIN)) : { ...EMPTY_PAGE_REGION };
-  const scale = floorScale(overviewScale(region));
-  return {
-    kind: "page",
-    name: `page-${idPart(page.id)}`,
-    page: page.id,
-    section: null,
-    area: null,
-    region,
-    scale,
-    width: Math.min(BOARD_CHECK_PICTURE_SIDE_MAX, px2(region.w, scale)),
-    height: Math.min(BOARD_CHECK_PICTURE_SIDE_MAX, px2(region.h, scale)),
-    readable: scale >= LOOK_SCALE_MIN,
-    tile: null,
-    cut: null
-  };
-};
-var isLargePage = (page, overview) => overview.scale < LOOK_SCALE_MIN || page.itemCount > BOARD_CHECK_DETAIL_ITEMS;
-var planBoardPictures = (pages) => {
-  const overviews = [];
-  const details = [];
-  pages.forEach((page, pageIndex) => {
-    const overview = overviewOf(page);
-    overviews.push({ picture: overview, pageIndex, order: 0, section: null, area: null });
-    const list2 = isLargePage(page, overview) ? pageDetails(page) : [];
-    details.push(list2.map((picture, index) => ({ picture, pageIndex, order: index + 1, section: picture.section, area: picture.area })));
-  });
-  const admitted = [];
-  const left = [];
-  let pixels = 0;
-  const fits2 = (candidate) => {
-    const cost = candidate.picture.width * candidate.picture.height;
-    if (admitted.length >= BOARD_CHECK_PNGS_MAX || pixels + cost > BOARD_CHECK_RUN_PIXELS_MAX) return false;
-    admitted.push(candidate);
-    pixels += cost;
-    return true;
-  };
-  for (const candidate of overviews) {
-    if (candidate.pageIndex >= BOARD_CHECK_PAGES_MAX || !fits2(candidate)) left.push(candidate);
-  }
-  details.forEach((list2, pageIndex) => {
-    let taken = 0;
-    for (const candidate of list2) {
-      if (pageIndex >= BOARD_CHECK_PAGES_MAX || taken >= BOARD_CHECK_SECTION_PICTURES_MAX || !fits2(candidate)) left.push(candidate);
-      else taken += 1;
-    }
-  });
-  admitted.sort((a, b) => a.pageIndex - b.pageIndex || a.order - b.order);
-  const gaps = [];
-  const pictured = new Set(admitted.map((candidate) => `${candidate.pageIndex}|${candidate.section ?? ""}|${candidate.area ?? ""}`));
-  const byPage = /* @__PURE__ */ new Map();
-  for (const candidate of left) {
-    const page = pages[candidate.pageIndex];
-    if (page === void 0) continue;
-    let gap = byPage.get(candidate.pageIndex);
-    if (gap === void 0) {
-      gap = { page: page.id, pictures: 0, sections: [], areas: 0, overview: false };
-      byPage.set(candidate.pageIndex, gap);
-    }
-    gap.pictures += 1;
-    if (candidate.picture.kind === "page") gap.overview = true;
-    const key = `${candidate.pageIndex}|${candidate.section ?? ""}|${candidate.area ?? ""}`;
-    if (pictured.has(key)) continue;
-    pictured.add(key);
-    if (candidate.section !== null) gap.sections.push(candidate.section);
-    else if (candidate.area !== null) gap.areas += 1;
-  }
-  for (const index of [...byPage.keys()].sort((a, b) => a - b)) {
-    const gap = byPage.get(index);
-    if (gap !== void 0) gaps.push(gap);
-  }
-  return { pictures: admitted.map((candidate) => candidate.picture), skipped: left.length, gaps };
-};
 
 // src/service/loose.ts
 import { constants as constants3 } from "node:fs";
@@ -29958,7 +31190,7 @@ var REASONS = [
 ];
 var HEX64 = /^[0-9a-f]{64}$/;
 var sha256Of4 = (data) => createHash11("sha256").update(data).digest("hex");
-var isObj2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isObj3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isIsoText = (value) => typeof value === "string" && value.length <= 40 && !Number.isNaN(Date.parse(value));
 var text4 = (value) => typeof value === "string" && value.length <= SENTENCE_MAX ? value : null;
 var idOrNull = (value) => typeof value === "string" && SYSTEM_PROPOSAL_ID_PATTERN.test(value) ? value : null;
@@ -29970,10 +31202,10 @@ var parseProposalsRecord = (raw) => {
   } catch {
     return null;
   }
-  if (!isObj2(value) || value.v !== 1 || !Array.isArray(value.seen)) return null;
+  if (!isObj3(value) || value.v !== 1 || !Array.isArray(value.seen)) return null;
   const seen = [];
   for (const item of value.seen) {
-    if (!isObj2(item)) continue;
+    if (!isObj3(item)) continue;
     const id2 = idOrNull(item.id);
     const sha2 = hexOrNull(item.sha256);
     const fileSha = hexOrNull(item.fileSha256);
@@ -31597,16 +32829,16 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
     if (!alive.value) throw new Abandoned();
   };
   const dom = { enabled: false, root: null, fast: false };
-  const answered = async (work) => {
+  const answered = async (work2) => {
     try {
-      return await work();
+      return await work2();
     } catch (error) {
       if (error instanceof CdpError && !(error instanceof CdpTimeout)) return null;
       throw error;
     }
   };
-  const resolveElement = async (path34) => {
-    if (path34.length === 0) return null;
+  const resolveElement = async (path35) => {
+    if (path35.length === 0) return null;
     if (!dom.enabled) {
       dom.enabled = true;
       await page.send("DOM.enable");
@@ -31623,7 +32855,7 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
       if (dom.root === null) return null;
     }
     let scope = dom.root;
-    for (const [step, { selector, index }] of path34.entries()) {
+    for (const [step, { selector, index }] of path35.entries()) {
       if (step > 0) {
         const described = await answered(() => page.send("DOM.describeNode", { nodeId: scope, depth: 1, pierce: true }));
         guard();
@@ -31708,9 +32940,9 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
           guard();
           return rel;
         },
-        forceState: async (path34, states) => {
+        forceState: async (path35, states) => {
           const forced = states.filter((state) => FORCED_STATES.includes(state));
-          const nodeId = await resolveElement(path34);
+          const nodeId = await resolveElement(path35);
           if (nodeId === null) return false;
           if (forced.length > 0 && !dom.fast) {
             await page.send("Animation.setPlaybackRate", { playbackRate: FORCED_PLAYBACK_RATE });
@@ -31724,9 +32956,9 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
           guard();
           return true;
         },
-        animationFrames: async (path34, trigger, clip4, frames) => {
+        animationFrames: async (path35, trigger, clip4, frames) => {
           if (!FORCED_STATES.includes(trigger)) return null;
-          const nodeId = await resolveElement(path34);
+          const nodeId = await resolveElement(path35);
           if (nodeId === null) return null;
           const started2 = [];
           const off = session.on("Animation.animationStarted", (event) => {
@@ -31797,8 +33029,8 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
             await rate(1);
           }
         },
-        computedStyle: async (path34) => {
-          const nodeId = await resolveElement(path34);
+        computedStyle: async (path35) => {
+          const nodeId = await resolveElement(path35);
           if (nodeId === null) return null;
           const computed = await answered(() => page.send("CSS.getComputedStyleForNode", { nodeId }));
           guard();
@@ -31880,7 +33112,7 @@ var renderOne = async (session, page, serving, art, html, counter, deps, alive, 
     if (serving.current === mine) serving.current = null;
   }
 };
-var withTimeout = async (work, ms, onTimeout) => {
+var withTimeout = async (work2, ms, onTimeout) => {
   let timer;
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => {
@@ -31889,7 +33121,7 @@ var withTimeout = async (work, ms, onTimeout) => {
     }, ms);
   });
   try {
-    return await Promise.race([work.then((value) => ({ timedOut: false, value })), timeout]);
+    return await Promise.race([work2.then((value) => ({ timedOut: false, value })), timeout]);
   } finally {
     if (timer !== void 0) clearTimeout(timer);
   }
@@ -32386,7 +33618,7 @@ var PART_PICTURE_INSET = 12;
 
 // src/service/whiteboard/parts.ts
 var BOARD_PART_PAGES_MAX = 60;
-var NONE2 = { shown: /* @__PURE__ */ new Map(), svgs: /* @__PURE__ */ new Map(), slugs: [] };
+var NONE3 = { shown: /* @__PURE__ */ new Map(), svgs: /* @__PURE__ */ new Map(), slugs: [] };
 var namesIn = (scenes, itemOf2, theme) => {
   const names = /* @__PURE__ */ new Map();
   for (const scene of scenes) {
@@ -32399,22 +33631,22 @@ var namesIn = (scenes, itemOf2, theme) => {
   return names;
 };
 var LATE = Symbol("late");
-var withinTime2 = async (work, deadline) => {
+var withinTime2 = async (work2, deadline) => {
   const left = deadline - Date.now();
   if (left <= 0) {
-    work.catch(() => void 0);
+    work2.catch(() => void 0);
     return LATE;
   }
   let timer;
   try {
-    return await Promise.race([work, new Promise((resolve) => timer = setTimeout(() => resolve(LATE), left))]);
+    return await Promise.race([work2, new Promise((resolve) => timer = setTimeout(() => resolve(LATE), left))]);
   } finally {
     clearTimeout(timer);
   }
 };
 var drawBoardParts = async (boardDir, scenes, itemOf2, theme, options) => {
   const names = namesIn(scenes, itemOf2, theme);
-  if (names.size === 0) return NONE2;
+  if (names.size === 0) return NONE3;
   const provider = partPicturesFor(boardDir);
   if (provider === null) return null;
   const deadline = Date.now() + (options.timeMs ?? PART_PICTURES_TIME_MS);
@@ -32898,7 +34130,9 @@ var createWhiteboardCheck = (deps) => {
     const sections = /* @__PURE__ */ new Map();
     const items = /* @__PURE__ */ new Map();
     const empty = /* @__PURE__ */ new Set();
+    const hidden = /* @__PURE__ */ new Set();
     for (const page of loaded.model.pages) {
+      for (const id2 of hiddenIds(page.page)) hidden.add(id2);
       pages.push({ id: page.page.id, content: page.scene.bounds === null ? null : { ...page.scene.bounds } });
       for (const node of page.scene.items) {
         const item = page.items.get(node.id);
@@ -32939,7 +34173,7 @@ var createWhiteboardCheck = (deps) => {
         }
       }
     }
-    return { pages, sections, items, empty };
+    return { pages, sections, items, empty, hidden };
   };
   const facts = async (dir) => {
     const loaded = await load(dir);
@@ -32986,20 +34220,20 @@ var scaffoldBoardText = () => {
   const board = { schema: BOARD_SCHEMA, pages: [{ id: FIRST_PAGE.id, title: FIRST_PAGE.title, parent: null, items: [] }] };
   return serializeBoard(board);
 };
-var isObj3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isId2 = (value) => typeof value === "string" && BOARD_ID_PATTERN.test(value);
+var isObj4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isId3 = (value) => typeof value === "string" && BOARD_ID_PATTERN.test(value);
 var isCoord = (value) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= BOARD_COORD_MAX;
 var isSide = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= BOARD_ITEM_SIDE_MAX;
 var isShare = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
 var parseBoardAnchor = (raw) => {
-  if (!isObj3(raw)) return null;
+  if (!isObj4(raw)) return null;
   const { kind, page, id: id2, ids, rect, point: point2, text: text6 } = raw;
-  if (kind !== "item" && kind !== "point" && kind !== "area" || !isId2(page)) return null;
-  if (!isObj3(rect) || !isCoord(rect.x) || !isCoord(rect.y) || !isSide(rect.w) || !isSide(rect.h)) return null;
-  if (!isObj3(point2) || !isShare(point2.x) || !isShare(point2.y)) return null;
+  if (kind !== "item" && kind !== "point" && kind !== "area" || !isId3(page)) return null;
+  if (!isObj4(rect) || !isCoord(rect.x) || !isCoord(rect.y) || !isSide(rect.w) || !isSide(rect.h)) return null;
+  if (!isObj4(point2) || !isShare(point2.x) || !isShare(point2.y)) return null;
   if (typeof text6 !== "string") return null;
-  if (kind === "item" ? !isId2(id2) : id2 !== void 0) return null;
-  if (kind === "area" ? !(Array.isArray(ids) && ids.length <= BOARD_ANCHOR_IDS_MAX && ids.every(isId2)) : ids !== void 0) return null;
+  if (kind === "item" ? !isId3(id2) : id2 !== void 0) return null;
+  if (kind === "area" ? !(Array.isArray(ids) && ids.length <= BOARD_ANCHOR_IDS_MAX && ids.every(isId3)) : ids !== void 0) return null;
   const anchor = {
     kind,
     page,
@@ -33018,15 +34252,15 @@ var parseBoardAnchor = (raw) => {
 var ANCHOR_KEYS = /* @__PURE__ */ new Set(["kind", "page", "id", "ids", "rect", "point", "text"]);
 var RECT_KEYS = /* @__PURE__ */ new Set(["x", "y", "w", "h"]);
 var POINT_KEYS = /* @__PURE__ */ new Set(["x", "y"]);
-var keysWithin = (value, allowed) => isObj3(value) && Object.keys(value).every((key) => allowed.has(key));
+var keysWithin = (value, allowed) => isObj4(value) && Object.keys(value).every((key) => allowed.has(key));
 var parseBoardAnchorInput = (raw) => {
-  if (!isObj3(raw) || !keysWithin(raw, ANCHOR_KEYS)) return null;
+  if (!isObj4(raw) || !keysWithin(raw, ANCHOR_KEYS)) return null;
   if (!keysWithin(raw.rect, RECT_KEYS) || !keysWithin(raw.point, POINT_KEYS)) return null;
   if (typeof raw.text !== "string" || raw.text.length > ANCHOR_TEXT_MAX) return null;
   return parseBoardAnchor(raw);
 };
 var plural2 = (n3, one, many) => n3 === 1 ? one : many;
-var summarizeBoard = async (dir) => {
+var summarizeBoard = async (dir, byHand = false) => {
   const countsOf = (pages, items2) => [
     { label: plural2(pages, "board page", "board pages"), n: pages },
     { label: plural2(items2, "item", "items"), n: items2 }
@@ -33054,7 +34288,7 @@ var summarizeBoard = async (dir) => {
     return { pending: false, counts: [], warnings: [{ code: "board-invalid", message: `The board can't be read: ${stripInvisible(first)}` }] };
   }
   const items = parsed.counts.items + parsed.counts.topics;
-  return { pending: items === 0, counts: countsOf(parsed.counts.pages, items), warnings: [] };
+  return { pending: items === 0 && !byHand, counts: countsOf(parsed.counts.pages, items), warnings: [] };
 };
 var createWhiteboardAdapter = (deps) => {
   const spec = artifactTypeOf("whiteboard", deps.types ?? ARTIFACT_TYPES);
@@ -33063,7 +34297,7 @@ var createWhiteboardAdapter = (deps) => {
   return {
     spec,
     contentFile: BOARD_FILE,
-    summarize: (dir) => summarizeBoard(dir),
+    summarize: (dir, state) => summarizeBoard(dir, state.byHand === true),
     // artifact.json and the service state are written by the create itself (contract A.4); the board follows.
     scaffold: () => [{ rel: BOARD_FILE, bytes: new TextEncoder().encode(scaffoldBoardText()) }],
     parseAnchor: parseBoardAnchor,
@@ -33156,101 +34390,7 @@ var leaveChatClaim = async (root, claim, now) => {
 import { createHash as createHash18 } from "node:crypto";
 import { lstat as lstat17, mkdtemp as mkdtemp2, readFile as readFile14, rm as rm7 } from "node:fs/promises";
 import os5 from "node:os";
-import path26 from "node:path";
-
-// src/shared/wall-rows.ts
-var rowViewports = (root, viewports) => {
-  const own9 = root.viewports === void 0 ? viewports : viewports.filter((viewport) => root.viewports?.includes(viewport.id));
-  return own9.length > 0 ? [...own9] : [...viewports];
-};
-var pickViewport = (options, chosen) => options.find((viewport) => viewport.id === chosen) ?? options[0] ?? null;
-var planDirections = (screens, viewports, chosen) => {
-  const plan = { rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map() };
-  const byId = new Map(screens.map((screen) => [screen.id, screen]));
-  for (const group of directionGroups(screens)) {
-    const root = byId.get(group.of);
-    if (root === void 0) continue;
-    const options = rowViewports(root, viewports);
-    const viewport = pickViewport(options, chosen(group.of));
-    if (viewport === null) continue;
-    plan.rows.set(root.id, { root, members: group.members, viewport, options });
-    for (const member of group.members) plan.memberOf.set(member.id, root.id);
-  }
-  return plan;
-};
-var NO_CHOICES = { direction: () => void 0, flow: () => void 0, row: () => void 0 };
-var emptyRowGroups = () => ({ rows: /* @__PURE__ */ new Map(), memberOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() });
-var planRowGroups = (screens, viewports, directions, chosen) => {
-  const plan = emptyRowGroups();
-  for (const group of rowMarkGroups(screens)) {
-    const first = group.members[0];
-    if (first === void 0) continue;
-    const pausedMembers = group.members.filter((member) => directions.rows.has(member.id));
-    if (pausedMembers.length > 0) {
-      for (const member of pausedMembers) plan.paused.set(member.id, { name: group.name });
-      continue;
-    }
-    if (group.members.length < ROW_SCREENS_MIN) continue;
-    const options = sharedViewports(group.members, viewports);
-    const viewport = pickViewport(options, chosen(group.key));
-    if (viewport === null) continue;
-    const columns = first.row?.columns;
-    plan.rows.set(first.id, { key: group.key, name: group.name, members: group.members, viewport, options, ...columns === void 0 ? {} : { columns } });
-    for (const member of group.members) plan.memberOf.set(member.id, first.id);
-  }
-  return plan;
-};
-var planWall = (screens, viewports, chosen) => {
-  const directions = planDirections(screens, viewports, chosen.direction);
-  const flows = { rows: /* @__PURE__ */ new Map(), stepOf: /* @__PURE__ */ new Map(), paused: /* @__PURE__ */ new Map() };
-  for (const group of flowGroups(screens)) {
-    const first = group.steps[0];
-    if (first === void 0) continue;
-    const pausedSteps = group.steps.filter((step) => directions.rows.has(step.id));
-    if (pausedSteps.length > 0) {
-      for (const step of pausedSteps) flows.paused.set(step.id, { name: group.name });
-      continue;
-    }
-    if (group.steps.length < FLOW_STEPS_MIN) continue;
-    const options = sharedViewports(group.steps, viewports);
-    const viewport = pickViewport(options, chosen.flow(group.key));
-    if (viewport === null) continue;
-    flows.rows.set(first.id, { key: group.key, name: group.name, steps: group.steps, viewport, options });
-    for (const step of group.steps) flows.stepOf.set(step.id, first.id);
-  }
-  const rowGroups = planRowGroups(screens, viewports, directions, chosen.row);
-  return { directions, flows, rowGroups };
-};
-var wallRowPlans = (screens, plan) => {
-  const rows = [];
-  for (const screen of screens) {
-    if (plan.directions.memberOf.has(screen.id)) continue;
-    const flow = plan.flows.rows.get(screen.id);
-    if (flow !== void 0) {
-      rows.push({ kind: "flow", row: flow });
-      continue;
-    }
-    if (plan.flows.stepOf.has(screen.id)) continue;
-    const group = plan.rowGroups.rows.get(screen.id);
-    if (group !== void 0) {
-      rows.push({ kind: "row", row: group });
-      continue;
-    }
-    if (plan.rowGroups.memberOf.has(screen.id)) continue;
-    const direction = plan.directions.rows.get(screen.id);
-    rows.push(direction === void 0 ? { kind: "screen", screen } : { kind: "directions", row: direction });
-  }
-  return rows;
-};
-var rowScreenIdsOf = (plan, rowId) => {
-  const flow = plan.flows.rows.get(rowId);
-  if (flow !== void 0) return flow.steps.map((step) => step.id);
-  const group = plan.rowGroups.rows.get(rowId);
-  if (group !== void 0) return group.members.map((member) => member.id);
-  const direction = plan.directions.rows.get(rowId);
-  if (direction !== void 0) return [direction.root.id, ...direction.members.map((member) => member.id)];
-  return [rowId];
-};
+import path27 from "node:path";
 
 // src/service/thumbnails.ts
 import { lstat as lstat12, mkdtemp, readdir as readdir11, readFile as readFile9, rename as rename3, rm as rm3, stat as stat9, writeFile as writeFile3 } from "node:fs/promises";
@@ -33337,6 +34477,843 @@ var readLayoutFile = async (dir) => {
     if (codeOf4(error) === "ENOENT") return { kind: "absent" };
     throw error;
   }
+};
+
+// src/service/check/png-stitch.ts
+import { promisify } from "node:util";
+import { deflate, deflateSync, inflateSync } from "node:zlib";
+var deflateAsync = promisify(deflate);
+var SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+var PNG_STITCH_SIDE_MAX = 16384;
+var PNG_STITCH_PIXELS_MAX = 2e7;
+var WALL_PICTURE_SIDE_MAX = 4096;
+var WALL_PICTURE_PIXELS_MAX = 8e6;
+var PngStitchError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "PngStitchError";
+  }
+};
+var CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n3 = 0; n3 < 256; n3 += 1) {
+    let c = n3;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    table[n3] = c >>> 0;
+  }
+  return table;
+})();
+var crc32 = (bytes) => {
+  let crc = 4294967295;
+  for (const byte2 of bytes) crc = (CRC_TABLE[(crc ^ byte2) & 255] ?? 0) ^ crc >>> 8;
+  return (crc ^ 4294967295) >>> 0;
+};
+var chunk = (type, data) => {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, "latin1");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+};
+var paeth = (a, b, c) => {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+};
+var decodePng = (png) => {
+  if (png.length < 33 || !png.subarray(0, 8).equals(SIGNATURE)) throw new PngStitchError("Not a PNG.");
+  let at = 8;
+  let width = 0;
+  let height = 0;
+  let channels2 = 3;
+  const data = [];
+  let sawHeader = false;
+  while (at + 8 <= png.length) {
+    const length = png.readUInt32BE(at);
+    const type = png.toString("latin1", at + 4, at + 8);
+    const start = at + 8;
+    const end = start + length;
+    if (end + 4 > png.length) throw new PngStitchError("A PNG chunk runs past the end of the file.");
+    if (type === "IHDR") {
+      if (length !== 13) throw new PngStitchError("Bad PNG header.");
+      width = png.readUInt32BE(start);
+      height = png.readUInt32BE(start + 4);
+      const depth = png[start + 8];
+      const colour2 = png[start + 9];
+      const interlace = png[start + 12];
+      if (depth !== 8 || colour2 !== 2 && colour2 !== 6 || interlace !== 0) throw new PngStitchError("Only 8-bit RGB or RGBA PNGs without interlacing are read.");
+      if (width < 1 || height < 1 || width > PNG_STITCH_SIDE_MAX || height > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The PNG is too large to read.");
+      channels2 = colour2 === 6 ? 4 : 3;
+      sawHeader = true;
+    } else if (type === "IDAT") {
+      data.push(png.subarray(start, end));
+    } else if (type === "IEND") {
+      break;
+    }
+    at = end + 4;
+  }
+  if (!sawHeader) throw new PngStitchError("Bad PNG header.");
+  const stride = width * channels2;
+  const expected = (stride + 1) * height;
+  if (width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The PNG is too large to read.");
+  let raw;
+  try {
+    raw = inflateSync(Buffer.concat(data), { maxOutputLength: expected + 1 });
+  } catch {
+    throw new PngStitchError("The PNG data could not be read.");
+  }
+  if (raw.length !== expected) throw new PngStitchError("The PNG data has the wrong size.");
+  const rows = [];
+  let previous = Buffer.alloc(stride);
+  for (let y = 0; y < height; y += 1) {
+    const offset = y * (stride + 1);
+    const filter = raw[offset];
+    const line2 = Buffer.from(raw.subarray(offset + 1, offset + 1 + stride));
+    for (let x = 0; x < stride; x += 1) {
+      const left = x >= channels2 ? line2[x - channels2] ?? 0 : 0;
+      const up = previous[x] ?? 0;
+      const upLeft = x >= channels2 ? previous[x - channels2] ?? 0 : 0;
+      const value = line2[x] ?? 0;
+      switch (filter) {
+        case 0:
+          break;
+        case 1:
+          line2[x] = value + left & 255;
+          break;
+        case 2:
+          line2[x] = value + up & 255;
+          break;
+        case 3:
+          line2[x] = value + (left + up >> 1) & 255;
+          break;
+        case 4:
+          line2[x] = value + paeth(left, up, upLeft) & 255;
+          break;
+        default:
+          throw new PngStitchError("Unknown PNG row filter.");
+      }
+    }
+    rows.push(line2);
+    previous = line2;
+  }
+  return { width, height, channels: channels2, rows };
+};
+var encodePng = (image) => {
+  const stride = image.width * image.channels;
+  const raw = Buffer.alloc((stride + 1) * image.height);
+  let previous = Buffer.alloc(stride);
+  image.rows.forEach((row, y) => {
+    const offset = y * (stride + 1);
+    raw[offset] = 2;
+    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = (row[x] ?? 0) - (previous[x] ?? 0) & 255;
+    previous = row;
+  });
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(image.width, 0);
+  header.writeUInt32BE(image.height, 4);
+  header[8] = 8;
+  header[9] = image.channels === 4 ? 6 : 2;
+  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", Buffer.alloc(0))]);
+};
+var stitchPngs = (strips, options = {}) => {
+  if (strips.length === 0) throw new PngStitchError("No strips to stitch.");
+  const decoded2 = strips.map((strip, index) => {
+    const picture = decodePng(strip);
+    const skip3 = Math.min(picture.height, Math.max(0, Math.floor(options.skipTop?.[index] ?? 0)));
+    return skip3 === 0 ? picture : { ...picture, height: picture.height - skip3, rows: picture.rows.slice(skip3) };
+  });
+  const first = decoded2[0];
+  if (first === void 0) throw new PngStitchError("No strips to stitch.");
+  const { width, channels: channels2 } = first;
+  const height = decoded2.reduce((sum, strip) => sum + strip.height, 0);
+  if (height < 1) throw new PngStitchError("No rows to stitch.");
+  if (height > PNG_STITCH_SIDE_MAX || width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The stitched picture would be too large.");
+  const rows = [];
+  for (const strip of decoded2) {
+    for (const row of strip.rows) {
+      const out2 = Buffer.alloc(width * channels2, 255);
+      const shared = Math.min(width, strip.width);
+      for (let x = 0; x < shared; x += 1) {
+        for (let c = 0; c < 3; c += 1) out2[x * channels2 + c] = row[x * strip.channels + c] ?? 255;
+        if (channels2 === 4) out2[x * 4 + 3] = strip.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
+      }
+      rows.push(out2);
+    }
+  }
+  return encodePng({ width, height, channels: channels2, rows });
+};
+var SIDE_BY_SIDE_GAP = 16;
+var GAP_GREY = 208;
+var stitchSideBySide = (pictures, options = {}) => {
+  if (pictures.length === 0) throw new PngStitchError("No pictures to stitch.");
+  const gap = Math.max(0, Math.floor(options.gap ?? SIDE_BY_SIDE_GAP));
+  const decoded2 = pictures.map(decodePng);
+  const width = decoded2.reduce((sum, picture) => sum + picture.width, 0) + gap * (decoded2.length - 1);
+  if (width > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The stitched picture would be too large.");
+  const band = options.captions === void 0 ? 0 : CAPTION_BAND;
+  const fits2 = Math.min(PNG_STITCH_SIDE_MAX, Math.floor(PNG_STITCH_PIXELS_MAX / width), Math.floor(options.maxHeight ?? PNG_STITCH_SIDE_MAX)) - band;
+  const height = Math.min(fits2, Math.max(...decoded2.map((picture) => picture.height)));
+  if (height < 1) throw new PngStitchError("The stitched picture would be too large.");
+  const rows = [];
+  if (options.captions !== void 0) {
+    const captions = options.captions;
+    const bandRows = Array.from({ length: band }, () => Buffer.alloc(width * 4, 255));
+    let left = 0;
+    decoded2.forEach((picture, index) => {
+      drawCaption(bandRows, left, picture.width, captions[index] ?? "");
+      left += picture.width + gap;
+    });
+    rows.push(...bandRows);
+  }
+  for (let y = 0; y < height; y += 1) {
+    const out2 = Buffer.alloc(width * 4, 255);
+    let left = 0;
+    decoded2.forEach((picture, index) => {
+      const row = y < picture.height ? picture.rows[y] : void 0;
+      if (row !== void 0) {
+        for (let x = 0; x < picture.width; x += 1) {
+          const at = (left + x) * 4;
+          for (let c = 0; c < 3; c += 1) out2[at + c] = row[x * picture.channels + c] ?? 255;
+          out2[at + 3] = picture.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
+        }
+      }
+      left += picture.width;
+      if (index < decoded2.length - 1) {
+        for (let x = 0; x < gap; x += 1) {
+          const at = (left + x) * 4;
+          out2[at] = GAP_GREY;
+          out2[at + 1] = GAP_GREY;
+          out2[at + 2] = GAP_GREY;
+        }
+        left += gap;
+      }
+    });
+    rows.push(out2);
+  }
+  return encodePng({ width, height: height + band, channels: 4, rows });
+};
+var CAPTION_BAND = 22;
+var CAPTION_INK = 48;
+var CAPTION_GROUND = 232;
+var GLYPHS2 = {
+  A: [14, 17, 17, 31, 17, 17, 17],
+  B: [30, 17, 17, 30, 17, 17, 30],
+  C: [14, 17, 16, 16, 16, 17, 14],
+  D: [30, 17, 17, 17, 17, 17, 30],
+  E: [31, 16, 16, 30, 16, 16, 31],
+  F: [31, 16, 16, 30, 16, 16, 16],
+  G: [14, 17, 16, 23, 17, 17, 15],
+  H: [17, 17, 17, 31, 17, 17, 17],
+  I: [14, 4, 4, 4, 4, 4, 14],
+  J: [7, 2, 2, 2, 2, 18, 12],
+  K: [17, 18, 20, 24, 20, 18, 17],
+  L: [16, 16, 16, 16, 16, 16, 31],
+  M: [17, 27, 21, 21, 17, 17, 17],
+  N: [17, 17, 25, 21, 19, 17, 17],
+  O: [14, 17, 17, 17, 17, 17, 14],
+  P: [30, 17, 17, 30, 16, 16, 16],
+  Q: [14, 17, 17, 17, 21, 18, 13],
+  R: [30, 17, 17, 30, 20, 18, 17],
+  S: [15, 16, 16, 14, 1, 1, 30],
+  T: [31, 4, 4, 4, 4, 4, 4],
+  U: [17, 17, 17, 17, 17, 17, 14],
+  V: [17, 17, 17, 17, 17, 10, 4],
+  W: [17, 17, 17, 21, 21, 21, 10],
+  X: [17, 17, 10, 4, 10, 17, 17],
+  Y: [17, 17, 10, 4, 4, 4, 4],
+  Z: [31, 1, 2, 4, 8, 16, 31],
+  "0": [14, 17, 19, 21, 25, 17, 14],
+  "1": [4, 12, 4, 4, 4, 4, 14],
+  "2": [14, 17, 1, 2, 4, 8, 31],
+  "3": [31, 2, 4, 2, 1, 17, 14],
+  "4": [2, 6, 10, 18, 31, 2, 2],
+  "5": [31, 16, 30, 1, 1, 17, 14],
+  "6": [6, 8, 16, 30, 17, 17, 14],
+  "7": [31, 1, 2, 4, 8, 8, 8],
+  "8": [14, 17, 17, 14, 17, 17, 14],
+  "9": [14, 17, 17, 15, 1, 2, 12],
+  " ": [0, 0, 0, 0, 0, 0, 0],
+  "/": [1, 2, 2, 4, 8, 8, 16],
+  "-": [0, 0, 0, 31, 0, 0, 0],
+  ".": [0, 0, 0, 0, 0, 12, 12],
+  ":": [0, 12, 12, 0, 12, 12, 0],
+  "(": [2, 4, 8, 8, 8, 4, 2],
+  ")": [8, 4, 2, 2, 2, 4, 8],
+  ",": [0, 0, 0, 0, 12, 4, 8],
+  // Added for the wall picture's labels and headers (flow-rows-technical §6.1).
+  "\xB7": [0, 0, 0, 12, 12, 0, 0],
+  "&": [12, 18, 20, 8, 21, 18, 13],
+  "+": [0, 4, 4, 31, 4, 4, 0],
+  "?": [14, 17, 1, 2, 4, 0, 4],
+  "!": [4, 4, 4, 4, 4, 0, 4],
+  "'": [4, 4, 4, 0, 0, 0, 0],
+  "#": [10, 10, 31, 10, 31, 10, 10],
+  "%": [24, 25, 2, 4, 8, 19, 3]
+};
+var drawCaption = (band, left, width, text6) => {
+  for (const row of band) row.fill(CAPTION_GROUND, left * 4, (left + width) * 4);
+  for (const row of band) for (let x = left; x < left + width; x += 1) row[x * 4 + 3] = 255;
+  const letters = [...text6.toUpperCase()].map((char) => GLYPHS2[char] ?? GLYPHS2[" "] ?? []);
+  const room2 = width - 8;
+  const scale = letters.length * 12 <= room2 ? 2 : 1;
+  const top = Math.floor((CAPTION_BAND - 7 * scale) / 2);
+  letters.slice(0, Math.max(0, Math.floor(room2 / (6 * scale)))).forEach((glyph, index) => {
+    glyph.forEach((bits, gy) => {
+      for (let gx = 0; gx < 5; gx += 1) {
+        if ((bits & 16 >> gx) === 0) continue;
+        for (let dy = 0; dy < scale; dy += 1) {
+          for (let dx = 0; dx < scale; dx += 1) {
+            const row = band[top + gy * scale + dy];
+            const x = left + 4 + index * 6 * scale + gx * scale + dx;
+            if (row === void 0 || x >= left + width) continue;
+            row[x * 4] = CAPTION_INK;
+            row[x * 4 + 1] = CAPTION_INK;
+            row[x * 4 + 2] = CAPTION_INK;
+          }
+        }
+      }
+    });
+  });
+};
+var pictureSize = (bytes) => {
+  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(SIGNATURE) && bytes.toString("latin1", 12, 16) === "IHDR") {
+    const width = bytes.readUInt32BE(16);
+    const height = bytes.readUInt32BE(20);
+    return width > 0 && height > 0 ? { type: "png", width, height } : null;
+  }
+  if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return null;
+  let at = 2;
+  while (at + 4 <= bytes.length) {
+    if (bytes[at] !== 255) return null;
+    const marker = bytes[at + 1] ?? 0;
+    if (marker === 255) {
+      at += 1;
+      continue;
+    }
+    if (marker === 217 || marker === 218) return null;
+    const length = bytes.readUInt16BE(at + 2);
+    if (length < 2) return null;
+    const startOfFrame = marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
+    if (startOfFrame) {
+      if (at + 9 > bytes.length) return null;
+      const height = bytes.readUInt16BE(at + 5);
+      const width = bytes.readUInt16BE(at + 7);
+      return width > 0 && height > 0 ? { type: "jpeg", width, height } : null;
+    }
+    at += 2 + length;
+  }
+  return null;
+};
+var setPixel = (canvas, x, y, grey) => {
+  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+  const row = canvas.rows[y];
+  if (row === void 0) return;
+  const at = x * 3;
+  row[at] = grey;
+  row[at + 1] = grey;
+  row[at + 2] = grey;
+};
+var createCanvas = (width, height, ground) => {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new PngStitchError("The wall picture needs a whole, positive size.");
+  if (width > WALL_PICTURE_SIDE_MAX || height > WALL_PICTURE_SIDE_MAX || width * height > WALL_PICTURE_PIXELS_MAX) throw new PngStitchError("The wall picture would be too large.");
+  return { width, height, rows: Array.from({ length: height }, () => Buffer.alloc(width * 3, ground)) };
+};
+var fillBox = (canvas, box3, grey) => {
+  const x0 = Math.max(0, Math.floor(box3.x));
+  const y0 = Math.max(0, Math.floor(box3.y));
+  const x1 = Math.min(canvas.width, Math.floor(box3.x + box3.width));
+  const y1 = Math.min(canvas.height, Math.floor(box3.y + box3.height));
+  for (let y = y0; y < y1; y += 1) canvas.rows[y]?.fill(grey, x0 * 3, x1 * 3);
+};
+var strokeBox = (canvas, box3, grey) => {
+  const x = Math.floor(box3.x);
+  const y = Math.floor(box3.y);
+  const w = Math.floor(box3.width);
+  const h = Math.floor(box3.height);
+  for (let i = 0; i < w; i += 1) {
+    setPixel(canvas, x + i, y, grey);
+    setPixel(canvas, x + i, y + h - 1, grey);
+  }
+  for (let j = 0; j < h; j += 1) {
+    setPixel(canvas, x, y + j, grey);
+    setPixel(canvas, x + w - 1, y + j, grey);
+  }
+};
+var drawScaled = (canvas, decoded2, box3) => {
+  const bw = Math.max(1, Math.floor(box3.width));
+  const bh = Math.max(1, Math.floor(box3.height));
+  const bx = Math.floor(box3.x);
+  const by = Math.floor(box3.y);
+  const { width: sw, height: sh, channels: channels2 } = decoded2;
+  for (let dy = 0; dy < bh; dy += 1) {
+    const sy0 = Math.floor(dy * sh / bh);
+    const sy1 = Math.max(sy0 + 1, Math.floor((dy + 1) * sh / bh));
+    for (let dx = 0; dx < bw; dx += 1) {
+      const sx0 = Math.floor(dx * sw / bw);
+      const sx1 = Math.max(sx0 + 1, Math.floor((dx + 1) * sw / bw));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let n3 = 0;
+      for (let sy = sy0; sy < sy1 && sy < sh; sy += 1) {
+        const row = decoded2.rows[sy];
+        if (row === void 0) continue;
+        for (let sx = sx0; sx < sx1 && sx < sw; sx += 1) {
+          const at = sx * channels2;
+          const alpha = channels2 === 4 ? (row[at + 3] ?? 255) / 255 : 1;
+          r += (row[at] ?? 0) * alpha + 255 * (1 - alpha);
+          g += (row[at + 1] ?? 0) * alpha + 255 * (1 - alpha);
+          b += (row[at + 2] ?? 0) * alpha + 255 * (1 - alpha);
+          n3 += 1;
+        }
+      }
+      if (n3 === 0) continue;
+      const px5 = bx + dx;
+      const py = by + dy;
+      if (px5 < 0 || py < 0 || px5 >= canvas.width || py >= canvas.height) continue;
+      const out2 = canvas.rows[py];
+      if (out2 === void 0) continue;
+      const o = px5 * 3;
+      out2[o] = Math.round(r / n3);
+      out2[o + 1] = Math.round(g / n3);
+      out2[o + 2] = Math.round(b / n3);
+    }
+  }
+};
+var sampleBin = (decoded2, dx, dy, bw, bh) => {
+  const { width: sw, height: sh, channels: channels2 } = decoded2;
+  const sx0 = Math.floor(dx * sw / bw);
+  const sx1 = Math.max(sx0 + 1, Math.floor((dx + 1) * sw / bw));
+  const sy0 = Math.floor(dy * sh / bh);
+  const sy1 = Math.max(sy0 + 1, Math.floor((dy + 1) * sh / bh));
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let a = 0;
+  let n3 = 0;
+  for (let sy = sy0; sy < sy1 && sy < sh; sy += 1) {
+    const row = decoded2.rows[sy];
+    if (row === void 0) continue;
+    for (let sx = sx0; sx < sx1 && sx < sw; sx += 1) {
+      const at = sx * channels2;
+      const alpha = channels2 === 4 ? (row[at + 3] ?? 255) / 255 : 1;
+      r += (row[at] ?? 0) * alpha;
+      g += (row[at + 1] ?? 0) * alpha;
+      b += (row[at + 2] ?? 0) * alpha;
+      a += alpha;
+      n3 += 1;
+    }
+  }
+  return a === 0 || n3 === 0 ? [0, 0, 0, 0] : [r / a, g / a, b / a, a / n3];
+};
+var blend = (row, at, top) => {
+  const [r, g, b, a] = top;
+  if (a === 0) return;
+  row[at] = Math.round(r * a + (row[at] ?? 0) * (1 - a));
+  row[at + 1] = Math.round(g * a + (row[at + 1] ?? 0) * (1 - a));
+  row[at + 2] = Math.round(b * a + (row[at + 2] ?? 0) * (1 - a));
+};
+var drawOver = (canvas, decoded2, box3) => {
+  const bw = Math.max(1, Math.floor(box3.width));
+  const bh = Math.max(1, Math.floor(box3.height));
+  for (let dy = 0; dy < bh; dy += 1) {
+    const py = Math.floor(box3.y) + dy;
+    const out2 = py < 0 || py >= canvas.height ? void 0 : canvas.rows[py];
+    if (out2 === void 0) continue;
+    for (let dx = 0; dx < bw; dx += 1) {
+      const px5 = Math.floor(box3.x) + dx;
+      if (px5 >= 0 && px5 < canvas.width) blend(out2, px5 * 3, sampleBin(decoded2, dx, dy, bw, bh));
+    }
+  }
+};
+var hasInk = (text6) => [...text6.toUpperCase()].some((char) => char !== " " && GLYPHS2[char] !== void 0);
+var drawText = (canvas, x, y, width, text6, prefer) => {
+  const letters = [...text6.toUpperCase()].map((char) => GLYPHS2[char] ?? GLYPHS2[" "] ?? []);
+  const scale = prefer === 2 && letters.length * 12 <= width ? 2 : 1;
+  const top = y + Math.floor((CAPTION_BAND - 7 * scale) / 2);
+  let cut2 = false;
+  letters.forEach((glyph, index) => {
+    const gx = x + index * 6 * scale;
+    if (gx + 5 * scale > x + width) {
+      cut2 = true;
+      return;
+    }
+    glyph.forEach((bits, gy) => {
+      for (let cx = 0; cx < 5; cx += 1) {
+        if ((bits & 16 >> cx) === 0) continue;
+        for (let dy = 0; dy < scale; dy += 1) {
+          for (let dx = 0; dx < scale; dx += 1) setPixel(canvas, gx + cx * scale + dx, top + gy * scale + dy, CAPTION_INK);
+        }
+      }
+    });
+  });
+  return { cut: cut2 };
+};
+var CHEVRON_INK = 128;
+var plotLine = (canvas, x0, y0, x1, y1, grey, thick) => {
+  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
+  for (let i = 0; i <= steps; i += 1) {
+    const x = Math.round(x0 + (x1 - x0) * i / steps);
+    const y = Math.round(y0 + (y1 - y0) * i / steps);
+    for (let dy = 0; dy < thick; dy += 1) for (let dx = 0; dx < thick; dx += 1) setPixel(canvas, x + dx, y + dy, grey);
+  }
+};
+var drawChevron = (canvas, cx, cy, size2) => {
+  const half = Math.max(2, Math.floor(size2 / 2));
+  const arm = Math.max(1, Math.floor(half / 2));
+  plotLine(canvas, cx - arm, cy - half, cx + arm, cy, CHEVRON_INK, 2);
+  plotLine(canvas, cx + arm, cy, cx - arm, cy + half, CHEVRON_INK, 2);
+};
+var encodeCanvasAsync = async (canvas) => {
+  const stride = canvas.width * 3;
+  const raw = Buffer.alloc((stride + 1) * canvas.height);
+  let previous = Buffer.alloc(stride);
+  canvas.rows.forEach((row, y) => {
+    const offset = y * (stride + 1);
+    raw[offset] = 2;
+    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = (row[x] ?? 0) - (previous[x] ?? 0) & 255;
+    previous = row;
+  });
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(canvas.width, 0);
+  header.writeUInt32BE(canvas.height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const compressed = await deflateAsync(raw, { level: 6 });
+  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", compressed), chunk("IEND", Buffer.alloc(0))]);
+};
+
+// src/service/drawings/picture.ts
+var wallDrawingsOf = (file, wall) => {
+  const page = file === null ? null : drawingsForWall(file, wall);
+  if (page === null || page.items.length === 0) return null;
+  const scene = boardModel({ schema: BOARD_SCHEMA, pages: [page] }, overScreens(lightLook)).pages[0]?.scene;
+  const bounds = scene?.bounds ?? null;
+  if (scene === void 0 || bounds === null) return null;
+  const clamp4 = (value) => Math.min(WORLD_HALF, Math.max(-WORLD_HALF, value));
+  const x = clamp4(bounds.x);
+  const y = clamp4(bounds.y);
+  const width = clamp4(bounds.x + bounds.w) - x;
+  const height = clamp4(bounds.y + bounds.h) - y;
+  return width > 0 && height > 0 ? { scene, bounds: { x, y, width, height } } : null;
+};
+var drawingsSvg = (drawings, fonts, options) => {
+  const region = options.region ?? drawings.bounds;
+  return sceneToSvg(drawings.scene, /* @__PURE__ */ new Map(), fonts, { region: { x: region.x, y: region.y, w: region.width, h: region.height }, scale: options.scale });
+};
+
+// src/service/drawings/raster.ts
+var drawingFonts = async () => (await loadFonts(void 0)).fonts;
+var drawingsDocument = (svg) => pictureDocument(svg, null);
+var RASTER_MS = 8e3;
+var RASTER_SHOT_MS = 4e3;
+var rasterDrawings = async (input) => {
+  let picture = null;
+  const viewport = { id: "drawings", label: "Drawings", width: input.width, height: input.height };
+  const loadDocument = async () => ({ ok: true, html: drawingsDocument(input.svg), trusted: true });
+  try {
+    await (input.render ?? renderArtboards)({
+      openBrowser: input.openBrowser,
+      deadlineAt: Math.min(input.deadlineAt, Date.now() + RASTER_MS),
+      runBudgetMs: RASTER_MS,
+      artboardTimeoutMs: RASTER_SHOT_MS,
+      plan: [{ file: "drawings.html", screen: null, viewport, transparent: true }],
+      kind: "canvas",
+      loadDocument,
+      probeSource: input.probeSource,
+      knownExternal: /* @__PURE__ */ new Set(),
+      savePng: async () => {
+        throw new Error("The drawings picture is kept in memory.");
+      },
+      inspect: async (page) => {
+        await page.evaluate("document.fonts.ready.then(() => true)", { awaitPromise: true });
+        picture = await page.capture({ x: 0, y: 0, width: input.width, height: input.height });
+        return { findings: [], docHeight: input.height, pngs: [] };
+      },
+      ...input.signal ? { signal: input.signal } : {}
+    });
+  } catch {
+    return null;
+  }
+  return picture;
+};
+
+// src/shared/markdown-link.ts
+var hasControl2 = (url) => {
+  for (const ch of url) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code <= 32 || code >= 127 && code <= 159 || code === 8232 || code === 8233 || code === 133) return true;
+  }
+  return false;
+};
+var SCHEME = /^([a-z][a-z0-9+.-]*):/;
+var markdownLinkUrl = (raw) => {
+  const url = raw.trim();
+  if (url === "" || hasControl2(url) || url.includes("\\")) return null;
+  const scheme = SCHEME.exec(url.toLowerCase())?.[1];
+  if (scheme !== void 0) return scheme === "http" || scheme === "https" || scheme === "mailto" ? url : null;
+  if (url.startsWith("//")) return null;
+  return url;
+};
+
+// src/shared/note-text.ts
+var FORBIDDEN = new RegExp(FLOW_NAME_FORBIDDEN.source, "gu");
+var LINE_ENDINGS = new RegExp("\\r\\n?|[\\u2028\\u2029\\u0085]", "g");
+
+// src/shared/wall-spacing.ts
+var unionBoxes = (boxes) => {
+  if (boxes.length === 0) return null;
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const box3 of boxes) {
+    left = Math.min(left, box3.x);
+    top = Math.min(top, box3.y);
+    right = Math.max(right, box3.x + box3.width);
+    bottom = Math.max(bottom, box3.y + box3.height);
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+};
+var artboardBox = (artboard) => ({
+  x: artboard.label.x,
+  y: artboard.label.y,
+  width: artboard.frame.width,
+  height: artboard.label.height + artboard.frame.height
+});
+var layoutWall = (rows, viewports, options = {}) => {
+  const gap = options.gap ?? WALL_GAP;
+  const labelHeight = options.labelHeight ?? ARTBOARD_LABEL_HEIGHT;
+  const columns = options.directionColumns === void 0 || !Number.isFinite(options.directionColumns) ? Infinity : Math.max(1, Math.floor(options.directionColumns));
+  const columnX = [];
+  let x = 0;
+  for (const viewport of viewports) {
+    columnX.push(x);
+    x += viewport.width + gap;
+  }
+  const artboards = [];
+  let y = 0;
+  let row = 0;
+  const placeGrid = (cells, viewport, perLine) => {
+    const lineHeight = labelHeight + viewport.height;
+    cells.forEach((cell, index) => {
+      const line2 = Math.floor(index / perLine);
+      const col = index % perLine;
+      const left = col * (viewport.width + gap);
+      const top = y + line2 * (lineHeight + gap);
+      artboards.push({
+        id: artboardIdOf(cell.id, viewport.id),
+        screen: cell.id,
+        screenTitle: cell.title,
+        viewport,
+        row,
+        col,
+        line: line2,
+        label: { x: left, y: top, width: viewport.width, height: labelHeight },
+        frame: { x: left, y: top + labelHeight, width: viewport.width, height: viewport.height }
+      });
+    });
+    const lines = Math.floor((cells.length - 1) / perLine) + 1;
+    return lines * (lineHeight + gap);
+  };
+  for (const entry of rows) {
+    if ("group" in entry) {
+      y += placeGrid([entry.group.of, ...entry.group.members], entry.viewport, columns);
+      row += 1;
+      continue;
+    }
+    if ("rowGroup" in entry) {
+      const own9 = entry.rowGroup.columns;
+      const perLine = Math.min(own9 === void 0 || !Number.isFinite(own9) ? Infinity : Math.max(1, Math.floor(own9)), columns);
+      y += placeGrid(entry.rowGroup.members, entry.viewport, perLine);
+      row += 1;
+      continue;
+    }
+    if ("flow" in entry) {
+      const { viewport } = entry;
+      entry.flow.steps.forEach((cell, index) => {
+        const left = index * (viewport.width + gap);
+        artboards.push({
+          id: artboardIdOf(cell.id, viewport.id),
+          screen: cell.id,
+          screenTitle: cell.title,
+          viewport,
+          row,
+          col: index,
+          line: 0,
+          label: { x: left, y, width: viewport.width, height: labelHeight },
+          frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height }
+        });
+      });
+      y += labelHeight + viewport.height + gap;
+      row += 1;
+      continue;
+    }
+    const screen = entry;
+    const shown3 = new Set(screen.viewports ?? viewports.map((viewport) => viewport.id));
+    const cells = viewports.map((viewport, col) => ({ viewport, col })).filter(({ viewport }) => shown3.has(viewport.id));
+    if (cells.length === 0) continue;
+    const rowHeight = Math.max(...cells.map(({ viewport }) => viewport.height));
+    for (const { viewport, col } of cells) {
+      const left = columnX[col] ?? 0;
+      artboards.push({
+        id: artboardIdOf(screen.id, viewport.id),
+        screen: screen.id,
+        screenTitle: screen.title,
+        viewport,
+        row,
+        col,
+        line: 0,
+        label: { x: left, y, width: viewport.width, height: labelHeight },
+        frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height }
+      });
+    }
+    y += labelHeight + rowHeight + gap;
+    row += 1;
+  }
+  const ghost = options.ghost === void 0 ? void 0 : {
+    kind: "ghost",
+    row,
+    box: { x: 0, y, width: options.ghost.width, height: options.ghost.height }
+  };
+  const boxes = artboards.map(artboardBox);
+  if (ghost !== void 0) boxes.push(ghost.box);
+  const bounds = unionBoxes(boxes);
+  return ghost === void 0 ? { artboards, bounds } : { artboards, ghost, bounds };
+};
+var wallScreen = (screen) => ({ id: screen.id, title: screen.title, ...screen.viewports ? { viewports: screen.viewports } : {} });
+var wallRows = (screens, plan) => wallRowPlans(screens, plan).map((entry) => {
+  if (entry.kind === "screen") return wallScreen(entry.screen);
+  if (entry.kind === "directions") return { group: { of: wallScreen(entry.row.root), members: entry.row.members.map(wallScreen) }, viewport: entry.row.viewport };
+  if (entry.kind === "row") {
+    const { columns } = entry.row;
+    return { rowGroup: { members: entry.row.members.map(wallScreen), ...columns === void 0 ? {} : { columns } }, viewport: entry.row.viewport };
+  }
+  return { flow: { steps: entry.row.steps.map(wallScreen) }, viewport: entry.row.viewport };
+});
+var DIRECTION_HEAD_ROOM = 360;
+var DIRECTION_LINE_ROOM = 160;
+var PAUSED_LINE_ROOM = 140;
+var HEAD_PX = 70;
+var FIT_WIDTH = 1200;
+var headRoomFor = (input) => {
+  if (!input.hasLongRows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return DIRECTION_HEAD_ROOM;
+  return Math.max(DIRECTION_HEAD_ROOM, Math.ceil(HEAD_PX * input.wallWidth / FIT_WIDTH));
+};
+var shiftBox = (box3, dy) => ({ ...box3, y: box3.y + dy });
+var spaceGroupRows = (layout, plan, headRoom = DIRECTION_HEAD_ROOM, lineRoom = DIRECTION_LINE_ROOM, pausedRoom = 0) => {
+  const { directions, flows, rowGroups } = plan;
+  if (directions.rows.size === 0 && flows.rows.size === 0 && rowGroups.rows.size === 0) return { layout, heads: /* @__PURE__ */ new Map() };
+  const isGrouped = (cell) => cell.screen !== null && (directions.rows.has(cell.screen) || directions.memberOf.has(cell.screen) || flows.stepOf.has(cell.screen) || rowGroups.memberOf.has(cell.screen));
+  const roomOf = (rowId) => headRoom + (rowId !== void 0 && directions.rows.has(rowId) && (flows.paused.has(rowId) || rowGroups.paused.has(rowId)) ? pausedRoom : 0);
+  const rows = /* @__PURE__ */ new Map();
+  for (const cell of layout.artboards) {
+    if (!isGrouped(cell) || cell.screen === null) continue;
+    const rowId = directions.memberOf.get(cell.screen) ?? flows.stepOf.get(cell.screen) ?? rowGroups.memberOf.get(cell.screen) ?? cell.screen;
+    const known = rows.get(cell.row);
+    rows.set(cell.row, { lines: Math.max(known?.lines ?? 1, (cell.line ?? 0) + 1), room: roomOf(rowId) });
+  }
+  const before = (row) => {
+    let total = 0;
+    for (const [groupRow, entry] of rows) if (groupRow < row) total += entry.room + (entry.lines - 1) * lineRoom;
+    return total;
+  };
+  const heads = /* @__PURE__ */ new Map();
+  const artboards = layout.artboards.map((cell) => {
+    const own9 = rows.get(cell.row);
+    const dy = isGrouped(cell) && own9 !== void 0 ? before(cell.row) + own9.room + (cell.line ?? 0) * lineRoom : before(cell.row);
+    if (dy === 0) return cell;
+    return { ...cell, label: shiftBox(cell.label, dy), frame: shiftBox(cell.frame, dy) };
+  });
+  for (const cell of artboards) {
+    if (cell.screen === null || !(directions.rows.has(cell.screen) || flows.rows.has(cell.screen) || rowGroups.rows.has(cell.screen))) continue;
+    const room2 = rows.get(cell.row)?.room ?? headRoom;
+    heads.set(cell.screen, { x: cell.label.x, y: cell.label.y - room2, width: cell.label.width, height: room2 });
+  }
+  const ghost = layout.ghost === void 0 ? void 0 : { ...layout.ghost, box: shiftBox(layout.ghost.box, before(layout.ghost.row)) };
+  const boxes = [...artboards.map(artboardBox), ...heads.values(), ...ghost ? [ghost.box] : []];
+  const bounds = unionBoxes(boxes);
+  return { layout: { artboards, ...ghost ? { ghost } : {}, bounds }, heads };
+};
+
+// src/service/wall-geometry.ts
+var union5 = (a, b) => {
+  if (a === null) return b;
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+};
+var plural3 = (count2, one, many) => `${count2} ${count2 === 1 ? one : many}`;
+var headsOf = (plan, boxes) => {
+  const heads = [];
+  for (const [rowId, box3] of boxes) {
+    const flow = plan.flows.rows.get(rowId);
+    if (flow !== void 0) {
+      heads.push({ rowId, box: box3, name: flow.name, detail: plural3(flow.steps.length, "step", "steps") });
+      continue;
+    }
+    const group = plan.rowGroups.rows.get(rowId);
+    if (group !== void 0) {
+      heads.push({ rowId, box: box3, name: group.name, detail: plural3(group.members.length, "screen", "screens") });
+      continue;
+    }
+    const direction = plan.directions.rows.get(rowId);
+    if (direction !== void 0) heads.push({ rowId, box: box3, name: direction.root.title, detail: plural3(direction.members.length, "direction", "directions") });
+  }
+  return heads;
+};
+var placeWall = (design, layout, wanted, choices = NO_CHOICES, drawn = null) => {
+  const resolution = resolveWalls(design, layout);
+  const wall = findWall(resolution, wanted);
+  const first = resolution.home;
+  const screens = design.screens.filter((screen) => resolution.wallOf.get(screen.id) === wall.id && !resolution.hidden.has(screen.id));
+  const plan = planWall(screens, design.viewports, choices);
+  const placed = layoutWall(wallRows(screens, plan), design.viewports);
+  const headRoom = headRoomFor({ wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
+  const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
+  const known = new Set(resolution.walls.map((one) => one.id));
+  const notes = (design.notes ?? []).filter((note) => (note.wall !== void 0 && known.has(note.wall) ? note.wall : first) === wall.id);
+  const placement = placeBoards({
+    wall: wall.id,
+    cells: spaced.layout.artboards.flatMap((cell) => cell.screen === null ? [] : [{ screen: cell.screen, viewport: cell.viewport.id, box: artboardBox(cell) }]),
+    heads: spaced.heads,
+    plan,
+    layout,
+    notes
+  });
+  const drawings = wallDrawingsOf(drawn, wall.id);
+  return {
+    wall,
+    resolution,
+    screens,
+    plan,
+    placement: drawings === null ? placement : { ...placement, bounds: union5(placement.bounds, drawings.bounds) },
+    heads: headsOf(plan, placement.heads),
+    drawings,
+    arranged: placement.arrangedAny || placement.notes.length > 0 || drawings !== null
+  };
+};
+
+// src/service/drawings/read.ts
+var NOT_PLAIN = "drawings.json is a link, not a plain file, or over 5 MB";
+var parseDrawingsText = (text6) => {
+  const parsed = parseBoard(text6);
+  return parsed.ok ? { state: "ok", file: parsed.board, problems: parsed.problems } : { state: "unreadable", problem: parsed.fatal.message };
+};
+var readDrawingsFile = async (dir) => {
+  const read2 = await readPlainBounded(dir, [DRAWINGS_FILE], BOARD_FILE_BYTES_MAX).catch(() => ({ kind: "refused" }));
+  if (read2.kind === "absent") return { state: "none" };
+  return read2.kind === "ok" ? parseDrawingsText(read2.text) : { state: "unreadable", problem: NOT_PLAIN };
+};
+var readDrawingsFrom = async (source) => {
+  const size2 = (await source.stat?.(DRAWINGS_FILE).catch(() => null))?.size ?? null;
+  if (size2 !== null && size2 > BOARD_FILE_BYTES_MAX) return { state: "unreadable", problem: NOT_PLAIN };
+  const file = await source.read(DRAWINGS_FILE).catch(() => null);
+  if (file === null) return { state: "none" };
+  return file.bytes.length > BOARD_FILE_BYTES_MAX ? { state: "unreadable", problem: NOT_PLAIN } : parseDrawingsText(file.bytes.toString("utf8"));
 };
 
 // src/service/thumbnails.ts
@@ -33520,7 +35497,330 @@ var cleanupRuns = async (designDir, keep, nowMs, keepMs = CHECK_RUN_KEEP_MS) => 
 // src/service/check/static.ts
 import { createHash as createHash17 } from "node:crypto";
 import { lstat as lstat16, readdir as readdir14, readFile as readFile13 } from "node:fs/promises";
-import path25 from "node:path";
+import path26 from "node:path";
+
+// src/shared/find-text.ts
+var FIND_MATCHES_MAX = 1e4;
+
+// src/shared/token-use.ts
+var colourKey = (value) => value.trim().toLowerCase().replace(/\s+/g, " ").replace(/ ?([(),/]) ?/g, "$1");
+var COLOUR_TEXT_MAX = 66;
+var HEX_COLOUR2 = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+var OLD_VENDOR_VALUE = /(?:^|[^\w-])-(?:moz|ms|o)-/i;
+var BORDER = /^border(?:-(top|right|bottom|left|(?:block|inline)(?:-(?:start|end))?))?(?:-(color|style|width|image(?:-(?:source|slice|width|outset|repeat))?))?$/;
+var PHYSICAL_SIDE = /^(?:top|right|bottom|left)$/;
+var LONGHAND = /^(background|outline|text-decoration|text-emphasis|column-rule|mask|-webkit-text-stroke)-(?!offset$|blend-mode$)./;
+var bordersOverlap = (a, b) => {
+  const [, sideA, partA] = a;
+  const [, sideB, partB] = b;
+  const parts = partA === void 0 || partB === void 0 || partA === partB || partA === "image" && partB.startsWith("image-") || partB === "image" && partA.startsWith("image-");
+  return parts && (sideA === void 0 || sideB === void 0 || sideA === sideB || !PHYSICAL_SIDE.test(sideA) || !PHYSICAL_SIDE.test(sideB));
+};
+var createDeclared = () => {
+  const seen = /* @__PURE__ */ new Set();
+  const borders = /* @__PURE__ */ new Map();
+  return (name) => {
+    let before = seen.has(name) || seen.has(`${name}-*`);
+    seen.add(name);
+    const shorthand = LONGHAND.exec(name)?.[1];
+    if (shorthand !== void 0) {
+      before ||= seen.has(shorthand);
+      seen.add(`${shorthand}-*`);
+    }
+    const border = BORDER.exec(name);
+    if (border !== null) {
+      before ||= [...borders.values()].some((one) => bordersOverlap(one, border));
+      borders.set(name, border);
+    }
+    return before;
+  };
+};
+var isNameChar2 = (code) => code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122 || code === 45 || code === 95 || code >= 128;
+var nameEnd = (text6, from, to) => {
+  let i = from;
+  while (i < to && isNameChar2(text6.charCodeAt(i))) i += 1;
+  return i;
+};
+var pastQuiet = (text6, at, to) => {
+  const char = text6.charAt(at);
+  if (char === "/" && text6.charAt(at + 1) === "*") {
+    const end = text6.slice(at + 2, to).indexOf("*/");
+    return end === -1 ? -1 : at + 2 + end + 2;
+  }
+  if (char !== '"' && char !== "'") return at;
+  for (let i = at + 1; i < to; i += 1) {
+    const inner = text6.charAt(i);
+    if (inner === "\\") i += 1;
+    else if (inner === "\n" || inner === "\r" || inner === "\f") return -1;
+    else if (inner === char) return i + 1;
+  }
+  return -1;
+};
+var closingParen = (text6, open12, to) => {
+  let depth = 0;
+  for (let i = open12; i < to; ) {
+    const next = pastQuiet(text6, i, to);
+    if (next === -1) return -1;
+    if (next !== i) {
+      i = next;
+      continue;
+    }
+    const char = text6.charAt(i);
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += char === "\\" ? 2 : 1;
+  }
+  return -1;
+};
+var coloursIn = (text6, from, to) => {
+  const out2 = [];
+  let mine = [];
+  const wasDeclared = createDeclared();
+  let nameFrom = from;
+  let colon = -1;
+  let skip3 = false;
+  let depth = 0;
+  const end = (at) => {
+    if (colon !== -1) {
+      const name = text6.slice(nameFrom, colon).replace(/\/\*[\s\S]*?\*\//g, " ").trim().toLowerCase();
+      const again = wasDeclared(name);
+      if (!again && !skip3 && !name.startsWith("--") && CSS_PROPERTY_PATTERN.test(name) && !OLD_VENDOR_VALUE.test(text6.slice(colon + 1, at))) for (const one of mine) out2.push(one);
+    }
+    mine = [];
+    nameFrom = at + 1;
+    colon = -1;
+    skip3 = false;
+  };
+  for (let i = from; i < to; ) {
+    const next = pastQuiet(text6, i, to);
+    if (next === -1) return null;
+    if (next !== i) {
+      if (colon === -1 && text6.slice(nameFrom, i).trim() === "") nameFrom = next;
+      i = next;
+      continue;
+    }
+    const code = text6.charCodeAt(i);
+    const char = text6.charAt(i);
+    if (char === "{" || char === "}") return null;
+    if (char === "\\") {
+      skip3 = true;
+      i += 2;
+      continue;
+    }
+    if (char === ";" && depth === 0) end(i);
+    else if (char === ":" && depth === 0) {
+      if (colon === -1) colon = i;
+      else skip3 = true;
+    } else if (char === "(" || char === "[") depth += 1;
+    else if (char === ")" || char === "]") {
+      depth -= 1;
+      if (depth < 0) return null;
+    } else if (char === "#") {
+      const stop = nameEnd(text6, i + 1, to);
+      const joined = i > from && isNameChar2(text6.charCodeAt(i - 1));
+      if (colon !== -1 && !joined && HEX_COLOUR2.test(text6.slice(i, Math.min(stop, i + 10)))) mine.push({ from: i, to: stop, key: colourKey(text6.slice(i, stop)) });
+      i = stop;
+      continue;
+    } else if (isNameChar2(code)) {
+      const stop = nameEnd(text6, i, to);
+      if (stop < to && text6.charAt(stop) === "(") {
+        const name = text6.slice(i, Math.min(stop, i + 11)).toLowerCase();
+        if (name === "var" || name === "url" || name === "element" || name === "light-dark") {
+          const close = closingParen(text6, stop, to);
+          if (close === -1) return null;
+          i = close + 1;
+          continue;
+        }
+        if (name === "rgb" || name === "rgba" || name === "hsl" || name === "hsla") {
+          const close = text6.slice(stop, Math.min(to, i + COLOUR_TEXT_MAX)).indexOf(")");
+          const literal = close === -1 ? "" : text6.slice(i, stop + close + 1);
+          if (COLOUR_PARAM.test(literal)) {
+            if (colon !== -1) mine.push({ from: i, to: i + literal.length, key: colourKey(literal) });
+            i += literal.length;
+            continue;
+          }
+        }
+      }
+      i = stop;
+      continue;
+    }
+    i += 1;
+  }
+  if (depth !== 0) return null;
+  end(to);
+  return out2;
+};
+var hasOddUrl = (css) => {
+  const opener = /url\(\s*/gi;
+  for (let open12 = opener.exec(css); open12 !== null; open12 = opener.exec(css)) {
+    const first = css.charAt(opener.lastIndex);
+    if (first === '"' || first === "'") continue;
+    const close = css.indexOf(")", opener.lastIndex);
+    if (close === -1) return false;
+    if (/["'(]|\/\*/.test(css.slice(opener.lastIndex, close))) return true;
+    opener.lastIndex = close;
+  }
+  return false;
+};
+var THEME_NAME = /^(?:(?:data|is|(?:v-)?theme|mode|(?:color-)?scheme)[-_]{1,2})?(dark|light)(?:[-_]{0,2}(?:mode|theme|scheme))?$/i;
+var THEME_ATTRIBUTE = /(?:theme|mode|scheme)(?![a-z])/i;
+var THEME_WORD = { dark: /(?<![a-z0-9])dark(?![a-z0-9])/i, light: /(?<![a-z0-9])light(?![a-z0-9])/i };
+var THEME_PARTS = /\\.|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|:not\(|[(),]|(?<=^|[\s(,])not(?=\s)|:\s*(dark|light)\s*(?=\))|[.#]((?:[\w-]|[^\x00-\x7f]|\\.)+)|\[\s*([\w-]+)\s*(?:[~|^$*]?=\s*(?:"([^"\\]*)"|'([^'\\]*)'|([\w-]+))\s*(?:[is]\s*)?)?\]/gis;
+var asksForDark = (text6) => {
+  const outer = [];
+  let negated = false;
+  for (const part of text6.matchAll(THEME_PARTS)) {
+    const [whole, feature, name, attribute, doubleQuoted, singleQuoted, bare2] = part;
+    const lower = whole.toLowerCase();
+    if (lower === "(" || lower === ":not(") {
+      outer.push(negated);
+      if (lower !== "(") negated = !negated;
+    } else if (lower === ")") negated = outer.pop() ?? false;
+    else if (lower === ",") negated = outer.length > 0 && negated;
+    else if (lower === "not") negated = !negated;
+    else {
+      const wanted = negated ? "light" : "dark";
+      const value = doubleQuoted ?? singleQuoted ?? bare2;
+      if (THEME_NAME.exec(feature ?? name ?? value ?? attribute ?? "")?.[1]?.toLowerCase() === wanted) return true;
+      if (attribute !== void 0 && value !== void 0 && THEME_ATTRIBUTE.test(attribute) && THEME_WORD[wanted].test(value)) return true;
+    }
+  }
+  return false;
+};
+var createShowsInDark = () => {
+  const known = /* @__PURE__ */ new Map();
+  const isDark = (prelude) => {
+    let dark = known.get(prelude);
+    if (dark === void 0) known.set(prelude, dark = /^@(?:media|container|scope)\b/.test(prelude) && asksForDark(prelude));
+    return dark;
+  };
+  return (rule) => rule.context.some(isDark) || asksForDark(rule.selector);
+};
+var colourPlacesOf = (source) => {
+  const tree = scanHtml(source);
+  const regions = cssRegionsOf(source, "html", tree);
+  if (regions.some(([from, to]) => hasOddUrl(source.slice(from, to)))) return null;
+  const rules = readRules(source, regions);
+  if (rules === null) return null;
+  const styleAt = new Map(tree.elements.flatMap((element, index) => element.tag === "style" ? [[element.inner[0], index]] : []));
+  const darkStyles = new Set(
+    [...styleAt.values()].filter((index) => {
+      const media = startTagAttributes(source, tree.elements[index]?.startTag[0] ?? 0)?.find((attr) => attr.name === "media")?.value;
+      if (media === void 0 || media === null) return false;
+      const text6 = decodeAttrValue(source.slice(media[0], media[1]));
+      return text6 === null || asksForDark(text6.replace(/\s+/g, " "));
+    })
+  );
+  const showsInDark = createShowsInDark();
+  const places = [];
+  let region = 0;
+  for (const rule of rules) {
+    while (rule.open >= (regions[region]?.[1] ?? Infinity)) region += 1;
+    const element = styleAt.get(regions[region]?.[0] ?? -1) ?? -1;
+    if (darkStyles.has(element) || showsInDark(rule)) continue;
+    for (const found of coloursIn(source, rule.open + 1, rule.close) ?? []) places.push({ ...found, element });
+  }
+  tree.elements.forEach((element, index) => {
+    if (element.inert) return;
+    const value = startTagAttributes(source, element.startTag[0])?.find((attr) => attr.name === "style")?.value;
+    if (value === void 0 || value === null) return;
+    const text6 = source.slice(value[0], value[1]);
+    if (text6.includes("&") || hasOddUrl(text6)) return;
+    for (const found of coloursIn(source, value[0], value[1]) ?? []) places.push({ ...found, element: index });
+  });
+  places.sort((a, b) => a.from - b.from);
+  return { tree, rules, places };
+};
+var setsToken = (text6, token) => {
+  let searchedFrom = -1;
+  let foundAt = -1;
+  const closeAfter = (from) => {
+    if (searchedFrom !== -1 && from >= searchedFrom && (foundAt === -1 || from <= foundAt)) return foundAt;
+    searchedFrom = from;
+    foundAt = text6.indexOf("*/", from);
+    return foundAt;
+  };
+  const walked = /* @__PURE__ */ new Set();
+  for (let at = text6.indexOf(token); at !== -1; at = text6.indexOf(token, at + token.length)) {
+    const before = text6.charAt(at - 1);
+    let i = at + token.length;
+    if (isNameChar2(text6.charCodeAt(i)) || at > 0 && isNameChar2(text6.charCodeAt(at - 1))) continue;
+    if ((before === '"' || before === "'" || before === "`") && text6.charAt(i) === before) return true;
+    if (/@property\s+$/i.test(text6.slice(Math.max(0, at - 40), at))) return true;
+    for (; ; ) {
+      while (/\s/.test(text6.charAt(i))) i += 1;
+      if (!text6.startsWith("/*", i)) break;
+      const end = closeAfter(i + 2);
+      if (end === -1 || walked.has(end)) break;
+      walked.add(end);
+      i = end + 2;
+    }
+    if (text6.charAt(i) === ":") return true;
+  }
+  return false;
+};
+var FIXES_MAX = 2;
+var SAME_VALUE_MAX = 20;
+var tokenFixer = (source, loaded) => {
+  let keys = null;
+  const usable = () => keys ??= new Set((colourPlacesOf(source)?.places ?? []).map((place) => place.key));
+  const declared = /* @__PURE__ */ new Map();
+  for (const css of loaded.designLast ? [loaded.system, loaded.design] : [loaded.design, loaded.system]) {
+    if (css === null) continue;
+    for (const declaration of scanTokens(css)) {
+      const one = { ...declaration, text: css.slice(declaration.from, declaration.to) };
+      const list2 = declared.get(one.name);
+      if (list2 === void 0) declared.set(one.name, [one]);
+      else list2.push(one);
+    }
+  }
+  const system = tokenValues(loaded.system);
+  const design = tokenValues(loaded.design);
+  const lightOf = (name) => {
+    const theirs = system.get(name)?.light ?? null;
+    const own9 = design.get(name)?.light ?? null;
+    if (own9 === null || theirs === null) return own9 ?? theirs;
+    return loaded.designLast || colourKey(own9) === colourKey(theirs) ? own9 : null;
+  };
+  const plain2 = (one) => !one.important && !one.broken && (isLightContext(one.context, "system") || isDarkContext(one.context, "system"));
+  const byColour = /* @__PURE__ */ new Map();
+  for (const name of /* @__PURE__ */ new Set([...system.keys(), ...design.keys()])) {
+    const light = lightOf(name);
+    if (light === null || !COLOUR_PARAM.test(light) || !SYSTEM_TOKEN_NAME_PATTERN.test(name)) continue;
+    const key = colourKey(light);
+    const names = byColour.get(key);
+    if (names === void 0) byColour.set(key, [name]);
+    else names.push(name);
+  }
+  return (colour2) => {
+    const key = colourKey(colour2);
+    const names = byColour.get(key);
+    if (names === void 0 || names.length > SAME_VALUE_MAX || !usable().has(key)) return null;
+    const safe2 = [];
+    for (const name of names) {
+      if (!(declared.get(name) ?? []).every(plain2) || setsToken(source, name) || loaded.others.some((text6) => setsToken(text6, name))) continue;
+      safe2.push(name);
+      if (safe2.length > FIXES_MAX) return null;
+    }
+    const [fix] = safe2;
+    if (fix === void 0) return null;
+    const dark = declared.get(fix)?.at(-1)?.text ?? "";
+    const fixDark = colourKey(dark) === key ? "" : cleanDetail(dark, FINDING_NAME_MAX);
+    return { fix, ...fixDark === "" ? {} : { fixDark } };
+  };
+};
+var usedColours = (source) => {
+  const counts = /* @__PURE__ */ new Map();
+  for (const place of colourPlacesOf(source)?.places ?? []) {
+    const entry = counts.get(place.key) ?? { shown: source.slice(place.from, place.to), count: 0 };
+    entry.count += 1;
+    counts.set(place.key, entry);
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count).map((entry) => entry.shown);
+};
 
 // src/service/edits/ops-tokens.ts
 import { readFile as readFile10, stat as stat11 } from "node:fs/promises";
@@ -33549,14 +35849,11 @@ var readTokensFile = async (dir, segments = [TOKENS_FILE], maxBytes = TOKENS_CSS
 // src/service/systems/link.ts
 import { createHash as createHash16, randomBytes as randomBytes6 } from "node:crypto";
 import { lstat as lstat15, mkdir as mkdir11, readdir as readdir13, readFile as readFile12, rm as rm6, stat as stat12 } from "node:fs/promises";
-import path24 from "node:path";
+import path25 from "node:path";
 
 // src/shared/review-updates-text.ts
 var REVIEW_UNDO_TOOLTIP = "Undo lasts 30 minutes or until Design Chamber restarts.";
 var REVIEW_UNDO_GONE_MESSAGE = `This update can't be undone any more. ${REVIEW_UNDO_TOOLTIP}`;
-
-// src/shared/css-normalise.ts
-var normaliseValue = (value) => value.trim().replace(/#[0-9a-fA-F]{3,8}\b/g, (hex) => hex.toLowerCase());
 
 // src/shared/agent/system-rules.ts
 var SYSTEM_REFERENCE_DOCS = Object.freeze([
@@ -33608,92 +35905,6 @@ var SYSTEM_FILES_NO_VERSION_JSON_KEPT_NOTICE = `${SYSTEM_FILES_NO_VERSION_NOTICE
 // src/service/edits/ops-css.ts
 var STYLESHEET_READ_MAX = SOURCE_TEXT_MAX * 4;
 
-// src/shared/find-text.ts
-var FIND_MATCHES_MAX = 1e4;
-
-// src/shared/walls.ts
-var DEFAULT_WALL = Object.freeze({ id: "main", name: "Main" });
-var resolveWalls = (design, layout) => {
-  const problems = [];
-  const removed = new Set(layout?.walls?.removed ?? []);
-  const names = layout?.walls?.names ?? {};
-  const listed = [];
-  const seen = /* @__PURE__ */ new Set();
-  const add = (id2, name, source) => {
-    if (seen.has(id2)) return;
-    seen.add(id2);
-    const userName = Object.hasOwn(names, id2) ? names[id2] : void 0;
-    listed.push({ id: id2, name: userName ?? name, source });
-    if (source === "agent" && userName !== void 0 && userName !== name) problems.push({ code: "renamed-wall", wall: id2, agentName: name, userName });
-  };
-  for (const wall of design.walls ?? []) if (!removed.has(wall.id)) add(wall.id, wall.name, "agent");
-  for (const wall of layout?.walls?.added ?? []) add(wall.id, wall.name, "user");
-  if (listed.length === 0) add(DEFAULT_WALL.id, DEFAULT_WALL.name, "default");
-  const order = layout?.walls?.order ?? [];
-  const rank = (id2) => {
-    const at = order.indexOf(id2);
-    return at < 0 ? order.length : at;
-  };
-  const walls = listed.map((wall, index) => ({ wall, index })).sort((a, b) => rank(a.wall.id) - rank(b.wall.id) || a.index - b.index).map(({ wall }) => wall);
-  if (walls.length > WALLS_MAX) {
-    problems.push({ code: "too-many-walls", count: walls.length });
-    walls.length = WALLS_MAX;
-  }
-  const shown3 = new Set(walls.map((wall) => wall.id));
-  const first = listed.find((wall) => shown3.has(wall.id)) ?? walls[0] ?? { ...DEFAULT_WALL, source: "default" };
-  const known = new Set(walls.map((wall) => wall.id));
-  const agentKnown = new Set((design.walls ?? []).map((wall) => wall.id));
-  const own9 = /* @__PURE__ */ new Map();
-  const screenWall = layout?.screenWall ?? {};
-  for (const screen of design.screens) {
-    const userWall = Object.hasOwn(screenWall, screen.id) ? screenWall[screen.id] : void 0;
-    const agentWall = screen.wall;
-    if (userWall !== void 0 && known.has(userWall)) {
-      own9.set(screen.id, userWall);
-      if (agentWall !== void 0 && agentWall !== userWall && known.has(agentWall)) problems.push({ code: "moved-screen", screen: screen.id, agentWall, userWall });
-      continue;
-    }
-    if (agentWall !== void 0 && known.has(agentWall)) {
-      own9.set(screen.id, agentWall);
-      continue;
-    }
-    own9.set(screen.id, first.id);
-    if (agentWall === void 0) continue;
-    if (removed.has(agentWall) && agentKnown.has(agentWall)) problems.push({ code: "removed-wall", screen: screen.id, wall: agentWall });
-    else problems.push({ code: "unknown-wall", screen: screen.id, wall: agentWall });
-  }
-  const wallOf = new Map(own9);
-  const plan = planWall(design.screens, design.viewports, NO_CHOICES);
-  for (const row of wallRowPlans(design.screens, plan)) {
-    if (row.kind === "screen") continue;
-    const rowId = row.kind === "directions" ? row.row.root.id : row.kind === "flow" ? row.row.steps[0]?.id : row.row.members[0]?.id;
-    if (rowId === void 0) continue;
-    const ids = rowScreenIdsOf(plan, rowId);
-    const lead = own9.get(ids[0] ?? rowId) ?? first.id;
-    for (const id2 of ids) wallOf.set(id2, lead);
-  }
-  const hidden = /* @__PURE__ */ new Set();
-  const counts = /* @__PURE__ */ new Map();
-  for (const screen of design.screens) {
-    const wall = wallOf.get(screen.id) ?? first.id;
-    const onWall = counts.get(wall) ?? [];
-    if (onWall.length >= SCREENS_PER_WALL_MAX) hidden.add(screen.id);
-    else onWall.push(screen.id);
-    counts.set(wall, onWall);
-  }
-  for (const wall of walls) {
-    const over = design.screens.filter((screen) => hidden.has(screen.id) && wallOf.get(screen.id) === wall.id).map((screen) => screen.id);
-    if (over.length > 0) problems.push({ code: "wall-full", wall: wall.id, hidden: over });
-  }
-  return { walls, home: first.id, wallOf, hidden, problems };
-};
-var screensOfWall = (screens, resolution, wallId) => screens.filter((screen) => resolution.wallOf.get(screen.id) === wallId && !resolution.hidden.has(screen.id));
-var findWall = (resolution, wanted) => {
-  const first = resolution.walls[0] ?? { ...DEFAULT_WALL, source: "default" };
-  if (wanted === null || wanted === void 0) return first;
-  return resolution.walls.find((wall) => wall.id === wanted) ?? resolution.walls.find((wall) => wall.name.toLowerCase() === wanted.toLowerCase()) ?? first;
-};
-
 // src/service/edits/ops-layout.ts
 var SCREEN_PART2 = SCREEN_ID_PATTERN.source.slice(1, -1);
 var ORPHAN_KEY = new RegExp(`^([ar]):(${SCREEN_PART2})(?:@(.+))?$`);
@@ -33702,6 +35913,133 @@ var ORPHAN_KEY = new RegExp(`^([ar]):(${SCREEN_PART2})(?:@(.+))?$`);
 var REPLACE_TOO_MANY_MESSAGE = `That's more than ${FIND_MATCHES_MAX.toLocaleString("en-US")} places. Replace on fewer screens, or ask the agent.`;
 var REPLACE_PLAN_BYTES_MAX = 128 * 1024 * 1024;
 var REPLACE_UNDO_BYTES_MAX = EDITS_FILE_MAX_BYTES / 2;
+
+// src/service/check/loaded-tokens.ts
+import path22 from "node:path";
+var DESIGN_TOKENS = "tokens.css";
+var SYSTEM_TOKENS = `${COPY_DIR}/tokens.css`;
+var SHEETS_MAX = 1e3;
+var isAlwaysOn = (media) => ["", "all", "screen"].includes((media ?? "").trim().toLowerCase());
+var importsOf = (css, folder, root) => {
+  const found = [];
+  const inert = cssInertSpans(css);
+  const pattern = new RegExp(IMPORT_RE.source, IMPORT_RE.flags);
+  let span = 0;
+  let depth = 0;
+  let stray = false;
+  let readTo = 0;
+  let readSpan2 = 0;
+  const readUntil = (end) => {
+    while (readTo < end) {
+      const [from, to] = inert[readSpan2] ?? [css.length, css.length];
+      for (; readTo < Math.min(from, end); readTo += 1) {
+        const char = css.charAt(readTo);
+        if (char === "\\") readTo += 1;
+        else if (char === "{") depth += 1;
+        else if (char === "}") {
+          depth -= 1;
+          if (depth < 0) stray = true;
+        }
+      }
+      if (readTo >= from && readTo < end) {
+        readTo = Math.max(readTo, to);
+        readSpan2 += 1;
+      }
+    }
+  };
+  for (let match = pattern.exec(css); match !== null; match = pattern.exec(css)) {
+    while (span < inert.length && (inert[span]?.[1] ?? 0) <= match.index) span += 1;
+    const around3 = inert[span];
+    if (around3 !== void 0 && around3[0] <= match.index) {
+      pattern.lastIndex = around3[1];
+      continue;
+    }
+    const ref = classifyRef(match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? "", folder, root);
+    readUntil(match.index);
+    if (ref.kind === "local") found.push({ at: match.index, rel: ref.rel, plain: depth === 0 && !stray && (match[6] ?? "").trim() === "" });
+  }
+  readUntil(css.length);
+  const last = inert.at(-1);
+  const openComment = last !== void 0 && last[1] === css.length && css.startsWith("/*", last[0]) && (last[1] - last[0] < 4 || !css.endsWith("*/"));
+  return { found, closed: depth === 0 && !stray && !openComment };
+};
+var folderOf2 = (rel) => {
+  const dir = path22.posix.dirname(rel);
+  return dir === "." ? "" : dir;
+};
+var directSheets = (html, folder, root) => {
+  const tree = scanHtml(html);
+  const attrsOf = (index) => {
+    const attrs = startTagAttributes(html, tree.elements[index]?.startTag[0] ?? 0) ?? [];
+    return (name) => {
+      const attr = attrs.find((one) => one.name === name);
+      return attr === void 0 ? null : attr.value === null ? "" : html.slice(attr.value[0], attr.value[1]);
+    };
+  };
+  const found = [];
+  const styleAt = /* @__PURE__ */ new Map();
+  for (const [index, element] of tree.elements.entries()) {
+    if (element.tag === "style") styleAt.set(element.inner[0], index);
+    if (element.tag !== "link") continue;
+    const valueOf3 = attrsOf(index);
+    const rels = (valueOf3("rel") ?? "").toLowerCase().split(/\s+/);
+    const ref = classifyRef(valueOf3("href") ?? "", folder, root);
+    if (ref.kind !== "local" || !rels.includes("stylesheet")) continue;
+    for (let parent = element.parent; parent !== -1; parent = tree.elements[parent]?.parent ?? -1) if (["template", "noscript"].includes(tree.elements[parent]?.tag ?? "")) return null;
+    if (!isAlwaysOn(valueOf3("media")) || valueOf3("disabled") !== null || rels.includes("alternate")) return null;
+    found.push({ at: element.startTag[0], rel: ref.rel });
+  }
+  for (const [from, to] of cssRegionsOf(html, "html", tree)) {
+    const imports = importsOf(html.slice(from, to), folder, root).found;
+    if (imports.length === 0) continue;
+    if (!isAlwaysOn(attrsOf(styleAt.get(from) ?? -1)("media")) || imports.some((one) => !one.plain)) return null;
+    for (const one of imports) found.push({ at: from + one.at, rel: one.rel });
+  }
+  return found.sort((a, b) => a.at - b.at).map((sheet) => sheet.rel);
+};
+var sheetsInOrder = (direct, texts, root) => {
+  const importsIn = /* @__PURE__ */ new Map();
+  const order = [];
+  let visits = 0;
+  const visit = (rel, stack) => {
+    visits += 1;
+    if (visits > SHEETS_MAX || stack.length > BUNDLE_CSS_DEPTH_MAX) return false;
+    const css = texts.get(rel);
+    if (css === void 0 || stack.includes(rel)) return true;
+    const imports = importsIn.get(rel) ?? importsOf(css, folderOf2(rel), root);
+    importsIn.set(rel, imports);
+    if (stack.length > 0 && !imports.closed || imports.found.some((one) => !one.plain) || !imports.found.every((one) => visit(one.rel, [...stack, rel]))) return false;
+    order.push(rel);
+    return true;
+  };
+  return direct.every((rel) => visit(rel, [])) ? order : null;
+};
+var loadedTokensOf = async (source, entryRel, html, inputs) => {
+  const rels = inputs.map((input) => input.rel).filter((rel) => rel !== entryRel);
+  if (rels.some((rel) => /\.x?html?$/i.test(rel))) return null;
+  const tokenFiles = [SYSTEM_TOKENS, DESIGN_TOKENS].filter((rel) => rels.includes(rel));
+  if (tokenFiles.length === 0) return null;
+  const direct = directSheets(html, folderOf2(entryRel), source.root);
+  if (direct === null) return null;
+  const texts = /* @__PURE__ */ new Map();
+  for (const rel of rels) {
+    if (!/\.(?:css|m?js|svg)$/i.test(rel)) continue;
+    const file = await source.read(rel);
+    if (file === null) return null;
+    texts.set(rel, file.bytes.toString("utf8"));
+  }
+  const order = sheetsInOrder(direct, texts, source.root);
+  if (order === null || !tokenFiles.every((rel) => order.includes(rel))) return null;
+  return {
+    system: texts.get(SYSTEM_TOKENS) ?? null,
+    design: texts.get(DESIGN_TOKENS) ?? null,
+    designLast: order.lastIndexOf(DESIGN_TOKENS) > order.lastIndexOf(SYSTEM_TOKENS),
+    others: [...texts].filter(([rel]) => !tokenFiles.includes(rel)).map(([, text6]) => text6)
+  };
+};
+
+// src/service/edits/ops-use-token.ts
+var TOKEN_TOO_MANY_MESSAGE = `That's more than ${FIND_MATCHES_MAX.toLocaleString("en-US")} places. Ask the agent to make this change.`;
 
 // src/service/edits/ops-walls.ts
 var WALL_NAME_MESSAGE = `A wall name is 1 to ${WALL_NAME_MAX} characters on one line.`;
@@ -33721,7 +36059,7 @@ var EXAMPLE_READ_MAX = SYSTEM_EXAMPLE_MAX * 4;
 import { createHash as createHash15 } from "node:crypto";
 import { constants as fsConstants2 } from "node:fs";
 import { lstat as lstat14, open as open10, readFile as readFile11, realpath as realpath3, rm as rm5 } from "node:fs/promises";
-import path23 from "node:path";
+import path24 from "node:path";
 
 // src/shared/secret-shapes.ts
 var SECRET_SHAPES = Object.freeze([
@@ -33751,25 +36089,7 @@ var findSecretShapes = (text6) => {
 };
 
 // src/service/systems/board-assemble.ts
-import path22 from "node:path";
-
-// src/shared/markdown-link.ts
-var hasControl2 = (url) => {
-  for (const ch of url) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code <= 32 || code >= 127 && code <= 159 || code === 8232 || code === 8233 || code === 133) return true;
-  }
-  return false;
-};
-var SCHEME = /^([a-z][a-z0-9+.-]*):/;
-var markdownLinkUrl = (raw) => {
-  const url = raw.trim();
-  if (url === "" || hasControl2(url) || url.includes("\\")) return null;
-  const scheme = SCHEME.exec(url.toLowerCase())?.[1];
-  if (scheme !== void 0) return scheme === "http" || scheme === "https" || scheme === "mailto" ? url : null;
-  if (url.startsWith("//")) return null;
-  return url;
-};
+import path23 from "node:path";
 
 // src/service/systems/living-safe.ts
 var LIVING_PAGE_SCAN_MAX_BYTES = LIVING_PAGE_MAX_BYTES + 1024 * 1024;
@@ -34120,7 +36440,7 @@ var inline = (text6, profile, depth) => {
   const bracket = nextOf(text6, "]");
   const stopUrl = stopUrlOf(text6);
   const skipWs = skipSpaceTabOf(text6);
-  const quote3 = nextOf(text6, '"');
+  const quote4 = nextOf(text6, '"');
   const newline = nextOf(text6, "\n");
   const doubleStar = nextOf(text6, "**");
   const doubleUnder = nextOf(text6, "__");
@@ -34140,7 +36460,7 @@ var inline = (text6, profile, depth) => {
     if (text6[e] === ")") return { url: text6.slice(u, e), labelEnd: j, end: e + 1 };
     const q4 = skipWs[e] ?? n3;
     if (text6[q4] !== '"') return null;
-    const c = quote3[q4 + 1] ?? -1;
+    const c = quote4[q4 + 1] ?? -1;
     const nl = newline[q4 + 1] ?? -1;
     if (c === -1 || nl !== -1 && nl < c || text6[c + 1] !== ")") return null;
     return { url: text6.slice(u, e), labelEnd: j, end: c + 2 };
@@ -34483,10 +36803,10 @@ var cssValueOf = (section, field2, text6) => {
   return validateTokenValue(section, field2, text6).ok ? text6 : null;
 };
 var isTokenName = (name) => SYSTEM_TOKEN_NAME_PATTERN.test(name);
-var runsOf = (items, layoutOf) => {
+var runsOf = (items, layoutOf2) => {
   const runs = [];
   for (const item of items) {
-    const layout = layoutOf(item);
+    const layout = layoutOf2(item);
     const last = runs.at(-1);
     if (last !== void 0 && last.layout === layout) last.items.push(item);
     else runs.push({ layout, items: [item] });
@@ -34706,10 +37026,10 @@ var curveDrawing = (value, name, still) => {
   const width = 100 + 2 * CURVE_PAD;
   const height = round23(bottom - top + 2 * CURVE_PAD);
   const box3 = `xmlns="http://www.w3.org/2000/svg" viewBox="${-CURVE_PAD} ${round23(top - CURVE_PAD)} ${width} ${height}" width="${width}" height="${height}"`;
-  const path34 = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const path35 = `<path d="${d}" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
   const label = escapeHtml(`Easing curve of ${name}`);
-  if (!still) return `<svg class="dc-curve" ${box3} role="img" aria-label="${label}">${path34}</svg>`;
-  return `<img class="dc-curve dc-icon-current" src="data:image/svg+xml;base64,${Buffer.from(`<svg ${box3}>${path34}</svg>`, "utf8").toString("base64")}" alt="${label}">`;
+  if (!still) return `<svg class="dc-curve" ${box3} role="img" aria-label="${label}">${path35}</svg>`;
+  return `<img class="dc-curve dc-icon-current" src="data:image/svg+xml;base64,${Buffer.from(`<svg ${box3}>${path35}</svg>`, "utf8").toString("base64")}" alt="${label}">`;
 };
 var motionDemo = (name, kind, styled2) => `<div class="dc-motion-demo" tabindex="0" role="img" aria-label="${escapeHtml(`Demo of ${name}`)}"><div${styled2("dc-motion-chip", `${kind === "time" ? "transition-duration" : "transition-timing-function"}: var(${name})`)}></div></div>`;
 var PLAIN_ALIAS = /^var\(\s*(--[A-Za-z0-9_-]{1,60})\s*\)$/i;
@@ -35417,7 +37737,7 @@ var assembleBoardHtml = async (detail, source, scheme, options = {}) => {
   for (const { file, kind } of assets) {
     const bytes = await source.read(file).catch(() => null);
     const tooBigToDraw = kind === "icon" && bytes !== null && bytes.bytes.length > ICON_DRAWN_MAX_BYTES;
-    if (bytes === null || tooBigToDraw || !checkAsset(path22.posix.basename(file), kind, bytes.bytes).ok) unusable.add(file);
+    if (bytes === null || tooBigToDraw || !checkAsset(path23.posix.basename(file), kind, bytes.bytes).ok) unusable.add(file);
     else {
       assetKeys.push(`${file}:${sha256Of4(bytes.bytes)}`);
       if (kind === "icon" && paintsOnlyCurrentColor(bytes.bytes.toString("utf8"))) tinted.add(file);
@@ -35661,7 +37981,7 @@ var readCommitted = async (repoDirectory, rel, repo) => {
   const repoInfo = await lstat14(repoReal).catch(() => null);
   if (repoInfo === null || !repoInfo.isDirectory()) return { kind: "repo-unreadable" };
   const segments = rel.split("/");
-  const lexical = path23.resolve(repoReal, ...segments);
+  const lexical = path24.resolve(repoReal, ...segments);
   let real;
   try {
     real = await resolveInside(repoReal, segments);
@@ -35705,7 +38025,7 @@ var hashCopyFolder = async (copyDir) => {
   const out2 = {};
   let budget = COPY_FILES_MAX + 50;
   const walk2 = async (relDir, depth) => {
-    const absDir = relDir === "" ? copyDir : path24.join(copyDir, ...relDir.split("/"));
+    const absDir = relDir === "" ? copyDir : path25.join(copyDir, ...relDir.split("/"));
     const entries = await readdir13(absDir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (budget <= 0) return;
@@ -35715,7 +38035,7 @@ var hashCopyFolder = async (copyDir) => {
       if (entry.isDirectory()) {
         if (depth < COPY_DEPTH_MAX) await walk2(rel, depth + 1);
       } else if (entry.isFile()) {
-        const bytes = await readFile12(path24.join(absDir, entry.name)).catch(() => null);
+        const bytes = await readFile12(path25.join(absDir, entry.name)).catch(() => null);
         if (bytes !== null) out2[rel] = sha2565(bytes);
       }
     }
@@ -35932,7 +38252,7 @@ var jsonOf = (text6) => {
     return null;
   }
 };
-var listOf4 = (raw, key) => {
+var listOf5 = (raw, key) => {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw) || !Object.hasOwn(raw, key)) return [];
   const list2 = raw[key];
   return Array.isArray(list2) ? list2.filter((entry) => typeof entry === "object" && entry !== null && !Array.isArray(entry)) : [];
@@ -35947,12 +38267,11 @@ var systemFamilies = (copyCss, systemJson) => {
     }
   }
   const raw = jsonOf(systemJson);
-  for (const style of listOf4(raw, "type")) if (typeof style.family === "string") for (const family of familyList(style.family)) families.add(family);
-  for (const font of listOf4(raw, "fonts")) if (typeof font.family === "string") for (const family of familyList(font.family)) families.add(family);
+  for (const style of listOf5(raw, "type")) if (typeof style.family === "string") for (const family of familyList(style.family)) families.add(family);
+  for (const font of listOf5(raw, "fonts")) if (typeof font.family === "string") for (const family of familyList(font.family)) families.add(family);
   return families;
 };
 var COLOUR_LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b|\b(?:rgba?|hsla?)\([0-9a-z.,%\s/+-]{1,60}\)/gi;
-var colourKey = (value) => normaliseValue(value).toLowerCase().replace(/\s+/g, "");
 var colourTokensOf = (copyCss) => {
   const byValue = /* @__PURE__ */ new Map();
   for (const [name, values] of tokenValues(copyCss)) {
@@ -35991,7 +38310,7 @@ var scalesOf = (copyCss, systemJson) => {
       else if (section === "typography" && /size|^--fs-|text-/i.test(name)) add("font-size", value);
     }
   }
-  for (const style of listOf4(jsonOf(systemJson), "type")) if (typeof style.size === "string") add("font-size", style.size);
+  for (const style of listOf5(jsonOf(systemJson), "type")) if (typeof style.size === "string") add("font-size", style.size);
   return scales;
 };
 var literalLengths = (value) => {
@@ -36048,7 +38367,8 @@ var docFindings = (doc, system, known, exempt) => {
       const tokens = known.colours.get(key);
       const shown3 = match[0].trim();
       if (tokens === void 0 || exempt.colours.has(key) || colours2.has(key) || !COLOUR_PARAM.test(shown3)) continue;
-      colours2.set(key, { shown: shown3, tokens: tokens.slice(0, FINDING_TOKENS_MAX) });
+      const fix = colours2.size < SYSTEM_FIT_COLOURS_PER_SCREEN ? doc.fixFor?.(shown3) ?? null : null;
+      colours2.set(key, { shown: shown3, tokens: tokens.slice(0, FINDING_TOKENS_MAX), fix: fix !== null && tokens.includes(fix.fix) ? fix : null });
     }
   }
   const out2 = [];
@@ -36061,7 +38381,7 @@ var docFindings = (doc, system, known, exempt) => {
       severity: "warning",
       ...where,
       message: hardcodedColourSentence(doc.name, colour2.shown, colour2.tokens),
-      params: { system: system.name, name: doc.name, colour: colour2.shown, tokens: colour2.tokens }
+      params: { system: system.name, name: doc.name, colour: colour2.shown, tokens: colour2.tokens, ...colour2.fix }
     });
   }
   for (const kind of ["spacing", "radius", "font-size"]) {
@@ -36199,8 +38519,7 @@ var tokenFindings = (input) => {
   let tokensHaveColors = false;
   for (const definition of customDefinitions(tokensCss, true)) {
     defined.add(definition.name);
-    COLOR_LITERAL.lastIndex = 0;
-    if (COLOR_LITERAL.test(definition.value)) tokensHaveColors = true;
+    if (definition.value.search(COLOR_LITERAL) !== -1) tokensHaveColors = true;
   }
   const redefined = /* @__PURE__ */ new Set();
   const literals = [];
@@ -36211,6 +38530,14 @@ var tokenFindings = (input) => {
     for (const match of bare2.matchAll(COLOR_LITERAL)) literals.push(match[0]);
   }
   return { redefined: [...redefined], literals, tokensHaveColors };
+};
+var ownTokenFix = (html, tokensCss, fixFor) => {
+  const own9 = tokenValues(tokensCss);
+  for (const colour2 of usedColours(html)) {
+    const fix = fixFor(colour2);
+    if (fix !== null && own9.has(fix.fix)) return { colour: colour2, ...fix };
+  }
+  return {};
 };
 var tweakFindings = (input) => {
   const { tweaks, tokensCss } = input;
@@ -36255,7 +38582,7 @@ var designSystemFindings = (input) => {
 };
 var lookupSystem = async (root, id2) => {
   if (!SYSTEM_ID_PATTERN.test(id2) || isReservedSystemId(id2)) return { state: "unknown" };
-  const lexical = path25.join(root, SYSTEMS_DIR, id2);
+  const lexical = path26.join(root, SYSTEMS_DIR, id2);
   try {
     const real = await resolveInside(root, [SYSTEMS_DIR, id2]);
     const info = await lstat16(lexical);
@@ -36283,7 +38610,7 @@ var readDesignSystemInput = async (designDir, root, systemChoice) => {
   let originalCss = null;
   if (copy.kind === "ok") {
     linked = await lookupSystem(root, copy.record.id);
-    copyHashes = await hashCopyFolder(path25.join(designDir, COPY_DIR));
+    copyHashes = await hashCopyFolder(path26.join(designDir, COPY_DIR));
     const current = await readTokensFile(designDir, [COPY_DIR, "tokens.css"]).catch(() => null);
     copyCss = current?.kind === "read" ? current.text : null;
     if (linked.state !== "unknown") {
@@ -36300,7 +38627,7 @@ var systemFitData = (finding) => {
   const name = cleanDetail(params.name, FINDING_NAME_MAX);
   const where = { file: finding.file, screen: finding.screen, viewport: null };
   if (finding.code === "system-font") return { code: "system-font", ...where, params: { system: params.system, name, ...params.font === void 0 ? {} : { font: cleanDetail(params.font, FINDING_NAME_MAX) } } };
-  if (finding.code === "system-colour-token") return { code: "system-colour-token", ...where, params: { system: params.system, name, ...params.colour === void 0 ? {} : { colour: params.colour }, ...params.tokens === void 0 ? {} : { tokens: params.tokens } } };
+  if (finding.code === "system-colour-token") return { code: "system-colour-token", ...where, params: { system: params.system, name, ...params.colour === void 0 ? {} : { colour: params.colour }, ...params.tokens === void 0 ? {} : { tokens: params.tokens }, ...params.fix === void 0 ? {} : { fix: params.fix }, ...params.fixDark === void 0 ? {} : { fixDark: params.fixDark } } };
   return {
     code: "system-off-scale",
     ...where,
@@ -36323,7 +38650,7 @@ var screenSetFindings = (input) => {
       if (!listedFiles.has(file)) out2.push({ code: "screen-unlisted", file, screen: null, viewport: null });
     }
   }
-  const ids = /* @__PURE__ */ new Set([...listed.map((screen) => screen.id), ...input.screenFiles.map((file) => path25.posix.basename(file, ".html"))]);
+  const ids = /* @__PURE__ */ new Set([...listed.map((screen) => screen.id), ...input.screenFiles.map((file) => path26.posix.basename(file, ".html"))]);
   for (const id2 of [...ids].sort()) {
     const match = VIEWPORT_SUFFIX.exec(id2);
     const base2 = match?.[1];
@@ -36333,7 +38660,7 @@ var screenSetFindings = (input) => {
 };
 var isRegularFile = async (file) => (await lstat16(file).catch(() => null))?.isFile() === true;
 var listScreenFiles = async (designDir) => {
-  const dir = path25.join(designDir, "screens");
+  const dir = path26.join(designDir, "screens");
   const info = await lstat16(dir).catch(() => null);
   if (info === null || !info.isDirectory()) return [];
   const entries = await readdir14(dir, { withFileTypes: true }).catch(() => []);
@@ -36347,11 +38674,11 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
   const designFile = await source.read(DESIGN_JSON_FILE).catch(() => null);
   const designText = designFile === null ? null : designFile.bytes.toString("utf8");
   const screenFiles = await listScreenFiles(designDir);
-  const hasEntry = await isRegularFile(path25.join(designDir, ENTRY_FILE));
+  const hasEntry = await isRegularFile(path26.join(designDir, ENTRY_FILE));
   const guessedKind = screenFiles.length > 0 && !hasEntry ? "canvas" : "page";
   const fallbackTime = (/* @__PURE__ */ new Date(0)).toISOString();
   let designFound = false;
-  let parsed = parseDesignJsonText("{}", { kind: guessedKind, fallbackTitle: path25.basename(designDir), fallbackTime });
+  let parsed = parseDesignJsonText("{}", { kind: guessedKind, fallbackTitle: path26.basename(designDir), fallbackTime });
   if (designText === null) {
     findings.push({ code: "design-json-missing", file: DESIGN_JSON_FILE, screen: null, viewport: null });
   } else {
@@ -36364,7 +38691,7 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
     }
     if (raw !== null) {
       const recordKind = typeof raw === "object" && !Array.isArray(raw) ? normalizeKind(raw.kind) : null;
-      parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path25.basename(designDir), fallbackTime });
+      parsed = parseDesignJsonText(designText, { kind: recordKind ?? guessedKind, fallbackTitle: path26.basename(designDir), fallbackTime });
       for (const warning of parsed.warnings) {
         const problem = flowProblemOf(warning.code);
         const rowProblem = rowProblemOf(warning.code);
@@ -36414,6 +38741,21 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
     if (designFound) findings.push(...layoutFindings({ design, file: layoutFile }));
   }
   const layout = layoutOfFile(layoutFile);
+  let drawings = null;
+  if (kind === "canvas") {
+    const where = { file: DRAWINGS_FILE, screen: null, viewport: null };
+    const listing = await readdir14(designDir).catch(() => null);
+    if (caseVerdictOf(listing, DRAWINGS_FILE) === "case") findings.push({ code: "drawings-case", ...where });
+    else {
+      const read2 = await readDrawingsFrom(source);
+      if (read2.state === "unreadable") findings.push({ code: "drawings-invalid", ...where, detail: cleanDetail(read2.problem, CHECK_DETAIL_MAX) });
+      if (read2.state === "ok") {
+        drawings = read2.file;
+        const other = read2.file.pages.flatMap((page) => page.items).filter((item) => !isDrawingType(item.type)).length;
+        if (other > 0) findings.push({ code: "drawings-type", ...where, params: { count: other } });
+      }
+    }
+  }
   if (kind === "page" && !hasEntry) findings.push({ code: "entry-missing", file: ENTRY_FILE, screen: null, viewport: null });
   const onDisk = new Set(screenFiles);
   const entries = kind === "page" ? hasEntry ? [{ rel: ENTRY_FILE, screen: null }] : [] : [
@@ -36423,7 +38765,7 @@ var runStaticChecks = async (designDir, budgetMs, clock = Date.now) => {
   const tokensFile = await source.read("tokens.css").catch(() => null);
   const tokensCss = tokensFile === null ? null : tokensFile.bytes.subarray(0, TOKENS_BYTES).toString("utf8");
   findings.push(...tweakFindings({ tweaks: design.tweaks, tokensCss }));
-  const systemInput = await readDesignSystemInput(designDir, path25.dirname(designDir), designFound ? design.systemChoice : void 0);
+  const systemInput = await readDesignSystemInput(designDir, path26.dirname(designDir), designFound ? design.systemChoice : void 0);
   findings.push(...designSystemFindings(systemInput));
   const systemCss = systemInput.copy.kind === "ok" ? (systemInput.copyCss ?? "").slice(0, TOKENS_BYTES) : null;
   const systemName = systemInput.copy.kind !== "ok" ? void 0 : systemInput.linked.state === "unknown" ? systemInput.copy.record.name : systemInput.linked.name;
@@ -36444,9 +38786,11 @@ ${tokensCss ?? ""}`;
       break;
     }
     const where = { file: entry.rel, screen: entry.screen, viewport: null };
+    let inputs;
     try {
       const bundle = await bundleDocument(source, entry.rel, { mode: "export" });
-      keys.entries[entry.rel] = entryKeyOf2(entry.rel, bundle.inputs);
+      inputs = bundle.inputs;
+      keys.entries[entry.rel] = entryKeyOf2(entry.rel, inputs);
       for (const ref of bundle.missing) findings.push({ code: "ref-missing", ...where, detail: cleanDetail(ref, CHECK_DETAIL_MAX) });
       for (const ref of bundle.blocked) findings.push({ code: "ref-outside", ...where, detail: cleanDetail(ref, CHECK_DETAIL_MAX) });
       for (const url of bundle.external) findings.push({ code: "remote-ref", ...where, detail: cleanDetail(normalizeExternalUrl(url) ?? url, CHECK_DETAIL_MAX) });
@@ -36460,9 +38804,12 @@ ${tokensCss ?? ""}`;
     if (raw === null) continue;
     const text6 = raw.bytes.subarray(0, HYGIENE_BYTES).toString("utf8");
     for (const code of docHygiene(text6)) findings.push({ code, ...where });
+    const whole = definedCss === null || kind === "canvas" && entry.screen === null || raw.bytes.length > SOURCE_TEXT_MAX ? null : raw.bytes.toString("utf8");
+    const loaded = whole === null ? null : await loadedTokensOf(source, entry.rel, whole, inputs).catch(() => null);
+    const fixFor = whole === null || loaded === null ? void 0 : tokenFixer(whole, loaded);
     if (fit !== null) {
-      const title = kind === "page" ? design.title : design.screens.find((screen) => screen.id === entry.screen)?.title ?? path25.posix.basename(entry.rel, ".html");
-      fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text6 });
+      const title = kind === "page" ? design.title : design.screens.find((screen) => screen.id === entry.screen)?.title ?? path26.posix.basename(entry.rel, ".html");
+      fit.add({ file: entry.rel, screen: entry.screen, name: title, html: text6, ...fixFor === void 0 ? {} : { fixFor } });
     }
     if (definedCss !== null) {
       const tokens = tokenFindings({ tokensCss: definedCss, html: text6 });
@@ -36473,480 +38820,18 @@ ${tokensCss ?? ""}`;
       }
       if (tokens.tokensHaveColors && tokens.literals.length >= CHECK_TOKEN_LITERALS_MIN) {
         const named2 = fromSystem?.tokensHaveColors === true ? systemParam : {};
-        findings.push({ code: "token-hardcoded", ...where, params: { count: tokens.literals.length, ...named2 }, detail: cleanDetail(tokens.literals.slice(0, 3).join(", "), CHECK_DETAIL_MAX) });
+        const fix = whole === null || fixFor === void 0 ? {} : ownTokenFix(whole, tokensCss, fixFor);
+        findings.push({ code: "token-hardcoded", ...where, params: { count: tokens.literals.length, ...named2, ...fix }, detail: cleanDetail(tokens.literals.slice(0, 3).join(", "), CHECK_DETAIL_MAX) });
       }
     }
   }
   if (fit !== null) findings.push(...fit.findings().map(systemFitData));
   if (partial) findings.push({ code: "check-partial", file: null, screen: null, viewport: null });
-  return { findings: limited(findings), keys, design, designFound, kind, entries, partial, layout };
+  return { findings: limited(findings), keys, design, designFound, kind, entries, partial, layout, drawings };
 };
 
 // src/service/check/wall-picture.ts
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
-
-// src/service/check/png-stitch.ts
-import { promisify } from "node:util";
-import { deflate, deflateSync, inflateSync } from "node:zlib";
-var deflateAsync = promisify(deflate);
-var SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-var PNG_STITCH_SIDE_MAX = 16384;
-var PNG_STITCH_PIXELS_MAX = 2e7;
-var WALL_PICTURE_SIDE_MAX = 4096;
-var WALL_PICTURE_PIXELS_MAX = 8e6;
-var PngStitchError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "PngStitchError";
-  }
-};
-var CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n3 = 0; n3 < 256; n3 += 1) {
-    let c = n3;
-    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-    table[n3] = c >>> 0;
-  }
-  return table;
-})();
-var crc32 = (bytes) => {
-  let crc = 4294967295;
-  for (const byte2 of bytes) crc = (CRC_TABLE[(crc ^ byte2) & 255] ?? 0) ^ crc >>> 8;
-  return (crc ^ 4294967295) >>> 0;
-};
-var chunk = (type, data) => {
-  const head = Buffer.alloc(8);
-  head.writeUInt32BE(data.length, 0);
-  head.write(type, 4, "latin1");
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
-  return Buffer.concat([head, data, crc]);
-};
-var paeth = (a, b, c) => {
-  const p = a + b - c;
-  const pa = Math.abs(p - a);
-  const pb = Math.abs(p - b);
-  const pc = Math.abs(p - c);
-  return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-};
-var decodePng = (png) => {
-  if (png.length < 33 || !png.subarray(0, 8).equals(SIGNATURE)) throw new PngStitchError("Not a PNG.");
-  let at = 8;
-  let width = 0;
-  let height = 0;
-  let channels2 = 3;
-  const data = [];
-  let sawHeader = false;
-  while (at + 8 <= png.length) {
-    const length = png.readUInt32BE(at);
-    const type = png.toString("latin1", at + 4, at + 8);
-    const start = at + 8;
-    const end = start + length;
-    if (end + 4 > png.length) throw new PngStitchError("A PNG chunk runs past the end of the file.");
-    if (type === "IHDR") {
-      if (length !== 13) throw new PngStitchError("Bad PNG header.");
-      width = png.readUInt32BE(start);
-      height = png.readUInt32BE(start + 4);
-      const depth = png[start + 8];
-      const colour2 = png[start + 9];
-      const interlace = png[start + 12];
-      if (depth !== 8 || colour2 !== 2 && colour2 !== 6 || interlace !== 0) throw new PngStitchError("Only 8-bit RGB or RGBA PNGs without interlacing are read.");
-      if (width < 1 || height < 1 || width > PNG_STITCH_SIDE_MAX || height > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The PNG is too large to read.");
-      channels2 = colour2 === 6 ? 4 : 3;
-      sawHeader = true;
-    } else if (type === "IDAT") {
-      data.push(png.subarray(start, end));
-    } else if (type === "IEND") {
-      break;
-    }
-    at = end + 4;
-  }
-  if (!sawHeader) throw new PngStitchError("Bad PNG header.");
-  const stride = width * channels2;
-  const expected = (stride + 1) * height;
-  if (width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The PNG is too large to read.");
-  let raw;
-  try {
-    raw = inflateSync(Buffer.concat(data), { maxOutputLength: expected + 1 });
-  } catch {
-    throw new PngStitchError("The PNG data could not be read.");
-  }
-  if (raw.length !== expected) throw new PngStitchError("The PNG data has the wrong size.");
-  const rows = [];
-  let previous = Buffer.alloc(stride);
-  for (let y = 0; y < height; y += 1) {
-    const offset = y * (stride + 1);
-    const filter = raw[offset];
-    const line2 = Buffer.from(raw.subarray(offset + 1, offset + 1 + stride));
-    for (let x = 0; x < stride; x += 1) {
-      const left = x >= channels2 ? line2[x - channels2] ?? 0 : 0;
-      const up = previous[x] ?? 0;
-      const upLeft = x >= channels2 ? previous[x - channels2] ?? 0 : 0;
-      const value = line2[x] ?? 0;
-      switch (filter) {
-        case 0:
-          break;
-        case 1:
-          line2[x] = value + left & 255;
-          break;
-        case 2:
-          line2[x] = value + up & 255;
-          break;
-        case 3:
-          line2[x] = value + (left + up >> 1) & 255;
-          break;
-        case 4:
-          line2[x] = value + paeth(left, up, upLeft) & 255;
-          break;
-        default:
-          throw new PngStitchError("Unknown PNG row filter.");
-      }
-    }
-    rows.push(line2);
-    previous = line2;
-  }
-  return { width, height, channels: channels2, rows };
-};
-var encodePng = (image) => {
-  const stride = image.width * image.channels;
-  const raw = Buffer.alloc((stride + 1) * image.height);
-  let previous = Buffer.alloc(stride);
-  image.rows.forEach((row, y) => {
-    const offset = y * (stride + 1);
-    raw[offset] = 2;
-    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = (row[x] ?? 0) - (previous[x] ?? 0) & 255;
-    previous = row;
-  });
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(image.width, 0);
-  header.writeUInt32BE(image.height, 4);
-  header[8] = 8;
-  header[9] = image.channels === 4 ? 6 : 2;
-  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", Buffer.alloc(0))]);
-};
-var stitchPngs = (strips, options = {}) => {
-  if (strips.length === 0) throw new PngStitchError("No strips to stitch.");
-  const decoded2 = strips.map((strip, index) => {
-    const picture = decodePng(strip);
-    const skip3 = Math.min(picture.height, Math.max(0, Math.floor(options.skipTop?.[index] ?? 0)));
-    return skip3 === 0 ? picture : { ...picture, height: picture.height - skip3, rows: picture.rows.slice(skip3) };
-  });
-  const first = decoded2[0];
-  if (first === void 0) throw new PngStitchError("No strips to stitch.");
-  const { width, channels: channels2 } = first;
-  const height = decoded2.reduce((sum, strip) => sum + strip.height, 0);
-  if (height < 1) throw new PngStitchError("No rows to stitch.");
-  if (height > PNG_STITCH_SIDE_MAX || width * height > PNG_STITCH_PIXELS_MAX) throw new PngStitchError("The stitched picture would be too large.");
-  const rows = [];
-  for (const strip of decoded2) {
-    for (const row of strip.rows) {
-      const out2 = Buffer.alloc(width * channels2, 255);
-      const shared = Math.min(width, strip.width);
-      for (let x = 0; x < shared; x += 1) {
-        for (let c = 0; c < 3; c += 1) out2[x * channels2 + c] = row[x * strip.channels + c] ?? 255;
-        if (channels2 === 4) out2[x * 4 + 3] = strip.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
-      }
-      rows.push(out2);
-    }
-  }
-  return encodePng({ width, height, channels: channels2, rows });
-};
-var SIDE_BY_SIDE_GAP = 16;
-var GAP_GREY = 208;
-var stitchSideBySide = (pictures, options = {}) => {
-  if (pictures.length === 0) throw new PngStitchError("No pictures to stitch.");
-  const gap = Math.max(0, Math.floor(options.gap ?? SIDE_BY_SIDE_GAP));
-  const decoded2 = pictures.map(decodePng);
-  const width = decoded2.reduce((sum, picture) => sum + picture.width, 0) + gap * (decoded2.length - 1);
-  if (width > PNG_STITCH_SIDE_MAX) throw new PngStitchError("The stitched picture would be too large.");
-  const band = options.captions === void 0 ? 0 : CAPTION_BAND;
-  const fits2 = Math.min(PNG_STITCH_SIDE_MAX, Math.floor(PNG_STITCH_PIXELS_MAX / width), Math.floor(options.maxHeight ?? PNG_STITCH_SIDE_MAX)) - band;
-  const height = Math.min(fits2, Math.max(...decoded2.map((picture) => picture.height)));
-  if (height < 1) throw new PngStitchError("The stitched picture would be too large.");
-  const rows = [];
-  if (options.captions !== void 0) {
-    const captions = options.captions;
-    const bandRows = Array.from({ length: band }, () => Buffer.alloc(width * 4, 255));
-    let left = 0;
-    decoded2.forEach((picture, index) => {
-      drawCaption(bandRows, left, picture.width, captions[index] ?? "");
-      left += picture.width + gap;
-    });
-    rows.push(...bandRows);
-  }
-  for (let y = 0; y < height; y += 1) {
-    const out2 = Buffer.alloc(width * 4, 255);
-    let left = 0;
-    decoded2.forEach((picture, index) => {
-      const row = y < picture.height ? picture.rows[y] : void 0;
-      if (row !== void 0) {
-        for (let x = 0; x < picture.width; x += 1) {
-          const at = (left + x) * 4;
-          for (let c = 0; c < 3; c += 1) out2[at + c] = row[x * picture.channels + c] ?? 255;
-          out2[at + 3] = picture.channels === 4 ? row[x * 4 + 3] ?? 255 : 255;
-        }
-      }
-      left += picture.width;
-      if (index < decoded2.length - 1) {
-        for (let x = 0; x < gap; x += 1) {
-          const at = (left + x) * 4;
-          out2[at] = GAP_GREY;
-          out2[at + 1] = GAP_GREY;
-          out2[at + 2] = GAP_GREY;
-        }
-        left += gap;
-      }
-    });
-    rows.push(out2);
-  }
-  return encodePng({ width, height: height + band, channels: 4, rows });
-};
-var CAPTION_BAND = 22;
-var CAPTION_INK = 48;
-var CAPTION_GROUND = 232;
-var GLYPHS2 = {
-  A: [14, 17, 17, 31, 17, 17, 17],
-  B: [30, 17, 17, 30, 17, 17, 30],
-  C: [14, 17, 16, 16, 16, 17, 14],
-  D: [30, 17, 17, 17, 17, 17, 30],
-  E: [31, 16, 16, 30, 16, 16, 31],
-  F: [31, 16, 16, 30, 16, 16, 16],
-  G: [14, 17, 16, 23, 17, 17, 15],
-  H: [17, 17, 17, 31, 17, 17, 17],
-  I: [14, 4, 4, 4, 4, 4, 14],
-  J: [7, 2, 2, 2, 2, 18, 12],
-  K: [17, 18, 20, 24, 20, 18, 17],
-  L: [16, 16, 16, 16, 16, 16, 31],
-  M: [17, 27, 21, 21, 17, 17, 17],
-  N: [17, 17, 25, 21, 19, 17, 17],
-  O: [14, 17, 17, 17, 17, 17, 14],
-  P: [30, 17, 17, 30, 16, 16, 16],
-  Q: [14, 17, 17, 17, 21, 18, 13],
-  R: [30, 17, 17, 30, 20, 18, 17],
-  S: [15, 16, 16, 14, 1, 1, 30],
-  T: [31, 4, 4, 4, 4, 4, 4],
-  U: [17, 17, 17, 17, 17, 17, 14],
-  V: [17, 17, 17, 17, 17, 10, 4],
-  W: [17, 17, 17, 21, 21, 21, 10],
-  X: [17, 17, 10, 4, 10, 17, 17],
-  Y: [17, 17, 10, 4, 4, 4, 4],
-  Z: [31, 1, 2, 4, 8, 16, 31],
-  "0": [14, 17, 19, 21, 25, 17, 14],
-  "1": [4, 12, 4, 4, 4, 4, 14],
-  "2": [14, 17, 1, 2, 4, 8, 31],
-  "3": [31, 2, 4, 2, 1, 17, 14],
-  "4": [2, 6, 10, 18, 31, 2, 2],
-  "5": [31, 16, 30, 1, 1, 17, 14],
-  "6": [6, 8, 16, 30, 17, 17, 14],
-  "7": [31, 1, 2, 4, 8, 8, 8],
-  "8": [14, 17, 17, 14, 17, 17, 14],
-  "9": [14, 17, 17, 15, 1, 2, 12],
-  " ": [0, 0, 0, 0, 0, 0, 0],
-  "/": [1, 2, 2, 4, 8, 8, 16],
-  "-": [0, 0, 0, 31, 0, 0, 0],
-  ".": [0, 0, 0, 0, 0, 12, 12],
-  ":": [0, 12, 12, 0, 12, 12, 0],
-  "(": [2, 4, 8, 8, 8, 4, 2],
-  ")": [8, 4, 2, 2, 2, 4, 8],
-  ",": [0, 0, 0, 0, 12, 4, 8],
-  // Added for the wall picture's labels and headers (flow-rows-technical §6.1).
-  "\xB7": [0, 0, 0, 12, 12, 0, 0],
-  "&": [12, 18, 20, 8, 21, 18, 13],
-  "+": [0, 4, 4, 31, 4, 4, 0],
-  "?": [14, 17, 1, 2, 4, 0, 4],
-  "!": [4, 4, 4, 4, 4, 0, 4],
-  "'": [4, 4, 4, 0, 0, 0, 0],
-  "#": [10, 10, 31, 10, 31, 10, 10],
-  "%": [24, 25, 2, 4, 8, 19, 3]
-};
-var drawCaption = (band, left, width, text6) => {
-  for (const row of band) row.fill(CAPTION_GROUND, left * 4, (left + width) * 4);
-  for (const row of band) for (let x = left; x < left + width; x += 1) row[x * 4 + 3] = 255;
-  const letters = [...text6.toUpperCase()].map((char) => GLYPHS2[char] ?? GLYPHS2[" "] ?? []);
-  const room2 = width - 8;
-  const scale = letters.length * 12 <= room2 ? 2 : 1;
-  const top = Math.floor((CAPTION_BAND - 7 * scale) / 2);
-  letters.slice(0, Math.max(0, Math.floor(room2 / (6 * scale)))).forEach((glyph, index) => {
-    glyph.forEach((bits, gy) => {
-      for (let gx = 0; gx < 5; gx += 1) {
-        if ((bits & 16 >> gx) === 0) continue;
-        for (let dy = 0; dy < scale; dy += 1) {
-          for (let dx = 0; dx < scale; dx += 1) {
-            const row = band[top + gy * scale + dy];
-            const x = left + 4 + index * 6 * scale + gx * scale + dx;
-            if (row === void 0 || x >= left + width) continue;
-            row[x * 4] = CAPTION_INK;
-            row[x * 4 + 1] = CAPTION_INK;
-            row[x * 4 + 2] = CAPTION_INK;
-          }
-        }
-      }
-    });
-  });
-};
-var pictureSize = (bytes) => {
-  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(SIGNATURE) && bytes.toString("latin1", 12, 16) === "IHDR") {
-    const width = bytes.readUInt32BE(16);
-    const height = bytes.readUInt32BE(20);
-    return width > 0 && height > 0 ? { type: "png", width, height } : null;
-  }
-  if (bytes.length < 4 || bytes[0] !== 255 || bytes[1] !== 216) return null;
-  let at = 2;
-  while (at + 4 <= bytes.length) {
-    if (bytes[at] !== 255) return null;
-    const marker = bytes[at + 1] ?? 0;
-    if (marker === 255) {
-      at += 1;
-      continue;
-    }
-    if (marker === 217 || marker === 218) return null;
-    const length = bytes.readUInt16BE(at + 2);
-    if (length < 2) return null;
-    const startOfFrame = marker >= 192 && marker <= 207 && marker !== 196 && marker !== 200 && marker !== 204;
-    if (startOfFrame) {
-      if (at + 9 > bytes.length) return null;
-      const height = bytes.readUInt16BE(at + 5);
-      const width = bytes.readUInt16BE(at + 7);
-      return width > 0 && height > 0 ? { type: "jpeg", width, height } : null;
-    }
-    at += 2 + length;
-  }
-  return null;
-};
-var setPixel = (canvas, x, y, grey) => {
-  if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
-  const row = canvas.rows[y];
-  if (row === void 0) return;
-  const at = x * 3;
-  row[at] = grey;
-  row[at + 1] = grey;
-  row[at + 2] = grey;
-};
-var createCanvas = (width, height, ground) => {
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw new PngStitchError("The wall picture needs a whole, positive size.");
-  if (width > WALL_PICTURE_SIDE_MAX || height > WALL_PICTURE_SIDE_MAX || width * height > WALL_PICTURE_PIXELS_MAX) throw new PngStitchError("The wall picture would be too large.");
-  return { width, height, rows: Array.from({ length: height }, () => Buffer.alloc(width * 3, ground)) };
-};
-var fillBox = (canvas, box3, grey) => {
-  const x0 = Math.max(0, Math.floor(box3.x));
-  const y0 = Math.max(0, Math.floor(box3.y));
-  const x1 = Math.min(canvas.width, Math.floor(box3.x + box3.width));
-  const y1 = Math.min(canvas.height, Math.floor(box3.y + box3.height));
-  for (let y = y0; y < y1; y += 1) canvas.rows[y]?.fill(grey, x0 * 3, x1 * 3);
-};
-var strokeBox = (canvas, box3, grey) => {
-  const x = Math.floor(box3.x);
-  const y = Math.floor(box3.y);
-  const w = Math.floor(box3.width);
-  const h = Math.floor(box3.height);
-  for (let i = 0; i < w; i += 1) {
-    setPixel(canvas, x + i, y, grey);
-    setPixel(canvas, x + i, y + h - 1, grey);
-  }
-  for (let j = 0; j < h; j += 1) {
-    setPixel(canvas, x, y + j, grey);
-    setPixel(canvas, x + w - 1, y + j, grey);
-  }
-};
-var drawScaled = (canvas, decoded2, box3) => {
-  const bw = Math.max(1, Math.floor(box3.width));
-  const bh = Math.max(1, Math.floor(box3.height));
-  const bx = Math.floor(box3.x);
-  const by = Math.floor(box3.y);
-  const { width: sw, height: sh, channels: channels2 } = decoded2;
-  for (let dy = 0; dy < bh; dy += 1) {
-    const sy0 = Math.floor(dy * sh / bh);
-    const sy1 = Math.max(sy0 + 1, Math.floor((dy + 1) * sh / bh));
-    for (let dx = 0; dx < bw; dx += 1) {
-      const sx0 = Math.floor(dx * sw / bw);
-      const sx1 = Math.max(sx0 + 1, Math.floor((dx + 1) * sw / bw));
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let n3 = 0;
-      for (let sy = sy0; sy < sy1 && sy < sh; sy += 1) {
-        const row = decoded2.rows[sy];
-        if (row === void 0) continue;
-        for (let sx = sx0; sx < sx1 && sx < sw; sx += 1) {
-          const at = sx * channels2;
-          const alpha = channels2 === 4 ? (row[at + 3] ?? 255) / 255 : 1;
-          r += (row[at] ?? 0) * alpha + 255 * (1 - alpha);
-          g += (row[at + 1] ?? 0) * alpha + 255 * (1 - alpha);
-          b += (row[at + 2] ?? 0) * alpha + 255 * (1 - alpha);
-          n3 += 1;
-        }
-      }
-      if (n3 === 0) continue;
-      const px5 = bx + dx;
-      const py = by + dy;
-      if (px5 < 0 || py < 0 || px5 >= canvas.width || py >= canvas.height) continue;
-      const out2 = canvas.rows[py];
-      if (out2 === void 0) continue;
-      const o = px5 * 3;
-      out2[o] = Math.round(r / n3);
-      out2[o + 1] = Math.round(g / n3);
-      out2[o + 2] = Math.round(b / n3);
-    }
-  }
-};
-var hasInk = (text6) => [...text6.toUpperCase()].some((char) => char !== " " && GLYPHS2[char] !== void 0);
-var drawText = (canvas, x, y, width, text6, prefer) => {
-  const letters = [...text6.toUpperCase()].map((char) => GLYPHS2[char] ?? GLYPHS2[" "] ?? []);
-  const scale = prefer === 2 && letters.length * 12 <= width ? 2 : 1;
-  const top = y + Math.floor((CAPTION_BAND - 7 * scale) / 2);
-  let cut2 = false;
-  letters.forEach((glyph, index) => {
-    const gx = x + index * 6 * scale;
-    if (gx + 5 * scale > x + width) {
-      cut2 = true;
-      return;
-    }
-    glyph.forEach((bits, gy) => {
-      for (let cx = 0; cx < 5; cx += 1) {
-        if ((bits & 16 >> cx) === 0) continue;
-        for (let dy = 0; dy < scale; dy += 1) {
-          for (let dx = 0; dx < scale; dx += 1) setPixel(canvas, gx + cx * scale + dx, top + gy * scale + dy, CAPTION_INK);
-        }
-      }
-    });
-  });
-  return { cut: cut2 };
-};
-var CHEVRON_INK = 128;
-var plotLine = (canvas, x0, y0, x1, y1, grey, thick) => {
-  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-  for (let i = 0; i <= steps; i += 1) {
-    const x = Math.round(x0 + (x1 - x0) * i / steps);
-    const y = Math.round(y0 + (y1 - y0) * i / steps);
-    for (let dy = 0; dy < thick; dy += 1) for (let dx = 0; dx < thick; dx += 1) setPixel(canvas, x + dx, y + dy, grey);
-  }
-};
-var drawChevron = (canvas, cx, cy, size2) => {
-  const half = Math.max(2, Math.floor(size2 / 2));
-  const arm = Math.max(1, Math.floor(half / 2));
-  plotLine(canvas, cx - arm, cy - half, cx + arm, cy, CHEVRON_INK, 2);
-  plotLine(canvas, cx + arm, cy, cx - arm, cy + half, CHEVRON_INK, 2);
-};
-var encodeCanvasAsync = async (canvas) => {
-  const stride = canvas.width * 3;
-  const raw = Buffer.alloc((stride + 1) * canvas.height);
-  let previous = Buffer.alloc(stride);
-  canvas.rows.forEach((row, y) => {
-    const offset = y * (stride + 1);
-    raw[offset] = 2;
-    for (let x = 0; x < stride; x += 1) raw[offset + 1 + x] = (row[x] ?? 0) - (previous[x] ?? 0) & 255;
-    previous = row;
-  });
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(canvas.width, 0);
-  header.writeUInt32BE(canvas.height, 4);
-  header[8] = 8;
-  header[9] = 2;
-  const compressed = await deflateAsync(raw, { level: 6 });
-  return Buffer.concat([SIGNATURE, chunk("IHDR", header), chunk("IDAT", compressed), chunk("IEND", Buffer.alloc(0))]);
-};
-
-// src/service/check/wall-picture.ts
 var WALL_PICTURE_FILE = "wall.png";
 var wallPictureFileOf = (wallId) => `wall-${wallId}.png`;
 var WALL_PICTURE_SCALE_MAX = 0.3;
@@ -37079,7 +38964,7 @@ var planArrangedWallPicture = (input) => {
         cards.push({ kind: "note", box: to(note.box), prefix: "LINK \xB7 ", name: note.target, suffix: "", fallback: "CARD" });
         continue;
       }
-      underlay.push({ kind: "note", box: to(note.box), prefix: "", name: firstLine2(note.text), suffix: "", fallback: note.kind.toUpperCase() });
+      (note.kind === "section" ? underlay : cards).push({ kind: "note", box: to(note.box), prefix: "", name: firstLine2(note.text), suffix: "", fallback: note.kind.toUpperCase() });
     }
     for (const head of placed.heads) overlay.push({ kind: "head", box: { ...to(head.box), height: BAND }, prefix: "", name: head.name, suffix: ` \xB7 ${head.detail.toUpperCase()}`, fallback: head.rowId });
     for (const board of placed.placement.boards) {
@@ -37091,7 +38976,7 @@ var planArrangedWallPicture = (input) => {
     return {
       width: 2 * MARGIN + Math.max(1, Math.round(bounds.width * scale)),
       height: 2 * MARGIN + BAND + Math.max(1, Math.round(bounds.height * scale)),
-      items: [...underlay, ...boards, ...cards, ...overlay]
+      items: [...underlay, ...boards, ...cards, ...overlay, ...placed.drawings === null ? [] : [{ kind: "drawings", box: to(placed.drawings.bounds) }]]
     };
   };
   return fitPicture(at);
@@ -37133,6 +39018,13 @@ var composeWallPicture = async (plan, deps) => {
       drawText(canvas, item.box.x + 4, item.box.y + 4, Math.max(1, item.box.width - 8), captionText(item), item.box.height >= 2 * BAND ? 2 : 1);
     } else if (item.kind === "chevron") {
       drawChevron(canvas, item.x, item.y, CHEVRON_SIZE);
+    } else if (item.kind === "drawings") {
+      if (deps.drawings === void 0 || deps.drawings === null) continue;
+      try {
+        drawOver(canvas, decodePng(deps.drawings), item.box);
+      } catch (error) {
+        if (!(error instanceof PngStitchError)) throw error;
+      }
     } else {
       if (clock() > deadlineAt || signal?.aborted === true) return { error: "time" };
       const box3 = item.box;
@@ -37159,224 +39051,6 @@ var composeWallPicture = async (plan, deps) => {
     }
   }
   return encodeCanvasAsync(canvas);
-};
-
-// src/shared/wall-spacing.ts
-var unionBoxes = (boxes) => {
-  if (boxes.length === 0) return null;
-  let left = Infinity;
-  let top = Infinity;
-  let right = -Infinity;
-  let bottom = -Infinity;
-  for (const box3 of boxes) {
-    left = Math.min(left, box3.x);
-    top = Math.min(top, box3.y);
-    right = Math.max(right, box3.x + box3.width);
-    bottom = Math.max(bottom, box3.y + box3.height);
-  }
-  return { x: left, y: top, width: right - left, height: bottom - top };
-};
-var artboardBox = (artboard) => ({
-  x: artboard.label.x,
-  y: artboard.label.y,
-  width: artboard.frame.width,
-  height: artboard.label.height + artboard.frame.height
-});
-var layoutWall = (rows, viewports, options = {}) => {
-  const gap = options.gap ?? WALL_GAP;
-  const labelHeight = options.labelHeight ?? ARTBOARD_LABEL_HEIGHT;
-  const columns = options.directionColumns === void 0 || !Number.isFinite(options.directionColumns) ? Infinity : Math.max(1, Math.floor(options.directionColumns));
-  const columnX = [];
-  let x = 0;
-  for (const viewport of viewports) {
-    columnX.push(x);
-    x += viewport.width + gap;
-  }
-  const artboards = [];
-  let y = 0;
-  let row = 0;
-  const placeGrid = (cells, viewport, perLine) => {
-    const lineHeight = labelHeight + viewport.height;
-    cells.forEach((cell, index) => {
-      const line2 = Math.floor(index / perLine);
-      const col = index % perLine;
-      const left = col * (viewport.width + gap);
-      const top = y + line2 * (lineHeight + gap);
-      artboards.push({
-        id: artboardIdOf(cell.id, viewport.id),
-        screen: cell.id,
-        screenTitle: cell.title,
-        viewport,
-        row,
-        col,
-        line: line2,
-        label: { x: left, y: top, width: viewport.width, height: labelHeight },
-        frame: { x: left, y: top + labelHeight, width: viewport.width, height: viewport.height }
-      });
-    });
-    const lines = Math.floor((cells.length - 1) / perLine) + 1;
-    return lines * (lineHeight + gap);
-  };
-  for (const entry of rows) {
-    if ("group" in entry) {
-      y += placeGrid([entry.group.of, ...entry.group.members], entry.viewport, columns);
-      row += 1;
-      continue;
-    }
-    if ("rowGroup" in entry) {
-      const own9 = entry.rowGroup.columns;
-      const perLine = Math.min(own9 === void 0 || !Number.isFinite(own9) ? Infinity : Math.max(1, Math.floor(own9)), columns);
-      y += placeGrid(entry.rowGroup.members, entry.viewport, perLine);
-      row += 1;
-      continue;
-    }
-    if ("flow" in entry) {
-      const { viewport } = entry;
-      entry.flow.steps.forEach((cell, index) => {
-        const left = index * (viewport.width + gap);
-        artboards.push({
-          id: artboardIdOf(cell.id, viewport.id),
-          screen: cell.id,
-          screenTitle: cell.title,
-          viewport,
-          row,
-          col: index,
-          line: 0,
-          label: { x: left, y, width: viewport.width, height: labelHeight },
-          frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height }
-        });
-      });
-      y += labelHeight + viewport.height + gap;
-      row += 1;
-      continue;
-    }
-    const screen = entry;
-    const shown3 = new Set(screen.viewports ?? viewports.map((viewport) => viewport.id));
-    const cells = viewports.map((viewport, col) => ({ viewport, col })).filter(({ viewport }) => shown3.has(viewport.id));
-    if (cells.length === 0) continue;
-    const rowHeight = Math.max(...cells.map(({ viewport }) => viewport.height));
-    for (const { viewport, col } of cells) {
-      const left = columnX[col] ?? 0;
-      artboards.push({
-        id: artboardIdOf(screen.id, viewport.id),
-        screen: screen.id,
-        screenTitle: screen.title,
-        viewport,
-        row,
-        col,
-        line: 0,
-        label: { x: left, y, width: viewport.width, height: labelHeight },
-        frame: { x: left, y: y + labelHeight, width: viewport.width, height: viewport.height }
-      });
-    }
-    y += labelHeight + rowHeight + gap;
-    row += 1;
-  }
-  const ghost = options.ghost === void 0 ? void 0 : {
-    kind: "ghost",
-    row,
-    box: { x: 0, y, width: options.ghost.width, height: options.ghost.height }
-  };
-  const boxes = artboards.map(artboardBox);
-  if (ghost !== void 0) boxes.push(ghost.box);
-  const bounds = unionBoxes(boxes);
-  return ghost === void 0 ? { artboards, bounds } : { artboards, ghost, bounds };
-};
-var wallScreen = (screen) => ({ id: screen.id, title: screen.title, ...screen.viewports ? { viewports: screen.viewports } : {} });
-var wallRows = (screens, plan) => wallRowPlans(screens, plan).map((entry) => {
-  if (entry.kind === "screen") return wallScreen(entry.screen);
-  if (entry.kind === "directions") return { group: { of: wallScreen(entry.row.root), members: entry.row.members.map(wallScreen) }, viewport: entry.row.viewport };
-  if (entry.kind === "row") {
-    const { columns } = entry.row;
-    return { rowGroup: { members: entry.row.members.map(wallScreen), ...columns === void 0 ? {} : { columns } }, viewport: entry.row.viewport };
-  }
-  return { flow: { steps: entry.row.steps.map(wallScreen) }, viewport: entry.row.viewport };
-});
-var DIRECTION_HEAD_ROOM = 360;
-var DIRECTION_LINE_ROOM = 160;
-var PAUSED_LINE_ROOM = 140;
-var HEAD_PX = 70;
-var FIT_WIDTH = 1200;
-var headRoomFor = (input) => {
-  if (!input.hasLongRows || !Number.isFinite(input.wallWidth) || input.wallWidth <= 0) return DIRECTION_HEAD_ROOM;
-  return Math.max(DIRECTION_HEAD_ROOM, Math.ceil(HEAD_PX * input.wallWidth / FIT_WIDTH));
-};
-var shiftBox = (box3, dy) => ({ ...box3, y: box3.y + dy });
-var spaceGroupRows = (layout, plan, headRoom = DIRECTION_HEAD_ROOM, lineRoom = DIRECTION_LINE_ROOM, pausedRoom = 0) => {
-  const { directions, flows, rowGroups } = plan;
-  if (directions.rows.size === 0 && flows.rows.size === 0 && rowGroups.rows.size === 0) return { layout, heads: /* @__PURE__ */ new Map() };
-  const isGrouped = (cell) => cell.screen !== null && (directions.rows.has(cell.screen) || directions.memberOf.has(cell.screen) || flows.stepOf.has(cell.screen) || rowGroups.memberOf.has(cell.screen));
-  const roomOf = (rowId) => headRoom + (rowId !== void 0 && directions.rows.has(rowId) && (flows.paused.has(rowId) || rowGroups.paused.has(rowId)) ? pausedRoom : 0);
-  const rows = /* @__PURE__ */ new Map();
-  for (const cell of layout.artboards) {
-    if (!isGrouped(cell) || cell.screen === null) continue;
-    const rowId = directions.memberOf.get(cell.screen) ?? flows.stepOf.get(cell.screen) ?? rowGroups.memberOf.get(cell.screen) ?? cell.screen;
-    const known = rows.get(cell.row);
-    rows.set(cell.row, { lines: Math.max(known?.lines ?? 1, (cell.line ?? 0) + 1), room: roomOf(rowId) });
-  }
-  const before = (row) => {
-    let total = 0;
-    for (const [groupRow, entry] of rows) if (groupRow < row) total += entry.room + (entry.lines - 1) * lineRoom;
-    return total;
-  };
-  const heads = /* @__PURE__ */ new Map();
-  const artboards = layout.artboards.map((cell) => {
-    const own9 = rows.get(cell.row);
-    const dy = isGrouped(cell) && own9 !== void 0 ? before(cell.row) + own9.room + (cell.line ?? 0) * lineRoom : before(cell.row);
-    if (dy === 0) return cell;
-    return { ...cell, label: shiftBox(cell.label, dy), frame: shiftBox(cell.frame, dy) };
-  });
-  for (const cell of artboards) {
-    if (cell.screen === null || !(directions.rows.has(cell.screen) || flows.rows.has(cell.screen) || rowGroups.rows.has(cell.screen))) continue;
-    const room2 = rows.get(cell.row)?.room ?? headRoom;
-    heads.set(cell.screen, { x: cell.label.x, y: cell.label.y - room2, width: cell.label.width, height: room2 });
-  }
-  const ghost = layout.ghost === void 0 ? void 0 : { ...layout.ghost, box: shiftBox(layout.ghost.box, before(layout.ghost.row)) };
-  const boxes = [...artboards.map(artboardBox), ...heads.values(), ...ghost ? [ghost.box] : []];
-  const bounds = unionBoxes(boxes);
-  return { layout: { artboards, ...ghost ? { ghost } : {}, bounds }, heads };
-};
-
-// src/service/wall-geometry.ts
-var plural3 = (count2, one, many) => `${count2} ${count2 === 1 ? one : many}`;
-var headsOf = (plan, boxes) => {
-  const heads = [];
-  for (const [rowId, box3] of boxes) {
-    const flow = plan.flows.rows.get(rowId);
-    if (flow !== void 0) {
-      heads.push({ rowId, box: box3, name: flow.name, detail: plural3(flow.steps.length, "step", "steps") });
-      continue;
-    }
-    const group = plan.rowGroups.rows.get(rowId);
-    if (group !== void 0) {
-      heads.push({ rowId, box: box3, name: group.name, detail: plural3(group.members.length, "screen", "screens") });
-      continue;
-    }
-    const direction = plan.directions.rows.get(rowId);
-    if (direction !== void 0) heads.push({ rowId, box: box3, name: direction.root.title, detail: plural3(direction.members.length, "direction", "directions") });
-  }
-  return heads;
-};
-var placeWall = (design, layout, wanted, choices = NO_CHOICES) => {
-  const resolution = resolveWalls(design, layout);
-  const wall = findWall(resolution, wanted);
-  const first = resolution.home;
-  const screens = design.screens.filter((screen) => resolution.wallOf.get(screen.id) === wall.id && !resolution.hidden.has(screen.id));
-  const plan = planWall(screens, design.viewports, choices);
-  const placed = layoutWall(wallRows(screens, plan), design.viewports);
-  const headRoom = headRoomFor({ wallWidth: placed.bounds?.width ?? 0, hasLongRows: plan.flows.rows.size > 0 || plan.rowGroups.rows.size > 0 });
-  const spaced = spaceGroupRows(placed, plan, headRoom, DIRECTION_LINE_ROOM, PAUSED_LINE_ROOM);
-  const known = new Set(resolution.walls.map((one) => one.id));
-  const notes = (design.notes ?? []).filter((note) => (note.wall !== void 0 && known.has(note.wall) ? note.wall : first) === wall.id);
-  const placement = placeBoards({
-    wall: wall.id,
-    cells: spaced.layout.artboards.flatMap((cell) => cell.screen === null ? [] : [{ screen: cell.screen, viewport: cell.viewport.id, box: artboardBox(cell) }]),
-    heads: spaced.heads,
-    plan,
-    layout,
-    notes
-  });
-  return { wall, resolution, screens, plan, placement, heads: headsOf(plan, placement.heads), arranged: placement.arrangedAny || placement.notes.length > 0 };
 };
 
 // src/service/check/engine.ts
@@ -37430,7 +39104,7 @@ var openCheckRun = async (dir, input) => {
   await ensureChamberDir(dir, input.owner);
   const parent = thumbWorkParent(input.platform, dir, input.tmpdir ?? os5.tmpdir());
   if (parent !== (input.tmpdir ?? os5.tmpdir())) await removeStaleWorkDirs(parent, WORK_PREFIX);
-  const workDir = await mkdtemp2(path26.join(parent, WORK_PREFIX));
+  const workDir = await mkdtemp2(path27.join(parent, WORK_PREFIX));
   const runId = newRunId(input.now());
   const stems = [];
   const written = [];
@@ -37462,8 +39136,8 @@ var openCheckRun = async (dir, input) => {
       throw new CheckInterrupted();
     },
     finish: async (keptRels, nowMs) => {
-      const pngs = keptRels.map((rel) => path26.join(dir, ...rel.split("/")));
-      for (const orphan of written.filter((file) => !pngs.includes(file))) await removeRunFile(dir, runId, path26.basename(orphan));
+      const pngs = keptRels.map((rel) => path27.join(dir, ...rel.split("/")));
+      for (const orphan of written.filter((file) => !pngs.includes(file))) await removeRunFile(dir, runId, path27.basename(orphan));
       if (pngs.length === 0) await removeRunDir(dir, runId);
       await cleanupRuns(dir, pngs.length > 0 ? /* @__PURE__ */ new Set([runId]) : /* @__PURE__ */ new Set(), nowMs);
     },
@@ -37526,6 +39200,7 @@ var runCheck = async (input) => {
   const source = createLiveFileSource(designDir);
   let cached = null;
   const browserPath = input.browserPath;
+  const openBrowser = (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path27.join }), launchOpenOptions(launch, BROWSER_START_MS));
   const loadDocument = async (file) => {
     if (cached?.file === file) return { ok: true, html: cached.html };
     try {
@@ -37544,7 +39219,7 @@ var runCheck = async (input) => {
   );
   try {
     const outcome = await (input.render ?? renderArtboards)({
-      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path26.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      openBrowser,
       deadlineAt: pictureEligible ? deadlineAt - WALL_PICTURE_BUDGET_MS : deadlineAt,
       plan,
       kind,
@@ -37591,14 +39266,29 @@ var runCheck = async (input) => {
           return null;
         }
       };
-      const placed = staticRun.layout === null && (design.notes ?? []).length === 0 ? null : placeWall(design, staticRun.layout, pictureWall?.id ?? null);
+      const placed = staticRun.layout === null && (design.notes ?? []).length === 0 && staticRun.drawings === null ? null : placeWall(design, staticRun.layout, pictureWall?.id ?? null, NO_CHOICES, staticRun.drawings);
       const rows = wallRowPlans(wallScreens, planWall(wallScreens, design.viewports, NO_CHOICES));
       const picture = placed !== null && placed.arranged && input.picturePlan === void 0 ? planArrangedWallPicture({ placed, viewports: design.viewports, sourceOf: sourceOf2 }) : (input.picturePlan ?? planWallPicture)({ rows, viewports: design.viewports, sourceOf: sourceOf2 });
       if ("error" in picture) {
         note("too-large");
       } else {
         try {
-          const composed = await composeWallPicture(picture, { readPng, deadlineAt, clock: Date.now, ...input.signal ? { signal: input.signal } : {} });
+          let drawings = null;
+          const drawnBox2 = picture.items.find((item) => item.kind === "drawings")?.box;
+          if (drawnBox2 !== void 0 && placed !== null && placed.drawings !== null) {
+            drawings = await rasterDrawings({
+              svg: drawingsSvg(placed.drawings, await drawingFonts(), { scale: picture.scale }),
+              width: drawnBox2.width,
+              height: drawnBox2.height,
+              openBrowser,
+              probeSource: input.probeSource,
+              deadlineAt,
+              ...input.signal ? { signal: input.signal } : {},
+              ...input.render !== void 0 ? { render: input.render } : {}
+            });
+            if (drawings === null) findings.push({ code: "drawings-not-drawn", file: DRAWINGS_FILE, screen: null, viewport: null });
+          }
+          const composed = await composeWallPicture(picture, { readPng, drawings, deadlineAt, clock: Date.now, ...input.signal ? { signal: input.signal } : {} });
           if ("error" in composed) note("time");
           else {
             const name = asked === null ? WALL_PICTURE_FILE : wallPictureFileOf(asked.id);
@@ -37628,7 +39318,7 @@ var runCheck = async (input) => {
     const reportPath = await writeCheckReport(designDir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(wallRel !== void 0 ? [...pngRels, wallRel] : pngRels, input.now().getTime());
-    return done(report, reportPath, pngRels.map((rel) => path26.join(designDir, ...rel.split("/"))), wall);
+    return done(report, reportPath, pngRels.map((rel) => path27.join(designDir, ...rel.split("/"))), wall);
   } finally {
     await space.close();
   }
@@ -37694,7 +39384,7 @@ var runTypeCheck = async (input) => {
   const browserPath = input.browserPath;
   try {
     const outcome = await (input.render ?? renderArtboards)({
-      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path26.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path27.join }), launchOpenOptions(launch, BROWSER_START_MS)),
       deadlineAt,
       plan,
       kind: "page",
@@ -37738,14 +39428,14 @@ var runTypeCheck = async (input) => {
     const reportPath = await writeCheckReport(dir, report);
     const pngRels = outcome.artboards.flatMap((artboard) => artboard.pngs);
     await space.finish(pngRels, input.now().getTime());
-    return { report, reportPath, pngs: pngRels.map((rel) => path26.join(dir, ...rel.split("/"))) };
+    return { report, reportPath, pngs: pngRels.map((rel) => path27.join(dir, ...rel.split("/"))) };
   } finally {
     await space.close();
   }
 };
 
 // src/service/check/report-text.ts
-import path27 from "node:path";
+import path28 from "node:path";
 
 // src/service/check/system-static.ts
 var TOKENS_CAP_MESSAGE = "Design systems hold up to 2 000 tokens. The rest weren't read.";
@@ -39235,9 +40925,9 @@ var systemJsonOutput = (input) => {
 };
 var boardQuote = (text6, max) => `"${cleanDetail(boardPlain(text6), max).replace(/"/g, "'")}"`;
 var safeId = (value) => typeof value === "string" && BOARD_ID_PATTERN.test(value) ? value : null;
-var isObj4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var pagesOfBoard = (board) => board === null || !Array.isArray(board.pages) ? [] : board.pages.filter((page) => isObj4(page) && safeId(page.id) !== null);
-var itemsOfPage = (page) => Array.isArray(page.items) ? page.items.filter((item) => isObj4(item) && safeId(item.id) !== null && typeof item.type === "string") : [];
+var isObj5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var pagesOfBoard = (board) => board === null || !Array.isArray(board.pages) ? [] : board.pages.filter((page) => isObj5(page) && safeId(page.id) !== null);
+var itemsOfPage = (page) => Array.isArray(page.items) ? page.items.filter((item) => isObj5(item) && safeId(item.id) !== null && typeof item.type === "string") : [];
 var fileNameOf = (rel) => rel.slice(rel.lastIndexOf("/") + 1);
 var pct = (scale) => `${Math.max(1, Math.round(scale * 100))}%`;
 var plainNum = (value, digits = 0) => value === void 0 ? "?" : String(digits === 0 ? Math.round(value) : Number(value.toFixed(digits)));
@@ -39372,7 +41062,7 @@ var formatBoardCheckText = (input) => {
   else if (pictures.length === 0) lines.push(input.board === null ? "Nothing was pictured." : "No pictures were saved.");
   else {
     lines.push("Pictures (open them to look; numbers are the zoom):");
-    for (const picture of pictures) lines.push(`  ${path27.join(input.dir, ...picture.path.split("/"))}  ${pictureShows(picture, pictures, facts, slug)}`);
+    for (const picture of pictures) lines.push(`  ${path28.join(input.dir, ...picture.path.split("/"))}  ${pictureShows(picture, pictures, facts, slug)}`);
   }
   const groups = [
     ["Errors:", "error"],
@@ -39435,7 +41125,7 @@ var formatDataCheckText = (input) => {
     for (const artboard of artboards) {
       for (const [n3, png] of artboard.pngs.entries()) {
         const section = artboard.pngs.length > 1 ? `, section ${n3 + 1} of ${artboard.pngs.length}` : "";
-        lines.push(`  ${path27.join(input.dir, ...png.split("/"))}  ${dataArtboardShows(artboard)}${section}`);
+        lines.push(`  ${path28.join(input.dir, ...png.split("/"))}  ${dataArtboardShows(artboard)}${section}`);
       }
     }
   }
@@ -39465,7 +41155,7 @@ var topicCount = (root) => {
   const stack = [root];
   while (stack.length > 0 && count2 < TOPIC_COUNT_MAX) {
     const topic = stack.pop();
-    if (!isObj4(topic)) continue;
+    if (!isObj5(topic)) continue;
     count2 += 1;
     if (Array.isArray(topic.children)) for (const child of topic.children) stack.push(child);
   }
@@ -39576,7 +41266,7 @@ var utf8Length4 = (text6) => Buffer.byteLength(text6, "utf8");
 
 // src/service/check/system-run.ts
 import { mkdir as mkdir12 } from "node:fs/promises";
-import path28 from "node:path";
+import path29 from "node:path";
 
 // src/service/changes.ts
 var createChangeHub = (epoch, options = {}) => {
@@ -40309,7 +41999,7 @@ var runSystemCheck = async (store, id2, input) => {
   });
   try {
     const loop = renderInput.renderLoop ?? renderArtboards;
-    const openBrowser = (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: renderInput.platform, isRoot: renderInput.isRoot, join: path28.join }), launchOpenOptions(launch, BROWSER_START_MS2));
+    const openBrowser = (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: renderInput.platform, isRoot: renderInput.isRoot, join: path29.join }), launchOpenOptions(launch, BROWSER_START_MS2));
     const runMs = renderInput.budgets?.runMs ?? SYSTEM_CHECK_RENDER_BUDGET_MS;
     const screensMs = Math.min(runMs, renderInput.budgets?.screensMs ?? SYSTEM_CHECK_SCREENS_BUDGET_MS);
     const boardRunMs = screensDrawn ? runMs - screensMs : runMs;
@@ -40447,14 +42137,14 @@ var runSystemCheck = async (store, id2, input) => {
     const reportPath = await writeSystemCheckReport(systemDir, report);
     const keptRels = [...outcome.artboards, ...screenOutcome.artboards].flatMap((artboard) => artboard.pngs).concat(sheets.sheets.map((sheet) => sheet.png));
     await space.finish(keptRels, input.now.getTime());
-    return { report, detail, reportPath, pngs: keptRels.map((rel) => path28.join(systemDir, ...rel.split("/"))) };
+    return { report, detail, reportPath, pngs: keptRels.map((rel) => path29.join(systemDir, ...rel.split("/"))) };
   } finally {
     await space.close();
   }
 };
 var writeSystemCheckReport = async (systemDir, report) => {
   try {
-    await mkdir12(path28.join(systemDir, ".chamber"));
+    await mkdir12(path29.join(systemDir, ".chamber"));
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
@@ -40530,7 +42220,7 @@ var resolveTarget = async (input, deps) => {
 
 // src/service/agent-read.ts
 import { lstat as lstat20, readdir as readdir16, realpath as realpath4 } from "node:fs/promises";
-import path30 from "node:path";
+import path31 from "node:path";
 
 // src/shared/agent/revision-prompt.ts
 var SHORT_TEXT_MAX = 40;
@@ -40569,6 +42259,9 @@ var renderComment = (input, comment, number, detail, bodyMax = Number.POSITIVE_I
   ].join("\n");
 };
 
+// src/service/drawings/store.ts
+var DRAWINGS_LEDGER_SEGMENTS = [".chamber", "drawings-edits.json"];
+
 // src/shared/systems.ts
 var choiceSystemsOf = (rows) => rows.filter((row) => row.unreadable === null).map((row) => ({
   id: row.id,
@@ -40599,7 +42292,7 @@ var BOARD_READ_MEDIA_MAX = 50;
 var BODY_MAX = 200;
 var STYLE_MAX = 300;
 var plain = (text6) => oneLine(stripInvisible(text6.replace(/\ufeff/g, "").replace(/\s+/g, " ")));
-var isId3 = (value) => typeof value === "string" && BOARD_ID_PATTERN.test(value);
+var isId4 = (value) => typeof value === "string" && BOARD_ID_PATTERN.test(value);
 var readBoardSection = async (dir, comments, readNames) => {
   const section = { state: "missing", problem: null, pages: [], media: [], moreMedia: 0, style: null, comments: [], moreComments: 0, check: { state: "none" } };
   const read2 = await readPlainBounded(dir, [BOARD_FILE], BOARD_FILE_BYTES_MAX).catch(() => ({ kind: "refused" }));
@@ -40614,7 +42307,7 @@ var readBoardSection = async (dir, comments, readNames) => {
         const members = /* @__PURE__ */ new Map();
         for (const item of page.items) {
           const parent = item.in;
-          if (isId3(parent)) members.set(parent, (members.get(parent) ?? 0) + 1);
+          if (isId4(parent)) members.set(parent, (members.get(parent) ?? 0) + 1);
         }
         const sections = page.items.filter((item) => item.type === "section");
         section.pages.push({
@@ -40793,20 +42486,20 @@ var formatDataSection = (section, slug) => {
 // src/service/references/store.ts
 import { constants as fsConstants3 } from "node:fs";
 import { lstat as lstat19, mkdir as mkdir13, open as open11, readdir as readdir15, rm as rm8, rmdir, writeFile as writeFile5 } from "node:fs/promises";
-import path29 from "node:path";
+import path30 from "node:path";
 
 // src/service/references/record.ts
 var REFERENCES_SCHEMA = "design-chamber/references@1";
 var namesMap = () => /* @__PURE__ */ Object.create(null);
 var emptyRecord = () => ({ files: namesMap(), ledger: { seq: 0, entries: [] } });
 var isObject8 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
-var isIso3 = (value) => typeof value === "string" && value.length <= 40 && !Number.isNaN(Date.parse(value));
+var isIso4 = (value) => typeof value === "string" && value.length <= 40 && !Number.isNaN(Date.parse(value));
 var isSeq = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 var sourceOf = (value) => {
   if (!isObject8(value)) return null;
   const { url, capturedAt, width } = value;
   if (typeof url !== "string" || url.length > 2e3 || !/^https?:\/\//i.test(url)) return null;
-  if (!isIso3(capturedAt) || typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > 1e5) return null;
+  if (!isIso4(capturedAt) || typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > 1e5) return null;
   return { url, capturedAt, width };
 };
 var parseReferencesRecord = (text6) => {
@@ -40821,7 +42514,7 @@ var parseReferencesRecord = (text6) => {
   for (const [name, value] of Object.entries(raw.files)) {
     if (!isReferenceName(name) || !isObject8(value)) continue;
     const note = typeof value.note === "string" ? cleanNote(value.note) : "";
-    record3.files[name] = { note, source: sourceOf(value.source), added: isIso3(value.added) ? value.added : (/* @__PURE__ */ new Date(0)).toISOString() };
+    record3.files[name] = { note, source: sourceOf(value.source), added: isIso4(value.added) ? value.added : (/* @__PURE__ */ new Date(0)).toISOString() };
   }
   const { seq, entries } = raw.ledger;
   record3.ledger.seq = isSeq(seq) ? seq : 0;
@@ -40843,7 +42536,7 @@ var RECORD_SEGMENTS = [".chamber", "references.json"];
 var RECORD_READ_MAX_BYTES = 4 * 1024 * 1024;
 var errorCode = (error) => error?.code;
 var scanReferences = async (designDir) => {
-  const lexical = path29.join(designDir, REFERENCES_DIR);
+  const lexical = path30.join(designDir, REFERENCES_DIR);
   const info = await lstat19(lexical).catch((error) => {
     if (errorCode(error) === "ENOENT") return null;
     throw error;
@@ -40863,7 +42556,7 @@ var scanReferences = async (designDir) => {
   const looked = entries.slice(0, REFERENCES_SCAN_MAX);
   for (const entry of looked) {
     if (!entry.isFile() || !isReferenceName(entry.name)) continue;
-    const stat13 = await lstat19(path29.join(lexical, entry.name)).catch(() => null);
+    const stat13 = await lstat19(path30.join(lexical, entry.name)).catch(() => null);
     if (stat13 === null || !stat13.isFile()) continue;
     files.push({ name: entry.name, bytes: stat13.size, mtime: stat13.mtime.toISOString() });
   }
@@ -40941,12 +42634,12 @@ var designFolderOf = async (root, slug) => {
   } catch {
     return null;
   }
-  const dir = path30.join(root.real, slug);
+  const dir = path31.join(root.real, slug);
   if (!samePath2(real, dir)) return null;
   const info = await lstat20(dir).catch(() => null);
   if (info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
   if (!await isDesignFolder(dir) || (await classifyDir(dir, slug)).as !== "design") return null;
-  return { slug, dir, shown: path30.join(root.shown, slug) };
+  return { slug, dir, shown: path31.join(root.shown, slug) };
 };
 var readItemAt = async (root, slug, registry) => {
   let real;
@@ -40955,10 +42648,10 @@ var readItemAt = async (root, slug, registry) => {
   } catch {
     return null;
   }
-  const dir = path30.join(root.real, slug);
+  const dir = path31.join(root.real, slug);
   if (!samePath2(real, dir) || !await isRealFolder(dir)) return null;
   const folder = await classifyDir(dir, slug, registry.types);
-  const shown3 = path30.join(root.shown, slug);
+  const shown3 = path31.join(root.shown, slug);
   if (folder.as === "unknown") return { slug, folder: shown3, type: folder.declared, known: false, title: folder.title, reason: folder.reason };
   if (folder.as !== "artifact") return null;
   const adapter = registry.adapterOf(folder.type);
@@ -40986,7 +42679,7 @@ var readDesignAt = async (folder) => {
   const state = stateRaw === null ? null : normalizeServiceState(stateRaw);
   const designRead = await readPlainBounded(dir, [DESIGN_JSON_FILE], DESIGN_FILE_READ_MAX_BYTES);
   const designText = designRead.kind === "ok" ? designRead.text : null;
-  const entry = await lstat20(path30.join(dir, ENTRY_FILE)).catch(() => null);
+  const entry = await lstat20(path31.join(dir, ENTRY_FILE)).catch(() => null);
   const kind = state?.kind ?? (entry?.isFile() === true ? "page" : "canvas");
   const options = { fallbackTitle: slug, fallbackTime: folderTime };
   let parsed = parseDesignJsonText(designText ?? "{}", { ...options, kind });
@@ -41013,7 +42706,7 @@ var systemLineOf = async (folder, decision, systems, checkCopy) => {
     let complete = null;
     if (checkCopy) {
       complete = true;
-      const copyDir = path30.join(folder.dir, COPY_DIR);
+      const copyDir = path31.join(folder.dir, COPY_DIR);
       for (const rel of ["system.css", ...Object.keys(copy.record.files)]) {
         if (rel === COPY_JSON_FILE) continue;
         if (!await isPlainTarget(copyDir, rel.split("/"))) {
@@ -41091,7 +42784,7 @@ var itemRows = async (root, settings, systems) => {
       rows.push({ slug: item.slug, readable: false, updated: item.updated, reason: item.reason, kind: item.declared, title: item.title });
       continue;
     }
-    const folder = { slug: item.slug, dir: path30.join(root.real, item.slug), shown: path30.join(root.shown, item.slug) };
+    const folder = { slug: item.slug, dir: path31.join(root.real, item.slug), shown: path31.join(root.shown, item.slug) };
     const state = await readArtifactState(folder.dir);
     rows.push({
       slug: item.slug,
@@ -41197,6 +42890,15 @@ var readLayoutOf = (design, read2) => {
     userNotes: (layout?.notes ?? []).flatMap((note) => note.kind === "note" || note.kind === "sticky" ? [shortText(note.text)] : note.kind === "section" ? [shortText(note.title)] : []).filter((text6) => text6 !== "").slice(0, READ_LAYOUT_ITEMS_MAX)
   };
 };
+var readDrawingsOf = async (dir, walls) => {
+  const read2 = await readDrawingsFile(dir);
+  if (read2.state === "none") return void 0;
+  if (read2.state === "unreadable") return { state: "unreadable", walls: [] };
+  const summary = drawingsSummary(read2.file);
+  if (summary.length === 0) return void 0;
+  const title = (id2) => walls.find((wall) => wall.id === id2)?.name ?? shortText(read2.file.pages.find((page) => page.id === id2)?.title ?? id2);
+  return { state: "ok", walls: summary.map(({ wall, ...rest }) => ({ id: wall, name: title(wall), ...rest })) };
+};
 var lastCheckOf2 = async (folder, design) => {
   const read2 = await readPlainBounded(folder.dir, [".chamber", "check.json"], CHECK_FILE_MAX_BYTES);
   const report = read2.kind === "ok" ? parseCheckReportText(read2.text) : null;
@@ -41211,7 +42913,7 @@ var lastCheckOf2 = async (folder, design) => {
   for (const rel of (report.render?.artboards ?? []).flatMap((artboard) => artboard.pngs).slice(0, PNGS_CHECKED_MAX)) {
     const parts = rel.split("/");
     if (parts.length !== 4 || parts[0] !== ".chamber" || parts[1] !== "check" || !isRunId(parts[2] ?? "") || !PNG_NAME.test(parts[3] ?? "")) continue;
-    if (await isPlainTarget(folder.dir, parts)) pngs.push(path30.join(folder.shown, ...parts));
+    if (await isPlainTarget(folder.dir, parts)) pngs.push(path31.join(folder.shown, ...parts));
   }
   return { state: "report", at: report.createdAt, counts: countFindings(findings), stale, pngs };
 };
@@ -41248,7 +42950,7 @@ var readOneDesign = async (input) => {
   if (folder === null) return notHere;
   const nowMs = input.now.getTime();
   const { design, state, readable } = await readDesignAt(folder);
-  const hasCopy = await lstat20(path30.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
+  const hasCopy = await lstat20(path31.join(folder.dir, COPY_DIR)).catch(() => null) !== null;
   const systems = hasCopy ? await systemsOf(root.real, input.settings) : null;
   const followed = await systemLineOf(folder, state.systemDecision, systems, true);
   const system = followed.state === "project" ? { state: "project", files: await projectFilesOf(design.projectDirectory, root.real) } : followed;
@@ -41258,7 +42960,11 @@ var readOneDesign = async (input) => {
     () => ({ count: 0, files: [] })
   );
   const edits = editsRaw === null ? null : parseEditsFile(editsRaw, folder.slug).file;
+  const drawnRaw = design.kind === "canvas" ? jsonOf2(await readPlainBounded(folder.dir, DRAWINGS_LEDGER_SEGMENTS, EDITS_FILE_MAX_BYTES)) : null;
+  const drawn = drawnRaw === null ? null : parseBoardLedger(drawnRaw).file;
+  const drawnCount = drawn === null ? 0 : drawn.ledger.length + drawn.dropped;
   const layout = design.kind === "canvas" ? readLayoutOf(design, await readPlainBounded(folder.dir, [LAYOUT_FILE], LAYOUT_JSON_MAX_BYTES)) : void 0;
+  const drawings = layout === void 0 ? void 0 : await readDrawingsOf(folder.dir, layout.walls);
   const view = await readViewFile(input.dataDir, nowMs);
   let open12 = { state: "none" };
   if (view !== null && view.slug === folder.slug) open12 = { state: "here", view: openViewOf(view, folder.slug, readable ? design : null, nowMs) };
@@ -41280,10 +42986,14 @@ var readOneDesign = async (input) => {
       system,
       open: open12,
       comments: design.comments,
-      handEdits: edits === null ? { count: 0, kinds: [] } : { count: edits.ledger.length + edits.dropped, kinds: handEditKinds(edits.ledger) },
+      handEdits: {
+        count: (edits === null ? 0 : edits.ledger.length + edits.dropped) + drawnCount,
+        kinds: [...edits === null ? [] : handEditKinds(edits.ledger), ...drawnCount > 0 ? ["drawings over the screens"] : []]
+      },
       check: await lastCheckOf2(folder, design),
       references,
-      ...layout === void 0 ? {} : { layout }
+      ...layout === void 0 ? {} : { layout },
+      ...drawings === void 0 ? {} : { drawings }
     }
   };
 };
@@ -41336,6 +43046,9 @@ var planBoardLook = (index, targets) => {
   const out2 = [];
   const seen = /* @__PURE__ */ new Set();
   for (const what of targets) {
+    const asked = what.kind === "section" || what.kind === "item" ? [what.id] : what.kind === "items" ? what.ids : [];
+    const hidden = asked.find((id2) => index.hidden?.has(id2) === true);
+    if (hidden !== void 0) return { ok: false, message: `${quoted3(hidden)} is hidden on the board, so there is nothing to picture.` };
     const text6 = boardWhatText(what);
     if (seen.has(text6)) continue;
     seen.add(text6);
@@ -41412,7 +43125,7 @@ var boardLookPart = (target, picture, number, scheme) => ({
 });
 
 // src/service/look/run.ts
-import path31 from "node:path";
+import path32 from "node:path";
 
 // src/service/look/tile-plan.ts
 var planTiles = (input) => {
@@ -41666,7 +43379,7 @@ var runLoop = async (input, started) => {
   const runMs = input.budgets?.runMs ?? LOOK_RUN_BUDGET_MS;
   const browserPath = input.browserPath ?? "";
   const outcome = await (input.render ?? renderArtboards)({
-    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: input.workDir, platform: input.platform, isRoot: input.isRoot, join: path31.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
+    openBrowser: (launch) => openCdp(browserPath, checkBrowserArgs({ workDir: input.workDir, platform: input.platform, isRoot: input.isRoot, join: path32.join }), launchOpenOptions(launch, BROWSER_START_MS3)),
     deadlineAt: started + runMs - input.reserveMs,
     runBudgetMs: runMs - input.reserveMs,
     plan: input.steps.map(({ art }) => art),
@@ -41707,9 +43420,9 @@ var finishRun = async (input) => {
 };
 var removeRun = (space) => removeLookRunDir(space.dir, space.runId);
 var wallTargetOf = (job) => job.id === void 0 ? "wall" : `wall:${job.id}`;
-var wallsOf = async (dir, design) => {
+var layoutOf = async (dir) => {
   const file = await readLayoutFile(dir).catch(() => null);
-  return resolveWalls(design, file?.kind === "read" && file.parsed.state === "ok" ? file.parsed.layout : null);
+  return file?.kind === "read" && file.parsed.state === "ok" ? file.parsed.layout : null;
 };
 var runDesignLook = async (input) => {
   const started = Date.now();
@@ -41717,7 +43430,9 @@ var runDesignLook = async (input) => {
   const read2 = await readDesignAt({ slug, dir, shown: dir }).catch(() => null);
   if (read2 === null || !read2.readable) throw new LookRefused(LOOK_MID_WRITE);
   const design = read2.design;
-  const walls = design.kind === "canvas" ? await wallsOf(dir, design) : resolveWalls(design, null);
+  const layout = design.kind === "canvas" ? await layoutOf(dir) : null;
+  const walls = resolveWalls(design, layout);
+  const drawnFile = design.kind === "canvas" ? await readDrawingsFile(dir) : null;
   const planned = planDesignLook({ slug, design, targets: input.targets, options: input.options, open: input.open, walls });
   if (!planned.ok) throw new LookRefused(planned.message);
   if (input.browserPath === null) throw new LookRefused(lookNoBrowserSentence(`dc check ${slug}`));
@@ -41725,18 +43440,19 @@ var runDesignLook = async (input) => {
   const notes = new Set(planned.notes);
   const next = [];
   await ensureLookDir(dir, owner);
-  const work = await openCheckRun(dir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
+  const work2 = await openCheckRun(dir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
   const space = await openSpace(dir, input.now(), owner).catch(async (error) => {
-    await work.close();
+    await work2.close();
     throw error;
   });
   try {
     const steps = [];
     let counter = 0;
-    const addStep = (file, viewport, step, scale) => {
+    const addStep = (file, viewport, step, scale, transparent) => {
       counter += 1;
-      steps.push({ art: { file, screen: `look-${counter}`, viewport, ...input.options.scheme === "dark" ? { scheme: "dark" } : {}, ...scale !== void 0 ? { scale } : {} }, step });
+      steps.push({ art: { file, screen: `look-${counter}`, viewport, ...input.options.scheme === "dark" ? { scheme: "dark" } : {}, ...scale !== void 0 ? { scale } : {}, ...transparent === true ? { transparent } : {} }, step });
     };
+    const own9 = /* @__PURE__ */ new Map();
     const rows = [];
     const wallCaptures = [];
     for (const job of planned.jobs) {
@@ -41775,17 +43491,33 @@ var runDesignLook = async (input) => {
         const wallId = job.id ?? walls.walls[0]?.id;
         const onWall = wallId === void 0 ? design.screens : screensOfWall(design.screens, walls, wallId);
         const rowsOfWall = wallRowPlans(onWall, planWall(onWall, design.viewports, NO_CHOICES));
+        const drawn = drawnFile?.state === "ok" && wallId !== void 0 ? placeWall(design, layout, wallId, NO_CHOICES, drawnFile.file) : null;
+        const placed = drawn?.drawings != null ? drawn : null;
         const wanted = [];
-        planWallPicture({ rows: rowsOfWall, viewports: design.viewports, sourceOf: (screen, viewport) => (wanted.push({ screen, viewport }), { kind: "not-checked" }) });
+        const want = { viewports: design.viewports, sourceOf: (screen, viewport) => (wanted.push({ screen, viewport }), { kind: "not-checked" }) };
+        const planOf = placed === null ? planWallPicture({ rows: rowsOfWall, ...want }) : planArrangedWallPicture({ placed, ...want });
         const boards = [];
-        for (const want of wanted) {
-          const screen = design.screens.find((candidate) => candidate.id === want.screen);
-          const viewport = design.viewports.find((candidate) => candidate.id === want.viewport);
-          if (screen === void 0 || viewport === void 0 || boards.some((board) => board.screen === want.screen && board.viewport.id === want.viewport)) continue;
+        for (const want2 of wanted) {
+          const screen = design.screens.find((candidate) => candidate.id === want2.screen);
+          const viewport = design.viewports.find((candidate) => candidate.id === want2.viewport);
+          if (screen === void 0 || viewport === void 0 || boards.some((board) => board.screen === want2.screen && board.viewport.id === want2.viewport)) continue;
           boards.push({ screen: screen.id, viewport, file: screen.file });
         }
-        const capture2 = { job, rows: rowsOfWall, boards: boards.slice(0, CHECK_ARTBOARDS_MAX), skipped: Math.max(0, boards.length - CHECK_ARTBOARDS_MAX), drawn: /* @__PURE__ */ new Map(), granted: null };
+        const capture2 = { job, rows: rowsOfWall, boards: boards.slice(0, CHECK_ARTBOARDS_MAX), skipped: Math.max(0, boards.length - CHECK_ARTBOARDS_MAX), drawn: /* @__PURE__ */ new Map(), granted: null, placed, drawings: null };
         wallCaptures.push(capture2);
+        const drawnBox2 = "error" in planOf ? void 0 : planOf.items.find((item) => item.kind === "drawings")?.box;
+        if (!("error" in planOf) && drawnBox2 !== void 0 && placed?.drawings != null) {
+          const name = `.dc/drawings-${wallCaptures.length}.html`;
+          own9.set(name, drawingsDocument(drawingsSvg(placed.drawings, await drawingFonts(), { scale: planOf.scale })));
+          addStep(name, { id: "drawings", label: "Drawings", width: drawnBox2.width, height: drawnBox2.height }, {
+            label: "the drawings on the wall",
+            planned: 0,
+            inspect: async (page) => {
+              await page.evaluate("document.fonts.ready.then(() => true)", { awaitPromise: true });
+              capture2.drawings = await page.capture({ x: 0, y: 0, width: drawnBox2.width, height: drawnBox2.height });
+            }
+          }, void 0, true);
+        }
         for (const [index, board] of capture2.boards.entries()) {
           addStep(board.file, board.viewport, {
             label: `${board.screen} at ${viewportText(board.viewport)} on the wall`,
@@ -41805,6 +43537,8 @@ var runDesignLook = async (input) => {
     const documents = /* @__PURE__ */ new Map();
     const missing = /* @__PURE__ */ new Set();
     const loadDocument = (file) => {
+      const ours = own9.get(file);
+      if (ours !== void 0) return Promise.resolve({ ok: true, html: ours, trusted: true });
       const known = documents.get(file);
       if (known !== void 0) return known;
       const loading = bundleDocument(source, file, { mode: "export" }).then(
@@ -41821,7 +43555,7 @@ var runDesignLook = async (input) => {
       documents.set(file, loading);
       return loading;
     };
-    const loop = await runLoop({ ...input, dir, workDir: work.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? CHECK_ARTBOARD_TIMEOUT_MS, reserveMs: WALL_PICTURE_BUDGET_MS * wallCaptures.length }, started);
+    const loop = await runLoop({ ...input, dir, workDir: work2.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? CHECK_ARTBOARD_TIMEOUT_MS, reserveMs: WALL_PICTURE_BUDGET_MS * wallCaptures.length }, started);
     if (input.signal?.aborted !== true && loop.outcome.stoppedBy !== "aborted") {
       for (const row of rows) {
         if (row.granted !== true) continue;
@@ -41887,7 +43621,7 @@ var runDesignLook = async (input) => {
     if (!(error instanceof LookInterrupted)) await removeRunIfEmpty(space);
     throw error;
   } finally {
-    await work.close();
+    await work2.close();
   }
 };
 var removeRunIfEmpty = async (space) => {
@@ -41915,12 +43649,13 @@ var saveWallOverview = async (design, capture2, space, notes, missing) => {
     const file = design.screens.find((candidate) => candidate.id === screen)?.file;
     return file !== void 0 && missing.has(file) ? { kind: "not-written" } : { kind: "not-checked" };
   };
-  const picture = planWallPicture({ rows: plan.rows, viewports: design.viewports, sourceOf: sourceOf2 });
+  const picture = plan.placed === null ? planWallPicture({ rows: plan.rows, viewports: design.viewports, sourceOf: sourceOf2 }) : planArrangedWallPicture({ placed: plan.placed, viewports: design.viewports, sourceOf: sourceOf2 });
   if ("error" in picture) {
     notes.add("The wall is too large for one picture. Look at its rows, flows and screens instead.");
     return;
   }
-  const composed = await composeWallPicture(picture, { readPng: async (rel) => boards.get(rel) ?? null, deadlineAt: Date.now() + WALL_PICTURE_BUDGET_MS, clock: Date.now });
+  if (picture.items.some((item) => item.kind === "drawings") && capture2.drawings === null) notes.add("The drawings on the wall couldn't be drawn into the picture.");
+  const composed = await composeWallPicture(picture, { readPng: async (rel) => boards.get(rel) ?? null, drawings: capture2.drawings, deadlineAt: Date.now() + WALL_PICTURE_BUDGET_MS, clock: Date.now });
   if ("error" in composed) {
     notes.add("The wall overview ran out of time. Look at its rows, flows and screens instead.");
     return;
@@ -41981,9 +43716,9 @@ var runSystemLook = async (input) => {
   const owner = "This design system's";
   const notes = /* @__PURE__ */ new Set();
   await ensureLookDir(systemDir, owner);
-  const work = await openCheckRun(systemDir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
+  const work2 = await openCheckRun(systemDir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
   const space = await openSpace(systemDir, input.now(), owner).catch(async (error) => {
-    await work.close();
+    await work2.close();
     throw error;
   });
   try {
@@ -42077,7 +43812,7 @@ var runSystemLook = async (input) => {
       return loading;
     };
     const hasBoard = boardTargets.length > 0;
-    const loop = await runLoop({ ...input, dir: systemDir, workDir: work.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? (hasBoard ? SYSTEM_CHECK_BOARD_TIMEOUT_MS : CHECK_ARTBOARD_TIMEOUT_MS), reserveMs: 0 }, started);
+    const loop = await runLoop({ ...input, dir: systemDir, workDir: work2.workDir, steps, loadDocument, artboardMs: input.budgets?.artboardMs ?? (hasBoard ? SYSTEM_CHECK_BOARD_TIMEOUT_MS : CHECK_ARTBOARD_TIMEOUT_MS), reserveMs: 0 }, started);
     const order = new Map(targets.map((what, index) => [targetText(what), index]));
     space.pictures.sort((a, b) => (order.get(a.target) ?? 0) - (order.get(b.target) ?? 0));
     const { seen, notes: drawNotes } = seenLines(loop.outcome.findings, loop.labelOf);
@@ -42088,7 +43823,7 @@ var runSystemLook = async (input) => {
     if (!(error instanceof LookInterrupted)) await removeRunIfEmpty(space);
     throw error;
   } finally {
-    await work.close();
+    await work2.close();
   }
 };
 
@@ -42147,9 +43882,9 @@ var runBoardLook = async (input) => {
   }
   if (dropped.length > 0) notes.add(lookBoardCapSentence(dropped));
   await ensureLookDir(dir, owner);
-  const work = await openCheckRun(dir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
+  const work2 = await openCheckRun(dir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
   const space = await openSpace(dir, input.now(), owner).catch(async (error) => {
-    await work.close();
+    await work2.close();
     throw error;
   });
   try {
@@ -42196,7 +43931,7 @@ var runBoardLook = async (input) => {
       {
         ...input,
         dir,
-        workDir: work.workDir,
+        workDir: work2.workDir,
         steps,
         // Design Chamber's own markup, never the board's: served as a trusted document (the check's CSP, unchanged).
         loadDocument: async (file) => {
@@ -42218,12 +43953,12 @@ var runBoardLook = async (input) => {
     if (space.pictures.length === 0) await removeLookRunDir(dir, space.runId);
     throw error;
   } finally {
-    await work.close();
+    await work2.close();
   }
 };
 
 // src/service/whiteboard/board-import.ts
-import path32 from "node:path";
+import path33 from "node:path";
 
 // src/shared/board/import/flow-layout.ts
 var SHAPE_OF = Object.freeze({ rect: "rect", rounded: "rounded", pill: "pill", cylinder: "cylinder", circle: "ellipse", diamond: "diamond", chevron: "chevron" });
@@ -42918,9 +44653,9 @@ var Flow = class {
       let stop;
       let raw;
       if (s[from] === '"') {
-        const quote3 = s.indexOf('"', from + 1);
-        stop = quote3 === -1 ? -1 : skipSpace(s, quote3 + 1);
-        raw = s.slice(from + 1, Math.max(from + 1, quote3));
+        const quote4 = s.indexOf('"', from + 1);
+        stop = quote4 === -1 ? -1 : skipSpace(s, quote4 + 1);
+        raw = s.slice(from + 1, Math.max(from + 1, quote4));
         if (stop === -1 || !s.startsWith(closer, stop)) refuse2(n3, "a quoted label is not closed.");
       } else {
         stop = s.indexOf(closer, from);
@@ -43018,8 +44753,8 @@ var Flow = class {
       const from = skipSpace(s, pipe + 1);
       let close;
       if (s[from] === '"') {
-        const quote3 = s.indexOf('"', from + 1);
-        close = quote3 === -1 ? -1 : skipSpace(s, quote3 + 1);
+        const quote4 = s.indexOf('"', from + 1);
+        close = quote4 === -1 ? -1 : skipSpace(s, quote4 + 1);
         if (close !== -1 && s[close] !== "|") close = -1;
       } else close = s.indexOf("|", from);
       if (close === -1) refuse2(n3, "a link label is not closed with |.");
@@ -43585,7 +45320,7 @@ var added = (ops) => {
 };
 var importIntoBoard = async (input, deps = {}) => {
   const replaceFile = deps.replaceFile ?? replaceFileIfHashUnchanged;
-  const name = path32.basename(input.file);
+  const name = path33.basename(input.file);
   const source = await readOwnFileBounded(input.file, BOARD_MERMAID_CHARS_MAX * 4);
   if (source.kind === "absent") return refuse3(`There is no file at ${input.file}, so nothing was imported.`);
   if (source.kind !== "ok") return refuse3(`${name} wasn't imported: it is not a plain file, or it is too big.`);
@@ -43720,9 +45455,9 @@ var runDataLook = async (input) => {
   }
   if (dropped.length > 0) notes.add(`Showing ${LOOK_PICTURES_MAX} views. Not pictured: ${nameList(dropped)}. Look at them in another call.`);
   await ensureLookDir(dir, owner);
-  const work = await openCheckRun(dir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
+  const work2 = await openCheckRun(dir, { now: input.now, platform: input.platform, ...input.tmpdir !== void 0 ? { tmpdir: input.tmpdir } : {}, withRunDir: false, owner });
   const space = await openSpace(dir, input.now(), owner).catch(async (error) => {
-    await work.close();
+    await work2.close();
     throw error;
   });
   try {
@@ -43782,7 +45517,7 @@ var runDataLook = async (input) => {
       {
         ...input,
         dir,
-        workDir: work.workDir,
+        workDir: work2.workDir,
         steps,
         // Design Chamber's own markup, never the page's: served as a trusted document (the check's CSP, unchanged).
         loadDocument: async (file) => {
@@ -43802,7 +45537,7 @@ var runDataLook = async (input) => {
     if (space.pictures.length === 0) await removeLookRunDir(dir, space.runId);
     throw error;
   } finally {
-    await work.close();
+    await work2.close();
   }
 };
 
@@ -44056,7 +45791,7 @@ var handEditSentence = (edits) => {
   return `Hand edits since the last message: ${edits.count}${kinds.length > 0 ? ` (${kinds.join("; ")})` : ""}. Re-read those files before you change them; they will be listed in the next message.`;
 };
 var READ_LAYOUT_LIST_MAX = 8;
-var listOf5 = (items) => {
+var listOf6 = (items) => {
   const shown3 = items.slice(0, READ_LAYOUT_LIST_MAX);
   const more = items.length - shown3.length;
   return `${shown3.join(", ")}${more > 0 ? `, and ${more} more` : ""}`;
@@ -44064,17 +45799,31 @@ var listOf5 = (items) => {
 var layoutLines = (layout) => {
   const lines = [];
   if (layout.walls.length > 1 || layout.walls.some((wall) => wall.id !== "main" || wall.name !== "Main")) {
-    lines.push(`Walls: ${listOf5(layout.walls.map((wall) => `${quoted4(wall.name, NAME_SHOWN_MAX2)} (${wall.id}, ${plural5(wall.screens, "screen", "screens")})`))}`);
+    lines.push(`Walls: ${listOf6(layout.walls.map((wall) => `${quoted4(wall.name, NAME_SHOWN_MAX2)} (${wall.id}, ${plural5(wall.screens, "screen", "screens")})`))}`);
   }
   if (layout.state === "unreadable") lines.push("layout.json can't be read, so the wall shows your layout. Don't write it; Design Chamber asks the user before starting a new one.");
   if (layout.arranged > 0) lines.push(`The user arranged ${plural5(layout.arranged, "board", "boards")} by hand. Positions live in layout.json, which only Design Chamber writes; don't move boards the user placed.`);
   if (layout.lockedBoards.length > 0 || layout.lockedElements.length > 0) {
     lines.push("Locked by the user; leave these alone unless asked:");
-    if (layout.lockedBoards.length > 0) lines.push(`  Boards: ${listOf5(layout.lockedBoards.map((board) => bare(board)))}`);
-    if (layout.lockedElements.length > 0) lines.push(`  Elements: ${listOf5(layout.lockedElements.map((one) => `${codeSpan(clip(one.selector, 200))} on ${bare(one.screen)}${one.text === "" ? "" : ` ${quoted4(one.text, NAME_SHOWN_MAX2)}`}`))}`);
+    if (layout.lockedBoards.length > 0) lines.push(`  Boards: ${listOf6(layout.lockedBoards.map((board) => bare(board)))}`);
+    if (layout.lockedElements.length > 0) lines.push(`  Elements: ${listOf6(layout.lockedElements.map((one) => `${codeSpan(clip(one.selector, 200))} on ${bare(one.screen)}${one.text === "" ? "" : ` ${quoted4(one.text, NAME_SHOWN_MAX2)}`}`))}`);
   }
-  if (layout.editedNotes.length > 0) lines.push(`Your notes the user edited or deleted (theirs now): ${listOf5(layout.editedNotes.map((text6) => quoted4(text6, NAME_SHOWN_MAX2)))}`);
-  if (layout.userNotes.length > 0) lines.push(`The user's own notes on the wall (their words): ${listOf5(layout.userNotes.map((text6) => quoted4(text6, NAME_SHOWN_MAX2)))}`);
+  if (layout.editedNotes.length > 0) lines.push(`Your notes the user edited or deleted (theirs now): ${listOf6(layout.editedNotes.map((text6) => quoted4(text6, NAME_SHOWN_MAX2)))}`);
+  if (layout.userNotes.length > 0) lines.push(`The user's own notes on the wall (their words): ${listOf6(layout.userNotes.map((text6) => quoted4(text6, NAME_SHOWN_MAX2)))}`);
+  return lines;
+};
+var READ_DRAWING_WALLS_MAX = 8;
+var drawingLines = (drawings) => {
+  if (drawings.state === "unreadable") return ["drawings.json (the user's drawings on the wall) can't be read."];
+  const lines = ["Drawings on the wall (drawings.json, not part of the design; build from them only when asked):"];
+  for (const wall of drawings.walls.slice(0, READ_DRAWING_WALLS_MAX)) {
+    lines.push(`  ${quoted4(wall.name, NAME_SHOWN_MAX2)} (${bare(wall.id)}): ${wall.counts.map(([type, count2]) => `${count2} ${bare(type)}${count2 === 1 ? "" : "s"}`).join(", ")}`);
+    if (wall.words.length > 0) {
+      const more = wall.words.length - Math.min(wall.words.length, READ_LAYOUT_LIST_MAX) + wall.moreWords;
+      lines.push(`    Words: ${wall.words.slice(0, READ_LAYOUT_LIST_MAX).map((word) => quoted4(word, NAME_SHOWN_MAX2)).join(", ")}${more > 0 ? `, and ${more} more` : ""}`);
+    }
+  }
+  if (drawings.walls.length > READ_DRAWING_WALLS_MAX) lines.push(`  and ${drawings.walls.length - READ_DRAWING_WALLS_MAX} more walls`);
   return lines;
 };
 var checkLines = (check, slug) => {
@@ -44103,6 +45852,7 @@ var formatReadText = (answer) => {
     handEditSentence(answer.handEdits),
     ...answer.references === void 0 ? [] : answer.references.count === 0 ? ["References: none."] : referenceListLines(answer.references.files, answer.references.count),
     ...answer.layout === void 0 ? [] : layoutLines(answer.layout),
+    ...answer.drawings === void 0 ? [] : drawingLines(answer.drawings),
     ...checkLines(answer.check, answer.slug)
   ];
   return `${lines.join("\n")}
@@ -44135,6 +45885,7 @@ var readJson = (answer) => {
       handEdits: answer.handEdits,
       references: answer.references ?? { count: 0, files: [] },
       ...answer.layout === void 0 ? {} : { layout: answer.layout },
+      ...answer.drawings === void 0 ? {} : { drawings: { ...answer.drawings, walls: answer.drawings.walls.slice(0, READ_DRAWING_WALLS_MAX) } },
       check: answer.check.state === "none" ? answer.check : { ...answer.check, pngs: answer.check.pngs.slice(0, READ_PNGS_MAX), pngsMore: Math.max(0, answer.check.pngs.length - READ_PNGS_MAX) }
     },
     null,
@@ -44154,8 +45905,8 @@ var fail3 = (message) => {
 };
 var versionOf = () => {
   try {
-    const packageRoot = path33.resolve(path33.dirname(fileURLToPath2(import.meta.url)), "..", "..");
-    const parsed = JSON.parse(readFileSync3(path33.join(packageRoot, "package.json"), "utf8"));
+    const packageRoot = path34.resolve(path34.dirname(fileURLToPath2(import.meta.url)), "..", "..");
+    const parsed = JSON.parse(readFileSync3(path34.join(packageRoot, "package.json"), "utf8"));
     if (typeof parsed === "object" && parsed !== null && "version" in parsed && typeof parsed.version === "string") return parsed.version;
   } catch {
   }
@@ -44170,7 +45921,7 @@ var isRealDirectory2 = async (dir) => {
   return info !== null && info.isDirectory() && !info.isSymbolicLink();
 };
 var checkSystem = async (input) => {
-  const target = await resolveSystemTarget({ id: input.id, root: input.root }, { path: path33, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
+  const target = await resolveSystemTarget({ id: input.id, root: input.root }, { path: path34, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
   if (!target.ok) return fail3(target.message);
   const controller = new AbortController();
   const stop = () => controller.abort();
@@ -44196,7 +45947,7 @@ var checkSystem = async (input) => {
       }
     });
     const firstPng = result.pngs[0];
-    const runDir = firstPng === void 0 ? null : path33.dirname(firstPng);
+    const runDir = firstPng === void 0 ? null : path34.dirname(firstPng);
     const text6 = { report: result.report, name: result.detail.name, reportPath: result.reportPath, pngs: result.pngs, runDir };
     out(input.json ? systemJsonOutput(text6) : formatSystemCheckText(text6));
     return exitCodeOf(systemFindingsOf(result.report));
@@ -44285,7 +46036,7 @@ var boardRead = async (input) => {
   }
   if (folder.type !== "whiteboard") return fail3(`dc board is for a whiteboard, and ${target.slug} is a ${(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type).toLowerCase()}.`);
   if (command.action === "import") {
-    const done = await importIntoBoard({ dir: target.dir, slug: target.slug, file: path33.resolve(command.file ?? ""), page: command.page });
+    const done = await importIntoBoard({ dir: target.dir, slug: target.slug, file: path34.resolve(command.file ?? ""), page: command.page });
     if (!done.ok) return fail3(done.message);
     out(done.text);
     return 0;
@@ -44333,7 +46084,7 @@ var lookDesign = async (input) => {
     const dataAdapter = folder.type === "data" ? input.registry.adapterOf(folder.type) : void 0;
     if (dataAdapter !== void 0 && dataAdapter.renderTrusted !== void 0 && dataAdapter.lookParts !== void 0) {
       const now2 = /* @__PURE__ */ new Date();
-      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path33.dirname(settingsFilePath()), now2.getTime()) : null;
+      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path34.dirname(settingsFilePath()), now2.getTime()) : null;
       const browser2 = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
       try {
         const result = await runDataLook({
@@ -44359,7 +46110,7 @@ var lookDesign = async (input) => {
     const adapter = folder.type === "whiteboard" ? input.registry.adapterOf(folder.type) : void 0;
     if (adapter !== void 0 && adapter.renderTrusted !== void 0 && adapter.lookIndex !== void 0) {
       const now2 = /* @__PURE__ */ new Date();
-      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path33.dirname(settingsFilePath()), now2.getTime()) : null;
+      const view2 = command.what.some((what) => what.kind === "open") ? await readViewFile(path34.dirname(settingsFilePath()), now2.getTime()) : null;
       const browser2 = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
       try {
         const result = await runBoardLook({
@@ -44385,7 +46136,7 @@ var lookDesign = async (input) => {
     return fail3(lookUnshippedSentence(artifactTypeOf(folder.type, input.registry.types)?.name.one ?? folder.type));
   }
   const now = /* @__PURE__ */ new Date();
-  const view = command.what.some((what) => what.kind === "open") ? await readViewFile(path33.dirname(settingsFilePath()), now.getTime()) : null;
+  const view = command.what.some((what) => what.kind === "open") ? await readViewFile(path34.dirname(settingsFilePath()), now.getTime()) : null;
   const open12 = view === null || view.slug === null ? null : { slug: view.slug, screen: view.screen, viewport: view.viewport };
   const browser = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
   try {
@@ -44409,7 +46160,7 @@ var lookDesign = async (input) => {
 };
 var lookSystem = async (input) => {
   const { command } = input;
-  const target = await resolveSystemTarget({ id: command.system, root: input.root }, { path: path33, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
+  const target = await resolveSystemTarget({ id: command.system, root: input.root }, { path: path34, realpath: realpath5, isRealDirectory: isRealDirectory2, platform: process.platform });
   if (!target.ok) return fail3(target.message);
   const browser = resolveBrowser(input.chromePath === void 0 ? {} : { chromePath: input.chromePath });
   const store = cliSystemStore(target.root, input.settings);
@@ -44437,9 +46188,9 @@ var lookSystem = async (input) => {
 var readCommand = async (command) => {
   const settingsFile = settingsFilePath();
   const { root, settings } = await rootFrom(command.root);
-  if (!path33.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
+  if (!path34.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
   if (!await isDirectory(root)) return fail3(`The designs folder ${root} does not exist.`);
-  const dataDir = path33.dirname(settingsFile);
+  const dataDir = path34.dirname(settingsFile);
   const now = /* @__PURE__ */ new Date();
   try {
     if (command.kind === "list") {
@@ -44463,7 +46214,7 @@ var readCommand = async (command) => {
 };
 var main = async () => {
   const argv = process.argv.slice(2);
-  const read2 = parseReadArgs(argv, path33.isAbsolute);
+  const read2 = parseReadArgs(argv, path34.isAbsolute);
   if (read2 !== null) return read2.kind === "error" ? fail3(read2.message) : readCommand(read2);
   const command = parseArgs(argv);
   switch (command.kind) {
@@ -44485,7 +46236,7 @@ var main = async () => {
       break;
   }
   const { root, chromePath, settings } = await rootFrom(command.root);
-  if (!path33.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
+  if (!path34.isAbsolute(root)) return fail3(`The designs folder must be a full path, not ${root}.`);
   if (!await isDirectory(root)) return fail3(`The designs folder ${root} does not exist.`);
   if (command.kind === "check-system") {
     return checkSystem({ root, settings, id: command.system, json: command.json, staticOnly: command.staticOnly, chromePath, area: command.area, scheme: command.scheme, screens: command.screens });
@@ -44494,7 +46245,7 @@ var main = async () => {
   const registry = createArtifactRegistry(void 0, productionAdapters());
   const target = await resolveTarget(
     { arg: command.target, root, cwd: process.cwd() },
-    { path: path33, realpath: realpath5, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform }
+    { path: path34, realpath: realpath5, isDesignFolder, classify: (dir, slug) => classifyDir(dir, slug, registry.types), platform: process.platform }
   );
   if (!target.ok) return fail3(target.message);
   if (command.kind === "look") return lookDesign({ registry, command, target, chromePath });

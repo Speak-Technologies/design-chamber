@@ -1,12 +1,12 @@
-# Dev build 8 (version 0.11.0-dev.8)
+# Dev build 9 (version 0.11.0-dev.9)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/dev at 4ad6a91d190c85e1091433553b92497b75dbeb88
+- Source: origin/dev at e3720380bedbbfdd4b88b64974d515bfe9e81b4f
 - Merged on top: nothing
-- Built: 2026-12-22T16:04:12.914Z
+- Built: 2026-12-23T03:58:59.857Z
 - Node: v26.13.0
-- CI when it was built: local build and SDK package check only; no tests run
+- CI when it was built: typecheck, build and SDK package check passed; npm test reached 4126 passing before the 15 minute timeout
 
 ## Go back to the release
 
@@ -18,34 +18,34 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
-4ad6a91d Merge pull request #75 from Speak-Technologies/fix/chat-card-other-types
-2c7b91b5 test(board): sizing a dropped picture never decodes a GIF with a huge frame; KI-558 for a GIF inside an SVG (not verified)
-165831b5 Merge branch 'fix/board-gif-bounds' into fix/chat-card-other-types
-198d0b6d fix(chat card): a whiteboard, data page, design system or unknown item shows as what it is instead of "isn't responding"; Open, Present and Work Status take them; Updated follows the board file; thumbnails frame the whole board with no dark edge; the zoom bar keeps clear of the toolbar
-36931d86 fix(board): a GIF is bounded by every frame, not its screen only (KI-206)
-cb301ce9 Merge pull request #74 from Speak-Technologies/fix/dev-saved-chat
-d501c1b4 fix: Open chat on a design system that did not load reads its saved chat first, never taking it for none
-01f64060 fix: a whiteboard or data page links to the chat that made it (KI-556)
-ba15460d chore: dev's version is 0.10.3, the released one it now contains
-2a0a31ad Merge origin/master (0.10.3 release) into the dev line
-6f785900 Merge fix/issue-69-link-chat (0.10.3) into the dev line
-8226837b Merge pull request #73 from Speak-Technologies/fix/issue-69-link-chat
-695c60f8 fix: the design tools run on a Node with a versioned name, such as Fedora's node-22; a program built from Node into one file stays refused (KI-553 closed, KI-555 logged)
-d8ce7985 fix: a message from a board, data page or design system never starts a new chat just because its link is not known yet
-51feb9f4 docs(#69): KI-552 to KI-554 from QA of the waiting message and the design tools
-58c950d2 test(#69): the Work Status frame must watch the outbox
-3c6f44d6 docs(#69): how a waiting message reaches the linked chat, how the design tools start on current OpenChamber, KI-551
-34955ce5 fix: design_check, design_list and design_read run again on current OpenChamber, which starts OpenCode on its own program instead of opencode-cli
-b10d723b Merge pull request #72 from Speak-Technologies/feat/p4-7-ways-out
-435a9917 Merge pull request #70 from Speak-Technologies/feat/p4-6b-whiteboard-media
-196ccb95 Merge pull request #71 from Speak-Technologies/feat/p4-6a-canvas-layers
-8f3f81e6 Merge pull request #66 from Speak-Technologies/feat/p4-5-canvas-depth
-4a149f3d fix(#69): a message for the linked chat arrives with the rail closed: the Work Status frame delivers it too, one frame takes it, and nothing waiting is dropped without a word
-881cc213 fix(#69): the claims folder is checked to exist before it is resolved, so a link made in between is not followed
-66e10779 fix(#69): a chat's claim waits until the agent's design.json is adopted; KI-550 for links made wrong before 0.10.3
-40ff88d0 chore: version 0.10.3
-87b497ee fix(#69): a design made in an ordinary chat is linked to that chat by its first check
-44c6dd31 fix(#69): a chip left on another project's chat no longer takes over a design's link
-c407cec4 docs(p4-7): measured panel bundle size after the second motion merge
-a0559970 Merge branch 'feat/p4-7-motion2' into feat/p4-7-final2
+e3720380 Merge pull request #79 from Speak-Technologies/feat/canvas-tools
+db33032a fix(tools): drawings follow the wall's camera under 5% zoom, so they sit and save where they are; the zoom to readable words eases (at once with reduced motion) and shows the whole shape or table with its handles; the wall pictures have notes over the screens and sections under them
+5c61f9f5 Merge feat/rail-flow-fix into feat/canvas-tools
+eec89389 Merge remote-tracking branch 'origin/dev' into feat/canvas-tools
+8a5476f7 fix(tools): the user walk's finds: Fit and the map take in the drawings, words in a new shape or cell are readable on the full page, Escape keeps a new note's words, the wall has the keyboard after a colour, a note at the edge opens whole, the starting red is a swatch, stickies keep colour and size in the wall picture; KI-589
+d3a8d4c6 Merge pull request #78 from Speak-Technologies/feat/rail-full
+5004ae16 test(rail): flow checks follow the rail's docked drawer and its far Fit
+4ef40a6c fix(canvas-tools): the agent hears about drawings as drawings, not a board page; dc read counts drawing changes that wait
+76e8057f Merge branch 'feat/rail-full' into feat/canvas-tools
+5ed89d9e test(rail): the highlight resize test closes Chrome before it removes the folder
+e7c9f394 Merge branch 'feat/rail-full' into feat/canvas-tools
+26dd8be8 Merge feat/rail-full (05d8117d): a tablet's keyboard folds the drawer; the drawing tools give typed words their room, and whiteboard-media counts the Order button
+e5f2e964 test(rail): the highlight resize test navigates after attaching and waits for the load
+88277550 fix(canvas-tools): on a tablet's rail Ask stays in the tool row, the tools' options take one line in a low wall, and Map sits clear of the row above
+05d8117d fix(rail): a tablet keyboard folds the drawer, not the wall; Ask on a full drawer
+f1fb3cd7 fix(canvas-tools): hand changes to drawings go with the next message and only what was sent is cleared; Ctrl+Z takes a Replace's notice away; in the rail the drawing tools, their options, Map, Find, the message box and a drawer never cover each other, and Find leaves room for the drawing it steps to
+88553ef7 fix(rail): the docked drawer gives way to the Find sheet in a short, wide rail
+87924d68 Merge branch 'feat/rail-full' into feat/canvas-tools
+275de57f fix(canvas-tools): Ctrl+Z takes back what was made last also when Replace, the agent or another view dropped the step in between: steps are numbered; it says why when nothing is left; Replace never runs over drawings that are not saved
+afc31d28 Merge origin/dev into feat/rail-full
+db396ed4 fix(rail): an open drawer and what floats over the view never cover each other
+9abb7213 Merge remote-tracking branch 'origin/dev' into feat/canvas-tools
+f203eb74 Merge pull request #77 from Speak-Technologies/feat/whiteboard-extras
+7820e0ef test(canvas-tools): the text bar check stands where the bar is now that the rotate handle is higher
+1d4d0609 test(extras): give the long selector list test room on slow runners (15 s; a read for each token takes about 60 s)
+e20adb7c fix(canvas-tools): drawings beside the check markers, Alt to measure, Layers and the whiteboard's new keys: a tool draws over a pin or a marker and Alt measures nothing meanwhile, a drawing and a screen part are never both picked, a letter after Ctrl+arrow is the new shape's text, a picked pencil line has a box
+63c89607 Merge branch 'docs/rules-drawings' into feat/canvas-tools
+2da4f249 Merge branch 'feat/canvas-find-ui' into feat/canvas-tools
+8b9f0d56 Merge branch 'feat/whiteboard-extras' into feat/canvas-tools
+a464f518 fix(canvas-tools): QA's nine points: typed words survive the agent's delete and leaving, Undo and Redo only change drawings in sight, the text bar is over pins, no comment outline with a tool on, the tip clears the options, a rail table is usable, a copied arrow stays a drawing, old versions show their drawings
 ```

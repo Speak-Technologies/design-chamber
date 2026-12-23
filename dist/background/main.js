@@ -2038,7 +2038,10 @@
     "POST /data/:slug/edits": "P4D",
     "PATCH /data/:slug/saved/:dataset": "P4D",
     "POST /data/:slug/saved/:dataset/undo": "P4D",
-    "POST /data/:slug/duplicate": "P4D"
+    "POST /data/:slug/duplicate": "P4D",
+    "GET /designs/:slug/drawings": "DRAW",
+    "GET /designs/:slug/drawings/chunk": "DRAW",
+    "POST /designs/:slug/drawings/patch": "DRAW"
   };
   var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
   var RAW_TEXT_ROUTES = /* @__PURE__ */ new Set([
@@ -2049,7 +2052,8 @@
     "GET /systems/:id/screens/render/chunk",
     // Phase 4 whiteboard (WB §5 rows 2 and 23): render-chunk answers, as the design render chunk.
     "GET /whiteboards/:slug/board/chunk",
-    "GET /whiteboards/:slug/embed/chunk"
+    "GET /whiteboards/:slug/embed/chunk",
+    "GET /designs/:slug/drawings/chunk"
   ]);
   var splitRouteKey = (key) => {
     const space = key.indexOf(" ");
@@ -2663,8 +2667,9 @@
     const deliver = async (slug, prompt, design, version, busyMessage) => {
       const delivery = await deliverOnce(slug, prompt, design, version, busyMessage);
       if (prompt.handEdits) {
+        const { upTo, drawingsUpTo } = prompt.handEdits;
         try {
-          await client.call("POST /designs/:slug/hand-edits/clear", { params: { slug }, body: { upTo: prompt.handEdits.upTo } });
+          await client.call("POST /designs/:slug/hand-edits/clear", { params: { slug }, body: { upTo, ...drawingsUpTo === void 0 ? {} : { drawingsUpTo } } });
         } catch (error) {
           console.warn("Design Chamber: the hand-edit ledger could not be cleared after the message was delivered", error);
         }
@@ -2805,6 +2810,7 @@
         const body = { purpose: "ask", text: input.text };
         if (input.element) body.element = input.element;
         if (input.board) body.board = input.board;
+        if (input.drawings !== void 0 && input.drawings.length > 0) body.drawings = [...input.drawings];
         const prompt = await client.call("POST /designs/:slug/prompt", { params: { slug }, body });
         const design = input.link ?? await linkOf(slug);
         return deliver(slug, prompt, design, null, MESSAGES.busyAsk);

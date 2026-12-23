@@ -2354,7 +2354,10 @@ ${GUEST_UI_LOOK_CSS}`;
     "POST /data/:slug/edits": "P4D",
     "PATCH /data/:slug/saved/:dataset": "P4D",
     "POST /data/:slug/saved/:dataset/undo": "P4D",
-    "POST /data/:slug/duplicate": "P4D"
+    "POST /data/:slug/duplicate": "P4D",
+    "GET /designs/:slug/drawings": "DRAW",
+    "GET /designs/:slug/drawings/chunk": "DRAW",
+    "POST /designs/:slug/drawings/patch": "DRAW"
   };
   var ROUTE_KEYS = Object.keys(ROUTE_OWNERS);
   var RAW_TEXT_ROUTES = /* @__PURE__ */ new Set([
@@ -2365,7 +2368,8 @@ ${GUEST_UI_LOOK_CSS}`;
     "GET /systems/:id/screens/render/chunk",
     // Phase 4 whiteboard (WB §5 rows 2 and 23): render-chunk answers, as the design render chunk.
     "GET /whiteboards/:slug/board/chunk",
-    "GET /whiteboards/:slug/embed/chunk"
+    "GET /whiteboards/:slug/embed/chunk",
+    "GET /designs/:slug/drawings/chunk"
   ]);
   var splitRouteKey = (key) => {
     const space = key.indexOf(" ");
@@ -3202,8 +3206,9 @@ ${GUEST_UI_LOOK_CSS}`;
     const deliver = async (slug, prompt, design, version, busyMessage) => {
       const delivery = await deliverOnce(slug, prompt, design, version, busyMessage);
       if (prompt.handEdits) {
+        const { upTo, drawingsUpTo } = prompt.handEdits;
         try {
-          await client2.call("POST /designs/:slug/hand-edits/clear", { params: { slug }, body: { upTo: prompt.handEdits.upTo } });
+          await client2.call("POST /designs/:slug/hand-edits/clear", { params: { slug }, body: { upTo, ...drawingsUpTo === void 0 ? {} : { drawingsUpTo } } });
         } catch (error) {
           console.warn("Design Chamber: the hand-edit ledger could not be cleared after the message was delivered", error);
         }
@@ -3344,6 +3349,7 @@ ${GUEST_UI_LOOK_CSS}`;
         const body = { purpose: "ask", text: input.text };
         if (input.element) body.element = input.element;
         if (input.board) body.board = input.board;
+        if (input.drawings !== void 0 && input.drawings.length > 0) body.drawings = [...input.drawings];
         const prompt = await client2.call("POST /designs/:slug/prompt", { params: { slug }, body });
         const design = input.link ?? await linkOf(slug);
         return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
@@ -3759,6 +3765,8 @@ ${GUEST_UI_LOOK_CSS}`;
     restore: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5"],
     hand: ["M8 13V5a1.5 1.5 0 0 1 3 0v6", "M11 11V4a1.5 1.5 0 0 1 3 0v7", "M14 11V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-3l-2-4a1.5 1.5 0 0 1 2.5-1.6L8 14"],
     eye: ["M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+    "eye-off": ["M3 3l18 18", "M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4", "M6.6 6.6C3.7 8.5 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4.3-1", "M9.9 9.9a3 3 0 0 0 4.2 4.2"],
+    unlock: ["M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z", "M8 11V8a4 4 0 0 1 7.5-2"],
     reset: ["M3 12a9 9 0 1 0 3-6.7L3 8", "M3 3v5h5"],
     alert: ["M12 3 2 20h20z", "M12 10v5", "M12 18h.01"],
     image: ["M4 5h16v14H4z", "M4 16l5-5 4 4 3-3 4 4", "M9 9h.01"],
@@ -3790,6 +3798,7 @@ ${GUEST_UI_LOOK_CSS}`;
     // Whiteboard: a board on two legs with a loose line drawn on it.
     whiteboard: ["M3 4h18v12H3z", "M7 12c1.5-3 3-3 4.5 0s3 3 4.5 0", "m8 21 2-5", "m16 21-2-5"],
     // Whiteboard tools (WP-W1-E3): drawn to read at 16 px by shape alone. Text: a capital T.
+    note: ["M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z", "M8 9h8", "M8 13h8", "M8 17h4"],
     text: ["M5 7V5h14v2", "M12 5v14", "M9 19h6"],
     // A square note with a folded corner.
     sticky: ["M4 4h16v11l-5 5H4z", "M15 20v-5h5"],
@@ -4472,7 +4481,11 @@ ${GUEST_UI_LOOK_CSS}`;
     if (/size|width|height|breakpoint|^--bp-|screen|container/.test(lower) && ANY_LENGTH.test(text)) return "sizes";
     return "other";
   };
-  var DARK_MEDIA = "@media(prefers-color-scheme:dark)";
+  var DARK_MEDIA = /^\s*@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i;
+  var isRoot = (selector) => {
+    const text = selector.trim();
+    return text.length === ":root".length && text.toLowerCase() === ":root";
+  };
   var normaliseAtRule = (prelude) => prelude.toLowerCase().replace(/\s*([():,])\s*/g, "$1").replace(/\s+/g, " ").trim();
   var normaliseSelector = (selector) => selector.toLowerCase().replace(/\s+/g, " ").replace(/\[\s*([a-z0-9_-]+)\s*=\s*(["']?)([a-z0-9_-]+)\2\s*\]/g, "[$1=$3]").trim();
   var selectorList = (prelude) => prelude.split(",").map(normaliseSelector);
@@ -4482,8 +4495,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var isLightParts = (atRules, selectors, rules) => {
     const [selector] = selectors;
     if (atRules.length === 0 && selectors.length === 1 && selector !== void 0) {
-      const list2 = selectorList(selector);
-      return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => LIGHT_EXTRACTION.has(one));
+      return rules === "system" ? isRoot(selector) : selectorList(selector).every((one) => LIGHT_EXTRACTION.has(one));
     }
     const [atRule] = atRules;
     return rules === "extraction" && atRules.length === 1 && selectors.length === 0 && atRule !== void 0 && normaliseAtRule(atRule) === "@theme";
@@ -4492,11 +4504,10 @@ ${GUEST_UI_LOOK_CSS}`;
     const [selector] = selectors;
     const [atRule] = atRules;
     if (selectors.length !== 1 || selector === void 0) return false;
-    const list2 = selectorList(selector);
-    if (atRules.length === 1 && atRule !== void 0 && normaliseAtRule(atRule) === DARK_MEDIA) {
-      return rules === "system" ? list2.length === 1 && list2[0] === ":root" : list2.every((one) => one === ":root" || one === "html");
+    if (atRules.length === 1 && atRule !== void 0 && DARK_MEDIA.test(atRule)) {
+      return rules === "system" ? isRoot(selector) : selectorList(selector).every((one) => one === ":root" || one === "html");
     }
-    return rules === "extraction" && atRules.length === 0 && list2.every((one) => DARK_TOP_EXTRACTION.has(one));
+    return rules === "extraction" && atRules.length === 0 && selectorList(selector).every((one) => DARK_TOP_EXTRACTION.has(one));
   };
   var isLightContext = (ctx, rules) => {
     if (ctx.kind === "root") return true;
@@ -5094,6 +5105,13 @@ ${GUEST_UI_LOOK_CSS}`;
     },
     // ---- Phase 4 layout (library and canvas spec §K): the user's arrangement wins over the agent's ----
     "layout-file-edited": { severity: "warning", sentence: () => LAYOUT_FILE_SENTENCE },
+    "drawings-invalid": { severity: "error", sentence: () => "drawings.json can't be read, so the user's drawings don't show. Fix it, or leave it to them." },
+    "drawings-type": {
+      severity: "warning",
+      sentence: (f) => `drawings.json has ${f.params?.count === void 0 ? "items" : `${num(f.params.count)} item(s)`} of a kind a canvas doesn't draw. It takes text, shape, table, stroke, connector and group.`
+    },
+    "drawings-case": { severity: "warning", sentence: () => "The drawings file has the wrong letter case. Rename it to drawings.json." },
+    "drawings-not-drawn": { severity: "info", sentence: () => "The drawings couldn't be drawn into the wall picture." },
     "wall-overruled": {
       severity: "info",
       sentence: (f) => f.screen !== null && f.params?.wallFrom !== void 0 && f.params.wallTo !== void 0 ? wallOverruledSentence(f.screen, f.params.wallFrom, f.params.wallTo) : "The user moved a screen you placed to another wall. Yours is ignored."
