@@ -309,6 +309,7 @@ the agent can build charts from it." with Add file… as the one action.
 | Refreshing | What it is doing, and "The numbers from 09:14 stay until it's done." | Stop |
 | Couldn't refresh | The reason, and "Showing data from 09:14." | Try again |
 | Not approved for refresh | "Approve the address and Design Chamber can refresh it." | Review… |
+| Approve again | "This page's project changed since you approved this query. Approve it again to refresh." | Review… |
 | Query changed, or Address changed | "The address changed since you approved it. Review it to refresh." | Review… |
 | Rows held back | "New rows came from a different query. Review them." | Review rows… (Refresh is in **⋯**) |
 | Declined | "You declined this address, so it isn't refreshed." | Review again… |
@@ -404,7 +405,7 @@ the file sent for it is deleted. A sheet opened again at once is its own: the ol
 or when a sheet closes on a file it won't use;
 `POST /data/:slug/sources` (add, with the read options and column types the preview settled), `POST
 /data/:slug/sources/:dataset/replace`, `POST /data/:slug/sources/:dataset/remove` and `POST /data/:slug/sources/undo`;
-`GET /designs/:slug` for Show in folder. The add carries the page's definition hash so a page that changed meanwhile
+`POST /reveal` with the page's folder (the designs folder and the page's slug) for Show in folder. The add carries the page's definition hash so a page that changed meanwhile
 is refused rather than overwritten.
 
 ### Wired and fake (adding)

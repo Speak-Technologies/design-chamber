@@ -1,6 +1,7 @@
 // WP1 — GET /designs, POST /designs, GET /designs/:slug, PATCH /designs/:slug, DELETE /designs/:slug,
 // POST /loose/import (docs/SPEC.md §7, §9.3; documentation/specs/agent-guidance-and-pages.md §3.5).
 
+import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import type {
@@ -32,6 +33,7 @@ import { createLooseImporter, listLooseHtml, type LooseList } from '../loose.ts'
 import { designSystemSummary, type IndexedSystem } from '../../shared/system-copy.ts';
 import { isDirectory } from '../root.ts';
 import { ensureLinkService } from '../systems/link.ts';
+import { projectPicked } from '../data/approvals.ts';
 import { unsupportedMessage } from '../artifacts/registry.ts';
 import { ensureArtifactStore } from '../artifacts/store.ts';
 import { readLayoutView } from '../layout-file.ts';
@@ -125,13 +127,15 @@ const validatePatch = (body: unknown): PatchDesignBody => {
 
 /**
  * The project a data page is linked to: a folder that is there, by its full path, and none of the ones that are no
- * project (the designs folder or inside it, a drive, a chat's own folder). The agent will be started in it, so anything
- * else is refused.
+ * project (the designs folder or inside it, a drive, a chat's own folder), also when a link leads there. The agent will
+ * be started in it, so anything else is refused. Kept as it was picked, the name OpenChamber knows the project by.
  */
 const linkedProjectOf = async (value: unknown, root: string): Promise<string> => {
-  const directory = normalizeProjectDirectory(value, root);
-  if (directory === null || !path.isAbsolute(directory) || path.parse(directory).root === directory || isChatFolder(directory) || !(await isDirectory(directory))) throw new ApiError('bad-path', PROJECT_UNUSABLE);
-  return directory;
+  const picked = normalizeProjectDirectory(value, root);
+  const real = picked === null || !path.isAbsolute(picked) ? null : await realpath(picked).catch(() => null);
+  const directory = real === null ? null : normalizeProjectDirectory(real, await realpath(root).catch(() => root));
+  if (picked === null || directory === null || path.parse(directory).root === directory || isChatFolder(picked) || isChatFolder(directory) || !(await isDirectory(directory))) throw new ApiError('bad-path', PROJECT_UNUSABLE);
+  return picked;
 };
 
 const ARTIFACT_PATCH_KEYS: readonly string[] = ['title', 'sessionId', 'projectDirectory'];
@@ -238,7 +242,10 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
     // (`.chamber/artifact-state.json`). The store refuses what the type does not offer with its sentence. Nothing is
     // written for a refusal.
     if (item.as === 'artifact') {
-      return { design: null, artifact: await artifacts.patch(params.slug, await validateArtifactPatch(body, item.spec, ctx.settings.root())) };
+      const patch = await validateArtifactPatch(body, item.spec, ctx.settings.root());
+      const artifact = await artifacts.patch(params.slug, patch);
+      if (typeof patch.projectDirectory === 'string') await projectPicked(ctx, params.slug, patch.projectDirectory);
+      return { design: null, artifact };
     }
     const patch = validatePatch(body);
     const record = await ctx.store.patch(params.slug, patch);

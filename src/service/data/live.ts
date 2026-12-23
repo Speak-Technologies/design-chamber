@@ -19,9 +19,10 @@ import path from 'node:path';
 import type { ApprovalView } from '../../shared/api.ts';
 import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
 import { DATA_PARAM_NAME_PATTERN } from '../../shared/data/data-json.ts';
+import { PROJECT_CHANGED_SENTENCE, PROJECT_UNSIGNED_SENTENCE } from '../../shared/data/project-link.ts';
 import { parseReadOptions } from '../../shared/data/read-options.ts';
 import { DATA_LIVE_SCHEMA, type CacheAge, type DataId, type DataLive, type LiveSource } from '../../shared/data/types.ts';
-import { DATA_HISTORY_MAX, DATA_ID_PATTERN, DATA_PARAM_TEXT_MAX, DATA_PARAMS_MAX, DATA_ROWS_MAX, DATA_RUN_ID_PATTERN, SESSION_ID_MAX } from '../../shared/limits.ts';
+import { DATA_HISTORY_MAX, DATA_ID_PATTERN, DATA_PARAM_TEXT_MAX, DATA_PARAMS_MAX, DATA_ROWS_MAX, DATA_RUN_ID_PATTERN, PROJECT_DIRECTORY_MAX, SESSION_ID_MAX } from '../../shared/limits.ts';
 import type { JsonValue } from '../../shared/types.ts';
 import { checkCaptureUrl, type AllowedLoopback } from '../capture/address-policy.ts';
 import type { Logger } from '../context.ts';
@@ -151,15 +152,17 @@ export const loopbackOf = (source: LiveSource): AllowedLoopback | null => {
 
 const sameJson = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b);
 
+const isProject = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= PROJECT_DIRECTORY_MAX;
+
 /** One approval, or null: the text must be its hash and readable, and a confirm only ever covers the address in it. */
 const approvalOf = (raw: Record<string, unknown>): LiveRecord['approvals'][string] | null => {
-  const { decision, hash, canonical, at, loopback } = raw;
+  const { decision, hash, canonical, at, loopback, project } = raw;
   if ((decision !== 'approved' && decision !== 'declined') || !isSha(hash) || typeof canonical !== 'string' || !isIso(at)) return null;
   const source = readApproval({ hash, canonical });
   if (source === null) return null;
   const local = loopbackOf(source);
   if (loopback !== null && (local === null || !sameJson(loopback, local))) return null;
-  return { decision, hash, canonical, at, loopback: loopback === null ? null : local };
+  return { decision, hash, canonical, at, loopback: loopback === null ? null : local, ...(project === null || isProject(project) ? { project } : {}) };
 };
 
 /** A record's parameter values, or null when they aren't ones. */
@@ -192,8 +195,8 @@ const heldOf = (raw: Record<string, unknown>): LiveRecord['held'][string] | null
 
 const chatOf = (raw: unknown): LiveRecord['refreshChat'] => {
   if (!isRec(raw)) return null;
-  const { sessionId, startedAt } = raw;
-  return typeof sessionId === 'string' && sessionId.length <= SESSION_ID_MAX && /^[\w.-]+$/.test(sessionId) && isIso(startedAt) ? { sessionId, startedAt } : null;
+  const { sessionId, startedAt, project } = raw;
+  return typeof sessionId === 'string' && sessionId.length <= SESSION_ID_MAX && /^[\w.-]+$/.test(sessionId) && isIso(startedAt) ? { sessionId, startedAt, ...(isProject(project) ? { project } : {}) } : null;
 };
 
 /** A record per dataset: a malformed entry is dropped alone. */
@@ -275,9 +278,18 @@ export const readPageLive = async (dir: string, slug: string, keyFile: string): 
   return readLive(dir, slug, key, counter);
 };
 
-/** Where a source stands with the user. A record for another text says nothing about this one but that it changed. */
-export const approvalState = (source: LiveSource, approval: LiveRecord['approvals'][string] | undefined): ApprovalView['state'] =>
-  approval === undefined ? 'pending' : approval.hash !== canonicalSource(source).hash ? 'changed' : approval.decision;
+/**
+ * Why a query that is approved word for word still needs a new approval: the page's project (`project`, read from a file
+ * the agent can write) is not the one that was approved with it. Null when it is, and for anything that isn't such a query.
+ */
+export const projectAsk = (source: LiveSource, approval: LiveRecord['approvals'][string] | undefined, project: string | null): string | null => {
+  if (source.kind !== 'agent' || approval?.decision !== 'approved' || approval.hash !== canonicalSource(source).hash || approval.project === project) return null;
+  return approval.project === undefined ? PROJECT_UNSIGNED_SENTENCE : PROJECT_CHANGED_SENTENCE;
+};
+
+/** Where a source stands with the user. A record for another text, or a query's for another project, says only that it changed. */
+export const approvalState = (source: LiveSource, approval: LiveRecord['approvals'][string] | undefined, project: string | null): ApprovalView['state'] =>
+  approval === undefined ? 'pending' : approval.hash !== canonicalSource(source).hash || projectAsk(source, approval, project) !== null ? 'changed' : approval.decision;
 
 /** Why a live.json write was refused, in the sentence the route answers. */
 const liveFolderRefused = (): ApiError => new ApiError('invalid', "This data page's .chamber folder is a link or not a folder, so Design Chamber can't save its settings. Ask the agent to remove it.");

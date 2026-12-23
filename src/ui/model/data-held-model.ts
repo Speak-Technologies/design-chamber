@@ -3,7 +3,7 @@
 // marked with a sign, so the difference never rests on colour. Pure: no DOM.
 
 import type { ApprovalView } from '../../shared/api.ts';
-import { queryRows, type QueryRow } from './data-approval-model.ts';
+import { projectPieces, queryRows, type Piece, type QueryRow } from './data-approval-model.ts';
 import { plural } from './format.ts';
 
 export type DiffRow = { row: QueryRow; differs: boolean };
@@ -80,6 +80,8 @@ export type HeldView = {
   effect: string;
   /** Using them also approves the query on this page, so its end has to be read first. */
   approves: boolean;
+  /** Where that query would run, when it is approved with the rows. */
+  project: Piece[] | null;
 };
 
 /** `when`: "12 min ago", or ''. Null when the source has no held rows. */
@@ -99,5 +101,5 @@ export const heldView = (view: ApprovalView, when: string): HeldView | null => {
   // A query that can't be shown word for word is never approved, so its rows are only used.
   const approves = same && view.state !== 'approved' && view.refused === null;
   const effect = approves ? 'Using these rows also approves the query on this page.' : same ? 'Using these rows replaces the ones on the page.' : 'Using these rows doesn’t approve their query. The next refresh runs the one on this page.';
-  return { summary, compare, note, effect, approves };
+  return { summary, compare, note, effect, approves, project: approves ? projectPieces(view) : null };
 };

@@ -139,7 +139,7 @@ const view = async (rig: DataRig, id = 'rates'): Promise<DatasetView> => {
 const approve = async (rig: DataRig, ids: string[] = ['rates'], refreshNow = false): Promise<void> => {
   const list = (await rig.call('GET', `/data/${SLUG}/approvals`)).json as { approvals: { dataset: string; hash: string }[] };
   const decisions = ids.map((dataset) => ({ dataset, hash: list.approvals.find((one) => one.dataset === dataset)?.hash, decision: 'approve' }));
-  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions, refreshNow, agent: null });
+  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions, refreshNow, agent: null, project: null });
   assert.equal(answer.status, 200, answer.text);
 };
 const post = (rig: DataRig, more: Record<string, unknown> = {}) => rig.call('POST', `/data/${SLUG}/refresh`, { datasets: 'all', reason: 'click', agent: null, ...more });
@@ -189,7 +189,7 @@ test('a source nobody approved, one declined, one changed since and one of anoth
   const w = await webRig(t, [webSet(), webSet('no'), webSet('moved'), { id: 'kept', title: 'Kept', columns: COLUMNS, source: { kind: 'saved' } }, { id: 'query', title: 'Query', columns: COLUMNS, source: { kind: 'agent', tool: 'db', language: 'sql', query: 'select 1' } }]);
   await approve(w.rig, ['moved']);
   const { approvals } = (await w.rig.call('GET', `/data/${SLUG}/approvals`)).json as { approvals: { dataset: string; hash: string }[] };
-  assert.equal((await w.rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'no', hash: approvals.find((one) => one.dataset === 'no')?.hash, decision: 'decline' }], refreshNow: true, agent: null })).status, 200);
+  assert.equal((await w.rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'no', hash: approvals.find((one) => one.dataset === 'no')?.hash, decision: 'decline' }], refreshNow: true, agent: null, project: null })).status, 200);
   await write(w.rig, [webSet(), webSet('no'), webSet('moved', { url: urlOf('elsewhere') }), { id: 'kept', title: 'Kept', columns: COLUMNS, source: { kind: 'saved' } }, { id: 'query', title: 'Query', columns: COLUMNS, source: { kind: 'agent', tool: 'db', language: 'sql', query: 'select 1' } }]);
   const answer = await refresh(w.rig, { datasets: ['rates', 'no', 'moved', 'kept', 'query', 'gone'] });
   assert.deepEqual(answer.skipped.map((one) => [one.dataset, one.reason]), [['rates', 'not-approved'], ['no', 'declined'], ['moved', 'changed'], ['kept', 'not-live'], ['query', 'not-live'], ['gone', 'not-live']]);

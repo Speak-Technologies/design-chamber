@@ -19,7 +19,7 @@ import { mountSelect, mountSwitch, type SelectHandle } from '@openchamber/sdk/ui
 import type { DataPageResponse, DataSettingsBody, DatasetView, RefreshBody } from '../../shared/api.ts';
 import { DATA_UNDO_MS } from '../../shared/limits.ts';
 import { isChatFolder } from '../../shared/path-compare.ts';
-import { toast } from '../components/actions.ts';
+import { folderOf, toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
 import { icon } from '../components/icons.ts';
@@ -285,7 +285,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     state.error = null;
     try {
       // The data page's own folder: its files are in sources/ inside it.
-      const { path } = await client.call('GET /designs/:slug', { params: { slug: options.slug } });
+      const path = await folderOf(options.slug);
       if (closed) return;
       await store.reveal(path);
     } catch (error) {

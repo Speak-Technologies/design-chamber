@@ -291,13 +291,14 @@ type DataLive = {
   schema: 'design-chamber/data-live@1';
   settings: { cacheAge: CacheAge | null; cacheAgeBySource: Record<Id, CacheAge>; refreshOnOpen: boolean };
   approvals: Record<Id, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate;
-                         loopback: { host: string; port: number } | null }>;
+                         loopback: { host: string; port: number } | null;
+                         project?: string | null }>;   // an approved query's project; absent: from before it was kept, asks again
   rows: Record<Id, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null;
                      run: string | null; startedBy: string | null; verified: string | null; count: number }>;
   held: Record<Id, { hash: string; canonical: string; reason: 'changed-query' | 'declined' | 'params'; at: IsoDate; count: number }>;
   history: { at: IsoDate; what: 'approved' | 'declined' | 'removed-approval' | 'refreshed' | 'failed' | 'held' | 'discarded';
              dataset: Id; by: 'click' | 'open' | 'approve' | 'agent' | 'scheduled-task'; result?: string }[];   // ≤ 50, newest first, no values
-  refreshChat: { sessionId: string; startedAt: IsoDate } | null;
+  refreshChat: { sessionId: string; startedAt: IsoDate; project?: string } | null;   // used only while `project` is the page's
   noticeShown: boolean;                 // the one-time "rows are saved in this folder" notice
   mac: string;                          // AD-D8
 };
@@ -556,7 +557,9 @@ route).
    `sessions.start({ prompt, directory: projectDirectory, title: 'Refresh: <title>', agent })` and record the id
    (MAC'd write). No project directory: "This data page isn't linked to a project, so the agent can't refresh it.
    Link it to a project, then try again." and the card offers Link to a project… (the user's own projects;
-   `PATCH /designs/:slug` takes `projectDirectory` for a data page). A 429 from the host: "Too many refreshes this hour. Try again later."
+   `PATCH /designs/:slug` takes `projectDirectory` for a data page). `artifact-state.json` isn't signed, so before anything is
+   asked or sent the page's project must equal the approval's `project` (route 12 and 14 take the `project` the sheet showed,
+   409 when it changed); only that PATCH may sign a project into an approval that has `null`. A 429 from the host: "Too many refreshes this hour. Try again later."
 5. States (memory, `RefreshRun`): `asking` until `turn-started` for that session (or the send returns), then
    `running`; while running the service polls `sessions.status` every `DATA_AGENT_STATUS_POLL_MS` 3 s, and `waiting`
    gives `waiting-user` ("The agent is waiting for you in chat." with Open chat; the guest refines it to "waiting for

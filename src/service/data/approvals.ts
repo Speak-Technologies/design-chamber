@@ -8,12 +8,14 @@
 
 import type { ApprovalView, ApproveBody } from '../../shared/api.ts';
 import { ADDRESS_KEY_REFUSED, addressCarriesKey, canonicalSource, fillAddress, looksLikeWrite, readApproval } from '../../shared/data/approval.ts';
-import type { DataJson, Dataset, LiveSource } from '../../shared/data/types.ts';
-import { DATA_DATASETS_MAX, DATA_ID_PATTERN } from '../../shared/limits.ts';
+import { PROJECT_MOVED } from '../../shared/data/project-link.ts';
+import type { Dataset, LiveSource } from '../../shared/data/types.ts';
+import { DATA_DATASETS_MAX, DATA_ID_PATTERN, PROJECT_DIRECTORY_MAX } from '../../shared/limits.ts';
 import { checkCaptureUrl, PUBLIC_PORTS } from '../capture/address-policy.ts';
 import { servicePortFromEnv } from '../capture/run.ts';
+import type { ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { approvalState, DATA_NEWER_WRITE, LIVE_FILE_BYTES_MAX, liveBytes, loopbackOf, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
+import { approvalState, DATA_NEWER_WRITE, LIVE_FILE_BYTES_MAX, liveBytes, loopbackOf, projectAsk, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
 import type { PageFiles } from './page.ts';
 
 export const HASH_CHANGED = 'The query changed while you were reviewing it. Review it again.';
@@ -48,7 +50,7 @@ export const refusalOf = (source: LiveSource, readable: boolean): string | null 
 /** The words a person reads: the query, or the address. */
 const wordsOf = (source: LiveSource): string => (source.kind === 'web' ? source.url : source.query);
 
-const viewOf = (dataset: LiveDataset, live: LiveRecord): ApprovalView => {
+const viewOf = (dataset: LiveDataset, live: LiveRecord, project: string | null): ApprovalView => {
   const { text: canonical, hash } = canonicalSource(dataset.source);
   const read = readApproval({ hash, canonical });
   const source = read ?? dataset.source;
@@ -66,7 +68,9 @@ const viewOf = (dataset: LiveDataset, live: LiveRecord): ApprovalView => {
     hash,
     params: source.params ?? [],
     expectedColumns: dataset.columns.map((column) => column.name),
-    state: approvalState(source, live.approvals[dataset.id]),
+    state: approvalState(source, live.approvals[dataset.id], project),
+    project,
+    projectAsk: projectAsk(source, live.approvals[dataset.id], project),
     looksLikeWrite: looksLikeWrite(source),
     isToolOrScript: source.kind === 'agent' && source.language !== 'sql',
     loopback: loopbackOf(source),
@@ -77,7 +81,7 @@ const viewOf = (dataset: LiveDataset, live: LiveRecord): ApprovalView => {
 };
 
 /** Every source that needs the user's approval, in the page's order. */
-export const approvalViews = (definition: DataJson, live: LiveRecord): ApprovalView[] => definition.datasets.filter(isLive).map((dataset) => viewOf(dataset, live));
+export const approvalViews = ({ definition, project }: Pick<PageFiles, 'definition' | 'project'>, live: LiveRecord): ApprovalView[] => definition.datasets.filter(isLive).map((dataset) => viewOf(dataset, live, project));
 
 const isRec = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const DECISION_KEYS: ReadonlySet<string> = new Set(['dataset', 'hash', 'decision', 'allowLoopback']);
@@ -101,10 +105,19 @@ export const decisionsOf = (body: Record<string, unknown>): ApproveBody['decisio
   return out;
 };
 
+/** The project the review showed, sent back with an answer: null for a page that has none. */
+export const shownProjectOf = (value: unknown): string | null => {
+  if (value !== null && (typeof value !== 'string' || value === '' || value.length > PROJECT_DIRECTORY_MAX)) throw new ApiError('bad-request', 'Name the project you read with "project", or null for none.');
+  return value;
+};
+
 const note = (draft: LiveRecord, deps: LiveDeps, what: LiveRecord['history'][number]['what'], dataset: string): void => void draft.history.unshift({ at: new Date(deps.now()).toISOString(), what, dataset, by: 'click' });
 
-/** Route 12, under the page's lock. Every decision is checked before the first is recorded. Answers whether any was new. */
-export const decideApprovals = (deps: LiveDeps, page: PageFiles, decisions: ApproveBody['decisions']): Promise<boolean> =>
+/**
+ * Route 12, under the page's lock. Every decision is checked before the first is recorded. `project` is the one the sheet
+ * showed: an approved query is signed with it, and with no other. Answers whether any decision was new.
+ */
+export const decideApprovals = (deps: LiveDeps, page: PageFiles, decisions: ApproveBody['decisions'], project: string | null): Promise<boolean> =>
   updateLive(deps, page.slug, page.dir, 'approval', (draft) => {
     // A newer data.json may hold something that decides what runs and that this build would not show.
     if (page.parsed.readOnly) throw new ApiError('conflict', DATA_NEWER_WRITE);
@@ -120,9 +133,11 @@ export const decideApprovals = (deps: LiveDeps, page: PageFiles, decisions: Appr
         if (refused !== null) throw new ApiError('invalid', refused);
         if (loopback !== null && one.allowLoopback !== true) throw new ApiError('invalid', CONFIRM_LOCAL);
       }
-      return { id: dataset.id, hash, canonical, loopback, decision: approve ? ('approved' as const) : ('declined' as const) };
+      const runsThere = approve && dataset.source.kind === 'agent';
+      if (runsThere && page.project !== project) throw new ApiError('conflict', PROJECT_MOVED);
+      return { id: dataset.id, hash, canonical, loopback, decision: approve ? ('approved' as const) : ('declined' as const), ...(runsThere ? { project } : {}) };
     });
-    const fresh = checked.filter(({ id, hash, decision }) => draft.approvals[id]?.hash !== hash || draft.approvals[id]?.decision !== decision);
+    const fresh = checked.filter(({ id, hash, decision, project: runsIn }) => draft.approvals[id]?.hash !== hash || draft.approvals[id]?.decision !== decision || draft.approvals[id]?.project !== runsIn);
     for (const { id, ...record } of fresh) {
       draft.approvals[id] = { ...record, at: new Date(deps.now()).toISOString() };
       note(draft, deps, record.decision, id);
@@ -152,3 +167,22 @@ export const removeApproval = async (deps: LiveDeps, page: PageFiles, dataset: s
   if (!wrote && !page.definition.datasets.some((one) => one.id === dataset)) throw new ApiError('not-found', SOURCE_GONE);
   return wrote;
 };
+
+/**
+ * The user has just linked the page to `project` themselves (`PATCH /designs/:slug`), under the page's lock. A query they
+ * approved while the page had no project runs there from now on: this pick is the only thing that names one without a new
+ * approval. One approved for another project asks again. The refresh chat of another project is forgotten.
+ */
+export const signPickedProject = (deps: LiveDeps, slug: string, dir: string, project: string): Promise<boolean> =>
+  updateLive(deps, slug, dir, 'project', (draft) => {
+    const waiting = Object.entries(draft.approvals).filter(([, approval]) => approval.project === null);
+    for (const [id, approval] of waiting) draft.approvals[id] = { ...approval, project };
+    const elsewhere = draft.refreshChat !== null && draft.refreshChat.project !== project;
+    if (elsewhere) draft.refreshChat = null;
+    return waiting.length > 0 || elsewhere;
+  });
+
+const pickSigners = new WeakMap<object, (slug: string, project: string) => Promise<void>>();
+/** Set by the data routes, which know the key; `PATCH /designs/:slug` calls it once the page is linked. */
+export const onProjectPicked = (ctx: ServiceContext, sign: (slug: string, project: string) => Promise<void>): void => void pickSigners.set(ctx, sign);
+export const projectPicked = async (ctx: ServiceContext, slug: string, project: string): Promise<void> => pickSigners.get(ctx)?.(slug, project);

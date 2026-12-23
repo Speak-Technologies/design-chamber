@@ -53,6 +53,9 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     check(await p.guest('const w = win.innerWidth, hh = win.innerHeight; return [...doc.querySelectorAll(".dc-sheet-foot .oc-sdk-btn")].filter((b) => !b.hidden).every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= w && r.bottom <= hh + 1; })'), `${tag}: every button is on screen`);
   };
 
+  /** The project the query would run in is on the sheet, whole. */
+  const namesProject = async (p, tag) => check((await text(p, '.dc-approve-runs[data-project]')) === 'Project/home/you/shop', `${tag}: the sheet names the project it runs in`);
+
   const PLAIN = { dataset: 'orders', title: 'Orders by region', text: QUERY, expectedColumns: ['region', 'channel', 'day', 'orders', 'revenue'], params: [{ name: 'since', type: 'date', min: '2026-01-01', default: '2026-10-01' }, { name: 'region', type: 'choice', choices: ['EU, UK', 'EU', 'US'], default: 'EU' }] };
   const LONG = { dataset: 'customers', title: 'Cust\u202eomers', tool: 'crm\u200b_query', text: HOSTILE, expectedColumns: ['name'], params: [], state: 'changed' };
   const WRITE = { dataset: 'cleanup', title: 'Old carts', text: 'DELETE FROM carts WHERE age > 90', expectedColumns: [], params: [], looksLikeWrite: true };
@@ -68,6 +71,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await seed(p, [PLAIN]);
         await openSheet(p, s);
         check((await text(p, '.dc-sheet-title')) === 'Approve this query', `${tag}: the sheet says what it is`);
+        await namesProject(p, tag);
         check(await p.guest('return doc.activeElement?.classList.contains("dc-approve-text")'), `${tag}: the keyboard starts on the text, not on Approve`);
         if (s.name !== 'page-1400') check(await p.guest('const r = doc.querySelector(".dc-approve-sheet .dc-sheet-panel").getBoundingClientRect(); const v = doc.querySelector(".dc-data-view").getBoundingClientRect(); return r.left <= v.left + 1 && r.width >= v.width - 1 && r.height >= v.height - 2'), `${tag}: the sheet fills the screen`);
         const params = await text(p, '.dc-approve-params');

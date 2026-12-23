@@ -5,6 +5,7 @@
 //   refresh    the spy: opening, scrolling, filtering, resizing and a theme change ask for nothing; then Refresh, a double
 //              click, Stop, a failure and an answer, with the old numbers' age; Refresh all and what it leaves out;
 //              offline; an approval from Review…; the open rule asks once, when the page opens
+//   folder     Show in folder (a file's card and the ⋯ menu) and Copy path (⋯): the page's own folder is what is sent
 //   project    a query on a page with no project: why, Link to a project…, the user's projects, and Try again after
 // DATA_SOURCES=<part> runs one part (development only).
 
@@ -263,6 +264,33 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(JSON.stringify(after) === JSON.stringify([{ datasets: 'all', reason: 'open', agent: null }]), `${tag}: opening the page asks once, as an open (${JSON.stringify(after)})`);
       await openPanel(p, 'signups');
       check((await says(p, 'signups')).status === 'refreshing' && (await says(p, 'quotas')).status === 'stale', `${tag}: and only the web address runs`);
+      await p.close();
+    }
+  }
+
+  if (part('folder')) {
+    PAGE = STORE;
+    for (const [s, theme] of [[SIZES[0], 'light'], [SIZES[1], 'dark']]) {
+      const tag = `${s.name}-${theme}-data-sources-folder`;
+      console.log(tag);
+      const p = await open(s, theme, tag);
+      // The fake's designs folder (fake-backend.ts).
+      const folder = `C:\\Users\\you\\Documents\\Designs\\${PAGE}`;
+      const revealed = async () => JSON.parse(await p.host(`JSON.stringify(${FAKE}.systems.revealLog())`));
+      const menu = async (label) => {
+        await p.guest('doc.querySelector(\'.dc-data-view [aria-label="More actions"]\').click(); return true');
+        await p.waitFor('return !!doc.querySelector("[role=menuitem]")', 'the menu');
+        await p.guest(`[...doc.querySelectorAll('[role=menuitem]')].find((one) => one.textContent.trim() === ${JSON.stringify(label)}).click(); return true`);
+      };
+      await menu('Copy path');
+      await checkSoon(async () => (await p.host('window.__host.clipboard.at(-1) ?? null')) === folder, `${tag}: Copy path copies the page's folder`);
+      await menu('Show in folder');
+      await checkSoon(async () => JSON.stringify(await revealed()) === JSON.stringify([{ path: folder }]), `${tag}: ⋯ Show in folder asks for the page's folder`);
+      await p.guest('doc.querySelector(".dc-data-sources-btn")?.click(); return true');
+      await p.waitFor('return [...doc.querySelectorAll(".dc-data-sources-sheet button")].some((b) => b.textContent.trim() === "Show in folder")', 'a file on its card');
+      await p.guest('[...doc.querySelectorAll(".dc-data-sources-sheet button")].find((b) => b.textContent.trim() === "Show in folder").click(); return true');
+      await checkSoon(async () => JSON.stringify(await revealed()) === JSON.stringify([{ path: folder }, { path: folder }]), `${tag}: so does the card's`);
+      check(await p.guest('return !/Couldn’t/.test(doc.querySelector(".dc-data-sources-sheet").textContent)'), `${tag}: and nothing failed`);
       await p.close();
     }
   }

@@ -9,7 +9,7 @@
 //   - Approve is off until the end of the text was on screen (`createReadGate`, which Add a web address uses too), and
 //     no answer counts for a moment after a new text appears or from a key held down, so a press meant for the last
 //     query never lands on the next one;
-//   - a decision carries the hash of the text on screen. When the source changes meanwhile the sheet stays, shows the new
+//   - a decision carries the hash of the text and the project on screen. When either changes meanwhile the sheet stays, shows the new
 //     text and says so.
 
 import { mountCheckbox, type CheckboxHandle } from '@openchamber/sdk/ui';
@@ -343,6 +343,7 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
         { class: 'dc-approve-meta' },
         h('h3', { class: 'dc-approve-title' }, words.title),
         h('p', { class: 'dc-approve-runs' }, h('span', { class: 'dc-approve-label' }, words.runsLabel), pieceText(words.runs)),
+        words.project === null ? null : h('p', { class: 'dc-approve-runs', 'data-project': 'true' }, h('span', { class: 'dc-approve-label' }, 'Project'), pieceText(words.project)),
         ...words.reads.map((one) => h('p', { class: 'dc-approve-runs' }, h('span', { class: 'dc-approve-label' }, one.label), pieceText(one.value))),
         words.returns === null ? null : h('p', { class: 'dc-approve-returns' }, words.returns),
       ),
@@ -455,7 +456,7 @@ export const openApprovalSheet = (options: ApprovalSheetOptions): { close: () =>
     try {
       const { approvals } = await client.call('POST /data/:slug/approvals', {
         params: { slug },
-        body: { decisions: targets.map((view) => ({ dataset: view.dataset, hash: view.hash, decision, ...(decision === 'approve' && localOk.has(readKey(view)) ? { allowLoopback: true } : {}) })), refreshNow: refresh, agent: null },
+        body: { decisions: targets.map((view) => ({ dataset: view.dataset, hash: view.hash, decision, ...(decision === 'approve' && localOk.has(readKey(view)) ? { allowLoopback: true } : {}) })), refreshNow: refresh, agent: null, project: targets[0]?.project ?? null },
       });
       busy = null;
       options.onDecided?.();

@@ -8,9 +8,15 @@ refreshing web addresses, asking the agent through the refresh chat, reading the
 - **What is approved.** The exact query and its tool and language, or the exact address, format and JSON path, with every
   parameter, its limits **and its default**. A title, a description, a column, a connector's name or a link is not part
   of it. Different line endings and spaces at the end of a line don't matter. Any other change does.
+- **A query is approved for one project.** The refresh chat runs in the page's project, so the sheet names that folder and
+  the approval is signed with it. If the page's project is another one later, however that came about, nothing is started
+  or sent, and the source says "This page's project changed since you approved this query. Approve it again to refresh."
+  The one exception: a query approved while the page had no project runs in the project the user then picks with **Link to a
+  project…**. A project that only appears in the page's files doesn't count. Queries approved in an earlier version name no
+  project, so they ask once more. Web addresses don't run in a project.
 - **The sheet shows what would run.** Its text is read back out of the text being approved, not out of `data.json`.
 - **A decision names what the user read.** If the agent changed the query while the sheet was open, the answer is "The
-  query changed while you were reviewing it. Review it again." and nothing in that request is saved.
+  query changed while you were reviewing it. Review it again." and nothing in that request is saved. The same goes for the project.
 - **States.** Pending (never decided), approved, declined, changed (decided for another text; it asks again).
 - **Repeating is safe.** Approving or declining the same text twice changes nothing and adds no second history line.
 - **Remove approval** forgets the decision and keeps the rows already loaded.
@@ -30,6 +36,7 @@ settings folder make a written or copied decision worthless:
 | Write an approval into `live.json` | The signature (made with `data-key`) fails, so nothing in the file counts |
 | Copy the page to another name or computer | The signature fails |
 | Change the query, address, a parameter or its default | The text no longer matches the approval |
+| Change the page's project in `artifact-state.json` | The project no longer matches the approval, so no chat is started there and none is messaged |
 | Put an older, correctly signed `live.json` back | Its number is lower than the page's in `data-approvals.json`, so its approvals, held rows and "refresh on open" don't count. Its rows, history and cache ages do |
 
 **The counter.** `data-approvals.json` holds one number per page folder name. Every change to the page's approvals, its held
@@ -79,7 +86,8 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
   OpenChamber when it is made. A page with no project (made in a chat without one, say) fails its first refresh with that
   reason and **Link to a project…** on the source's card: it lists the user's OpenChamber projects, and the pick is kept
   on the page. Only the user can link one, never the agent or a file in the folder, and only to a folder that exists.
-- **A new chat only when the old one is gone,** meaning OpenChamber says there is no such chat. A timeout, a refusal or an
+  When the page's project changes, its refresh chat is forgotten: the next refresh starts one in the new project.
+- **Within a project, a new chat only when the old one is gone,** meaning OpenChamber says there is no such chat. A timeout, a refusal or an
   error never starts another.
 - **What is sent.** The approved text, read out of the approvals right before it is sent, with the chosen values beside it
   and where to write the rows. Never a row. An approval taken back or a query changed after the click is not run.
@@ -196,7 +204,7 @@ kept. It is **Duplicate…** in the page's ⋯ menu.
 A dialog on the full-screen page. On the rail and the phone it fills the screen and slides up from the bottom. **Review…** on
 a source's card in the [Sources panel](../pages/data-page.md) opens it.
 
-- **What it shows, in order:** the source's name; the tool, or the address's host with its format and where the rows are
+- **What it shows, in order:** the source's name; the tool and the project it runs in, or the address's host with its format and where the rows are
   in the JSON; the columns it returns; warnings; the whole text with numbered lines; each value it can use with its
   limits and default; what Design Chamber can't check. Limits show for dates and numbers only, because a text value is
   never checked against any. Each choice has its own box, so one called "EU, UK" can't pass for two.

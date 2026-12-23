@@ -6,20 +6,22 @@
 // that was on its way; build the text from the approvals of the click; take an earlier turn's end; run a query on open.
 
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import type { ApprovalView, DataPageResponse, RefreshResponse, RefreshRunView } from '../../../src/shared/api.ts';
 import type { DataLive, SourceKind } from '../../../src/shared/data/types.ts';
-import { NO_PROJECT_SENTENCE } from '../../../src/shared/data/project-link.ts';
+import { NO_PROJECT_SENTENCE, PROJECT_CHANGED_SENTENCE, PROJECT_MOVED, PROJECT_UNSIGNED_SENTENCE } from '../../../src/shared/data/project-link.ts';
 import { DATA_AGENT_STATUS_POLL_MS, DATA_AGENT_WAIT_MS } from '../../../src/shared/limits.ts';
 import { registerDesignsRoutes } from '../../../src/service/routes/designs.ts';
 import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import { createActivityTracker } from '../../../src/service/activity.ts';
 import type { HostCalls, HostSessionProblem, StartSessionResult, TurnEventType } from '../../../src/service/context.ts';
 import { AGENT_SENTENCES, createAgentRefresh, noRowsSentence, type AgentRefresh } from '../../../src/service/data/agent-refresh.ts';
+import { readDataKey } from '../../../src/service/data/key.ts';
+import { macOf } from '../../../src/service/data/live.ts';
 import { AGENT_ON_CLICK, RUN_GONE } from '../../../src/service/data/refresh.ts';
 import { createTurnEvents, type TurnEvents } from '../../../src/service/turn-events.ts';
 import { serveData, SLUG, type DataRig } from './data-fixtures.ts';
@@ -89,6 +91,7 @@ type Rig = {
 const agentRig = async (t: TestContext, datasets: ReturnType<typeof agentSet>[] = [agentSet()], options: { project?: string | null } = {}): Promise<Rig> => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const rig = await serveData(t, { definition: definition(datasets), files: {}, kinds: KINDS });
+  await ensureArtifactStore(rig.ctx).patch(SLUG, { projectDirectory: options.project === undefined ? PROJECT : options.project });
   await approve(rig, datasets.map((one) => one.id));
   const host = fakeHost();
   const clock = { now: Date.parse('2026-12-22T10:00:00.000Z') };
@@ -100,7 +103,6 @@ const agentRig = async (t: TestContext, datasets: ReturnType<typeof agentSet>[] 
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
     host: host.calls,
     locate: async () => ({ slug: SLUG, dir: rig.dir }),
-    projectOf: async () => (options.project === undefined ? PROJECT : options.project),
     locked: (_slug, fn) => {
       const next = last.then(fn, fn);
       last = next.catch(() => undefined);
@@ -152,7 +154,7 @@ const until = async (what: string, check: () => boolean | Promise<boolean>): Pro
 const approvalsOf = async (rig: DataRig): Promise<ApprovalView[]> => ((await rig.call('GET', `/data/${SLUG}/approvals`)).json as { approvals: ApprovalView[] }).approvals;
 const approve = async (rig: DataRig, ids: string[], refreshNow = false): Promise<void> => {
   const list = await approvalsOf(rig);
-  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: ids.map((dataset) => ({ dataset, hash: list.find((one) => one.dataset === dataset)?.hash, decision: 'approve' })), refreshNow, agent: 'build' });
+  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: ids.map((dataset) => ({ dataset, hash: list.find((one) => one.dataset === dataset)?.hash, decision: 'approve' })), refreshNow, agent: 'build', project: list[0]?.project });
   assert.equal(answer.status, 200, answer.text);
 };
 const liveOf = async (rig: DataRig): Promise<DataLive> => JSON.parse(await readFile(path.join(rig.dir, '.chamber', 'data', 'live.json'), 'utf8')) as DataLive;
@@ -178,7 +180,7 @@ test('the first refresh starts "Refresh: <title>" in the project, says what was 
   assert.deepEqual([start?.title, start?.directory, start?.agent, r.host.started.length, r.host.sent.length], ['Refresh: Sales', PROJECT, 'build', 1, 0]);
   const { approvals, refreshChat } = await liveOf(r.rig);
   for (const words of [id, 'select region, revenue from orders', approvals.orders?.hash ?? '?', path.join(r.rig.dir, 'incoming', 'orders.json')]) assert.ok(start?.prompt.includes(words), words);
-  assert.deepEqual(refreshChat, { sessionId: 'ses_refresh_1', startedAt: new Date(r.clock.now).toISOString() });
+  assert.deepEqual(refreshChat, { sessionId: 'ses_refresh_1', startedAt: new Date(r.clock.now).toISOString(), project: PROJECT });
   assert.deepEqual([r.run(id).kind, r.run(id).sessionId, r.run(id).deadline], ['agent', 'ses_refresh_1', new Date(r.clock.now + DATA_AGENT_WAIT_MS).toISOString()]);
   assert.deepEqual([...(r.agent.openRuns(SLUG).get(id) ?? [])], [['orders', { hash: approvals.orders?.hash, params: [] }]]);
   r.agent.settle(SLUG, id, 'orders', 'done');
@@ -458,7 +460,7 @@ const served = async (t: TestContext, datasets: unknown[], options: { kinds?: So
 test('routes: Approve with Refresh now and a click ask the agent; its turn ends the run; Stop, wait and a run it does not know', async (t) => {
   const s = await served(t, [agentSet()]);
   assert.deepEqual((await s.refresh({})).json, { runs: [], skipped: [{ dataset: 'orders', reason: 'not-approved', message: 'Not approved for refresh.' }] });
-  const badName = await s.rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'orders', hash: (await approvalsOf(s.rig))[0]?.hash, decision: 'approve' }], refreshNow: true, agent: 'build; rm' });
+  const badName = await s.rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'orders', hash: (await approvalsOf(s.rig))[0]?.hash, decision: 'approve' }], refreshNow: true, agent: 'build; rm', project: PROJECT });
   assert.deepEqual([badName.status, (await approvalsOf(s.rig))[0]?.state], [400, 'pending']);
   await approve(s.rig, ['orders'], true);
   await until('the start', async () => (await s.page()).runs[0]?.datasets[0]?.state === 'running');
@@ -542,4 +544,160 @@ test('routes: a page with no project says how to link one, and once the user lin
   await s.refresh({ datasets: ['orders'] });
   await until('the start', () => s.host.started.length === 1);
   assert.equal(s.host.started[0]?.directory, project);
+});
+
+// ---- the approval names the project the refresh chat runs in ----
+
+/** A page with one query, approved while the page was linked to `project`: "a", "b" or none. Both are real folders. */
+const inProject = async (t: TestContext, project: 'a' | null) => {
+  const s = await served(t, [agentSet()], { more: registerDesignsRoutes });
+  const home = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-projects-')));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const [a, b] = [path.join(home, 'a'), path.join(home, 'b')];
+  await mkdir(a);
+  await mkdir(b);
+  const stateFile = path.join(s.rig.dir, '.chamber', 'artifact-state.json');
+  /** What the agent, or a file copied over it, can do. */
+  const edit = async (projectDirectory: string | null) => writeFile(stateFile, JSON.stringify({ ...(JSON.parse(await readFile(stateFile, 'utf8')) as object), projectDirectory }));
+  const link = async (projectDirectory: string) => {
+    const answer = await s.rig.call('PATCH', `/designs/${SLUG}`, { projectDirectory });
+    assert.equal(answer.status, 200, answer.text);
+  };
+  await edit(project === null ? null : a);
+  await approve(s.rig, ['orders']);
+  /** A refresh that is asked for, and what it did: how many chats were started and messages sent in all. */
+  const ask = async () => {
+    const { skipped } = (await s.refresh({ datasets: ['orders'] })).json as RefreshResponse;
+    await settledSteps();
+    return [skipped.map((one) => [one.reason, one.message]), s.host.started.length, s.host.sent.length];
+  };
+  const card = async () => {
+    const one = (await s.page()).datasets[0];
+    return [one?.status, one?.reason, (await approvalsOf(s.rig))[0]?.state];
+  };
+  /** One whole refresh, so the page has a refresh chat. */
+  const chat = async () => {
+    await s.refresh({ datasets: ['orders'] });
+    await until('the start', () => s.host.started.length === 1);
+    await until('the chat', async () => (await liveOf(s.rig)).refreshChat !== null);
+    s.turns.take({ id: 'evt', type: 'turn-finished', at: Date.now() + 1, session: { id: 'ses_refresh_1', parentId: null }, project: { directory: a }, linked: [] });
+    await until('the end', async () => (await s.page()).datasets[0]?.status === 'failed');
+  };
+  return { ...s, a, b, edit, link, ask, card, chat };
+};
+const ASK_AGAIN = [[['changed', PROJECT_CHANGED_SENTENCE]], 0, 0];
+
+test('project: another folder in the state file starts nothing, and the page asks for approval again', async (t) => {
+  const s = await inProject(t, 'a');
+  await s.edit(s.b);
+  assert.deepEqual(await s.card(), ['query-changed', PROJECT_CHANGED_SENTENCE, 'changed']);
+  assert.deepEqual(await s.ask(), ASK_AGAIN);
+  // The approval was for the first folder, and holds there.
+  await s.edit(s.a);
+  assert.deepEqual((await s.card())[2], 'approved');
+  await s.chat();
+  await s.edit(s.b);
+  assert.deepEqual(await s.ask(), [ASK_AGAIN[0], 1, 0], 'nor is the old chat messaged');
+  assert.equal(s.host.started[0]?.directory, s.a);
+});
+
+test('project: approved in A and linked to B asks again, with and without a refresh chat, and then runs in B in a new chat', async (t) => {
+  for (const withChat of [false, true]) {
+    const s = await inProject(t, 'a');
+    if (withChat) await s.chat();
+    const before = s.host.started.length;
+    await s.link(s.b);
+    assert.deepEqual([await s.ask(), (await s.card()).slice(1), (await liveOf(s.rig)).refreshChat], [[ASK_AGAIN[0], before, 0], [PROJECT_CHANGED_SENTENCE, 'changed'], null]);
+    assert.equal((await approvalsOf(s.rig))[0]?.project, s.b);
+    await approve(s.rig, ['orders']);
+    assert.deepEqual([await s.ask(), s.host.started.at(-1)?.directory], [[[], before + 1, 0], s.b]);
+  }
+});
+
+test('project: taken out of the state file and then linked to B still asks again', async (t) => {
+  const s = await inProject(t, 'a');
+  await s.edit(null);
+  assert.deepEqual(await s.ask(), ASK_AGAIN);
+  await s.link(s.b);
+  assert.deepEqual(await s.ask(), ASK_AGAIN);
+});
+
+test('project: approved with none, only the user\'s own pick counts, and it needs no new approval', async (t) => {
+  const s = await inProject(t, null);
+  await s.edit(s.b);
+  assert.deepEqual(await s.ask(), ASK_AGAIN);
+  await s.link(s.a);
+  assert.deepEqual([await s.ask(), s.host.started[0]?.directory], [[[], 1, 0], s.a]);
+  // The pick is the approval's project now, so the next one asks.
+  await s.link(s.b);
+  assert.deepEqual((await s.ask())[0], ASK_AGAIN[0]);
+});
+
+test('project: an approval from before it named one asks again, also after a pick', async (t) => {
+  const s = await inProject(t, 'a');
+  const file = path.join(s.rig.dir, '.chamber', 'data', 'live.json');
+  const live = await liveOf(s.rig);
+  delete live.approvals.orders?.project;
+  const key = await readDataKey(s.rig.keyFile);
+  assert.ok(key);
+  await writeFile(file, JSON.stringify({ ...live, mac: macOf(key, SLUG, live) }));
+  assert.deepEqual(await s.card(), ['query-changed', PROJECT_UNSIGNED_SENTENCE, 'changed']);
+  await s.link(s.b);
+  assert.deepEqual([(await s.ask()).slice(1), (await s.card())[2]], [[0, 0], 'changed']);
+});
+
+test('project: a decision made for another project than the page has now is refused, and so is one that names none', async (t) => {
+  const s = await inProject(t, 'a');
+  const [view] = await approvalsOf(s.rig);
+  await s.edit(s.b);
+  const decide = (more: object) => s.rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'orders', hash: view?.hash, decision: 'approve' }], refreshNow: true, agent: null, ...more });
+  const answer = await decide({ project: s.a });
+  assert.deepEqual([answer.status, (answer.json as { message: string }).message], [409, PROJECT_MOVED]);
+  for (const more of [{}, { project: 5 }, { project: '' }]) assert.equal((await decide(more)).status, 400);
+  await settledSteps();
+  assert.deepEqual([(await s.card())[2], s.host.started], ['changed', []]);
+});
+
+test('project: changed in the file after the click, while OpenChamber is asked about the chat, nothing is sent', async (t) => {
+  const s = await inProject(t, 'a');
+  await s.chat();
+  const { sessionStatus } = s.host.calls;
+  s.host.calls.sessionStatus = async (sessionId) => {
+    await s.edit(s.b);
+    return sessionStatus(sessionId);
+  };
+  assert.deepEqual((await s.ask()).slice(1), [1, 0]);
+  assert.equal((await s.page()).runs[0]?.datasets[0]?.message, PROJECT_CHANGED_SENTENCE);
+});
+
+test('project: changed in the file and approved again there, the old chat gets nothing, whenever that happens', async (t) => {
+  for (const when of ['before the click', 'while OpenChamber is asked about the chat']) {
+    const s = await inProject(t, 'a');
+    await s.chat();
+    const move = async (): Promise<void> => {
+      await s.edit(s.b);
+      await approve(s.rig, ['orders']);
+    };
+    const { sessionStatus } = s.host.calls;
+    if (when === 'before the click') await move();
+    else
+      s.host.calls.sessionStatus = async (sessionId) => {
+        await move();
+        return sessionStatus(sessionId);
+      };
+    assert.deepEqual((await s.ask())[0], [], when);
+    // The change is written and approved in the middle of the refresh, which takes a few more steps than `ask` waits for.
+    await until(`a message somewhere, ${when}`, () => s.host.started.length + s.host.sent.length === 2);
+    assert.deepEqual([s.host.started[1]?.directory, s.host.sent.length], [s.b, 0], when);
+    await until(`the new chat is saved, ${when}`, async () => (await liveOf(s.rig)).refreshChat?.project === s.b);
+  }
+});
+
+test('project: a link that leads to a drive or the designs folder is no project', async (t) => {
+  const s = await inProject(t, null);
+  for (const [at, target] of [path.parse(s.a).root, s.rig.tmp.root, s.rig.dir].entries()) {
+    const link = path.join(path.dirname(s.a), `link-${at}`);
+    await symlink(target, link, 'junction');
+    assert.equal((await s.rig.call('PATCH', `/designs/${SLUG}`, { projectDirectory: link })).status, 400, target);
+  }
 });

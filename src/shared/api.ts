@@ -1654,6 +1654,10 @@ export type ApprovalView = {
   params: Param[];
   expectedColumns: string[];
   state: 'pending' | 'approved' | 'declined' | 'changed';
+  /** The page's project now: approving a query approves it for this folder, and its answer sends it back. */
+  project: string | null;
+  /** Why a query approved word for word is `changed`: the page's project isn't the approved one. Null otherwise. */
+  projectAsk: string | null;
   looksLikeWrite: boolean;
   isToolOrScript: boolean;
   loopback: { host: string; port: number } | null;
@@ -1661,18 +1665,19 @@ export type ApprovalView = {
   held: { text: string; hash: string; count: number; at: IsoDate } | null;
 };
 export type DataApprovalsResponse = { approvals: ApprovalView[] };
-/** Route 12: 409 when a hash no longer matches. */
+/** Route 12: 409 when a hash, or the `project` the sheet showed for a query, no longer matches. */
 export type ApproveBody = {
   decisions: { dataset: DataId; hash: string; decision: 'approve' | 'decline'; allowLoopback?: boolean }[];
   refreshNow: boolean;
   agent: string | null;
+  project: string | null;
 };
 /**
  * Route 14: the held-back rows of one dataset, with what the review showed when it was pressed: the rows' `held.hash` and
  * `held.at`, the page's own `hash` (`pageHash`), and whether it said that using them approves the page's query. 409 when
  * any of them isn't so any more; Discard only goes by the rows.
  */
-export type HeldRowsBody = { hash: string; at: IsoDate; pageHash: string; approves: boolean; decision: 'approve' | 'discard' };
+export type HeldRowsBody = { hash: string; at: IsoDate; pageHash: string; approves: boolean; decision: 'approve' | 'discard'; project: string | null };
 /** Routes 15 and 16. Route 15 is the only thing that starts a run. */
 export type RefreshBody = { datasets: DataId[] | 'all'; reason: 'click' | 'approve' | 'open'; agent: string | null; params?: Record<string, string | number> };
 export type RefreshSkipReason = 'not-approved' | 'changed' | 'declined' | 'not-live' | 'running' | 'not-stale' | 'offline';
