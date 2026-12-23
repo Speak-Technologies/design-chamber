@@ -347,7 +347,9 @@ test('waiting for the user, late, Keep waiting, a lost end and a deleted chat ar
   await r.tick();
   assert.deepEqual(states(r.run(id)), ['running']);
   await r.tick();
-  assert.deepEqual([states(r.run(id)), r.ingest.count], [['failed'], 1]);
+  // A failed end writes its history line to the disk before it says so, however long the disk takes.
+  await isState(r, id, 'failed');
+  assert.equal(r.ingest.count, 1);
   const looks = r.host.asked.length;
   t.mock.timers.tick(DATA_AGENT_STATUS_POLL_MS * 4);
   await settledSteps();
@@ -357,6 +359,7 @@ test('waiting for the user, late, Keep waiting, a lost end and a deleted chat ar
   await isState(r, gone, 'running');
   r.host.status = 'gone';
   await r.tick();
+  await isState(r, gone, 'failed');
   assert.deepEqual(messages(r.run(gone)), [AGENT_SENTENCES.chatGone]);
 });
 
