@@ -87,6 +87,77 @@ The modified fonts stay under the SIL Open Font License 1.1, as the licence requ
 `src/shared/board/fonts/metrics.generated.ts` holds numbers read from these fonts (advance widths and vertical
 metrics) by `scripts/gen-board-metrics.mjs`. Run it again after changing any font file; a test fails until you do.
 
+## Design fonts
+
+The design font shelf (`src/shared/agent/fonts/shelf/`, shipped as `dist/skills/design-chamber/fonts/` beside the bundled skill) carries eight families under the **SIL Open Font License 1.1** for the agent to copy into a design's `assets/fonts/`. Each family's licence text sits next to its font files and is copied with them. Files were fetched from Google Fonts' official web subset service into an empty scratch folder on 2026-12-23 and checked as WOFF2 before entering the repository; the `.woff2` files are byte for byte as served (no local subsetting or renaming).
+
+| Folder | Family | Google Fonts revision | Licence | Copyright | Upstream | Checked |
+|---|---|---|---|---|---|---|
+| `instrument-sans/` | Instrument Sans | v4 | SIL OFL 1.1 | Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans) | https://github.com/Instrument/instrument-sans | 2026-12-23 |
+| `work-sans/` | Work Sans | v24 | SIL OFL 1.1 | Copyright 2019 The Work Sans Project Authors (https://github.com/weiweihuanghuang/Work-Sans) | https://github.com/weiweihuanghuang/Work-Sans | 2026-12-23 |
+| `bricolage-grotesque/` | Bricolage Grotesque | v10 | SIL OFL 1.1 | Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage) | https://github.com/ateliertriay/bricolage | 2026-12-23 |
+| `big-shoulders/` | Big Shoulders | v4 | SIL OFL 1.1 | Copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders) | https://github.com/xotypeco/big_shoulders | 2026-12-23 |
+| `lora/` | Lora | v37 | SIL OFL 1.1 | Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name "Lora". | https://github.com/cyrealtype/Lora-Cyrillic | 2026-12-23 |
+| `fraunces/` | Fraunces | v40 | SIL OFL 1.1 | Copyright 2018 The Fraunces Project Authors (https://github.com/undercasetype/Fraunces) | https://github.com/undercasetype/Fraunces | 2026-12-23 |
+| `ibm-plex-mono/` | IBM Plex Mono | v23 | SIL OFL 1.1 | Copyright © 2017 IBM Corp. with Reserved Font Name "Plex" | https://github.com/IBM/plex | 2026-12-23 |
+| `caveat/` | Caveat | v23 | SIL OFL 1.1 | Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat) | https://github.com/googlefonts/caveat | 2026-12-23 |
+
+Regular and bold coverage in latin and latin-ext: 18 WOFF2 files, 541,480 bytes (licences add 35,161 bytes). Variable families ship one file per subset covering weights 400 to 700; IBM Plex Mono ships static Regular and Bold.
+
+### Where each file came from
+
+**Instrument Sans** (folder `instrument-sans/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentsans/OFL.txt (SHA-256 `9e27a72ed30eb49a08678f6a5d6ed98ec7ba5368f541637ee0683ec9134ef966`).
+- Fonts:
+  - `InstrumentSans-Latin-Ext.woff2` from https://fonts.gstatic.com/s/instrumentsans/v4/pxiTypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr0She1YmV.woff2 (11,144 bytes, SHA-256 `c4fcfea41f2c1cfeea9211fa43679845454a1d0e0d7e95e069c7e73c4ae302d2`).
+  - `InstrumentSans-Latin.woff2` from https://fonts.gstatic.com/s/instrumentsans/v4/pxiTypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr0SZe1Q.woff2 (30,092 bytes, SHA-256 `2ee17598a98d8a59e4df8152d015bec9ab8e4d5672cc0ab42bef806b568e3971`).
+
+**Work Sans** (folder `work-sans/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/worksans/OFL.txt (SHA-256 `749aca05078664ce682dce1b1b10096ac397cb088c1a6df4e1bb56f0092a9272`).
+- Fonts:
+  - `WorkSans-Latin-Ext.woff2` from https://fonts.gstatic.com/s/worksans/v24/QGYsz_wNahGAdqQ43Rh_cqDpp_k.woff2 (35,716 bytes, SHA-256 `2aa17fc7b072e46652e84bbe3dbba9ec57cdea320d89e8c951ed7cf3218c300b`).
+  - `WorkSans-Latin.woff2` from https://fonts.gstatic.com/s/worksans/v24/QGYsz_wNahGAdqQ43Rh_fKDp.woff2 (50,316 bytes, SHA-256 `1dd49afc07fb2231b2ff686cbf007725fb2742271bb1f28ebd98f22a0d817343`).
+
+**Bricolage Grotesque** (folder `bricolage-grotesque/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/bricolagegrotesque/OFL.txt (SHA-256 `4b5a7d8f37f5602621c8a8d7358a6a2e71317e6c231c661e15aef0275d3e07ba`).
+- Fonts:
+  - `BricolageGrotesque-Latin-Ext.woff2` from https://fonts.gstatic.com/s/bricolagegrotesque/v10/3y9H6as8bTXq_nANBjzKo3IeZx8z6up5BeSl5jBNz_19PpbpMXuECpwUxJBOm_OJWiawDVXplDs.woff2 (18,716 bytes, SHA-256 `a64346ad14f795677589223b8f6466545391cd257cb2f054fc87c08eafe01b3b`).
+  - `BricolageGrotesque-Latin.woff2` from https://fonts.gstatic.com/s/bricolagegrotesque/v10/3y9H6as8bTXq_nANBjzKo3IeZx8z6up5BeSl5jBNz_19PpbpMXuECpwUxJBOm_OJWiawA1Xp.woff2 (41,248 bytes, SHA-256 `183c5d98c55eca732194a0ed8ffa9c41621d573e6ffc95a0117953c9f981ced4`).
+
+**Big Shoulders** (folder `big-shoulders/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/bigshoulders/OFL.txt (SHA-256 `fbc746aabf0eb1847dfd92e2efc4596d79fa897d60b8e64062a22f585508fb3f`).
+- Fonts:
+  - `BigShoulders-Latin-Ext.woff2` from https://fonts.gstatic.com/s/bigshoulders/v4/qFdR35CPh40oITJ69S3GFqy5-BQAcbz7z7beObrv_Navg9UKQw.woff2 (29,300 bytes, SHA-256 `5884864584a826435ef7a9f09e790a03eaa408724c3665791a6b57a1a412332c`).
+  - `BigShoulders-Latin.woff2` from https://fonts.gstatic.com/s/bigshoulders/v4/qFdR35CPh40oITJ69S3GFqy5-BQAcbz7z7beObrv_Nahg9U.woff2 (36,524 bytes, SHA-256 `b0cb3d2f6c96bce799a1f8d9f67eae447d84e2da14d592de186f2ede1c038d50`).
+
+**Lora** (folder `lora/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/lora/OFL.txt (SHA-256 `1d9a970809ac804b582a6ce7f0ebc4e7fefcbfd7ff6299cad35ee656a21be716`).
+- Fonts:
+  - `Lora-Latin-Ext.woff2` from https://fonts.gstatic.com/s/lora/v37/0QIvMX1D_JOuMwT7I-NP.woff2 (20,088 bytes, SHA-256 `2a2d9c22c9863086a23f5013fede1428585321812b25f2662542c39d02967c5e`).
+  - `Lora-Latin.woff2` from https://fonts.gstatic.com/s/lora/v37/0QIvMX1D_JOuMwr7Iw.woff2 (37,788 bytes, SHA-256 `ddb8c66035104e233fc024669183aad3738b6daa16deee2ebb1241bd0f98ace1`).
+
+**Fraunces** (folder `fraunces/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/fraunces/OFL.txt (SHA-256 `bdf4c22802eaf804f998195871c6b8938aac2ac14b2d78a8bd66a6f1eced833b`).
+- Fonts:
+  - `Fraunces-Latin-Ext.woff2` from https://fonts.gstatic.com/s/fraunces/v40/6NUu8FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0K7iN7hzFUPJH58nib14c1qv86Rg.woff2 (33,500 bytes, SHA-256 `48268965c73614e0dfae35291c980d1eadd4ad106058ba6541da2eeec8212949`).
+  - `Fraunces-Latin.woff2` from https://fonts.gstatic.com/s/fraunces/v40/6NUu8FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0K7iN7hzFUPJH58nib14c7qv8.woff2 (36,444 bytes, SHA-256 `0c1f61f79bbc1ee1676e9e84cc062066b4ec64ed48d29b9a18526da5aeab245b`).
+
+**IBM Plex Mono** (folder `ibm-plex-mono/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/OFL.txt (SHA-256 `37784b44044a4ffd9256702b7c0982c37e5c8887ba90c6dca0479aea93dc898d`).
+- Fonts:
+  - `IBMPlexMono-Regular-Latin-Ext.woff2` from https://fonts.gstatic.com/s/ibmplexmono/v23/-F63fjptAgt5VM-kVkqdyU8n1iEq129k.woff2 (13,356 bytes, SHA-256 `7ba7a2b0f611cda114878d9412ed356481ee5232c7b188ac2fad4d01dd6c4263`).
+  - `IBMPlexMono-Regular-Latin.woff2` from https://fonts.gstatic.com/s/ibmplexmono/v23/-F63fjptAgt5VM-kVkqdyU8n1i8q1w.woff2 (14,648 bytes, SHA-256 `7ced53420784c93cecccb7c27237594f0e41e5a7990581565f0aef8eda9e9d2f`).
+  - `IBMPlexMono-Bold-Latin-Ext.woff2` from https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3pQPwl5FgtIU.woff2 (13,312 bytes, SHA-256 `237662073d9f489603070aa6f3599799a08ac62830c9df52809f1a2767252fc5`).
+  - `IBMPlexMono-Bold-Latin.woff2` from https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3pQPwlBFgg.woff2 (14,884 bytes, SHA-256 `6409ea2f83985da94a62b576ba4faa8753e3a512e79a6d072acddb8e425e5ba5`).
+
+**Caveat** (folder `caveat/`)
+- Licence: `OFL.txt` from https://raw.githubusercontent.com/google/fonts/main/ofl/caveat/OFL.txt (SHA-256 `1f9d81d094273d82f3898a1ee8b598a717d050ecbf5ff7bede105b704880157b`).
+- Fonts:
+  - `Caveat-Latin-Ext.woff2` from https://fonts.gstatic.com/s/caveat/v23/Wnz6HAc5bAfYB2Q7aDYYmg8.woff2 (29,472 bytes, SHA-256 `f626b95c1efa95cf6b7c9b043d3bbe8862b6abbe5f55a082102f33f7de2fd4f9`).
+  - `Caveat-Latin.woff2` from https://fonts.gstatic.com/s/caveat/v23/Wnz6HAc5bAfYB2Q7ZjYY.woff2 (74,932 bytes, SHA-256 `891951df5e8b5b0f0bc760d31375405e795c666b5add70437de12d4a6482b33f`).
+
+**Not changed.** The `.woff2` files are Google Fonts' pre-built latin and latin-ext web subsets, saved with clearer file names. Lora and IBM Plex Mono carry a Reserved Font Name in their licences (`Lora`, `Plex`); their files are not renamed or subset again, only their file names differ.
+
 ## Emoji picker data
 
 The whiteboard's emoji picker (Insert, Emoji) searches a bundled list of emoji: each one's character, English name,
