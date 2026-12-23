@@ -70,7 +70,7 @@ test('browser class is the basename family, never a path', () => {
   assert.equal(browserClassOf('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'), 'msedge');
   assert.equal(browserClassOf('/snap/bin/chromium'), 'chromium');
   assert.equal(browserClassOf('/usr/bin/brave-browser'), 'brave');
-  assert.equal(browserClassOf('/home/sam/bin/mybrowser'), 'other');
+  assert.equal(browserClassOf('/home/alex/bin/mybrowser'), 'other');
 });
 
 test('the plan follows the wall: screens with a file, at their viewports; pages at every viewport', () => {

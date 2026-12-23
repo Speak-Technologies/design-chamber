@@ -12,7 +12,7 @@ Or in OpenChamber: Settings, Extensions, Add from Git, then paste:
 
 `https://github.com/Speak-Technologies/design-chamber#dev-install`
 
-OpenChamber loads committed files and never builds anything, so the `dev-install` branch holds the finished install tree (`package.json`, `dist`, `rules`, `LICENSE`, `README.md`) plus a `DEV-BUILD.md` that says what the build is made of.
+OpenChamber loads committed files and never builds anything, so the `dev-install` branch holds the finished install tree (`package.json`, `dist`, `rules`, `LICENSE`, `THIRD-PARTY.md`, `README.md`) plus a `DEV-BUILD.md` that says what the build is made of.
 
 If Design Chamber is already installed (for example the release build), OpenChamber will not add a second copy: remove the old one first, or pick the replace choice if it offers one. An installed extension follows the branch it was installed from: a release install follows `release` and never offers a dev build, and a dev install follows `dev-install` and offers each newer dev build through Settings, Extensions, Update.
 
@@ -33,18 +33,17 @@ Your designs are not touched by either install: they live in the Designs folder,
 ## Making one (for whoever builds it)
 
 ```
-node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--ci] [--note <text>] [--branch dev-<name>] [--label <text>] [--headline <text>]
+node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--note <text>] [--branch dev-<name>] [--label <text>] [--headline <text>]
 ```
 
 - `--source`: the branch or commit to build, usually the top of the stack of pull requests (for example `origin/feat/p4-4-data`).
 - `--merge`: an extra branch to merge on top, for example a fix branch. A conflict stops the run with a plain message naming the files, and nothing is built or published.
-- `--no-push`: build and commit but do not push. The script prints the path of the worktree that holds the commit.
-- `--ci`: run `npm ci` for the build instead of linking this checkout's `node_modules` (the default, which the script says it did).
+- `--no-push`: build and commit but do not push. The script prints the path of the worktree that holds the commit; remove the kept worktree and branch with `git worktree remove --force <path>` and `git branch -D dev-install-build-<N>` (use the `--branch` name when it differs).
 - `--branch`: publish to another branch whose name starts with `dev-` (a probe such as `dev-probe-a`), not `dev-install`. Master, release and every other name are refused. The branch is created on the first build.
 - `--label`: the word in the version, `dev` by default (`0.11.0-dev.3`); `--label probe.a` gives `0.11.0-probe.a.1`.
 - `--headline`: one line put at the very top of `DEV-BUILD.md`, for a probe to say what it holds and what to look for.
 - `--note`: a line for `DEV-BUILD.md`, such as what state CI was in.
 
-What it does: fetches origin; builds in a clean temporary worktree, never in a working tree anyone is using; assembles the install tree from the same list the release uses (`scripts/install-tree.mjs`); sets the version in the tree only, never in a source branch; counts the commands, blocks and actions in the manifest against the host's limits (8, 4 and 8) and refuses a tree over one; runs the SDK's package checker and refuses to publish if it fails; adds one new commit on top of `origin/dev-install` and pushes it; clones the branch fresh and checks it again; removes the temporary worktrees it made. It ends by printing the install link above.
+What it does: fetches origin; builds in a clean temporary worktree, never in a working tree anyone is using, after a fresh `npm ci` there (so no bundle comment carries the home folder of the checkout the script runs from); assembles the install tree from the same list the release uses (`scripts/install-tree.mjs`); sets the version in the tree only, never in a source branch; counts the commands, blocks and actions in the manifest against the host's limits (8, 4 and 8) and refuses a tree over one; refuses a tree that contains this machine's home folder and refuses to publish when the SDK's package checker fails; adds one new commit on top of `origin/dev-install` and pushes it; clones the branch fresh and checks it again; removes the temporary worktrees it made. It ends by printing the install link above.
 
 The `dev-install` branch has a GitHub rule that blocks force pushes and deleting it, so the script only ever adds commits and never forces anything. If GitHub refuses the push, the script says so and stops. The first build creates the branch with no history, the same way the first release did.

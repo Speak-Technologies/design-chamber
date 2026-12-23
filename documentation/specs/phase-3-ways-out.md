@@ -677,7 +677,7 @@ copy (structure) and what not to (content, look).
 
 ## Parity and beyond (owner note, D16)
 Source for what Claude offers: the "Next to Claude Design" table in the review page
-(`/home/sam/Documents/Designs/design-chamber-review/index.html`, section 04, itself sourced from the Claude Help
+(`~/Documents/Designs/design-chamber-review/index.html`, section 04, itself sourced from the Claude Help
 Center page "Get started with Claude Design", fetched 8 Nov 2026), plus the BRIEF's own line that ZIP export is
 "like Claude Desktop artifact download". Nothing else is claimed about Claude's products. Each "beyond" item is a
 product requirement that stays inside the local-files model (no hosting, no uploads, the service never writes a

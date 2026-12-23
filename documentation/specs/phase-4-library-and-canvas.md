@@ -2,7 +2,7 @@
 
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`. Phase 3 ships first; Phase 4 is
 built in slices after it (owner decision). Roadmap items V1, V2 and V3 of the review page
-(`/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4 block). V4 Data and V5 Whiteboard have their
+(`~/Documents/Designs/design-chamber-review/index.html`, Phase 4 block). V4 Data and V5 Whiteboard have their
 own specs; this one only sets what the library needs from them. The technical design comes next (architect). No
 schemas, component names or technology choices here: where a sentence sounds like one, it is a product need and the
 architect decides how.

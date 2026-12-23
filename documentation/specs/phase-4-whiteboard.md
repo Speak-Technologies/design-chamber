@@ -3,7 +3,7 @@
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`, written while Phase 3 is being
 built. It is built in slices after Phase 3 ships (owner decision, 2026-12-19). Inputs: the owner's research notes
 (`documentation/specs/phase-4-claude-native-notes.md`, section 2, "Whiteboards"; collaboration there is Phase 5.5), the
-roadmap block V5 in the review page (`/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4), the
+roadmap block V5 in the review page (`~/Documents/Designs/design-chamber-review/index.html`, Phase 4), the
 owner's screenshot of Claude's whiteboard described in the dispatch, and Claude's help page "Get started with Claude
 Whiteboards" (fetched 19 Dec 2026, see "Parity and beyond"). The library, the New menu and the type tiles are
 specified in `documentation/specs/phase-4-library-and-canvas.md`; Data in `phase-4-data.md`. This file covers the

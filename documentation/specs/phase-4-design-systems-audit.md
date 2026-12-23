@@ -2,7 +2,7 @@
 
 Status: audit, read-only. Written 2026-12-19 on `feat/phase-3` by the product specialist. No code, no technical design.
 The owner's question: "Design systems (we have but is there anything missing or to improve?)". This audit answers it
-for Phase 4 item V3 on the review page (`/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4 block).
+for Phase 4 item V3 on the review page (`~/Documents/Designs/design-chamber-review/index.html`, Phase 4 block).
 
 ## 1. Overview
 
@@ -20,7 +20,7 @@ use it. A handful of small board issues and doc drift round it out.
 |---|---|---|
 | C1 | Claude Help Center, "Get started with Claude Design", https://support.claude.com/en/articles/14604416-get-started-with-claude-design | 2026-12-19 |
 | C2 | Claude Help Center, "Set up your design system in Claude Design", https://support.claude.com/en/articles/14604397-set-up-your-design-system-in-claude-design (linked from C1) | 2026-12-19 |
-| R1 | Review page, section 04 "Next to Claude Design" and the Phase 4 block, `/home/sam/Documents/Designs/design-chamber-review/index.html` | 2026-12-19 |
+| R1 | Review page, section 04 "Next to Claude Design" and the Phase 4 block, `~/Documents/Designs/design-chamber-review/index.html` | 2026-12-19 |
 
 Design Chamber facts come from `documentation/features/design-system*.md`, `documentation/pages/design-systems.md`,
 `documentation/features/design-checks.md`, the specs named in the task, `documentation/known-issues.md`, `docs/BRIEF.md`

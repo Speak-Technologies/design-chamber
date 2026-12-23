@@ -90,13 +90,13 @@ test('local paths in shown text read as …', () => {
   const detail = fixture();
   const hostile: SystemDetail = {
     ...detail,
-    notes: detail.notes.map((note) => ({ ...note, text: 'Moved from /home/sam/Documents/Designs/_systems/acme/notes and /work/shop/src.' })),
-    components: detail.components.map((component, index) => (index === 0 ? { ...component, source: '/work/shop/src/Button.tsx', note: 'See C:\\Users\\sam\\shop.' } : component)),
+    notes: detail.notes.map((note) => ({ ...note, text: 'Moved from /home/alex/Documents/Designs/_systems/acme/notes and /work/shop/src.' })),
+    components: detail.components.map((component, index) => (index === 0 ? { ...component, source: '/work/shop/src/Button.tsx', note: 'See C:\\Users\\alex\\shop.' } : component)),
   };
-  const html = build(hostile, { redact: ['/home/sam/Documents/Designs', '/work/shop', '/home/sam', 'C:\\Users\\sam'] });
-  assert.ok(!html.includes('/home/sam'));
+  const html = build(hostile, { redact: ['/home/alex/Documents/Designs', '/work/shop', '/home/alex', 'C:\\Users\\alex'] });
+  assert.ok(!html.includes('/home/alex'));
   assert.ok(!html.includes('/work/shop'));
-  assert.ok(!html.includes('Users\\sam'));
+  assert.ok(!html.includes('Users\\alex'));
   assert.ok(html.includes('Moved from …/_systems/acme/notes and …/src.'));
   assert.ok(!html.includes('Button.tsx'), 'an absolute component source is left out');
   safe(html);

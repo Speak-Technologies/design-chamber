@@ -66,7 +66,7 @@ const LAPTOP = { id: 'laptop', label: 'Laptop', width: 320, height: 200 };
 const PHONE = { id: 'phone', label: 'Phone', width: 200, height: 320 };
 
 const SCREENS = [
-  { id: 'home', title: 'Home', file: 'screens/home.html', description: 'Where it starts. See /home/sam/notes.txt' },
+  { id: 'home', title: 'Home', file: 'screens/home.html', description: 'Where it starts. See /home/alex/notes.txt' },
   { id: 'cart', title: 'Cart', file: 'screens/cart.html', flow: 'Checkout' },
   { id: 'shipping', title: 'Shipping', file: 'screens/shipping.html', flow: 'Checkout' },
   { id: 'draft', title: 'Draft', file: 'screens/draft.html' },
@@ -268,7 +268,7 @@ test('the bundle holds every part, and nothing it must not', async (t) => {
 test('no file of the bundle carries the token, a home folder, the designs root or .chamber', async (t) => {
   const h = await harness(t);
   const design = await seedShop(h.tmp);
-  await writeFile(path.join(design, 'screens', 'home.html'), page('Home', `<p>${os.homedir()}/secret C:\\Users\\Sam\\x ${h.tmp.root}/other/.chamber/check.json</p>`));
+  await writeFile(path.join(design, 'screens', 'home.html'), page('Home', `<p>${os.homedir()}/secret C:\\Users\\Alex\\x ${h.tmp.root}/other/.chamber/check.json</p>`));
   const job = await h.run(handoffBody({ zip: true }));
   assert.equal(job.state, 'done', JSON.stringify(job));
   const bundle = path.join(design, 'handoff');
