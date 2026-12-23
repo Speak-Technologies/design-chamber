@@ -180,7 +180,7 @@ is on hover when the card is too small for it.
 |---|---|---|
 | Loading | Each part's own skeleton in its final box: a grey bar for a number (never 0), bars, a ring, table lines. Nothing moves when the numbers arrive. | none |
 | Drawn | The chart, number or table, faded in once (no fade with reduced motion). | none |
-| No data yet | "No data yet." | Ask the agent |
+| No data yet | "No data yet." | Ask the agent. **Review**, which opens Sources, when its source was never loaded or waits for your approval |
 | No rows | "No rows match these filters." | Reset filters |
 | Too many rows to draw | The plan's sentence. | Show rows |
 | Could not be worked out | What went wrong, in a plain sentence. On a short card, one line of it (the rest on hover and for a screen reader). | Try again (just that part) |
@@ -272,8 +272,8 @@ Built in WP-D1e E2. The service's routes for it are in the same slice; the visua
 **The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
 path), with **Export** beside Sources. On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
 Continue in chat; below 360 px the Sources button leaves the bar and is in **⋯** instead. When a source needs a look
-(it failed, couldn't be read or its rows were held back) the Sources button carries a dot and its name says so. On a
-phone, Show in folder and Copy path are left out.
+(it failed, couldn't be read, its rows were held back, it was never loaded or it waits for your approval) the Sources
+button carries a dot and its name says so. On a phone, Show in folder and Copy path are left out.
 
 **The Sources panel** ([page](img/page-1400-dark-data-sources-01-panel.png),
 [rail 320](img/rail-320-light-data-sources-01-panel.png),

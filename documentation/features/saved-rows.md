@@ -30,7 +30,7 @@ Not shipped yet: data pages are off in this build (see `features/data-pages.md`)
 
 - **The table.** A table part that marks a saved dataset `editable` draws as an editable card in place of the read-only
   table: the title, a "You can edit this" chip, Add row and each column's cells. Add row saves a blank row and focuses
-  its first cell. When the filters on the page would hide it, it stays on show until they change and a line says so. With
+  its first cell. On a phone it opens **Edit row** for that row at once. When the filters on the page would hide it, it stays on show until they change and a line says so. With
   no rows (none yet, all deleted, or none that match) the table, Add row and Undo are still there. At 5,000 rows Add row is off and says "This table is full: 5,000 rows is the limit." (a newer build's
   page says "Read only" and does not edit).
 - **A cell by its type.** Click or press Enter on a cell to edit it: text in a box, a number in a number field (money
