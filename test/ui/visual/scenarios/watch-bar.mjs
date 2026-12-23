@@ -53,7 +53,8 @@ const scenario = async (config, h) => {
   await w('working()');
   await p.settle(300);
   check((await shown()) === 'more', `working: only the menu (${await shown()})`);
-  check((await live()) === 'The agent is working', `working is said ("${await live()}")`);
+  // The short bar says its short words.
+  check((await live()) === (full ? 'The agent is working' : 'Agent is working'), `working is said ("${await live()}")`);
   await inside('working');
   await p.shot(`${tag}-1-working`);
 

@@ -1,6 +1,6 @@
-// The watch bar and pointer on an open design, for scenarios/watch-bar.mjs: no view mounts them until tasks C1 to C3
-// of documentation/specs/phase-5-watch.md. The components are the real ones; the player is a stand-in that only answers
-// the bar's buttons, so a scenario sets each state itself. `window.__dcWatch` in the frame. Harness only.
+// The watch bar and pointer on an open design, for scenarios/watch-bar.mjs and kept.mjs, in place of the view's own.
+// The components are the real ones; the player is a stand-in that only answers the bar's buttons, so a scenario sets
+// each state itself. `window.__dcWatch` in the frame. Harness only.
 
 import { initialTrack, type BuildTrack } from '../../../src/guest/build-activity.ts';
 import type { WatchStep } from '../../../src/shared/watch/types.ts';
@@ -15,6 +15,8 @@ const mount = (compact: boolean) => {
   const layer = document.querySelector<HTMLElement>('.dc-stage-overlay');
   const wall = document.querySelector<HTMLElement>('.dc-wall');
   if (layer === null || wall === null) throw new Error('open a design first');
+  // The open design mounts its own bar and pointer; the bench's take their place, so a scenario reads only these.
+  for (const own of layer.querySelectorAll(':scope > .dc-watch, :scope > .dc-agent-layer')) own.remove();
   const calls: string[] = [];
   const went: string[][] = [];
   let play = IDLE;
