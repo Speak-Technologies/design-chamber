@@ -75,8 +75,8 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
   /** The item outlined now: under the pointer, or where the keys put it. */
   let shown: string | null = null;
   let press: { screen: Point } | null = null;
-  /** The pick order for the page and start item it was built for: the same list until either changes. */
-  let cachedOrder: { page: BoardPage | null; source: string; ids: string[] } | null = null;
+  /** The pick order for the page, start item and held items it was built for: the same list until one of them changes. */
+  let cachedOrder: { page: BoardPage | null; source: string; held: ReadonlySet<string> | undefined; ids: string[] } | null = null;
   let banner: HTMLElement | null = null;
   let now: HTMLElement | null = null;
 
@@ -234,8 +234,10 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
         e.stopImmediatePropagation();
         const page = v.page();
         const from = source ?? '';
-        if (cachedOrder === null || cachedOrder.page !== page || cachedOrder.source !== from) {
-          cachedOrder = { page, source: from, ids: pickOrder(page ?? { items: [] }, from, boxesOf()) };
+        const held = v.held?.();
+        if (cachedOrder === null || cachedOrder.page !== page || cachedOrder.source !== from || cachedOrder.held !== held) {
+          // Not what the agent added and the playback has not reached: there is nothing to see there.
+          cachedOrder = { page, source: from, held, ids: pickOrder(page ?? { items: [] }, from, boxesOf()).filter((id) => held?.has(id) !== true) };
         }
         const id = stepPick(cachedOrder.ids, shown, next ? 1 : -1);
         if (id === null) {

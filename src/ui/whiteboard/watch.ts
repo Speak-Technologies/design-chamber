@@ -52,6 +52,8 @@ export type BoardWatchDeps = {
   openChat: () => void;
   /** Something began to wait, or nothing does any more: the notices that wait for it are painted again. */
   onBusy: () => void;
+  /** Other things are held back than before: what draws items outside the board view follows. */
+  onHeld: () => void;
 };
 
 export type BoardWatch = {
@@ -104,7 +106,9 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
 
   const hold = (): void => {
     const { held } = player.state();
+    const before = view.held?.();
     view.setHeld?.(incoming.size === 0 ? held : new Set([...held, ...incoming]));
+    if (view.held?.() !== before) deps.onHeld();
   };
   const busy = (): boolean => incoming.size > 0 || player.state().held.size > 0;
 
@@ -123,6 +127,21 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
     incoming = new Set();
     player.skip();
     hold();
+  };
+
+  /** An error here must never leave a hole in the board: everything is shown, and the console says why. */
+  const safely = (run: () => void): void => {
+    try {
+      run();
+    } catch (error) {
+      console.error('Design Chamber: watching the agent build failed on this board, so everything is shown', error);
+      try {
+        stop();
+      } catch {
+        // The same broken part, most likely; it was reported above. The view alone still lets everything go.
+        view.setHeld?.(new Set());
+      }
+    }
   };
 
   // ---- where things are ----
@@ -215,7 +234,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
 
   // ---- a save ----
 
-  const play = (steps: readonly WatchStep[], on: string): void => {
+  const playSave = (steps: readonly WatchStep[], on: string): void => {
     if (disposed) return;
     incoming = new Set();
     // The save took the page on show away: the view is on another one by now.
@@ -227,7 +246,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
     bar?.saved(steps);
   };
 
-  const foreign = ({ before, after, diff }: BoardDocForeign): void => {
+  const takeSave = ({ before, after, diff }: BoardDocForeign): void => {
     const on = deps.pageId();
     if (!plays() || on === null) return;
     const steps = boardSteps(before, after, diff, on);
@@ -238,7 +257,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
     // their places are known: the doc tells its listeners in this same turn of the loop, so nothing is drawn between.
     incoming = new Set([...incoming, ...steps.flatMap((step) => step.hold)]);
     hold();
-    queueMicrotask(() => play(steps, on));
+    queueMicrotask(() => safely(() => playSave(steps, on)));
   };
 
   // ---- the user reaches for something ----
@@ -296,10 +315,9 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
   const replay = (): void => {
     if (playedOn !== null && playedOn !== deps.pageId()) deps.selectPage(playedOn);
     measure();
-    if (!player.replay()) return;
     // What the user has changed, picked or is typing in stays where it is, and so does what is gone from this page.
-    const editing = deps.editing();
-    player.release([...player.state().held].filter((id) => touched.has(id) || id === editing || view.selection().includes(id) || worldBox([id]) === null));
+    const kept = new Set([...touched, ...view.selection(), deps.editing()]);
+    player.replay((id) => kept.has(id) || worldBox([id]) === null);
   };
 
   // ---- the bar and the pointer ----
@@ -375,7 +393,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
   }
 
   return {
-    foreign,
+    foreign: (change) => safely(() => takeSave(change)),
     inTurn: () => turn === 'started',
     reach,
     synced,

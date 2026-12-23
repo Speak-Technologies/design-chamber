@@ -254,6 +254,19 @@ describe('watch again', () => {
     assert.equal(r.player.replay(), true, 'and again');
   });
 
+  test('never holds what it is told to keep, not even at first', () => {
+    const r = rig();
+    const [one, two, both] = [step({ hold: ['one'], at: ['one'] }), step({ hold: ['two'], at: ['two'] }), step({ hold: ['three', 'four'], at: ['three', 'four'], words: { key: 'note', name: null, count: 2 } })];
+    r.player.add([one, two, both]);
+    r.player.skip();
+    const from = r.released.length;
+    assert.equal(r.player.replay((id) => id === 'one' || id === 'four'), true);
+    assert.deepEqual([r.held().sort(), r.player.state().of], [['three', 'two'], 2]);
+    r.clock.advance(BEHIND_MS_MAX);
+    assert.deepEqual(r.released.slice(from).flatMap((each) => each.ids), ['two', 'three']);
+    assert.equal(r.player.replay(() => true), false, 'nothing left to play');
+  });
+
   test('keeps at most 400 steps, the oldest save going first', () => {
     const r = rig();
     const saves = Array.from({ length: 10 }, () => save(48));

@@ -69,8 +69,8 @@ export type WatchPlayer = {
   release(ids: Iterable<string>): void;
   /** Content a step may be waiting for has loaded. */
   contentReady(): void;
-  /** Plays this turn's additions once more; false when there is nothing to play or something still plays. */
-  replay(): boolean;
+  /** Plays this turn's additions once more, all but what `keep` names; false when there is nothing to play or something still plays. */
+  replay(keep?: (id: string) => boolean): boolean;
   /** Once per turn each: `started` counts passes and additions from zero, `ended` lets what is left play out. */
   turn(change: 'started' | 'ended'): void;
   state(): WatchState;
@@ -117,6 +117,14 @@ const fit = (queue: Entry[], budget: number): Entry[] => {
     before.ms += tail.ms;
   }
   return out.map((one) => joined(one.entries, Math.max(STEP_MIN_MS, one.ms)));
+};
+
+/** The step without what `keep` names; none when nothing is left of it. */
+const without = (step: WatchStep, keep: (id: string) => boolean): WatchStep[] => {
+  const hold = step.hold.filter((id) => !keep(id));
+  if (hold.length === step.hold.length) return [step];
+  if (hold.length === 0) return [];
+  return [{ ...step, hold, at: step.at.filter((id) => !keep(id)), words: { ...step.words, count: Math.max(1, step.words.count - (step.hold.length - hold.length)) } }];
 };
 
 export const createWatchPlayer = (options: WatchPlayerOptions): WatchPlayer => {
@@ -375,11 +383,13 @@ export const createWatchPlayer = (options: WatchPlayerOptions): WatchPlayer => {
         refit();
         arrive(current);
       }, undefined),
-    replay: () =>
+    replay: (keep) =>
       guarded(() => {
-        if (current !== null || history.length === 0) return false;
+        if (current !== null) return false;
+        const saves = keep === undefined ? history : history.map((steps) => steps.flatMap((step) => without(step, keep))).filter((steps) => steps.length > 0);
+        if (saves.length === 0) return false;
         replaying = true;
-        for (const steps of history) push(steps);
+        for (const steps of saves) push(steps);
         refit();
         begin();
         return true;

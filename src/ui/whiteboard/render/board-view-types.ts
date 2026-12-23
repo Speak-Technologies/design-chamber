@@ -151,6 +151,8 @@ export type BoardView = {
    */
   setHeld?: (ids: ReadonlySet<string>) => void;
   isHeld?: (id: string) => boolean;
+  /** All of them: another set whenever it changes, so what is worked out from it can be kept until then. */
+  held?: () => ReadonlySet<string>;
   /** The user went to one of these by a way of their own (a mind map topic): show it now. */
   reach?: (ids: readonly string[]) => void;
   /** Which rendering of the palette the board is drawn in now (follows the host theme). */

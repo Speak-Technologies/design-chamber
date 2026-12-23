@@ -859,7 +859,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   const commitOps = (effect: Extract<SelectEffect, { type: 'commit' }>): void => {
-    const ops = opsForCommit({ commit: effect.commit, table, raw });
+    const ops = opsForCommit({ commit: effect.commit, table, raw, undrawn: heldBack });
     const { kind, change, starts } = effect.commit;
     if (page !== null && kind === 'move') ops.push(...hiddenMoveOps(page, ops));
     else if (page !== null && change !== undefined) ops.push(...hiddenChangeOps(page, change, starts.keys()));
@@ -1124,7 +1124,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         const roots = movableIds(table, selection.ids);
         if (roots.length === 0) return selection.ids.length > 0;
         const commit = commitFromNudge(table, withDescendants(table, roots), action.dx, action.dy);
-        const ops = opsForCommit({ commit, table, raw });
+        const ops = opsForCommit({ commit, table, raw, undrawn: heldBack });
         if (page !== null) ops.push(...hiddenMoveOps(page, ops));
         if (ops.length > 0) options.onOps?.(ops, 'nudge');
         return true;
@@ -1322,6 +1322,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     },
     setHeld,
     isHeld: (id) => heldBack.has(id),
+    held: () => heldBack,
     reach: (ids) => {
       if (ids.some((id) => heldBack.has(id))) options.onReach?.(ids);
     },

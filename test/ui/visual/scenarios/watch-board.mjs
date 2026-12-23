@@ -8,6 +8,9 @@
 //   same     the places, arrow routes and pixels after a playback are those of a board that was never played
 //   empty    an empty board: the camera follows the work until the user takes it
 //   turn     a linked chat: the bar's lines, Pass 2, Finished and Watch again; the notice waits for the playback; a map's new topics
+//   tools    paused with things held: an arrow, a new shape and a moved item take no notice of them, Connect to… does not
+//            stop on them, a held video has no play button and the minimap leaves them out; each comes back on release
+//   broken   an error in the playback shows everything
 //   leave    Skip, Stop watching, another page and Present show everything
 //   small    the rail at 320 and 480 and a phone, dark and light, and reduced motion
 //   perf     3,000 items in one save (part 6 of the spec)
@@ -261,10 +264,12 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     check(apart.gap >= 4 && apart.gap <= 14 && apart.notice > 0 && apart.below >= 0, `${tag}: the bar keeps its place and the notice is below it (${JSON.stringify(apart)})`);
     // The user's own change is not taken away again.
     await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'nw_st', props: { text: 'Mine now' } }], 'Edit text'); return true`);
+    await p.guest(`const v = ${ED}.view; const setHeld = v.setHeld; win.__everHeld = new Set(); v.setHeld = (ids) => { for (const id of ids) win.__everHeld.add(id); setHeld(ids); }; return true`);
     check(await barButton(p, 'Watch again'), `${tag}: Watch again is there`);
     await sleep(200);
     const again = await held(p);
     check(again.length >= 8 && !again.includes('nw_st'), `${tag}: it plays the turn once more, but not what the user changed (${again.length})`);
+    check(!(await p.guest('return win.__everHeld.has("nw_st")')), `${tag}: which is never taken off, not even for a moment`);
     await allShown(p);
     await sleep(3000);
     await agentWrite(p, 'sprint-retro', (file) => file.pages[0].items.push({ id: 'late', type: 'sticky', x: 1400, y: 100, w: 200, h: 200, text: 'Not a turn', color: 'gray' }));
@@ -292,6 +297,95 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.waitFor(`return !${ED}.view.isHeld('tp_kid')`, 'the second topic', 8000);
     await sleep(500);
     await p.shot(`${tag}-04-topics-done`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ tools
+  if (part('tools')) {
+    const tag = 'page-1400-dark-watch-board-tools';
+    const p = await open('page', 1400, 900, 'dark', tag, 'sprint-retro');
+    await bringTogether(p);
+    await p.host(`${ITEM}.media.agentAdd('sprint-retro', 'assets/clip.webm', new Uint8Array(64)); true`);
+    const playButton = () => p.guest('return doc.querySelector(".dc-wb-play[data-item=nw_vid]") !== null');
+    const mapInk = () => p.guest('const c = doc.querySelector(".dc-wb-minimap-canvas"); const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n += 1; return n');
+    const onPage = (x, y) => p.guest(`const v = ${ED}.view; const s = v.toScreen({ x: ${x}, y: ${y} }); const o = v.element.getBoundingClientRect(); return [o.left + s.x, o.top + s.y]`);
+    const drag = async (x0, y0, x1, y1) => {
+      await p.drag(...(await onPage(x0, y0)), ...(await onPage(x1, y1)));
+      await sleep(300);
+    };
+    const ids = async () => (await fileBoard(p, 'sprint-retro')).pages[0].items.map((item) => item.id);
+    /** What `act` puts on the board, as it is saved. */
+    const saved = async (act, what) => {
+      const before = new Set(await ids());
+      await act();
+      await checkSoon(async () => (await ids()).some((id) => !before.has(id)), `${tag}: ${what} is saved`);
+      return (await fileBoard(p, 'sprint-retro')).pages[0].items.find((item) => !before.has(item.id));
+    };
+    await agentWrite(p, 'sprint-retro', (file) => file.pages[0].items.push(...TEN, { id: 'nw_vid', type: 'video', x: 1160, y: 140, w: 320, h: 180, src: 'assets/clip.webm' }));
+    await started(p);
+    await barButton(p, 'Pause');
+    await sleep(700);
+    const waiting = await held(p, [...IDS, 'nw_vid']);
+    check(waiting.length === 11, `${tag}: everything waits (${waiting.length})`);
+    check(!(await playButton()), `${tag}: a video that waits has no play button`);
+    const inkBefore = await mapInk();
+
+    const tool = (name, option) => p.guest(`${ED}.view.setSelection([]); ${ED}.tools.setTool(${JSON.stringify(name)}${option ? `, ${JSON.stringify(option)}` : ''}); return true`);
+    await tool('connector');
+    const arrow = await saved(() => drag(850, 480, 1000, 595), 'the arrow');
+    check(arrow?.type === 'connector' && arrow.to?.item === undefined && typeof arrow.to?.x === 'number', `${tag}: an arrow drawn to where a shape waits ends at a free point (${JSON.stringify(arrow?.to)})`);
+    await tool('shape', 'rect');
+    const shape = await saved(() => drag(100, 600, 240, 690), 'the shape');
+    check(shape?.type === 'shape' && shape.in === undefined, `${tag}: a shape drawn where a section waits does not join it (${JSON.stringify(shape?.in)})`);
+    await tool('select');
+    await drag(1000, 420, 440, 700);
+    await checkSoon(async () => (await fileBoard(p, 'sprint-retro')).pages[0].items.find((item) => item.id === 'sh_demo').y > 500, `${tag}: a shape is moved`);
+    const moved = (await fileBoard(p, 'sprint-retro')).pages[0].items.find((item) => item.id === 'sh_demo');
+    check(moved.in === undefined, `${tag}: nor does an item moved there (${JSON.stringify(moved.in)})`);
+    check((await held(p, [...IDS, 'nw_vid'])).length === 11, `${tag}: and none of it shows what waits`);
+
+    await p.guest(`${ED}.view.setSelection(['sh_next']); return true`);
+    await sleep(200);
+    check(await p.guest('const b = [...doc.querySelectorAll("button")].find((x) => x.getClientRects().length > 0 && /^Connect to/.test(x.textContent.trim() || x.getAttribute("aria-label") || "")); if (!b) return false; b.click(); return true'), `${tag}: Connect to… is there`);
+    const stops = [];
+    for (let n = 0; n < 14; n += 1) {
+      await p.key('ArrowRight', { focus: '.dc-wb-surface' });
+      stops.push(await p.guest('return doc.querySelector(".dc-wb-connect-now")?.textContent ?? ""'));
+    }
+    check(stops.some((name) => name !== '') && !stops.some((name) => /Pick an owner|Write it down|What to try next|One owner|support/.test(name)), `${tag}: Connect to… stops only on what is shown (${[...new Set(stops)].join(' | ')})`);
+    await p.key('Escape', { focus: '.dc-wb-surface' });
+    await p.guest(`${ED}.view.setSelection([]); return true`);
+    await p.shot(`${tag}-01-paused`);
+
+    const camera = await p.guest(`return JSON.stringify(${ED}.view.camera())`);
+    await p.guest(`${ED}.view.setSelection(['nw_vid']); return true`);
+    await checkSoon(playButton, `${tag}: its play button comes when it does`);
+    check((await p.guest(`return JSON.stringify(${ED}.view.camera())`)) === camera, `${tag}: with no move of the camera`);
+    await p.guest(`${ED}.view.setSelection([]); return true`);
+    check(await barButton(p, 'Skip to end'), `${tag}: Skip to end`);
+    await sleep(500);
+    const inkAfter = await mapInk();
+    check(inkAfter > inkBefore * 1.4, `${tag}: the minimap leaves out what waits and draws it on release (${inkBefore}, then ${inkAfter})`);
+    await p.shot(`${tag}-02-shown`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ broken
+  if (part('broken')) {
+    const tag = 'page-1400-dark-watch-board-broken';
+    const p = await open('page', 1400, 900, 'dark', tag, 'blank-board');
+    for (const [name, spoil, mend] of [
+      ['play', `v.__fit = v.fit; v.fit = () => { throw new Error('spoiled'); };`, 'v.fit = v.__fit;'],
+      ['foreign', `v.__held = v.setHeld; let n = 0; v.setHeld = (ids) => { v.__held(ids); n += 1; if (n === 1) throw new Error('spoiled'); };`, 'v.setHeld = v.__held;'],
+    ]) {
+      // What the board says about it goes to the console, which the harness counts as a problem.
+      await p.guest(`const v = ${ED}.view; win.__error = win.console.error; win.__said = 0; win.console.error = () => { win.__said += 1; }; ${spoil} return true`);
+      await agentWrite(p, 'blank-board', (file) => file.pages[0].items.push({ id: `one_${name}`, type: 'sticky', x: 0, y: 0, w: 200, h: 200, text: name, color: 'blue' }, { id: `two_${name}`, type: 'sticky', x: 300, y: 0, w: 200, h: 200, text: name, color: 'pink' }));
+      await p.waitFor(`return !!${ED}.view.itemFrame('two_${name}')`, 'the save');
+      await sleep(150);
+      check((await held(p, [`one_${name}`, `two_${name}`])).length === 0 && (await p.guest('return win.__said')) > 0, `${tag}: an error in ${name} shows everything, and is reported`);
+      await p.guest(`const v = ${ED}.view; ${mend} win.console.error = win.__error; return true`);
+    }
     await p.close();
   }
 

@@ -1575,6 +1575,10 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     presenting: () => presenting !== null,
     openChat: () => void continueChat(),
     onBusy: paintChrome,
+    onHeld: () => {
+      media.heldChanged();
+      organise?.update();
+    },
   });
   paintTitle();
   syncLink();

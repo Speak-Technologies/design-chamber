@@ -81,6 +81,8 @@ export type MediaLayer = {
   follow: () => void;
   /** The page or its items changed. */
   sync: () => void;
+  /** Items were held back or shown (watch the agent build): their play buttons and moving pictures go or come. */
+  heldChanged: () => void;
   /** Files in the board’s folder changed (the agent, a restore): pictures read from them are read again. */
   filesChanged: (rels: readonly string[] | null) => void;
   /** A board file's bytes as a held blob URL (a crop shows the whole picture from it). */
@@ -665,7 +667,8 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
       // Its file is gone: the box says so, and there is nothing to play.
       if (store.source.poster(item.src).kind === 'missing') continue;
       const frame = view.itemFrame(item.id);
-      const box = frame === undefined ? null : screenBox(frame);
+      // One the playback has not reached is not drawn, so there is nothing to press (its poster is asked for above).
+      const box = frame === undefined || view.isHeld?.(item.id) === true ? null : screenBox(frame);
       if (box === null || !inView(box) || box.w < PLAY_MIN_PX || box.h < PLAY_MIN_PX) continue;
       const d = Math.hypot(box.x + box.w / 2 - middle.x, box.y + box.h / 2 - middle.y);
       found.push({ id: item.id, box, label: `Play ${mediaLabel('video', item.src, item.alt)}`, d });
@@ -865,6 +868,10 @@ export const createMediaLayer = (deps: MediaLayerDeps): MediaLayer => {
         }
       }
       placePlayers();
+      paintPlays();
+      paintAnims();
+    },
+    heldChanged: () => {
       paintPlays();
       paintAnims();
     },
