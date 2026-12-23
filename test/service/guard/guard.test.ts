@@ -9,6 +9,7 @@ import { test, type TestContext } from 'node:test';
 import type { ChangeEmit, SessionActivity } from '../../../src/service/context.ts';
 import { createGuard, type GuardDeps } from '../../../src/service/guard/guard.ts';
 import { replaceFileIfHashUnchanged } from '../../../src/service/paths.ts';
+import { createSelfWrites } from '../../../src/service/self-writes.ts';
 import { parseBoard } from '../../../src/shared/board/parse.ts';
 import type { BoardFile, BoardOp } from '../../../src/shared/board/schema.ts';
 import { boardAdapter } from '../../../src/service/guard/board-adapter.ts';
@@ -516,5 +517,20 @@ test('a put-back is recorded as our own before it is written', async (t) => {
   await rig.user(rig.guard, WAS, MINE, set('st_1', 'Mine'));
   assert.equal(await agentWins(rig), false);
   assert.equal(recorded, 'board.json');
-  assert.deepEqual(rig.own, ['board.json']);
+  assert.deepEqual(rig.own, ['board.json', 'board.json'], 'and again once it is there');
+});
+
+test('a watcher that judges the agent’s bytes while a put-back is being written does not take the put-back for the agent’s', async (t) => {
+  const selfWrites = createSelfWrites();
+  const rig = await setup(t, {
+    selfWrites,
+    // What the watcher does with an event told late: the file still holds the agent's bytes, so the record goes.
+    replaceFile: async (...args) => {
+      if (!(await selfWrites.isEcho('ideas', 'board.json', rig.dir))) selfWrites.forget('ideas', 'board.json');
+      return replaceFileIfHashUnchanged(...args);
+    },
+  });
+  await rig.user(rig.guard, WAS, MINE, set('st_1', 'Mine'));
+  assert.equal(await agentWins(rig), false);
+  assert.equal(await selfWrites.isEcho('ideas', 'board.json', rig.dir), true);
 });

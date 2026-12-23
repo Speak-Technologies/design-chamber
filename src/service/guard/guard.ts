@@ -309,7 +309,11 @@ export const createGuard = (deps: GuardDeps): Guard => {
     try {
       for (let attempt = 0; ; attempt += 1) {
         const outcome = await replaceFile(read.file, read.was, bytes);
-        if (outcome === 'replaced') return 'written';
+        if (outcome === 'replaced') {
+          // Again: the watcher may have read the agent's bytes just before this landed, and forgotten the record.
+          recordOwnWrite(selfWrites, item.slug, name, bytes);
+          return 'written';
+        }
         if (outcome === 'changed') {
           selfWrites.forget(item.slug, name);
           return 'changed';

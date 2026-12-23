@@ -2621,3 +2621,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber's `src/shared/watch/place-splice.ts`, in `isOwnRow`, where a level is taken by its class or id name alone (`was.slot`), also check the section's heading or first text (`was.label`) is still there, allowing for one the user changed. Write the failing test first in `test/service/guard/text-cards.test.ts`: the user changes a price in a section with its own class, the agent replaces the product in it and keeps the class, the edit is listed as lost and the agent's file is left as it is. Run the guard history tests and the four gates.
 
+
+### KI-601: An edit of the user's saved in the same moment as the agent's can be told as the agent's
+🟣 Minor · found 2026-12-23 (Windows CI, by reading) · `src/service/whiteboard/board-store.ts`, `src/service/edits/execute.ts`, `src/service/data/{saved,sources}.ts` · owner: backend-developer
+**What:** a save records its bytes as our own before it writes them. If the watcher judges an earlier save of the agent's between the two, it reads the agent's bytes and forgets the record, so the user's save is then told as the agent's. The guard's put-back records its bytes again once they are there; the other writers do not.
+**Who:** end user editing while the agent saves the same file · **Seen:** one "agent changed" step or notice too many
+**Happens:** both saves within a few milliseconds, longer on Windows when another program holds the file · rare · **Effect:** no words are lost
+**Why not fixed now:** several writers share the pattern, and nothing is lost
+**Fix prompt:**
+> In Design Chamber, make every writer that calls `recordOwnWrite` or `selfWrites.record` before a write record the same bytes again right after the write lands, as `write` in `src/service/guard/guard.ts` does. Test it as "a watcher that judges the agent’s bytes while a put-back is being written" in `test/service/guard/guard.test.ts` does. Run all four gates.

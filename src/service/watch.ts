@@ -371,11 +371,32 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
   /** Where the next rotating sweep slice starts in the sorted slug list. */
   let sweepCursor = 0;
   const pending = new Map<string, PendingEntry>();
+  /** The batch of each item or system that is on its way out, until it is told. */
+  const flushing = new Map<string, Promise<void>>();
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   /** The backstop's interval now; `pollMs` is the active one. */
   let intervalMs = pollMs;
   const tickListeners = new Set<() => void>();
   const incomingListeners = new Set<(slug: string) => void>();
+
+  /**
+   * One batch of an item at a time. Windows tells one save several times, also in separate batches: while the first
+   * waits for `settle`, the next would still read the agent's bytes and tell the same save again. After it, it reads
+   * what the guard left, which is our own write and is dropped.
+   */
+  const inTurn = (key: string, flush: () => Promise<void>): Promise<void> => {
+    const root = currentRoot;
+    const before = flushing.get(key);
+    // Another designs folder meanwhile: the batch was about the old one.
+    const next = async (): Promise<void> => (currentRoot === root ? flush() : undefined);
+    const run = before === undefined ? flush() : before.then(next, next);
+    flushing.set(key, run);
+    const release = (): void => {
+      if (flushing.get(key) === run) flushing.delete(key);
+    };
+    void run.then(release, release);
+    return run;
+  };
 
   const schedule = (key: string, files: string[]): void => {
     if (stopped) return;
@@ -390,7 +411,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
         pending.delete(key);
         const batch = new Set(entry.files);
         const systemId = systemIdOf(key);
-        const run = key === ROOT_KEY ? scanRoot() : systemId !== null ? flushSystem(systemId, batch) : flushSlug(key, batch);
+        const run = key === ROOT_KEY ? scanRoot() : inTurn(key, () => (systemId !== null ? flushSystem(systemId, batch) : flushSlug(key, batch)));
         run.catch((error) => log.warn('watch.flush-failed', { key, error: error instanceof Error ? error.message : String(error) }));
       }, debounceMs),
     };
