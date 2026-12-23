@@ -40,6 +40,7 @@ import {
 import { ApiError } from '../../../src/service/http.ts';
 import { registerFoldersRoutes } from '../../../src/service/routes/folders.ts';
 import { registerMembershipsRoutes } from '../../../src/service/routes/memberships.ts';
+import { linkTo } from '../../helpers/tmp-root.ts';
 import { createCore, serveCore, type Core } from './harness.ts';
 
 const T0 = '2026-11-01T10:00:00.000Z';
@@ -283,6 +284,15 @@ describe('folders: service', () => {
       return;
     }
     assert.equal((await folders.list()).damaged, true);
+  });
+
+  test('a designs folder reached through a link keeps its folders', async (t) => {
+    const { core, folders } = await rig(t);
+    await folders.create('Launch');
+    await core.ctx.settings.update({ root: await linkTo(t, core.root) });
+    await folders.create('Later');
+    const list = await folders.list();
+    assert.deepEqual([list.damaged === true, list.folders.map((one) => one.name).sort()], [false, ['Later', 'Launch'].sort()]);
   });
 
   test('a root change reads the new root fresh and never moves the old file', async (t) => {

@@ -40,7 +40,7 @@ import { runStaticChecks } from './check/static.ts';
 import { cliSettingsStore, cliSystemStore, quietLog } from './check/system-run.ts';
 import { parseEditsFile } from './edits/file.ts';
 import { isPlainTarget, resolveInside, samePath } from './paths.ts';
-import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, readPlainBounded, type PlainRead } from './root.ts';
+import { classifyDir, DESIGN_FILE_READ_MAX_BYTES, isDesignFolder, isRealFolder, readOwnFileBounded, readPlainBounded, type PlainRead } from './root.ts';
 import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, productionAdapters, type ArtifactRegistry } from './artifacts/registry.ts';
 import { createArtifactStore, readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
@@ -261,7 +261,7 @@ export const parseViewFile = (raw: unknown, nowMs: number): ViewFile | null => {
 
 /** The fresh view.json in Design Chamber's data folder (beside settings.json), or null. */
 export const readViewFile = async (dataDir: string, nowMs: number): Promise<ViewFile | null> => {
-  const read = await readPlainBounded(dataDir, [VIEW_FILE], VIEW_FILE_READ_MAX_BYTES).catch((): PlainRead => ({ kind: 'refused' }));
+  const read = await readOwnFileBounded(path.join(dataDir, VIEW_FILE), VIEW_FILE_READ_MAX_BYTES).catch((): PlainRead => ({ kind: 'refused' }));
   return parseViewFile(jsonOf(read), nowMs);
 };
 

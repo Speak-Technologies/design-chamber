@@ -131,6 +131,15 @@ export const resolveInside = async (root: string, segments: readonly string[], d
   return realTarget;
 };
 
+/**
+ * A folder of the user's own (the designs folder, the settings folder) with the links on the way to it resolved. That
+ * way is their layout and may pass a link (a redirected Documents, Fedora Silverblue's /home, macOS' /var, a junction or
+ * an 8.3 short name on Windows), and `resolvePlainTarget` reads any difference between its base and the real path as a
+ * link. Only for those folders and never for one inside a design or an item, where a link must stay refused. One that
+ * isn't there, or can't be resolved, answers as written.
+ */
+export const realUserFolder = (dir: string): Promise<string> => fsRealpath(dir).catch(() => path.resolve(dir));
+
 // ---- Plain writable targets (Phase 2 §2.3) ----
 
 /** The sentence every link refusal answers with, at the write and in the page's disabled reason. */
@@ -155,7 +164,8 @@ const defaultLstat = (target: string): Promise<PlainStat> => fsLstat(target);
  * would replace the link, not its target. Finally an `lstat` of the lexical path: a folder,
  * FIFO or device is not editable; an absent leaf is allowed only with `allowAbsent` (a
  * create, a move destination), and any other filesystem error propagates to the caller.
- * Answers the lexical path — what the name says, no link followed.
+ * Answers the lexical path — what the name says, no link followed. `base` itself counts too: a caller whose base is the
+ * designs or settings folder as the user wrote it resolves that first (`realUserFolder`).
  */
 export const resolvePlainTarget = async (
   base: string,

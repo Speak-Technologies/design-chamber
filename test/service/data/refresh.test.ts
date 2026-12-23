@@ -10,7 +10,7 @@
 // against the page read before the lock; keep `read` for another address, or not at all.
 
 import assert from 'node:assert/strict';
-import { chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { connect as netConnect, type AddressInfo, type Socket } from 'node:net';
 import path from 'node:path';
@@ -25,6 +25,7 @@ import { CHANGED_OUTSIDE, ROWS_UNREADABLE } from '../../../src/service/data/acce
 import { DECISION_SENTENCE, OTHER_ROWS } from '../../../src/service/data/page.ts';
 import type { FetchSourceDeps } from '../../../src/service/data/fetch-source.ts';
 import { AGENT_SENTENCES, noRowsSentence, type AgentRefresh } from '../../../src/service/data/agent-refresh.ts';
+import { approvalCounterPath } from '../../../src/service/data/approval-counter.ts';
 import { createRefresh, LOCAL_BY_NAME, NO_VALUES, RUN_GONE, SKIP_SENTENCE } from '../../../src/service/data/refresh.ts';
 import { PREVIEW_AGAIN } from '../../../src/service/data/sources.ts';
 import { DATASET_REASON, FAKE_LIVE_SENTENCES, RUN_MESSAGE, SKIP_MESSAGE } from '../../../src/guest/fakes/data-live.ts';
@@ -56,7 +57,7 @@ const definition = (datasets: unknown[], more: Record<string, unknown> = {}) => 
 
 type Web = { rig: DataRig; net: Partial<FetchSourceDeps>; seen: string[]; dialled: string[]; closed: () => number; clock: { now: number }; body: { text: string; status: number; hold: boolean }; release: () => void };
 
-const webRig = async (t: TestContext, datasets: unknown[] = [webSet()], options: { more?: Record<string, unknown>; kinds?: SourceKind[]; exports?: boolean } = {}): Promise<Web> => {
+const webRig = async (t: TestContext, datasets: unknown[] = [webSet()], options: { more?: Record<string, unknown>; kinds?: SourceKind[]; exports?: boolean; linked?: boolean } = {}): Promise<Web> => {
   const seen: string[] = [];
   const dialled: string[] = [];
   const body = { text: CSV, status: 200, hold: false };
@@ -99,6 +100,7 @@ const webRig = async (t: TestContext, datasets: unknown[] = [webSet()], options:
     now: () => clock.now,
     kinds: options.kinds ?? KINDS,
     net,
+    ...(options.linked === undefined ? {} : { linked: options.linked }),
     ...(options.exports !== true
       ? {}
       : {
@@ -267,6 +269,20 @@ test('a click loads the rows, signs for them, and is not agent writing', async (
   assert.ok(w.rig.events.slice(from).every((event) => event.kind === 'data'));
   assert.ok(w.rig.events.slice(from).some((event) => event.kind === 'data' && event.dataChange === 'rows'));
   assert.deepEqual(await ensureArtifactVersions(w.rig.ctx).list(SLUG), versions);
+});
+
+test('approvals, rows and settings work when the designs folder and the settings folder are reached through a link', async (t) => {
+  const w = await webRig(t, [webSet()], { linked: true });
+  assert.notEqual(path.dirname(w.rig.keyFile), await realpath(path.dirname(w.rig.keyFile)));
+  await approve(w.rig);
+  assert.equal((await stat(w.rig.keyFile)).size, 32);
+  assert.equal((await w.rig.call('PATCH', `/data/${SLUG}/settings`, { refreshOnOpen: true, cacheAge: '1h' })).status, 200);
+  await loaded(w.rig);
+  assert.deepEqual(await cells(w.rig), [['EU', 100], ['US', 250]]);
+  const now = await page(w.rig);
+  assert.deepEqual([now.settings.refreshOnOpen, now.settings.cacheAge, now.datasets[0]?.approval, now.datasets[0]?.status], [true, '1h', 'approved', 'fresh']);
+  const live = await liveOf(w.rig);
+  assert.equal((JSON.parse(await readFile(approvalCounterPath(w.rig.keyFile), 'utf8')) as { pages: Record<string, number> }).pages[SLUG], live.seq);
 });
 
 test('a second click joins the running refresh, none repeats within 5 seconds, and at most 4 are asked at once', async (t) => {

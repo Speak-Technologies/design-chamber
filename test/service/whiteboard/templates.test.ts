@@ -3,7 +3,7 @@
 // media, no board name), the caps, and nothing written outside `<root>/.chamber/board-templates`.
 
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -16,7 +16,7 @@ import { registerBoardTemplatesRoutes } from '../../../src/service/routes/board-
 import { BOARD_TEMPLATE_SCHEMA, TEMPLATE_EMPTY_MESSAGE, TEMPLATE_GONE_MESSAGE, TEMPLATE_TOO_BIG_MESSAGE, TEMPLATES_FOLDER_MESSAGE, TEMPLATES_FULL_MESSAGE } from '../../../src/service/whiteboard/templates.ts';
 import { createUploadStore } from '../../../src/service/uploads.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
-import { useTmpRoot } from '../../helpers/tmp-root.ts';
+import { linkTo, useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const TOKEN = 'board-templates-token-0123456789abcdef';
 const ID = 'bt_AAAAAAAAAAAAAAAA';
@@ -25,10 +25,10 @@ const fragment = (items: unknown[], more: Record<string, unknown> = {}): string 
 const SECTION = { id: 's', type: 'section', x: 0, y: 0, w: 600, h: 400, title: 'Plan' };
 const STICKY = { id: 'n', type: 'sticky', x: 20, y: 80, w: 200, h: 200, in: 's', text: 'First' };
 
-const rig = async (t: TestContext) => {
+const rig = async (t: TestContext, linked = false) => {
   const tmp = await useTmpRoot(t, 'dc-templates-');
   const uploads = createUploadStore();
-  const ctx = createFakeContext({ root: tmp.root, overrides: { uploads } });
+  const ctx = createFakeContext({ root: linked ? await linkTo(t, tmp.root) : tmp.root, overrides: { uploads } });
   t.after(() => ctx.dispose());
   const router = createRouter({ token: TOKEN, log: { info: () => undefined, warn: () => undefined, error: () => undefined } });
   registerBoardTemplatesRoutes(router, ctx);
@@ -186,4 +186,21 @@ test('QA: delete takes only a template id, so another file in the folder is neve
   await writeFile(path.join(r.folder, 'notes.json'), '{}');
   assert.equal((await r.call('DELETE', '/board-templates/notes')).status, 400);
   assert.deepEqual(await readdir(r.folder), ['notes.json']);
+});
+
+test('a designs folder reached through a link saves, reads and deletes templates; a link inside it is still refused', async (t) => {
+  const r = await rig(t, true);
+  const saved = await r.save('Plan', fragment([STICKY]));
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  const { id } = saved.json as BoardTemplateView;
+  assert.deepEqual((await r.call('GET', '/board-templates')).json, { templates: [saved.json] });
+  assert.equal((await r.call('GET', `/board-templates?id=${id}`)).status, 200);
+  assert.equal((await r.call('DELETE', `/board-templates/${id}`)).status, 200);
+  assert.deepEqual(await readdir(r.folder), []);
+  const outside = path.join(r.root, 'mine');
+  await mkdir(outside);
+  await rm(r.folder, { recursive: true });
+  await symlink(outside, r.folder, 'junction');
+  assert.equal((await r.save('Plan', fragment([STICKY]))).status, 422);
+  assert.deepEqual(await readdir(outside), []);
 });

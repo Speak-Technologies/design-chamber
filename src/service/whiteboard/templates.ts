@@ -23,7 +23,7 @@ import { stripDisplayControls } from '../../shared/display-text.ts';
 import { BOARD_TEMPLATE_BYTES_MAX, BOARD_TEMPLATES_MAX, BOARD_TITLE_MAX, UPLOAD_ID_PATTERN } from '../../shared/limits.ts';
 import type { Logger, ServiceContext, UploadStore } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { chamberFolderOf, CHAMBER_REFUSED, ensureChamberFolder, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
+import { chamberFolderOf, CHAMBER_REFUSED, ensureChamberFolder, realUserFolder, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { readPlainBounded } from '../root.ts';
 
 export const BOARD_TEMPLATE_SCHEMA = 'design-chamber/board-template@1';
@@ -151,7 +151,7 @@ export const createBoardTemplates = (deps: BoardTemplatesDeps): BoardTemplates =
   };
 
   const read = async (root: string, id: string): Promise<Stored | null> => {
-    const file = await readPlainBounded(root, [...FOLDER, `${id}.json`], FILE_BYTES_MAX);
+    const file = await readPlainBounded(await realUserFolder(root), [...FOLDER, `${id}.json`], FILE_BYTES_MAX);
     const stored = file.kind === 'ok' ? readStored(id, file.text) : null;
     if (stored === null && file.kind !== 'absent') log.warn('board.template-unreadable', { id });
     return stored;
@@ -207,7 +207,7 @@ export const createBoardTemplates = (deps: BoardTemplatesDeps): BoardTemplates =
         const id = `bt_${randomBytes(12).toString('base64url')}`;
         const created = now().toISOString();
         await ensureFolder(root);
-        const file = await resolvePlainTarget(root, [...FOLDER, `${id}.json`], { allowAbsent: true });
+        const file = await resolvePlainTarget(await realUserFolder(root), [...FOLDER, `${id}.json`], { allowAbsent: true });
         await writeFileAtomic(file, `${JSON.stringify({ schema: BOARD_TEMPLATE_SCHEMA, title, created, fragment })}\n`, { createDirs: false });
         return { id, title, items: countFragmentItems(fragment.items), created };
       }),
@@ -218,7 +218,7 @@ export const createBoardTemplates = (deps: BoardTemplatesDeps): BoardTemplates =
         const root = deps.root();
         if ((await folderOf(root)) === null) throw new ApiError('not-found', TEMPLATE_GONE_MESSAGE);
         try {
-          await unlink(await resolvePlainTarget(root, [...FOLDER, `${id}.json`]));
+          await unlink(await resolvePlainTarget(await realUserFolder(root), [...FOLDER, `${id}.json`]));
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new ApiError('not-found', TEMPLATE_GONE_MESSAGE);
           throw error;

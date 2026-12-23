@@ -45,7 +45,7 @@ import { sameDirectory } from '../shared/path-compare.ts';
 import type { DesignSummary, FolderRecord, IsoDate, ProjectMembersRecord } from '../shared/types.ts';
 import type { ChangeHub, DesignStore, Logger, SettingsStore } from './context.ts';
 import { ApiError } from './http.ts';
-import { isInsideOrEqual, isSlug, resolveInside, resolvePlainTarget, writeFileAtomic } from './paths.ts';
+import { isInsideOrEqual, isSlug, realUserFolder, resolveInside, resolvePlainTarget, writeFileAtomic } from './paths.ts';
 import { makeRoot } from './root.ts';
 
 export const FOLDERS_FILE_SEGMENTS = ['.chamber', 'folders.json'] as const;
@@ -527,7 +527,7 @@ export const createFoldersService = (deps: FoldersDeps): FoldersService => {
     }
     let file: string;
     try {
-      file = await resolvePlainTarget(root, FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
+      file = await resolvePlainTarget(await realUserFolder(root), FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
     } catch (error) {
       // A link (inside or out of the root) or a non-file at the registry's place is unusable.
       if (error instanceof ApiError) return { kind: 'damaged' };
@@ -562,7 +562,7 @@ export const createFoldersService = (deps: FoldersDeps): FoldersService => {
     // A file past the read cap would read back as damaged: refuse the write instead (§13).
     if (Buffer.byteLength(text, 'utf8') > FOLDERS_FILE_MAX_BYTES) throw new ApiError('conflict', FOLDERS_FILE_FULL);
     await chamberDir(root);
-    const file = await resolvePlainTarget(root, FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
+    const file = await resolvePlainTarget(await realUserFolder(root), FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
     await writeFileAtomic(file, text, { createDirs: false });
     hub.emit({ slug: null, kind: 'folders' });
   };

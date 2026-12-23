@@ -32,7 +32,7 @@ import {
 import type { IsoDate } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { atomicTempPath, moveNoReplace, resolveInside, resolvePlainTarget, samePath, writeFileAtomic } from '../paths.ts';
+import { atomicTempPath, moveNoReplace, realUserFolder, resolveInside, resolvePlainTarget, samePath, writeFileAtomic } from '../paths.ts';
 import { displayName } from '../systems/assets.ts';
 import {
   appendChange,
@@ -478,7 +478,7 @@ export const createReferences = (ctx: ServiceContext, deps: ReferencesDeps = {})
         if (!undos.delete(undoId)) throw new ApiError('not-found', UNDO_GONE_MESSAGE);
         const dir = await designDir(slug);
         // The trashed file must still be the plain file this run moved into `<root>/.trash`.
-        const trashed = await resolvePlainTarget(undo.root, ['.trash', path.basename(undo.folder), undo.name]).catch(() => null);
+        const trashed = await resolvePlainTarget(await realUserFolder(undo.root), ['.trash', path.basename(undo.folder), undo.name]).catch(() => null);
         if (trashed === null || !samePath(trashed, undo.trashed)) throw new ApiError('not-found', UNDO_GONE_MESSAGE);
         const scan = await scanReferences(dir);
         if (scan.state === 'link') throw new ApiError('invalid', LINKED_FOLDER_MESSAGE);

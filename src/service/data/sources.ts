@@ -32,7 +32,7 @@ import { DATA_COLUMNS_MAX, DATA_DATASETS_MAX, DATA_FILE_BYTES_MAX, DATA_JSON_MAX
 import type { JsonValue } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { moveNoReplace, replaceFileIfHashUnchanged, resolveInside, resolvePlainTarget, samePath } from '../paths.ts';
+import { moveNoReplace, realUserFolder, replaceFileIfHashUnchanged, resolveInside, resolvePlainTarget, samePath } from '../paths.ts';
 import { cleanReferenceName, nameKey, uniqueReferenceName } from '../references/types.ts';
 import { recordOwnWrite } from '../self-writes.ts';
 import type { StagedFile, StagedUploads } from '../staged-uploads.ts';
@@ -689,7 +689,7 @@ const undoSteps = async (deps: SourceDeps, undos: SourceUndos, undoId: string, u
       if (raw.datasets.length >= DATA_DATASETS_MAX) throw new ApiError('invalid', DATASETS_FULL);
       let trashed: string | null = null;
       if (undo.trashed !== null) {
-        const root = undo.root;
+        const root = await realUserFolder(undo.root);
         trashed = await resolvePlainTarget(root, ['.trash', path.basename(undo.trashed.folder), undo.trashed.name]).catch(() => null);
         if (trashed === null || !samePath(trashed, undo.trashed.target)) throw new ApiError('not-found', UNDO_GONE);
       }

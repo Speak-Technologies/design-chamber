@@ -18,6 +18,7 @@ import { NOT_A_WHITEBOARD_MESSAGE } from '../../../src/service/routes/whiteboard
 import { POSTER_REFUSED_MESSAGE, POSTER_STALE_MESSAGE } from '../../../src/service/whiteboard/media/previews.ts';
 import { LINK_SENTENCE } from '../../../src/service/paths.ts';
 import { MEDIA_FOLDER_MESSAGE } from '../../../src/shared/board/media-messages.ts';
+import { linkTo } from '../../helpers/tmp-root.ts';
 import { mp4, png } from '../../shared/board/media-fixtures.ts';
 import { ARTIFACT, BOARD_TEXT, setupBoard, sha256, SLUG } from './board-fixtures.ts';
 
@@ -134,6 +135,16 @@ test('media routes: list, clean-up and Undo over HTTP', async (t) => {
   const trash = await readdir(path.join(rig.tmp.root, '.trash'));
   assert.equal(trash.length, 1);
   assert.match(trash[0] ?? '', /^ideas-media-/);
+  assert.equal((await call('POST', `/whiteboards/${SLUG}/media/clean/undo`, { undoId: cleaned.json.undoId })).status, 200);
+  assert.deepEqual(await readdir(path.join(rig.dir, 'assets')), ['spare.png']);
+});
+
+test('media routes: clean-up and its Undo work when the designs folder is reached through a link', async (t) => {
+  const { rig, call, upload } = await serve(t);
+  await upload(png(10, 10), 'spare.png');
+  await rig.ctx.settings.update({ root: await linkTo(t, rig.tmp.root) });
+  const cleaned = await call<MediaCleanResponse>('POST', `/whiteboards/${SLUG}/media/clean`, { rels: ['assets/spare.png'] });
+  assert.equal(cleaned.json.moved, 1, cleaned.text);
   assert.equal((await call('POST', `/whiteboards/${SLUG}/media/clean/undo`, { undoId: cleaned.json.undoId })).status, 200);
   assert.deepEqual(await readdir(path.join(rig.dir, 'assets')), ['spare.png']);
 });

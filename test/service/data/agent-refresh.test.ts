@@ -567,7 +567,10 @@ const inProject = async (t: TestContext, project: 'a' | null) => {
   await approve(s.rig, ['orders']);
   /** A refresh that is asked for, and what it did: how many chats were started and messages sent in all. */
   const ask = async () => {
+    const before = s.host.started.length + s.host.sent.length;
     const { skipped } = (await s.refresh({ datasets: ['orders'] })).json as RefreshResponse;
+    // One that is taken up ends in a message or a refusal, however busy the computer is; the others are over by now.
+    if (skipped.length === 0) await until('the refresh is asked or refused', async () => s.host.started.length + s.host.sent.length > before || (await s.page()).runs[0]?.datasets[0]?.state === 'failed');
     await settledSteps();
     return [skipped.map((one) => [one.reason, one.message]), s.host.started.length, s.host.sent.length];
   };
@@ -686,8 +689,6 @@ test('project: changed in the file and approved again there, the old chat gets n
         return sessionStatus(sessionId);
       };
     assert.deepEqual((await s.ask())[0], [], when);
-    // The change is written and approved in the middle of the refresh, which takes a few more steps than `ask` waits for.
-    await until(`a message somewhere, ${when}`, () => s.host.started.length + s.host.sent.length === 2);
     assert.deepEqual([s.host.started[1]?.directory, s.host.sent.length], [s.b, 0], when);
     await until(`the new chat is saved, ${when}`, async () => (await liveOf(s.rig)).refreshChat?.project === s.b);
   }
