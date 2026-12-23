@@ -160,6 +160,8 @@ export const mount: FeatureMount = (ctx) => {
   );
   const offDetail = ctx.onDetail(() => layer?.changed());
   const offWalls = ctx.walls.onChange(() => layer?.changed());
+  // A screen the watch playback has just shown (or holds back) changes which links can be drawn.
+  const offHeld = ctx.wall.onHeld(() => layer?.changed());
 
   // ---------------------------------------------------------------- Play from here
 
@@ -182,6 +184,7 @@ export const mount: FeatureMount = (ctx) => {
     offMenu();
     offDetail();
     offWalls();
+    offHeld();
     offScreenMenu();
     layer?.dispose();
     status.remove();

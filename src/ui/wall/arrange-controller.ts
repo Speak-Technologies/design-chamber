@@ -205,7 +205,10 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     if (arrangement === null) return;
     const locks = new Set(lockedKeys());
     const { placement, unitAgent, agentHeads, pulled } = arrangement;
+    // What the watch playback holds is not there to pick, snap to or select yet.
+    const held = boards.heldKeys();
     for (const board of placement.boards) {
+      if (held.has(board.key)) continue;
       const visual = toModel(board.box);
       const item: Item = { key: board.key, visual, origin: { x: visual.x, y: visual.y }, size: { w: visual.w, h: visual.h }, locked: board.locked };
       items.set(board.key, item);
@@ -214,6 +217,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     for (const [rowId, agent] of unitAgent) {
       const head = placement.heads.get(rowId);
       const members = placement.boards.filter((board) => board.unit === rowId && !pulled.has(board.key));
+      if (members.length > 0 && members.every((board) => held.has(board.key))) continue;
       const visual = unionRect([...members.map((board) => toModel(board.box)), ...(head === undefined ? [] : [toModel(head)])]);
       if (visual === null) continue;
       const agentHead = agentHeads.get(rowId);
@@ -865,7 +869,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     if (drag !== null) boards.markLifted(new Set(drag.moving.map((item) => item.key)));
     // Labels take focus with Tab only where boards move.
     for (const board of boards.values()) {
-      if (editable && offNow() === null) board.label.tabIndex = 0;
+      if (editable && offNow() === null && !boards.isHeld(board)) board.label.tabIndex = 0;
       else board.label.removeAttribute('tabindex');
     }
     changed.emit();
@@ -921,7 +925,7 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       const arrangement = boards.arrangement();
       const view = viewRect(camera.get(), ctx.surfaceSize);
       if (arrangement === null) return { boards: [], notes: [], view };
-      const shown = [...boards.values()].map((board) => ({ x: board.art.cell.label.x, y: board.art.cell.label.y, w: board.art.rect.w, h: board.art.rect.h + board.art.cell.label.height }));
+      const shown = [...boards.values()].filter((board) => !boards.isHeld(board)).map((board) => ({ x: board.art.cell.label.x, y: board.art.cell.label.y, w: board.art.rect.w, h: board.art.rect.h + board.art.cell.label.height }));
       return { boards: shown, notes: arrangement.placement.notes.map((note) => toModel(note.box)), view };
     },
     centreOn: (point) => {

@@ -170,6 +170,15 @@ export type WallHandle = {
   /** Seam S5 (build strip): highlight the boards of these sources (screen ids; null = the page); null clears. */
   markRecent: (sources: ReadonlySet<string | null> | null) => void;
   /**
+   * Watch the agent build: boards (by `a:` key) kept on their placeholder until their step (board-set.ts). `boardByKey` finds
+   * any board, held ones too; `onReach` reports held boards the user reached for; `onHeld` says the set changed.
+   */
+  setHeld: (keys: ReadonlySet<string>) => void;
+  heldKeys: () => ReadonlySet<string>;
+  boardByKey: (key: string) => Board | undefined;
+  onReach: (listener: (keys: readonly string[]) => void) => () => void;
+  onHeld: (listener: () => void) => () => void;
+  /**
    * Screen management (Phase 2 §5.4), read-only seams like `onPick`: the wall reports a press on a screen's ⋯ button, on the
    * "+ Screen" board, and a label dropped in a new place; the screens feature turns them into requests.
    */
@@ -256,6 +265,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const camera: CameraController = {
     ...cameraBase,
     focusBoard: (board) => {
+      boards.reach([board]);
       cameraBase.focusBoard(board);
       focused = { screen: board.art.screen?.id ?? null, viewport: board.art.viewport.id };
       reportView();
@@ -519,7 +529,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
     onFrameReady: inspect.onReady,
     world: ctx.world,
-    boardList: () => [...boards.values()],
+    boardList: () => [...boards.values()].filter((board) => !boards.isHeld(board)),
     focusScreen: (id, viewport) => {
       const shown = [...boards.values()].filter((board) => board.art.screen?.id === id);
       const board = shown.find((one) => one.art.viewport.id === viewport) ?? shown[0];
@@ -527,7 +537,12 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       camera.focusBoard(board);
       return true;
     },
-    boardOf: (screen) => [...boards.values()].find((board) => board.live && board.main.state() === 'ready' && board.screenId === screen) ?? null,
+    boardOf: (screen) => {
+      // Asked for by name (Find, Layers): a held one is shown.
+      const found = [...boards.values()].find((board) => board.live && board.main.state() === 'ready' && board.screenId === screen) ?? null;
+      if (found !== null) boards.reach([found]);
+      return found;
+    },
     clickAt: (board, frame) => hit.requestHit(board, frame, 'click'),
     frameAt: (client) => {
       const at = ctx.local(client);
@@ -554,6 +569,11 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     },
     clearSelection: () => popovers.clearSelection(),
     markRecent: (sources) => boards.markRecent(sources),
+    setHeld: boards.setHeld,
+    heldKeys: boards.heldKeys,
+    boardByKey: boards.byKey,
+    onReach: boards.onReach,
+    onHeld: boards.onHeld,
     setTokenPreview: (vars) => {
       setSlotTokens(options.slug, vars);
       if (previewFrame !== 0) return;
@@ -587,9 +607,12 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     notes,
     setScreensBusy: (busy) => {
       ctx.screensBusy = busy;
+      // A screen action the user started: its screen is shown first.
+      if (busy?.id != null) boards.reach([...boards.values()].filter((board) => board.art.screen?.id === busy.id));
       for (const board of boards.values()) boards.paintLabel(board);
     },
     revealScreen: (id) => {
+      boards.reach([...boards.values()].filter((board) => board.art.screen?.id === id));
       const box = boards.rowBox(id);
       if (!box || ctx.surfaceSize.w === 0) return;
       const current = camera.get();

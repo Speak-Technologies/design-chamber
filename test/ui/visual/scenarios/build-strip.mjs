@@ -6,6 +6,9 @@
 //
 // Default: page 1400 dark and rail 320 light (the spec's pair). DC_BUILD_STRIP_ALL=1 runs
 // page 1400 and rail 320/480 in both themes, for a look at every combination.
+//
+// A canvas has the watch bar in the strip's place (phase-5-watch.md), here with watching off so the words are the strip's
+// own; watch-canvas.mjs walks it with watching on. A page design keeps the strip.
 
 const CONFIGS = [
   { surface: 'page', width: 1400, theme: 'dark' },
@@ -25,7 +28,7 @@ const SESSION = 'ses_coffee';
 const scenario = async ({ surface, width, theme }, h) => {
   const kind = surface === 'page' ? 'page' : 'rail';
   const tag = `${kind}-${width}-${theme}-build`;
-  const p = await h.openPage({ width, height: surface === 'page' ? 900 : 780, surface, theme, label: tag });
+  const p = await h.openPage({ width, height: surface === 'page' ? 900 : 780, surface, theme, label: tag, storage: { watch: { on: false, speed: 1 }, 'arrange-hint': true } });
   console.log(tag);
   await h.listReady(p);
   await h.thumbsReady(p);
@@ -39,6 +42,7 @@ const scenario = async ({ surface, width, theme }, h) => {
   const stripText = () => p.guest('return doc.querySelector(".dc-build-text")?.textContent ?? ""');
 
   check(h, (await phase()) === 'hidden', `${tag}: nothing shows while the agent is idle`);
+  check(h, await p.guest('return !!doc.querySelector(".dc-watch .dc-build") && doc.querySelectorAll(".dc-build").length === 1'), `${tag}: a canvas has the watch bar and no second strip`);
   check(h, await p.guest('const live = doc.querySelector(".dc-build-live"); return !!live && live.getAttribute("role") === "status" && live.getAttribute("aria-live") === "polite" && live.getAttribute("aria-atomic") === "true"'), `${tag}: the live region is in the page from the start`);
   check(h, await p.guest('return doc.querySelector(".dc-stage").firstElementChild.classList.contains("dc-stage-overlay")'), `${tag}: the strip comes before the wall in Tab order`);
   const idleWall = await wallBox();
@@ -47,7 +51,7 @@ const scenario = async ({ surface, width, theme }, h) => {
   await p.host('window.__host.setActivity("' + SESSION + '", "running")');
   await phaseIs('working');
   await p.settle(1300);
-  check(h, (await wallBox()) === idleWall, `${tag}: the strip does not move the wall (${idleWall})`);
+  check(h, (await wallBox()) === idleWall, `${tag}: the strip does not move the wall (${idleWall}, then ${await wallBox()})`);
   check(h, /^\d+:\d\d$/.test(await p.guest('return doc.querySelector(".dc-build-elapsed")?.textContent ?? ""')), `${tag}: working shows the elapsed time`);
   await p.shot(`${tag}-1-working`);
 
@@ -58,7 +62,8 @@ const scenario = async ({ surface, width, theme }, h) => {
   const full = surface === 'page';
   await setTool('edit', 'pricing.html');
   await textIs(full ? 'Editing screens/pricing.html' : 'Editing pricing.html');
-  check(h, (await spoken()) === (full ? 'Editing screens/pricing.html' : 'Editing pricing.html'), `${tag}: an edit is announced ("${await spoken()}")`);
+  // The bar announces the whole path at both widths.
+  check(h, (await spoken()) === 'Editing screens/pricing.html', `${tag}: an edit is announced ("${await spoken()}")`);
   check(h, (await p.guest('return doc.querySelector(".dc-build-text").title')) === 'screens/pricing.html', `${tag}: the tooltip holds the screen's path`);
   await p.settle(300);
   await p.shot(`${tag}-1b-editing-screen`);
@@ -104,7 +109,7 @@ const scenario = async ({ surface, width, theme }, h) => {
   await p.host('window.__host.setActivity("' + SESSION + '", "waiting-question")');
   await phaseIs('question');
   await p.settle(300);
-  check(h, await p.guest('return [...doc.querySelectorAll(".dc-build-actions button")].some((b) => !b.hidden && (b.getAttribute("aria-label") || b.textContent).includes("Open chat"))'), `${tag}: a question offers Open chat`);
+  check(h, await p.guest('return [...doc.querySelectorAll(".dc-watch [data-watch-control]")].some((b) => !b.hidden && (b.getAttribute("aria-label") || b.textContent).includes("Open chat"))'), `${tag}: a question offers Open chat`);
   await p.shot(`${tag}-3-question`);
 
   // done: the turn ends after writing one file
@@ -126,7 +131,7 @@ const scenario = async ({ surface, width, theme }, h) => {
   await phaseIs('failed');
   await p.settle(300);
   await p.shot(`${tag}-6-failed`);
-  await p.click('.dc-build-actions button', { text: 'Dismiss' });
+  await p.click('.dc-watch [data-watch-control="dismiss"]');
   await phaseIs('hidden', 'the strip to go away after Dismiss');
   check(h, true, `${tag}: Dismiss removes the failed strip`);
 
@@ -154,6 +159,13 @@ const scenario = async ({ surface, width, theme }, h) => {
   await p.shot(`${tag}-7-stalled`);
 
   check(h, await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth'), `${tag}: no horizontal overflow`);
+
+  // a page design keeps the strip as it was
+  await p.click(surface === 'page' ? '.dc-toolbar .oc-sdk-btn' : '.dc-toolbar-compact .dc-iconbtn[aria-label="Back to designs"]', surface === 'page' ? { text: 'Library' } : {});
+  await h.listReady(p);
+  await p.click(surface === 'page' ? '.dc-card[data-slug="invoice-template"] .dc-card-main' : '.dc-row[data-slug="invoice-template"] .dc-row-main');
+  await p.waitFor('return !!doc.querySelector(".dc-board") && !!doc.querySelector(".dc-build")', 'the page design', 8000);
+  check(h, await p.guest('return !doc.querySelector(".dc-watch") && doc.querySelectorAll(".dc-build").length === 1'), `${tag}: a page design keeps today's strip`);
   await p.close();
 };
 
